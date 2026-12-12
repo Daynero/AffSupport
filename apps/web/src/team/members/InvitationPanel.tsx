@@ -6,6 +6,8 @@ import { useI18n, type TranslationKey } from '../../i18n';
 import { useToasts } from '../../components/toast';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { teamErrorMessageFor } from '../errors';
+import { prefersReducedMotion } from '../../lib/navigation';
+import { isR2Space } from '../../api/space-storage';
 import { useOptionalTeam } from '../TeamContext';
 import { ContactAdminButton } from '../tariffs/ContactAdminButton';
 import { planName, pluralForm } from '../tariffs/format';
@@ -125,6 +127,18 @@ export function InvitationPanel({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  /*
+   * The link is what the person came for, and at 1440×800 it lands under the form, below the
+   * fold: the press seemed to do nothing. It is brought into view as it appears.
+   */
+  const linkPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!inviteUrl) return;
+    linkPanel.current?.scrollIntoView?.({
+      block: 'nearest',
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth'
+    });
+  }, [inviteUrl]);
   const [linkCopied, setLinkCopied] = useState(false);
   const directAdd = directAddMode === 'testing';
   const linkOnly = import.meta.env.VITE_APP_ENVIRONMENT === 'beta';
@@ -422,6 +436,11 @@ export function InvitationPanel({
           {!directAdd && linkOnly && (
             <p className="team-member-scope">{t('teamInvitationBetaHint')}</p>
           )}
+          {/* A storage pilot space opens to pilot users only (057): said before the invitation
+              is made, not first to the invitee as a refusal. */}
+          {!directAdd && isR2Space(teamId) && (
+            <p className="team-member-scope">{t('teamInvitationPilotHint')}</p>
+          )}
           <Button type="submit" variant="primary" loading={submitting} disabled={!email.trim()}>
             {directAdd
               ? t('teamDirectAddSubmit')
@@ -442,10 +461,16 @@ export function InvitationPanel({
         </p>
       )}
       {inviteUrl && (
-        <div className="team-invitation-link" role="status">
+        <div ref={linkPanel} className="team-invitation-link" role="status">
           <strong>{t('teamInvitationLinkTitle')}</strong>
           <p>{t('teamInvitationLinkHint')}</p>
-          <input type="text" readOnly value={inviteUrl} aria-label={t('teamInvitationLinkTitle')} />
+          <Input
+            type="text"
+            readOnly
+            value={inviteUrl}
+            aria-label={t('teamInvitationLinkTitle')}
+            onFocus={event => event.currentTarget.select()}
+          />
           <Button
             type="button"
             variant="secondary"

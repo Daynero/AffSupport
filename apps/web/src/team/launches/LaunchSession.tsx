@@ -1,10 +1,15 @@
-import { launchMutation, launchObservedGeneration, launchVisible } from './analytics';
+import {
+  LaunchPendingResult,
+  LaunchStoppedResult,
+  launchResultPending,
+  launchResultStopped
+} from './LaunchPendingResult.js';
+import { launchAction, launchMutation, launchObservedGeneration, launchVisible } from './analytics';
 import { launchPublicationTimePassed } from './launchPublicationTiming';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { launchDeleteLocked } from './launchPresentation.js';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Copy, History as HistoryIcon, Trash2, X } from 'lucide-react';
 import {
-  applyLaunchDefaultValues,
-  launchDefaultValues,
   launchInputsLocked,
   launchPreview,
   launchRevisionImpact,
@@ -12,6 +17,7 @@ import {
   parseLaunchConfig,
   parseLaunchOverrides,
   type LaunchDetail,
+  type LaunchDraft,
   type LaunchConfig,
   type LaunchSourceSnapshot,
   type LaunchOverrides,
@@ -20,6 +26,7 @@ import {
 import { launchApi, teamApi, TeamApiError } from '../../api/team';
 import type { LaunchDictionaryItem } from '../../api/launches';
 import {
+  Alert,
   Button,
   Card,
   Checkbox,
@@ -30,6 +37,7 @@ import {
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useOptionalToasts } from '../../components/toast';
+import { previewCatalogName as previewCatalogNameFor } from './catalogNamePreview';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { buildTeamRoute, emptyTeamRouteQuery, parseTeamRoute } from '../routes';
@@ -41,22 +49,78 @@ import { LaunchChangeReview } from './LaunchChangeReview';
 import { resolvedLaunchDefaults, useOfferDefaults } from './useOfferDefaults';
 import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { LaunchDefaultsReview } from './LaunchDefaultsReview';
-import { LaunchDefaultsActions } from './LaunchDefaultsActions';
-import { LaunchConflictReview } from './LaunchConflictReview';
+import { LaunchDefaultsActions, LaunchDefaultsProposal } from './LaunchDefaultsActions';
 import { prepareOriginalVideo } from './originalVideo';
 import { restitchSettingsError } from './recovery';
 import { LaunchGenerationProgress } from './LaunchGenerationProgress';
 import { useLaunchProgressScroll } from './useLaunchProgressScroll';
-import { isLaunchCatalogReady, readLaunchPreparation, LaunchPreparationError } from './preparation';
+import {
+  createCatalogReadinessWarmer,
+  isLaunchCatalogReady,
+  readLaunchPreparation,
+  LaunchPreparationError
+} from './preparation';
 import { useLaunchDraft } from './useLaunchDraft';
+import { usePreviewCopies } from './usePreviewCopies';
+import {
+  useDurationPreference,
+  withRememberedDuration
+} from '../product-catalog/useDurationPreference';
+import { useRememberedCatalog } from '../product-catalog/useRememberedCatalog';
+import { withRememberedCatalog } from '../product-catalog/catalogPreferences';
 import { newLaunchDraft } from './launchDraftDefaults';
+import { withSeedCreatives, type LaunchSeedCreatives } from './launchSeed';
 import { mergeLaunchOverrides, useLaunchOverrides } from './useLaunchOverrides';
 import { useLaunchGeneration } from './useLaunchGeneration';
+import { useSpaceLaunchVariants } from './useSpaceLaunchVariants';
+import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import { catalogComparable, withCatalogGenerationDefaults } from './catalogGenerationDefaults';
 import { useLaunchCopy } from './useLaunchCopy';
+import { useRestitchExecutor } from './useRestitchExecutor';
+import { useAgentLock } from '../../agent-lock/AgentLockProvider';
+import { useGenerateShortcut } from './useGenerateShortcut';
+import { stoppedForSilence } from './computerWait';
 import { useLaunchAutosave } from './useLaunchAutosave';
+import { useExitAfterUpload } from './useExitAfterUpload';
 import { LaunchAssignmentControls } from './LaunchAssignmentControls';
+import { applyProfileValues, profileValues } from './profileValues';
+import { launchCreativesRefusal } from './launchCreativesRefusal';
 
+export { preloadLaunchEditor } from './DeferredLaunchEditor';
+// Opened from the board, but loaded with this chunk (see DeferredQuickCatalogs).
+export { QuickCatalogs } from './QuickCatalogs';
+
+/** Reads and rebases before a save gives up on a launch that keeps moving under it. */
+const LAUNCH_REBASE_ATTEMPTS = 3;
+function versionMoved(error: unknown) {
+  return error instanceof TeamApiError && error.code === 'LAUNCH_VERSION_CONFLICT';
+}
+function newerVersion(left: string | null, right: string | null) {
+  if (left === null || right === null) return left ?? right;
+  try {
+    return BigInt(left) >= BigInt(right) ? left : right;
+  } catch {
+    return left;
+  }
+}
+/** Two note lists hold the same notes; an absent list is an empty one. */
+function sameNotes(left: LaunchDraft['notes'], right: LaunchDraft['notes']): boolean {
+  return launchValuesEqual(left ?? [], right ?? []);
+}
+
+/** Fields the editor draws in a row of their own, where a one-line note can sit. */
+const LAUNCH_ROW_FIELDS = new Set([
+  'agentRowId',
+  'offerId',
+  'buyerId',
+  'originalUrl',
+  'budgets',
+  'campaignCount',
+  'adsCount',
+  'maxBudget',
+  'minBudget',
+  'age'
+]);
 /** The editor label of each field a parse or preview refusal can name. */
 const LAUNCH_FIELD_LABELS: Record<string, TranslationKey> = {
   agentRowId: 'launchesAccount',
@@ -64,6 +128,7 @@ const LAUNCH_FIELD_LABELS: Record<string, TranslationKey> = {
   buyerId: 'launchesBuyer',
   materialId: 'launchesCreative',
   creativeAlias: 'launchesCreative',
+  creatives: 'launchesCreative',
   campaignCount: 'launchesCampaignCount',
   adsCount: 'launchesAdsCount',
   minBudget: 'launchesMinBudget',
@@ -83,9 +148,13 @@ const LAUNCH_FIELD_LABELS: Record<string, TranslationKey> = {
   sub3: 'launchesSubSettings'
 };
 export function LaunchSession({
+  onNameTemplate,
+  campaignTemplate,
+  catalogTemplate,
+  templateReadError,
   teamId,
   detail,
-  initialMaterialId,
+  initialSeed,
   defaults,
   accounts,
   offers,
@@ -101,11 +170,17 @@ export function LaunchSession({
   onChange,
   onClose,
   closeRequestRef,
-  onDictionaries
+  onDictionaries,
+  refusedCode = null
 }: {
+  templateReadError?: unknown;
+  campaignTemplate?: NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['campaign'];
+  catalogTemplate?: NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['catalog'];
+  onNameTemplate?: () => void;
   teamId: string;
   detail: LaunchDetail | null;
-  initialMaterialId?: string | null;
+  /** A new launch opened with its creatives already chosen in Explorer. */
+  initialSeed?: LaunchSeedCreatives | null;
   defaults: Awaited<ReturnType<typeof launchApi.defaults>>;
   accounts: TeamAccountSummary[];
   offers: LaunchDictionaryItem[];
@@ -115,21 +190,95 @@ export function LaunchSession({
   deletable: boolean;
   tab: 'result' | 'settings';
   revisionId: string | null;
-  onTab: (tab: 'result' | 'settings') => void;
+  /** `replace` corrects the address in place, for a tab that had nothing to show. */
+  onTab: (tab: 'result' | 'settings', replace?: boolean) => void;
   onRevision: (id: string) => void;
   historical: boolean;
   onChange: (detail: LaunchDetail, tab?: 'result' | 'settings') => void;
   onClose: () => void;
   closeRequestRef: { current: () => void };
   onDictionaries: () => Promise<void>;
+  /**
+   * Why a batch did not start this launch, when it refused it (070, 9и). The card says
+   * «Error»; the open launch says what failed, above the settings that fix it.
+   */
+  refusedCode?: string | null;
 }) {
   const { t } = useI18n();
   const toasts = useOptionalToasts();
-  const draft = useLaunchDraft(detail, initialMaterialId);
+  /* Fields another person also changed while this editor held edits: the value on screen was
+     kept and saved over theirs, and the field says so in one line until it changes again.
+     The same person's other tab or earlier save is never mentioned (1.8.2, owner). */
+  const [keptOverOthers, setKeptOverOthers] = useState<Record<string, unknown>>({});
+  const draft = useLaunchDraft(detail, initialSeed, (clashes, latest, from, kept) => {
+    if (!from) return;
+    void Promise.resolve()
+      .then(() => launchApi.draftOtherWriters(teamId, latest.id, from))
+      .then(others => {
+        if (!others || !inputAuthority.current.mounted) return;
+        setKeptOverOthers(current => {
+          const next = { ...current };
+          for (const key of clashes) next[key] = (kept as Record<string, unknown>)[key];
+          return next;
+        });
+      })
+      .catch(() => undefined);
+  });
+  // A note belongs to the launch it was said about.
+  useEffect(() => setKeptOverOthers({}), [detail?.id]);
+  const keptFields = new Set(
+    Object.keys(keptOverOthers).filter(key =>
+      launchValuesEqual((draft.config as Record<string, unknown>)[key], keptOverOthers[key])
+    )
+  );
+  // Fields the editor draws without a row of their own are named in one line under the form.
+  const keptElsewhere = [...keptFields].filter(
+    key => !LAUNCH_ROW_FIELDS.has(key) && LAUNCH_FIELD_LABELS[key]
+  );
   const progressScroll = useLaunchProgressScroll();
+  const rememberedDuration = useDurationPreference(teamId);
+  const rememberedCatalog = useRememberedCatalog(teamId);
   const latestProgressDetail = useRef(detail);
   latestProgressDetail.current = detail;
   const generationClick = useRef(false);
+  const [previewCopies, setPreviewCopies] = usePreviewCopies(teamId, detail?.id);
+  const rememberPreviewCopy = (field: string, value: string) => {
+    const flowId = previewCopies?.flowId ?? detail?.generation?.requestKey;
+    if (!flowId) return;
+    setPreviewCopies(current =>
+      current && current.flowId !== flowId
+        ? current
+        : { flowId, values: { ...current?.values, [field]: value } }
+    );
+  };
+  const previewFlowId = previewCopies?.flowId ?? detail?.generation?.requestKey;
+  const previewGeneration =
+    detail?.generation?.requestKey === previewFlowId ? detail?.generation : null;
+  const previewCatalogName = previewGeneration
+    ? previewCatalogNameFor({
+        pending: detail?.pendingCatalogName,
+        template: catalogTemplate,
+        creativeCount: draft.config.creatives?.length ?? 1,
+        date: draft.config.launchDate,
+        offer: draft.sources?.offer,
+        buyer: draft.sources?.buyer
+      })
+    : null;
+  const reportPreviewCopy = (
+    field: 'catalog_name' | 'campaign_name',
+    outcome: 'success' | 'failure'
+  ) =>
+    launchAction(
+      {
+        flowId: previewFlowId ?? undefined,
+        launchId: detail?.id,
+        generationId: previewGeneration?.id
+      },
+      'copy_field',
+      outcome,
+      undefined,
+      field
+    );
   const failedRestitch = useRef<string | null>(null);
   const observeFailedRestitch = useCallback((id: string | null) => {
     failedRestitch.current = id;
@@ -137,10 +286,12 @@ export function LaunchSession({
   const preflightAbort = useRef<AbortController | null>(null);
   useEffect(() => () => preflightAbort.current?.abort(), []);
   const [preflighting, setPreflighting] = useState(false);
+  const [openingGenerationResult, setOpeningGenerationResult] = useState(false);
   const manual = useLaunchOverrides(detail);
   const { overrides, setOverrides } = manual;
   const [error, setError] = useState<string | null>(null);
   const [requestErrorCode, setRequestErrorCode] = useState<string | null>(null);
+  const feedSpace = useCatalogFeedSpace(teamId);
   // A non-retryable refusal: the server decided, nothing is running.
   const [requestErrorDefinitive, setRequestErrorDefinitive] = useState(false);
   const reportError = (failure: unknown) => {
@@ -157,13 +308,24 @@ export function LaunchSession({
         failure.code === 'AGENT_REQUIRED' &&
         draft.config.method === 'catalog' &&
         draft.config.catalog?.catalogVideoProtocolVersion === 1
-        ? t('launchesCatalogExecutorRequired')
+        ? // 057 T119: an R2 space's variations need Soty open here or background work.
+          t(feedSpace ? 'launchesSpaceVariationsAgentRequired' : 'launchesCatalogExecutorRequired')
         : failure instanceof TeamApiError && failure.code === 'SOURCE_CHANGED'
           ? t('launchesSourceChanged')
           : teamErrorMessageFor(failure, t)
     );
   };
-  const [catalogSetupMissing, setCatalogSetupMissing] = useState(false);
+  const [catalogImagesUnavailable, setCatalogImagesUnavailable] = useState(false);
+  // 077: a launch that re-stitches needs a computer to do it. Asked before the start, so
+  // the answer is a locked button with its reason, not a batch nobody prepares.
+  const agentLock = useAgentLock();
+  const restitchNobody =
+    useRestitchExecutor(
+      teamId,
+      draft.config.method === 'catalog' &&
+        Boolean(draft.config.catalog?.restitchEnabled) &&
+        !historical
+    ) === 'none';
   const [working, setWorking] = useState(false);
   const [autosaving, setAutosaving] = useState(false);
   const preparationStatusId = useId();
@@ -172,11 +334,16 @@ export function LaunchSession({
   const [pendingExit, setPendingExit] = useState<(() => void) | null>(null);
   const exitAction = useRef<(leave: () => void) => void>(() => {});
   const exitInFlight = useRef(false);
+  /** The last save on the way out failed: the next close leaves anyway. */
+  const exitFailed = useRef(false);
   const workingRef = useRef(false);
   const [uploading, setUploading] = useState(false);
+  const requestExitRef = useRef<(leave: () => void) => void>(() => {});
+  const waitForUpload = useExitAfterUpload(uploading, leave => requestExitRef.current(leave));
   const [dictionaryBusy, setDictionaryBusy] = useState(false);
   const dictionaryRequests = useRef(0);
   const [submitted, setSubmitted] = useState(false);
+  const [submitAttempt, setSubmitAttempt] = useState(0);
   const [history, setHistory] = useState<Awaited<ReturnType<typeof launchApi.history>>>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<string | null>(null);
@@ -187,12 +354,20 @@ export function LaunchSession({
   } | null>(null);
   const [suppress, setSuppress] = useState(false);
   const [defaultsFeedback, setDefaultsFeedback] = useState<string | null>(null);
+  /* A failed profile save is said beside its buttons: the launch-wide alert sits at the top of
+     the form, and is hidden while a generation carries its own error (1.8.2, owner). */
+  const [defaultsError, setDefaultsError] = useState<string | null>(null);
   useEffect(() => setDefaultsFeedback(null), [draft.config]);
+  // A new edit after a failed save on the way out is saved again before the dialog goes.
+  useEffect(() => {
+    exitFailed.current = false;
+  }, [draft.config, manual.overrides]);
   const defaultsObservation = useRef<ReturnType<typeof observeLaunchDefaults> | null>(null);
   useEffect(() => () => defaultsObservation.current?.finish('cancelled'), []);
   const [defaultsVersion, setDefaultsVersion] = useState(defaults?.version ?? null);
-  const [versionRejected, setVersionRejected] = useState(false);
-  const [conflictReview, setConflictReview] = useState<LaunchDetail | null>(null);
+  /* The general profile as last saved here, so the form can say it matches it. */
+  const [generalProfile, setGeneralProfile] = useState(defaults);
+  useEffect(() => setGeneralProfile(defaults), [defaults]);
   const [defaultsConflict, setDefaultsConflict] = useState<{ offerId?: string } | null>(null);
   const [defaultsReview, setDefaultsReview] = useState<{
     current: Awaited<ReturnType<typeof launchApi.defaults>>;
@@ -262,6 +437,11 @@ export function LaunchSession({
     teamId,
     next => {
       const g = next.generation;
+      const acceptedFlow = g?.requestKey;
+      if (acceptedFlow)
+        setPreviewCopies(current =>
+          current?.flowId === acceptedFlow ? current : { flowId: acceptedFlow, values: {} }
+        );
       if (g && !['succeeded', 'canceled'].includes(g.state)) {
         ownedKey.current ??= g.requestKey ?? null;
         if (g.requestKey === ownedKey.current) pendingGeneration.current = g.id;
@@ -276,30 +456,36 @@ export function LaunchSession({
           approvedOutputs.current = null;
           approvedConfig.current = null;
         }
-        onChange(next, 'settings');
+        onChange(next, 'result');
       }
     },
     receipt => {
       draft.acknowledge(receipt.config, receipt.sources, receipt.version);
       if (!detail) {
-        onChange({
-          id: receipt.id,
-          version: receipt.version,
-          draft: receipt.config,
-          expectedSourceSnapshot: receipt.sources,
-          assigneeId: null,
-          workStatus: 'todo',
-          activeRevision: null,
-          generation: null
-        });
+        onChange(
+          {
+            id: receipt.id,
+            version: receipt.version,
+            draft: receipt.config,
+            expectedSourceSnapshot: receipt.sources,
+            assigneeId: null,
+            workStatus: 'todo',
+            activeRevision: null,
+            generation: null
+          },
+          'result'
+        );
       } else if (detail.id === receipt.id) {
         if (manual.revision?.id === detail.activeRevision?.id) manual.advanceBase(receipt.version);
-        onChange({
-          ...detail,
-          version: receipt.version,
-          draft: receipt.config,
-          expectedSourceSnapshot: receipt.sources
-        });
+        onChange(
+          {
+            ...detail,
+            version: receipt.version,
+            draft: receipt.config,
+            expectedSourceSnapshot: receipt.sources
+          },
+          'result'
+        );
       }
     }
   );
@@ -312,14 +498,13 @@ export function LaunchSession({
       setRequestErrorDefinitive(false);
     }
   }, [detail]);
-  const inputLocked =
+  const sessionBusy =
     pendingExit !== null ||
     preflighting ||
     generation.busy ||
     copying.busy ||
     copying.hasUnresolvedRequest ||
     working ||
-    launchInputsLocked(detail?.generation?.state ?? null) ||
     generation.hasUnresolvedRequest ||
     saveIntent.current !== null ||
     overridesIntent.current !== null ||
@@ -327,19 +512,31 @@ export function LaunchSession({
     workingCopyIntent.current !== null ||
     restoreTarget !== null ||
     changeReview !== null;
+  const inputLocked =
+    sessionBusy ||
+    launchInputsLocked(detail?.generation?.state ?? null, detail?.generation?.errorCode);
   const locked = inputLocked || autosaving;
+  // Deleting waits for the same things as editing, except a cancelled launch that is only
+  // removing its leftovers: it can be deleted, its inputs stay closed.
+  const deleteLocked =
+    sessionBusy || autosaving || launchDeleteLocked(detail?.generation?.state ?? null);
   const offerDefaults = useOfferDefaults({
     teamId,
     config: draft.config,
     workspace: defaults,
     existing: detail !== null,
+    shape: values =>
+      withRememberedCatalog(
+        withRememberedDuration(values, rememberedDuration.read()),
+        rememberedCatalog.read()
+      ),
     disabled: !editable || inputLocked || historical || Boolean(defaultsConflict),
     buyers,
     onApply: next => draft.setConfig(next)
   });
   const generationLocked =
     preflighting ||
-    launchInputsLocked(detail?.generation?.state ?? null) ||
+    launchInputsLocked(detail?.generation?.state ?? null, detail?.generation?.errorCode) ||
     generation.busy ||
     generation.hasUnresolvedRequest;
   const inputAuthority = useRef({ locked, editable, mounted: true, generationLocked });
@@ -422,19 +619,35 @@ export function LaunchSession({
   useEffect(() => {
     if (initial.current) return;
     initial.current = true;
-    if (!detail && defaults) {
-      const next = {
-        ...applyLaunchDefaultValues(newLaunchDraft(), resolvedLaunchDefaults(defaults)),
-        ...(initialMaterialId ? { materialId: initialMaterialId } : {})
-      };
-      if (next.buyerId && !buyers.some(buyer => buyer.id === next.buyerId)) {
-        delete next.buyerId;
+    // A space with no saved defaults profile still starts from what the user chose last for the
+    // stitch duration (1.8.2): `defaults` is null there, and the form used to keep the built-in 30-40.
+    // The product count and «later» time likewise (1.8.2): what this person used last, over
+    // the space's defaults.
+    const remembered = rememberedDuration.read();
+    const rememberedValues = rememberedCatalog.read();
+    if (
+      !detail &&
+      (defaults || remembered || rememberedValues.count || rememberedValues.publication)
+    ) {
+      const blank = withRememberedCatalog(
+        withRememberedDuration(
+          defaults
+            ? applyProfileValues(newLaunchDraft(), resolvedLaunchDefaults(defaults))
+            : newLaunchDraft(),
+          remembered
+        ),
+        rememberedValues
+      );
+      if (blank.buyerId && !buyers.some(buyer => buyer.id === blank.buyerId)) {
+        delete blank.buyerId;
         setError(t('launchesDefaultBuyerMissing'));
       }
-      draft.acknowledge(next);
-      draft.setConfig(next);
+      // The workspace defaults are the blank form; a creative chosen before the editor
+      // opened is the first edit, so autosave keeps it even if nothing else is touched.
+      draft.acknowledge(blank);
+      draft.setConfig(withSeedCreatives(blank, initialSeed?.materials, initialSeed?.kind));
     }
-  }, [detail, defaults, draft, buyers, t, initialMaterialId]);
+  }, [detail, defaults, draft, buyers, t, initialSeed]);
   useEffect(() => {
     if (!overridesDirty) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -457,12 +670,23 @@ export function LaunchSession({
         (route.query.revisionId ?? null) === revisionId
       )
         return;
+      // Another space, another tab or any page outside the space leaves this launch the
+      // same way: what is unsaved is saved first, then the navigation goes on. Only
+      // another revision of this same launch still asks.
       const leavingSection =
-        route?.kind === 'space' &&
-        route.spaceId === teamId &&
-        (route.section !== 'launches' || route.query.launchId !== (detail?.id ?? 'new'));
+        route?.kind !== 'space' ||
+        route.spaceId !== teamId ||
+        route.section !== 'launches' ||
+        route.query.launchId !== (detail?.id ?? 'new');
       if (leavingSection && (copying.busy || copying.hasUnresolvedRequest)) {
         event.preventDefault();
+        return;
+      }
+      if (leavingSection && uploading) {
+        // The creative being uploaded belongs in the draft: leave once it is there.
+        event.preventDefault();
+        const { path, replace, animate } = event.detail;
+        waitForUpload(() => navigateTo(path, replace, animate));
         return;
       }
       if (
@@ -489,6 +713,8 @@ export function LaunchSession({
     revisionId,
     t,
     autosaving,
+    uploading,
+    waitForUpload,
     copying.busy,
     copying.hasUnresolvedRequest
   ]);
@@ -506,7 +732,9 @@ export function LaunchSession({
         draft.config.buyerId,
         draft.config.materialId,
         draft.config.method,
-        draft.config.catalog?.restitchEnabled
+        draft.config.catalog?.restitchEnabled,
+        draft.config.creativeKind,
+        (draft.config.creatives ?? []).map(creative => creative.materialId).join(',')
       ].join('|');
       setSourcesPending(true);
       try {
@@ -543,11 +771,26 @@ export function LaunchSession({
     [teamId, draft.config, draft.resolveSources, t]
   );
   const sourceRefreshAfterRefusal = useRef(false);
+  // A SOURCE_CHANGED refusal means something the snapshot froze moved in the background
+  // (catalog pools, restitch or video settings): nothing the member did or has to read
+  // about. The sources are refreshed and the same Generate goes again once, unasked; only
+  // a second refusal in a row is shown (next QA 2026-11-17: "press Generate again").
+  const silentRegenerations = useRef(0);
+  const regenerateAfterRefresh = useRef(false);
+  const [regenerateTick, setRegenerateTick] = useState(0);
   useEffect(() => {
     if (!sourceRefreshAfterRefusal.current || inputLocked || !editable) return;
     sourceRefreshAfterRefusal.current = false;
-    void refreshSources(true).then(() => {
-      if (inputAuthority.current.mounted) setError(t('launchesSourcesRefreshed'));
+    void refreshSources(true).then(sources => {
+      if (!inputAuthority.current.mounted) return;
+      if (regenerateAfterRefresh.current) {
+        regenerateAfterRefresh.current = false;
+        if (sources) {
+          setRegenerateTick(tick => tick + 1);
+          return;
+        }
+      }
+      setError(t('launchesSourcesRefreshed'));
     });
   }, [inputLocked, editable, refreshSources, t]);
   const sourceIds = [
@@ -556,9 +799,24 @@ export function LaunchSession({
     draft.config.buyerId,
     draft.config.materialId,
     draft.config.method,
-    draft.config.catalog?.restitchEnabled
+    draft.config.catalog?.restitchEnabled,
+    // 062: every creative is a source; adding or removing one re-reads them.
+    draft.config.creativeKind,
+    (draft.config.creatives ?? []).map(creative => creative.materialId).join(',')
   ].join('|');
   const lastIds = useRef<string | null>(draft.sources ? sourceIds : null);
+  const catalogReadiness = useMemo(
+    () => createCatalogReadinessWarmer(() => isLaunchCatalogReady(teamApi, teamId)),
+    [teamId]
+  );
+  const warmsCatalog =
+    editable && !historical && tab === 'settings' && draft.config.method === 'catalog';
+  const warmCatalog = () => {
+    if (warmsCatalog && !inputLocked) catalogReadiness.warm();
+  };
+  // Asked while the form is filled in, and again when its sources change.
+  useEffect(warmCatalog, [catalogReadiness, warmsCatalog, inputLocked, sourceIds]);
+  const generateSlot = useGenerateShortcut<HTMLSpanElement>();
   useEffect(() => {
     if (!editable || locked) return;
     const idsChanged = sourceIds !== lastIds.current;
@@ -620,8 +878,6 @@ export function LaunchSession({
           e.code === 'LAUNCH_VERSION_CONFLICT'
         )
           setDefaultsConflict({ offerId: defaultsIntent.current[4] });
-        if (!defaultsRunning.current && e.code === 'LAUNCH_VERSION_CONFLICT')
-          setVersionRejected(true);
         saveIntent.current = null;
         defaultsIntent.current = null;
         overridesIntent.current = null;
@@ -639,6 +895,15 @@ export function LaunchSession({
     const next = await launchApi.detail(teamId, id);
     if (inputAuthority.current.mounted) onChange(next);
   };
+  // 057 T119: an R2 Launch's variations are handed to this computer's Soty while it is open.
+  const sotyAway = useSpaceLaunchVariants({
+    teamId,
+    generation: detail?.generation,
+    onMade: () => {
+      if (detail) void reload(detail.id).catch(() => undefined);
+    },
+    onStopped: code => reportError(new Error(code))
+  });
   const refreshProgress = async (signal: AbortSignal) => {
     const requested = latestProgressDetail.current;
     if (!requested) return;
@@ -750,26 +1015,40 @@ export function LaunchSession({
     await reload(result.id);
   };
   useLaunchAutosave({
-    enabled:
-      editable &&
-      !historical &&
-      !inputLocked &&
-      !manual.dirty &&
-      !versionRejected &&
-      !sourcesPending,
+    enabled: editable && !historical && !inputLocked && !manual.dirty && !sourcesPending,
     dirty: draft.dirty,
     teamId,
     id: detail?.id ?? null,
     version: draft.baseVersion,
     config: draft.config,
     sources: draft.sources,
-    save: request => {
-      const correlation = { flowId: request.requestKey, launchId: request.id ?? undefined };
-      return launchMutation(correlation, 'save_draft', async () => {
-        const result = await launchApi.save(request);
-        correlation.launchId = result.id;
-        return result;
-      });
+    // A launch that moved on since the last save (an RK assignment, another tab, this
+    // person's own earlier save) is read and the edits are rebased onto it and saved again:
+    // a version conflict is never handed to the person (1.8.2, owner, a copied launch).
+    save: async request => {
+      let current = request;
+      for (let attempt = 0; ; attempt++) {
+        const correlation = { flowId: current.requestKey, launchId: current.id ?? undefined };
+        const sent = current;
+        try {
+          const result = await launchMutation(correlation, 'save_draft', async () => {
+            const saved = await launchApi.save(sent);
+            correlation.launchId = saved.id;
+            return saved;
+          });
+          return { ...result, config: sent.config, sources: sent.sources };
+        } catch (error) {
+          const latest = await latestAfterMove(error, attempt, sent.id);
+          const rebased = draft.rebase(latest);
+          current = {
+            ...sent,
+            version: latest.version,
+            requestKey: crypto.randomUUID(),
+            config: rebased.config,
+            sources: rebased.sources
+          };
+        }
+      }
     },
     onSaving: setAutosaving,
     onSaved: (request, result) => {
@@ -777,7 +1056,10 @@ export function LaunchSession({
       if (previousError) setError(current => (current === previousError ? null : current));
       autosaveError.current = null;
       ownSavedId.current = result.id;
-      draft.acknowledge(request.config, request.sources, result.version);
+      // A save rebased onto a newer launch sent the merged settings, not the first request's.
+      const config = result.config ?? request.config;
+      const sources = result.config ? (result.sources ?? null) : request.sources;
+      draft.acknowledge(config, sources, result.version);
       manual.advanceBase(result.version);
       onChange({
         ...(detail ?? {
@@ -788,16 +1070,14 @@ export function LaunchSession({
         }),
         id: result.id,
         version: result.version,
-        draft: request.config,
-        expectedSourceSnapshot: request.sources
+        draft: config,
+        expectedSourceSnapshot: sources
       });
     },
     onError: error => {
       const message = teamErrorMessageFor(error, t);
       autosaveError.current = message;
       setError(message);
-      if (error instanceof TeamApiError && error.code === 'LAUNCH_VERSION_CONFLICT')
-        setVersionRejected(true);
     },
     canRecoverOnEdit: error =>
       error instanceof TeamApiError &&
@@ -822,6 +1102,8 @@ export function LaunchSession({
    * same keys once submitted, and the message says which ones to look at.
    */
   const invalidFieldsMessage = (errors: Record<string, string>) => {
+    const creatives = launchCreativesRefusal(errors.creatives, draft.config);
+    if (creatives) return t(creatives.key, creatives.values);
     const labels = [
       ...new Set(
         Object.keys(errors)
@@ -834,8 +1116,48 @@ export function LaunchSession({
       ? t('launchesInvalidFields', { fields: labels.join(', ') })
       : t('launchesInvalid');
   };
-  const generate = async () => {
+  /** The refusal of the fields as the draft stands now, or null when they pass. */
+  const previewOf = (
+    value: Extract<ReturnType<typeof parseLaunchConfig>, { ok: true }>['value'],
+    sources: NonNullable<typeof draft.sources>
+  ) => {
+    const waitForCatalog =
+      value.method === 'catalog' &&
+      campaignTemplate?.some(block => block.kind === 'field' && block.field === 'catalogName');
+    return launchPreview(
+      value,
+      sources,
+      undefined,
+      campaignTemplate && !waitForCatalog
+        ? { blocks: campaignTemplate, maxLength: 2000 }
+        : undefined
+    );
+  };
+  const fieldsRefusalFor = (config: LaunchDraft, sources: typeof draft.sources) => {
+    const parsed = parseLaunchConfig(config);
+    if (!parsed.ok) return invalidFieldsMessage(parsed.errors);
+    if (!sources) return null;
+    const preview = previewOf(parsed.value, sources);
+    return preview.ok ? null : invalidFieldsMessage(preview.errors);
+  };
+  /* «Перевірте поля: РК, Баєр, URL» is said once at the press, then follows the draft: it
+     names what is still wrong and goes away when the fields pass, as the captions under them
+     do (1.8.2 click test — it stayed after every field was filled). */
+  const fieldsRefusal = useRef<string | null>(null);
+  const showFieldsRefusal = (message: string) => {
+    fieldsRefusal.current = message;
+    setError(message);
+  };
+  useEffect(() => {
+    const shown = fieldsRefusal.current;
+    if (!shown) return;
+    const next = fieldsRefusalFor(draft.config, draft.sources);
+    fieldsRefusal.current = next;
+    setError(current => (current === shown ? next : current));
+  }, [draft.config, draft.sources]);
+  const generate = async (silent = false) => {
     if (generationClick.current || generation.busy || offerDefaults.loading) return;
+    if (!silent) silentRegenerations.current = 1;
     generationClick.current = true;
     const preflight = new AbortController();
     preflightAbort.current = preflight;
@@ -845,7 +1167,7 @@ export function LaunchSession({
     setRequestErrorDefinitive(false);
     setPreflighting(true);
     try {
-      await generateRequested(preflight.signal);
+      await generateRequested(preflight.signal, silent);
     } catch (failure) {
       if (inputAuthority.current.mounted) {
         generation.blocked(failure instanceof TeamApiError ? failure.code : 'UNKNOWN');
@@ -857,7 +1179,7 @@ export function LaunchSession({
       if (inputAuthority.current.mounted) setPreflighting(false);
     }
   };
-  const generateRequested = async (signal: AbortSignal) => {
+  const generateRequested = async (signal: AbortSignal, silent = false) => {
     if (generation.hasUnresolvedRequest) {
       setPreflighting(false);
       try {
@@ -868,6 +1190,7 @@ export function LaunchSession({
       return;
     }
     setSubmitted(true);
+    setSubmitAttempt(attempt => attempt + 1);
     const key = generation.intent(draft.config.method ?? 'other', detail?.id);
     if (uploading || sourcesPending || dictionaryRequests.current > 0) {
       generation.blocked('WRONG_STATE');
@@ -886,14 +1209,6 @@ export function LaunchSession({
       // The editor scrolls to the field error under the deferred-link block.
       generation.blocked('INVALID_INPUT');
       setError(t('catalogPublicationTimePassed'));
-      // Generate first reveals the progress card; land on the field once that settles.
-      window.setTimeout(
-        () =>
-          document
-            .querySelector('.launch-publication-error')
-            ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }),
-        350
-      );
       return;
     }
     if (sourceChanged) {
@@ -904,7 +1219,7 @@ export function LaunchSession({
     const parsed = parseLaunchConfig(draft.config);
     if (!parsed.ok) {
       generation.blocked('INVALID_INPUT');
-      setError(invalidFieldsMessage(parsed.errors));
+      showFieldsRefusal(invalidFieldsMessage(parsed.errors));
       return;
     }
     // Sources are looked up, not typed: when they are missing, look them up now
@@ -916,22 +1231,22 @@ export function LaunchSession({
       setError(t('launchesSourcesUnavailable'));
       return;
     }
-    const preview = launchPreview(parsed.value, sources);
+    const preview = previewOf(parsed.value, sources);
     if (!preview.ok) {
       generation.blocked('INVALID_INPUT');
-      setError(invalidFieldsMessage(preview.errors));
+      showFieldsRefusal(invalidFieldsMessage(preview.errors));
       return;
     }
     if (parsed.value.method === 'catalog') {
       try {
-        const ready = await readLaunchPreparation(isLaunchCatalogReady(teamApi, teamId), signal);
+        const ready = await readLaunchPreparation(catalogReadiness.read(), signal);
         if (!ready) {
           generation.blocked('WRONG_STATE');
-          setCatalogSetupMissing(true);
-          setError(t('launchesCatalogSetupMissing'));
+          setCatalogImagesUnavailable(true);
+          setError(t('launchesCatalogImagesUnavailable'));
           return;
         }
-        setCatalogSetupMissing(false);
+        setCatalogImagesUnavailable(false);
       } catch (e) {
         if (!inputAuthority.current.mounted) return;
         if (e instanceof LaunchPreparationError) {
@@ -965,7 +1280,8 @@ export function LaunchSession({
             )
           : null
     };
-    if (active) setChangeReview(request);
+    // The member already reviewed the change on the click that was refused.
+    if (active && !silent) setChangeReview(request);
     else await executeGeneration(request);
   };
   const executeGeneration = async (submitted: GenerationRequest) => {
@@ -980,7 +1296,10 @@ export function LaunchSession({
     setChangeReview(null);
     inputAuthority.current.locked = true;
     inputAuthority.current.generationLocked = true;
+    setPreviewCopies({ flowId: request.key, values: {} });
     draft.setConfig(request.config);
+    setOpeningGenerationResult(true);
+    onTab('result');
     ownedKey.current = request.key;
     approvedOutputs.current = overrides;
     approvedConfig.current = { config: request.config, sources: request.sources };
@@ -988,13 +1307,26 @@ export function LaunchSession({
       await generation.generate(request.detail, request.config, request.sources, request.version);
     } catch (e) {
       if (!inputAuthority.current.mounted) return;
-      reportError(e);
       // Restitch settings or a file changed after the sources were resolved: refresh them
-      // once the editor unlocks, so the next Generate sends a current snapshot.
-      if (e instanceof TeamApiError && e.code === 'SOURCE_CHANGED')
+      // once the editor unlocks, and send the Generate again with the current snapshot.
+      if (e instanceof TeamApiError && e.code === 'SOURCE_CHANGED') {
         sourceRefreshAfterRefusal.current = true;
+        if (silentRegenerations.current > 0) {
+          silentRegenerations.current--;
+          regenerateAfterRefresh.current = true;
+          return;
+        }
+      }
+      reportError(e);
+    } finally {
+      if (inputAuthority.current.mounted) setOpeningGenerationResult(false);
     }
   };
+  const regenerate = useRef(generate);
+  regenerate.current = generate;
+  useEffect(() => {
+    if (regenerateTick > 0) void regenerate.current(true);
+  }, [regenerateTick]);
   const resumeGeneration = async () => {
     if (!detail || generationClick.current || generation.busy || workingRef.current) return;
     generationClick.current = true;
@@ -1049,6 +1381,64 @@ export function LaunchSession({
       }
     });
   };
+  /** The launch as it is now, when a save was refused because it moved on; any other failure goes on. */
+  const latestAfterMove = async (error: unknown, attempt: number, id: string | null) => {
+    if (!id || !versionMoved(error) || attempt >= LAUNCH_REBASE_ATTEMPTS) throw error;
+    const latest = await launchApi.detail(teamId, id);
+    if (!inputAuthority.current.mounted) throw error;
+    return latest;
+  };
+  /**
+   * Saves the working copy in `workingCopyIntent`. A launch that moved on since this editor
+   * last saved (an RK assignment, another tab, this person's own earlier save) is read, the
+   * local edits are rebased onto it field by field, and the save goes again: a version
+   * conflict is never handed to the person (1.8.2, owner, a copied launch).
+   */
+  const saveWorkingCopyRebased = async () => {
+    for (let attempt = 0; ; attempt++) {
+      const intended = workingCopyIntent.current;
+      if (!intended) throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
+      try {
+        const saved = await launchMutation(
+          { flowId: intended.requestKey, launchId: intended.id },
+          'save_draft',
+          () => launchApi.saveWorkingCopy(intended)
+        );
+        return { intended, saved };
+      } catch (error) {
+        const latest = await latestAfterMove(error, attempt, intended.id);
+        let rebasedOverrides = intended.overrides;
+        if (intended.overrides) {
+          const latestBaseline = latest.activeRevision
+            ? (latest.activeRevision.baselineRevisionId ?? latest.activeRevision.id)
+            : null;
+          // Output edits belong to the result they were made on; a newer result is not theirs.
+          if (latestBaseline !== intended.baselineId) throw error;
+          rebasedOverrides = mergeLaunchOverrides(
+            manual.revision?.overrides ?? {},
+            intended.overrides,
+            latest.activeRevision?.overrides ?? {}
+          );
+          manual.replace(latest);
+          manual.setOverrides(rebasedOverrides);
+        }
+        const rebased = intended.config ? draft.rebase(latest) : null;
+        workingCopyIntent.current = {
+          ...intended,
+          version: latest.version,
+          requestKey: crypto.randomUUID(),
+          config: rebased ? rebased.config : null,
+          sources: rebased ? rebased.sources : null,
+          overrides: rebasedOverrides
+        };
+      }
+    }
+  };
+  /** The newer of the settings' and the outputs' base: a stale one is rebased on save. */
+  const workingCopyVersion = () => {
+    if (draft.dirty && manual.dirty) return newerVersion(draft.baseVersion, manual.baseVersion);
+    return draft.dirty ? draft.baseVersion : manual.baseVersion;
+  };
   const saveAndLeave = (leave: () => void) => {
     if (workingRef.current || autosaving) return;
     if (!draft.dirty && !manual.dirty) {
@@ -1057,41 +1447,13 @@ export function LaunchSession({
     }
     exitInFlight.current = true;
     void run(async () => {
-      if (!inputAuthority.current.editable) throw new TeamApiError('PERMISSION_DENIED', false);
-      if (!detail) {
-        await save();
-      } else {
-        if (draft.dirty && manual.dirty && draft.baseVersion !== manual.baseVersion)
-          throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
-        const parsed = parseLaunchOverrides(overrides, active?.config.campaignCount ?? 0);
-        if (manual.dirty && (!active || !parsed.ok)) throw new TeamApiError('INVALID_INPUT', false);
-        const version = draft.dirty ? draft.baseVersion : manual.baseVersion;
-        if (!version) throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
-        workingCopyIntent.current ??= {
-          teamId,
-          id: detail.id,
-          version,
-          requestKey: crypto.randomUUID(),
-          config: draft.dirty ? draft.config : null,
-          sources: draft.dirty ? draft.sources : null,
-          baselineId: manual.dirty && active ? (active.baselineRevisionId ?? active.id) : null,
-          overrides: manual.dirty && parsed.ok ? parsed.value : null
-        };
-        const intended = workingCopyIntent.current;
-        if (!intended) throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
-        const saved = await launchMutation(
-          { flowId: intended.requestKey, launchId: intended.id },
-          'save_draft',
-          () => launchApi.saveWorkingCopy(intended)
-        );
-        workingCopyIntent.current = null;
-        draft.acknowledge(
-          intended.config ?? draft.config,
-          intended.sources ?? draft.sources,
-          saved.version
-        );
-        manual.acknowledge(intended.overrides ?? overrides);
-        manual.advanceBase(saved.version);
+      try {
+        await saveForExit();
+      } catch (error) {
+        // Closing is never held hostage by a save: the error is shown, and the next close
+        // goes (1.8.2, owner: «an error will not let me close»).
+        exitFailed.current = true;
+        throw error;
       }
       exitInFlight.current = false;
       leave();
@@ -1099,8 +1461,51 @@ export function LaunchSession({
       exitInFlight.current = false;
     });
   };
+  const saveForExit = async () => {
+    if (!inputAuthority.current.editable) throw new TeamApiError('PERMISSION_DENIED', false);
+    if (!detail) {
+      await save();
+    } else {
+      const parsed = parseLaunchOverrides(overrides, active?.config.campaignCount ?? 0);
+      if (manual.dirty && (!active || !parsed.ok)) throw new TeamApiError('INVALID_INPUT', false);
+      const version = workingCopyVersion();
+      if (!version) throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
+      workingCopyIntent.current ??= {
+        teamId,
+        id: detail.id,
+        version,
+        requestKey: crypto.randomUUID(),
+        config: draft.dirty ? draft.config : null,
+        sources: draft.dirty ? draft.sources : null,
+        baselineId: manual.dirty && active ? (active.baselineRevisionId ?? active.id) : null,
+        overrides: manual.dirty && parsed.ok ? parsed.value : null
+      };
+      const { intended, saved } = await saveWorkingCopyRebased();
+      workingCopyIntent.current = null;
+      draft.acknowledge(
+        intended.config ?? draft.config,
+        intended.sources ?? draft.sources,
+        saved.version
+      );
+      manual.acknowledge(intended.overrides ?? overrides);
+      manual.advanceBase(saved.version);
+    }
+  };
   exitAction.current = saveAndLeave;
-  const close = () => {
+  /**
+   * Every way out — the close button, a click beside the dialog, Escape — keeps the
+   * launch: unsaved edits are saved before the dialog goes. A creative still uploading
+   * is waited for, since closing would drop it; the status line says it is uploading.
+   */
+  const requestExit = (leave: () => void) => {
+    if (uploading) {
+      waitForUpload(leave);
+      return;
+    }
+    if (exitFailed.current && !exitInFlight.current && !workingRef.current) {
+      leave();
+      return;
+    }
     if (
       !draft.isDirty() &&
       !manual.isDirty() &&
@@ -1110,9 +1515,11 @@ export function LaunchSession({
       !copying.hasUnresolvedRequest &&
       !exitInFlight.current
     )
-      onClose();
-    else if (!exitInFlight.current) setPendingExit(() => onClose);
+      leave();
+    else if (!exitInFlight.current) setPendingExit(() => leave);
   };
+  requestExitRef.current = requestExit;
+  const close = () => requestExit(onClose);
   closeRequestRef.current = close;
   useEffect(() => {
     if (
@@ -1144,9 +1551,7 @@ export function LaunchSession({
         let saved: Awaited<ReturnType<typeof launchApi.saveWorkingCopy>> | null = null;
         if (saveEdits) {
           if (!workingCopyIntent.current) {
-            if (draft.dirty && manual.dirty && draft.baseVersion !== manual.baseVersion)
-              throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
-            const version = draft.dirty ? draft.baseVersion : manual.baseVersion;
+            const version = workingCopyVersion();
             if (!version) throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
             const parsed = parseLaunchOverrides(overrides, active?.config.campaignCount ?? 0);
             if (manual.dirty && (!active || !parsed.ok))
@@ -1162,12 +1567,7 @@ export function LaunchSession({
               overrides: manual.dirty && parsed.ok ? parsed.value : null
             };
           }
-          const intended = workingCopyIntent.current;
-          saved = await launchMutation(
-            { flowId: intended.requestKey, launchId: intended.id },
-            'save_draft',
-            () => launchApi.saveWorkingCopy(intended)
-          );
+          saved = (await saveWorkingCopyRebased()).saved;
         }
         const latest = await launchApi.detail(teamId, detail.id);
         if (!inputAuthority.current.mounted || !inputAuthority.current.editable)
@@ -1189,8 +1589,8 @@ export function LaunchSession({
           throw new TeamApiError('PERMISSION_DENIED', false);
         if (
           inputAuthority.current.generationLocked ||
-          launchInputsLocked(old.generation?.state ?? null) ||
-          launchInputsLocked(latest.generation?.state ?? null)
+          launchInputsLocked(old.generation?.state ?? null, old.generation?.errorCode) ||
+          launchInputsLocked(latest.generation?.state ?? null, latest.generation?.errorCode)
         )
           throw new TeamApiError('LAUNCH_BUSY', true);
         if (!old.activeRevision) throw new TeamApiError('NOT_FOUND', false);
@@ -1229,7 +1629,7 @@ export function LaunchSession({
         query: {
           ...emptyTeamRouteQuery(),
           launchId: detail?.id ?? 'new',
-          launchTab: tab,
+          launchTab: shownTab,
           settings: true,
           settingsTab: 'restitch'
         }
@@ -1252,6 +1652,43 @@ export function LaunchSession({
         detail.generation.state
       )
     );
+  // «Preparing your result» only while a result can still come (070, 9и).
+  const resultPending =
+    !historical &&
+    launchResultPending({
+      busy: generation.busy,
+      unresolved: generation.hasUnresolvedRequest,
+      stage: generation.pendingStage,
+      state: detail?.generation?.state
+    });
+  // Canceled before anything was made: the tab says so and points to the settings.
+  const resultStopped =
+    !historical &&
+    !displayedRevision &&
+    !resultPending &&
+    launchResultStopped(detail?.generation?.state, showProgress);
+  /* The Result tab is offered only when it has something to show. `?launchTab=result` on a
+     launch with nothing there (a batch launch refused before it started) lit the tab over the
+     settings; now the settings tab is the one shown and the address follows it. */
+  const resultAvailable = Boolean(
+    displayedRevision ||
+    showProgress ||
+    resultPending ||
+    resultStopped ||
+    openingGenerationResult ||
+    // Committed, its revision still on the way: the link is a moment off, not missing.
+    (!historical && detail?.generation?.state === 'succeeded')
+  );
+  // Once this launch had a result to show, the tab stays where the person is: a blink between
+  // the progress and the committed revision must not throw them back to the settings.
+  const resultSeenFor = useRef<string | null>(null);
+  if (resultAvailable) resultSeenFor.current = detail?.id ?? 'new';
+  const resultSeen = resultSeenFor.current === (detail?.id ?? 'new');
+  const shownTab = tab === 'result' && !resultAvailable && !resultSeen ? 'settings' : tab;
+  const tabCorrected = shownTab !== tab;
+  useEffect(() => {
+    if (tabCorrected) onTab('settings', true);
+  }, [tabCorrected, onTab]);
   const preparationStatus = historical
     ? null
     : uploading
@@ -1266,7 +1703,7 @@ export function LaunchSession({
   // One persistent status owns all ordinary edit/save feedback. Debounce and network
   // saves share a label, so typing does not cycle through several fleeting messages.
   const unsavedChanges = draft.dirty || overridesDirty;
-  const saveNeedsAttention = unsavedChanges && Boolean(error || sourceChanged || versionRejected);
+  const saveNeedsAttention = unsavedChanges && Boolean(error || sourceChanged);
   const savingChanges =
     !historical &&
     editable &&
@@ -1289,8 +1726,26 @@ export function LaunchSession({
               : unsavedChanges
                 ? t('launchesDraftPending')
                 : detail
-                  ? t(tab === 'result' ? 'launchesChangesSaved' : 'launchesDraftSaved')
+                  ? t(shownTab === 'result' ? 'launchesChangesSaved' : 'launchesDraftSaved')
                   : t('launchesAutosave')));
+  /* Which saved profile the form matches right now: the buttons say so for as
+     long as it is true, not only in a message that the next edit clears. */
+  const currentDefaultValues = profileValues(draft.config);
+  const savedScopes = {
+    offer: Boolean(
+      draft.config.offerId &&
+      !offerDefaults.loading &&
+      offerDefaults.profile &&
+      launchValuesEqual(
+        currentDefaultValues,
+        profileValues(resolvedLaunchDefaults(offerDefaults.profile))
+      )
+    ),
+    workspace: Boolean(
+      generalProfile &&
+      launchValuesEqual(currentDefaultValues, profileValues(resolvedLaunchDefaults(generalProfile)))
+    )
+  };
   const saveDefaultsDisabled = (scope: 'offer' | 'workspace') =>
     historical ||
     working ||
@@ -1312,12 +1767,13 @@ export function LaunchSession({
       if (
         !pending ||
         pending[4] !== offerId ||
-        !launchValuesEqual(launchDefaultValues(pending[3]), launchDefaultValues(config))
+        !launchValuesEqual(profileValues(pending[3]), profileValues(config))
       )
         defaultsIntent.current = [teamId, version, crypto.randomUUID(), config, offerId];
       const intended = defaultsIntent.current!;
       defaultsRunning.current = intended[4] ? 'offer' : 'workspace';
       setDefaultsFeedback(null);
+      setDefaultsError(null);
       const observation = observeLaunchDefaults(
         'save',
         intended[4] ? 'offer' : 'workspace',
@@ -1327,6 +1783,11 @@ export function LaunchSession({
         const result = await launchMutation({ flowId: intended[2] }, 'save_defaults', () =>
           launchApi.setDefaults(...intended)
         );
+        // The note is the field people check first in a new launch: read the profile back and
+        // say so when it did not keep what was sent, instead of a success that is not one.
+        const stored = await launchApi.defaults(intended[0], intended[4]);
+        if (!stored || !sameNotes(stored.config.notes, intended[3].notes))
+          throw new TeamApiError('INVALID_RESPONSE', true);
         defaultsIntent.current = null;
         if (!inputAuthority.current.mounted) {
           observation.finish('cancelled');
@@ -1340,7 +1801,14 @@ export function LaunchSession({
           },
           intended[4] ? 'offer' : 'workspace'
         );
-        if (!intended[4]) setDefaultsVersion(result.version);
+        if (!intended[4]) {
+          setDefaultsVersion(result.version);
+          setGeneralProfile({
+            version: result.version,
+            config: intended[3],
+            subConfig: intended[3].subConfig!
+          });
+        }
         toasts?.push({
           tone: 'success',
           text: t(intended[4] ? 'launchesDefaultsOfferSaved' : 'launchesDefaultsGeneralSaved')
@@ -1351,6 +1819,13 @@ export function LaunchSession({
         defaultsObservation.current = observation;
       } catch (error) {
         observation.finish('failure', error);
+        if (inputAuthority.current.mounted) {
+          const text = t(
+            intended[4] ? 'launchesDefaultsOfferSaveFailed' : 'launchesDefaultsGeneralSaveFailed'
+          );
+          setDefaultsError(text);
+          toasts?.push({ tone: 'error', text });
+        }
         throw error;
       }
     });
@@ -1363,7 +1838,7 @@ export function LaunchSession({
   const generationRetryActions = (
     <>
       {!cancellationPending && generation.hasUnresolvedRequest && (
-        <Button disabled={generation.busy} onClick={() => void generate()}>
+        <Button color="neutral" disabled={generation.busy} onClick={() => void generate()}>
           {t(generation.pendingStage === 'cancel' ? 'launchesProgressRetryCancel' : 'retry')}
         </Button>
       )}
@@ -1373,6 +1848,7 @@ export function LaunchSession({
         detail?.generation?.requestKey &&
         !['succeeded', 'canceled'].includes(detail.generation.state) && (
           <Button
+            color="neutral"
             disabled={
               working || generation.busy || draft.dirty || (overridesDirty && !unchangedApproval)
             }
@@ -1386,14 +1862,13 @@ export function LaunchSession({
   return (
     <div
       ref={progressScroll.anchor}
-      className="launch-detail mx-auto box-border flex w-full min-w-0 max-w-none flex-col gap-3 p-3 sm:p-4"
+      className="launch-detail mx-auto box-border flex w-full min-w-0 max-w-5xl flex-col gap-3"
     >
       <header className="launch-detail-header">
-        <div className="launch-detail-toolbar flex flex-wrap items-center gap-2 rounded-control bg-surface p-2">
+        <div className="launch-detail-toolbar flex flex-wrap items-center gap-2">
           <Button
             variant="ghost"
             className="launch-detail-close"
-            disabled={locked}
             onClick={close}
             aria-label={t('teamClose')}
           >
@@ -1401,12 +1876,16 @@ export function LaunchSession({
           </Button>
           <Tabs
             label={t('launchesTitle')}
-            value={tab}
+            value={shownTab}
             onChange={next => {
               if (next === 'result' || next === 'settings') onTab(next);
             }}
             items={[
-              { id: 'result', label: t('launchesResult'), disabled: !displayedRevision },
+              {
+                id: 'result',
+                label: t('launchesResult'),
+                disabled: !resultAvailable && !resultSeen
+              },
               { id: 'settings', label: t('launchesSettings') }
             ]}
           />
@@ -1442,7 +1921,9 @@ export function LaunchSession({
               variant="ghost"
               color="error"
               className="launch-detail-delete"
-              disabled={working || generation.busy || (locked && archiveIntent.current === null)}
+              disabled={
+                working || generation.busy || (deleteLocked && archiveIntent.current === null)
+              }
               onClick={() =>
                 void run(async () => {
                   if (archiveIntent.current) {
@@ -1463,24 +1944,26 @@ export function LaunchSession({
               <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
             </IconButton>
           )}
-        </div>
-        <div
-          className="launch-draft-save-status"
-          id={preparationStatusId}
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-        >
-          <span className="launch-draft-save-indicator" aria-hidden="true">
-            {statusBusy ? (
-              <span className="ui-spinner" />
-            ) : !unsavedChanges && detail ? (
-              <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} />
-            ) : null}
-          </span>
-          <span className="launch-draft-save-label" title={saveStatus}>
-            {saveStatus}
-          </span>
+          {/* The receipt ends the line, beside the close, as Linear keeps "Saved" (070, 9и):
+              on a line of its own under the tabs it cost the form a row on a laptop screen. */}
+          <div
+            className="launch-draft-save-status"
+            id={preparationStatusId}
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <span className="launch-draft-save-indicator" aria-hidden="true">
+              {statusBusy ? (
+                <span className="ui-spinner" />
+              ) : !unsavedChanges && detail ? (
+                <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+              ) : null}
+            </span>
+            <span className="launch-draft-save-label" title={saveStatus}>
+              {saveStatus}
+            </span>
+          </div>
         </div>
       </header>
       {sourceChanged && (
@@ -1488,94 +1971,34 @@ export function LaunchSession({
           {t('launchesSourceChanged')}
         </p>
       )}
-      {detail &&
-        editable &&
-        !historical &&
-        ((versionRejected && draft.dirty) ||
-          (draft.dirty && draft.baseVersion !== detail.version)) && (
-          <LaunchConflictReview
-            current={conflictReview}
-            disabled={locked}
-            decisionDisabled={
-              conflictReview !== null &&
-              launchInputsLocked(conflictReview.generation?.state ?? null)
-            }
-            canKeep={
-              !manual.dirty ||
-              (conflictReview?.activeRevision !== null &&
-                (manual.revision?.baselineRevisionId ?? manual.revision?.id) ===
-                  (conflictReview?.activeRevision?.baselineRevisionId ??
-                    conflictReview?.activeRevision?.id))
-            }
-            onReload={() =>
-              void run(async () => {
-                const current = await launchApi.detail(teamId, detail.id);
-                if (inputAuthority.current.mounted) setConflictReview(current);
-              })
-            }
-            onKeep={() => {
-              if (!conflictReview) return;
-              draft.acknowledge(
-                conflictReview.draft,
-                conflictReview.expectedSourceSnapshot,
-                conflictReview.version
-              );
-              manual.advanceBase(conflictReview.version);
-              setVersionRejected(false);
-              setConflictReview(null);
-              onChange(conflictReview);
-            }}
-            onTake={() => {
-              if (!conflictReview) return;
-              draft.acknowledge(
-                conflictReview.draft,
-                conflictReview.expectedSourceSnapshot,
-                conflictReview.version
-              );
-              draft.setConfig(conflictReview.draft);
-              draft.setSources(conflictReview.expectedSourceSnapshot);
-              manual.replace(conflictReview);
-              setVersionRejected(false);
-              setConflictReview(null);
-              onChange(conflictReview);
-            }}
-          />
-        )}
+      {keptElsewhere.length > 0 && (
+        <p role="status" className="m-0 text-caption text-ink-muted">
+          {t('launchesFieldsKeptOverOther', {
+            fields: [...new Set(keptElsewhere.map(key => t(LAUNCH_FIELD_LABELS[key]!)))].join(', ')
+          })}
+        </p>
+      )}
       {!showProgress && generationRetryActions}
       {saveIntent.current && (
-        <Button disabled={working} onClick={() => void run(save)}>
+        <Button color="neutral" disabled={working} onClick={() => void run(save)}>
           {t('retry')}
         </Button>
       )}
       {error && !showProgress && !detail?.generation?.errorCode && (
-        <p role="alert" className="text-error-text">
+        // A refusal of the whole launch reads as an alert, not as a line of body text above
+        // the form (next QA 2026-11-21); the field it is about is marked in the editor.
+        <Alert color="error" live="alert">
           {error}
-        </p>
+        </Alert>
       )}
       {!showProgress && error && restitchSettingsError(requestErrorCode) && (
-        <Button onClick={openRestitchSettings}>{t('launchesOpenRestitchSettings')}</Button>
-      )}
-      {catalogSetupMissing && (
-        <Button
-          onClick={() =>
-            navigateTo(
-              buildTeamRoute({
-                spaceId: teamId,
-                section: 'launches',
-                query: {
-                  ...emptyTeamRouteQuery(),
-                  settings: true,
-                  settingsTab: 'product-catalog'
-                }
-              })
-            )
-          }
-        >
-          {t('launchesOpenCatalogSettings')}
+        <Button color="neutral" onClick={openRestitchSettings}>
+          {t('launchesOpenRestitchSettings')}
         </Button>
       )}
       {defaultsConflict && manage && (
         <Button
+          color="neutral"
           disabled={locked}
           onClick={() =>
             void run(async () => {
@@ -1636,11 +2059,13 @@ export function LaunchSession({
             label={t('launchesSuppress')}
             checked={suppress}
             onChange={setSuppress}
-            disabled={locked}
+            disabled={deleteLocked}
           />
           <Button
             variant="danger"
-            disabled={working || generation.busy || (locked && archiveIntent.current === null)}
+            disabled={
+              working || generation.busy || (deleteLocked && archiveIntent.current === null)
+            }
             onClick={() => void run(() => archive(suppress))}
           >
             {t('launchesArchive')}
@@ -1671,7 +2096,10 @@ export function LaunchSession({
               : undefined
           }
           onFailedRestitch={observeFailedRestitch}
+          creativeAliases={draft.config.creatives?.map(creative => creative.alias)}
           teamId={teamId}
+          space={Boolean(feedSpace)}
+          sotyAway={sotyAway}
           method={draft.config.method ?? 'other'}
           restitchEnabled={draft.config.catalog?.restitchEnabled === true}
           pendingStage={
@@ -1694,11 +2122,50 @@ export function LaunchSession({
           }}
         />
       )}
-      {tab === 'result' && displayedRevision ? (
+      {shownTab === 'result' && resultPending && displayedRevision && (
+        <>
+          <LaunchPendingResult
+            config={draft.config}
+            sources={draft.sources}
+            catalogName={previewCatalogName}
+            campaignTemplate={campaignTemplate}
+            copies={previewCopies?.values}
+            onCopied={rememberPreviewCopy}
+            onCopyOutcome={reportPreviewCopy}
+            showNotes={false}
+          />
+          <p className="text-label text-ink-muted">{t('launchesBulkPreviousResult')}</p>
+        </>
+      )}
+      {shownTab === 'result' && resultStopped ? (
+        <LaunchStoppedResult
+          onSettings={() => onTab('settings')}
+          silentComputer={stoppedForSilence(detail?.generation)}
+        />
+      ) : shownTab === 'result' && !displayedRevision ? (
+        resultPending ? (
+          <LaunchPendingResult
+            config={draft.config}
+            sources={draft.sources}
+            catalogName={previewCatalogName}
+            campaignTemplate={campaignTemplate}
+            copies={previewCopies?.values}
+            onCopied={rememberPreviewCopy}
+            onCopyOutcome={reportPreviewCopy}
+          />
+        ) : null
+      ) : shownTab === 'result' && displayedRevision ? (
         <LaunchResult
           teamId={teamId}
           launchId={detail?.id}
           revision={displayedRevision}
+          seedCopies={
+            !historical &&
+            previewCopies?.flowId === detail?.generation?.requestKey &&
+            displayedRevision.generationId === detail?.generation?.id
+              ? previewCopies?.values
+              : undefined
+          }
           notes={historical ? (displayedRevision.config.notes ?? []) : (draft.config.notes ?? [])}
           settingsChanged={
             !historical &&
@@ -1785,11 +2252,34 @@ export function LaunchSession({
         />
       ) : (
         <>
+          {refusedCode && !detail?.generation && !displayedRevision && (
+            <Alert color="error" title={t('launchesRefusedTitle')}>
+              {teamErrorMessageFor({ code: refusedCode }, t)}
+            </Alert>
+          )}
           <DeferredLaunchEditor
+            templateReadError={templateReadError}
+            campaignTemplate={campaignTemplate}
+            onNameTemplate={onNameTemplate}
             teamId={teamId}
             config={draft.config}
+            sourceNotice={
+              editable ? (
+                <LaunchDefaultsProposal
+                  offerName={offers.find(row => row.id === draft.config.offerId)?.value}
+                  proposalSource={offerDefaults.proposal?.source}
+                  loading={offerDefaults.loading}
+                  loadError={Boolean(offerDefaults.error)}
+                  disabled={inputLocked || historical || Boolean(defaultsConflict)}
+                  onApply={offerDefaults.apply}
+                  onKeep={offerDefaults.keep}
+                />
+              ) : undefined
+            }
             onUploadBusyChange={setUploading}
             submitted={submitted}
+            submitAttempt={submitAttempt}
+            keptFields={keptFields}
             sources={draft.sources}
             onChange={patch => {
               if (
@@ -1797,8 +2287,8 @@ export function LaunchSession({
                 !inputAuthority.current.locked &&
                 inputAuthority.current.editable
               ) {
-                if (patch.method && patch.method !== 'catalog' && catalogSetupMissing) {
-                  setCatalogSetupMissing(false);
+                if (patch.method && patch.method !== 'catalog' && catalogImagesUnavailable) {
+                  setCatalogImagesUnavailable(false);
                   setError(null);
                   setRequestErrorCode(null);
                   setRequestErrorDefinitive(false);
@@ -1820,7 +2310,11 @@ export function LaunchSession({
                   // assignment is independent of saved inputs; only real work locks it.
                   editable={editable && !working}
                   hasResults={Boolean(detail.activeRevision)}
-                  onConfirmed={onDictionaries}
+                  // Assigning the RK moves the launch's version; the editor reads it at once
+                  // so its next save is not sent against the old one (1.8.2, owner, a copy).
+                  onConfirmed={async () => {
+                    await Promise.all([onDictionaries(), reload(detail.id).catch(() => undefined)]);
+                  }}
                 />
               ) : (
                 <Switch size="sm" label={t('launchesAssignmentAssign')} checked={false} disabled />
@@ -1891,53 +2385,70 @@ export function LaunchSession({
               loading={offerDefaults.loading}
               loadError={Boolean(offerDefaults.error)}
               buyerMissing={offerDefaults.buyerMissing}
-              proposalSource={offerDefaults.proposal?.source}
               disabled={inputLocked || historical || Boolean(defaultsConflict)}
               saveDisabled={{
                 offer: saveDefaultsDisabled('offer'),
                 workspace: saveDefaultsDisabled('workspace')
               }}
+              savedScopes={savedScopes}
               savingScope={working && defaultsRunning.current ? defaultsRunning.current : undefined}
               primaryAction={
-                <Button
-                  color="primary"
-                  variant="solid"
-                  aria-label={t('launchesGenerate')}
-                  aria-describedby={preparationStatus ? preparationStatusId : undefined}
-                  disabled={
-                    locked ||
-                    offerDefaults.loading ||
-                    historical ||
-                    uploading ||
-                    dictionaryBusy ||
-                    sourcesPending ||
-                    sourceChanged ||
-                    detail?.generation?.state === 'failed'
-                  }
-                  onClick={() => void generate()}
+                <span
+                  ref={generateSlot}
+                  className="contents"
+                  onPointerOver={warmCatalog}
+                  onFocus={warmCatalog}
                 >
-                  <span className="sm:hidden">{t('launchesGenerateShort')}</span>
-                  <span className="hidden sm:inline">{t('launchesGenerate')}</span>
-                </Button>
+                  <Button
+                    color="primary"
+                    variant="solid"
+                    aria-keyshortcuts="Meta+Enter Control+Enter"
+                    aria-label={t('launchesGenerate')}
+                    aria-describedby={preparationStatus ? preparationStatusId : undefined}
+                    disabled={
+                      locked ||
+                      offerDefaults.loading ||
+                      historical ||
+                      uploading ||
+                      dictionaryBusy ||
+                      sourcesPending ||
+                      sourceChanged ||
+                      detail?.generation?.state === 'failed'
+                    }
+                    locked={restitchNobody}
+                    onClick={() =>
+                      restitchNobody
+                        ? agentLock.explain({ subject: t('launchesRestitch') })
+                        : void generate()
+                    }
+                  >
+                    <span className="sm:hidden">{t('launchesGenerateShort')}</span>
+                    <span className="hidden sm:inline">{t('launchesGenerate')}</span>
+                  </Button>
+                </span>
               }
               onSave={saveDefaults}
-              onApply={offerDefaults.apply}
-              onKeep={offerDefaults.keep}
               onRetry={offerDefaults.retry}
               feedback={
-                defaultsFeedback && (
-                  <p
-                    role="status"
-                    className="m-0 text-caption text-success-text"
-                    ref={node => {
-                      if (node) {
-                        defaultsObservation.current?.finish('success');
-                        defaultsObservation.current = null;
-                      }
-                    }}
-                  >
-                    {defaultsFeedback}
+                defaultsError ? (
+                  <p role="alert" className="m-0 text-caption text-error-text">
+                    {defaultsError}
                   </p>
+                ) : (
+                  defaultsFeedback && (
+                    <p
+                      role="status"
+                      className="m-0 text-caption text-success-text"
+                      ref={node => {
+                        if (node) {
+                          defaultsObservation.current?.finish('success');
+                          defaultsObservation.current = null;
+                        }
+                      }}
+                    >
+                      {defaultsFeedback}
+                    </p>
+                  )
                 )
               }
             />
@@ -1945,7 +2456,7 @@ export function LaunchSession({
         </>
       )}
       {detail && (
-        <div className={tab === 'result' ? 'launch-result-footer' : undefined}>
+        <div className={shownTab === 'result' ? 'launch-result-footer' : undefined}>
           <Button
             variant="secondary"
             className="self-start"

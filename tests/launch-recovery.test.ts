@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   cleanupLaunchPermissions,
   cleanupLaunchOutputs,
@@ -379,7 +379,7 @@ it('bounds hosted catalog recovery and distinguishes committed results from pend
       : {
           data: [
             { teamId: id, generationId: id, actorId: id },
-            { teamId: id, generationId: id, actorId: id }
+            { teamId: id, generationId: id.replace(/50$/, '51'), actorId: id }
           ],
           error: null
         }
@@ -388,9 +388,154 @@ it('bounds hosted catalog recovery and distinguishes committed results from pend
     .fn()
     .mockResolvedValueOnce({ state: 'succeeded' })
     .mockRejectedValueOnce(new Error('private provider payload'));
-  expect(await runLaunchCatalogRecovery({ rpc }, execute)).toEqual({ completed: 1, pending: 1 });
-  expect(rpc).toHaveBeenCalledWith('service_list_launch_catalog_recovery', { p_limit: 3 });
+  expect(await runLaunchCatalogRecovery({ rpc }, execute)).toEqual({
+    completed: 1,
+    pending: 1,
+    unfinished: false
+  });
+  expect(rpc).toHaveBeenCalledWith('service_list_launch_catalog_recovery', { p_limit: 10 });
   expect(execute).toHaveBeenCalledTimes(2);
+});
+
+it('keeps recovering later hosted launches when the first launch fails provider work', async () => {
+  const id = (n: number) => `72000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const rpc = vi.fn(async (name: string) => ({
+    error: null,
+    data:
+      name === 'service_settle_launch_authority_losses'
+        ? 0
+        : [1, 2, 3].map(n => ({ teamId: id(10), generationId: id(n), actorId: id(11) }))
+  }));
+  const execute = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('provider unavailable'))
+    .mockResolvedValue({ state: 'succeeded' });
+  expect(await runLaunchCatalogRecovery({ rpc }, execute)).toEqual({
+    completed: 2,
+    pending: 1,
+    unfinished: false
+  });
+  expect(execute.mock.calls.map(call => call[1])).toEqual([id(1), id(2), id(3)]);
+});
+
+it('stops the pass after a generation that yielded its invocation (2026-11-25)', async () => {
+  const id = (n: number) => `72000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const rpc = vi.fn(async (name: string) => ({
+    error: null,
+    data:
+      name === 'service_settle_launch_authority_losses'
+        ? 0
+        : [1, 2, 3].map(n => ({ teamId: id(10), generationId: id(n), actorId: id(11) }))
+  }));
+  const execute = vi.fn().mockResolvedValue({ state: 'running', yielded: true });
+  // One lane: nothing new starts after the yield, and the caller is told to hand off.
+  expect(await runLaunchCatalogRecovery({ rpc }, execute, { lanes: 1 })).toEqual({
+    completed: 0,
+    pending: 1,
+    unfinished: true
+  });
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
+/** perf/catalog-many (2026-12-07): a bulk launch's catalogs, several at a time, pass after pass. */
+describe('Launch catalog recovery lanes', () => {
+  const id = (n: number) => `72000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  function queue(count: number) {
+    const done = new Set<string>();
+    const running = new Set<string>();
+    const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => ({
+      error: null,
+      data:
+        name === 'service_settle_launch_authority_losses'
+          ? 0
+          : Array.from({ length: count }, (_, index) => id(index + 1))
+              .filter(generation => !done.has(generation) && !running.has(generation))
+              .slice(0, Number(args.p_limit))
+              .map(generationId => ({ teamId: id(90), generationId, actorId: id(91) }))
+    }));
+    let concurrent = 0;
+    let peak = 0;
+    const execute = vi.fn(async (_team: string, generation: string, _actor?: string) => {
+      running.add(generation);
+      peak = Math.max(peak, ++concurrent);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      concurrent--;
+      running.delete(generation);
+      done.add(generation);
+      return { state: 'succeeded' };
+    });
+    return { rpc, execute, done, peak: () => peak };
+  }
+
+  it('makes every due generation, three at a time, reading the list again as it runs dry', async () => {
+    const world = queue(12);
+    expect(await runLaunchCatalogRecovery({ rpc: world.rpc }, world.execute)).toEqual({
+      completed: 12,
+      pending: 0,
+      unfinished: false
+    });
+    expect(world.peak()).toBe(3);
+    expect(world.done.size).toBe(12);
+  });
+
+  it('fans out once when the first list is longer than its lanes', async () => {
+    const world = queue(5);
+    const fanOut = vi.fn(async () => true);
+    await runLaunchCatalogRecovery({ rpc: world.rpc }, world.execute, { fanOut });
+    expect(fanOut).toHaveBeenCalledTimes(1);
+    const small = queue(2);
+    const quiet = vi.fn(async () => true);
+    await runLaunchCatalogRecovery({ rpc: small.rpc }, small.execute, { fanOut: quiet });
+    expect(quiet).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing past its time and tells the caller to hand off', async () => {
+    const world = queue(12);
+    let clock = 0;
+    const execute = vi.fn(async (team: string, generation: string, actor: string) => {
+      const outcome = await world.execute(team, generation, actor);
+      clock += 10_000;
+      return outcome;
+    });
+    const result = await runLaunchCatalogRecovery({ rpc: world.rpc }, execute, {
+      now: () => clock
+    });
+    // 40 s budget, nothing started after 26.7 s: three, then two more as lanes free up at 10 s
+    // and 20 s; the lane free at 30 s stops.
+    expect(execute).toHaveBeenCalledTimes(5);
+    expect(result).toEqual({ completed: 5, pending: 0, unfinished: true });
+  });
+
+  it('makes a generation at most once a pass, even if it comes straight back due', async () => {
+    const rpc = vi.fn(async (name: string) => ({
+      error: null,
+      data:
+        name === 'service_settle_launch_authority_losses'
+          ? 0
+          : [{ teamId: id(90), generationId: id(1), actorId: id(91) }]
+    }));
+    const execute = vi.fn().mockRejectedValue(new Error('provider unavailable'));
+    expect(await runLaunchCatalogRecovery({ rpc }, execute)).toEqual({
+      completed: 0,
+      pending: 1,
+      unfinished: false
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops starting new ones when the runtime announces its limit', async () => {
+    const world = queue(6);
+    let stopping = false;
+    const execute = vi.fn(async (team: string, generation: string, actor: string) => {
+      stopping = true;
+      return world.execute(team, generation, actor);
+    });
+    const result = await runLaunchCatalogRecovery({ rpc: world.rpc }, execute, {
+      stopping: () => stopping
+    });
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(result.unfinished).toBe(true);
+  });
 });
 
 it.each(['complete', 'retained', 'unknown'] as const)(

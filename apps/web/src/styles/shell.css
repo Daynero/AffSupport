@@ -11,22 +11,50 @@
   gap: var(--space-2);
 }
 .topbar .connection-badge,
-.topbar .language-switch {
+.topbar .language-switch,
+.topbar .credits-chip,
+.topbar .reconnect-action > .ui-button {
+  height: var(--control-height-md);
   min-height: var(--control-height-md);
   box-sizing: border-box;
 }
+/* The pair's own frame and padding sat around two medium buttons, which made
+   the group 45 px; the buttons fill the row's height instead. */
 .topbar .language-switch button {
   height: auto;
+  min-height: 0;
   align-self: stretch;
+}
+/* The two round buttons were the last 44 px in a 38 px row, and the credits
+   chip the one 32 px (070, phase 5): a circle a step taller than the chips
+   beside it read as the bar's loudest thing. They take the row's height here; outside the bar — sign-in, the
+   legal pages — the theme button keeps the touch-sized circle. */
+.topbar .ui-icon-button.theme-toggle,
+.topbar .ui-icon-button.power-toggle {
+  flex-basis: var(--control-height-md);
+  width: var(--control-height-md);
+  height: var(--control-height-md);
+  min-width: var(--control-height-md);
+  min-height: var(--control-height-md);
+  inline-size: var(--control-height-md);
+  block-size: var(--control-height-md);
+  min-inline-size: var(--control-height-md);
+  min-block-size: var(--control-height-md);
 }
 .topbar .connection-badge {
   padding: 0 var(--space-3);
   font-size: var(--text-caption);
 }
+/* The way back beside the chip reads at the chip's size (070, 9k): at the small button's
+   micro step «Перепідключити» was the one squinted-at word in the bar. */
+.topbar .reconnect-action > .ui-button {
+  font-size: var(--text-caption);
+}
 
-/* On a phone the chip is its dot: the colour is the state, and the words stay
-   in the page for a reader that asks for them. */
-@media (max-width: 560px) {
+/* On a phone and a tablet the chip is its dot: the colour is the state, and the words stay
+   in the page (and the tooltip) for a reader that asks for them. At 768 the words were cut to
+   «Soty підключен» and the beta badge touched the credits chip (070, T077). */
+@media (max-width: 768px) {
   .topbar .connection-badge {
     justify-content: center;
     min-width: var(--control-height-md);
@@ -40,6 +68,11 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+  /* The badge as a button keeps an empty label slot beside the dot (077); with a gap the dot
+     stood off centre. */
+  .topbar .connection-badge-action {
+    gap: 0;
   }
 }
 
@@ -77,7 +110,7 @@
 }
 /* The face and the menu are what a narrow bar keeps; the name was the last
    thing pushing the way out of the app off the screen. */
-@media (max-width: 1000px) {
+@media (max-width: 1024px) {
   .user-menu-trigger .ui-button-label,
   .user-menu-trigger .ui-button-trailing {
     display: none;
@@ -140,4 +173,84 @@
    as two different rows. */
 .ui-menu-item.is-destructive .ui-menu-icon {
   color: inherit;
+}
+
+/* ---- The bar on a phone (070, T077) -------------------------------------- */
+
+/*
+ * The mark is the logo where the wordmark does not fit. At 390 px the lockup,
+ * shrunk to the bar's height and then squeezed by the controls, came out zero
+ * pixels wide: the bar had no logo at all, and the account button was pushed
+ * past the right edge.
+ */
+.topbar .brand-link .soty-mark {
+  display: none;
+}
+
+/* The build's name beside the mark, on the bar's own ground: quiet, read, not pressed. */
+.environment-badge.is-bar {
+  flex: none;
+  padding: var(--space-px) var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-label);
+  letter-spacing: 0.14em;
+  pointer-events: none;
+}
+/* A bar that carries the badge makes the floating copy redundant. */
+:root:has(.topbar .environment-badge.is-bar) .environment-badge.is-floating {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .topbar .brand-link .soty-logo-lockup {
+    display: none;
+  }
+  .topbar .brand-link .soty-mark {
+    display: block;
+    width: var(--control-height-md);
+    height: var(--control-height-md);
+  }
+  .topbar-lead {
+    flex: none;
+    overflow: visible;
+  }
+  .topbar-actions {
+    min-width: 0;
+    gap: var(--space-1);
+  }
+}
+
+/* ---- A tool with no Soty on this computer (070, T039) ---------------------- */
+
+/* The state stands on its own opaque stage, as home and the account page do:
+   centred words straight on the honeycomb were the same unreadable grey the
+   account subtitle was. */
+.tool-setup-page {
+  display: grid;
+  justify-items: center;
+}
+.tool-setup-state {
+  width: min(100%, calc(var(--space-6) * 22));
+  margin-top: var(--space-6);
+  padding: calc(var(--space-6) * 2) var(--space-6);
+  border: 1px solid var(--color-neutral-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-neutral-surface);
+  box-shadow: var(--shadow-sm);
+}
+.tool-setup-state .ui-empty-action {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+}
+@media (max-width: 480px) {
+  .tool-setup-state {
+    margin-top: var(--space-3);
+    padding: var(--space-6) var(--space-4);
+  }
 }

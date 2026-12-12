@@ -1,7 +1,7 @@
 import { safeLaunchAnalyticsCode } from '@video-compressor/shared';
 import { analytics } from './service';
 
-export type DefaultsScope = 'offer' | 'workspace';
+export type DefaultsScope = 'offer' | 'workspace' | 'workspace_names';
 /** Only closed discriminators and opaque request IDs; never names or profile values. */
 export function observeLaunchDefaults(
   action: 'read' | 'save' | 'apply',

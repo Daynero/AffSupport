@@ -136,6 +136,39 @@ describe('deriving the backend plan', () => {
     ).toEqual([...FUNCTIONS].sort());
   });
 
+  it('redeploys every function when the shared package they bundle changes', () => {
+    // 1.5.9: the creatives target lived in packages/shared and reached no function.
+    for (const changed of [
+      'packages/shared/src/team/catalog-publication-lifecycle.ts',
+      'packages/shared/package.json'
+    ])
+      expect(functionsNeedingDeploy({ changedPaths: [changed], functions: FUNCTIONS })).toEqual(
+        [...FUNCTIONS].sort()
+      );
+    // Its tests and docs are not bundled.
+    expect(
+      functionsNeedingDeploy({ changedPaths: ['packages/shared/README.md'], functions: FUNCTIONS })
+    ).toEqual([]);
+  });
+
+  it('redeploys a function that bundles another function’s changed file', () => {
+    // 1.8.0 re-release: team-recovery imports ../space-storage/ and stayed on the old code.
+    expect(
+      functionsNeedingDeploy({
+        changedPaths: ['supabase/functions/drive-ops/catalog-video-duration.ts'],
+        functions: FUNCTIONS,
+        importsFrom: { 'catalog-sync': ['drive-ops'], 'issue-agent-token': ['catalog-sync'] }
+      })
+    ).toEqual(['catalog-sync', 'drive-ops', 'issue-agent-token']);
+    expect(
+      functionsNeedingDeploy({
+        changedPaths: ['supabase/functions/drive-connect/index.ts'],
+        functions: FUNCTIONS,
+        importsFrom: { 'catalog-sync': ['drive-ops'] }
+      })
+    ).toEqual(['drive-connect']);
+  });
+
   it('redeploys only the functions whose own files changed', () => {
     expect(
       functionsNeedingDeploy({

@@ -2,6 +2,14 @@ import { nativeCatalogCellRows, type NativeCatalogSheet } from './catalog-native
 import type { XlsxCell } from './xlsx.ts';
 import { TeamFunctionError, redactForLog } from './errors.ts';
 import { isRecord } from './validation.ts';
+import { PRODUCT_CATALOG_ROWS_MAX } from './product-catalog.ts';
+
+/**
+ * The tallest grid of a catalog tab this client accepts. A tab's grid is what Google keeps, not
+ * what the catalog fills: it is never shorter than the table, and a hand-grown one may be taller.
+ * Never less than the 10 000 rows it accepted while a catalog held 400 products.
+ */
+const CATALOG_GRID_ROWS_MAX = Math.max(10_000, 2 * PRODUCT_CATALOG_ROWS_MAX);
 
 export interface DriveCapabilities {
   canDownload: boolean;
@@ -210,6 +218,11 @@ function redirectTarget(location: string, from: URL): URL | null {
 }
 
 /** Drive's 403 reasons that mean throttling rather than a lost permission. */
+/** Drive's «the owner's storage is full» (a 403 that no retry or permission can fix). */
+const STORAGE_FULL_REASONS: ReadonlySet<string> = new Set([
+  'storageQuotaExceeded',
+  'teamDriveFileLimitExceeded'
+]);
 const RATE_LIMIT_REASONS: ReadonlySet<string> = new Set([
   'rateLimitExceeded',
   'userRateLimitExceeded',
@@ -254,6 +267,14 @@ export interface ProcessOutputRecoveryFile {
   driveId: string | null;
   canTrash: boolean;
   appProperties: Record<string, string>;
+}
+export interface CatalogRenameFile {
+  id: string;
+  name: string;
+  etag: string;
+  parents: string[];
+  trashed: boolean;
+  canRename: boolean;
 }
 
 function isStrongDriveEtag(value: unknown): value is string {
@@ -327,7 +348,51 @@ function parseProcessOutputRecoveryFile(value: unknown, fileId: string): Process
  * «Google Drive не відповідає», with nothing for them to do but press Retry).
  */
 export const DRIVE_READ_RETRY_DELAYS_MS: readonly number[] = [400, 1_200];
+const DRIVE_READ_MAX_INLINE_WAIT_MS = 1_200;
 const TRANSIENT_DRIVE_STATUSES: ReadonlySet<number> = new Set([500, 502, 503, 504]);
+function driveRetryAfter(response: Response): number {
+  const raw = response.headers.get('retry-after');
+  if (!raw) return 0;
+  const value = /^\d+$/u.test(raw) ? Number(raw) * 1000 : Date.parse(raw) - Date.now();
+  return Number.isFinite(value) ? Math.min(1_000_000_000, Math.max(0, Math.ceil(value))) : 0;
+}
+
+/** The tabs of a spreadsheet as Sheets describes them; anything else is not an answer. */
+function nativeSheetsOf(data: unknown, fileId: string): NativeCatalogSheet[] {
+  if (
+    !isRecord(data) ||
+    data.spreadsheetId !== fileId ||
+    !Array.isArray(data.sheets) ||
+    !data.sheets.length
+  )
+    throw new TeamFunctionError('INVALID_RESPONSE');
+  return data.sheets.map(sheet => {
+    const p = isRecord(sheet) && isRecord(sheet.properties) ? sheet.properties : null;
+    const grid = p && isRecord(p.gridProperties) ? p.gridProperties : null;
+    if (
+      !p ||
+      !grid ||
+      p.sheetType !== 'GRID' ||
+      typeof p.title !== 'string' ||
+      typeof p.sheetId !== 'number' ||
+      !Number.isSafeInteger(p.sheetId) ||
+      p.sheetId < 0 ||
+      typeof grid.rowCount !== 'number' ||
+      !Number.isSafeInteger(grid.rowCount) ||
+      grid.rowCount < 1 ||
+      typeof grid.columnCount !== 'number' ||
+      !Number.isSafeInteger(grid.columnCount) ||
+      grid.columnCount < 1
+    )
+      throw new TeamFunctionError('INVALID_RESPONSE');
+    return {
+      sheetId: p.sheetId,
+      title: p.title,
+      rowCount: grid.rowCount,
+      columnCount: grid.columnCount
+    };
+  });
+}
 
 export class GoogleDriveClient {
   readonly #accessToken: string;
@@ -461,6 +526,95 @@ export class GoogleDriveClient {
     }
   }
 
+  /** Canonical rename uses the same verified v2 conditional-write contract. */
+  async getCatalogRenameFile(fileId: string, signal: AbortSignal): Promise<CatalogRenameFile> {
+    signal.throwIfAborted();
+    const url = new URL(`https://www.googleapis.com/drive/v2/files/${encodeURIComponent(fileId)}`);
+    url.searchParams.set('supportsAllDrives', 'true');
+    url.searchParams.set(
+      'fields',
+      'id,title,etag,parents(id),labels(trashed),capabilities(canRename)'
+    );
+    const response = await this.#request(url, { signal });
+    const value: unknown = await response.json().catch(() => null);
+    if (
+      !isRecord(value) ||
+      value.id !== fileId ||
+      typeof value.title !== 'string' ||
+      !isStrongDriveEtag(value.etag) ||
+      !Array.isArray(value.parents) ||
+      !value.parents.every(parent => isRecord(parent) && typeof parent.id === 'string') ||
+      !isRecord(value.labels) ||
+      typeof value.labels.trashed !== 'boolean' ||
+      !isRecord(value.capabilities) ||
+      typeof value.capabilities.canRename !== 'boolean'
+    )
+      throw new TeamFunctionError('INVALID_RESPONSE');
+    return {
+      id: fileId,
+      name: value.title,
+      etag: value.etag,
+      parents: value.parents.map(parent => (parent as { id: string }).id),
+      trashed: value.labels.trashed,
+      canRename: value.capabilities.canRename
+    };
+  }
+
+  /** One attempt; the caller persists the exact ETag and reconciles every unknown reply. */
+  async renameCatalogConditionally(
+    fileId: string,
+    etag: string,
+    name: string,
+    signal: AbortSignal
+  ): Promise<void> {
+    if (
+      !isStrongDriveEtag(etag) ||
+      !name.trim() ||
+      name.length > 1024 ||
+      /[\p{Cc}\p{Cs}]/u.test(name)
+    )
+      throw new TeamFunctionError('INVALID_INPUT');
+    signal.throwIfAborted();
+    const url = new URL(`https://www.googleapis.com/drive/v2/files/${encodeURIComponent(fileId)}`);
+    url.searchParams.set('supportsAllDrives', 'true');
+    url.searchParams.set('fields', 'id,title');
+    const response = await this.#request(url, {
+      method: 'PATCH',
+      signal,
+      headers: { 'content-type': 'application/json; charset=utf-8', 'if-match': etag },
+      body: JSON.stringify({ title: name })
+    });
+    const value: unknown = await response.json().catch(() => null);
+    if (!isRecord(value) || value.id !== fileId || value.title !== name)
+      throw new TeamFunctionError('INVALID_RESPONSE');
+  }
+
+  /** Catalog-only parent change under the same strong-ETag authority as rename. */
+  async moveCatalogConditionally(
+    fileId: string,
+    etag: string,
+    oldParentId: string,
+    newParentId: string,
+    signal: AbortSignal
+  ): Promise<void> {
+    if (!isStrongDriveEtag(etag) || !oldParentId || !newParentId || oldParentId === newParentId)
+      throw new TeamFunctionError('INVALID_INPUT');
+    signal.throwIfAborted();
+    const url = new URL(`https://www.googleapis.com/drive/v2/files/${encodeURIComponent(fileId)}`);
+    url.searchParams.set('supportsAllDrives', 'true');
+    url.searchParams.set('addParents', newParentId);
+    url.searchParams.set('removeParents', oldParentId);
+    url.searchParams.set('fields', 'id');
+    const response = await this.#request(url, {
+      method: 'PATCH',
+      signal,
+      headers: { 'content-type': 'application/json; charset=utf-8', 'if-match': etag },
+      body: '{}'
+    });
+    const value: unknown = await response.json().catch(() => null);
+    if (!isRecord(value) || value.id !== fileId) throw new TeamFunctionError('INVALID_RESPONSE');
+  }
+
   async listFolders(input: {
     parentId: string;
     pageToken?: string | null;
@@ -491,6 +645,8 @@ export class GoogleDriveClient {
     driveId?: string | null;
     /** Restrict conflict discovery without listing unrelated folder contents. */
     namePrefix?: string;
+    /** Restrict app-owned cache discovery without listing unrelated files. */
+    appProperty?: { key: string; value: string };
   }): Promise<DriveListingPage> {
     const url = new URL('https://www.googleapis.com/drive/v3/files');
     url.searchParams.set(
@@ -500,6 +656,13 @@ export class GoogleDriveClient {
     if (input.namePrefix !== undefined) {
       const prefix = input.namePrefix.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
       url.searchParams.set('q', `${url.searchParams.get('q')} and name contains '${prefix}'`);
+    }
+    if (input.appProperty) {
+      const escape = (text: string) => text.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
+      url.searchParams.set(
+        'q',
+        `${url.searchParams.get('q')} and appProperties has { key='${escape(input.appProperty.key)}' and value='${escape(input.appProperty.value)}' }`
+      );
     }
     url.searchParams.set('fields', `nextPageToken,incompleteSearch,files(${FILE_FIELDS})`);
     url.searchParams.set('pageSize', '100');
@@ -513,6 +676,62 @@ export class GoogleDriveClient {
     const response = await this.#request(url);
     const payload: unknown = await response.json().catch(() => null);
     return parseListing(payload);
+  }
+
+  /**
+   * The names in a folder, for planning a free one. Only id and name are asked for: with the
+   * full metadata Drive returns fewer than the page size asked (production 2026-12-04: a name
+   * plan read 100 a page, ten pages, and a 1001-file «Restitched» folder stopped every restitch).
+   */
+  async listChildNames(input: {
+    parentId: string;
+    pageToken?: string | null;
+    driveId?: string | null;
+    namePrefix?: string;
+  }): Promise<{
+    files: Array<{ id: string; name: string }>;
+    nextPageToken: string | null;
+    incompleteSearch: boolean;
+    invalidEntries: number;
+  }> {
+    const escape = (text: string) => text.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
+    let query = `'${escape(input.parentId)}' in parents and trashed = false`;
+    if (input.namePrefix !== undefined) query += ` and name contains '${escape(input.namePrefix)}'`;
+    const url = new URL('https://www.googleapis.com/drive/v3/files');
+    url.searchParams.set('q', query);
+    url.searchParams.set('fields', 'nextPageToken,incompleteSearch,files(id,name)');
+    url.searchParams.set('pageSize', '1000');
+    url.searchParams.set('supportsAllDrives', 'true');
+    url.searchParams.set('includeItemsFromAllDrives', 'true');
+    if (input.pageToken) url.searchParams.set('pageToken', input.pageToken);
+    if (input.driveId) {
+      url.searchParams.set('corpora', 'drive');
+      url.searchParams.set('driveId', input.driveId);
+    }
+    const response = await this.#request(url);
+    const payload: unknown = await response.json().catch(() => null);
+    if (
+      !isRecord(payload) ||
+      !Array.isArray(payload.files) ||
+      (payload.nextPageToken !== undefined &&
+        (typeof payload.nextPageToken !== 'string' || payload.nextPageToken.length === 0)) ||
+      (payload.incompleteSearch !== undefined && typeof payload.incompleteSearch !== 'boolean')
+    )
+      throw new TeamFunctionError('INVALID_RESPONSE');
+    const files = payload.files.flatMap(file =>
+      isRecord(file) &&
+      typeof file.id === 'string' &&
+      file.id.length > 0 &&
+      typeof file.name === 'string'
+        ? [{ id: file.id, name: file.name }]
+        : []
+    );
+    return {
+      files,
+      nextPageToken: typeof payload.nextPageToken === 'string' ? payload.nextPageToken : null,
+      incompleteSearch: payload.incompleteSearch === true,
+      invalidEntries: payload.files.length - files.length
+    };
   }
 
   async getStartPageToken(driveId: string | null): Promise<string> {
@@ -563,11 +782,13 @@ export class GoogleDriveClient {
       if (!isRecord(raw) || typeof raw.fileId !== 'string') {
         throw new TeamFunctionError('INVALID_RESPONSE');
       }
-      // Change records can legitimately carry no readable file payload (for
-      // example after a permission change).  Treat it as unavailable so the
-      // catalog tombstones the old projection instead of halting all future
-      // synchronization on this one record.
+      // An omitted payload can legitimately indicate lost access. A present
+      // but malformed or mismatched payload is not evidence of disappearance:
+      // reject the page before the catalog can tombstone rows or advance its cursor.
       const file = raw.file === undefined || raw.file === null ? null : parseMetadata(raw.file);
+      if (raw.file !== undefined && raw.file !== null && (!file || file.id !== raw.fileId)) {
+        throw new TeamFunctionError('INVALID_RESPONSE', { retryable: true });
+      }
       changes.push({ fileId: raw.fileId, removed: raw.removed === true, file });
     }
     return {
@@ -798,62 +1019,84 @@ export class GoogleDriveClient {
     );
     url.searchParams.set('fields', 'spreadsheetId,sheets.properties');
     const response = await this.#request(url);
+    return nativeSheetsOf(await response.json().catch(() => null), fileId);
+  }
+
+  /**
+   * The tabs and the spreadsheet's own markers under one key, in one read.
+   *
+   * 2026-11-25: a catalog update asked for the tabs and searched for its marker separately,
+   * two of the five Sheets reads it spends — and Google allows a Drive owner sixty a minute.
+   * Spreadsheet-level developer metadata comes with the spreadsheet itself; what is located
+   * on a tab, a row or a column is not part of it and is not a marker of ours.
+   */
+  async getNativeSpreadsheetSheetsAndMarkers(
+    fileId: string,
+    key: string
+  ): Promise<{ sheets: NativeCatalogSheet[]; markers: string[] }> {
+    if (!fileId || !/^[a-zA-Z0-9_-]{1,128}$/u.test(key))
+      throw new TeamFunctionError('INVALID_INPUT');
+    const url = new URL(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(fileId)}`
+    );
+    url.searchParams.set(
+      'fields',
+      'spreadsheetId,sheets.properties,developerMetadata(metadataKey,metadataValue,visibility,location/locationType)'
+    );
+    const response = await this.#request(url);
     const data: unknown = await response.json().catch(() => null);
-    if (
-      !isRecord(data) ||
-      data.spreadsheetId !== fileId ||
-      !Array.isArray(data.sheets) ||
-      !data.sheets.length
-    )
-      throw new TeamFunctionError('INVALID_RESPONSE');
-    return data.sheets.map(sheet => {
-      const p = isRecord(sheet) && isRecord(sheet.properties) ? sheet.properties : null;
-      const grid = p && isRecord(p.gridProperties) ? p.gridProperties : null;
+    const sheets = nativeSheetsOf(data, fileId);
+    const metadata = isRecord(data) ? (data.developerMetadata ?? []) : null;
+    if (!Array.isArray(metadata)) throw new TeamFunctionError('INVALID_RESPONSE');
+    const markers = metadata.flatMap(entry => {
+      if (!isRecord(entry)) throw new TeamFunctionError('INVALID_RESPONSE');
+      const location = isRecord(entry.location) ? entry.location.locationType : 'SPREADSHEET';
       if (
-        !p ||
-        !grid ||
-        p.sheetType !== 'GRID' ||
-        typeof p.title !== 'string' ||
-        typeof p.sheetId !== 'number' ||
-        !Number.isSafeInteger(p.sheetId) ||
-        p.sheetId < 0 ||
-        typeof grid.rowCount !== 'number' ||
-        !Number.isSafeInteger(grid.rowCount) ||
-        grid.rowCount < 1 ||
-        typeof grid.columnCount !== 'number' ||
-        !Number.isSafeInteger(grid.columnCount) ||
-        grid.columnCount < 1
+        entry.metadataKey !== key ||
+        entry.visibility !== 'DOCUMENT' ||
+        location !== 'SPREADSHEET'
       )
+        return [];
+      if (typeof entry.metadataValue !== 'string' || entry.metadataValue.length > 1024)
         throw new TeamFunctionError('INVALID_RESPONSE');
-      return {
-        sheetId: p.sheetId,
-        title: p.title,
-        rowCount: grid.rowCount,
-        columnCount: grid.columnCount
-      };
+      return [entry.metadataValue];
     });
+    // The search this replaces refused more than two as well: a writer races or a sheet is copied.
+    if (markers.length > 2) throw new TeamFunctionError('INVALID_RESPONSE');
+    return { sheets, markers };
   }
 
   /** Read only two bounded catalog columns. Formula expressions remain literal,
-   * so a computed/displayed URL cannot masquerade as a verified stored link. */
+   * so a computed/displayed URL cannot masquerade as a verified stored link.
+   *
+   * `tolerant` is for a reader that takes the product rows as they are and judges nothing
+   * else: the sheet is Soty's output and people edit it. Only rows 1..expectedRows are asked
+   * for, so whatever sits under the last product is never seen; a shorter grid reads as empty
+   * cells, and a cell that is not text (a typed number) reads as its text. The strict form
+   * stays for the one place that compares a sheet with what was written a moment ago. */
   async readNativeCatalogColumns(input: {
     fileId: string;
     sheetName: string;
     columns: readonly number[];
     rowCount: number;
     expectedRows: number;
+    tolerant?: boolean;
   }): Promise<string[][]> {
+    const tolerant = input.tolerant === true;
     if (
       !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/u.test(input.sheetName) ||
       !Number.isSafeInteger(input.rowCount) ||
-      input.rowCount < 3 ||
-      input.rowCount > 10000 ||
+      input.rowCount < (tolerant ? 1 : 3) ||
+      (!tolerant && input.rowCount > CATALOG_GRID_ROWS_MAX) ||
       !Number.isSafeInteger(input.expectedRows) ||
       input.expectedRows < 3 ||
-      input.expectedRows > 402 ||
-      input.expectedRows > input.rowCount ||
-      input.columns.length !== 2 ||
-      new Set(input.columns).size !== 2 ||
+      input.expectedRows > PRODUCT_CATALOG_ROWS_MAX ||
+      (!tolerant && input.expectedRows > input.rowCount) ||
+      // 081: the tolerant reader may take up to eight columns in its one request (the editor).
+      (tolerant
+        ? input.columns.length < 2 || input.columns.length > 8
+        : input.columns.length !== 2) ||
+      new Set(input.columns).size !== input.columns.length ||
       input.columns.some(c => !Number.isSafeInteger(c) || c < 0 || c >= 64)
     )
       throw new TeamFunctionError('INVALID_INPUT');
@@ -867,8 +1110,9 @@ export class GoogleDriveClient {
       }
       return result;
     };
+    const lastRow = tolerant ? Math.min(input.rowCount, input.expectedRows) : input.rowCount;
     const ranges = input.columns.map(
-      c => `${input.sheetName}!${column(c)}1:${column(c)}${input.rowCount}`
+      c => `${input.sheetName}!${column(c)}1:${column(c)}${lastRow}`
     );
     const url = new URL(
       `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(input.fileId)}/values:batchGet`
@@ -905,7 +1149,7 @@ export class GoogleDriveClient {
         !isRecord(data) ||
         data.spreadsheetId !== input.fileId ||
         !Array.isArray(data.valueRanges) ||
-        data.valueRanges.length !== 2
+        data.valueRanges.length !== ranges.length
       )
         throw new TeamFunctionError('INVALID_RESPONSE');
       return data.valueRanges.map((range, index) => {
@@ -913,14 +1157,42 @@ export class GoogleDriveClient {
           !isRecord(range) ||
           typeof range.range !== 'string' ||
           range.range.replace(/'/gu, '') !== ranges[index] ||
-          range.majorDimension !== 'COLUMNS' ||
+          range.majorDimension !== 'COLUMNS'
+        )
+          throw new TeamFunctionError('INVALID_RESPONSE');
+        if (tolerant) {
+          // The Values API leaves `values` out altogether for a range with nothing in it.
+          if (range.values === undefined)
+            return Array.from({ length: input.expectedRows }, () => '');
+          if (
+            !Array.isArray(range.values) ||
+            range.values.length !== 1 ||
+            !Array.isArray(range.values[0])
+          )
+            throw new TeamFunctionError('INVALID_RESPONSE');
+          const found = range.values[0] as unknown[];
+          return Array.from({ length: input.expectedRows }, (_, i) => {
+            const v = found[i];
+            if (typeof v === 'string') return v.length > 8192 ? '' : v;
+            return typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
+          });
+        }
+        if (
           !Array.isArray(range.values) ||
           range.values.length !== 1 ||
-          !Array.isArray(range.values[0]) ||
+          !Array.isArray(range.values[0])
+        )
+          throw new TeamFunctionError('INVALID_RESPONSE');
+        // The envelope above is the provider's; what the cells hold is the sheet's. A value
+        // under the last product row, a number, or a cell longer than anything Soty writes
+        // was put there by hand, and no retry reads it differently. Production 2026-11-20
+        // (DreamTeam, TR 84_v1): a 170-row video column pasted over a 108-product sheet
+        // answered INVALID_RESPONSE, «спробуйте ще раз», every fifteen minutes for good.
+        if (
           range.values[0].length > input.expectedRows ||
           range.values[0].some(v => typeof v !== 'string' || v.length > 8192)
         )
-          throw new TeamFunctionError('INVALID_RESPONSE');
+          throw new TeamFunctionError('SOURCE_CHANGED');
         // The provider explicitly returns this complete requested range. Trailing
         // empty cells are omitted by Values API; an absent range is rejected above.
         const cells = range.values[0] as string[];
@@ -935,9 +1207,53 @@ export class GoogleDriveClient {
     }
   }
 
+  /** Give the catalog tab its name back. A renamed tab is found by being the only one. */
+  async renameNativeSpreadsheetSheet(input: {
+    fileId: string;
+    sheetId: number;
+    title: string;
+  }): Promise<void> {
+    if (
+      !input.fileId ||
+      !Number.isSafeInteger(input.sheetId) ||
+      input.sheetId < 0 ||
+      !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/u.test(input.title)
+    )
+      throw new TeamFunctionError('INVALID_INPUT');
+    const response = await this.#request(
+      new URL(
+        `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(input.fileId)}:batchUpdate`
+      ),
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+        body: JSON.stringify({
+          requests: [
+            {
+              updateSheetProperties: {
+                properties: { sheetId: input.sheetId, title: input.title },
+                fields: 'title'
+              }
+            }
+          ]
+        }),
+        signal: AbortSignal.timeout(30_000)
+      }
+    );
+    const data: unknown = await response.json().catch(() => null);
+    if (!isRecord(data) || data.spreadsheetId !== input.fileId)
+      throw new TeamFunctionError('INVALID_RESPONSE');
+  }
+
   /** Narrow Sheets mutation: literal cell values and one atomic receipt marker.
-   * No formatting, dimensions, identifiers or other cells are included. This is
-   * atomic batching, not a compare-and-swap against collaborator edits. */
+   * No formatting or identifiers are included. This is atomic batching, not a
+   * compare-and-swap against collaborator edits.
+   *
+   * `frame` names the product area of the tab — the header rows and the products, the
+   * template's columns. With it the same batch first makes the grid at least that large
+   * (rows or columns someone deleted) and empties every row under it: a row under the last
+   * product is a product of nobody's in the feed. A column someone added beside the template
+   * is theirs and stays as it is. Values only; nothing is removed from the grid itself. */
   async writeNativeSpreadsheetCells(input: {
     fileId: string;
     updates: readonly {
@@ -946,39 +1262,107 @@ export class GoogleDriveClient {
       columnIndex: number;
       values: readonly string[];
     }[];
-    marker: { key: string; value: string; replacesValue?: string };
+    /** 081: absent for a writer that must leave the sheet's markers as they are (the editor). */
+    marker?: { key: string; value: string; replacesValue?: string };
+    frame?: {
+      sheetId: number;
+      rows: number;
+      columns: number;
+      /** The tab's grid as it was just read. */
+      gridRows: number;
+      gridColumns: number;
+    };
   }): Promise<void> {
+    const frame = input.frame;
+    if (
+      frame &&
+      (!Number.isSafeInteger(frame.sheetId) ||
+        frame.sheetId < 0 ||
+        !Number.isSafeInteger(frame.rows) ||
+        frame.rows < 3 ||
+        frame.rows > PRODUCT_CATALOG_ROWS_MAX ||
+        !Number.isSafeInteger(frame.columns) ||
+        frame.columns < 1 ||
+        frame.columns > 64 ||
+        !Number.isSafeInteger(frame.gridRows) ||
+        frame.gridRows < 1 ||
+        !Number.isSafeInteger(frame.gridColumns) ||
+        frame.gridColumns < 1 ||
+        input.updates.some(
+          u =>
+            u.sheetId !== frame.sheetId ||
+            u.rowIndex + u.values.length > frame.rows ||
+            u.columnIndex >= frame.columns
+        ))
+    )
+      throw new TeamFunctionError('INVALID_INPUT');
     if (
       !input.fileId ||
       input.updates.length < 1 ||
       input.updates.length > 64 ||
-      !/^[a-zA-Z0-9_-]{1,128}$/u.test(input.marker.key) ||
-      !/^[a-zA-Z0-9:_-]{1,1024}$/u.test(input.marker.value) ||
+      (input.marker &&
+        (!/^[a-zA-Z0-9_-]{1,128}$/u.test(input.marker.key) ||
+          !/^[a-zA-Z0-9:_-]{1,1024}$/u.test(input.marker.value))) ||
       input.updates.some(
         u =>
           !Number.isSafeInteger(u.sheetId) ||
           u.sheetId < 0 ||
           !Number.isSafeInteger(u.rowIndex) ||
           u.rowIndex < 0 ||
-          u.rowIndex > 10000 ||
+          u.rowIndex > CATALOG_GRID_ROWS_MAX ||
           !Number.isSafeInteger(u.columnIndex) ||
           u.columnIndex < 0 ||
           u.columnIndex >= 64 ||
           u.values.length < 1 ||
-          u.values.length > 402 ||
-          u.rowIndex + u.values.length > 10000 ||
+          u.values.length > PRODUCT_CATALOG_ROWS_MAX ||
+          u.rowIndex + u.values.length > CATALOG_GRID_ROWS_MAX ||
           u.values.some(v => typeof v !== 'string' || v.length > 8192)
       )
     )
       throw new TeamFunctionError('INVALID_INPUT');
-    const requests: unknown[] = input.updates.map(u => ({
-      updateCells: {
-        start: { sheetId: u.sheetId, rowIndex: u.rowIndex, columnIndex: u.columnIndex },
-        rows: nativeCatalogCellRows(u.values.map(value => [{ t: 'string' as const, v: value }])),
-        fields: 'userEnteredValue'
-      }
-    }));
-    if (input.marker.replacesValue !== undefined) {
+    const requests: unknown[] = [];
+    if (frame) {
+      const { sheetId } = frame;
+      // Grow first: a cell cannot be written outside the grid, and one request that fails
+      // fails the whole batch.
+      if (frame.gridRows < frame.rows)
+        requests.push({
+          appendDimension: { sheetId, dimension: 'ROWS', length: frame.rows - frame.gridRows }
+        });
+      if (frame.gridColumns < frame.columns)
+        requests.push({
+          appendDimension: {
+            sheetId,
+            dimension: 'COLUMNS',
+            length: frame.columns - frame.gridColumns
+          }
+        });
+      const gridRows = Math.max(frame.gridRows, frame.rows),
+        gridColumns = Math.max(frame.gridColumns, frame.columns);
+      // An updateCells with a range and no rows clears the named field over the range.
+      if (gridRows > frame.rows)
+        requests.push({
+          updateCells: {
+            range: {
+              sheetId,
+              startRowIndex: frame.rows,
+              endRowIndex: gridRows,
+              startColumnIndex: 0,
+              endColumnIndex: gridColumns
+            },
+            fields: 'userEnteredValue'
+          }
+        });
+    }
+    for (const u of input.updates)
+      requests.push({
+        updateCells: {
+          start: { sheetId: u.sheetId, rowIndex: u.rowIndex, columnIndex: u.columnIndex },
+          rows: nativeCatalogCellRows(u.values.map(value => [{ t: 'string' as const, v: value }])),
+          fields: 'userEnteredValue'
+        }
+      });
+    if (input.marker && input.marker.replacesValue !== undefined) {
       if (!/^[a-zA-Z0-9:_-]{1,1024}$/u.test(input.marker.replacesValue))
         throw new TeamFunctionError('INVALID_INPUT');
       requests.push({
@@ -994,16 +1378,17 @@ export class GoogleDriveClient {
         }
       });
     }
-    requests.push({
-      createDeveloperMetadata: {
-        developerMetadata: {
-          metadataKey: input.marker.key,
-          metadataValue: input.marker.value,
-          visibility: 'DOCUMENT',
-          location: { spreadsheet: true }
+    if (input.marker)
+      requests.push({
+        createDeveloperMetadata: {
+          developerMetadata: {
+            metadataKey: input.marker.key,
+            metadataValue: input.marker.value,
+            visibility: 'DOCUMENT',
+            location: { spreadsheet: true }
+          }
         }
-      }
-    });
+      });
     const body = JSON.stringify({ requests });
     if (new TextEncoder().encode(body).byteLength > 4 * 1024 * 1024)
       throw new TeamFunctionError('TOO_LARGE');
@@ -1051,7 +1436,9 @@ export class GoogleDriveClient {
           ]
         }),
         signal: AbortSignal.timeout(30_000)
-      }
+      },
+      // A search changes nothing: Google's «slow down» on it is waited out like any read's.
+      { read: true }
     );
     const data: unknown = await response.json().catch(() => null);
     if (
@@ -1476,6 +1863,8 @@ export class GoogleDriveClient {
     return this.#request(url, {
       headers: { range: `bytes=${input.start}-${input.end}` },
       signal: input.signal
+        ? AbortSignal.any([input.signal, AbortSignal.timeout(15_000)])
+        : undefined
     });
   }
 
@@ -1503,6 +1892,8 @@ export class GoogleDriveClient {
     return this.#request(url, {
       headers: { accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8' },
       signal: input.signal
+        ? AbortSignal.any([input.signal, AbortSignal.timeout(15_000)])
+        : undefined
     });
   }
 
@@ -1775,10 +2166,15 @@ export class GoogleDriveClient {
     return metadata;
   }
 
-  async #request(url: URL, init: RequestInit = {}): Promise<Response> {
+  async #request(
+    url: URL,
+    init: RequestInit = {},
+    /** A POST that only looks (a metadata search) is a read too; its body is a string. */
+    options: { read?: boolean } = {}
+  ): Promise<Response> {
     // Only a read is asked again: it changes nothing, so a second answer is the same
     // answer. A write keeps one attempt — a lost reply never proves it did not apply.
-    const read = (init.method ?? 'GET').toUpperCase() === 'GET';
+    const read = options.read === true || (init.method ?? 'GET').toUpperCase() === 'GET';
     for (let attempt = 0; ; attempt++) {
       const retry = read && attempt < DRIVE_READ_RETRY_DELAYS_MS.length;
       let response: Response;
@@ -1808,9 +2204,16 @@ export class GoogleDriveClient {
         response.status === 429 ||
         (response.status === 403 &&
           RATE_LIMIT_REASONS.has((await driveErrorReason(response.clone())).reason));
-      if (retry && (TRANSIENT_DRIVE_STATUSES.has(response.status) || slowDown)) {
+      const retryAfterMs = driveRetryAfter(response);
+      if (
+        retry &&
+        retryAfterMs <= DRIVE_READ_MAX_INLINE_WAIT_MS &&
+        (TRANSIENT_DRIVE_STATUSES.has(response.status) || slowDown)
+      ) {
+        // Honor short provider pauses here; hand longer waits to durable scheduling
+        // with their floor intact instead of keeping an Edge request asleep.
         await response.body?.cancel().catch(() => undefined);
-        await this.#sleep(DRIVE_READ_RETRY_DELAYS_MS[attempt]!);
+        await this.#sleep(Math.max(DRIVE_READ_RETRY_DELAYS_MS[attempt]!, retryAfterMs));
         continue;
       }
       return this.#classify(response);
@@ -1819,21 +2222,34 @@ export class GoogleDriveClient {
 
   async #classify(response: Response): Promise<Response> {
     if (response.ok) return response;
+    const retryAfterMs = driveRetryAfter(response);
+    const details = retryAfterMs ? { retryAfterMs } : undefined;
     if (response.status === 401) throw new TeamFunctionError('NEEDS_REAUTH');
     if (response.status === 412)
       throw new TeamFunctionError('SOURCE_CHANGED', { retryable: false });
     const reason = await driveErrorReason(response);
     if (reason.reason === 'exportSizeLimitExceeded')
       throw new TeamFunctionError('CATALOG_EXPORT_TOO_LARGE', { retryable: false });
+    // Production 2026-11-24: the owner's Google storage filled up mid-round, every upload was
+    // answered 403 storageQuotaExceeded, and the person read «У вас немає дозволу» — and the
+    // computer parked its background work as revoked. A full storage is its own answer.
+    if (response.status === 403 && STORAGE_FULL_REASONS.has(reason.reason))
+      throw new TeamFunctionError('DRIVE_STORAGE_FULL', { retryable: false });
     if (response.status === 403 || response.status === 404) {
       // Drive spells "slow down" with the same status as "you may not": only
       // the reason tells them apart, and the first must never retire a job.
       if (RATE_LIMIT_REASONS.has(reason.reason)) {
-        throw new TeamFunctionError('RATE_LIMITED', { retryable: true });
+        throw new TeamFunctionError('RATE_LIMITED', { retryable: true, details });
       }
-      throw new TeamFunctionError('PERMISSION_DENIED');
+      // Still «you may not» for every caller; a caller that knows what it read may tell a file
+      // that is gone (404) from one it is refused (2026-11-24: a deleted catalog video).
+      throw new TeamFunctionError(
+        'PERMISSION_DENIED',
+        response.status === 404 ? { details: { notFound: true } } : {}
+      );
     }
-    if (response.status === 429) throw new TeamFunctionError('RATE_LIMITED', { retryable: true });
+    if (response.status === 429)
+      throw new TeamFunctionError('RATE_LIMITED', { retryable: true, details });
     if (response.status === 400 && reason.location === 'pageToken') {
       // An expired listing or changes page token restarts that page with a
       // fresh generation (028); it says nothing about the connection.
@@ -1842,7 +2258,10 @@ export class GoogleDriveClient {
         details: { reason: 'PAGE_TOKEN_REJECTED' }
       });
     }
-    throw new TeamFunctionError('DRIVE_UNAVAILABLE', { retryable: response.status >= 500 });
+    throw new TeamFunctionError('DRIVE_UNAVAILABLE', {
+      retryable: response.status >= 500,
+      details
+    });
   }
 }
 

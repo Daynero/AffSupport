@@ -11,10 +11,11 @@
  * which the compressor cannot) and the line that says what was found and what will come out.
  */
 
+import { useIntakeHeight } from '../components/useIntakeHeight';
+import { SettingsPanelHeader } from '../components/SettingsPanelHeader';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Ban,
-  ChevronDown,
   Eraser,
   Files,
   FolderOpen,
@@ -22,7 +23,6 @@ import {
   RefreshCw,
   Plus,
   Replace,
-  Settings as SettingsIcon,
   Trash2
 } from 'lucide-react';
 import type {
@@ -38,7 +38,7 @@ import type {
 } from '@video-compressor/shared';
 import { imageSelectionSupported } from '@video-compressor/shared';
 import { useAgent } from '../AgentContext';
-import { useI18n, type Language } from '../i18n';
+import { useI18n, type Language, type Translate } from '../i18n';
 import { analytics } from '../analytics/service';
 import { observeStitchInput, recordStitchInputFailure } from './input-diagnostics';
 import { analyticsRunId, toolJobActivityEvents } from '../analytics/tools';
@@ -46,10 +46,9 @@ import { stitchFailureError } from '../analytics/errors';
 import { compactPath, formatCodec, formatDuration, formatFps, formatSize } from '../format';
 import { DropZone } from '../components/DropZone';
 import { ImageEmbeddingSection } from '../components/ImageEmbeddingSection';
-import { Button, Checkbox, StatusBadge, Tooltip, type Translate } from '../components/ui';
+import { StatusBadge } from '../components/StatusBadge';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { toggleSelection } from '../queue-ui';
-import { useCompactToolbar } from '../components/useCompactToolbar';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { StitcherProvider, useStitcher } from './StitcherContext';
 import {
@@ -69,8 +68,16 @@ import {
   updateCompressorSettings,
   uploadScreenImage
 } from './api';
-import { RadioGroup } from '../components/ui/index';
-import { EmptyState } from '../components/ui/index';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  EmptyState,
+  HelpTip,
+  Input,
+  RadioGroup,
+  useCompactToolbar
+} from '../components/ui/index';
 
 const SETTINGS_OPEN_KEY = 'wishly.stitcher.settings-open.v1';
 
@@ -89,6 +96,8 @@ export default function StitcherPage() {
  * same seam every other store in this app offers through its `*ContextOverride`.
  */
 export function Stitcher() {
+  // The batch bar pins itself right under the intake, by the intake's real height.
+  const intakeRef = useIntakeHeight();
   const { t, language } = useI18n();
   const { connection, capabilities, reconnect } = useAgent();
   const { state, applyState, stateError } = useStitcher();
@@ -304,25 +313,32 @@ export function Stitcher() {
 
   return (
     <main className="workspace stitcher-page">
+      {/* The inventory's alert, as the other tools say it (070 T069): a raw panel ran the
+          title into the tool's tagline ("Soty від'єднаноТе саме відео…") over the hexagons. */}
       {!connected && (
-        <section className="blocking-message blocking-neutral" role="alert">
-          <div>
-            <strong>{t('agentDisconnected')}</strong>
-            <span>{t('stitcherSubtitle')}</span>
-          </div>
-          <ReconnectAction surface="stitcher" />
-        </section>
+        <Alert
+          className="blocking-message"
+          color="neutral"
+          variant="subtle"
+          live="alert"
+          title={t('agentDisconnected')}
+          action={<ReconnectAction surface="stitcher" />}
+        >
+          {t('stitcherSubtitle')}
+        </Alert>
       )}
       {connected && stateError && (
-        <section className="blocking-message blocking-neutral" role="alert">
-          <div>
-            <strong>{t('linkStateNotRead')}</strong>
-          </div>
-          <ReconnectAction surface="stitcher" />
-        </section>
+        <Alert
+          className="blocking-message"
+          color="neutral"
+          variant="subtle"
+          live="alert"
+          title={t('linkStateNotRead')}
+          action={<ReconnectAction surface="stitcher" />}
+        />
       )}
 
-      <section className="add-files-section" aria-label={t('stitcherChoose')}>
+      <section ref={intakeRef} className="add-files-section" aria-label={t('stitcherChoose')}>
         <DropZone
           disabled={!connected || busy}
           importing={busy}
@@ -371,9 +387,7 @@ export function Stitcher() {
               className="select-all-box"
               checked={startableIds.length > 0 && selectedStartable.length === startableIds.length}
               disabled={!connected || startableIds.length === 0}
-              onChange={event =>
-                setSelected(event.target.checked ? new Set(startableIds) : new Set())
-              }
+              onChange={all => setSelected(all ? new Set(startableIds) : new Set())}
               label={<strong>{t('selectAll')}</strong>}
             />
             <Button
@@ -556,35 +570,28 @@ function StitchSettingsPanel({
       className={`settings-panel ${open ? '' : 'is-collapsed'}`.trim()}
       aria-labelledby="stitcher-settings-title"
     >
-      <button
-        type="button"
-        className="settings-collapse section-heading compact-heading"
-        aria-expanded={open}
-        aria-controls="stitcher-settings-body"
-        onClick={() => setOpen(current => !current)}
-      >
-        <SettingsIcon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        <h2 id="stitcher-settings-title">{t('stitcherSettingsTitle')}</h2>
-        <span className="settings-summary">
-          <span>
-            <span className="settings-summary-key">{t('saveResults')}</span>
-            {destinationLabel(settings.destination, t)}
-          </span>
-        </span>
-        <ChevronDown
-          size={ICON_SIZE}
-          strokeWidth={ICON_STROKE}
-          className={`settings-chevron ${open ? '' : 'is-rotated'}`.trim()}
-          aria-hidden="true"
-        />
-      </button>
+      <SettingsPanelHeader
+        title={t('stitcherSettingsTitle')}
+        titleId="stitcher-settings-title"
+        bodyId="stitcher-settings-body"
+        open={open}
+        onToggle={() => setOpen(current => !current)}
+        summary={
+          <>
+            <span>
+              <span className="settings-summary-key">{t('saveResults')}</span>
+              {destinationLabel(settings.destination, t)}
+            </span>
+          </>
+        }
+      />
 
       <div id="stitcher-settings-body" className="settings-body" hidden={!open}>
         <div className="embedding-settings-row">
           <div className="field-group">
             <div className="field-label">
               <span>{t('stitcherOperation')}</span>
-              <Tooltip label={t('stitcherOperationHint')}>{t('stitcherOperationHint')}</Tooltip>
+              <HelpTip label={t('stitcherOperationHint')}>{t('stitcherOperationHint')}</HelpTip>
             </div>
             <RadioGroup
               className="fit-mode-pictos"
@@ -617,7 +624,7 @@ function StitchSettingsPanel({
           <div className="field-group">
             <div className="field-label">
               <span>{t('saveResults')}</span>
-              <Tooltip label={t('stitcherDestinationHint')}>{t('stitcherDestinationHint')}</Tooltip>
+              <HelpTip label={t('stitcherDestinationHint')}>{t('stitcherDestinationHint')}</HelpTip>
             </div>
             <div className="output-control-row">
               <RadioGroup
@@ -652,12 +659,14 @@ function StitchSettingsPanel({
                   }
                 ]}
               />
-              <input
-                className="time-input suffix-input"
+              <Input
+                className="suffix-input"
+                width="narrow"
+                size="sm"
                 type="text"
                 maxLength={60}
                 placeholder="_stitched"
-                data-tip={t('outputSuffixLabel')}
+                title={t('outputSuffixLabel')}
                 aria-label={t('outputSuffixLabel')}
                 value={settings.outputSuffix}
                 disabled={disabled}
@@ -668,7 +677,7 @@ function StitchSettingsPanel({
               {destinationLabel(settings.destination, t)}
             </span>
             {settings.destination.kind === 'folder' && (
-              <span className="selected-folder" data-tip={settings.destination.path}>
+              <span className="selected-folder" title={settings.destination.path}>
                 {compactPath(settings.destination.path)}
               </span>
             )}
@@ -744,7 +753,12 @@ function StitchRow({
       onClick={event => {
         if (running) return;
         const target = event.target as HTMLElement;
-        if (target.closest('button, a, input, label, [role="button"]')) return;
+        if (
+          target.closest(
+            'button, a, input, label, [role="button"], [role="checkbox"], .ui-checkbox'
+          )
+        )
+          return;
         onSelected(!selected, (event.nativeEvent as MouseEvent).shiftKey === true);
       }}
     >
@@ -754,17 +768,11 @@ function StitchRow({
             checked={selected}
             disabled={disabled || running}
             aria-label={job.sourceName}
-            label={<span className="sr-only">{job.sourceName}</span>}
-            onChange={event =>
-              onSelected(
-                event.target.checked,
-                (event.nativeEvent as MouseEvent | KeyboardEvent).shiftKey === true
-              )
-            }
+            onChange={(checked, { shiftKey }) => onSelected(checked, shiftKey)}
           />
           <div className="job-title-block">
             <div className="job-title-line">
-              <h3 data-tip={job.sourcePath}>{job.sourceName}</h3>
+              <h3 title={job.sourcePath}>{job.sourceName}</h3>
               <StatusBadge status={badgeStatus(job.status)} t={t} context="stitch" />
             </div>
             <span className="job-timer">{detailText(job, t)}</span>

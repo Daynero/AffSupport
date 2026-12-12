@@ -1,8 +1,14 @@
+import { getGlobalImageStatus, getGlobalImageEvidence } from './global-images.js';
+import { getNativeUpdateEvidence } from './native-app-updates.js';
 import { lookupCodeLocations } from './code-map.js';
 import { readStartupEvidence } from '../../apps/agent/src/server/startup-evidence.js';
 import { getCatalogTextScheduleDiagnosis } from './catalog-texts.js';
 import { getCatalogImageDiagnosis, getCatalogImageUserDiagnosis } from './catalog-images.js';
 import { getCatalogVideoR2Diagnosis } from './catalog-video-r2.js';
+import { getSpaceStorageDiagnosis } from './space-storage.js';
+import { getCreativeRankDiagnosis } from './creative-ranks.js';
+import { getAiUsage } from './ai-usage.js';
+import { getAssistantCommand, getAssistantSummary } from './assistant.js';
 /**
  * Soty analytics CLI — argument parsing and command dispatch, kept apart from
  * the process entry (`index.ts`) so tests can run a command end to end against
@@ -27,6 +33,7 @@ import {
   formatAudit,
   formatCompressor,
   formatConnection,
+  formatNavigation,
   formatEvents,
   formatFunnel,
   formatCohorts,
@@ -60,6 +67,7 @@ import {
   getErrors,
   getFeatures,
   getThemeUsage,
+  getNavigation,
   getFriction,
   getInspect,
   getJourney,
@@ -88,6 +96,10 @@ import {
 } from './types.js';
 
 export interface ParsedArgs {
+  image?: string;
+  atLeast?: string;
+  sort?: 'id' | 'uses';
+  cleanup?: boolean;
   command: string;
   positional: string[];
   period?: string;
@@ -124,6 +136,7 @@ Commands:
   friction            Sessions where users became stuck
   features            Feature discovery and use
   themes              Users by latest observed light/dark theme
+  navigation          Route-change smoothness: motion, skeletons, layout shift, stalls (058)
   journey <email>     Ordered diagnostic timeline for one user (--period, default 30d)
   run <uuid>          Timeline for one operation
   inspect <id>        One attempt across every tool: stages, terminal, lag (flow/run/attempt id)
@@ -133,8 +146,13 @@ Commands:
   team-workspace      SC-001/SC-005 cohorts + four independent SC-009 weeks
   sync <team-id|owner-email>  Catalog sync jobs of one space: state, waits, errors
   catalog-texts <team-id|run-id>     Weekly text replacement settings, runs and failures
+  global-images [--image UUID] [--at-least N] [--sort id|uses] [--cleanup]  Global image status
   catalog-images <team-id|import-id>  Image publication stages, random/matched outcomes and blind spots
   catalog-video-r2 <team-id|catalog-id|copy-id>  Catalog video copies to R2: stages, proof limits, reasons, cleanup
+  space-storage [team-id]  R2 spaces (057): ledger, purge delay, reconciliation, orphans, derivative queue
+  creative-rank <material-id|launch-id|catalog-id|team-id>  Why a creative has its launch count and league (059)
+  ai-usage            What calling Claude costs, and how transcript translation goes (063)
+  assistant [command-id]  Launch assistant (064): one command's trail, or commands, refusals and credits for the period
   catalog <catalog-id|attempt-id>  Catalog update history and delivery proof
   catalog team <team-id>  Recent catalog attempts and video preparation in one space
   catalog-trends [user] Schedule popularity, transitions and user timelines (--html report.html)
@@ -185,6 +203,18 @@ export function parseArgs(argv: string[]): ParsedArgs {
   while (rest.length) {
     const token = rest.shift() as string;
     switch (token) {
+      case '--image':
+        parsed.image = rest.shift();
+        break;
+      case '--at-least':
+        parsed.atLeast = rest.shift();
+        break;
+      case '--sort':
+        parsed.sort = rest.shift() as 'id' | 'uses';
+        break;
+      case '--cleanup':
+        parsed.cleanup = true;
+        break;
       case '--html':
         parsed.html = rest.shift();
         if (!parsed.html || parsed.html.startsWith('--'))
@@ -290,7 +320,12 @@ export async function executeCommand(
     throw new CommandError(
       '--as-of is unavailable for current database snapshots; historical database state is not recorded by these commands.'
     );
-  if (args.cursor && command !== 'catalog-images' && command !== 'catalog-video-r2')
+  if (
+    args.cursor &&
+    command !== 'catalog-images' &&
+    command !== 'catalog-video-r2' &&
+    command !== 'global-images'
+  )
     throw new CommandError('--cursor is supported only by catalog-images and catalog-video-r2.');
   if (args.html && command !== 'catalog-trends')
     throw new CommandError('--html is supported only by catalog-trends.');
@@ -387,8 +422,12 @@ export async function executeCommand(
       return done(full, formatStages('Onboarding', full, period));
     }
     case 'updates': {
-      const [stages, delivery_lag_ms] = await Promise.all([getUpdates(period), lag()]);
-      const full = { stages, delivery_lag_ms };
+      const [stages, native_app_updates, delivery_lag_ms] = await Promise.all([
+        getUpdates(period),
+        getNativeUpdateEvidence(period),
+        lag()
+      ]);
+      const full = { stages, native_app_updates, delivery_lag_ms };
       return done(full, formatStages('Updates', full, period));
     }
     case 'errors': {
@@ -408,6 +447,14 @@ export async function executeCommand(
       const [features, delivery_lag_ms] = await Promise.all([getFeatures(period), lag()]);
       const full = { features, unsupported: featureUnsupportedSignals(), delivery_lag_ms };
       return done(full, formatFeatures(full, period));
+    }
+    case 'navigation': {
+      const [data, delivery_lag_ms] = await Promise.all([
+        getNavigation(period, args.limit ?? 10),
+        lag()
+      ]);
+      const full = { ...data, delivery_lag_ms };
+      return done(full, formatNavigation(full, period));
     }
     case 'themes': {
       const [usage, delivery_lag_ms] = await Promise.all([getThemeUsage(period), lag()]);
@@ -514,13 +561,43 @@ export async function executeCommand(
       });
       return done(data, JSON.stringify(data, null, 2));
     }
+    case 'space-storage': {
+      const data = await getSpaceStorageDiagnosis(args.positional[0] ?? null);
+      return done(data, JSON.stringify(data, null, 2));
+    }
+    case 'ai-usage': {
+      const data = await getAiUsage(period);
+      return done(data, JSON.stringify(data, null, 2));
+    }
+    case 'assistant': {
+      const id = args.positional?.[0];
+      const data = id ? await getAssistantCommand(id) : await getAssistantSummary(period);
+      return done(data, JSON.stringify(data, null, 2));
+    }
+    case 'creative-rank': {
+      const id = requireArg(args, 0, 'creative-rank <material-id|launch-id|catalog-id|team-id>');
+      const data = await getCreativeRankDiagnosis(id);
+      return done(data, JSON.stringify(data, null, 2));
+    }
+    case 'global-images': {
+      const data = await getGlobalImageStatus(period, {
+        image: args.image,
+        atLeast: args.atLeast,
+        sort: args.sort,
+        limit: args.limit,
+        cursor: args.cursor,
+        cleanup: args.cleanup
+      });
+      return done(data, JSON.stringify(data, null, 2));
+    }
     case 'catalog-images': {
       const id = requireArg(args, 0, 'catalog-images <team-id|import-id|entry-id>');
       const data = await getCatalogImageDiagnosis(id, period, {
         limit: args.limit,
         cursor: args.cursor
       });
-      return done(data, JSON.stringify(data, null, 2));
+      const result = { ...data, global_pool: await getGlobalImageEvidence(id, period) };
+      return done(result, JSON.stringify(result, null, 2));
     }
     case 'catalog': {
       const id = requireArg(args, 0, 'catalog <catalog-id | attempt-id>');

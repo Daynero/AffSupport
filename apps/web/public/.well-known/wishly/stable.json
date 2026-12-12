@@ -1,27 +1,27 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.4.4",
-  "buildNumber": "84",
-  "buildId": "1.4.4+84",
+  "version": "1.8.3",
+  "buildNumber": "112",
+  "buildId": "1.8.3+112",
   "apiVersion": 6,
   "minimumSupportedVersion": "0.4.0",
-  "publishedAt": "2026-11-13T00:00:00.000Z",
+  "publishedAt": "2026-12-11T00:00:00.000Z",
   "summary": {
-    "uk": "Надійніші каталоги й перезашивка, виправлення транскрибації на Windows та відкладених посилань.",
-    "en": "More reliable catalogs and re-stitching, Windows transcription fixes and dependable deferred links."
+    "uk": "Власний шаблон назви каталогу, видимий хід перезашивки та надійніші оновлення каталогів і фонова робота.",
+    "en": "Your own catalog name template, visible re-stitch progress, and more reliable catalog updates and background work."
   },
   "artifacts": {
     "macos-arm64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.4.4/Soty-v1.4.4-macOS-arm64.dmg",
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.3/Soty-v1.8.3-macOS-arm64.dmg",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "macos-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.4.4/Soty-v1.4.4-macOS-x64.dmg",
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.3/Soty-v1.8.3-macOS-x64.dmg",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "windows-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.4.4/Soty-v1.4.4-Windows-x64.exe",
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.3/Soty-v1.8.3-Windows-x64.exe",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }
   },
@@ -48,5 +48,5 @@
     }
   },
   "platformSetVersion": 2,
-  "signature": "ARhaZByi1mk149KVBq2rc4IqSFF6FbnSI8eTjE5Xe7J5s09N46dRidnXNuJbt64RkMWZbQV2WEpuENJBKWAlkA"
+  "signature": "s4dwQBj1nH1LU_gJS3QsLM1YqT4_4ub9y2tjWmg7gpKTqVkxT-SiN_aXrPa6Kl7vi6VJx1K9OXmdNhlc5pTYOQ"
 }

@@ -84,6 +84,17 @@
   --color-info: var(--color-info-solid);
   --color-warning: var(--color-warning-solid);
   --color-error: var(--color-error-solid);
+  /* The role words the launch editor and the fields write (070, 9и): `text-warning-text`,
+     `border-neutral-border` and the rest were never in this block, so they drew nothing — a
+     warning in body colour, a pending box ruled in currentColor. */
+  --color-success-text: var(--color-success-text);
+  --color-warning-text: var(--color-warning-text);
+  --color-error-text: var(--color-error-text);
+  --color-success-border: var(--color-success-border);
+  --color-warning-border: var(--color-warning-border);
+  --color-secondary-border: var(--color-secondary-border);
+  --color-neutral-border: var(--color-neutral-border);
+  --color-warning-soft: var(--color-warning-soft);
 
   --color-surface: var(--color-neutral-surface);
   --color-surface-subtle: var(--color-neutral-surface-subtle);
@@ -115,16 +126,42 @@
 @import './base.css' layer(soty);
 @import './components.css' layer(soty);
 @import '../styles.css' layer(soty);
-@import './team-accounts.css' layer(soty);
-@import './team-tasks.css' layer(soty);
+/* The explorer's rules, lifted out of the sheet above (070, FR-042). Directly after it,
+   and nowhere else: see the comment at the top of explorer.css for why that order is safe. */
+@import './explorer.css' layer(soty);
+/* The space's frame, lifted out the same way (070, FR-042); see the top of space-shell.css. */
+@import './space-shell.css' layer(soty);
+/* The members page (070, T051). */
+@import './members.css' layer(soty);
+@import './accounts.css' layer(soty);
+/* The board, the launch list and their cards (024, 070; team-tasks.css folded in by T066). */
+@import './tasks.css' layer(soty);
+/* The ⌘K palette's surface, refining the rows the board's sheet above first drew (070, 9k). */
+@import './palette.css' layer(soty);
 @import './transcription.css' layer(soty);
+@import './translation.css' layer(soty);
+@import './assistant.css' layer(soty);
 /* The shell's own screens, redone on the inventory (024, US27–US29): the
    header and its account menu, the tools home, the account page. Loaded last
    so they refine everything above. */
 @import './shell.css' layer(soty);
 @import './home.css' layer(soty);
 @import './account.css' layer(soty);
+/* The sign-in screen, refined over the legacy sheet the same way (070, 9k). */
+@import './auth.css' layer(soty);
 @import './landing-viewer.css' layer(soty);
 @import './tariffs.css' layer(soty);
+/* After tariffs.css, whose admin ledger it refines (070, 9k). */
+@import './admin.css' layer(soty);
 
+@import './launch-settings.css' layer(soty);
+/* The re-stitch timeline of the space settings (071). */
+@import './restitch-timeline.css' layer(soty);
+/* The storage scale of an R2 space and its memory panel (057, US9). */
+@import './storage-meter.css' layer(soty);
+/* The task editor, refined over the legacy sheet and the board's (070, 9и). */
+@import './task-editor.css' layer(soty);
 @import './skin.css' layer(soty);
+/* The tool pages, redrawn as one family over the legacy sheet (070, the tools pass); last, so
+   their dense layout is the one that holds. */
+@import './tools.css' layer(soty);

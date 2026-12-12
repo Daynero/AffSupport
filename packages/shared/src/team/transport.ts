@@ -1,7 +1,9 @@
 // @ts-self-types="./transport.d.ts"
+import { GLOBAL_CATALOG_IMAGE_ERROR_CODES } from './catalog-global-images.js';
 import { CATALOG_IMAGE_ERROR_CODES } from './catalog-images.js';
 import { CATALOG_VIDEO_R2_ERROR_CODES } from './catalog-video-r2.js';
 import { RESTITCH_RECOVERY_ERROR_CODES } from './restitch-recovery-errors.js';
+import { SPACE_LIMIT_ERROR_CODES, SPACE_STORAGE_ERROR_CODES } from './space-storage.js';
 import {
   LANGUAGE_CODES,
   TEAM_OPERATION_KINDS,
@@ -36,6 +38,56 @@ export const TEAM_PROCESS_ERROR_CODES = ['PROCESS_RESULT_UNCERTAIN'] as const;
 
 /** 046 additive retirement catalog, installed by the cutover migration. */
 export const TEAM_RETIREMENT_ERROR_CODES = ['FEATURE_RETIRED'] as const;
+
+/** 063 transcript translation through Claude; seeded by 20261222112000_translation_error_codes.sql. */
+export const TEAM_TRANSLATION_ERROR_CODES = [
+  'TRANSLATION_ALLOWANCE_EXCEEDED',
+  'TRANSLATION_SOURCE_UNAVAILABLE',
+  'TRANSLATION_UNAVAILABLE',
+  'TRANSLATION_REFUSED',
+  'TRANSLATION_FAILED',
+  'TRANSLATION_TIMEOUT'
+] as const;
+
+/** 064 credits and the launch assistant; seeded by 20261223090000_assistant_error_codes.sql. */
+/**
+ * The connected Google storage is full (Drive 403 storageQuotaExceeded). It used to read as
+ * PERMISSION_DENIED — «У вас немає дозволу» — and parked background work as revoked
+ * (production 2026-11-24). Seeded by 20261224120000_drive_storage_error_codes.sql.
+ */
+export const TEAM_DRIVE_STORAGE_ERROR_CODES = ['DRIVE_STORAGE_FULL'] as const;
+
+/**
+ * 072 — a catalog never hangs in silence. DISK_FULL: the computer running Soty ran out of disk
+ * (the agent reported it as PROCESS_FAILED or not at all); AGENT_STALLED: background work exists
+ * and never ran a round. Seeded by 20261224260000_catalog_hang_error_codes.sql.
+ */
+export const TEAM_CATALOG_HANG_ERROR_CODES = ['DISK_FULL', 'AGENT_STALLED'] as const;
+
+/**
+ * Soty's own server did not answer the computer: no connection, a timeout, a gateway page.
+ * Production 2026-11-26..12-03 labelled every such miss DRIVE_UNAVAILABLE, so a laptop that
+ * lost Wi-Fi or slept read as «Google Drive не відповідає» and spent the retry budget of
+ * background work. It is a wait for the network, never a verdict about Drive or the video.
+ * Seeded by 20261226800000_backend_unreachable_error_code.sql.
+ */
+export const TEAM_BACKEND_REACH_ERROR_CODES = ['BACKEND_UNREACHABLE'] as const;
+
+export const TEAM_ASSISTANT_ERROR_CODES = [
+  'INSUFFICIENT_CREDITS',
+  'AI_MONTH_EXHAUSTED',
+  'PRICE_CHANGED',
+  'CLIENT_UPGRADE',
+  'ASSISTANT_DISABLED',
+  'ASSISTANT_FORBIDDEN',
+  'MESSAGE_TOO_LONG',
+  'MODEL_UNAVAILABLE',
+  'MODEL_OUTPUT_REJECTED',
+  'PLAN_TOO_LARGE',
+  'REVIEW_CHANGED',
+  'EDIT_CONFLICT',
+  'KEY_REUSED'
+] as const;
 
 /** Installed with the commercial access boundary; keep the historical seed immutable. */
 export const TEAM_COMMERCIAL_ERROR_CODES = ['GOOGLE_ACCOUNT_NOT_APPROVED'] as const;
@@ -73,8 +125,22 @@ export const TEAM_CATALOG_PUBLICATION_ERROR_CODES = [
   'CATALOG_WRITE_UNSUPPORTED'
 ] as const;
 
+/** 062 — several creatives and images in catalog Launches (research R17). */
+export const LAUNCH_CREATIVE_ERROR_CODES = [
+  'CREATIVES_MIXED',
+  'CREATIVES_LIMIT',
+  'CREATIVE_DUPLICATE',
+  'DISTRIBUTION_INVALID',
+  'VARIATIONS_RANGE',
+  'CREATIVE_IMAGE_FORMAT',
+  'CREATIVE_IMAGE_TOO_LARGE',
+  'PUBLIC_READ_UNVERIFIED',
+  'MULTI_CREATIVE_UNSUPPORTED'
+] as const;
+
 export const TEAM_ERROR_CODES = [
   ...RESTITCH_RECOVERY_ERROR_CODES,
+  ...LAUNCH_CREATIVE_ERROR_CODES,
   ...TEAM_CATALOG_MUTATION_ERROR_CODES,
   ...TEAM_CATALOG_PUBLICATION_ERROR_CODES,
   ...TEAM_CATALOG_LINK_ERROR_CODES,
@@ -82,10 +148,13 @@ export const TEAM_ERROR_CODES = [
   ...TEAM_CATALOG_MANAGER_ERROR_CODES,
   ...TEAM_CATALOG_RELIABILITY_ERROR_CODES,
   ...CATALOG_IMAGE_ERROR_CODES,
+  ...GLOBAL_CATALOG_IMAGE_ERROR_CODES,
   ...CATALOG_VIDEO_R2_ERROR_CODES,
   ...TEAM_ACCOUNT_ERROR_CODES,
   ...TEAM_PROCESS_ERROR_CODES,
   ...TEAM_RETIREMENT_ERROR_CODES,
+  ...TEAM_TRANSLATION_ERROR_CODES,
+  ...TEAM_ASSISTANT_ERROR_CODES,
   'LAUNCH_VERSION_CONFLICT',
   'LAUNCH_BUSY',
   'LAUNCH_URL_INVALID',
@@ -128,6 +197,13 @@ export const TEAM_ERROR_CODES = [
   'CORRUPT_OR_PROTECTED',
   'RATE_LIMITED',
   'DRIVE_UNAVAILABLE',
+  ...TEAM_DRIVE_STORAGE_ERROR_CODES,
+  ...TEAM_CATALOG_HANG_ERROR_CODES,
+  ...TEAM_BACKEND_REACH_ERROR_CODES,
+  // 057 — Soty spaces on R2; seeded by 20261226100000_space_storage_error_codes.sql.
+  ...SPACE_STORAGE_ERROR_CODES,
+  // Seeded by 20261229400000_r2_spaces_per_owner_limit.sql.
+  ...SPACE_LIMIT_ERROR_CODES,
   'NEEDS_REAUTH',
   ...TEAM_COMMERCIAL_ERROR_CODES,
   'DELIVERY_UNAVAILABLE',
@@ -706,6 +782,11 @@ export type TeamDownloadGrantResult =
       rangeUrl: string;
       expiresAt: string;
       disposition: 'attachment';
+      /**
+       * 057 (R2 space): the address streams the original at any size with Range, so the
+       * browser's own download takes it instead of a blob in memory. Never set for Drive.
+       */
+      direct?: { sizeBytes: number | null };
     }
   | {
       kind: 'agent';

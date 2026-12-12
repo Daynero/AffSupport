@@ -98,6 +98,26 @@ describe('team sections are addresses', () => {
     window.history.back();
     await waitFor(() => expect(window.location.pathname).toBe(`/team/${team.id}`));
   });
+
+  it('stops asking after a section once the workspace is closed', async () => {
+    // A tab press waits for its section on a 16 ms poll. Left running behind a closed
+    // workspace it kept asking for over a second — and in a test run it outlived the DOM it
+    // was reading, which is how one release build failed on a suite with no failing test.
+    const team = makeTeam();
+    const client = makeClient({ listTeams: vi.fn().mockResolvedValue([team]) });
+    const user = userEvent.setup();
+    const view = renderSpace(client);
+    const tasks = await screen.findByRole('link', { name: 'Tasks' });
+    const timers = vi.spyOn(window, 'setTimeout');
+    const polls = () => timers.mock.calls.filter(([, delay]) => delay === 16).length;
+
+    await user.click(tasks);
+    view.unmount();
+    const armed = polls();
+    await new Promise(resolve => setTimeout(resolve, 150));
+
+    expect(polls()).toBe(armed);
+  });
 });
 
 describe('entering a space', () => {
@@ -218,30 +238,31 @@ describe('space switcher', () => {
 });
 
 describe('create wizard', () => {
-  it('steps back to the name step with what was typed still there', async () => {
-    const draft = makeTeam({
+  it('a second Continue after a lost reply asks with the same key, so one space is made', async () => {
+    const created = makeTeam({
       id: '20000000-0000-4000-8000-0000000000c2',
       name: 'Media buyers',
-      connectionState: 'none'
+      connectionState: 'none',
+      storageBackend: 'r2'
     });
-    const client = makeClient({
-      listTeams: vi.fn().mockResolvedValue([]),
-      createTeam: vi.fn().mockResolvedValue(draft)
-    });
+    const createR2Space = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('TEAM_TRANSPORT_UNAVAILABLE'))
+      .mockResolvedValueOnce(created);
+    const client = makeClient({ listTeams: vi.fn().mockResolvedValue([]), createR2Space });
     const user = userEvent.setup();
     renderSpace(client);
 
     await user.click(await screen.findByRole('button', { name: 'Create your first space' }));
+    await user.clear(screen.getByLabelText(/Space name/));
     await user.type(screen.getByLabelText(/Space name/), 'Media buyers');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
-
-    await user.click(await screen.findByRole('button', { name: 'Back' }));
+    // The step stays, with what was typed.
+    await waitFor(() => expect(createR2Space).toHaveBeenCalledTimes(1));
     expect(await screen.findByLabelText(/Space name/)).toHaveProperty('value', 'Media buyers');
 
-    // Continuing with the same name reuses the draft rather than colliding with
-    // it — `create_team` refuses a duplicate name among your own spaces.
     await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await screen.findByRole('button', { name: 'Cancel' });
-    expect(client.createTeam).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(createR2Space).toHaveBeenCalledTimes(2));
+    expect(createR2Space.mock.calls[1]).toEqual(createR2Space.mock.calls[0]);
   });
 });

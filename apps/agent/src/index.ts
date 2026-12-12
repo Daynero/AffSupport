@@ -7,7 +7,7 @@ import {
 import { NativeRestitchVaultFile } from './team-bridge/native-restitch-vault.js';
 import { settleCatalogVariantProcess } from './team-bridge/catalog-variant-closure.js';
 import { randomUUID } from 'node:crypto';
-import { isRecord } from '@video-compressor/shared';
+import { isRecord, NATIVE_UPDATE_LIMITS } from '@video-compressor/shared';
 import { NativeRestitchController } from './team-bridge/native-restitch-controller.js';
 import { NativeRestitchJournal } from './team-bridge/native-restitch-journal.js';
 import { ScreenCacheError } from './team-bridge/screen-cache.js';
@@ -44,8 +44,12 @@ import { LandingOptimizer } from './landing/optimizer.js';
 import { LandingPreviewCatalog } from './landing-preview/catalog.js';
 import { MediaActionQueue } from './media-actions/queue.js';
 import { JobQueue } from './queue/queue.js';
-import { loadState, saveState } from './queue/store.js';
-import { loadTranscriptionState, saveTranscriptionState } from './queue/transcription-store.js';
+import { defaultStatePath, loadState, saveState } from './queue/store.js';
+import {
+  defaultTranscriptionStatePath,
+  loadTranscriptionState,
+  saveTranscriptionState
+} from './queue/transcription-store.js';
 import { TranscriptionQueue } from './queue/transcription-queue.js';
 import {
   packagedAgentLostLauncher,
@@ -53,7 +57,9 @@ import {
   processIsAlive
 } from './runtime/launcher-watchdog.js';
 import { PowerGovernor } from './power/governor.js';
-import { loadPowerState, savePowerLimit } from './power/store.js';
+import { KeepAwake } from './power/keep-awake.js';
+import { DarkWakeProbe } from './power/dark-wake.js';
+import { loadPowerState, savePowerLimit, powerStatePath } from './power/store.js';
 import { PowerSampler } from './power/sampler.js';
 import { activeThreadBudget, setActiveGovernor } from './power/spawn.js';
 import { buildServer } from './server/app.js';
@@ -63,12 +69,17 @@ import {
   DiagnosticsLog,
   setActiveDiagnosticsLog
 } from './server/diagnostics-log.js';
-import { currentPlatform } from './platform/platform.js';
+import {
+  currentPlatform,
+  hostOsRelease,
+  nativeUpdateHostConfiguration,
+  runtimeArchitecture
+} from './platform/platform.js';
 import { resolveSessionToken } from './server/session-token.js';
 import { ChannelHub, EventChannel, type ShutdownReason } from './server/sse.js';
 import { createToolModules } from './server/tools.js';
 import { StitchQueue } from './stitcher/queue.js';
-import { loadStitcherState, saveStitcherState } from './stitcher/store.js';
+import { loadStitcherState, saveStitcherState, stitcherStatePath } from './stitcher/store.js';
 import { TeamPreviewBridge } from './team-bridge/preview.js';
 import { TeamOperationEvents, type TeamOperationEvent } from './team-bridge/events.js';
 import { RestitchPrepareBridge } from './team-bridge/restitch-prepare.js';
@@ -78,17 +89,25 @@ import { createTeamProcessDelegates, TeamProcessBridge } from './team-bridge/pro
 import { createRestitchDelegate } from './team-bridge/restitch.js';
 import { TeamScreenCache } from './team-bridge/screen-cache.js';
 import { TeamPosterBridge } from './team-bridge/poster.js';
+import { SpaceDerivativeBridge } from './team-bridge/r2-derivatives.js';
 import { CreativeLibraryProcessBridge } from './team-bridge/library.js';
-import { TeamTransferClient } from './team-bridge/transfer.js';
+import { fetchSourceRange } from './team-bridge/r2-transfer.js';
+import { createCachedSpaceTransfer, TeamTransferClient } from './team-bridge/transfer.js';
 import { TeamSourceCache } from './team-bridge/source-cache.js';
 import { defaultQualityForInstalledModels, whisperAvailable } from './whisper/tools.js';
 import { sweepAbandonedTempDirectories } from './whisper/transcriber.js';
 import { pathGrants } from './files/path-grants.js';
+import { AgentUpdateCoordinator } from './update/coordinator.js';
+import { NativeAppUpdateService } from './update/service.js';
+import { syncUpdateStateFiles } from './update/receipt.js';
 
 // Persisted across restarts on purpose: a per-boot token silently unpairs
 // every browser that already holds one (see server/session-token.ts).
 const token = await resolveSessionToken();
 const nativeToken = process.env.AGENT_NATIVE_TOKEN?.trim() || null;
+const nativeHost = nativeUpdateHostConfiguration();
+// Keep updater authority only in this process, never inherited by media/browser children.
+delete process.env.AGENT_NATIVE_UPDATE_TOKEN;
 const updateHandoffToken = process.env.AGENT_UPDATE_HANDOFF_TOKEN?.trim() || null;
 // Distinguishes an intentional update handoff from an unexpected clean exit
 // in the native launcher. The launcher then either opens the installed build
@@ -116,6 +135,10 @@ diagnosticsLog.record('boot', 'started', {
   buildId: config.buildId,
   instanceId,
   platform: currentPlatform(),
+  // Which system and which processor: the two facts a refused update or a tool that will
+  // not start are decided by, and neither was written down anywhere.
+  osRelease: hostOsRelease() ?? 'unknown',
+  arch: runtimeArchitecture(),
   environment: config.environment,
   // Whether the port is the one every client assumes, or one somebody configured.
   portRole: process.env.AGENT_PORT ? 'configured' : 'default',
@@ -157,7 +180,6 @@ let runtimeRestartRequested = false;
 let mediaToolsCheckInFlight = false;
 let mediaToolsTimer: ReturnType<typeof setInterval> | null = null;
 let installedReleaseTimer: ReturnType<typeof setInterval> | null = null;
-let updateDrainTimer: ReturnType<typeof setInterval> | null = null;
 
 /**
  * The one live-update fan-out, alongside the seven per-tool endpoints.
@@ -269,15 +291,43 @@ const screenImagePath = async (id: string): Promise<string | null> => {
     return null;
   }
 };
+let stitcherSaveChain = Promise.resolve();
 const stitchQueue = new StitchQueue({
   imagePathFor: screenImagePath,
   onChange: () => stitcherEvents.broadcast({ type: 'stitcher:state', state: stitchQueue.state() }),
   settings: restoredStitcher.settings,
   jobs: restoredStitcher.jobs,
   threads: () => activeThreadBudget(),
-  save: state => void saveStitcherState(state)
+  save: state => {
+    stitcherSaveChain = stitcherSaveChain
+      .then(() => saveStitcherState(state, undefined, true))
+      .catch(error => logError(error, 'Could not save stitcher state'));
+  }
 });
 stitcherEvents.publishOn(channelHub, 'stitcher');
+
+/**
+ * A catalog variant's process may only reach Soty's backend, or Google's upload host with a PUT;
+ * anything else is refused before a byte leaves the computer.
+ */
+function assertProcessDestination(
+  input: Parameters<typeof fetch>[0],
+  init: RequestInit | undefined
+): void {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  if (url.origin === config.backendOrigin) return;
+  if (
+    url.protocol === 'https:' &&
+    ['www.googleapis.com', 'content.googleapis.com'].includes(url.hostname) &&
+    !url.port &&
+    !url.username &&
+    !url.password &&
+    !url.hash &&
+    init?.method === 'PUT'
+  )
+    return;
+  throw new Error('PERMISSION_DENIED');
+}
 
 function broadcast(type: AgentEventType = 'state') {
   agentEvents.broadcast({ type, state: queue.state() });
@@ -416,17 +466,60 @@ restorePathGrants();
  * down; without it a job that is preparing images (no child process yet) would
  * report as idle while the UI shows it running.
  */
+let powerSaveChain = Promise.resolve();
+/**
+ * What power.json holds. The limit and the keep-awake choice share the file, so each save
+ * writes the other's stored value back; read when the save runs, not when it was asked for,
+ * so two saves in a row cannot undo one another.
+ */
+let storedPowerLimit: number | undefined;
+let storedKeepAwake: boolean | undefined;
 const powerGovernor = new PowerGovernor({
   busy: () => modules.some(module => module.busy()),
   onError: (error, message) => logError(error, message),
-  persist: limitPercent => savePowerLimit(limitPercent)
+  persist: limitPercent => {
+    powerSaveChain = powerSaveChain
+      .catch(() => {})
+      .then(async () => {
+        await savePowerLimit(limitPercent, undefined, storedKeepAwake);
+        storedPowerLimit = limitPercent;
+      });
+    return powerSaveChain;
+  }
 });
 const restoredPower = await loadPowerState();
-if (restoredPower)
+if (restoredPower) {
   powerGovernor.adoptPersistedLimit(restoredPower.limitPercent, restoredPower.updatedAt);
+  storedPowerLimit = restoredPower.limitPercent;
+  storedKeepAwake = restoredPower.keepAwake;
+}
 // Deep spawn sites resolve the budget through this rather than threading a
 // governor through every intermediate signature.
 setActiveGovernor(powerGovernor);
+/**
+ * Holds off idle sleep exactly while a tool reports work (power/keep-awake.ts). Declared here,
+ * before the producers that poke it; started below once the tool modules exist.
+ * `SOTY_KEEP_AWAKE=0` turns it off for a machine whose owner wants it to sleep regardless.
+ */
+/** Whether this Mac is in a dark wake; background work starts nothing new then. */
+const darkWakeProbe = new DarkWakeProbe();
+const keepAwake = new KeepAwake({
+  working: () => modules.some(module => (module.working ? module.working() : module.busy())),
+  enabled: () => process.env.SOTY_KEEP_AWAKE !== '0',
+  chosen: storedKeepAwake,
+  persist: enabled => {
+    powerSaveChain = powerSaveChain
+      .catch(() => {})
+      .then(async () => {
+        await savePowerLimit(storedPowerLimit ?? powerGovernor.limitPercent(), undefined, enabled);
+        storedKeepAwake = enabled;
+      });
+    return powerSaveChain;
+  },
+  onChange: () => powerGovernor.keepAwakeChanged(),
+  onError: (error, message) => logError(error, message)
+});
+powerGovernor.setKeepAwake(keepAwake);
 const powerSampler = new PowerSampler({
   governor: powerGovernor,
   onError: (error, message) => logError(error, message)
@@ -501,6 +594,13 @@ const teamTransfer = new TeamTransferClient();
  */
 const teamSourceCache = new TeamSourceCache();
 /*
+ * R2: the tools and the look-ahead read a video this computer holds from disk, and a tool's
+ * output stays where the poster job looks for it (see `createCachedSpaceTransfer`). Pictures
+ * and downloads keep `teamTransfer`: a downloaded file is handed to the person, and what they
+ * do to it afterwards must never be the cache's copy.
+ */
+const teamCachedTransfer = createCachedSpaceTransfer({ sourceCache: teamSourceCache });
+/*
  * 015 — the delegate a re-stitched download runs.
  *
  * Kept beside the others rather than inside `createTeamProcessDelegates`, because it needs
@@ -521,11 +621,32 @@ const teamScreenCache = new TeamScreenCache({
     }
   }
 });
+/**
+ * Off for everyone. The layout it turns on puts the index of a re-stitched video at the end of
+ * the file, and what Facebook makes of such a catalog video has not been seen yet; until it
+ * has, only a computer whose owner sets this makes one.
+ */
+const restitchBodyFirst = () => process.env.SOTY_RESTITCH_BODY_FIRST === '1';
+/**
+ * Off for everyone, for the same reason: a result whose repeated samples are stored once is a
+ * file of an unusual shape, and it is to be seen in Facebook and in a browser before anybody
+ * else's computer makes one. The two switches are apart so each can be tried without the other.
+ */
+const restitchSharedRepeats = () => process.env.SOTY_RESTITCH_SHARED_SAMPLES === '1';
+/**
+ * Off for everyone: a result is laid out the way release 1.8.1 laid it out. On, the join writes
+ * a second of each track to a chunk — the same packets under a smaller index — which has not
+ * been seen in Facebook on its own. The two layouts above always get it.
+ */
+const restitchGroupedChunks = () => process.env.SOTY_RESTITCH_GROUPED_CHUNKS === '1';
 const restitchDelegate = createRestitchDelegate({
   embedding: () => queue.state().settings.imageEmbedding,
   imagePathFor: screenImagePath,
   screenCache: teamScreenCache,
-  threads: () => activeThreadBudget()
+  threads: () => activeThreadBudget(),
+  bodyFirst: restitchBodyFirst,
+  sharedRepeats: restitchSharedRepeats,
+  groupSamples: restitchGroupedChunks
 });
 const teamDelegates = {
   ...createTeamProcessDelegates({
@@ -536,7 +657,7 @@ const teamDelegates = {
   restitch: restitchDelegate
 };
 const teamProcessBridge = new TeamProcessBridge({
-  transfer: teamTransfer,
+  transfer: teamCachedTransfer,
   delegates: teamDelegates,
   events: teamOperationEvents
 });
@@ -553,29 +674,21 @@ const protectedCatalogVariantProcess: NonNullable<
   ended
 ) => {
   if (isRecord(request.options) && typeof request.options.restitchSelectionRootId !== 'string') {
-    const authorizedFetch: typeof fetch = async (input, init) => {
+    const authorizedInit = async (
+      input: Parameters<typeof fetch>[0],
+      init: RequestInit | undefined
+    ): Promise<RequestInit> => {
       await authorizeParent();
       upstreamSignal.throwIfAborted();
-      const url = new URL(input instanceof Request ? input.url : String(input));
-      if (
-        url.origin !== config.backendOrigin &&
-        !(
-          url.protocol === 'https:' &&
-          ['www.googleapis.com', 'content.googleapis.com'].includes(url.hostname) &&
-          !url.port &&
-          !url.username &&
-          !url.password &&
-          !url.hash &&
-          init?.method === 'PUT'
-        )
-      )
-        throw new Error('PERMISSION_DENIED');
-      return fetch(input, {
+      assertProcessDestination(input, init);
+      return {
         ...init,
         redirect: init?.redirect === 'manual' ? 'manual' : 'error',
         signal: AbortSignal.any([upstreamSignal, ...(init?.signal ? [init.signal] : [])])
-      });
+      };
     };
+    const authorizedFetch: typeof fetch = async (input, init) =>
+      fetch(input, await authorizedInit(input, init));
     return settleCatalogVariantProcess({
       operationId: request.operationId,
       signal: upstreamSignal,
@@ -586,6 +699,8 @@ const protectedCatalogVariantProcess: NonNullable<
         teamProcessBridge.processProtected(request, {
           transfer: new TeamTransferClient({
             fetchImpl: authorizedFetch,
+            rangeFetchImpl: async (url, init) =>
+              fetchSourceRange(url, await authorizedInit(url, init)),
             sourceCache: teamSourceCache
           }),
           delegate: restitchDelegate,
@@ -619,36 +734,38 @@ const protectedCatalogVariantProcess: NonNullable<
       enrollment.enrollmentId,
       request.operationId,
       async ({ provider, context, sourceFetch, authorize, signal }) => {
-        const protectedFetch: typeof fetch = async (input, init) => {
+        const protectedInit = async (
+          input: Parameters<typeof fetch>[0],
+          init: RequestInit | undefined
+        ): Promise<RequestInit> => {
           await authorizeParent();
           await authorize();
           signal.throwIfAborted();
-          const url = new URL(input instanceof Request ? input.url : String(input));
-          if (url.href === request.transferUrl) return sourceFetch(input, init);
-          if (
-            url.origin !== config.backendOrigin &&
-            !(
-              url.protocol === 'https:' &&
-              ['www.googleapis.com', 'content.googleapis.com'].includes(url.hostname) &&
-              !url.port &&
-              !url.username &&
-              !url.password &&
-              !url.hash &&
-              init?.method === 'PUT'
-            )
-          )
-            throw new Error('PERMISSION_DENIED');
-          return fetch(input, {
+          assertProcessDestination(input, init);
+          return {
             ...init,
             redirect: init?.redirect === 'manual' ? 'manual' : 'error',
             signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])])
-          });
+          };
+        };
+        const protectedFetch: typeof fetch = async (input, init) => {
+          const url = new URL(input instanceof Request ? input.url : String(input));
+          if (url.href === request.transferUrl) {
+            await authorizeParent();
+            await authorize();
+            signal.throwIfAborted();
+            return sourceFetch(input, init);
+          }
+          return fetch(input, await protectedInit(input, init));
         };
         const delegate = createRestitchDelegate({
           embedding: () => queue.state().settings.imageEmbedding,
           imagePathFor: screenImagePath,
           screenCache: teamScreenCache,
           threads: () => activeThreadBudget(),
+          bodyFirst: restitchBodyFirst,
+          sharedRepeats: restitchSharedRepeats,
+          groupSamples: restitchGroupedChunks,
           screenRecovery: async input => {
             if (
               input.sourceChecksum?.toLowerCase() !== context.source.checksum ||
@@ -668,6 +785,8 @@ const protectedCatalogVariantProcess: NonNullable<
             teamProcessBridge.processProtected(request, {
               transfer: new TeamTransferClient({
                 fetchImpl: protectedFetch,
+                rangeFetchImpl: async (url, init) =>
+                  fetchSourceRange(url, await protectedInit(url, init)),
                 sourceCache: teamSourceCache
               }),
               delegate,
@@ -695,10 +814,25 @@ const teamRecoveryWorker = new TeamRecoveryWorker({
         protectedProcess: protectedCatalogVariantProcess
       }
     : undefined,
-  record: (code, props) => diagnosticsLog.record('team', code, props)
+  // 057 T121: an R2 space's pictures, made here between background claims. The bridge is the
+  // page's own (one job at a time across both), declared just below.
+  spaceDerivatives: {
+    busy: () => spaceDerivativeBridge.busy(),
+    run: request => spaceDerivativeBridge.run(request)
+  },
+  record: (code, props) => diagnosticsLog.record('team', code, props),
+  onWorkStarted: () => keepAwake.poke(),
+  // Nothing new in a dark wake (power/dark-wake.ts). Not bypassed by the keep-awake hold: its
+  // linger can outlast the sleep that froze it, and it does not keep a dark wake up anyway.
+  darkWake: () => darkWakeProbe.dark()
 });
 entitlementGate.onBeforeActorChange(actorId => teamRecoveryWorker.prepareActorChange(actorId));
 const teamPosterBridge = new TeamPosterBridge({ transfer: teamTransfer });
+// 079 US6.3: the same content cache the re-stitch uploads into, so the poster and thumbnails
+// of a fresh output are made from the local file rather than downloaded back from R2.
+const spaceDerivativeBridge = new SpaceDerivativeBridge({
+  transfer: new TeamTransferClient({ sourceCache: teamSourceCache })
+});
 const creativeLibraryProcessBridge = new CreativeLibraryProcessBridge({
   process: teamProcessBridge
 });
@@ -714,7 +848,7 @@ const teamDownloadBridge = new TeamDownloadBridge({
  * what it finds is read back over its own route, because the event channel carries no content.
  */
 const teamRestitchPrepareBridge = new RestitchPrepareBridge({
-  transfer: teamTransfer,
+  transfer: teamCachedTransfer,
   events: teamOperationEvents
 });
 const nativeRestitchController = hasCapability('team-background-recovery-actor-bound')
@@ -925,16 +1059,6 @@ const callCatalogForeground = (
   signal?: AbortSignal
 ) => callCatalogVideoForegroundHttp(config.backendOrigin, action, body, ticket, signal);
 
-if (catalogForeground) {
-  await catalogForeground
-    .load()
-    .catch(() => diagnosticsLog.record('team', 'recovery_unavailable', {}));
-  entitlementGate.onBeforeActorChange(actor => catalogForeground.prepareActorChange(actor));
-}
-await teamRecoveryWorker
-  .load()
-  .catch(() => diagnosticsLog.record('team', 'recovery_unavailable', {}));
-
 const teamLandingRenderBridge = new TeamLandingRenderBridge({
   preview: teamPreviewBridge,
   events: teamOperationEvents
@@ -960,13 +1084,194 @@ const modules = createToolModules({
     nativeRestitch: nativeRestitchController,
     catalogForeground,
     poster: teamPosterBridge,
+    spaceDerivatives: spaceDerivativeBridge,
     download: teamDownloadBridge,
     landings: teamLandingRenderBridge,
     library: creativeLibraryProcessBridge,
     restitch: teamRestitchPrepareBridge,
+    trimUpload: restitchDelegate,
     events: teamEvents
   }
 });
+
+keepAwake.start();
+
+// Every background producer is paused through its own admission seam. Existing
+// claims continue; the final flush proves their results reached durable storage.
+async function flushUpdateWorkload() {
+  saveChain = saveChain.then(() => saveState(queue.persisted()));
+  await saveChain;
+  if (transcriptionPersistTimer) {
+    clearTimeout(transcriptionPersistTimer);
+    transcriptionPersistTimer = null;
+  }
+  transcriptionSaveChain = transcriptionSaveChain.then(() =>
+    saveTranscriptionState(transcriptionQueue.persisted())
+  );
+  await transcriptionSaveChain;
+  stitcherSaveChain = stitcherSaveChain.then(() =>
+    saveStitcherState(stitchQueue.state(), undefined, true)
+  );
+  await stitcherSaveChain;
+  // Which part refused is recorded: «APP_UPDATE_BUSY» alone left a refused update on
+  // the owner's Mac to be diagnosed by elimination (next QA, 2026-11-17).
+  const participant = async (name: string, flush: (() => Promise<void>) | undefined) => {
+    try {
+      await flush?.();
+    } catch (error) {
+      diagnosticsLog.record('update', 'native_update_flush_refused', {
+        participant: name,
+        error_code:
+          error instanceof Error && /^[A-Z_]{3,64}$/u.test(error.message)
+            ? error.message
+            : 'unknown'
+      });
+      throw error;
+    }
+  };
+  await participant('team_recovery', () => teamRecoveryWorker.flushForUpdate());
+  await participant(
+    'catalog_foreground',
+    catalogForeground && (() => catalogForeground.flushForUpdate())
+  );
+  await participant(
+    'native_restitch',
+    nativeRestitchController && (() => nativeRestitchController.flushForUpdate())
+  );
+  for (const module of modules)
+    await participant(
+      `module_${module.id}`,
+      module.flushForUpdate && (() => module.flushForUpdate!())
+    );
+  await powerSaveChain.catch(() => {});
+  await savePowerLimit(powerGovernor.limitPercent(), undefined, storedKeepAwake);
+  await diagnosticsLog.flushForUpdate();
+  await syncUpdateStateFiles([
+    defaultStatePath(),
+    defaultTranscriptionStatePath(),
+    stitcherStatePath(),
+    powerStatePath(),
+    path.join(applicationSupportRoot(), DIAGNOSTICS_FILE_NAME)
+  ]);
+}
+const updateBarrier = new AgentUpdateCoordinator(
+  {
+    busy: () => modules.some(module => module.busy()),
+    pauseAdmission: () => {
+      queue.holdNewTasksForNativeUpdate(true);
+      const resumeRecovery = teamRecoveryWorker.pauseForUpdate();
+      const resumeForeground = catalogForeground?.pauseForUpdate();
+      return () => {
+        queue.holdNewTasksForNativeUpdate(false);
+        resumeRecovery();
+        resumeForeground?.();
+      };
+    },
+    flush: flushUpdateWorkload
+  },
+  ms => powerGovernor.scaleTimeout(ms)
+);
+const nativeUpdates = nativeHost
+  ? new NativeAppUpdateService({
+      host: nativeHost,
+      barrier: updateBarrier,
+      power: powerGovernor,
+      origins: allowedOrigins,
+      hub: channelHub,
+      bootId: instanceId,
+      buildId: config.buildId,
+      sourceRevision: config.sourceRevision,
+      toolsReady: () => tools.ffmpeg && tools.ffprobe,
+      diagnostics: diagnosticsLog,
+      exitForUpdate: () => shutdown(UPDATE_HANDOFF_EXIT_CODE, 'update')
+    })
+  : undefined;
+// Reconcile native receipts BEFORE restored background enrollments can run.
+// A promised native host that cannot handshake must keep admission closed.
+if (nativeUpdates) {
+  try {
+    await nativeUpdates.start();
+  } catch {
+    const epoch = updateBarrier.accepting() ? updateBarrier.acquire(instanceId) : null;
+    diagnosticsLog.record('update', 'native_update_stage', {
+      stage: 'unknown',
+      error_code: 'APP_UPDATE_NATIVE_UNAVAILABLE'
+    });
+    void retryNativeUpdateHandshake(nativeUpdates, epoch);
+  }
+} else if (
+  process.env.AGENT_NATIVE_UPDATE_STARTUP_FAILED === '1' ||
+  process.env.AGENT_NATIVE_UPDATES === '1'
+) {
+  updateBarrier.acquire(instanceId);
+  diagnosticsLog.record('update', 'native_update_stage', {
+    stage: 'unknown',
+    error_code: 'APP_UPDATE_REPLACEMENT_UNKNOWN'
+  });
+}
+
+/**
+ * A slow host is not a missing one. Under Rosetta the first handshake came after the
+ * agent's 15 s request budget, and closing admission for the whole session refused every
+ * task until Soty was restarted (1.7.0 qualification). The handshake is retried with
+ * backoff; admission stays closed only for a bounded window, then work resumes while the
+ * retries continue. A host that answers later reconciles its receipts as on a normal start.
+ */
+async function retryNativeUpdateHandshake(
+  service: NonNullable<typeof nativeUpdates>,
+  epoch: string | null
+) {
+  const reopenAt =
+    performance.now() + powerGovernor.scaleTimeout(NATIVE_UPDATE_LIMITS.readinessTimeoutMs);
+  let held = epoch;
+  // A reconciled receipt may need its own attempt hold, so the startup hold is let go
+  // just before each try; the handshake's first step is a native read, not work.
+  const release = () => {
+    if (held === null) return;
+    try {
+      updateBarrier.release(instanceId, held);
+    } catch {
+      /* Already released or superseded. */
+    }
+    held = null;
+  };
+  let reopened = false;
+  for (let attempt = 0; !shuttingDown; attempt++) {
+    await new Promise<void>(resolve => {
+      setTimeout(resolve, Math.min(30_000, 2_000 * 2 ** Math.min(attempt, 4))).unref();
+    });
+    if (shuttingDown) return;
+    release();
+    try {
+      await service.start();
+      diagnosticsLog.record('update', 'native_update_handshake', {
+        outcome: 'recovered',
+        attempts: attempt + 1
+      });
+      return;
+    } catch {
+      if (performance.now() < reopenAt) {
+        if (updateBarrier.accepting()) held = updateBarrier.acquire(instanceId);
+      } else if (!reopened) {
+        reopened = true;
+        diagnosticsLog.record('update', 'native_update_handshake', {
+          outcome: 'admission_reopened_without_host',
+          attempts: attempt + 1
+        });
+      }
+    }
+  }
+}
+
+if (catalogForeground) {
+  await catalogForeground
+    .load()
+    .catch(() => diagnosticsLog.record('team', 'recovery_unavailable', {}));
+  entitlementGate.onBeforeActorChange(actor => catalogForeground.prepareActorChange(actor));
+}
+await teamRecoveryWorker
+  .load()
+  .catch(() => diagnosticsLog.record('team', 'recovery_unavailable', {}));
 
 /**
  * Stops accepting new work across every tool, then exits only after the
@@ -974,26 +1279,23 @@ const modules = createToolModules({
  * replacement launcher take over without interrupting a user's active task.
  */
 function requestUpdateDrain(targetBuildId: string) {
+  if (shuttingDown || !updateBarrier.accepting()) return;
   queue.requestUpdateDrain(targetBuildId);
-  if (shuttingDown || updateDrainTimer) return;
-
-  const finishWhenIdle = () => {
-    if (shuttingDown) {
-      if (updateDrainTimer) clearInterval(updateDrainTimer);
-      updateDrainTimer = null;
-      return;
-    }
-    if (modules.some(module => module.busy())) return;
-    if (updateDrainTimer) clearInterval(updateDrainTimer);
-    updateDrainTimer = null;
-    // Preserve the latest queue state before the native host releases its
-    // lock. The next Agent can then restore exactly the same durable queue.
-    void saveChain.finally(() => shutdown(UPDATE_HANDOFF_EXIT_CODE, 'update'));
-  };
-
-  updateDrainTimer = setInterval(finishWhenIdle, 250);
-  updateDrainTimer.unref();
-  finishWhenIdle();
+  const attempt = randomUUID();
+  const epoch = updateBarrier.acquire(attempt);
+  void updateBarrier
+    .drain(attempt, epoch, new AbortController().signal)
+    .then(async () => {
+      updateBarrier.commit(attempt, epoch);
+      await shutdown(UPDATE_HANDOFF_EXIT_CODE, 'update');
+    })
+    .catch(() => {
+      diagnosticsLog.record('update', 'native_update_stage', {
+        stage: 'failed',
+        error_code: 'APP_UPDATE_FLUSH_FAILED'
+      });
+      // Legacy queue remains visibly pending. A failed flush never becomes exit 76.
+    });
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1002,6 +1304,8 @@ const app = await buildServer({
   nativeToken,
   updateHandoffToken,
   requestUpdateDrain,
+  nativeUpdates,
+  updateBarrier,
   allowedOrigins,
   entitlementGate,
   recoveryInstallationId: () => teamRecoveryWorker.installationId,
@@ -1057,15 +1361,16 @@ async function shutdown(code: number, reason: ShutdownReason) {
   diagnosticsLog.record('shutdown', 'requested', { reason, code });
   if (mediaToolsTimer) clearInterval(mediaToolsTimer);
   if (installedReleaseTimer) clearInterval(installedReleaseTimer);
-  if (updateDrainTimer) clearInterval(updateDrainTimer);
   try {
     await shutdownNativePickers();
     await saveChain;
     if (transcriptionPersistTimer) await persistTranscriptionState();
     await transcriptionSaveChain;
     for (const module of modules) await module.shutdown();
+    keepAwake.stop();
     // Resume anything the duty cycler left stopped before the process exits: a
     // suspended child would outlive the agent and never make progress again.
+    await nativeUpdates?.close();
     await powerGovernor.shutdown();
     // The same code whether close returns or not. `unref` so the timer itself never
     // holds a process open that would otherwise have finished.
@@ -1081,6 +1386,7 @@ async function shutdown(code: number, reason: ShutdownReason) {
   } catch (error) {
     logError(error, 'Shutdown failed');
     diagnosticsLog.record('shutdown', 'failed', { reason, code });
+    if (reason === 'update') code = 1;
   }
   // The last thing before exit, so the reason is on disk for the next boot to serve.
   await diagnosticsLog.close();
@@ -1091,6 +1397,7 @@ try {
   await app.listen({ host: config.host, port: config.port });
   app.log.info(`Soty Agent: http://${config.host}:${config.port}`);
   diagnosticsLog.record('boot', 'listening');
+  nativeUpdates?.afterListening();
 } catch (error) {
   app.log.error(error);
   // The port is the usual reason, and it is a category, not a secret.

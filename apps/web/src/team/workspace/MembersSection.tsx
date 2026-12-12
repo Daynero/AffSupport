@@ -36,6 +36,7 @@ export function MembersSection({
   } = useTeam();
   const revision = membersRevision ?? generalRevision;
   const [memberCount, setMemberCount] = useState<number | null>(null);
+  const isOwner = activeTeam?.role === 'owner';
   const changed = () => {
     notifyStateChanged();
   };
@@ -49,8 +50,12 @@ export function MembersSection({
       <h2 id="team-members-title" className="visually-hidden">
         {t('teamSectionMembers')}
       </h2>
+      {/* Two columns, as the owner shaped it: who is in the space on the left, the
+          invitation card on the right. 070 stacked them full width, which turned a
+          short list into a wide table with air between its columns and the form
+          into a band under it. They stack again only where two do not fit. */}
       {can('manage_members') ? (
-        <div className="team-space-settings-grid">
+        <div className="team-space-settings-grid team-members-grid">
           <MemberList
             teamId={teamId}
             client={client}
@@ -60,6 +65,15 @@ export function MembersSection({
               changed();
               void refreshTeams();
             }}
+            footer={({ candidates, transferOwnership }) => (
+              <LeaveSpacePanel
+                teamId={teamId}
+                client={client}
+                isOwner={isOwner}
+                alone={memberCount === 1}
+                onTransferOwnership={candidates.length > 0 ? transferOwnership : undefined}
+              />
+            )}
           />
           <InvitationPanel
             key={`invitations:${teamId}`}
@@ -72,14 +86,11 @@ export function MembersSection({
           />
         </div>
       ) : (
-        <PermissionState message={t('teamMembersRestricted')} />
+        <div className="team-members-stack">
+          <PermissionState message={t('teamMembersRestricted')} />
+          <LeaveSpacePanel teamId={teamId} client={client} isOwner={isOwner} alone={false} />
+        </div>
       )}
-      <LeaveSpacePanel
-        teamId={teamId}
-        client={client}
-        isOwner={activeTeam?.role === 'owner'}
-        alone={memberCount === 1}
-      />
     </section>
   );
 }

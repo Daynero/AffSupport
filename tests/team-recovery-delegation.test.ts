@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
   handleRecovery,
   type RecoveryHandlerDeps
@@ -5,6 +6,10 @@ import {
 import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 import { beforeAll, afterAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
+import {
+  RECOVERY_PREUPLOAD_FAILURE_CODES,
+  RECOVERY_RUN_FAILURE_CODES
+} from '@video-compressor/shared';
 const OWNER = '34000000-0000-4000-8000-000000000001';
 const ADMIN = '34000000-0000-4000-8000-000000000002';
 const INSTALL = '34000000-0000-4000-8000-000000000003';
@@ -24,6 +29,7 @@ async function call(action: string, hash: string | null, input: object = {}) {
 }
 async function enroll() {
   await db.root('delete from private.team_recovery_delegations');
+  await db.root('delete from private.team_recovery_enrollments');
   const challenge = await call('delegate', H(1), {
     actorId: OWNER,
     teamId: team,
@@ -44,6 +50,26 @@ async function rotate() {
     claim: 'c'.repeat(43),
     claimHash: H(4)
   });
+}
+async function expireReplay() {
+  await db.root(
+    "update private.team_recovery_delegations set rotation_replay_until=clock_timestamp()-interval '1 microsecond'"
+  );
+}
+/** The same rotation sent again after its reply was lost; the server mints fresh handles. */
+async function retryRotation(n: number) {
+  return call('rotate', H(2), {
+    rotationId: ROTATION,
+    refresh: 'f'.repeat(43),
+    refreshHash: H(n),
+    claim: 'g'.repeat(43),
+    claimHash: H(n + 1)
+  });
+}
+async function family() {
+  return db.root(
+    "select '\\x'||encode(previous_hash,'hex') previous,'\\x'||encode(refresh_hash,'hex') current,revoked_at is not null revoked from private.team_recovery_delegations"
+  );
 }
 async function executionFixture() {
   await enroll();
@@ -96,6 +122,274 @@ beforeEach(async () => {
   await db.root('delete from private.team_recovery_rate_buckets');
 });
 describe('scoped background delegation', () => {
+  it('recovers an unacknowledged native crash after receipt cleanup only with the same durable ticket', async () => {
+    await db.root('delete from private.team_recovery_delegations');
+    const input = { actorId: OWNER, teamId: team, installationId: INSTALL, automatic: true };
+    const first = await call('delegate', H(61), input);
+    const redeemed = await call('redeem', H(61), {
+      challengeId: first.challengeId,
+      refresh: 'x'.repeat(43),
+      refreshHash: H(62)
+    });
+    await db.root('delete from private.team_recovery_enrollments where id=$1', [first.challengeId]);
+    await expect(call('delegate', H(63), input)).rejects.toThrow(/AUTH_REQUIRED/u);
+    const restored = await call('delegate', H(61), input);
+    expect(restored.challengeId).not.toBe(first.challengeId);
+    expect(
+      await db.root(
+        'select revoked_at is not null retired from private.team_recovery_delegations where id=$1',
+        [redeemed.delegationId]
+      )
+    ).toEqual([{ retired: true }]);
+    await call('redeem', H(61), {
+      challengeId: restored.challengeId,
+      refresh: 'y'.repeat(43),
+      refreshHash: H(64)
+    });
+    expect(
+      await db.root(
+        'select count(*)::integer count from private.team_recovery_delegations where revoked_at is null'
+      )
+    ).toEqual([{ count: 1 }]);
+  });
+
+  it('does not renew a wrong-actor or missing delegation; a withdrawn one is set up afresh', async () => {
+    await db.root('delete from private.team_recovery_delegations');
+    const input = { actorId: OWNER, teamId: team, installationId: INSTALL, automatic: true };
+    const first = await call('delegate', H(65), input);
+    const redeemed = await call('redeem', H(65), {
+      challengeId: first.challengeId,
+      refresh: 'x'.repeat(43),
+      refreshHash: H(66)
+    });
+    const renewal = { ...input, renewalDelegationId: redeemed.delegationId };
+    await expect(
+      call('delegate', H(67), { ...input, renewalDelegationId: ROTATION })
+    ).rejects.toThrow(/PERMISSION_DENIED/u);
+    await db.root(
+      "update private.team_recovery_delegations set expires_at=clock_timestamp()-interval '1 second',revoked_at=clock_timestamp() where id=$1",
+      [redeemed.delegationId]
+    );
+    // Production 2026-11-27: a refused handle's delegation withdrawn by a sign-out used to be
+    // refused for good; nothing live stands in the way, so it is a fresh setup.
+    expect((await call('delegate', H(68), renewal)).challengeId).toBeTruthy();
+    await db.root('delete from private.team_recovery_enrollments');
+    await db.root('update private.team_recovery_delegations set revoked_at=null where id=$1', [
+      redeemed.delegationId
+    ]);
+    await expect(call('delegate', H(67), { ...renewal, actorId: ADMIN })).rejects.toThrow(
+      /PERMISSION_DENIED/u
+    );
+    const renewed = await call('delegate', H(67), renewal);
+    expect(renewed.challengeId).toBeTruthy();
+  });
+  // Production 2026-11-24: a desktop that could no longer read its stored handle sat
+  // «Soty не бере це завдання» for good, because automatic setup refused to replace the live
+  // delegation it had lost. Only the delegation the desktop names may be replaced while live.
+  // Production 2026-11-24: a person with two live delegations (the working one and one left by an
+  // earlier setup of the same computer) saw «Чекає на комп'ютерний агент» on every catalog round,
+  // because a round went to background work only when there was exactly one.
+  it('hands catalog work to the live delegation that worked most recently', async () => {
+    await db.root('delete from private.team_recovery_delegations');
+    await db.root('delete from private.team_recovery_enrollments');
+    const OTHER = '34000000-0000-4000-8000-000000000013';
+    const live = async (installation: string, hash: number) => {
+      const challenge = await call('delegate', H(hash), {
+        actorId: OWNER,
+        teamId: team,
+        installationId: installation
+      });
+      return call('redeem', H(hash), {
+        challengeId: challenge.challengeId,
+        refresh: 'q'.repeat(43),
+        refreshHash: H(hash + 1)
+      });
+    };
+    const first = await live(INSTALL, 81);
+    await live(OTHER, 83);
+    const executor = async () =>
+      (
+        await db.root<{ e: string | null }>('select private.recovery_executor_for($1,$2) e', [
+          team,
+          OWNER
+        ])
+      )[0]!.e;
+    expect(await executor()).toBe(OTHER);
+    await db.root(
+      "update private.team_recovery_delegations set last_claim_at=clock_timestamp()+interval '1 second' where id=$1",
+      [first.delegationId]
+    );
+    expect(await executor()).toBe(INSTALL);
+    const bodies = await db.root<{ adopt: string; context: string }>(
+      `select pg_get_functiondef('public.service_adopt_catalog_variant_round(uuid,uuid,uuid,uuid,uuid)'::regprocedure) adopt,
+        pg_get_functiondef('public.service_initial_catalog_video_context_before_foreground(uuid,uuid,uuid,uuid,boolean)'::regprocedure) context`
+    );
+    expect(bodies[0]!.adopt).toContain('host:=private.recovery_executor_for(p_team,p_actor)');
+    expect(bodies[0]!.context).toContain('executor:=private.recovery_executor_for(p_team,p_actor)');
+    expect(bodies[0]!.context).not.toContain('count(*)=1');
+  });
+  it('renews the live delegation a desktop declared lost, and no other live one', async () => {
+    await db.root('delete from private.team_recovery_delegations');
+    await db.root('delete from private.team_recovery_enrollments');
+    const input = { actorId: OWNER, teamId: team, installationId: INSTALL, automatic: true };
+    const first = await call('delegate', H(71), input);
+    const lost = await call('redeem', H(71), {
+      challengeId: first.challengeId,
+      refresh: 'x'.repeat(43),
+      refreshHash: H(72)
+    });
+    await expect(call('delegate', H(73), input)).rejects.toThrow(/AUTH_REQUIRED/u);
+    const renewed = await call('delegate', H(73), {
+      ...input,
+      renewalDelegationId: lost.delegationId
+    });
+    expect(renewed.challengeId).toBeTruthy();
+    const fresh = await call('redeem', H(73), {
+      challengeId: renewed.challengeId,
+      refresh: 'y'.repeat(43),
+      refreshHash: H(74)
+    });
+    expect(
+      await db.root(
+        'select id, revoked_at is null live from private.team_recovery_delegations order by created_at'
+      )
+    ).toEqual([
+      { id: lost.delegationId, live: false },
+      { id: fresh.delegationId, live: true }
+    ]);
+    // The replaced delegation cannot be named again to displace the new live one.
+    await expect(
+      call('delegate', H(75), { ...input, renewalDelegationId: lost.delegationId })
+    ).rejects.toThrow(/AUTH_REQUIRED/u);
+  });
+  it('replaces a live delegation nothing has used for fifteen minutes, not a working one', async () => {
+    await db.root('delete from private.team_recovery_delegations');
+    await db.root('delete from private.team_recovery_enrollments');
+    const input = { actorId: OWNER, teamId: team, installationId: INSTALL, automatic: true };
+    const first = await call('delegate', H(81), input);
+    const stranded = await call('redeem', H(81), {
+      challengeId: first.challengeId,
+      refresh: 'x'.repeat(43),
+      refreshHash: H(82)
+    });
+    // Production 2026-12-02: rotated on the server, reply lost; the desktop's handle matches
+    // nothing and a 1.7.2 desktop asks for setup without naming the delegation.
+    const age = async (column: string, minutes: number) =>
+      db.root(
+        `update private.team_recovery_delegations set ${column}=clock_timestamp()-make_interval(mins=>$2) where id=$1`,
+        [stranded.delegationId, minutes]
+      );
+    await age('created_at', 60 * 24);
+    await age('last_rotation_at', 14);
+    await age('last_claim_at', 15);
+    // Rotated fourteen minutes ago: something may still hold it.
+    await expect(call('delegate', H(83), input)).rejects.toThrow(/AUTH_REQUIRED/u);
+    await age('last_rotation_at', 16);
+    await age('last_probe_at', 1);
+    // A probe a minute ago is use too.
+    await expect(call('delegate', H(83), input)).rejects.toThrow(/AUTH_REQUIRED/u);
+    await age('last_probe_at', 30);
+    const renewed = await call('delegate', H(83), input);
+    expect(renewed.challengeId).toBeTruthy();
+    const fresh = await call('redeem', H(83), {
+      challengeId: renewed.challengeId,
+      refresh: 'y'.repeat(43),
+      refreshHash: H(84)
+    });
+    expect(
+      await db.root(
+        'select id, revoked_at is null live from private.team_recovery_delegations order by created_at'
+      )
+    ).toEqual([
+      { id: stranded.delegationId, live: false },
+      { id: fresh.delegationId, live: true }
+    ]);
+    // The fresh delegation was just created: another tab's setup is still refused.
+    await expect(call('delegate', H(85), input)).rejects.toThrow(/AUTH_REQUIRED/u);
+  });
+  it('applies the silent-delegation patch once: a second run changes nothing', async () => {
+    const definition = async () =>
+      (
+        await db.root<{ d: string }>(
+          "select pg_get_functiondef('public.service_team_recovery(text,bytea,jsonb)'::regprocedure) d"
+        )
+      )[0]!.d;
+    const before = await definition();
+    expect(before.split('silent_delegation').length - 1).toBe(1);
+    await db.db.exec(
+      readFileSync(
+        new URL(
+          '../supabase/migrations/20261226870000_recovery_silent_delegation_renewal.sql',
+          import.meta.url
+        ),
+        'utf8'
+      )
+    );
+    expect(await definition()).toBe(before);
+  });
+  it('replays one setup ticket and its exact Vault redemption without revoking live work', async () => {
+    await db.root('delete from private.team_recovery_delegations');
+    const input = { actorId: OWNER, teamId: team, installationId: INSTALL, automatic: true };
+    const challenge = await call('delegate', H(51), input);
+    expect(await call('delegate', H(51), input)).toEqual(challenge);
+    const redeemed = await call('redeem', H(51), {
+      challengeId: challenge.challengeId,
+      refresh: 'z'.repeat(43),
+      refreshHash: H(52)
+    });
+    expect(await call('delegate', H(51), input)).toEqual(challenge);
+    expect(
+      await call('redeem', H(51), {
+        challengeId: challenge.challengeId,
+        refresh: 'x'.repeat(43),
+        refreshHash: H(53)
+      })
+    ).toEqual(redeemed);
+    await expect(call('delegate', H(54), input)).rejects.toThrow(/AUTH_REQUIRED/u);
+    expect(
+      await db.root(
+        'select count(*)::integer count from private.team_recovery_delegations where revoked_at is null'
+      )
+    ).toEqual([{ count: 1 }]);
+    const receipts = await db.root<{ response_secret_id: string }>(
+      'select response_secret_id from private.team_recovery_enrollments where id=$1',
+      [challenge.challengeId]
+    );
+    expect(receipts[0].response_secret_id).toBeTruthy();
+    await db.root('delete from private.team_recovery_enrollments where id=$1', [
+      challenge.challengeId
+    ]);
+    expect(
+      await db.root('select id from vault.secrets where id=$1', [receipts[0].response_secret_id])
+    ).toEqual([]);
+  });
+  it('never replays a redeemed setup after expiry, a wrong ticket or security revocation', async () => {
+    await db.root('delete from private.team_recovery_delegations');
+    const input = { actorId: OWNER, teamId: team, installationId: INSTALL, automatic: true };
+    const challenge = await call('delegate', H(55), input);
+    const redeem = {
+      challengeId: challenge.challengeId,
+      refresh: 'z'.repeat(43),
+      refreshHash: H(56)
+    };
+    await call('redeem', H(55), redeem);
+    await expect(call('redeem', H(57), redeem)).rejects.toThrow(/AUTH_REQUIRED/u);
+    await db.root(
+      "update private.team_recovery_enrollments set expires_at=clock_timestamp()-interval '1 second' where id=$1",
+      [challenge.challengeId]
+    );
+    await expect(call('redeem', H(55), redeem)).rejects.toThrow(/AUTH_REQUIRED/u);
+    await db.root(
+      "update private.team_recovery_enrollments set expires_at=clock_timestamp()+interval '1 minute' where id=$1",
+      [challenge.challengeId]
+    );
+    await db.root(
+      'update private.team_recovery_delegations set revoked_at=clock_timestamp() where installation_id=$1',
+      [INSTALL]
+    );
+    await expect(call('redeem', H(55), redeem)).rejects.toThrow(/AUTH_REQUIRED/u);
+    await expect(call('delegate', H(55), input)).rejects.toThrow(/AUTH_REQUIRED/u);
+  });
   describe('actor-bound retirement', () => {
     it.each(['redeem', 'claim', 'checkpoint'])(
       'fences an older Edge RPC %s without relying on its handler',
@@ -226,6 +520,7 @@ describe('scoped background delegation', () => {
 
     it('returns the authoritative actor on desktop redeem instead of a supplied actor hint', async () => {
       await db.root('delete from private.team_recovery_delegations');
+      await db.root('delete from private.team_recovery_enrollments');
       const challenge = await call('delegate', H(1), {
         actorId: OWNER,
         teamId: team,
@@ -331,6 +626,97 @@ describe('scoped background delegation', () => {
       call('report_failure', H(7), { ...input, failureCode: 'DRIVE_UNAVAILABLE' })
     ).rejects.toThrow('INVALID_INPUT');
     expect(await call('report_failure', H(7), input)).toMatchObject({ operationState: 'pending' });
+  });
+  // Beta 2026-12-10 (20261231948000): the failures of the run itself close it too.
+  it.each([
+    ['UNSUPPORTED_MEDIA', 'UNSUPPORTED_MEDIA'],
+    ['DISK_FULL', 'DISK_FULL'],
+    // Outside the operations' vocabulary (public.team_error_codes): closed as PROCESS_FAILED.
+    ['STITCH_AUDIO_MISMATCH', 'PROCESS_FAILED'],
+    ['BODY_RECOVERY_VERIFICATION_FAILED', 'PROCESS_FAILED']
+  ])('closes a run that failed before its upload with %s as %s', async (failureCode, stored) => {
+    const operation = await executionFixture();
+    await beginExecution(operation);
+    await db.root(
+      "update public.team_operations set state='running',stage='awaiting_agent' where id=$1",
+      [operation]
+    );
+    const input = { operationId: operation, jobId: REQUEST, failureCode };
+    expect(await call('report_failure', H(7), input)).toMatchObject({ operationState: 'failed' });
+    expect(await call('report_failure', H(7), input)).toMatchObject({ operationState: 'failed' });
+    expect((await beginExecution(operation)).executionAllowed).toBe(false);
+    expect(
+      await db.root(
+        'select state,stage,error_code code,retryable from public.team_operations where id=$1',
+        [operation]
+      )
+    ).toEqual([{ state: 'failed', stage: 'failed', code: stored, retryable: true }]);
+  });
+  it('does not close a run whose upload began, whatever the computer says of it', async () => {
+    const operation = await executionFixture();
+    await beginExecution(operation);
+    await db.root(
+      "update public.team_operations set state='running',stage='uploading' where id=$1",
+      [operation]
+    );
+    expect(
+      await call('report_failure', H(7), {
+        operationId: operation,
+        jobId: REQUEST,
+        failureCode: 'STITCH_AUDIO_MISMATCH'
+      })
+    ).toMatchObject({ operationState: 'running' });
+  });
+  it('takes exactly the failures a computer may report of a run, and no other', async () => {
+    const operation = await executionFixture();
+    const answer = async (failureCode: string) => {
+      await db.root('delete from private.team_recovery_rate_buckets');
+      return call('report_failure', H(7), {
+        operationId: operation,
+        jobId: REQUEST,
+        failureCode
+      }).then(
+        () => 'taken',
+        (error: unknown) => (String(error).includes('INVALID_INPUT') ? 'refused' : String(error))
+      );
+    };
+    const reportable = [...RECOVERY_PREUPLOAD_FAILURE_CODES, ...RECOVERY_RUN_FAILURE_CODES];
+    for (const code of reportable) expect([code, await answer(code)]).toEqual([code, 'taken']);
+    for (const code of [
+      'STORAGE_UNAVAILABLE',
+      'DRIVE_UNAVAILABLE',
+      'RATE_LIMITED',
+      'PROCESS_FAILED',
+      'PROCESS_CANCELED',
+      'PROCESS_RESULT_UNCERTAIN',
+      'STITCH_INTERRUPTED',
+      'AUTH_REQUIRED'
+    ])
+      expect([code, await answer(code)]).toEqual([code, 'refused']);
+    // And the database's list holds nothing the shared one does not: the two are one list.
+    const migration = readFileSync(
+      new URL(
+        '../supabase/migrations/20261231948000_recovery_run_failure_report.sql',
+        import.meta.url
+      ),
+      'utf8'
+    );
+    const list = migration.slice(migration.indexOf('$repl$'), migration.lastIndexOf('$repl$'));
+    const written = [
+      ...list.slice(list.indexOf('code not in ('), list.indexOf(') then')).matchAll(/'([A-Z_]+)'/gu)
+    ].map(match => match[1]!);
+    expect([...written].sort()).toEqual([...reportable].sort());
+    expect(new Set(written).size).toBe(written.length);
+    // Applied a second time, the migration leaves the function as it was.
+    const definition = async () =>
+      (
+        await db.root<{ d: string }>(
+          "select md5(pg_get_functiondef('private.service_team_recovery_before_automatic(text,bytea,jsonb)'::regprocedure)) d"
+        )
+      )[0]!.d;
+    const before = await definition();
+    await db.db.exec(migration);
+    expect(await definition()).toBe(before);
   });
   it('preserves provider results and terminal success instead of accepting a stale screen report', async () => {
     const operation = await executionFixture();
@@ -453,7 +839,7 @@ describe('scoped background delegation', () => {
     )[0]!;
     expect(p).toEqual({ anon: false, authenticated: false, core: false });
   });
-  it('consumes enrollment once and rejects a wrong ticket', async () => {
+  it('replays the same consumed enrollment and rejects a wrong ticket', async () => {
     const challenge = await enroll();
     await expect(
       call('redeem', H(1), {
@@ -461,7 +847,7 @@ describe('scoped background delegation', () => {
         refresh: 'a'.repeat(43),
         refreshHash: H(2)
       })
-    ).rejects.toThrow(/AUTH_REQUIRED/);
+    ).resolves.toMatchObject({ actorId: OWNER, refresh: 'a'.repeat(43) });
     const next = await call('delegate', H(1), {
       actorId: OWNER,
       teamId: team,
@@ -833,7 +1219,7 @@ describe('scoped background delegation', () => {
     await expect(call('probe', H(23))).rejects.toThrow(/AUTH_REQUIRED/);
     expect(await activeInstallations()).toEqual([{ installation_id: otherInstallation }]);
   });
-  it('bounds replay and claim lifetimes and revokes an expired rotation replay', async () => {
+  it('bounds replay and claim lifetimes; a lost rotation retried later rotates again', async () => {
     await enroll();
     await rotate();
     expect(
@@ -846,18 +1232,150 @@ describe('scoped background delegation', () => {
         [H(4)]
       )
     ).toEqual([{ replay_seconds: 60, claim_seconds: 300 }]);
-    await db.root(
-      "update private.team_recovery_delegations set rotation_replay_until=clock_timestamp()-interval '1 microsecond' where refresh_hash=$1::text::bytea",
-      [H(3)]
-    );
-    expect(await rotate()).toEqual({ error: 'AUTH_REQUIRED' });
+    await expireReplay();
+    // Production 2026-11-20 (NUTRA (RKS)): the reply was lost while the database was slow and
+    // the desktop retried the same rotation 95 s later. Its new credentials were never used, so
+    // this is the desktop itself, not a stolen handle: it rotates again from the handle it holds.
+    expect(await retryRotation(10)).toMatchObject({
+      refresh: 'f'.repeat(43),
+      claim: 'g'.repeat(43)
+    });
     await expect(call('authorize_claim', H(4))).rejects.toThrow(/AUTH_REQUIRED/);
+    await expect(call('probe', H(3))).rejects.toThrow(/AUTH_REQUIRED/);
+    expect(await family()).toEqual([{ previous: H(2), current: H(10), revoked: false }]);
+  });
+  it('still revokes a retried rotation whose credentials were used or that is older than 30 minutes', async () => {
+    for (const evidence of [
+      'last_claim_at=clock_timestamp()',
+      'last_probe_at=clock_timestamp()',
+      "last_rotation_at=clock_timestamp()-interval '31 minutes'"
+    ]) {
+      await enroll();
+      await rotate();
+      await expireReplay();
+      await db.root(`update private.team_recovery_delegations set ${evidence}`);
+      expect(await retryRotation(20)).toEqual({ error: 'AUTH_REQUIRED' });
+      expect(await family()).toEqual([{ previous: H(2), current: H(3), revoked: true }]);
+    }
+  });
+  // Production 2026-12-02 13:17:53: a rotation that stayed on its way to the database for a
+  // minute was carried out after the computer had already rotated with its second request.
+  // 39 delegations were withdrawn that week, and others lost the handle they held.
+  const arrived = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
+  const lateRotation = (extra: Record<string, unknown>) =>
+    call('rotate', H(2), {
+      rotationId: ROTATION,
+      refresh: 'f'.repeat(43),
+      refreshHash: H(30),
+      claim: 'g'.repeat(43),
+      claimHash: H(31),
+      ...extra
+    });
+  it.each([
+    ['whose credentials the computer already used', 'last_claim_at=clock_timestamp()'],
+    ['whose credentials the computer has not used yet', null]
+  ])(
+    'refuses an abandoned rotation %s and leaves what the computer holds untouched',
+    async (_name, evidence) => {
+      await enroll();
+      await rotate();
+      await expireReplay();
+      if (evidence) await db.root(`update private.team_recovery_delegations set ${evidence}`);
+      await expect(lateRotation({ receivedAt: arrived(69) })).rejects.toThrow(/RATE_LIMITED/);
+      // Not revoked, not rotated again: the handle and the claim the computer received work.
+      expect(await family()).toEqual([{ previous: H(2), current: H(3), revoked: false }]);
+      await expect(call('authorize_claim', H(4))).resolves.toBeDefined();
+      await expect(call('authorize_claim', H(31))).rejects.toThrow(/AUTH_REQUIRED/);
+    }
+  );
+  it('handles a rotation with no arrival stamp exactly as before (older edge function)', async () => {
+    await enroll();
+    await rotate();
+    await expireReplay();
+    await db.root('update private.team_recovery_delegations set last_claim_at=clock_timestamp()');
+    expect(await lateRotation({})).toEqual({ error: 'AUTH_REQUIRED' });
+    expect(await family()).toEqual([{ previous: H(2), current: H(3), revoked: true }]);
+    await enroll();
+    await rotate();
+    await expireReplay();
+    expect(await lateRotation({})).toMatchObject({ refresh: 'f'.repeat(43) });
+    expect(await family()).toEqual([{ previous: H(2), current: H(30), revoked: false }]);
+  });
+  it('handles a rotation that arrived a moment ago exactly as before', async () => {
+    // A computer that really lost a reply asks again with a fresh request.
+    await enroll();
+    await rotate();
+    await expireReplay();
+    expect(await lateRotation({ receivedAt: arrived(2) })).toMatchObject({
+      refresh: 'f'.repeat(43)
+    });
+    expect(await family()).toEqual([{ previous: H(2), current: H(30), revoked: false }]);
+    await enroll();
+    await rotate();
+    await expireReplay();
+    await db.root('update private.team_recovery_delegations set last_claim_at=clock_timestamp()');
+    expect(await lateRotation({ receivedAt: arrived(2) })).toEqual({ error: 'AUTH_REQUIRED' });
+    expect(await family()).toEqual([{ previous: H(2), current: H(3), revoked: true }]);
+  });
+  it.each([
+    ['is not a timestamp', 'yesterday'],
+    ['is a number', 1764681473],
+    ['lies in the future', new Date(Date.now() + 3_600_000).toISOString()],
+    ['is older than any request can wait', new Date(Date.now() - 3_600_000).toISOString()],
+    ['carries a time zone the server never writes', '2026-12-02T13:16:17+02:00'],
+    ['names a day no month has', '2026-02-30T13:16:17.000Z'],
+    ['names a month no year has', '2026-13-02T13:16:17Z'],
+    ['names an hour no day has', '2026-12-02T25:16:17.123456Z'],
+    ['is empty', ''],
+    ['is null', null],
+    ['is an object', { at: 'now' }]
+  ])('ignores an arrival stamp that %s: the two clocks disagree', async (_name, receivedAt) => {
+    await enroll();
+    await rotate();
+    await expireReplay();
+    expect(await lateRotation({ receivedAt })).toMatchObject({ refresh: 'f'.repeat(43) });
+    expect(await family()).toEqual([{ previous: H(2), current: H(30), revoked: false }]);
+  });
+  it('never refuses a rotation that presents the current handle, however long it waited', async () => {
+    // Only the two branches that destroy a working delegation are guarded.
+    await enroll();
     expect(
-      await db.root(
-        'select revoked_at is not null as revoked from private.team_recovery_delegations where refresh_hash=$1::text::bytea',
-        [H(3)]
+      await call('rotate', H(2), {
+        rotationId: ROTATION,
+        refresh: 'b'.repeat(43),
+        refreshHash: H(3),
+        claim: 'c'.repeat(43),
+        claimHash: H(4),
+        receivedAt: arrived(69)
+      })
+    ).toMatchObject({ refresh: 'b'.repeat(43) });
+    expect(await family()).toEqual([{ previous: H(2), current: H(3), revoked: false }]);
+  });
+  it('answers an abandoned rotation from the cached reply while that reply is still kept', async () => {
+    await enroll();
+    const first = await rotate();
+    expect(await lateRotation({ receivedAt: arrived(45) })).toEqual(first);
+    expect(await family()).toEqual([{ previous: H(2), current: H(3), revoked: false }]);
+  });
+  it('applies the patch once: a second run of the migration changes nothing', async () => {
+    const definition = async () =>
+      (
+        await db.root<{ d: string }>(
+          "select pg_get_functiondef('private.service_team_recovery_core(text,bytea,jsonb)'::regprocedure) d"
+        )
+      )[0]!.d;
+    const before = await definition();
+    expect(before.split('abandoned_rotation').length - 1).toBe(1);
+    await db.db.exec(
+      readFileSync(
+        new URL(
+          '../supabase/migrations/20261226820000_recovery_abandoned_rotation.sql',
+          import.meta.url
+        ),
+        'utf8'
       )
-    ).toEqual([{ revoked: true }]);
+    );
+    expect(await definition()).toBe(before);
   });
   it('rejects an expired delegation even while its claim credential is still valid', async () => {
     await enroll();

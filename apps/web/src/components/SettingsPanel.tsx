@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { SettingsPanelHeader } from './SettingsPanelHeader';
 import {
-  ChevronDown,
-  Settings as SettingsIcon,
   Files,
   Film,
   FolderOpen,
@@ -29,8 +28,8 @@ import {
 } from '@video-compressor/shared';
 import { compactPath } from '../format';
 import { isValidIntegerInput } from '../queue-ui';
-import { Checkbox, Collapse, Tooltip, type Translate } from './ui';
-import { RadioGroup } from './ui/index';
+import type { Translate } from '../i18n';
+import { Collapse, HelpTip, Input, RadioGroup, Slider, Switch } from './ui/index';
 import { ImageEmbeddingSection } from './ImageEmbeddingSection';
 
 // The presets are exactly the pictos on the row. A value outside them (25 fps,
@@ -94,20 +93,14 @@ export function SettingsPanel({
       {/* The whole header is the toggle: gear and title on the left, the
           current choices in the middle (only while collapsed, so they never
           duplicate the controls below), chevron in the corner. */}
-      <button
-        type="button"
-        className="settings-collapse section-heading compact-heading"
-        aria-expanded={open}
-        aria-controls="settings-body"
-        onClick={() => setOpen(current => !current)}
-      >
-        <SettingsIcon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        <h2 id="settings-title">{t('compressionSettings')}</h2>
-        {/* The summary stays put when the panel opens: it is the shortest read
-            of what will actually run, and losing it mid-adjustment is exactly
-            when it is most useful. */}
-        {
-          <span className="settings-summary">
+      <SettingsPanelHeader
+        title={t('compressionSettings')}
+        titleId="settings-title"
+        bodyId="settings-body"
+        open={open}
+        onToggle={() => setOpen(current => !current)}
+        summary={
+          <>
             <span>
               <span className="settings-summary-key">{t('settingsSummaryResolution')}</span>
               {summary.resolutionLimit
@@ -126,15 +119,9 @@ export function SettingsPanel({
             </span>
             {/* Embedding is only worth a word when it is on. */}
             {settings.imageEmbedding.enabled && <span>{t('settingsSummaryEmbedding')}</span>}
-          </span>
+          </>
         }
-        <ChevronDown
-          size={ICON_SIZE}
-          strokeWidth={ICON_STROKE}
-          className={`settings-chevron ${open ? '' : 'is-rotated'}`.trim()}
-          aria-hidden="true"
-        />
-      </button>
+      />
       <div id="settings-body" className="settings-body" hidden={!open}>
         <div className="settings-primary-row">
           <div className="field-group">
@@ -183,15 +170,29 @@ export function SettingsPanel({
             chooseOutputFolder={chooseOutputFolder}
             t={t}
           />
-          <div className="field-group metadata-settings">
-            <Checkbox
-              className="feature-switch"
-              checked={settings.stripMetadata}
-              disabled={disabled}
-              onChange={event => updateSettings({ stripMetadata: event.target.checked })}
-              label={<strong>{t('stripMetadata')}</strong>}
-            />
-            <Tooltip label={t('stripMetadataTooltip')}>{t('stripMetadataTooltip')}</Tooltip>
+          {/* The two yes-or-no choices share one cell (070, the tools pass): "embed images"
+              was a row of its own under the panel, one switch alone on a full-width line. */}
+          <div className="field-group settings-switches">
+            <div className="metadata-settings">
+              <Switch
+                className="feature-switch"
+                checked={settings.stripMetadata}
+                disabled={disabled}
+                onChange={next => updateSettings({ stripMetadata: next })}
+                label={<strong>{t('stripMetadata')}</strong>}
+              />
+              <HelpTip label={t('stripMetadataTooltip')}>{t('stripMetadataTooltip')}</HelpTip>
+            </div>
+            <div className="metadata-settings image-embedding-toggle">
+              <Switch
+                className="feature-switch"
+                checked={settings.imageEmbedding.enabled}
+                disabled={disabled}
+                onChange={next => updateSettings({ imageEmbedding: { enabled: next } })}
+                label={<strong>{t('embedImages')}</strong>}
+              />
+              <HelpTip label={t('embedImagesTooltip')}>{t('embedImagesTooltip')}</HelpTip>
+            </div>
           </div>
         </div>
         <div className="mode-detail">
@@ -205,6 +206,7 @@ export function SettingsPanel({
           </Collapse>
         </div>
         <ImageEmbeddingSection
+          toggleElsewhere
           explicitChoiceAllowed={explicitImageChoice}
           settings={settings.imageEmbedding}
           disabled={disabled}
@@ -389,27 +391,27 @@ function FpsControl({
           ]}
         />
         {choice === 'custom' && (
-          <div className="input-with-suffix">
-            <input
-              className={`time-input fps-input ${!valid && custom ? 'is-invalid' : ''}`}
-              type="number"
-              inputMode="numeric"
-              min={FRAME_RATE_MIN}
-              max={FRAME_RATE_MAX}
-              value={custom}
-              disabled={disabled}
-              aria-label={t('customFps')}
-              aria-invalid={!valid && custom !== ''}
-              onChange={event => {
-                const value = event.target.value;
-                setCustom(value);
-                if (isValidIntegerInput(value, FRAME_RATE_MIN, FRAME_RATE_MAX)) {
-                  updateSettings({ frameRate: Number(value) }, true);
-                }
-              }}
-            />
-            <span>fps</span>
-          </div>
+          <Input
+            className="fps-input"
+            width="narrow"
+            size="sm"
+            suffix="fps"
+            type="number"
+            inputMode="numeric"
+            min={FRAME_RATE_MIN}
+            max={FRAME_RATE_MAX}
+            value={custom}
+            disabled={disabled}
+            aria-label={t('customFps')}
+            invalid={!valid && custom !== ''}
+            onChange={event => {
+              const value = event.target.value;
+              setCustom(value);
+              if (isValidIntegerInput(value, FRAME_RATE_MIN, FRAME_RATE_MAX)) {
+                updateSettings({ frameRate: Number(value) }, true);
+              }
+            }}
+          />
         )}
       </div>
       <span className="optimal-summary">
@@ -419,7 +421,7 @@ function FpsControl({
             ? `${custom || '—'} FPS`
             : `${choice} FPS`}
       </span>
-      <Collapse fast open={choice === 'custom' && !valid && custom !== ''}>
+      <Collapse open={choice === 'custom' && !valid && custom !== ''}>
         <span className="soty-field-error">
           {t('invalidFrameRate', { min: FRAME_RATE_MIN, max: FRAME_RATE_MAX })}
         </span>
@@ -486,27 +488,27 @@ function ResolutionControl({
           ]}
         />
         {choice === 'custom' && (
-          <div className="input-with-suffix">
-            <input
-              className={`time-input res-input ${!valid && custom ? 'is-invalid' : ''}`}
-              type="number"
-              inputMode="numeric"
-              min={RESOLUTION_MIN}
-              max={RESOLUTION_MAX}
-              value={custom}
-              disabled={disabled}
-              aria-label={t('customResolution')}
-              aria-invalid={!valid}
-              onChange={event => {
-                const value = event.target.value;
-                setCustom(value);
-                if (isValidIntegerInput(value, RESOLUTION_MIN, RESOLUTION_MAX)) {
-                  updateSettings({ resolutionLimit: Number(value) }, true);
-                }
-              }}
-            />
-            <span>px</span>
-          </div>
+          <Input
+            className="res-input"
+            width="narrow"
+            size="sm"
+            suffix="px"
+            type="number"
+            inputMode="numeric"
+            min={RESOLUTION_MIN}
+            max={RESOLUTION_MAX}
+            value={custom}
+            disabled={disabled}
+            aria-label={t('customResolution')}
+            invalid={!valid && custom !== ''}
+            onChange={event => {
+              const value = event.target.value;
+              setCustom(value);
+              if (isValidIntegerInput(value, RESOLUTION_MIN, RESOLUTION_MAX)) {
+                updateSettings({ resolutionLimit: Number(value) }, true);
+              }
+            }}
+          />
         )}
       </div>
       <span className="optimal-summary">
@@ -516,7 +518,7 @@ function ResolutionControl({
             ? `${custom || '—'}p`
             : `${choice}p`}
       </span>
-      <Collapse fast open={choice === 'custom' && !valid && custom !== ''}>
+      <Collapse open={choice === 'custom' && !valid && custom !== ''}>
         <span className="soty-field-error">
           {t('invalidResolution', { min: RESOLUTION_MIN, max: RESOLUTION_MAX })}
         </span>
@@ -544,20 +546,18 @@ function RateValueCrf({
   useEffect(() => setValue(settings.crf), [settings.crf]);
   return (
     <>
-      <span className="crf-track-wrap">
-        <input
-          type="range"
-          className="rate-slider crf-gradient"
+      {/* The inventory's slider on its gradient track (070 T036). The gem grows from the first
+          movement; the panel's own release watch shrinks it back. */}
+      <span className="crf-track-wrap" title={t('crfTooltip')}>
+        <Slider
+          gradient
           min={CRF_MIN}
           max={CRF_MAX}
           step={1}
           value={value}
           disabled={disabled}
           aria-label={t('crf')}
-          data-tip={t('crfTooltip')}
-          onPointerDown={event => onDrag(Number((event.target as HTMLInputElement).value))}
-          onChange={event => {
-            const next = Number(event.target.value);
+          onChange={next => {
             setValue(next);
             onDrag(next);
             updateSettings({ crf: next }, true);
@@ -627,28 +627,28 @@ function RateValueBitrate({
   useEffect(() => setValue(String(settings.videoBitrateKbps)), [settings.videoBitrateKbps]);
   const valid = isValidIntegerInput(value, VIDEO_BITRATE_MIN_KBPS, VIDEO_BITRATE_MAX_KBPS);
   return (
-    <div className="input-with-suffix">
-      <input
-        className={`time-input ${!valid && value !== '' ? 'is-invalid' : ''}`}
-        type="number"
-        inputMode="numeric"
-        min={VIDEO_BITRATE_MIN_KBPS}
-        max={VIDEO_BITRATE_MAX_KBPS}
-        value={value}
-        disabled={disabled}
-        aria-label={t('videoBitrate')}
-        data-tip={t('bitrateTooltip')}
-        aria-invalid={!valid && value !== ''}
-        onChange={event => {
-          const next = event.target.value;
-          setValue(next);
-          if (isValidIntegerInput(next, VIDEO_BITRATE_MIN_KBPS, VIDEO_BITRATE_MAX_KBPS)) {
-            updateSettings({ videoBitrateKbps: Number(next) }, true);
-          }
-        }}
-      />
-      <span>kbps</span>
-    </div>
+    <Input
+      className="bitrate-input"
+      width="narrow"
+      size="sm"
+      suffix="kbps"
+      type="number"
+      inputMode="numeric"
+      min={VIDEO_BITRATE_MIN_KBPS}
+      max={VIDEO_BITRATE_MAX_KBPS}
+      value={value}
+      disabled={disabled}
+      aria-label={t('videoBitrate')}
+      title={t('bitrateTooltip')}
+      invalid={!valid && value !== ''}
+      onChange={event => {
+        const next = event.target.value;
+        setValue(next);
+        if (isValidIntegerInput(next, VIDEO_BITRATE_MIN_KBPS, VIDEO_BITRATE_MAX_KBPS)) {
+          updateSettings({ videoBitrateKbps: Number(next) }, true);
+        }
+      }}
+    />
   );
 }
 
@@ -696,12 +696,14 @@ function OutputSettings({
               }
             ]}
           />
-          <input
-            className="time-input suffix-input"
+          <Input
+            className="suffix-input"
+            width="narrow"
+            size="sm"
             type="text"
             maxLength={60}
             placeholder="_compressed"
-            data-tip={t('outputSuffixLabel')}
+            title={t('outputSuffixLabel')}
             aria-label={t('outputSuffixLabel')}
             value={settings.outputSuffix ?? ''}
             disabled={disabled}
@@ -714,10 +716,7 @@ function OutputSettings({
           {settings.outputMode === 'next-to-originals' ? t('nextToOriginals') : t('chooseFolder')}
         </span>
         {settings.outputMode === 'chosen-folder' && (
-          <span
-            className="selected-folder"
-            data-tip={settings.outputFolder ?? t('noFolderSelected')}
-          >
+          <span className="selected-folder" title={settings.outputFolder ?? t('noFolderSelected')}>
             {settings.outputFolder ? compactPath(settings.outputFolder) : t('noFolderSelected')}
           </span>
         )}
@@ -730,7 +729,7 @@ function FieldLabel({ label, tooltip }: { label: string; tooltip?: string }) {
   return (
     <div className="field-label">
       <span>{label}</span>
-      {tooltip && <Tooltip label={tooltip}>{tooltip}</Tooltip>}
+      {tooltip && <HelpTip label={tooltip}>{tooltip}</HelpTip>}
     </div>
   );
 }

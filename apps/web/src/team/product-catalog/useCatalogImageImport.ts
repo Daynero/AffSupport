@@ -13,6 +13,7 @@ import {
   type CatalogImageLibraryPage
 } from '@video-compressor/shared';
 import { TeamApiError } from '../../api/team';
+import { isR2Space } from '../../api/space-storage';
 import { uploadCatalogImage, type CatalogImageClient } from '../../api/team-catalog-images';
 import { useTeam } from '../TeamContext';
 import { useCatalogRead } from '../catalog/CatalogFreshness';
@@ -27,7 +28,7 @@ function imageInputSignal(
     | 'operation_cancelled',
   flowId: string,
   stage: string,
-  source: 'local' | 'drive',
+  source: 'local' | 'drive' | 'space',
   jobId?: string,
   code?: string
 ) {
@@ -376,6 +377,18 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
       void refresh();
     }
   }, [revision, refresh]);
+  // A folder import runs on the server: nothing in the space's revision says when it moves, so
+  // an unfinished job is read again every few seconds (it stayed at «Готово: 0 із 16» while the
+  // server had finished all of them).
+  // Not one awaiting reconciliation: the server checks that on its own schedule, and a person's
+  // «Перевірити стан» reads it.
+  const unfinishedJobId =
+    job && !terminal(job) && job.state !== 'awaiting_reconciliation' ? job.id : null;
+  useEffect(() => {
+    if (!unfinishedJobId) return;
+    const timer = setInterval(() => void refresh(), 3000);
+    return () => clearInterval(timer);
+  }, [unfinishedJobId, refresh]);
   useEffect(() => {
     if (!job || !terminal(job)) return;
     const flow = observedFlows.current.get(job.id);
@@ -473,7 +486,9 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     setInputDelivery({ phase: 'preparing', jobId: null });
     inputFailureJob.current = null;
     const flowId = intent.current;
-    const sourceKind = folder || loadDriveSources ? 'drive' : 'local';
+    // 057: a folder of an R2 space is the space's own files, never Drive.
+    const sourceKind =
+      folder || loadDriveSources ? (isR2Space(teamId) ? 'space' : 'drive') : 'local';
     imageInputSignal('operation_started', flowId, 'requested', sourceKind);
     let current: CatalogImageImportJob | null = null;
     try {
@@ -514,7 +529,7 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
               teamId,
               sourceKind,
               idempotencyKey: intent.current,
-              ...(sourceKind === 'drive' ? { sourceMaterialIds } : {})
+              ...(sourceKind !== 'local' ? { sourceMaterialIds } : {})
             });
       if (generation !== active.current || abort.signal.aborted) return;
       acceptJob(current);
@@ -530,7 +545,7 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
         current.sourceKind,
         current.id
       );
-      if (sourceKind === 'drive') {
+      if (sourceKind !== 'local') {
         setFolder(null);
         intent.current = crypto.randomUUID();
         return;

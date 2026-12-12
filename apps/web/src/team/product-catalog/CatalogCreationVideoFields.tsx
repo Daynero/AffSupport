@@ -1,56 +1,72 @@
-import { CatalogPublicationSchedule } from './CatalogPublicationSchedule';
-import { CatalogTimeZoneSelect } from './CatalogTimeZoneSelect';
 import { useId } from 'react';
-import {
-  Calendar,
-  FormField,
-  Input,
-  Select,
-  fromCalendarDate,
-  toCalendarDate
-} from '../../components/ui/index';
+import { CATALOG_VARIANT_COUNT_MAX } from '@video-compressor/shared';
+import { FormField, Input } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { CatalogTimeInput } from './CatalogTimeInput';
 import {
-  catalogPublicationFirstDay,
-  catalogPublicationTimeRepeats
-} from './catalogPublicationDraft';
-export interface CatalogCreationVideoDraft {
+  CatalogPublicationFields,
+  type CatalogPublicationFieldsValue
+} from './CatalogPublicationFields';
+import { variationFieldLabelKey, variationSplitHint } from './variationSplitHint';
+export interface CatalogCreationVideoDraft extends CatalogPublicationFieldsValue {
   variationCount: string;
-  delayed: boolean;
-  date: string;
-  time: string;
-  zone: string;
-  occurrence?: 'earlier' | 'later';
 }
 export function CatalogCreationVideoFields({
   value,
   onChange,
   restitch,
   productCount,
-  disabled
+  disabled,
+  part = 'all',
+  creativeCopies,
+  media
 }: {
+  media?: 'video' | 'image';
   value: CatalogCreationVideoDraft;
   onChange(value: CatalogCreationVideoDraft): void;
   restitch: boolean;
   productCount: number;
   disabled: boolean;
+  /** Launches can keep variations visible while disclosing publication separately. */
+  part?: 'all' | 'variations' | 'publication';
+  /** 062: copies of each video when a Launch has several; variations then go round-robin. */
+  creativeCopies?: readonly number[];
 }) {
   const { t } = useI18n();
-  const countId = useId(),
-    timeId = useId(),
-    zoneId = useId();
+  const countId = useId();
   const change = (patch: Partial<CatalogCreationVideoDraft>) => onChange({ ...value, ...patch });
   const count = Number(value.variationCount);
+  const minimum = creativeCopies && creativeCopies.length > 1 ? creativeCopies.length : 1;
+  // No upper bound while the product count is itself invalid: it has its own error, and «from
+  // 1 to 0 variations» said nothing true (next QA 2026-11-21).
+  const productLimit =
+    Number.isSafeInteger(productCount) && productCount >= 1
+      ? Math.min(productCount, CATALOG_VARIANT_COUNT_MAX)
+      : null;
+  const tooFew = value.variationCount !== '' && Number.isInteger(count) && count < minimum;
   const invalid =
-    value.variationCount !== '' && (!Number.isInteger(count) || count < 1 || count > productCount);
+    value.variationCount !== '' &&
+    (!Number.isInteger(count) ||
+      count < minimum ||
+      (productLimit !== null && count > productLimit));
+  // 1.8.2: over several videos the number is the catalog's total; the hint says the split in
+  // words and which number gives each video as many (prod 2026-12-08: «3» read as 3 per video).
+  const split =
+    minimum > 1 && !invalid && value.variationCount !== ''
+      ? variationSplitHint(t, creativeCopies!, count, productLimit ?? CATALOG_VARIANT_COUNT_MAX)
+      : null;
   return (
     <>
-      {restitch && (
+      {part !== 'publication' && restitch && (
         <FormField
-          label={t('catalogVideoVariationCount')}
+          label={t(variationFieldLabelKey(minimum))}
           htmlFor={countId}
-          error={invalid ? t('catalogVideoVariationLimit', { count: productCount }) : undefined}
+          error={
+            tooFew
+              ? t('launchVariationsAtLeastCreatives', { count: minimum })
+              : invalid
+                ? t('catalogVideoVariationLimit', { count: productLimit ?? productCount })
+                : undefined
+          }
         >
           <Input
             id={countId}
@@ -59,71 +75,33 @@ export function CatalogCreationVideoFields({
             value={value.variationCount}
             disabled={disabled}
             aria-invalid={invalid}
+            aria-describedby={split ? `${countId}-split` : undefined}
             onChange={event =>
               change({ variationCount: event.target.value.replace(/[^\d]/gu, '').slice(0, 3) })
             }
+            // Empty while typing, so «1» can be erased before «3»; leaving the field empty
+            // returns the least a launch accepts (1, or one per video).
+            onBlur={() => {
+              if (value.variationCount === '') change({ variationCount: String(minimum) });
+            }}
           />
+          {/* Under the field, where its error would be: inside the label it ran on into the
+              field's name — «Варіації відео Варіації роздаються…» (next, 2026-11-21). */}
+          {split && (
+            <p id={`${countId}-split`} className="ui-field-help">
+              {split}
+            </p>
+          )}
         </FormField>
       )}
-      <CatalogPublicationSchedule
-        enabled={value.delayed}
-        disabled={disabled}
-        date={value.date}
-        time={value.time}
-        zone={value.zone}
-        onChange={(delayed, date, time) => change({ delayed, date, time, occurrence: undefined })}
-      >
-        <Calendar
-          label={t('catalogPublicationDate')}
-          value={toCalendarDate(value.date)}
-          // Past days are shown as unavailable; a busy form freezes the calendar
-          // instead of marking every day — and the chosen one — invalid (1.4.3).
-          minValue={catalogPublicationFirstDay(value.zone)}
-          isDisabled={disabled}
-          onChange={date => change({ date: fromCalendarDate(date) ?? '', occurrence: undefined })}
+      {part !== 'variations' && (
+        <CatalogPublicationFields
+          value={value}
+          onChange={change}
+          disabled={disabled}
+          media={media}
         />
-        <FormField label={t('catalogScheduleTime')} htmlFor={timeId}>
-          <CatalogTimeInput
-            id={timeId}
-            disabled={disabled}
-            value={value.time}
-            onChange={time => change({ time, occurrence: undefined })}
-          />
-        </FormField>
-        <FormField label={t('catalogPublicationZone')} htmlFor={zoneId}>
-          <CatalogTimeZoneSelect
-            id={zoneId}
-            disabled={disabled}
-            value={value.zone}
-            date={value.date}
-            time={value.time}
-            onChange={zone => change({ zone, occurrence: undefined })}
-          />
-        </FormField>
-        {(value.occurrence !== undefined ||
-          catalogPublicationTimeRepeats(`${value.date}T${value.time}`, value.zone)) && (
-          <FormField label={t('catalogPublicationOccurrence')}>
-            {/* An empty value renders the placeholder; listing '' as an option left
-              the trigger blank with no label (seen on beta, 1.4.2). */}
-            <Select
-              aria-label={t('catalogPublicationOccurrence')}
-              disabled={disabled}
-              value={value.occurrence ?? ''}
-              placeholder={t('catalogPublicationChoose')}
-              onChange={occurrence =>
-                change({
-                  occurrence:
-                    occurrence === 'earlier' || occurrence === 'later' ? occurrence : undefined
-                })
-              }
-              options={[
-                { value: 'earlier', label: t('catalogPublicationEarlier') },
-                { value: 'later', label: t('catalogPublicationLater') }
-              ]}
-            />
-          </FormField>
-        )}
-      </CatalogPublicationSchedule>
+      )}
     </>
   );
 }

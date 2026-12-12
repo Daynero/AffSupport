@@ -4,6 +4,7 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS, type FolderPage } from '@video-compressor/shared';
+import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import {
@@ -16,6 +17,7 @@ import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 import { teamApi } from '../apps/web/src/api/team';
 import { selectNativeDirectory } from '../apps/web/src/api/client';
 import { makeTeam } from './team-space-fixtures';
+import { fakeAgentValue } from './support/fake-agent';
 import {
   dropDirectory,
   dropFile,
@@ -86,14 +88,26 @@ afterEach(() => {
 });
 
 async function chooseFolder() {
-  fireEvent.click((await screen.findAllByRole('button', { name: 'Add files' })).at(-1)!);
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Add folder' }));
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Upload' })).at(-1)!);
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Folder…' }));
+}
+
+/** "New folder" stands beside Upload (owner, 2026-12-04); it was the menu's third item. */
+async function openCreateFolder() {
+  fireEvent.click((await screen.findAllByRole('button', { name: 'New folder' }))[0]!);
 }
 
 describe('Add files chooser', () => {
+  it('puts the cursor in the folder name as soon as New folder opens', async () => {
+    render(shell());
+    await openCreateFolder();
+    const field = await screen.findByRole('textbox', { name: 'Folder name' });
+    expect(document.activeElement).toBe(field);
+  });
+
   it('creates a folder in the open directory', async () => {
     render(shell());
-    fireEvent.click(await screen.findByRole('button', { name: 'New folder' }));
+    await openCreateFolder();
     fireEvent.change(await screen.findByRole('textbox', { name: 'Folder name' }), {
       target: { value: 'Campaign' }
     });
@@ -122,7 +136,7 @@ describe('Add files chooser', () => {
     ]);
     render(shell('parent-drive'));
     await waitFor(() => expect(client.listFolderTree).toHaveBeenCalled());
-    fireEvent.click(await screen.findByRole('button', { name: 'New folder' }));
+    await openCreateFolder();
     fireEvent.change(await screen.findByRole('textbox', { name: 'Folder name' }), {
       target: { value: 'Inside' }
     });
@@ -135,14 +149,26 @@ describe('Add files chooser', () => {
     );
   });
 
-  it('offers file and folder modes from one inventory action', async () => {
+  it('offers files and a folder from one primary, with New folder beside it in green', async () => {
     render(shell());
-    expect(screen.queryByRole('button', { name: 'Add folder' })).toBeNull();
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Add files' })).at(-1)!);
+    expect(screen.queryByRole('button', { name: 'Folder…' })).toBeNull();
+    const create = (await screen.findAllByRole('button', { name: 'New folder' }))[0]!;
+    expect(create.closest('.team-explorer-toolbar')).toBeTruthy();
+    expect(create.className).toContain('ui-color-success');
+    const upload = (await screen.findAllByRole('button', { name: 'Upload' }))[0]!;
+    expect(upload.closest('.team-explorer-toolbar')).toBeTruthy();
+    expect(
+      document.querySelectorAll('.team-explorer-toolbar .ui-color-primary.ui-button--solid')
+    ).toHaveLength(1);
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
     if (!fileInput) throw new Error('file input missing');
     const click = vi.spyOn(fileInput, 'click');
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Add files' }));
+    fireEvent.click(upload);
+    expect((await screen.findAllByRole('menuitem')).map(item => item.textContent?.trim())).toEqual([
+      'Files…',
+      'Folder…'
+    ]);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Files…' }));
     expect(click).toHaveBeenCalledOnce();
   });
 
@@ -203,6 +229,27 @@ describe('Add files chooser', () => {
     expect(teamApi.ensureUploadFolder).not.toHaveBeenCalled();
     await waitFor(() => expect(selectNativeDirectory).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(/Connect or update the agent/u)).toBeTruthy();
+  });
+
+  it('without Soty says how the folder still comes in, and asks nothing of an app that is not there', async () => {
+    render(
+      <AgentContextOverride
+        value={fakeAgentValue({
+          connection: 'not_installed_or_not_running',
+          settledConnection: 'not_installed_or_not_running',
+          connectedOnce: false,
+          teamWorkspaceAvailable: false,
+          teamWorkspaceAvailability: 'disconnected'
+        })}
+      >
+        {shell()}
+      </AgentContextOverride>
+    );
+    await chooseFolder();
+    expect(await screen.findByText(/Drop the folder on the page/u)).toBeTruthy();
+    expect(selectNativeDirectory).not.toHaveBeenCalled();
+    // Still no plain folder input: it loses empty folders (026).
+    expect(document.querySelector('input[webkitdirectory]')).toBeNull();
   });
 
   it('uses the native scoped fallback to create an empty-only folder', async () => {

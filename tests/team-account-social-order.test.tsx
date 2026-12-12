@@ -25,6 +25,7 @@ vi.mock('../apps/web/src/team/accounts/analytics', () => ({
   emitAccountSignal: vi.fn()
 }));
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   localStorage.clear();
   vi.clearAllMocks();
@@ -366,7 +367,7 @@ it('does not claim applied when an accepted move cannot reread canonical overvie
   ).toBe(false);
 });
 
-it('keeps linked launch identities after a rename and exposes unmatched historical launches', async () => {
+it('keeps linked launch identities after a rename and does not list launches without an ad account', async () => {
   const initial = fixture();
   initial.launchCoverage = 'partial';
   const launch = {
@@ -407,9 +408,9 @@ it('keeps linked launch identities after a rename and exposes unmatched historic
   expect(screen.getByRole('link', { name: 'Beta · running' }).getAttribute('href')).toContain(
     'launch-b'
   );
-  const historical = screen.getByRole('link', { name: /Historical ·/ });
-  expect(historical.getAttribute('href')).toContain('launch-old');
-  expect(view.container.querySelector('.account-unmatched-launches')).toBeTruthy();
+  // A launch that lost its ad account is not listed under the accounts (owner, 2026-11-22).
+  expect(screen.queryByRole('link', { name: /Historical ·/ })).toBeNull();
+  expect(view.container.querySelector('.account-unmatched-launches')).toBeNull();
   const renamed = {
     ...initial,
     accounts: initial.accounts.map(account => ({
@@ -439,14 +440,14 @@ it('keeps linked launch identities after a rename and exposes unmatched historic
   try {
     fireEvent.click(linked);
     expect(window.location.href).toContain('launch-a');
-    fireEvent.click(historical);
-    expect(window.location.href).toContain('launch-old');
   } finally {
     window.history.replaceState({}, '', previousURL);
   }
 });
 
 it('recovers the unified overview after an explicit source retry', async () => {
+  // A retryable failure re-reads by itself three times before Retry appears.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const view = start();
   await screen.findByRole('button', { name: 'Collapse one' });
   vi.mocked(accountsWorkspaceApi.overview).mockRejectedValue(
@@ -458,6 +459,7 @@ it('recovers the unified overview after an explicit source retry', async () => {
       <AccountSpace teamId="team" />
     </ToastProvider>
   );
+  await act(async () => vi.advanceTimersByTimeAsync(16_000));
   const retry = await screen.findByRole('button', { name: 'Repeat' }, { timeout: 750 });
   const reads = vi.mocked(accountsWorkspaceApi.overview).mock.calls.length;
   vi.mocked(accountsWorkspaceApi.overview).mockResolvedValue(fixture());

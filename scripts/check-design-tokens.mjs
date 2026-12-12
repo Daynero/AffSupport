@@ -19,10 +19,46 @@ import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const STYLE_ROOT = path.join(ROOT, 'apps/web/src');
+const ARGS = process.argv.slice(2);
+/**
+ * `--root=<dir>` points the check at a directory of our own, so a test can feed
+ * it a stylesheet without touching the committed ones (the same reason
+ * `verify-styles.mjs` takes a path).
+ */
+const ROOT_ARG = ARGS.find(arg => arg.startsWith('--root='));
+const STYLE_ROOT = ROOT_ARG
+  ? path.resolve(ROOT_ARG.slice('--root='.length))
+  : path.join(ROOT, 'apps/web/src');
 /** The one file allowed to hold raw values. */
 const TOKEN_FILE = path.join(STYLE_ROOT, 'styles/tokens.css');
 const ALLOW_FILE = path.join(ROOT, 'config/design-token-exemptions.json');
+
+/**
+ * The widths a layout may change at (070, FR-040): `--breakpoint-xs`…`--breakpoint-xl`
+ * in `styles/tokens.css`, spelled out because a `var()` cannot stand inside an
+ * `@media` condition.
+ */
+const MEDIA_WIDTHS = new Set([480, 640, 768, 1024, 1280]);
+/**
+ * Refused since 070 T065. The thirty-four widths were moved to five one
+ * stylesheet at a time with this in report mode; now a sixth fails the run.
+ * `--enforce-media-widths` is still accepted (and changes nothing) so a script
+ * that passes it keeps working.
+ */
+
+/** Every width an `@media` condition names, in either syntax, with its unit. */
+function mediaWidths(line) {
+  if (!/@media\b/.test(line)) return [];
+  const found = [];
+  const pattern =
+    /(?:(?:min|max)-width\s*:\s*(\d+(?:\.\d+)?)(px|rem|em)\b)|(?:\bwidth\s*[<>]=?\s*(\d+(?:\.\d+)?)(px|rem|em)\b)|(?:(\d+(?:\.\d+)?)(px|rem|em)\s*[<>]=?\s*width\b)/g;
+  for (const match of line.matchAll(pattern)) {
+    const value = match[1] ?? match[3] ?? match[5];
+    const unit = match[2] ?? match[4] ?? match[6];
+    found.push({ text: match[0], value: Number(value), unit });
+  }
+  return found;
+}
 
 /** Properties a transition may name: none of them force layout. */
 const COMPOSITABLE = new Set([
@@ -180,6 +216,8 @@ async function main() {
   const allowList = loadAllowList();
   const files = await stylesheets(STYLE_ROOT);
   const violations = [];
+  /** Widths outside the five: failures under the gate, a report before it. */
+  const widths = [];
 
   for (const file of files) {
     const relative = path.relative(ROOT, file);
@@ -203,8 +241,23 @@ async function main() {
       if (!exempt(allowList, relative, 'layout-transition')) {
         checkTransitions(line, relative, lineNumber, violations);
       }
+      for (const width of mediaWidths(line)) {
+        if (width.unit === 'px' && MEDIA_WIDTHS.has(width.value)) continue;
+        widths.push({
+          file: relative,
+          line: lineNumber,
+          rule: 'media-width',
+          width: width.text.replace(/\s+/g, ''),
+          message: `\`@media\` width \`${width.text}\` — use one of ${[...MEDIA_WIDTHS]
+            .map(value => `${value}px`)
+            .join(' / ')} (--breakpoint-* in styles/tokens.css)`,
+          text: line.trim()
+        });
+      }
     });
   }
+
+  violations.push(...widths);
 
   if (violations.length === 0) {
     const exemptions = allowList.length;

@@ -111,14 +111,63 @@ describe('a slot’s pool', () => {
     expect(screen.getByRole('status').textContent).toContain('4 sources are unavailable.');
   });
 
-  it('says the slot is off when nothing is chosen, and warns past the limit', () => {
-    renderPool({ pool: pool({ state: 'empty', eligibleCount: 0, sources: [] }) });
-    expect(screen.getByRole('status').textContent).toContain('this slot is off');
+  it('never speaks of Drive in a space on Soty storage (owner, 2026-12-04)', () => {
+    renderPool({
+      storage: 'r2',
+      pool: pool({
+        state: 'partial',
+        eligibleCount: 0,
+        sources: [
+          source({ materialId: 'a', name: 'Gone', availability: 'disconnected', imageCount: 0 }),
+          source({ materialId: 'b', name: 'Moved', availability: 'out_of_root', imageCount: 0 }),
+          source({
+            materialId: null,
+            driveFileId: 'c',
+            name: '',
+            availability: 'pending',
+            imageCount: 0
+          }),
+          source({
+            materialId: 'd',
+            kind: 'file',
+            name: 'd.png',
+            availability: 'missing',
+            imageCount: 0
+          })
+        ]
+      })
+    });
+    expect(screen.getAllByText('Unavailable')).toHaveLength(3);
+    expect(screen.getByText('Deleted')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Drive|connected folder|catalog/);
+  });
+
+  it('says Soty’s picture stands in when nothing is chosen, and warns past the limit', () => {
+    renderPool({
+      pool: pool({ state: 'empty', eligibleCount: 0, sources: [] }),
+      builtin: { picture: '/restitch/soty-restitch-start.v1.png', label: 'Soty’s standard picture' }
+    });
+    expect(screen.getByRole('status').textContent).toContain('Soty uses its standard one');
+    expect(screen.getByText('Soty’s standard picture')).toBeTruthy();
+    // Soty's picture is not a source: there is nothing to remove.
+    expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
     cleanup();
     renderPool({ pool: pool({ overLimit: true, eligibleCount: 500 }) });
     expect(screen.getByRole('status').textContent).toContain(
       'Only the first 500 pictures are used.'
     );
+  });
+
+  it('shows a file’s face when the explorer’s thumbnails are at hand', () => {
+    const thumbnailFor = vi.fn((id: string) => `https://thumbs.test/${id}`);
+    renderPool({
+      pool: pool({
+        sources: [source({ materialId: 'pic', kind: 'file', name: 'pic.png', imageCount: 1 })]
+      }),
+      thumbnailFor
+    });
+    expect(thumbnailFor).toHaveBeenCalledWith('pic');
+    expect(document.querySelector('img')?.getAttribute('src')).toBe('https://thumbs.test/pic');
   });
 
   it('marks overlapping sources once', () => {

@@ -125,6 +125,92 @@ afterEach(async () => {
 });
 
 describe('preparing a space', () => {
+  it('normalizes HEVC before detecting edges, retains the original profile and reports live phases', async () => {
+    probeSource.mockImplementation(async (file: string) => ({
+      ok: true,
+      value: { ...profile(file), videoCodec: 'hevc' }
+    }));
+    let release!: () => void;
+    let entered!: () => void;
+    const ready = new Promise<void>(r => {
+      entered = r;
+    });
+    const continueWork = new Promise<void>(r => {
+      release = r;
+    });
+    const prepare = vi.fn(
+      async (input: import('../apps/agent/src/stitcher/hevc-normalize').HevcCompatibilityInput) => {
+        input.onStage?.('converting');
+        input.onProgress?.(0.5);
+        entered();
+        await continueWork;
+        input.onStage?.('verifying');
+        return {
+          file: '/normalized.mp4',
+          profile: profile('/normalized.mp4'),
+          sourceIdentity: 'verified-output',
+          fromCache: false
+        };
+      }
+    );
+    const bridge = new RestitchPrepareBridge({
+      transfer: transfer([]),
+      compatibility: { prepare }
+    });
+    bridge.start({
+      operationId: 'hevc-prepare',
+      teamId: 'team',
+      transferUrl: 'https://transfer.example',
+      materials: [material('a')],
+      audio: null
+    });
+    await ready;
+    expect(bridge.report('hevc-prepare')).toMatchObject({
+      state: 'running',
+      phase: 'converting',
+      // 071: the download takes the first half of a file's bar, the conversion the rest.
+      currentProgress: 0.725,
+      done: 0
+    });
+    release();
+    const report = await settle(bridge, 'hevc-prepare');
+    expect(report).toMatchObject({ state: 'finished', phase: null, currentProgress: 0, done: 1 });
+    expect(report.findings[0]?.prep).toMatchObject({
+      profile: { videoCodec: 'hevc' },
+      unsupportedReason: null,
+      detectorVersion: RESTITCH_DETECTOR_VERSION
+    });
+    expect(detectStitching).toHaveBeenCalledWith(
+      expect.objectContaining({ path: '/normalized.mp4', videoCodec: 'h264' }),
+      expect.any(AbortSignal)
+    );
+  });
+  it('keeps the H.264 fast path and continues a workspace after one HEVC conversion fails', async () => {
+    probeSource.mockImplementation(async (file: string) => ({
+      ok: true,
+      value: { ...profile(file), videoCodec: file.includes('_a.') ? 'hevc' : 'h264' }
+    }));
+    const prepare = vi.fn(async () => {
+      throw Error('STITCH_VERIFICATION_FAILED');
+    });
+    const cleaned: string[] = [];
+    const bridge = new RestitchPrepareBridge({
+      transfer: transfer(cleaned),
+      compatibility: { prepare }
+    });
+    bridge.start({
+      operationId: 'hevc-one-failure',
+      teamId: 'team',
+      transferUrl: 'https://transfer.example',
+      materials: [material('a'), material('b')],
+      audio: null
+    });
+    const report = await settle(bridge, 'hevc-one-failure');
+    expect(report.findings.map(f => f.state)).toEqual(['failed', 'prepared']);
+    expect(report.findings[0]?.reason).toBe('STITCH_VERIFICATION_FAILED');
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(cleaned).toHaveLength(2);
+  });
   it('looks at every material once and hands back what it found', async () => {
     const cleaned: string[] = [];
     const bridge = new RestitchPrepareBridge({ transfer: transfer(cleaned) });
@@ -191,7 +277,7 @@ describe('preparing a space', () => {
   it('records that a material cannot be served, rather than dropping it', async () => {
     probeSource.mockImplementation(async (input: string) => ({
       ok: true,
-      value: { ...profile(input), videoCodec: 'hevc' }
+      value: { ...profile(input), videoCodec: 'vp9' }
     }));
     const bridge = new RestitchPrepareBridge({ transfer: transfer([]) });
     bridge.start({
@@ -289,6 +375,54 @@ describe('preparing a space', () => {
     // The channel is a broadcast: a file's name has no business on it.
     expect(published).not.toContain('a.mp4');
     expect(published).toContain('"progress"');
+  });
+
+  it('reports the download of the file in hand by the byte (071)', async () => {
+    let release!: () => void;
+    let reached!: () => void;
+    const midway = new Promise<void>(r => {
+      reached = r;
+    });
+    const hold = new Promise<void>(r => {
+      release = r;
+    });
+    const inner = transfer([]);
+    const events = { update: vi.fn() };
+    const bridge = new RestitchPrepareBridge({
+      transfer: {
+        downloadSource: vi.fn(async request => {
+          request.onProgress?.(400, 1_000);
+          reached();
+          await hold;
+          return inner.downloadSource(request);
+        })
+      },
+      events
+    });
+    bridge.start({
+      operationId: 'bytes',
+      teamId: 'team',
+      transferUrl: 'https://transfer.example',
+      materials: [material('a'), material('b')],
+      audio: null
+    });
+    await midway;
+    expect(bridge.report('bytes')).toMatchObject({
+      state: 'running',
+      phase: 'downloading',
+      currentBytes: 400,
+      currentBytesTotal: 1_000,
+      currentProgress: 0.2
+    });
+    // The channel stays content-free: a stage and a percentage.
+    expect(events.update).toHaveBeenLastCalledWith('bytes', {
+      state: 'running',
+      stage: 'downloading',
+      progress: 10
+    });
+    release();
+    const report = await settle(bridge, 'bytes');
+    expect(report).toMatchObject({ state: 'finished', done: 2, currentBytes: 0 });
   });
 });
 

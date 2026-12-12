@@ -1,5 +1,8 @@
 import type { CatalogVideoForegroundExecutor } from '../../../packages/shared/dist/team/catalog-video-foreground.js';
-import { TEAM_ERROR_CODES } from '../../../packages/shared/dist/team/transport.js';
+import {
+  TEAM_ERROR_CODES,
+  type TeamErrorCode
+} from '../../../packages/shared/dist/team/transport.js';
 import {
   parseTeamRestitchDefaults,
   type TeamRestitchDefaults
@@ -10,6 +13,84 @@ import { proveLiveAncestry } from '../_shared/drive.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { isRecord } from '../_shared/validation.ts';
 import { acceptCatalogVideoSet, captureCatalogVideoSource } from './catalog-video-set-admission.ts';
+import { distributeVariations } from '../../../packages/shared/dist/team/launches.js';
+import { CATALOG_PRODUCT_COUNT_MAX } from '../../../packages/shared/dist/team/catalog-video-set.js';
+
+/** 062 (R28): one video's set of an updater round over a catalog of several videos. */
+export interface CatalogUpdaterVariantSegment {
+  ordinal: number;
+  setId: string;
+  sourceMaterialId: string;
+  recipeRowIds: string[];
+  childRequestIds: string[];
+  assignmentSeed: string;
+  requestedCount: number;
+  providerContext: Record<string, unknown>;
+}
+
+/**
+ * The segments an accepted round names, checked against the round: each video's own rows,
+ * its share of the variations exactly as distributeVariations hands them out, and the
+ * requests of all sets together. A round from before 062 has none (one set).
+ */
+export function parseCatalogUpdaterVariantSegments(
+  accepted: Record<string, unknown>,
+  requestedCount: number
+): CatalogUpdaterVariantSegment[] | null {
+  if (accepted.segments === undefined || accepted.segments === null) return null;
+  const raw = accepted.segments;
+  if (!Array.isArray(raw) || raw.length < 2 || raw.length > 400)
+    throw new TeamFunctionError('INVALID_RESPONSE');
+  let previous = -1;
+  const segments = raw.map((value): CatalogUpdaterVariantSegment => {
+    if (
+      !isRecord(value) ||
+      typeof value.ordinal !== 'number' ||
+      !Number.isSafeInteger(value.ordinal) ||
+      value.ordinal <= previous ||
+      value.ordinal > 399 ||
+      typeof value.set_id !== 'string' ||
+      !UUID.test(value.set_id) ||
+      typeof value.source_material_id !== 'string' ||
+      !UUID.test(value.source_material_id) ||
+      !Array.isArray(value.recipe_row_ids) ||
+      value.recipe_row_ids.length < 1 ||
+      value.recipe_row_ids.some(id => typeof id !== 'string') ||
+      !Array.isArray(value.child_request_ids) ||
+      value.child_request_ids.some(id => typeof id !== 'string') ||
+      typeof value.assignment_seed !== 'string' ||
+      !/^[a-f0-9]{64}$/u.test(value.assignment_seed) ||
+      typeof value.requested_count !== 'number' ||
+      value.child_request_ids.length !== value.requested_count ||
+      !isRecord(value.provider_context)
+    )
+      throw new TeamFunctionError('INVALID_RESPONSE');
+    previous = value.ordinal;
+    return {
+      ordinal: value.ordinal,
+      setId: value.set_id,
+      sourceMaterialId: value.source_material_id,
+      recipeRowIds: value.recipe_row_ids as string[],
+      childRequestIds: value.child_request_ids as string[],
+      assignmentSeed: value.assignment_seed,
+      requestedCount: value.requested_count,
+      providerContext: value.provider_context
+    };
+  });
+  const expected = distributeVariations(
+    segments.map(segment => segment.recipeRowIds.length),
+    requestedCount
+  );
+  if (
+    segments.some((segment, index) => segment.requestedCount !== expected[index]) ||
+    expected.reduce((total, count) => total + count, 0) !== requestedCount ||
+    new Set(segments.map(segment => segment.setId)).size !== segments.length ||
+    new Set(segments.flatMap(segment => segment.recipeRowIds)).size !==
+      segments.reduce((total, segment) => total + segment.recipeRowIds.length, 0)
+  )
+    throw new TeamFunctionError('INVALID_RESPONSE');
+  return segments;
+}
 function rpcError(message: string): never {
   switch (message) {
     case 'PERMISSION_DENIED':
@@ -20,12 +101,53 @@ function rpcError(message: string): never {
     case 'SOURCE_CHANGED':
     case 'RESTITCH_INVALID':
     case 'AGENT_UPDATE_REQUIRED':
+    case 'SPACE_BLOCKED':
+    case 'NEEDS_REAUTH':
       throw new TeamFunctionError(message, { retryable: false });
     default:
       throw new TeamFunctionError('PROCESS_RESULT_UNCERTAIN', { retryable: false });
   }
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const isTeamErrorCode = (value: unknown): value is TeamErrorCode =>
+  typeof value === 'string' && (TEAM_ERROR_CODES as readonly string[]).includes(value);
+
+/**
+ * 072: a round's failure goes to the server, which decides — a code that will not pass by
+ * itself (RESTITCH_*, SOURCE_CHANGED, PERMISSION_DENIED, SHARE_NOT_ALLOWED, NEEDS_REAUTH…) ends
+ * the round at once; a passing one (DRIVE_UNAVAILABLE, RATE_LIMITED, an uncertain result) is
+ * tried again later, and ends the round when it lasts. The answer names the code the round ended
+ * with, or null while it is still to be tried again. A database without 072 answers with an
+ * error and the caller falls back to the diagnostic note it wrote before.
+ */
+async function reportRoundFailure(
+  service: ServiceRpcClient,
+  name:
+    | 'service_fail_catalog_updater_variant_admission'
+    | 'service_fail_catalog_updater_variant_target',
+  identity: { teamId: string; actorId: string; requestId: string },
+  code: TeamErrorCode
+): Promise<{ delivered: boolean; closedWith: TeamErrorCode | null }> {
+  try {
+    const result = await service.rpc(name, {
+      p_team: identity.teamId,
+      p_actor: identity.actorId,
+      p_request: identity.requestId,
+      p_code: code
+    });
+    if (result.error) return { delivered: false, closedWith: null };
+    const answer = result.data;
+    return {
+      delivered: true,
+      closedWith:
+        isRecord(answer) && answer.closed === true && isTeamErrorCode(answer.failureCode)
+          ? answer.failureCode
+          : null
+    };
+  } catch {
+    return { delivered: false, closedWith: null };
+  }
+}
 export interface CatalogUpdaterVariantIdentity {
   teamId: string;
   actorId: string;
@@ -121,6 +243,7 @@ export async function materializeCatalogUpdaterVariantRequest(
   const identity = { ...input };
   validate(identity);
   const r = structuredClone(accepted);
+  const segments = parseCatalogUpdaterVariantSegments(r, identity.requestedCount);
   if (
     r.team_id !== identity.teamId ||
     r.actor_id !== identity.actorId ||
@@ -157,72 +280,87 @@ export async function materializeCatalogUpdaterVariantRequest(
   try {
     const defaults = parseTeamRestitchDefaults(r.settings_snapshot);
     if (!defaults.ok || !defaults.value.configured) throw new TeamFunctionError('RESTITCH_INVALID');
-    const context = r.provider_context;
-    const text = (key: string) => {
-      if (typeof context[key] !== 'string') throw new TeamFunctionError('INVALID_RESPONSE');
-      return context[key];
-    };
-    const fileId = text('fileId'),
-      connectionId = text('connectionId'),
-      credentialId = text('credentialId'),
-      rootFolderId = text('rootFolderId');
-    await acceptCatalogVideoSet(
-      service,
+    // 062: several videos — one set per video, each over its own rows with its own seed.
+    const sets: CatalogUpdaterVariantSegment[] = segments ?? [
       {
+        ordinal: 0,
         setId: r.set_id,
-        teamId: identity.teamId,
-        actorId: identity.actorId,
-        executorId: r.executor_id,
-        catalogMaterialId: identity.catalogMaterialId,
-        catalogIntentId: null,
-        updateAttemptId: r.attempt_id,
         sourceMaterialId: r.source_material_id,
-        settings: r.settings_snapshot as unknown as TeamRestitchDefaults,
+        recipeRowIds: r.recipe_row_ids as string[],
+        childRequestIds: r.child_request_ids as string[],
+        assignmentSeed: r.assignment_seed,
         requestedCount: identity.requestedCount,
-        recipe: {
-          recipeRevision: 1,
-          recipeRowIds: r.recipe_row_ids as string[],
-          variantCount: identity.requestedCount,
-          seed: r.assignment_seed
-        },
-        childRequestIds: r.child_request_ids as string[]
-      },
-      async () => {
-        const drive = await driveFor(credentialId);
-        await proveLiveAncestry({ client: drive, fileId, rootFolderId, maximumDepth: 16 });
-        const live = await drive.getFile(fileId);
-        const source = await captureCatalogVideoSource(
-          service,
-          {
-            materialId: r.source_material_id as string,
-            teamId: identity.teamId,
-            actorId: identity.actorId,
-            indexedConnectionId: connectionId,
-            indexedFileId: fileId,
-            indexedVersion: typeof context.version === 'string' ? context.version : null
-          },
-          async () => {
-            if (
-              !live.version ||
-              !live.checksum ||
-              live.size === null ||
-              live.capabilities.canDownload !== true
-            )
-              throw new TeamFunctionError('SOURCE_CHANGED');
-            return {
-              accessProven: true,
-              fileId: live.id,
-              version: live.version,
-              checksum: live.checksum,
-              sizeBytes: live.size,
-              mimeType: live.mimeType
-            };
-          }
-        );
-        await note('source_proven');
-        return source;
+        providerContext: r.provider_context
       }
-    );
+    ];
+    for (const set of sets) {
+      const context = set.providerContext;
+      const text = (key: string) => {
+        if (typeof context[key] !== 'string') throw new TeamFunctionError('INVALID_RESPONSE');
+        return context[key];
+      };
+      const fileId = text('fileId'),
+        connectionId = text('connectionId'),
+        credentialId = text('credentialId'),
+        rootFolderId = text('rootFolderId');
+      await acceptCatalogVideoSet(
+        service,
+        {
+          setId: set.setId,
+          teamId: identity.teamId,
+          actorId: identity.actorId,
+          executorId: r.executor_id as string,
+          catalogMaterialId: identity.catalogMaterialId,
+          catalogIntentId: null,
+          updateAttemptId: r.attempt_id as string,
+          sourceMaterialId: set.sourceMaterialId,
+          settings: r.settings_snapshot as unknown as TeamRestitchDefaults,
+          requestedCount: set.requestedCount,
+          recipe: {
+            recipeRevision: 1,
+            recipeRowIds: set.recipeRowIds,
+            variantCount: set.requestedCount,
+            seed: set.assignmentSeed
+          },
+          childRequestIds: set.childRequestIds
+        },
+        async () => {
+          const drive = await driveFor(credentialId);
+          await proveLiveAncestry({ client: drive, fileId, rootFolderId, maximumDepth: 16 });
+          const live = await drive.getFile(fileId);
+          const source = await captureCatalogVideoSource(
+            service,
+            {
+              materialId: set.sourceMaterialId,
+              teamId: identity.teamId,
+              actorId: identity.actorId,
+              indexedConnectionId: connectionId,
+              indexedFileId: fileId,
+              indexedVersion: typeof context.version === 'string' ? context.version : null
+            },
+            async () => {
+              if (
+                !live.version ||
+                !live.checksum ||
+                live.size === null ||
+                live.capabilities.canDownload !== true
+              )
+                throw new TeamFunctionError('SOURCE_CHANGED');
+              return {
+                accessProven: true,
+                fileId: live.id,
+                version: live.version,
+                checksum: live.checksum,
+                sizeBytes: live.size,
+                mimeType: live.mimeType
+              };
+            }
+          );
+          await note('source_proven');
+          return source;
+        }
+      );
+    }
     await note('set_admitted');
   } catch (cause) {
     const known = new Set<string>([
@@ -238,12 +376,32 @@ export async function materializeCatalogUpdaterVariantRequest(
       'INVALID_RESPONSE',
       'SHARE_NOT_ALLOWED'
     ]);
-    const code =
-      cause instanceof TeamFunctionError && known.has(cause.code)
+    // `known` is what a database without 072 accepts in its diagnostic note.
+    // Production 2026-11-24: the person deleted the catalog's video while freeing Drive space;
+    // Drive answered 404 and the round read «У вас немає дозволу». A source that is gone, in the
+    // trash or outside the space's folder is a changed source, not a refused permission.
+    const sourceGone =
+      cause instanceof TeamFunctionError &&
+      (cause.code === 'NOT_FOUND' ||
+        cause.code === 'ROOT_ESCAPE' ||
+        (cause.code === 'PERMISSION_DENIED' && cause.details?.notFound === true));
+    const code: TeamErrorCode = sourceGone
+      ? 'SOURCE_CHANGED'
+      : cause instanceof TeamFunctionError && isTeamErrorCode(cause.code)
         ? cause.code
         : 'PROCESS_RESULT_UNCERTAIN';
-    await note('admitted', code);
-    throw new TeamFunctionError('PROCESS_RESULT_UNCERTAIN', { retryable: false });
+    // 072: the code reaches the round, which ends or waits — never a silent retry every minute.
+    const reported = await reportRoundFailure(
+      service,
+      'service_fail_catalog_updater_variant_admission',
+      identity,
+      code
+    );
+    if (!reported.delivered)
+      await note('admitted', known.has(code) ? code : 'PROCESS_RESULT_UNCERTAIN');
+    throw new TeamFunctionError(reported.closedWith ?? 'PROCESS_RESULT_UNCERTAIN', {
+      retryable: false
+    });
   }
   return readCatalogUpdaterVariants(service, identity);
 }
@@ -273,7 +431,12 @@ export async function resolveCatalogUpdaterVariantLinks(
     p_request: identity.requestId
   });
   if (result.error) rpcError(result.error.message ?? '');
-  if (!Array.isArray(result.data) || result.data.length < 1 || result.data.length > 400)
+  // One row per product of the catalog, so the bound is the catalog's, not the 400 variations'.
+  if (
+    !Array.isArray(result.data) ||
+    result.data.length < 1 ||
+    result.data.length > CATALOG_PRODUCT_COUNT_MAX
+  )
     throw new TeamFunctionError('INVALID_RESPONSE');
   const { catalogPublicationSourceIdentity } =
     await import('../../../packages/shared/dist/team/catalog-publication-source.js');
@@ -427,6 +590,37 @@ export async function resumeCatalogUpdaterVariants(
   );
 }
 
+/**
+ * The publication target an attached round names: one restitched set (`video_set`), or —
+ * for a catalog of several videos (062) — a new `creatives` revision whose video blocks
+ * each name their own set of this round.
+ */
+export function isAttachedVariantTarget(target: unknown): boolean {
+  if (!isRecord(target)) return false;
+  if (target.kind === 'video_set')
+    return (
+      typeof target.videoSetId === 'string' &&
+      UUID.test(target.videoSetId) &&
+      target.recipeRevision === 1
+    );
+  if (target.kind !== 'creatives' || !Array.isArray(target.segments)) return false;
+  const videos = target.segments.filter(
+    segment => isRecord(segment) && segment.videoSetId !== undefined && segment.videoSetId !== null
+  );
+  const sets = videos.map(segment => (segment as Record<string, unknown>).videoSetId);
+  return (
+    videos.length >= 2 &&
+    videos.every(
+      segment =>
+        typeof segment.videoSetId === 'string' &&
+        UUID.test(segment.videoSetId) &&
+        segment.recipeRevision === 1 &&
+        segment.kind === 'video'
+    ) &&
+    new Set(sets).size === sets.length
+  );
+}
+
 /** Bounded consumer on the existing catalog cron lane, no separate queue. */
 export async function settleCatalogUpdaterVariantTargets(
   service: ServiceRpcClient,
@@ -466,14 +660,7 @@ export async function settleCatalogUpdaterVariantTargets(
         p_request: identity.requestId
       });
       if (receipt.error) rpcError(receipt.error.message ?? '');
-      if (
-        !isRecord(receipt.data) ||
-        !isRecord(receipt.data.target) ||
-        receipt.data.target.kind !== 'video_set' ||
-        typeof receipt.data.target.videoSetId !== 'string' ||
-        !UUID.test(receipt.data.target.videoSetId) ||
-        receipt.data.target.recipeRevision !== 1
-      )
+      if (!isRecord(receipt.data) || !isAttachedVariantTarget(receipt.data.target))
         throw new TeamFunctionError('INVALID_RESPONSE');
       const released = await service.rpc('service_release_catalog_variant_regular', {
         p_team: identity.teamId,
@@ -481,19 +668,32 @@ export async function settleCatalogUpdaterVariantTargets(
       });
       if (released.error) rpcError(released.error.message ?? '');
       attached++;
-    } catch {
+    } catch (cause) {
       unknown++;
-      try {
-        await service.rpc('service_note_catalog_updater_variant_admission', {
-          p_team: identity.teamId,
-          p_actor: identity.actorId,
-          p_request: identity.requestId,
-          p_stage: 'set_admitted',
-          p_code: 'PROCESS_RESULT_UNCERTAIN'
-        });
-      } catch {
-        /* Existing unknown request remains durable. */
-      }
+      // 072 (#8): a ready set whose links cannot be attached ends with its code once that will
+      // not pass, and waits out a passing one with a pause instead of holding a slot every tick.
+      const code: TeamErrorCode =
+        cause instanceof TeamFunctionError && isTeamErrorCode(cause.code)
+          ? cause.code
+          : 'PROCESS_RESULT_UNCERTAIN';
+      const reported = await reportRoundFailure(
+        service,
+        'service_fail_catalog_updater_variant_target',
+        identity,
+        code
+      );
+      if (!reported.delivered)
+        try {
+          await service.rpc('service_note_catalog_updater_variant_admission', {
+            p_team: identity.teamId,
+            p_actor: identity.actorId,
+            p_request: identity.requestId,
+            p_stage: 'set_admitted',
+            p_code: 'PROCESS_RESULT_UNCERTAIN'
+          });
+        } catch {
+          /* Existing unknown request remains durable. */
+        }
     }
   }
   return { attached, unknown };
@@ -566,18 +766,40 @@ export async function prepareScheduledCatalogVideoSets(
     } catch (cause) {
       unknown++;
       if (!accepted) {
+        // 072: these end the round at once on the server; anything else waits with a limit.
         const code =
           cause instanceof TeamFunctionError &&
-          ['PERMISSION_DENIED', 'SOURCE_CHANGED', 'RESTITCH_INVALID'].includes(cause.code)
+          [
+            'PERMISSION_DENIED',
+            'SOURCE_CHANGED',
+            'RESTITCH_INVALID',
+            'SPACE_BLOCKED',
+            'NEEDS_REAUTH',
+            'AGENT_UPDATE_REQUIRED'
+          ].includes(cause.code)
             ? cause.code
             : 'PROCESS_RESULT_UNCERTAIN';
-        try {
-          await service.rpc('service_note_catalog_variant_round_failure', {
+        const noteFailure = async (reported: string) => {
+          const result = await service.rpc('service_note_catalog_variant_round_failure', {
             p_team: identity.teamId,
             p_actor: identity.actorId,
             p_attempt: identity.requestId,
-            p_code: code
+            p_code: reported
           });
+          return !result.error;
+        };
+        try {
+          // A database without 072 knows only the codes of the list before it.
+          if (
+            !(await noteFailure(code)) &&
+            ![
+              'PERMISSION_DENIED',
+              'SOURCE_CHANGED',
+              'RESTITCH_INVALID',
+              'PROCESS_RESULT_UNCERTAIN'
+            ].includes(code)
+          )
+            await noteFailure('PROCESS_RESULT_UNCERTAIN');
         } catch {
           /* Original attempt remains fenced and explicitly unknown. */
         }

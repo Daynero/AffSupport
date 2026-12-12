@@ -1,6 +1,7 @@
 import type { GoogleDriveClient } from '../_shared/drive.ts';
 import { proveLiveAncestry } from '../_shared/drive.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
+import { PRODUCT_COUNT_MAX } from '../_shared/product-catalog.ts';
 
 export interface FrozenPublicationCells {
   readonly fileId: string;
@@ -8,7 +9,10 @@ export interface FrozenPublicationCells {
   readonly sheetName: string;
   readonly sheetId: number;
   readonly idColumn: number;
+  /** The column the lane writes: Z (video) — or, since 062, H for an image catalog. */
   readonly videoColumn: number;
+  /** 062: what the written column holds; absent on payloads frozen before (video). */
+  readonly cellKind?: 'video' | 'image';
   /** Header/description rows are verified, never rewritten. */
   readonly idHeaders: readonly [string, string];
   readonly videoHeaders: readonly [string, string];
@@ -47,9 +51,10 @@ export function parseFrozenPublicationCells(value: unknown): FrozenPublicationCe
     ) ||
     !Array.isArray(v.products) ||
     v.products.length < 1 ||
-    v.products.length > 400
+    v.products.length > PRODUCT_COUNT_MAX
   )
     return null;
+  if (v.cellKind !== undefined && v.cellKind !== 'video' && v.cellKind !== 'image') return null;
   if (
     v.previousMarker !== undefined &&
     (typeof v.previousMarker !== 'string' || v.previousMarker.length > 1024 || !v.previousMarker)
@@ -79,7 +84,7 @@ const changed = () => new TeamFunctionError('SOURCE_CHANGED');
 async function observe(drive: PublicationCellsDrive, frozen: FrozenPublicationCells) {
   if (
     frozen.products.length < 1 ||
-    frozen.products.length > 400 ||
+    frozen.products.length > PRODUCT_COUNT_MAX ||
     new Set(frozen.products.map(p => p.id)).size !== frozen.products.length ||
     frozen.products.some(p => !p.id || !/^https:\/\//u.test(p.url))
   )
@@ -100,7 +105,9 @@ async function observe(drive: PublicationCellsDrive, frozen: FrozenPublicationCe
     sheetName: frozen.sheetName,
     columns: [frozen.idColumn, frozen.videoColumn],
     rowCount: sheet.rowCount,
-    expectedRows: frozen.products.length + 2
+    expectedRows: frozen.products.length + 2,
+    // The product rows only; a value under the last product is not this write's concern.
+    tolerant: true
   });
   if (
     !ids ||
@@ -161,7 +168,7 @@ export async function verifyPublicationCells(
   frozen: FrozenPublicationCells
 ): Promise<
   | { outcome: 'verified'; providerRevision: string; verifiedAt: string }
-  | { outcome: 'unknown' }
+  | { outcome: 'unknown'; reason?: 'SOURCE_CHANGED' }
   | { outcome: 'absent' }
 > {
   try {
@@ -190,7 +197,13 @@ export async function verifyPublicationCells(
       providerRevision: current.version!,
       verifiedAt: new Date().toISOString()
     };
-  } catch {
-    return { outcome: 'unknown' };
+  } catch (cause) {
+    // Still unknown — a changed sheet is never proof of absence — but say why. Production
+    // 2026-11-13 (DreamTeam, TR 82_v2): the id column was refilled by hand a minute after
+    // dispatch, every verification since failed on the recipe, and with the reason swallowed
+    // the stale-job close (400400) never saw SOURCE_CHANGED: «ще не підтверджено» for good.
+    return cause instanceof TeamFunctionError && cause.code === 'SOURCE_CHANGED'
+      ? { outcome: 'unknown', reason: 'SOURCE_CHANGED' }
+      : { outcome: 'unknown' };
   }
 }

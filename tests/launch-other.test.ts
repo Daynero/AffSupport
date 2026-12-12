@@ -19,7 +19,7 @@ function deps(method: 'other' | 'catalog' = 'other') {
     data:
       name === 'find_launch_generation' ? null : { id: input.launchId, version: '2', draft: cfg }
   }));
-  const service = vi.fn(async (name: string) => ({
+  const service = vi.fn(async (name: string, _args: Record<string, unknown>) => ({
     error: null,
     data:
       name === 'service_launch_sources'
@@ -53,6 +53,25 @@ describe('Launch other server orchestration', () => {
       'service_accept_launch_generation',
       'service_publish_launch_generation'
     ]);
+  });
+  it('sends the observed template version with the admission preview', async () => {
+    const d = deps();
+    const readNameTemplates = vi.fn(async () => ({
+      version: '4',
+      campaign: [{ kind: 'field' as const, field: 'offer' as const }],
+      catalog: null
+    }));
+    await generateLaunch({ ...d, readNameTemplates }, input, ACTOR);
+    expect(readNameTemplates).toHaveBeenCalledExactlyOnceWith(input.teamId, ACTOR);
+    expect(d.serviceSpy).toHaveBeenCalledWith(
+      'service_accept_launch_generation',
+      expect.objectContaining({
+        p_preview: expect.objectContaining({
+          nameTemplateVersion: '4',
+          campaigns: expect.arrayContaining([expect.objectContaining({ name: 'ProCaps TR' })])
+        })
+      })
+    );
   });
   it('replays success before live source reads and rejects payload mismatch', async () => {
     const service = vi.fn();
@@ -162,7 +181,9 @@ it('accepts a configured non-restitch catalog for hosted execution without publi
   expect(ready).toHaveBeenCalledTimes(1);
   expect(d.serviceSpy.mock.calls.map(([name]) => name)).toEqual([
     'service_launch_sources',
-    'service_accept_launch_generation'
+    'service_accept_launch_generation',
+    // The catalog's name is read once accepted; this fixture has no reservation to name.
+    'service_launch_catalog_name'
   ]);
 });
 
@@ -186,6 +207,8 @@ it('accepts configured restitch work without starting local or provider work on 
   expect(result).toMatchObject({ state: 'accepted' });
   expect(d.serviceSpy.mock.calls.map(([name]) => name)).toEqual([
     'service_launch_sources',
-    'service_accept_launch_generation'
+    'service_accept_launch_generation',
+    // The catalog's name is read once accepted; this fixture has no reservation to name.
+    'service_launch_catalog_name'
   ]);
 });

@@ -8,7 +8,8 @@ import { TEAM_ERROR_CODES } from '@video-compressor/shared';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { ProvenancePanel } from '../apps/web/src/team/catalog/ProvenancePanel';
 import { teamErrorMessage, teamErrorMessageFor } from '../apps/web/src/team/errors';
-import { translationKeys, translate } from '../apps/web/src/i18n';
+import { translate } from '../apps/web/src/i18n';
+import { translationKeys } from './support/translation-keys';
 import type { MaterialActionsClient } from '../apps/web/src/team/catalog/material-actions-client';
 import { clickMaterialAction, openMaterialActions } from './support/material-surface';
 import { RealtimeChip } from '../apps/web/src/team/workspace/RealtimeChip';
@@ -253,7 +254,11 @@ describe('the realtime chip', () => {
         name: 'Live updates are not arriving — reconnect'
       });
       expect(chip.textContent).toContain('No live updates yet');
-      expect(chip.getAttribute('aria-live')).toBe('polite');
+      // The words are the live region inside the button (070, phase 8б): a button is announced
+      // by its name; what changes is what it says.
+      expect(chip.querySelector('[aria-live="polite"]')?.textContent).toContain(
+        'No live updates yet'
+      );
       fireEvent.click(chip);
       expect(context.retryRealtime).toHaveBeenCalledOnce();
     } finally {

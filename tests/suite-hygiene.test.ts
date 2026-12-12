@@ -4,15 +4,17 @@ import { describe, expect, it } from 'vitest';
 
 const TEST_DIRECTORY = path.join(import.meta.dirname, '.');
 
-function testFiles(): string[] {
-  return readdirSync(TEST_DIRECTORY)
+// Read once, while this file is collected: some 1,500 files off a cold USB disk took longer
+// than a test's timeout when each test read them for itself.
+const SOURCES = new Map(
+  readdirSync(TEST_DIRECTORY)
     .filter(name => name.endsWith('.test.ts') || name.endsWith('.test.tsx'))
-    .sort();
-}
+    .sort()
+    .map(name => [name, readFileSync(path.join(TEST_DIRECTORY, name), 'utf8')])
+);
 
-function read(name: string): string {
-  return readFileSync(path.join(TEST_DIRECTORY, name), 'utf8');
-}
+const testFiles = (): string[] => [...SOURCES.keys()];
+const read = (name: string): string => SOURCES.get(name) ?? '';
 
 /**
  * Sleeping is legitimate in exactly two shapes, and both are about the code
@@ -27,6 +29,12 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'catalog-image-sharing.test.ts':
     'fake provider latency proves bounded concurrency, wave duration and receipt draining',
   'catalog-sync.test.ts': 'a staggered delay that is the ordering assertion',
+  'catalog-video-r2-permit.test.ts':
+    'readbacks that hold the lane for a while — one at a time, in arrival order, is the assertion',
+  'launch-recovery.test.ts':
+    'an execution that takes time, so that the peak of generations run at once is the assertion',
+  'quick-catalog-admission.test.ts':
+    'a claim that takes time, so that two lanes overlapping within the product budget is the assertion',
   'restitch-multi-variation-reuse.test.ts':
     'a stub tool that holds two variations in the body build at once to prove they share one',
   'restitch-outage-converge.test.ts': 'fake-clock outage windows that are the scenario under test',
@@ -47,6 +55,8 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'journal-forwarder.test.ts': 'a zero-delay macrotask yield for the lazily imported agent client',
   'session-handoff-screens.test.tsx': 'a zero-delay yield before asserting no navigation happened',
   'team-ux-feedback.test.tsx': 'a delay before asserting a toast did not re-fire',
+  'team-ux-navigation.test.tsx':
+    'a delay before asserting a closed workspace armed no further section poll',
   'team-restitch-prepare.test.ts':
     'a stub probe whose overlap, and its cut-off mid-way, are the assertions',
   'team-bridge.test.ts': 'a wait past the watchdog budget while paused, to show the clock stopped',
@@ -55,9 +65,32 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'team-task-accounts.test.tsx':
     'a delay before asserting a late server copy did not overwrite typing',
   'team-indexing-refresh.test.tsx': 'a delay before asserting a listing did not poll on its own',
+  'team-explorer-search.test.tsx':
+    'a delay before asserting one letter started no search, and typing at a person’s pace',
   'transcription-media.manual.test.ts': 'a manual test that drives a real recording',
   'release-runner-resource-integration.test.ts':
-    'a delay before asserting an unadmitted gate has not run — absence cannot be polled for'
+    'a delay before asserting an unadmitted gate has not run — absence cannot be polled for',
+  'team-accounts-order.test.tsx':
+    'a delay before asserting no late focus reveal ran the list away from where it was let go',
+  'launch-creative-images.test.ts':
+    'a zero-delay macrotask yield before asserting how many publishes the bounded pool admitted',
+  'native-app-update-late-handshake.test.ts':
+    'a delay before asserting a host that has not answered yet was offered no startup check',
+  'agent-r2-transfer.test.ts':
+    'a stub R2 part upload that has to take time for the parts in flight to be counted',
+  'space-upload-client.test.ts':
+    'a stub part upload that has to take time for the parts in flight to be counted',
+  'background-automatic-ui.test.tsx':
+    'a delay before asserting a notice left to another tab, or to an update, repaired nothing',
+  'drive-space-moved-banner.test.tsx':
+    'a zero-delay yield before asserting a failed read drew no banner — absence cannot be polled for',
+  'poster-frames-r2-drain.test.tsx':
+    'a delay before asserting a hidden tab claimed no further poster frame',
+  'storage-meter-panel.test.tsx': 'a delay before asserting a Drive space read no storage summary',
+  'release-runner-flow-early.test.ts':
+    'a fake early lane and a fake step that take time — their overlap, and the stop at a step boundary, are the assertions',
+  'release-runner-windows-early.test.ts':
+    'a stub packaging tool that takes time between the sub-steps it announces'
 };
 
 /**

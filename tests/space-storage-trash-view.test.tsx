@@ -1,0 +1,200 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
+import { ToastProvider } from '../apps/web/src/components/toast';
+import { TrashView, type TrashViewClient } from '../apps/web/src/team/catalog/TrashView';
+import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import { translate } from '../apps/web/src/i18n';
+
+/**
+ * 057 beta acceptance 2026-11-28: the trash of an R2 space said «These files are in the Google
+ * Drive trash, Drive decides…» and offered no way to empty it. It is Soty's own 30-day trash
+ * (FR-048), and «Empty trash» frees the space at once where the trash is shown.
+ */
+const R2 = '57000000-0000-4000-8000-0000000000a1';
+const DRIVE = '57000000-0000-4000-8000-0000000000a2';
+
+beforeEach(() => setPrivateCacheScope('57000000-0000-4000-8000-0000000000a9', 'trash-owner'));
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  setPrivateCacheScope(null, 'trash-ended');
+});
+
+function client(): TrashViewClient & { emptyTrash: ReturnType<typeof vi.fn> } {
+  return {
+    listTrashedMaterials: vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          id: '57000000-0000-4000-8000-0000000000b1',
+          name: 'old.mp4',
+          kind: 'file' as const,
+          trashedAt: '2026-11-20T10:00:00.000Z',
+          parentPathHint: 'Root'
+        }
+      ])
+      .mockResolvedValue([]),
+    restoreMaterial: vi.fn(),
+    emptyTrash: vi.fn().mockResolvedValue({ deleted: 1 })
+  };
+}
+
+describe('the trash of a space on Soty storage', () => {
+  it('says it is Soty that keeps it for 30 days, and empties it after a confirmation', async () => {
+    rememberSpaceBackend(R2, 'r2');
+    const api = client();
+    render(
+      <ToastProvider>
+        <TrashView teamId={R2} client={api} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('old.mp4')).toBeTruthy();
+    expect(screen.queryByText(/Google Drive/)).toBeNull();
+    expect(screen.getByText(translate('en', 'teamTrashRetentionNoteR2'))).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole('button', { name: translate('en', 'spaceStorageEmptyTrash') })
+    );
+    expect(api.emptyTrash).not.toHaveBeenCalled();
+    const buttons = await screen.findAllByRole('button', {
+      name: translate('en', 'spaceStorageEmptyTrash')
+    });
+    await userEvent.click(buttons.at(-1)!);
+    await waitFor(() => expect(api.emptyTrash).toHaveBeenCalledWith(R2));
+    await waitFor(() => expect(screen.queryByText('old.mp4')).toBeNull());
+  });
+});
+
+describe('a trashed table or video whose catalog was on a schedule', () => {
+  it('says on its row that the schedule is paused, and only there', async () => {
+    rememberSpaceBackend(DRIVE, 'drive');
+    const api: TrashViewClient = {
+      listTrashedMaterials: vi.fn().mockResolvedValue([
+        {
+          id: '57000000-0000-4000-8000-0000000000c1',
+          name: 'offer.mp4',
+          kind: 'file' as const,
+          trashedAt: '2026-12-09T20:01:00.000Z',
+          parentPathHint: 'Videos'
+        },
+        {
+          id: '57000000-0000-4000-8000-0000000000c2',
+          name: 'notes.txt',
+          kind: 'file' as const,
+          trashedAt: '2026-12-09T20:00:00.000Z',
+          parentPathHint: 'Videos'
+        }
+      ]),
+      restoreMaterial: vi.fn(),
+      listCatalogScheduleHolds: vi.fn().mockResolvedValue(['57000000-0000-4000-8000-0000000000c1'])
+    };
+    render(
+      <ToastProvider>
+        <TrashView teamId={DRIVE} client={api} />
+      </ToastProvider>
+    );
+    const held = (await screen.findByText('offer.mp4')).closest('tr, [role="row"]');
+    const paused = await screen.findByText(translate('en', 'teamTrashSchedulePaused'));
+    expect(held?.contains(paused)).toBe(true);
+    expect(screen.getAllByText(translate('en', 'teamTrashSchedulePaused'))).toHaveLength(1);
+    expect(api.listCatalogScheduleHolds).toHaveBeenCalledWith(
+      expect.objectContaining({ teamId: DRIVE })
+    );
+  });
+
+  it('still lists the trash when the schedule note cannot be read', async () => {
+    rememberSpaceBackend(DRIVE, 'drive');
+    const api: TrashViewClient = {
+      listTrashedMaterials: vi.fn().mockResolvedValue([
+        {
+          id: '57000000-0000-4000-8000-0000000000c1',
+          name: 'offer.mp4',
+          kind: 'file' as const,
+          trashedAt: '2026-12-09T20:01:00.000Z',
+          parentPathHint: 'Videos'
+        }
+      ]),
+      restoreMaterial: vi.fn(),
+      listCatalogScheduleHolds: vi.fn().mockRejectedValue(new Error('PGRST202'))
+    };
+    render(
+      <ToastProvider>
+        <TrashView teamId={DRIVE} client={api} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('offer.mp4')).toBeTruthy();
+    await waitFor(() => expect(api.listCatalogScheduleHolds).toHaveBeenCalled());
+    expect(screen.queryByText(translate('en', 'teamTrashSchedulePaused'))).toBeNull();
+  });
+});
+
+describe('one item out of the trash for good (owner, 2026-12-04)', () => {
+  const ITEM = '57000000-0000-4000-8000-0000000000b1';
+
+  it('deletes only that item, after a confirmation, and takes its row away', async () => {
+    rememberSpaceBackend(R2, 'r2');
+    const api = client();
+    render(
+      <ToastProvider>
+        <TrashView teamId={R2} client={api} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('old.mp4')).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole('button', { name: translate('en', 'spaceStorageDeleteForever') })
+    );
+    expect(api.emptyTrash).not.toHaveBeenCalled();
+    const buttons = await screen.findAllByRole('button', {
+      name: translate('en', 'spaceStorageDeleteForever')
+    });
+    await userEvent.click(buttons.at(-1)!);
+    await waitFor(() => expect(api.emptyTrash).toHaveBeenCalledWith(R2, [ITEM]));
+    await waitFor(() => expect(screen.queryByText('old.mp4')).toBeNull());
+  });
+
+  it('says so and keeps the row when a task or a catalog still holds the file', async () => {
+    rememberSpaceBackend(R2, 'r2');
+    const api = client();
+    api.emptyTrash.mockResolvedValue({ deleted: 0 });
+    render(
+      <ToastProvider>
+        <TrashView teamId={R2} client={api} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('old.mp4')).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole('button', { name: translate('en', 'spaceStorageDeleteForever') })
+    );
+    const buttons = await screen.findAllByRole('button', {
+      name: translate('en', 'spaceStorageDeleteForever')
+    });
+    await userEvent.click(buttons.at(-1)!);
+    expect(
+      await screen.findByText(translate('en', 'teamTrashDeleteKept', { name: 'old.mp4' }))
+    ).toBeTruthy();
+    expect(screen.getByText('old.mp4')).toBeTruthy();
+  });
+});
+
+describe('the trash of a Drive space', () => {
+  it('keeps the Drive note and offers no emptying', async () => {
+    rememberSpaceBackend(DRIVE, 'drive');
+    const api = client();
+    render(
+      <ToastProvider>
+        <TrashView teamId={DRIVE} client={api} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('old.mp4')).toBeTruthy();
+    expect(screen.getByText(/Google Drive trash/)).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: translate('en', 'spaceStorageEmptyTrash') })
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: translate('en', 'spaceStorageDeleteForever') })
+    ).toBeNull();
+  });
+});

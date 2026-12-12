@@ -17,6 +17,7 @@ import {
   IconButton,
   Input,
   Modal,
+  Pagination,
   Progress,
   RadioGroup,
   SegmentedControl,
@@ -24,6 +25,11 @@ import {
   SelectionBar,
   Skeleton,
   Switch,
+  Table,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
   Tabs,
   UI_COLORS,
   UI_SIZES,
@@ -107,6 +113,16 @@ describe('Button', () => {
   it('does not submit a form unless it is asked to', () => {
     render(<Button>Plain</Button>);
     expect(screen.getByRole('button').getAttribute('type')).toBe('button');
+  });
+
+  it('is the primary action when it names neither colour nor variant', () => {
+    const { rerender } = render(<Button>Save</Button>);
+    expect(screen.getByRole('button').className).toContain('ui-color-primary');
+    expect(screen.getByRole('button').className).toContain('ui-button--solid');
+    rerender(<Button variant="ghost">Later</Button>);
+    expect(screen.getByRole('button').className).toContain('ui-color-neutral');
+    rerender(<Button color="neutral">Cancel</Button>);
+    expect(screen.getByRole('button').className).toContain('ui-color-neutral');
   });
 });
 
@@ -389,6 +405,31 @@ describe('Overlays', () => {
       'is-destructive'
     );
   });
+
+  it('reads a section of switches as checkboxes and one of answers as radios (070)', () => {
+    const anchor = { current: document.createElement('button') };
+    document.body.append(anchor.current);
+    render(
+      <DropdownMenu
+        open
+        onClose={() => {}}
+        anchor={anchor}
+        label="View"
+        items={[
+          { id: 'fit-width', label: 'Fit width', checked: true, onSelect: () => {} },
+          { id: 'fit-page', label: 'Fit page', checked: false, onSelect: () => {} },
+          'separator',
+          { id: 'grid', label: 'Grid', checked: true, toggle: true, onSelect: () => {} },
+          { id: 'full', label: 'Full screen', checked: true, toggle: true, onSelect: () => {} }
+        ]}
+      />
+    );
+    const menu = screen.getByRole('menu', { name: 'View' });
+    expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(2);
+    const switches = within(menu).getAllByRole('menuitemcheckbox');
+    // Both on at once: a pair of radios could announce only one of them as chosen.
+    expect(switches.map(item => item.getAttribute('aria-checked'))).toEqual(['true', 'true']);
+  });
 });
 
 describe('Navigation and patterns', () => {
@@ -435,5 +476,103 @@ describe('Navigation and patterns', () => {
       />
     );
     expect(container.firstChild).toBeNull();
+  });
+
+  it('walks a selection bar with the arrow keys (024, T032)', async () => {
+    const user = userEvent.setup();
+    render(
+      <SelectionBar
+        count={2}
+        label="2 selected"
+        clearLabel="Clear selection (2)"
+        onClear={() => {}}
+        actions={<Button size="sm">Process</Button>}
+      />
+    );
+    const bar = screen.getByRole('toolbar', { name: 'Clear selection (2)' });
+    const process = within(bar).getByRole('button', { name: 'Process' });
+    process.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(
+      within(bar).getByRole('button', { name: 'Clear selection (2)' })
+    );
+  });
+});
+
+describe('Pagination (024, T030)', () => {
+  it('steps back and forward and says where the reader is', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Pagination
+        page={1}
+        pageCount={3}
+        onChange={onChange}
+        label="Pages"
+        previousLabel="Previous"
+        nextLabel="Next"
+      />
+    );
+    const nav = screen.getByRole('navigation', { name: 'Pages' });
+    expect(within(nav).getByText('1 / 3').getAttribute('aria-current')).toBe('page');
+    const previous = within(nav).getByRole('button', { name: 'Previous' });
+    expect(previous.hasAttribute('disabled')).toBe(true);
+    await user.click(within(nav).getByRole('button', { name: 'Next' }));
+    expect(onChange).toHaveBeenCalledWith(2);
+  });
+
+  it('renders nothing for a single page', () => {
+    const { container } = render(
+      <Pagination
+        page={1}
+        pageCount={1}
+        onChange={() => {}}
+        label="Pages"
+        previousLabel="Previous"
+        nextLabel="Next"
+      />
+    );
+    expect(container.firstChild).toBeNull();
+  });
+});
+
+describe('Table', () => {
+  const table = (columns: string) => (
+    <Table columns={columns} label="Files">
+      <TableHeader>
+        <TableHeaderCell>Name</TableHeaderCell>
+        <TableHeaderCell>Actions</TableHeaderCell>
+      </TableHeader>
+      <TableRow>
+        <TableCell>a.mp4</TableCell>
+        <TableCell>Open</TableCell>
+      </TableRow>
+    </Table>
+  );
+
+  // 070 T069: an `auto` (or a bare `1fr`, floored at its content) came out a different width in
+  // the header's grid and in each row's, and cells stopped sitting under their captions.
+  it('lays header and rows on one grid when a column is sized by its content', () => {
+    for (const columns of ['minmax(0, 2fr) auto', 'minmax(0, 2fr) 1fr', 'repeat(2, 1fr)']) {
+      const { container, unmount } = render(table(columns));
+      expect((container.firstChild as HTMLElement).className, columns).toContain(
+        'is-shared-columns'
+      );
+      unmount();
+    }
+  });
+
+  it('keeps separate row grids when every column is sized by the table', () => {
+    for (const columns of [
+      'minmax(0, 2fr) minmax(0, 1fr)',
+      'minmax(0, 1fr) 12rem',
+      'minmax(0, 1fr) var(--w)'
+    ]) {
+      const { container, unmount } = render(table(columns));
+      expect((container.firstChild as HTMLElement).className, columns).not.toContain(
+        'is-shared-columns'
+      );
+      unmount();
+    }
   });
 });

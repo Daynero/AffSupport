@@ -1,22 +1,19 @@
-import { useRef, useState, type CSSProperties } from 'react';
-import {
-  Clapperboard,
-  CloudUpload,
-  Link,
-  Image,
-  Type,
-  ListPlus,
-  LoaderCircle,
-  LockKeyhole
-} from 'lucide-react';
+import { isR2Space } from '../../api/space-storage';
+import { useProductCountMax } from '../product-catalog/useProductCountMax';
+import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
+import { useRef, useState } from 'react';
+import { Clapperboard, CloudUpload, Link, Image, Type, ListPlus, LoaderCircle } from 'lucide-react';
 import type { CatalogUpdateProfile } from '@video-compressor/shared';
+import { IdLettersIcon } from './IdLettersIcon';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { spaceRouteFor } from '../SpaceSettingsLink';
-import { Tooltip } from '../../components/ui/index';
+import { PictoToggle, Tooltip } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import type { CatalogField, InlineChangeState } from './useCatalogInlineChanges';
 import type { CatalogVideoR2Row } from '../product-catalog/useCatalogVideoR2Team';
 import { teamErrorMessageFor } from '../errors';
+import { CatalogGrowCountButton, growLabel } from './CatalogGrowCount';
+import { catalogFieldAllowed } from './catalogFieldAllowed';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
@@ -60,6 +57,14 @@ export const CATALOG_FIELDS = [
     label: 'catalogUpdaterRefreshImages',
     effect: 'catalogUpdaterImagesEffect'
   },
+  // Owner, 2026-12-05: its own button between the video and the texts. On is «change», the
+  // default; off keeps the IDs the products carry.
+  {
+    field: 'changeIds',
+    icon: IdLettersIcon,
+    label: 'catalogUpdaterIds',
+    effect: 'catalogUpdaterIdsEffect'
+  },
   {
     field: 'refreshTexts',
     icon: Type,
@@ -84,7 +89,8 @@ export function CatalogIconControls({
   restitching,
   onChange,
   onReadiness,
-  videoR2
+  videoR2,
+  onGrowCount
 }: {
   profile: CatalogUpdateProfile;
   name: string;
@@ -107,11 +113,24 @@ export function CatalogIconControls({
   onReadiness?: () => void;
   /** 050: the catalog's R2 option, saved on its own; absent while R2 is unavailable. */
   videoR2?: { row: CatalogVideoR2Row; disabledReason?: string; onToggle: (next: boolean) => void };
+  /** Saves how many products an update adds; with it, the number stands beside the toggle. */
+  onGrowCount?: (value: number | null) => Promise<void>;
 }) {
+  const activeTeamId = useOptionalTeam()?.activeTeamId;
+  const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
+  const legacyImages = useLegacyCatalogImageSettings();
+  // 062: several videos keep restitch and texts; images keep texts (R2 is separate).
+  const fields = CATALOG_FIELDS.filter(
+    ({ field }) =>
+      (legacyImages || field !== 'refreshImages') &&
+      (!spaceR2 || field !== 'randomLinkVariation') &&
+      catalogFieldAllowed(profile, field)
+  );
   const { t } = useI18n();
-  const count = CATALOG_FIELDS.length + (videoR2 ? 1 : 0);
+  const count = fields.length + (videoR2 ? 1 : 0);
   const group = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
+  const activeIndex = Math.min(active, count - 1);
   const pending = state?.phase === 'pending';
   const reported = !profile.restitch ? 'off' : (profile.restitchStatus ?? 'waiting');
   const videoState = reported === 'waiting' && restitching ? 'preparing' : reported;
@@ -123,6 +142,13 @@ export function CatalogIconControls({
       : videoState === 'preparing' && measured
         ? Math.min(99, Math.max(0, restitchProgress))
         : 0;
+  /*
+   * An R2 catalog of several creatives or variations never keeps a spare video (760000): a manual
+   * update stitches each creative's video itself and swaps it in. «Not prepared» would read as
+   * a fault on a catalog that is fine; the label says what happens instead.
+   */
+  const stitchedOnUpdate =
+    spaceR2 && ((profile.creatives?.length ?? 1) > 1 || (profile.videoVariantCount ?? 1) > 1);
   const videoLabel =
     videoState === 'ready'
       ? t('catalogSpareVideoReady')
@@ -131,7 +157,7 @@ export function CatalogIconControls({
         : videoState === 'blocked'
           ? t('catalogRunNextVideoFailed')
           : updatePending === false
-            ? t('catalogRunVideoNotPrepared')
+            ? t(stitchedOnUpdate ? 'catalogRunVideoOnUpdate' : 'catalogRunVideoNotPrepared')
             : t('catalogRunVideoWaiting');
 
   return (
@@ -151,34 +177,30 @@ export function CatalogIconControls({
               ? 0
               : event.key === 'End'
                 ? count - 1
-                : (active + delta + count) % count;
+                : (activeIndex + delta + count) % count;
           setActive(next);
           group.current?.querySelectorAll<HTMLButtonElement>('button')[next]?.focus();
         }}
       >
-        {CATALOG_FIELDS.map(({ field, icon: Icon, label }, index) => {
-          const selected = profile[field];
+        {fields.map(({ field, icon: Icon, label }, index) => {
+          const selected = profile[field] === true;
           const waiting = pending && state.field === field;
-          const description = `${t(label)} · ${t(selected ? 'catalogUpdaterBulkOn' : 'catalogUpdaterBulkOff')}${field === 'restitch' && selected ? ` · ${videoLabel}` : ''}${disabledReason ? ` · ${disabledReason}` : ''}`;
+          // The growth icon says the catalog's own number when it has one.
+          const fieldLabel = field === 'growProducts' ? growLabel(t, profile.growCount) : t(label);
+          const description = `${fieldLabel} · ${t(selected ? 'catalogUpdaterBulkOn' : 'catalogUpdaterBulkOff')}${field === 'restitch' && selected ? ` · ${videoLabel}` : ''}${disabledReason ? ` · ${disabledReason}` : ''}`;
           return (
             <div
               key={field}
               className={`fit-mode-pictos is-single${index === 0 ? ' catalog-video-toggle' : ''}`}
             >
               <Tooltip asChild label={description} disabled={pending}>
-                <button
-                  type="button"
-                  className={selected ? 'is-selected' : undefined}
+                <PictoToggle
+                  pressed={selected}
+                  unavailable={Boolean(disabledReason)}
+                  busy={waiting}
+                  fill={field === 'restitch' ? percent / 100 : undefined}
                   data-video-state={field === 'restitch' ? videoState : undefined}
-                  style={
-                    field === 'restitch'
-                      ? ({ '--catalog-video-fill': percent / 100 } as CSSProperties)
-                      : undefined
-                  }
-                  tabIndex={active === index ? 0 : -1}
-                  aria-pressed={selected}
-                  aria-disabled={Boolean(disabledReason)}
-                  aria-busy={waiting}
+                  tabIndex={activeIndex === index ? 0 : -1}
                   aria-label={`${description}: ${name}`}
                   data-catalog-field={field}
                   onFocus={() => setActive(index)}
@@ -194,12 +216,10 @@ export function CatalogIconControls({
                       className="is-spinning"
                       aria-hidden="true"
                     />
-                  ) : disabledReason && !pending && !(field === 'restitch' && selected) ? (
-                    <LockKeyhole size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                   ) : (
                     <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                   )}
-                </button>
+                </PictoToggle>
               </Tooltip>
               {field === 'restitch' && videoState === 'preparing' && (
                 <span
@@ -218,7 +238,7 @@ export function CatalogIconControls({
         {videoR2 &&
           (() => {
             const { row, disabledReason: r2Disabled, onToggle } = videoR2;
-            const index = CATALOG_FIELDS.length;
+            const index = fields.length;
             const error = row.error ? teamErrorMessageFor(row.error, t) : null;
             const description = [
               t('catalogVideoR2Toggle'),
@@ -230,9 +250,10 @@ export function CatalogIconControls({
             return (
               <div key="videoR2" className="fit-mode-pictos is-single catalog-video-r2-toggle">
                 <Tooltip asChild label={description} disabled={row.pending}>
-                  <button
-                    type="button"
-                    className={row.enabled ? 'is-selected' : undefined}
+                  <PictoToggle
+                    pressed={row.enabled}
+                    unavailable={Boolean(r2Disabled) || row.pending}
+                    busy={row.pending}
                     data-video-r2-state={
                       !row.enabled
                         ? 'off'
@@ -242,10 +263,7 @@ export function CatalogIconControls({
                             ? 'blocked'
                             : 'preparing'
                     }
-                    tabIndex={active === index ? 0 : -1}
-                    aria-pressed={row.enabled}
-                    aria-disabled={Boolean(r2Disabled) || row.pending}
-                    aria-busy={row.pending}
+                    tabIndex={activeIndex === index ? 0 : -1}
                     aria-invalid={error ? true : undefined}
                     aria-label={`${description}: ${name}`}
                     data-catalog-field="copyVideoToR2"
@@ -261,17 +279,22 @@ export function CatalogIconControls({
                         className="is-spinning"
                         aria-hidden="true"
                       />
-                    ) : r2Disabled ? (
-                      <LockKeyhole size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                     ) : (
                       <CloudUpload size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                     )}
-                  </button>
+                  </PictoToggle>
                 </Tooltip>
               </div>
             );
           })()}
       </div>
+      {onGrowCount && profile.growProducts && profile.growCount !== undefined && (
+        <CatalogGrowCountButton
+          value={profile.growCount}
+          disabled={Boolean(disabledReason)}
+          onSave={onGrowCount}
+        />
+      )}
     </div>
   );
 }
@@ -279,29 +302,34 @@ export function CatalogIconControls({
 export function CatalogIconLegend({
   teamId,
   onOpenSettings,
-  videoR2 = false
+  videoR2 = false,
+  growCount,
+  ids = false
 }: {
   teamId: string;
   onOpenSettings: (href: string) => void;
+  /** List the ID button only where the server offers the choice. */
+  ids?: boolean;
+  /** One catalog's own number of new products: its legend then says the number, not 1–5. */
+  growCount?: number | null;
   /** 050: list the R2 icon only where the option is offered. */
   videoR2?: boolean;
 }) {
+  const legacyImages = useLegacyCatalogImageSettings();
+  const fields = CATALOG_FIELDS.filter(
+    ({ field }) =>
+      (legacyImages || field !== 'refreshImages') &&
+      (!isR2Space(teamId) || field !== 'randomLinkVariation') &&
+      (ids || field !== 'changeIds')
+  );
   const { t } = useI18n();
+  const countMax = useProductCountMax(teamId);
   const linkedEffect = (field: CatalogField, effect: Parameters<typeof t>[0]) => {
-    const key =
-      field === 'restitch'
-        ? 'catalogLegendRestitch'
-        : field === 'refreshImages'
-          ? 'catalogLegendImages'
-          : field === 'refreshTexts'
-            ? 'catalogLegendTexts'
-            : null;
-    if (!key) return t(effect);
-    const [before, after] = t(key, { settings: '[[settings]]' }).split('[[settings]]');
-    const href = spaceRouteFor(teamId, {
-      kind: 'settings',
-      tab: field === 'restitch' ? 'restitch' : 'product-catalog'
-    });
+    if (field !== 'restitch') return t(effect, { max: countMax.text });
+    const [before, after] = t('catalogLegendRestitch', { settings: '[[settings]]' }).split(
+      '[[settings]]'
+    );
+    const href = spaceRouteFor(teamId, { kind: 'settings', tab: 'restitch' });
     return (
       <>
         {before}
@@ -329,12 +357,16 @@ export function CatalogIconLegend({
   };
   return (
     <div className="catalog-icon-legend">
-      {CATALOG_FIELDS.map(({ field, icon: Icon, label, effect }) => (
+      {fields.map(({ field, icon: Icon, label, effect }) => (
         <div key={field}>
           <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
           <span>
-            <strong>{t(label)}</strong>
-            <small>{linkedEffect(field, effect)}</small>
+            <strong>{field === 'growProducts' ? growLabel(t, growCount) : t(label)}</strong>
+            <small>
+              {field === 'growProducts' && growCount != null
+                ? t('catalogUpdaterGrowEffectExact', { count: growCount, max: countMax.text })
+                : linkedEffect(field, effect)}
+            </small>
           </span>
         </div>
       ))}

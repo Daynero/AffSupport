@@ -4,10 +4,7 @@ import {
   catalogForegroundScope
 } from './catalog-video-foreground-client';
 import type { CatalogForegroundExecutor } from './catalog-video-foreground';
-import {
-  isCatalogUpdaterVariantsSnapshot,
-  type CatalogUpdaterVariantsSnapshot
-} from './catalog-updater-variants';
+import { parseCatalogManagerRuntime, type CatalogManagerRuntime } from './catalog-manager-runtime';
 import {
   parseCatalogVideoRowProgress,
   type CatalogVideoRowProgress
@@ -20,20 +17,25 @@ import {
   type CatalogVideoPreparingResult
 } from './catalog-video-creation';
 import {
+  CATALOG_NAME_FIELDS,
+  isLaunchNameTemplate,
   parseCatalogPublicationSnapshot,
   type CatalogPublicationCommand
 } from '@video-compressor/shared';
 import { privateCacheActor } from '../team/private-cache-scope';
+import { stableSpaceMediaUrl } from '../team/storage/spaceMediaUrls';
 import { FunctionsFetchError } from '@supabase/supabase-js';
 import {
   executeTariffGrant,
   pendingTariffGrant,
   TariffGrantIntentError
 } from '../pages/admin/tariffGrantIntent';
-import { catalogImageClient } from './team-catalog-images';
+import { catalogImageClient, getGlobalCatalogImageReadiness } from './team-catalog-images';
 import { catalogVideoR2Client } from './team-catalog-video-r2';
 import { taskRpc } from '../team/tasks/diagnostics';
 import {
+  SPACE_TASK_DROP_FOLDER_NAME,
+  SPACE_TILE_VARIANT,
   normalizeCatalogCommandRequest,
   parseCatalogCommandReceipt,
   isCatalogCommandUuid,
@@ -193,17 +195,53 @@ import {
   type TeamTariff
 } from '@video-compressor/shared';
 import type {
+  CatalogNameField,
+  R2SpaceAllowance,
+  LaunchNameBlock,
   RestitchDrawResult,
   RestitchSlot,
   RestitchSourceInput,
   RestitchSourcesListing
 } from '@video-compressor/shared';
+
+/**
+ * The space's catalog template as it stood when Create was pressed, and the day: the server
+ * names the catalog by it, and a resumed creation keeps the same name (drive-ops
+ * parseCatalogNameTemplateSnapshot).
+ */
+export interface CatalogNameSnapshot {
+  catalog: LaunchNameBlock<CatalogNameField>[];
+  date: string;
+  ordinal: number;
+}
 import { parseFolderSyncStatus, type FolderSyncStatus } from '../team/syncStatus';
 import { parseUpdaterInterval, type UpdaterInterval } from '../team/catalog-updater/limits';
 import type { Database, Json } from '../lib/database.types';
-import { publicConfig } from '../lib/config';
+import { publicConfig, siteChannel } from '../lib/config';
+import {
+  isR2Space,
+  listsR2Spaces,
+  rememberSpaceBackend,
+  rememberSpaceMaterials,
+  rememberSpaceRoot,
+  spaceMaterialOf,
+  spaceMaterialUrl,
+  spaceRootOf,
+  spaceStorageApi,
+  spaceStorageRequestHeaders,
+  type SpaceMutationInput
+} from './space-storage';
+import { rememberSpaceRun, spaceStorageAgentEndpoints } from './space-operations';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import { memberAttempt } from '../team/members/diagnostics';
+import {
+  CreativeRankDemoteError,
+  parseCreativeRank,
+  parseCreativeRankList,
+  rankFromErrorDetail,
+  type CreativeRank,
+  type CreativeRankDemoteReason
+} from '../team/ranks/creativeRanks';
 
 /**
  * The same address, as this browser can reach it.
@@ -254,6 +292,20 @@ function catalogMutationActor(options?: CatalogMutationOptions): string {
   return actor.toLowerCase();
 }
 
+/** 072 — the answer of `retry_team_catalog_publication`. */
+export type CatalogPublicationRetryOutcome = 'requeued' | 'queued' | 'settled' | 'republish';
+
+/** 072 — what catalog creation would refuse, read before it is started. */
+export interface CatalogCreationPreflight {
+  spaceAllowed: boolean;
+  /** The space's Drive connection: `connected`, `needs_reauth`, `detached`, `none`, … */
+  driveState: string;
+  canCreate: boolean;
+  canRestitch: boolean;
+  /** Some computer of this person's has live background work in the space. */
+  backgroundExecutor: boolean;
+}
+
 export interface TeamContextSnapshot {
   id: string;
   name: string;
@@ -261,6 +313,11 @@ export interface TeamContextSnapshot {
   permissions: TeamPermissions;
   connectionState:
     'none' | 'pending' | 'connected' | 'needs_reauth' | 'unavailable' | 'detached' | 'root_missing';
+  /**
+   * 057: where the space's files live. Absent from the old list (`list_my_teams`), which only
+   * ever returns Drive spaces, so absent means Drive.
+   */
+  storageBackend?: 'drive' | 'r2';
 }
 
 export type UnknownGuard<T> = (value: unknown) => value is T;
@@ -304,6 +361,8 @@ export interface UnfinishedCatalogCreation {
   unknownCount: number;
   /** A video is being made but the computer making it went quiet. */
   agentSilent: boolean;
+  /** The catalog template the creation was frozen with; null when it takes the standing name. */
+  nameTemplate: CatalogNameSnapshot | null;
 }
 
 function unfinishedCatalogCreationFrom(value: unknown): UnfinishedCatalogCreation | null {
@@ -344,8 +403,21 @@ function unfinishedCatalogCreationFrom(value: unknown): UnfinishedCatalogCreatio
     workingCount: count(row.workingCount) ?? 0,
     queuedCount: count(row.queuedCount) ?? 0,
     unknownCount: count(row.unknownCount) ?? 0,
-    agentSilent: row.agentSilent === true
+    agentSilent: row.agentSilent === true,
+    nameTemplate: catalogNameSnapshotFrom(row.nameTemplate)
   };
+}
+
+function catalogNameSnapshotFrom(value: unknown): CatalogNameSnapshot | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const { catalog, date, ordinal } = value as Record<string, unknown>;
+  return isLaunchNameTemplate(catalog, CATALOG_NAME_FIELDS) &&
+    typeof date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/u.test(date) &&
+    typeof ordinal === 'number' &&
+    Number.isSafeInteger(ordinal)
+    ? { catalog, date, ordinal }
+    : null;
 }
 
 /** 022 — the four values every catalog in a space is filled from. */
@@ -443,13 +515,19 @@ function catalogListSnapshotFrom<T>(
 /** 023 — one row of the catalog registry: a live product catalog and the video it belongs to. */
 /** A scheduled video-link publication that has not been written yet (1.4.3). */
 export interface CatalogRowPublication {
-  dueAt: string;
-  timeZone: string;
+  /** Null for a link sent at once that stopped (072): only its state is said. */
+  dueAt: string | null;
+  timeZone: string | null;
   /** The link's videos are still being made; it goes out once they are ready. */
   waitingForVideos: boolean;
+  /** The write job's state, when the server says (072): `blocked` and `unknown` need a person. */
+  jobState?: string;
+  blockedReason?: string | null;
 }
 
-export interface CatalogRegistryRow {
+export interface CatalogRegistryRow extends CatalogManagerRuntime {
+  /** Confirmed previous material names, used by catalog search. */
+  nameAliases?: string[];
   videoGeneration?: CatalogVideoRowProgress | null;
   /** Missing on older servers; null when no scheduled publication is pending. */
   videoPublication?: CatalogRowPublication | null;
@@ -487,6 +565,37 @@ export interface CatalogRegistryRow {
   profile?: CatalogUpdateProfile;
 }
 
+/**
+ * The most products a catalog may be told to add at one update: what a catalog holds
+ * (20261229200000; it was 50). The round adds only what still fits under it.
+ */
+export const CATALOG_GROW_COUNT_MAX = 2500;
+
+/**
+ * What a typed number becomes (owner, 2026-12-05: «жодним способом не більше 2500, тільки не
+ * помилками а запобіжниками»): digits only, no leading zeros, and anything above the cap reads
+ * as the cap. Empty while nothing is typed.
+ */
+export function clampedGrowCountText(raw: string, max = CATALOG_GROW_COUNT_MAX): string {
+  const digits = raw.replace(/[^\d]/gu, '').replace(/^0+/u, '').slice(0, 6);
+  if (digits === '') return '';
+  return String(Math.min(max, Number(digits)));
+}
+
+/**
+ * The exact number of products an update adds: 1–2 500, null for the 1–5 draw, undefined when the
+ * server does not say (an older one) or says something it should not.
+ */
+function catalogGrowCountFrom(value: unknown): number | null | undefined {
+  if (value === null) return null;
+  return typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value >= 1 &&
+    value <= CATALOG_GROW_COUNT_MAX
+    ? value
+    : undefined;
+}
+
 function catalogUpdateProfileFrom(value: unknown, snakeCase = false): CatalogUpdateProfile | null {
   const row = asRecord(value);
   if (!row) return null;
@@ -495,6 +604,9 @@ function catalogUpdateProfileFrom(value: unknown, snakeCase = false): CatalogUpd
   const refreshImages = get('refreshImages', 'refresh_images');
   const refreshTexts = get('refreshTexts', 'refresh_texts');
   const growProducts = get('growProducts', 'grow_products');
+  const growCount = catalogGrowCountFrom(get('growCount', 'grow_count'));
+  // Absent on a server that always changes IDs; anything but a boolean is not followed.
+  const changeIds = get('changeIds', 'change_ids');
   const randomLinkVariation = get('randomLinkVariation', 'random_link_variation');
   const restitch = row.restitch;
   const videoVariantCount = get('videoVariantCount', 'video_variant_count');
@@ -550,6 +662,8 @@ function catalogUpdateProfileFrom(value: unknown, snakeCase = false): CatalogUpd
     refreshImages,
     refreshTexts,
     growProducts,
+    ...(growCount !== undefined ? { growCount } : {}),
+    ...(typeof changeIds === 'boolean' ? { changeIds } : {}),
     randomLinkVariation,
     restitch,
     ...(typeof videoVariantCount === 'number' ? { videoVariantCount } : {}),
@@ -575,7 +689,36 @@ function catalogUpdateProfileFrom(value: unknown, snakeCase = false): CatalogUpd
         : undefined,
     restitchBlockedCode:
       snakeCase && typeof row.restitch_blocked_code === 'string' ? row.restitch_blocked_code : null,
-    reconciliationRequired: snakeCase && row.reconciliation_required === true
+    reconciliationRequired: snakeCase && row.reconciliation_required === true,
+    ...catalogCreativesOf(get('creativeKind', 'creative_kind'), get('creatives', 'creatives'))
+  };
+}
+
+/** 062: the catalog's creatives as the profile list reports them; nothing for older servers. */
+function catalogCreativesOf(
+  kind: unknown,
+  list: unknown
+): Pick<CatalogUpdateProfile, 'creativeKind' | 'creatives'> {
+  const creativeKind = kind === 'video' || kind === 'image' ? kind : undefined;
+  const creatives = Array.isArray(list)
+    ? list.flatMap(item =>
+        item &&
+        typeof item === 'object' &&
+        typeof (item as { alias?: unknown }).alias === 'string' &&
+        ((item as { kind?: unknown }).kind === 'video' ||
+          (item as { kind?: unknown }).kind === 'image')
+          ? [
+              {
+                alias: (item as { alias: string }).alias,
+                kind: (item as { kind: 'video' | 'image' }).kind
+              }
+            ]
+          : []
+      )
+    : undefined;
+  return {
+    ...(creativeKind ? { creativeKind } : {}),
+    ...(creatives && creatives.length ? { creatives } : {})
   };
 }
 
@@ -621,6 +764,26 @@ function restitchClaimGuard(value: unknown): value is { job: RestitchClaim | nul
     !!asRecord(job.sourceGrant) &&
     !!asRecord(job.finalizeGrant)
   );
+}
+
+/** A claimed job's picture tickets, at the address this browser reaches functions on. */
+function withBrowserTransferUrls(job: RestitchClaim | null): RestitchClaim | null {
+  if (!job || !Array.isArray(job.options.screens)) return job;
+  return {
+    ...job,
+    options: {
+      ...job.options,
+      screens: job.options.screens.map((screen: unknown) => {
+        const row = asRecord(screen);
+        const transfer = asRecord(row?.transfer);
+        if (!row || !transfer || typeof transfer.transferUrl !== 'string') return screen;
+        return {
+          ...row,
+          transfer: { ...transfer, transferUrl: browserFunctionUrl(transfer.transferUrl) }
+        };
+      })
+    }
+  };
 }
 
 function cancelGuard(value: unknown): value is { cancel: boolean } {
@@ -690,16 +853,33 @@ function catalogUpdaterStateFrom(value: unknown): CatalogUpdaterState | null {
 /** A malformed publication note hides the note, never the row. */
 function catalogRowPublicationFrom(value: unknown): CatalogRowPublication | null {
   const row = asRecord(value);
+  const jobState =
+    typeof row?.job_state === 'string' && /^[a-z_]{1,32}$/u.test(row.job_state)
+      ? row.job_state
+      : undefined;
+  // A link sent at once has no time; it comes only with the state that makes it worth saying.
+  const timeless = row?.due_at === null && row?.time_zone === null && jobState !== undefined;
   if (
     !row ||
-    typeof row.due_at !== 'string' ||
-    !Number.isFinite(Date.parse(row.due_at)) ||
-    typeof row.time_zone !== 'string' ||
-    row.time_zone.length > 64 ||
+    (!timeless &&
+      (typeof row.due_at !== 'string' ||
+        !Number.isFinite(Date.parse(row.due_at)) ||
+        typeof row.time_zone !== 'string' ||
+        row.time_zone.length > 64)) ||
     typeof row.waiting_for_videos !== 'boolean'
   )
     return null;
-  return { dueAt: row.due_at, timeZone: row.time_zone, waitingForVideos: row.waiting_for_videos };
+  return {
+    dueAt: timeless ? null : (row.due_at as string),
+    timeZone: timeless ? null : (row.time_zone as string),
+    waitingForVideos: row.waiting_for_videos,
+    ...(jobState
+      ? {
+          jobState,
+          blockedReason: typeof row.blocked_reason === 'string' ? row.blocked_reason : null
+        }
+      : {})
+  };
 }
 
 function catalogRegistryRowFrom(value: unknown): CatalogRegistryRow | null {
@@ -708,6 +888,11 @@ function catalogRegistryRowFrom(value: unknown): CatalogRegistryRow | null {
     !row ||
     typeof row.catalog_id !== 'string' ||
     typeof row.name !== 'string' ||
+    (row.name_aliases !== undefined &&
+      (!Array.isArray(row.name_aliases) ||
+        !row.name_aliases.every(
+          (name: unknown) => typeof name === 'string' && name.length > 0 && name.length <= 1024
+        ))) ||
     typeof row.sheet_url !== 'string' ||
     !/^https:\/\//u.test(row.sheet_url) ||
     typeof row.video_id !== 'string' ||
@@ -738,6 +923,10 @@ function catalogRegistryRowFrom(value: unknown): CatalogRegistryRow | null {
   }
   return {
     catalogId: row.catalog_id,
+    ...(Array.isArray(row.name_aliases) &&
+    row.name_aliases.every((name: unknown) => typeof name === 'string')
+      ? { nameAliases: [...row.name_aliases] as string[] }
+      : {}),
     name: row.name,
     sheetUrl: row.sheet_url,
     videoId: row.video_id,
@@ -779,6 +968,8 @@ function catalogRegistryRowFrom(value: unknown): CatalogRegistryRow | null {
     ...(Object.prototype.hasOwnProperty.call(row, 'video_publication')
       ? { videoPublication: catalogRowPublicationFrom(row.video_publication) }
       : {}),
+    // 072 П5: a sign of life, a retry time, the catalog's Drive folder (advisory).
+    ...parseCatalogManagerRuntime(row),
     restitchProgress:
       typeof row.restitch_progress === 'number' &&
       Number.isInteger(row.restitch_progress) &&
@@ -873,14 +1064,21 @@ export async function invokeTeamFunction<T>(
   functionName: string,
   body: Record<string, unknown>,
   guard: UnknownGuard<T>,
-  options: { method?: 'GET' | 'POST'; signal?: AbortSignal } = {}
+  options: {
+    method?: 'GET' | 'POST';
+    signal?: AbortSignal;
+    /** 057: what a request declares beyond the session (`x-soty-capabilities`). */
+    headers?: Record<string, string>;
+  } = {}
 ): Promise<T> {
   const supabase = requireSupabaseClient();
+  const extra = {
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.headers ? { headers: options.headers } : {})
+  };
   const { data, error } = await supabase.functions.invoke(
     functionName,
-    options.method === 'GET'
-      ? { method: 'GET', ...(options.signal ? { signal: options.signal } : {}) }
-      : { body, ...(options.signal ? { signal: options.signal } : {}) }
+    options.method === 'GET' ? { method: 'GET', ...extra } : { body, ...extra }
   );
   let payload = data;
   if (error && data === null) {
@@ -918,7 +1116,10 @@ export function isTeamContextSnapshot(value: unknown): value is TeamContextSnaps
       'unavailable',
       'detached',
       'root_missing'
-    ].includes(String(item.connectionState))
+    ].includes(String(item.connectionState)) ||
+    (item.storageBackend !== undefined &&
+      item.storageBackend !== 'drive' &&
+      item.storageBackend !== 'r2')
   ) {
     return false;
   }
@@ -1235,17 +1436,63 @@ function errorCode(value: unknown): TeamErrorCode | null {
     : null;
 }
 
+/** What deleting a space would take with it; counts are present for its owner only. */
+export interface SpaceRemovalPreview {
+  role: TeamRole;
+  otherMembers: number;
+  pendingInvitations: number;
+  files: number;
+  catalogs: number;
+  tasks: number;
+  launches: number;
+  accounts: number;
+  storedVideos: number;
+  tariff: boolean;
+  driveFolder: string | null;
+}
+
+export function parseSpaceRemovalPreview(value: unknown): SpaceRemovalPreview | null {
+  const row = asRecord(value);
+  if (!row || !['owner', 'admin', 'editor', 'viewer'].includes(String(row.role))) return null;
+  const count = (key: string) => {
+    const raw = row[key];
+    return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? raw : 0;
+  };
+  return {
+    role: row.role as TeamRole,
+    otherMembers: count('otherMembers'),
+    pendingInvitations: count('pendingInvitations'),
+    files: count('files'),
+    catalogs: count('catalogs'),
+    tasks: count('tasks'),
+    launches: count('launches'),
+    accounts: count('accounts'),
+    storedVideos: count('storedVideos'),
+    tariff: row.tariff === true,
+    driveFolder: typeof row.driveFolder === 'string' ? row.driveFolder : null
+  };
+}
+
 function mapTeamContext(value: unknown): TeamContextSnapshot | null {
   const row = asRecord(value);
   if (!row) return null;
+  const storageBackend = row.storage_backend ?? row.storageBackend;
   const mapped = {
     id: row.id,
     name: row.name,
     role: row.role,
     permissions: row.permissions,
-    connectionState: row.connection_state ?? row.connectionState
+    connectionState: row.connection_state ?? row.connectionState,
+    ...(storageBackend === undefined ? {} : { storageBackend })
   };
-  return isTeamContextSnapshot(mapped) ? mapped : null;
+  if (!isTeamContextSnapshot(mapped)) return null;
+  // 057 (T029): every snapshot names where its space keeps files, so the file operations below
+  // can route an R2 space away from Drive. Absent means Drive.
+  rememberSpaceBackend(mapped.id, mapped.storageBackend ?? 'drive');
+  const root = row.storage_root_material_id ?? row.rootMaterialId;
+  if (mapped.storageBackend === 'r2' && typeof root === 'string')
+    rememberSpaceRoot(mapped.id, root);
+  return mapped;
 }
 
 function mapInvitation(value: unknown): TeamInvitationSummary | null {
@@ -1645,12 +1892,64 @@ const TRANSIENT_SERVER_CODES = new Set([
 function isTransientServerFailure(error: { message: string; code?: string }): boolean {
   if (error.code && TRANSIENT_SERVER_CODES.has(error.code)) return true;
   if (error.code) return false;
+  // Kong's JSON 502/504 bodies omit the HTTP status. These exact responses are
+  // transport failures too; autosave must retain and retry the same intent.
+  if (
+    /^(?:The upstream server is timing out|An invalid response was received from the upstream server)$/u.test(
+      error.message
+    )
+  )
+    return true;
   // A gateway answer has no PostgREST code; its body names the status instead.
   return /\b(?:50[234]|52[0-4]|Bad Gateway|Service Unavailable|Gateway Time-?out|upstream (?:request )?timeout|timed out|statement timeout)\b/iu.test(
     error.message
   );
 }
 /** One authenticated, abortable RPC seam; each consumer still validates its own payload. */
+/** 057: set once PostgREST says `list_my_teams_v2` is not there, so the old list is asked directly. */
+let teamListV2Missing = false;
+
+/**
+ * The rows of the team list. Away from the production address the v2 list also returns R2
+ * spaces with their backend; on it, and against a database without v2 (PGRST202), the old list
+ * returns Drive spaces only — the same answer as before 057.
+ */
+async function listTeamRows(options: { signal?: AbortSignal }): Promise<unknown> {
+  if (!teamListV2Missing && listsR2Spaces(siteChannel())) {
+    const { data, error } = await withFreshSession(
+      () => abortable(requireSupabaseClient().rpc('list_my_teams_v2', {}), options),
+      options
+    );
+    if (error?.code !== 'PGRST202') {
+      throwRpc(error);
+      return data;
+    }
+    teamListV2Missing = true;
+  }
+  return invokeTeamRpc('list_my_teams', {}, options);
+}
+
+interface CreatedR2Space {
+  teamId: string;
+  name: string;
+  role: string;
+  permissions: Record<string, unknown>;
+  storageBackend: 'r2';
+  rootMaterialId?: unknown;
+}
+
+function isCreatedR2Space(value: unknown): value is CreatedR2Space {
+  const row = asRecord(value);
+  return (
+    row !== null &&
+    typeof row.teamId === 'string' &&
+    typeof row.name === 'string' &&
+    typeof row.role === 'string' &&
+    asRecord(row.permissions) !== null &&
+    row.storageBackend === 'r2'
+  );
+}
+
 export async function invokeTeamRpc<
   Name extends keyof Database['public']['Functions'],
   Args extends Database['public']['Functions'][NoInfer<Name>]['Args']
@@ -1687,6 +1986,62 @@ export async function wakeCatalogSync(teamId: string): Promise<void> {
 export function requestSpaceAccessRecheck(): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent(SPACE_ACCESS_RECHECK_EVENT));
+}
+
+/**
+ * 057 (T029): what the files host needs of an R2 space's rows (content id, type, revision,
+ * whether a tile exists), and its root — every row of a root listing names it as its parent.
+ */
+function rememberR2Rows(teamId: string, rows: readonly unknown[], parentFolderId: string | null) {
+  rememberSpaceMaterials(teamId, rows);
+  if (parentFolderId !== null) return;
+  for (const value of rows) {
+    const row = asRecord(value);
+    const parent = row?.parentFolderId ?? row?.parent_folder_id;
+    if (typeof parent === 'string') {
+      rememberSpaceRoot(teamId, parent);
+      return;
+    }
+  }
+}
+
+/** An R2 mutation, answered in the shape the Drive operation answers (T029). */
+async function mutateR2(
+  input: Exclude<SpaceMutationInput, { action: 'create_folder' }>,
+  idempotencyKey: string
+): Promise<TeamFileOperationResult> {
+  const result = await spaceStorageApi.mutate(input);
+  // A copy answers with the source and the new material; the new one is what was made.
+  const made = input.action === 'copy' ? result.materials.at(-1) : result.materials[0];
+  return {
+    operationId: idempotencyKey,
+    state: 'succeeded',
+    materialId: made?.id ?? input.materialIds[0] ?? null,
+    reused: false
+  };
+}
+
+/** An R2 folder, made or (with `ensure`) found, in the shape the Drive ensure routes answer. */
+async function createR2Folder(
+  teamId: string,
+  input: { name: string; parentMaterialId: string | null; ensure: boolean }
+): Promise<{ folderId: string; materialId: string; name: string; created: boolean }> {
+  const result = await spaceStorageApi.mutate({
+    teamId,
+    action: 'create_folder',
+    parentMaterialId: input.parentMaterialId ?? spaceRootOf(teamId),
+    name: input.name,
+    ...(input.ensure ? { ensure: true as const } : {})
+  });
+  const folder = result.materials.find(material => material.kind === 'folder');
+  if (!folder) throw new TeamApiError('INVALID_RESPONSE', false);
+  return {
+    // An R2 folder is opened by its own id: the lists give it as the folder's provider id.
+    folderId: folder.id,
+    materialId: folder.id,
+    name: folder.name,
+    created: result.created ?? true
+  };
 }
 
 function uploadSessionGuard(value: unknown): value is TeamUploadSession {
@@ -2123,13 +2478,60 @@ export type RestitchDefaultsInput = Pick<
 
 export const teamApi = {
   catalogImages: catalogImageClient,
+  getGlobalCatalogImageReadiness,
   catalogVideoR2: catalogVideoR2Client,
   async listTeams(options: { signal?: AbortSignal } = {}): Promise<TeamContextSnapshot[]> {
-    const data = (await invokeTeamRpc('list_my_teams', {}, options)) ?? [];
+    const data = (await listTeamRows(options)) ?? [];
     if (!Array.isArray(data)) throw new TeamApiError('INVALID_RESPONSE', false);
     const teams = data.map(mapTeamContext);
     if (teams.some(team => team === null)) throw new TeamApiError('INVALID_RESPONSE', false);
     return teams.filter((team): team is TeamContextSnapshot => team !== null);
+  },
+
+  /**
+   * 20261229400000: how many spaces on Soty storage this person may own and owns now, so the
+   * wizard says why before anyone tries. Null for someone without the permit, and on a database
+   * without the limit (nothing to say there: creation itself still answers).
+   */
+  async r2SpaceAllowance(): Promise<R2SpaceAllowance | null> {
+    try {
+      const { data, error } = await withFreshSession(() =>
+        requireSupabaseClient().rpc('storage_r2_space_allowance')
+      );
+      if (error || !data || typeof data !== 'object' || Array.isArray(data)) return null;
+      const { maxSpaces, ownedSpaces } = data as Record<string, unknown>;
+      return Number.isInteger(maxSpaces) && Number.isInteger(ownedSpaces)
+        ? { maxSpaces: maxSpaces as number, ownedSpaces: ownedSpaces as number }
+        : null;
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * 057 (US11): creates a space whose files live on Soty storage (R2) — no Drive folder step.
+   * The same key returns the same space, so the wizard keeps one key for its whole run.
+   */
+  async createR2Space(name: string, idempotencyKey: string): Promise<TeamContextSnapshot> {
+    const created = await invokeTeamFunction(
+      'space-storage/spaces/create',
+      { name, idempotencyKey },
+      isCreatedR2Space,
+      { headers: spaceStorageRequestHeaders() }
+    );
+    const team = mapTeamContext({
+      id: created.teamId,
+      name: created.name,
+      role: created.role,
+      permissions: created.permissions,
+      connection_state: 'none',
+      storage_backend: 'r2',
+      ...(typeof created.rootMaterialId === 'string'
+        ? { storage_root_material_id: created.rootMaterialId }
+        : {})
+    });
+    if (!team) throw new TeamApiError('INVALID_RESPONSE', false);
+    return team;
   },
 
   async createTeam(name: string): Promise<TeamContextSnapshot> {
@@ -2818,6 +3220,17 @@ export const teamApi = {
             ] as const) {
               if (typeof changes[key] === 'boolean') parsed[key] = changes[key];
             }
+            // The server's own keys begin with "_": they outlive the worker's summary.
+            if (
+              changes._videoKeptReason === 'PUBLICATION_HELD' ||
+              changes._videoKeptReason === 'COMPUTER_SILENT'
+            )
+              parsed.videoKeptReason = changes._videoKeptReason;
+            if (
+              typeof changes._computerSeenAt === 'string' &&
+              Number.isFinite(Date.parse(changes._computerSeenAt))
+            )
+              parsed.computerSeenAt = changes._computerSeenAt;
             return parsed;
           })(),
           profileSnapshot: (() => {
@@ -2835,6 +3248,12 @@ export const teamApi = {
               refreshImages: snapshot.refreshImages,
               refreshTexts: snapshot.refreshTexts,
               growProducts: snapshot.growProducts,
+              // The number the round was opened with; absent = the round drew or added one.
+              ...(typeof catalogGrowCountFrom(snapshot.growCount) === 'number'
+                ? { growCount: catalogGrowCountFrom(snapshot.growCount) }
+                : {}),
+              // Frozen only when the round kept its IDs; absent = the round changed them.
+              ...(snapshot.changeIds === false ? { changeIds: false } : {}),
               randomLinkVariation: snapshot.randomLinkVariation,
               restitch: snapshot.restitch
             };
@@ -2924,23 +3343,73 @@ export const teamApi = {
       },
       restitchClaimGuard
     );
-    const job = value.job;
-    if (!job || !Array.isArray(job.options.screens)) return job;
-    return {
-      ...job,
-      options: {
-        ...job.options,
-        screens: job.options.screens.map((screen: unknown) => {
-          const row = asRecord(screen);
-          const transfer = asRecord(row?.transfer);
-          if (!row || !transfer || typeof transfer.transferUrl !== 'string') return screen;
-          return {
-            ...row,
-            transfer: { ...transfer, transferUrl: browserFunctionUrl(transfer.transferUrl) }
-          };
-        })
-      }
-    };
+    return withBrowserTransferUrls(value.job);
+  },
+
+  /**
+   * An R2 space's next spare, claimed by this page for the member's open Soty (owner,
+   * 2026-12-05): the background agent is not handed one until the next app release.
+   */
+  async claimSpaceRestitchJob(
+    teamId: string,
+    screenRefusals: Array<{
+      slot: 'start' | 'end';
+      materialId: string;
+      checksum: string;
+      settingsRevision?: string;
+    }>,
+    installedContractVersion: number
+  ): Promise<RestitchClaim | null> {
+    if (
+      !Number.isSafeInteger(installedContractVersion) ||
+      installedContractVersion < 1 ||
+      installedContractVersion > RESTITCH_CONTRACT_VERSION
+    )
+      throw new TeamApiError('INVALID_INPUT', false);
+    const value = await invokeTeamFunction(
+      'space-storage/updater/claim',
+      {
+        teamId,
+        restitchContractVersion: installedContractVersion,
+        ...(screenRefusals.length ? { screenRefusals } : {})
+      },
+      restitchClaimGuard,
+      { headers: spaceStorageRequestHeaders() }
+    );
+    return withBrowserTransferUrls(value.job);
+  },
+
+  /** Keeps the lease of an R2 spare; true means the updater no longer wants it. */
+  async heartbeatSpaceRestitchJob(
+    jobId: string,
+    leaseToken: string,
+    progress?: {
+      progress: number;
+      stage: 'downloading' | 'processing' | 'uploading' | 'finalizing';
+    }
+  ): Promise<boolean> {
+    const value = await invokeTeamFunction(
+      'space-storage/updater/heartbeat',
+      { jobId, leaseToken, ...progress },
+      cancelGuard,
+      { headers: spaceStorageRequestHeaders() }
+    );
+    return value.cancel;
+  },
+
+  async completeSpaceRestitchJob(input: {
+    jobId: string;
+    leaseToken: string;
+    outcome: 'finalized' | 'failed';
+    errorCode: string | null;
+  }): Promise<boolean> {
+    const value = await invokeTeamFunction(
+      'space-storage/updater/complete',
+      { ...input },
+      recordedGuard,
+      { headers: spaceStorageRequestHeaders() }
+    );
+    return value.recorded;
   },
 
   /** Keeps the lease; true means the updater no longer wants this copy. */
@@ -3123,6 +3592,41 @@ export const teamApi = {
     return data;
   },
 
+  /**
+   * Stops the first videos of a catalog that already exists (a link scheduled for later), from
+   * the manager row. `false`: there was nothing of that kind to stop any more. Only the person
+   * who created the catalog may (PERMISSION_DENIED otherwise).
+   */
+  async cancelCatalogInitialVideo(
+    teamId: string,
+    catalogId: string,
+    observedSetId: string,
+    requestId: string,
+    options?: CatalogMutationOptions
+  ): Promise<boolean> {
+    if (!isCatalogCommandUuid(observedSetId) || !isCatalogCommandUuid(requestId))
+      throw new TeamApiError('INVALID_INPUT', false);
+    const actor = catalogMutationActor(options);
+    const { data, error } = await withFreshSession(
+      () =>
+        abortable(
+          requireSupabaseClient().rpc('cancel_team_catalog_initial_video_as_actor', {
+            p_team: teamId,
+            p_catalog: catalogId,
+            p_expected_set: observedSetId,
+            p_request: requestId,
+            p_expected_actor: actor
+          }),
+          options ?? {}
+        ),
+      options
+    );
+    if (error?.code === 'PGRST202') throw new TeamApiError('CATALOG_COMMAND_UNSUPPORTED', false);
+    throwRpc(error);
+    if (typeof data !== 'boolean') throw new TeamApiError('INVALID_RESPONSE', false);
+    return data;
+  },
+
   async retryCatalogUpdate(
     teamId: string,
     catalogId: string,
@@ -3178,7 +3682,7 @@ export const teamApi = {
 
   async getProductCatalogSettings(teamId: string): Promise<ProductCatalogSettings | null> {
     const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('get_team_product_catalog_settings', { p_team: teamId })
+      requireSupabaseClient().rpc('get_team_product_catalog_settings_v3', { p_team: teamId })
     );
     throwRpc(error);
     const first = Array.isArray(data) ? data[0] : null;
@@ -3195,9 +3699,10 @@ export const teamApi = {
       description: string | null;
       priceMin: number;
       priceMax: number;
-      imageLink: string | null;
+      imageLink?: string | null;
     }
   ): Promise<ProductCatalogSettings> {
+    const policy = await getGlobalCatalogImageReadiness(teamId);
     const { data, error } = await withFreshSession(() =>
       requireSupabaseClient().rpc('set_team_product_catalog_settings', {
         p_team: teamId,
@@ -3206,7 +3711,7 @@ export const teamApi = {
           description: input.description,
           priceMin: input.priceMin,
           priceMax: input.priceMax,
-          imageLink: input.imageLink
+          ...(policy.state === 'prepared' ? { imageLink: input.imageLink } : {})
         }
       })
     );
@@ -3464,6 +3969,78 @@ export const teamApi = {
     return data;
   },
 
+  /** The space's number for new catalogs; null is the 1–5 draw (also on a server without it). */
+  async getCatalogUpdaterGrowCount(teamId: string): Promise<number | null> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('get_team_catalog_updater_grow_count', { p_team: teamId })
+    );
+    if (error?.code === 'PGRST202') return null;
+    throwRpc(error);
+    const count = catalogGrowCountFrom(data);
+    if (count === undefined) throw new TeamApiError('INVALID_RESPONSE', false);
+    return count;
+  },
+
+  async setCatalogUpdaterGrowCount(
+    teamId: string,
+    count: number | null,
+    options?: CatalogMutationOptions
+  ): Promise<number | null> {
+    const actor = catalogMutationActor(options);
+    const { data, error } = await withFreshSession(
+      () =>
+        abortable(
+          requireSupabaseClient().rpc('set_team_catalog_updater_grow_count_as_actor', {
+            p_team: teamId,
+            p_count: count,
+            p_expected_actor: actor
+          }),
+          options ?? {}
+        ),
+      options
+    );
+    if (error?.code === 'PGRST202') throw new TeamApiError('CATALOG_COMMAND_UNSUPPORTED', false);
+    throwRpc(error);
+    const saved = catalogGrowCountFrom(data);
+    if (saved === undefined) throw new TeamApiError('INVALID_RESPONSE', false);
+    return saved;
+  },
+
+  /** Whether new catalogs change their IDs at an update; true on a server without the choice. */
+  async getCatalogUpdaterChangeIds(teamId: string): Promise<boolean> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('get_team_catalog_updater_change_ids', { p_team: teamId })
+    );
+    if (error?.code === 'PGRST202') return true;
+    throwRpc(error);
+    if (typeof data !== 'boolean') throw new TeamApiError('INVALID_RESPONSE', false);
+    return data;
+  },
+
+  async setCatalogUpdaterChangeIds(
+    teamId: string,
+    change: boolean,
+    options?: CatalogMutationOptions
+  ): Promise<boolean> {
+    const actor = catalogMutationActor(options);
+    const { data, error } = await withFreshSession(
+      () =>
+        abortable(
+          requireSupabaseClient().rpc('set_team_catalog_updater_change_ids_as_actor', {
+            p_team: teamId,
+            p_change: change,
+            p_expected_actor: actor
+          }),
+          options ?? {}
+        ),
+      options
+    );
+    if (error?.code === 'PGRST202') throw new TeamApiError('CATALOG_COMMAND_UNSUPPORTED', false);
+    throwRpc(error);
+    if (typeof data !== 'boolean') throw new TeamApiError('INVALID_RESPONSE', false);
+    return data;
+  },
+
   async readCatalogPublication(
     teamId: string,
     catalogId: string,
@@ -3543,98 +4120,77 @@ export const teamApi = {
     );
   },
 
-  async startCatalogUpdaterVariants(
-    input: {
-      teamId: string;
-      catalogMaterialId: string;
-      sourceMaterialId?: string;
-      requestId: string;
-      requestedCount: number;
-      profileVersion: number;
-      expectedExecutorId?: string;
-      foregroundExecutor?: CatalogForegroundExecutor;
-    },
+  /**
+   * 072 — «Опублікувати ще раз» for a blocked publication. `requeued`: the same job is back in
+   * the queue; `queued`/`settled`: nothing to do; `republish`: the writer already touched the
+   * job, so the caller saves a new immediate revision (`changeCatalogPublication('add_now')`).
+   */
+  async retryCatalogPublication(
+    teamId: string,
+    catalogId: string,
+    jobId: string,
     options?: { signal?: AbortSignal }
-  ): Promise<CatalogUpdaterVariantsSnapshot> {
-    const current = catalogForegroundScope(options?.signal);
-    const run = (foregroundExecutor: CatalogForegroundExecutor | undefined) => {
-      current();
-      return invokeTeamFunction(
-        'drive-ops/updater/variants',
-        {
-          ...input,
-          ...(foregroundExecutor ? { foregroundExecutor, expectedExecutorId: undefined } : {}),
-          expectedActorId: catalogMutationActor()
-        },
-        isCatalogUpdaterVariantsSnapshot,
-        { signal: options?.signal }
-      );
+  ): Promise<CatalogPublicationRetryOutcome> {
+    const { data, error } = await withFreshSession(
+      () =>
+        abortable(
+          requireSupabaseClient().rpc('retry_team_catalog_publication', {
+            p_team: teamId,
+            p_catalog: catalogId,
+            p_job: jobId
+          }),
+          options ?? {}
+        ),
+      options
+    );
+    if (error?.code === 'PGRST202') throw new TeamApiError('CATALOG_COMMAND_UNSUPPORTED', false);
+    throwRpc(error);
+    const outcome = (data as { outcome?: unknown } | null)?.outcome;
+    if (
+      outcome !== 'requeued' &&
+      outcome !== 'queued' &&
+      outcome !== 'settled' &&
+      outcome !== 'republish'
+    )
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return outcome;
+  },
+
+  /**
+   * 072 — what creating a catalog would refuse, asked before it starts. `null` on a database
+   * without the question: the form then behaves as it did before.
+   */
+  async catalogCreationPreflight(
+    teamId: string,
+    options?: { signal?: AbortSignal }
+  ): Promise<CatalogCreationPreflight | null> {
+    const { data, error } = await withFreshSession(
+      () =>
+        abortable(
+          requireSupabaseClient().rpc('team_catalog_creation_preflight', { p_team: teamId }),
+          options ?? {}
+        ),
+      options
+    );
+    if (error?.code === 'PGRST202') return null;
+    throwRpc(error);
+    const row = data as Record<string, unknown> | null;
+    if (
+      !row ||
+      typeof row.spaceAllowed !== 'boolean' ||
+      typeof row.driveState !== 'string' ||
+      typeof row.canCreate !== 'boolean' ||
+      typeof row.canRestitch !== 'boolean' ||
+      typeof row.backgroundExecutor !== 'boolean'
+    )
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return {
+      spaceAllowed: row.spaceAllowed,
+      driveState: row.driveState,
+      canCreate: row.canCreate,
+      canRestitch: row.canRestitch,
+      backgroundExecutor: row.backgroundExecutor
     };
-    const result = input.sourceMaterialId
-      ? await catalogForeground.admit(
-          {
-            kind: 'updater',
-            teamId: input.teamId,
-            sourceMaterialId: input.sourceMaterialId!,
-            catalogMaterialId: input.catalogMaterialId,
-            requestId: input.requestId,
-            profileVersion: input.profileVersion
-          },
-          run,
-          options?.signal,
-          input.foregroundExecutor
-        )
-      : await run(undefined);
-
-    return attachCatalogForeground(input.teamId, result, current, options?.signal);
-  },
-  async resumeCatalogUpdaterVariants(
-    teamId: string,
-    catalogMaterialId: string,
-    requestId: string,
-    options?: { signal?: AbortSignal }
-  ): Promise<CatalogUpdaterVariantsSnapshot> {
-    const current = catalogForegroundScope(options?.signal);
-    current();
-    const result = await invokeTeamFunction(
-      'drive-ops/updater/variants/resume',
-      { teamId, catalogMaterialId, requestId, expectedActorId: catalogMutationActor() },
-      isCatalogUpdaterVariantsSnapshot,
-      { signal: options?.signal }
-    );
-
-    return attachCatalogForeground(teamId, result, current, options?.signal);
-  },
-  async readCatalogUpdaterVariants(
-    teamId: string,
-    catalogMaterialId: string,
-    requestId?: string,
-    options?: { signal?: AbortSignal }
-  ): Promise<CatalogUpdaterVariantsSnapshot | null> {
-    const current = catalogForegroundScope(options?.signal);
-    current();
-    const result = await invokeTeamFunction(
-      'drive-ops/updater/variants/read',
-      { teamId, catalogMaterialId, requestId, expectedActorId: catalogMutationActor() },
-      (value): value is CatalogUpdaterVariantsSnapshot | null =>
-        value === null || isCatalogUpdaterVariantsSnapshot(value),
-      { signal: options?.signal }
-    );
-
-    return attachCatalogForeground(teamId, result, current, options?.signal);
-  },
-  async cancelCatalogUpdaterVariants(
-    teamId: string,
-    catalogMaterialId: string,
-    requestId: string,
-    options?: { signal?: AbortSignal }
-  ): Promise<CatalogUpdaterVariantsSnapshot> {
-    return invokeTeamFunction(
-      'drive-ops/updater/variants/cancel',
-      { teamId, catalogMaterialId, requestId, expectedActorId: catalogMutationActor() },
-      isCatalogUpdaterVariantsSnapshot,
-      { signal: options?.signal }
-    );
   },
 
   async resumeProductCatalogVideo(
@@ -3697,6 +4253,7 @@ export const teamApi = {
       replacesMaterialId: string | null;
       idempotencyKey: string;
       copyVideoToR2?: boolean;
+      nameTemplate?: CatalogNameSnapshot;
     },
     options?: { signal?: AbortSignal }
   ): Promise<ProductCatalogCreateResult | CatalogVideoPreparingResult> {
@@ -3708,7 +4265,7 @@ export const teamApi = {
         {
           ...input,
           ...(foregroundExecutor ? { foregroundExecutor, expectedExecutorId: undefined } : {}),
-          catalogImageContractVersion: 2,
+          catalogImageContractVersion: 3,
           expectedActorId: catalogMutationActor()
         },
         (value): value is ProductCatalogCreateResult | CatalogVideoPreparingResult =>
@@ -3734,7 +4291,7 @@ export const teamApi = {
   },
 
   async createProductCatalog(input: {
-    catalogImageContractVersion?: 2;
+    catalogImageContractVersion?: 2 | 3;
     teamId: string;
     videoMaterialId: string;
     sourceLink: string;
@@ -3745,10 +4302,11 @@ export const teamApi = {
     idempotencyKey: string;
     /** 050: copy the catalog video to R2 and issue the R2 link from the next update on. */
     copyVideoToR2?: boolean;
+    nameTemplate?: CatalogNameSnapshot;
   }): Promise<ProductCatalogCreateResult> {
     return invokeTeamFunction(
       'drive-ops/product-catalog/create',
-      { ...input, catalogImageContractVersion: 2 },
+      { ...input, catalogImageContractVersion: 3 },
       productCatalogCreateGuard
     );
   },
@@ -4164,6 +4722,7 @@ export const teamApi = {
     );
     throwRpc(error);
     if (!isFolderPage(data)) throw new TeamApiError('INVALID_RESPONSE', false);
+    if (isR2Space(teamId)) rememberR2Rows(teamId, data.rows, input.parentFolderId);
     return data;
   },
 
@@ -4297,6 +4856,16 @@ export const teamApi = {
   },
 
   async mintThumbnailSession(teamId: string): Promise<ThumbnailSession> {
+    if (isR2Space(teamId)) {
+      // 057: the space's read grant is the session; `thumbnailUrl` builds files-host URLs from it.
+      const grant = await spaceStorageApi.readGrant(teamId);
+      return {
+        token: grant.grant,
+        expiresAt: grant.expiresAt,
+        teamId,
+        endpoint: grant.filesOrigin
+      };
+    }
     return invokeTeamFunction(
       'drive-transfer',
       { action: 'thumbnail_session', teamId },
@@ -4304,11 +4873,41 @@ export const teamApi = {
     );
   },
 
-  thumbnailUrl(session: ThumbnailSession, materialId: string): string {
+  /** Null for an R2 file whose tile has not been made yet (057, T029; tiles arrive with T047). */
+  thumbnailUrl(session: ThumbnailSession, materialId: string): string | null {
+    if (isR2Space(session.teamId)) {
+      const facts = spaceMaterialOf(session.teamId, materialId);
+      if (!facts?.contentId || !facts.thumbnailReady) return null;
+      // T051: the first address of a picture is kept, so the browser's cache answers it.
+      return stableSpaceMediaUrl({
+        filesOrigin: session.endpoint,
+        teamId: session.teamId,
+        contentId: facts.contentId,
+        grant: session.token,
+        variant: SPACE_TILE_VARIANT
+      });
+    }
     const url = new URL(browserFunctionUrl(session.endpoint));
     url.searchParams.set('material', materialId);
     url.searchParams.set('session', session.token);
     return url.toString();
+  },
+
+  /**
+   * 057 T123: an R2 video's hover frames (the `sprite` derivative), kept by address like its
+   * tile. Null for a Drive space, which has no sprite, and for a file whose tile is not in yet.
+   */
+  spriteUrl(session: ThumbnailSession, materialId: string): string | null {
+    if (!isR2Space(session.teamId)) return null;
+    const facts = spaceMaterialOf(session.teamId, materialId);
+    if (!facts?.contentId || !facts.thumbnailReady) return null;
+    return stableSpaceMediaUrl({
+      filesOrigin: session.endpoint,
+      teamId: session.teamId,
+      contentId: facts.contentId,
+      grant: session.token,
+      variant: 'sprite'
+    });
   },
 
   async listMaterials(
@@ -4326,6 +4925,7 @@ export const teamApi = {
     if (materials.some(material => material === null)) {
       throw new TeamApiError('INVALID_RESPONSE', false);
     }
+    if (isR2Space(teamId)) rememberR2Rows(teamId, data ?? [], parentFolderId);
     return materials.filter((item): item is TeamMaterialSummary => item !== null);
   },
 
@@ -4634,6 +5234,9 @@ export const teamApi = {
   },
 
   async startUpload(input: TeamUploadStartInput): Promise<TeamUploadSession> {
+    // 057: an R2 space uploads through `team/storage/spaceUpload.ts` (`uploadTeamFile` routes it
+    // there).
+    if (isR2Space(input.teamId)) throw new TeamApiError('STORAGE_BACKEND_MISMATCH', false);
     const value = await invokeTeamFunction(
       'drive-ops/uploads/start',
       { ...input },
@@ -4730,6 +5333,19 @@ export const teamApi = {
     conflictMode: 'cancel' | 'keep_both';
     idempotencyKey: string;
   }): Promise<TeamFileOperationResult> {
+    if (isR2Space(input.teamId)) {
+      const revision = spaceMaterialOf(input.teamId, input.materialId)?.materialRevision;
+      return mutateR2(
+        {
+          teamId: input.teamId,
+          action: 'rename',
+          materialIds: [input.materialId],
+          name: input.newName,
+          ...(revision ? { expectedRevision: revision } : {})
+        },
+        input.idempotencyKey
+      );
+    }
     const value = await invokeTeamFunction('drive-ops/rename', { ...input }, fileOperationGuard);
     return parseTeamFileOperationResult(value) as TeamFileOperationResult;
   },
@@ -4742,6 +5358,16 @@ export const teamApi = {
     conflictMode: 'cancel' | 'keep_both';
     idempotencyKey: string;
   }): Promise<TeamFileOperationResult> {
+    if (isR2Space(input.teamId))
+      return mutateR2(
+        {
+          teamId: input.teamId,
+          action: 'move',
+          materialIds: [input.materialId],
+          targetFolderId: input.destinationFolderId ?? spaceRootOf(input.teamId)
+        },
+        input.idempotencyKey
+      );
     const value = await invokeTeamFunction('drive-ops/move', { ...input }, fileOperationGuard);
     return parseTeamFileOperationResult(value) as TeamFileOperationResult;
   },
@@ -4754,8 +5380,39 @@ export const teamApi = {
     destinationFolderId: string | null;
     idempotencyKey: string;
   }): Promise<TeamFileOperationResult> {
+    // 057: on R2 a copy is a second material over the same bytes; nothing is copied.
+    if (isR2Space(input.teamId))
+      return mutateR2(
+        {
+          teamId: input.teamId,
+          action: 'copy',
+          materialIds: [input.materialId],
+          targetFolderId: input.destinationFolderId ?? spaceRootOf(input.teamId)
+        },
+        input.idempotencyKey
+      );
     const value = await invokeTeamFunction('drive-ops/copy', { ...input }, fileOperationGuard);
     return parseTeamFileOperationResult(value) as TeamFileOperationResult;
+  },
+
+  /**
+   * Takes a catalog left in the space's previous (detached) Drive folder out of Soty. Drive is not
+   * touched — Soty has no access to that folder any more; the sheet stays there.
+   */
+  async forgetDetachedCatalog(teamId: string, catalogId: string): Promise<void> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('forget_team_detached_catalog', {
+        p_team: teamId,
+        p_catalog: catalogId
+      })
+    );
+    throwRpc(error);
+    if (
+      typeof data !== 'object' ||
+      data === null ||
+      (data as { forgotten?: unknown }).forgotten !== true
+    )
+      throw new TeamApiError('INVALID_RESPONSE', false);
   },
 
   async trashMaterial(input: {
@@ -4765,6 +5422,12 @@ export const teamApi = {
     expectedActorId?: string;
     receiptProtocol?: 2;
   }): Promise<TeamFileOperationResult> {
+    // 057: the server takes the actor from the session; an R2 trash has no Drive receipt.
+    if (isR2Space(input.teamId))
+      return mutateR2(
+        { teamId: input.teamId, action: 'trash', materialIds: [input.materialId] },
+        input.idempotencyKey
+      );
     const actor = catalogMutationActor(
       input.expectedActorId === undefined ? undefined : { expectedActorId: input.expectedActorId }
     );
@@ -4784,6 +5447,12 @@ export const teamApi = {
     expectedActorId?: string;
     receiptProtocol?: 2;
   }): Promise<TeamFileOperationResult> {
+    // 057: an R2 material comes back where it was; the server keeps its parent while trashed.
+    if (isR2Space(input.teamId))
+      return mutateR2(
+        { teamId: input.teamId, action: 'restore', materialIds: [input.materialId] },
+        input.idempotencyKey
+      );
     const actor = catalogMutationActor(
       input.expectedActorId === undefined ? undefined : { expectedActorId: input.expectedActorId }
     );
@@ -4805,6 +5474,31 @@ export const teamApi = {
     materialId: string,
     consumer: 'browser' | 'agent'
   ): Promise<TeamDownloadGrantResult> {
+    if (isR2Space(teamId)) {
+      // 057: the files host streams any size with Range, so the browser takes every R2 file. The
+      // agent trades a ticket for the same address at space-storage `/agent/source` (T033).
+      if (consumer === 'agent') {
+        if (!publicConfig.ok) throw new TeamApiError('INVALID_RESPONSE', false);
+        const issued = await spaceStorageApi.agentDownloadGrant(teamId, materialId);
+        return {
+          kind: 'agent',
+          fileName: issued.fileName,
+          transferUrl: spaceStorageAgentEndpoints(publicConfig.value.supabaseUrl).transferUrl,
+          grant: issued.grant
+        };
+      }
+      const read = await spaceMaterialUrl({ teamId, materialId, download: true });
+      const name = read.facts.name;
+      return {
+        kind: 'browser',
+        ...(name ? { fileName: name } : {}),
+        rangeUrl: read.url,
+        expiresAt: read.expiresAt,
+        disposition: 'attachment',
+        // T051: the files host streams any size; the browser's own download takes it.
+        direct: { sizeBytes: read.facts.sizeBytes }
+      };
+    }
     const value = await invokeTeamFunction(
       'drive-transfer',
       { action: 'grant', purpose: 'download', teamId, materialId, consumer },
@@ -4834,6 +5528,22 @@ export const teamApi = {
     /** A name makes a folder *inside* the drops — how a dropped folder stays one. */
     input?: { name: string; parentMaterialId?: string | null }
   ): Promise<{ folderId: string; materialId: string; name: string; created: boolean }> {
+    if (isR2Space(teamId)) {
+      // 057 (T031): the drops are an ordinary folder at the root, found by name or made.
+      const drops = input?.parentMaterialId
+        ? null
+        : await createR2Folder(teamId, {
+            name: SPACE_TASK_DROP_FOLDER_NAME,
+            parentMaterialId: spaceRootOf(teamId),
+            ensure: true
+          });
+      if (!input) return drops!;
+      return createR2Folder(teamId, {
+        name: input.name,
+        parentMaterialId: input.parentMaterialId ?? drops!.materialId,
+        ensure: true
+      });
+    }
     const value = await invokeTeamFunction(
       'drive-ops/ensure-task-drop-folder',
       {
@@ -4879,6 +5589,12 @@ export const teamApi = {
     teamId: string,
     input: { name: string; parentMaterialId?: string | null; idempotencyKey?: string }
   ): Promise<{ folderId: string; materialId: string; name: string; created: boolean }> {
+    if (isR2Space(teamId))
+      return createR2Folder(teamId, {
+        name: input.name,
+        parentMaterialId: input.parentMaterialId ?? null,
+        ensure: true
+      });
     return invokeTeamFunction(
       'drive-ops/ensure-upload-folder',
       {
@@ -4902,6 +5618,23 @@ export const teamApi = {
     );
   },
 
+  /**
+   * «New folder» in the explorer. A Drive space keeps what it always did (the upload folder's
+   * ensure route); an R2 space makes the folder with `create_folder` (057, T029).
+   */
+  async createFolder(
+    teamId: string,
+    input: { name: string; parentMaterialId: string | null | undefined }
+  ): Promise<{ folderId: string; materialId: string; name: string; created: boolean }> {
+    if (isR2Space(teamId))
+      return createR2Folder(teamId, {
+        name: input.name,
+        parentMaterialId: input.parentMaterialId ?? null,
+        ensure: false
+      });
+    return teamApi.ensureUploadFolder(teamId, input);
+  },
+
   async ensureWorkspaceFolder(
     teamId: string
   ): Promise<{ folderId: string; created: boolean; name: string }> {
@@ -4913,6 +5646,13 @@ export const teamApi = {
   },
 
   async startProcess(input: TeamProcessStartInput): Promise<TeamProcessStartResult> {
+    // 057 (T035): a run in an R2 space is opened by space-storage, and remembered so the agent
+    // is handed the space-storage endpoints for it.
+    if (isR2Space(input.teamId)) {
+      const started = await spaceStorageApi.startProcess(input);
+      rememberSpaceRun(started.operationId);
+      return started;
+    }
     const value = await invokeTeamFunction(
       'drive-ops/process/start',
       { ...input },
@@ -4970,8 +5710,27 @@ export const teamApi = {
   async previewMaterial(
     teamId: string,
     materialId: string,
-    mode: 'media' | 'transcript' | 'archive' | 'landing'
+    mode: 'media' | 'transcript' | 'archive' | 'landing',
+    options: { fresh?: boolean } = {}
   ): Promise<TeamPreviewResult> {
+    if (isR2Space(teamId)) {
+      // 057: the original plays from the files host; a video seeks through Range. The other
+      // modes read through the agent or the catalogue, which R2 does not offer yet. A second
+      // attempt after the stream failed takes a new grant (T051: one retry on a refused read).
+      if (mode !== 'media')
+        return { kind: 'unavailable', reason: 'unsupported', allowedActions: ['download'] };
+      const read = await spaceMaterialUrl({
+        teamId,
+        materialId,
+        ...(options.fresh ? { freshGrant: true } : {})
+      });
+      return {
+        kind: 'media',
+        rangeUrl: read.url,
+        mimeType: read.facts.mimeType ?? 'application/octet-stream',
+        expiresAt: read.expiresAt
+      };
+    }
     const value = await invokeTeamFunction(
       'drive-transfer',
       { teamId, materialId, mode },
@@ -5735,6 +6494,34 @@ export const teamApi = {
     return true;
   },
 
+  /**
+   * What deleting the space would take with it (2026-11-25). Owner-only counts;
+   * anyone else learns only their role.
+   */
+  async getSpaceRemovalPreview(
+    teamId: string,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<SpaceRemovalPreview> {
+    const preview = parseSpaceRemovalPreview(
+      await invokeTeamRpc('get_space_removal_preview', { p_team: teamId }, options)
+    );
+    if (!preview) throw new TeamApiError('INVALID_RESPONSE', false);
+    return preview;
+  },
+
+  /**
+   * Delete a space its owner is alone in. The server archives it — out of every
+   * list, no background work — and releases what it held in R2; Drive is not
+   * touched. Another member in it answers `OWNER_TRANSFER_REQUIRED`.
+   */
+  async deleteSpace(teamId: string): Promise<true> {
+    const data = await invokeTeamRpc('delete_space', { p_team: teamId });
+    if (!Array.isArray(data) || asRecord(data[0])?.ok !== true) {
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    }
+    return true;
+  },
+
   /** Delete a saved task. Attachment links go with it; the materials do not. */
   async deleteTask(input: { teamId: string; taskId: string }): Promise<true> {
     const { data, error } = await withFreshSession(() =>
@@ -6285,17 +7072,55 @@ export const teamApi = {
   },
 
   /**
+   * The trashed tables and videos whose catalog's schedule is on hold until they come back
+   * (20261231933000). Ids of the trash's own rows; the trash marks them.
+   */
+  async listCatalogScheduleHolds(input: {
+    teamId: string;
+    signal?: AbortSignal;
+  }): Promise<string[]> {
+    const { data, error } = await withFreshSession(
+      () =>
+        abortable(
+          requireSupabaseClient().rpc('list_team_catalog_schedule_holds', {
+            p_team: input.teamId
+          }),
+          input
+        ),
+      input
+    );
+    throwRpc(error);
+    if (!Array.isArray(data)) throw new TeamApiError('INVALID_RESPONSE', false);
+    const ids: string[] = [];
+    for (const value of data) {
+      const row = asRecord(value);
+      if (!row || typeof row.material_id !== 'string')
+        throw new TeamApiError('INVALID_RESPONSE', false);
+      ids.push(row.material_id);
+    }
+    return ids;
+  },
+
+  /**
    * The space's re-stitching defaults, or `null` when nobody has set them.
    *
    * A space with no row and a space whose row says it is not configured are the same answer
    * to everyone who asks, so both arrive here as `null` and the interface has one condition
    * to branch on rather than two.
    */
-  async getRestitchDefaults(teamId: string): Promise<TeamRestitchDefaults | null> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('get_effective_restitch_defaults', {
-        p_team: teamId
-      })
+  async getRestitchDefaults(
+    teamId: string,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<TeamRestitchDefaults | null> {
+    const { data, error } = await withFreshSession(
+      () =>
+        abortable(
+          requireSupabaseClient().rpc('get_effective_restitch_defaults', {
+            p_team: teamId
+          }),
+          options
+        ),
+      options
     );
     throwRpc(error);
     if (data === null || data === undefined) return null;
@@ -6392,6 +7217,41 @@ export const teamApi = {
     return parsed.value;
   },
 
+  /**
+   * How many pictures one slot's pool has, and how many of them a computer refused (its
+   * re-stitch refusals: material id and checksum) — the settings warn when it is all of them
+   * (20261231943000).
+   */
+  async restitchPoolRefused(
+    teamId: string,
+    scope: 'owner' | 'self',
+    slot: RestitchSlot,
+    refused: ReadonlyArray<{ materialId: string; checksum: string }>
+  ): Promise<{ images: number; refused: number }> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('restitch_pool_refused', {
+        p_team: teamId,
+        p_scope: scope,
+        p_slot: slot,
+        p_refused: refused.map(item => ({
+          materialId: item.materialId,
+          checksum: item.checksum
+        })) as unknown as Json
+      })
+    );
+    throwRpc(error);
+    const value = data as { images?: unknown; refused?: unknown } | null;
+    if (
+      !value ||
+      !Number.isSafeInteger(value.images) ||
+      !Number.isSafeInteger(value.refused) ||
+      (value.refused as number) < 0 ||
+      (value.refused as number) > (value.images as number)
+    )
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return { images: value.images as number, refused: value.refused as number };
+  },
+
   /** Replace one slot of the space's pool (owner only). Flips the settings to drive mode. */
   async setRestitchSources(
     teamId: string,
@@ -6451,6 +7311,100 @@ export const teamApi = {
   },
 
   /**
+   * 059 — the ranks of the given videos, one read per explorer page. A video without a row has
+   * never been launched; it is simply absent from the map.
+   */
+  async listCreativeRanks(
+    teamId: string,
+    materialIds: string[]
+  ): Promise<Map<string, CreativeRank>> {
+    const found = new Map<string, CreativeRank>();
+    const ids = [...new Set(materialIds)];
+    if (!ids.length) return found;
+    for (let start = 0; start < ids.length; start += 500) {
+      const { data, error } = await withFreshSession(() =>
+        requireSupabaseClient().rpc('list_creative_ranks', {
+          p_team: teamId,
+          p_materials: ids.slice(start, start + 500)
+        })
+      );
+      throwRpc(error);
+      const parsed = parseCreativeRankList(data);
+      if (!parsed.ok) throw new TeamApiError('INVALID_RESPONSE', false);
+      for (const rank of parsed.value) found.set(rank.materialId, rank);
+    }
+    return found;
+  },
+
+  /**
+   * 059 — the owner lowers a video's league. `requestKey` makes a retried press the same
+   * demotion; a rank someone else changed first comes back as a conflict with its current state.
+   */
+  async demoteCreativeRank(input: {
+    teamId: string;
+    materialId: string;
+    reason: CreativeRankDemoteReason;
+    targetCredit: number;
+    expectedVersion: number;
+    requestKey: string;
+  }): Promise<CreativeRank> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('demote_creative_rank', {
+        p_team: input.teamId,
+        p_material: input.materialId,
+        p_reason: input.reason,
+        p_target_credit: input.targetCredit,
+        p_expected_version: input.expectedVersion,
+        p_request_key: input.requestKey
+      })
+    );
+    if (error) {
+      const detail = (error as { details?: unknown }).details;
+      if (/\bRANK_CONFLICT\b/u.test(error.message))
+        throw new CreativeRankDemoteError('conflict', rankFromErrorDetail(detail));
+      if (/\bRANK_NOT_LOWER\b/u.test(error.message))
+        throw new CreativeRankDemoteError('not_lower', rankFromErrorDetail(detail));
+    }
+    throwRpc(error);
+    const parsed = parseCreativeRank(data);
+    if (!parsed.ok) throw new TeamApiError('INVALID_RESPONSE', false);
+    return parsed.value;
+  },
+
+  /**
+   * 059 — the owner raises a league back after a mistaken demotion, never past what the launches
+   * earned. Same request-key and conflict rules as the demotion.
+   */
+  async promoteCreativeRank(input: {
+    teamId: string;
+    materialId: string;
+    targetCredit: number;
+    expectedVersion: number;
+    requestKey: string;
+  }): Promise<CreativeRank> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('promote_creative_rank', {
+        p_team: input.teamId,
+        p_material: input.materialId,
+        p_target_credit: input.targetCredit,
+        p_expected_version: input.expectedVersion,
+        p_request_key: input.requestKey
+      })
+    );
+    if (error) {
+      const detail = (error as { details?: unknown }).details;
+      if (/\bRANK_CONFLICT\b/u.test(error.message))
+        throw new CreativeRankDemoteError('conflict', rankFromErrorDetail(detail));
+      if (/\bRANK_NOT_HIGHER\b/u.test(error.message))
+        throw new CreativeRankDemoteError('not_higher', rankFromErrorDetail(detail));
+    }
+    throwRpc(error);
+    const parsed = parseCreativeRank(data);
+    if (!parsed.ok) throw new TeamApiError('INVALID_RESPONSE', false);
+    return parsed.value;
+  },
+
+  /**
    * What is already known about these materials.
    *
    * Batched because the explorer asks once per page of rows, not once per row. A material
@@ -6477,6 +7431,61 @@ export const teamApi = {
       if (parsed.ok) found.set(parsed.value.materialId, parsed.value);
     }
     return found;
+  },
+
+  /**
+   * The videos of the space that re-stitching itself made — a catalog's copies and variations, a
+   * launch's re-stitched creatives (20261227210000). Preparing a space leaves them out.
+   */
+  async listRestitchOutputs(teamId: string): Promise<Set<string>> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('list_team_restitch_outputs', { p_team: teamId })
+    );
+    throwRpc(error);
+    return new Set(
+      (Array.isArray(data) ? data : []).filter((id): id is string => typeof id === 'string')
+    );
+  },
+
+  async r2RestitchPreparationLease(
+    teamId: string,
+    materialId: string,
+    revision: string,
+    token: string,
+    action: 'claim' | 'renew' | 'finish' | 'release',
+    prep?: MaterialRestitchPrep
+  ): Promise<'claimed' | 'busy' | 'ready' | 'unsupported' | 'stale' | 'saved' | 'released'> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('r2_restitch_preparation_lease', {
+        p_team: teamId,
+        p_material: materialId,
+        p_revision: revision,
+        p_token: token,
+        p_action: action,
+        p_prep: (prep
+          ? {
+              detectorVersion: prep.detectorVersion,
+              detectedStartSeconds: prep.detectedStartSeconds,
+              detectedEndSeconds: prep.detectedEndSeconds,
+              profile: prep.profile && { ...prep.profile, path: 'source' },
+              unsupportedReason: prep.unsupportedReason
+            }
+          : null) as unknown as Json
+      })
+    );
+    throwRpc(error);
+    switch (data) {
+      case 'claimed':
+      case 'busy':
+      case 'ready':
+      case 'unsupported':
+      case 'stale':
+      case 'saved':
+      case 'released':
+        return data;
+      default:
+        throw new Error('PREPARE_FAILED');
+    }
   },
 
   /** Records what a run found, so the next one does not pay for it again. */
@@ -6559,6 +7568,11 @@ async function tariffRpc(name: string, args: Record<string, unknown> = {}): Prom
   const { data, error } = await withFreshSession(() => client.rpc(name, args));
   throwRpc(error);
   return data;
+}
+
+/** The same untyped seam for other RPCs a migration adds ahead of the generated types (062). */
+export function untypedTeamRpc(name: string, args: Record<string, unknown> = {}): Promise<unknown> {
+  return tariffRpc(name, args);
 }
 
 function parsedOrThrow<T>(value: T | null): T {

@@ -1,0 +1,144 @@
+/*
+ * 081: the catalog sheet editor. A plain table of products; a cell is its own button until it is
+ * being typed into. What a save writes is one-off: the next update rebuilds every cell.
+ */
+.catalog-sheet-editor {
+  --catalog-sheet-col-number: calc(var(--space-6) + var(--space-3));
+  --catalog-sheet-col-id: calc(var(--space-6) * 4);
+  --catalog-sheet-col-title: calc(var(--space-6) * 7);
+  --catalog-sheet-col-description: calc(var(--space-6) * 9);
+  --catalog-sheet-col-price: calc(var(--space-6) * 4);
+  --catalog-sheet-col-link: calc(var(--space-6) * 6);
+  --catalog-sheet-col-image: calc(var(--space-6) * 4);
+  --catalog-sheet-col-action: calc(var(--space-6) + var(--space-4));
+  --catalog-sheet-thumb: calc(var(--space-6) + var(--space-3));
+}
+
+.catalog-sheet-scroll {
+  max-block-size: 64vh;
+  overflow: auto;
+  border: var(--space-px) solid var(--color-neutral-border);
+  border-radius: var(--radius-md);
+}
+
+.catalog-sheet-loading {
+  padding: var(--space-4);
+}
+
+.catalog-sheet-note {
+  margin-block-end: var(--space-3);
+}
+
+.catalog-sheet-table .catalog-sheet-row .ui-table-cell {
+  position: relative;
+  align-items: start;
+  min-inline-size: 0;
+}
+
+.catalog-sheet-number,
+.catalog-sheet-cell.is-id .catalog-sheet-text {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The inventory Button, drawn as the cell's own text: no control height, start-aligned, wrapping. */
+.catalog-sheet-value.ui-button {
+  display: block;
+  inline-size: 100%;
+  min-height: 0;
+  font-weight: inherit;
+  white-space: normal;
+  padding: var(--space-1) var(--space-1-5);
+  border: var(--space-px) solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: text;
+}
+
+.catalog-sheet-value:hover:not(:disabled) {
+  border-color: var(--color-neutral-border);
+}
+
+.catalog-sheet-value:focus-visible {
+  outline: calc(var(--space-px) * 2) solid var(--color-primary-border);
+  outline-offset: 0;
+}
+
+.catalog-sheet-value:disabled {
+  cursor: default;
+}
+
+.catalog-sheet-text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.catalog-sheet-cell.is-id .catalog-sheet-text,
+.catalog-sheet-cell.is-link .catalog-sheet-text,
+.catalog-sheet-cell.is-price .catalog-sheet-text {
+  -webkit-line-clamp: 1;
+}
+
+.catalog-sheet-thumb {
+  display: block;
+  inline-size: var(--catalog-sheet-thumb);
+  block-size: var(--catalog-sheet-thumb);
+  border-radius: var(--radius-sm);
+  background: var(--color-neutral-surface-subtle);
+  object-fit: cover;
+}
+
+.catalog-sheet-cell.is-edited .catalog-sheet-value {
+  background: var(--color-primary-softer);
+}
+
+.catalog-sheet-cell.is-invalid .catalog-sheet-value {
+  border-color: var(--color-error-border);
+}
+
+.catalog-sheet-problem {
+  display: block;
+  padding-inline: var(--space-1-5);
+  color: var(--color-error-text);
+  font-size: var(--text-xs);
+}
+
+/* A product taken off sale stays in its place, pale; its button brings it back. */
+.catalog-sheet-row.is-removed .ui-table-cell:not(.catalog-sheet-action) {
+  opacity: 0.45;
+}
+
+.catalog-sheet-row .catalog-sheet-remove {
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-out-curve);
+}
+
+.catalog-sheet-row:hover .catalog-sheet-remove,
+.catalog-sheet-row:focus-within .catalog-sheet-remove {
+  opacity: 1;
+}
+
+.catalog-sheet-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  inline-size: 100%;
+}
+
+/* 081, 2 500 products: one page of them at a time, the pager under the table. */
+.catalog-sheet-pagination {
+  margin-block-start: var(--space-3);
+}
+
+.catalog-sheet-problem-page {
+  margin-inline-end: auto;
+  color: var(--color-error-text);
+}

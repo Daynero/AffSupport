@@ -1,10 +1,7 @@
-import { useId, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { now } from '@internationalized/date';
-import { CalendarDays, ChevronDown } from 'lucide-react';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Switch } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { catalogTimeZoneLabel } from './catalogTimeZones';
 /** Kill switch for deferred video-link publication. 1.4.2 shipped it as false after
  * production lost deferred links; 1.4.3 fixed the causes and turned it back on.
  * While false, no surface offers the switch and launches publish immediately. */
@@ -17,8 +14,11 @@ export function CatalogPublicationSchedule({
   time,
   zone,
   onChange,
-  children
+  children,
+  media = 'video'
 }: {
+  /** 062: an image catalog schedules its pictures, not a video link. */
+  media?: 'video' | 'image';
   enabled: boolean;
   disabled: boolean;
   date: string;
@@ -27,27 +27,14 @@ export function CatalogPublicationSchedule({
   onChange(enabled: boolean, date: string, time: string): void;
   children: ReactNode;
 }) {
-  const { t, language } = useI18n();
-  const [open, setOpen] = useState(false);
-  const bodyId = useId();
+  const { t } = useI18n();
   if (!CATALOG_DEFERRED_PUBLICATION_AVAILABLE) return null;
-  let summary = t('catalogPublicationChoose');
-  try {
-    if (date) {
-      const dateLabel = new Intl.DateTimeFormat(language, {
-        dateStyle: 'medium',
-        timeZone: 'UTC'
-      }).format(new Date(`${date}T12:00:00Z`));
-      const zoneLabel = catalogTimeZoneLabel(zone, `${date}T${time}`, t);
-      summary = `${dateLabel}, ${time} · ${zoneLabel}`;
-    }
-  } catch {
-    /* Incomplete drafts remain editable. */
-  }
   return (
     <>
       <Switch
-        label={t('catalogPublicationDelayed')}
+        label={t(
+          media === 'image' ? 'catalogPublicationDelayedImages' : 'catalogPublicationDelayed'
+        )}
         checked={enabled}
         disabled={disabled}
         onChange={enabled => {
@@ -58,35 +45,17 @@ export function CatalogPublicationSchedule({
             nextDate = `${next.year}-${String(next.month).padStart(2, '0')}-${String(next.day).padStart(2, '0')}`;
             nextTime = `${String(next.hour).padStart(2, '0')}:${String(next.minute).padStart(2, '0')}`;
           }
-          setOpen(false);
           onChange(enabled, nextDate, nextTime);
         }}
       />
       {enabled && (
-        <section className="settings-panel catalog-publication-schedule">
-          <button
-            type="button"
-            className="settings-collapse section-heading compact-heading"
-            aria-expanded={open}
-            aria-controls={bodyId}
-            onClick={() => setOpen(value => !value)}
-          >
-            <CalendarDays size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            <span className="catalog-publication-label">{t('catalogPublicationDate')}</span>
-            <span className="settings-summary catalog-publication-when" title={summary}>
-              {summary}
-            </span>
-            <ChevronDown
-              size={ICON_SIZE}
-              strokeWidth={ICON_STROKE}
-              className={`settings-chevron ${open ? '' : 'is-rotated'}`}
-              aria-hidden="true"
-            />
-          </button>
-          <div id={bodyId} className="catalog-publication-controls" hidden={!open}>
-            {children}
-          </div>
-        </section>
+        <div
+          className="catalog-publication-controls"
+          role="group"
+          aria-label={t('catalogPublicationDate')}
+        >
+          {children}
+        </div>
       )}
     </>
   );

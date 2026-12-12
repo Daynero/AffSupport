@@ -52,12 +52,14 @@ const api = vi.hoisted(() => ({
 const local = vi.hoisted(() => ({
   run: vi.fn(),
   cancel: vi.fn().mockResolvedValue(true),
-  capable: vi.fn().mockResolvedValue('yes')
+  capable: vi.fn().mockResolvedValue('yes'),
+  spaceCapable: vi.fn().mockResolvedValue('yes')
 }));
 vi.mock('../apps/web/src/team/launches/restitch-runner', () => ({ runLaunchRestitch: local.run }));
 vi.mock('../apps/web/src/api/client', () => ({
   cancelTeamAgentProcess: local.cancel,
-  agentCanRestitch: local.capable
+  agentCanRestitch: local.capable,
+  agentCanRunSpaceVariants: local.spaceCapable
 }));
 vi.mock('../apps/web/src/api/team', () => ({
   launchApi: api,
@@ -604,7 +606,17 @@ it('keeps the original request when Repeat cannot reconcile, and fences duplicat
     await expect(pending).rejects.toMatchObject({ code: 'DRIVE_UNAVAILABLE' });
   });
   expect(result.current.hasUnresolvedRequest).toBe(true);
-  api.detail.mockResolvedValue({ id: 'retry-launch', draft: config, generation: null });
+  api.detail
+    .mockResolvedValueOnce({ id: 'retry-launch', draft: config, generation: null })
+    .mockResolvedValue({
+      id: 'retry-launch',
+      draft: config,
+      generation: {
+        id: 'generation',
+        state: 'succeeded',
+        requestKey: original[3]
+      }
+    });
   await act(async () => {
     await result.current.retry(null, config, null, null);
   });
@@ -756,7 +768,10 @@ it('releases a refused request when re-stitch settings are missing, preserving t
   api.generate
     .mockRejectedValueOnce(new TeamApiError('RESTITCH_INVALID', false))
     .mockResolvedValueOnce({});
-  api.detail.mockResolvedValueOnce({ id: 'settings-launch', generation: null });
+  api.detail.mockResolvedValueOnce({
+    id: 'settings-launch',
+    generation: { id: 'generation', state: 'succeeded' }
+  });
   const { result } = renderHook(() => useLaunchGeneration('team', vi.fn()));
   await act(async () => {
     await expect(result.current.generate(null, launchConfig(), null, null)).rejects.toMatchObject({
@@ -827,7 +842,10 @@ it('releases a hung save reply as uncertain and replays the same saved intent wi
       )
       .mockResolvedValueOnce({ id: 'late-save', version: '1' });
     api.generate.mockResolvedValueOnce({});
-    api.detail.mockResolvedValueOnce({ id: 'late-save', generation: null });
+    api.detail.mockResolvedValueOnce({
+      id: 'late-save',
+      generation: { id: 'generation', state: 'succeeded' }
+    });
     const notify = vi.fn();
     const { result } = renderHook(() => useLaunchGeneration('team', notify));
     let pending: Promise<void> = Promise.resolve();
@@ -1554,3 +1572,45 @@ it('sends a generate Google briefly refused again with the same key, and never s
   expect(api.generate.mock.calls[1][3]).toBe(api.generate.mock.calls[0][3]);
   expect(api.save).toHaveBeenCalledOnce();
 }, 15_000);
+
+it.each([
+  ['yes', true],
+  ['unreachable', false],
+  ['too-old', false]
+] as const)(
+  'hands an R2 Launch’s variations over itself only when Soty here can make them (057 T119): %s',
+  async (capability, handsOver) => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    rememberSpaceBackend('r2-team', 'r2');
+    local.spaceCapable.mockResolvedValueOnce(capability);
+    const config = launchConfig({
+      method: 'catalog',
+      catalog: {
+        productCount: 10,
+        restitchEnabled: true,
+        catalogVideoProtocolVersion: 1,
+        videoVariationCount: 2,
+        videoPublication: { mode: 'immediate' },
+        finalDurationMode: 'custom',
+        customFinalDurationSeconds: 120
+      }
+    });
+    api.save.mockResolvedValueOnce({ id: 'r2-launch', version: '1' });
+    api.generate.mockResolvedValueOnce({});
+    api.detail.mockResolvedValueOnce({
+      id: 'r2-launch',
+      draft: config,
+      generation: { id: 'r2-generation', state: 'accepted' }
+    });
+    const { result } = renderHook(() => useLaunchGeneration('r2-team', vi.fn()));
+    await act(async () => {
+      await result.current.generate(null, config, null, null);
+    });
+    // Never the Drive paired session and never an executor: the space's own agent.
+    expect(foreground.prepare).not.toHaveBeenCalled();
+    const call = api.generate.mock.calls[0]!;
+    expect(call.slice(0, 2)).toEqual(['r2-team', 'r2-launch']);
+    if (handsOver) expect(call.slice(4)).toEqual([undefined, undefined, { spaceForeground: true }]);
+    else expect(call).toHaveLength(4);
+  }
+);

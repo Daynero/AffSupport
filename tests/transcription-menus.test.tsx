@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
 import React, { useRef } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Translate } from '../apps/web/src/components/ui.js';
-import { useAnchoredLayer } from '../apps/web/src/components/useAnchoredLayer.js';
+import type { Translate } from '../apps/web/src/i18n.js';
+import { useAnchoredLayer } from '../apps/web/src/components/ui/useAnchoredLayer.js';
 import { ExportMenu } from '../apps/web/src/transcription/ExportMenu.js';
 import { LanguageCombobox } from '../apps/web/src/transcription/LanguageCombobox.js';
 import { TranscriptionCopyMenu } from '../apps/web/src/transcription/TranscriptionCopyMenu.js';
@@ -18,51 +19,55 @@ afterEach(() => {
 });
 
 describe('export menu', () => {
-  it('opens on the body when portalled, names why formats are unavailable, and walks by arrow', () => {
+  it('opens the inventory menu on the body and names why formats are unavailable', async () => {
+    const user = userEvent.setup();
     const onExport = vi.fn();
-    const { container } = render(
-      <ExportMenu hasTimings={false} onExport={onExport} portal t={t} />
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'transcriptionExportOptions' }));
-    const menu = screen.getByRole('menu');
-    // Portalled: the card that would clip it is not an ancestor. The surface
-    // the shared popover draws is what sits on the body and carries the
-    // placement; the menu is its content (021, T064).
+    const { container } = render(<ExportMenu hasTimings={false} onExport={onExport} t={t} />);
+    await user.click(screen.getByRole('button', { name: 'transcriptionExportOptions' }));
+    const menu = await screen.findByRole('menu', { name: 'transcriptionExportOptions' });
+    // On the body (070 T035): the card that would clip it is not an ancestor.
     expect(container.contains(menu)).toBe(false);
-    const surface = menu.closest('.ui-popover') as HTMLElement;
-    expect(surface.parentElement).toBe(document.body);
-    expect(surface.style.position).toBe('fixed');
+    expect(menu.closest('.ui-menu-popover')).toBeTruthy();
     const items = screen.getAllByRole('menuitem');
-    // txt for the transcript only; the timed formats and the translation groups are off.
-    expect(items.filter(item => !(item as HTMLButtonElement).disabled)).toHaveLength(1);
-    expect(menu.textContent).toContain('transcriptionExportNoTimings');
+    expect(items.map(item => item.textContent)).toEqual([
+      'transcriptionExportTxt',
+      expect.stringContaining('transcriptionExportSrt'),
+      expect.stringContaining('transcriptionExportVtt')
+    ]);
+    // txt only; the timed formats are off, and each says why on itself.
+    expect(items.filter(item => item.getAttribute('aria-disabled') !== 'true')).toHaveLength(1);
+    expect(items[1]!.textContent).toContain('transcriptionExportNoTimings');
     expect(menu.textContent).not.toContain('transcriptionExportNoTranslation');
 
-    // Focus lands on the first enabled item; arrows wrap around the enabled ones.
-    expect(document.activeElement).toBe(items[0]);
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(items[0]);
-    fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
-    fireEvent.click(items[0]);
+    // Focus lands on the first enabled item, and Enter chooses it.
+    await waitFor(() => expect(document.activeElement).toBe(items[0]));
+    await user.keyboard('{Enter}');
     expect(onExport).toHaveBeenCalledWith('txt', 'transcript');
-    expect(screen.queryByRole('menu')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
   });
 
-  it('closes on Escape without closing what is above it', () => {
+  it('closes on Escape without closing what is above it, and gives focus back', async () => {
+    const user = userEvent.setup();
     const outer = vi.fn();
     render(
-      <div onKeyDown={outer}>
+      <div onKeyDown={event => outer(event.key)}>
         <ExportMenu hasTimings onExport={() => {}} t={t} />
       </div>
     );
     const toggle = screen.getByRole('button', { name: 'transcriptionExportOptions' });
-    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-haspopup')).toBe('menu');
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(
-      screen.getAllByRole('menuitem').every(item => !(item as HTMLButtonElement).disabled)
+      screen.getAllByRole('menuitem').every(item => item.getAttribute('aria-disabled') !== 'true')
     ).toBe(true);
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(document.activeElement).toBe(toggle);
+    await waitFor(() =>
+      expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true)
+    );
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(outer).not.toHaveBeenCalledWith('Escape');
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
   });
 });
 
@@ -84,6 +89,8 @@ describe('language combobox', () => {
     );
     const input = screen.getByRole('combobox');
     expect(input).toHaveProperty('value', 'Українська');
+    // The inventory's field (070 T035), not a bare browser box.
+    expect(input.closest('.ui-input')).toBeTruthy();
     // The listbox exists only while open, and so does the reference to it.
     expect(input.getAttribute('aria-controls')).toBeNull();
     fireEvent.focus(input);
@@ -314,6 +321,23 @@ describe('anchored layer', () => {
     expect(
       Number.parseFloat(layer.style.top) + Number.parseFloat(layer.style.maxHeight)
     ).toBeLessThanOrEqual(344);
+  });
+
+  // 070 T069: a calendar under a phone's toolbar fitted the window but neither side of its
+  // trigger, and opened as a scrolled sliver with its month out of sight.
+  it('slides over its trigger to show whole when it fits the window but neither side', () => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    const view = render(<Host open={false} />);
+    const anchor = screen.getByTestId('anchor');
+    const layer = screen.getByTestId('layer');
+    rect(anchor, { top: 410, bottom: 442, left: 30, right: 62 });
+    Object.defineProperty(layer, 'offsetHeight', { configurable: true, value: 552 });
+    Object.defineProperty(layer, 'scrollHeight', { configurable: true, value: 552 });
+    Object.defineProperty(layer, 'offsetWidth', { configurable: true, value: 320 });
+    act(() => view.rerender(<Host open />));
+    expect(Number.parseFloat(layer.style.maxHeight)).toBe(552);
+    expect(Number.parseFloat(layer.style.top) + 552).toBeLessThanOrEqual(792);
   });
 
   it('honours a preferred top placement when both sides have room', () => {

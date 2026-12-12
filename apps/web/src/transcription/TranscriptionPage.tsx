@@ -40,7 +40,6 @@ import { useAgent } from '../AgentContext';
 import { useAgentEventStream } from '../api/useAgentEventStream';
 import { DropZone } from '../components/DropZone';
 
-import { useCompactToolbar } from '../components/useCompactToolbar';
 import { toggleSelection } from '../queue-ui';
 import { useI18n } from '../i18n';
 import { describeError } from './errors';
@@ -76,7 +75,16 @@ import {
   type TranscriptExportContent,
   type TranscriptExportFormat
 } from './export';
-import { Alert, Button, Checkbox, EmptyState, Progress, Spinner } from '../components/ui/index';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  EmptyState,
+  IconButton,
+  Progress,
+  Spinner,
+  useCompactToolbar
+} from '../components/ui/index';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { useToolStateRead } from '../lib/use-tool-state-read';
 
@@ -828,31 +836,26 @@ export default function TranscriptionPage() {
                   onCopy={() => void copyBatch()}
                   t={t}
                 />
+                {/* Housekeeping as icons beside the bar's verbs, as in the compressor (070, the
+                    tools pass). */}
                 {selected.size > 0 && (
-                  <Button
+                  <IconButton
                     color="error"
-                    variant="soft"
+                    label={t('removeSelected')}
                     disabled={!connected || removableSelected.length === 0}
-                    title={t('removeSelected')}
-                    aria-label={t('removeSelected')}
                     onClick={() => void removeSelected()}
                   >
                     <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
-                    <span className="action-label">{t('removeSelected')}</span>
-                  </Button>
+                  </IconButton>
                 )}
                 {finishedJobs.length > 0 && (
-                  <Button
-                    color="neutral"
-                    variant="ghost"
+                  <IconButton
+                    label={t('transcriptionClearFinished')}
                     disabled={!connected}
-                    title={t('transcriptionClearFinished')}
-                    aria-label={t('transcriptionClearFinished')}
                     onClick={() => void clearFinished()}
                   >
                     <Broom size={18} strokeWidth={1.75} aria-hidden="true" />
-                    <span className="action-label">{t('transcriptionClearFinished')}</span>
-                  </Button>
+                  </IconButton>
                 )}
               </div>
             </div>

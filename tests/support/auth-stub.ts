@@ -26,6 +26,7 @@ export function adminAuthStub(overrides: Partial<AuthContextValue> = {}): AuthCo
     signInWithBetaFixture: vi.fn(async () => {}),
     completeOAuthCallback: vi.fn(async () => {}),
     adoptHandedOverSession: vi.fn(async () => {}),
+    adoptHandoffTicket: vi.fn(async () => {}),
     signOut: vi.fn(async () => {}),
     updateProfile: vi.fn(),
     refreshProfile: vi.fn(async () => {}),

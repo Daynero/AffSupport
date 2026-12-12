@@ -540,3 +540,73 @@ it('does not keep the previous actor bulk-exit guard before its effect cleanup',
     expect(other.defaultPrevented).toBe(false);
   });
 });
+
+// Owner, 2026-12-04: a catalog may add its own number of products instead of the 1–5 draw.
+describe('how many products, for several catalogs at once', () => {
+  const counted = (id: string, growCount: number | null) => ({
+    catalogId: id,
+    name: `Catalog ${id}`,
+    profile: { ...profile(id), growProducts: true, growCount },
+    interval: null
+  });
+
+  it('is not offered by a server that does not say the number', () => {
+    render(<CatalogBulkEditor items={items} save={vi.fn()} onSaved={() => {}} />);
+    expect(screen.queryByText(/How many products to add/)).toBeNull();
+  });
+
+  it('saves the typed number to each catalog, clamped to what a catalog holds', async () => {
+    const save = vi.fn(async (id: string, _version: number, patch: CatalogUpdateProfilePatch) => {
+      written.set(id, patch);
+      return { ...profile(id), growProducts: true, ...patch, version: 2 };
+    });
+    render(
+      <CatalogBulkEditor
+        items={[counted('A', null), counted('B', 4)]}
+        save={save}
+        onSaved={() => {}}
+      />
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'How many products to add · Mixed values' })
+    );
+    await userEvent.click(await screen.findByRole('option', { name: 'My number' }));
+    const field = screen.getByRole('textbox', { name: 'Number of products' });
+    const apply = screen.getByRole('button', { name: 'Save settings' });
+    // Not typed yet: nothing to save.
+    expect(apply).toHaveProperty('disabled', true);
+    await userEvent.type(field, '77777');
+    // Outside an R2 space a catalog holds 400, so it never grows by more (owner, 2026-12-05).
+    expect((field as HTMLInputElement).value).toBe('400');
+    expect(screen.queryByText(/Enter a number/)).toBeNull();
+    await userEvent.clear(field);
+    await userEvent.type(field, '9');
+    await userEvent.click(apply);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls.map(([id, , patch]) => [id, patch.growCount])).toEqual([
+      ['A', 9],
+      ['B', 9]
+    ]);
+  });
+
+  it('puts the 1–5 draw back only where a number stood', async () => {
+    const save = vi.fn(async (id: string, _version: number, patch: CatalogUpdateProfilePatch) => {
+      written.set(id, patch);
+      return { ...profile(id), growProducts: true, ...patch, version: 2 };
+    });
+    render(
+      <CatalogBulkEditor
+        items={[counted('A', null), counted('B', 4)]}
+        save={save}
+        onSaved={() => {}}
+      />
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'How many products to add · Mixed values' })
+    );
+    await userEvent.click(await screen.findByRole('option', { name: 'Random 1–5' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]!.slice(0, 3)).toEqual(['B', 1, { growCount: null }]);
+  });
+});

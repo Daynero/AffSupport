@@ -225,6 +225,9 @@ export function SegmentedControl<T extends string>({
           key={option.value}
           id={option.value}
           title={option.title}
+          /* An option drawn as an icon is named by its title (070): a tooltip alone is the
+             accessible name of last resort, and some readers skip it. */
+          aria-label={typeof option.label === 'string' ? undefined : option.title}
           isDisabled={option.disabled}
           className={option.value === value ? 'is-selected' : undefined}
         >
@@ -364,7 +367,8 @@ export function RadioGroup<T extends string>({
 }
 
 export interface SliderProps {
-  size?: Extract<UiSize, 'sm' | 'md'>;
+  /** `lg`: a thick, short control for a value set by hand in a row (062 copy split). */
+  size?: Extract<UiSize, 'sm' | 'md' | 'lg'>;
   /** A gradient track, as the quality slider uses. */
   gradient?: boolean;
   value?: number;
@@ -390,6 +394,8 @@ export interface SliderProps {
    * fifteen.
    */
   onKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void;
+  /** How the value is spoken (`aria-valuetext`): `{ style: 'unit', unit: 'percent' }` reads 50 as "50%". */
+  formatOptions?: Intl.NumberFormatOptions;
   className?: string;
   'aria-label'?: string;
   'aria-labelledby'?: string;
@@ -410,12 +416,14 @@ export function Slider({
   onChangeEnd,
   onRangeChangeEnd,
   onKeyDown,
+  formatOptions,
   className,
   ...props
 }: SliderProps) {
   const slider = (
     <HeroSlider
       {...props}
+      formatOptions={formatOptions}
       value={rangeValue ? [...rangeValue] : value}
       defaultValue={defaultValue}
       minValue={min}

@@ -3,8 +3,8 @@
  *
  * This is a delegate in the same sense as `compressor` and `imageEmbedding`: the bridge has
  * already fetched the source, hands it over with a workspace, and takes back a finished file.
- * What it does with it is feature 014's pipeline, unchanged — the body is copied, never
- * re-encoded, and only the screens are made.
+ * HEVC first gets a verified H.264 compatibility copy. Feature014 then copies
+ * that body and makes the screens; an existing H.264 source keeps its fast path.
  *
  * It drives the pipeline directly rather than through `StitchQueue`, and that is deliberate: a
  * delivery is not a row in anybody's list. Putting it in the queue would leave a stranger's
@@ -19,6 +19,7 @@
  * again. That skip is the whole reason a prepared space can promise ten seconds.
  */
 
+import { waitForShared } from '../stitcher/shared-wait.js';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -34,8 +35,11 @@ import {
   type StitchUnsupportedReason,
   type TeamRestitchDefaults,
   RESTITCH_DETECTOR_VERSION,
+  SPACE_STORAGE_LIMITS,
   STITCH_ERROR_CODES
 } from '@video-compressor/shared';
+import { hevcRestitchSource } from '@video-compressor/shared';
+import { HevcCompatibility } from '../stitcher/hevc-normalize.js';
 import { ScreenCacheError, type ResolvedScreen, type TeamScreenCache } from './screen-cache.js';
 import { resolveScreensWithRecovery, type ScreenRecoveryProvider } from './screen-recovery.js';
 import { runStitchPipeline, type StitchPipeline } from '../stitcher/pipeline.js';
@@ -46,6 +50,12 @@ import type { TeamProcessDelegate, TeamProcessDelegateInput } from './process.js
 import { ffmpegPath } from '../ffmpeg/tools.js';
 import { runTool, toolSucceeded } from '../stitcher/run.js';
 import { diagnostics } from '../server/diagnostics-log.js';
+import {
+  builtinScreenId,
+  builtinSlotsFor,
+  withBuiltinSlots,
+  writeBuiltinScreen
+} from './builtin-screens.js';
 
 /** What the web sends with a re-stitched delivery. */
 export interface RestitchDelegateOptions {
@@ -76,7 +86,31 @@ export interface RestitchDelegateDeps {
   bodies?: PreparedBodyCache;
   pipeline?: StitchPipeline;
   threads?: () => number | null;
+  compatibility?: Pick<HevcCompatibility, 'prepare'>;
+  /**
+   * Whether a result that goes up to an R2 space is laid out with the body's bytes first, so
+   * the storage can copy them from another variation (stitcher/body-first.ts). Off unless a
+   * caller says otherwise, and never said for a result that goes to somebody's disk.
+   */
+  bodyFirst?: () => boolean;
+  /**
+   * Whether a result that goes up to an R2 space stores each repeated run of samples once
+   * (stitcher/body-first.ts): a held screen is one key frame and one cycle of the frames
+   * after it. Off unless a caller says otherwise; on its own or together with `bodyFirst`.
+   */
+  sharedRepeats?: () => boolean;
+  /**
+   * Whether a result is written with a second of each track to a chunk (stitch-presets.ts,
+   * GROUPED_SAMPLES): a smaller index, the same packets. Off unless a caller says otherwise,
+   * so the file is laid out the way release 1.8.1 laid it out.
+   */
+  groupSamples?: () => boolean;
 }
+
+/** An R2 space names a file by its content id; Drive names a version some other way. */
+const SPACE_CONTENT_ID = /^[a-f0-9]{64}$/u;
+/** Repeats that save less than this leave the result as the join wrote it. */
+const SHARED_REPEATS_MIN_BYTES = 1024 * 1024;
 
 /**
  * What the run found, when it had to look.
@@ -110,10 +144,33 @@ export function parseRestitchOptions(value: unknown): RestitchDelegateOptions | 
     defaults: defaults.value,
     // An unreadable record is treated as absent: the run then looks for itself, which is
     // slower and always correct.
-    prepared: prepared && prepared.ok ? prepared.value : null,
+    prepared:
+      prepared && prepared.ok && prepared.value.detectorVersion === RESTITCH_DETECTOR_VERSION
+        ? prepared.value
+        : null,
     screens: defaults.value.operation === 'unstitch' ? null : screens.value,
     teamId: typeof record.teamId === 'string' && record.teamId ? record.teamId : null
   };
+}
+
+/**
+ * The final screen's length when the space keeps a range of its own (071).
+ *
+ * `random-centered` with `finalDurationRangeSeconds` is any whole second between the two minutes
+ * the person chose, drawn the way the server draws it for a catalog or a launch. Without the
+ * range — every row saved before 071, and a launch — the mode keeps its old meaning (five
+ * minutes either side of the centre) and this answers null so the stitcher's own draw applies.
+ */
+export function drawnFinalDurationSeconds(
+  defaults: Pick<TeamRestitchDefaults, 'finalDurationMode' | 'finalDurationRangeSeconds'>,
+  random: () => number = Math.random
+): number | null {
+  const range = defaults.finalDurationRangeSeconds;
+  if (defaults.finalDurationMode !== 'random-centered' || !range) return null;
+  const [minimum, maximum] = range[0] <= range[1] ? range : [range[1], range[0]];
+  return (
+    minimum + Math.floor(Math.min(0.999999999, Math.max(0, random())) * (maximum - minimum + 1))
+  );
 }
 
 /**
@@ -148,7 +205,7 @@ export function spaceScreens(
       finalDurationMode: defaults.finalDurationMode,
       customFinalDurationSeconds: defaults.customFinalDurationSeconds
     },
-    {},
+    { endDurationSeconds: drawnFinalDurationSeconds(defaults, random) },
     random
   );
 }
@@ -192,7 +249,7 @@ export function screensFromResolved(
       finalDurationMode: defaults.finalDurationMode,
       customFinalDurationSeconds: defaults.customFinalDurationSeconds
     },
-    {},
+    { endDurationSeconds: drawnFinalDurationSeconds(defaults, random) },
     random
   );
 }
@@ -226,12 +283,24 @@ export function createRestitchDelegate(
 ): TeamProcessDelegate & { lastDiscovery: () => RestitchDelegateDiscovery | null } {
   const bodies = deps.bodies ?? new PreparedBodyCache();
   const pipeline = deps.pipeline ?? runStitchPipeline;
-  let discovery: RestitchDelegateDiscovery | null = null;
+  const compatibility = deps.compatibility ?? new HevcCompatibility();
+  let lastDiscovery: RestitchDelegateDiscovery | null = null;
 
   const delegate = async (input: TeamProcessDelegateInput) => {
-    discovery = null;
+    /*
+     * Each run's own, never the delegate's. Two runs do overlap — a page and the background
+     * worker, or several variations at once — and with one shared slot a run could hand back
+     * what another run found about a different video: the server would then store those edges
+     * as this video's preparation record, and every later re-stitch would cut it there.
+     */
+    let discovery: RestitchDelegateDiscovery | null = null;
+    lastDiscovery = null;
     const options = parseRestitchOptions(input.options);
     if (!options) throw new Error('INVALID_INPUT');
+    // 071: Soty's standard pictures stand in for the slots `builtin` names. The server's
+    // compatibility fields for older agents are undone here, exactly (see builtin-screens.ts).
+    const builtin = builtinSlotsFor(options.defaults);
+    const defaults = withBuiltinSlots(options.defaults);
 
     // A delivery has no child to hold between its steps, so it says so rather than reporting
     // a pause it did not perform.
@@ -248,18 +317,47 @@ export function createRestitchDelegate(
         { cause: error }
       );
     }
-    const sourceIdentity = contentIdentity(input.sourceChecksum, input.sourceSizeBytes);
-    const looked = await inspect(input.sourceFile, options.prepared, input.signal, sourceIdentity);
-    if (!looked) throw unsupported(refusalReason(options.prepared?.unsupportedReason ?? null));
-    if (!options.prepared) {
+    /*
+     * A stored record is used only when it describes the bytes this run was handed. It did not
+     * always: an agent before 1.8.2 kept one slot of findings for all its runs, so a run that
+     * overlapped another reported the other video's profile, and the server kept it under this
+     * video's own content id (production, 2026-12-06..09: eight records, each a neighbour's).
+     * Cutting by such a record takes the body where another file's screens end. A record about
+     * other bytes is dropped and the run looks for itself, which is slower and always correct.
+     */
+    const prepared = preparedForSource(options.prepared, input);
+    let sourceIdentity = contentIdentity(input.sourceChecksum, input.sourceSizeBytes);
+    let looked = await inspect(input.sourceFile, prepared, input.signal, sourceIdentity);
+    if (!looked) throw unsupported(refusalReason(prepared?.unsupportedReason ?? null));
+    const originalProfile = looked.profile;
+    let compatible = false;
+    if (hevcRestitchSource(originalProfile)) {
+      const normalized = await compatibility.prepare({
+        sourceFile: input.sourceFile,
+        workspace: input.workspace,
+        sourceIdentity,
+        signal: input.signal,
+        runId: input.operationId,
+        threads: deps.threads?.() ?? null,
+        onProgress: fraction => input.onProgress(35 + Math.round(fraction * 35))
+      });
+      sourceIdentity = normalized.sourceIdentity;
+      // Version4 preparation edges were measured on this same compatibility recipe.
+      const compatiblePrepared = prepared ? { ...prepared, profile: normalized.profile } : null;
+      looked = await inspect(normalized.file, compatiblePrepared, input.signal, sourceIdentity);
+      if (!looked) throw new Error('STITCH_VERIFICATION_FAILED');
+      compatible = true;
+    }
+    if (!prepared) {
       discovery = {
         detectorVersion: RESTITCH_DETECTOR_VERSION,
         detectedStartSeconds: looked.detected.startSeconds,
         detectedEndSeconds: looked.detected.endSeconds,
-        profile: looked.profile
+        profile: originalProfile
       };
+      lastDiscovery = discovery;
     }
-    input.onProgress(40);
+    input.onProgress(compatible ? 72 : 40);
 
     // Drive pools (030) or the compressor's library (legacy): one of the two, never both.
     let resolved: ResolvedScreen[] | null = null;
@@ -268,8 +366,11 @@ export function createRestitchDelegate(
         input.signal.throwIfAborted();
         if (recovery) {
           resolved = await resolveScreensWithRecovery(
+            // A standard picture is never drawn from the space's pools: there is nothing there.
             (['start', 'end'] as const).filter(
-              slot => options.defaults[slot === 'start' ? 'startEnabled' : 'endEnabled'] !== false
+              slot =>
+                !builtin[slot] &&
+                defaults[slot === 'start' ? 'startEnabled' : 'endEnabled'] !== false
             ),
             recovery,
             input.signal
@@ -294,7 +395,7 @@ export function createRestitchDelegate(
     }
     const automaticFrameId = 'launch-source-end-frame';
     let automaticFramePath: string | null = null;
-    if (options.defaults.automaticEndFrame === true) {
+    if (defaults.automaticEndFrame === true) {
       diagnostics.record('stitcher', 'automatic_frame_started', { runId: input.operationId });
       automaticFramePath = path.join(input.workspace, 'launch-end-frame.png');
       // A sparse end screen may have no packet near EOF. Its known boundary
@@ -314,7 +415,7 @@ export function createRestitchDelegate(
           '-ss',
           String(seek),
           '-i',
-          input.sourceFile,
+          looked.profile.path,
           '-an',
           '-sn',
           '-fps_mode',
@@ -344,20 +445,31 @@ export function createRestitchDelegate(
       }
       diagnostics.record('stitcher', 'automatic_frame_completed', { runId: input.operationId });
     }
-    const screens = automaticFramePath
+    const drawn = automaticFramePath
       ? screensFromResolved(
           [{ slot: 'end', id: automaticFrameId, path: automaticFramePath }],
-          options.defaults
+          defaults
         )
       : resolved
-        ? screensFromResolved(resolved, options.defaults)
-        : spaceScreens(deps.embedding(), options.defaults);
-    const planned = planStitch(
-      looked.profile,
-      looked.detected,
-      screens,
-      options.defaults.operation
-    );
+        ? screensFromResolved(resolved, defaults)
+        : spaceScreens(deps.embedding(), defaults);
+    // The standard pictures take their slots last, whichever path drew the other one.
+    const builtinPaths = new Map<string, string>();
+    for (const slot of ['start', 'end'] as const) {
+      if (!builtin[slot]) continue;
+      input.signal.throwIfAborted();
+      try {
+        builtinPaths.set(builtinScreenId(slot), await writeBuiltinScreen(input.workspace, slot));
+      } catch (error) {
+        throw new Error('RESTITCH_SCREEN_UNAVAILABLE', { cause: error });
+      }
+    }
+    const screens = {
+      ...drawn,
+      ...(builtin.start ? { startImageId: builtinScreenId('start') } : {}),
+      ...(builtin.end ? { endImageId: builtinScreenId('end') } : {})
+    };
+    const planned = planStitch(looked.profile, looked.detected, screens, defaults.operation);
     if (!planned.ok) {
       // Each refusal keeps its own name, so the row can say the true sentence rather than a
       // generic one: "no photo chosen" and "nothing to remove" are different problems with
@@ -397,13 +509,38 @@ export function createRestitchDelegate(
        * one number for minutes, which reads as a hang rather than as work.
        */
       onStage: stage =>
-        input.onProgress(stage === 'verifying' ? 92 : stage === 'joining' ? 45 : 42),
-      onJoinProgress: fraction => input.onProgress(45 + Math.round(fraction * 45)),
+        input.onProgress(
+          stage === 'verifying'
+            ? 92
+            : stage === 'joining'
+              ? compatible
+                ? 75
+                : 45
+              : compatible
+                ? 74
+                : 42
+        ),
+      onJoinProgress: fraction =>
+        input.onProgress(
+          compatible ? 75 + Math.round(fraction * 15) : 45 + Math.round(fraction * 45)
+        ),
       sourceIdentity,
+      // Only where it can pay: a source of an R2 space means the result goes up to one, in
+      // parts of this size, and a part is copied whole or not at all.
+      bodyFirst:
+        deps.bodyFirst?.() && SPACE_CONTENT_ID.test(input.sourceVersion ?? '')
+          ? { minLeadingBytes: SPACE_STORAGE_LIMITS.defaultPartBytes }
+          : null,
+      sharedRepeats:
+        deps.sharedRepeats?.() && SPACE_CONTENT_ID.test(input.sourceVersion ?? '')
+          ? { minSharedBytes: SHARED_REPEATS_MIN_BYTES }
+          : null,
+      groupSamples: deps.groupSamples?.() ?? false,
       imagePathFor: async id =>
         id === automaticFrameId && automaticFramePath
           ? automaticFramePath
-          : (resolved?.find(screen => screen.id === id)?.path ??
+          : (builtinPaths.get(id) ??
+            resolved?.find(screen => screen.id === id)?.path ??
             deps.screenCache?.pathFor(id) ??
             (await deps.imagePathFor(id))),
       bodies
@@ -440,7 +577,66 @@ export function createRestitchDelegate(
     };
   };
 
-  return Object.assign(delegate, { lastDiscovery: () => discovery });
+  return Object.assign(delegate, { lastDiscovery: () => lastDiscovery });
+}
+
+/** Why a stored record is not about the file in hand; null when nothing says so. */
+export type RestitchPrepMismatch = 'size' | 'content';
+
+/**
+ * Whether a stored preparation record describes the downloaded source.
+ *
+ * Two facts the download verified are compared with what the record claims:
+ *
+ * - the byte count. A profile carries the size of the file it was read from, and a download
+ *   hands over exactly the bytes the storage named;
+ * - the content id, in an R2 space, where a record is keyed by it and the download recomputed
+ *   it over every byte. A Drive version is not compared: it also moves when only the file's
+ *   name or sharing did, and the server has already matched it to its own index.
+ *
+ * A refusal record has no profile, so only the content id can speak for it.
+ */
+export function restitchPrepMismatch(
+  prepared: Pick<MaterialRestitchPrep, 'driveVersion' | 'profile'>,
+  source: { sizeBytes: number; version: string | null }
+): RestitchPrepMismatch | null {
+  if (prepared.profile && prepared.profile.sizeBytes !== source.sizeBytes) return 'size';
+  if (
+    source.version !== null &&
+    (SPACE_CONTENT_ID.test(source.version) || SPACE_CONTENT_ID.test(prepared.driveVersion)) &&
+    prepared.driveVersion !== source.version
+  )
+    return 'content';
+  return null;
+}
+
+/** A version as the journal may carry it: a content id or a Drive version, never a name. */
+function journalVersion(value: string | null): string {
+  return value !== null && /^[A-Za-z0-9_-]{1,64}$/u.test(value) ? value : 'unknown';
+}
+
+/** The record when it is about this run's source; otherwise null, and the journal says why. */
+function preparedForSource(
+  prepared: MaterialRestitchPrep | null,
+  input: Pick<TeamProcessDelegateInput, 'operationId' | 'sourceSizeBytes' | 'sourceVersion'>
+): MaterialRestitchPrep | null {
+  if (!prepared) return null;
+  const mismatch = restitchPrepMismatch(prepared, {
+    sizeBytes: input.sourceSizeBytes,
+    version: input.sourceVersion
+  });
+  if (!mismatch) return prepared;
+  // Both sides of the disagreement, as numbers and ids: enough to find the record and the
+  // file it was really read from, and nothing that names either.
+  diagnostics.record('stitcher', 'restitch_prep_rejected', {
+    runId: input.operationId,
+    reason: mismatch,
+    preparedBytes: prepared.profile?.sizeBytes ?? -1,
+    sourceBytes: input.sourceSizeBytes,
+    preparedVersion: journalVersion(prepared.driveVersion),
+    sourceVersion: journalVersion(input.sourceVersion)
+  });
+  return null;
 }
 
 /**
@@ -464,6 +660,7 @@ type Inspection = {
  * download verified, so a different file can never borrow another's edges.
  */
 const inspections = new Map<string, Inspection>();
+const inspecting = new Map<string, Promise<Inspection | null>>();
 const INSPECTIONS_KEPT = 16;
 
 /** Drive's MD5 plus the byte count; null when the download could not verify one. */
@@ -494,7 +691,28 @@ async function inspect(
       return { profile: { ...known.profile, path: file }, detected: { ...known.detected } };
     }
   }
-  const found = await inspectUncached(file, prepared, signal);
+  if (!prepared && key) {
+    const running = inspecting.get(key);
+    if (running) {
+      const shared = await waitForShared(running, signal).catch(error => {
+        if (signal.aborted) throw error;
+        return null;
+      });
+      signal.throwIfAborted();
+      if (shared)
+        return { profile: { ...shared.profile, path: file }, detected: { ...shared.detected } };
+      // A failed or canceled leader is not evidence about this consumer.
+      return inspect(file, prepared, signal, sourceIdentity);
+    }
+  }
+  const work = inspectUncached(file, prepared, signal);
+  if (!prepared && key) inspecting.set(key, work);
+  let found: Inspection | null;
+  try {
+    found = await work;
+  } finally {
+    if (key && inspecting.get(key) === work) inspecting.delete(key);
+  }
   if (found && !prepared && key) {
     inspections.set(key, { profile: { ...found.profile }, detected: { ...found.detected } });
     while (inspections.size > INSPECTIONS_KEPT) {
@@ -528,6 +746,11 @@ async function inspectUncached(
   }
   const probed = await probeSource(file, { signal });
   if (!probed.ok) return null;
+  if (hevcRestitchSource(probed.value))
+    return {
+      profile: probed.value,
+      detected: { startSeconds: 0, endSeconds: 0, adjustedByUser: false }
+    };
   const detected = await detectStitching(probed.value, signal);
   return { profile: probed.value, detected };
 }

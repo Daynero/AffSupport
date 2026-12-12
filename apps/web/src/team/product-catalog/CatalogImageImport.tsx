@@ -23,6 +23,7 @@ import {
   Button,
   Checkbox,
   DropdownMenu,
+  FileTrigger,
   IconButton,
   Input,
   Modal,
@@ -34,6 +35,7 @@ import { useI18n, type TranslationKey } from '../../i18n';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import { teamErrorMessageFor } from '../errors';
 import { SettingsSection } from '../workspace/SettingsSection';
+import { useCatalogFeedSpace } from './CatalogFeedAddress';
 import { CATALOG_IMAGE_PROMPT, recordCatalogImagePrompt } from './catalogImagePrompt';
 import { useCatalogImageImport } from './useCatalogImageImport';
 import './catalog-image-import.css';
@@ -88,6 +90,9 @@ export function CatalogImageImport({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const { t, language } = useI18n();
+  // 057: a folder of an R2 space is one of the space's own; nothing here names Google there.
+  const r2Space = useCatalogFeedSpace(teamId);
+  const chooseFolder = r2Space ? 'catalogImagesChooseSpaceFolder' : 'catalogImagesChooseDrive';
   const state = useCatalogImageImport(teamId, client);
   useEffect(() => {
     onBusyChange?.(state.busy);
@@ -97,8 +102,6 @@ export function CatalogImageImport({
     setStatusChecked(false);
     if (await state.refresh()) setStatusChecked(true);
   };
-  const inputId = useId();
-  const input = useRef<HTMLInputElement>(null);
   const promptTitleId = useId();
   const [pickingFolder, setPickingFolder] = useState(false);
   const [over, setOver] = useState(false);
@@ -266,8 +269,12 @@ export function CatalogImageImport({
               {t('productCatalogImagesPool', { count: state.inventory.total })}
               {state.storage && state.storageError === null && (
                 <span>
-                  {t('catalogImagesUsed', { size: sizeLabel(state.storage.usedBytes) })} ·{' '}
-                  {t('catalogImagesFree', { size: sizeLabel(state.storage.availableBytes) })}
+                  {/* The count is this space's; the bytes are the owner's storage across all
+                      their spaces. Said so, or «0 images · 29 MB used» reads as a contradiction. */}
+                  {t('catalogImagesOwnerAside', {
+                    used: sizeLabel(state.storage.usedBytes),
+                    free: sizeLabel(state.storage.availableBytes)
+                  })}
                 </span>
               )}
               {state.storageError !== null && <span>{t('catalogImagesCapacityUnconfirmed')}</span>}
@@ -640,6 +647,7 @@ export function CatalogImageImport({
                   )}
                 </span>
                 <Button
+                  color="neutral"
                   disabled={state.loading || state.refreshing}
                   loading={state.refreshing}
                   onClick={() => void checkStatus()}
@@ -674,28 +682,14 @@ export function CatalogImageImport({
                 >
                   <Upload size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                   <p>{t('catalogImagesDrop')}</p>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={state.busy}
-                    onClick={() => input.current?.click()}
+                  <FileTrigger
+                    acceptedFileTypes={['.png', '.jpg', '.jpeg', '.webp']}
+                    onSelect={files => state.queueFiles(files)}
                   >
-                    {t('catalogImagesChooseFiles')}
-                  </Button>
-                  <input
-                    ref={input}
-                    id={inputId}
-                    hidden
-                    type="file"
-                    multiple
-                    accept=".png,.jpg,.jpeg,.webp"
-                    aria-label={t('catalogImagesChooseFiles')}
-                    disabled={state.busy}
-                    onChange={event => {
-                      state.queueFiles(Array.from(event.target.files ?? []));
-                      event.target.value = '';
-                    }}
-                  />
+                    <Button variant="secondary" disabled={state.busy}>
+                      {t('catalogImagesChooseFiles')}
+                    </Button>
+                  </FileTrigger>
                 </div>
                 <div className="settings-section-actions">
                   {folderClient && (
@@ -706,7 +700,7 @@ export function CatalogImageImport({
                       onClick={() => setPickingFolder(true)}
                     >
                       <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                      {t('catalogImagesChooseDrive')}
+                      {t(chooseFolder)}
                     </Button>
                   )}
                   <Button
@@ -771,7 +765,9 @@ export function CatalogImageImport({
             )}
             {enabled && state.capabilities?.mode === 'legacy' && legacySources && (
               <div>
-                <p className="field-hint">{t('catalogImagesMigrateHint')}</p>
+                <p className="field-hint">
+                  {t(r2Space ? 'catalogImagesMigrateSpaceHint' : 'catalogImagesMigrateHint')}
+                </p>
                 <Button
                   type="button"
                   variant="secondary"
@@ -1385,7 +1381,7 @@ export function CatalogImageImport({
                   statusJob.entries.some(entry => entry.state === 'waiting_source') && (
                     <>
                       <p className="team-inline-note">{t('catalogImagesReselect')}</p>
-                      <Button onClick={() => setSurface('upload')}>
+                      <Button color="neutral" onClick={() => setSurface('upload')}>
                         {t('catalogImagesContinueUpload')}
                       </Button>
                     </>
@@ -1488,7 +1484,7 @@ export function CatalogImageImport({
         <FolderPicker
           teamId={teamId}
           client={folderClient}
-          title={t('catalogImagesChooseDrive')}
+          title={t(chooseFolder)}
           nested
           selectionId="material"
           allowRoot={false}

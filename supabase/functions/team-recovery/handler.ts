@@ -6,10 +6,12 @@ import {
 } from './catalog-video-handler.ts';
 import {
   TEAM_RECOVERY_PROTOCOL_VERSION,
-  RECOVERY_PREUPLOAD_FAILURE_CODES
+  RECOVERY_PREUPLOAD_FAILURE_CODES,
+  RECOVERY_RUN_FAILURE_CODES
 } from '../../../packages/shared/dist/team/recovery.js';
 import { recoveryDigest } from './digest.ts';
 import { isRecord } from '../_shared/validation.ts';
+import { BodyLimitError, readBoundedBody } from '../_shared/http-body.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { RESTITCH_CONTRACT_VERSION } from '../../../packages/shared/dist/team/restitch.js';
 
@@ -24,6 +26,8 @@ const ACTIONS = [
   'heartbeat',
   'checkpoint',
   'settle',
+  // 057 T121: an R2 space's picture jobs, taken by the member's Soty between its claims.
+  'derivative_claim',
   ...CATALOG_VARIANT_ACTIONS
 ] as const;
 export interface RecoveryHandlerDeps {
@@ -35,6 +39,22 @@ export interface RecoveryHandlerDeps {
     credential: string,
     body: Record<string, unknown>
   ): Promise<unknown>;
+  /**
+   * 057 T107: the same three steps for a credential of an R2 space (its receipt says
+   * `storageBackend: 'r2'`): space-storage leases a catalog variation instead of the Drive
+   * updater's job. Absent, an R2 claim is refused rather than sent to Drive.
+   */
+  space?: {
+    claim(actorId: string, body: Record<string, unknown>): Promise<unknown>;
+    heartbeat(actorId: string, body: Record<string, unknown>): Promise<unknown>;
+    complete(actorId: string, body: Record<string, unknown>): Promise<unknown>;
+    /**
+     * 057 T121: one picture job of the credential's R2 space, as its member — the database
+     * decides from the claim credential who that is (never the body). `{ job: null }` when
+     * nothing waits.
+     */
+    derivativeClaim?(hash: string, body: { teamWorkspaceContract?: number }): Promise<unknown>;
+  };
   variants?: (
     action: CatalogVariantRecoveryAction,
     hash: string,
@@ -61,18 +81,52 @@ function object(value: unknown): Record<string, unknown> {
   if (!isRecord(value)) throw new TeamFunctionError('INVALID_RESPONSE');
   return value;
 }
+/**
+ * 072: why this computer's background work stopped, as the desktop reports it with its probe.
+ * Passed on only in its closed shape; anything else is dropped, never refused, so a probe keeps
+ * answering whatever a desktop sends. An older desktop sends nothing.
+ */
+function localState(value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) return {};
+  if (value.stage === 'clear') return { localState: { stage: 'clear' } };
+  if (
+    value.stage === 'blocked' &&
+    typeof value.reason === 'string' &&
+    /^[a-z_]{1,48}$/u.test(value.reason) &&
+    typeof value.code === 'string' &&
+    /^[A-Z][A-Z0-9_]{1,63}$/u.test(value.code)
+  )
+    return { localState: { stage: 'blocked', reason: value.reason, code: value.code } };
+  return {};
+}
+/** An R2 space's step, as the receipt's member: never Drive, never a body-named actor. */
+function spaceStep(
+  deps: RecoveryHandlerDeps,
+  step: 'claim' | 'heartbeat' | 'complete',
+  authorized: Record<string, unknown>,
+  body: Record<string, unknown>
+): Promise<unknown> {
+  if (!deps.space) throw new TeamFunctionError('STORAGE_UNAVAILABLE');
+  return deps.space[step](uuid(authorized.actorId), body);
+}
 export async function handleRecovery(
   request: Request,
   deps: RecoveryHandlerDeps
 ): Promise<unknown> {
-  if (request.method !== 'POST' || Number(request.headers.get('content-length') ?? 0) > 262144)
+  // When this server received the request, on its own clock and before anything can wait.
+  // A rotation the database carries out long after this moment has nobody waiting for it
+  // (migration 20261226820000); the body can never set it.
+  const receivedAt = new Date().toISOString();
+  if (request.method !== 'POST' || Number(request.headers.get('content-length') ?? 0) > 262144) {
+    void request.body?.cancel().catch(() => undefined);
     throw new TeamFunctionError('INVALID_INPUT');
-  const text = await request.text();
-  if (text.length > 262144) throw new TeamFunctionError('TOO_LARGE');
+  }
   let raw: unknown;
   try {
-    raw = JSON.parse(text);
-  } catch {
+    const bytes = await readBoundedBody(request.body, 262144);
+    raw = JSON.parse(new TextDecoder().decode(bytes));
+  } catch (error) {
+    if (error instanceof BodyLimitError) throw new TeamFunctionError('TOO_LARGE');
     throw new TeamFunctionError('INVALID_INPUT');
   }
   const body = object(raw);
@@ -89,10 +143,18 @@ export async function handleRecovery(
     }
     if (typeof body.ticketDigest !== 'string' || !/^[0-9a-f]{64}$/u.test(body.ticketDigest))
       throw new TeamFunctionError('INVALID_INPUT');
+    if (body.automatic !== undefined && body.automatic !== true)
+      throw new TeamFunctionError('INVALID_INPUT');
+    if (body.automatic === true && uuid(body.expectedActorId) !== actorId)
+      throw new TeamFunctionError('PERMISSION_DENIED');
     return deps.rpc('delegate', recoveryDigest(body.ticketDigest), {
       actorId,
       teamId,
-      installationId
+      installationId,
+      ...(body.automatic === true ? { automatic: true } : {}),
+      ...(body.renewalDelegationId !== undefined
+        ? { renewalDelegationId: uuid(body.renewalDelegationId) }
+        : {})
     });
   }
   // Desktop-only responses contain credentials. Never return them to a browser origin.
@@ -101,6 +163,19 @@ export async function handleRecovery(
     throw new TeamFunctionError('AGENT_UPDATE_REQUIRED');
   const credential = token(request.headers.get('x-team-recovery-credential'));
   const hash = await deps.hash(credential);
+  if (action === 'derivative_claim') {
+    if (!deps.space?.derivativeClaim) throw new TeamFunctionError('STORAGE_UNAVAILABLE');
+    const workspace = body.teamWorkspaceContractVersion;
+    return deps.space.derivativeClaim(
+      hash,
+      typeof workspace === 'number' &&
+        Number.isSafeInteger(workspace) &&
+        workspace >= 1 &&
+        workspace <= 1000
+        ? { teamWorkspaceContract: workspace }
+        : {}
+    );
+  }
   if (isCatalogVariantRecoveryAction(action)) {
     if (!deps.variants) throw new TeamFunctionError('AGENT_UPDATE_REQUIRED');
     return deps.variants(action, hash, parseCatalogVariantRecoveryInput(action, body), credential);
@@ -115,11 +190,15 @@ export async function handleRecovery(
     });
   }
   if (action === 'rotate') {
+    // The computer has already gone (it waits ten seconds, then asks again): rotating for
+    // nobody would leave a handle no computer holds. Its next request is the one to answer.
+    if (request.signal.aborted) throw new TeamFunctionError('RATE_LIMITED');
     const refresh = deps.token();
     const claim = deps.token();
     const value = object(
       await deps.rpc('rotate', hash, {
         rotationId: uuid(body.rotationId),
+        receivedAt,
         refresh,
         refreshHash: await deps.hash(refresh),
         claim,
@@ -129,7 +208,7 @@ export async function handleRecovery(
     if (value.error === 'AUTH_REQUIRED') throw new TeamFunctionError('AUTH_REQUIRED');
     return value;
   }
-  if (action === 'probe') return deps.rpc('probe', hash, {});
+  if (action === 'probe') return deps.rpc('probe', hash, localState(body.localState));
   if (action === 'claim') {
     const installedVersion =
       body.restitchContractVersion === undefined ? 1 : body.restitchContractVersion;
@@ -152,22 +231,51 @@ export async function handleRecovery(
         throw new TeamFunctionError('AGENT_UPDATE_REQUIRED');
     };
     const requestId = uuid(body.requestId);
-    const authorized = object(await deps.rpc('claim', hash, { requestId }));
+    // 057: the team workspace contract the agent speaks. An R2 space is claimed only by
+    // contract 3; an agent that says nothing is today's contract 2, and the database refuses it
+    // with AGENT_UPDATE_REQUIRED there.
+    const workspace = body.teamWorkspaceContractVersion;
+    const authorized = object(
+      await deps.rpc('claim', hash, {
+        requestId,
+        ...(typeof workspace === 'number' &&
+        Number.isSafeInteger(workspace) &&
+        workspace >= 1 &&
+        workspace <= 1000
+          ? { teamWorkspaceContract: workspace }
+          : {})
+      })
+    );
     if (authorized.replay !== undefined) {
       assertCompatible(authorized.replay);
       return authorized.replay;
     }
     if (authorized.pending === true) return { pending: true };
     const teamId = uuid(authorized.teamId);
+    const claimStore = body.claimStoreVersion;
+    const claimBody = {
+      teamId,
+      restitchContractVersion: executorVersion,
+      ...(Array.isArray(body.screenRefusals)
+        ? { screenRefusals: body.screenRefusals.slice(0, 512) }
+        : {})
+    };
     let claimed: unknown;
     try {
-      claimed = await deps.drive('claim', credential, {
-        teamId,
-        restitchContractVersion: executorVersion,
-        ...(Array.isArray(body.screenRefusals)
-          ? { screenRefusals: body.screenRefusals.slice(0, 512) }
-          : {})
-      });
+      claimed =
+        authorized.storageBackend === 'r2'
+          ? await spaceStep(deps, 'claim', authorized, {
+              ...claimBody,
+              // How the agent keeps a held job; one that says nothing keeps it in its
+              // credential, and is never handed a spare (updater-spare-recovery.ts).
+              claimStoreVersion:
+                typeof claimStore === 'number' &&
+                Number.isSafeInteger(claimStore) &&
+                claimStore >= 1
+                  ? Math.min(claimStore, 1000)
+                  : 1
+            })
+          : await deps.drive('claim', credential, claimBody);
     } catch (error) {
       if (error instanceof TeamFunctionError && error.code === 'RESTITCH_CLIENT_OUTDATED') {
         // This closed updater refusal occurs before lease/token/process creation.
@@ -193,7 +301,13 @@ export async function handleRecovery(
     const value = object(claimed);
     assertCompatible(value);
     const operation = deps.token();
-    const response = { ...value, operationCredential: value.job === null ? null : operation };
+    const response = {
+      ...value,
+      operationCredential: value.job === null ? null : operation,
+      // 057 T121: an R2 space's agent learns it may ask for picture jobs between its claims.
+      // A Drive space's response is exactly what it was.
+      ...(authorized.storageBackend === 'r2' ? { workspaceStorage: 'r2' } : {})
+    };
     return deps.rpc('register_claim', hash, {
       requestId,
       response,
@@ -209,16 +323,28 @@ export async function handleRecovery(
     return receipt;
   }
   if (action === 'heartbeat') {
-    const value = await deps.drive('heartbeat', credential, {
-      jobId,
-      leaseToken: token(body.leaseToken)
-    });
+    const lease = { jobId, leaseToken: token(body.leaseToken) };
+    const value =
+      authorized.storageBackend === 'r2'
+        ? await spaceStep(deps, 'heartbeat', authorized, lease)
+        : await deps.drive('heartbeat', credential, lease);
     await deps.rpc('heartbeat', hash, { operationId, jobId });
     return value;
   }
   let state = authorized.operationState;
   if (body.failureCode !== undefined) {
-    if (!RECOVERY_PREUPLOAD_FAILURE_CODES.some(code => code === body.failureCode))
+    // What a computer may say of a run that failed before any upload: a picture that would not
+    // load, and (2026-12-10) the failures of the run itself. Anything else — a storage that did
+    // not answer, a stopped run — is not a verdict on the job and is refused here; the computer
+    // gives such a run up and its lapsed lease closes it (migration 20261231948000).
+    const failureCode = body.failureCode;
+    if (
+      typeof failureCode !== 'string' ||
+      !(
+        RECOVERY_PREUPLOAD_FAILURE_CODES.some(code => code === failureCode) ||
+        RECOVERY_RUN_FAILURE_CODES.includes(failureCode)
+      )
+    )
       throw new TeamFunctionError('INVALID_INPUT');
     const reported = object(
       await deps.rpc('report_failure', hash, {
@@ -232,7 +358,7 @@ export async function handleRecovery(
   if (state !== 'succeeded' && state !== 'failed' && state !== 'canceled') return { pending: true };
   // A committed upload is not yet proof that the updater owns its output.
   if (state === 'succeeded' && authorized.outputRecorded !== true) return { pending: true };
-  await deps.drive('complete', credential, {
+  const completion = {
     jobId,
     leaseToken: token(body.leaseToken),
     outcome: state === 'succeeded' ? 'finalized' : 'failed',
@@ -242,7 +368,9 @@ export async function handleRecovery(
         : typeof body.failureCode === 'string'
           ? body.failureCode
           : 'PROCESS_FAILED'
-  });
+  };
+  if (authorized.storageBackend === 'r2') await spaceStep(deps, 'complete', authorized, completion);
+  else await deps.drive('complete', credential, completion);
   await deps.rpc('settle', hash, { operationId, jobId });
   return { settled: true, state };
 }

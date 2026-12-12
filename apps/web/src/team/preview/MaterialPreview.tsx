@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useAgentLock } from '../../agent-lock/AgentLockProvider';
+import { AgentLockedState } from '../../agent-lock/AgentLockedState';
+import { spaceOnR2 } from '../storage/spaceSignals';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   CatalogMaterialItem,
   LandingViewerPreset,
@@ -13,7 +16,7 @@ import {
 } from '../../api/client';
 import { teamApi } from '../../api/team';
 import { X } from 'lucide-react';
-import { Button } from '../../components/ui';
+import { Button } from '../../components/ui/index';
 import { IconButton } from '../../components/ui/index';
 import { ReconnectAction } from '../../components/ReconnectAction';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -23,6 +26,8 @@ import { teamErrorMessage } from '../errors';
 import { LandingPreviewFrame, type LandingPreviewView } from './LandingPreviewFrame';
 import { PreviewUnavailable } from './PreviewUnavailable';
 import { startPreviewAttempt } from './previewAnalytics';
+import { previewPoster } from './previewPoster';
+import { VideoStage } from './VideoStage';
 import { Modal } from '../../components/Modal';
 
 type AgentRequest = Extract<TeamPreviewResult, { kind: 'agent' }>;
@@ -46,7 +51,9 @@ export interface MaterialPreviewClient {
   requestPreview: (
     teamId: string,
     materialId: string,
-    mode: 'media' | 'transcript' | 'archive' | 'landing'
+    mode: 'media' | 'transcript' | 'archive' | 'landing',
+    /** Present only on a repeat after the stream failed. */
+    options?: { fresh: boolean }
   ) => Promise<TeamPreviewResult>;
   openAgentArchive: (request: AgentRequest) => Promise<ArchiveView | AgentUnavailable>;
   openAgentLanding: (request: AgentRequest) => Promise<LandingPreviewView | AgentUnavailable>;
@@ -64,7 +71,10 @@ export interface MaterialPreviewClient {
 }
 
 const defaultClient: MaterialPreviewClient = {
-  requestPreview: (teamId, materialId, mode) => teamApi.previewMaterial(teamId, materialId, mode),
+  requestPreview: (teamId, materialId, mode, options) =>
+    options
+      ? teamApi.previewMaterial(teamId, materialId, mode, options)
+      : teamApi.previewMaterial(teamId, materialId, mode),
   openAgentArchive: async request => {
     const result = await openTeamArchivePreview(request);
     if (result.kind === 'landing') throw new Error('INVALID_RESPONSE');
@@ -94,6 +104,8 @@ const defaultClient: MaterialPreviewClient = {
 type DisplayState =
   | { kind: 'loading' }
   | { kind: 'error'; code: string }
+  /** Soty on a computer opens this, and is not here (077). Nothing was asked of anyone. */
+  | { kind: 'locked' }
   | TeamPreviewResult
   | ArchiveView
   | LandingPreviewView;
@@ -117,6 +129,9 @@ export function MaterialPreview({
   const [state, setState] = useState<DisplayState>({ kind: 'loading' });
   const [loadedMediaKey, setLoadedMediaKey] = useState<string | null>(null);
   const [failedMediaKey, setFailedMediaKey] = useState<string | null>(null);
+  /* A fresh request for the same file: a new grant and a new stream. */
+  const [attempt, setAttempt] = useState(0);
+  const autoRetried = useRef(false);
   const mediaCategory =
     state.kind === 'media'
       ? state.mimeType.startsWith('image/')
@@ -144,7 +159,26 @@ export function MaterialPreview({
   const mode = previewMode(material);
   const materialRef = useRef(material);
   materialRef.current = material;
+  /* A repeat after the stream failed asks for a fresh read (an R2 grant refused, T051). */
+  const freshRead = attempt > 0;
+  /*
+   * An archive and a landing in a Drive space are unpacked by Soty on this computer, and by
+   * nothing else (077). Asking anyway opened an operation on the server, called an app that
+   * was not there, and ended in an error with a "reconnect" under it — for a person who may
+   * never have had Soty. Known before the request, it is said before the request.
+   */
+  const agentLock = useAgentLock();
+  const needsSoty =
+    (mode === 'archive' || mode === 'landing') &&
+    !spaceOnR2(teamId) &&
+    agentLock.mode !== 'ready' &&
+    agentLock.mode !== 'pending';
   useEffect(() => {
+    if (needsSoty) {
+      operationId.current = null;
+      setState({ kind: 'locked' });
+      return;
+    }
     let active = true;
     operationId.current = null;
     closed.current.clear();
@@ -152,7 +186,7 @@ export function MaterialPreview({
     // 033 FR-009: one started and one completed per opening, on one opaque attempt id.
     const attempt = startPreviewAttempt(materialRef.current.category);
     void client
-      .requestPreview(teamId, materialId, mode)
+      .requestPreview(teamId, materialId, mode, ...(freshRead ? [{ fresh: true }] : []))
       .then(async result => {
         if (!active) return;
         if (result.kind !== 'agent') {
@@ -204,7 +238,7 @@ export function MaterialPreview({
       attempt.finish('cancelled');
       void closeOperation(operationId.current);
     };
-  }, [client, closeOperation, materialId, mode, teamId]);
+  }, [attempt, client, closeOperation, freshRead, materialId, mode, needsSoty, teamId]);
 
   const close = () => {
     void closeOperation(operationId.current).finally(onClose);
@@ -219,9 +253,31 @@ export function MaterialPreview({
   const markMediaReady = () => {
     if (mediaKey) setLoadedMediaKey(mediaKey);
   };
+  /* The byte stream can refuse for a moment (Drive throttling a busy space):
+     ask once more on our own before saying the preview failed. */
   const markMediaFailed = () => {
-    if (mediaKey) setFailedMediaKey(mediaKey);
+    if (!mediaKey) return;
+    if (!autoRetried.current) {
+      autoRetried.current = true;
+      setAttempt(value => value + 1);
+      return;
+    }
+    setFailedMediaKey(mediaKey);
   };
+  const retry = () => {
+    setFailedMediaKey(null);
+    setAttempt(value => value + 1);
+  };
+  /*
+   * A video is shown in its frame from the moment the viewer opens (070, phase 9е): the frame
+   * takes the thumbnail's shape and holds the wait, so nothing jumps when the stream arrives.
+   * Whether it is a video is known from the file before the grant and from the grant after it —
+   * a restored creative with no cached category becomes one only then.
+   */
+  const poster = useMemo(() => previewPoster(materialId), [materialId]);
+  const showStage =
+    (state.kind === 'loading' && material.category === 'video') ||
+    (state.kind === 'media' && mediaCategory === 'video' && !mediaFailed);
 
   return (
     /* On the one dialog primitive: this used to claim `aria-modal` while
@@ -260,7 +316,19 @@ export function MaterialPreview({
       </header>
       {toolbar && <div className="landing-full-view-toolbar">{toolbar}</div>}
       <div className="team-preview-content">
-        {state.kind === 'loading' && <p aria-live="polite">{t('teamPreviewLoading')}</p>}
+        {showStage && (
+          <VideoStage
+            key={materialId}
+            src={state.kind === 'media' ? state.rangeUrl : null}
+            poster={poster}
+            waiting={state.kind === 'loading' || mediaLoading}
+            onReady={markMediaReady}
+            onFailed={markMediaFailed}
+          />
+        )}
+        {state.kind === 'loading' && !showStage && (
+          <p aria-live="polite">{t('teamPreviewLoading')}</p>
+        )}
         {state.kind === 'error' && (
           <p className="team-inline-error" role="alert">
             {/* The three cases with their own advice keep it; everything else asks
@@ -281,33 +349,28 @@ export function MaterialPreview({
           (state.code === 'PAIRING_REQUIRED' || state.code === 'CONNECTION_FAILED') && (
             <ReconnectAction surface="team_preview" />
           )}
+        {state.kind === 'error' &&
+          !['PAIRING_REQUIRED', 'CONNECTION_FAILED', 'PERMISSION_DENIED'].includes(state.code) && (
+            <Button variant="secondary" onClick={retry}>
+              {t('retry')}
+            </Button>
+          )}
         {state.kind === 'media' && (
           <>
-            {mediaLoading && (
+            {mediaLoading && !showStage && (
               <p className="team-preview-media-status" aria-live="polite">
                 {t('teamPreviewLoading')}
               </p>
             )}
             {mediaFailed && (
-              <p className="team-inline-error" role="alert">
-                {t('teamPreviewLoadFailed')}
-              </p>
-            )}
-            {!mediaFailed && mediaCategory === 'video' && (
-              <video
-                ref={element => element?.setAttribute('referrerpolicy', 'no-referrer')}
-                controls
-                /* The browser's own menu offered "Download" under a heading
-                   that says this is a safe view, and a cast button that would
-                   send a private cut to whatever is on the network. */
-                controlsList="nodownload noremoteplayback noplaybackrate"
-                disablePictureInPicture
-                preload="metadata"
-                src={state.rangeUrl}
-                onLoadedData={markMediaReady}
-                onCanPlay={markMediaReady}
-                onError={markMediaFailed}
-              />
+              <>
+                <p className="team-inline-error" role="alert">
+                  {t('teamPreviewLoadFailed')}
+                </p>
+                <Button variant="secondary" onClick={retry}>
+                  {t('retry')}
+                </Button>
+              </>
             )}
             {!mediaFailed && mediaCategory === 'image' && (
               <img
@@ -334,6 +397,23 @@ export function MaterialPreview({
           <ArchiveManifest entries={state.entries} truncated={state.truncated} />
         )}
         {state.kind === 'landing' && <LandingPreviewFrame preview={state} preset={landingPreset} />}
+        {state.kind === 'locked' && (
+          <AgentLockedState
+            size="sm"
+            title={t(
+              mode === 'landing' ? 'agentLockPreviewLandingTitle' : 'agentLockPreviewArchiveTitle'
+            )}
+            description={client.downloadMaterial ? t('agentLockPreviewBody') : undefined}
+            subject={material.name}
+            secondary={
+              client.downloadMaterial && (
+                <Button variant="secondary" onClick={download}>
+                  {t('materialActionDownload')}
+                </Button>
+              )
+            }
+          />
+        )}
         {state.kind === 'unavailable' && (
           <PreviewUnavailable
             reason={state.reason}
@@ -382,12 +462,12 @@ function TranscriptPreview({
       )}
       <div className="team-preview-actions">
         {preview.allowedActions.includes('download') && (
-          <Button type="button" onClick={onDownload}>
+          <Button variant="secondary" onClick={onDownload}>
             {t('teamPreviewDownloadFull')}
           </Button>
         )}
         {preview.allowedActions.includes('edit') && (
-          <Button type="button" onClick={onEdit}>
+          <Button variant="secondary" onClick={onEdit}>
             {t('teamPreviewEditText')}
           </Button>
         )}

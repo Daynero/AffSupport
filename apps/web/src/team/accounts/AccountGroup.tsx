@@ -51,7 +51,7 @@ import {
   type TeamTaskLabel,
   type TeamTaskLabelRef
 } from '@video-compressor/shared';
-import { IconButton, DropdownMenu, ConfirmDialog } from '../../components/ui';
+import { Button, Chip, IconButton, DropdownMenu, ConfirmDialog } from '../../components/ui/index';
 import { IconButton as MenuIconButton } from '../../components/ui/Button';
 import { ICON_STROKE } from '../../components/icons';
 import { useToasts } from '../../components/toast';
@@ -65,6 +65,8 @@ import { ArchivedAccountActions } from './AccountArchiveDrawer';
 import { agentCountKey, busyCountKey, freeCountKey, taskCountKey } from './plural';
 
 const ICON = 18;
+/** The disclosure plate's two glyphs, sized to sit in one 30px plate with room around them. */
+const TOGGLE_ICON = 16;
 
 /**
  * The hues an account can be known by.
@@ -138,6 +140,9 @@ export function AccountGroup({
   reorderEnabled = false,
   deferRows = false,
   onRowsVisible,
+  onFilterTag,
+  activeTag = null,
+  focusedAgentId = null,
   rowFinance,
   rowLaunches,
   colorOf,
@@ -179,6 +184,12 @@ export function AccountGroup({
   onRowsVisible?: () => void;
   rowLaunches?: (agent: TeamAccountAgentSummary) => ReactNode;
   rowFinance?: (agent: TeamAccountAgentSummary) => ReactNode;
+  /** A tag's count on the head keeps only that tag; pressed again, it lets go. */
+  onFilterTag?: (labelId: string | null) => void;
+  /** The tag the list is narrowed to, so its count says it is the one pressed. */
+  activeTag?: string | null;
+  /** The agent a task's chip led to, marked for a moment (070, T048). */
+  focusedAgentId?: string | null;
   colorOf?: (agent: TeamAccountAgentSummary) => TeamAccountNameColor;
   onCycleColor?: (agent: TeamAccountAgentSummary) => void;
   onArchive?: (agent?: TeamAccountAgentSummary) => void;
@@ -382,6 +393,8 @@ export function AccountGroup({
   );
   const rowFocus = (agentRowId: string) => [
     `[data-agent-row-id="${agentRowId}"] .team-agent-run-add`,
+    // An agent with nothing on it offers its first note in words, in the Launch column.
+    `[data-agent-row-id="${agentRowId}"] .team-agent-note-add`,
     // The tag is text now, so the copy beside it is the row's first focusable.
     `[data-agent-row-id="${agentRowId}"] .team-agent-copy`
   ];
@@ -393,8 +406,11 @@ export function AccountGroup({
    * drag over the name. Selecting "v31" to paste it somewhere is a thing
    * people do to a heading, and it should not cost them the account's rows.
    */
-  const foldFromHead = () => {
+  const foldFromHead = (target: EventTarget | null) => {
     if (window.getSelection()?.isCollapsed === false) return;
+    /* A press on a control inside the head is that control's (070, T046): a tag's count
+       filters, a count of tasks opens them — none of them folds the account too. */
+    if (target instanceof Element && target.closest('button, a, input, [role="button"]')) return;
     onCollapsedChange(open);
   };
 
@@ -402,6 +418,8 @@ export function AccountGroup({
     <section
       ref={sortableRoot}
       className={`team-account${open ? '' : ' is-collapsed'}`}
+      /* A group of the table's rows, named by the account (070, T041). */
+      role="rowgroup"
       aria-labelledby={nameId}
       data-account-id={account.id}
       data-account-member-order={visibleAgents.map(agent => agent.id).join(',')}
@@ -433,6 +451,7 @@ export function AccountGroup({
            remove, which is neither true nor the point. */
         <div
           data-reorder-id={account.id}
+          role="row"
           className="team-account-head"
           onKeyDownCapture={event => {
             if (
@@ -452,40 +471,45 @@ export function AccountGroup({
               event.preventDefault();
               return;
             }
-            foldFromHead();
+            foldFromHead(event.target);
           }}
         >
           <span hidden ref={reorder.handleRef} />
-          <div className="team-account-title">
-            <button
-              type="button"
+          <div className="team-account-title" role="rowheader" aria-colspan={3}>
+            {/* The account's disclosure (070, T044) and its mark, as one plate: a real button
+                with `aria-expanded`, reached by Tab and pressed with Enter or Space. The chevron
+                and the account's icon were two plates of different sizes and colours side by side,
+                read as two buttons, and the chevron's hover plate sat on the account's rail (owner,
+                beta 25.11). The icon still tells the social account from the ad accounts under
+                it; a press elsewhere on the head folds too, for a pointer. */}
+            <IconButton
+              size="sm"
               className="team-account-toggle"
               aria-expanded={open}
-              aria-label={t(open ? 'teamAccountCollapse' : 'teamAccountExpand', {
+              label={t(open ? 'teamAccountCollapse' : 'teamAccountExpand', {
                 name: account.name
               })}
-              onClick={event => {
-                event.stopPropagation();
-                onCollapsedChange(open);
-              }}
+              title=""
+              onClick={() => onCollapsedChange(open)}
             >
-              <ChevronDown size={ICON} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            </button>
-            {/* The social account: an icon and the name. The icon is what
-                tells it apart from the ad accounts listed under it. */}
-            <span className="team-account-mark" aria-hidden="true">
-              <UserRound size={ICON} strokeWidth={ICON_STROKE} />
-            </span>
+              <ChevronDown
+                className="team-account-toggle-chevron"
+                size={TOGGLE_ICON}
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
+              <UserRound
+                className="team-account-mark"
+                size={TOGGLE_ICON}
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
+            </IconButton>
             <h3 className="team-account-name" id={nameId} title={account.name}>
               {account.name}
             </h3>
             <span className="team-account-meta">
               {account.archivedAt && <span>{t('accountsArchived')}</span>}
-              {!!counts.unknown && (
-                <span>
-                  {t('teamAgentAvailabilityUnknown')} · {counts.unknown}
-                </span>
-              )}
               {counts.agents === 0 ? (
                 <span>
                   {t(account.agents.length ? 'accountsNoActiveAgents' : 'teamAccountAgentsNone')}
@@ -502,32 +526,58 @@ export function AccountGroup({
                         })
                       : agentsLabel(counts.agents)}
                   </span>
+                  {/* Free and busy as two quiet marks — a dot in the state's colour and the
+                      number (owner, beta 25.11: "not sort buttons, just a circle and a
+                      number, laconic"). The word stays in the hint and for a screen reader;
+                      filtering by occupancy is the toolbar's job. */}
                   {counts.free > 0 && (
-                    <span className="team-account-meta-free">
-                      {t(freeCountKey(language, counts.free), { count: counts.free })}
-                    </span>
+                    <OccupancyCount
+                      state="free"
+                      count={counts.free}
+                      label={t(freeCountKey(language, counts.free), { count: counts.free })}
+                    />
                   )}
                   {counts.busy > 0 && (
-                    <span className="team-account-meta-busy">
-                      {t(busyCountKey(language, counts.busy), { count: counts.busy })}
-                    </span>
+                    <OccupancyCount
+                      state="busy"
+                      count={counts.busy}
+                      label={t(busyCountKey(language, counts.busy), { count: counts.busy })}
+                    />
                   )}
                   {/* How the account's agents are split between the tags on
                       them (019): the same chips the rows carry, each with the
                       number of agents under it, so a batch can be counted
                       without opening the account. */}
-                  {labelCounts.map(({ label, count }) => (
-                    <span
-                      key={label.id}
-                      className="team-task-label-chip is-count"
-                      data-color={label.color}
-                      title={t('teamAccountAgentsByTag', { tag: label.name, count })}
-                    >
-                      <span className="team-task-label-chip-dot" aria-hidden="true" />
-                      <span className="team-task-label-chip-name">{label.name}</span>
-                      <b>{count}</b>
-                    </span>
-                  ))}
+                  {labelCounts.map(({ label, count }) =>
+                    onFilterTag ? (
+                      <Chip
+                        key={label.id}
+                        size="xs"
+                        variant="soft"
+                        selected={activeTag === label.id}
+                        className="team-task-label-chip is-count team-account-tag-count"
+                        data-color={label.color}
+                        leading={<span className="team-task-label-chip-dot" />}
+                        title={t('teamAccountAgentsByTag', { tag: label.name, count })}
+                        aria-label={t('teamAccountsFilterByTag', { tag: label.name })}
+                        onSelect={() => onFilterTag(activeTag === label.id ? null : label.id)}
+                      >
+                        <span className="team-task-label-chip-name">{label.name}</span>
+                        <b>{count}</b>
+                      </Chip>
+                    ) : (
+                      <span
+                        key={label.id}
+                        className="team-task-label-chip is-count"
+                        data-color={label.color}
+                        title={t('teamAccountAgentsByTag', { tag: label.name, count })}
+                      >
+                        <span className="team-task-label-chip-dot" aria-hidden="true" />
+                        <span className="team-task-label-chip-name">{label.name}</span>
+                        <b>{count}</b>
+                      </span>
+                    )
+                  )}
                 </>
               )}
               {taskCount > 0 && (
@@ -547,10 +597,17 @@ export function AccountGroup({
           </div>
           {/* Nothing here folds the account: each of these is its own action,
               and the press stops before it reaches the strip. */}
-          <div className="team-account-actions" onClick={event => event.stopPropagation()}>
+          <div
+            className="team-account-actions"
+            role="cell"
+            aria-colindex={4}
+            onClick={event => event.stopPropagation()}
+          >
             {account.twoFactorSeed && (
-              <button
-                type="button"
+              <Button
+                size="sm"
+                variant="outline"
+                color={totpSeconds !== null ? 'success' : 'secondary'}
                 className={`team-account-two-factor${totpSeconds !== null ? ' is-active' : ''}${totpSeconds !== null && totpSeconds <= 5 ? ' is-urgent' : ''}`}
                 aria-label={
                   totpSeconds === null
@@ -573,7 +630,7 @@ export function AccountGroup({
                     {t('teamAccountTwoFactorCountdown', { seconds: totpSeconds })}
                   </span>
                 )}
-              </button>
+              </Button>
             )}
             {account.archivedAt && canManageArchived && (
               <ArchivedAccountActions
@@ -592,87 +649,91 @@ export function AccountGroup({
             )}
             {canEdit && (
               <>
-                {onArchive && (
-                  <>
-                    <MenuIconButton
-                      ref={archiveMenuAnchor}
-                      label={`${t('teamAgentMore')} ${account.name}`}
-                      aria-expanded={archiveMenuOpen}
-                      aria-haspopup="menu"
-                      data-reorder-keyboard={
-                        reorderEnabled && !account.archivedAt ? 'true' : undefined
-                      }
-                      aria-keyshortcuts={
-                        reorderEnabled && !account.archivedAt
-                          ? 'Alt+ArrowUp Alt+ArrowDown'
-                          : undefined
-                      }
-                      onClick={() => setArchiveMenuOpen(value => !value)}
-                    >
-                      <MoreHorizontal size={ICON} strokeWidth={ICON_STROKE} />
-                    </MenuIconButton>
-                    <DropdownMenu
-                      open={archiveMenuOpen}
-                      onClose={() => setArchiveMenuOpen(false)}
-                      anchor={archiveMenuAnchor}
-                      label={`${t('teamAgentMore')} ${account.name}`}
-                      items={[
-                        ...(reorder.canMove(-1)
-                          ? [
-                              {
-                                id: 'order-up',
-                                label: t('accountsMoveUp'),
-                                icon: <ArrowUp size={ICON} strokeWidth={ICON_STROKE} />,
-                                onSelect: () => reorder.move(-1)
-                              }
-                            ]
-                          : []),
-                        ...(reorder.canMove(1)
-                          ? [
-                              {
-                                id: 'order-down',
-                                label: t('accountsMoveDown'),
-                                icon: <ArrowDown size={ICON} strokeWidth={ICON_STROKE} />,
-                                onSelect: () => reorder.move(1)
-                              }
-                            ]
-                          : []),
-                        {
-                          id: 'archive',
-                          label: t('accountsArchiveAction', { name: account.name }),
-                          icon: <Archive size={ICON} strokeWidth={ICON_STROKE} />,
-                          onSelect: () => {
-                            setArchiveMenuOpen(false);
-                            onArchive();
-                          }
-                        }
-                      ]}
-                    />
-                  </>
-                )}
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="outline"
+                  color="secondary"
                   className="team-account-add-agent"
                   aria-label={t('teamAgentAdd')}
+                  leading={<Plus size={ICON} strokeWidth={ICON_STROKE} />}
                   onClick={() => onEditingChange({ kind: 'add' })}
                 >
-                  <Plus size={ICON} strokeWidth={ICON_STROKE} aria-hidden="true" />
                   <span className="team-account-add-agent-label">{t('teamAgentAddShort')}</span>
-                </button>
-                <IconButton
-                  label={`${t('teamAccountRename')}: ${account.name}`}
-                  className="team-agent-action"
-                  onClick={() => onEditingChange({ kind: 'rename' })}
+                </Button>
+                {/* One primary on the head — putting an agent in — and the rest behind
+                    "…" (024 US14, 070 T041): renaming and deleting sat as a pencil and a
+                    bin on every head, louder than the account's own name. */}
+                <MenuIconButton
+                  ref={archiveMenuAnchor}
+                  label={`${t('teamAgentMore')} ${account.name}`}
+                  aria-expanded={archiveMenuOpen}
+                  aria-haspopup="menu"
+                  className="team-account-menu-trigger"
+                  data-reorder-keyboard={reorderEnabled && !account.archivedAt ? 'true' : undefined}
+                  aria-keyshortcuts={
+                    reorderEnabled && !account.archivedAt ? 'Alt+ArrowUp Alt+ArrowDown' : undefined
+                  }
+                  onClick={() => setArchiveMenuOpen(value => !value)}
                 >
-                  <Pencil size={ICON} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                </IconButton>
-                <IconButton
-                  label={`${t('teamAccountDelete')}: ${account.name}`}
-                  className="team-agent-action is-danger"
-                  onClick={() => setConfirming(true)}
-                >
-                  <Trash2 size={ICON} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                </IconButton>
+                  <MoreHorizontal size={ICON} strokeWidth={ICON_STROKE} />
+                </MenuIconButton>
+                <DropdownMenu
+                  open={archiveMenuOpen}
+                  onClose={() => setArchiveMenuOpen(false)}
+                  anchor={archiveMenuAnchor}
+                  label={`${t('teamAgentMore')} ${account.name}`}
+                  items={[
+                    {
+                      id: 'rename',
+                      label: t('teamAccountRename'),
+                      ariaLabel: `${t('teamAccountRename')}: ${account.name}`,
+                      icon: <Pencil size={ICON} strokeWidth={ICON_STROKE} />,
+                      onSelect: () => onEditingChange({ kind: 'rename' })
+                    },
+                    ...(reorder.canMove(-1)
+                      ? [
+                          {
+                            id: 'order-up',
+                            label: t('accountsMoveUp'),
+                            icon: <ArrowUp size={ICON} strokeWidth={ICON_STROKE} />,
+                            onSelect: () => reorder.move(-1)
+                          }
+                        ]
+                      : []),
+                    ...(reorder.canMove(1)
+                      ? [
+                          {
+                            id: 'order-down',
+                            label: t('accountsMoveDown'),
+                            icon: <ArrowDown size={ICON} strokeWidth={ICON_STROKE} />,
+                            onSelect: () => reorder.move(1)
+                          }
+                        ]
+                      : []),
+                    ...(onArchive
+                      ? [
+                          {
+                            id: 'archive',
+                            label: t('accountsArchiveAction', { name: account.name }),
+                            icon: <Archive size={ICON} strokeWidth={ICON_STROKE} />,
+                            onSelect: () => {
+                              setArchiveMenuOpen(false);
+                              onArchive();
+                            }
+                          }
+                        ]
+                      : []),
+                    'separator' as const,
+                    {
+                      id: 'delete',
+                      label: t('teamAccountDelete'),
+                      ariaLabel: `${t('teamAccountDelete')}: ${account.name}`,
+                      icon: <Trash2 size={ICON} strokeWidth={ICON_STROKE} />,
+                      destructive: true,
+                      onSelect: () => setConfirming(true)
+                    }
+                  ]}
+                />
               </>
             )}
           </div>
@@ -689,7 +750,7 @@ export function AccountGroup({
           {deferred.renderRows && (
             <>
               {(visibleAgents.length > 0 || editing?.kind === 'add') && (
-                <ul className="team-account-agents">
+                <div className="team-account-agents" role="presentation">
                   {visibleAgents.map(agent =>
                     editing?.kind === 'edit' && editing.agentRowId === agent.id ? (
                       <AgentEditRow
@@ -708,6 +769,7 @@ export function AccountGroup({
                         key={agent.id}
                         agent={agent}
                         index={visibleAgents.findIndex(item => item.id === agent.id)}
+                        focused={agent.id === focusedAgentId}
                         reorderEnabled={reorderEnabled}
                         finance={rowFinance?.(agent)}
                         onHistory={onHistory ? () => onHistory(agent) : undefined}
@@ -774,16 +836,18 @@ export function AccountGroup({
                       }}
                     />
                   )}
-                </ul>
+                </div>
               )}
               {visibleAgents.length === 0 && editing?.kind !== 'add' && (
-                <p className="team-account-agents-empty">
-                  {counts.agents > 0
-                    ? t('teamAccountAgentsAllHidden')
-                    : canEdit
-                      ? t('teamAccountAgentsEmptyHint')
-                      : t('teamAccountAgentsNone')}
-                </p>
+                <div className="team-account-agents-empty" role="row">
+                  <span role="cell" aria-colspan={3}>
+                    {counts.agents > 0
+                      ? t('teamAccountAgentsAllHidden')
+                      : canEdit
+                        ? t('teamAccountAgentsEmptyHint')
+                        : t('teamAccountAgentsNone')}
+                  </span>
+                </div>
               )}
             </>
           )}
@@ -924,8 +988,8 @@ export function AccountNameRow({
   };
 
   return (
-    <div className="team-account-head is-editing">
-      <div className="team-account-edit-fields">
+    <div className="team-account-head is-editing" role="row">
+      <div className="team-account-edit-fields" role="cell" aria-colspan={3}>
         <EditField
           inputRef={field}
           className="team-account-edit-name"
@@ -986,5 +1050,27 @@ export function AccountNameRow({
         </IconButton>
       </div>
     </div>
+  );
+}
+
+/**
+ * A count that is also the way to what it counts (070, T046): the same words
+ * as before, pressable where the list can be narrowed, plain text where not.
+ */
+function OccupancyCount({
+  state,
+  count,
+  label
+}: {
+  state: 'free' | 'busy';
+  count: number;
+  label: string;
+}) {
+  return (
+    <span className={`team-account-meta-${state} team-account-occupancy is-${state}`} title={label}>
+      <span className="team-account-occupancy-dot" aria-hidden="true" />
+      <span aria-hidden="true">{count}</span>
+      <span className="visually-hidden">{label}</span>
+    </span>
   );
 }

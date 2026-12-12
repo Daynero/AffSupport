@@ -2,7 +2,12 @@ import { attachCatalogForeground, catalogForegroundScope } from './catalog-video
 import type { CatalogForegroundExecutor } from './catalog-video-foreground';
 import {
   isRecord,
-  launchDefaultValues,
+  isLaunchNameTemplate,
+  CAMPAIGN_NAME_FIELDS,
+  CATALOG_NAME_FIELDS,
+  type CampaignNameField,
+  type CatalogNameField,
+  type LaunchNameBlock,
   parseLaunchDetail,
   parseLaunchSummary,
   parseLaunchSources,
@@ -11,7 +16,6 @@ import {
   type LaunchDetail,
   type LaunchDraft,
   type LaunchSourceSnapshot,
-  type LaunchSummary,
   type LaunchOverrides,
   parseTeamAccount,
   parseTeamRestitchDefaults,
@@ -19,14 +23,17 @@ import {
   LAUNCH_GENERATION_STATES,
   TEAM_ERROR_CODES
 } from '@video-compressor/shared';
+import { withCardCreatives, type LaunchCardSummary } from './launch-card-creatives';
 import {
   isCatalogCreatedVideoProgress,
   type CatalogCreatedVideoProgress
 } from './catalog-video-creation';
 import { privateCacheActor } from '../team/private-cache-scope';
+import { personalCatalogTemplateFor } from '../team/product-catalog/catalogPreferences';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import type { Json } from '../lib/database.types';
 import { TeamApiError, invokeTeamFunction, throwRpc } from './team';
+import { profileValues } from '../team/launches/profileValues';
 function isJson(value: unknown): value is Json {
   return (
     value === null ||
@@ -46,6 +53,26 @@ function mutation(value: unknown): { id: string; version: string } {
     throw new TeamApiError('INVALID_RESPONSE', false);
   return { id: value.id, version: value.version };
 }
+/**
+ * A build on next for half an hour (2026-11-21, 8d862c8c) turned restitch on by writing a
+ * variation count into a draft whose catalog had no video protocol yet. The count means
+ * nothing without its protocol, and the strict parse refused the whole draft: «the server
+ * answered unexpectedly» on every open, for good. Such a count is dropped on read; the next
+ * save writes the catalog whole again.
+ */
+export function withoutBareVariationCount(data: unknown): unknown {
+  if (!isRecord(data) || !isRecord(data.draft) || !isRecord(data.draft.catalog)) return data;
+  const catalog = data.draft.catalog;
+  if (
+    catalog.catalogVideoProtocolVersion !== undefined ||
+    catalog.videoVariationCount === undefined
+  )
+    return data;
+  const rest = { ...catalog };
+  delete rest.videoVariationCount;
+  return { ...data, draft: { ...data.draft, catalog: rest } };
+}
+
 function cancelReceipt(data: unknown) {
   if (!isRecord(data) || typeof data.state !== 'string')
     throw new TeamApiError('INVALID_RESPONSE', false);
@@ -223,7 +250,14 @@ export const launchApi = {
           buyerId: draft.buyerId,
           materialId: draft.materialId,
           method: draft.method,
-          catalog: { restitchEnabled: draft.catalog?.restitchEnabled ?? false }
+          catalog: { restitchEnabled: draft.catalog?.restitchEnabled ?? false },
+          // 062: every creative is a source, resolved in list order.
+          ...(draft.method === 'catalog' && draft.creatives?.length
+            ? {
+                creativeKind: draft.creativeKind,
+                creatives: draft.creatives.map(creative => ({ materialId: creative.materialId }))
+              }
+            : {})
         })
       })
     );
@@ -243,7 +277,14 @@ export const launchApi = {
           buyerId: draft.buyerId,
           materialId: draft.materialId,
           method: draft.method,
-          catalog: { restitchEnabled: draft.catalog?.restitchEnabled ?? false }
+          catalog: { restitchEnabled: draft.catalog?.restitchEnabled ?? false },
+          // 062: every creative is a source, resolved in list order.
+          ...(draft.method === 'catalog' && draft.creatives?.length
+            ? {
+                creativeKind: draft.creativeKind,
+                creatives: draft.creatives.map(creative => ({ materialId: creative.materialId }))
+              }
+            : {})
         })
       },
       (v: unknown): v is LaunchSourceSnapshot => parseLaunchSources(v) !== null
@@ -256,7 +297,10 @@ export const launchApi = {
     teamId: string,
     filter: Record<string, Json> = {},
     limit = 50
-  ): Promise<{ items: LaunchSummary[]; nextCursor: { id: string; date: string | null } | null }> {
+  ): Promise<{
+    items: LaunchCardSummary[];
+    nextCursor: { id: string; date: string | null; createdAt?: string } | null;
+  }> {
     const { data, error } = await withFreshSession(() =>
       requireSupabaseClient().rpc('list_launches', {
         p_team: teamId,
@@ -267,9 +311,12 @@ export const launchApi = {
     throwRpc(error);
     if (!isRecord(data) || !Array.isArray(data.items))
       throw new TeamApiError('INVALID_RESPONSE', false);
-    const items = data.items.map(parseLaunchSummary);
+    const items = data.items.map(raw => {
+      const summary = parseLaunchSummary(raw);
+      return summary && withCardCreatives(summary, raw);
+    });
     if (items.some(x => !x)) throw new TeamApiError('INVALID_RESPONSE', false);
-    let nextCursor: { id: string; date: string | null } | null = null;
+    let nextCursor: { id: string; date: string | null; createdAt?: string } | null = null;
     if (data.nextCursor !== null) {
       const c = data.nextCursor;
       if (
@@ -278,9 +325,18 @@ export const launchApi = {
         (c.date !== null && typeof c.date !== 'string')
       )
         throw new TeamApiError('INVALID_RESPONSE', false);
-      nextCursor = { id: c.id, date: c.date };
+      if (
+        c.createdAt !== undefined &&
+        (typeof c.createdAt !== 'string' || !Number.isFinite(Date.parse(c.createdAt)))
+      )
+        throw new TeamApiError('INVALID_RESPONSE', false);
+      nextCursor = {
+        id: c.id,
+        date: c.date,
+        ...(typeof c.createdAt === 'string' ? { createdAt: c.createdAt } : {})
+      };
     }
-    return { items: items.filter((x): x is LaunchSummary => x !== null), nextCursor };
+    return { items: items.filter((x): x is LaunchCardSummary => x !== null), nextCursor };
   },
   async detail(
     teamId: string,
@@ -298,8 +354,13 @@ export const launchApi = {
       return signal ? query.abortSignal(signal) : query;
     });
     throwRpc(error);
-    const parsed = parseLaunchDetail(data);
+    const parsed = parseLaunchDetail(withoutBareVariationCount(data));
     if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
+    // The computer a re-stitch waits for, read as sent (computerWait.ts).
+    if (parsed.generation && isRecord(data) && isRecord(data.generation)) {
+      const { computer, stoppedFor } = data.generation;
+      Object.assign(parsed.generation, { computer, stoppedFor });
+    }
     // The server read is the truth. A local agent that is down, restarting or
     // still refusing the set (the server hands a dead predecessor's variant over
     // only after its silence) must not turn this read into «Статус не
@@ -381,6 +442,44 @@ export const launchApi = {
     throwRpc(error);
     return dictionary([data])[0];
   },
+  async nameTemplates(teamId: string) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('get_launch_name_templates', { p_team: teamId })
+    );
+    throwRpc(error);
+    if (data === null) return null;
+    if (
+      !isRecord(data) ||
+      typeof data.version !== 'string' ||
+      (data.campaign !== null && !isLaunchNameTemplate(data.campaign, CAMPAIGN_NAME_FIELDS)) ||
+      (data.catalog !== null && !isLaunchNameTemplate(data.catalog, CATALOG_NAME_FIELDS))
+    )
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return { campaign: data.campaign, catalog: data.catalog, version: data.version };
+  },
+  async setNameTemplates(
+    teamId: string,
+    version: string | null,
+    key: string,
+    templates: {
+      campaign: LaunchNameBlock<CampaignNameField>[] | null;
+      catalog: LaunchNameBlock<CatalogNameField>[] | null;
+    }
+  ) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('set_launch_name_templates', {
+        p_team: teamId,
+        p_expected_version: version,
+        p_key: key,
+        p_campaign: wire(templates.campaign),
+        p_catalog: wire(templates.catalog)
+      })
+    );
+    throwRpc(error);
+    if (!isRecord(data) || typeof data.version !== 'string')
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return { version: data.version };
+  },
   async defaults(teamId: string, offerId?: string) {
     const { data, error } = await withFreshSession(() =>
       offerId
@@ -397,6 +496,8 @@ export const launchApi = {
     const config = parseLaunchDraft(data.config);
     const subConfig = parseLaunchSubConfig(data.subConfig);
     if (!config || !subConfig) throw new TeamApiError('INVALID_RESPONSE', false);
+    // A link an older profile kept is not read (owner, 2026-12-07).
+    delete config.originalUrl;
     return { config, subConfig, version: data.version };
   },
   async setDefaults(
@@ -406,7 +507,7 @@ export const launchApi = {
     config: LaunchDraft,
     offerId?: string
   ) {
-    const { subConfig, ...allowed } = launchDefaultValues(config);
+    const { subConfig, ...allowed } = profileValues(config);
     const args = {
       p_team: teamId,
       p_expected_version: version,
@@ -442,7 +543,9 @@ export const launchApi = {
     version: string,
     key: string,
     expectedExecutorId?: string,
-    foregroundExecutor?: CatalogForegroundExecutor
+    foregroundExecutor?: CatalogForegroundExecutor,
+    /** 057 T119: an R2 space's page hands its variations to the member's open Soty itself. */
+    options?: { spaceForeground?: boolean }
   ) {
     return invokeTeamFunction(
       'drive-ops/launches/generate',
@@ -455,7 +558,10 @@ export const launchApi = {
           ? { foregroundExecutor }
           : expectedExecutorId
             ? { expectedExecutorId }
-            : {})
+            : {}),
+        ...(options?.spaceForeground ? { spaceForeground: true } : {}),
+        // The member's own catalog name template, when they keep one (1.8.2).
+        ...personalCatalogTemplateFor(privateCacheActor(), teamId)
       },
       (v: unknown): v is { id: string; state: string } =>
         isRecord(v) && typeof v.id === 'string' && typeof v.state === 'string'
@@ -578,6 +684,23 @@ export const launchApi = {
     );
     throwRpc(error);
     return mutation(data);
+  },
+  /**
+   * Whether anyone but this person saved the launch's settings after `afterVersion`; null when
+   * the server cannot say (an older backend). Only used to word a merge, never to block a save.
+   */
+  async draftOtherWriters(teamId: string, id: string, afterVersion: string) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('get_launch_draft_other_writers', {
+        p_team: teamId,
+        p_launch: id,
+        p_after_version: afterVersion
+      })
+    );
+    if (error) return null;
+    return typeof data === 'object' && data !== null && 'others' in data
+      ? (data as { others: unknown }).others === true
+      : null;
   },
   async copy(
     teamId: string,

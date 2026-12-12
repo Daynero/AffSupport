@@ -1,11 +1,14 @@
 import { constants } from 'node:fs';
-import { copyFile, lstat, realpath } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { access, copyFile, link, lstat, mkdir, realpath, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type { TeamTransferGrant } from '@video-compressor/shared';
 import { selectOutputFolder } from '../files/picker.js';
+import { MetadataStripError, stripMetadataInPlace } from '../files/strip-metadata.js';
 import { sanitizeFileName, showInFileManager } from '../platform/platform.js';
 import type { TeamOperationEvents } from './events.js';
 import type { TeamProcessDelegate } from './process.js';
+import { discoveryDescribesSource } from './source-integrity.js';
 import type { DownloadedTeamSource, TeamSourceDownloadRequest } from './transfer.js';
 
 const MAX_NAME_ATTEMPTS = 1_000;
@@ -43,9 +46,16 @@ export interface TeamAgentDownloadRequest {
    * exists to remove.
    */
   destination?: string | null;
+  folders?: readonly unknown[];
   process?: TeamAgentDownloadProcess | null;
   /** 013 (B5)'s spelling, still accepted so a web and an agent build may differ by one step. */
   compress?: { embed: boolean; suffix: string } | null;
+  /**
+   * 073: `strip` (the default, and what an older web that does not send the field gets) removes
+   * every tag from a picture or video before it is saved; `keep` is "Download with metadata",
+   * the original byte for byte.
+   */
+  metadata?: 'strip' | 'keep';
   /**
    * Whether to show the saved file in the file manager. On unless the caller says otherwise:
    * a batch of twenty compressed videos asks for it once, not twenty times, because every
@@ -81,6 +91,8 @@ export interface TeamDownloadBridgeOptions {
   beforeSave?: () => Promise<void>;
   /** Trusted diagnostic seam; receives no file content or paths. */
   onFailureStage?: (stage: TeamDownloadFailureStage) => void;
+  /** 073: how a saved file is cleaned; a test substitutes it. */
+  stripMetadata?: (file: string, signal: AbortSignal) => Promise<unknown>;
 }
 
 /** Saves an agent-only download after an explicit native destination choice. */
@@ -94,6 +106,7 @@ export class TeamDownloadBridge {
   #closing = false;
   readonly #beforeSave: () => Promise<void>;
   readonly #onFailureStage: TeamDownloadBridgeOptions['onFailureStage'];
+  readonly #stripMetadata: (file: string, signal: AbortSignal) => Promise<unknown>;
 
   constructor(options: TeamDownloadBridgeOptions) {
     this.#transfer = options.transfer;
@@ -106,6 +119,8 @@ export class TeamDownloadBridge {
     this.#reveal = options.reveal ?? (target => void showInFileManager(target, { reveal: true }));
     this.#events = options.events ?? null;
     this.#beforeSave = options.beforeSave ?? (async () => {});
+    this.#stripMetadata =
+      options.stripMetadata ?? ((file, signal) => stripMetadataInPlace(file, { signal }));
   }
 
   /** Bound per run, so a delegate reports without knowing who is listening. */
@@ -139,6 +154,12 @@ export class TeamDownloadBridge {
   async download(request: TeamAgentDownloadRequest) {
     request = { ...request, transferGrant: { ...request.transferGrant } };
     const fileName = safeDownloadName(request.fileName);
+    if (request.folders && request.folders.length > 50) throw new Error('INVALID_INPUT');
+    const folders =
+      request.folders?.map(segment => {
+        if (typeof segment !== 'string') throw new Error('INVALID_INPUT');
+        return safeDownloadName(segment);
+      }) ?? [];
     if (this.#closing || this.#active.has(request.operationId)) throw new Error('WRONG_STATE');
     const step = normalizeProcess(request);
     // Register before any wait, including the native destination choice: Stop
@@ -153,7 +174,7 @@ export class TeamDownloadBridge {
     // Keep the synchronous chooser start expected by the native route.
     this.#active.set(request.operationId, active);
     try {
-      return await this.#download(request, fileName, step, controller);
+      return await this.#download(request, fileName, step, controller, folders);
     } finally {
       this.#active.delete(request.operationId);
       complete();
@@ -164,7 +185,8 @@ export class TeamDownloadBridge {
     request: TeamAgentDownloadRequest,
     fileName: string,
     step: NormalizedProcess | null,
-    controller: AbortController
+    controller: AbortController,
+    folders: string[]
   ) {
     let source: DownloadedTeamSource | null = null;
     let failureStage: TeamDownloadFailureStage = 'unknown';
@@ -220,7 +242,12 @@ export class TeamDownloadBridge {
         });
         produced = output.file;
         producedCleanup = output.cleanup ?? null;
-        discovered = output.discovered ?? null;
+        // The page stores this as the material's preparation record. Only a finding about
+        // the file this run downloaded may become one.
+        discovered =
+          output.discovered && discoveryDescribesSource(output.discovered, source.sizeBytes)
+            ? output.discovered
+            : null;
         // Never the bare original: the two files land in the same folder, and one of them
         // has half an hour of photograph on the end.
         const extension = path.extname(fileName);
@@ -241,7 +268,36 @@ export class TeamDownloadBridge {
         checkCanceled();
         await this.#beforeSave();
         checkCanceled();
-        const target = await copyWithoutOverwrite(produced, destinationRoot, finalName);
+        // Compared by the disk's own spelling: on a case-insensitive disk (macOS, Windows) an
+        // existing «Promo» answers for «promo», and macOS may store a Cyrillic name decomposed.
+        let fileRoot = folders.length > 0 ? await realpath(destinationRoot) : destinationRoot;
+        for (const folder of folders) {
+          checkCanceled();
+          const child = path.join(fileRoot, folder);
+          if (path.dirname(child) !== fileRoot) throw new Error('INVALID_INPUT');
+          await mkdir(child).catch(error => {
+            if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+          });
+          if (!(await lstat(child)).isDirectory()) throw new Error('INVALID_INPUT');
+          const real = await realpath(child);
+          if (path.dirname(real) !== fileRoot) throw new Error('INVALID_INPUT');
+          fileRoot = real;
+        }
+        checkCanceled();
+        const target = await copyWithoutOverwrite(produced, fileRoot, finalName);
+        if (request.metadata !== 'keep') {
+          // Cleaned where it landed: the copy is Soty's own file, the source in the
+          // workspace stays as fetched, and an MP4 is patched in place rather than rewritten.
+          try {
+            await this.#stripMetadata(target, controller.signal);
+          } catch (error) {
+            // Never leave a file that still says where it was shot under a clean name.
+            await unlink(target).catch(() => undefined);
+            throw error instanceof MetadataStripError || controller.signal.aborted
+              ? error
+              : new MetadataStripError('unknown');
+          }
+        }
         if (request.reveal !== false) this.#reveal(target);
         const written = await lstat(target);
         this.#events?.update(request.operationId, { state: 'succeeded', stage: 'completed' });
@@ -325,14 +381,39 @@ async function copyWithoutOverwrite(source: string, destinationRoot: string, fil
     const candidateName = attempt === 0 ? fileName : `${stem} (${attempt})${extension}`;
     const candidate = path.join(destinationRoot, candidateName);
     if (path.dirname(candidate) !== destinationRoot) throw new Error('INVALID_INPUT');
+    if (await exists(candidate)) continue;
+    // Copied under a hidden name first: a copy cut short (full disk, unplugged drive) never
+    // leaves a truncated file under the clean name.
+    const partial = path.join(destinationRoot, `.${randomUUID()}.soty-partial`);
     try {
-      await copyFile(source, candidate, constants.COPYFILE_EXCL);
-      return candidate;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      await copyFile(source, partial, constants.COPYFILE_EXCL);
+      if (await placeExclusively(partial, candidate)) return candidate;
+    } finally {
+      await unlink(partial).catch(() => undefined);
     }
   }
   throw new Error('NAME_CONFLICT');
+}
+
+async function exists(file: string): Promise<boolean> {
+  return access(file).then(
+    () => true,
+    () => false
+  );
+}
+
+/** Puts `from` at `to` unless something already holds that name; false when it does. */
+async function placeExclusively(from: string, to: string): Promise<boolean> {
+  try {
+    await link(from, to);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    // FAT/exFAT drives have no hard links: a rename after the check is the best they allow.
+    if (await exists(to)) return false;
+    await rename(from, to);
+    return true;
+  }
 }
 
 interface NormalizedProcess {

@@ -1,7 +1,12 @@
 import type { CatalogVideoForegroundController } from './catalog-video-foreground.js';
 import type { NativeRestitchController } from './native-restitch-controller.js';
 import type { TeamScreenCache } from './screen-cache.js';
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
+import { MAX_MEDIA_UPLOAD_BYTES } from '../server/upload-limits.js';
 import { recordRetiredCommand } from '../transcription/diagnostics.js';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
@@ -22,9 +27,18 @@ import type { TeamOperationEvent } from './events.js';
 import { TeamLandingRenderError, type TeamLandingRenderBridge } from './landing-gallery.js';
 import type { CreativeLibraryProcessBridge, CreativeLibraryProcessRequest } from './library.js';
 import type { TeamPreviewBridge, TeamPreviewTransferRequest } from './preview.js';
-import type { TeamProcessBridge, TeamProcessRequest } from './process.js';
+import type { TeamProcessBridge, TeamProcessDelegate, TeamProcessRequest } from './process.js';
 import type { RestitchPrepareBridge, RestitchPrepareRequest } from './restitch-prepare.js';
 import type { TeamPosterBridge, TeamPosterRequest } from './poster.js';
+import { spaceDerivativeRequest, type SpaceDerivativeBridge } from './r2-derivatives.js';
+import {
+  relaySpacePart,
+  SPACE_PART_RELAY_CONCURRENCY,
+  SPACE_PART_RELAY_MAX_BYTES,
+  SPACE_PART_RELAY_PATH,
+  spacePartRelayMd5,
+  spacePartRelayUrl
+} from './space-part-relay.js';
 
 export interface TeamBridgeRoutesDeps {
   screenCache?: TeamScreenCache;
@@ -33,10 +47,15 @@ export interface TeamBridgeRoutesDeps {
   preview: TeamPreviewBridge;
   process: TeamProcessBridge;
   poster: TeamPosterBridge;
+  /** 057 T047: an R2 space's pictures the uploading browser could not make. */
+  spaceDerivatives?: SpaceDerivativeBridge;
   download: TeamDownloadBridge;
   landings: TeamLandingRenderBridge;
   library: CreativeLibraryProcessBridge;
   restitch: RestitchPrepareBridge;
+  trimUpload?: TeamProcessDelegate;
+  /** How a relayed R2 part is sent (`space-part-relay.ts`); tests replace it. */
+  spacePartFetch?: typeof fetch;
   events: EventChannel<TeamOperationEvent>;
   acceptingNewTasks: () => boolean;
 }
@@ -50,14 +69,80 @@ export function registerTeamBridgeRoutes(
     preview,
     process,
     poster,
+    spaceDerivatives,
     download,
     landings,
     library,
     restitch,
+    trimUpload,
+    spacePartFetch,
     events,
     acceptingNewTasks
   }: TeamBridgeRoutesDeps
 ) {
+  let trimmingUploads = 0;
+  app.post('/api/team/uploads/trim', async (request, reply) => {
+    if (!trimUpload) return reply.code(501).send({ error: 'AGENT_UPDATE_REQUIRED' });
+    if (!acceptingNewTasks() || trimmingUploads >= 3)
+      return reply.code(409).send({ error: 'WRONG_STATE' });
+    trimmingUploads += 1;
+    const controller = new AbortController();
+    const disconnected = () => controller.abort();
+    reply.raw.once('close', disconnected);
+    let workspace: string | undefined;
+    let disposeResult: (() => Promise<void>) | undefined;
+    const cleanup = async () => {
+      reply.raw.off('close', disconnected);
+      try {
+        await disposeResult?.();
+      } finally {
+        try {
+          if (workspace) await rm(workspace, { recursive: true, force: true });
+        } finally {
+          trimmingUploads -= 1;
+        }
+      }
+    };
+    try {
+      const part = await request.file({ limits: { files: 1, fileSize: MAX_MEDIA_UPLOAD_BYTES } });
+      if (!part || part.fieldname !== 'file') throw new Error('INVALID_INPUT');
+      const fields = part.fields.options;
+      const options =
+        fields && !Array.isArray(fields) && 'value' in fields && typeof fields.value === 'string'
+          ? JSON.parse(fields.value)
+          : null;
+      if (options?.defaults?.operation !== 'unstitch') throw new Error('INVALID_INPUT');
+      workspace = await mkdtemp(path.join(tmpdir(), 'soty-trim-upload-'));
+      const sourceFile = path.join(workspace, 'source' + safeTrimExtension(part.filename));
+      await pipeline(part.file, createWriteStream(sourceFile), { signal: controller.signal });
+      if (part.file.truncated) throw new Error('LIMIT_EXCEEDED');
+      const result = await trimUpload({
+        operationId: randomUUID(),
+        workspace,
+        sourceFile,
+        sourceSizeBytes: (await stat(sourceFile)).size,
+        sourceVersion: null,
+        sourceChecksum: null,
+        options: { defaults: options.defaults },
+        signal: controller.signal,
+        onProgress: () => {},
+        pausable: () => {}
+      });
+      disposeResult = result.cleanup;
+      controller.signal.throwIfAborted();
+      const output = createReadStream(result.file);
+      output.once('close', () => void cleanup().catch(() => undefined));
+      reply.raw.once('close', () => output.destroy());
+      return reply.type(result.mimeType).header('Content-Length', result.sizeBytes).send(output);
+    } catch (error) {
+      await cleanup().catch(() => undefined);
+      // The reason tells the page "nothing to cut" (upload the original) from a failed cut.
+      const reason = refusalReason(error);
+      return reply
+        .code(422)
+        .send({ error: safeErrorCode(error, 'PROCESS_FAILED'), ...(reason ? { reason } : {}) });
+    }
+  });
   app.get('/api/team/catalog-video/foreground/capabilities', async () => ({
     protocolVersion: catalogForeground ? 1 : 0,
     available: Boolean(catalogForeground)
@@ -294,6 +379,67 @@ export function registerTeamBridgeRoutes(
     }
   });
 
+  app.post<{ Body?: unknown }>('/api/team/space/derivatives', async (request, reply) => {
+    if (!acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
+    if (!spaceDerivatives) return reply.code(404).send({ error: 'NOT_FOUND' });
+    const input = spaceDerivativeRequest(request.body);
+    if (!input) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    if (spaceDerivatives.busy()) return reply.code(409).send({ error: 'WRONG_STATE' });
+    try {
+      return await spaceDerivatives.run(input);
+    } catch (error) {
+      return routeFailure(reply, error, 'POSTER_FAILED');
+    }
+  });
+
+  /*
+   * One part of the page's own R2 upload that the browser could not send (space-part-relay.ts):
+   * the bytes go to the URL the server signed for that upload, and R2's answer comes back.
+   */
+  let relayingParts = 0;
+  app.post(SPACE_PART_RELAY_PATH, async (request, reply) => {
+    if (relayingParts >= SPACE_PART_RELAY_CONCURRENCY)
+      return reply.code(429).send({ error: 'RATE_LIMITED' });
+    relayingParts += 1;
+    const controller = new AbortController();
+    const disconnected = () => controller.abort();
+    reply.raw.once('close', disconnected);
+    try {
+      const part = await request.file({
+        limits: { files: 1, fields: 2, fileSize: SPACE_PART_RELAY_MAX_BYTES }
+      });
+      const field = (name: string) => {
+        const value = part?.fields[name];
+        return value && !Array.isArray(value) && 'value' in value ? value.value : null;
+      };
+      const url = spacePartRelayUrl(field('url'));
+      const contentMd5 = spacePartRelayMd5(field('contentMd5'));
+      if (!part || part.fieldname !== 'part' || !url || !contentMd5) {
+        part?.file.resume();
+        return reply.code(400).send({ error: 'INVALID_INPUT' });
+      }
+      const body = await part.toBuffer();
+      if (part.file.truncated) return reply.code(413).send({ error: 'TOO_LARGE' });
+      const answer = await relaySpacePart(
+        { url, contentMd5, body, signal: controller.signal },
+        spacePartFetch
+      );
+      if (answer.kind === 'unreachable')
+        return reply.code(502).send({ error: 'STORAGE_UNREACHABLE' });
+      return { status: answer.status, etag: answer.etag };
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      if (code === 'FST_REQ_FILE_TOO_LARGE') return reply.code(413).send({ error: 'TOO_LARGE' });
+      // Not a multipart this route reads: the page's own mistake, not the storage's.
+      if (typeof code === 'string' && code.startsWith('FST_'))
+        return reply.code(400).send({ error: 'INVALID_INPUT' });
+      return reply.code(502).send({ error: 'STORAGE_UNREACHABLE' });
+    } finally {
+      reply.raw.off('close', disconnected);
+      relayingParts -= 1;
+    }
+  });
+
   app.post<{ Body?: unknown }>('/api/team/library/process', async (request, reply) => {
     if (!acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
     if (record(request.body) && request.body.kind === 'translation') return retiredCommand(reply);
@@ -395,6 +541,7 @@ export function registerTeamBridgeRoutes(
       closed: await preview.close(request.params.operationId)
     })
   );
+  return () => trimmingUploads > 0;
 }
 
 function previewRequest(value: unknown): TeamPreviewTransferRequest | null {
@@ -589,8 +736,11 @@ function downloadRequest(value: unknown): TeamAgentDownloadRequest | null {
     transferGrant,
     fileName: value.fileName,
     destination,
+    ...(Array.isArray(value.folders) ? { folders: value.folders } : {}),
     process: step,
     compress,
+    // 073: a download is clean unless the caller asks for the original by name.
+    metadata: value.metadata === 'keep' ? 'keep' : 'strip',
     ...(value.reveal === false ? { reveal: false } : {})
   };
 }
@@ -748,6 +898,8 @@ function safeErrorCode(
       'PROCESS_TIMEOUT',
       'PROCESS_FAILED',
       'AGENT_UPDATE_REQUIRED',
+      // 073: a picture or video that could not be cleaned is not saved with its metadata.
+      'METADATA_STRIP_FAILED',
       // Stitching asked for with no pictures in the library: the person can fix that, and
       // "the download failed" would send them looking at the network instead.
       'EMBED_IMAGES_REQUIRED',
@@ -764,4 +916,13 @@ function safeErrorCode(
 function retiredCommand(reply: FastifyReply) {
   recordRetiredCommand();
   return reply.code(409).send({ error: 'FEATURE_RETIRED' });
+}
+
+/**
+ * The extension of an uploaded name, or none. Only letters and digits survive: on Windows
+ * `clip.mp4:x` would name an alternate data stream and `*` or `?` fails the write.
+ */
+function safeTrimExtension(filename: string): string {
+  const extension = path.extname(filename);
+  return /^\.[a-z0-9]{1,8}$/iu.test(extension) ? extension : '';
 }

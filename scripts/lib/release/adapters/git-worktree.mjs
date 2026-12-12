@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, mkdir, readFile, rm, lstat, readlink, writeFile, rename } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, lstat, readlink, writeFile, rename } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { lockedNestedModules } from '../../assert-own-node-modules.mjs';
 const exec = promisify(execFile);
 
 const ALLOWED_ENV = Object.freeze(['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'CI', 'SOTY_RELEASE_GH']);
@@ -135,6 +136,8 @@ const CLONED_PATHS = Object.freeze([
 
 const PROVISIONED_PATHS = Object.freeze([
   'config/keys',
+  // beta_verify reads the developer environment too; 1.8.1 linked it by hand.
+  '.env',
   '.env.production',
   '.env.production.local',
   // The beta packaging step refuses without it, and refuses for a good reason:
@@ -210,26 +213,123 @@ export async function provisionPrivateFile(source, target) {
   return true;
 }
 
-export async function provisionWorktree({ cwd, directory }) {
-  const lockPath = 'package-lock.json';
-  if (existsSync(path.join(cwd, lockPath)) && existsSync(path.join(directory, lockPath))) {
-    const [here, there] = await Promise.all([
-      readFile(path.join(cwd, lockPath), 'utf8'),
-      readFile(path.join(directory, lockPath), 'utf8')
-    ]);
-    if (dependencyClosure(here) !== dependencyClosure(there))
-      throw new Error('RELEASE_WORKTREE_DEPENDENCIES_DIFFER');
+/**
+ * The repository's main checkout: where untracked keys and inputs live.
+ *
+ * A linked worktree's common git directory is `<main>/.git`; the main checkout
+ * is its parent. Null when the common directory is not a `.git` (a bare
+ * repository has no checkout to borrow from).
+ */
+export async function mainCheckout(cwd) {
+  const { stdout } = await exec('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd });
+  const common = stdout.trim();
+  return path.basename(common) === '.git' ? path.dirname(common) : null;
+}
+
+/** Registered worktrees of the repository `cwd` belongs to, main checkout first. */
+async function registeredWorktrees(cwd) {
+  const { stdout } = await exec('git', ['worktree', 'list', '--porcelain'], { cwd });
+  return stdout
+    .split('\n')
+    .filter(line => line.startsWith('worktree '))
+    .map(line => line.slice('worktree '.length));
+}
+
+/**
+ * A checkout whose installed dependency closure is the one the release needs.
+ *
+ * The runner used to require being started from such a checkout and died --
+ * silently, before this module's caller kept its output -- when it was not:
+ * `RELEASE_WORKTREE_DEPENDENCIES_DIFFER` from the main checkout, on another
+ * branch, a night lost. The fix was a hand-written wrapper that `cd`-ed into
+ * the right worktree first. This is that wrapper's knowledge, asked of git:
+ * the starting directory if it matches, otherwise any registered worktree with
+ * the same closure and an installed `node_modules`.
+ *
+ * @param {{cwd: string, closure: string, exclude?: string[]}} options
+ * @returns {Promise<string | null>}
+ */
+export async function findDependencyDonor({ cwd, closure, exclude = [] }) {
+  const candidates = [cwd, ...(await registeredWorktrees(cwd).catch(() => []))];
+  const seen = new Set();
+  const excluded = new Set(exclude.map(entry => realPath(entry)));
+  for (const candidate of candidates) {
+    const real = realPath(candidate);
+    if (seen.has(real) || excluded.has(real)) continue;
+    seen.add(real);
+    const lock = path.join(candidate, 'package-lock.json');
+    if (!existsSync(lock) || !existsSync(path.join(candidate, 'node_modules'))) continue;
+    try {
+      if (dependencyClosure(await readFile(lock, 'utf8')) === closure) return candidate;
+    } catch {
+      // An unreadable lockfile is not a match.
+    }
   }
+  return null;
+}
+
+function realPath(candidate) {
+  try {
+    return realpathSync(candidate);
+  } catch {
+    return candidate;
+  }
+}
+
+/**
+ * Whether git ignores `relative` in `directory`. A secret copied into a path
+ * git tracks is one commit away from the remote, so provisioning refuses it.
+ */
+async function ignoredByGit(directory, relative) {
+  try {
+    await exec('git', ['check-ignore', '--quiet', '--no-index', '--', relative], { cwd: directory });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * @param {{cwd: string, directory: string, sources?: string[] | null, onProvision?: (entry: {path: string, from: string, how: string}) => void | Promise<void>}} options
+ *   `sources`: where untracked private files may come from, first match wins;
+ *   defaults to `cwd` and then the main checkout. `onProvision` hears every
+ *   copy -- what and from where -- so the journal can say it.
+ */
+export async function provisionWorktree({ cwd, directory, sources = null, onProvision = () => {} }) {
+  const lockPath = 'package-lock.json';
+  let dependencyRoot = cwd;
+  if (existsSync(path.join(directory, lockPath))) {
+    const wanted = dependencyClosure(await readFile(path.join(directory, lockPath), 'utf8'));
+    const here = existsSync(path.join(cwd, lockPath))
+      ? dependencyClosure(await readFile(path.join(cwd, lockPath), 'utf8'))
+      : null;
+    if (here !== wanted) {
+      const donor = await findDependencyDonor({ cwd, closure: wanted, exclude: [directory] });
+      if (!donor) throw new Error('RELEASE_WORKTREE_DEPENDENCIES_DIFFER');
+      dependencyRoot = donor;
+    }
+  }
+  const privateRoots = /** @type {string[]} */ (
+    (sources ?? [cwd, await mainCheckout(cwd).catch(() => null)]).filter(
+      (root, index, all) => root && all.indexOf(root) === index
+    )
+  );
   const provisioned = [];
-  for (const relative of CLONED_PATHS) {
-    const source = path.join(cwd, relative);
+  // Nested node_modules the lockfile lists beyond the fixed set (the incident:
+  // a clone without apps/*/node_modules failed its first preflight).
+  const clonedPaths = [...new Set([...CLONED_PATHS, ...lockedNestedModules(directory)])];
+  for (const relative of clonedPaths) {
+    // The donor's tree as it really is: a symlinked node_modules would be
+    // copied as the link, which npm then resolves back to another package.json.
+    const source = realPath(path.join(dependencyRoot, relative));
     const target = path.join(directory, relative);
     if (!existsSync(source) || existsSync(target)) continue;
     await mkdir(path.dirname(target), { recursive: true });
     // -c asks APFS for a clone; the copy costs a directory entry rather than
     // the closure's size, and falls back to a real copy on a volume without it.
     await exec('cp', ['-Rc', source, target]);
-    provisioned.push(`${relative} (copied)`);
+    provisioned.push(`${relative} (copied from ${dependencyRoot})`);
+    await onProvision({ path: relative, from: dependencyRoot, how: 'clone' });
   }
   /**
    * The worktree owns directories and private configuration files.
@@ -248,16 +348,40 @@ export async function provisionWorktree({ cwd, directory }) {
    * source it is inspecting. A resume upgrades only links this runner created.
    */
   for (const relative of PROVISIONED_PATHS) {
-    const source = path.join(cwd, relative);
+    const root = privateRoots.find(candidate => existsSync(path.join(candidate, relative)));
+    if (!root) continue;
+    const source = path.join(root, relative);
     const target = path.join(directory, relative);
-    if (!existsSync(source)) continue;
+    // A directory is asked about as one: `config/keys/` in .gitignore matches
+    // `config/keys/` and not `config/keys`, which git cannot know is a directory
+    // before it exists.
+    const asked = statSync(source).isDirectory() ? `${relative}/` : relative;
+    if (!(await ignoredByGit(directory, asked)))
+      throw new Error(`RELEASE_WORKTREE_SECRET_TRACKED: ${relative}`);
     await mkdir(path.dirname(target), { recursive: true });
     if (statSync(source).isDirectory()) {
-      if (existsSync(target)) continue;
-      await exec('cp', ['-Rc', source, target]);
-      provisioned.push(`${relative} (copied)`);
+      if (existsSync(target)) {
+        // A directory the checkout already has may still lack files the main
+        // checkout holds -- the keys 1.8.1 linked one by one. Fill the gaps only.
+        for (const name of await readdir(source)) {
+          const inner = path.join(target, name);
+          if (existsSync(inner) || !(await lstat(path.join(source, name))).isFile()) continue;
+          await provisionPrivateFile(path.join(source, name), inner);
+          provisioned.push(`${relative}/${name} (private copy from ${root})`);
+          await onProvision({ path: `${relative}/${name}`, from: root, how: 'copy' });
+        }
+        continue;
+      }
+      // Links inside (keys a person linked by hand) are followed: the worktree
+      // owns real files, and a link out of it is refused downstream.
+      await exec('cp', ['-RcL', source, target]);
+      provisioned.push(`${relative} (copied from ${root})`);
+      await onProvision({ path: relative, from: root, how: 'clone' });
     } else {
-      if (await provisionPrivateFile(source, target)) provisioned.push(`${relative} (private copy)`);
+      if (await provisionPrivateFile(source, target)) {
+        provisioned.push(`${relative} (private copy from ${root})`);
+        await onProvision({ path: relative, from: root, how: 'copy' });
+      }
     }
   }
   /**

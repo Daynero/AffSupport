@@ -16,6 +16,7 @@ export function BulkTrashPanel({
   historicalReceipts,
   names,
   executing = false,
+  forever = false,
   onRetry,
   onVisible,
   onDismiss
@@ -28,6 +29,11 @@ export function BulkTrashPanel({
   names?: ReadonlyMap<string, string>;
   /** This tab is working through the group now; queued items are progress, not a stall. */
   executing?: boolean;
+  /**
+   * These are catalogs of a space on Soty storage: they are deleted at once and for good
+   * (20261227220000), so the panel does not speak of a trash they never wait in.
+   */
+  forever?: boolean;
   onRetry?: () => void;
   onVisible: (id: string, outcome?: 'unknown') => void;
   onDismiss?: (id: string) => void;
@@ -109,10 +115,16 @@ export function BulkTrashPanel({
   return (
     <div ref={root}>
       <ProcessPanel
-        title={t('teamBulkTrashTitle')}
+        title={t(forever ? 'teamBulkDeleteCatalogsTitle' : 'teamBulkTrashTitle')}
         onDismiss={onDismiss ? () => onDismiss(group.id) : undefined}
         dismissLabel={t('teamBulkTrashHide')}
-        detail={t('teamWorkspaceItemsProgress', { done: confirmed, total: group.items.length })}
+        detail={
+          // Catalogs deleted for good take their lines with them: «0 з 0» said nothing, the
+          // outcome does (click test, 2026-12-05).
+          forever && group.items.length === 0
+            ? t('teamBulkDeleteCatalogsConfirmed')
+            : t('teamWorkspaceItemsProgress', { done: confirmed, total: group.items.length })
+        }
         phase={uncertain ? t('teamBulkTrashUnknown') : null}
         progress={group.items.length ? (confirmed / group.items.length) * 100 : 100}
         active={
@@ -141,7 +153,9 @@ export function BulkTrashPanel({
               <span className="block break-words text-caption text-muted">
                 {t(
                   item.state === 'confirmed'
-                    ? 'teamBulkTrashConfirmed'
+                    ? forever
+                      ? 'teamBulkDeleteCatalogsConfirmed'
+                      : 'teamBulkTrashConfirmed'
                     : item.state === 'running'
                       ? 'teamBulkTrashRunning'
                       : item.state === 'queued'

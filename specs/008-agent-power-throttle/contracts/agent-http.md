@@ -86,6 +86,32 @@ Parsed by `parsePowerLimitRequest` — the body is typed `unknown` and narrowed,
 
 ---
 
+## `POST /api/power/keep-awake`
+
+The person's choice to hold off the computer's idle sleep while Soty works (added 2026-12, `power/keep-awake.ts`). Only idle system sleep, and only while work is running: the display may still sleep, and a closed lid or the sleep menu still put the computer to sleep.
+
+**Request**:
+
+```json
+{ "enabled": false }
+```
+
+Parsed by `parseKeepAwakeRequest`; only a real boolean is a choice.
+
+**Response `200`**: the updated `PowerState`. Its optional `keepAwake` member is `{ enabled, holding, supported }` — the choice, whether the system is being asked right now, and whether this computer can be asked at all. The member is absent from a local app that predates the switch; the interface shows the switch only when it is present and `supported`.
+
+**Errors**:
+
+| Status | `error`                  | When                                                                                       |
+| ------ | ------------------------ | ------------------------------------------------------------------------------------------ |
+| `400`  | `KEEP_AWAKE_INVALID`     | Body is not an object, or `enabled` is not a boolean                                       |
+| `409`  | `KEEP_AWAKE_UNSUPPORTED` | This local app has no keep-awake holder wired                                              |
+| `500`  | `POWER_PERSIST_FAILED`   | The choice could not be written to `power.json`. **The choice in force is left unchanged** |
+
+**Side effects, in order**: persist atomically (beside the limit, which is written back unchanged) → apply at once (a hold in force is released; work in progress is held again) → broadcast `PowerState` → reply.
+
+---
+
 ## `GET /api/power/events`
 
 SSE channel carrying live `PowerState` frames. Uses the existing `EventChannel` (`apps/agent/src/server/sse.js`) with its per-client write guard.

@@ -1,3 +1,4 @@
+import { downloadMaterial } from '../materials/download-material';
 import { useEffect, useRef, useState } from 'react';
 import type {
   LibraryShareCopyRequest,
@@ -11,8 +12,9 @@ import type {
 import { CATEGORY_LABEL } from '../explorer/rowKinds';
 import { useOptionalAgent } from '../../AgentContext';
 import { useTeam } from '../TeamContext';
-import { catalogActionWords, MaterialInlineActions } from '../materials/MaterialInlineActions';
-import { useMaterialActionList } from '../materials/useMaterialActionList';
+import { isR2Space } from '../../api/space-storage';
+import { MaterialInlineActions } from '../materials/MaterialInlineActions';
+import { useMaterialActionList, withoutAction } from '../materials/useMaterialActionList';
 import { spaceOf, type ActionContext, type MaterialRef } from '../materials/actions';
 import { useMaterialCompanions } from '../materials/useMaterialCompanions';
 import { teamApi } from '../../api/team';
@@ -23,8 +25,12 @@ import { cachedPreview } from '../preview-url-cache';
 import { usePrivateCacheEpoch } from '../private-cache-scope';
 import { getThumbnailSession, type ThumbnailSessionClient } from '../explorer/useThumbnailSession';
 import { MaterialPreview } from '../preview/MaterialPreview';
+import { VideoStage } from '../preview/VideoStage';
+import { TileHoverFrames } from '../explorer/TileHoverFrames';
+import { useCreativePictures } from '../launches/creativePictures';
+import { MaterialDetailDialog } from '../materials/MaterialDetailDialog';
 import { KindIcon } from '../explorer/KindIcon';
-import type { TeamMaterialRowKind } from '@video-compressor/shared';
+import { materialKindOf, type TeamMaterialRowKind } from '@video-compressor/shared';
 
 /** Kinds that have a picture to wait for; the rest are drawn as their glyph. */
 const HAS_PICTURE = new Set(['video', 'image', 'landing']);
@@ -98,9 +104,7 @@ export function TaskAttachmentTile({
   onDetach,
   onReveal,
   onDownloadRestitched,
-  onProductCatalog,
   onTranscribe,
-  onCompress,
   onProcess,
   browseClient,
   companionsRevision = 0,
@@ -163,6 +167,8 @@ export function TaskAttachmentTile({
    */
   const [rangeWanted, setRangeWanted] = useState<false | 'relay' | 'direct'>(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  /* The file's details card (070, T025): the explorer's, over the task, without leaving it. */
+  const [detailOpen, setDetailOpen] = useState(false);
   /**
    * Opened in the shared viewer rather than as a picture in this dialog: a
    * landing and an archive go through the paired app, a transcript is read
@@ -174,6 +180,14 @@ export function TaskAttachmentTile({
     attachment.category === 'landing' ||
     attachment.category === 'archive' ||
     attachment.category === 'transcript';
+  // The video's frames under the pointer, as on Explorer's tiles and launch cards (owner,
+  // 2026-12-05): a task's video is told apart by running a finger over it, not by opening it.
+  const pictures = useCreativePictures(
+    teamId,
+    attachment.category === 'video' ? [attachment.materialId] : [],
+    'video'
+  );
+  const sprite = attachment.category === 'video' ? pictures.sprite(attachment.materialId) : null;
   const [action, setAction] = useState<'download' | 'copy-link' | null>(null);
   const [copied, setCopied] = useState(false);
   const [actionFailed, setActionFailed] = useState(false);
@@ -181,6 +195,7 @@ export function TaskAttachmentTile({
   const cacheEpoch = usePrivateCacheEpoch();
   const { teams, activeTeam } = useTeam();
   const space = spaceOf(teams, activeTeam, teamId);
+  const onR2 = space?.storageBackend === 'r2' || isR2Space(teamId);
   const agent = useOptionalAgent();
 
   /**
@@ -228,7 +243,8 @@ export function TaskAttachmentTile({
     permissions: space?.permissions ?? null,
     isOwner: space?.role === 'owner',
     agentAvailability: agent?.teamWorkspaceAvailability ?? 'disconnected',
-    storageConnected: space?.connectionState === 'connected',
+    // 057: an R2 space has no Drive connection; Soty storage is always there.
+    storageConnected: space?.connectionState === 'connected' || space?.storageBackend === 'r2',
     restitchConfigured: true,
     // The catalog dialog already explains a missing default and links to the
     // panel that fixes it, so the reason is told once, where it can be acted
@@ -264,14 +280,19 @@ export function TaskAttachmentTile({
       // generic sentence about an attachment that could not be loaded (024,
       // FR-070).
       open: isFolder ? onReveal : () => setPreviewOpen(true),
+      detail: isDraft ? undefined : () => setDetailOpen(true),
       showInFolder: onReveal,
       note: host.handlers.note,
-      copyLink: () => void copyLink(),
+      // Drive's link, which an R2 space does not have; Soty links arrive with T069 (057).
+      copyLink: onR2 ? undefined : () => void copyLink(),
       download: () => void download(),
       downloadRestitched: onDownloadRestitched,
-      productCatalog: onProductCatalog,
+      // «Швидкий запуск» on the card and «Детальний запуск» in its menu, the explorer's own
+      // (bug 1.8.1: they were declared for a task's attachment and never handed over, so the
+      // registry dropped them and a task's videos could not be launched at all).
+      launchQuick: host.handlers.launchQuick,
+      launchFull: host.handlers.launchFull,
       transcribe: onTranscribe,
-      compress: onCompress,
       process: onProcess,
       // The viewer is where a transcript is read, and it carries the editor.
       editText: attachment.category === 'transcript' ? () => setPreviewOpen(true) : undefined,
@@ -311,7 +332,11 @@ export function TaskAttachmentTile({
           client
         )
           .then(session => {
-            if (active) setThumbnailUrl(thumbnailFor(session, attachment.materialId));
+            if (!active) return;
+            const url = thumbnailFor(session, attachment.materialId);
+            // An R2 file before its tile (057) is shown from the file itself.
+            if (url) setThumbnailUrl(url);
+            else setRangeWanted('relay');
           })
           .catch(() => {
             if (active) setRangeWanted('relay');
@@ -419,21 +444,23 @@ export function TaskAttachmentTile({
     setAction('download');
     setActionFailed(false);
     try {
-      const grant = await client.requestDownload(teamId, attachment.materialId, 'browser');
-      if (grant.kind !== 'browser') {
-        // Too large for the browser (FR-082): the local app takes it, the same
-        // way a folder row's download does, instead of a sentence about failure.
-        if (browseClient && host.handlers.download) {
-          host.handlers.download();
-          return;
+      // Clean, through the one door (073). Anything only the local app may fetch goes through
+      // the row's own download, which owns the app's dialogs, instead of a sentence about failure.
+      await downloadMaterial({
+        teamId,
+        materialId: attachment.materialId,
+        fileName: attachment.name,
+        metadata: 'clean',
+        requestDownload: (team, id) => client.requestDownload(team, id, 'browser'),
+        downloadWithAgent: () => Promise.reject(new Error('AGENT_REQUIRED')),
+        takeOverAgentPath: async () => {
+          if (browseClient && host.handlers.download) {
+            host.handlers.download();
+            return;
+          }
+          throw new Error('AGENT_REQUIRED');
         }
-        throw new Error('AGENT_REQUIRED');
-      }
-      const anchor = document.createElement('a');
-      anchor.href = grant.rangeUrl;
-      anchor.download = attachment.name;
-      anchor.rel = 'noreferrer';
-      anchor.click();
+      });
     } catch {
       setActionFailed(true);
     } finally {
@@ -483,6 +510,7 @@ export function TaskAttachmentTile({
             onError={fallBackToRangePreview}
           />
         )}
+        {thumbnailUrl && sprite && <TileHoverFrames url={sprite} />}
         {attachment.category === 'video' && rangeUrl && !thumbnailUrl && (
           <video
             ref={element => {
@@ -561,12 +589,15 @@ export function TaskAttachmentTile({
             )}
           </div>
         </div>
+        {/* On the picture's corner, not a line of its own (070, 9и): between the name and the
+            actions the lone × took a row of the tile and pushed "…" onto a third. */}
         {onDetach && (
           <IconButton
             title=""
             label={t('materialActionDetach')}
             size="sm"
             variant="ghost"
+            className="team-task-attachment-detach"
             onClick={event => {
               event.stopPropagation();
               onDetach();
@@ -589,7 +620,6 @@ export function TaskAttachmentTile({
           }
           done={copied ? 'copyLink' : null}
           size="sm"
-          worded={{ productCatalog: catalogActionWords(companions?.productCatalog?.count, t) }}
           className="team-task-attachment-actions"
         />
         {actionFailed && (
@@ -599,6 +629,27 @@ export function TaskAttachmentTile({
         )}
       </div>
       {host.dialogs}
+      {detailOpen && (
+        <MaterialDetailDialog
+          nested
+          material={{
+            id: attachment.materialId,
+            teamId,
+            name: attachment.name,
+            kind: materialKindOf({
+              storedKind: attachment.kind ?? 'file',
+              mimeType: null,
+              category: attachment.category
+            }),
+            category: attachment.category
+          }}
+          picture={thumbnailUrl}
+          onClose={() => setDetailOpen(false)}
+          actions={() => (
+            <MaterialInlineActions list={withoutAction(actions, 'detail')} name={attachment.name} />
+          )}
+        />
+      )}
       {previewOpen && opensInViewer && (
         <MaterialPreview
           teamId={teamId}
@@ -624,11 +675,14 @@ export function TaskAttachmentTile({
           <div className="team-task-attachment-viewer">
             <h2 id={viewerTitleId}>{attachment.name}</h2>
             {attachment.category === 'video' ? (
-              <video
-                controls
-                preload="metadata"
+              // The same player as Explorer's (owner, 2026-12-05): it starts on open, silently
+              // when the browser refuses sound, with the sound one press away.
+              <VideoStage
                 src={rangeUrl}
-                ref={element => element?.setAttribute('referrerpolicy', 'no-referrer')}
+                poster={null}
+                waiting={false}
+                onReady={() => undefined}
+                onFailed={() => undefined}
               />
             ) : (
               <img

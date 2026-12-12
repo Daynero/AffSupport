@@ -52,6 +52,9 @@ function renderPanel(overrides: Partial<PowerContextValue> = {}) {
     watch,
     error: null,
     limitApplied: true,
+    keepAwake: null,
+    setKeepAwake: vi.fn(),
+    keepAwakeFailed: false,
     ...overrides
   };
   render(
@@ -328,5 +331,48 @@ describe('a limit that could not be applied', () => {
     // the more specific claim and wins.
     await openPanel({ limitApplied: false, error: 'POWER_LIMIT_FAILED', limitPercent: 40 });
     expect(screen.queryByText(/not in force|не діє/iu)).toBeNull();
+  });
+});
+
+describe('keeping the computer awake', () => {
+  const AWAKE = /не даємо комп.ютеру заснути|keep the computer awake/iu;
+  async function openPanel(overrides: Partial<PowerContextValue>) {
+    const user = userEvent.setup();
+    const result = renderPanel(overrides);
+    await user.click(screen.getByRole('button', { name: /power limit/i }));
+    return { user, ...result };
+  }
+
+  it('offers no switch where the local app has none to honour', async () => {
+    // An older local app, no local app, or a computer that cannot ask: a switch that
+    // changes nothing is worse than no switch.
+    await openPanel({ keepAwake: null });
+    expect(screen.queryByRole('switch', { name: AWAKE })).toBeNull();
+  });
+
+  it('shows the choice in force and passes a new one on', async () => {
+    const setKeepAwake = vi.fn();
+    const { user } = await openPanel({
+      keepAwake: { enabled: true, holding: false, supported: true },
+      setKeepAwake
+    });
+    const control = screen.getByRole('switch', { name: AWAKE }) as HTMLInputElement;
+    expect(control.checked).toBe(true);
+    await user.click(control);
+    expect(setKeepAwake).toHaveBeenCalledTimes(1);
+    expect(setKeepAwake.mock.calls[0]?.[0]).toBe(false);
+  });
+
+  it('shows a choice that is off as off', async () => {
+    await openPanel({ keepAwake: { enabled: false, holding: false, supported: true } });
+    expect((screen.getByRole('switch', { name: AWAKE }) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('says when the choice could not be changed', async () => {
+    await openPanel({
+      keepAwake: { enabled: true, holding: false, supported: true },
+      keepAwakeFailed: true
+    });
+    expect(screen.getByText(/could not change it|не вдалося змінити/iu)).toBeTruthy();
   });
 });

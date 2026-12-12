@@ -406,7 +406,13 @@ async function probeJson(
   return null;
 }
 
-function runProbeJson(command: string, args: string[]): Promise<Record<string, any> | null> {
+/**
+ * ffprobe's standard output as text, or null when it exited with an error.
+ *
+ * For the probes whose answer is a table rather than a document — packet hashes, packet
+ * sizes — where JSON would be several times the bytes for nothing.
+ */
+export function probeText(args: string[], command = ffprobePath): Promise<string | null> {
   return new Promise((resolve, reject) => {
     let child;
     try {
@@ -423,11 +429,6 @@ function runProbeJson(command: string, args: string[]): Promise<Record<string, a
     }
     let output = '';
     let settled = false;
-    const finish = (value: Record<string, any> | null) => {
-      if (settled) return;
-      settled = true;
-      resolve(value);
-    };
     child.stdout.on('data', data => {
       output += data;
     });
@@ -438,13 +439,21 @@ function runProbeJson(command: string, args: string[]): Promise<Record<string, a
       reject(new MediaToolUnavailableError('ffprobe', causeCode));
     });
     child.on('close', code => {
-      if (code !== 0) return finish(null);
-      try {
-        finish(JSON.parse(output));
-      } catch {
-        finish(null);
-      }
+      if (settled) return;
+      settled = true;
+      resolve(code === 0 ? output : null);
     });
+  });
+}
+
+function runProbeJson(command: string, args: string[]): Promise<Record<string, any> | null> {
+  return probeText(args, command).then(output => {
+    if (output === null) return null;
+    try {
+      return JSON.parse(output) as Record<string, any>;
+    } catch {
+      return null;
+    }
   });
 }
 

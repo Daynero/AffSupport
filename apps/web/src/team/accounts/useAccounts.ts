@@ -10,10 +10,22 @@ import {
   type TeamAccountLaunchSummary,
   type TeamAccountLaunchAssignment,
   type TeamAgentRunMarker,
-  type TeamAgentRunMarkerSnapshot
+  type TeamAgentRunMarkerSnapshot,
+  WORKSPACE_READ_CODES
 } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
 import { accountsWorkspaceApi } from '../../api/team-accounts-workspace';
+
+/** Pauses before each automatic re-read of a failed account list. */
+const ACCOUNT_READ_RETRY_MS = [1_500, 4_000, 10_000] as const;
+
+/** A dropped connection or a slow answer may pass; a refusal will not. */
+function retryableAccountRead(cause: unknown): boolean {
+  if (cause === null || typeof cause !== 'object') return true;
+  if ('retryable' in cause && cause.retryable === true) return true;
+  if (!('code' in cause)) return true;
+  return (WORKSPACE_READ_CODES as readonly unknown[]).includes(cause.code);
+}
 
 /**
  * The client seam for the accounts section: what `AccountSpace` needs of the
@@ -243,9 +255,31 @@ export function useAccounts({
     }
   }, [accounts]);
 
+  /**
+   * A failed list read retries by itself before it shows an error.
+   *
+   * Production sees the overview fail for a moment — a Mac waking, Wi-Fi
+   * switching, a session handed to another tab — while the finance read next to
+   * it succeeds. The list then sat behind a red "could not load" until someone
+   * pressed Retry, although the next read would have worked. The pause shows the
+   * loading rows, not an empty list; the error appears only when every retry
+   * failed.
+   */
+  const retry = useRef<{ attempts: number; timer: ReturnType<typeof setTimeout> | null }>({
+    attempts: 0,
+    timer: null
+  });
+  const readAgain = useRef<() => Promise<unknown>>(() => Promise.resolve());
+  const stopRetry = useCallback((resetAttempts: boolean) => {
+    if (retry.current.timer !== null) clearTimeout(retry.current.timer);
+    retry.current.timer = null;
+    if (resetAttempts) retry.current.attempts = 0;
+  }, []);
+
   const readAccounts = useCallback(
     async (signal: AbortSignal, deferFresh: () => void): Promise<TeamAccountSummary[] | null> => {
       const flowId = accountFlowId();
+      let retrying = false;
       emitAccountSignal('overview', 'requested', { flowId, coverage: 'accounts_only' });
       const requestGeneration = ++generation.current;
       const writesBefore = writes.current;
@@ -294,6 +328,7 @@ export function useAccounts({
             socials: overview.socialOrderVersion,
             agents: overview.agentOrderVersions
           });
+        stopRetry(true);
         setError(null);
         return canonical;
       } catch (cause) {
@@ -310,14 +345,26 @@ export function useAccounts({
           coverage: 'accounts_only'
         });
         if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : 'INVALID_RESPONSE');
+          const attempt = retry.current.attempts;
+          if (attempt < ACCOUNT_READ_RETRY_MS.length && retryableAccountRead(cause)) {
+            retrying = true;
+            stopRetry(false);
+            retry.current.attempts = attempt + 1;
+            retry.current.timer = setTimeout(() => {
+              retry.current.timer = null;
+              void readAgain.current();
+            }, ACCOUNT_READ_RETRY_MS[attempt]);
+          } else {
+            setError(cause instanceof Error ? cause.message : 'INVALID_RESPONSE');
+          }
         }
         return null;
       } finally {
-        if (!signal.aborted && requestGeneration === generation.current) setLoading(false);
+        if (!retrying && !signal.aborted && requestGeneration === generation.current)
+          setLoading(false);
       }
     },
-    [client, teamId, from, to, timezone]
+    [client, teamId, from, to, timezone, stopRetry]
   );
 
   const read = useVisibleSerialRead({
@@ -329,7 +376,23 @@ export function useAccounts({
     immediate: true,
     read: readAccounts
   });
-  const refetch = useCallback(async () => (await read()) ?? null, [read]);
+  readAgain.current = read;
+  // A new scope starts with a full set of retries; leaving it cancels a pending one.
+  useEffect(() => () => stopRetry(true), [client, teamId, from, to, timezone, stopRetry]);
+  // A list that gave up re-reads when the connection comes back.
+  useEffect(() => {
+    if (!error) return;
+    const online = () => {
+      stopRetry(true);
+      void read();
+    };
+    window.addEventListener('online', online);
+    return () => window.removeEventListener('online', online);
+  }, [error, read, stopRetry]);
+  const refetch = useCallback(async () => {
+    stopRetry(true);
+    return (await read()) ?? null;
+  }, [read, stopRetry]);
   useEffect(
     () => () => {
       generation.current += 1;

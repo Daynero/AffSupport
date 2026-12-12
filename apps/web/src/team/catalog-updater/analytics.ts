@@ -14,7 +14,10 @@ export type CatalogUiAction =
   | 'stop'
   | 'restitch_claim'
   | 'publication'
-  | 'video_create';
+  | 'video_create'
+  | 'replace_video'
+  /** 081: the catalog sheet editor; its save's id is the server journal's edit id. */
+  | 'sheet';
 export type CatalogUiStage =
   | 'baseline_check_requested'
   | 'baseline_confirmed'
@@ -69,6 +72,7 @@ export function beginCatalogUiFlow(
       | 'refreshImages'
       | 'refreshTexts'
       | 'growProducts'
+      | 'changeIds'
       | 'updateInterval';
   } = {},
   tracker: Tracker = analytics
@@ -131,8 +135,8 @@ export function beginCatalogUiFlow(
   emit('operation_started', 'opened');
   return {
     id,
-    stage(stage: CatalogUiStage, code?: CatalogUiFailure) {
-      if (!settled) emit('operation_stage_completed', stage, code);
+    stage(stage: CatalogUiStage, code?: CatalogUiFailure, operationId?: string) {
+      if (!settled) emit('operation_stage_completed', stage, code, operationId);
     },
     /** A claim acknowledgement is never a produced or visibly delivered video. */
     claimResult(operationId: string | null) {

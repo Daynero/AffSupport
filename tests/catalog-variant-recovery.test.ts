@@ -383,7 +383,10 @@ it.each([
       nativeInstanceId: id(5),
       call,
       process: { process: vi.fn(), cancel: vi.fn() },
-      signal: new AbortController().signal
+      signal: new AbortController().signal,
+      // PROCESS_RESULT_UNCERTAIN is also what a lost admission reads as: its recovery asks
+      // the server again before giving up. No pauses here; the outcome is the same.
+      admitRecoveryMs: [0, 0, 0, 0, 0]
     }).then(
       () => null,
       (cause: unknown) => cause as Error

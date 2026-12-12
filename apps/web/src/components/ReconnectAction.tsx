@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReconnectSurface } from '../analytics/events';
 import { useOptionalAgent } from '../AgentContext';
 import type { LinkReason } from '../connection';
-import { useI18n, type TranslationKey } from '../i18n';
-import { type Translate } from './ui';
-import { Button, Chip, Spinner, type UiSize } from './ui/index';
+import { useI18n, type TranslationKey, type Translate } from '../i18n';
+import { RotateCw } from 'lucide-react';
+import { ICON_SIZE, ICON_STROKE } from './icons';
+import { Button, Chip, IconButton, Spinner, type UiSize } from './ui/index';
 
 /**
  * The one "Reconnect" (032, FR-010/FR-011).
@@ -44,15 +45,47 @@ export function linkReasonText(reason: LinkReason | null | undefined, t: Transla
 
 type Result = { kind: 'connected' } | { kind: 'failed'; text: string };
 
+/*
+ * Whether a space's own reconnect is on screen (070 T069). The header's agent chip carries
+ * one, and the top bar's copy above it made two identical buttons on one screen; the bar
+ * leaves its own out while the space's is mounted — and only then, so a space page that
+ * shows no chip (no access, still loading) keeps the bar's.
+ */
+let spaceReconnects = 0;
+const spaceReconnectListeners = new Set<() => void>();
+function announceSpaceReconnects() {
+  for (const listener of spaceReconnectListeners) listener();
+}
+function subscribeSpaceReconnects(listener: () => void) {
+  spaceReconnectListeners.add(listener);
+  return () => {
+    spaceReconnectListeners.delete(listener);
+  };
+}
+export function useSpaceOffersReconnect(): boolean {
+  return useSyncExternalStore(
+    subscribeSpaceReconnects,
+    () => spaceReconnects > 0,
+    () => false
+  );
+}
+
 export function ReconnectAction({
   surface,
   compact = false,
+  iconOnly = false,
   size,
   className
 }: {
   surface: ReconnectSurface;
   /** The header's spelling: the smallest button, nothing beside it but the outcome. */
   compact?: boolean;
+  /**
+   * The header on a phone (070): the word did not fit beside the mark, the
+   * credits, the power and the account, and pushed the account off the edge.
+   * The arrow keeps the word as its name and its hint.
+   */
+  iconOnly?: boolean;
   size?: UiSize;
   className?: string;
 }) {
@@ -62,6 +95,16 @@ export function ReconnectAction({
   const connection = agent?.connection;
   const reason = agent?.reason ?? null;
   const [result, setResult] = useState<Result | null>(null);
+  const offered = Boolean(agent) && surface === 'team_shell';
+  useEffect(() => {
+    if (!offered) return;
+    spaceReconnects += 1;
+    announceSpaceReconnects();
+    return () => {
+      spaceReconnects -= 1;
+      announceSpaceReconnects();
+    };
+  }, [offered]);
   /** Set by a press; the next attempt to end answers it. */
   const awaiting = useRef(false);
   const sawAttempt = useRef(false);
@@ -93,18 +136,34 @@ export function ReconnectAction({
   const buttonSize = size ?? (compact ? 'xs' : 'sm');
   return (
     <span className={['reconnect-action', className].filter(Boolean).join(' ')}>
-      <Button
-        variant="secondary"
-        size={buttonSize}
-        leading={pending ? <Spinner /> : undefined}
-        onClick={() => {
-          awaiting.current = true;
-          setResult(null);
-          agent.reconnect(surface);
-        }}
-      >
-        {t(pending ? 'linkReconnecting' : 'linkReconnect')}
-      </Button>
+      {iconOnly ? (
+        <IconButton
+          variant="outline"
+          size="md"
+          label={t(pending ? 'linkReconnecting' : 'linkReconnect')}
+          loading={pending}
+          onClick={() => {
+            awaiting.current = true;
+            setResult(null);
+            agent.reconnect(surface);
+          }}
+        >
+          <RotateCw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        </IconButton>
+      ) : (
+        <Button
+          variant="secondary"
+          size={buttonSize}
+          leading={pending ? <Spinner /> : undefined}
+          onClick={() => {
+            awaiting.current = true;
+            setResult(null);
+            agent.reconnect(surface);
+          }}
+        >
+          {t(pending ? 'linkReconnecting' : 'linkReconnect')}
+        </Button>
+      )}
       {result && (
         <Chip
           role="status"

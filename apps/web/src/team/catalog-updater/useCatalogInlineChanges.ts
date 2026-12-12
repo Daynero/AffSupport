@@ -1,3 +1,4 @@
+import { useLegacyCatalogImageSettings } from '../TeamContext';
 import { usePrivateCacheEpoch } from '../private-cache-scope';
 import { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
 import { readCatalogSnapshot } from './readCatalogSnapshot';
@@ -45,7 +46,11 @@ const readValue = (snapshot: CatalogSnapshot, field: CatalogField): Value =>
       ? (snapshot.profile.videoVariantCount ?? 1)
       : field === 'updateInterval'
         ? snapshot.interval
-        : snapshot.profile[field];
+        : field === 'growCount'
+          ? (snapshot.profile.growCount ?? null)
+          : field === 'changeIds'
+            ? (snapshot.profile.changeIds ?? true)
+            : snapshot.profile[field];
 const equal = (a: Value, b: Value) =>
   typeof a === 'object' && a !== null && typeof b === 'object' && b !== null
     ? a.interval === b.interval &&
@@ -69,6 +74,7 @@ export function useCatalogInlineChanges({
   onChanged?: () => void;
   clockOffsetMs?: number;
 }) {
+  const legacyImages = useLegacyCatalogImageSettings();
   const privateEpoch = usePrivateCacheEpoch();
   const generation = useRef(0);
   const mounted = useRef(true);
@@ -156,6 +162,8 @@ export function useCatalogInlineChanges({
         refreshImages: settings.profile.refreshImages,
         refreshTexts: settings.profile.refreshTexts,
         growProducts: settings.profile.growProducts,
+        growCount: settings.profile.growCount,
+        changeIds: settings.profile.changeIds,
         randomLinkVariation: settings.profile.randomLinkVariation,
         restitch: settings.profile.restitch,
         videoVariantCount: settings.profile.videoVariantCount,
@@ -231,6 +239,8 @@ export function useCatalogInlineChanges({
       error: new DOMException('Catalog scope changed', 'AbortError')
     });
     if (!active()) return obsolete();
+    if (!legacyImages && field === 'refreshImages')
+      return { confirmed: false, error: new TeamApiError('GLOBAL_IMAGE_SETTINGS_RETIRED', false) };
     if (
       locks.current.has(id) ||
       unknownIntents.current.has(id) ||
@@ -246,7 +256,9 @@ export function useCatalogInlineChanges({
     setStates(current => ({ ...current, [id]: { phase: 'pending', field, intended: value } }));
     const flow = beginCatalogUiFlow('profile', {
       count: 1,
-      field: field === 'schedule' ? 'updateInterval' : field
+      // The number belongs to the growth setting; analytics keeps its closed list of fields.
+      field:
+        field === 'schedule' ? 'updateInterval' : field === 'growCount' ? 'growProducts' : field
     });
     flow.stage(undoEntry ? 'undo_requested' : 'draft_changed');
     const before = readValue(base, field);
@@ -384,6 +396,25 @@ export function useCatalogInlineChanges({
   };
   const change = async (id: string, field: CatalogField, value: Value, undoEntry?: CatalogUndo) =>
     (await mutate(id, field, value, undoEntry)).confirmed;
+  /**
+   * A save started from a field of the settings window: a refusal belongs to that field and is
+   * thrown back to it, so it never stays on the catalog's row after the window closes (prod
+   * 2026-12-08: an out-of-range «Варіації відео» left its error on the row). An unknown outcome
+   * still stays on the row, where its check lives.
+   */
+  const changeFromField = async (id: string, field: CatalogField, value: Value) => {
+    const result = await mutate(id, field, value);
+    if (result.confirmed) return;
+    setStates(current => {
+      const state = current[id];
+      if (!state || state.field !== field || !['error', 'conflict'].includes(state.phase))
+        return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+    throw result.error ?? new TeamApiError('PROCESS_RESULT_UNCERTAIN', true);
+  };
   const saveSchedule = async (id: string, selection: CatalogScheduleSelection) => {
     const result = await mutate(id, 'schedule', selection);
     if (!result.confirmed) throw result.error;
@@ -503,8 +534,9 @@ export function useCatalogInlineChanges({
   return {
     snapshotFor,
     states,
-    undo,
+    undo: legacyImages ? undo : undo.filter(entry => entry.field !== 'refreshImages'),
     change,
+    changeFromField,
     saveSchedule,
     reconcile,
     blocked,

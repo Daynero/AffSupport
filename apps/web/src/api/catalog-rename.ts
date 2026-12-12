@@ -1,0 +1,144 @@
+import {
+  parseCatalogRenameContext,
+  parseCatalogRenameRequest,
+  parseCatalogRenameReceipt,
+  type CatalogRenameContext,
+  type CatalogRenameRequest,
+  type CatalogRenameReceipt
+} from '@video-compressor/shared';
+import { invokeTeamFunction, TeamApiError } from './team.js';
+import { isR2Space, spaceStorageApi } from './space-storage.js';
+import { privateCacheActor, privateCacheEpoch } from '../team/private-cache-scope.js';
+
+export interface CatalogRenameRead {
+  teamId: string;
+  materialId: string;
+  expectedActorId: string;
+}
+export interface CatalogRenameClient {
+  context(input: CatalogRenameRead, signal?: AbortSignal): Promise<CatalogRenameContext>;
+  submit(input: CatalogRenameRequest, signal?: AbortSignal): Promise<CatalogRenameReceipt>;
+  status(
+    input: CatalogRenameRead & { requestKey: string },
+    signal?: AbortSignal
+  ): Promise<CatalogRenameReceipt | null>;
+}
+function capture(expectedActorId: string) {
+  const epoch = privateCacheEpoch();
+  const check = () => {
+    if (privateCacheActor() !== expectedActorId || privateCacheEpoch() !== epoch)
+      throw new TeamApiError('PERMISSION_DENIED', false);
+  };
+  check();
+  return check;
+}
+export function matchingCatalogRenameReceipt(
+  value: unknown,
+  input: { teamId: string; materialId: string; requestKey: string }
+) {
+  const receipt = parseCatalogRenameReceipt(value);
+  if (
+    !receipt ||
+    receipt.teamId !== input.teamId ||
+    receipt.materialId !== input.materialId ||
+    receipt.requestKey !== input.requestKey
+  )
+    throw new TeamApiError('INVALID_RESPONSE', false);
+  return receipt;
+}
+export const catalogRenameApi: CatalogRenameClient = {
+  async context(input, signal) {
+    const current = capture(input.expectedActorId);
+    const result = await invokeTeamFunction(
+      'drive-ops/catalogs/rename-context',
+      { ...input },
+      (value): value is CatalogRenameContext => parseCatalogRenameContext(value) !== null,
+      { signal }
+    );
+    current();
+    if (result.teamId !== input.teamId || result.materialId !== input.materialId)
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return result;
+  },
+  async submit(input, signal) {
+    const current = capture(input.expectedActorId);
+    const command = parseCatalogRenameRequest(input);
+    if (!command) throw new TeamApiError('INVALID_INPUT', false);
+    const result = await invokeTeamFunction(
+      'drive-ops/catalogs/rename',
+      { ...command },
+      (value): value is CatalogRenameReceipt => parseCatalogRenameReceipt(value) !== null,
+      { signal }
+    );
+    current();
+    return matchingCatalogRenameReceipt(result, command);
+  },
+  async status(input, signal) {
+    const current = capture(input.expectedActorId);
+    const result = await invokeTeamFunction(
+      'drive-ops/catalogs/rename-status',
+      { ...input },
+      (value): value is CatalogRenameReceipt | null =>
+        value === null || parseCatalogRenameReceipt(value) !== null,
+      { signal }
+    );
+    current();
+    return result === null ? null : matchingCatalogRenameReceipt(result, input);
+  }
+};
+
+/**
+ * R2 spaces (057): a catalog has no Drive file, so the name lives only in
+ * Soty and one space mutation renames it at once. The rename context (which
+ * names are in use, 079 US4) is the same server read as on Drive; the server
+ * keeps a used old name by itself whichever path renamed the catalog.
+ */
+export const r2CatalogRenameApi: CatalogRenameClient = {
+  context: (input, signal) => catalogRenameApi.context(input, signal),
+  async submit(input, signal) {
+    const current = capture(input.expectedActorId);
+    const command = parseCatalogRenameRequest(input);
+    if (!command) throw new TeamApiError('INVALID_INPUT', false);
+    signal?.throwIfAborted();
+    const result = await spaceStorageApi.mutate({
+      teamId: command.teamId,
+      action: 'rename',
+      materialIds: [command.materialId],
+      name: command.newName
+    });
+    current();
+    const renamed = result.materials.find(material => material.id === command.materialId);
+    if (!renamed) throw new TeamApiError('INVALID_RESPONSE', false);
+    // An R2 rename is this one request, so the request key is its operation: a confirmed
+    // receipt must name one (parseCatalogRenameReceipt), and without it the dialog waited
+    // for ever on a rename that had already happened (beta 2026-12-02).
+    return {
+      teamId: command.teamId,
+      materialId: command.materialId,
+      requestKey: command.requestKey,
+      operationId: command.requestKey,
+      state: 'confirmed',
+      currentName: renamed.name,
+      errorCode: null
+    };
+  },
+  // The mutation is one request: a fence left by a closed tab settles on the
+  // name the server holds now.
+  async status(input, signal) {
+    const context = await catalogRenameApi.context(input, signal);
+    return {
+      teamId: input.teamId,
+      materialId: input.materialId,
+      requestKey: input.requestKey,
+      operationId: input.requestKey,
+      state: 'confirmed',
+      currentName: context.currentName,
+      errorCode: null
+    };
+  }
+};
+
+/** The rename client for this space's storage. */
+export function catalogRenameClientFor(teamId: string): CatalogRenameClient {
+  return isR2Space(teamId) ? r2CatalogRenameApi : catalogRenameApi;
+}

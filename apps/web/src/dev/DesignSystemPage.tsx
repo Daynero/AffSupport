@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Clapperboard, Link2, LockKeyhole } from 'lucide-react';
 import { SyncStatusPanel } from '../team/explorer/SyncStatusPanel';
 import type { FolderSyncStatus } from '../team/syncStatus';
 import { Button as HeroButton } from '@heroui/react/button';
@@ -9,6 +10,7 @@ import {
   Alert,
   Badge,
   Calendar,
+  TimeWheel,
   RangeCalendar,
   todayHere,
   Breadcrumb,
@@ -19,6 +21,8 @@ import {
   ConfirmDialog,
   DropdownMenu,
   Empty,
+  FileTrigger,
+  PictoToggle,
   FormField,
   IconButton,
   Input,
@@ -28,6 +32,7 @@ import {
   Popover,
   Progress,
   StageProgress,
+  StorageMeter,
   RadioGroup,
   SegmentedControl,
   Select,
@@ -36,6 +41,7 @@ import {
   Skeleton,
   Slider,
   Spinner,
+  Splitter,
   Switch,
   Table,
   TableCell,
@@ -44,6 +50,8 @@ import {
   TableRow,
   Tabs,
   Textarea,
+  Toolbar,
+  Link,
   Timeline,
   Tooltip,
   Tree,
@@ -128,11 +136,21 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+type DemoSort = { key: 'name' | 'size'; dir: 'ascending' | 'descending' };
+
+/** The same column again turns the order; another column starts it ascending. */
+function sortNext(current: DemoSort, key: DemoSort['key']): DemoSort {
+  return current.key === key
+    ? { key, dir: current.dir === 'ascending' ? 'descending' : 'ascending' }
+    : { key, dir: 'ascending' };
+}
+
 export default function DesignSystemPage() {
   const [tab, setTab] = useState<
     'foundation' | 'buttons' | 'forms' | 'dates' | 'data' | 'overlays'
   >('foundation');
   const [segment, setSegment] = useState<'all' | 'free'>('all');
+  const [demoSort, setDemoSort] = useState<DemoSort>({ key: 'name', dir: 'ascending' });
   const [radio, setRadio] = useState<'optimal' | 'custom'>('optimal');
   const [picto, setPicto] = useState<'fit' | 'fill' | 'blur'>('fit');
   const [checked, setChecked] = useState(true);
@@ -142,8 +160,12 @@ export default function DesignSystemPage() {
   const [menu, setMenu] = useState(false);
   const [popover, setPopover] = useState(false);
   const [page, setPage] = useState(1);
+  const [picked, setPicked] = useState('Nothing chosen yet');
+  const [toggled, setToggled] = useState(true);
+  const [paneWidth, setPaneWidth] = useState(240);
   const [expanded, setExpanded] = useState<Set<string>>(new Set(['root']));
   const [openPanels, setOpenPanels] = useState<Set<string>>(new Set(['one']));
+  const [time, setTime] = useState('14:30');
   const [day, setDay] = useState(todayHere());
   const [range, setRange] = useState({ start: todayHere(), end: todayHere().add({ days: 4 }) });
 
@@ -253,6 +275,13 @@ export default function DesignSystemPage() {
               <Button color="primary" disabled>
                 disabled
               </Button>
+              {/* 077: cannot run yet, and the press says why — pressable, unlike disabled. */}
+              <Button color="primary" locked>
+                locked
+              </Button>
+              <Button color="neutral" variant="outline" locked>
+                locked
+              </Button>
               <Button color="error" variant="soft">
                 destructive
               </Button>
@@ -352,6 +381,9 @@ export default function DesignSystemPage() {
             <FormField label="Number with steppers">
               <InputNumber steppers defaultValue={50} stepUpLabel="More" stepDownLabel="Less" />
             </FormField>
+            <FormField label="With a unit">
+              <InputNumber defaultValue={100} suffix="credits/day" />
+            </FormField>
           </Row>
           <Row title="select and textarea">
             <FormField label="Select">
@@ -407,6 +439,49 @@ export default function DesignSystemPage() {
           </Row>
           <Row title="slider">
             <Slider min={0} max={100} defaultValue={40} aria-label="Quality" />
+            <Slider
+              size="lg"
+              className="max-w-40"
+              min={1}
+              max={97}
+              defaultValue={25}
+              aria-label="Copies"
+            />
+          </Row>
+          <Row title="picto toggle">
+            <PictoToggle
+              pressed={toggled}
+              aria-label="Links"
+              title="Links"
+              onClick={() => setToggled(value => !value)}
+            >
+              <Link2 size={20} strokeWidth={1.75} aria-hidden="true" />
+            </PictoToggle>
+            <PictoToggle pressed={false} unavailable aria-label="Locked" title="Locked">
+              <LockKeyhole size={20} strokeWidth={1.75} aria-hidden="true" />
+            </PictoToggle>
+            <PictoToggle pressed fill={0.6} aria-label="Video, 60%" title="Video, 60%">
+              <Clapperboard size={20} strokeWidth={1.75} aria-hidden="true" />
+            </PictoToggle>
+          </Row>
+          <Row title="file trigger">
+            <FileTrigger onSelect={files => setPicked(`${files.length} file(s)`)}>
+              <Button color="primary">Choose files</Button>
+            </FileTrigger>
+            <FileTrigger
+              acceptDirectory
+              onSelect={files => setPicked(`A folder, ${files.length} file(s)`)}
+            >
+              <Button variant="outline">Choose a folder</Button>
+            </FileTrigger>
+            <FileTrigger
+              acceptedFileTypes={['video/*']}
+              allowsMultiple={false}
+              onSelect={files => setPicked(files[0]?.name ?? '')}
+            >
+              <Button variant="outline">One video</Button>
+            </FileTrigger>
+            <span className="prose">{picked}</span>
           </Row>
         </Section>
       )}
@@ -414,6 +489,14 @@ export default function DesignSystemPage() {
       {tab === 'dates' && (
         <>
           <Section title="Calendar">
+            <Row title="Time wheel">
+              <TimeWheel
+                value={time}
+                onChange={setTime}
+                hoursLabel="Hours"
+                minutesLabel="Minutes"
+              />
+            </Row>
             <p className="prose">
               One calendar for the whole product: a day, a range, the year jump, and the keyboard
               that comes with them — arrows by day, PageUp and PageDown by month, Home and End to
@@ -449,9 +532,20 @@ export default function DesignSystemPage() {
           <Row title="table">
             <Table columns="minmax(0, 2fr) 1fr 1fr auto" label="Example" size="sm">
               <TableHeader>
-                <TableHeaderCell>Name</TableHeaderCell>
+                {/* Sortable headers (070): pressed, the name sorts; again, the other way. */}
+                <TableHeaderCell
+                  sort={demoSort.key === 'name' ? demoSort.dir : 'none'}
+                  onSort={() => setDemoSort(sortNext(demoSort, 'name'))}
+                >
+                  Name
+                </TableHeaderCell>
                 <TableHeaderCell>Status</TableHeaderCell>
-                <TableHeaderCell>Size</TableHeaderCell>
+                <TableHeaderCell
+                  sort={demoSort.key === 'size' ? demoSort.dir : 'none'}
+                  onSort={() => setDemoSort(sortNext(demoSort, 'size'))}
+                >
+                  Size
+                </TableHeaderCell>
                 <TableHeaderCell>Actions</TableHeaderCell>
               </TableHeader>
               <TableRow interactive>
@@ -504,6 +598,22 @@ export default function DesignSystemPage() {
               ]}
             />
           </Row>
+          <Row title="splitter">
+            <div
+              className="ds-split"
+              style={{ '--ds-pane-width': `${paneWidth}px` } as React.CSSProperties}
+            >
+              <div className="ds-split-pane is-start">Tree · {paneWidth}px</div>
+              <Splitter
+                label="Folder tree width"
+                value={paneWidth}
+                min={200}
+                max={480}
+                onChange={setPaneWidth}
+              />
+              <div className="ds-split-pane">List</div>
+            </div>
+          </Row>
           <Row title="accordion">
             <Accordion
               openIds={openPanels}
@@ -547,6 +657,23 @@ export default function DesignSystemPage() {
               previousLabel="Back"
               nextLabel="Next"
             />
+          </Row>
+          <Row title="toolbar and link">
+            <Toolbar label="Formatting">
+              <Button size="sm" variant="outline" color="neutral">
+                Bold
+              </Button>
+              <Button size="sm" variant="outline" color="neutral">
+                Italic
+              </Button>
+              <Button size="sm" variant="outline" color="neutral">
+                Link
+              </Button>
+            </Toolbar>
+            <Link href="#design">Inline link</Link>
+            <Link href="#design" variant="standalone">
+              Standalone link
+            </Link>
           </Row>
           <Row title="selection bar">
             <SelectionBar
@@ -597,13 +724,18 @@ export default function DesignSystemPage() {
             />
             <Spinner label="Working" />
           </Row>
+          <Row title="storage meter">
+            <StorageMeterDemo />
+          </Row>
           <Row title="tooltip">
             <Tooltip label="The first of a group waits; its neighbours do not.">
               <Button variant="outline">Hover me</Button>
             </Tooltip>
           </Row>
           <Row title="overlays">
-            <Button onClick={() => setModal(true)}>Open modal</Button>
+            <Button color="neutral" onClick={() => setModal(true)}>
+              Open modal
+            </Button>
             <Button color="error" variant="soft" onClick={() => setConfirm(true)}>
               Open confirmation
             </Button>
@@ -618,6 +750,20 @@ export default function DesignSystemPage() {
                 items={[
                   { id: 'open', label: 'Open', onSelect: () => {} },
                   { id: 'rename', label: 'Rename', onSelect: () => {} },
+                  {
+                    id: 'compress',
+                    label: 'Compress',
+                    locked: true,
+                    note: 'Done by Soty on a computer',
+                    onSelect: () => {}
+                  },
+                  {
+                    id: 'share',
+                    label: 'Share',
+                    disabled: true,
+                    note: 'No permission',
+                    onSelect: () => {}
+                  },
                   'separator',
                   { id: 'delete', label: 'Delete', destructive: true, onSelect: () => {} }
                 ]}
@@ -665,6 +811,99 @@ export default function DesignSystemPage() {
           onConfirm={() => setConfirm(false)}
         />
       )}
+    </div>
+  );
+}
+
+/* 057 (FR-046): the storage scale in every state it has — calm, 80 %, 95 %, full, with work
+   being written, the phone's compact form, and one that only shows. */
+const STORAGE_GB = 1_000_000_000;
+const storageBytes = (bytes: number) =>
+  `${new Intl.NumberFormat('en', { maximumFractionDigits: 1 }).format(bytes / STORAGE_GB)} GB`;
+const storageShare = (share: number) =>
+  new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 }).format(share);
+const storageSegments = (scale: number) => [
+  { category: 'materials' as const, label: 'Materials', bytes: 4.2 * STORAGE_GB * scale },
+  { category: 'catalogs' as const, label: 'Catalogs', bytes: 5.1 * STORAGE_GB * scale },
+  { category: 'process' as const, label: 'Processing results', bytes: 1.3 * STORAGE_GB * scale },
+  { category: 'attachments' as const, label: 'Task attachments', bytes: 0.4 * STORAGE_GB * scale },
+  { category: 'versions' as const, label: 'Previous versions', bytes: 0.2 * STORAGE_GB * scale },
+  { category: 'trash' as const, label: 'Trash', bytes: 0.6 * STORAGE_GB * scale }
+];
+
+function StorageMeterDemo() {
+  const [selected, setSelected] = useState<
+    'materials' | 'catalogs' | 'process' | 'attachments' | 'versions' | 'trash' | null
+  >(null);
+  const variants = [
+    { title: 'calm', scale: 0.5, reserved: 0, level: 'ok' as const },
+    { title: '80 %', scale: 1, reserved: 0.3, level: 'warning' as const, word: 'Almost full' },
+    {
+      title: '95 %',
+      scale: 1.15,
+      reserved: 0.4,
+      level: 'critical' as const,
+      word: 'Space is running out'
+    },
+    { title: 'full', scale: 1.27, reserved: 0, level: 'full' as const, word: 'No space left' }
+  ];
+  return (
+    <div className="flex w-full flex-col gap-6">
+      {variants.map(variant => {
+        const segments = storageSegments(variant.scale);
+        const used = segments.reduce((sum, segment) => sum + segment.bytes, 0);
+        return (
+          <StorageMeter
+            key={variant.title}
+            segments={segments}
+            reservedBytes={variant.reserved * STORAGE_GB}
+            capacityBytes={15 * STORAGE_GB}
+            level={variant.level}
+            selected={selected}
+            onSelect={setSelected}
+            formatBytes={storageBytes}
+            formatShare={storageShare}
+            labels={{
+              name: 'Space storage',
+              summary: `Used ${storageBytes(used)} of 15 GB`,
+              reserved: 'Being written',
+              free: 'Free',
+              ...(variant.word ? { level: variant.word } : {})
+            }}
+          />
+        );
+      })}
+      <div className="flex max-w-sm flex-col gap-2">
+        <StorageMeter
+          compact
+          segments={storageSegments(0.8)}
+          reservedBytes={0.5 * STORAGE_GB}
+          capacityBytes={15 * STORAGE_GB}
+          onSelect={setSelected}
+          selected={selected}
+          formatBytes={storageBytes}
+          formatShare={storageShare}
+          labels={{
+            name: 'Space storage',
+            summary: 'Used 9.4 GB of 15 GB',
+            reserved: 'Being written',
+            free: 'Free'
+          }}
+        />
+      </div>
+      <StorageMeter
+        segments={storageSegments(0.3)}
+        reservedBytes={0}
+        capacityBytes={15 * STORAGE_GB}
+        formatBytes={storageBytes}
+        formatShare={storageShare}
+        labels={{
+          name: 'Space storage',
+          summary: 'Used 3.5 GB of 15 GB (display only)',
+          reserved: 'Being written',
+          free: 'Free'
+        }}
+      />
     </div>
   );
 }

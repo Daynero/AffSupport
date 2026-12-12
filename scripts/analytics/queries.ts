@@ -1,3 +1,21 @@
+import { getHevcJournalEvidence, mergeHevcInspection } from './hevc-journal.js';
+import {
+  getCatalogGenerationEvidence,
+  mergeCatalogGenerationInspection
+} from './catalog-generations.js';
+import {
+  getCatalogVideoReplacementEvidence,
+  mergeCatalogVideoReplacementInspection
+} from './catalog-video-replacements.js';
+import { getCatalogRenameEvidence, mergeCatalogRenameInspection } from './catalog-renames.js';
+import {
+  getDurableLaunchBatchEvidence,
+  mergeDurableLaunchBatchInspection
+} from './launch-batches.js';
+import { inspectQuickCatalogs } from './quick-catalogs.js';
+import { inspectBackgroundSetup } from './background-setup.js';
+import { getGlobalImageEvidence } from './global-images.js';
+import { getNativeUpdateEvidence, inspectNativeUpdate } from './native-app-updates.js';
 import { getCatalogVideoSetEvidence } from './catalog-video-sets.js';
 import { getCatalogGrowthEvidence } from './catalog-growth.js';
 import { getCatalogPublicationEvidence } from './catalog-publications.js';
@@ -19,7 +37,7 @@ import {
   getTranslationRetirementEvidence,
   inspectTranslationRetirement
 } from './library-retirement.js';
-import { getCatalogTextScheduleDiagnosis } from './catalog-texts.js';
+import { CATALOG_TEXT_RETIREMENT, getCatalogTextScheduleDiagnosis } from './catalog-texts.js';
 import { getCatalogImageDiagnosis, getCatalogImageAudit } from './catalog-images.js';
 import { getRecoveryRetirementEvidence, inspectRecoveryRetirement } from './recovery-retirement.js';
 import { RECOVERY_RETIREMENT_STAGES } from '../../packages/shared/src/team/recovery.js';
@@ -234,7 +252,8 @@ export const QUERY_EVENT_NAMES: readonly string[] = Object.freeze(
       ...emittedOnly(ONBOARDING_STAGE_EVENTS),
       ...emittedOnly(UPDATE_STAGE_EVENTS),
       ...TEAM_WORKSPACE_EVENTS,
-      ...LINK_EVENT_NAMES
+      ...LINK_EVENT_NAMES,
+      'navigation_attempt_finished'
     ])
   ].sort()
 );
@@ -913,6 +932,135 @@ export async function getThemeUsage(period: ResolvedPeriod): Promise<{
   const dark = rows.find(row => row.theme === 'dark')?.users ?? 0;
   const light = rows.find(row => row.theme === 'light')?.users ?? 0;
   return { dark, light, users_with_theme_signal: dark + light };
+}
+
+export interface NavigationSliceRow {
+  motion: string;
+  screen: string;
+  mode: string;
+  final: string;
+  attempts: number;
+  p50_ms: number | null;
+  p95_ms: number | null;
+  with_skeleton: number;
+  shifted: number;
+  stalled: number;
+}
+
+export interface NavigationCohortRow {
+  web_build_id: string;
+  browser_family: string;
+  platform: string;
+  attempts: number;
+  animated: number;
+  with_skeleton: number;
+  shifted: number;
+  stalled: number;
+  not_settled: number;
+}
+
+export interface NavigationExampleRow {
+  flow_id: string | null;
+  occurred_at: string;
+  from_screen: string;
+  to_screen: string;
+  motion: string;
+  mode: string;
+  final: string;
+  skeleton_ms: number | null;
+  layout_shift_milli: number | null;
+  long_frame_count: number | null;
+}
+
+export interface NavigationData {
+  attempts: number;
+  users: number;
+  slices: NavigationSliceRow[];
+  cohorts: NavigationCohortRow[];
+  examples: NavigationExampleRow[];
+  sampling: string;
+}
+
+/**
+ * Navigation smoothness (058): every route change that was sent — all
+ * anomalies and a 10% sample of the rest — sliced by motion, destination,
+ * mode and final, and by build, browser and platform; with recent attempts
+ * that did not settle or that showed a skeleton, shifted or stalled.
+ */
+export async function getNavigation(period: ResolvedPeriod, limit = 10): Promise<NavigationData> {
+  const params = rangeParams(period);
+  const number = (key: string) =>
+    `case when jsonb_typeof(e.properties -> '${key}') = 'number' then (e.properties ->> '${key}')::numeric end`;
+  const totals = await queryOne<{ attempts: number; users: number }>(
+    `select count(*)::int as attempts, count(distinct e.user_id)::int as users
+     from public.analytics_events e
+     where ${EVENTS_RANGE} and e.event_name = 'navigation_attempt_finished'`,
+    params
+  );
+  const slices = await query<NavigationSliceRow>(
+    `select coalesce(e.properties ->> 'nav_motion', 'unknown') as motion,
+            coalesce(e.properties ->> 'nav_to_screen', 'unknown') as screen,
+            coalesce(e.properties ->> 'nav_mode', 'unknown') as mode,
+            coalesce(e.properties ->> 'nav_final', 'unknown') as final,
+            count(*)::int as attempts,
+            percentile_cont(0.5) within group (order by ${number('duration_ms')}) as p50_ms,
+            percentile_cont(0.95) within group (order by ${number('duration_ms')}) as p95_ms,
+            count(*) filter (where ${number('skeleton_ms')} > 0)::int as with_skeleton,
+            count(*) filter (where ${number('layout_shift_milli')} > 50)::int as shifted,
+            count(*) filter (where ${number('long_frame_count')} > 0)::int as stalled
+     from public.analytics_events e
+     where ${EVENTS_RANGE} and e.event_name = 'navigation_attempt_finished'
+     group by 1, 2, 3, 4
+     order by attempts desc, motion, screen, mode, final
+     limit 200`,
+    params
+  );
+  const cohorts = await query<NavigationCohortRow>(
+    `select coalesce(e.web_build_id, 'unknown') as web_build_id,
+            coalesce(e.properties ->> 'browser_family', 'unknown') as browser_family,
+            coalesce(e.platform, 'unknown') as platform,
+            count(*)::int as attempts,
+            count(*) filter (where e.properties ->> 'nav_mode' = 'animated')::int as animated,
+            count(*) filter (where ${number('skeleton_ms')} > 0)::int as with_skeleton,
+            count(*) filter (where ${number('layout_shift_milli')} > 50)::int as shifted,
+            count(*) filter (where ${number('long_frame_count')} > 0)::int as stalled,
+            count(*) filter (where e.properties ->> 'nav_final' <> 'settled')::int as not_settled
+     from public.analytics_events e
+     where ${EVENTS_RANGE} and e.event_name = 'navigation_attempt_finished'
+     group by 1, 2, 3
+     order by attempts desc, web_build_id, browser_family, platform
+     limit 100`,
+    params
+  );
+  const examples = await query<NavigationExampleRow>(
+    `select e.flow_id::text as flow_id, e.occurred_at::text as occurred_at,
+            coalesce(e.properties ->> 'nav_from_screen', 'unknown') as from_screen,
+            coalesce(e.properties ->> 'nav_to_screen', 'unknown') as to_screen,
+            coalesce(e.properties ->> 'nav_motion', 'unknown') as motion,
+            coalesce(e.properties ->> 'nav_mode', 'unknown') as mode,
+            coalesce(e.properties ->> 'nav_final', 'unknown') as final,
+            ${number('skeleton_ms')}::int as skeleton_ms,
+            ${number('layout_shift_milli')}::int as layout_shift_milli,
+            ${number('long_frame_count')}::int as long_frame_count
+     from public.analytics_events e
+     where ${EVENTS_RANGE} and e.event_name = 'navigation_attempt_finished'
+       and (e.properties ->> 'nav_final' <> 'settled'
+            or ${number('skeleton_ms')} > 0
+            or ${number('layout_shift_milli')} > 50
+            or ${number('long_frame_count')} > 0)
+     order by e.occurred_at desc, e.id desc
+     limit ${Math.max(1, Math.min(100, Math.trunc(limit)))}`,
+    params
+  );
+  return {
+    attempts: totals?.attempts ?? 0,
+    users: totals?.users ?? 0,
+    slices,
+    cohorts,
+    examples,
+    sampling:
+      'every attempt with a skeleton, a degraded or skipped motion, a non-settled final, layout shift above 0.05 or a long frame; 10% of the rest; at most 60 per analytics session'
+  };
 }
 
 /** Interaction signals `features` declares but cannot count — nothing emits them. */
@@ -1877,6 +2025,57 @@ export async function getAudit(period: ResolvedPeriod): Promise<AuditData> {
     )
   );
 
+  const nativeUpdates = await readSource('nativeAppUpdates', () => getNativeUpdateEvidence(period));
+  const nativeCoverage = capabilities.find(capability => capability.id === 'update.native_app');
+  if (nativeCoverage) {
+    const required = [
+      'preparing',
+      'prepared',
+      'consented',
+      'draining',
+      'drained',
+      'install_committed',
+      'replacement_started',
+      'relaunch_requested',
+      'target_started',
+      'native_ready',
+      'ui_visible'
+    ];
+    const complete =
+      nativeUpdates?.attempts.filter(
+        attempt =>
+          attempt.ui_success && required.every(stage => attempt.observed_stages.includes(stage))
+      ) ?? [];
+    nativeCoverage.samples = nativeUpdates?.attempts.length ?? null;
+    nativeCoverage.status =
+      !nativeUpdates?.supported || !nativeUpdates.attempts.length
+        ? 'uncovered'
+        : complete.length === nativeUpdates.attempts.length &&
+            !nativeUpdates.truncated &&
+            !nativeUpdates.invalid_records
+          ? 'covered'
+          : 'partial';
+    nativeCoverage.missing = [
+      ...(!nativeUpdates?.supported ? ['native_journal_unavailable'] : []),
+      ...(!nativeUpdates?.attempts.length ? ['no_delivered_native_attempts'] : []),
+      ...(nativeUpdates?.attempts.some(attempt => !attempt.native_success)
+        ? ['native_readiness_unconfirmed']
+        : []),
+      ...(nativeUpdates?.attempts.some(attempt => !attempt.ui_success)
+        ? ['ui_visibility_unconfirmed']
+        : []),
+      ...(nativeUpdates?.truncated ? ['native_receipts_truncated'] : []),
+      ...(nativeUpdates?.invalid_records ? ['invalid_native_receipts'] : []),
+      ...(nativeUpdates?.attempts.some(
+        attempt => !required.every(stage => attempt.observed_stages.includes(stage))
+      )
+        ? ['native_stage_chain_incomplete']
+        : [])
+    ];
+    nativeCoverage.note =
+      'Bounded delivered native receipts only. No rows is unknown. Source/package/helper-budget acceptance remains a separate release qualification.';
+  }
+
   const unavailable = new Set(
     sources.filter(source => source.status === 'unavailable').map(source => source.id)
   );
@@ -1884,10 +2083,12 @@ export async function getAudit(period: ResolvedPeriod): Promise<AuditData> {
     'team.launches': 'launchAudit',
     'team.catalog_settings': 'catalogSettingsAudit',
     'team.catalog_images': 'catalogImageAudit',
+    'team.catalog_global_images': 'catalogImageAudit',
     'team.catalog_text_schedule': 'textScheduleAudit',
     'team.tariff_recovery': 'recoveryAudit',
     'team.recovery_retirement': 'retirementAudit',
-    'team.sync': 'syncJobs'
+    'team.sync': 'syncJobs',
+    'update.native_app': 'nativeAppUpdates'
   };
   for (const capability of capabilities) {
     const projection = projectionSources[capability.id];
@@ -2006,9 +2207,52 @@ function auditCapability(
     ...(capability.note ? { note: capability.note } : {})
   };
 
+  if (
+    ['team.catalog_image_pool', 'team.catalog_image_prompt', 'team.catalog_images'].includes(
+      capability.id
+    ) &&
+    catalogImageAudit?.global.retiredEpoch
+  ) {
+    return {
+      ...base,
+      status: 'covered',
+      missing: [],
+      samples: null,
+      current_lifecycle: {
+        retired_since_policy_epoch: catalogImageAudit.global.retiredEpoch,
+        historical_coverage: 'unknown'
+      },
+      note: 'Private image setup is retired under the global policy. Current absence is expected; historical coverage remains unknown.'
+    };
+  }
+  if (capability.id === 'team.catalog_text_schedule' && !period.as_of) {
+    return {
+      ...base,
+      status: 'covered',
+      missing: [],
+      samples: null,
+      current_lifecycle: CATALOG_TEXT_RETIREMENT,
+      historical_observation: {
+        samples: textScheduleAudit?.evidence.length ?? null,
+        missing: textScheduleAudit?.missing ?? ['catalog_text_schedule_projection_unavailable'],
+        findings: textScheduleAudit?.findings ?? []
+      },
+      note: 'Current source policy retires scheduled text generation; periodic emissions are no longer required. Deployed worker retirement and historical success are not inferred. Historical failures and missing evidence remain in historical_observation.'
+    };
+  }
   if (capability.id === 'team.catalog_text_schedule') {
     const missing = textScheduleAudit?.missing ?? ['catalog_text_schedule_projection_unavailable'];
     const samples = textScheduleAudit?.evidence.length ?? 0;
+    return {
+      ...base,
+      status: missing.length ? (samples ? 'partial' : 'uncovered') : 'covered',
+      missing,
+      samples
+    };
+  }
+  if (capability.id === 'team.catalog_global_images') {
+    const missing = catalogImageAudit?.global.missing ?? ['global_image_projection_unavailable'];
+    const samples = catalogImageAudit?.global.samples ?? 0;
     return {
       ...base,
       status: missing.length ? (samples ? 'partial' : 'uncovered') : 'covered',
@@ -2360,7 +2604,83 @@ function auditFindings(
 const OPAQUE_ID = /^[a-z0-9][a-z0-9_-]{0,95}$/i;
 
 export async function getInspect(id: string, asOf?: string, limit = 500): Promise<InspectData> {
+  const core = await getInspectBeforeDurableBatch(id, asOf, limit);
+  const batches = await getDurableLaunchBatchEvidence(id, asOf);
+  const renames = await getCatalogRenameEvidence(id, asOf);
+  const catalogs = await getCatalogGenerationEvidence(id, {
+    token: 'all',
+    start: null,
+    end: asOf ?? new Date().toISOString(),
+    label: 'all',
+    ...(asOf ? { as_of: asOf } : {})
+  });
+  const replacements = await getCatalogVideoReplacementEvidence(id, asOf);
+  const result = await inspectBackgroundSetup(
+    mergeCatalogVideoReplacementInspection(
+      mergeCatalogGenerationInspection(
+        mergeCatalogRenameInspection(mergeDurableLaunchBatchInspection(core, batches), renames),
+        catalogs
+      ),
+      replacements
+    )
+  );
+  return inspectQuickCatalogs(result, id, asOf);
+}
+async function getInspectBeforeDurableBatch(
+  id: string,
+  asOf?: string,
+  limit = 500
+): Promise<InspectData> {
+  const nativeUpdate = await getNativeUpdateEvidence(
+    { start: null, end: asOf ?? new Date().toISOString(), token: 'all', label: 'all time' },
+    { id }
+  );
+  const nativeInspection = inspectNativeUpdate(id, nativeUpdate);
+  if (nativeInspection) return nativeInspection;
   const original = await getInspectWithoutPublication(id, asOf, limit);
+  const globalImages = /^[0-9a-f-]{36}$/iu.test(id)
+    ? await getGlobalImageEvidence(id, {
+        token: 'all',
+        start: null,
+        end: asOf ?? new Date().toISOString(),
+        label: 'all',
+        ...(asOf ? { as_of: asOf } : {})
+      })
+    : null;
+  if (globalImages?.evidence.length && !original.found) {
+    const stages = globalImages.evidence.map(row => String(row.stage)),
+      last = globalImages.evidence[0]!;
+    return {
+      found: true,
+      id,
+      matched_by: ['authoritative_table'],
+      capability: 'team.catalog_global_images',
+      tool: 'team',
+      global_images: globalImages,
+      stages: {
+        expected: ['allocated', 'confirmed'],
+        observed: [...new Set(stages)],
+        missing: ['allocated', 'confirmed'].filter(stage => !stages.includes(stage))
+      },
+      terminal: null,
+      last_proven_stage: String(last.stage),
+      first_seen_at: String(globalImages.evidence.at(-1)!.occurred_at),
+      last_seen_at: String(last.occurred_at),
+      delivery_lag_ms: { p50: null, p95: null, samples: 0 },
+      agent: {
+        local_app_versions: [],
+        local_app_builds: [],
+        web_build_ids: [],
+        platforms: [],
+        architectures: [],
+        agent_instance_id: null,
+        agent_instance_ids: [],
+        agent_platforms: [],
+        note: 'Global image receipts are server evidence; browser and advertising-platform delivery remain separate.'
+      },
+      events: []
+    };
+  }
   const growthEvidence =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(id) &&
     (await getSchema()).tables.analytics_catalog_growth_video_recipes
@@ -2628,14 +2948,22 @@ async function getInspectWithCommands(
 }
 
 async function getInspectComposite(id: string, asOf?: string, limit = 500): Promise<InspectData> {
-  const [initialCore, retirement, translation, initialOriginal, nativeTeam] = await Promise.all([
-    getInspectCore(id, asOf, limit),
-    getRecoveryRetirementEvidence(id, null, asOf ?? '9999-12-31T23:59:59Z'),
-    getTranslationRetirementEvidence(id, null, asOf ?? new Date().toISOString(), 'identity', limit),
-    getOriginalJournalEvidence(id, asOf ?? new Date().toISOString()),
-    getTeamProcessJournalEvidence(id, asOf ?? new Date().toISOString())
-  ]);
-  const core = mergeTeamProcessJournal(initialCore, nativeTeam);
+  const [initialCore, retirement, translation, initialOriginal, nativeTeam, hevc] =
+    await Promise.all([
+      getInspectCore(id, asOf, limit),
+      getRecoveryRetirementEvidence(id, null, asOf ?? '9999-12-31T23:59:59Z'),
+      getTranslationRetirementEvidence(
+        id,
+        null,
+        asOf ?? new Date().toISOString(),
+        'identity',
+        limit
+      ),
+      getOriginalJournalEvidence(id, asOf ?? new Date().toISOString()),
+      getTeamProcessJournalEvidence(id, asOf ?? new Date().toISOString()),
+      getHevcJournalEvidence(id, asOf ?? new Date().toISOString())
+    ]);
+  const core = mergeHevcInspection(mergeTeamProcessJournal(initialCore, nativeTeam), hevc);
   let original = initialOriginal;
   if (core.found && original.attempts.length === 0 && original.supported) {
     const bindings = [
@@ -2758,6 +3086,96 @@ async function getInspectCore(id: string, asOf?: string, limit = 500): Promise<I
     if (found) return found;
   }
   if (events.found) {
+    const batchEvents = events.events.filter(
+      event =>
+        event.properties.flow_step === 'launch_batch_admission' &&
+        (event.flow_id === id || event.properties.flow_id === id)
+    );
+    const batchLoading = events.events.filter(
+      event =>
+        event.properties.flow_step === 'launch_batch_loading' &&
+        (event.flow_id === id || event.properties.flow_id === id)
+    );
+    if (batchEvents.length || batchLoading.length) {
+      const loadingStates = new Set(
+        batchLoading.flatMap(event =>
+          event.event_name === 'operation_completed'
+            ? ['loaded' as const]
+            : event.event_name === 'operation_failed'
+              ? ['failed' as const]
+              : event.event_name === 'operation_cancelled'
+                ? ['cancelled' as const]
+                : []
+        )
+      );
+      const loading = !batchLoading.length
+        ? null
+        : loadingStates.size === 1
+          ? [...loadingStates][0]!
+          : ('unknown' as const);
+      const expected = [
+        'batch_loading',
+        'admission_started',
+        'generation_result',
+        'result_visible'
+      ];
+      const observed = [
+        ...(batchLoading.length ? ['batch_loading'] : []),
+        ...(batchEvents.length ? ['admission_started'] : [])
+      ];
+      const flows = [
+        ...new Set(
+          batchEvents
+            .map(event => event.properties.attempt_id)
+            .filter((flow): flow is string => typeof flow === 'string' && OPAQUE_ID.test(flow))
+        )
+      ].slice(0, 100);
+      const admissions = flows.map(flow_id => {
+        const child = batchEvents.filter(event => event.properties.attempt_id === flow_id);
+        const states = new Set(
+          child.flatMap(event =>
+            event.event_name === 'operation_completed'
+              ? ['accepted' as const]
+              : event.event_name === 'operation_failed'
+                ? ['failed' as const]
+                : event.event_name === 'operation_cancelled'
+                  ? ['cancelled' as const]
+                  : []
+          )
+        );
+        const launch_id =
+          child
+            .map(event => event.properties.workflow_id)
+            .find(
+              (launch): launch is string => typeof launch === 'string' && OPAQUE_ID.test(launch)
+            ) ?? null;
+        return {
+          flow_id,
+          launch_id,
+          state: states.size === 1 ? [...states][0]! : ('unknown' as const)
+        };
+      });
+      return {
+        ...events,
+        capability: 'team.launches',
+        terminal: null,
+        stages: {
+          expected,
+          observed,
+          missing: expected.filter(stage => !observed.includes(stage))
+        },
+        last_proven_stage: batchEvents.length ? 'admission_started' : 'batch_loading',
+        launch_batch: {
+          scope: 'observed_admissions',
+          loading,
+          admissions,
+          blind_spots: [
+            'Admission is not generation completion or result delivery. Inspect each child flow_id for authoritative generation evidence.',
+            'Unsubmitted session-local drafts and missing/delayed telemetry are unknown. This bounded view cannot prove total batch completion.'
+          ]
+        }
+      };
+    }
     const assignmentEvents = events.events.filter(event =>
       ['assign_account', 'release_account'].includes(String(event.properties.launch_action))
     );

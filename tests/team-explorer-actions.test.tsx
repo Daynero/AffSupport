@@ -142,11 +142,8 @@ describe('the selection bar', () => {
     fireEvent.click(rows[0] as HTMLElement);
     fireEvent.click(rows[1] as HTMLElement);
 
-    const bar = await screen.findByRole('region', { name: 'What to do with the selection' });
-    const named = (name: string) =>
-      Array.from(bar.querySelectorAll<HTMLElement>('button')).some(
-        button => button.getAttribute('aria-label') === name
-      );
+    const bar = await screen.findByRole('toolbar', { name: 'What to do with the selection' });
+    const named = (name: string) => within(bar).queryAllByRole('button', { name }).length > 0;
     expect(named('Move to trash')).toBe(true);
     // The count is on the button now, so the label is not a fixed string: the
     // press that clears a selection says how much it is about to clear.
@@ -183,10 +180,23 @@ describe('right-clicking a row', () => {
     const row = document.querySelector('.team-explorer-row') as HTMLElement;
     expect(row).toBeTruthy();
 
-    const onRow = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    const onRow = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 320,
+      clientY: 240
+    });
     row.dispatchEvent(onRow);
     expect(onRow.defaultPrevented).toBe(true);
     expect(await screen.findByRole('menu')).toBeTruthy();
+    // The menu grows out of the click: a point in the page's coordinates under the body (a
+    // fixed point has no offset parent, and the menu opened at the top of the window).
+    const point = [...document.body.children].find(
+      element => element.tagName === 'SPAN' && element.getAttribute('aria-hidden') === 'true'
+    ) as HTMLElement | undefined;
+    expect(point?.style.position).toBe('absolute');
+    expect(point?.style.left).toBe(`${320 + window.scrollX}px`);
+    expect(point?.style.top).toBe(`${240 + window.scrollY}px`);
 
     // Off the row it is the browser's menu, as it should be: taking the
     // right-click everywhere is how a web page starts feeling like it is

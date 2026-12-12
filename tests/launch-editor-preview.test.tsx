@@ -141,7 +141,37 @@ it('keeps incomplete URL neutral until edited, then explains validation errors',
   fireEvent.change(url, { target: { value: 'https://example.invalid/?sub1=a&sub2=b&sub3=c' } });
   expect(document.querySelector('.launch-editor-url-warning')).toBe(notice);
   expect(notice?.textContent).toBe('');
-  expect(notice?.getAttribute('data-reserve')).toContain('SUB1, SUB2, SUB3');
+  // No line is held for a notice that is not there (next QA 2026-11-21): the empty live
+  // region stays in place, so the next notice is still announced.
+  expect(notice?.hasAttribute('data-reserve')).toBe(false);
+});
+
+it('names the pixel the launch link carries above the field, and nothing when it has none', () => {
+  function Host() {
+    const [config, setConfig] = React.useState<LaunchDraft>(() => newLaunchDraft());
+    return (
+      <LaunchEditor
+        teamId="team"
+        config={config}
+        sources={null}
+        accounts={[]}
+        offers={[]}
+        buyers={[]}
+        disabled={false}
+        onChange={patch => setConfig(current => ({ ...current, ...patch }))}
+        onRefreshSources={vi.fn()}
+      />
+    );
+  }
+  render(<Host />);
+  const url = screen.getByRole('textbox', { name: 'URL' });
+  expect(document.querySelector('.launch-editor-pixel')).toBeNull();
+  fireEvent.change(url, {
+    target: { value: 'https://example.invalid/?sub_1=a&fb_pixel=965510142880871&sub_3=c' }
+  });
+  expect(document.querySelector('.launch-editor-pixel')?.textContent).toBe('Pixel 965510142880871');
+  fireEvent.change(url, { target: { value: 'https://example.invalid/?fb_pixel={{pixel}}' } });
+  expect(document.querySelector('.launch-editor-pixel')).toBeNull();
 });
 
 it('explains an empty required Buyer after submit without tinting the field background', () => {
@@ -165,7 +195,8 @@ it('explains an empty required Buyer after submit without tinting the field back
   expect(
     screen.queryByLabelText('Required values are checked when you generate the launch.')
   ).toBeNull();
-  expect(screen.getByRole('alert').textContent).toBe('Check the value');
+  // An empty choice says it is missing, not «check the value» (next QA 2026-11-21).
+  expect(screen.getByRole('alert').textContent).toBe('Required');
 });
 
 it('keeps the campaign count and ads count adjacent and switches compact budget modes', () => {
@@ -270,20 +301,20 @@ it('switches restitch time between a point and an independently editable interva
     );
   }
   render(<Host />);
+  // The duration is open in the launch editor: no disclosure to press first.
   expect(screen.getAllByRole('slider')).toHaveLength(1);
-  expect(screen.getByText('30 min')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Random range' }));
   expect(screen.getAllByRole('slider')).toHaveLength(2);
-  expect(screen.getByText('25–35 min')).toBeTruthy();
+  expect(screen.getByText('Stitch duration · 25–35 min')).toBeTruthy();
   fireEvent.keyDown(screen.getAllByRole('slider')[1], { key: 'ArrowRight' });
   fireEvent.keyUp(screen.getAllByRole('slider')[1], { key: 'ArrowRight' });
-  expect(screen.getByText('25–36 min')).toBeTruthy();
+  expect(screen.getByText('Stitch duration · 25–36 min')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
   expect(screen.getAllByRole('slider')).toHaveLength(1);
-  expect(screen.getByText('31 min')).toBeTruthy();
+  expect(screen.getByText('Stitch duration · 31 min')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Random range' }));
   expect(screen.getAllByRole('slider')).toHaveLength(2);
-  expect(screen.getByText('26–36 min')).toBeTruthy();
+  expect(screen.getByText('Stitch duration · 26–36 min')).toBeTruthy();
 });
 
 it('keeps a centered random interval inside the 1–60 minute scale at the upper edge', () => {
@@ -314,14 +345,14 @@ it('keeps a centered random interval inside the 1–60 minute scale at the upper
     );
   }
   render(<Host />);
-  expect(screen.getByText('55–60 min')).toBeTruthy();
+  expect(screen.getByText('Stitch duration · 55–60 min')).toBeTruthy();
   fireEvent.keyDown(screen.getAllByRole('slider')[1], { key: 'ArrowLeft' });
   fireEvent.keyUp(screen.getAllByRole('slider')[1], { key: 'ArrowLeft' });
-  expect(screen.getByText('55–59 min')).toBeTruthy();
+  expect(screen.getByText('Stitch duration · 55–59 min')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
-  expect(screen.getByText('57 min')).toBeTruthy();
+  expect(screen.getByText('Stitch duration · 57 min')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Random range' }));
-  expect(screen.getByText('52–60 min')).toBeTruthy();
+  expect(screen.getByText('Stitch duration · 52–60 min')).toBeTruthy();
 });
 
 it('updates automatic budgets from both bounds and changes the heading for one campaign', () => {
@@ -389,4 +420,78 @@ it('shows one shared accessible budget error outside the control row', () => {
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(input.getAttribute('aria-describedby')).toBe(error.id);
   }
+});
+
+it('opens hidden catalog schedule controls on submit without hiding the variation count', async () => {
+  const config = launchConfig({
+    method: 'catalog',
+    catalog: {
+      productCount: 100,
+      restitchEnabled: true,
+      finalDurationMode: 'random-30-40',
+      customFinalDurationSeconds: null,
+      catalogVideoProtocolVersion: 1,
+      videoVariationCount: 5,
+      videoPublication: {
+        mode: 'scheduled',
+        localDateTime: '2020-01-01T12:00',
+        timeZone: 'Europe/Kyiv',
+        resolvedOffset: '+02:00',
+        dueAt: '2020-01-01T10:00:00.000Z'
+      }
+    }
+  });
+  const props = {
+    teamId: 'team',
+    config,
+    sources: null,
+    accounts: [],
+    offers: [],
+    buyers: [],
+    disabled: false,
+    onChange: vi.fn(),
+    onRefreshSources: vi.fn()
+  };
+  render(<LaunchEditor {...props} submitted />);
+  // The schedule is one switch shown in place (owner, 2026-11-20): no disclosure to open.
+  expect(screen.queryByRole('button', { name: 'More catalog options' })).toBeNull();
+  const variation = await screen.findByLabelText(/^Video variations/);
+  expect(variation.closest('[hidden]')).toBeNull();
+  const time = await screen.findByLabelText('Time');
+  expect(time.closest('[hidden]')).toBeNull();
+});
+
+it('lets the user repair an invalid automatic budget range by switching to manual budgets', () => {
+  function Host() {
+    const [config, setConfig] = React.useState<LaunchDraft>(() =>
+      launchConfig({ campaignCount: 3, minBudget: 70, maxBudget: 15 })
+    );
+    return (
+      <LaunchEditor
+        teamId="team"
+        config={config}
+        sources={null}
+        accounts={[]}
+        offers={[]}
+        buyers={[]}
+        disabled={false}
+        onChange={patch => setConfig(current => ({ ...current, ...patch }))}
+        onRefreshSources={vi.fn()}
+      />
+    );
+  }
+  render(<Host />);
+  fireEvent.click(screen.getByRole('radio', { name: 'Manual' }));
+  for (let index = 1; index <= 3; index++) {
+    const input = screen.getByRole('spinbutton', { name: `Campaign budgets ${index}` });
+    expect(input).toHaveProperty('value', '');
+    fireEvent.change(input, { target: { value: String(index * 10) } });
+  }
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: 'Automatic' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Manual' }));
+  expect(screen.getByRole('spinbutton', { name: 'Campaign budgets 3' })).toHaveProperty(
+    'value',
+    '30'
+  );
 });

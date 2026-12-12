@@ -3,8 +3,10 @@ import {
   type HTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
   type ThHTMLAttributes
 } from 'react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { uiClasses, type UiSize } from './types';
 
 /**
@@ -16,6 +18,22 @@ import { uiClasses, type UiSize } from './types';
  * from one-off heights. `xs` is the accounts table, which is the reference for
  * how tight this product goes.
  */
+
+/**
+ * Whether a column template sizes any track by its content (070, T069).
+ *
+ * The header and every row are separate grids that share the template. A track
+ * sized only by the container — `minmax(0, 1fr)`, `12rem` — comes out the same
+ * width in each of them; an `auto` or a bare `1fr` (whose floor is its content)
+ * does not, and the cells stop sitting under their captions. Such a table lays
+ * its rows on one grid (`subgrid`) instead. A template without one keeps the
+ * separate grids, so a screen that restyles its rows on a phone is untouched.
+ */
+function sizesByContent(columns: string | undefined): boolean {
+  if (!columns) return false;
+  const outsideMinmax = columns.replace(/minmax\([^()]*(\([^()]*\)[^()]*)*\)/g, '');
+  return /\bauto\b|content|\dfr\b/.test(outsideMinmax);
+}
 
 export interface TableProps extends HTMLAttributes<HTMLDivElement> {
   size?: Extract<UiSize, 'xs' | 'sm' | 'md'>;
@@ -35,12 +53,17 @@ export function Table({
   children,
   ...props
 }: TableProps) {
+  const sharedColumns = sizesByContent(columns);
   return (
     <div
       {...props}
       role="table"
       aria-label={label}
-      className={uiClasses('table', { size, states: { sticky: stickyHeader }, className })}
+      className={uiClasses('table', {
+        size,
+        states: { sticky: stickyHeader, 'shared-columns': sharedColumns },
+        className
+      })}
       style={columns ? ({ '--ui-table-columns': columns } as never) : undefined}
     >
       {children}
@@ -56,19 +79,66 @@ export function TableHeader({ className, children, ...props }: HTMLAttributes<HT
   );
 }
 
+export interface TableHeaderCellProps extends ThHTMLAttributes<HTMLDivElement> {
+  /**
+   * The column's order, when the column can be sorted (070, FR-005): `none` for a
+   * sortable column that is not the one the rows follow. Said to a reader as
+   * `aria-sort` on the header — on the one sorted column only, as ARIA asks.
+   */
+  sort?: 'ascending' | 'descending' | 'none';
+  /** Present when pressing the header sorts by it; the caller decides the direction. */
+  onSort?: () => void;
+}
+
+/**
+ * A column's name, and — given `onSort` — the way to order the rows by it, as
+ * Finder's and Drive's headers are (070, FR-005). The name becomes a button, so
+ * Tab reaches it and Enter or Space sorts; the arrow says the direction on the
+ * sorted column and shows faintly on hover over the others, in a place it
+ * keeps either way, so choosing a column moves no other header.
+ */
 export function TableHeaderCell({
   className,
   children,
+  sort,
+  onSort,
   ...props
-}: ThHTMLAttributes<HTMLDivElement>) {
+}: TableHeaderCellProps) {
+  if (!onSort) {
+    return (
+      <div {...props} role="columnheader" className={uiClasses('table-header-cell', { className })}>
+        {children}
+      </div>
+    );
+  }
+  const sorted = sort === 'ascending' || sort === 'descending';
   return (
-    <div {...props} role="columnheader" className={uiClasses('table-header-cell', { className })}>
-      {children}
+    <div
+      {...props}
+      role="columnheader"
+      aria-sort={sorted ? sort : undefined}
+      className={uiClasses('table-header-cell', {
+        states: { sortable: true, sorted },
+        className
+      })}
+    >
+      <button type="button" className="ui-table-sort" onClick={onSort}>
+        <span className="ui-table-sort-label">{children}</span>
+        <span className="ui-table-sort-arrow" aria-hidden="true">
+          {sort === 'descending' ? (
+            <ArrowDown size={14} strokeWidth={2} />
+          ) : (
+            <ArrowUp size={14} strokeWidth={2} />
+          )}
+        </span>
+      </button>
     </div>
   );
 }
 
 export interface TableRowProps extends HTMLAttributes<HTMLDivElement> {
+  /** The row's node, for a list that measures or drags its rows (React 19 passes it as a prop). */
+  ref?: Ref<HTMLDivElement>;
   selected?: boolean;
   /** The row itself is the target — a file, an account, a task. */
   interactive?: boolean;

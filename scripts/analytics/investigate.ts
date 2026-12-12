@@ -1,3 +1,7 @@
+import { diagnoseHevcJournal } from './hevc-journal.js';
+import { getCatalogVideoReplacementEvidence } from './catalog-video-replacements.js';
+import { getOwnedGlobalImageEvidence } from './global-images.js';
+import { diagnoseNativeUpdates } from './native-app-updates.js';
 import { getCatalogPublicationEvidence } from './catalog-publications.js';
 import { getCatalogStopEvidence } from './catalog-stops.js';
 import { getOwnedCatalogClaimEvidence } from './catalog-updates.js';
@@ -333,6 +337,25 @@ async function resolveSubject(
        limit 1`,
       [value, asUuid, period.end]
     );
+
+  if (asUuid && schema.tables.analytics_catalog_global_journal) {
+    // A shared image/catalog is not an actor identity. Resolve only an operation
+    // whose retained receipts agree on one actor; ambiguous ownership stays unknown.
+    const globalOwner = await queryOne<{ user_id: string | null; is_flow: boolean }>(
+      `select min(actor_id::text) user_id,bool_or(flow_id=$1::uuid) is_flow
+       from public.analytics_catalog_global_journal
+       where $1::uuid in(flow_id,attempt_id) and received_at<=$2::timestamptz and actor_id is not null
+       having count(distinct actor_id)=1`,
+      [asUuid, period.end]
+    );
+    if (globalOwner?.user_id)
+      return scopeOf(
+        globalOwner.is_flow ? 'flow' : 'attempt',
+        asUuid,
+        { user_id: globalOwner.user_id, installation_id: null },
+        asUuid
+      );
+  }
 
   if (asUuid) {
     const run = await owner(`(e.run_id = $2::uuid or e.properties ->> 'run_id' = $1::text)`);
@@ -758,6 +781,33 @@ function operationGroups(rows: EventRow[]): OperationGroup[] {
 
 /** A quick in-memory reading: did the group end in success? Only the rest go through inspect. */
 function endedInSuccess(group: OperationGroup): boolean {
+  // A Launch workflow ID also identifies saved drafts. Successful draft/copy
+  // receipts do not start processing runs; require every independent action
+  // flow to have its own matching success before excluding this entity group.
+  // Native run/attempt IDs, generation acceptance and missing correlation
+  // must still go through inspect rather than being inferred as complete.
+  if (
+    group.id_kind === 'workflow_id' &&
+    group.rows.length > 0 &&
+    group.rows.every(
+      row =>
+        !row.run_id &&
+        !row.attempt_id &&
+        OPAQUE_ID.test(row.flow_id ?? '') &&
+        ['team_launch_intent', 'team_launch_action'].includes(row.event_name) &&
+        ['copy_launch', 'save_draft'].includes(String(row.props.launch_action))
+    )
+  ) {
+    const latestByFlow = new Map(group.rows.map(row => [row.flow_id, row]));
+    return group.rows.every(row => {
+      const latest = latestByFlow.get(row.flow_id);
+      return (
+        latest?.event_name === 'team_launch_action' &&
+        latest.outcome === 'success' &&
+        latest.props.launch_action === row.props.launch_action
+      );
+    });
+  }
   const terminal = [...group.rows]
     .reverse()
     .find(
@@ -1878,6 +1928,7 @@ export async function getInvestigation(
         'Use an API6 client for original transcription; this snapshot does not prove browser delivery or local file cleanup.'
     });
   }
+  const global_images = await getOwnedGlobalImageEvidence(scope.userId, period);
   const catalog_images = await getCatalogImageDiagnosis(null, period, {
     userId: scope.userId,
     limit: 100
@@ -2330,6 +2381,35 @@ export async function getInvestigation(
         'Inspect the diagnostic flow. Reconcile the canonical response before retrying; missing visibility is unknown.'
     });
   }
+  const native_app_updates = diagnoseNativeUpdates(
+    journal
+      .filter(record => record.category === 'update' && record.code === 'native_update_stage')
+      .map(record => ({ props: record.props, recorded_at: record.recorded_at })),
+    Boolean(schema.tables.agent_journal_records)
+  );
+  for (const attempt of native_app_updates.attempts) {
+    if (attempt.ui_success) continue;
+    const fingerprint = `update:native:${attempt.error_code ?? 'APP_UPDATE_UI_UNCONFIRMED'}`;
+    const location = lookupCodeLocations(fingerprint);
+    findings.push({
+      id: createHash('sha256')
+        .update(`native-update:${attempt.installation_id}:${attempt.attempt_id}`)
+        .digest('hex'),
+      kind: ['failed', 'unknown'].includes(attempt.outcome) ? 'fact' : 'insufficient',
+      severity: 'medium',
+      rule: 'native_app_update_receipt',
+      title: `Soty update: ${attempt.outcome}; last proven stage: ${attempt.last_proven_stage ?? 'unknown'}.`,
+      evidence: [`attempt:${attempt.attempt_id}`],
+      fingerprint,
+      code_locations: location ? [location] : [],
+      next_step:
+        'Read updates and inspect for this attempt. Reconcile native receipts before retrying; missing browser delivery is not installation failure.'
+    });
+  }
+  const catalog_video_replacements = await getCatalogVideoReplacementEvidence(
+    scope.userId ?? scope.id ?? '',
+    period.as_of
+  );
   const subject: InvestigateSubject = {
     kind: scope.kind,
     id: scope.id,
@@ -2339,6 +2419,7 @@ export async function getInvestigation(
   };
   return {
     subject,
+    global_images,
     catalog_images,
     catalog_video_r2,
     recovery_retirement,
@@ -2353,6 +2434,7 @@ export async function getInvestigation(
     material_sharing,
     catalog_claims,
     catalog_stops,
+    catalog_video_replacements,
     environment,
     sessions: sessionsOf(rows, sessionLimit),
     operations,
@@ -2360,6 +2442,8 @@ export async function getInvestigation(
     errors,
     journal_around_failures: journalAroundFailures,
     sync,
+    native_app_updates,
+    hevc_compatibility: diagnoseHevcJournal(journal, Boolean(schema.tables.agent_journal_records)),
     coverage: { events: rows.length, journal_records: journal.length, blind_spots: blindSpots },
     findings,
     schema: schemaSummary(schema)

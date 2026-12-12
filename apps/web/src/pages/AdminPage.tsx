@@ -1,17 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
-import { type Translate } from '../components/ui';
 import {
   Alert,
   Badge,
   Button,
   Card,
   EmptyState,
-  ErrorState,
   FormField,
   Input,
   PermissionState,
-  Progress,
   SegmentedControl,
   Select,
   Table,
@@ -25,21 +22,15 @@ import {
 import { ToastProvider } from '../components/toast';
 import { TariffsPanel } from './admin/TariffsPanel';
 import { ReleaseTestersCard } from './admin/ReleaseTestersCard';
+import { StorageR2PilotsCard } from './admin/StorageR2PilotsCard';
+import { AiBudgetPanel } from './admin/AiBudgetPanel';
+import { ImagePoolPanel } from './admin/ImagePoolPanel';
 import { TariffsSkeleton } from './admin/TariffsSkeleton';
 import { formatSize } from '../format';
-import { useI18n, type TranslationKey } from '../i18n';
-import type { AdminUserRow, Json, MarketingExportRow, SupportGoalRow } from '../lib/database.types';
+import { useI18n, type TranslationKey, type Translate } from '../i18n';
+import type { AdminUserRow, Json, MarketingExportRow } from '../lib/database.types';
 import { usePageEntrance } from '../lib/navigation';
 import { requireSupabaseClient } from '../lib/supabase';
-import { useSupportGoal } from '../support/SupportGoalContext';
-import {
-  formatSupportAmount,
-  parseSupportAmountInput,
-  parseSupportGoal,
-  supportAmountInputValue,
-  supportGoalProgress,
-  supportGoalTitle
-} from '../support/goals';
 
 type AdminOverview = {
   total_users: number;
@@ -164,7 +155,6 @@ export function marketingCsv(rows: MarketingExportRow[]) {
 export default function AdminPage() {
   const { isAdmin, user } = useAuth();
   const { language, t } = useI18n();
-  const { refresh: refreshSupportGoal } = useSupportGoal();
   const entering = usePageEntrance();
   const [range, setRange] = useState<7 | 30 | 90>(30);
   /* 034 — the page opens on tariffs; analytics is read when it is first opened. */
@@ -172,6 +162,7 @@ export default function AdminPage() {
   const [analyticsOpened, setAnalyticsOpened] = useState(false);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [daily, setDaily] = useState<DailyActivity[]>([]);
+  const hasActivity = daily.some(day => day.active_users > 0 || day.event_count > 0);
   const [usage, setUsage] = useState<UsageRow[]>([]);
   const [versions, setVersions] = useState<AgentVersionRow[]>([]);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
@@ -187,12 +178,6 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [supportGoal, setSupportGoal] = useState<SupportGoalRow | null>(null);
-  const [supportForm, setSupportForm] = useState<SupportGoalForm>(emptySupportGoalForm);
-  const [supportGoalSaving, setSupportGoalSaving] = useState(false);
-  const [supportGoalState, setSupportGoalState] = useState<'idle' | 'saved' | 'invalid' | 'error'>(
-    'idle'
-  );
   // Remembers that this mount showed the loading skeleton, so the data
   // crossfades in (content-appear) instead of popping.
   const sawSkeleton = useRef(false);
@@ -213,38 +198,43 @@ export default function AdminPage() {
     if (!isAdmin) return;
     setLoading(true);
     setError(false);
-    setSupportGoalState('idle');
     const supabase = requireSupabaseClient();
     const args = { p_start_date: dates.start, p_end_date: dates.end };
     const consent = consentFilter === '' ? null : consentFilter === 'true';
+    // next 2026-11-22: a heavy read now and then ran past the 8 s statement timeout while the
+    // database was busy, and one slow chart turned the whole tab into «не вдалося». The tab now
+    // retries once, and a chart that still fails shows empty instead of hiding the rest.
+    const readAll = () =>
+      Promise.all([
+        supabase.rpc('admin_overview', args),
+        supabase.rpc('admin_daily_activity', args),
+        supabase.rpc('admin_tool_usage', args),
+        supabase.rpc('admin_agent_versions', args),
+        supabase.rpc('admin_list_users', {
+          p_search: search,
+          p_marketing_consent: consent ?? undefined,
+          p_account_status: statusFilter || undefined,
+          p_limit: pageSize,
+          p_offset: page * pageSize
+        }),
+        supabase.rpc('admin_list_team_workspace_waitlist'),
+        supabase.rpc('admin_list_windows_app_waitlist')
+      ]);
+    let results = await readAll();
+    if (results.some(result => result.error)) {
+      await new Promise(resolve => setTimeout(resolve, 1200));
+      results = await readAll();
+    }
     const [
       overviewResult,
       dailyResult,
       usageResult,
       versionsResult,
       usersResult,
-      supportGoalResult,
       waitlistResult,
       windowsWaitlistResult
-    ] = await Promise.all([
-      supabase.rpc('admin_overview', args),
-      supabase.rpc('admin_daily_activity', args),
-      supabase.rpc('admin_tool_usage', args),
-      supabase.rpc('admin_agent_versions', args),
-      supabase.rpc('admin_list_users', {
-        p_search: search,
-        p_marketing_consent: consent ?? undefined,
-        p_account_status: statusFilter || undefined,
-        p_limit: pageSize,
-        p_offset: page * pageSize
-      }),
-      supabase.rpc('admin_active_support_goal'),
-      supabase.rpc('admin_list_team_workspace_waitlist'),
-      supabase.rpc('admin_list_windows_app_waitlist')
-    ]);
-    const failed = [overviewResult, dailyResult, usageResult, versionsResult, usersResult].some(
-      result => result.error
-    );
+    ] = results;
+    const failed = [overviewResult, usersResult].some(result => result.error);
     const parsedOverview = overviewResult.data ? parseAdminOverview(overviewResult.data) : null;
     if (failed || !parsedOverview) {
       setError(true);
@@ -256,13 +246,6 @@ export default function AdminPage() {
       setUsers(usersResult.data ?? []);
       setTeamWorkspaceWaitlist(waitlistResult?.data ?? []);
       setWindowsAppWaitlist(windowsWaitlistResult?.data ?? []);
-    }
-    if (supportGoalResult.error) {
-      setSupportGoalState('error');
-    } else {
-      const nextGoal = parseSupportGoal(supportGoalResult.data);
-      setSupportGoal(nextGoal);
-      setSupportForm(nextGoal ? supportGoalFormValue(nextGoal) : emptySupportGoalForm);
     }
     setLoading(false);
   }, [consentFilter, dates.end, dates.start, isAdmin, page, search, statusFilter]);
@@ -320,46 +303,6 @@ export default function AdminPage() {
     setExporting(false);
   };
 
-  const saveSupportGoal = async () => {
-    if (!supportGoal || supportGoalSaving) return;
-    const titleEn = supportForm.titleEn.trim();
-    const titleUk = supportForm.titleUk.trim();
-    const targetCents = parseSupportAmountInput(supportForm.target);
-    const raisedCents = parseSupportAmountInput(supportForm.raised);
-    if (
-      !validSupportGoalTitle(titleEn) ||
-      !validSupportGoalTitle(titleUk) ||
-      targetCents === null ||
-      targetCents === 0 ||
-      raisedCents === null
-    ) {
-      setSupportGoalState('invalid');
-      return;
-    }
-    setSupportGoalSaving(true);
-    setSupportGoalState('idle');
-    const { data, error: updateError } = await requireSupabaseClient().rpc(
-      'admin_update_support_goal',
-      {
-        p_goal_id: supportGoal.id,
-        p_title_en: titleEn,
-        p_title_uk: titleUk,
-        p_target_cents: targetCents,
-        p_raised_cents: raisedCents
-      }
-    );
-    const updated = updateError ? null : parseSupportGoal(data);
-    if (!updated) {
-      setSupportGoalState('error');
-    } else {
-      setSupportGoal(updated);
-      setSupportForm(supportGoalFormValue(updated));
-      setSupportGoalState('saved');
-      void refreshSupportGoal();
-    }
-    setSupportGoalSaving(false);
-  };
-
   const changeStatus = async (target: AdminUserRow) => {
     const nextStatus = target.account_status === 'blocked' ? 'active' : 'blocked';
     const { error: statusError } = await requireSupabaseClient().rpc('admin_set_account_status', {
@@ -400,6 +343,9 @@ export default function AdminPage() {
         panelId={id => `admin-panel-${id}`}
         items={[
           { id: 'tariffs', label: t('adminTabTariffs') },
+          { id: 'imagePool', label: t('adminTabImagePool') },
+          { id: 'aiBudget', label: t('aiBudgetTitle') },
+          { id: 'access', label: t('adminTabAccess') },
           { id: 'analytics', label: t('adminTabAnalytics') }
         ]}
       />
@@ -409,6 +355,22 @@ export default function AdminPage() {
           <ToastProvider>
             <TariffsPanel />
           </ToastProvider>
+        </div>
+      ) : tab === 'imagePool' ? (
+        <div role="tabpanel" id="admin-panel-imagePool" aria-labelledby="tab-imagePool">
+          <ImagePoolPanel />
+        </div>
+      ) : tab === 'aiBudget' ? (
+        <div role="tabpanel" id="admin-panel-aiBudget" aria-labelledby="tab-aiBudget">
+          <AiBudgetPanel onOpenTariffs={() => setTab('tariffs')} />
+        </div>
+      ) : tab === 'access' ? (
+        // Who may test next and who may make spaces on Soty storage: each card loads its own
+        // list, so neither waits for the analytics overview (2026-12-03: the pilot card sat
+        // below a slow analytics load and the owner could not find it).
+        <div role="tabpanel" id="admin-panel-access" aria-labelledby="tab-access">
+          <ReleaseTestersCard />
+          <StorageR2PilotsCard />
         </div>
       ) : (
         <div role="tabpanel" id="admin-panel-analytics" aria-labelledby="tab-analytics">
@@ -430,20 +392,6 @@ export default function AdminPage() {
             <AdminPageSkeleton t={t} tab="analytics" />
           ) : overview ? (
             <div className={`admin-loaded${sawSkeleton.current ? ' content-appear' : ''}`}>
-              <SupportGoalAdminCard
-                goal={supportGoal}
-                form={supportForm}
-                language={language}
-                state={supportGoalState}
-                saving={supportGoalSaving}
-                t={t}
-                onFormChange={patch => {
-                  setSupportForm(current => ({ ...current, ...patch }));
-                  setSupportGoalState('idle');
-                }}
-                onSave={() => void saveSupportGoal()}
-              />
-              <ReleaseTestersCard />
               <Card className="admin-card" aria-labelledby="team-waitlist-heading">
                 <div className="admin-card-heading">
                   <div>
@@ -532,18 +480,26 @@ export default function AdminPage() {
               <Card className="admin-card activity-card" aria-labelledby="activity-heading">
                 <div className="admin-card-heading">
                   <h3 id="activity-heading">{t('dailyActivity')}</h3>
-                  <div className="chart-legend">
-                    <span>
-                      <i className="legend-users" />
-                      {t('activeUsers')}
-                    </span>
-                    <span>
-                      <i className="legend-events" />
-                      {t('events')}
-                    </span>
-                  </div>
+                  {hasActivity ? (
+                    <div className="chart-legend">
+                      <span>
+                        <i className="legend-users" />
+                        {t('activeUsers')}
+                      </span>
+                      <span>
+                        <i className="legend-events" />
+                        {t('events')}
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
-                <ActivityChart data={daily} />
+                {/* A period without a single active day is a quiet line, not 200px of empty
+                    axis with no word on it. */}
+                {hasActivity ? (
+                  <ActivityChart data={daily} />
+                ) : (
+                  <EmptyState className="admin-empty" size="sm" title={t('adminActivityEmpty')} />
+                )}
               </Card>
 
               <div className="admin-split-grid">
@@ -721,13 +677,18 @@ export default function AdminPage() {
                 )}
                 <div className="soty-pagination">
                   <Button
+                    color="neutral"
                     disabled={page === 0}
                     onClick={() => setPage(value => Math.max(0, value - 1))}
                   >
                     {t('previous')}
                   </Button>
                   <span>{t('pageOf', { page: page + 1, pages })}</span>
-                  <Button disabled={page + 1 >= pages} onClick={() => setPage(value => value + 1)}>
+                  <Button
+                    color="neutral"
+                    disabled={page + 1 >= pages}
+                    onClick={() => setPage(value => value + 1)}
+                  >
                     {t('next')}
                   </Button>
                 </div>
@@ -740,175 +701,7 @@ export default function AdminPage() {
   );
 }
 
-type AdminTab = 'tariffs' | 'analytics';
-
-type SupportGoalForm = { titleUk: string; titleEn: string; target: string; raised: string };
-
-const emptySupportGoalForm: SupportGoalForm = { titleUk: '', titleEn: '', target: '', raised: '' };
-
-function supportGoalFormValue(goal: SupportGoalRow): SupportGoalForm {
-  return {
-    titleUk: goal.title_uk,
-    titleEn: goal.title_en,
-    target: supportAmountInputValue(goal.target_cents),
-    raised: supportAmountInputValue(goal.raised_cents)
-  };
-}
-
-/** Mirrors the 1–160 character title check in `admin_update_support_goal`. */
-function validSupportGoalTitle(title: string): boolean {
-  return title.length >= 1 && title.length <= 160;
-}
-
-function SupportGoalAdminCard({
-  goal,
-  form,
-  language,
-  state,
-  saving,
-  t,
-  onFormChange,
-  onSave
-}: {
-  goal: SupportGoalRow | null;
-  form: SupportGoalForm;
-  language: 'en' | 'uk';
-  state: 'idle' | 'saved' | 'invalid' | 'error';
-  saving: boolean;
-  t: Translate;
-  onFormChange: (patch: Partial<SupportGoalForm>) => void;
-  onSave: () => void;
-}) {
-  const progress = goal ? supportGoalProgress(goal) : null;
-  const raised = goal ? formatSupportAmount(goal.raised_cents, goal.currency, language) : '';
-  const target = goal ? formatSupportAmount(goal.target_cents, goal.currency, language) : '';
-
-  return (
-    <Card className="admin-card support-goal-admin-card" aria-labelledby="support-goal-admin-title">
-      <div className="admin-card-heading support-goal-admin-heading">
-        <div>
-          <h3 id="support-goal-admin-title">{t('adminSupportGoalTitle')}</h3>
-          <p>{t('adminSupportGoalSubtitle')}</p>
-        </div>
-        {goal && (
-          <Badge size="xs" color="success" className="account-status">
-            {t('activeStatus')}
-          </Badge>
-        )}
-      </div>
-
-      {goal && progress ? (
-        <>
-          <div className="support-goal-admin-summary">
-            <div>
-              <span>{supportGoalTitle(goal, language)}</span>
-              <strong>{t('supportGoalRaisedOf', { raised, target })}</strong>
-            </div>
-            <b>{progress.displayPercent}%</b>
-          </div>
-          <Progress
-            value={progress.visualPercent}
-            color={progress.complete ? 'success' : 'primary'}
-            size="sm"
-            label={t('supportGoalProgressLabel')}
-            valueText={t('supportGoalRaisedOf', { raised, target })}
-          />
-          <form
-            className="support-goal-admin-form"
-            onSubmit={event => {
-              event.preventDefault();
-              onSave();
-            }}
-          >
-            <FormField label={t('adminSupportGoalTitleUk')} htmlFor="support-goal-title-uk">
-              <Input
-                id="support-goal-title-uk"
-                type="text"
-                autoComplete="off"
-                maxLength={160}
-                value={form.titleUk}
-                invalid={state === 'invalid' && !validSupportGoalTitle(form.titleUk.trim())}
-                onChange={event => onFormChange({ titleUk: event.target.value })}
-              />
-            </FormField>
-            <FormField label={t('adminSupportGoalTitleEn')} htmlFor="support-goal-title-en">
-              <Input
-                id="support-goal-title-en"
-                type="text"
-                autoComplete="off"
-                maxLength={160}
-                value={form.titleEn}
-                invalid={state === 'invalid' && !validSupportGoalTitle(form.titleEn.trim())}
-                onChange={event => onFormChange({ titleEn: event.target.value })}
-              />
-            </FormField>
-            <FormField label={t('adminSupportGoalTarget')} htmlFor="support-goal-target">
-              <Input
-                id="support-goal-target"
-                type="text"
-                inputMode="decimal"
-                autoComplete="off"
-                value={form.target}
-                invalid={state === 'invalid' && !parseSupportAmountInput(form.target)}
-                onChange={event =>
-                  onFormChange({ target: event.target.value.replace(/\./gu, ',') })
-                }
-              />
-            </FormField>
-            <FormField label={t('adminSupportGoalCollected')} htmlFor="support-goal-amount">
-              <Input
-                id="support-goal-amount"
-                type="text"
-                inputMode="decimal"
-                autoComplete="off"
-                value={form.raised}
-                invalid={state === 'invalid' && parseSupportAmountInput(form.raised) === null}
-                onChange={event =>
-                  onFormChange({ raised: event.target.value.replace(/\./gu, ',') })
-                }
-                aria-describedby="support-goal-amount-hint"
-              />
-            </FormField>
-            <div className="support-goal-admin-actions">
-              <Button type="submit" color="primary" variant="solid" loading={saving}>
-                {saving ? t('saving') : t('adminSupportGoalSave')}
-              </Button>
-              {state === 'saved' && (
-                <span className="support-goal-admin-success" role="status">
-                  {t('adminSupportGoalSaved')}
-                </span>
-              )}
-              {state === 'invalid' && (
-                <span className="support-error" role="alert">
-                  {t('adminSupportGoalInvalid')}
-                </span>
-              )}
-              {state === 'error' && (
-                <span className="support-error" role="alert">
-                  {t('adminSupportGoalError')}
-                </span>
-              )}
-            </div>
-          </form>
-          <div className="support-goal-admin-meta">
-            <span id="support-goal-amount-hint">{t('adminSupportGoalCollectedHint')}</span>
-            <time dateTime={goal.updated_at}>
-              {t('adminSupportGoalUpdated', {
-                date: new Date(goal.updated_at).toLocaleString(
-                  language === 'uk' ? 'uk-UA' : 'en-US'
-                )
-              })}
-            </time>
-          </div>
-        </>
-      ) : state === 'error' ? (
-        <ErrorState className="admin-empty" message={t('adminSupportGoalError')} />
-      ) : (
-        <EmptyState className="admin-empty" size="sm" title={t('adminSupportGoalUnavailable')} />
-      )}
-    </Card>
-  );
-}
+type AdminTab = 'tariffs' | 'imagePool' | 'aiBudget' | 'access' | 'analytics';
 
 /** Loading placeholders that mirror the loaded dashboard geometry — the
  * metric grid, activity chart card, the two breakdown lists and the users
@@ -921,7 +714,7 @@ function AdminPageSkeleton({ t, tab }: { t: Translate; tab: AdminTab }) {
   if (tab === 'tariffs') return <TariffsSkeleton />;
   return (
     <div className="admin-skeleton" role="status" aria-label={t('loading')}>
-      <Card as="div" className="admin-card support-goal-admin-card" aria-hidden="true">
+      <Card as="div" className="admin-card" aria-hidden="true">
         <div className="admin-card-heading">
           <span className="soty-skeleton skeleton-line skeleton-line-lg" />
           <span className="soty-skeleton skeleton-line skeleton-line-sm" />
@@ -994,9 +787,10 @@ function statusKey(status: string): TranslationKey {
 }
 
 function ActivityChart({ data }: { data: DailyActivity[] }) {
+  const { t } = useI18n();
   const maximum = Math.max(1, ...data.flatMap(day => [day.active_users, day.event_count]));
   return (
-    <div className="activity-chart" role="img" aria-label="Daily active users and events">
+    <div className="activity-chart" role="img" aria-label={t('adminActivityChartLabel')}>
       {data.map(day => (
         <div
           className="activity-day"

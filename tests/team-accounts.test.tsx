@@ -15,6 +15,7 @@ import { DEFAULT_ROLE_PERMISSIONS, type TeamAccountSummary } from '@video-compre
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
+import { persistedViewKey } from '../apps/web/src/team/persistedView';
 import { AccountSpace, type AccountSpaceClient } from '../apps/web/src/team/accounts';
 import { EditField, runAgeLabel } from '../apps/web/src/team/accounts/AgentRow';
 
@@ -208,7 +209,11 @@ function client(accounts: TeamAccountSummary[] = fixture()): AccountSpaceClient 
   };
 }
 
-function render(api: AccountSpaceClient, role: 'editor' | 'viewer' = 'editor') {
+function render(
+  api: AccountSpaceClient,
+  role: 'editor' | 'viewer' = 'editor',
+  focusAgentId: string | null = null
+) {
   localStorage.setItem('wishly.active-team.v1', TEAM_ID);
   const team = {
     id: TEAM_ID,
@@ -220,7 +225,7 @@ function render(api: AccountSpaceClient, role: 'editor' | 'viewer' = 'editor') {
   return renderRaw(
     <ToastProvider>
       <TeamProvider initialTeams={[team]} realtime={false}>
-        <AccountSpace teamId={TEAM_ID} client={api} />
+        <AccountSpace teamId={TEAM_ID} client={api} focusAgentId={focusAgentId} />
       </TeamProvider>
     </ToastProvider>
   );
@@ -228,7 +233,7 @@ function render(api: AccountSpaceClient, role: 'editor' | 'viewer' = 'editor') {
 
 /** The account sections, in list order. */
 function groups(): HTMLElement[] {
-  return screen.getAllByRole('region').filter(region => region.hasAttribute('data-account-id'));
+  return screen.getAllByRole('rowgroup').filter(region => region.hasAttribute('data-account-id'));
 }
 
 function groupNames(): (string | null)[] {
@@ -237,7 +242,7 @@ function groupNames(): (string | null)[] {
 
 /** Every agent row on screen (editors excluded). */
 function rows(): HTMLElement[] {
-  return screen.getAllByRole('listitem').filter(row => row.hasAttribute('data-agent-row-id'));
+  return screen.getAllByRole('row').filter(row => row.hasAttribute('data-agent-row-id'));
 }
 
 /** The agent's own actions sit behind the row's "…"; this opens it. */
@@ -255,23 +260,23 @@ describe('reading the list', () => {
     await waitForGroups();
     expect(groupNames()).toEqual(['v3', 'v12', 'v31']);
 
-    const v31 = screen.getByRole('region', { name: 'v31' });
+    const v31 = screen.getByRole('rowgroup', { name: 'v31' });
     const agentRows = within(v31)
-      .getAllByRole('listitem')
+      .getAllByRole('row')
       .filter(row => row.hasAttribute('data-agent-row-id'));
     expect(agentRows).toHaveLength(2);
     // Free first: the question the tab is opened with is where to start.
     expect(agentRows[0]?.getAttribute('data-free')).toBe('true');
     expect(agentRows[1]?.getAttribute('data-free')).toBe('false');
-    // The tail only; the whole id is in the title of the copy button.
     // The tag, never the bare tail: an agent must not read like a second account.
     expect(agentRows[1]?.textContent).toContain('v31-434');
     expect(agentRows[1]?.textContent).not.toContain('1000098765434');
-    // The tooltip carries the full id.
+    // The full id is in the row's "…", beside the press that copies it (070, T045).
+    fireEvent.click(
+      within(agentRows[1]!).getByRole('button', { name: /^More actions for v31-434/ })
+    );
     expect(
-      within(agentRows[1]!)
-        .getByRole('button', { name: /^Copy full ID v31-434/ })
-        .getAttribute('title')
+      (await screen.findByRole('menuitem', { name: /^Copy full ID v31-434/ })).textContent
     ).toContain('1000098765434');
     // The state is a word of its own, not only a colour.
     expect(within(agentRows[0]!).getByText('Free')).toBeTruthy();
@@ -297,18 +302,19 @@ describe('reading the list', () => {
 });
 
 describe('handing an id over', () => {
-  it('copies the full id on press and marks the button for a moment', async () => {
+  it('copies the full id from the row menu and says so', async () => {
     // fireEvent, not userEvent: userEvent installs its own clipboard stub.
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     render(client());
     await waitForGroups();
-    const button = screen.getByRole('button', { name: /^Copy full ID v31-434/ });
-    fireEvent.click(button);
+    const row = rows().find(item => item.textContent?.includes('v31-434'))!;
+    fireEvent.click(within(row).getByRole('button', { name: /^More actions for v31-434/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Copy full ID v31-434/ }));
     expect(writeText).toHaveBeenCalledWith('1000098765434');
-    await waitFor(() => expect(button.classList.contains('is-copied')).toBe(true));
+    expect(await screen.findByText('Full ID of v31-434 copied')).toBeTruthy();
     // Still the tail on screen: copying does not reveal.
-    expect(button.textContent).not.toContain('1000098765434');
+    expect(row.textContent).not.toContain('1000098765434');
   });
 
   it('reveals the full id and says so when the clipboard refuses', async () => {
@@ -316,9 +322,9 @@ describe('handing an id over', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     render(client());
     await waitForGroups();
-    const button = screen.getByRole('button', { name: /^Copy full ID v31-434/ });
-    const row = rows().find(item => item.contains(button))!;
-    fireEvent.click(button);
+    const row = rows().find(item => item.textContent?.includes('v31-434'))!;
+    fireEvent.click(within(row).getByRole('button', { name: /^More actions for v31-434/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Copy full ID v31-434/ }));
     // The id is text beside the copy now, so the row is where it shows up.
     await waitFor(() => expect(row.textContent).toContain('1000098765434'));
     expect(screen.getByText('Could not copy — the full ID is shown instead.')).toBeTruthy();
@@ -327,13 +333,14 @@ describe('handing an id over', () => {
 
 /** The occupancy chips share their names with the marker menu; this says which. */
 function chip(group: 'Show ad accounts', name: RegExp) {
-  return within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+  // One answer out of three: the inventory's segmented control (070, T044).
+  return within(screen.getByRole('radiogroup', { name: group })).getByRole('radio', { name });
 }
 
 /** The marker filter is a menu behind one trigger; this opens it. */
 async function openMarkers(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: /^Markers/ }));
-  return within(screen.getByRole('dialog', { name: 'Filter ad accounts by run marker' }));
+  return within(await screen.findByRole('menu', { name: 'Filter ad accounts by run marker' }));
 }
 
 describe('filtering', () => {
@@ -377,21 +384,49 @@ describe('filtering', () => {
   });
 });
 
-describe('marking a run', () => {
-  const markButton = () => screen.getByRole('button', { name: /^Mark the run: Pro Caps/ });
+describe('marking a note', () => {
+  const markButton = () => screen.getByRole('button', { name: /^Mark the note: Pro Caps/ });
+  /** The colour is chosen from the dot's own menu (owner, beta 25.11), never by pressing the line. */
+  const mark = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+    await user.click(markButton());
+    await user.click(await screen.findByRole('menuitemradio', { name }));
+  };
 
-  it('cycles green, amber, red and back to none on four presses', async () => {
+  it('colours a note from its dot, and a press on the note itself changes nothing', async () => {
     const api = client();
     const user = userEvent.setup();
     render(api);
     await waitForGroups();
-    for (const marker of ['green', 'amber', 'red', null]) {
-      await user.click(markButton());
+    const note = () => document.querySelector<HTMLElement>('.team-agent-run.is-note')!;
+    await user.click(note().querySelector('.team-agent-run-text')!);
+    expect(api.setAgentRunMarker).not.toHaveBeenCalled();
+
+    for (const [name, marker] of [
+      ['Green', 'green'],
+      ['Amber', 'amber'],
+      ['Red', 'red'],
+      ['No marker', null]
+    ] as const) {
+      await mark(user, name);
       await waitFor(() =>
         expect(api.setAgentRunMarker).toHaveBeenLastCalledWith(expect.objectContaining({ marker }))
       );
     }
     expect(api.setAgentRunMarker).toHaveBeenCalledTimes(4);
+    // The dot says what the colour is and that it is a control, before the press.
+    expect(markButton().getAttribute('aria-haspopup')).toBe('menu');
+    expect(markButton().getAttribute('title')).toBe(
+      'Marker: No marker. Press to change the colour'
+    );
+  });
+
+  it('choosing the colour a note already has writes nothing', async () => {
+    const api = client();
+    const user = userEvent.setup();
+    render(api);
+    await waitForGroups();
+    await mark(user, 'No marker');
+    expect(api.setAgentRunMarker).not.toHaveBeenCalled();
   });
 
   it('paints the run and counts it in the marker menu, which appears with the first marker', async () => {
@@ -400,28 +435,28 @@ describe('marking a run', () => {
     await waitForGroups();
     // No run carries a marker: there is nothing to filter by, so no filter (024, FR-092).
     expect(screen.queryByRole('button', { name: /^Markers/ })).toBeNull();
-    await user.click(markButton());
+    await mark(user, 'Green');
     await waitFor(() =>
       expect(document.querySelector('.team-agent-run[data-marker="green"]')).toBeTruthy()
     );
-    expect((await openMarkers(user)).getByRole('button', { name: /^Green/ }).textContent).toBe(
-      'Green1'
-    );
+    expect(
+      (await openMarkers(user)).getByRole('menuitemradio', { name: /^Green/ }).textContent
+    ).toBe('Green1');
   });
 
   it('keeps only the agents carrying that colour when a colour is chosen', async () => {
     const user = userEvent.setup();
     render(client());
     await waitForGroups();
-    await user.click(markButton());
+    await mark(user, 'Green');
     await waitFor(() =>
       expect(document.querySelector('.team-agent-run[data-marker="green"]')).toBeTruthy()
     );
-    await user.click((await openMarkers(user)).getByRole('button', { name: /^Green/ }));
+    await user.click((await openMarkers(user)).getByRole('menuitemradio', { name: /^Green/ }));
     expect(rows()).toHaveLength(1);
     expect(rows()[0]?.textContent).toContain('Pro Caps');
     // And back: "All" is the whole list again.
-    await user.click((await openMarkers(user)).getByRole('button', { name: /^All/ }));
+    await user.click((await openMarkers(user)).getByRole('menuitemradio', { name: /^All/ }));
     expect(rows().length).toBeGreaterThan(1);
   });
 
@@ -430,11 +465,13 @@ describe('marking a run', () => {
     const user = userEvent.setup();
     render(api);
     await waitForGroups();
-    await user.click(markButton());
+    await mark(user, 'Green');
     await waitFor(() =>
       expect(document.querySelector('.team-agent-run[data-marker="green"]')).toBeTruthy()
     );
-    await user.click((await openMarkers(user)).getByRole('button', { name: 'Clear all markers' }));
+    await user.click(
+      (await openMarkers(user)).getByRole('menuitem', { name: 'Clear all markers' })
+    );
     await waitFor(() =>
       expect(document.querySelector('.team-agent-run[data-marker="green"]')).toBeNull()
     );
@@ -453,7 +490,7 @@ describe('marking a run', () => {
   it('gives a viewer no marker to press and nothing to clear', async () => {
     render(client(), 'viewer');
     await waitForGroups();
-    expect(screen.queryByRole('button', { name: /^Mark the run/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Mark the note/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Markers/ })).toBeNull();
   });
 });
@@ -465,9 +502,9 @@ describe('writing a run', () => {
     render(api);
     await waitForGroups();
     const freeRow = rows().find(row => row.getAttribute('data-free') === 'true')!;
-    await user.click(within(freeRow).getByRole('button', { name: 'Assign a run to v31-401' }));
+    await user.click(within(freeRow).getByRole('button', { name: 'Add a note to v31-401' }));
 
-    const field = screen.getByRole('textbox', { name: /^Run,/ });
+    const field = screen.getByRole('textbox', { name: /^Note,/ });
     expect(document.activeElement).toBe(field);
     // The id is not editable on this path: the quick path is the run alone.
     expect(screen.queryByRole('textbox', { name: 'Full ad account ID' })).toBeNull();
@@ -486,7 +523,7 @@ describe('writing a run', () => {
     // Focus comes back to the button that opened the field, not to the page —
     // which now says "Add a run", the agent no longer being free.
     await waitFor(() =>
-      expect(document.activeElement?.getAttribute('aria-label')).toBe('Add a run to v31-401')
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Add a note to v31-401')
     );
   });
 
@@ -496,15 +533,17 @@ describe('writing a run', () => {
     render(api);
     await waitForGroups();
     const busyRow = rows().find(row => row.textContent?.includes('Pro Caps'))!;
-    await user.click(within(busyRow).getByRole('button', { name: 'Add a run to v31-434' }));
-    await user.type(screen.getByRole('textbox', { name: /^Run,/ }), 'Keto | PL 06/09{Enter}');
+    await user.click(within(busyRow).getByRole('button', { name: 'Add a note to v31-434' }));
+    await user.type(screen.getByRole('textbox', { name: /^Note,/ }), 'Keto | PL 06/09{Enter}');
     await waitFor(() => expect(within(busyRow).getByText('Keto | PL 06/09')).toBeTruthy());
     expect(within(busyRow).getByText('Pro Caps | TR 02/09')).toBeTruthy();
 
+    // A run's edit and delete are in the row's "…" (070, T041), under the run's own heading.
+    await user.click(within(busyRow).getByRole('button', { name: /^More actions for/ }));
     await user.click(
-      within(busyRow).getByRole('button', { name: 'Edit the run: Pro Caps | TR 02/09' })
+      await screen.findByRole('menuitem', { name: 'Edit the note: Pro Caps | TR 02/09' })
     );
-    const field = screen.getByRole('textbox', { name: /^Run,/ });
+    const field = screen.getByRole('textbox', { name: /^Note,/ });
     await user.clear(field);
     await user.type(field, 'Pro Caps | TR 03/09{Enter}');
     await waitFor(() =>
@@ -513,13 +552,60 @@ describe('writing a run', () => {
       )
     );
 
+    await user.click(within(busyRow).getByRole('button', { name: /^More actions for/ }));
     await user.click(
-      within(busyRow).getByRole('button', { name: 'Delete the run: Keto | PL 06/09' })
+      await screen.findByRole('menuitem', { name: 'Delete the note: Keto | PL 06/09' })
     );
     await waitFor(() => expect(api.deleteAgentRun).toHaveBeenCalled());
     expect(within(busyRow).queryByText('Keto | PL 06/09')).toBeNull();
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(within(busyRow).getByText('Keto | PL 06/09')).toBeTruthy());
+  });
+
+  it('edits and deletes a note from its own line, and the undo brings its colour back', async () => {
+    const api = client();
+    const user = userEvent.setup();
+    render(api);
+    await waitForGroups();
+    const busyRow = rows().find(row => row.textContent?.includes('Pro Caps'))!;
+    const note = () => busyRow.querySelector<HTMLElement>('.team-agent-run.is-note')!;
+    // A note is told apart from a launch: it carries a colour dot, and says it is a note.
+    expect(note().querySelector('.team-agent-run-text')?.getAttribute('title')).toBe(
+      'Hand-written note: Pro Caps | TR 02/09'
+    );
+
+    await user.click(within(note()).getByRole('button', { name: /^Mark the note: Pro Caps/ }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Red' }));
+    await waitFor(() => expect(note().dataset.marker).toBe('red'));
+
+    await user.click(
+      within(note()).getByRole('button', { name: 'Edit the note: Pro Caps | TR 02/09' })
+    );
+    const field = screen.getByRole('textbox', { name: /^Note,/ });
+    expect(document.activeElement).toBe(field);
+    await user.keyboard('{Escape}');
+
+    await user.click(
+      within(note()).getByRole('button', { name: 'Delete the note: Pro Caps | TR 02/09' })
+    );
+    await waitFor(() => expect(api.deleteAgentRun).toHaveBeenCalled());
+    expect(await screen.findByText('Note deleted: Pro Caps | TR 02/09')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() =>
+      expect(api.setAgentRunMarker).toHaveBeenLastCalledWith(
+        expect.objectContaining({ marker: 'red' })
+      )
+    );
+    await waitFor(() => expect(note().dataset.marker).toBe('red'));
+  }, 20_000);
+
+  it('says "+ Note" in words where an agent with nothing on it would show its notes', async () => {
+    render(client());
+    await waitForGroups();
+    const freeRow = rows().find(row => row.getAttribute('data-free') === 'true')!;
+    const add = within(freeRow).getByRole('button', { name: 'Add a note to v31-401' });
+    expect(add.textContent).toBe('Note');
+    expect(add.closest('.team-agent-runs')).toBeTruthy();
   });
 
   it('frees a busy agent with one press', async () => {
@@ -560,14 +646,14 @@ describe('writing a run', () => {
     render(api);
     await waitForGroups();
     const freeRow = rows().find(row => row.getAttribute('data-free') === 'true')!;
-    await user.click(within(freeRow).getByRole('button', { name: 'Assign a run to v31-401' }));
-    await user.type(screen.getByRole('textbox', { name: /^Run,/ }), 'half a thou');
+    await user.click(within(freeRow).getByRole('button', { name: 'Add a note to v31-401' }));
+    await user.type(screen.getByRole('textbox', { name: /^Note,/ }), 'half a thou');
     const busyRow = rows().find(row => row.textContent?.includes('Slim Fit'))!;
     await openAgentMenu(user, busyRow);
     await user.click(screen.getByRole('menuitem', { name: /^Edit ad account/ }));
     // Still one editor, still holding the typing, now with the reason.
-    expect(screen.getAllByRole('textbox', { name: /^Run,/ })).toHaveLength(1);
-    expect((screen.getByRole('textbox', { name: /^Run,/ }) as HTMLInputElement).value).toBe(
+    expect(screen.getAllByRole('textbox', { name: /^Note,/ })).toHaveLength(1);
+    expect((screen.getByRole('textbox', { name: /^Note,/ }) as HTMLInputElement).value).toBe(
       'half a thou'
     );
     expect(
@@ -588,12 +674,12 @@ describe('writing a run', () => {
     render(api);
     await waitForGroups();
     const freeRow = rows().find(row => row.getAttribute('data-free') === 'true')!;
-    await user.click(within(freeRow).getByRole('button', { name: 'Assign a run to v31-401' }));
-    await user.type(screen.getByRole('textbox', { name: /^Run,/ }), 'oops{Escape}');
-    expect(screen.queryByRole('textbox', { name: /^Run,/ })).toBeNull();
+    await user.click(within(freeRow).getByRole('button', { name: 'Add a note to v31-401' }));
+    await user.type(screen.getByRole('textbox', { name: /^Note,/ }), 'oops{Escape}');
+    expect(screen.queryByRole('textbox', { name: /^Note,/ })).toBeNull();
     expect(api.addAgentRun).not.toHaveBeenCalled();
     await waitFor(() =>
-      expect(document.activeElement?.getAttribute('aria-label')).toBe('Assign a run to v31-401')
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Add a note to v31-401')
     );
   });
 });
@@ -628,7 +714,7 @@ describe('accounts and agents', () => {
         })
       )
     );
-    const v40 = screen.getByRole('region', { name: 'v40' });
+    const v40 = screen.getByRole('rowgroup', { name: 'v40' });
     expect(within(v40).getByLabelText('v40-777')).toBeTruthy();
     // The editor stays open, emptied, for the next agent; the toast is the receipt.
     expect(
@@ -667,7 +753,7 @@ describe('accounts and agents', () => {
     await user.type(screen.getByRole('textbox', { name: /^Account name/ }), 'v40{Enter}{Enter}');
     // No ad accounts yet, so the filter alone would drop it — but its editor is open.
     expect(await screen.findByRole('textbox', { name: 'Full ad account ID' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'v40' })).toBeTruthy();
+    expect(screen.getByRole('rowgroup', { name: 'v40' })).toBeTruthy();
   });
 
   it('explains a duplicate name in the row rather than losing the typing', async () => {
@@ -696,7 +782,7 @@ describe('accounts and agents', () => {
     const user = userEvent.setup();
     render(api);
     await waitForGroups();
-    const v12 = screen.getByRole('region', { name: 'v12' });
+    const v12 = screen.getByRole('rowgroup', { name: 'v12' });
     await user.click(within(v12).getByRole('button', { name: 'Add ad account' }));
     await user.type(screen.getByRole('textbox', { name: 'Full ad account ID' }), '10 00{Enter}');
     expect(await screen.findByRole('alert')).toHaveProperty(
@@ -711,8 +797,10 @@ describe('accounts and agents', () => {
     const user = userEvent.setup();
     render(api);
     await waitForGroups();
-    const v31 = screen.getByRole('region', { name: 'v31' });
-    await user.click(within(v31).getByRole('button', { name: 'Delete account: v31' }));
+    const v31 = screen.getByRole('rowgroup', { name: 'v31' });
+    // Renaming and deleting are in the head's "…" (070, T041).
+    await user.click(within(v31).getByRole('button', { name: 'More actions for v31' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete account: v31' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Delete v31?')).toBeTruthy();
     expect(
@@ -722,7 +810,7 @@ describe('accounts and agents', () => {
     await waitFor(() =>
       expect(api.deleteAccount).toHaveBeenCalledWith({ teamId: TEAM_ID, accountId: V31 })
     );
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'v31' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('rowgroup', { name: 'v31' })).toBeNull());
     // The section's buttons are gone; focus lands on the one that is always there.
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Add account'));
   });
@@ -732,8 +820,10 @@ describe('accounts and agents', () => {
     const user = userEvent.setup();
     render(api);
     await waitForGroups();
-    const v31 = screen.getByRole('region', { name: 'v31' });
-    await user.click(within(v31).getByRole('button', { name: 'Delete account: v31' }));
+    const v31 = screen.getByRole('rowgroup', { name: 'v31' });
+    // Renaming and deleting are in the head's "…" (070, T041).
+    await user.click(within(v31).getByRole('button', { name: 'More actions for v31' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete account: v31' }));
     const dialog = await screen.findByRole('dialog');
     await waitFor(() =>
       expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }))
@@ -746,7 +836,7 @@ describe('accounts and agents', () => {
     const first = render(api);
     await waitForGroups();
     await user.click(screen.getByRole('button', { name: 'Collapse v31' }));
-    expect(within(screen.getByRole('region', { name: 'v31' })).queryByText('v31-434')).toBeNull();
+    expect(within(screen.getByRole('rowgroup', { name: 'v31' })).queryByText('v31-434')).toBeNull();
     first.unmount();
 
     render(api);
@@ -789,19 +879,23 @@ describe('the row menu', () => {
 
     await user.click(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
-    const edit = screen.getByRole('menuitem', { name: /^Edit ad account/ });
-    const move = screen.getByRole('menuitem', { name: /^Move to another account/ });
+    // One registry, in reading order (070, T042): what anyone may do first, the runs
+    // under their own headings, the agent, and the deletion last.
+    const copy = screen.getByRole('menuitem', { name: /^Copy full ID/ });
+    const items = screen.getAllByRole('menuitem');
     const remove = screen.getByRole('menuitem', { name: /^Delete ad account/ });
-    expect(document.activeElement).toBe(edit);
+    expect(items[0]).toBe(copy);
+    expect(items.at(-1)).toBe(remove);
+    expect(screen.getByRole('menuitem', { name: /^Edit ad account/ })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /^Edit the note: Pro Caps/ })).toBeTruthy();
+    expect(document.activeElement).toBe(copy);
 
     await user.keyboard('{ArrowDown}');
-    expect(document.activeElement).toBe(move);
-    await user.keyboard('{ArrowDown}');
-    expect(document.activeElement).toBe(remove);
-    await user.keyboard('{ArrowDown}');
-    expect(document.activeElement).toBe(edit);
+    expect(document.activeElement).toBe(items[1]);
     await user.keyboard('{End}');
     expect(document.activeElement).toBe(remove);
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(copy);
 
     await user.keyboard('{Tab}');
     expect(screen.queryByRole('menu')).toBeNull();
@@ -811,27 +905,29 @@ describe('the row menu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     // The focus goes back to the "…" that opened it, not to the page.
-    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
   it('keeps one menu open across the whole list, and closes on a press outside', async () => {
     const user = userEvent.setup();
     render(client());
     await waitForGroups();
-    const [first, second] = rows();
+    const [first] = rows();
     await user.click(within(first!).getByRole('button', { name: /^More actions for/ }));
-    await user.click(within(second!).getByRole('button', { name: /^More actions for/ }));
-    // Two triggers, one menu: the first one gave way rather than staying open
-    // behind the second with both claiming to be expanded.
+    // One menu, one expanded trigger. While it is open the rest of the list
+    // is set aside (024, T117), so a second "…" cannot be reached until the
+    // first menu has given way: two menus claiming `aria-expanded` cannot
+    // happen at all, rather than being prevented by a module-level register.
     expect(screen.getAllByRole('menu')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /^More actions for/ })).toBeNull();
+
+    await user.click(document.body);
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(
       screen
         .getAllByRole('button', { name: /^More actions for/ })
         .filter(button => button.getAttribute('aria-expanded') === 'true')
-    ).toHaveLength(1);
-
-    await user.click(screen.getByRole('searchbox', { name: 'Search accounts' }));
-    expect(screen.queryByRole('menu')).toBeNull();
+    ).toHaveLength(0);
   });
 
   it('hands focus back to the "…" after the delete dialog is dismissed', async () => {
@@ -873,7 +969,7 @@ describe('deleting an agent', () => {
     await waitFor(() => {
       const active = document.activeElement;
       expect(active).not.toBe(document.body);
-      expect(screen.getByRole('region', { name: 'v31' }).contains(active)).toBe(true);
+      expect(screen.getByRole('rowgroup', { name: 'v31' }).contains(active)).toBe(true);
     });
   });
 });
@@ -896,7 +992,7 @@ describe('how many tasks name an agent', () => {
     expect(within(free).queryByRole('link', { name: /task/ })).toBeNull();
     expect(free.textContent).not.toContain('—');
 
-    await user.click(screen.getByRole('button', { name: /^Free/ }));
+    await user.click(chip('Show ad accounts', /^Free/));
     expect(screen.queryAllByRole('link', { name: '2 tasks' })).toHaveLength(0);
   });
 });
@@ -919,7 +1015,7 @@ describe('an editor a filter would close over', () => {
     // the list's own order, not with every agent the account happens to own.
     await user.clear(search);
     await user.type(search, 'zzz');
-    const v31 = screen.getByRole('region', { name: 'v31' });
+    const v31 = screen.getByRole('rowgroup', { name: 'v31' });
     expect(within(v31).getByRole('textbox', { name: 'Full ad account ID' })).toBeTruthy();
     expect(v31.textContent).not.toContain('v31-401');
   });
@@ -937,7 +1033,7 @@ describe('searching', () => {
     // Identity names stay plain even when they answer the search.
     await user.clear(screen.getByRole('searchbox', { name: 'Search accounts' }));
     await user.type(screen.getByRole('searchbox', { name: 'Search accounts' }), 'v31');
-    const v31 = screen.getByRole('region', { name: 'v31' });
+    const v31 = screen.getByRole('rowgroup', { name: 'v31' });
     expect(within(v31).getByRole('heading', { name: 'v31' })).toBeTruthy();
     expect(v31.querySelector('.team-account-title mark, .team-agent-id mark')).toBeNull();
     expect(v31.querySelector('.team-agent-tail')).toBeNull();
@@ -950,7 +1046,7 @@ describe('searching', () => {
     render(client());
     await waitForGroups();
     await user.type(screen.getByRole('searchbox', { name: 'Search accounts' }), '765434');
-    const v31 = screen.getByRole('region', { name: 'v31' });
+    const v31 = screen.getByRole('rowgroup', { name: 'v31' });
     expect(within(v31).getByText('1 of 2 ad accounts')).toBeTruthy();
   });
 });
@@ -961,7 +1057,7 @@ describe('folding an account', () => {
     const user = userEvent.setup();
     render(api);
     await waitForGroups();
-    const v31 = screen.getByRole('region', { name: 'v31' });
+    const v31 = screen.getByRole('rowgroup', { name: 'v31' });
     const head = v31.querySelector('.team-account-head') as HTMLElement;
 
     // The name, not the chevron: pressing the account is what a hand does.
@@ -982,7 +1078,7 @@ describe('the head of an account', () => {
     const user = userEvent.setup();
     render(client());
     await waitForGroups();
-    const v31 = screen.getByRole('region', { name: 'v31' });
+    const v31 = screen.getByRole('rowgroup', { name: 'v31' });
     expect(within(v31).getByText('1 free')).toBeTruthy();
     expect(within(v31).getByText('1 busy')).toBeTruthy();
 
@@ -1006,12 +1102,16 @@ describe('a viewer', () => {
     await waitForGroups();
     expect(screen.queryByRole('button', { name: 'Add account' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add ad account' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Add a run to/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Assign a run to/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Add a note to/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Add a note to/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Make free/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^More actions for/ })).toBeNull();
-    // Copying stays: a viewer still needs the id.
-    expect(screen.getAllByRole('button', { name: /^Copy full ID/ })).toHaveLength(3);
+    // Copying stays: a viewer still needs the id — the row's "…" holds that and nothing
+    // that writes (070, T049).
+    const menus = screen.getAllByRole('button', { name: /^More actions for/ });
+    expect(menus).toHaveLength(3);
+    fireEvent.click(menus[0]!);
+    expect(await screen.findByRole('menuitem', { name: /^Copy full ID/ })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /^(Edit|Delete|Move)/ })).toBeNull();
   });
 });
 
@@ -1177,5 +1277,96 @@ describe('a stale list read', () => {
       .flatMap(account => account.agents)
       .find(item => item.id === stale.id)!;
     expect(agentNow.labels.map(label => label.id)).toContain('l-9');
+  });
+});
+
+/**
+ * Every count is pressable and a tag can be searched and kept (070, T046/T047): typing a tag
+ * finds its batch, the toolbar's tag menu keeps it, and a tag's count on an account head is
+ * the same press.
+ */
+describe('tags and counts as filters', () => {
+  function tagged() {
+    const accounts = fixture();
+    accounts[0]!.agents[0]!.labels = [{ id: 'l-2', name: 'Hot', color: 'purple' }];
+    return accounts;
+  }
+  function withDictionary(api: ReturnType<typeof client>) {
+    api.listTaskLabels = vi.fn(async (_teamId: string, scope?: 'task' | 'agent') =>
+      scope === 'agent'
+        ? [
+            {
+              id: 'l-2',
+              teamId: TEAM_ID,
+              name: 'Hot',
+              color: 'purple' as const,
+              scope: 'agent' as const,
+              taskCount: 1,
+              createdAt: STAMP,
+              updatedAt: STAMP
+            }
+          ]
+        : []
+    );
+    return api;
+  }
+
+  it('finds an agent by its tag in the search', async () => {
+    const user = userEvent.setup();
+    render(client(tagged()));
+    await waitForGroups();
+    await user.type(screen.getByRole('searchbox', { name: 'Search accounts' }), 'hot');
+    expect(groupNames()).toEqual(['v31']);
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]?.textContent).toContain('v31-434');
+  });
+
+  it('keeps one tag from the toolbar, and from the count on the account head', async () => {
+    const user = userEvent.setup();
+    render(withDictionary(client(tagged())));
+    await waitForGroups();
+    await user.click(await screen.findByRole('button', { name: 'Tag' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: /^Hot/ }));
+    expect(rows()).toHaveLength(1);
+    expect(chip('Show ad accounts', /^All/).textContent).toBe('All1');
+
+    await user.click(screen.getByRole('button', { name: 'Hot' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'All tags' }));
+    expect(rows().length).toBeGreaterThan(1);
+
+    // The head's count is the same press, and does not fold the account it sits on.
+    const v31 = screen.getByRole('rowgroup', { name: 'v31' });
+    await user.click(within(v31).getByRole('button', { name: /^Hot/ }));
+    expect(rows()).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Collapse v31' })).toBeTruthy();
+  });
+
+  it('says the head’s free count as a quiet mark — a dot and a number, the word for a reader', async () => {
+    render(client());
+    await waitForGroups();
+    const v31 = screen.getByRole('rowgroup', { name: 'v31' });
+    // Not a control (owner, beta 25.11): filtering by occupancy is the toolbar's job.
+    expect(within(v31).queryByRole('button', { name: /^1 free/ })).toBeNull();
+    const mark = v31.querySelector('.team-account-occupancy.is-free');
+    expect(mark?.querySelector('.team-account-occupancy-dot')).toBeTruthy();
+    expect(mark?.getAttribute('title')).toBe('1 free');
+    expect(within(v31).getByText('1 free').className).toContain('visually-hidden');
+  });
+});
+
+describe('arriving from a task’s chip', () => {
+  it('lets go of a filter that hides the agent, unfolds its account and marks its row', async () => {
+    const accounts = fixture();
+    const target = accounts[0]!.agents[0]!;
+    localStorage.setItem(persistedViewKey(TEAM_ID, 'accounts.occupancy'), JSON.stringify('free'));
+    render(client(accounts), 'editor', target.id);
+    await waitFor(() =>
+      expect(
+        rows()
+          .find(row => row.getAttribute('data-agent-row-id') === target.id)
+          ?.getAttribute('aria-selected')
+      ).toBe('true')
+    );
+    expect(chip('Show ad accounts', /^All/).getAttribute('aria-checked')).toBe('true');
   });
 });

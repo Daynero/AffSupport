@@ -1,5 +1,7 @@
 import { Button as HeroButton, type ButtonProps as HeroButtonProps } from '@heroui/react/button';
 import { useCallback, useRef, type MouseEvent, type ReactNode, type Ref } from 'react';
+import { Lock } from 'lucide-react';
+import { ICON_STROKE } from '../icons';
 import {
   heroSize,
   heroVariant,
@@ -107,6 +109,15 @@ export interface ButtonProps extends Pick<
   leading?: ReactNode;
   /** Drawn after the label. */
   trailing?: ReactNode;
+  /**
+   * The act cannot run yet, and pressing is how the reader finds out what to do (077).
+   *
+   * Not `disabled`: a disabled button answers nothing, and the product's rule is that what
+   * cannot be done is either absent or explained. A locked button stays pressable, carries
+   * a lock after its label, and its press opens the explanation instead of the act — the
+   * same reading as `PictoToggle`'s `unavailable`.
+   */
+  locked?: boolean;
   children?: ReactNode;
   className?: string;
   disabled?: boolean;
@@ -128,6 +139,12 @@ export interface ButtonProps extends Pick<
   'aria-pressed'?: boolean;
   'aria-current'?: boolean | 'page' | 'step' | 'location' | 'date' | 'time' | 'true' | 'false';
   'data-testid'?: string;
+  /**
+   * A `data-*` attribute reaches the element (070): React Aria passes every one through, and a
+   * screen that colours or finds a control by one — a name chip's colour, a drag guard — needed
+   * the raw element only for that.
+   */
+  [data: `data-${string}`]: string | number | boolean | undefined;
 }
 
 export function Button({
@@ -139,6 +156,7 @@ export function Button({
   square = false,
   leading,
   trailing,
+  locked = false,
   className,
   disabled,
   children,
@@ -146,18 +164,26 @@ export function Button({
   title,
   onClick,
   ref: forwarded,
+  'aria-pressed': ariaPressed,
   ...props
 }: ButtonProps) {
   const node = useRef<HTMLButtonElement>(null);
   const ref = useMergedRef(node, forwarded);
   useNativeAttributes(node, { title, 'aria-busy': loading ? 'true' : undefined });
   const legacy = isLegacy(variant) ? LEGACY[variant] : null;
-  const resolvedColor = color ?? legacy?.color ?? 'neutral';
+  // A button that names neither colour nor variant is the surface's action: the
+  // library's default, and what a reader of `<Button>Save</Button>` expects (070
+  // T069 — it was a grey neutral plate). A variant alone still means a quieter
+  // neutral button; every other caller states `color="neutral"`.
+  const resolvedColor = color ?? legacy?.color ?? (variant === undefined ? 'primary' : 'neutral');
   const resolvedVariant = legacy?.variant ?? (variant as UiVariant | undefined) ?? 'solid';
 
   return (
     <HeroButton
       {...props}
+      /* Named rather than spread (070 phase 9г): React Aria's button forwards a known list of
+         attributes, and `aria-pressed` passed in the rest never reached the element. */
+      aria-pressed={ariaPressed}
       ref={ref}
       onClick={onClick as HeroButtonProps['onClick']}
       // A bare button inside a form submits it. Most buttons in this product are
@@ -172,7 +198,7 @@ export function Button({
         color: resolvedColor,
         variant: resolvedVariant,
         size,
-        states: { loading, block, square, disabled: disabled || loading },
+        states: { loading, block, square, locked, disabled: disabled || loading },
         className
       })}
     >
@@ -184,9 +210,9 @@ export function Button({
       {children !== undefined && children !== null && children !== false && (
         <span className="ui-button-label">{children}</span>
       )}
-      {trailing && (
+      {(trailing || locked) && (
         <span className="ui-button-trailing" aria-hidden="true">
-          {trailing}
+          {locked ? <Lock strokeWidth={ICON_STROKE} /> : trailing}
         </span>
       )}
       {loading && (
@@ -227,6 +253,7 @@ export function IconButton({
   type = 'button',
   onClick,
   ref: forwarded,
+  'aria-pressed': ariaPressed,
   ...props
 }: IconButtonProps) {
   const node = useRef<HTMLButtonElement>(null);
@@ -244,7 +271,8 @@ export function IconButton({
       variant={heroVariant(variant as UiVariant, color)}
       size={heroSize(size)}
       aria-label={label}
-      aria-pressed={pressed}
+      /* `pressed` is the prop; a caller that wrote `aria-pressed` meant the same (070 phase 9г). */
+      aria-pressed={pressed ?? ariaPressed}
       className={uiClasses('icon-button', {
         color,
         variant: variant as UiVariant,

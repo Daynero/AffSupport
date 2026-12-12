@@ -6,9 +6,9 @@
  * contract is incompatible, while the supported range lets a web release keep
  * working with older compatible agents.
  */
-export const PRODUCT_VERSION = '1.4.4';
-export const BUNDLE_VERSION = '1.4.4';
-export const BUILD_NUMBER = '84';
+export const PRODUCT_VERSION = '1.8.3';
+export const BUNDLE_VERSION = '1.8.3';
+export const BUILD_NUMBER = '112';
 export const RELEASE_CHANNEL = 'stable';
 
 /**
@@ -120,7 +120,9 @@ export const AGENT_TOOL_CONTRACTS = {
   landingOptimizer: 2,
   landingPreview: 2,
   transcription: 6,
-  teamWorkspace: 2,
+  // 3 (057): reads and writes a Soty space on R2 — the source from the files host with Range,
+  // the result as a multipart with Content-MD5 parts. Contract 2 stays what it was for Drive.
+  teamWorkspace: 3,
   // Background landing renders for team spaces (011). Absent from
   // WEB_TOOL_REQUIREMENTS for the same reason as `power`: it is a capability
   // read directly from the contract (teamBackgroundRenderSupported in shared),
@@ -148,12 +150,34 @@ export const AGENT_TOOL_CONTRACTS = {
   // Revision 1 (1.2.6) advertised this but its download route dropped screens.
   // Revision 2 preserves them end to end, including ordinary re-stitched downloads.
   teamRestitchSources: 2,
+  // 073: a team download is saved without metadata unless the caller sends
+  // `metadata: 'keep'`. A capability read from the contract, like the ones above: an
+  // older agent saves the original, so the web refuses to send it a clean download of a
+  // picture or video and asks for an update instead.
+  teamCleanDelivery: 1,
+  teamFolderDelivery: 1,
+  teamUploadTrim: 1,
+  // 071: the agent carries Soty's standard re-stitch pictures (RESTITCH_BUILTIN_SCREENS v1) and
+  // renders them for the slots the effective settings mark `builtin`, in place of the
+  // compatibility fields the server writes for older agents (no start, the video's own last
+  // frame as the end). A capability read from the contract, like the ones above.
+  teamRestitchBuiltinScreens: 1,
+  // Several re-stitch runs at once, each handing back only what it found itself. Before this
+  // an agent kept one slot of findings for all its runs, so two overlapping runs over
+  // different videos could each report the other's edges, and the server would have stored
+  // them as that video's own. A page hands such an agent one variation at a time, as before;
+  // this one is given a few together (see `teamRestitchParallelSupported`).
+  teamRestitchParallel: 1,
   // Server-wide power throttle. Deliberately absent from WEB_TOOL_REQUIREMENTS:
   // that map is the set of user-facing *tool pages*, and it is byte-compared
   // against the signed, published stable.json by verify-release.mjs. The power
   // control is not a tool page, so support is detected by reading this contract
   // directly (see powerThrottleSupported in apps/web).
-  power: 1
+  power: 1,
+  // The whole computer's load (CPU and GPU, the larger shown) on the `machine-load` stream
+  // channel, for the header's power button. A capability read from the contract: an older
+  // agent publishes no such channel, and the button stays the plain bolt it was.
+  machineLoad: 1
 } as const;
 
 export const WEB_TOOL_REQUIREMENTS = {
@@ -172,6 +196,29 @@ export const WEB_TOOL_REQUIREMENTS = {
   // Feature-specific callers gate the new landing-render routes on contract 2.
   teamWorkspace: { teamWorkspace: 1 }
 } as const;
+
+/**
+ * The team workspace contract of the landing render and gallery routes (011). They arrived with
+ * contract 2 and did not change in 3, so they are gated on 2 rather than on the current
+ * contract: a contract-2 agent keeps rendering Drive landings.
+ */
+export const TEAM_LANDING_RENDER_CONTRACT = 2;
+
+/**
+ * 057: the team workspace contract that reads and writes an R2 space (`space-storage`).
+ *
+ * Deliberately not a WEB_TOOL_REQUIREMENTS entry. That map is byte-compared against the signed
+ * stable.json, so a new key would hold every web-only release until an agent release published
+ * it; and the requirement is not a tool page — it is a property of the space a run is in. The
+ * web asks it per run (an R2 space) and the server refuses an older protocol on its own
+ * (`/process/output/start` answers protocol 2 with AGENT_UPDATE_REQUIRED, the recovery claim of
+ * an R2 job needs 3).
+ */
+export const SPACE_STORAGE_AGENT_CONTRACT = 3;
+
+export function spaceStorageAgentSupported(contracts: Partial<Record<string, number>>): boolean {
+  return (contracts.teamWorkspace ?? 0) >= SPACE_STORAGE_AGENT_CONTRACT;
+}
 
 export type ToolContractName = keyof typeof AGENT_TOOL_CONTRACTS;
 export type ToolContracts = Partial<Record<ToolContractName, number>>;
@@ -280,6 +327,10 @@ function sortKeysDeep(value: unknown): unknown {
 }
 
 export interface StableReleaseManifest {
+  /** Optional on legacy releases; covered by the same canonical manifest signature. */
+  nativeUpdates?: Partial<
+    Record<'macos-arm64' | 'macos-x64', import('./native-app-updates.js').NativeUpdateDescriptor>
+  >;
   /** Revision 2 binds the complete ARM + Intel + Windows distribution. */
   platformSetVersion?: 2;
   schemaVersion: 1;
@@ -339,6 +390,16 @@ export function teamProcessPauseSupported(contracts: ToolContracts | null): bool
 }
 
 /**
+ * Whether the agent can be handed several re-stitch runs at once.
+ *
+ * A capability read from the contract, like the ones above: an older agent is not told it is
+ * out of date, it simply keeps getting its variations one after another.
+ */
+export function teamRestitchParallelSupported(contracts: ToolContracts | null): boolean {
+  return (contracts?.teamRestitchParallel ?? 0) >= AGENT_TOOL_CONTRACTS.teamRestitchParallel;
+}
+
+/**
  * Whether this agent can make a poster frame for a video the provider has no
  * thumbnail for. Read straight from the contract, like the two capabilities
  * above: it is something the interface asks for, not a tool page.
@@ -353,6 +414,18 @@ export function teamPosterFrameSupported(contracts: ToolContracts | null): boole
  */
 export function restitchSourcesSupported(contracts: ToolContracts | null): boolean {
   return (contracts?.teamRestitchSources ?? 0) >= AGENT_TOOL_CONTRACTS.teamRestitchSources;
+}
+
+/** Whether this agent renders Soty's standard re-stitch pictures for `builtin` slots (071). */
+export function restitchBuiltinScreensSupported(contracts: ToolContracts | null): boolean {
+  return (
+    (contracts?.teamRestitchBuiltinScreens ?? 0) >= AGENT_TOOL_CONTRACTS.teamRestitchBuiltinScreens
+  );
+}
+
+/** Whether this agent removes metadata from what it saves for a team download (073). */
+export function cleanDeliverySupported(contracts: ToolContracts | null): boolean {
+  return (contracts?.teamCleanDelivery ?? 0) >= AGENT_TOOL_CONTRACTS.teamCleanDelivery;
 }
 
 export function toolContractCompatible(

@@ -13,7 +13,8 @@ import { CatalogVideoR2Toggle } from '../apps/web/src/team/product-catalog/Catal
 import {
   CatalogIconControls,
   CatalogIconLegend,
-  catalogVideoR2Sentence
+  catalogVideoR2Sentence,
+  catalogVideoR2Status
 } from '../apps/web/src/team/catalog-updater/CatalogIconControls';
 import type { CatalogVideoR2Row } from '../apps/web/src/team/product-catalog/useCatalogVideoR2Team';
 import { CatalogVideoR2UsageSection } from '../apps/web/src/team/tariffs/CatalogVideoR2UsageSection';
@@ -139,7 +140,7 @@ describe('CatalogVideoR2Toggle', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
-  it('is disabled without the catalog settings permission and says why', async () => {
+  it('is disabled without catalog management permission and says why', async () => {
     mount(
       <CatalogVideoR2Toggle
         mode="create"
@@ -153,7 +154,7 @@ describe('CatalogVideoR2Toggle', () => {
     const box = await screen.findByRole('checkbox');
     expect((box as HTMLInputElement).disabled).toBe(true);
     expect(
-      screen.getByText('Only a member who can change the catalog settings can turn this on.')
+      screen.getByText('Turning this on requires permission to manage catalog details.')
     ).toBeTruthy();
   });
 
@@ -408,9 +409,64 @@ describe('R2 icon in the catalog toolbar', () => {
     fireEvent.click(link);
     expect(open).toHaveBeenCalledWith(link.getAttribute('href'));
   });
+  it('keeps a pending video save locked while global image controls change', () => {
+    const onToggle = vi.fn();
+    render(
+      <CatalogIconControls
+        profile={profile}
+        name="Catalog"
+        onChange={vi.fn()}
+        videoR2={{ row: row({ pending: true, enabled: true }), onToggle }}
+      />
+    );
+    const toggle = screen.getAllByRole('button').at(-1)!;
+    expect(toggle.getAttribute('aria-busy')).toBe('true');
+    expect(toggle.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(toggle);
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(catalogVideoR2Sentence(row({ enabled: true }), key => key)).toBe(
+      'catalogVideoR2PanelPending'
+    );
+    expect(catalogVideoR2Status(row({ link: 'r2' }), key => key)).toBe(
+      'catalogVideoR2StatusReturning'
+    );
+  });
+  it('opens ordinary settings links in the panel and preserves modified browser navigation', () => {
+    const open = vi.fn();
+    render(<CatalogIconLegend teamId={TEAM} onOpenSettings={open} />);
+    const links = screen.getAllByRole('link');
+    for (const link of links) fireEvent.click(link);
+    expect(open.mock.calls.map(([href]) => href)).toEqual(
+      links.map(link => link.getAttribute('href'))
+    );
+    open.mockClear();
+    const preventNavigation = (event: MouseEvent) => event.preventDefault();
+    document.addEventListener('click', preventNavigation);
+    try {
+      for (const modifier of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey'])
+        fireEvent.click(links[0]!, { [modifier]: true });
+    } finally {
+      document.removeEventListener('click', preventNavigation);
+    }
+    expect(open).not.toHaveBeenCalled();
+  });
 });
 
 describe('CatalogVideoR2UsageSection', () => {
+  it('057 T110: is not drawn in an R2 space, whose copies count in the space itself', async () => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    rememberSpaceBackend(TEAM, 'r2');
+    try {
+      const api = client();
+      const { container } = render(<CatalogVideoR2UsageSection teamId={TEAM} client={api} />);
+      await Promise.resolve();
+      expect(container.textContent).toBe('');
+      expect(api.readUsage).not.toHaveBeenCalled();
+    } finally {
+      rememberSpaceBackend(TEAM, 'drive');
+      cleanup();
+    }
+  });
   it('shows bytes against the limit, no cost estimate, and hides when nothing is stored and the feature is off', async () => {
     const api = client({
       readUsage: vi.fn(async () => ({

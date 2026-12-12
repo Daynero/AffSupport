@@ -1,5 +1,5 @@
 import { parseLaunchCatalogVideoConfig } from './catalog-video.js';
-import { CATALOG_PRODUCT_COUNT_MAX } from '../catalog-video-set.js';
+import { CATALOG_PRODUCT_COUNT_MAX, CATALOG_VARIANT_COUNT_MAX } from '../catalog-video-set.js';
 import { parseLaunchNotes } from './notes.js';
 import { clampStitchEndDuration } from '../../stitcher.js';
 import { isRecord } from '../contract.js';
@@ -7,8 +7,12 @@ import {
   LAUNCH_ADS_MAX,
   LAUNCH_BUDGET_MAX,
   LAUNCH_CAMPAIGN_MAX,
+  LAUNCH_CREATIVE_LABEL_MAX,
   LAUNCH_SUB_VARIABLES,
   type LaunchConfig,
+  type LaunchCreative,
+  type LaunchCreativeKind,
+  type LaunchSourceMaterial,
   type LaunchParseResult,
   type LaunchSubConfig,
   type LaunchSubVariable,
@@ -25,12 +29,95 @@ export function normalizeLaunchSub(value: unknown, max = 160): string | null {
     .replace(/\p{Zs}+/gu, '_');
   return text.length <= max && /^[A-Za-z0-9_-]+$/u.test(text) ? text : null;
 }
+const CYRILLIC_LATIN: Record<string, string> = {
+  а: 'a',
+  б: 'b',
+  в: 'v',
+  г: 'h',
+  ґ: 'g',
+  д: 'd',
+  е: 'e',
+  є: 'ie',
+  ж: 'zh',
+  з: 'z',
+  и: 'y',
+  і: 'i',
+  ї: 'i',
+  й: 'i',
+  к: 'k',
+  л: 'l',
+  м: 'm',
+  н: 'n',
+  о: 'o',
+  п: 'p',
+  р: 'r',
+  с: 's',
+  т: 't',
+  у: 'u',
+  ф: 'f',
+  х: 'kh',
+  ц: 'ts',
+  ч: 'ch',
+  ш: 'sh',
+  щ: 'shch',
+  ь: '',
+  ю: 'iu',
+  я: 'ia',
+  ё: 'e',
+  ы: 'y',
+  э: 'e',
+  ъ: ''
+};
+/**
+ * A creative's name from its file name, always a valid SUB value: Ukrainian
+ * transliteration, spaces to `_`, anything else outside `A–Z a–z 0–9 _ -` dropped.
+ * 062: names are no longer typed by hand, so this is the name.
+ */
+function latinized(text: string): string {
+  return Array.from(text.normalize('NFC'), char => {
+    const lower = char.toLowerCase();
+    const mapped = CYRILLIC_LATIN[lower];
+    if (mapped === undefined) return char;
+    return char === lower || !mapped ? mapped : mapped[0]!.toUpperCase() + mapped.slice(1);
+  }).join('');
+}
 export function launchCreativeAlias(filename: string): string {
-  const stem = filename.replace(/\.[^.]+$/u, '');
-  return stem
+  const latin = latinized(filename.replace(/\.[^.]+$/u, ''));
+  const alias = latin
+    .replace(/\p{Zs}+/gu, '_')
+    .replace(/[^A-Za-z0-9_-]+/gu, '')
+    .replace(/([_-])[_-]+/gu, '$1')
+    .replace(/^[_-]+|[_-]+$/gu, '')
+    .slice(0, 160);
+  return alias || 'creative';
+}
+/**
+ * The name of several creatives, or the automatic «<first>+N», as SUB «Креатив» takes it:
+ * spaces to `_`, then only `A–Z a–z 0–9 _ - +` (a «+» goes out as %2B, never as a space).
+ */
+export function normalizeLaunchCreativeLabel(
+  value: unknown,
+  max = LAUNCH_CREATIVE_LABEL_MAX
+): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value
     .normalize('NFC')
     .replace(/^\p{Zs}+|\p{Zs}+$/gu, '')
     .replace(/\p{Zs}+/gu, '_');
+  return text.length <= max && /^[A-Za-z0-9_+-]+$/u.test(text) ? text : null;
+}
+/**
+ * What a person types into the name of several creatives, turned into that alphabet as they
+ * type: «пак 1» → «pak_1». Cyrillic is transliterated as creative names are, spaces become `_`,
+ * any other character is dropped. `final` (on leaving the field) also trims separators at the
+ * ends, which typing keeps so «pak » can still become «pak_1».
+ */
+export function launchCreativeLabelInput(text: string, final = false): string {
+  const typed = latinized(text)
+    .replace(/\p{Zs}+/gu, '_')
+    .replace(/[^A-Za-z0-9_+-]+/gu, '')
+    .slice(0, LAUNCH_CREATIVE_LABEL_MAX);
+  return final ? typed.replace(/^[_+-]+|[_+-]+$/gu, '') : typed;
 }
 export function normalizeLaunchOffer(value: unknown): string | null {
   if (typeof value !== 'string' || /\p{Cc}/u.test(value)) return null;
@@ -119,6 +206,70 @@ function catalogConfig(value: unknown, required: boolean): LaunchCatalogConfig |
     ...(Array.isArray(range) ? { finalDurationRangeSeconds: [range[0], range[1]] as const } : {})
   };
 }
+type ParsedCreatives =
+  | { ok: true; creatives?: LaunchCreative[]; creativeKind?: LaunchCreativeKind }
+  | { ok: false; code: string };
+/**
+ * 062: the creative list must name the same first creative as `materialId` /
+ * `creativeAlias`, hold distinct materials of one declared kind, and share the
+ * products exactly (one or more each). The "other" method keeps one creative.
+ */
+function parseLaunchCreatives(value: Record<string, unknown>): ParsedCreatives {
+  const raw = value.creatives;
+  const kind = value.creativeKind;
+  if (raw === undefined)
+    return kind === undefined ? { ok: true } : { ok: false, code: 'INVALID_INPUT' };
+  if (kind !== 'video' && kind !== 'image') return { ok: false, code: 'INVALID_INPUT' };
+  if (!Array.isArray(raw) || raw.length === 0) return { ok: false, code: 'INVALID_INPUT' };
+  if (raw.length > CATALOG_VARIANT_COUNT_MAX) return { ok: false, code: 'CREATIVES_LIMIT' };
+  if (value.method === 'other' && raw.length !== 1) return { ok: false, code: 'CREATIVES_LIMIT' };
+  const creatives: LaunchCreative[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!isRecord(item) || !isLaunchUuid(item.materialId))
+      return { ok: false, code: 'INVALID_INPUT' };
+    const alias = normalizeLaunchSub(item.alias);
+    if (!alias) return { ok: false, code: 'LAUNCH_SUB_INVALID' };
+    if (!positive(item.copies, CATALOG_PRODUCT_COUNT_MAX))
+      return { ok: false, code: 'DISTRIBUTION_INVALID' };
+    if (item.pinned !== null && !positive(item.pinned)) return { ok: false, code: 'INVALID_INPUT' };
+    const materialId = item.materialId.toLowerCase();
+    if (seen.has(materialId)) return { ok: false, code: 'CREATIVE_DUPLICATE' };
+    seen.add(materialId);
+    creatives.push({
+      materialId: item.materialId,
+      alias,
+      copies: item.copies,
+      pinned: item.pinned
+    });
+  }
+  const first = creatives[0]!;
+  if (
+    typeof value.materialId !== 'string' ||
+    first.materialId.toLowerCase() !== value.materialId.toLowerCase() ||
+    first.alias !== normalizeLaunchSub(value.creativeAlias)
+  )
+    return { ok: false, code: 'INVALID_INPUT' };
+  if (value.method === 'catalog') {
+    const catalog = isRecord(value.catalog) ? value.catalog : null;
+    const n = catalog?.productCount;
+    const total = creatives.reduce((sum, creative) => sum + creative.copies, 0);
+    if (typeof n !== 'number' || total !== n || n < creatives.length)
+      return { ok: false, code: 'DISTRIBUTION_INVALID' };
+    if (kind === 'image' && catalog?.restitchEnabled === true)
+      return { ok: false, code: 'INVALID_INPUT' };
+    if (
+      kind === 'video' &&
+      catalog?.restitchEnabled === true &&
+      catalog.catalogVideoProtocolVersion === 1 &&
+      (typeof catalog.videoVariationCount !== 'number' ||
+        catalog.videoVariationCount < creatives.length ||
+        catalog.videoVariationCount > n)
+    )
+      return { ok: false, code: 'VARIATIONS_RANGE' };
+  }
+  return { ok: true, creatives, creativeKind: kind };
+}
 export function parseLaunchConfig(value: unknown): LaunchParseResult<LaunchConfig> {
   if (!isRecord(value)) return { ok: false, errors: { config: 'INVALID_INPUT' } };
   const errors: Record<string, string> = {};
@@ -159,7 +310,8 @@ export function parseLaunchConfig(value: unknown): LaunchParseResult<LaunchConfi
   const budgets = value.budgets;
   if (gender !== 'M' && gender !== 'W' && gender !== 'ALL') errors.gender = 'INVALID_INPUT';
   if (method !== 'catalog' && method !== 'other') errors.method = 'INVALID_INPUT';
-  if (budgetMode !== 'auto' && budgetMode !== 'manual') errors.budgetMode = 'INVALID_INPUT';
+  if (budgetMode !== 'auto' && budgetMode !== 'manual' && budgetMode !== 'single')
+    errors.budgetMode = 'INVALID_INPUT';
   if (typeof value.advantagePlus !== 'boolean') errors.advantagePlus = 'INVALID_INPUT';
   if (value.schemaVersion !== 1) errors.schemaVersion = 'INVALID_INPUT';
   if (
@@ -167,8 +319,18 @@ export function parseLaunchConfig(value: unknown): LaunchParseResult<LaunchConfi
     (!Array.isArray(budgets) || !budgets.every((v: unknown) => typeof v === 'number'))
   )
     errors.budgets = 'LAUNCH_BUDGET_INVALID';
-  if (budgetMode === 'auto' && budgets !== null) errors.budgets = 'LAUNCH_BUDGET_INVALID';
+  if (budgetMode !== 'manual' && budgets !== null) errors.budgets = 'LAUNCH_BUDGET_INVALID';
+  const creatives = parseLaunchCreatives(value);
+  if (!creatives.ok) errors.creatives = creatives.code;
+  // Kept exactly as stored: admission compares the parsed config with the saved draft.
+  const creativeLabel =
+    value.creativeLabel === undefined
+      ? undefined
+      : normalizeLaunchCreativeLabel(value.creativeLabel);
+  if (value.creativeLabel !== undefined && creativeLabel !== value.creativeLabel)
+    errors.creativeLabel = 'LAUNCH_SUB_INVALID';
   if (Object.keys(errors).length) return { ok: false, errors };
+  if (!creatives.ok) return { ok: false, errors: { creatives: creatives.code } };
   // Narrow every field again instead of trusting a route generic or casting a payload.
   if (
     !isLaunchUuid(value.agentRowId) ||
@@ -188,7 +350,7 @@ export function parseLaunchConfig(value: unknown): LaunchParseResult<LaunchConfi
     typeof value.advantagePlus !== 'boolean' ||
     (gender !== 'M' && gender !== 'W' && gender !== 'ALL') ||
     (method !== 'other' && method !== 'catalog') ||
-    (budgetMode !== 'auto' && budgetMode !== 'manual')
+    (budgetMode !== 'auto' && budgetMode !== 'manual' && budgetMode !== 'single')
   )
     return { ok: false, errors: { config: 'INVALID_INPUT' } };
   let manual: number[] | null = null;
@@ -205,7 +367,8 @@ export function parseLaunchConfig(value: unknown): LaunchParseResult<LaunchConfi
       value.campaignCount,
       value.maxBudget,
       manual,
-      typeof value.minBudget === 'number' ? value.minBudget : undefined
+      typeof value.minBudget === 'number' ? value.minBudget : undefined,
+      budgetMode
     );
   } catch {
     return { ok: false, errors: { budgets: 'LAUNCH_BUDGET_INVALID' } };
@@ -219,6 +382,10 @@ export function parseLaunchConfig(value: unknown): LaunchParseResult<LaunchConfi
       buyerId: value.buyerId,
       materialId: value.materialId,
       creativeAlias,
+      ...(creatives.creatives
+        ? { creativeKind: creatives.creativeKind, creatives: creatives.creatives }
+        : {}),
+      ...(creativeLabel ? { creativeLabel } : {}),
       campaignCount: value.campaignCount,
       maxBudget: value.maxBudget,
       ...(typeof value.minBudget === 'number' ? { minBudget: value.minBudget } : {}),
@@ -270,8 +437,38 @@ export function parseLaunchSources(
       typeof value.restitchSettingsVersion !== 'string')
   )
     return null;
+  let materials: LaunchSourceMaterial[] | undefined;
+  if (value.materials !== undefined) {
+    if (!Array.isArray(value.materials) || value.materials.length === 0) return null;
+    materials = [];
+    for (const item of value.materials) {
+      if (
+        !isRecord(item) ||
+        !isLaunchUuid(item.materialId) ||
+        (item.type !== 'video' && item.type !== 'image') ||
+        (item.version !== null && typeof item.version !== 'string') ||
+        (item.checksum !== undefined &&
+          item.checksum !== null &&
+          (typeof item.checksum !== 'string' || !/^[0-9a-f]{32}$/iu.test(item.checksum))) ||
+        (item.driveFileId !== undefined &&
+          (typeof item.driveFileId !== 'string' ||
+            !item.driveFileId.length ||
+            item.driveFileId.length > 1024))
+      )
+        return null;
+      materials.push({
+        materialId: item.materialId,
+        type: item.type,
+        version: item.version,
+        ...(item.checksum !== undefined ? { checksum: item.checksum } : {}),
+        ...(item.driveFileId !== undefined ? { driveFileId: item.driveFileId } : {})
+      });
+    }
+    if (materials[0]!.materialId.toLowerCase() !== value.materialId.toLowerCase()) return null;
+  }
   return {
     schemaVersion: 1,
+    ...(materials ? { materials } : {}),
     accountId: value.accountId,
     agentRowId: value.agentRowId,
     offerId: value.offerId,

@@ -15,6 +15,36 @@ import {
  * somewhere explainable instead of throwing.
  */
 describe('parseTeamRoute', () => {
+  it.each([
+    ['', false],
+    ['&updater=1', true]
+  ])(
+    'opens the restored Catalog settings tab while preserving context%s',
+    (updater, overManager) => {
+      const route = parseTeamRoute(
+        `/team/space-1/launches?settings=1&tab=product-catalog&folder=folder-1&launch=launch-1&q=needle${updater}`
+      );
+      expect(route).toMatchObject({
+        kind: 'space',
+        spaceId: 'space-1',
+        section: 'launches',
+        query: {
+          settings: true,
+          settingsTab: 'product-catalog',
+          updater: overManager,
+          folderId: 'folder-1',
+          launchId: 'launch-1',
+          q: 'needle'
+        }
+      });
+      if (route?.kind !== 'space') throw new Error('Expected a space route');
+      const canonical = buildTeamRoute(route);
+      expect(canonical).toContain('settings=1');
+      expect(canonical).toContain('tab=product-catalog');
+      expect(canonical.includes('updater=1')).toBe(overManager);
+    }
+  );
+
   it('ignores routes outside /team', () => {
     expect(parseTeamRoute('/')).toBeNull();
     expect(parseTeamRoute('/account')).toBeNull();
@@ -161,6 +191,14 @@ describe('buildTeamRoute', () => {
     expect(buildTeamRoute({ spaceId: 'space-1', query: { agentId: 'agent-4' } })).toBe(
       '/team/space-1'
     );
+    // Accounts open on the agent a task's chip points at (070, T048).
+    expect(
+      buildTeamRoute({ spaceId: 'space-1', section: 'accounts', query: { agentId: 'agent-4' } })
+    ).toBe('/team/space-1/accounts?agent=agent-4');
+    expect(parseTeamRoute('/team/space-1/accounts?agent=agent-4')).toMatchObject({
+      section: 'accounts',
+      query: { agentId: 'agent-4' }
+    });
   });
 
   it('drops query state the section cannot act on', () => {
@@ -458,4 +496,28 @@ it('preserves the selected material when opening a new launch', () => {
       }
     })
   ).not.toContain('launchMaterial');
+});
+
+it('carries the chosen creative name with its material into a new launch', () => {
+  const path = buildTeamRoute({
+    spaceId: 'space',
+    section: 'launches',
+    query: {
+      launchId: 'new',
+      launchTab: 'settings',
+      launchMaterialId: 'video-id',
+      launchMaterialName: 'Мій ролик 1.mp4'
+    }
+  });
+  const parsed = parseTeamRoute(path);
+  if (parsed?.kind !== 'space') throw new Error('expected a space route');
+  expect(parsed.query.launchMaterialId).toBe('video-id');
+  expect(parsed.query.launchMaterialName).toBe('Мій ролик 1.mp4');
+  expect(
+    buildTeamRoute({
+      spaceId: 'space',
+      section: 'launches',
+      query: { launchId: 'saved-launch', launchMaterialName: 'Мій ролик 1.mp4' }
+    })
+  ).not.toContain('launchMaterialName');
 });

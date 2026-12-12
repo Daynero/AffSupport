@@ -43,6 +43,12 @@ export interface TeamRestitchDefaults {
   fitMode: ImageFitMode;
   finalDurationMode: FinalImageDurationMode;
   customFinalDurationSeconds: number;
+  /**
+   * Any random length between two whole minutes, 1–60 (071). Only with `random-centered`; the
+   * server draws inside it as it does for a launch. Without it, `random-centered` keeps its
+   * launch meaning: five minutes either side of `customFinalDurationSeconds`.
+   */
+  finalDurationRangeSeconds?: readonly [number, number];
   startEnabled?: boolean;
   endEnabled?: boolean;
   startDurationMode?: StartImageDurationMode;
@@ -56,8 +62,54 @@ export interface TeamRestitchDefaults {
    * `drive` rows draw from the space's source pools and leave those lists empty.
    */
   sourceMode: RestitchSourceMode;
+  /**
+   * Which enabled slots Soty's standard picture stands in for (owner 2026-11-25: re-stitching
+   * works out of the box). Present on effective settings from the server, absent on a raw row.
+   * See {@link RESTITCH_BUILTIN_SCREENS} and migration 20261224170000 for the whole contract.
+   */
+  builtin?: RestitchBuiltinSlots;
   updatedAt: string;
   updatedBy: string | null;
+}
+
+/**
+ * Soty's standard re-stitch pictures, served by the web app as immutable static files
+ * (`apps/web/public/restitch/`; a new picture is a new version and a new file name).
+ *
+ * The contract (migration 20261224170000, `private.effective_restitch_defaults_json`):
+ * `builtin.start` / `builtin.end` are true when that slot is ENABLED and has no picture of the
+ * person's own — no saved settings, an emptied Drive pool, an empty legacy id list. Effective
+ * settings are `configured` whenever a slot is enabled; null means both screens are off.
+ *
+ * Agents up to 1.6.x fetch pictures only from the space's Drive, so the server also rewrites the
+ * execution fields for them: a standard start is left out (`startEnabled: false`), a standard end
+ * is the video's own last frame (`automaticEndFrame: true`) or, beside the person's own start
+ * pictures, left out (`endEnabled: false`). An agent that bundles these files renders them for
+ * the slots `builtin` names instead.
+ */
+export const RESTITCH_BUILTIN_SCREENS = {
+  version: 1,
+  start: {
+    path: '/restitch/soty-restitch-start.v1.png',
+    sha256: '10908c0a7e18c167e90febc3983025865580beeb7eb5d852c80ae072fe480989'
+  },
+  end: {
+    path: '/restitch/soty-restitch-end.v1.png',
+    sha256: '03ddeba103fe5ab227c149b05b2ee40ed9e8177346f9c7bc91b7a5faf80485f6'
+  }
+} as const;
+
+export interface RestitchBuiltinSlots {
+  version: number;
+  start: boolean;
+  end: boolean;
+}
+
+function parseBuiltinSlots(value: unknown): RestitchBuiltinSlots | null {
+  if (!isRecord(value)) return null;
+  const version = finite(value.version);
+  if (version === null || !Number.isInteger(version) || version < 1) return null;
+  return { version, start: value.start === true, end: value.end === true };
 }
 
 /**
@@ -85,8 +137,24 @@ export interface TeamRestitchDefaults {
  *    refused on the next pass — and the refusal was cached, so it stayed refused.
  * 3: edge timing and body frame limits use the nominal cadence rather than an average
  *    diluted by sparse end screens. Re-read cached boundaries and source profiles.
+ * 4: native HEVC compatibility precedes detection; invalidate old codec refusals.
  */
-export const RESTITCH_DETECTOR_VERSION = 3;
+export const RESTITCH_DETECTOR_VERSION = 4;
+
+/** HEVC is prepared by the native compatibility path before the H.264 planner. */
+export function hevcRestitchSource(profile: SourceProfile): boolean {
+  return (
+    profile.videoCodec === 'hevc' &&
+    Number.isFinite(profile.width) &&
+    Number.isFinite(profile.height) &&
+    profile.width > 0 &&
+    profile.height > 0 &&
+    Number.isFinite(profile.frameRate) &&
+    profile.frameRate > 0 &&
+    Number.isFinite(profile.durationSeconds) &&
+    profile.durationSeconds > 0
+  );
+}
 
 export interface MaterialRestitchPrep {
   materialId: string;
@@ -164,6 +232,23 @@ function finite(value: unknown): number | null {
 }
 
 /**
+ * A random final-picture range as the server accepts it (`freeze_restitch_selection_defaults`):
+ * two whole minutes in seconds, 60–3600, in order. Anything else is no range at all.
+ */
+export function parseFinalDurationRange(value: unknown): readonly [number, number] | null {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const [low, high] = value as unknown[];
+  const minute = (entry: unknown) =>
+    typeof entry === 'number' &&
+    Number.isInteger(entry) &&
+    entry >= 60 &&
+    entry <= 3600 &&
+    entry % 60 === 0;
+  if (!minute(low) || !minute(high) || (low as number) > (high as number)) return null;
+  return [low as number, high as number];
+}
+
+/**
  * A space's defaults, off the wire.
  *
  * Total rather than strict: a row written by an older build, or one whose enum drifted, comes
@@ -185,11 +270,16 @@ export function parseTeamRestitchDefaults(value: unknown): RestitchParse<TeamRes
       endImageIds,
       sourceMode,
       ...(value.automaticEndFrame === true ? { automaticEndFrame: true } : {}),
+      ...(parseBuiltinSlots(value.builtin) ? { builtin: parseBuiltinSlots(value.builtin)! } : {}),
       fitMode: oneOf(value.fitMode, RESTITCH_FIT_MODES, 'cover'),
       finalDurationMode: oneOf(value.finalDurationMode, RESTITCH_DURATION_MODES, 'random-40-50'),
       customFinalDurationSeconds: clampStitchEndDuration(
         custom ?? DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS
       ),
+      ...(value.finalDurationMode === 'random-centered' &&
+      parseFinalDurationRange(value.finalDurationRangeSeconds)
+        ? { finalDurationRangeSeconds: parseFinalDurationRange(value.finalDurationRangeSeconds)! }
+        : {}),
       startEnabled: value.startEnabled !== false,
       endEnabled: value.endEnabled !== false,
       startDurationMode: oneOf(

@@ -1,5 +1,37 @@
+// @deno-types="../../../packages/shared/dist/team/material-category.d.ts"
+import type { MaterialCategory } from '../../../packages/shared/dist/team/material-category.js';
+// @deno-types="../../../packages/shared/dist/team/restitch.d.ts"
+import { RESTITCH_CONTRACT_VERSION } from '../../../packages/shared/dist/team/restitch.js';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { isRecord } from '../_shared/validation.ts';
+
+export interface ProcessToolRule {
+  categories: readonly MaterialCategory[];
+  contractVersion: number;
+  outputMimeType: string;
+}
+
+/**
+ * The tools a team run may start, what each reads and writes, and the oldest tool contract that
+ * may serve it. One table for both storages: drive-ops checks a Drive run against it and
+ * space-storage an R2 run (057 T035), so the two can never disagree about a tool.
+ */
+export const PROCESS_TOOL_RULES: Readonly<Record<string, ProcessToolRule>> = {
+  compressor: { categories: ['video'], contractVersion: 3, outputMimeType: 'video/mp4' },
+  transcription: { categories: ['video'], contractVersion: 6, outputMimeType: 'text/plain' },
+  landingOptimizer: {
+    categories: ['archive', 'landing'],
+    contractVersion: 2,
+    outputMimeType: 'application/zip'
+  },
+  imageEmbedding: { categories: ['video'], contractVersion: 2, outputMimeType: 'video/mp4' },
+  // 023: the catalog updater's spare copies, started for a member's open tab.
+  restitch: {
+    categories: ['video'],
+    contractVersion: RESTITCH_CONTRACT_VERSION,
+    outputMimeType: 'video/mp4'
+  }
+};
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const IDEMPOTENCY_KEY = /^[a-z0-9][a-z0-9._:-]{7,199}$/iu;
@@ -15,7 +47,8 @@ export function assertExpectedMutationActor(expected: unknown, authenticatedActo
 
 export const MAX_TEXT_EDIT_BYTES = 1024 * 1024;
 export const UPLOAD_CHUNK_MULTIPLE_BYTES = 256 * 1024;
-export const BROWSER_DOWNLOAD_MAX_BYTES = 100 * 1024 * 1024;
+/** One range: the browser gets no more in a plain GET (see drive-transfer). */
+export const BROWSER_DOWNLOAD_MAX_BYTES = 32 * 1024 * 1024;
 
 export type ConflictMode = 'cancel' | 'keep_both' | 'replace';
 
@@ -133,6 +166,15 @@ export function normalizeReservedName(value: unknown): string {
   return displayDriveName(value).toLocaleLowerCase('en-US');
 }
 
+function reservedNameOrNull(value: unknown): string | null {
+  try {
+    return normalizeReservedName(value);
+  } catch (error) {
+    if (error instanceof TeamFunctionError && error.code === 'INVALID_INPUT') return null;
+    throw error;
+  }
+}
+
 export function validateUploadStartRequest(value: unknown): UploadStartRequest {
   if (!isRecord(value)) inputError();
   const conflictMode = value.conflictMode;
@@ -182,7 +224,13 @@ export function buildUploadConflictPlan(
   request: UploadStartRequest,
   existing: ReadonlyArray<{ materialId: string; name: string }>
 ): UploadConflictPlan {
-  const byKey = new Map(existing.map(item => [normalizeReservedName(item.name), item]));
+  // A name Soty could never write (a "/" or a control character typed in Drive) cannot collide
+  // with the one being planned, so it must not fail the whole plan either.
+  const byKey = new Map<string, { materialId: string; name: string }>();
+  for (const item of existing) {
+    const key = reservedNameOrNull(item.name);
+    if (key !== null) byKey.set(key, item);
+  }
   const requestedKey = normalizeReservedName(request.name);
   const collision = byKey.get(requestedKey);
   if (!collision) {

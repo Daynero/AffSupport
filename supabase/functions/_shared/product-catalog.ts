@@ -1,8 +1,18 @@
+export { productCatalogName } from '../../../packages/shared/dist/team/launches/name-template.js';
 import {
-  isR2CatalogImage,
-  type R2CatalogImage
-} from '../../../packages/shared/dist/team/catalog-images.js';
-import { pairCatalogImageRow, catalogImageFacts } from './catalog-image-rows.ts';
+  isPublishedCatalogImage,
+  type PublishedCatalogImage
+} from '../../../packages/shared/dist/team/catalog-global-images.js';
+import {
+  pairCatalogImageRow,
+  catalogImageFacts,
+  automaticCatalogImageFacts
+} from './catalog-image-rows.ts';
+import {
+  createCatalogContentDraw,
+  AUTOMATIC_CATALOG_CONTENT_VERSION,
+  CATALOG_CONTENT_VARIANT_COUNT
+} from '../../../packages/shared/dist/team/catalog-content.js';
 import { isRecord } from './validation.ts';
 /**
  * A video's product catalog sheet (feature 022) — everything about it that is not I/O.
@@ -18,6 +28,8 @@ import { isRecord } from './validation.ts';
  */
 
 import {
+  catalogIdPrefix,
+  catalogProductId,
   colorOf,
   contentId,
   drawProductDetails,
@@ -27,7 +39,30 @@ import {
 } from './product-details.ts';
 
 export const PRODUCT_COUNT_MIN = 1;
-export const PRODUCT_COUNT_MAX = 400;
+/**
+ * How many products one catalog may hold (owner, 2026-12-05: «прибери обмеження в 400»).
+ *
+ * Not a product rule but what the system carries, as measured on production (2026-12-05).
+ * While a catalog is made, its rows are kept in the creation's checkpoint (`sheetRows`,
+ * `rowRecipe`, `images`): up to 5.1 KB a product. One checkpoint step may carry 16 MiB, and the
+ * whole checkpoint is handed to this function (256 MB) at every step and written about sixteen
+ * times a catalog. 2 500 products are 12.7 MB; 10 000 would be 51 MB and is refused at the
+ * first step. Afterwards each product's row lives in the catalog's record (up to 1.5 KB) and is
+ * rewritten whole by every update. More than this needs the rows moved out of the checkpoint
+ * and the record — a change of design, not of this number.
+ */
+export const PRODUCT_COUNT_MAX = 2_500;
+/**
+ * The most products a catalog of a Google Drive space holds (owner, 2026-12-05): its sheet is
+ * written through Google, and 400 is what it has run on. `PRODUCT_COUNT_MAX` is an R2 space's.
+ * The database holds the same number (`private.catalog_product_cap`, 20261229600000).
+ */
+export const DRIVE_PRODUCT_COUNT_MAX = 400;
+/**
+ * How many different videos or pictures one catalog shows (re-stitch variations, creatives).
+ * Unchanged by the product limit: each is a file somebody has to make.
+ */
+export const CATALOG_VARIANT_COUNT_MAX = 400;
 export const PRODUCT_COUNT_DEFAULT = 100;
 export const PRICE_MIN = 1;
 export const PRICE_MAX = 999_999;
@@ -40,6 +75,8 @@ export const PRODUCT_CATALOG_SHEET_NAME = 'catalog_products';
 export const SPREADSHEET_MIME_TYPE = 'application/vnd.google-apps.spreadsheet';
 /** The description row and the key row come before the first product. */
 export const PRODUCT_CATALOG_HEADER_ROWS = 2;
+/** The tallest table a catalog writes: both header rows and every product. */
+export const PRODUCT_CATALOG_ROWS_MAX = PRODUCT_COUNT_MAX + PRODUCT_CATALOG_HEADER_ROWS;
 
 export type Cell = { t: 'string'; v: string } | { t: 'number'; v: number };
 
@@ -85,7 +122,7 @@ export interface ProductCatalogRowDetails {
    * kept so a later update can pair the row's words with the picture it already has.
    */
   pictureName: string | null;
-  pictureImage?: R2CatalogImage;
+  pictureImage?: PublishedCatalogImage;
 }
 
 /**
@@ -95,6 +132,8 @@ export interface ProductCatalogRowDetails {
  * example values, which is what `PRODUCT_CATALOG_TEMPLATE` falls back to.
  */
 export interface ProductCatalogRowValues extends Partial<ProductCatalogRowDetails> {
+  contentPolicyVersion?: 1;
+  contentVariantId?: number;
   title: string;
   description: string;
   price: number;
@@ -103,6 +142,7 @@ export interface ProductCatalogRowValues extends Partial<ProductCatalogRowDetail
 
 /** A space's settings as stored now: single values are fallbacks, price is a range. */
 export interface ProductCatalogSpaceSettings {
+  contentPolicyVersion?: 1;
   title: string | null;
   description: string | null;
   imageLink: string | null;
@@ -126,6 +166,43 @@ export function randomPrice(min: number, max: number, random: () => number = Mat
   return low + Math.floor(random() * (high - low + 1));
 }
 
+/** A single automatic row, after the final image has been selected. */
+export function automaticCatalogRow(input: {
+  imageLink: string;
+  pictureImage?: PublishedCatalogImage;
+  pictureName?: string | null;
+  draw: ReturnType<typeof createCatalogContentDraw>;
+  brand: string;
+  random?: () => number;
+  now?: number;
+}): ProductCatalogRowValues {
+  const facts = automaticCatalogImageFacts(input);
+  const selected = input.draw(facts);
+  const details = drawProductDetails({
+    title: selected.title,
+    price: selected.price,
+    brand: input.brand,
+    random: input.random,
+    now: input.now,
+    pictureColor: facts.color
+  });
+  return {
+    ...details,
+    title: selected.title,
+    description: selected.description,
+    price: selected.price,
+    imageLink: input.imageLink,
+    pictureName: input.pictureName ?? null,
+    ...(input.pictureImage ? { pictureImage: input.pictureImage } : {}),
+    contentPolicyVersion: selected.policyVersion,
+    contentVariantId: selected.variantId,
+    /* Owner decision 2026-11-16: every column of a new catalog is filled, as it was before 055.
+       The picture still decides the colour; size, fabric, pattern, style, shipping and weight
+       are drawn per row like any other catalog's. */
+    color: facts.color ?? details.color
+  };
+}
+
 /**
  * Every row's values, from the draws and the settings (024, US21).
  *
@@ -143,7 +220,7 @@ export function planCatalogRows(input: {
   settings: ProductCatalogSpaceSettings;
   texts: ReadonlyArray<{ title: string; description: string }>;
   /** The pictures drawn for this catalog, with the file names that say what they show. */
-  images: ReadonlyArray<{ link: string; name?: string | null; image?: R2CatalogImage }>;
+  images: ReadonlyArray<{ link: string; name?: string | null; image?: PublishedCatalogImage }>;
   random?: () => number;
   now?: number;
   /** The catalog's own label; invented when none is given. */
@@ -152,6 +229,26 @@ export function planCatalogRows(input: {
   const random = input.random ?? Math.random;
   const brand = input.brand ?? inventedBrand(random);
   const rows: ProductCatalogRowValues[] = [];
+  if (input.settings.contentPolicyVersion === AUTOMATIC_CATALOG_CONTENT_VERSION) {
+    const draw = createCatalogContentDraw(random);
+    for (let index = 0; index < input.count; index += 1) {
+      const image = input.images[index % input.images.length];
+      const imageLink = image?.link || input.settings.imageLink;
+      if (!imageLink) return null;
+      rows.push(
+        automaticCatalogRow({
+          imageLink,
+          pictureImage: image?.image,
+          pictureName: image?.name,
+          draw,
+          brand,
+          random,
+          now: input.now
+        })
+      );
+    }
+    return rows;
+  }
   const spare = [...input.texts];
   const factsCache = new Map<string, ReturnType<typeof pictureFacts>>();
   const readTextFacts = (title: string) => {
@@ -163,7 +260,7 @@ export function planCatalogRows(input: {
     return facts;
   };
   for (let index = 0; index < input.count; index += 1) {
-    const image: { link: string; name?: string | null; image?: R2CatalogImage } =
+    const image: { link: string; name?: string | null; image?: PublishedCatalogImage } =
       input.images.length > 0
         ? input.images[index % input.images.length]
         : { link: input.settings.imageLink ?? '', name: null };
@@ -262,7 +359,7 @@ export type ParseResult<T, E extends string> = { ok: true; value: T } | { ok: fa
 
 /**
  * A product count as a person types it: digits only, surrounding spaces and leading zeros
- * forgiven (`007` is seven), and never more than three digits — the dialog's field is that wide.
+ * forgiven (`007` is seven), and never more than six digits — nothing longer is a count here.
  */
 export function parseProductCount(value: unknown): ParseResult<number, 'count'> {
   let digits: string;
@@ -274,7 +371,7 @@ export function parseProductCount(value: unknown): ParseResult<number, 'count'> 
   } else {
     return { ok: false, error: 'count' };
   }
-  if (!/^\d{1,3}$/u.test(digits)) return { ok: false, error: 'count' };
+  if (!/^\d{1,6}$/u.test(digits)) return { ok: false, error: 'count' };
   const count = Number(digits);
   return count >= PRODUCT_COUNT_MIN && count <= PRODUCT_COUNT_MAX
     ? { ok: true, value: count }
@@ -316,14 +413,162 @@ function catalogVideoVariation(link: string, mark: string): string {
   return `${base}${separator}v=${encodeURIComponent(mark)}${fragment}`;
 }
 
+export type CatalogCreativeKind = 'video' | 'image';
+
+/** 062: one creative as the catalog's settings snapshot keeps it (`_catalogCreatives`). */
+export interface CatalogSnapshotCreative {
+  ordinal: number;
+  materialId: string;
+  alias: string;
+  kind: CatalogCreativeKind;
+  imageId?: string;
+  /** The creative's current link in H (image) or the base of Z (video without restitch). */
+  link?: string;
+  linkKind?: 'r2' | 'drive';
+  linkRevision?: number;
+  /**
+   * The product link (C) of this creative's block, when SUB «Креатив» tells blocks apart.
+   * Absent: the block takes the catalog's single source link.
+   */
+  sourceLink?: string;
+}
+
+/** 062: what a catalog's snapshot says about its creatives; null for a catalog from before. */
+export interface CatalogCreativeLayout {
+  kind: CatalogCreativeKind;
+  creatives: CatalogSnapshotCreative[];
+  /** The creative's ordinal for every row, in row order. */
+  rowCreatives: number[];
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/** Reads `_catalogCreativeKind` / `_catalogCreatives` / `_catalogRowCreatives`. Absent → null; damaged → throws. */
+export function parseCatalogCreativeLayout(
+  snapshot: Record<string, unknown> | null | undefined,
+  productCount?: number
+): CatalogCreativeLayout | null {
+  if (
+    !snapshot ||
+    (snapshot._catalogCreativeKind === undefined &&
+      snapshot._catalogCreatives === undefined &&
+      snapshot._catalogRowCreatives === undefined)
+  )
+    return null;
+  const kind = snapshot._catalogCreativeKind;
+  const list = snapshot._catalogCreatives;
+  const rows = snapshot._catalogRowCreatives;
+  if (
+    (kind !== 'video' && kind !== 'image') ||
+    !Array.isArray(list) ||
+    list.length < 1 ||
+    list.length > CATALOG_VARIANT_COUNT_MAX ||
+    !Array.isArray(rows) ||
+    rows.length < 1 ||
+    rows.length > PRODUCT_COUNT_MAX ||
+    (productCount !== undefined && rows.length !== productCount)
+  )
+    throw new Error('INVALID_CATALOG_CREATIVES');
+  const creatives: CatalogSnapshotCreative[] = list.map((entry, index) => {
+    if (
+      !isRecord(entry) ||
+      entry.ordinal !== index ||
+      typeof entry.materialId !== 'string' ||
+      !UUID_PATTERN.test(entry.materialId) ||
+      typeof entry.alias !== 'string' ||
+      entry.alias.length > 160 ||
+      entry.kind !== kind ||
+      (entry.imageId !== undefined &&
+        (typeof entry.imageId !== 'string' || !UUID_PATTERN.test(entry.imageId))) ||
+      (entry.link !== undefined &&
+        (typeof entry.link !== 'string' || !/^https:\/\/\S+$/u.test(entry.link))) ||
+      (entry.linkKind !== undefined && entry.linkKind !== 'r2' && entry.linkKind !== 'drive') ||
+      (entry.linkRevision !== undefined &&
+        (typeof entry.linkRevision !== 'number' || !Number.isSafeInteger(entry.linkRevision))) ||
+      (entry.sourceLink !== undefined &&
+        (typeof entry.sourceLink !== 'string' ||
+          entry.sourceLink.length > SOURCE_LINK_MAX ||
+          !/^https?:\/\/\S+$/u.test(entry.sourceLink)))
+    )
+      throw new Error('INVALID_CATALOG_CREATIVES');
+    return {
+      ordinal: index,
+      materialId: entry.materialId,
+      alias: entry.alias,
+      kind,
+      ...(typeof entry.imageId === 'string' ? { imageId: entry.imageId } : {}),
+      ...(typeof entry.link === 'string' ? { link: entry.link } : {}),
+      ...(entry.linkKind === 'r2' || entry.linkKind === 'drive'
+        ? { linkKind: entry.linkKind }
+        : {}),
+      ...(typeof entry.linkRevision === 'number' ? { linkRevision: entry.linkRevision } : {}),
+      ...(typeof entry.sourceLink === 'string' ? { sourceLink: entry.sourceLink } : {})
+    };
+  });
+  const rowCreatives = rows.map(value => {
+    if (
+      typeof value !== 'number' ||
+      !Number.isSafeInteger(value) ||
+      value < 0 ||
+      value >= creatives.length
+    )
+      throw new Error('INVALID_CATALOG_CREATIVES');
+    return value;
+  });
+  // Blocks are contiguous and in creative order; every creative keeps at least one row.
+  for (let index = 1; index < rowCreatives.length; index += 1)
+    if (
+      rowCreatives[index]! < rowCreatives[index - 1]! ||
+      rowCreatives[index]! > rowCreatives[index - 1]! + 1
+    )
+      throw new Error('INVALID_CATALOG_CREATIVES');
+  if (rowCreatives[0] !== 0 || rowCreatives[rowCreatives.length - 1] !== creatives.length - 1)
+    throw new Error('INVALID_CATALOG_CREATIVES');
+  return { kind, creatives, rowCreatives };
+}
+
+/** The snapshot keys for a layout, ready to spread into `settings_snapshot`. */
+export function catalogCreativeSnapshot(layout: CatalogCreativeLayout): Record<string, unknown> {
+  return {
+    _catalogCreativeKind: layout.kind,
+    _catalogCreatives: layout.creatives.map(creative => ({ ...creative })),
+    _catalogRowCreatives: [...layout.rowCreatives]
+  };
+}
+
+/** Row ordinals from copies: contiguous blocks in creative order. */
+export function catalogRowCreatives(copies: readonly number[]): number[] {
+  return copies.flatMap((count, ordinal) => Array.from({ length: count }, () => ordinal));
+}
+
 /**
- * `IN 40.mp4`, variation 2 → `IN 40_v2_catalog`: the one naming rule for a catalog sheet (024,
- * US15). The owner names the catalog on Meta the same way, so the sheet, the product and the ad
- * account all say which video and which variation it is.
+ * 062: what a row's cells take from its creative. The ID is prefixed; Z is the creative's own
+ * video (with the row's `?v=`), or empty for an image; H is the creative's image link when it is
+ * already published, otherwise the row's own (white) picture; AA is empty for an image.
  */
-export function productCatalogName(videoName: string, variant: number): string {
-  const stem = videoName.replace(/\.[^.]+$/u, '');
-  return `${stem.length > 0 ? stem : videoName}_v${variant}_catalog`;
+export interface CatalogCreativeCells {
+  idPrefix: string | null;
+  kind: CatalogCreativeKind;
+  videoLink?: string | null;
+  imageLink?: string | null;
+  /** C of the block's rows when it has its own (SUB «Креатив» per creative). */
+  sourceLink?: string | null;
+}
+
+/** The cell inputs of a layout: prefixes from aliases, links from the creatives' current links. */
+export function catalogCreativeCells(
+  layout: CatalogCreativeLayout,
+  options: { imageLinks?: boolean } = {}
+): CatalogCreativeCells[] {
+  return layout.creatives.map(creative => ({
+    idPrefix: catalogIdPrefix(creative.alias),
+    kind: creative.kind,
+    ...(creative.kind === 'video' && creative.link ? { videoLink: creative.link } : {}),
+    ...(creative.kind === 'image' && options.imageLinks !== false && creative.link
+      ? { imageLink: creative.link }
+      : {}),
+    ...(creative.sourceLink ? { sourceLink: creative.sourceLink } : {})
+  }));
 }
 
 export const PRODUCT_CATALOG_TEMPLATE: readonly ProductCatalogColumn[] = [
@@ -504,14 +749,17 @@ export const PRODUCT_CATALOG_TEMPLATE: readonly ProductCatalogColumn[] = [
     key: 'offer_disclaimer',
     description:
       '# Необязательно | Legal disclaimer text for product offers. This text provides important legal or regulatory information that must be displayed with the product offer. For example: "Valid while supplies last. Terms and conditions apply."',
-    source: { kind: 'blank' }
+    source: {
+      kind: 'fixed',
+      cell: { t: 'string', v: 'Valid while supplies last. Terms and conditions apply.' }
+    }
   },
   {
     column: 'Y',
     key: 'offer_disclaimer_url',
     description:
       '# Необязательно | URL linking to the full disclaimer text. This provides a link to a page containing the complete disclaimer information for the product offer. For example: "https://example.com/terms-and-conditions"',
-    source: { kind: 'blank' }
+    source: { kind: 'sourceLink' }
   },
   {
     column: 'Z',
@@ -581,7 +829,21 @@ export function buildProductCatalogRows(input: {
   newId?: () => string;
   /** Trusted frozen publication decision; never inferred from metadata video_link. */
   videoDelivery?: CatalogVideoCellDelivery;
+  /** 062: the catalog's creatives and, per row, which one it belongs to. */
+  creatives?: readonly CatalogCreativeCells[];
+  rowCreatives?: readonly number[];
 }): Cell[][] {
+  if (
+    (input.creatives === undefined) !== (input.rowCreatives === undefined) ||
+    (input.rowCreatives &&
+      (input.rowCreatives.length !== input.count ||
+        input.rowCreatives.some(
+          ordinal => !Number.isSafeInteger(ordinal) || !input.creatives![ordinal]
+        )))
+  )
+    throw new Error('INVALID_INPUT');
+  const creativeOf = (index: number): CatalogCreativeCells | null =>
+    input.rowCreatives ? input.creatives![input.rowCreatives[index - 1]!]! : null;
   if (
     input.videoDelivery?.kind === 'assigned' &&
     (input.videoDelivery.videoLinks.length !== input.count ||
@@ -618,19 +880,32 @@ export function buildProductCatalogRows(input: {
       const source = column.source;
       let cell: Cell;
       switch (source.kind) {
-        case 'contentId':
-          cell = text(newId());
+        case 'contentId': {
+          const creative = creativeOf(index);
+          cell = text(creative ? catalogProductId(creative.idPrefix, newId()) : newId());
           break;
-        case 'setting':
-          cell = settingCell(source.setting, index);
+        }
+        case 'setting': {
+          const creative = creativeOf(index);
+          cell =
+            source.setting === 'imageLink' && creative?.kind === 'image' && creative.imageLink
+              ? text(creative.imageLink)
+              : settingCell(source.setting, index);
           break;
+        }
         case 'sourceLink':
-          cell = text(input.sourceLink);
+          // Each creative's block links with its own SUB «Креатив» when it has one.
+          cell = text(creativeOf(index)?.sourceLink ?? input.sourceLink);
           break;
         case 'copyOf':
           cell = byColumn.get(source.column) ?? text('');
           break;
         case 'videoLink': {
+          const creative = creativeOf(index);
+          if (creative?.kind === 'image') {
+            cell = text('');
+            break;
+          }
           if (input.videoDelivery) {
             cell = text(
               input.videoDelivery.kind === 'deferred'
@@ -640,15 +915,17 @@ export function buildProductCatalogRows(input: {
             break;
           }
           const mark = input.rows?.[index - 1]?.videoParam ?? String(index).padStart(3, '0');
+          const base = creative?.videoLink ?? input.videoLink;
           cell = text(
-            input.randomLinkVariation === false
-              ? input.videoLink
-              : catalogVideoVariation(input.videoLink, mark)
+            input.randomLinkVariation === false ? base : catalogVideoVariation(base, mark)
           );
           break;
         }
         case 'rowDetail':
-          cell = detailCell(source.detail, index, source.fallback);
+          cell =
+            source.detail === 'videoTag' && creativeOf(index)?.kind === 'image'
+              ? text('')
+              : detailCell(source.detail, index, source.fallback);
           break;
         case 'blank':
           cell = text('');
@@ -667,7 +944,7 @@ export function buildProductCatalogRows(input: {
 
 /** Narrow a persisted row recipe before reusing its random choices after a retry. */
 export function parseCatalogRowRecipe(value: unknown): ProductCatalogRowValues[] | null {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 400) return null;
+  if (!Array.isArray(value) || value.length < 1 || value.length > PRODUCT_COUNT_MAX) return null;
   const result: ProductCatalogRowValues[] = [];
   for (const r of value) {
     if (
@@ -684,6 +961,18 @@ export function parseCatalogRowRecipe(value: unknown): ProductCatalogRowValues[]
       price: r.price,
       imageLink: r.imageLink
     };
+    if (r.contentPolicyVersion !== undefined || r.contentVariantId !== undefined) {
+      if (
+        r.contentPolicyVersion !== AUTOMATIC_CATALOG_CONTENT_VERSION ||
+        typeof r.contentVariantId !== 'number' ||
+        !Number.isInteger(r.contentVariantId) ||
+        r.contentVariantId < 0 ||
+        r.contentVariantId >= CATALOG_CONTENT_VARIANT_COUNT
+      )
+        return null;
+      row.contentPolicyVersion = AUTOMATIC_CATALOG_CONTENT_VERSION;
+      row.contentVariantId = r.contentVariantId;
+    }
     for (const key of [
       'saleWindow',
       'color',
@@ -712,7 +1001,7 @@ export function parseCatalogRowRecipe(value: unknown): ProductCatalogRowValues[]
       }
     }
     if (r.pictureImage !== undefined) {
-      if (!isR2CatalogImage(r.pictureImage)) return null;
+      if (!isPublishedCatalogImage(r.pictureImage)) return null;
       row.pictureImage = r.pictureImage;
     }
     if (r.pictureName !== undefined) {

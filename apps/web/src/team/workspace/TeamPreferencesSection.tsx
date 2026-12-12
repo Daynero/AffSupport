@@ -7,10 +7,12 @@
  * for one person, a teammate's next task still started at 100. Each label says whose it is.
  */
 
-import { useEffect, useId, useState } from 'react';
-import { ListChecks } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { FileText, ListChecks } from 'lucide-react';
+import { FormField, Input, Select } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
+import { SaveStateWord, useSaveState } from './SaveStateWord';
 import { SettingsSection } from './SettingsSection';
 
 export interface TeamPreferencesClient {
@@ -32,11 +34,17 @@ export function TeamPreferencesSection({
   const { t } = useI18n();
   const { can } = useTeam();
   const canManage = can('manage_metadata');
-  const titleId = useId();
-  const transcriptId = useId();
+  const transcriptTitleId = useId();
+  const tasksTitleId = useId();
+  const transcriptLabelId = useId();
   const progressId = useId();
   const [transcript, setTranscript] = useState<'ask' | 'delete' | 'keep' | null>(null);
   const [progressMax, setProgressMax] = useState<string | null>(null);
+  /** The figure the server holds — what the field goes back to only on a figure it would refuse. */
+  const storedMax = useRef<string | null>(null);
+  const [progressInvalid, setProgressInvalid] = useState(false);
+  const transcriptSave = useSaveState();
+  const progressSave = useSaveState();
 
   useEffect(() => {
     let active = true;
@@ -52,7 +60,9 @@ export function TeamPreferencesSection({
     void client
       .getTaskProgressMaxDefault(teamId)
       .then(value => {
-        if (active) setProgressMax(String(value));
+        if (!active) return;
+        storedMax.current = String(value);
+        setProgressMax(String(value));
       })
       .catch(() => {
         if (active) setProgressMax('100');
@@ -62,69 +72,101 @@ export function TeamPreferencesSection({
     };
   }, [client, teamId]);
 
-  return (
-    <SettingsSection
-      icon={ListChecks}
-      titleId={titleId}
-      title={t('teamPreferencesTitle')}
-      description={t('teamPreferencesDescription')}
-      className="team-preferences"
-    >
-      {/* Two short choices side by side rather than two full-width fields stacked: neither
-          needs the dialog's whole width, and at full width the label above each one read as
-          a heading of its own. */}
-      <div className="settings-field-grid">
-        {transcript !== null && (
-          <div className="field-group">
-            <label className="field-label" htmlFor={transcriptId}>
-              <span>{t('accountTranscriptDeleteLabel')}</span>
-            </label>
-            <select
-              id={transcriptId}
-              value={transcript}
-              onChange={event => {
-                const next = event.target.value as 'ask' | 'delete' | 'keep';
-                setTranscript(next);
-                void client.setTranscriptDeletePref(next).catch(() => undefined);
-              }}
-            >
-              <option value="ask">{t('accountTranscriptDeleteAsk')}</option>
-              <option value="delete">{t('accountTranscriptDeleteAlways')}</option>
-              <option value="keep">{t('accountTranscriptDeleteNever')}</option>
-            </select>
-          </div>
-        )}
+  /* A failed write keeps what was chosen on screen and says so beside it (FR-025): put
+     back silently, the field looked saved and the next task started at the old figure. */
+  const saveProgress = () => {
+    if (progressMax === null || progressMax === storedMax.current) return;
+    const parsed = Number(progressMax);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > PROGRESS_MAX) {
+      setProgressInvalid(true);
+      return;
+    }
+    setProgressInvalid(false);
+    void progressSave
+      .track(() => client.setTaskProgressMaxDefault(teamId, parsed))
+      .then(kept => {
+        if (kept) storedMax.current = String(parsed);
+      });
+  };
 
-        {progressMax !== null && (
-          <div className="field-group">
-            <label className="field-label" htmlFor={progressId}>
-              <span>{t('accountTaskMaxDefaultLabel')}</span>
-            </label>
-            <input
-              id={progressId}
-              type="number"
-              min={1}
-              max={PROGRESS_MAX}
-              value={progressMax}
-              disabled={!canManage}
-              onChange={event => setProgressMax(event.target.value)}
-              /* Saved when the field is left, and a figure the server would refuse is put
-                 back to what it holds rather than left sitting there unsaved. */
-              onBlur={() => {
-                const parsed = Number(progressMax);
-                if (!Number.isInteger(parsed) || parsed < 1 || parsed > PROGRESS_MAX) {
-                  void client
-                    .getTaskProgressMaxDefault(teamId)
-                    .then(value => setProgressMax(String(value)))
-                    .catch(() => undefined);
-                  return;
-                }
-                void client.setTaskProgressMaxDefault(teamId, parsed).catch(() => undefined);
+  return (
+    <div className="settings-field-grid team-preferences">
+      <SettingsSection
+        icon={FileText}
+        titleId={transcriptTitleId}
+        title={t('teamTranscriptPreferencesTitle')}
+        description={t('teamTranscriptPreferencesDescription')}
+        aside={<SaveStateWord state={transcriptSave.state} />}
+      >
+        {transcript !== null && (
+          <FormField
+            label={<span id={transcriptLabelId}>{t('accountTranscriptDeleteLabel')}</span>}
+            error={transcriptSave.state === 'failed' ? t('teamPreferenceSaveFailed') : undefined}
+          >
+            <Select
+              aria-labelledby={transcriptLabelId}
+              value={transcript}
+              options={[
+                { value: 'ask', label: t('accountTranscriptDeleteAsk') },
+                { value: 'delete', label: t('accountTranscriptDeleteAlways') },
+                { value: 'keep', label: t('accountTranscriptDeleteNever') }
+              ]}
+              onChange={value => {
+                const next = value as 'ask' | 'delete' | 'keep';
+                setTranscript(next);
+                void transcriptSave.track(() => client.setTranscriptDeletePref(next));
               }}
             />
-          </div>
+          </FormField>
         )}
-      </div>
-    </SettingsSection>
+      </SettingsSection>
+      <SettingsSection
+        icon={ListChecks}
+        titleId={tasksTitleId}
+        title={t('teamTaskPreferencesTitle')}
+        description={t('teamTaskPreferencesDescription')}
+        aside={<SaveStateWord state={progressSave.state} />}
+      >
+        {progressMax !== null && (
+          <FormField
+            label={t('accountTaskMaxDefaultLabel')}
+            htmlFor={progressId}
+            help={t('teamTaskMaxDefaultRange', { max: PROGRESS_MAX })}
+            error={
+              progressInvalid
+                ? t('teamTaskMaxDefaultInvalid', { max: PROGRESS_MAX })
+                : progressSave.state === 'failed'
+                  ? t('teamPreferenceSaveFailed')
+                  : undefined
+            }
+          >
+            <Input
+              id={progressId}
+              /* Text with a numeric keyboard, not `type="number"`: the browser's own
+                 number field brings a second frame and spinners into the inventory's. */
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              width="narrow"
+              value={progressMax}
+              disabled={!canManage}
+              invalid={progressInvalid || progressSave.state === 'failed'}
+              onChange={event => {
+                setProgressMax(event.target.value);
+                setProgressInvalid(false);
+              }}
+              /* Saved when the field is left, or on Enter. */
+              onBlur={saveProgress}
+              onKeyDown={event => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  saveProgress();
+                }
+              }}
+            />
+          </FormField>
+        )}
+      </SettingsSection>
+    </div>
   );
 }

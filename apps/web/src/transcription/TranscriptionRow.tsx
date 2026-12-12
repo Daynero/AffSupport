@@ -19,10 +19,10 @@ import {
   type TranscriptionJob,
   type TranscriptionQualityMode
 } from '@video-compressor/shared';
-import { StatusBadge, type Translate } from '../components/ui';
+import { StatusBadge } from '../components/StatusBadge';
 import { Button, Checkbox, Progress } from '../components/ui/index';
 import { formatDuration } from '../format';
-import type { Language } from '../i18n';
+import type { Language, Translate } from '../i18n';
 import type { TranscriptExportContent, TranscriptExportFormat } from './export';
 import { ExportMenu } from './ExportMenu';
 import { LanguageCombobox } from './LanguageCombobox';
@@ -165,7 +165,6 @@ export const TranscriptionRow = memo(function TranscriptionRow({
                 {copied ? t('transcriptionCopied') : t('transcriptionCopy')}
               </Button>
               <ExportMenu
-                portal
                 hasTimings={job.timed !== false}
                 disabled={silent}
                 onExport={(format, content) => actions.export(job.id, format, content)}
@@ -337,16 +336,23 @@ export const TranscriptionRow = memo(function TranscriptionRow({
         </div>
 
         {done && job.preview && (
-          <button
-            type="button"
+          /* The inventory's button in the excerpt's own frame (070 T035); the press hands the
+             viewer this element, which takes the focus back when the viewer closes. */
+          <Button
+            color="neutral"
+            variant="ghost"
+            block
             className="transcription-row-snippet"
-            dir={isRtlLanguage(job.detectedLanguage ?? job.requestedLanguage) ? 'rtl' : 'ltr'}
             title={t('transcriptionView')}
             aria-label={t('transcriptionOpenTranscript', { file: job.fileName })}
             onClick={event => actions.view(job.id, event.currentTarget)}
           >
-            <span>{job.preview}</span>
-          </button>
+            <span
+              dir={isRtlLanguage(job.detectedLanguage ?? job.requestedLanguage) ? 'rtl' : 'ltr'}
+            >
+              {job.preview}
+            </span>
+          </Button>
         )}
 
         {active && (

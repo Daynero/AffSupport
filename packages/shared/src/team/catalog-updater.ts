@@ -12,6 +12,16 @@ export interface CatalogUpdateProfile {
   refreshImages: boolean;
   refreshTexts: boolean;
   growProducts: boolean;
+  /**
+   * How many products an update adds while `growProducts` is on: 1–50, or null for the 1–5
+   * draw. Absent on servers before 20261226960000.
+   */
+  growCount?: number | null;
+  /**
+   * Whether an update gives the products new IDs (the default) or keeps the ones they carry.
+   * Absent on servers before 20261226970000, where every update changes them.
+   */
+  changeIds?: boolean;
   randomLinkVariation: boolean;
   restitch: boolean;
   /** Missing on legacy servers; defaults to one physical variant. */
@@ -28,6 +38,34 @@ export interface CatalogUpdateProfile {
   restitchStatus?: 'ready' | 'preparing' | 'blocked' | 'waiting';
   restitchBlockedCode?: string | null;
   reconciliationRequired?: boolean;
+  /** 062: absent on older servers and for single-video catalogs made before 062. */
+  creativeKind?: 'video' | 'image';
+  /** 062: the catalog's creatives in row order; absent or one for a single video. */
+  creatives?: ReadonlyArray<{ alias: string; kind: 'video' | 'image' }>;
+}
+
+export type CatalogUpdateField =
+  'restitch' | 'randomLinkVariation' | 'refreshImages' | 'refreshTexts' | 'growProducts';
+
+/**
+ * 062 (FR-022): a catalog of several videos keeps only restitch and text refresh
+ * (R2 is its own control); an image catalog keeps only text refresh. A single
+ * video keeps everything.
+ */
+export function catalogUpdateFieldAllowed(
+  profile: Pick<CatalogUpdateProfile, 'creativeKind' | 'creatives'>,
+  field: CatalogUpdateField
+): boolean {
+  if (profile.creativeKind === 'image') return field === 'refreshTexts';
+  if ((profile.creatives?.length ?? 1) > 1) return field === 'restitch' || field === 'refreshTexts';
+  return true;
+}
+
+/** 062: video replacement and link verification assume one video per catalog. */
+export function catalogHasOneVideo(
+  profile: Pick<CatalogUpdateProfile, 'creativeKind' | 'creatives'>
+): boolean {
+  return profile.creativeKind !== 'image' && (profile.creatives?.length ?? 1) <= 1;
 }
 
 export type CatalogUpdateProfilePatch = Partial<
@@ -36,6 +74,8 @@ export type CatalogUpdateProfilePatch = Partial<
     | 'refreshImages'
     | 'refreshTexts'
     | 'growProducts'
+    | 'growCount'
+    | 'changeIds'
     | 'randomLinkVariation'
     | 'restitch'
     | 'videoVariantCount'
@@ -63,7 +103,13 @@ export interface CatalogUpdateAttempt {
   sourceAttemptId?: string | null;
   profileSnapshot?: Pick<
     CatalogUpdateProfile,
-    'refreshImages' | 'refreshTexts' | 'growProducts' | 'randomLinkVariation' | 'restitch'
+    | 'refreshImages'
+    | 'refreshTexts'
+    | 'growProducts'
+    | 'growCount'
+    | 'changeIds'
+    | 'randomLinkVariation'
+    | 'restitch'
   > | null;
   actualChanges?: {
     productIds?: boolean;
@@ -72,5 +118,9 @@ export interface CatalogUpdateAttempt {
     textsRefreshed?: boolean;
     productsAdded?: boolean;
     videoReplaced?: boolean;
+    /** Why a round kept the previous video; absent when its new one is simply not ready yet. */
+    videoKeptReason?: 'PUBLICATION_HELD' | 'COMPUTER_SILENT';
+    /** With `COMPUTER_SILENT`: when the computer was last seen; absent if it never was. */
+    computerSeenAt?: string;
   } | null;
 }

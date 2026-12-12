@@ -1,8 +1,10 @@
 import { catalogPublicationSourceIdentity } from '../../../packages/shared/dist/team/catalog-publication-source.js';
 import { proveLiveAncestry, type GoogleDriveClient } from '../_shared/drive.ts';
 import {
+  CATALOG_VARIANT_COUNT_MAX,
   PRODUCT_CATALOG_SHEET_NAME,
   PRODUCT_CATALOG_TEMPLATE,
+  PRODUCT_COUNT_MAX,
   SPREADSHEET_MIME_TYPE
 } from '../_shared/product-catalog.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
@@ -154,7 +156,7 @@ export async function verifyCatalogVideoBaseline(input: {
   if (
     !Number.isSafeInteger(scope.productCount) ||
     scope.productCount < 1 ||
-    scope.productCount > 400
+    scope.productCount > PRODUCT_COUNT_MAX
   )
     throw new TeamFunctionError('INVALID_INPUT');
   const idColumn = PRODUCT_CATALOG_TEMPLATE.findIndex(c => c.source.kind === 'contentId');
@@ -218,7 +220,7 @@ export async function verifyCatalogVideoBaseline(input: {
     !sheet ||
     sheets.filter(s => s.title === PRODUCT_CATALOG_SHEET_NAME).length !== 1 ||
     sheet.rowCount < scope.productCount + 2 ||
-    sheet.rowCount > 10000 ||
+    sheet.rowCount > Math.max(10_000, 2 * (PRODUCT_COUNT_MAX + 2)) ||
     sheet.columnCount <= Math.max(idColumn, videoColumn)
   )
     throw unknown();
@@ -227,7 +229,9 @@ export async function verifyCatalogVideoBaseline(input: {
     sheetName: PRODUCT_CATALOG_SHEET_NAME,
     columns: [idColumn, videoColumn],
     rowCount: sheet.rowCount,
-    expectedRows: scope.productCount + 2
+    expectedRows: scope.productCount + 2,
+    // The links to confirm are the product rows'; strays under them are not evidence.
+    tolerant: true
   });
   const [ids, videos] = columns;
   if (
@@ -406,8 +410,8 @@ export function parseCatalogBaselineVideoSets(
       (set.recipeRevision as number) < 1 ||
       !Array.isArray(set.variants) ||
       set.variants.length < 1 ||
-      set.variants.length > 400 ||
-      (set.rows !== null && (!Array.isArray(set.rows) || set.rows.length > 400))
+      set.variants.length > CATALOG_VARIANT_COUNT_MAX ||
+      (set.rows !== null && (!Array.isArray(set.rows) || set.rows.length > PRODUCT_COUNT_MAX))
     )
       return null;
     const variants: CatalogBaselineVideoVariant[] = [];

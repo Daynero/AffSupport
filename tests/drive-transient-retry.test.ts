@@ -71,6 +71,40 @@ describe('Drive reads ride out a transient failure', () => {
     expect(a.fetchImpl).toHaveBeenCalledTimes(3);
   });
 
+  it.each([403, 429, 503])('honors a short Retry-After before retrying a %s read', async status => {
+    const response = json(status, { error: { errors: [{ reason: 'userRateLimitExceeded' }] } });
+    response.headers.set('retry-after', '1');
+    const a = drive(response, json(200, FILE));
+    expect((await a.client.getFile('file-1')).id).toBe('file-1');
+    expect(a.waits).toEqual([1000]);
+    expect(a.fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([1, 60])('honors an HTTP-date Retry-After %s seconds in the future', async seconds => {
+    const now = Date.parse('2026-11-13T10:00:00Z');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const response = json(429, {});
+      response.headers.set('retry-after', new Date(now + seconds * 1000).toUTCString());
+      const a = drive(response, json(200, FILE));
+      if (seconds === 1) {
+        expect((await a.client.getFile('file-1')).id).toBe('file-1');
+        expect(a.waits).toEqual([1000]);
+        expect(a.fetchImpl).toHaveBeenCalledTimes(2);
+      } else {
+        await expect(a.client.getFile('file-1')).rejects.toMatchObject({
+          code: 'RATE_LIMITED',
+          retryable: true,
+          details: { retryAfterMs: 60_000 }
+        });
+        expect(a.waits).toEqual([]);
+        expect(a.fetchImpl).toHaveBeenCalledOnce();
+      }
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('answers «you may not», a timeout and a cancellation at once', async () => {
     const a = drive(denied());
     expect(await code(() => a.client.getFile('file-1'))).toBe('PERMISSION_DENIED');
@@ -89,11 +123,132 @@ describe('Drive reads ride out a transient failure', () => {
     expect(a.fetchImpl).toHaveBeenCalledTimes(1);
   });
 
+  it('asks a spreadsheet’s marker search again after «slow down»: a POST that only looks', async () => {
+    // 2026-11-25: catalog updates now follow each other without waiting for the minute's
+    // schedule, which brings Google's per-user Sheets quota closer. The search changes nothing.
+    const a = drive(json(429, {}), json(200, { matchedDeveloperMetadata: [] }));
+    expect(await a.client.readNativeSpreadsheetMarkers('sheet-1', 'soty_catalog_updater')).toEqual(
+      []
+    );
+    expect(a.fetchImpl).toHaveBeenCalledTimes(2);
+    const calls = a.fetchImpl.mock.calls as unknown as Array<[URL, RequestInit]>;
+    expect(calls.map(([, init]) => init.method)).toEqual(['POST', 'POST']);
+    expect(calls[1]![1].body).toBe(calls[0]![1].body);
+  });
+
+  it('reads the tabs and the spreadsheet’s own markers in one request', async () => {
+    const sheet = {
+      properties: {
+        sheetId: 7,
+        title: 'Catalog',
+        sheetType: 'GRID',
+        gridProperties: { rowCount: 40, columnCount: 30 }
+      }
+    };
+    const marker = (value: string, extra: Record<string, unknown> = {}) => ({
+      metadataKey: 'soty_catalog_updater',
+      metadataValue: value,
+      visibility: 'DOCUMENT',
+      location: { locationType: 'SPREADSHEET' },
+      ...extra
+    });
+    const a = drive(
+      json(200, {
+        spreadsheetId: 'sheet-1',
+        sheets: [sheet],
+        developerMetadata: [
+          marker('mine'),
+          marker('other-key', { metadataKey: 'someone_else' }),
+          marker('on-a-row', { location: { locationType: 'ROW' } }),
+          marker('project-only', { visibility: 'PROJECT' })
+        ]
+      })
+    );
+    expect(
+      await a.client.getNativeSpreadsheetSheetsAndMarkers('sheet-1', 'soty_catalog_updater')
+    ).toEqual({
+      sheets: [{ sheetId: 7, title: 'Catalog', rowCount: 40, columnCount: 30 }],
+      markers: ['mine']
+    });
+    expect(a.fetchImpl).toHaveBeenCalledOnce();
+    const [url] = a.fetchImpl.mock.calls[0] as unknown as [URL];
+    expect(url.searchParams.get('fields')).toContain('developerMetadata(');
+
+    // No metadata at all is no marker; three of ours is a race the search refused as well.
+    const none = drive(json(200, { spreadsheetId: 'sheet-1', sheets: [sheet] }));
+    expect(
+      (await none.client.getNativeSpreadsheetSheetsAndMarkers('sheet-1', 'soty_catalog_updater'))
+        .markers
+    ).toEqual([]);
+    const many = drive(
+      json(200, {
+        spreadsheetId: 'sheet-1',
+        sheets: [sheet],
+        developerMetadata: [marker('a'), marker('b'), marker('c')]
+      })
+    );
+    expect(
+      await code(() =>
+        many.client.getNativeSpreadsheetSheetsAndMarkers('sheet-1', 'soty_catalog_updater')
+      )
+    ).toBe('INVALID_RESPONSE');
+  });
+
   it('never retries past a request deadline', async () => {
     const a = drive(json(503, {}), json(200, FILE));
     const bounded = a.client.withRequestDeadline(Date.now() - 1);
     expect(await code(() => bounded.getFile('file-1'))).toBe('DRIVE_UNAVAILABLE');
     expect(a.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it.each(['range', 'thumbnail'] as const)(
+    'keeps the provider timeout when a %s caller supplies a cancellation signal',
+    async kind => {
+      const deadline = new AbortController();
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+      const caller = new AbortController();
+      let providerSignal: AbortSignal | null | undefined;
+      const fetcher = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+        providerSignal = init?.signal;
+        return json(200, {});
+      });
+      const client = new GoogleDriveClient(TOKEN, fetcher);
+      if (kind === 'range')
+        await client.fetchFileRange({ fileId: 'file-1', start: 0, end: 1, signal: caller.signal });
+      else
+        await client.fetchThumbnail({
+          thumbnailLink: 'https://lh3.googleusercontent.com/thumb',
+          signal: caller.signal
+        });
+      deadline.abort(new DOMException('Timed out', 'TimeoutError'));
+      expect(timeout).toHaveBeenCalledWith(15_000);
+      expect(providerSignal?.aborted).toBe(true);
+      expect(caller.signal.aborted).toBe(false);
+    }
+  );
+
+  it('aborts an unanswered Google fetch at its deadline without poisoning a sibling request', async () => {
+    const signals: AbortSignal[] = [];
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+      const signal = init?.signal;
+      if (!signal) throw new Error('missing request deadline');
+      signals.push(signal);
+      return new Promise<Response>((_resolve, reject) => {
+        const abort = () => reject(signal.reason);
+        signal.addEventListener('abort', abort, { once: true });
+        if (signal.aborted) abort();
+      });
+    });
+    const blocked = new GoogleDriveClient(TOKEN, fetcher).withRequestDeadline(Date.now() + 25);
+    const healthy = drive(json(200, FILE));
+    const results = await Promise.all([
+      code(() => blocked.getFile('missing-reply')),
+      healthy.client.getFile('file-1')
+    ]);
+    expect(results[0]).toBe('DRIVE_UNAVAILABLE');
+    expect(results[1]).toMatchObject({ id: 'file-1' });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(signals.every(signal => signal.aborted)).toBe(true);
   });
 });
 

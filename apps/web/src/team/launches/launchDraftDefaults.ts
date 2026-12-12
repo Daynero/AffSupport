@@ -1,30 +1,25 @@
-import { launchTomorrow, type LaunchDraft } from '@video-compressor/shared';
-import { newLaunchCatalogConfig } from './launchCatalogDefaults';
+import {
+  builtinLaunchDraft,
+  launchCreativeAlias,
+  type LaunchDraft
+} from '@video-compressor/shared';
 import { launchBrowserTimezone } from './launchTimezone';
 
+/** 064: the built-in values live in shared, so the assistant builds the same draft as the form. */
 export function newLaunchDraft(): LaunchDraft {
-  const timezone = launchBrowserTimezone();
-  return {
-    schemaVersion: 1,
-    campaignCount: 3,
-    maxBudget: 30,
-    minBudget: 10,
-    adsCount: 3,
-    budgetMode: 'auto',
-    budgets: null,
-    // The usual minimum on Meta; an empty field read as a missing value nobody had chosen.
-    age: 18,
-    gender: 'M',
-    advantagePlus: true,
-    launchDate: launchTomorrow(new Date(), timezone),
-    timezone,
-    method: 'other',
-    subConfig: {
-      schemaVersion: 1,
-      sub1: ['buyer'],
-      sub2: ['social', 'adAccountSuffix', 'creative'],
-      sub3: ['creative']
-    },
-    catalog: newLaunchCatalogConfig()
-  };
+  return builtinLaunchDraft(new Date(), launchBrowserTimezone());
+}
+
+/**
+ * A new launch opened with a creative already chosen (Explorer's «Launch»): the same
+ * creative fields the picker writes, with the alias made from the file name the same way.
+ */
+export function withInitialCreative(
+  draft: LaunchDraft,
+  materialId: string | null | undefined,
+  materialName?: string | null
+): LaunchDraft {
+  if (!materialId) return draft;
+  const name = materialName?.trim();
+  return { ...draft, materialId, ...(name ? { creativeAlias: launchCreativeAlias(name) } : {}) };
 }

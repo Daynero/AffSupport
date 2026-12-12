@@ -51,7 +51,9 @@ const LOCAL_WORK_IN_THE_BRIDGE: Record<string, string> = {
   'team-bridge/audio-fingerprint.ts':
     'decodes video audio with ffmpeg for a content fingerprint; network transfer stays in transfer.ts',
   'team-bridge/poster.ts':
-    'decodes one poster frame with ffmpeg — a 4K seek is the work the lever exists to cap'
+    'decodes one poster frame with ffmpeg — a 4K seek is the work the lever exists to cap',
+  'team-bridge/r2-derivatives.ts':
+    'probes and renders derivatives with ffprobe and ffmpeg; R2 reads and writes stay outside the governor'
 };
 
 describe('transfers stay outside the budget', () => {

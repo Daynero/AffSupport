@@ -126,8 +126,8 @@ describe('the stylesheet entry', () => {
       './base.css',
       './components.css',
       '../styles.css',
-      './team-accounts.css',
-      './team-tasks.css',
+      './accounts.css',
+      './tasks.css',
       './transcription.css',
       './landing-viewer.css',
       './skin.css'

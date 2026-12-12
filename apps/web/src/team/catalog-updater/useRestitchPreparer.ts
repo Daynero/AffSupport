@@ -1,4 +1,9 @@
-import { claimRestitchForInstalledAgent } from '../restitch/claim';
+import { spaceStorageAgentSupported } from '@video-compressor/shared';
+import {
+  claimRestitchForInstalledAgent,
+  claimSpaceRestitchForInstalledAgent
+} from '../restitch/claim';
+import { rememberSpaceRun } from '../../api/space-operations';
 import { useEffect, useRef, useState } from 'react';
 import {
   parseMaterialRestitchPrep,
@@ -10,7 +15,14 @@ import { useAgentEventStream } from '../../api/useAgentEventStream';
 import { useOptionalAgent } from '../../AgentContext';
 import { teamApi, type RestitchClaim } from '../../api/team';
 import { ensureRestitchImages } from '../restitch/images';
-import { backgroundRecoveryStatus, RECOVERY_CHANGED } from '../../api/recovery';
+import { withReadDeadline } from '../readCoordinator';
+import {
+  backgroundRecoveryStatus,
+  ensureBackgroundRecovery,
+  RECOVERY_CHANGED,
+  type BackgroundRecoveryStatus,
+  type RecoverySetupObservation
+} from '../../api/recovery';
 
 /**
  * This tab as a preparer of the catalog updater's spare copies (023).
@@ -55,6 +67,25 @@ const defaultClient: RestitchPreparerClient = {
     teamApi.heartbeatRestitchJob(jobId, leaseToken, progress),
   completeRestitchJob: input => teamApi.completeRestitchJob(input),
   startProcess: startTeamAgentProcess,
+  cancelProcess: cancelTeamAgentProcess,
+  ensureImages: ensureRestitchImages
+};
+
+/**
+ * An R2 space's spares (owner, 2026-12-05): claimed through space-storage, run as an R2 run.
+ * The background agent is not handed a spare until it keeps a held job outside its Keychain
+ * credential (next app release), so an open page makes them on the member's Soty meanwhile.
+ */
+export const spaceRestitchPreparerClient: RestitchPreparerClient = {
+  claimRestitchJob: claimSpaceRestitchForInstalledAgent,
+  heartbeatRestitchJob: (jobId, leaseToken, progress) =>
+    teamApi.heartbeatSpaceRestitchJob(jobId, leaseToken, progress),
+  completeRestitchJob: input => teamApi.completeSpaceRestitchJob(input),
+  startProcess: request => {
+    // The agent reads and writes this run through space-storage, never Drive.
+    rememberSpaceRun(request.operationId);
+    return startTeamAgentProcess(request);
+  },
   cancelProcess: cancelTeamAgentProcess,
   ensureImages: ensureRestitchImages
 };
@@ -156,22 +187,53 @@ export function useRestitchPreparer(input: {
   teamId: string;
   /** Updater running with re-stitching on, the member may process, and the app is connected. */
   enabled: boolean;
+  /**
+   * The space keeps its files on R2. Its spares are claimed through space-storage and made by
+   * this page even while the member's background agent owns the space's other work: that agent
+   * takes no spare yet, and the database keeps one lease per member.
+   */
+  onR2?: boolean;
   client?: RestitchPreparerClient;
   /** Told once when the server says this page is too old to claim (030); claiming then stops. */
   onOutdated?: () => void;
   onAgentOutdated?: () => void;
-}): { preparing: boolean } {
+  /** Current authorized workspace session; absence keeps the legacy read-only owner. */
+  automatic?: { actorId: string; sessionKey: string };
+  onSetupStage?: (event: RecoverySetupObservation) => void;
+  /**
+   * Changes when the space's updater changed (a catalog's auto-update or re-stitch turned on, a
+   * round closed): an idle tab asks for a job at once instead of at its next 30-second look.
+   * Owner, 2026-12-05: «відео має перезашиватись одразу коли включили автооновлення».
+   */
+  wake?: unknown;
+}): {
+  preparing: boolean;
+  backgroundStatus: BackgroundRecoveryStatus | null;
+  setupErrorCode: string | null;
+} {
   const { teamId, enabled } = input;
   const agentOutdatedRef = useRef(input.onAgentOutdated);
   agentOutdatedRef.current = input.onAgentOutdated;
   const outdatedRef = useRef(input.onOutdated);
   outdatedRef.current = input.onOutdated;
-  const clientRef = useRef(input.client ?? defaultClient);
-  clientRef.current = input.client ?? defaultClient;
+  const onR2 = input.onR2 === true;
+  const chosenClient = input.client ?? (onR2 ? spaceRestitchPreparerClient : defaultClient);
+  const clientRef = useRef(chosenClient);
+  clientRef.current = chosenClient;
   const [preparing, setPreparing] = useState(false);
   const [watching, setWatching] = useState<string | null>(null);
   const progressRef = useRef<RestitchProgress | null>(null);
   const agent = useOptionalAgent();
+  const [backgroundStatus, setBackgroundStatus] = useState<BackgroundRecoveryStatus | null>(null);
+  const [setupErrorCode, setSetupErrorCode] = useState<string | null>(null);
+  const automaticActor = input.automatic?.actorId;
+  const automaticSession = input.automatic?.sessionKey;
+  const setupStageRef = useRef(input.onSetupStage);
+  setupStageRef.current = input.onSetupStage;
+  const wakeRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    wakeRef.current?.();
+  }, [input.wake]);
 
   useAgentEventStream<{
     type: 'team:operations';
@@ -198,11 +260,19 @@ export function useRestitchPreparer(input: {
   });
 
   const nativeSupported = agent?.capabilities?.includes('team-background-recovery') === true;
+  const actorBound = agent?.capabilities?.includes('team-background-recovery-actor-bound') === true;
   const agentConnected = agent?.connection === 'connected';
   const nativeInstanceId = agent?.lastKnownAgent?.instanceId;
+  // An R2 space's background work is claimed by contract 3 (1.8.0) only; an older Soty is
+  // refused with AGENT_UPDATE_REQUIRED on its first claim (06.12: a 1.7.2 app on stable was set
+  // up five times in a day, each set-up refused within a second, each read as «lost permission»).
+  const r2TooOld =
+    onR2 && agentConnected && !spaceStorageAgentSupported(agent?.toolContracts ?? {});
   // Unknown native status must not start a competing browser executor.
   const [nativeOwner, setNativeOwner] = useState<boolean | null>(null);
   useEffect(() => {
+    setBackgroundStatus(null);
+    setSetupErrorCode(null);
     if (!nativeSupported) {
       setNativeOwner(false);
       return;
@@ -214,22 +284,69 @@ export function useRestitchPreparer(input: {
     let live = true;
     let revision = 0;
     let retry: number | null = null;
+    let requestController: AbortController | null = null;
+    let failures = 0;
     setNativeOwner(null);
     const refresh = () => {
       if (retry !== null) window.clearTimeout(retry);
       retry = null;
       const requestedRevision = ++revision;
+      requestController?.abort();
+      const controller = new AbortController();
+      requestController = controller;
       setNativeOwner(null);
-      void backgroundRecoveryStatus(teamId)
-        .then(value => {
-          if (live && requestedRevision === revision) setNativeOwner(value.enabled);
+      const isCurrent = () => live && requestedRevision === revision && !controller.signal.aborted;
+      void withReadDeadline(signal => backgroundRecoveryStatus(teamId, signal), controller.signal)
+        .then(async value => {
+          if (!isCurrent()) return;
+          setBackgroundStatus(value);
+          // Setting it up again cannot help: say «update Soty», enroll nothing.
+          if (r2TooOld) throw new Error('AGENT_UPDATE_REQUIRED');
+          if (automaticActor && actorBound) {
+            // Native ownership is the only executor in the automatic mode.
+            // A disabled/unknown response must not open a browser claim race.
+            if (['eligible', 'pending'].includes(value.automaticSetup ?? '')) {
+              value = await ensureBackgroundRecovery(teamId, {
+                actorId: automaticActor,
+                isCurrent,
+                signal: controller.signal,
+                onSetupStage: event => setupStageRef.current?.(event)
+              });
+            } else if (!value.enabled && !value.automaticSetup) {
+              throw new Error('AGENT_UPDATE_REQUIRED');
+            }
+          }
+          if (!isCurrent()) return;
+          failures = 0;
+          setBackgroundStatus(value);
+          setSetupErrorCode(null);
+          setNativeOwner(automaticActor && actorBound ? true : value.enabled);
+          // The native credential can expire while this tab stays open. Re-read
+          // ownership without making the browser a second worker.
+          if (automaticActor && actorBound) retry = window.setTimeout(refresh, MAX_BACKOFF_MS);
         })
-        .catch(() => {
-          if (live && requestedRevision === revision) {
+        .catch(error => {
+          if (isCurrent()) {
             setNativeOwner(null);
+            const code = errorCode(error);
+            setSetupErrorCode(code);
+            if (
+              [
+                'AGENT_UPDATE_REQUIRED',
+                'PERMISSION_DENIED',
+                'ENTITLEMENT_BLOCKED',
+                'ENTITLEMENT_SIGNIN_REQUIRED',
+                'AUTH_REQUIRED'
+              ].includes(code)
+            )
+              return;
             // A transient loopback failure must not disable preparation until
             // the next focus/reconnect. Keep ownership unknown until a fresh read.
-            retry = window.setTimeout(refresh, POLL_MS);
+            failures += 1;
+            retry = window.setTimeout(
+              refresh,
+              Math.min(MAX_BACKOFF_MS, POLL_MS * 2 ** Math.min(failures - 1, 4))
+            );
           }
         });
     };
@@ -242,27 +359,51 @@ export function useRestitchPreparer(input: {
     window.addEventListener('focus', refresh);
     return () => {
       live = false;
+      requestController?.abort();
       if (retry !== null) window.clearTimeout(retry);
       window.removeEventListener(RECOVERY_CHANGED, refresh);
       window.removeEventListener('storage', changedInAnotherTab);
       window.removeEventListener('focus', refresh);
     };
-  }, [teamId, nativeSupported, agentConnected, nativeInstanceId]);
+  }, [
+    teamId,
+    nativeSupported,
+    actorBound,
+    agentConnected,
+    nativeInstanceId,
+    automaticActor,
+    automaticSession,
+    r2TooOld
+  ]);
 
   useEffect(() => {
-    if (!enabled || (nativeSupported && (!agentConnected || nativeOwner !== false))) return;
+    if (!enabled || (!onR2 && nativeSupported && (!agentConnected || nativeOwner !== false)))
+      return;
     let stopped = false;
     let timer: number | null = null;
     let failures = 0;
+    /** Waiting for the next look with nothing in hand (not working, not backing off). */
+    let idle = false;
+    let lastClaimAt = 0;
 
-    const schedule = (delay: number) => {
+    const schedule = (delay: number, idleWait = false) => {
       if (stopped) return;
+      idle = idleWait;
       timer = window.setTimeout(() => void tick(), delay);
+    };
+    // The updater changed: an idle look comes now, though never sooner than AFTER_JOB_MS after
+    // the last one, so a burst of changes is one claim.
+    wakeRef.current = () => {
+      if (stopped || !idle || timer === null) return;
+      window.clearTimeout(timer);
+      schedule(Math.max(0, lastClaimAt + AFTER_JOB_MS - Date.now()));
     };
 
     const tick = async () => {
       timer = null;
+      idle = false;
       if (stopped) return;
+      lastClaimAt = Date.now();
       let claim: RestitchClaim | null;
       try {
         claim = await clientRef.current.claimRestitchJob(teamId);
@@ -300,7 +441,7 @@ export function useRestitchPreparer(input: {
         return;
       }
       if (!claim) {
-        schedule(POLL_MS);
+        schedule(POLL_MS, true);
         return;
       }
       setPreparing(true);
@@ -327,10 +468,11 @@ export function useRestitchPreparer(input: {
     schedule(AFTER_JOB_MS);
     return () => {
       stopped = true;
+      wakeRef.current = null;
       if (timer !== null) window.clearTimeout(timer);
       setPreparing(false);
     };
-  }, [enabled, teamId, nativeSupported, nativeOwner, agentConnected, nativeInstanceId]);
+  }, [enabled, onR2, teamId, nativeSupported, nativeOwner, agentConnected, nativeInstanceId]);
 
-  return { preparing };
+  return { preparing, backgroundStatus, setupErrorCode };
 }

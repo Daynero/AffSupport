@@ -14,13 +14,30 @@ import { useI18n } from '../../i18n';
 import { useOptionalAgent } from '../../AgentContext';
 import { teamErrorMessageFor } from '../errors';
 import { useTeamOperation } from '../processing/useTeamOperation';
-import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
 import type { MaterialActionsClient } from '../catalog/useMaterialActions';
 import { rememberLocalFolder } from './TeamCompressorDialog';
 import { carryTranscriptAfterProcess, reuseTranscriptFor } from '../materials/tail';
 import { analytics, startTeamWorkflow, completeTeamWorkflow } from '../../analytics/service';
-import type { TeamAnalyticsOutcome, TeamAnalyticsStage } from '@video-compressor/shared';
+import {
+  RESTITCH_CONTRACT_VERSION,
+  type TeamAnalyticsOutcome,
+  type TeamAnalyticsStage
+} from '@video-compressor/shared';
 import { trackToolError } from '../../analytics/errors';
+export {
+  agentQueueStateOf,
+  attachResultToTask,
+  localCompressProgress,
+  localDownloadProgress,
+  queueDoneMessages,
+  type AgentQueueFileState
+} from './agentQueueParts';
+import {
+  attachResultToTask,
+  localCompressProgress,
+  localDownloadProgress,
+  queueDoneMessages
+} from './agentQueueParts';
 
 /**
  * The explorer's one queue for work that runs on the local app (024, FR-095).
@@ -42,7 +59,11 @@ export type AgentQueueItem = {
   id: string;
   name: string;
   folderId: string | null;
-  tool: 'transcription' | 'compressor';
+  /**
+   * `restitch` is the space's re-stitch run with `unstitch`: the trim a drop asks about (070),
+   * with `versionOf` on storage backends that support versions.
+   */
+  tool: 'transcription' | 'compressor' | 'restitch' | 'download';
   outputName: string;
   /** Overwrite-the-original: upload as a new version of this material. */
   versionOf?: string;
@@ -52,6 +73,15 @@ export type AgentQueueItem = {
    * rest of the batch follows the answer.
    */
   local?: { embed: boolean; suffix: string; folder?: string | null };
+  /**
+   * 073: a plain download from the selection — the agent saves the file into
+   * The first job opens the destination picker; later jobs keep that batch's chosen directory.
+   */
+  deliver?: {
+    batch: { destination: string | null };
+    folders?: string[];
+    metadata: 'clean' | 'original';
+  };
   /**
    * The task this run was started from (024, FR-078). What it writes is put on
    * that task when it finishes, so a performer never has to go and find the
@@ -63,6 +93,11 @@ export type AgentQueueItem = {
    * because the person asked for a new one.
    */
   fresh?: boolean;
+  /**
+   * Overwrite where the storage keeps no versions (an R2 space): once the result is in, this
+   * original goes to the trash, where it can be restored, and the result takes its name.
+   */
+  replaces?: string;
   options?: Record<string, unknown>;
 };
 
@@ -104,30 +139,12 @@ export interface AgentQueue {
   stopNow: () => Promise<void>;
   /** 0–100 for the file in flight, from whichever source is further along. */
   activeProgress: number;
-}
-
-/** The closing toast's words, named after what the run actually carried. */
-export function queueDoneMessages(tools: ReadonlySet<AgentQueueItem['tool']>) {
-  if (tools.size === 1 && tools.has('compressor'))
-    return ['teamCompressQueueDone', 'teamCompressQueueDoneSome'] as const;
-  if (tools.size === 1 && tools.has('transcription'))
-    return ['teamTranscribeQueueDone', 'teamTranscribeQueueDoneSome'] as const;
-  return ['teamProcessQueueDone', 'teamProcessQueueDoneSome'] as const;
-}
-
-/**
- * One bar for a local compression's three waits (013 B5).
- *
- * The app reports each stage from zero — the download, then the encode, then the copy into
- * the folder — and a bar that runs to the end and starts over twice reads as the work being
- * redone. The encode is most of the wait, so it gets most of the bar.
- */
-export function localCompressProgress(stage: string, progress: number): number {
-  const share = Math.max(0, Math.min(100, progress)) / 100;
-  if (stage === 'downloading') return Math.round(share * 15);
-  if (stage === 'processing') return Math.round(15 + share * 80);
-  if (stage === 'finalizing' || stage === 'completed') return Math.max(95, Math.round(progress));
-  return 0;
+  /**
+   * The job this queue finished last, whatever its outcome. `seq` grows with every finish, so a
+   * surface showing that file's result knows to read it again (2026-12-05: the details pane kept
+   * offering «Transcribe» for a video whose transcript had been made a minute before).
+   */
+  finished: { id: string; tool: AgentQueueItem['tool']; ok: boolean; seq: number } | null;
 }
 
 interface TeamOperationsEvent {
@@ -163,6 +180,7 @@ export function useAgentQueue({
   /** Stopped on purpose (B5): neither made nor failed, so neither toast counts them. */
   const [tStopped, setTStopped] = useState(0);
   const [tTotal, setTTotal] = useState(0);
+  const [tFinished, setTFinished] = useState<AgentQueue['finished']>(null);
   // The batch is held: nothing new starts, and the file already in flight is
   // suspended too when the local app can do that (`tHeld`). Both are needed —
   // a pause that leaves the machine at full load for the next twenty minutes
@@ -244,13 +262,42 @@ export function useAgentQueue({
     };
     void (async () => {
       let started: string | null = null;
+      // The trim is the stitcher's work, and analytics knows it by that name.
+      // A plain download (073) is no operation in the space, so it never names a tool.
+      const analyticsTool =
+        next.tool === 'restitch' ? 'stitcher' : next.tool === 'download' ? undefined : next.tool;
       const workflow = startTeamWorkflow({
-        category: next.tool === 'compressor' ? 'video' : 'other',
+        category: next.tool === 'transcription' || next.tool === 'download' ? 'other' : 'video',
         stage: 'downloading'
       });
       let outcome: TeamAnalyticsOutcome = 'success';
       let stage: TeamAnalyticsStage = 'downloading';
       try {
+        if (next.deliver) {
+          // 073: the selection's download — the original fetched by the app, cleaned unless the
+          // person chose metadata, saved beside the rest of the batch.
+          const grant = await teamApi.requestDownload(teamId, next.id, 'agent');
+          checkStopped();
+          if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
+          const localOperationId = crypto.randomUUID();
+          run.localOperationId = localOperationId;
+          setTActive(current =>
+            current && current.id === next.id ? { ...current, localOperationId } : current
+          );
+          const batch = next.deliver.batch;
+          const saved = await downloadTeamFileWithAgent({
+            operationId: localOperationId,
+            transferUrl: grant.transferUrl,
+            transferGrant: grant.grant,
+            fileName: grant.fileName ?? next.name,
+            destination: batch.destination,
+            ...(next.deliver.folders ? { folders: next.deliver.folders } : {}),
+            metadata: next.deliver.metadata,
+            reveal: !batch.destination
+          });
+          if (saved.destination) batch.destination = saved.destination;
+          return;
+        }
         if (next.local) {
           // 013 (B5): no team operation — the agent downloads the source,
           // compresses it locally and saves into a folder on this computer.
@@ -305,6 +352,19 @@ export function useAgentQueue({
           }
         }
         checkStopped();
+        // Only the download branch above runs a `download`; nothing else may reach the space.
+        if (next.tool === 'download') throw new Error('INVALID_INPUT');
+        // The computer does this work (077). With no Soty there is nobody to hand it to, and
+        // an operation opened on the server for nobody stays there as a failure: the check
+        // comes before the server is told anything. Every door into this queue is locked
+        // while Soty is away; this is for the press that got through anyway.
+        if (agentCtx && agentCtx.teamWorkspaceAvailability !== 'ready') {
+          throw new Error(
+            agentCtx.teamWorkspaceAvailability === 'too_old'
+              ? 'AGENT_UPDATE_REQUIRED'
+              : 'AGENT_REQUIRED'
+          );
+        }
         const result = await teamApi.startProcess({
           teamId,
           materialId: next.id,
@@ -318,12 +378,16 @@ export function useAgentQueue({
           conflictMode: 'keep_both',
           idempotencyKey: crypto.randomUUID(),
           agentContractVersion: 1,
-          toolContractVersion: agentCtx?.toolContracts?.[next.tool] ?? 0
+          // The re-stitch speaks its own contract, as the catalog's runs of it do.
+          toolContractVersion:
+            next.tool === 'restitch'
+              ? RESTITCH_CONTRACT_VERSION
+              : (agentCtx?.toolContracts?.[next.tool] ?? 0)
         });
         started = result.operationId;
         run.operationId = result.operationId;
         analytics.track('operation_started', {
-          tool_identifier: next.tool,
+          tool_identifier: analyticsTool,
           run_id: started,
           workflow_id: workflow.workflowId
         });
@@ -373,14 +437,45 @@ export function useAgentQueue({
             })
             .catch(() => undefined);
         }
+        if (next.replaces && finished.materialId) {
+          await teamApi.trashMaterial({
+            teamId,
+            materialId: next.replaces,
+            idempotencyKey: crypto.randomUUID()
+          });
+          await teamApi
+            .renameMaterial({
+              teamId,
+              materialId: finished.materialId,
+              newName: next.name,
+              conflictMode: 'cancel',
+              idempotencyKey: crypto.randomUUID()
+            })
+            .catch(() => undefined);
+        }
+        // A video a live catalog needs is not overwritten: the space kept the compression beside
+        // it as a copy (20261231400000), and says so here.
+        const keptBeside = Boolean(
+          next.versionOf && finished.materialId && finished.materialId !== next.versionOf
+        );
+        if (keptBeside)
+          push({ tone: 'info', text: t('teamCompressKeptBesideCatalog', { name: next.name }) });
         // 012 (T010): a compressed copy takes the source's transcript along, named after it.
         // An overwrite keeps the same material, whose companion never left.
         await carryTranscriptAfterProcess({
           teamId,
           toolId: next.tool,
           source: { id: next.id, name: next.name, category: 'video' },
-          result: { materialId: finished.materialId, name: next.outputName },
-          versionOf: next.versionOf,
+          result: {
+            materialId: finished.materialId,
+            // The space names a kept copy as the dialog names one: `<stem>_1.mp4` for the
+            // source's own name.
+            name:
+              keptBeside && next.outputName.toLowerCase() === next.name.toLowerCase()
+                ? next.outputName.replace(/(\.[^.]+)?$/u, '_1$1')
+                : next.outputName
+          },
+          versionOf: keptBeside ? null : next.versionOf,
           destinationFolderId: next.folderId,
           client: tailClient
         });
@@ -393,12 +488,14 @@ export function useAgentQueue({
           setTStopped(current => current + 1);
           // A local run refused at the folder picker (or stopped) takes the rest of its
           // batch with it: each of them would open the same picker again.
-          if (next.local) {
-            const dropped = queueRef.current.slice(1).filter(job => job.local).length;
+          if (next.local || next.deliver) {
+            const localJob = (job: AgentQueueItem) =>
+              next.deliver ? job.deliver?.batch === next.deliver.batch : Boolean(job.local);
+            const dropped = queueRef.current.slice(1).filter(localJob).length;
             if (dropped > 0) {
               setTQueue(current => [
                 ...current.slice(0, 1),
-                ...current.slice(1).filter(job => !job.local)
+                ...current.slice(1).filter(job => !localJob(job))
               ]);
               setTTotal(current => current - dropped);
             }
@@ -418,11 +515,17 @@ export function useAgentQueue({
           const ranAndFailed = cause instanceof Error && cause.message === 'PROCESS_FAILED';
           push({
             tone: 'error',
-            text: ranAndFailed
-              ? next.tool === 'compressor'
-                ? t('teamErrorProcessFailed')
-                : t('teamTranscribeFailedFile', { name: next.name })
-              : teamErrorMessageFor(cause, t)
+            /* A trim that did not happen leaves the upload as it was, whatever the reason —
+               most often a video with no stitching to cut — and that is what the person
+               needs to know. */
+            text:
+              next.tool === 'restitch'
+                ? t('teamTrimFailedFile', { name: next.name })
+                : ranAndFailed
+                  ? next.tool === 'compressor'
+                    ? t('teamErrorProcessFailed')
+                    : t('teamTranscribeFailedFile', { name: next.name })
+                  : teamErrorMessageFor(cause, t)
           });
           setTFailed(current => current + 1);
         }
@@ -441,13 +544,19 @@ export function useAgentQueue({
                 ? 'operation_cancelled'
                 : 'operation_failed',
             {
-              tool_identifier: next.tool,
+              tool_identifier: analyticsTool,
               run_id: started,
               workflow_id: workflow.workflowId,
               outcome
             }
           );
         if (activeRun.current === run) activeRun.current = null;
+        setTFinished(current => ({
+          id: next.id,
+          tool: next.tool,
+          ok: outcome === 'success',
+          seq: (current?.seq ?? 0) + 1
+        }));
         setTDone(current => current + 1);
         setTActive(null);
         // Stop may have removed this job already and a fresh batch may now be
@@ -456,7 +565,18 @@ export function useAgentQueue({
         changed();
       }
     })();
-  }, [actionsClient, agentCtx?.toolContracts, changed, push, t, tActive, tPaused, tQueue, teamId]);
+  }, [
+    actionsClient,
+    agentCtx?.teamWorkspaceAvailability,
+    agentCtx?.toolContracts,
+    changed,
+    push,
+    t,
+    tActive,
+    tPaused,
+    tQueue,
+    teamId
+  ]);
 
   // The queue drained: one closing toast, counters reset. A pause dies with the
   // queue it was holding; leaving it set would silently swallow the next batch.
@@ -584,7 +704,10 @@ export function useAgentQueue({
       if (event.type !== 'team:operations' || !localOperationId) return;
       const local = event.operations.find(item => item.operationId === localOperationId);
       if (!local) return;
-      const next = localCompressProgress(local.stage, local.progress);
+      const next =
+        tActive?.tool === 'download'
+          ? localDownloadProgress(local.stage, local.progress)
+          : localCompressProgress(local.stage, local.progress);
       // Forwards only: a late event from an earlier stage must not pull the bar back.
       setLocalProgress(current => Math.max(current, next));
     }
@@ -611,49 +734,7 @@ export function useAgentQueue({
       setTTotal(tDone + 1);
     },
     stopNow,
-    activeProgress
+    activeProgress,
+    finished: tFinished
   };
-}
-
-/**
- * Puts what a run made onto the task it was started from (024, FR-078).
- *
- * Quiet about everything that is not news: a result already on the task (a
- * reload during finalize attaches twice), and a task that is gone — nobody is
- * looking at it, and the file is still where it was written. The one sentence
- * worth saying is that it arrived, with the way to take it off again.
- */
-export async function attachResultToTask({
-  teamId,
-  taskId,
-  materialId,
-  name,
-  push,
-  t
-}: {
-  teamId: string;
-  taskId: string;
-  materialId: string;
-  name: string;
-  push: ReturnType<typeof useToasts>['push'];
-  t: ReturnType<typeof useI18n>['t'];
-}): Promise<void> {
-  try {
-    const result = await teamApi.attachTaskMaterials({ teamId, taskId, materialIds: [materialId] });
-    if (!result.attached.includes(materialId)) return;
-  } catch {
-    return;
-  }
-  announceTaskAttachmentsChanged(taskId);
-  push({
-    tone: 'success',
-    text: t('teamTaskResultAttached', { name }),
-    action: {
-      label: t('teamTaskResultTakeOff'),
-      run: async () => {
-        await teamApi.detachTaskMaterial(teamId, taskId, materialId).catch(() => undefined);
-        announceTaskAttachmentsChanged(taskId);
-      }
-    }
-  });
 }

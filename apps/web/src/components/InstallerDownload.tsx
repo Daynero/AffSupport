@@ -7,10 +7,11 @@ import {
   type DownloadPlatform
 } from '../release-manifest';
 import { markAgentInstallStarted } from '../api/client';
+import { markInstallStartedHere } from '../lib/install-handoff';
 import { analytics } from '../analytics/service';
 import type { AnalyticsProperties } from '../analytics/events';
 import { currentBrowserPlatform, platformFromAgentCapabilities } from '../lib/platform';
-import { Button, uiClasses } from './ui';
+import { Button, uiClasses } from './ui/index';
 
 /** Shared manual installer handoff. Unknown Macs choose a processor explicitly. */
 export function InstallerDownload({
@@ -25,7 +26,7 @@ export function InstallerDownload({
   /** The tool that asked for the installer, kept on the event as before 049. */
   toolIdentifier?: AnalyticsProperties['tool_identifier'];
 }) {
-  const { releaseManifest, agentRuntime, capabilities } = useAgent();
+  const { releaseManifest, agentRuntime, capabilities, connection } = useAgent();
   const { t } = useI18n();
   const unavailableId = useId();
   const result = resolveInstallerDownload(releaseManifest.manifest, agentRuntime);
@@ -40,7 +41,9 @@ export function InstallerDownload({
   return (
     <span className="inline-actions">
       {/* Several processor choices keep the caller's wording as their context. */}
-      {choices.length > 1 && children && <span>{children}</span>}
+      {choices.length > 1 && children && (
+        <span className="installer-download-label">{children}</span>
+      )}
       {choices.map(platform => {
         const selection = resolveInstallerDownload(
           releaseManifest.manifest,
@@ -68,6 +71,8 @@ export function InstallerDownload({
             href={selection.url}
             onClick={() => {
               markAgentInstallStarted();
+              // An install while the app is away: this tab follows it in once it connects.
+              if (intent === 'install' && connection !== 'connected') markInstallStartedHere();
               analytics.track(intent === 'update' ? 'update_started' : 'install_download_clicked', {
                 installer_target: platform,
                 ...(toolIdentifier ? { tool_identifier: toolIdentifier } : {})
@@ -79,6 +84,7 @@ export function InstallerDownload({
           </a>
         ) : (
           <Button
+            color="neutral"
             key={platform}
             disabled
             aria-describedby={unavailableId}

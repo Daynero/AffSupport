@@ -77,6 +77,7 @@ grant aggregation scans the table. See [the repair report](SUPABASE_HEALTH_REPAI
 | `friction`                    | Sessions that opened without input, never started, never reached an outcome, or failed without recovery.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `features`                    | Feature impressions, interactions, successful operations, and unique users.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `themes`                      | Unique users grouped by their latest observed light/dark theme signal in the selected period. Users with no signal are unknown and excluded.                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `navigation`                  | Route-change smoothness (058): sent attempts sliced by motion, destination, mode and final with p50/p95 time to content, skeleton/shift/stall counts; by build, browser and platform; and recent attempts that did not settle, showed a skeleton, shifted layout or stalled. Anomalies are always sent, 10% of ordinary attempts, ≤60 per session.                                                                                                                                                                                                                     |
 | `journey <email>`             | Ordered per-user diagnostic timeline with builds, installation, session, flow, run, and sanitized properties. Bounded by `--period` (default `30d`; `--period all` for everything). `data.events` + `data.delivery_lag_ms`.                                                                                                                                                                                                                                                                                                                                            |
 | `run <uuid>`                  | Complete ordered timeline for one operation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `inspect <id>`                | 031: one attempt across every tool, oldest first — every event carrying the id as `run_id`, `flow_id`, or the `attempt_id`/`workflow_id` property. Adds `stages {expected, observed, missing}` from the coverage registry, `terminal {event, outcome}`, `last_proven_stage`, `delivery_lag_ms`, and the agent identity seen. Unknown id → `{ found: false }`.                                                                                                                                                                                                          |
@@ -120,7 +121,7 @@ and whole in the next.
 ### `delivery_lag_ms`
 
 Every aggregating command (`overview`, `compressor`, `tools`, `events`, `funnel`,
-`onboarding`, `updates`, `errors`, `friction`, `features`, `themes`, `cohorts`,
+`onboarding`, `updates`, `errors`, `friction`, `features`, `themes`, `navigation`, `cohorts`,
 `retention`, `team-workspace`, `connection`, `journey`, `audit`) carries
 `data.delivery_lag_ms: { p50, p95, samples }` — `percentile_cont` over
 `created_at − occurred_at` in milliseconds across the period's events. A p95 of
@@ -375,6 +376,25 @@ installation or instance id is returned.
   "Reconnect") and `local_copy` (the page was reopened from the Agent's own origin).
 - `failed_checks_by_reason` groups `link_check_completed` with outcome `failure` or
   `blocked` by `link_reason` (FR-012 vocabulary); `unknown` is a real bucket.
+  **Web builds from the 2026-11-20 backend audit on send fewer of these.** A background
+  retry (`link_trigger: retry`) that ends exactly like the failure already reported — same
+  outcome, reason and stage — is not sent; the same failure is said again once an hour, and
+  every `pairing_rejected` is always sent. Earlier builds (1.4.4 … 1.5.8, and the copy an
+  older Agent serves on loopback) send every fifteen-second retry, so the change arrives per
+  web build, not on a date. What this does to each reader:
+  - `failed_checks_by_reason.events` counts failures that carried news — the first of a
+    streak, a change of reason, a check someone asked for, the hourly repeat — not polling
+    ticks. Never compare `events` across the two kinds of build. `users` is comparable for any
+    period of an hour or longer, because a failing tab still reports at least hourly.
+  - `origins` and `coverage.web_builds_without` see a failing tab at least once an hour, so a
+    build is not mistaken for one that emits no link events.
+  - `retention` and the admin daily activity count a person as active on any event. A tab
+    left open on a failing link still produces one pair an hour, so it keeps counting as
+    before; a tab left open on a _working_ link never produced link events at all.
+  - `analytics_daily_events` keeps per-day totals for ever: the `link_check_*` rows drop by
+    two orders of magnitude from the day a person's browser loads a new build.
+  - `investigate` counts `pairing_rejected` rows to find a token that is refused again and
+    again; those are exempt from the suppression for that reason.
 - `blocked_by_browser` counts distinct users per `browser_family` on
   `blocked_by_browser_detected`; `origins` is the `hosted` / `local_copy` cohort over
   every link event that carries `link_origin`.
@@ -745,3 +765,18 @@ confirmed`, далі `retiring → deleted` і `purged`; `failed` з закри�
 доступність у точці перевірки, а не прийняття зовнішньою платформою; вартість —
 лише оцінка з публічного прайсу. `investigate` додає ці знахідки під правилом
 `catalog_video_r2_copy` з fingerprint `catalog:video_r2:<code>`.
+
+## Global white-image status052
+
+`global-images [--image UUID] [--at-least N] [--sort id|uses] [--limit1..100]
+[--cursor CURSOR] [--cleanup] --json` reads only narrowly granted global
+projections. Default50 rows. All use/slot totals are exact decimal strings.
+5000 is informational;200 controls URL-issued bindings, never ad impressions.
+
+Summary and page share one SQL snapshot. The cursor binds a SHA256 fingerprint
+of status-visible tuples, environment, policy epoch, filter and sort, with60-second
+TTL. `cursor_stale` requires a new first-page observation; never silently combine
+snapshots. `--as-of` reports historical_unknown for mutable counters. Cleanup is a
+current observation with explicit unknown/overdue/external_untouched work. Missing
+projections or capture remain unknown. `catalog-images`, `inspect`, `investigate`
+and `audit` retain their historical contracts and include global server evidence.

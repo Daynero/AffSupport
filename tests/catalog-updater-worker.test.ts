@@ -1,12 +1,16 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 // @ts-nocheck
+import { globalImageFixture } from './fixtures/catalog-global.js';
+import { ScheduleSim } from './support/schedule-sim';
 import { describe, expect, it, vi } from 'vitest';
 import yauzl from 'yauzl';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors.js';
+import { catalogIdsOf } from '../supabase/functions/_shared/catalog-updater.js';
 import {
   classifyCatalogReadback,
   parseClaimedCatalog,
   grownCount,
+  productCountCap,
   runCatalogUpdaterTick,
   type CatalogUpdaterDeps
 } from '../supabase/functions/catalog-updater/worker.js';
@@ -238,6 +242,17 @@ describe('a tick', () => {
       )?.randomLinkVariation
     ).toBe(true);
   });
+  it('081: a round rebuilds every cell; what the sheet editor wrote is one-off', async () => {
+    const { deps, written } = setup({ batches: [[claimedRow('a')]] });
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    // The round asks for nothing the editor left and writes the sheet as it builds it.
+    expect(Object.keys(deps)).not.toContain('readSheetPins');
+    expect(Object.keys(deps)).not.toContain('recordSheetAutos');
+    const strings = await zipEntry(written[0]!.bytes, 'xl/sharedStrings.xml');
+    expect(strings).toContain('in stock');
+    expect(deps.complete).toHaveBeenCalledWith('a', 1, null, expect.anything());
+  });
+
   it('writes each claimed sheet once with its IDs one update on', async () => {
     const { deps, written } = setup({
       batches: [[claimedRow('a'), claimedRow('b', { update_count: 2 })]]
@@ -305,6 +320,182 @@ describe('a tick', () => {
     const summary = await runCatalogUpdaterTick(slow.deps, { budgetMs: 8000 });
     expect(summary.updated).toBe(2);
     expect(slow.deps.claim).toHaveBeenCalledTimes(2);
+  });
+
+  it('says more rounds are waiting only when the budget ran out on a full claim it worked on', async () => {
+    // Production 2026-11-25: six catalogs of one manual run; three waited for the next minute.
+    const full = () => [claimedRow('a'), claimedRow('b'), claimedRow('c')];
+    const cut = setup({ batches: [full(), full()], clockStepMs: 9000 });
+    cut.deps.dispatchNext = vi.fn(async () => true);
+    expect(await runCatalogUpdaterTick(cut.deps, { budgetMs: 8000 })).toMatchObject({
+      updated: 3,
+      backlog: true,
+      continued: true
+    });
+    expect(cut.deps.claim).toHaveBeenCalledOnce();
+    expect(cut.deps.dispatchNext).toHaveBeenCalledOnce();
+
+    // A dispatch that fails leaves the rest to the schedule, as before.
+    const unsent = setup({ batches: [full(), full()], clockStepMs: 9000 });
+    unsent.deps.dispatchNext = vi.fn(async () => {
+      throw new Error('pg_net unavailable');
+    });
+    expect(await runCatalogUpdaterTick(unsent.deps, { budgetMs: 8000 })).toMatchObject({
+      updated: 3,
+      backlog: true,
+      continued: false
+    });
+
+    // The queue ran dry inside the budget: nothing is left for a follow-up tick. Its full
+    // first claim did start a neighbour (perf/catalog-many), which the invoker does not send
+    // when no round is due; the tick's end asks for no second one.
+    const drained = setup({ batches: [full(), []] });
+    drained.deps.dispatchNext = vi.fn(async () => true);
+    expect((await runCatalogUpdaterTick(drained.deps, { budgetMs: 8000 })).backlog).toBe(false);
+    expect(drained.deps.dispatchNext).toHaveBeenCalledOnce();
+
+    // A short last claim means the queue had no more to give at that moment.
+    const short = setup({ batches: [[claimedRow('a')]], clockStepMs: 9000 });
+    expect((await runCatalogUpdaterTick(short.deps, { budgetMs: 8000 })).backlog).toBe(false);
+
+    // Nothing was updated: a follow-up would only meet the same refusals.
+    const refused = setup({
+      batches: [full()],
+      clockStepMs: 9000,
+      failFor: {
+        a: new TeamFunctionError('RATE_LIMITED'),
+        b: new TeamFunctionError('RATE_LIMITED'),
+        c: new TeamFunctionError('RATE_LIMITED')
+      }
+    });
+    expect((await runCatalogUpdaterTick(refused.deps, { budgetMs: 8000 })).backlog).toBe(false);
+  });
+
+  it('starts a neighbour tick as soon as a claim fills every place, not after the slowest', async () => {
+    // perf/catalog-many (2026-12-07): rounds due together went in waves of three.
+    const full = () => [claimedRow('a'), claimedRow('b'), claimedRow('c')];
+    const cut = setup({ batches: [full(), [claimedRow('d')], []] });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => (release = resolve));
+    const complete = cut.deps.complete;
+    cut.deps.complete = vi.fn(async (id: string) => {
+      await held;
+      return complete(id);
+    });
+    cut.deps.dispatchNext = vi.fn(async () => true);
+    const tick = runCatalogUpdaterTick(cut.deps, { budgetMs: 8000 });
+    await vi.waitFor(() => expect(cut.deps.dispatchNext).toHaveBeenCalledOnce());
+    expect(cut.deps.complete).toHaveBeenCalledTimes(3);
+    release();
+    expect(await tick).toMatchObject({ updated: 4, continued: true, backlog: false });
+    expect(cut.deps.dispatchNext).toHaveBeenCalledOnce();
+
+    // Not after a failure: a neighbour would meet the same.
+    const refused = setup({ batches: [[{ catalog_material_id: 'x' }], full()] });
+    refused.deps.dispatchNext = vi.fn(async () => true);
+    await runCatalogUpdaterTick(refused.deps, { budgetMs: 8000 });
+    expect(refused.deps.dispatchNext).not.toHaveBeenCalled();
+
+    // A claim that gave fewer than asked: nothing else is due.
+    const few = setup({ batches: [[claimedRow('a'), claimedRow('b')], []] });
+    few.deps.dispatchNext = vi.fn(async () => true);
+    await runCatalogUpdaterTick(few.deps, { budgetMs: 8000 });
+    expect(few.deps.dispatchNext).not.toHaveBeenCalled();
+  });
+
+  it('runs R2 rounds due together side by side, about as long as one (model)', async () => {
+    // The real tick on a virtual clock, with feed (R2) catalogs whose write takes 6–20 s; a
+    // dispatched tick starts 0.8 s later (pg_net and the function's start); the claim leases
+    // at most 12 rounds at once. «Before» is the tick of 2026-12-06, which handed on only at
+    // its end, when its budget ran out on a full claim (summary.backlog).
+    const model = async (early: boolean, durations: number[]) => {
+      const sim = new ScheduleSim();
+      const queue = durations.map((ms, index) => ({ id: `r${index}`, ms }));
+      const leased = new Set<string>();
+      const finished = new Map<string, number>();
+      const startTick = () => {
+        const cut = setup({ batches: [] });
+        const ms = new Map<string, number>();
+        cut.deps.now = () => sim.now;
+        cut.deps.claim = vi.fn(async (limit: number) =>
+          queue.splice(0, Math.min(limit, Math.max(0, 12 - leased.size))).map(round => {
+            leased.add(round.id);
+            ms.set(round.id, round.ms);
+            return claimedRow(round.id, {
+              drive_file_id: null,
+              credential_id: null,
+              feed_id: 'c'.repeat(32),
+              feed_revision: 4
+            });
+          })
+        );
+        cut.deps.feeds = {
+          prepareNonVideoUpdate: vi.fn(),
+          write: vi.fn(async (item: { catalogId: string }) => sim.sleep(ms.get(item.catalogId)!)),
+          verify: vi.fn(async () => undefined)
+        };
+        cut.deps.complete = vi.fn(async (id: string) => {
+          leased.delete(id);
+          finished.set(id, sim.now);
+          return true;
+        });
+        cut.deps.dispatchNext = vi.fn(async () => {
+          if (early) sim.later(800, startTick);
+          return true;
+        });
+        void runCatalogUpdaterTick(cut.deps, { budgetMs: 8000 }).then(summary => {
+          if (!early && summary.backlog) sim.later(800, startTick);
+        });
+      };
+      sim.later(0, startTick);
+      return sim.run(() => finished.size === durations.length, 600_000);
+    };
+    const mixed = [20, 6, 9, 15, 7, 12, 18, 8, 10, 14, 6, 11].map(seconds => seconds * 1000);
+    const before = await model(false, mixed);
+    const after = await model(true, mixed);
+    const longest = Math.max(...mixed);
+    console.info(`[model] 12 R2 rounds of 6–20 s: before ${before} ms, after ${after} ms`);
+    // Before: three at a time, places idle between the waves.
+    expect(before).toBeGreaterThan(2.5 * longest);
+    // After: the longest round plus the hops of the neighbours that took the rest.
+    expect(after).toBeLessThan(longest + 4_000);
+
+    // Production's R2 rounds (2026-11-23 – 12-07): about 2 s of work each. Twenty at once.
+    const short = Array.from({ length: 20 }, () => 2_000);
+    const shortBefore = await model(false, short);
+    const shortAfter = await model(true, short);
+    console.info(`[model] 20 R2 rounds of 2 s: before ${shortBefore} ms, after ${shortAfter} ms`);
+    expect(shortAfter).toBeLessThan(shortBefore / 2);
+  });
+
+  it('reads the sheet’s version beside the picture checks, and names failures in their old order', async () => {
+    // The version read waits until the picture check has started: one after the other,
+    // as before, this would never finish.
+    const { deps, drive } = setup({ batches: [[claimedRow('a', { image_attempt_id: 'att' })]] });
+    let started!: () => void;
+    const checking = new Promise<void>(resolve => (started = resolve));
+    const getFile = drive.getFile;
+    let first = true;
+    drive.getFile = vi.fn(async (...args: unknown[]) => {
+      if (first) {
+        first = false;
+        await checking;
+      }
+      return getFile(...args);
+    });
+    deps.validateImageUses = vi.fn(async () => started());
+    expect((await runCatalogUpdaterTick(deps, { budgetMs: 8000 })).updated).toBe(1);
+
+    // Both fail: the version read is named, as it was when it went first.
+    const both = setup({ batches: [[claimedRow('a', { image_attempt_id: 'att' })]] });
+    both.drive.getFile = vi.fn(async () => {
+      throw new TeamFunctionError('DRIVE_UNAVAILABLE');
+    });
+    both.deps.validateImageUses = vi.fn(async () => {
+      throw new TeamFunctionError('GLOBAL_IMAGE_READINESS_UNKNOWN');
+    });
+    await runCatalogUpdaterTick(both.deps, { budgetMs: 8000 });
+    expect(both.deps.retry).toHaveBeenCalledWith('a', 'DRIVE_UNAVAILABLE', expect.any(Date));
   });
 
   it('skips a claimed row it cannot read instead of writing a wrong sheet', async () => {
@@ -637,11 +828,160 @@ describe('growing a catalog (024, US22)', () => {
     expect(vi.mocked(deps.complete).mock.calls[0]![3]).toMatchObject({ productCount: 3 });
   });
 
-  it('never grows past the four hundred a sheet may hold', () => {
-    expect(grownCount(400, true, () => 0.99)).toBe(400);
-    expect(grownCount(398, true, () => 0.99)).toBe(400);
+  it('never grows past what a catalog may hold', () => {
+    expect(grownCount(2_500, true, () => 0.99)).toBe(2_500);
+    expect(grownCount(2_498, true, () => 0.99)).toBe(2_500);
     expect(grownCount(10, true, () => 0)).toBe(11);
     expect(grownCount(10, false, () => 0.99)).toBe(10);
+  });
+
+  it('grows a Drive catalog only to 400, and never shrinks one already past it (owner, 2026-12-05)', () => {
+    expect(productCountCap({})).toBe(400);
+    expect(productCountCap({ feed: { feedId: 'f'.repeat(32), revision: 1 } })).toBe(2_500);
+    expect(grownCount(398, true, () => 0.99, null, 400)).toBe(400);
+    expect(grownCount(10, true, () => 0, 1_000, 400)).toBe(400);
+    expect(grownCount(400, true, () => 0.99, null, 400)).toBe(400);
+    expect(grownCount(700, true, () => 0.99, 50, 400)).toBe(700);
+    expect(grownCount(398, true, () => 0.99, null, 2_500)).toBe(403);
+  });
+
+  it('adds the exact number a catalog says, not a draw (owner, 2026-12-04)', () => {
+    expect(grownCount(10, true, () => 0.99, 7)).toBe(17);
+    expect(grownCount(10, true, () => 0, 50)).toBe(60);
+    expect(grownCount(2_495, true, () => 0, 50)).toBe(2_500);
+    expect(grownCount(10, false, () => 0, 7)).toBe(10);
+    // A number the server would never send falls back to the draw, never to nothing.
+    expect(grownCount(10, true, () => 0, 0)).toBe(11);
+    // Any number up to what a catalog holds; the catalog never passes 2 500 (owner, 2026-12-05).
+    expect(grownCount(10, true, () => 0, 51)).toBe(61);
+    expect(grownCount(2_000, true, () => 0, 2_500)).toBe(2_500);
+    expect(grownCount(10, true, () => 0, 2_501)).toBe(11);
+    expect(grownCount(10, true, () => 0, 2.5)).toBe(11);
+  });
+
+  it("asks for the round's number only when the tick is on", async () => {
+    const on = setup({ batches: [[claimedRow('a', { grow_products: true })]] });
+    on.deps.readGrowCount = vi.fn(async () => 2);
+    await runCatalogUpdaterTick(on.deps, { budgetMs: 8000 });
+    expect(on.deps.readGrowCount).toHaveBeenCalledWith('a');
+    expect(vi.mocked(on.deps.complete).mock.calls[0]![3]).toMatchObject({ productCount: 5 });
+
+    const off = setup({ batches: [[claimedRow('b', { grow_products: false })]] });
+    off.deps.readGrowCount = vi.fn(async () => 2);
+    await runCatalogUpdaterTick(off.deps, { budgetMs: 8000 });
+    expect(off.deps.readGrowCount).not.toHaveBeenCalled();
+    expect(vi.mocked(off.deps.complete).mock.calls[0]![3]).toMatchObject({ productCount: 3 });
+  });
+});
+
+describe('keeping product IDs (owner, 2026-12-05)', () => {
+  const recorded = (calls: unknown[][]) =>
+    (calls[0]![3] as { snapshot: { _catalogPublicIds: string[] } }).snapshot._catalogPublicIds;
+
+  it('changes every ID by default and records the ones it wrote', async () => {
+    const { deps, written } = setup({ batches: [[claimedRow('a')]] });
+    deps.readKeptIds = vi.fn(async () => null);
+    deps.readSheetIds = vi.fn(async () => ['x', 'y', 'z']);
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    const ids = await sheetIds(written[0]!.bytes);
+    expect(new Set(ids).size).toBe(3);
+    expect(ids).not.toContain('x');
+    expect(deps.readSheetIds).not.toHaveBeenCalled();
+    expect(deps.recordChanges).toHaveBeenCalledWith(
+      'a',
+      expect.objectContaining({ productIds: true })
+    );
+    // On record with every update, so a catalog told to keep its IDs later has them.
+    expect(recorded(vi.mocked(deps.complete).mock.calls)).toEqual(ids);
+    expect(
+      recorded(vi.mocked(deps.beginWrite).mock.calls.map(call => [0, 0, 0, call[1].became]))
+    ).toEqual(ids);
+  });
+
+  it('writes the IDs on record again and says nothing changed', async () => {
+    const { deps, written } = setup({ batches: [[claimedRow('a')]] });
+    deps.readKeptIds = vi.fn(async () => ({ ids: ['id-1', 'id-2', 'id-3'] }));
+    deps.readSheetIds = vi.fn(async () => ['x', 'y', 'z']);
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    expect(deps.readKeptIds).toHaveBeenCalledWith('a');
+    expect(await sheetIds(written[0]!.bytes)).toEqual(['id-1', 'id-2', 'id-3']);
+    expect(deps.readSheetIds).not.toHaveBeenCalled();
+    expect(deps.recordChanges).toHaveBeenCalledWith(
+      'a',
+      expect.objectContaining({ productIds: false })
+    );
+    expect(recorded(vi.mocked(deps.complete).mock.calls)).toEqual(['id-1', 'id-2', 'id-3']);
+  });
+
+  it('gives fresh IDs only to the products an update adds', async () => {
+    const { deps, written } = setup({ batches: [[claimedRow('a', { grow_products: true })]] });
+    deps.readGrowCount = vi.fn(async () => 2);
+    deps.readKeptIds = vi.fn(async () => ({ ids: ['id-1', 'id-2', 'id-3'] }));
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    const ids = await sheetIds(written[0]!.bytes);
+    expect(ids.slice(0, 3)).toEqual(['id-1', 'id-2', 'id-3']);
+    expect(ids).toHaveLength(5);
+    expect(new Set(ids).size).toBe(5);
+    expect(deps.recordChanges).toHaveBeenCalledWith(
+      'a',
+      expect.objectContaining({ productIds: false, productsAdded: true })
+    );
+  });
+
+  it('reads the sheet back when the records name no IDs', async () => {
+    const { deps, written } = setup({ batches: [[claimedRow('a')]] });
+    deps.readKeptIds = vi.fn(async () => ({ ids: null }));
+    deps.readSheetIds = vi.fn(async () => ['x', 'y', 'z']);
+    deps.takeSheetsReads = vi.fn(async () => 0);
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    expect(deps.takeSheetsReads).toHaveBeenCalledWith('cred', 2, expect.any(Number));
+    expect(await sheetIds(written[0]!.bytes)).toEqual(['x', 'y', 'z']);
+    expect(deps.recordChanges).toHaveBeenCalledWith(
+      'a',
+      expect.objectContaining({ productIds: false })
+    );
+  });
+
+  it.each([
+    ['a product named twice', ['x', 'y', 'x']],
+    ['a row short', ['x', 'y']],
+    ['an empty cell', ['x', '', 'z']],
+    ['no tab to read', null]
+  ])('does not follow a sheet with %s: fresh IDs, said and recorded', async (_name, cells) => {
+    const { deps, written } = setup({ batches: [[claimedRow('a')]] });
+    deps.readKeptIds = vi.fn(async () => ({ ids: null }));
+    deps.readSheetIds = vi.fn(async () => cells);
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    const ids = await sheetIds(written[0]!.bytes);
+    expect(new Set(ids).size).toBe(3);
+    expect(ids).not.toContain('x');
+    expect(deps.recordChanges).toHaveBeenCalledWith(
+      'a',
+      expect.objectContaining({ productIds: true })
+    );
+    expect(recorded(vi.mocked(deps.complete).mock.calls)).toEqual(ids);
+    expect(deps.log).toHaveBeenCalledWith('[catalog-updater] ids to keep unknown', 'a');
+  });
+
+  it('retries the round when the choice cannot be read, and writes nothing', async () => {
+    const { deps, drive } = setup({ batches: [[claimedRow('a')]] });
+    deps.readKeptIds = vi.fn(async () => {
+      throw new TeamFunctionError('DRIVE_UNAVAILABLE', { retryable: true });
+    });
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    expect(drive.updateConvertedFile).not.toHaveBeenCalled();
+    expect(deps.retry).toHaveBeenCalledWith('a', 'DRIVE_UNAVAILABLE', expect.any(Date));
+  });
+
+  it('takes a list of IDs only when it names every product once', () => {
+    expect(catalogIdsOf(['a', 'b'], 2)).toEqual(['a', 'b']);
+    expect(catalogIdsOf(['a', 'b'], 3)).toBeNull();
+    expect(catalogIdsOf(['a', 'a'], 2)).toBeNull();
+    expect(catalogIdsOf(['a', ' b'], 2)).toBeNull();
+    expect(catalogIdsOf(['a', 7], 2)).toBeNull();
+    expect(catalogIdsOf(['a', 'x'.repeat(101)], 2)).toBeNull();
+    expect(catalogIdsOf(null, 2)).toBeNull();
+    expect(catalogIdsOf([], 0)).toBeNull();
   });
 });
 
@@ -1056,4 +1396,168 @@ it('waits for a frozen row recipe before growth rather than silently dropping th
   expect(result.updated).toBe(0);
   expect(h.deps.retry).toHaveBeenCalledWith('a', 'CATALOG_PUBLICATION_PENDING', expect.any(Date));
   expect(h.deps.beginWrite).not.toHaveBeenCalled();
+});
+
+describe('052 global update output', () => {
+  for (const count of [100, 200])
+    it(`refreshes all${count} rows despite a historical false image flag`, async () => {
+      const { deps, drive } = setup({
+        batches: [
+          [
+            claimedRow('global', {
+              global_images: true,
+              refresh_images: false,
+              refresh_texts: false,
+              product_count: count,
+              image_attempt_id: '52000000-0000-4000-8000-000000001111'
+            })
+          ]
+        ]
+      });
+      const image = {
+        ...globalImageFixture(),
+        classification: {
+          mode: 'unclassified',
+          garment: null,
+          color: null,
+          vocabularyVersion: 'catalog-clothing-v1',
+          reason: 'unknown'
+        }
+      };
+      deps.drawImages = vi.fn(async () => Array(count).fill(image));
+      deps.readImageLink = vi.fn();
+      deps.finalizeImageUses = vi.fn();
+      deps.validateImageRows = vi.fn();
+      const result = await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+      expect(result.updated).toBe(1);
+      expect(deps.drawImages).toHaveBeenCalledTimes(1);
+      expect(deps.drawImages).toHaveBeenCalledWith(
+        'team',
+        count,
+        expect.objectContaining({ contractVersion: 3, catalogId: 'global', scope: 'refresh' })
+      );
+      expect(deps.readImageLink).not.toHaveBeenCalled();
+      expect(drive.listAnyonePermissions).toBeUndefined();
+      const rows = deps.complete.mock.calls[0][3].snapshot.rows;
+      expect(rows).toHaveLength(count);
+      expect(
+        rows.every(row => row.imageLink === image.publicUrl && row.pictureImage.kind === 'global')
+      ).toBe(true);
+      expect(deps.finalizeImageUses).toHaveBeenCalledWith(
+        'team',
+        '52000000-0000-4000-8000-000000001111',
+        true
+      );
+    });
+  it('does not publish a partial outgoing global recipe', async () => {
+    const { deps, drive } = setup({
+      batches: [
+        [claimedRow('global', { global_images: true, refresh_images: false, product_count: 200 })]
+      ]
+    });
+    deps.drawImages = vi.fn(async () => [globalImageFixture()]);
+    const result = await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    expect(result.updated).toBe(0);
+    expect(drive.updateConvertedFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('a run of many catalogs (2026-11-25)', () => {
+  it('claims a sheet as soon as a place frees up, not when the slowest of three is done', async () => {
+    const { deps, drive } = setup({
+      batches: [[claimedRow('a'), claimedRow('b'), claimedRow('c')], [claimedRow('d')], []]
+    });
+    let releaseSlow!: () => void;
+    const slow = new Promise<void>(resolve => (releaseSlow = resolve));
+    const write = drive.updateConvertedFile;
+    const order: string[] = [];
+    // a is written only after d: with a batch that waits for its slowest, d would never be
+    // claimed while a waits, and this tick would never finish.
+    drive.updateConvertedFile = vi.fn(async (input: { fileId: string; bytes: Uint8Array }) => {
+      if (input.fileId === 'drive-a') await slow;
+      order.push(input.fileId);
+      return write(input);
+    });
+    // Released once d is complete, so the fakes' single read-back slot is d's until then.
+    const complete = deps.complete;
+    deps.complete = vi.fn(async (...args: Parameters<typeof complete>) => {
+      const done = await complete(...args);
+      if (args[0] === 'd') releaseSlow();
+      return done;
+    });
+    deps.claim = vi.fn(async (limit: number) => {
+      const rows = [[claimedRow('a'), claimedRow('b'), claimedRow('c')], [claimedRow('d')], []][
+        vi.mocked(deps.claim).mock.calls.length - 1
+      ]!;
+      expect(rows.length).toBeLessThanOrEqual(limit);
+      return rows;
+    });
+    const summary = await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    expect(summary).toMatchObject({ claimed: 4, updated: 4 });
+    // Only the places free at the moment are claimed: three at first, and the claim that
+    // brought d asked for fewer, because a still held its place.
+    const limits = vi.mocked(deps.claim).mock.calls.map(([limit]) => limit);
+    expect(limits[0]).toBe(3);
+    expect(limits[1]).toBeLessThan(3);
+    // d was written while a was still waiting.
+    expect(order.indexOf('drive-d')).toBeLessThan(order.indexOf('drive-a'));
+  });
+
+  function nonVideo(waits: number[], prepare: () => Promise<never>) {
+    const ready = setup({ batches: [[claimedRow('a')]] });
+    ready.deps.authorizeLegacyVideoWrite = vi.fn(async () => false);
+    ready.deps.prepareNonVideoUpdate = vi.fn(prepare);
+    ready.deps.takeSheetsReads = vi.fn(async () => waits.shift() ?? 0);
+    ready.deps.defer = vi.fn(async () => true);
+    ready.deps.sleep = vi.fn(async () => undefined);
+    return ready;
+  }
+
+  it('hands a round back without a try or an error when the Drive owner’s Sheets minute is spent', async () => {
+    const { deps } = nonVideo([45_000], async () => {
+      throw new Error('must not read the sheet');
+    });
+    const summary = await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    expect(summary).toMatchObject({ updated: 0, failed: 0, skipped: 1 });
+    expect(deps.takeSheetsReads).toHaveBeenCalledWith('cred', 4, 25_000);
+    expect(deps.prepareNonVideoUpdate).not.toHaveBeenCalled();
+    expect(deps.defer).toHaveBeenCalledWith('a', new Date(45_000));
+    expect(deps.retry).not.toHaveBeenCalled();
+    expect(deps.unknown).not.toHaveBeenCalled();
+  });
+
+  it('sleeps through a reserved short wait for the reads, then works as usual', async () => {
+    const { deps } = nonVideo([11_000], async () => {
+      throw new TeamFunctionError('SOURCE_CHANGED');
+    });
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    // The wait was reserved: the reads are not asked for a second time.
+    expect(deps.takeSheetsReads).toHaveBeenCalledOnce();
+    expect(deps.sleep).toHaveBeenCalledExactlyOnceWith(11_000);
+    expect(deps.prepareNonVideoUpdate).toHaveBeenCalledOnce();
+    // A real refusal is still a failed try.
+    expect(deps.retry).toHaveBeenCalledWith('a', 'SOURCE_CHANGED', expect.any(Date));
+    expect(deps.defer).not.toHaveBeenCalled();
+  });
+
+  it('pauses a round Google told to slow down before anything was written', async () => {
+    const { deps } = nonVideo([], async () => {
+      throw new TeamFunctionError('RATE_LIMITED', { details: { retryAfterMs: 50_000 } });
+    });
+    const summary = await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    expect(summary).toMatchObject({ failed: 0, skipped: 1 });
+    expect(deps.defer).toHaveBeenCalledWith('a', new Date(50_000));
+    expect(deps.retry).not.toHaveBeenCalled();
+  });
+
+  it('keeps «slow down» after the write an unknown result: a lost reply never proves no write', async () => {
+    const { deps } = setup({
+      batches: [[claimedRow('a')]],
+      failFor: { a: new TeamFunctionError('RATE_LIMITED') }
+    });
+    deps.defer = vi.fn(async () => true);
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    expect(deps.defer).not.toHaveBeenCalled();
+    expect(deps.unknown).toHaveBeenCalledWith('a', 'RATE_LIMITED');
+  });
 });

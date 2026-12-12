@@ -25,13 +25,16 @@ import {
   type TeamAccountSummary,
   type TeamTaskAgentTag
 } from '@video-compressor/shared';
-import { Button, IconButton } from '../../components/ui';
+import { Button, IconButton, Input } from '../../components/ui/index';
 import { ICON_STROKE } from '../../components/icons';
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { agentCountKey } from '../accounts/plural';
 import { teamErrorMessageFor } from '../errors';
 import { TaskAccountPicker, type TaskAccountPickerClient } from './TaskAccountPicker';
+import { useOptionalTeam } from '../TeamContext';
+import { buildTeamRoute } from '../routes';
+import { internalLink } from '../../lib/navigation';
 
 export interface TaskAgentTagsClient extends TaskAccountPickerClient {
   attachTaskAgent(input: {
@@ -68,18 +71,15 @@ function chipTooltip(
   ];
   for (const run of tag.runs) lines.push(t('teamAgentTooltipRun', { note: run.note }));
   const availability = getTeamAgentAvailability(tag);
-  lines.push(
-    t(
-      availability === 'unknown'
-        ? 'teamAgentAvailabilityUnknown'
-        : availability === 'free'
-          ? 'teamAgentFree'
-          : 'teamAgentBusy'
-    )
-  );
+  lines.push(t(availability === 'free' ? 'teamAgentFree' : 'teamAgentBusy'));
   if ((tag.availability?.assignmentCount ?? 0) > 0)
     lines.push(t('launchesAssignmentCount', { count: tag.availability!.assignmentCount }));
   return lines.join('\n');
+}
+
+/** Where an agent lives in Accounts: its row, opened and marked (070, T048). */
+function accountsAgentHref(teamId: string, agentRowId: string): string {
+  return buildTeamRoute({ spaceId: teamId, section: 'accounts', query: { agentId: agentRowId } });
 }
 
 /** A tag as a chip. With `onSelect` it is the button that opens the panel. */
@@ -98,7 +98,28 @@ function TagChip({
   const label = teamTaskAgentTagLabel(tag);
   const title = chipTooltip(tag, t);
   const className = `team-task-agent-chip${free ? ' is-free' : ''}${selected ? ' is-selected' : ''}`;
+  const teamId = useOptionalTeam()?.activeTeamId ?? null;
   if (!onSelect) {
+    /* On a card the chip is the way to the agent (070, T048): its row in Accounts,
+       brought into view and marked, the way "N tasks" there leads back here. */
+    if (teamId) {
+      const href = accountsAgentHref(teamId, tag.agentRowId);
+      return (
+        <a
+          className={`${className} is-link`}
+          href={href}
+          title={title}
+          aria-label={t('teamTaskAgentOpenInAccounts', { tag: label })}
+          onClick={event => {
+            event.stopPropagation();
+            internalLink(event, href);
+          }}
+        >
+          <span className="team-task-agent-chip-dot" aria-hidden="true" />
+          {label}
+        </a>
+      );
+    }
     return (
       <span className={className} title={title}>
         <span className="team-task-agent-chip-dot" aria-hidden="true" />
@@ -112,7 +133,7 @@ function TagChip({
       className={className}
       title={title}
       aria-pressed={selected}
-      aria-label={`${label} — ${availability === 'unknown' ? t('teamAgentAvailabilityUnknown') : free ? t('teamAgentFree') : teamAgentRunsSummary(tag) || t('teamAgentBusy')}`}
+      aria-label={`${label} — ${free ? t('teamAgentFree') : teamAgentRunsSummary(tag) || t('teamAgentBusy')}`}
       onClick={onSelect}
     >
       <span className="team-task-agent-chip-dot" aria-hidden="true" />
@@ -344,16 +365,18 @@ export function TaskAgentTagsEditor({
         {/* Nothing is said when nothing is chosen: "+ Account" beside an
             empty row already says both that it is empty and what to do. */}
         {canEdit && (
-          <button
+          <Button
             ref={addButton}
-            type="button"
-            className="team-task-account-add"
+            size="sm"
+            variant="outline"
+            color="secondary"
+            className="team-task-chip-add"
             disabled={busy}
+            leading={<Plus size={16} strokeWidth={ICON_STROKE} />}
             onClick={() => setPicking(true)}
           >
-            <Plus size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
             {t('teamTaskAccountAdd')}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -372,14 +395,25 @@ export function TaskAgentTagsEditor({
             />
             <strong className="team-task-agent-panel-tag">{teamTaskAgentTagLabel(openTag)}</strong>
             <span className="team-task-agent-panel-state">
-              {getTeamAgentAvailability(openTag) === 'unknown'
-                ? t('teamAgentAvailabilityUnknown')
-                : isTeamAgentFree(openTag)
-                  ? t('teamTaskAgentIsFree')
-                  : (openTag.availability?.assignmentCount ?? 0) > 0
-                    ? t('launchesAssignmentCount', { count: openTag.availability!.assignmentCount })
-                    : t('teamTaskAgentRuns')}
+              {isTeamAgentFree(openTag)
+                ? t('teamTaskAgentIsFree')
+                : (openTag.availability?.assignmentCount ?? 0) > 0
+                  ? t('launchesAssignmentCount', { count: openTag.availability!.assignmentCount })
+                  : openTag.runs.length > 0
+                    ? t('teamTaskAgentRuns')
+                    : t('teamAgentBusy')}
             </span>
+            {teamId && (
+              <a
+                className="team-task-agent-open"
+                href={accountsAgentHref(teamId, openTag.agentRowId)}
+                onClick={event =>
+                  internalLink(event, accountsAgentHref(teamId, openTag.agentRowId))
+                }
+              >
+                {t('teamTaskAgentOpenShort')}
+              </a>
+            )}
             <IconButton
               type="button"
               label={t('teamTaskAccountRemove')}
@@ -436,16 +470,18 @@ export function TaskAgentTagsEditor({
             )}
           </ul>
           {!(runEditing !== null && runEditing.runId === null) && (
-            <button
+            <Button
               ref={addRunButton}
-              type="button"
-              className="team-task-agent-run-add"
+              size="sm"
+              variant="ghost"
+              color="secondary"
+              className="team-task-run-add"
               disabled={busy}
+              leading={<Plus size={14} strokeWidth={ICON_STROKE} />}
               onClick={() => setRunEditing({ runId: null })}
             >
-              <Plus size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
               {t('teamTaskWriteRun')}
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -517,8 +553,9 @@ function RunField({
 
   return (
     <div className="team-task-agent-run-editor">
-      <input
+      <Input
         ref={field}
+        size="sm"
         type="text"
         value={note}
         maxLength={TEAM_AGENT_NOTE_MAX}

@@ -33,7 +33,7 @@ beforeAll(async () => {
     );
   }
   const schema = await root.query(
-    "select to_regprocedure('public.set_team_agent_finance_value(uuid,uuid,date,text,text,text,text,uuid,uuid)') as rpc"
+    "select to_regprocedure('public.set_team_agent_finance_value(uuid,uuid,date,text,text,text,text,uuid,uuid,text)') as rpc"
   );
   if (!schema.rows[0]?.rpc) throw new Error('FINANCE_LOCAL_MIGRATIONS_REQUIRED');
   await root.query('begin');
@@ -97,6 +97,10 @@ async function agent() {
     "update public.team_agent_placements set starts_on='2026-01-01' where agent_row_id=$1",
     [id]
   );
+  // Since 20261202146000 a write before the agent's own start date is DATE_BEFORE_AGENT.
+  await root.query("update public.team_account_agents set starts_on='2026-01-01' where id=$1", [
+    id
+  ]);
   return id as string;
 }
 async function write(client: pg.Client, id: string, metric: string, value: string, version = '0') {

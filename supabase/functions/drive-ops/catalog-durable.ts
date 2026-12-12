@@ -2,7 +2,9 @@ import {
   CatalogVideoPreparationPending,
   parseCatalogVideoGenerationProgress,
   type CatalogVideoGenerationProgress,
+  catalogPlanSegments,
   createCatalogInitialVideoPlan,
+  createCatalogInitialVideoPlanV2,
   prepareCatalogInitialVideo,
   type CatalogInitialVideoPlan,
   type CatalogVideoPreparingResult
@@ -10,7 +12,23 @@ import {
 import { catalogTimings, timeCatalogMethods } from '../_shared/catalog-timings.ts';
 import { parseCatalogDrawnImage, type CatalogDrawnImage } from '../_shared/catalog-image-rows.ts';
 import { launchFailure } from '../_shared/launch-failures.ts';
-import { TEAM_ERROR_CODES } from '../../../packages/shared/dist/team/transport.js';
+import {
+  CatalogStepYield,
+  CREATIVE_IMAGE_INVOCATION_BYTES,
+  publishCreativeImagesBounded,
+  workerShutdownAnnounced
+} from './creative-image-pool.ts';
+import {
+  TEAM_ERROR_CODES,
+  type TeamErrorCode
+} from '../../../packages/shared/dist/team/transport.js';
+import {
+  launchCreativeAnalytics,
+  parseCatalogCreativeDiagnostics,
+  safeLaunchAnalyticsCode,
+  type CatalogCreativeDiagnostics,
+  type CreativeImageStage
+} from '../../../packages/shared/dist/team/launches.js';
 import { parseCatalogRowRecipe } from '../_shared/product-catalog.ts';
 import { buildXlsx, type XlsxCell } from '../_shared/xlsx.ts';
 import { PRODUCT_CATALOG_SHEET_NAME } from '../_shared/product-catalog.ts';
@@ -24,8 +42,53 @@ import {
   type CreateProductCatalogRequest,
   type ProductCatalogDeps,
   type CatalogDrive,
+  type CatalogCreativeImageLink,
   type CreateProductCatalogResult
 } from './product-catalog.ts';
+
+/** 062: the per-image checkpoint of an image catalog (`creativeImage_<ordinal>`). */
+function parseCreativeImageCheckpoint(
+  value: unknown,
+  ordinal: number
+): CatalogCreativeImageLink | null {
+  if (
+    !isRecord(value) ||
+    typeof value.url !== 'string' ||
+    !/^https:\/\/\S+$/u.test(value.url) ||
+    (value.linkKind !== 'r2' && value.linkKind !== 'drive') ||
+    (value.id !== null && value.id !== undefined && typeof value.id !== 'string')
+  )
+    return null;
+  return {
+    ordinal,
+    link: value.url,
+    linkKind: value.linkKind,
+    ...(typeof value.id === 'string' ? { imageId: value.id } : {})
+  };
+}
+
+/** 062: the plan's creative blocks must be the request's, creative for creative. */
+function assertPlanMatchesCreatives(
+  plan: CatalogInitialVideoPlan,
+  request: CreateProductCatalogRequest
+): void {
+  const segments = catalogPlanSegments(plan);
+  if (!request.creatives) {
+    if (segments && segments.length !== 1) throw new TeamFunctionError('INVALID_RESPONSE');
+    return;
+  }
+  if (
+    !segments ||
+    segments.length !== request.creatives.length ||
+    segments.some(
+      (segment, index) =>
+        segment.materialId.toLowerCase() !== request.creatives![index]!.materialId.toLowerCase() ||
+        segment.rowCount !== request.creatives![index]!.copies ||
+        segment.kind !== (request.creativeKind ?? 'video')
+    )
+  )
+    throw new TeamFunctionError('INVALID_RESPONSE');
+}
 
 export type DurableCatalogDrive = Pick<
   GoogleDriveClient,
@@ -53,13 +116,21 @@ export interface CatalogIntent {
   operationId: string | null;
 }
 export interface CatalogIntentStore {
-  imageRequestVersion?: () => Promise<1 | 2 | null>;
+  /** A Launch's store: its step may stop between images and continue in a fresh invocation. */
+  yieldable?: boolean;
+  imageRequestVersion?: () => Promise<1 | 2 | 3 | null>;
   resources?: (intent: CatalogIntent, owner: string) => Promise<Record<string, unknown>>;
   completed?: (intent: CatalogIntent) => Promise<CreateProductCatalogResult | null>;
   operation?: (
     intent: CatalogIntent
   ) => Promise<{ state: string; materialId: string | null } | null>;
   retryChild?: (intent: CatalogIntent, owner: string) => Promise<number>;
+  /**
+   * 079: a step outside a Launch that stops to wait (R2 copies of its videos) gives the lease
+   * back, so the pass a ready copy wakes is not refused GROUP_RECONCILING for 3 minutes. A
+   * Launch hands its lease on through service_yield_launch_generation instead.
+   */
+  yieldLease?: (intent: CatalogIntent, owner: string) => Promise<void>;
 
   begin(payload: Record<string, unknown>, owner: string): Promise<CatalogIntent>;
   checkpoint(
@@ -79,6 +150,46 @@ export interface CatalogIntentStore {
     state: 'pending' | 'created' | 'preserved'
   ): Promise<void>;
 }
+/** The four answers the intent's own steps give about its lease and state; they were always
+ * passed on as they are, and as retryable. */
+const INTENT_STEP_ANSWERS = new Set([
+  'REQUEST_REUSE_CONFLICT',
+  'LEASE_MISMATCH',
+  'PERMISSION_DENIED',
+  'WRONG_STATE'
+]);
+/**
+ * What an intent's database step refused with, for the caller.
+ *
+ * GROUP_RECONCILING means "another executor holds this creation": the database says it in those
+ * words, the dialog answers it by showing the progress so far and reading again, and a Launch
+ * leaves the generation to that other executor. Every other answer used to be folded into it
+ * too — so a creation whose picture pool could not be confirmed (GLOBAL_IMAGE_READINESS_UNKNOWN,
+ * beta 2026-11-26) stood at «Готово відео: 1 з 1» for good, with «Продовжити» doing nothing and
+ * no word of why. A code the database raised is now the code the caller gets: the dialog names
+ * it, a Launch stops on it, and the recovery pass records it. Only an answer that is not a code
+ * at all (a statement timeout, a dropped connection) is still read as "busy, try again", and
+ * the log says which step gave it.
+ */
+export function catalogIntentRpcFailure(
+  name: string,
+  error: { message?: unknown; code?: unknown }
+): TeamFunctionError {
+  const message = typeof error.message === 'string' ? error.message : '';
+  if (INTENT_STEP_ANSWERS.has(message) || message === 'GROUP_RECONCILING')
+    return new TeamFunctionError(message as TeamErrorCode, { retryable: true });
+  const known = TEAM_ERROR_CODES.find(code => code === message);
+  if (known) return new TeamFunctionError(known);
+  console.warn(
+    '[catalog] intent step answered outside its codes',
+    JSON.stringify({
+      rpc: /^[a-z][a-z0-9_]{0,63}$/u.test(name) ? name : null,
+      sqlstate:
+        typeof error.code === 'string' && /^[0-9A-Z]{5}$/u.test(error.code) ? error.code : null
+    })
+  );
+  return new TeamFunctionError('GROUP_RECONCILING', { retryable: true });
+}
 export function catalogIntentStore(
   service: ServiceRpcClient,
   teamId: string,
@@ -89,19 +200,7 @@ export function catalogIntentStore(
 ): CatalogIntentStore {
   const call = async (name: string, parameters: Record<string, unknown>) => {
     const { data, error } = await service.rpc(name, parameters);
-    if (error)
-      throw new TeamFunctionError(
-        error.message === 'REQUEST_REUSE_CONFLICT'
-          ? 'REQUEST_REUSE_CONFLICT'
-          : error.message === 'LEASE_MISMATCH'
-            ? 'LEASE_MISMATCH'
-            : error.message === 'PERMISSION_DENIED'
-              ? 'PERMISSION_DENIED'
-              : error.message === 'WRONG_STATE'
-                ? 'WRONG_STATE'
-                : 'GROUP_RECONCILING',
-        { retryable: true }
-      );
+    if (error) throw catalogIntentRpcFailure(name, error);
     return data;
   };
   const common = (intent: CatalogIntent, owner: string) => ({
@@ -112,6 +211,13 @@ export function catalogIntentStore(
     p_fence: intent.fence
   });
   return {
+    ...(launch
+      ? { yieldable: true }
+      : {
+          async yieldLease(intent: CatalogIntent, owner: string) {
+            await call('service_yield_catalog_intent_lease', common(intent, owner));
+          }
+        }),
     async resources(intent, owner) {
       const value = await call('service_plan_catalog_resources', common(intent, owner));
       if (!isRecord(value)) throw new TeamFunctionError('INVALID_RESPONSE');
@@ -161,7 +267,7 @@ export function catalogIntentStore(
         p_actor: actorId,
         p_key: key
       });
-      if (version === null || version === 1 || version === 2) return version;
+      if (version === null || version === 1 || version === 2 || version === 3) return version;
       throw new TeamFunctionError('INVALID_RESPONSE');
     },
     async begin(payload, owner) {
@@ -317,6 +423,24 @@ async function reverifyRegisteredInitialPublication(
   }
 }
 
+/** 062: the R2 image records an image catalog's checkpoints name, confirmed as its uses. */
+async function confirmCreativeImageUses(
+  deps: ProductCatalogDeps,
+  intent: CatalogIntent,
+  catalogMaterialId: string
+): Promise<void> {
+  if (!deps.confirmCreativeImageUses) return;
+  const ids: string[] = [];
+  for (const [key, value] of Object.entries(intent.checkpoint)) {
+    const ordinal = /^creativeImage_(\d{1,3})$/u.exec(key)?.[1];
+    if (ordinal === undefined) continue;
+    const parsed = parseCreativeImageCheckpoint(value, Number(ordinal));
+    if (!parsed) throw new TeamFunctionError('INVALID_RESPONSE');
+    if (parsed.imageId) ids.push(parsed.imageId);
+  }
+  if (ids.length > 0) await deps.confirmCreativeImageUses(catalogMaterialId, ids);
+}
+
 /** Decorates the existing generator; no second rows/template/XLSX implementation. */
 export async function createDurableProductCatalog(
   deps: ProductCatalogDeps,
@@ -330,19 +454,85 @@ export async function createDurableProductCatalog(
   // Only a server-owned accepted payload authorizes legacy retry normalization.
   const request = { ...requested };
   if (acceptedVersion === 1) delete request.catalogImageContractVersion;
-  if (acceptedVersion === 2 && request.catalogImageContractVersion !== 2)
+  if (acceptedVersion === 2 && ![2, 3].includes(request.catalogImageContractVersion ?? 0))
     throw new TeamFunctionError('CATALOG_IMAGE_UPGRADE_REQUIRED');
-  // Reject fresh old-client work before creating an accepted legacy receipt.
-  if (acceptedVersion !== 1)
+  if (acceptedVersion === 2) request.catalogImageContractVersion = 2;
+  // Same reason as assertCatalogImageContract: only a code an older client knows.
+  if (acceptedVersion === 3 && request.catalogImageContractVersion !== 3)
+    throw new TeamFunctionError('CATALOG_IMAGE_UPGRADE_REQUIRED');
+  // Accepted old receipts can be read after T0; SQL refuses unfinished legacy work.
+  if (acceptedVersion !== 1 && acceptedVersion !== 2)
     await deps.assertImageContract?.(request.teamId, request.catalogImageContractVersion);
   const owner = crypto.randomUUID();
   const intent = await store.begin({ ...request }, owner);
+  const contentPolicy = intent.checkpoint.contentPolicyVersion;
+  if (contentPolicy !== undefined && contentPolicy !== 1)
+    throw new TeamFunctionError('INVALID_RESPONSE');
   // A resumed intent arrives 'interrupted', and checkpointing that state again
   // releases the lease, so the next checkpoint of the same pass failed
   // LEASE_MISMATCH. A restitch creation resumed after its videos were ready
   // lost two passes that way (settings, then the source proof) and the catalog
   // appeared a minute or more late. Work in progress is recorded as 'planning'.
   const workingState = () => (intent.state === 'interrupted' ? 'planning' : intent.state);
+  // 062: typed diagnostics of a creatives request — counts, kinds, ordinals and the image
+  // publication attempt, never a name, alias, material ID or link. Written whole each time
+  // (the checkpoint merges top-level keys) and only for a request that names its creatives.
+  let creativeDiagnostics: CatalogCreativeDiagnostics | null = null;
+  if (request.creatives) {
+    const known = parseCatalogCreativeDiagnostics(intent.checkpoint.creativeDiagnostics);
+    const props = launchCreativeAnalytics({
+      method: 'catalog',
+      creativeKind: request.creativeKind ?? 'video',
+      creatives: request.creatives,
+      catalog: {
+        productCount: request.productCount,
+        restitchEnabled: request.restitchEnabled === true,
+        videoVariationCount: request.videoVariationCount
+      }
+    })!;
+    creativeDiagnostics = known ?? {
+      creativeKind: props.creative_kind,
+      creativeCount: props.creative_count,
+      productCount: props.product_count,
+      variationCount: props.variation_count,
+      customDistribution: props.custom_distribution,
+      images: []
+    };
+  }
+  const recordCreativeDiagnostics = async (
+    change: (current: CatalogCreativeDiagnostics) => CatalogCreativeDiagnostics,
+    state = workingState()
+  ) => {
+    if (!creativeDiagnostics) return;
+    creativeDiagnostics = change(creativeDiagnostics);
+    await store.checkpoint(intent, owner, state, { creativeDiagnostics }).catch(() => undefined);
+  };
+  const imageStageChange =
+    (ordinal: number, stage: CreativeImageStage, attemptId: string | null, code?: string) =>
+    (current: CatalogCreativeDiagnostics): CatalogCreativeDiagnostics => ({
+      ...current,
+      images: [
+        ...current.images.filter(image => image.creativeOrdinal !== ordinal),
+        {
+          creativeOrdinal: ordinal,
+          stage,
+          attemptId,
+          ...(code !== undefined ? { code: safeLaunchAnalyticsCode(code) } : {})
+        }
+      ].sort((a, b) => a.creativeOrdinal - b.creativeOrdinal)
+    });
+  /** A stage seen in flight is only remembered; it reaches the intent with the image's own
+   * checkpoint (or its failure), not as a write of its own. */
+  const noteImageStage = (ordinal: number, stage: CreativeImageStage, attemptId: string | null) => {
+    if (creativeDiagnostics)
+      creativeDiagnostics = imageStageChange(ordinal, stage, attemptId)(creativeDiagnostics);
+  };
+  const imageStage = (
+    ordinal: number,
+    stage: CreativeImageStage,
+    attemptId: string | null,
+    code?: string
+  ) => recordCreativeDiagnostics(imageStageChange(ordinal, stage, attemptId, code));
   if (intent.state === 'registered') {
     await deps.finalizeImageUses?.(request.teamId, intent.id, true);
     const result = existingResult(intent.result);
@@ -363,13 +553,23 @@ export async function createDurableProductCatalog(
         initialVideoPlan.recipeRowIds.length !== request.productCount
       )
         throw new TeamFunctionError('INVALID_RESPONSE');
+      assertPlanMatchesCreatives(initialVideoPlan, request);
     } else {
-      initialVideoPlan = createCatalogInitialVideoPlan(
-        request as import('./product-catalog.ts').CatalogCreationVideoPreferences,
-        request.productCount,
-        await deps.initialVideoAuthority.serverNow()
-      );
-      await store.checkpoint(intent, owner, workingState(), { initialVideoPlan });
+      const preferences = request as import('./product-catalog.ts').CatalogCreationVideoPreferences;
+      const serverNow = await deps.initialVideoAuthority.serverNow();
+      initialVideoPlan = request.creatives
+        ? await createCatalogInitialVideoPlanV2(
+            preferences,
+            request.creativeKind ?? 'video',
+            request.creatives,
+            request.productCount,
+            serverNow
+          )
+        : createCatalogInitialVideoPlan(preferences, request.productCount, serverNow);
+      await store.checkpoint(intent, owner, workingState(), {
+        initialVideoPlan,
+        ...(creativeDiagnostics ? { creativeDiagnostics } : {})
+      });
       intent.checkpoint = { ...intent.checkpoint, initialVideoPlan };
     }
     try {
@@ -386,10 +586,14 @@ export async function createDurableProductCatalog(
       };
     } catch (error) {
       if (error instanceof CatalogVideoPreparationPending) {
+        const failedOrdinal = error.result.failedOrdinal;
+        if (failedOrdinal !== undefined && creativeDiagnostics)
+          creativeDiagnostics = { ...creativeDiagnostics, failedOrdinal };
         if (intent.state !== 'canceled')
           await store.checkpoint(intent, owner, 'interrupted', {
             videoPreparationPending: true,
-            safeErrorCode: null
+            safeErrorCode: null,
+            ...(creativeDiagnostics ? { creativeDiagnostics } : {})
           });
         return error.result;
       }
@@ -432,6 +636,7 @@ export async function createDurableProductCatalog(
     drawImages: 'resource_selection',
     planName: 'name_conflicts',
     resolveSourceLink: 'source_link',
+    resolveCreativeSourceLinks: 'source_link',
     startOperation: 'operation_start',
     markRunning: 'operation_running',
     beforeImageWrite: 'image_validation',
@@ -454,6 +659,7 @@ export async function createDurableProductCatalog(
     const recovered = await store.completed?.(intent);
     if (recovered) {
       await deps.finalizeImageUses?.(request.teamId, intent.id, true);
+      await confirmCreativeImageUses(deps, intent, recovered.catalog.materialId);
       await store.checkpoint(intent, owner, 'registered', {}, undefined, recovered);
       // The catalog already exists, but its initial publication may never have
       // begun (the first verification failed before the policy was created).
@@ -536,9 +742,102 @@ export async function createDurableProductCatalog(
       await store.checkpoint(intent, owner, workingState(), { sheetEngine: 'native' });
       intent.checkpoint.sheetEngine = 'native';
     }
+    const publishCreativeImages = deps.publishCreativeImages;
     const wrapped: ProductCatalogDeps = {
       ...deps,
       nativeSpreadsheet,
+      // 062: one checkpoint per published image, so a resumed creation never publishes twice.
+      // A few images at a time (each is mostly Drive and R2 round trips), within one
+      // invocation's CPU: past its budget the step yields and the generation continues at once
+      // in a fresh invocation from the images already checkpointed.
+      ...(publishCreativeImages
+        ? {
+            async publishCreativeImages(input) {
+              const links: (CatalogCreativeImageLink | undefined)[] = [];
+              const pending: (typeof input.images)[number][] = [];
+              for (const [index, image] of input.images.entries()) {
+                const known = intent.checkpoint[`creativeImage_${image.ordinal}`];
+                if (known === undefined) {
+                  pending.push(image);
+                  continue;
+                }
+                const parsed = parseCreativeImageCheckpoint(known, image.ordinal);
+                if (!parsed) throw new TeamFunctionError('INVALID_RESPONSE');
+                links[index] = parsed;
+              }
+              if (pending.length > 0) {
+                // The lease is proven once before the first provider side effect; every image's
+                // own checkpoint proves it again before the next one is admitted.
+                await check();
+                // Checkpoints leave one at a time, so the diagnostics written whole never go back.
+                let writes: Promise<void> = Promise.resolve();
+                const serial = (write: () => Promise<void>) => {
+                  const next = writes.then(write);
+                  writes = next.catch(() => undefined);
+                  return next;
+                };
+                const indexOf = new Map(input.images.map((image, index) => [image.ordinal, index]));
+                await publishCreativeImagesBounded(pending, {
+                  // Only an R2 copy reads and rewrites bytes; a Drive link costs no CPU.
+                  budget:
+                    store.yieldable && input.copyToR2
+                      ? {
+                          bytes: CREATIVE_IMAGE_INVOCATION_BYTES,
+                          stopping: workerShutdownAnnounced
+                        }
+                      : null,
+                  publish: async image => {
+                    let attemptId: string | null = null;
+                    let published: CatalogCreativeImageLink | undefined;
+                    try {
+                      [published] = await publishCreativeImages({
+                        ...input,
+                        images: [image],
+                        observe: async event => {
+                          attemptId = event.attemptId;
+                          noteImageStage(event.ordinal, event.stage, event.attemptId);
+                        }
+                      });
+                    } catch (error) {
+                      await serial(async () => {
+                        await imageStage(
+                          image.ordinal,
+                          'creative_image.failed',
+                          attemptId,
+                          launchFailure(error).code
+                        );
+                        // Diagnosis names which image stopped the catalog (a number, never a name).
+                        await store
+                          .checkpoint(intent, owner, workingState(), {
+                            creativeOrdinal: image.ordinal
+                          })
+                          .catch(() => undefined);
+                      });
+                      throw error;
+                    }
+                    if (!published || published.ordinal !== image.ordinal)
+                      throw new TeamFunctionError('INVALID_RESPONSE');
+                    const link = published;
+                    await serial(() =>
+                      store.checkpoint(intent, owner, workingState(), {
+                        [`creativeImage_${image.ordinal}`]: {
+                          id: link.imageId ?? null,
+                          url: link.link,
+                          linkKind: link.linkKind
+                        },
+                        ...(creativeDiagnostics ? { creativeDiagnostics } : {})
+                      })
+                    );
+                    links[indexOf.get(image.ordinal)!] = link;
+                  }
+                });
+              }
+              if (links.length !== input.images.length || links.some(link => !link))
+                throw new TeamFunctionError('INVALID_RESPONSE');
+              return links as CatalogCreativeImageLink[];
+            }
+          }
+        : {}),
       async beforeImageWrite() {
         await deps.validateImageUses?.(request.teamId, intent.id);
         await deps.beforeImageWrite?.();
@@ -568,12 +867,30 @@ export async function createDurableProductCatalog(
             description: known.description,
             imageLink: known.imageLink,
             priceMin: known.priceMin,
-            priceMax: known.priceMax
+            priceMax: known.priceMax,
+            ...(contentPolicy === 1 ? { contentPolicyVersion: 1 as const } : {})
           };
         }
-        const settings = await deps.readSettings(team);
+        const previous = await deps.readSettings(team);
+        const settings =
+          contentPolicy === 1
+            ? {
+                title: null,
+                description: null,
+                imageLink: previous?.imageLink ?? null,
+                priceMin: 20,
+                priceMax: 40,
+                contentPolicyVersion: 1 as const
+              }
+            : previous;
         if (settings) await store.checkpoint(intent, owner, workingState(), { settings });
         return settings;
+      },
+      readRowRecipe() {
+        if (intent.checkpoint.rowRecipe === undefined) return null;
+        const known = parseCatalogRowRecipe(intent.checkpoint.rowRecipe);
+        if (!known) throw new TeamFunctionError('INVALID_RESPONSE');
+        return known;
       },
       async rememberRowRecipe(rows) {
         if (intent.checkpoint.rowRecipe !== undefined) {
@@ -581,7 +898,17 @@ export async function createDurableProductCatalog(
           if (!known) throw new TeamFunctionError('INVALID_RESPONSE');
           return known;
         }
-        await store.checkpoint(intent, owner, 'planned', { rowRecipe: rows });
+        await store.checkpoint(intent, owner, 'planned', {
+          rowRecipe: rows,
+          ...(contentPolicy === 1
+            ? {
+                content_policy_version: 1,
+                planned_row_count: rows.length,
+                automatic_row_count: rows.length,
+                retained_row_count: 0
+              }
+            : {})
+        });
         return rows;
       },
       async rememberSheetRows(rows) {
@@ -674,7 +1001,11 @@ export async function createDurableProductCatalog(
           return values;
         }
         await check();
-        const images = await deps.drawImages(team, count, { ...options, attemptId: intent.id });
+        const images = await deps.drawImages(team, count, {
+          ...options,
+          attemptId: intent.id,
+          catalogId: intent.id
+        });
         await store.checkpoint(intent, owner, 'planning', { images });
         return images;
       },
@@ -894,10 +1225,20 @@ export async function createDurableProductCatalog(
         plan: initialVideoPlan,
         catalogMaterialId: result.catalog.materialId
       });
+    await deps.bindGlobalImageCatalog?.(request.teamId, intent.id, result.catalog.materialId);
     await deps.finalizeImageUses?.(request.teamId, intent.id, true);
+    // 062 (R33): the catalog holds its R2 images from registration on, so a scheduled
+    // publication still finds its `c1/` object when it is due.
+    await confirmCreativeImageUses(deps, intent, result.catalog.materialId);
     await store.checkpoint(intent, owner, 'registered', {}, undefined, result);
     return result;
   } catch (error) {
+    // A yield is not an interruption: the intent keeps its state and its lease is handed on
+    // by the Launch (service_yield_launch_generation) to the invocation that continues it.
+    if (error instanceof CatalogStepYield) {
+      await store.yieldLease?.(intent, owner).catch(() => undefined);
+      throw error;
+    }
     const failure = launchFailure(error);
     await deps
       .finalizeImageUses?.(

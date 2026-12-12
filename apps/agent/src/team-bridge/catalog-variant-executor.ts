@@ -1,4 +1,4 @@
-import { TEAM_ERROR_CODES, STITCH_ERROR_CODES } from '@video-compressor/shared';
+import { RECOVERY_BUDGET, TEAM_ERROR_CODES, STITCH_ERROR_CODES } from '@video-compressor/shared';
 import { diagnostics } from '../server/diagnostics-log.js';
 /** A child is persisted before work starts. Interrupted work is reconciled by its
  * original identity; neither a lost upload reply nor restart creates another child. */
@@ -38,6 +38,38 @@ export interface CatalogVariantAuthority {
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const uncertain = () => new Error('PROCESS_RESULT_UNCERTAIN');
+/**
+ * How an admission ends when nobody can say whether the server took it: Soty's server was
+ * not reached, it answered that its own step was lost, or (agents up to 1.7.x, and a broker
+ * that timed out in Drive) the old «Drive is not answering». Production 2026-11-26..12-03:
+ * 229 variants were admitted on the server while the computer read one of these, walked away
+ * from the set, and the server gave each up as silent fifteen minutes later.
+ */
+const ADMISSION_REPLY_LOST = new Set([
+  'BACKEND_UNREACHABLE',
+  'PROCESS_RESULT_UNCERTAIN',
+  'DRIVE_UNAVAILABLE'
+]);
+/** One admission and two more after the server said it holds nothing: a slow Drive is not asked forever. */
+const MAX_ADMISSIONS = 3;
+const replyLost = (cause: unknown) =>
+  cause instanceof Error && ADMISSION_REPLY_LOST.has(cause.message);
+/** Ends early when the run is stopped; the caller then reads the stop itself. */
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>(resolve => {
+    if (signal.aborted || ms <= 0) {
+      resolve();
+      return;
+    }
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    timer.unref();
+    signal.addEventListener('abort', done, { once: true });
+  });
 function capture(value: CatalogVariantSnapshot): CatalogVariantSnapshot {
   if (
     !UUID.test(value.setId) ||
@@ -79,6 +111,13 @@ export interface CatalogVariantObservation {
   errorCode?: string;
   /** Set only with `retrying`: which bounded retry of this variant begins. */
   retryAttempt?: number;
+  /**
+   * Set when a variant ends `unknown` or `canceled`: what was being done — `admit` (asking the
+   * server for the variant's process), `process` (running it) or `checkpoint` (saving its
+   * state). Production 2026-11-26: a set stopped on PROCESS_RESULT_UNCERTAIN with no operation
+   * and the journal could not say that it was the admission the server had refused.
+   */
+  step?: 'admit' | 'process' | 'checkpoint';
   stage:
     | 'accepted'
     | 'reconciling'
@@ -103,11 +142,73 @@ export class CatalogVariantExecutor {
         stage: event.stage,
         ...(event.errorCode ? { errorCode: event.errorCode } : {}),
         ...(event.retryAttempt ? { retryAttempt: event.retryAttempt } : {}),
+        ...(event.step ? { step: event.step } : {}),
         readyCount: event.ready,
         requestedCount: event.total
       });
-    }
+    },
+    /** The pauses of an admission's recovery; injectable so a test does not wait them out. */
+    private readonly admitRecoveryMs: readonly number[] = RECOVERY_BUDGET.admitRecoveryMs
   ) {}
+  /**
+   * Admits a variant, and when the reply is lost asks the server what it holds before anything
+   * else: an operation it already created is continued under its own identity, and only its
+   * word that there is none permits asking again (with the same request id — the server's
+   * admission is idempotent on it). Bounded by `admitRecoveryMs`: after the last pause the
+   * admission fails with what it first failed with, exactly as it did before, and the worker
+   * comes back to this set through the same reconcile at the start of the next run.
+   *
+   * A refusal during the recovery never replaces the first failure: a cancelled set answers
+   * the reconcile with its own code, and the caller recognises a cancellation by the
+   * admission's.
+   */
+  async #admit(
+    child: Readonly<CatalogVariantChild>,
+    signal: AbortSignal,
+    current: () => void,
+    reconciling: () => void
+  ): Promise<
+    | { kind: 'admitted'; operationId: string }
+    | { kind: 'registered'; operationId: string; outputId: string }
+  > {
+    let first: unknown;
+    let admissions = 0;
+    let reconcileOnly = false;
+    for (let round = 0; ; round += 1) {
+      if (!reconcileOnly) {
+        admissions += 1;
+        try {
+          return { kind: 'admitted', ...(await this.authority.admit(child, signal)) };
+        } catch (cause) {
+          current();
+          // A definite refusal keeps its own name, on the first admission and on any later.
+          if (!replyLost(cause)) throw cause;
+          first ??= cause;
+        }
+      }
+      const wait = this.admitRecoveryMs[round];
+      if (wait === undefined || admissions >= MAX_ADMISSIONS) throw first;
+      await pause(wait, signal);
+      current();
+      reconciling();
+      let observed: Awaited<ReturnType<CatalogVariantAuthority['reconcile']>>;
+      try {
+        observed = await this.authority.reconcile(child, signal);
+      } catch (cause) {
+        current();
+        if (!replyLost(cause)) throw first;
+        // Still no answer: the same question again after the next pause, never a new admission.
+        reconcileOnly = true;
+        continue;
+      }
+      current();
+      if (observed.kind === 'admitted' || observed.kind === 'registered') return observed;
+      // `unknown` is the server's own doubt (or a requeue under a new identity): the run ends
+      // and the next one reads the set afresh.
+      if (observed.kind !== 'absent') throw first;
+      reconcileOnly = false;
+    }
+  }
   run(
     signal: AbortSignal,
     progress: (ready: number, total: number) => void = () => {}
@@ -125,7 +226,8 @@ export class CatalogVariantExecutor {
       value: CatalogVariantObservation['stage'],
       child?: CatalogVariantChild,
       errorCode?: string,
-      retryAttempt?: number
+      retryAttempt?: number,
+      step?: CatalogVariantObservation['step']
     ) => {
       try {
         this.observe({
@@ -139,6 +241,7 @@ export class CatalogVariantExecutor {
           stage: value,
           ...(errorCode ? { errorCode } : {}),
           ...(retryAttempt ? { retryAttempt } : {}),
+          ...(step ? { step } : {}),
           ready: snapshot.children.filter(c => c.state === 'registered').length,
           total: snapshot.children.length
         });
@@ -220,16 +323,30 @@ export class CatalogVariantExecutor {
       await save(child.index, 'working');
       current();
       child = snapshot.children[child.index]!;
+      let step: NonNullable<CatalogVariantObservation['step']> = 'admit';
       try {
         if (child.operationId === null) {
-          const accepted = await this.authority.admit(Object.freeze({ ...child }), signal);
+          const pending = child;
+          const accepted = await this.#admit(Object.freeze({ ...pending }), signal, current, () =>
+            stage('reconciling', pending)
+          );
+          step = 'checkpoint';
+          if (accepted.kind === 'registered') {
+            // The lost reply hid a whole run: its output is already registered.
+            await save(child.index, 'registered', accepted.outputId, accepted.operationId);
+            notify();
+            stage('registered', snapshot.children[child.index]!);
+            continue;
+          }
           await save(child.index, 'working', null, accepted.operationId);
           child = snapshot.children[child.index]!;
           current();
         }
+        step = 'process';
         stage('processing', child);
         const output = await this.authority.execute(Object.freeze({ ...child }), signal);
         // Persist confirmed registration even if cancellation arrived alongside it.
+        step = 'checkpoint';
         await save(child.index, 'registered', output.outputId);
         notify();
         stage('registered', child);
@@ -248,7 +365,9 @@ export class CatalogVariantExecutor {
             ? 'PROCESS_CANCELED'
             : new Set<string>([...TEAM_ERROR_CODES, ...STITCH_ERROR_CODES]).has(code)
               ? code
-              : 'PROCESS_RESULT_UNCERTAIN'
+              : 'PROCESS_RESULT_UNCERTAIN',
+          undefined,
+          step
         );
         throw cause;
       }

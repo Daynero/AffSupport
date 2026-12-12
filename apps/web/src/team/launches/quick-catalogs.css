@@ -1,0 +1,324 @@
+/*
+ * Quick catalogs (079): many catalogs at once, one low row each (owner, 2026-12-05).
+ *
+ * A row is two lines on one grid shared by every row, so the rows line up like a table:
+ *   «Каталог N · назва» | посилання            | дублювати · прибрати
+ *                       | креативи · додати ще |
+ * The left column names the row; the middle one holds what the row is made of; the actions sit
+ * at the end of the first line. A sent batch keeps the same columns, one line per catalog, and
+ * fills green behind the row as it is made — the catalog manager's re-stitch fill.
+ */
+.quick-catalog-list {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quick-catalog-row,
+.quick-catalog-result {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-neutral-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+.quick-catalog-row-title {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--space-1);
+  color: var(--color-neutral-text);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+}
+.quick-catalog-row-title > strong {
+  flex: 0 0 auto;
+  font-weight: var(--weight-label);
+}
+.quick-catalog-row-title > span[aria-hidden='true'],
+.quick-catalog-row-name {
+  color: var(--color-neutral-text-muted);
+}
+.quick-catalog-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quick-catalog-row-actions {
+  display: flex;
+  grid-column: 3;
+  grid-row: 1;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+.quick-catalog-row-link {
+  grid-column: 2;
+  grid-row: 1;
+}
+/* The second line, under the link. */
+.quick-catalog-row-creatives,
+.quick-catalog-row-note {
+  grid-column: 2 / -1;
+  min-width: 0;
+}
+.quick-catalog-row-note {
+  margin: 0;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+.quick-catalog-row-note.is-error {
+  color: var(--color-error-text);
+}
+
+/* The creatives as chips in one line beside the strip that takes more. */
+.launch-creative-picker-compact > .ui-field-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+/* Five creatives and more scroll sideways; they never push «Обрати» out of the row (owner,
+   2026-12-05: the button stood half outside it). */
+.launch-creative-picker-line > .launch-creative-tiles {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.launch-creative-picker-line .launch-creative-tile {
+  box-sizing: border-box;
+  flex-direction: row;
+  align-items: center;
+  width: auto;
+  max-width: 13rem;
+  height: var(--control-height-md);
+  gap: var(--space-2);
+  padding: var(--space-1);
+  border: 1px solid var(--color-neutral-border);
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-surface);
+}
+/* The chip's own height less its padding and border; 16:10, as a video still reads. The
+   thumbnail is a size container (its hover frames scale to it), so both sides are spelled. */
+.launch-creative-picker-line .ui-button.launch-creative-thumbnail {
+  --quick-creative-thumb: calc(var(--control-height-md) - var(--space-2) - 2px);
+  width: calc(var(--quick-creative-thumb) * 1.6);
+  height: var(--quick-creative-thumb);
+}
+.launch-creative-picker-line .launch-creative-play {
+  display: none;
+}
+.launch-creative-picker-line .launch-creative-tile-name {
+  min-width: 0;
+  flex: 1 1 auto;
+  color: var(--color-neutral-text);
+}
+.launch-creative-picker-line .ui-icon-button.launch-creative-tile-remove {
+  position: static;
+  flex: 0 0 auto;
+  background: transparent;
+}
+.launch-creative-picker-line > .launch-creative-drop {
+  flex: 1 0 auto;
+  min-height: var(--control-height-md);
+}
+
+/* A sent batch: one line per catalog; the fill behind it is how far it has come. */
+.quick-catalog-result {
+  min-height: calc(var(--control-height-md) + var(--space-2) * 2);
+  --catalog-row-fill: var(--color-success-soft);
+}
+.quick-catalog-result[aria-busy='true'] {
+  background-image: linear-gradient(
+    to right,
+    var(--catalog-row-fill) calc(var(--catalog-row-progress) * 100%),
+    transparent calc(var(--catalog-row-progress) * 100%)
+  );
+  transition: --catalog-row-progress var(--motion-progress) var(--ease-out-curve);
+  animation: quick-catalog-fill-in var(--motion-progress) var(--ease-out-curve);
+}
+.quick-catalog-result[data-work-motion='live'] {
+  background-image:
+    linear-gradient(
+      to right,
+      /* The sheen crosses the whole row at one speed and shows only over the fill: tied to
+         the fill's width it raced across a short fill and jumped back (owner, 2026-12-05). */
+      transparent calc(min(var(--catalog-row-progress), var(--catalog-row-sheen) - 0.06) * 100%),
+      var(--color-success-border)
+        calc(min(var(--catalog-row-progress), var(--catalog-row-sheen)) * 100%),
+      transparent calc(min(var(--catalog-row-progress), var(--catalog-row-sheen) + 0.06) * 100%)
+    ),
+    linear-gradient(
+      to right,
+      var(--catalog-row-fill) calc(var(--catalog-row-progress) * 100%),
+      transparent calc(var(--catalog-row-progress) * 100%)
+    );
+  animation:
+    quick-catalog-fill-in var(--motion-progress) var(--ease-out-curve),
+    quick-catalog-sheen var(--motion-sheen) var(--ease-in-out-curve) infinite;
+}
+.quick-catalog-result[data-state='ready'] {
+  border-color: var(--color-success-border);
+}
+.quick-catalog-result[data-state='canceled'] {
+  opacity: var(--catalog-disabled-opacity);
+}
+.quick-catalog-result-main {
+  display: flex;
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+}
+.quick-catalog-result-link {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-accent-text);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quick-catalog-result-status {
+  color: var(--color-neutral-text);
+  font-size: var(--text-caption);
+}
+
+/* What every row shares, once, at the foot. */
+.quick-catalog-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-surface);
+}
+.quick-catalog-settings-title {
+  margin: 0;
+  color: var(--color-neutral-text);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+}
+.quick-catalog-settings-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3) var(--space-6);
+}
+.quick-catalog-settings-restitch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: var(--control-height-md);
+}
+.quick-catalog-settings-publication {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+@keyframes quick-catalog-fill-in {
+  from {
+    --catalog-row-progress: 0;
+  }
+}
+@keyframes quick-catalog-sheen {
+  from {
+    --catalog-row-sheen: 0;
+  }
+  to {
+    --catalog-row-sheen: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quick-catalog-result[aria-busy='true'],
+  .quick-catalog-result[data-work-motion='live'] {
+    transition: none;
+    animation: none;
+  }
+  .quick-catalog-result[data-work-motion='live'] {
+    background-image: linear-gradient(
+      to right,
+      var(--catalog-row-fill) calc(var(--catalog-row-progress) * 100%),
+      transparent calc(var(--catalog-row-progress) * 100%)
+    );
+  }
+}
+
+/* Narrow windows: the name and actions on top, the link and the creatives under, full width. */
+@media (max-width: 640px) {
+  .quick-catalog-row,
+  .quick-catalog-result {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .quick-catalog-row-actions {
+    grid-column: 2;
+  }
+  .quick-catalog-row-link,
+  .quick-catalog-result-main,
+  .quick-catalog-row-creatives,
+  .quick-catalog-row-note {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+}
+
+/* A name or link that copies when pressed; green once copied, as a launch's results are. */
+.quick-catalog-copyable.ui-button {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: copy;
+}
+.quick-catalog-copyable.ui-button:not(:hover) {
+  text-decoration: none;
+}
+.quick-catalog-copyable .ui-button-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.quick-catalog-copyable:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+.quick-catalog-copyable.ui-button.is-copied {
+  color: var(--color-success-text);
+}
+
+/* The batch's own clock in the window's header: counts up, then says how long it took. */
+.quick-catalog-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}

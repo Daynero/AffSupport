@@ -491,10 +491,116 @@ export async function runLaunchCleanupTick(
   return summary;
 }
 
+/**
+ * How many generations one recovery pass makes at once (perf/catalog-many, 2026-12-07). Each
+ * holds its own generation lease (`service_claim_launch_generation`, LAUNCH_BUSY to anyone else),
+ * so lanes never share one.
+ */
+export const LAUNCH_CATALOG_LANES = 3;
+/**
+ * How long a pass keeps taking due generations. The route answers pg_net, which gives up at 60 s;
+ * what is left over goes to the pass the caller wakes as this one ends.
+ */
+export const LAUNCH_CATALOG_DRAIN_MS = 40_000;
+/** No generation is started this close to the end of the pass; at most a third of it. */
+export const LAUNCH_CATALOG_CLAIM_MARGIN_MS = 15_000;
+/** One listing reads this many due generations (the SQL allows 1–10). */
+export const LAUNCH_CATALOG_LIST_LIMIT = 10;
+
+type LaunchRecoveryItem = { teamId: string; generationId: string; actorId: string };
+
+/**
+ * Wakes the recovery route now instead of leaving a due Launch catalog to the per-minute cron
+ * (migration 20261230300000). The database wakes it only when a Launch catalog is due, at most
+ * once per 2 s.
+ * - `fanOut`: a second pass beside this one, for a backlog larger than this pass's lanes; refused
+ *   while six generations already run.
+ * - `accepted`: a Launch was just accepted (production, 14 days to 2026-12-07: the executor
+ *   started p50 31 s, p90 62 s after acceptance — the cron's wait — and a Drive launch's
+ *   re-stitch set is only made once it starts). Not held back by the 2 s throttle: acceptances
+ *   are one per click.
+ * Best effort: the minute cron is still there.
+ */
+export async function wakeLaunchRecovery(
+  service: ServiceRpcClient,
+  options: { fanOut?: boolean; accepted?: boolean } = {}
+): Promise<boolean> {
+  try {
+    const { data, error } = await service.rpc('service_wake_launch_recovery', {
+      ...(options.fanOut ? { p_fan_out: true } : {}),
+      ...(options.accepted ? { p_accepted: true } : {})
+    });
+    return !error && data === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The lanes in force: LAUNCH_CATALOG_LANES, or the function secret of that name (1–8), so it can
+ * be raised and measured on next without a release.
+ */
+export function launchCatalogLanes(): number {
+  const raw = (
+    globalThis as typeof globalThis & { Deno?: { env: { get(name: string): string | undefined } } }
+  ).Deno?.env.get('LAUNCH_CATALOG_LANES');
+  const value = raw === undefined ? NaN : Number(raw);
+  return Number.isSafeInteger(value) && value >= 1 && value <= 8 ? value : LAUNCH_CATALOG_LANES;
+}
+
+async function listLaunchCatalogRecovery(
+  service: ServiceRpcClient,
+  limit: number
+): Promise<LaunchRecoveryItem[]> {
+  const { data, error } = await service.rpc('service_list_launch_catalog_recovery', {
+    p_limit: limit
+  });
+  if (error) throw new TeamFunctionError('LAUNCH_RESULT_UNCERTAIN', { retryable: true });
+  if (!Array.isArray(data) || data.length > limit) throw new TeamFunctionError('INVALID_RESPONSE');
+  return data.map(item => {
+    if (
+      !isRecord(item) ||
+      !isLaunchUuid(item.teamId) ||
+      !isLaunchUuid(item.generationId) ||
+      !isLaunchUuid(item.actorId)
+    )
+      throw new TeamFunctionError('INVALID_RESPONSE');
+    return { teamId: item.teamId, generationId: item.generationId, actorId: item.actorId };
+  });
+}
+
+/**
+ * Makes every due Launch catalog, several at a time, until none is left or the pass's time is up
+ * (perf/catalog-many, 2026-12-07).
+ *
+ * Before, a pass listed three generations and made them one after another; nothing woke a pass
+ * for the fourth. A bulk launch of twelve catalogs made three, then waited for the per-minute
+ * cron, three more, the cron again: about four minutes of idle around a minute of work. Now
+ * `lanes` generations run at once, a lane that finishes takes the next due one (the list is read
+ * again when it runs dry), and `unfinished` tells the caller to wake the next pass at once.
+ *
+ * A generation that yielded spent this invocation's CPU (or the runtime announced its limit):
+ * no new one starts here, the ones already running finish, and its own hand-off has woken a
+ * fresh pass. A generation is made at most once per pass, so one that comes straight back due
+ * (a quick failure) waits for the next pass instead of spinning here.
+ */
 export async function runLaunchCatalogRecovery(
   service: ServiceRpcClient,
-  execute: (teamId: string, generationId: string, actorId: string) => Promise<unknown>
-): Promise<{ completed: number; pending: number }> {
+  execute: (teamId: string, generationId: string, actorId: string) => Promise<unknown>,
+  options: {
+    lanes?: number;
+    budgetMs?: number;
+    marginMs?: number;
+    /** The runtime is about to stop this worker: start nothing new. */
+    stopping?: () => boolean;
+    /**
+     * Called once, not awaited, when the first listing holds more than `lanes` generations: a
+     * second pass beside this one takes the rest (each generation's lease keeps them apart).
+     */
+    fanOut?: () => Promise<unknown>;
+    now?: () => number;
+  } = {}
+): Promise<{ completed: number; pending: number; unfinished: boolean }> {
   const authority = await service.rpc('service_settle_launch_authority_losses', { p_limit: 3 });
   if (
     authority.error ||
@@ -504,25 +610,72 @@ export async function runLaunchCatalogRecovery(
     authority.data > 3
   )
     throw new TeamFunctionError('LAUNCH_RESULT_UNCERTAIN', { retryable: true });
-  const { data, error } = await service.rpc('service_list_launch_catalog_recovery', { p_limit: 3 });
-  if (error) throw new TeamFunctionError('LAUNCH_RESULT_UNCERTAIN', { retryable: true });
-  if (!Array.isArray(data) || data.length > 3) throw new TeamFunctionError('INVALID_RESPONSE');
-  const result = { completed: 0, pending: 0 };
-  for (const item of data) {
-    if (
-      !isRecord(item) ||
-      !isLaunchUuid(item.teamId) ||
-      !isLaunchUuid(item.generationId) ||
-      !isLaunchUuid(item.actorId)
-    )
-      throw new TeamFunctionError('INVALID_RESPONSE');
-    try {
-      const outcome = await execute(item.teamId, item.generationId, item.actorId);
-      if (isRecord(outcome) && outcome.state === 'succeeded') result.completed++;
-      else result.pending++;
-    } catch {
-      result.pending++;
+  const now = options.now ?? Date.now;
+  const budget = options.budgetMs ?? LAUNCH_CATALOG_DRAIN_MS;
+  const lastStart =
+    now() + budget - Math.min(options.marginMs ?? LAUNCH_CATALOG_CLAIM_MARGIN_MS, budget / 3);
+  const lanes = Math.max(1, Math.floor(options.lanes ?? LAUNCH_CATALOG_LANES));
+  const result = { completed: 0, pending: 0, unfinished: false };
+  /** Generations this pass has made or is making. */
+  const seen = new Set<string>();
+  const queue: LaunchRecoveryItem[] = [];
+  /** The last listing had nothing this pass has not already taken. */
+  let exhausted = false;
+  let stopped = false;
+  let listing: Promise<void> | null = null;
+  const enqueue = (items: readonly LaunchRecoveryItem[]) => {
+    let fresh = 0;
+    for (const item of items) {
+      if (seen.has(item.generationId)) continue;
+      if (queue.some(queued => queued.generationId === item.generationId)) continue;
+      queue.push(item);
+      fresh++;
     }
-  }
+    if (fresh === 0) exhausted = true;
+  };
+  // The first listing fails the pass, as before; a later one only ends it early.
+  enqueue(await listLaunchCatalogRecovery(service, LAUNCH_CATALOG_LIST_LIMIT));
+  if (queue.length > lanes && options.fanOut) void options.fanOut().catch(() => undefined);
+  const take = async (): Promise<LaunchRecoveryItem | null> => {
+    for (;;) {
+      const next = queue.shift();
+      if (next) return next;
+      if (exhausted || stopped) return null;
+      listing ??= listLaunchCatalogRecovery(service, LAUNCH_CATALOG_LIST_LIMIT)
+        .then(enqueue)
+        .catch(() => {
+          exhausted = true;
+          result.unfinished = true;
+        })
+        .finally(() => {
+          listing = null;
+        });
+      await listing;
+    }
+  };
+  const lane = async () => {
+    for (;;) {
+      if (stopped || options.stopping?.() || now() >= lastStart) {
+        // Out of time or out of CPU: whatever is still due goes to the pass the caller wakes.
+        if (!exhausted || queue.length > 0) result.unfinished = true;
+        return;
+      }
+      const item = await take();
+      if (!item) return;
+      seen.add(item.generationId);
+      try {
+        const outcome = await execute(item.teamId, item.generationId, item.actorId);
+        if (isRecord(outcome) && outcome.state === 'succeeded') result.completed++;
+        else result.pending++;
+        if (isRecord(outcome) && outcome.yielded === true) {
+          stopped = true;
+          result.unfinished = true;
+        }
+      } catch {
+        result.pending++;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: lanes }, lane));
   return result;
 }

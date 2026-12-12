@@ -8,9 +8,13 @@ import { privateCacheActor, privateCacheActorEpoch } from '../private-cache-scop
 import { launchReply, whileLaunchActive, withLaunchTransientRetry } from './reply';
 import { launchIntent, launchAction, launchLocalStage } from './analytics';
 import { useEffect, useRef, useState } from 'react';
-import { parseLaunchConfig } from '@video-compressor/shared';
+import {
+  launchCreativeAnalytics,
+  parseLaunchConfig,
+  type LaunchCreativeAnalytics
+} from '@video-compressor/shared';
 import { runLaunchRestitch } from './restitch-runner';
-import { cancelTeamAgentProcess } from '../../api/client';
+import { agentCanRunSpaceVariants, cancelTeamAgentProcess } from '../../api/client';
 import type {
   LaunchDetail,
   LaunchDraft,
@@ -18,6 +22,7 @@ import type {
   LaunchStage
 } from '@video-compressor/shared';
 import { launchApi, teamApi } from '../../api/team';
+import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import { TeamApiError } from '../../api/team';
 type SaveIntent = {
   teamId: string;
@@ -44,8 +49,16 @@ export function useLaunchGeneration(
     version: string;
     config: LaunchDraft;
     sources: LaunchSourceSnapshot | null;
-  }) => void
+  }) => void,
+  externalFlowId?: string,
+  beforeAdmission?: () => void
 ) {
+  const admissionGuard = useRef(beforeAdmission);
+  admissionGuard.current = beforeAdmission;
+  // 057 T115/T119: an R2 space's variations run on the member's own agent: no paired Drive
+  // foreground session and no executor named. With Soty open here the page hands them over itself
+  // (spaceForeground, LaunchSession's runner); otherwise the server requires background work.
+  const spaceVariations = useCatalogFeedSpace(teamId);
   const [busy, setBusy] = useState(false);
   const [pendingStage, setPendingStage] = useState<LaunchStage | null>(null);
   const [, refreshIntentState] = useState(0);
@@ -59,7 +72,7 @@ export function useLaunchGeneration(
   // finish even if the person closes the detail modal.
   const acceptedWork = useRef(false);
   const activeReceipt = useRef<{ launchId: string; generationId: string } | null>(null);
-  const lastObserved = useRef<LaunchDetail | null>(null);
+  const lastObserved = useRef<Pick<LaunchDetail, 'id' | 'version' | 'generation'> | null>(null);
   savedHandler.current = onDraftSaved;
   useEffect(() => {
     mounted.current = true;
@@ -224,10 +237,14 @@ export function useLaunchGeneration(
     key: string;
     kind: 'restitch' | 'generation';
   } | null>(null);
-  const intent = (method: 'catalog' | 'other', launchId?: string) => {
+  const intent = (
+    method: 'catalog' | 'other',
+    launchId?: string,
+    creatives?: LaunchCreativeAnalytics | null
+  ) => {
     if (!flow.current) {
-      flow.current = crypto.randomUUID();
-      launchIntent({ flowId: flow.current, launchId }, method);
+      flow.current = externalFlowId ?? crypto.randomUUID();
+      launchIntent({ flowId: flow.current, launchId }, method, undefined, creatives);
     }
     return flow.current;
   };
@@ -251,6 +268,9 @@ export function useLaunchGeneration(
     admissionDispatched?: boolean;
     foregroundRequired?: boolean;
     sourceMaterialId?: string;
+    /** T119: an R2 re-stitched Launch; `spaceForeground` once this computer's Soty was asked. */
+    spaceRestitch?: boolean;
+    spaceForeground?: boolean;
   } | null>(null);
   const requireRequestOwner = () => {
     const owner = requestOwner.current;
@@ -283,12 +303,25 @@ export function useLaunchGeneration(
         epoch: privateCacheActorEpoch()
       };
     }
-    const flowId = intent(config.method ?? 'other', detail?.id);
+    const flowId = intent(
+      config.method ?? 'other',
+      detail?.id,
+      config.method === 'catalog' && config.catalog
+        ? launchCreativeAnalytics({
+            method: 'catalog',
+            creativeKind: config.creativeKind,
+            creatives: config.creatives,
+            catalog: config.catalog
+          })
+        : null
+    );
     submitting.current = true;
     setBusy(true);
     setPendingStage(cancelRequested.current ? 'cancel' : 'validation');
     let acceptanceConfirmed = false;
+    let agentProbe: ReturnType<typeof agentCanRunSpaceVariants> | undefined;
     try {
+      admissionGuard.current?.();
       if (!saveIntent.current && !request.current)
         saveIntent.current = {
           teamId,
@@ -305,6 +338,13 @@ export function useLaunchGeneration(
       if (!request.current) {
         if (!saveIntent.current) throw new TeamApiError('INVALID_RESPONSE', false);
         const intended = saveIntent.current;
+        // This computer is asked while the draft is written, not after it.
+        if (
+          spaceVariations &&
+          intended.config.catalog?.catalogVideoProtocolVersion === 1 &&
+          intended.config.catalog.restitchEnabled
+        )
+          agentProbe = agentCanRunSpaceVariants();
         const saved = await active(launchReply(launchApi.save(intended)));
         if (attempt !== execution.current) return;
         requireRequestOwner();
@@ -316,10 +356,17 @@ export function useLaunchGeneration(
           sourceMaterialId: intended.config.materialId,
           foregroundRequired:
             intended.config.catalog?.catalogVideoProtocolVersion === 1 &&
-            intended.config.catalog.restitchEnabled,
+            intended.config.catalog.restitchEnabled &&
+            !spaceVariations,
           ...(intended.config.catalog?.catalogVideoProtocolVersion === 1 &&
-          intended.config.catalog.restitchEnabled
+          intended.config.catalog.restitchEnabled &&
+          !spaceVariations
             ? { expectedExecutorId: recoveryInstallation() ?? undefined }
+            : {}),
+          ...(intended.config.catalog?.catalogVideoProtocolVersion === 1 &&
+          intended.config.catalog.restitchEnabled &&
+          spaceVariations
+            ? { spaceRestitch: true }
             : {})
         };
         saveIntent.current = null;
@@ -329,12 +376,14 @@ export function useLaunchGeneration(
         setPendingStage('draft_saved');
       }
       const pending = request.current;
+      admissionGuard.current?.();
       if (cancelRequested.current) {
         await cancelPending();
         return;
       }
       const dispatch = async (foregroundExecutor: CatalogForegroundExecutor | undefined) => {
         requireRequestOwner();
+        admissionGuard.current?.();
         if (cancelRequested.current) {
           await cancelPending();
           throw new TeamApiError('PROCESS_CANCELED', false);
@@ -343,25 +392,41 @@ export function useLaunchGeneration(
         pending.foregroundPrepared = true;
         setPendingStage('preparing');
         launchLocalStage({ flowId, launchId: pending.id }, 'preparing');
+        // T119: asked once per request, so a retry sends the same admission.
+        if (pending.spaceRestitch && pending.spaceForeground === undefined)
+          pending.spaceForeground = (await (agentProbe ?? agentCanRunSpaceVariants())) === 'yes';
         pending.admissionDispatched = true;
         return withLaunchTransientRetry(
           () =>
             launchReply(
-              pending.expectedExecutorId || foregroundExecutor
+              pending.spaceForeground
                 ? launchApi.generate(
                     teamId,
                     pending.id,
                     pending.version,
                     pending.key,
-                    foregroundExecutor ? undefined : pending.expectedExecutorId,
-                    foregroundExecutor
+                    undefined,
+                    undefined,
+                    {
+                      spaceForeground: true
+                    }
                   )
-                : launchApi.generate(teamId, pending.id, pending.version, pending.key)
+                : pending.expectedExecutorId || foregroundExecutor
+                  ? launchApi.generate(
+                      teamId,
+                      pending.id,
+                      pending.version,
+                      pending.key,
+                      foregroundExecutor ? undefined : pending.expectedExecutorId,
+                      foregroundExecutor
+                    )
+                  : launchApi.generate(teamId, pending.id, pending.version, pending.key)
             ),
           {
             signal: controller.signal,
             stillWanted: () => {
               requireRequestOwner();
+              admissionGuard.current?.();
               if (cancelRequested.current) throw new TeamApiError('PROCESS_CANCELED', false);
             }
           }
@@ -393,11 +458,15 @@ export function useLaunchGeneration(
         if (request.current === pending) await cancelPending();
         return;
       }
-      await continueAccepted(
-        await active(launchReply(launchApi.detail(teamId, pending.id))),
-        attempt,
-        controller.signal
-      );
+      const acceptedDetail = await active(launchReply(launchApi.detail(teamId, pending.id)));
+      if (
+        acceptedDetail.id !== pending.id ||
+        !acceptedDetail.generation ||
+        (acceptedDetail.generation.requestKey &&
+          acceptedDetail.generation.requestKey !== pending.key)
+      )
+        throw new TeamApiError('LAUNCH_RESULT_UNCERTAIN', true);
+      await continueAccepted(acceptedDetail, attempt, controller.signal);
       if (attempt !== execution.current) return;
       request.current = null;
       flow.current = null;
@@ -711,7 +780,7 @@ export function useLaunchGeneration(
   return {
     busy,
     pendingStage,
-    observe: (detail: LaunchDetail) => {
+    observe: (detail: Pick<LaunchDetail, 'id' | 'version' | 'generation'>) => {
       const known = lastObserved.current;
       if (
         known?.id === detail.id &&
@@ -796,6 +865,8 @@ export function useLaunchGeneration(
         launchAction({ flowId: flow.current }, 'generate', 'cancelled');
       flow.current = null;
     },
-    hasUnresolvedRequest: request.current !== null || saveIntent.current !== null
+    get hasUnresolvedRequest() {
+      return request.current !== null || saveIntent.current !== null;
+    }
   };
 }

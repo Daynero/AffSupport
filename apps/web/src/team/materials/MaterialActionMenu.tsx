@@ -1,8 +1,11 @@
+import { createPortal } from 'react-dom';
 import { MoreHorizontal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DropdownMenu, IconButton, type MenuEntry } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { materialUnavailableMessage } from '../errors';
+import { isAgentLock } from './actions';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import type { MaterialActionGroup } from './actions';
 import type { MaterialActionList, ResolvedAction } from './useMaterialActionList';
@@ -29,24 +32,37 @@ const GROUP_HEADINGS: Record<MaterialActionGroup, TranslationKey> = {
   remove: 'materialGroupRemove'
 };
 
-/** One resolved action as a menu row, carrying its reason when it has one. */
-function toEntry(entry: ResolvedAction, t: (key: TranslationKey) => string): MenuEntry {
+/**
+ * One resolved action as a menu row, carrying its reason when it has one.
+ *
+ * What Soty on a computer does is a lock, not a refusal (077): the row stays choosable and
+ * choosing it opens the explanation, where a disabled row could only say no. Everything
+ * else that cannot run stays disabled — nothing behind this menu can change it.
+ */
+function toEntry(
+  entry: ResolvedAction,
+  t: (key: TranslationKey) => string,
+  explain: (subject: string) => void
+): MenuEntry {
   const { action, availability, run } = entry;
   const Icon = action.icon;
+  const locked = isAgentLock(availability);
   return {
     id: action.id,
     label: t(action.labelKey),
     icon: <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
     destructive: action.destructive,
-    disabled: !availability.ok,
+    disabled: !availability.ok && !locked,
+    locked,
     note: availability.ok ? undefined : materialUnavailableMessage(availability.reason, t),
-    onSelect: run
+    onSelect: locked ? () => explain(t(action.labelKey)) : run
   };
 }
 
 export function materialMenuEntries(
   list: MaterialActionList,
-  t: (key: TranslationKey) => string
+  t: (key: TranslationKey) => string,
+  explain: (subject: string) => void
 ): MenuEntry[] {
   const entries: MenuEntry[] = [];
   for (const group of list.groups) {
@@ -54,7 +70,7 @@ export function materialMenuEntries(
     // A heading on a group of one still earns its line: it is what makes the
     // list scannable rather than a column of words.
     entries.push({ heading: t(GROUP_HEADINGS[group.group]) });
-    for (const action of group.actions) entries.push(toEntry(action, t));
+    for (const action of group.actions) entries.push(toEntry(action, t, explain));
   }
   return entries;
 }
@@ -84,6 +100,7 @@ export function MaterialActionMenu({
   contextTarget?: string;
 }) {
   const { t } = useI18n();
+  const agentLock = useAgentLock();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   /* A zero-size anchor parked where the pointer was: the menu's placement
@@ -110,13 +127,24 @@ export function MaterialActionMenu({
 
   return (
     <>
-      {at && (
-        <span
-          ref={point}
-          aria-hidden="true"
-          style={{ position: 'fixed', left: at.x, top: at.y, width: 0, height: 0 }}
-        />
-      )}
+      {/* In the page's own coordinates, under the body: the menu's placement measures its
+          anchor from an offset parent, and a fixed point has none (the menu opened at the top
+          of the window, far from the click); inside a transformed tile it would also move. */}
+      {at &&
+        createPortal(
+          <span
+            ref={point}
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: at.x + window.scrollX,
+              top: at.y + window.scrollY,
+              width: 0,
+              height: 0
+            }}
+          />,
+          document.body
+        )}
       <IconButton
         title=""
         ref={trigger}
@@ -140,7 +168,7 @@ export function MaterialActionMenu({
         placement={at ? 'bottom-start' : undefined}
         label={label}
         minWidth={224}
-        items={materialMenuEntries(list, t)}
+        items={materialMenuEntries(list, t, subject => agentLock.explain({ subject }))}
       />
     </>
   );

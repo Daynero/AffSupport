@@ -2,22 +2,31 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Copy, ExternalLink, MoreHorizontal, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import type { TeamFileOperationResult } from '@video-compressor/shared';
 import type { ProductCatalogSummary, UnfinishedCatalogCreation } from '../../api/team';
-import { teamApi } from '../../api/team';
+import { launchApi, teamApi } from '../../api/team';
 import { Modal } from '../../components/Modal';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { ConfirmDialog, SotyLoader } from '../../components/ui';
-import { Button, DropdownMenu, IconButton } from '../../components/ui/index';
+import {
+  Button,
+  ConfirmDialog,
+  DropdownMenu,
+  ErrorState,
+  IconButton,
+  LoadingState
+} from '../../components/ui/index';
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { isR2Space } from '../../api/space-storage';
+import { useCatalogFeedSpace } from './CatalogFeedAddress';
 import { teamErrorMessageFor } from '../errors';
 import { privateCacheActor } from '../private-cache-scope';
-import { productCatalogNameFor } from '../materials/tail';
+import { plannedCatalogName } from './catalogName';
 import type { RestitchDurationValue } from '../../components/ui/index';
 import { useTeam } from '../TeamContext';
 import { useCatalogVideoR2Team } from './useCatalogVideoR2Team';
 import type { CatalogVideoR2Client } from '../../api/team-catalog-video-r2';
 import {
   CreateProductCatalogDialog,
+  forgetSettledPendingCatalogCreation,
   pendingCatalogCreationStorageKey,
   rememberPendingCatalogCreation,
   type CreateProductCatalogClient
@@ -37,7 +46,10 @@ export interface VideoProductCatalogClient extends CreateProductCatalogClient {
   ) => Promise<UnfinishedCatalogCreation[]>;
 }
 
-const defaultClient: VideoProductCatalogClient = teamApi;
+const defaultClient: VideoProductCatalogClient = {
+  ...teamApi,
+  readNameTemplates: teamId => launchApi.nameTemplates(teamId)
+};
 
 type View =
   | { kind: 'loading' }
@@ -141,7 +153,8 @@ export function ProductCatalogMenuDialog({
   client = defaultClient,
   videoR2Client,
   onClose,
-  onChanged
+  onChanged,
+  onOpenManager
 }: {
   teamId: string;
   video: { id: string; name: string; parentFolderId?: string | null };
@@ -150,11 +163,17 @@ export function ProductCatalogMenuDialog({
   videoR2Client?: CatalogVideoR2Client;
   onClose: () => void;
   onChanged?: () => void;
+  /**
+   * The way to the catalog manager (070, T057): every catalog of the space, with its
+   * updates. From the manager itself it is the way back.
+   */
+  onOpenManager?: () => void;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
   const { can } = useTeam();
   const titleId = useId();
+  const feed = useCatalogFeedSpace(teamId);
   const [catalogs, setCatalogs] = useState<ProductCatalogSummary[]>([]);
   // null: the server could not say; the list then falls back to this browser's memory.
   const [unfinished, setUnfinished] = useState<UnfinishedCatalogCreation[] | null>(null);
@@ -165,6 +184,9 @@ export function ProductCatalogMenuDialog({
   // 050: a catalog with its video in R2 is deleted for good, so it asks first.
   const videoR2 = useCatalogVideoR2Team(teamId, videoR2Client);
   const [confirmRemove, setConfirmRemove] = useState<ProductCatalogSummary | null>(null);
+  // A space on Soty storage deletes a catalog at once and for good (owner, 2026-12-05), so it
+  // is asked first, as a catalog with its video in R2 always was.
+  const spaceR2 = isR2Space(teamId);
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -194,10 +216,30 @@ export function ProductCatalogMenuDialog({
     }
   }, [client, teamId, video.id]);
 
+  /** Where the window opens, once a memory of this browser the server no longer backs is gone. */
+  const settle = (loaded: {
+    found: ProductCatalogSummary[];
+    open: UnfinishedCatalogCreation[] | null;
+  }): View => {
+    const actor = privateCacheActor();
+    if (actor && loaded.open !== null && loaded.found.length === 0 && loaded.open.length === 0) {
+      try {
+        forgetSettledPendingCatalogCreation(
+          pendingCatalogCreationStorageKey(actor, teamId, video.id)
+        );
+      } catch {
+        /* Storage may be unavailable; the form then reads the same nothing. */
+      }
+    }
+    return openView(loaded);
+  };
+  const settleRef = useRef(settle);
+  settleRef.current = settle;
+
   useEffect(() => {
     let active = true;
     void load().then(loaded => {
-      if (active && loaded) setView(openView(loaded));
+      if (active && loaded) setView(settleRef.current(loaded));
     });
     return () => {
       active = false;
@@ -213,7 +255,7 @@ export function ProductCatalogMenuDialog({
   }, [watching, load]);
 
   const creationName = (creation: UnfinishedCatalogCreation) =>
-    productCatalogNameFor(video.name, creation.variant);
+    plannedCatalogName(video.name, creation.variant, creation.nameTemplate);
 
   /** Reopen the creation dialog on a creation the server listed, with the person's inputs. */
   const showProgress = (creation: UnfinishedCatalogCreation) => {
@@ -289,7 +331,12 @@ export function ProductCatalogMenuDialog({
         materialId: catalog.id,
         idempotencyKey: `catalog-remove:${crypto.randomUUID()}`
       });
-      push({ tone: 'success', text: t('productCatalogRemoved', { name: catalog.name }) });
+      push({
+        tone: 'success',
+        text: t(spaceR2 ? 'productCatalogRemovedForever' : 'productCatalogRemoved', {
+          name: catalog.name
+        })
+      });
       onChanged?.();
     } catch (cause) {
       push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
@@ -299,32 +346,30 @@ export function ProductCatalogMenuDialog({
 
   if (view.kind === 'loading')
     return (
-      <Modal labelledBy={titleId} onClose={onClose} closeLabel={t('productCatalogDone')} size="sm">
-        <div className="team-dialog-form product-catalog-dialog" role="status" aria-live="polite">
+      /* The list's own size and anatomy while it loads (070, T058; from 024 T133): it used to
+         open as a small window with a spinner and then grow into the list, or say only
+         «Повторити» when the read failed. */
+      <Modal labelledBy={titleId} onClose={onClose} closeLabel={t('productCatalogDone')} size="md">
+        <div className="team-dialog-form product-catalog-dialog">
           <h2 id={titleId}>{t('productCatalogListTitle')}</h2>
           {loadError ? (
-            <>
-              <p className="field-hint">{t('retry')}</p>
-              <div className="team-dialog-actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() =>
-                    void load().then(loaded => {
-                      if (loaded) setView(openView(loaded));
-                    })
-                  }
-                >
-                  {t('teamOperationRetry')}
-                </Button>
-                <Button type="button" variant="primary" onClick={onClose}>
-                  {t('productCatalogDone')}
-                </Button>
-              </div>
-            </>
+            <ErrorState
+              message={t('productCatalogListLoadFailed')}
+              retryLabel={t('tryAgain')}
+              onRetry={() =>
+                void load().then(loaded => {
+                  if (loaded) setView(settle(loaded));
+                })
+              }
+            />
           ) : (
-            <SotyLoader size={26} />
+            <LoadingState count={3} label={t('loading')} />
           )}
+          <div className="team-dialog-actions">
+            <Button color="neutral" variant="ghost" onClick={onClose}>
+              {t('productCatalogDone')}
+            </Button>
+          </div>
         </div>
       </Modal>
     );
@@ -369,6 +414,17 @@ export function ProductCatalogMenuDialog({
       <div className="team-dialog-form product-catalog-dialog">
         <h2 id={titleId}>{t('productCatalogListTitle')}</h2>
         <p className="product-catalog-dialog-name">{video.name}</p>
+        {onOpenManager && (
+          <Button
+            className="product-catalog-open-manager"
+            color="neutral"
+            variant="link"
+            size="sm"
+            onClick={onOpenManager}
+          >
+            {t('materialCatalogOpenUpdater')}
+          </Button>
+        )}
         <ul className="product-catalog-list">
           {running && (
             <li className="product-catalog-row">
@@ -402,12 +458,17 @@ export function ProductCatalogMenuDialog({
             <CatalogRow
               key={catalog.id}
               catalog={catalog}
+              feed={feed}
               mayChange={mayMake}
               onCopyName={() => void copy(catalog.name, 'productCatalogNameCopied')}
-              onCopyLink={() => void copy(catalog.sheetUrl, 'productCatalogLinkCopied')}
+              onCopyLink={() =>
+                void copy(catalog.sheetUrl, feed ? 'catalogFeedCopied' : 'productCatalogLinkCopied')
+              }
               onRecreate={() => setView({ kind: 'create', replaces: catalog, fromList: true })}
               onRemove={() =>
-                videoR2.row(catalog.id).enabled ? setConfirmRemove(catalog) : void remove(catalog)
+                spaceR2 || videoR2.row(catalog.id).enabled
+                  ? setConfirmRemove(catalog)
+                  : void remove(catalog)
               }
             />
           ))}
@@ -448,7 +509,9 @@ export function ProductCatalogMenuDialog({
         <ConfirmDialog
           nested
           title={t('catalogVideoR2DeleteTitle')}
-          body={t('catalogVideoR2DeleteBody', { name: confirmRemove.name })}
+          body={t(spaceR2 ? 'catalogSpaceDeleteBody' : 'catalogVideoR2DeleteBody', {
+            name: confirmRemove.name
+          })}
           confirmLabel={t('catalogVideoR2DeleteConfirm')}
           cancelLabel={t('teamCancel')}
           onCancel={() => setConfirmRemove(null)}
@@ -522,6 +585,7 @@ function UnfinishedCreationRow({
 
 function CatalogRow({
   catalog,
+  feed = false,
   mayChange,
   onCopyName,
   onCopyLink,
@@ -529,6 +593,8 @@ function CatalogRow({
   onRemove
 }: {
   catalog: ProductCatalogSummary;
+  /** 057: the catalog of an R2 space is a feed; its link is the feed's address. */
+  feed?: boolean;
   mayChange: boolean;
   onCopyName: () => void;
   onCopyLink: () => void;
@@ -562,18 +628,22 @@ function CatalogRow({
           type="button"
           size="sm"
           variant="ghost"
-          aria-label={t('productCatalogCopyLinkOf', { name: catalog.name })}
+          aria-label={t(feed ? 'catalogFeedCopyOf' : 'productCatalogCopyLinkOf', {
+            name: catalog.name
+          })}
           onClick={onCopyLink}
         >
-          {t('productCatalogCopyLinkShort')}
+          {t(feed ? 'catalogFeedCopy' : 'productCatalogCopyLinkShort')}
         </Button>
         <a
           className="soty-button button-ghost product-catalog-row-open"
           href={catalog.sheetUrl}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label={t('productCatalogOpenOf', { name: catalog.name })}
-          title={t('productCatalogOpen')}
+          aria-label={t(feed ? 'catalogFeedOpenOf' : 'productCatalogOpenOf', {
+            name: catalog.name
+          })}
+          title={feed ? t('catalogFeedOpenOf', { name: catalog.name }) : t('productCatalogOpen')}
         >
           <ExternalLink size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </a>

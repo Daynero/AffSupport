@@ -3,6 +3,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runPhase } from './lib/gate.mjs';
+import { assertOwnNodeModules } from './lib/assert-own-node-modules.mjs';
 
 /**
  * One command, one verdict.
@@ -93,6 +94,13 @@ const PHASES = {
       script('format', 'format:check', 300_000),
       script('lint', 'lint', 300_000),
       script('typecheck:projects', 'typecheck:projects', 600_000),
+      {
+        id: 'build:catalog-image-delivery',
+        command: npm,
+        args: ['run', '--silent', 'build', '-w', '@video-compressor/catalog-image-delivery'],
+        shell: process.platform === 'win32',
+        timeoutMs: 180_000
+      },
       script('typecheck:tests', 'typecheck:tests', 600_000),
       script('typecheck:scripts', 'typecheck:scripts', 300_000),
       {
@@ -183,9 +191,10 @@ const PHASES = {
           ...(form === 'release' ? ['--coverage'] : [])
         ],
         // All eight shards remain serial. Hosted Windows reached ~1,000 files
-        // at 45 minutes while still progressing; allow the complete suite and
-        // report merge to finish, retaining a bounded one-hour hang watchdog.
-        timeoutMs: 3_600_000
+        // at 45 minutes while still progressing, and once the Windows-only
+        // failures were fixed the complete suite ran past one hour without a
+        // failing test. Keep a bounded hang watchdog, sized for that full run.
+        timeoutMs: 5_400_000
       }
     ]
   },
@@ -601,6 +610,12 @@ function writeBaseline(coverage) {
 }
 
 async function main() {
+  try {
+    assertOwnNodeModules(root);
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(1);
+  }
   const args = parseArgs(process.argv.slice(2));
   if (args.form !== 'fast' && args.form !== 'release') {
     process.stderr.write('verify: --form=fast|release is required.\n');

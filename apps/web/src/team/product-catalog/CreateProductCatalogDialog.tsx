@@ -2,6 +2,7 @@ import {
   isCatalogForegroundAdmissionRefused,
   isCatalogForegroundPreparationFailure
 } from '../../api/catalog-video-foreground';
+import { CatalogDocumentLinks, useCatalogFeedSpace } from './CatalogFeedAddress';
 import { CatalogCreatedPublicationStatus } from './CatalogCreatedPublicationStatus';
 import { useOptionalAgent } from '../../AgentContext';
 import { useAgentEventStream } from '../../api/useAgentEventStream';
@@ -19,9 +20,10 @@ import {
 } from './CatalogCreationVideoFields';
 import { resolveCatalogPublicationDraft } from './catalogPublicationDraft';
 import { privateCacheActor, privateCacheEpoch } from '../private-cache-scope';
-import type {
-  CatalogCreatedVideoProgress,
-  CatalogVideoPreparingResult
+import {
+  catalogCancelCode,
+  type CatalogCreatedVideoProgress,
+  type CatalogVideoPreparingResult
 } from '../../api/catalog-video-creation';
 import { prepareCatalogRestitch } from './catalog-orchestration';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
@@ -30,18 +32,24 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
   CatalogPublicationValidationError,
   restitchDefaultsSaveable,
+  type TeamErrorCode,
   type TeamRestitchDefaults
 } from '@video-compressor/shared';
 import type {
+  CatalogCreationPreflight,
   ProductCatalogCreateResult,
   ProductCatalogSettings,
   ProductCatalogSummary
 } from '../../api/team';
+import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
+import { CatalogBackgroundStalledNote } from '../catalog-updater/CatalogBackgroundStalledNote';
 import { Modal } from '../../components/Modal';
-import { Button, Checkbox } from '../../components/ui';
 import {
-  Button as InventoryButton,
+  Button,
+  Checkbox,
+  FormField,
   IconButton,
+  Input,
   Skeleton,
   RestitchDurationControl,
   type RestitchDurationValue
@@ -57,34 +65,47 @@ import { SpaceSettingsLink } from '../SpaceSettingsLink';
 import { useTeam } from '../TeamContext';
 import { CatalogVideoR2Toggle } from './CatalogVideoR2Toggle';
 import { parseTeamRoute } from '../routes';
-import { productCatalogNameFor } from '../materials/tail';
-import {
-  PRODUCT_COUNT_DEFAULT,
-  SOURCE_LINK_MAX,
-  validateProductCount,
-  validateWebLink
-} from './limits';
+import { plannedCatalogName, usableNameSnapshot, type CatalogNameTemplate } from './catalogName';
+import type { CatalogNameSnapshot } from '../../api/team';
+import { SOURCE_LINK_MAX, clampedCountText, validateProductCount, validateWebLink } from './limits';
+import { useProductCountMax } from './useProductCountMax';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import {
   catalogDurationPreferenceKey,
   readCatalogDurationPreference,
   saveCatalogDurationPreference
 } from './duration-preference';
+import {
+  catalogPreferenceKey,
+  effectiveCatalogTemplate,
+  initialProductCount,
+  readPersonalCatalogTemplate,
+  readRememberedProductCount,
+  readRememberedPublication,
+  rememberedPublicationDraft,
+  saveRememberedProductCount,
+  saveRememberedPublication
+} from './catalogPreferences';
 import { ProductCatalogProgress } from './ProductCatalogProgress';
 import { CatalogRestitchProgress } from './CatalogRestitchProgress';
-import { PRICE_RANGE_DEFAULT } from './ProductCatalogSettingsSection';
+import { SPACE_VARIANTS_UNREACHABLE, useSpaceCatalogVariantRunner } from './spaceCatalogVariants';
 import { ensureRestitchImages } from '../restitch/images';
 import { prepareRestitchScreens } from '../restitch/screens';
+import { isR2Space, spaceMaterialOf } from '../../api/space-storage';
+import { SpaceStorageWarning } from '../storage/SpaceStorageWarning';
 
 export interface CreateProductCatalogClient {
   readCatalogPublication?: typeof teamApi.readCatalogPublication;
+  /** 072: what creation would refuse, asked before Create can be pressed. */
+  catalogCreationPreflight?: typeof teamApi.catalogCreationPreflight;
   createProductCatalogVideo?: typeof teamApi.createProductCatalogVideo;
   readProductCatalogVideo?: typeof teamApi.readProductCatalogVideo;
   cancelProductCatalogVideo?: typeof teamApi.cancelProductCatalogVideo;
   resumeProductCatalogVideo?: typeof teamApi.resumeProductCatalogVideo;
-  getProductCatalogSettings: (teamId: string) => Promise<ProductCatalogSettings | null>;
+  /** Retained for legacy client compatibility; creation does not read or write these settings. */
+  getProductCatalogSettings?: (teamId: string) => Promise<ProductCatalogSettings | null>;
   setProductCatalogSettings?: typeof teamApi.setProductCatalogSettings;
-  getRestitchDefaults?: (teamId: string) => Promise<TeamRestitchDefaults | null>;
+  getRestitchDefaults?: typeof teamApi.getRestitchDefaults;
   startProcess?: typeof teamApi.startProcess;
   runAgentProcess?: typeof startTeamAgentProcess;
   canRestitch?: typeof agentCanRestitch;
@@ -95,7 +116,7 @@ export interface CreateProductCatalogClient {
   cancelOperation?: typeof teamApi.cancelOperation;
   getOperation?: typeof teamApi.getOperation;
   createProductCatalog: (input: {
-    catalogImageContractVersion?: 2;
+    catalogImageContractVersion?: 2 | 3;
     teamId: string;
     videoMaterialId: string;
     sourceLink: string;
@@ -105,7 +126,10 @@ export interface CreateProductCatalogClient {
     restitchOperationId?: string | null;
     idempotencyKey: string;
     copyVideoToR2?: boolean;
+    nameTemplate?: CatalogNameSnapshot;
   }) => Promise<ProductCatalogCreateResult>;
+  /** The space's catalog template, so the catalog is named as the settings say. */
+  readNameTemplates?: (teamId: string) => Promise<{ catalog: CatalogNameTemplate | null } | null>;
   /** The number the next variation will take, so its name shows before it is made (024). */
   nextProductCatalogVariant?: (teamId: string, videoMaterialId: string) => Promise<number>;
 }
@@ -261,6 +285,23 @@ function forgetPendingCreation(storageKey: string) {
   localStorage.removeItem(pendingFormStorageKey(storageKey));
 }
 
+/**
+ * Forget what this browser remembers for a video when the server has nothing left to show for
+ * it: no catalog and no unfinished creation (1.6.3). A creation whose catalog was registered
+ * leaves the server's unfinished list, and its catalog leaves the video's list once it is in
+ * the trash — but the browser kept the key while the videos were still preparing, so every
+ * «Каталог товарів» on the video reopened the deleted catalog's progress, and «Готово» closed
+ * the window before a new catalog could be made (production, 2026-11-24). A creation sent from
+ * here moments ago may not be on the server's list yet; that one stays.
+ */
+export function forgetSettledPendingCatalogCreation(storageKey: string, now = Date.now()): void {
+  const key = localStorage.getItem(storageKey);
+  if (!key) return;
+  const form = readPendingCreationForm(storageKey, key);
+  if (form?.savedAt !== undefined && now - form.savedAt < CREATION_NOT_RECEIVED_AFTER_MS) return;
+  forgetPendingCreation(storageKey);
+}
+
 function errorKey(error: unknown): TranslationKey | null {
   // A delayed publication checked on submit: a passed time is the person's to fix,
   // never the generic "some data is invalid" that names no field.
@@ -310,11 +351,17 @@ export function CreateProductCatalogDialog({
   onCreated?: (result: ProductCatalogCreateResult) => void;
 }) {
   const { t } = useI18n();
+  const spaceStorage = isR2Space(teamId) ? ('r2' as const) : undefined;
   const { push } = useToasts();
-  const { can, revision: workspaceRevision, updaterRevision } = useTeam();
+  const { revision: workspaceRevision, updaterRevision } = useTeam();
   const agent = useOptionalAgent();
   const nativeTerminals = useRef('');
-  const preferenceKey = catalogDurationPreferenceKey(useOptionalAuth()?.user?.id ?? null, teamId);
+  const userId = useOptionalAuth()?.user?.id ?? null;
+  const preferenceKey = catalogDurationPreferenceKey(userId, teamId);
+  // This person's own count, «later» time and catalog name in this space (1.8.2).
+  const countKey = catalogPreferenceKey('count', userId, teamId);
+  const publicationKey = catalogPreferenceKey('publication', userId, teamId);
+  const nameKey = catalogPreferenceKey('name', userId, teamId);
   const durationPreference = useRef<{
     key: string | null;
     value: RestitchDurationValue | null;
@@ -326,22 +373,53 @@ export function CreateProductCatalogDialog({
   const countId = useId();
 
   const [link, setLink] = useState(replaces?.sourceLink ?? '');
-  const [count, setCount] = useState(
-    String(replaces?.productCount ?? initialCount ?? PRODUCT_COUNT_DEFAULT)
+  // A Drive space's catalog holds 400, an R2 space's 2 500 (owner, 2026-12-05). A catalog made
+  // before, with more, is made again with what its space holds now.
+  const countMax = useProductCountMax(teamId);
+  const [count, setCount] = useState(() =>
+    clampedCountText(
+      String(
+        initialProductCount({
+          replaces: replaces?.productCount,
+          lastOfVideo: initialCount,
+          remembered: readRememberedProductCount(countKey)
+        })
+      ),
+      countMax.max
+    )
   );
   const [touched, setTouched] = useState({ link: false, count: false });
-  const [settings, setSettings] = useState<ProductCatalogSettings | null | undefined>(undefined);
   const [restitch, setRestitch] = useState(false);
+  /* 057: an R2 space's catalog is its feed, published at once, its video always the R2 copy:
+     a later publication and the copy option have no path there yet. Re-stitched variations do
+     (T100): the member's own agent makes them, handed over from this page. */
+  const feedSpace = useCatalogFeedSpace(teamId);
   // 050: copy the catalog video to R2; off unless ticked, applied from the next update on.
   const [copyVideoToR2, setCopyVideoToR2] = useState(false);
   const videoProtocol = Boolean(client.createProductCatalogVideo);
-  const [videoDraft, setVideoDraft] = useState<CatalogCreationVideoDraft>({
+  const [videoDraft, setVideoDraft] = useState<CatalogCreationVideoDraft>(() => ({
     variationCount: '1',
-    delayed: false,
-    date: '',
-    time: '12:00',
-    zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Kyiv'
-  });
+    // The time and zone used last; the day is today, or tomorrow once that time has passed.
+    ...(rememberedPublicationDraft(readRememberedPublication(publicationKey)) ?? {
+      delayed: false,
+      date: '',
+      time: '12:00',
+      zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Kyiv'
+    })
+  }));
+  const changeVideoDraft = (next: CatalogCreationVideoDraft) => {
+    setVideoDraft(next);
+    if (
+      next.delayed !== videoDraft.delayed ||
+      next.time !== videoDraft.time ||
+      next.zone !== videoDraft.zone
+    )
+      saveRememberedPublication(publicationKey, {
+        delayed: next.delayed,
+        time: next.time,
+        zone: next.zone
+      });
+  };
   const [videoPending, setVideoPending] = useState<CatalogVideoPreparingResult | null>(null);
   const videoPendingRef = useRef<CatalogVideoPreparingResult | null>(null);
   videoPendingRef.current = videoPending;
@@ -369,7 +447,13 @@ export function CreateProductCatalogDialog({
   // Once requested, a read belongs to this dialog, not to the checkbox's visibility.
   const [restitchRequested, setRestitchRequested] = useState(false);
   const [restitchLoadError, setRestitchLoadError] = useState(false);
+  const [restitchLoadCode, setRestitchLoadCode] = useState<TeamErrorCode | null>(null);
   const [restitchReadRevision, setRestitchReadRevision] = useState(0);
+  const restitchReadFlow = useRef<ReturnType<typeof beginCatalogUiFlow> | null>(null);
+  const [restitchReadCommit, setRestitchReadCommit] = useState<ReturnType<
+    typeof beginCatalogUiFlow
+  > | null>(null);
+  const restitchReadIdentity = useRef<{ scope: string; id: string } | null>(null);
   const getRestitchDefaults = client.getRestitchDefaults ?? teamApi.getRestitchDefaults;
   const [restitchDefaults, setRestitchDefaults] = useState<TeamRestitchDefaults | null | undefined>(
     undefined
@@ -395,8 +479,14 @@ export function CreateProductCatalogDialog({
     [teamId, video.id]
   );
   const [failure, setFailure] = useState<string | null>(null);
-  /** The refusal was "no catalog settings yet": the way to fix it goes right under it. */
-  const [failureNeedsSettings, setFailureNeedsSettings] = useState(false);
+  /** The door beside a failure, for as long as that failure is the one on screen (072). */
+  const [failureFix, setFailureFix] = useState<{ text: string; code: string } | null>(null);
+  /*
+   * 072: what creation would refuse, read before it starts. A paused space, a Drive the space
+   * lost, or a restitch with no computer to do it used to be found out by pressing Create — and
+   * said as «the source changed» or «no permission», or not at all while «0 з N» sat there.
+   */
+  const [preflight, setPreflight] = useState<CatalogCreationPreflight | null>(null);
   /*
    * The name the sheet will have, up front (024): it is what the owner types on Meta, and the
    * form used to show it only after the catalog existed. Re-creating keeps its number.
@@ -415,23 +505,55 @@ export function CreateProductCatalogDialog({
       active = false;
     };
   }, [client, replaces, teamId, video.id]);
-  const plannedName = plannedVariant ? productCatalogNameFor(video.name, plannedVariant) : null;
-
+  /*
+   * The space's catalog template: `undefined` while it is read, so the name is not shown wrong
+   * first. Create waits for the same read, so a quick click cannot name it the old way.
+   */
+  const [catalogTemplate, setCatalogTemplate] = useState<CatalogNameTemplate | null | undefined>(
+    () => (client.readNameTemplates ? undefined : readPersonalCatalogTemplate(nameKey))
+  );
+  const templateRead = useRef<Promise<CatalogNameTemplate | null>>(
+    Promise.resolve(client.readNameTemplates ? null : readPersonalCatalogTemplate(nameKey))
+  );
   useEffect(() => {
+    if (!client.readNameTemplates) return;
     let active = true;
-    void client
-      .getProductCatalogSettings(teamId)
-      .then(found => {
-        if (active) setSettings(found);
-      })
-      .catch(() => {
-        // Unknown is not "missing": the server still refuses a space without settings.
-        if (active) setSettings(undefined);
-      });
+    // The person's own template, when they keep one, over the space's.
+    const read = client
+      .readNameTemplates(teamId)
+      .then(value => value?.catalog ?? null)
+      .catch(() => null)
+      .then(space => effectiveCatalogTemplate(space, readPersonalCatalogTemplate(nameKey)));
+    templateRead.current = read;
+    void read.then(value => {
+      if (active) setCatalogTemplate(value);
+    });
     return () => {
       active = false;
     };
-  }, [client, teamId, settingsOpen]);
+  }, [client, teamId, nameKey]);
+  const plannedName =
+    plannedVariant && catalogTemplate !== undefined
+      ? plannedCatalogName(
+          video.name,
+          plannedVariant,
+          usableNameSnapshot(catalogTemplate, video.name, plannedVariant)
+        )
+      : null;
+  useEffect(() => {
+    if (!client.catalogCreationPreflight) return;
+    let active = true;
+    void client
+      .catalogCreationPreflight(teamId)
+      .then(value => {
+        if (active) setPreflight(value);
+      })
+      // A failed read keeps what was known: Create still meets the server's own checks.
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [client, teamId, workspaceRevision, agent?.connection]);
 
   useEffect(() => {
     if (!durationPreference.current || durationPreference.current.key !== preferenceKey) {
@@ -442,12 +564,45 @@ export function CreateProductCatalogDialog({
     }
     if (!restitchRequested || settingsOpen) return;
     let active = true;
+    const controller = new AbortController();
+    const scope = `${teamId}:${video.id}:${preferenceKey}`;
+    const flow = beginCatalogUiFlow('template', {
+      field: 'restitch',
+      ...(restitchReadIdentity.current?.scope === scope
+        ? { parentFlowId: restitchReadIdentity.current.id }
+        : {})
+    });
+    restitchReadIdentity.current = {
+      scope,
+      id: restitchReadIdentity.current?.scope === scope ? restitchReadIdentity.current.id : flow.id
+    };
+    restitchReadFlow.current = flow;
     setRestitchLoadError(false);
+    setRestitchLoadCode(null);
     setRestitchDefaults(undefined);
-    void getRestitchDefaults(teamId)
+    const read = () => {
+      flow.stage('readback_requested');
+      return withReadDeadline(
+        signal => getRestitchDefaults(teamId, { signal }),
+        controller.signal,
+        CATALOG_VIDEO_READ_DEADLINE_MS
+      );
+    };
+    // This is a read, before any catalog/native command. One transport failure
+    // must not strand Create until somebody discovers Repeat (DreamTeam Windows).
+    void (async () => {
+      try {
+        return await read();
+      } catch (cause) {
+        if (!active || !isTransientCatalogFailure(cause)) throw cause;
+        flow.stage('readback_requested', teamErrorCodeOf(cause) ?? 'TEAM_TRANSPORT_UNAVAILABLE');
+        return read();
+      }
+    })()
       .then(found => {
         if (!active) return;
         setRestitchDefaults(found);
+        setRestitchReadCommit(flow);
         if (found) {
           setDuration(
             durationPreference.current?.value ?? {
@@ -458,23 +613,44 @@ export function CreateProductCatalogDialog({
           );
         }
       })
-      .catch(() => {
-        if (active) setRestitchLoadError(true);
+      .catch(cause => {
+        if (!active) return;
+        const code =
+          teamErrorCodeOf(cause) ??
+          (cause instanceof TypeError ? 'TEAM_TRANSPORT_UNAVAILABLE' : null);
+        flow.fail(code ?? 'READ_FAILED', 'readback_requested');
+        setRestitchLoadCode(code);
+        setRestitchLoadError(true);
       });
     return () => {
       active = false;
+      controller.abort();
+      flow.cancel();
+      if (restitchReadFlow.current === flow) restitchReadFlow.current = null;
     };
   }, [
     getRestitchDefaults,
     restitchRequested,
     teamId,
+    video.id,
     preferenceKey,
     settingsOpen,
     restitchReadRevision
   ]);
+  useEffect(() => {
+    if (
+      restitch &&
+      restitchDefaults !== undefined &&
+      !restitchLoadError &&
+      restitchReadCommit === restitchReadFlow.current
+    ) {
+      restitchReadFlow.current?.complete();
+      restitchReadFlow.current = null;
+    }
+  }, [restitch, restitchDefaults, restitchLoadError, restitchReadCommit]);
 
   const linkCheck = validateWebLink(link, SOURCE_LINK_MAX);
-  const countCheck = validateProductCount(count);
+  const countCheck = validateProductCount(count, countMax.max);
   const durationMode = duration.finalDurationMode;
   const customSeconds = duration.customFinalDurationSeconds ?? null;
   const durationValid =
@@ -483,11 +659,29 @@ export function CreateProductCatalogDialog({
       Number.isInteger(customSeconds) &&
       customSeconds >= 60 &&
       customSeconds <= 3600);
+  const blocker: { code: string; text: string } | null = !preflight
+    ? null
+    : !preflight.spaceAllowed
+      ? { code: 'SPACE_BLOCKED', text: t('productCatalogPreflightSpaceBlocked') }
+      : // 057: an R2 space never has a Drive connection to miss (its driveState is `none`).
+        !isR2Space(teamId) && preflight.driveState !== 'connected'
+        ? { code: 'NEEDS_REAUTH', text: t('productCatalogPreflightDrive') }
+        : !preflight.canCreate
+          ? { code: 'PERMISSION_DENIED', text: t('teamErrorPermissionDenied') }
+          : restitch && !preflight.canRestitch
+            ? { code: 'PERMISSION_DENIED', text: t('productCatalogPreflightNoRestitch') }
+            : // Nobody to make the videos: no background work anywhere, and this computer's
+              // Soty is not reachable to make them in the foreground.
+              restitch &&
+                videoProtocol &&
+                !preflight.backgroundExecutor &&
+                agent?.connection !== 'connected'
+              ? { code: 'AGENT_REQUIRED', text: t('launchesCatalogExecutorRequired') }
+              : null;
   const canConfirm =
+    !blocker &&
     linkCheck.ok &&
     countCheck.ok &&
-    settings !== undefined &&
-    (settings !== null || can('manage_metadata')) &&
     (!restitch ||
       (restitchDefaults !== undefined &&
         restitchDefaults !== null &&
@@ -536,24 +730,13 @@ export function CreateProductCatalogDialog({
     setRestitchOperationId(null);
     setPhase({ kind: 'busy', step: restitch ? 'restitch' : 'catalog' });
     setFailure(null);
-    setFailureNeedsSettings(false);
     let submittedVideoKey: string | null = null;
     try {
-      // The displayed price range is a usable default even before anyone has saved settings.
-      if (settings === null) {
-        const saved = await (client.setProductCatalogSettings ?? teamApi.setProductCatalogSettings)(
-          teamId,
-          {
-            title: null,
-            description: null,
-            imageLink: null,
-            priceMin: PRICE_RANGE_DEFAULT.min,
-            priceMax: PRICE_RANGE_DEFAULT.max
-          }
-        );
-        if (!submitOwns()) return;
-        setSettings(saved);
-      }
+      const nameSnapshot = usableNameSnapshot(
+        await templateRead.current,
+        video.name,
+        plannedVariant ?? 1
+      );
       if (!submitOwns()) return;
       if (videoProtocol && client.createProductCatalogVideo) {
         const owner = submitOwner;
@@ -564,6 +747,7 @@ export function CreateProductCatalogDialog({
         let publication: Parameters<
           typeof teamApi.createProductCatalogVideo
         >[0]['videoPublication'] = { mode: 'immediate' };
+        // 057 T102: an R2 space publishes later too (its feed's lane writes the link when due).
         if (videoDraft.delayed) {
           const resolved = resolveCatalogPublicationDraft(
             {
@@ -587,6 +771,7 @@ export function CreateProductCatalogDialog({
           catalogVideoProtocolVersion: 1,
           restitchEnabled: restitch,
           ...(copyVideoToR2 ? { copyVideoToR2: true } : {}),
+          ...(nameSnapshot ? { nameTemplate: nameSnapshot } : {}),
           ...(restitch ? { expectedExecutorId: recoveryInstallation() ?? undefined } : {}),
           videoVariationCount: restitch ? Number(videoDraft.variationCount) : 1,
           videoPublication: publication,
@@ -685,7 +870,7 @@ export function CreateProductCatalogDialog({
         setPhase({ kind: 'busy', step: 'catalog' });
       }
       const result = await client.createProductCatalog({
-        catalogImageContractVersion: 2,
+        catalogImageContractVersion: 3,
         teamId,
         videoMaterialId: video.id,
         sourceLink: linkCheck.value,
@@ -694,6 +879,7 @@ export function CreateProductCatalogDialog({
         replacesMaterialId: replaces?.id ?? null,
         ...(restitchOperationId ? { restitchOperationId } : {}),
         ...(copyVideoToR2 ? { copyVideoToR2: true } : {}),
+        ...(nameSnapshot ? { nameTemplate: nameSnapshot } : {}),
         // A retry after the video finished must reuse the same catalog operation.
         idempotencyKey: catalogKey
       });
@@ -723,14 +909,18 @@ export function CreateProductCatalogDialog({
         videoFlow.current?.fail(teamErrorCodeOf(error) ?? 'PROCESS_RESULT_UNCERTAIN');
       }
       const key = errorKey(error);
-      setFailure(
+      const text =
         refused && !localPreparationFailure
           ? t('launchesCatalogExecutorRequired')
           : key
-            ? t(key)
-            : teamErrorMessageFor(error, t)
-      );
-      setFailureNeedsSettings(key === 'productCatalogErrorSettingsMissing');
+            ? t(key, { max: countMax.text })
+            : teamErrorMessageFor(error, t, spaceStorage);
+      setFailure(text);
+      const code =
+        refused && !localPreparationFailure
+          ? 'AGENT_REQUIRED'
+          : (teamErrorCodeOf(error) ?? (error instanceof Error ? error.message : null));
+      setFailureFix(code ? { text, code } : null);
       setPhase({ kind: 'form' });
     }
   };
@@ -895,12 +1085,28 @@ export function CreateProductCatalogDialog({
           setReadInterrupted(true);
           return;
         }
+        // 057 T041: the read of an R2 creation whose answer was lost says it is still being
+        // made (or its next attempt is not due yet). As after the create itself, that is a
+        // state to read, not an error, and never «not received»: keep reading.
+        const held = teamErrorCodeOf(cause);
+        if (!cancel && !resume && (held === 'GROUP_RECONCILING' || held === 'LEASE_MISMATCH')) {
+          setReadInterrupted(false);
+          setVideoUnknown(true);
+          return;
+        }
         setReadInterrupted(false);
         setVideoUnknown(true);
         // A timeout or lost connection says nothing about the operation; the
         // person only needs to know it is temporary and the action is still there.
+        // The server now names why a creation with every video ready was not assembled (it
+        // used to answer «another pass holds it» for anything): say it in the catalog's words.
+        const code = teamErrorCodeOf(cause);
         setFailure(
-          isTransientCatalogFailure(cause) ? t('catalogServerSlow') : teamErrorMessageFor(cause, t)
+          isTransientCatalogFailure(cause)
+            ? t('catalogServerSlow')
+            : code
+              ? catalogCodeMessage(code, t, { storage: spaceStorage })
+              : teamErrorMessageFor(cause, t, spaceStorage)
         );
       }
     } finally {
@@ -958,6 +1164,29 @@ export function CreateProductCatalogDialog({
   }, [videoProtocol, videoStorageKey]);
   const checkVideoRef = useRef(checkVideo);
   checkVideoRef.current = checkVideo;
+  // 057 T100: in an R2 space this page hands the variations to the member's own agent.
+  useSpaceCatalogVariantRunner({
+    active: Boolean(
+      feedSpace &&
+      videoPending &&
+      videoPending.state === 'preparing' &&
+      videoPending.registeredCount < videoPending.requestedCount
+    ),
+    teamId,
+    sets: videoPending?.videoSetId
+      ? [{ setId: videoPending.videoSetId, count: videoPending.requestedCount }]
+      : [],
+    onMade: () => {
+      readSoon.current = Date.now() + CREATION_FAST_READ_WINDOW_MS;
+      if (videoKey.current) void checkVideoRef.current();
+    },
+    // T119: Soty not reachable here is not a failure: background work may make them, and when
+    // nothing does the creation's read says so (waitReason AGENT_REQUIRED, shown below).
+    onStopped: code => {
+      if (code !== SPACE_VARIANTS_UNREACHABLE)
+        setFailure(teamErrorMessageFor({ code }, t, spaceStorage));
+    }
+  });
   useEffect(() => {
     if (videoProtocol && videoKey.current) void checkVideoRef.current();
   }, [videoProtocol, workspaceRevision, updaterRevision]);
@@ -1066,7 +1295,7 @@ export function CreateProductCatalogDialog({
           <h2 id={titleId}>{t(phase.heading)}</h2>
           <div className="product-catalog-dialog-name-row">
             <p className="product-catalog-dialog-name">{shown.name}</p>
-            <InventoryButton
+            <Button
               type="button"
               size="sm"
               variant="secondary"
@@ -1074,7 +1303,7 @@ export function CreateProductCatalogDialog({
               onClick={() => void copy(shown.name, 'productCatalogNameCopied')}
             >
               {t('productCatalogCopyName')}
-            </InventoryButton>
+            </Button>
           </div>
           <p className="field-hint">{t('productCatalogProducts', { count: shown.productCount })}</p>
           {/* The publication line (scheduled time, writer state) belongs to every
@@ -1112,41 +1341,25 @@ export function CreateProductCatalogDialog({
               )}
               {videoKey.current && (
                 <div className="team-dialog-actions">
-                  <InventoryButton type="button" onClick={() => void checkVideo()}>
+                  <Button color="neutral" type="button" onClick={() => void checkVideo()}>
                     {t('catalogPublicationCheck')}
-                  </InventoryButton>
+                  </Button>
                   {!['ready', 'canceled', 'cancel_requested'].includes(createdVideo.state) && (
-                    <InventoryButton type="button" onClick={() => void checkVideo(true)}>
+                    <Button color="neutral" type="button" onClick={() => void checkVideo(true)}>
                       {t('catalogVideoCancel')}
-                    </InventoryButton>
+                    </Button>
                   )}
                 </div>
               )}
             </>
           )}
 
-          <div className="team-dialog-actions">
-            <a
-              className="soty-button button-secondary"
-              href={shown.sheetUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={t('productCatalogOpen')}
-            >
-              {t('productCatalogOpenShort')}
-            </a>
-            <Button
-              type="button"
-              variant="secondary"
-              aria-label={t('productCatalogCopyLink')}
-              onClick={() => void copy(shown.sheetUrl)}
-            >
-              {t('productCatalogCopyLinkShort')}
-            </Button>
+          {/* 057: an R2 space shows its feed address here instead of the sheet's links. */}
+          <CatalogDocumentLinks teamId={teamId} url={shown.sheetUrl} name={shown.name}>
             <Button type="button" variant="primary" onClick={onClose}>
               {t('productCatalogDone')}
             </Button>
-          </div>
+          </CatalogDocumentLinks>
         </div>
       </Modal>
     );
@@ -1221,158 +1434,182 @@ export function CreateProductCatalogDialog({
         <div className="product-catalog-create-body">
           {replaces && <p className="field-hint">{t('productCatalogRecreateNotice')}</p>}
 
-          {settings === null && !can('manage_metadata') && (
-            <p className="team-inline-note">{t('productCatalogMissingSettingsNoAccess')}</p>
-          )}
-
           <div className="product-catalog-create-fields">
-            <div className="product-catalog-link-field">
-              <label htmlFor={linkId}>
-                <span>{t('productCatalogSourceLinkLabel')}</span>
-                <input
-                  id={linkId}
-                  type="text"
-                  inputMode="url"
-                  autoComplete="off"
-                  required
-                  value={link}
-                  placeholder={t('productCatalogSourceLinkPlaceholder')}
-                  disabled={busy}
-                  aria-invalid={linkError}
-                  aria-describedby={`${linkId}-help`}
-                  onChange={event => setLink(event.target.value)}
-                  onBlur={() => setTouched(current => ({ ...current, link: true }))}
-                />
-              </label>
-              <p
-                id={`${linkId}-help`}
-                className={linkError ? 'team-inline-error' : 'sr-only'}
-                role={linkError ? 'alert' : undefined}
-              >
-                {t(linkError ? 'productCatalogLinkInvalid' : 'productCatalogSourceLinkHint')}
-              </p>
-            </div>
-            <div className="product-catalog-count-field">
-              <label htmlFor={countId}>
-                <span>
-                  {t('productCatalogCountLabel')}{' '}
+            {/* The two fields on the inventory's FormField (070, T058; from 024 T133): the
+                label, the help under it and the error in its place come from one component,
+                and the error shows only once the entry has been left wrong. */}
+            <FormField
+              className="product-catalog-link-field"
+              label={t('productCatalogSourceLinkLabel')}
+              htmlFor={linkId}
+              error={linkError ? t('productCatalogLinkInvalid') : undefined}
+            >
+              <Input
+                id={linkId}
+                type="text"
+                inputMode="url"
+                autoComplete="off"
+                required
+                value={link}
+                placeholder={t('productCatalogSourceLinkPlaceholder')}
+                disabled={busy}
+                invalid={linkError}
+                aria-describedby={`${linkId}-hint`}
+                onChange={event => setLink(event.target.value)}
+                onBlur={() => setTouched(current => ({ ...current, link: true }))}
+              />
+              <span id={`${linkId}-hint`} className="sr-only">
+                {t('productCatalogSourceLinkHint')}
+              </span>
+            </FormField>
+            <FormField
+              className="product-catalog-count-field"
+              label={
+                <>
+                  {t('productCatalogCountLabel')}
+                  {/* The bounds are said by the hint to a reader; on screen they are this. */}
                   <span className="product-catalog-count-limit" aria-hidden="true">
-                    1–400
+                    {t('productCatalogCountRange', { max: countMax.text })}
                   </span>
-                </span>
-                <input
-                  id={countId}
-                  className="product-catalog-count"
-                  inputMode="numeric"
-                  required
-                  maxLength={3}
-                  value={count}
-                  disabled={busy}
-                  aria-invalid={countError}
-                  aria-describedby={`${countId}-help`}
-                  onChange={event =>
-                    setCount(event.target.value.replace(/[^\d]/gu, '').slice(0, 3))
-                  }
-                  onBlur={() => setTouched(current => ({ ...current, count: true }))}
-                />
-              </label>
-              <p
-                id={`${countId}-help`}
-                className={countError ? 'team-inline-error' : 'sr-only'}
-                role={countError ? 'alert' : undefined}
-              >
-                {t(countError ? 'productCatalogCountInvalid' : 'productCatalogCountHint')}
-              </p>
-            </div>
+                </>
+              }
+              htmlFor={countId}
+              error={
+                countError ? t('productCatalogCountInvalid', { max: countMax.text }) : undefined
+              }
+            >
+              <Input
+                id={countId}
+                className="product-catalog-count"
+                inputMode="numeric"
+                width="narrow"
+                required
+                maxLength={String(countMax.max).length}
+                value={count}
+                disabled={busy}
+                invalid={countError}
+                aria-describedby={`${countId}-hint`}
+                onChange={event => {
+                  const next = clampedCountText(event.target.value, countMax.max);
+                  setCount(next);
+                  saveRememberedProductCount(countKey, Number(next));
+                }}
+                onBlur={() => setTouched(current => ({ ...current, count: true }))}
+              />
+              <span id={`${countId}-hint`} className="sr-only">
+                {t('productCatalogCountHint', { max: countMax.text })}
+              </span>
+            </FormField>
           </div>
 
           {videoProtocol && (
             <CatalogCreationVideoFields
               value={videoDraft}
-              onChange={setVideoDraft}
+              onChange={changeVideoDraft}
               restitch={restitch}
               productCount={productTotal}
               disabled={busy}
             />
           )}
-          <div className="product-catalog-restitch">
-            <Checkbox
-              checked={restitch}
-              disabled={busy}
-              onChange={event => {
-                setRestitch(event.target.checked);
-                if (event.target.checked) setRestitchRequested(true);
-                setProcessed(null);
-              }}
-              label={t('productCatalogRestitch')}
-            />
-            {restitch && restitchDefaults === undefined && !restitchLoadError && (
-              <Skeleton
-                className="product-catalog-restitch-loading"
-                shape="block"
-                label={t('loading')}
+          {(!feedSpace || videoProtocol) && (
+            <div className="product-catalog-restitch">
+              <Checkbox
+                checked={restitch}
+                disabled={busy}
+                onChange={checked => {
+                  setRestitch(checked);
+                  if (checked) setRestitchRequested(true);
+                  setProcessed(null);
+                }}
+                label={t('productCatalogRestitch')}
               />
-            )}
-            {restitch && restitchLoadError && (
-              <div className="product-catalog-dialog-missing" role="alert">
-                <p className="team-inline-note">{t('productCatalogRestitchLoadFailed')}</p>
-                <InventoryButton
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setRestitchReadRevision(value => value + 1)}
-                >
-                  {t('retry')}
-                </InventoryButton>
-              </div>
-            )}
-            {restitch &&
-              restitchDefaults !== undefined &&
-              (!restitchDefaults ||
-                !restitchDefaultsSaveable({ ...restitchDefaults, operation: 'restitch' })) && (
-                <div className="product-catalog-dialog-missing" role="status">
-                  <p className="team-inline-note">{t('teamRestitchNotConfigured')}</p>
-                  <SpaceSettingsLink
-                    target={{ kind: 'settings', tab: 'restitch' }}
-                    label={t('productCatalogOpenSettings')}
-                  />
-                </div>
-              )}
-            {restitch &&
-              restitchDefaults &&
-              restitchDefaultsSaveable({ ...restitchDefaults, operation: 'restitch' }) && (
-                <RestitchDurationControl
-                  value={duration}
-                  disabled={busy}
-                  labels={{
-                    duration: t('launchesDuration'),
-                    range: t('launchesDurationRange'),
-                    exact: t('launchesDurationExact'),
-                    unit: t('launchesMinutesShort')
-                  }}
-                  onChange={value => {
-                    durationPreference.current = { key: preferenceKey, value };
-                    setDuration(value);
-                    saveCatalogDurationPreference(preferenceKey, value);
-                  }}
+              {restitch && restitchDefaults === undefined && !restitchLoadError && (
+                <Skeleton
+                  className="product-catalog-restitch-loading"
+                  shape="block"
+                  label={t('loading')}
                 />
               )}
-            {restitch && restitchDefaults && !durationValid && (
-              <p className="team-inline-error" role="alert">
-                {t('launchesDurationInvalid')}
-              </p>
-            )}
-          </div>
-          <div className="product-catalog-restitch">
-            <CatalogVideoR2Toggle
-              mode="create"
-              control="checkbox"
-              teamId={teamId}
-              checked={copyVideoToR2}
-              onChange={setCopyVideoToR2}
-              disabled={busy}
-            />
-          </div>
+              {restitch && restitchLoadError && (
+                <div className="product-catalog-dialog-missing" role="alert">
+                  <p className="team-inline-note">
+                    {restitchLoadCode
+                      ? teamErrorMessageFor({ code: restitchLoadCode }, t)
+                      : t('productCatalogRestitchLoadFailed')}
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setRestitchReadRevision(value => value + 1)}
+                  >
+                    {t('retry')}
+                  </Button>
+                </div>
+              )}
+              {restitch &&
+                restitchDefaults !== undefined &&
+                (!restitchDefaults ||
+                  !restitchDefaultsSaveable({ ...restitchDefaults, operation: 'restitch' })) && (
+                  <div className="product-catalog-dialog-missing" role="status">
+                    <p className="team-inline-note">{t('teamRestitchNotConfigured')}</p>
+                    <SpaceSettingsLink
+                      target={{ kind: 'settings', tab: 'restitch' }}
+                      label={t('launchesOpenRestitchSettings')}
+                    />
+                  </div>
+                )}
+              {restitch &&
+                restitchDefaults &&
+                restitchDefaultsSaveable({ ...restitchDefaults, operation: 'restitch' }) && (
+                  <RestitchDurationControl
+                    value={duration}
+                    disabled={busy}
+                    labels={{
+                      duration: t('launchesDuration'),
+                      range: t('launchesDurationRange'),
+                      exact: t('launchesDurationExact'),
+                      unit: t('launchesMinutesShort')
+                    }}
+                    onChange={value => {
+                      durationPreference.current = { key: preferenceKey, value };
+                      setDuration(value);
+                      saveCatalogDurationPreference(preferenceKey, value);
+                    }}
+                  />
+                )}
+              {restitch && restitchDefaults && !durationValid && (
+                <p className="team-inline-error" role="alert">
+                  {t('launchesDurationInvalid')}
+                </p>
+              )}
+            </div>
+          )}
+          {!feedSpace && (
+            <div className="product-catalog-restitch">
+              <CatalogVideoR2Toggle
+                mode="create"
+                control="checkbox"
+                teamId={teamId}
+                checked={copyVideoToR2}
+                onChange={setCopyVideoToR2}
+                disabled={busy}
+              />
+            </div>
+          )}
 
+          {/* 057 (US9.4): the catalog's copy and its variations, from 80 % of an R2 space. */}
+          {feedSpace && (
+            <SpaceStorageWarning
+              teamId={teamId}
+              addBytes={
+                (spaceMaterialOf(teamId, video.id)?.sizeBytes ?? 0) *
+                Math.max(
+                  1,
+                  /^\d+$/u.test(videoDraft.variationCount) ? Number(videoDraft.variationCount) : 1
+                )
+              }
+            />
+          )}
           {phase.kind === 'busy' && phase.step === 'restitch' && (
             <CatalogRestitchProgress
               key={`${teamId}:${restitchOperationId ?? 'preparing'}`}
@@ -1387,14 +1624,52 @@ export function CreateProductCatalogDialog({
           />
           {videoPending && (
             <p role="status">
-              {t(
-                videoPending.state === 'canceled'
-                  ? 'catalogVideoCreationCanceled'
-                  : videoPending.state === 'cancel_requested'
-                    ? 'catalogVideoCreationCanceling'
-                    : 'catalogVideoCreationProgress',
-                { ready: videoPending.registeredCount, total: videoPending.requestedCount }
-              )}
+              {/* A creation the server stopped says why; one the person canceled only that. */}
+              {catalogCancelCode(videoPending)
+                ? t('catalogVideosAutoStopped', {
+                    reason: catalogCodeMessage(catalogCancelCode(videoPending), t)
+                  })
+                : t(
+                    videoPending.state === 'canceled'
+                      ? 'catalogVideoCreationCanceled'
+                      : videoPending.state === 'cancel_requested'
+                        ? 'catalogVideoCreationCanceling'
+                        : 'catalogVideoCreationProgress',
+                    { ready: videoPending.registeredCount, total: videoPending.requestedCount }
+                  )}
+            </p>
+          )}
+          {/* 072: a creation nobody has picked up says why, and where it is fixed — it used to
+              be «0 з N» and nothing else. */}
+          {videoPending &&
+            (videoPending.state === 'preparing' || videoPending.state === 'unknown') &&
+            videoPending.registeredCount < videoPending.requestedCount &&
+            (videoPending.waitReason ? (
+              <div className="product-catalog-dialog-missing" role="status">
+                <p className="team-inline-note">
+                  {catalogCodeMessage(videoPending.waitReason, t, { space: Boolean(feedSpace) })}
+                </p>
+                <CatalogFixButton
+                  teamId={teamId}
+                  code={videoPending.waitReason}
+                  onRepaired={() => void checkVideo()}
+                />
+              </div>
+            ) : videoPending.backgroundStalled ? (
+              <CatalogBackgroundStalledNote teamId={teamId} onRetried={() => void checkVideo()} />
+            ) : null)}
+          {/* 057 T113: an R2 variation whose run went silent is retried, or has used its tries. */}
+          {videoPending?.retry && videoPending.state === 'preparing' && (
+            <p role="status" className="team-inline-note">
+              {t('catalogVideoVariantRetrying', {
+                attempt: videoPending.retry.attempt,
+                of: videoPending.retry.of
+              })}
+            </p>
+          )}
+          {videoPending?.variantsFailed && videoPending.state === 'unknown' && (
+            <p role="alert" className="team-inline-error">
+              {t('catalogVideoVariantsFailed')}
             </p>
           )}
           {/* Only while a video is still owed by the computer: once every video
@@ -1417,29 +1692,36 @@ export function CreateProductCatalogDialog({
           )}
           {videoTracked && (
             <div className="team-dialog-actions">
-              <InventoryButton type="button" onClick={() => void checkVideo()}>
+              <Button color="neutral" type="button" onClick={() => void checkVideo()}>
                 {t('catalogPublicationCheck')}
-              </InventoryButton>
+              </Button>
               {(showVideoUnknown || (allVideosReady && resumeOffered)) && (
-                <InventoryButton type="button" onClick={() => void checkVideo(false, true)}>
+                <Button color="neutral" type="button" onClick={() => void checkVideo(false, true)}>
                   {t('catalogVideoResume')}
-                </InventoryButton>
+                </Button>
               )}
               {videoPending?.state !== 'canceled' && videoPending?.state !== 'cancel_requested' && (
-                <InventoryButton
+                <Button
+                  color="neutral"
                   type="button"
                   aria-label={t('catalogVideoCancel')}
                   onClick={() => void checkVideo(true)}
                 >
                   {t('productCatalogCancel')}
-                </InventoryButton>
+                </Button>
               )}
               {(videoPending?.state === 'canceled' ||
                 videoPending?.state === 'cancel_requested') && (
-                <InventoryButton type="button" onClick={dismissVideo}>
+                <Button color="neutral" type="button" onClick={dismissVideo}>
                   {t('productCatalogDone')}
-                </InventoryButton>
+                </Button>
               )}
+            </div>
+          )}
+          {blocker && !videoTracked && (
+            <div className="product-catalog-dialog-missing" role="status">
+              <p className="team-inline-note">{blocker.text}</p>
+              <CatalogFixButton teamId={teamId} code={blocker.code} />
             </div>
           )}
           {failure && (
@@ -1447,11 +1729,8 @@ export function CreateProductCatalogDialog({
               {failure}
             </p>
           )}
-          {failure && failureNeedsSettings && can('manage_metadata') && (
-            <SpaceSettingsLink
-              target={{ kind: 'settings', tab: 'product-catalog' }}
-              label={t('productCatalogOpenSettings')}
-            />
+          {failure && failureFix?.text === failure && !blocker && (
+            <CatalogFixButton teamId={teamId} code={failureFix.code} />
           )}
         </div>
         {!videoTracked && (

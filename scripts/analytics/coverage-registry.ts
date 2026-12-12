@@ -48,7 +48,8 @@ export type CapabilityTool =
   | 'link'
   | 'update'
   | 'onboarding'
-  | 'analytics';
+  | 'analytics'
+  | 'navigation';
 export type CapabilityPlatform = 'macos' | 'windows';
 
 export interface CapabilitySignal {
@@ -70,23 +71,35 @@ export interface CapabilitySignal {
     | 'auth_profile_refresh'
     | 'auth_profile_update'
     | `launch_defaults_${'read' | 'save' | 'apply'}_${'offer' | 'workspace'}`
+    | `launch_defaults_${'read' | 'save'}_workspace_names`
     | `launch_copy_marks_${'read' | 'write'}`
     | 'launch_notes_copy'
     | 'launch_account_picker'
     | 'launch_settings_editor'
     | 'launch_detail_session'
+    | 'launch_batch_admission'
+    | 'transcript_translation'
+    | `launch_assistant_${'send' | 'launch' | 'open'}`
+    | 'launch_batch_loading'
+    | `background_setup_${'ownership' | 'enroll' | 'delegate' | 'confirm' | 'ready'}`
     | 'members_list'
     | 'assignees_list'
     | `task_${'create' | 'list' | 'read' | 'update' | 'editor_refresh' | 'editor_preserve_draft'}`
     | 'member_permissions_save'
     | 'member_remove'
     | 'member_access_refresh'
-    | `catalog_manager_${'list' | 'filter' | 'profile' | 'bulk' | 'template' | 'run' | 'retry' | 'stop' | 'restitch_claim' | 'publication' | 'video_create'}`
+    | `catalog_manager_${'list' | 'filter' | 'profile' | 'bulk' | 'template' | 'run' | 'retry' | 'stop' | 'restitch_claim' | 'publication' | 'video_create' | 'replace_video' | 'sheet'}`
     | `material_link_${'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard'}`;
 }
 
 export interface Capability {
-  currentLifecycle?: { retiredSinceApiVersion: 6; historicalCoverage: 'unknown' };
+  currentLifecycle?:
+    | { retiredSinceApiVersion: 6; historicalCoverage: 'unknown' }
+    | {
+        retiredSinceContentPolicyVersion: 1;
+        basis: 'source_policy';
+        historicalCoverage: 'unknown';
+      };
   /** `tool.operation`, e.g. `compressor.run`. */
   id: string;
   tool: CapabilityTool;
@@ -120,6 +133,96 @@ const BOTH: CapabilityPlatform[] = ['macos', 'windows'];
 const LINK_SINCE_WEB_BUILD = '1.2.5';
 
 export const COVERAGE_REGISTRY: readonly Capability[] = [
+  {
+    id: 'team.hevc_compatibility',
+    tool: 'team',
+    title: 'Native HEVC catalog compatibility',
+    stages: [
+      'started',
+      'cache_check',
+      'converting',
+      'verifying',
+      'compatible_source_ready',
+      'catalog_published',
+      'result_visible'
+    ],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    source: 'authoritative_table',
+    producerStatus: 'emitted',
+    unobservable: [
+      'Local preparation does not prove catalog publication or visible browser delivery. Missing, delayed or retained-away native journals leave interruption and recovery unknown.'
+    ],
+    note: 'inspect reads bounded operation/shared normalization IDs from forwarded stitcher/hevc_normalization_* journal records; investigate diagnoses the subject-scoped journal. Independent consumers retain their own outcome when a shared conversion continues. A digest/policy-verified cache hit is local readiness, never delivery. Only opaque IDs, closed stages/causes, recipe version and duration buckets are forwarded, without names, paths, hashes, media or provider payloads. Real SDR/Main10/PQ/HLG/VFR/rotation/native-delegate tests, concurrent consumer cancellation and producer-to-ingest-to-SELECT-only diagnosis qualify this path; platform hardware playback is separate.'
+  },
+
+  {
+    id: 'team.background_setup',
+    tool: 'team',
+    title: 'Automatic background ownership setup',
+    stages: ['ownership', 'enroll', 'delegate', 'confirm', 'ready'],
+    stageEvents: {},
+    start: ['ownership', 'enroll', 'delegate', 'confirm'].map(stage => ({
+      event: 'operation_started' as const,
+      correlate: 'flow_id' as const,
+      flowStep: `background_setup_${stage}` as CapabilitySignal['flowStep']
+    })),
+    terminal: [
+      { event: 'operation_completed', correlate: 'flow_id', flowStep: 'background_setup_ready' },
+      ...(['ownership', 'enroll', 'delegate', 'confirm', 'ready'] as const).flatMap(stage => [
+        {
+          event: 'operation_failed' as const,
+          correlate: 'flow_id' as const,
+          flowStep: `background_setup_${stage}` as const
+        },
+        {
+          event: 'operation_cancelled' as const,
+          correlate: 'flow_id' as const,
+          flowStep: `background_setup_${stage}` as const
+        }
+      ])
+    ],
+    platforms: BOTH,
+    producerStatus: 'emitted',
+    source: 'events',
+    unobservable: [
+      'Missing or delayed browser signals leave enrollment or readiness unknown. Protected native status and recovery journal are fallback evidence; setup success does not prove media generation or visible result delivery.'
+    ],
+    note: 'Automatic authenticated setup reuses secure native enrollment, exact ticket replay and actor/session fences. inspect reconstructs each closed stage independently; a completed enrollment stage is not a completed setup. Only opaque flow IDs, closed stages/outcomes/error codes are collected, never tickets, paths, provider payloads or names.'
+  },
+
+  {
+    id: 'team.catalog_global_images',
+    tool: 'team',
+    title: 'Global catalog image pool',
+    stages: [
+      'import_collecting',
+      'import_sealed',
+      'validating',
+      'publishing',
+      'serving_probe',
+      'allocated',
+      'confirmed',
+      'activated',
+      'retirement_pending',
+      'retirement_verified',
+      'external_untouched'
+    ],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    producerStatus: 'emitted',
+    source: 'authoritative_table',
+    unobservable: [
+      'HTTP proof does not establish browser delivery, provider cache fanout or Meta ingestion.',
+      'Missing, delayed or expired journal stages remain unknown. Counters are current confirmed catalog+image pairs, never ad impressions.',
+      'Activation, compatible rollback builds, exact-source installed platform acceptance and provider retirement remain release prerequisites.'
+    ],
+    note: '052 global-images reads narrowly granted policy/image/cleanup projections in one SQL snapshot. Immutable flow/attempt journal and exact pair receipts are independent of client telemetry. Legacy private settings become retired at the global policy epoch; absence after activation is expected. External originals and permissions are never deleted.'
+  },
   {
     id: 'team.restitch_selection',
     tool: 'team',
@@ -355,7 +458,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
         'Restore includes receipt-bound restore_request diagnostics and records visible delivery after feedback commits. A pending or running reply is not restoration. Unknown restore and bulk acceptance identities survive remount in bounded actor and team scoped browser storage. A local waiting deadline does not cancel hosted work; missing storage or receipt evidence remains unknown. Browser storage alone is not a cross-tab lease.',
         'Bulk trash item diagnostics distinguish trash_prepare, trash_mark_request, trash_request, trash_reconcile, trash_refresh, trash_overlap and trash_start via source_kind with a closed error_code. They do not prove which provider substep failed or that a write did not apply; historical events without source_kind remain ambiguous. No names, paths or provider payloads are collected.',
         'The SELECT-only material-group execution projection distinguishes legacy unknown, executor reservation, unconfirmed member dispatch, verified members and registration. Fenced operations expose their current claim protocol and epoch; legacy or missing ownership stays unknown. Epochs do not reconstruct earlier claims or individual lost replies. inspect and investigate retain missing, delayed and unavailable-source gaps; a reservation or server receipt does not prove browser delivery.',
-        'Bulk trash refusal before Soty authorization can create no operation receipt. Revoked access and older unknown requests remain unproven; a client permission error alone cannot establish no provider write.'
+        'Bulk trash refusal before Soty authorization can create no operation receipt. R2 confirms a requested item only after its same-space material becomes trashed; the confirmation survives a later restore. Receipt proves the recorded postcondition while delivery remains separate. Revoked access and older unknown requests remain unproven; a client permission error alone cannot establish no provider write.'
       ],
       note: 'Typed workspace operation flows contain only opaque IDs, bounded counts and closed stage/reason values. investigate joins the restricted analytics_workspace_operations projection, including card duplication and native clipboard paste through the same task_copy lifecycle and idempotency receipt, copy replay, cleanup provenance/refusal/worker recovery and per-item trash receipts. Fresh bulk trash preflight denial is recorded through a service-only pending-operation fence before any provider write. The same operation row lock prevents late denial from failing a replay that advanced to running; existing lifecycle intents remain reconciling. A current projection cannot reconstruct state after as-of; that limitation and absent views stay explicit. New references are fenced while a cleanup provider result is unknown. All discovered consumer tables, including Launch offer defaults, must retain an enabled reference guard. Missing coverage remains cleanup_unverified; an existing reference remains cleanup_referenced. These receipts prove retention, not provider deletion. Neither a toast nor an emitted event substitutes for provider readback.'
     })
@@ -426,7 +529,9 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'stop',
       'restitch_claim',
       'publication',
-      'video_create'
+      'video_create',
+      'replace_video',
+      'sheet'
     ] as const
   ).map(action => ({
     id: `team.catalog_manager_${action}`,
@@ -458,8 +563,8 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     ),
     platforms: BOTH,
     unobservable: [
-      'Missing browser completion means visible delivery is unknown, even when the authoritative mutation succeeded.',
-      'Unsaved field values, search text and visual comprehension are intentionally unobserved. Beta disables analytics. Catalog settings editors reuse template flows; this bounded UI signal does not identify which content field changed. Server settings journal remains separate evidence.',
+      'The persistent header entry opens the same catalog manager list flow with or without scheduled work; list completion proves rendered delivery, not that the entry was noticed. Missing browser completion means visible delivery is unknown, even when the authoritative mutation succeeded.',
+      'Unsaved field values, search text and visual comprehension are intentionally unobserved. Beta disables analytics. Catalog settings editors reuse template flows. The catalog creation restitch-defaults read uses setting_name=restitch, readback_requested, a closed cause, one automatic transient retry and distinct manual retry attempt IDs within the same flow. Each read is bounded and aborted on scope exit; late answers cannot enable Create. Completion follows the rendered settings state and proves neither catalog admission nor native video execution. Other template signals do not identify which content field changed. Server settings journal remains separate evidence.',
       ...(action === 'restitch_claim'
         ? [
             'A browser probe and claim acknowledgement prove neither native execution nor video delivery. Idle claims have no job; the native background recovery path has separate evidence. Missing or disabled browser analytics leaves this pre-claim stage unknown.'
@@ -468,6 +573,16 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       ...(action === 'stop'
         ? [
             'Stop has its own flow_id, an observed target in parent_flow_id and an optional original request in workflow_id for read-only Check. catalog_stops keeps browser replies, readback and visible feedback separate from current target state; no causal server Stop receipt, native child termination or provider quiescence is inferred.'
+          ]
+        : []),
+      ...(action === 'sheet'
+        ? [
+            'The catalog sheet editor (081) records opened, result_visible after the read, save_requested with the edit id as run_id, save_confirmed and a closed cause on refusal (WRONG_STATE busy, SOURCE_CHANGED conflict, INVALID_INPUT). Cell values, product IDs and names never enter telemetry. The server journal private.catalog_sheet_edits (view analytics_catalog_sheet_edits) holds the authoritative outcome, counts per column and whether the background pass finished the write; a save finished in the background after the window closed has no UI completion.'
+          ]
+        : []),
+      ...(action === 'replace_video'
+        ? [
+            'The safe catalog_video_replacements projection correlates request, publication and conditional move outcomes through inspect/investigate. Confirmed means verified cells, placement and binding; it does not prove browser delivery. UI completion requires the confirmed receipt rendered in an open dialog. Reopened checks create separate correlated attempts. Provider changes outside Soty between observations, missing browser signals, beta-disabled collection and mutable state after an as-of boundary remain unknown. Names, provider IDs, links, parent paths and source content are excluded.'
           ]
         : [])
     ],
@@ -496,6 +611,32 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: 'Original child request UUID and actual server process UUID remain distinct. Registered K/N is output evidence, not a published catalog. Private source snapshots, names, URLs, grants and image contents are excluded.'
   },
   {
+    id: 'team.launch_multi_creative',
+    tool: 'team',
+    title: 'Catalog Launch · several creatives and image creatives',
+    stages: [
+      'configuration_accepted',
+      'creative_image.accepted',
+      'creative_image.published',
+      'creative_image.verified',
+      'creative_image.failed',
+      'catalog_verified',
+      'ui_visible'
+    ],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    producerStatus: 'emitted',
+    source: 'authoritative_table',
+    unobservable: [
+      "The producer is the generation checkpoint creativeDiagnostics (creativeKind, creativeCount, productCount, variationCount, customDistribution, each image creative's last stage with creativeOrdinal and its publication attempt, failedOrdinal of an unprovable set), written through the fenced checkpoint RPC and read by inspect from analytics_catalog_generations.creative_diagnostics. Only the last stage per image is kept, not a transition history.",
+      'Browser-side typed launch properties (creative_kind, creative_count, product_count, variation_count, custom_distribution) depend on the web emitting them; a missing property is unknown, never a single video.',
+      'A stage record lost with its checkpoint leaves that image unknown, never published; a catalog that registered proves every image verified.'
+    ],
+    note: 'Bounded props only: kinds, counts, ordinals and a random attempt UUID. Never names, aliases, material IDs or links.'
+  },
+  {
     id: 'team.catalog_publication',
     tool: 'team',
     title: 'Catalog video publication',
@@ -511,12 +652,17 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'Aggregate publication audit and complete worker delivery signal acceptance are pending; source absence and missing browser visibility remain unknown.',
       'Current policy and active delivery are current observations, not reconstructed historical settings. Immutable job verification is bounded by the requested observation instant.'
     ],
-    note: 'Do not infer publication coverage from unrelated catalog sync jobs or from a configured source URL.'
+    note: 'Do not infer publication coverage from unrelated catalog sync jobs or from a configured source URL. Immediate creation with no job or delivery receipt does not surface a pending job in the created card. Coverage for feed delivery in this case requires fetching the existing feed and checking its video URLs.'
   },
   {
     id: 'team.catalog_text_schedule',
     tool: 'team',
-    title: 'Team · weekly catalog text replacement',
+    title: 'Team · historical catalog text replacement',
+    currentLifecycle: {
+      retiredSinceContentPolicyVersion: 1,
+      basis: 'source_policy',
+      historicalCoverage: 'unknown'
+    },
     stages: ['configured', 'claimed', 'committed'],
     stageEvents: {},
     start: [],
@@ -528,7 +674,67 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'Database commit does not prove browser visibility or updating existing catalogs.',
       'An active cron entry does not prove worker transport or deployment; before a claim receipt, dispatch failure remains unobserved.'
     ],
-    note: 'Content-free schedule and immutable run journal explain enabled state, next due time, claims, lease recovery, fenced atomic commit, failure and cancellation. catalog-texts reads this evidence with bounded period/as-of queries; missing capture is explicit.'
+    note: 'Current source policy retires weekly replacement in favor of per-image automatic content. This does not prove the deployed worker version or historical success. Retained failures stay queryable. Content-free schedule and immutable run journal explain enabled state, next due time, claims, lease recovery, fenced atomic commit, failure and cancellation. catalog-texts reads this evidence with bounded period/as-of queries; missing capture is explicit.'
+  },
+  {
+    id: 'team.space_storage',
+    tool: 'team',
+    title: 'Team · Soty space storage on R2',
+    stages: [
+      'create',
+      'admit',
+      'parts',
+      'complete',
+      'commit',
+      'abort',
+      'mutate',
+      'trash_empty',
+      'read_grant',
+      'derivative',
+      'purge',
+      'reconcile'
+    ],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    producerStatus: 'pending_producer',
+    source: 'authoritative_table',
+    unobservable: [
+      'A committed upload in the journal does not prove the browser saw the new material: Realtime signal delivery and the client cache are not journaled.',
+      'Reads through the space-read Worker are not journaled per request; only grant issuance is. A lost journal row is a blind spot, never a failed operation.',
+      'Local beta reads require identity encoding for byte counts. A grant does not prove full download or a provider response. The local route regression and a bounded provider header read cover the encoding failure without recording URLs or grants.',
+      'Bytes a member already downloaded, or a copy in their browser cache, cannot be observed or revoked.',
+      'Agent R2 source ranges retry peer disconnects without moving the confirmed byte offset. Only the bounded transfer failure or existing operation terminal is available to diagnostics; individual socket retries and an abrupt process exit are not remote terminal evidence.'
+    ],
+    note: '057 M1. private.space_storage_journal holds one content-free row per stage: operation, attempt, closed stage, outcome and code, exact bytes, space, ingress and client kind with version. Names, paths, bucket keys, URLs and grants are refused by the writer. The space-storage edge function journals the create stage (T015); the space-storage-sweeper journals purge (each deleted object, a deleted space emptied) and reconcile (missing objects as NOT_FOUND) from the database (T059); the other stages land with their routes, so the capability stays pending until then. The `space-storage` command reads public.analytics_space_storage (T061): ledger, purge delay, last reconciliation, orphans, derivative queue and the server side of commit → signal, unsupported (not zero) before that projection exists.'
+  },
+  {
+    id: 'team.catalog_video_r2',
+    tool: 'team',
+    title: 'Team · resumable R2 video publication',
+    stages: [
+      'planned',
+      'uploading',
+      'part_verified',
+      'verifying',
+      'ready',
+      'confirmed',
+      'retiring',
+      'deleted'
+    ],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    producerStatus: 'emitted',
+    source: 'authoritative_table',
+    unobservable: [
+      'A ready database receipt cannot establish acknowledgement delivery to the worker or visibility in a browser. Pending staging cleanup may follow a lost ready reply or a cleanup outage; the exact cause remains unknown.',
+      'Current verification prefixes and cleanup obligations are not historical as-of evidence. Old copies may have only part/probe proof; full_hash_verified preserves that limit.',
+      'Public probes establish availability at verification time, not advertising-platform ingestion, viewer caches or provider billing.'
+    ],
+    note: 'catalog-video-r2 reads the immutable stage journal plus service-only checkpoint projections: verified prefix, total parts, full source proof and staging-only cleanup. catalog-video-r2-verification tests the actual producer RPCs through the restricted view and read-only CLI, including missing/historical evidence and privacy. worker regressions cover source replacement, bounded resume, lost replies, source deletion after staging and stale object identity; database guards reject expired fences, skipped/replayed prefixes, changed manifests and incomplete ready claims. Hash state, checksums, provider keys and media remain private.'
   },
   {
     id: 'team.catalog_images',
@@ -650,35 +856,62 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     source: 'authoritative_table',
     note: 'Native screen preparation failures are durably reported through the scoped recovery execute credential before settlement; the closed screen code reaches analytics_catalog_updates and catalog diagnosis without clearing execution/upload fences. team-recovery-worker, team-recovery-handler and team-recovery-delegation cover restart, lost reports and pre-upload authority. screen_fetch_failed journal reasons distinguish transfer, checksum and cache-write failures without image identifiers or provider content; historical missing reasons remain unknown. Catalog and attempt IDs, profile version, trigger, result, safe code and readback confirmation are available through analytics_catalog_updates and the read-only catalog <id> command. Image refresh uses the current space single-image fallback when the live pool is empty, retaining historical rows only if no current source exists. A failed pool read records retry rather than a successful refresh. Worker regressions verify XLSX, the staged snapshot and imagesRefreshed; image URLs stay out of telemetry. Delivery proof means Drive readback of the stable sheet ID and version, not downstream ad ingestion. The video toggle projects current leased heartbeat progress before a round is due and usable-spare readiness; expired measurements remain unknown and 100 percent requires ready. No per-tick events are collected. SQL, registry refresh and catalog-video-readiness regressions verify this projection. Job/operation and usable-spare receipts are fallback evidence; rendering or viewing the readiness icon is not independently observed and does not prove sheet delivery.'
   },
-  ...(['read', 'save', 'apply'] as const).map((action): Capability => ({
-    id: `launches.defaults.${action}`,
-    tool: 'team' as const,
-    title: `Launch default settings ${action}`,
-    stages: ['requested', 'terminal'],
-    stageEvents: {
-      requested: ['operation_started'],
-      terminal: ['operation_completed', 'operation_failed', 'operation_cancelled']
-    },
-    start: (['offer', 'workspace'] as const).map(scope => ({
-      event: 'operation_started',
-      correlate: 'attempt_id' as const,
-      flowStep: `launch_defaults_${action}_${scope}`
-    })),
-    terminal: (['offer', 'workspace'] as const).flatMap(scope =>
-      (['operation_completed', 'operation_failed', 'operation_cancelled'] as const).map(event => ({
-        event,
-        correlate: 'attempt_id' as const,
-        flowStep: `launch_defaults_${action}_${scope}`
-      }))
-    ),
+  {
+    id: 'launches.quick_catalogs',
+    tool: 'team',
+    title: 'Quick catalog batch admission and results',
+    stages: ['batch_committed', 'worker_claimed', 'catalog_registered', 'result_visible'],
+    stageEvents: {},
+    start: [],
+    terminal: [],
     platforms: BOTH,
-    producerStatus: 'emitted' as const,
-    source: 'events' as const,
+    producerStatus: 'emitted',
+    source: 'authoritative_table',
     unobservable: [
-      'A lost save response may have committed. Missing browser delivery or an unfinished attempt remains unknown; retry the frozen request key or read the protected profile.'
+      'Current row states do not reconstruct previous transitions.',
+      'A catalog receipt cannot prove delivery to the browser or feed consumption.'
     ],
-    note: 'Closed action/scope flow_step and opaque flow/attempt IDs only. Read completion proves the RPC returned, apply completion follows the matching draft commit, and save completion follows rendered feedback. Failure proves request failure, not absence of a database commit. Profile values, offer names, buyer IDs, URLs and creative content are excluded. Scope versions and idempotency receipts guard writes. Selection replacement cancels obsolete reads. The explicit apply dialog preserves these seams, including complete age/date/URL/notes restoration and focus return without reopening the offer list: no profile or identical values offer no apply action; keeping manual values and opening profile help are intentionally unobserved, never inferred as an apply or save. Beta disables delivery; producer, SQL, UI, sanitizer and CLI regressions verify the path.'
-  })),
+    note: 'Inspect accepts the opaque attempt, child or catalog UUID. The restricted projection exposes durable states, safe codes, claims and timestamps. Tracking URLs, catalog names and creative choices are excluded.'
+  },
+  ...(['read', 'save', 'apply'] as const).map((action): Capability => {
+    const steps = [
+      `launch_defaults_${action}_offer`,
+      `launch_defaults_${action}_workspace`
+    ] as const;
+    const flowSteps =
+      action === 'apply' ? steps : [...steps, `launch_defaults_${action}_workspace_names` as const];
+    return {
+      id: `launches.defaults.${action}`,
+      tool: 'team' as const,
+      title: `Launch default settings ${action}`,
+      stages: ['requested', 'terminal'],
+      stageEvents: {
+        requested: ['operation_started'],
+        terminal: ['operation_completed', 'operation_failed', 'operation_cancelled']
+      },
+      start: flowSteps.map(flowStep => ({
+        event: 'operation_started',
+        correlate: 'attempt_id' as const,
+        flowStep
+      })),
+      terminal: flowSteps.flatMap(flowStep =>
+        (['operation_completed', 'operation_failed', 'operation_cancelled'] as const).map(
+          event => ({
+            event,
+            correlate: 'attempt_id' as const,
+            flowStep
+          })
+        )
+      ),
+      platforms: BOTH,
+      producerStatus: 'emitted' as const,
+      source: 'events' as const,
+      unobservable: [
+        'A lost save response may have committed. Missing browser delivery or an unfinished attempt remains unknown; retry the frozen request key or read the protected profile.'
+      ],
+      note: 'Closed action/scope flow_step and opaque flow/attempt IDs only. Read completion proves the RPC returned, apply completion follows the matching draft commit, and save completion follows rendered feedback. Failure proves request failure, not absence of a database commit. Profile values, offer names, buyer IDs, URLs and creative content are excluded. Scope versions and idempotency receipts guard writes. Selection replacement cancels obsolete reads. The explicit apply dialog preserves these seams, including complete age/date/URL/notes restoration and focus return without reopening the offer list: no profile or identical values offer no apply action; keeping manual values and opening profile help are intentionally unobserved, never inferred as an apply or save. Beta disables delivery; producer, SQL, UI, sanitizer and CLI regressions verify the path.'
+    };
+  }),
   ...(['read', 'write'] as const).map((action): Capability => ({
     id: `launches.copy-marks.${action}`,
     tool: 'team' as const,
@@ -735,7 +968,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     unobservable: [
       'Browser termination or missing delivery leaves an unmatched attempt. Clipboard rejection does not identify OS policy.'
     ],
-    note: 'Completion follows the clipboard promise; failure is explicit and the user can retry. Note IDs, titles and text are never telemetry. Editing, removal and unsaved cells are intentionally unobserved; the protected versioned draft save receipt and revision snapshot are fallback evidence. Optional file-marker colors follow the same protected draft/profile/revision save and readback path, without changing note IDs or clipboard values. Unsaved palette choices and visual perception remain unobserved; no color values enter telemetry. launch-notes and launch-state cover palette clearing, legacy parsing, invalid colors and immutable colored snapshots. Notes may persist in protected launch profiles and revision snapshots, never in telemetry or provider payloads. Delivery of a result and clipboard success remain distinct.'
+    note: 'Completion follows the clipboard promise; failure is explicit and the user can retry. Note IDs, titles and text are never telemetry. Editing, removal and unsaved cells are intentionally unobserved; the protected versioned draft save receipt and revision snapshot are fallback evidence. Notes render neutrally, including historical color metadata; only confirmed clipboard success gets a copied mark. Historical color metadata remains readable in immutable snapshots but is no longer offered as a palette or rendered as a success-like tint. launch-notes covers neutral legacy presentation and copied-success separation. Notes may persist in protected launch profiles and revision snapshots, never in telemetry or provider payloads. Delivery of a result and clipboard success remain distinct.'
   },
   {
     id: 'launches.account-picker',
@@ -786,6 +1019,48 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'Browser network/provider root cause; raw import errors and URLs are never collected.'
     ],
     note: 'flow_step=launch_settings_editor bounds generic operations to this capability. Completion proves the editor DOM committed, pending close cancels, retry keeps its flow and creates a new attempt; failure uses team:library:LAUNCH_EDITOR_LOAD_FAILED. A missing terminal remains unknown.'
+  },
+  {
+    id: 'launches.batch_loading',
+    tool: 'team',
+    title: 'Launch batch module loading',
+    stages: ['requested', 'loaded'],
+    stageEvents: { requested: ['operation_started'], loaded: ['operation_completed'] },
+    start: [{ event: 'operation_started', correlate: 'flow_id', flowStep: 'launch_batch_loading' }],
+    terminal: [
+      { event: 'operation_completed', correlate: 'flow_id', flowStep: 'launch_batch_loading' },
+      { event: 'operation_failed', correlate: 'flow_id', flowStep: 'launch_batch_loading' },
+      { event: 'operation_cancelled', correlate: 'flow_id', flowStep: 'launch_batch_loading' }
+    ],
+    platforms: BOTH,
+    producerStatus: 'emitted',
+    source: 'events',
+    unobservable: ['Browser closure before import settles', 'Missing or delayed telemetry'],
+    note: 'The requested batch module is downloaded only after Generate. Loaded means the code is available, not that a launch was admitted or delivered. inspect reports loading separately and keeps batch terminal null; permission loss before import completion prevents dispatch. Import exceptions and URLs are never collected.'
+  },
+  {
+    id: 'launches.batch_admission',
+    tool: 'team',
+    title: 'Launch batch admission',
+    stages: ['selected', 'admission', 'accepted'],
+    stageEvents: { admission: ['operation_started'], accepted: ['operation_completed'] },
+    start: [
+      { event: 'operation_started', correlate: 'attempt_id', flowStep: 'launch_batch_admission' }
+    ],
+    terminal: [
+      { event: 'operation_completed', correlate: 'attempt_id', flowStep: 'launch_batch_admission' },
+      { event: 'operation_failed', correlate: 'attempt_id', flowStep: 'launch_batch_admission' },
+      { event: 'operation_cancelled', correlate: 'attempt_id', flowStep: 'launch_batch_admission' }
+    ],
+    platforms: BOTH,
+    producerStatus: 'emitted',
+    source: 'events',
+    unobservable: [
+      'Command not committed before browser closure or complete infrastructure outage',
+      'Current snapshots cannot reconstruct historical admission transitions',
+      'Missing browser delivery evidence remains unknown'
+    ],
+    note: 'flow_id groups batch intent and attempt_id preserves each child launch flow; private immutable command/member identities survive a lost HTTP reply and browser closure. inspect matches batch/request/member/generation IDs through the SELECT-only analytics_launch_batches view and reports bounded accepted, refused or pending admission, durable retry attempt/due time, independent cancellation and exact canonical generation/video state without names, config, URLs or secrets. Transient metadata and missing automatic native setup remain pending under a 60-second lease; the existing worker admits at most three due members per pass with original CAS/child keys/executor and 30-second to 15-minute backoff. No count cutoff converts a temporary outage into permanent refusal. Changed/deleted drafts and revoked actor authority refuse only the affected pending item; stop fences late preparation. Accepted Other children require current leased source proof before any publication path, and Google/source faults remain isolated. Current snapshots after an as-of cutoff are unknown, not reconstructed history. Admission completion does not prove final media or browser delivery. launch-durable-batch-storage/catalog/contract and diagnostic ingestion tests cover mixed admission, lost reply, setup recovery, source failure, stale owner, stop/delete/edit, fair native claims and guarded restart. Body-cache reuse remains verified separately; no universal speedup or physical-platform acceptance is claimed.'
   },
   {
     id: 'launches.session',
@@ -881,13 +1156,14 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     unobservable: [
       'Browser visibility when its signal is absent; authoritative commit is separate evidence.',
       'Browser storage can reject analytics enqueue before delivery; a missing client event does not negate an authoritative Launch commit.',
+      'A successful draft save or copy receipt proves its own commit only; native generation and browser visibility need their separate correlated evidence.',
       'External Ads Manager use and tracking-platform interpretation.',
       'A missing native quiescence receipt or incomplete Drive lookup cannot prove that a canceled video upload is safe to clean; cleanup_pending remains explicit.',
       'A source-video or image grant with an unknown create reply or unprovable competing use keeps cancellation in cleanup_pending; exact known grants are reconciled by fenced provider lookup.'
     ],
     producerStatus: 'emitted',
     source: 'authoritative_table',
-    note: 'Current Launch assignments reuse typed assign_account/release_account intent, acceptance and visible events, independent flow IDs, CAS and durable actor-scoped receipts. inspect/investigate read the bounded content-free analytics_launch_assignments view; missing snapshots, browser delivery and as-of history remain unknown. Availability is independent of financial dates, display truncation and generation state. Settings-editor loading uses generic 031 operation_started/completed/failed/cancelled with flow_step=launch_settings_editor, stable flow and distinct retry attempt IDs. Completion follows the committed editor subtree; pending close cancels. LAUNCH_EDITOR_LOAD_FAILED maps to team/library without collecting raw import messages or URLs. The launches.editor capability isolates these generic events by their closed flow_step discriminator in audit and inspect. inspect joins the restricted Launch diagnostic projection. Server stages remain authoritative; missing browser events and unsettled child cleanup are not inferred as success. Launch creative preview reuses team.preview attempt correlation, safe error codes and protected media access; aliases, names and signed media URLs are never telemetry. Dictionary rename/archive/restore use closed action names and flow IDs without names or search content; permission, conflict and replay receipts prove commit, while missing UI delivery remains unknown. One persistent edit-status row exposes pending save and preparation state; Generate keeps its caption and links to this status, while copy waits for confirmed changes; indicator visibility is not commit evidence and URL content is never collected. The compact update review lists affected outputs and retains existing generate/abandon correlation; viewing it is not evidence that processing started, and no configuration content is collected. Autosave reuses save_draft action correlation and protected authoritative versions; retry reuses its request key, conflicts stop writes, and unacknowledged RAM edits remain an explicit reload blind spot. Literal SUB aliases sub1/sub_1 through sub3/sub_3 share the same detection and lossless patching; no URL content or credentials are added to diagnostics. Date shortcuts resolve in the launch timezone and use the existing saved revision, validation and generation lifecycle; unsaved date clicks are intentionally unobserved. Budget bounds share the typed preview and server validator; invalid or too narrow integer ranges stop at validation with LAUNCH_BUDGET_INVALID. Saved revisions prove the chosen bounds; unsaved field edits are intentionally unobserved. Unified Launch progress uses current-attempt durable receipts and matching native snapshots, never timer-estimated stage completion. Bounded workspace reads report the closed WORKSPACE_READ_TIMEOUT fingerprint without content; it proves a browser deadline, not server cancellation, domain identity or a failed mutation. Coalescing and hidden-tab cancellation are verified by synthetic regressions; remote per-domain in-flight counters remain unavailable. A manual confirmation settles after its own fresh read instead of waiting for unrelated future invalidations; same-scope snapshots invalidated by a local write defer confirmation until a replacement actually applies. core and explorer regressions cover continued indexing, replacement, real failure and unmount without claiming remote browser paint. Catalog cache invalidation is separate from connection health; a stale observation preserves confirmed fill without declaring failure or completion. Older generation versions are rejected, and observed fill resets for another attempt. Visual stability is verified by progress and workspace regressions, not inferred from telemetry. Recovery actions share the progress card. Repeat reconciles a lost acceptance reply before choosing the same generation retry, and a discovered terminal restitch child is bound before settlement. A stale waiting snapshot is settled before retry selection; cancellation and successful completion never authorize replacement. Hook and runner regressions cover Drive failure, lost replies, retained retry keys and same-click recovery. Retry acceptance is not result delivery; the protected generation/child receipt plus existing terminal and visible signals remain separate evidence. A red error notice distinguishes confirmed stopped execution from a lost response; disconnected observation remains warning/unknown. Presentation never emits an invented terminal or changes retry keys. Quiet/disconnected observations trigger one bounded status read and remain last-confirmed/unknown; native media work has no network-reply deadline. Lost mutation replies keep their exact keys with LAUNCH_RESULT_UNCERTAIN, and authoritative terminal receipts release old UI waits without replaying processing. Scroll gestures and quiet-time notices are not independent executor evidence. Launches without saved restitch settings freeze automatic source-frame mode; automatic_frame_started/completed/failed journal records correlate to the child operation without media content. Frame completion does not prove video or catalog delivery; existing finalized-material and registered-catalog receipts remain authoritative. A pre-acceptance RESTITCH_INVALID refusal records generate/failure with the flow and saved launch IDs, releases the pending request and preserves the draft for correction; there is no accepted run to infer. Beta disables analytics, so hook regressions and local UI checks provide evidence for this path. Reuse provenance is projected as opaque video operation and origin generation IDs plus the source catalog revision; launch-state exercises actual SQL receipts through the read-only CLI, while launch-analytics covers unavailable and malformed evidence. Historical duration reuse is rejected against the original processing revision. A receipt proves origin, not browser visibility or the reason for an absent child. Duration bounds are validated configuration; a random duration is drawn once into durable restitch preparation and reused on retry. Missing Launch images retain RESTITCH_POOL_EMPTY at restitch_preparing in the diagnostic projection; tests/launch-state.test.ts covers shared, inherited, personal and truly empty pools. Image recovery links consume that same closed code. Parallel grant reads do not claim a measured end-to-end speedup; bounded coordination timeouts remain LAUNCH_RESULT_UNCERTAIN, and late replies cannot start obsolete native work. Pre-acceptance generate clicks during upload, source refresh or dictionary save finish the existing flow as blocked/WRONG_STATE with visible preparation feedback; unexpected preflight failures surface through the same blocked seam. launch-workspace-ui verifies the correlated blocked signal and absence of a generation request. Unsaved budget keystrokes/focus are intentionally unobserved; launch-budget-editing verifies retained focus and deferred validation. Missing browser delivery remains unknown; a blocked client intent does not imply an accepted server run. Pointer gestures and unsaved duration edits are intentionally unobserved; validation regressions and saved revision/preparation evidence cover the outcome without collecting pointer telemetry. Versioned catalog SUBs stay pending in the editor; catalog_planning binds the durable name reservation, and catalog_registering commits the resolved URL only with a matching registered catalog. The intent checkpoint and revision baseline are fallback evidence; names and SUB contents are never telemetry. Missing registration cannot prove resolution reached the user. Restitched catalog registration validates its staged SUB binding before publication; launch-state covers the combined restitch/versioned-name path through SQL and getLaunchEvidence, rejecting absent bindings and stale URLs without collecting their values. Ad-account selection keeps stable row IDs and the existing source-refresh, save_draft and generation diagnostic path. Local search text, full advertising IDs and social names are never telemetry. Searching or abandoning a search is not a saved choice; missing/archived options remain explicit in the UI and source validation. Unsubmitted selection is an intentional blind spot; a protected draft/source snapshot plus its save receipt is the fallback evidence. Account-selector regressions cover colliding suffixes, exact full-ID selection, keyboard commit, abandoned search, revoked rows and disabled input. Defaults reads replayed on opening an existing Launch never propose replacing its inputs; generation/retry locks discard stale decisions, including responses arriving after unlock. launch-offer-defaults-ui and launch-defaults-actions verify the race without emitting apply success or collecting profile values. Save-before-leave reuses protected save_draft attempts and retains the editor on failure; outside/Back/section exits and in-flight saves are covered in launch-workspace-ui. Copy completion retains copy_launch receipts and a dated notice with a read-only reopen action; notification failure cannot repeat a confirmed copy. Local filter/search persistence and warning suppression do not collect their values or pointer activity. Missing save acknowledgment, UI delivery or an interrupted browser remains unknown, independently of server commit. Optional RK assignment reuses assign_account/release_account CAS receipts and visible confirmation; no reservation is required for generation or copying. Native team:process_terminal journal records correlate operationId, last stage and a closed error code; unavailable or delayed forwarding remains unknown. A proved SOURCE_CHANGED finalize rejection persists a failed child for settlement and explicit retry; transport/commit uncertainty never authorizes replacement. tests/process-finalize.test.ts, process-output-ownership-sql and launch-generation-hook cover metadata-only revisions, changed or unknown bytes, a legacy failed native child, and cancellation without waiting for native acknowledgment. Cancellation acceptance and cleanup completion remain separate outcomes; a receipt includes authoritative readback, not proof that the cleanup or result reached the browser. The leased cleanup worker can recover a lost agent acknowledgment from a complete exact marked binary; registered outputs are retained and incomplete proof stays unknown. analytics_launch_cleanup exposes only phase and receipt booleans with generation/operation IDs through inspect/investigate. Older servers explicitly report the missing projection; no missing receipt is treated as no side effect. launch-state verifies this path from actual SQL through getLaunchEvidence. The strip now retains confirmed phase receipts through partial/stale reads and disconnection without emitting new completion signals. Parent attemptNo, phase-specific step attempts and native child identity fence resets; launch-progress-memory, launch-progress and launch-operation-observation cover these transitions. Retained UI evidence never replaces the server terminal or browser visibility signal. Visible active launches reconcile parent and child automatically with bounded nonoverlapping reads; the persistent attempt clock is independent of stages and is not progress evidence. Original-video recovery uses the existing correlated cancel/save/generate seams and commits restitchEnabled=false for later catalog updates; launch-original-video covers confirmed cancellation, bounded cleanup waiting and changed-generation/draft fences. Uncommitted recovery selection and never-observed historical duration remain unknown. team-operation-recovery verifies failed/canceled process_terminal replay into the initial native SSE snapshot across restart, with original timestamp and safe code; absent or evicted records stay unknown. team-bridge preserves the existing closed media refusal reasons, with analytics-code-map lookup coverage. No timer tick is telemetry. Retained finalized-video receipts normalize an accepted retry to the catalog phase without rewriting the server stage. A request-level lease conflict while the generation is active remains reconciliation, with automatic reads and no claim of another device or terminal failure; launch-progress and launch-progress-memory verify that authoritative failure still stops progress. Missing native executor before catalog-video admission is the existing nonretryable AGENT_REQUIRED outcome, distinct from actual transport failure; launch-catalog-video-admission verifies no generation is accepted, READY reuse and source-only work remain available. The original attempt keys stay separate from an older successful generation, and known setup refusal releases only the unaccepted UI intent. No broad recovery opt-in is automatic. Without delivered browser failure evidence, a pre-admission refusal has no authoritative generation row and its cause remains unobserved.'
+    note: 'Current Launch assignments reuse typed assign_account/release_account intent, acceptance and visible events, independent flow IDs, CAS and durable actor-scoped receipts. inspect/investigate read the bounded content-free analytics_launch_assignments view; missing snapshots, browser delivery and as-of history remain unknown. Availability is independent of financial dates, display truncation and generation state. Settings-editor loading uses generic 031 operation_started/completed/failed/cancelled with flow_step=launch_settings_editor, stable flow and distinct retry attempt IDs. Completion follows the committed editor subtree; pending close cancels. LAUNCH_EDITOR_LOAD_FAILED maps to team/library without collecting raw import messages or URLs. The launches.editor capability isolates these generic events by their closed flow_step discriminator in audit and inspect. inspect joins the restricted Launch diagnostic projection. Server stages remain authoritative; missing browser events and unsettled child cleanup are not inferred as success. Launch creative preview reuses team.preview attempt correlation, safe error codes and protected media access; aliases, names and signed media URLs are never telemetry. Dictionary rename/archive/restore use closed action names and flow IDs without names or search content; permission, conflict and replay receipts prove commit, while missing UI delivery remains unknown. One persistent edit-status row exposes pending save and preparation state; Generate keeps its caption and links to this status, while copy waits for confirmed changes; indicator visibility is not commit evidence and URL content is never collected. The compact update review lists affected outputs and retains existing generate/abandon correlation; viewing it is not evidence that processing started, and no configuration content is collected. Autosave reuses save_draft action correlation and protected authoritative versions; retry reuses its request key, conflicts stop writes, and unacknowledged RAM edits remain an explicit reload blind spot. Literal SUB aliases sub1/sub_1 through sub3/sub_3 share the same detection and lossless patching; no URL content or credentials are added to diagnostics. Date shortcuts resolve in the launch timezone and use the existing saved revision, validation and generation lifecycle; unsaved date clicks are intentionally unobserved. Budget bounds share the typed preview and server validator; invalid or too narrow integer ranges stop at validation with LAUNCH_BUDGET_INVALID. Single per-campaign budgets reuse the same save_draft/profile and generation/batch flow identities, authoritative versions and delivery evidence. Mode switches, amounts and resolved SUB previews are intentionally not collected. launch-budget-bounds, launch-budget-editing, launch-offer-defaults, launch-copy-archive and launch-durable-batch-contract regressions verify persistence and equal-amount planning; missing browser validation/delivery signals remain unknown, and these synthetic checks do not prove production delivery. Saved revisions prove the chosen bounds; unsaved field edits are intentionally unobserved. Unified Launch progress uses current-attempt durable receipts and matching native snapshots, never timer-estimated stage completion. Bounded workspace reads report the closed WORKSPACE_READ_TIMEOUT fingerprint without content; it proves a browser deadline, not server cancellation, domain identity or a failed mutation. Coalescing and hidden-tab cancellation are verified by synthetic regressions; remote per-domain in-flight counters remain unavailable. A manual confirmation settles after its own fresh read instead of waiting for unrelated future invalidations; same-scope snapshots invalidated by a local write defer confirmation until a replacement actually applies. core and explorer regressions cover continued indexing, replacement, real failure and unmount without claiming remote browser paint. Catalog cache invalidation is separate from connection health; a stale observation preserves confirmed fill without declaring failure or completion. Older generation versions are rejected, and observed fill resets for another attempt. Visual stability is verified by progress and workspace regressions, not inferred from telemetry. Recovery actions share the progress card. Repeat reconciles a lost acceptance reply before choosing the same generation retry, and a discovered terminal restitch child is bound before settlement. A stale waiting snapshot is settled before retry selection; cancellation and successful completion never authorize replacement. Hook and runner regressions cover Drive failure, lost replies, retained retry keys and same-click recovery. Retry acceptance is not result delivery; the protected generation/child receipt plus existing terminal and visible signals remain separate evidence. A red error notice distinguishes confirmed stopped execution from a lost response; disconnected observation remains warning/unknown. Presentation never emits an invented terminal or changes retry keys. Quiet/disconnected observations trigger one bounded status read and remain last-confirmed/unknown; native media work has no network-reply deadline. Lost mutation replies keep their exact keys with LAUNCH_RESULT_UNCERTAIN, and authoritative terminal receipts release old UI waits without replaying processing. Scroll gestures and quiet-time notices are not independent executor evidence. Launches without saved restitch settings freeze automatic source-frame mode; automatic_frame_started/completed/failed journal records correlate to the child operation without media content. Frame completion does not prove video or catalog delivery; existing finalized-material and registered-catalog receipts remain authoritative. A pre-acceptance RESTITCH_INVALID refusal records generate/failure with the flow and saved launch IDs, releases the pending request and preserves the draft for correction; there is no accepted run to infer. Beta disables analytics, so hook regressions and local UI checks provide evidence for this path. Reuse provenance is projected as opaque video operation and origin generation IDs plus the source catalog revision; launch-state exercises actual SQL receipts through the read-only CLI, while launch-analytics covers unavailable and malformed evidence. Historical duration reuse is rejected against the original processing revision. A receipt proves origin, not browser visibility or the reason for an absent child. Duration bounds are validated configuration; a random duration is drawn once into durable restitch preparation and reused on retry. Missing Launch images retain RESTITCH_POOL_EMPTY at restitch_preparing in the diagnostic projection; tests/launch-state.test.ts covers shared, inherited, personal and truly empty pools. Image recovery links consume that same closed code. Parallel grant reads do not claim a measured end-to-end speedup; bounded coordination timeouts remain LAUNCH_RESULT_UNCERTAIN, and late replies cannot start obsolete native work. Pre-acceptance generate clicks during upload, source refresh or dictionary save finish the existing flow as blocked/WRONG_STATE with visible preparation feedback; unexpected preflight failures surface through the same blocked seam. launch-workspace-ui verifies the correlated blocked signal and absence of a generation request. Unsaved budget keystrokes/focus are intentionally unobserved; launch-budget-editing verifies retained focus and deferred validation. Missing browser delivery remains unknown; a blocked client intent does not imply an accepted server run. Pointer gestures and unsaved duration edits are intentionally unobserved; validation regressions and saved revision/preparation evidence cover the outcome without collecting pointer telemetry. Versioned catalog SUBs stay pending in the editor; catalog_planning binds the durable name reservation, and catalog_registering commits the resolved URL only with a matching registered catalog. The intent checkpoint and revision baseline are fallback evidence; names and SUB contents are never telemetry. Missing registration cannot prove resolution reached the user. Restitched catalog registration validates its staged SUB binding before publication; launch-state covers the combined restitch/versioned-name path through SQL and getLaunchEvidence, rejecting absent bindings and stale URLs without collecting their values. Ad-account selection keeps stable row IDs and the existing source-refresh, save_draft and generation diagnostic path. Local search text, full advertising IDs and social names are never telemetry. Searching or abandoning a search is not a saved choice; missing/archived options remain explicit in the UI and source validation. Unsubmitted selection is an intentional blind spot; a protected draft/source snapshot plus its save receipt is the fallback evidence. Account-selector regressions cover colliding suffixes, exact full-ID selection, keyboard commit, abandoned search, revoked rows and disabled input. Defaults reads replayed on opening an existing Launch never propose replacing its inputs; generation/retry locks discard stale decisions, including responses arriving after unlock. launch-offer-defaults-ui and launch-defaults-actions verify the race without emitting apply success or collecting profile values. Save-before-leave reuses protected save_draft attempts and retains the editor on failure; outside/Back/section exits and in-flight saves are covered in launch-workspace-ui. Copy completion retains copy_launch receipts and a dated notice with a read-only reopen action; notification failure cannot repeat a confirmed copy. Local filter/search persistence and warning suppression do not collect their values or pointer activity. Missing save acknowledgment, UI delivery or an interrupted browser remains unknown, independently of server commit. Optional RK assignment reuses assign_account/release_account CAS receipts and visible confirmation; no reservation is required for generation or copying. Native team:process_terminal journal records correlate operationId, last stage and a closed error code; unavailable or delayed forwarding remains unknown. A proved SOURCE_CHANGED finalize rejection persists a failed child for settlement and explicit retry; transport/commit uncertainty never authorizes replacement. tests/process-finalize.test.ts, process-output-ownership-sql and launch-generation-hook cover metadata-only revisions, changed or unknown bytes, a legacy failed native child, and cancellation without waiting for native acknowledgment. Cancellation acceptance and cleanup completion remain separate outcomes; a receipt includes authoritative readback, not proof that the cleanup or result reached the browser. The leased cleanup worker can recover a lost agent acknowledgment from a complete exact marked binary; registered outputs are retained and incomplete proof stays unknown. analytics_launch_cleanup exposes only phase and receipt booleans with generation/operation IDs through inspect/investigate. Older servers explicitly report the missing projection; no missing receipt is treated as no side effect. launch-state verifies this path from actual SQL through getLaunchEvidence. The strip now retains confirmed phase receipts through partial/stale reads and disconnection without emitting new completion signals. Parent attemptNo, phase-specific step attempts and native child identity fence resets; launch-progress-memory, launch-progress and launch-operation-observation cover these transitions. Retained UI evidence never replaces the server terminal or browser visibility signal. Visible active launches reconcile parent and child automatically with bounded nonoverlapping reads; the persistent attempt clock is independent of stages and is not progress evidence. Original-video recovery uses the existing correlated cancel/save/generate seams and commits restitchEnabled=false for later catalog updates; launch-original-video covers confirmed cancellation, bounded cleanup waiting and changed-generation/draft fences. Uncommitted recovery selection and never-observed historical duration remain unknown. team-operation-recovery verifies failed/canceled process_terminal replay into the initial native SSE snapshot across restart, with original timestamp and safe code; absent or evicted records stay unknown. team-bridge preserves the existing closed media refusal reasons, with analytics-code-map lookup coverage. No timer tick is telemetry. Retained finalized-video receipts normalize an accepted retry to the catalog phase without rewriting the server stage. A request-level lease conflict while the generation is active remains reconciliation, with automatic reads and no claim of another device or terminal failure; launch-progress and launch-progress-memory verify that authoritative failure still stops progress. Missing native executor before catalog-video admission is the existing nonretryable AGENT_REQUIRED outcome, distinct from actual transport failure; launch-catalog-video-admission verifies no generation is accepted, READY reuse and source-only work remain available. The original attempt keys stay separate from an older successful generation, and known setup refusal releases only the unaccepted UI intent. Automatic authenticated background setup has its own correlated closed-stage lifecycle and protected native ownership checks; no background opt-in is exposed. Accepted R2 launches without restitch wake the existing fenced worker immediately and retain scheduled recovery. Generation acceptance and result timestamps measure durable completion. The active R2 progress view reads early if no new status arrives and retains the Result tab while the accepted generation is being read. Browser click-to-visible latency is not derived from the durable timestamps. R2 launches without restitch resolve all publication links in one request. Missing public copies use existing copy journal states and a paced release of the catalog-planning lease. A ready copy proves availability to the catalog builder; it does not prove feed registration or user visibility. Durable batch admission separately persists transient setup-dependent members for paced retry. Without delivered browser failure evidence, a pre-admission refusal has no authoritative generation row and its cause remains unobserved.'
   },
   /* --------------------------------------------------------------------- *
    * Local tools
@@ -1049,6 +1325,65 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     producerStatus: 'unsupported_by_producer',
     source: 'events',
     note: 'Retired for API6; earlier or unknown producers have unknown historical coverage. No cutover date is inferred.'
+  },
+  {
+    id: 'translation.transcript',
+    tool: 'transcription',
+    toolColumn: 'transcription',
+    title: 'Translate a transcript through Claude (063)',
+    stages: ['requested', 'started', 'terminal'],
+    stageEvents: {
+      requested: ['operation_stage_completed'],
+      started: ['operation_started'],
+      terminal: ['operation_completed', 'operation_failed']
+    },
+    start: [
+      { event: 'operation_started', correlate: 'attempt_id', flowStep: 'transcript_translation' }
+    ],
+    terminal: [
+      { event: 'operation_completed', correlate: 'attempt_id', flowStep: 'transcript_translation' },
+      { event: 'operation_failed', correlate: 'attempt_id', flowStep: 'transcript_translation' }
+    ],
+    platforms: BOTH,
+    unobservable: [
+      'transcript and translation text (never collected)',
+      'a translation finished while no page watched it (the server row is the authority: ai-usage)'
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: 'attempt_id is the translation id. requested/blocked/reused are operation_stage_completed with action_identifier; blocked carries error_code (TRANSLATION_ALLOWANCE_EXCEEDED and the rest). The server rows (analytics_transcript_translations) and the model-call ledger (analytics_ai_usage_daily) are authoritative for completion, failure codes and cost: `npm run analytics -- ai-usage`.'
+  },
+  {
+    id: 'assistant.launch',
+    tool: 'team',
+    title: 'Launch assistant: a message to drafts, review and «Запустити N» (064)',
+    stages: ['started', 'terminal'],
+    stageEvents: {
+      started: ['operation_started'],
+      terminal: ['operation_completed', 'operation_failed', 'operation_cancelled']
+    },
+    start: [
+      { event: 'operation_started', correlate: 'attempt_id', flowStep: 'launch_assistant_send' },
+      { event: 'operation_started', correlate: 'attempt_id', flowStep: 'launch_assistant_launch' }
+    ],
+    terminal: [
+      { event: 'operation_completed', correlate: 'attempt_id', flowStep: 'launch_assistant_send' },
+      { event: 'operation_failed', correlate: 'attempt_id', flowStep: 'launch_assistant_send' },
+      {
+        event: 'operation_completed',
+        correlate: 'attempt_id',
+        flowStep: 'launch_assistant_launch'
+      },
+      { event: 'operation_failed', correlate: 'attempt_id', flowStep: 'launch_assistant_launch' }
+    ],
+    platforms: BOTH,
+    unobservable: [
+      'message text, plans, card contents and links (never collected)',
+      'whether a card was read on screen (only the browser trail exists)'
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: "The server command row is the authority: `npm run analytics -- assistant <command-id> --json` gives status, reason code, model calls with tokens and cost, the credit debit/refund and the month hold; `assistant --period 7d` gives refusals by code and credits by feature. Generation after «Запустити N» is the 053 batch keyed by the card's batch key."
   },
   {
     id: 'landing_optimizer.run',
@@ -1236,11 +1571,11 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     terminal: [{ event: 'team_file_attempt_completed', correlate: 'attempt_id' }],
     platforms: BOTH,
     unobservable: [
-      'browser save-to-disk after download handoff; clipboard contents after copying and link use in another application'
+      'browser save-to-disk after download handoff; native destination names and folder hierarchy are never collected; clipboard contents after copying and link use in another application'
     ],
     producerStatus: 'emitted',
     source: 'events',
-    note: 'Manager and explorer share file action lifecycle; unavailable storage metadata is emitted explicitly as unknown. Share completes after its selectable URL commits; clipboard denial retains it. Native terminals join exact operation IDs without claiming browser delivery.'
+    note: 'Launch creative uploads begin a correlated file attempt before resolving their destination. A finding-stage failure therefore remains diagnosable even without an upload operation. Finalizing success proves the picker accepted the material; later draft persistence is a separate launch save. Leaving the picker records skipped observation, never a false cancellation of accepted provider work. Late actor results are fenced; absent browser delivery remains unknown. tests/launch-creative-picker verifies producer-to-inspect reconstruction and privacy. Ordinary file rename rebinds cached thumbnails only after its committed result and equal checksum, size and MIME; thumbnail_ready remains version-fenced evidence, not proof the browser displayed it. Browser downloads use a separate browsing context; handoff still proves neither disk delivery nor a concurrent transcription outcome. Manager and explorer share file action lifecycle; unavailable storage metadata is emitted explicitly as unknown. Share completes after its selectable URL commits; clipboard denial retains it. Native terminals join exact operation IDs without claiming browser delivery. Canonical catalog rename correlates a stable opaque UUID request flow across distinct observation attempts. inspect reads bounded analytics_catalog_renames receipts, including provider reconciliation and absence tombstones; browser absence, missing signals and historical --as-of state remain unknown. tests/catalog-rename-analytics verifies producer, ingestion, SELECT-only diagnosis and privacy. 079: a confirmed rename reports name_kept (old name kept because it is used, or a full rename), and analytics_catalog_kept_names lists each kept name with its path (rename_command or direct R2/sync rename) and its current closed places (campaign, link, sub), never the name. Places are current usage, not usage at rename time; a kept name with no places is no longer used.'
   },
   {
     id: 'team.browser_folder_upload',
@@ -1255,10 +1590,11 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     source: 'events',
     unobservable: [
       'Dropped item selection, browser directory enumeration, accepted upload groups and per-item outcomes are not forwarded to product analytics.',
+      'Local trimming precedes cloud admission. Grouped preparation failures retain a bounded PROCESS_FAILED item code in the browser-local journal. The progress bar uses confirmed items while transferring. Neither pre-admission failures for loose files nor the hover frame shown are remotely observable.',
       'The local workspace journal and group UI contain retry and receipt state; the read-only analytics CLI cannot inspect that browser-local journal. No remote upload event is not proof of no upload attempt.',
       'Storage index counts and current removed totals do not identify which selected files were omitted, uploaded, moved or trashed. Protected operation receipts and the local group result are separate evidence.'
     ],
-    note: 'Mixed directory and file drops preserve each readable item independently. tests/team-explorer-folder-upload.test.tsx covers null entry fallback and tests/local-manifest.test.ts exhausts directory reader batches. These regressions do not establish which files a production user selected or whether results reached that browser.'
+    note: 'Mixed directory and file drops preserve each readable item independently. tests/team-explorer-folder-upload.test.tsx covers null entry fallback and tests/local-manifest.test.ts exhausts directory reader batches. These regressions do not establish which files a production user selected or whether results reached that browser. A single-file R2 upload surfaces the existing-material receipt as content reuse. R2 un-stitch submits a separate correlated processing run after the upload, retaining the source; a successful upload alone does not prove the trim completed. The space-storage journal is evidence of reuse when correlated, and the browser notice is not recorded in product analytics.'
   },
   {
     id: 'team.product_catalog',
@@ -1271,7 +1607,8 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     platforms: BOTH,
     unobservable: [
       'Standalone catalog creation exposes current durable intent snapshots through investigate.catalog_generations when its restricted analytics view is installed. Intermediate transition timings, full attempt history and browser delivery remain unobserved. Scheduled updater lifecycle remains separate.',
-      'Catalog defaults-read pending/success/failure/retry remains UI-only: toggles reuse the dialog read; failed reads are retryable, not missing settings. Safe fallback is the rendered state and tests/product-catalog-dialog.test.tsx call-count/recovery regressions; remote diagnosis cannot infer the result.',
+      'Creation has no saved title, description or price prerequisite under content policy 1. Historical settings reads are not inferred from a current automatic-content receipt.',
+      'Per-attempt restricted scalar receipts expose policy selection versus frozen recipes and planned, newly automatic and retained row counts. Legacy or missing columns remain unavailable; invalid receipts affect evidence quality only. Exact intent or operation inspection preserves browser delivery as unknown. No text, prices, image facts, URLs or frozen recipes enter diagnostics.',
       'Accepted durable catalog attempts expose bounded per-boundary duration aggregates via investigate.catalog_generations.performance after the performance migration. Missing receipts, pre-acceptance time, the final checkpoint acknowledgement, full transition history and browser delivery remain unobserved; nested durations must not be summed.',
       'Personal catalog duration preferences are device-local and not emitted: remote diagnosis cannot prove storage writes or restoration. Safe fallback is the rendered control after reopening; tests/catalog-duration-preference.test.ts and tests/product-catalog-dialog.test.tsx cover corruption, blocked storage, isolation and exact/range restoration without exposing stored values.'
     ],
@@ -1313,7 +1650,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     unobservable: [],
     producerStatus: 'emitted',
     source: 'events',
-    note: 'Shares the workflow lifecycle with team.process; `category` tells them apart. Drive-screen downloads require teamRestitchSources revision 2: revision 1 dropped screens in the HTTP route. For historical 1.2.6 failures without a forwarded agent journal, intermediate transfer/cache stages remain unknown. 036 T134 registers destination selection as active before opening the native picker and passes per-waiter cancellation through macOS/Windows. The picker journal records bounded interrupted/chosen outcomes, never paths. DOWNLOAD_CANCELED finishes the delivery workflow as cancelled; the browser stays in choosing until actual agent progress. A missing picker exit or missing workflow terminal remains unknown; native visibility and saved-file delivery still need browser/filesystem evidence.'
+    note: 'Shares the workflow lifecycle with team.process; `category` tells them apart. Drive-screen downloads require teamRestitchSources revision 2: revision 1 dropped screens in the HTTP route. For historical 1.2.6 failures without a forwarded agent journal, intermediate transfer/cache stages remain unknown. 036 T134 registers destination selection as active before opening the native picker and passes per-waiter cancellation through macOS/Windows. The picker journal records bounded interrupted/chosen outcomes, never paths. DOWNLOAD_CANCELED finishes the delivery workflow as cancelled; the browser stays in choosing until actual agent progress. A missing picker exit or missing workflow terminal remains unknown; native visibility and saved-file delivery still need browser/filesystem evidence. R2 bulk preparation reuses the workflow start/terminal contract. Success requires confirmed preparation for all selected inputs, and refusals or missing writes produce a failure outcome. The workflow events do not identify individual lease owners, cache-write failures, or why a client vanished. The protected preparation read is needed to confirm availability to teammates.'
   },
   {
     id: 'team.find',
@@ -1330,7 +1667,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     unobservable: ['search query text (never collected)'],
     producerStatus: 'emitted',
     source: 'events',
-    note: 'Cache subtrees (Soty Cache and legacy .soty) are excluded server-side before totals, facets and pagination in every scope. tests/material-search-sql.test.ts verifies nested and direct cached files with real SQL. Existing find attempt correlation remains unchanged; individual excluded names, paths and query text are never collected. Missing indexed ancestry or renamed cache roots cannot be diagnosed from find events; protected current index evidence is required, and a terminal event alone does not prove browser delivery.'
+    note: 'Cache subtrees (Soty Cache and legacy .soty) are excluded server-side before totals, facets and pagination in every scope. tests/material-search-sql.test.ts verifies nested and direct cached files with real SQL. Existing find attempt correlation remains unchanged; individual excluded names, paths and query text are never collected. Missing indexed ancestry or renamed cache roots cannot be diagnosed from find events; protected current index evidence is required, and a terminal event alone does not prove browser delivery. R2 search reads committed materials without a Drive sync stage. space-storage-access verifies filename and folder-scope results, permissions, and empty-result freshness. Existing find outcomes identify the attempt, but do not identify its storage backend. Authorized workspace readback is needed when the presence of a specific file is in doubt.'
   },
   {
     id: 'team.preview',
@@ -1611,6 +1948,36 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     producerStatus: 'emitted',
     source: 'events',
     note: 'The browser emits available/prompt/started/dismissed; every stage after update_started has no producer. A later agent_connected with a newer local_app_version is the only evidence of completion.'
+  },
+  {
+    id: 'update.native_app',
+    tool: 'update',
+    title: 'macOS native update · durable receipts',
+    stages: [
+      'offered',
+      'prepared',
+      'consented',
+      'draining',
+      'drained',
+      'install_committed',
+      'replacement_started',
+      'replacement_committed',
+      'relaunch_requested',
+      'target_started',
+      'native_ready',
+      'ui_visible'
+    ],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: ['macos'],
+    unobservable: [
+      'Offline native receipts are bounded and require later browser journal forwarding; missing/late/retained-away stages stay unknown.',
+      'Physical hardware, OS authorization content and SDK internals are not collected.'
+    ],
+    producerStatus: 'emitted',
+    source: 'authoritative_table',
+    note: 'updates.native_app_updates and inspect/investigate read update/native_update_stage journal projections. Native-ready and UI-visible are distinct. Implementation is awaiting packaged fault, workload and producer-to-CLI qualification; this inventory does not claim acceptance.'
   },
   {
     id: 'update.web_release',
@@ -1973,6 +2340,64 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: 'Before the workspace announcement, the public entry emits screen_viewed with screen_identifier=space_coming_soon instead of space_showcase_viewed; no contact or grant is expected from that screen. Missing screen delivery remains unknown. The grant is emitted by the administrator’s browser, not the owner’s; the authoritative record is space_tariffs / space_tariff_events. Local acceptance mail capture reports its own claim, capture and database-commit result. A skipped notice and a matching redacted local artifact prove neither provider delivery nor user receipt; an unconfirmed commit and absent artifact remain explicit. This tooling evidence is separate from production mail diagnostics.'
   },
   {
+    id: 'team.creative_rank_demote',
+    tool: 'team',
+    title: 'Team · creative rank demotion (reason → server answer)',
+    stages: ['started', 'finished'],
+    stageEvents: {
+      started: ['creative_rank_demote_started'],
+      finished: ['creative_rank_demote_finished']
+    },
+    start: [{ event: 'creative_rank_demote_started', correlate: 'flow_id' }],
+    terminal: [{ event: 'creative_rank_demote_finished', correlate: 'flow_id' }],
+    platforms: BOTH,
+    unobservable: [
+      'Opening the menu without choosing a reason is not recorded.',
+      'A demotion whose finished event was lost is still provable from team_creative_ranks (demote_reason, demoted_at) via `analytics creative-rank <material-id>`.'
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    sinceWebBuild: '1.5.7',
+    note: 'Owner only. feature_identifier=creative-rank; action_identifier=reason (disappointed | never-launched); source_kind / input_method = league before / after; outcome success | failure | blocked with error_code applied | rank-conflict | rank-not-lower | permission-denied | failed. The flow id is also the server request key, so a retried press is one demotion. A failed page read of ranks is creative_rank_read_failed (item_count, error_code).'
+  },
+  {
+    id: 'team.creative_rank_promote',
+    tool: 'team',
+    title: 'Team · creative rank raised back (press → server answer)',
+    stages: ['started', 'finished'],
+    stageEvents: {
+      started: ['creative_rank_promote_started'],
+      finished: ['creative_rank_promote_finished']
+    },
+    start: [{ event: 'creative_rank_promote_started', correlate: 'flow_id' }],
+    terminal: [{ event: 'creative_rank_promote_finished', correlate: 'flow_id' }],
+    platforms: BOTH,
+    unobservable: [
+      'A raise whose finished event was lost is still provable from team_creative_ranks (promoted_at, promoted_by).'
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    sinceWebBuild: '1.5.7',
+    note: 'Owner only: undoing a mistaken demotion, one league per press, never past the league the launch count earned (the server refuses with RANK_NOT_HIGHER). feature_identifier=creative-rank; action_identifier=undo; source_kind / input_method = league before / after (unranked below Wax); outcome success | failure | blocked with error_code applied | rank-conflict | rank-not-higher | permission-denied | failed. The flow id is also the server request key.'
+  },
+  {
+    id: 'team.creative_rank_credit',
+    tool: 'team',
+    title: 'Team · creative launch credited (Launch success / direct catalog)',
+    stages: ['credited'],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    source: 'authoritative_table',
+    producerStatus: 'emitted',
+    unobservable: [
+      'Soty does not see Facebook: a credit proves a first successful Launch generation or a created catalog, not a live ad.',
+      'Browser delivery of the realtime rank invalidation (team_catalog_events kind creative_rank) is not recorded; a stale tile is fixed by the next page read.'
+    ],
+    note: 'Written by deferred database triggers inside the committing transaction (team_launch_generations → succeeded, team_product_catalogs insert); ledger team_creative_launch_events keyed by source, projection team_creative_ranks. `analytics creative-rank <material|launch|catalog|team id>` explains each count: credited vs paired (a Launch and the catalog it made count once), backfilled history, demotions.'
+  },
+  {
     id: 'analytics.delivery',
     tool: 'analytics',
     title: 'Analytics · delivery report (rejected / evicted / expired)',
@@ -2002,6 +2427,30 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     producerStatus: 'emitted',
     source: 'events',
     note: "Isolated by flow_step='theme' and setting_name='theme'; setting_value is light or dark. The `themes` command groups users by their latest signal in the period."
+  },
+  {
+    // 058 — one event per route change. The attempt opens at the request and
+    // ends settled (content ready, then two seconds of layout watched),
+    // superseded, cancelled or with a chunk that did not load.
+    id: 'navigation.route',
+    tool: 'navigation',
+    title: 'Navigation · move between screens smoothly',
+    stages: ['terminal'],
+    stageEvents: {
+      terminal: ['navigation_attempt_finished']
+    },
+    start: [{ event: 'navigation_attempt_finished', correlate: 'flow_id' }],
+    terminal: [{ event: 'navigation_attempt_finished', correlate: 'flow_id' }],
+    platforms: BOTH,
+    unobservable: [
+      'a single flashed frame inside the compositor (the frame-by-frame smoke test is the evidence)',
+      'attempts in a tab closed before its queue was sent (read as unknown, not as failure)',
+      'public pages before sign-in (analytics needs an account)',
+      'ordinary attempts outside the 10% sample (anomalies are always sent)'
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: 'Sampled: every attempt with a skeleton, a skipped or degraded motion, a non-settled final, layout shift above 0.05 or a long frame; 10% of the rest; at most 60 per analytics session.'
   }
 ];
 

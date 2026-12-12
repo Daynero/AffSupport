@@ -37,6 +37,32 @@ export interface CatalogVideoPreparingResult {
    * reached when this read was handed to it. The server state is still current.
    */
   agentUnreachable?: true;
+  /**
+   * 072: why the videos have not started — AGENT_REQUIRED (no live background work for the
+   * computer the set was handed to), NEEDS_REAUTH (the source's Drive is gone). Advisory: any
+   * code is shown through `catalogCodeMessage`, an unknown one in general words.
+   */
+  waitReason?: string;
+  /** 072: background work exists but has not taken this set since it was accepted. */
+  backgroundStalled?: true;
+  /**
+   * 057 T113 (R2 space): a variation's last run went silent and was closed; the next attempt
+   * starts on its own (`waitReason` is then AGENT_STALLED).
+   */
+  retry?: { attempt: number; of: number };
+  /** 057 T113 (R2 space): a variation used its three attempts; the creation cannot finish. */
+  variantsFailed?: true;
+  /**
+   * catalog-flow 2.2: why the server itself stopped a canceled creation — the code its video
+   * failed with, AGENT_REQUIRED / AGENT_STALLED when no computer took the videos. Advisory,
+   * absent when the person canceled; read through `catalogCancelCode`.
+   */
+  cancelCode?: string;
+}
+/** The reason a canceled creation carries, or null: only a well-formed code is shown. */
+export function catalogCancelCode(result: CatalogVideoPreparingResult | null | undefined) {
+  const code = result?.state === 'canceled' ? result.cancelCode : undefined;
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/u.test(code) ? code : null;
 }
 /** Pending work is an acknowledged operation, never a completed catalog. */
 export function isCatalogVideoPreparingResult(

@@ -118,10 +118,21 @@ source_revision=$(git rev-parse HEAD)
 short_revision=${source_revision[1,8]}
 dirty=""; git diff --quiet && git diff --cached --quiet || dirty=".dirty"
 stamp=$(date -u +%Y%m%d%H%M%S)
+build_number=$(date -u +%s)
+# The fixture builds of one qualification are built side by side on hosted Macs, and B has
+# to be a later build than A whichever job finishes first: their order is given by the
+# workflow, not raced for (.github/workflows/qualify-fixture-builds.yml).
+if [[ -n "${SOTY_FIXTURE_BUILD_NUMBER:-}" ]]; then
+  [[ -n "${SOTY_UPDATE_FIXTURE_ORIGIN:-}" && "$SOTY_FIXTURE_BUILD_NUMBER" == <1700000000-4102444800> ]] || {
+    print -u2 "SOTY_FIXTURE_BUILD_NUMBER is for update-fixture builds and must be a Unix time."
+    exit 1
+  }
+  build_number=$SOTY_FIXTURE_BUILD_NUMBER
+  stamp=$(date -u -r "$build_number" +%Y%m%d%H%M%S)
+fi
 # Derived from PRODUCT_VERSION, never forked from it: release identity has one
 # source of truth and beta is a suffix on it.
 version="$base_version-beta.$short_revision$dirty.$stamp"
-build_number=$(date -u +%s)
 build_id="$version+$build_number"
 archive_name="Soty-Beta-$version-macOS-$arch.zip"
 
@@ -155,16 +166,15 @@ node scripts/render-launcher.mjs packaging/Launcher.swift "$root/Launcher.genera
   "RELEASE_CHANNEL=beta" \
   "SOURCE_REVISION=$source_revision" \
   "AGENT_ENTITLEMENT_PUBLIC_KEY=$beta_key"
-swiftc "$root/Launcher.generated.swift" \
-  -o "$app/Contents/MacOS/SotyBetaAgent" \
-  -target "$swift_target" \
-  -framework AppKit \
-  -framework FinderSync
+zsh scripts/compile-native-launcher.sh "$root/Launcher.generated.swift" "$app/Contents/MacOS/SotyBetaAgent" "$swift_target" "$app" "$arch"
 
 cp "$source_app/Contents/Resources/runtime/node" "$app/Contents/Resources/runtime/node"
+# Stripped while it is still signed, and only then unsigned -- the order scripts/package-mac.sh
+# keeps, for its reason: once macOS 15's codesign has removed a signature, strip refuses the
+# file ("link edit information does not fill the __LINKEDIT segment"). The release machine
+# takes either order; a hosted Mac, where a qualification's fixtures are built, only this one.
+/usr/bin/strip -x "$app/Contents/Resources/runtime/node" 2> >(grep -v 'will invalidate the code signature' >&2)
 codesign --remove-signature "$app/Contents/Resources/runtime/node" 2>/dev/null || true
-/usr/bin/strip -x "$app/Contents/Resources/runtime/node"
-codesign --force --sign - "$app/Contents/Resources/runtime/node"
 for binary in ffmpeg ffprobe whisper-cli; do
   cp "$source_app/Contents/Resources/runtime/bin/$binary" "$app/Contents/Resources/runtime/bin/$binary"
 done
@@ -177,6 +187,7 @@ mkdir -p "$app/Contents/Resources/web" "$app/Contents/Resources/licenses/sources
 cp -R apps/web/dist "$app/Contents/Resources/web/dist"
 cp -R "$source_app/Contents/Resources/licenses/." "$app/Contents/Resources/licenses/"
 cp packaging/Info.plist "$app/Contents/Info.plist"
+node scripts/configure-native-updates.mjs "$app" beta
 cp THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_id" "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable SotyBetaAgent" "$app/Contents/Info.plist"
@@ -201,10 +212,22 @@ node scripts/dev-release-meta.mjs "$version" "$bundle_version" "$build_number" "
 node scripts/verify-macos-payload.mjs "$app" --arch="$arch"
 zsh scripts/make-icns.sh assets/AppIcon.png "$app/Contents/Resources/AppIcon.icns"
 xattr -cr "$app"
-# Ad-hoc signature only. The release-manifest key signs stable.json and nothing
-# else; beta never writes that file, so a beta artifact is not merely unsigned
-# by it — it is unreachable by it.
-codesign --force --deep --preserve-metadata=entitlements --sign - "$app"
+# Ad-hoc signature only, but through the 048 chain: hardened runtime and one measured
+# entitlement profile per binary, exactly as production signs, minus the identity. The
+# chain's summary stays beside the package for the beta proof. The release-manifest key
+# signs stable.json and nothing else; beta never writes that file, so a beta artifact is
+# not merely unsigned by it — it is unreachable by it.
+# A fixture is finished where the Developer ID is. A hosted Mac holds no identity: it builds
+# the fixture ad hoc, and the release machine signs over it, notarizes it and writes its
+# update descriptor (scripts/qualify/finish-fixtures.sh) -- as it does for a hosted
+# production package (scripts/finish-mac-package.sh).
+finished_elsewhere=false
+[[ "${SOTY_MACOS_FINAL_SIGNER:-}" == release-machine && "${GITHUB_ACTIONS:-}" == true ]] && finished_elsewhere=true
+if [[ -n "${SOTY_UPDATE_FIXTURE_ORIGIN:-}" && "$finished_elsewhere" == false ]]; then
+  zsh scripts/sign-mac-app.sh "$app" > "$root/signing.json"
+else
+  SOTY_SIGNING_IDENTITY=- SOTY_SKIP_NOTARIZATION=1 zsh scripts/sign-mac-app.sh "$app" > "$root/signing.json"
+fi
 archive="$root/$archive_name"
 rm -f "$root"/Soty-Beta-*-macOS-$arch.zip(N) "$root"/Soty-Beta-*-macOS-$arch.zip.sha256(N)
 ditto -c -k --keepParent "$app" "$archive"
@@ -224,3 +247,7 @@ after_tags=$(git tag --list | sort)
 
 print "Built $archive"
 print "Beta build $build_id from $short_revision$dirty — production release identity untouched."
+
+if [[ -n "${SOTY_UPDATE_FIXTURE_ORIGIN:-}" && "$finished_elsewhere" == false ]]; then
+  node scripts/sign-native-update.mjs "$archive" "$app" "macos-$arch" beta
+fi

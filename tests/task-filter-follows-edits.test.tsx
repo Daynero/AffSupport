@@ -105,10 +105,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** The board's status filter is the inventory's segmented control (070, T079): one radio each. */
 function filterPill(name: string) {
-  return screen
-    .getAllByRole('button', { name })
-    .find(button => !button.closest('article') && !button.closest('[role="dialog"]'))!;
+  return screen.getByRole('radio', { name });
 }
 
 describe('a board filtered by status', () => {
@@ -194,5 +193,31 @@ describe('a task made from files', () => {
       </ToastProvider>
     );
     await waitFor(() => expect(api.createTask).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('a task the board has not read', () => {
+  it('opens from the address all the same, and the board reads itself again', async () => {
+    // 2026-12-05: «Створити завдання» from the launches named a task made a moment ago; the
+    // board still held its earlier page, and the task opened only after a reload.
+    const made = task('fresh', { title: 'Made from launches' });
+    const api = client({ getTask: vi.fn(async () => ({ task: made, attachments: [] })) });
+    board(
+      api,
+      <TaskSpace
+        teamId={TEAM_ID}
+        client={api as never}
+        openTaskId="fresh"
+        onOpenTaskChange={vi.fn()}
+      />
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect((within(dialog).getByLabelText('Title') as HTMLInputElement).value).toBe(
+      'Made from launches'
+    );
+    expect(api.getTask).toHaveBeenCalledWith(
+      expect.objectContaining({ teamId: TEAM_ID, taskId: 'fresh' })
+    );
+    expect(api.listTasks.mock.calls.length).toBeGreaterThan(1);
   });
 });

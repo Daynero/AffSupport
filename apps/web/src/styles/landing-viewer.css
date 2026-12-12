@@ -26,6 +26,8 @@
 }
 
 .lv-welcome-note {
+  /* Centred under the cards, not in a measure-wide column at their left (070 phase 9г). */
+  margin-inline: auto;
   color: var(--color-text-muted);
   font-size: var(--text-lg);
   text-align: center;
@@ -82,36 +84,25 @@
   min-width: 0;
 }
 
-.lv-recent-row > button:first-child {
-  display: flex;
+/* The row is the inventory's Button (070 T037): its plate, hover, focus ring and press are the
+   inventory's; what stays here is the row's shape — a folder, two lines and a chevron, left
+   aligned and as tall as the two lines need. */
+.lv-recent-row > .lv-recent-open {
   flex: 1 1 auto;
   min-width: 0;
-  align-items: center;
+  height: auto;
+  justify-content: flex-start;
   gap: var(--space-3);
-  padding: 10px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  color: var(--color-text);
-  background: var(--color-surface-subtle);
-  cursor: pointer;
-  text-align: left;
-  transition:
-    border-color var(--dur-micro) var(--ease-standard),
-    background var(--dur-micro) var(--ease-standard);
+  font-weight: inherit;
+  white-space: normal;
+  text-align: start;
 }
 
-.lv-recent-row > button:first-child:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--color-accent) 40%, var(--color-border));
-  background: var(--color-accent-soft);
+.lv-recent-open > .ui-button-label {
+  flex: 1 1 auto;
 }
 
-.lv-recent-row > button:first-child:disabled {
-  cursor: progress;
-  opacity: 0.6;
-}
-
-.lv-recent-row > button:first-child > svg {
-  flex: 0 0 auto;
+.lv-recent-open > .ui-button-leading {
   color: var(--color-accent);
 }
 
@@ -133,7 +124,7 @@
   font-size: var(--text-md);
 }
 
-.lv-recent-row.is-unavailable > button:first-child {
+.lv-recent-row.is-unavailable > .lv-recent-open {
   opacity: 0.6;
 }
 
@@ -467,16 +458,16 @@
   left: 50%;
   width: max-content;
   max-width: min(240px, calc(100vw - 24px));
-  padding: 5px 8px;
-  border: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
+  padding: 3px var(--space-2);
+  border: 1px solid var(--tooltip-border);
   border-radius: var(--radius-sm);
-  color: var(--color-on-accent);
-  background: color-mix(in srgb, var(--purple-950) 92%, transparent);
-  box-shadow: var(--shadow-md);
+  color: var(--tooltip-text);
+  background: var(--tooltip-surface);
+  box-shadow: var(--shadow-sm);
   content: attr(data-tooltip);
-  font-size: var(--text-base);
-  font-weight: 600;
-  line-height: 1.25;
+  font-size: var(--text-caption);
+  font-weight: 400;
+  line-height: 1.35;
   opacity: 0;
   pointer-events: none;
   transform: translate(-50%, -3px);
@@ -526,133 +517,9 @@
 
 /* Menus -------------------------------------------------------------------- */
 
-.lv-menu {
-  /* Portalled to the body while the viewer is a fixed layer above the app: without its own
-     place in the order it opened underneath the very toolbar that summoned it. */
-  z-index: var(--layer-modal-nested);
-  display: grid;
-  width: max-content;
-  min-width: 220px;
-  max-width: min(360px, calc(100vw - 16px));
-  gap: 2px;
-  padding: 6px;
-  overflow-y: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-menu);
-}
-
-/* The menu's own element, between the popover surface and its entries so the
-   arrow-key walk has something to own; it takes no space of its own. */
-.lv-menu-items {
-  display: contents;
-}
-
-.lv-menu-heading {
-  padding: 8px 10px 4px;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  font-weight: 750;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
-.lv-menu-separator {
-  height: 1px;
-  margin: 4px 2px;
-  background: var(--color-border);
-}
-
-.lv-menu-item {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--color-text);
-  background: transparent;
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-lg);
-  text-align: left;
-}
-
-.lv-menu-item > svg:first-child {
-  flex: 0 0 auto;
-  color: var(--color-text-muted);
-}
-
-.lv-menu-item-copy {
-  display: grid;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.lv-menu-item-copy > small {
-  overflow: hidden;
-  color: var(--color-text-muted);
-  font-size: var(--text-base);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.lv-menu-item-copy > strong {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.lv-menu-item-check {
-  flex: 0 0 auto;
-  color: var(--color-accent);
-}
-
-.lv-menu-item:hover:not(:disabled),
-.lv-menu-item:focus-visible {
-  outline: 0;
-  background: var(--color-surface-muted);
-}
-
-.lv-menu-item[aria-checked='true'],
-.lv-menu-item[aria-current='true'] {
-  background: var(--color-accent-soft);
-}
-
-.lv-menu-item[aria-checked='true'] > svg:first-child {
-  color: var(--color-accent-hover);
-}
-
-.lv-menu-item:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.lv-menu-item.is-danger {
-  color: var(--color-error);
-}
-
-.lv-menu-item.is-danger > svg:first-child {
-  color: inherit;
-}
-
-.lv-menu-item.is-danger:hover:not(:disabled) {
-  background: var(--color-error-soft);
-}
-
-.lv-menu-item.is-add {
-  border: 1px dashed var(--color-border);
-  color: var(--color-accent-hover);
-  font-weight: 600;
-}
-
-.lv-menu-item.is-add > svg:first-child {
-  color: inherit;
-}
+/* The toolbar's menus are the inventory's `DropdownMenu` (070 T037): its surface sits on the
+   anchored layer, above the viewer's own fixed layer, and its items, headings, ticks and
+   separators are the inventory's. Only the trigger is the toolbar's. */
 
 /* Sidebar ------------------------------------------------------------------ */
 
@@ -678,41 +545,12 @@
   transform: translateX(-16px);
 }
 
-.lv-search {
+/* The inventory's search field (070 T037), set into the sidebar: its own `width: 100%` plus
+   this inset ran past the sidebar's edge, so the width is the inset's to decide. */
+.ui-search-field.lv-search {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  width: auto;
   margin: 10px 10px 6px;
-  padding: 0 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  color: var(--color-text-muted);
-  background: var(--color-surface-subtle);
-  transition: border-color var(--dur-micro) var(--ease-standard);
-}
-
-.lv-search:focus-within {
-  border-color: var(--color-focus);
-}
-
-.lv-search > svg {
-  flex: 0 0 auto;
-}
-
-.lv-search > input {
-  width: 100%;
-  min-width: 0;
-  height: 36px;
-  border: 0;
-  outline: 0;
-  color: var(--color-text);
-  background: transparent;
-  font: inherit;
-  font-size: var(--text-lg);
-}
-
-.lv-search > input::-webkit-search-cancel-button {
-  cursor: pointer;
 }
 
 .lv-tree-scroll {
@@ -1004,21 +842,19 @@
   color: var(--color-text-muted);
 }
 
-.lv-edge-nav {
+/* The inventory's icon button in the edge arrow's own frosted plate (070 T037). */
+.ui-icon-button.lv-edge-nav {
   position: fixed;
   z-index: var(--layer-content);
   top: 50%;
-  display: grid;
   width: 42px;
   height: 58px;
-  place-items: center;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   color: var(--color-text);
   background: color-mix(in srgb, var(--color-surface) 82%, transparent);
   box-shadow: var(--shadow-md);
   backdrop-filter: blur(8px);
-  cursor: pointer;
   opacity: 0.8;
   transform: translateY(-50%);
   transition:
@@ -1026,7 +862,7 @@
     background var(--dur-micro) var(--ease-standard);
 }
 
-.lv-edge-nav:hover {
+.ui-icon-button.lv-edge-nav:hover:not(:disabled) {
   opacity: 1;
   background: var(--color-surface);
 }
@@ -1052,15 +888,18 @@
   align-content: start;
 }
 
-.lv-tile {
+/* The inventory's ghost button in the tile's frame (070 T037); its label slot steps aside. */
+.ui-button.lv-tile {
   display: grid;
+  height: auto;
+  min-height: 0;
   gap: 8px;
   padding: 8px;
+  white-space: normal;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   color: var(--color-text);
   background: var(--color-surface);
-  cursor: pointer;
   font: inherit;
   text-align: left;
   transition:
@@ -1069,18 +908,18 @@
     box-shadow var(--dur-micro) var(--ease-standard);
 }
 
-.lv-tile:hover {
+.lv-tile .ui-button-label {
+  display: contents;
+}
+
+.ui-button.lv-tile:hover:not(:disabled) {
+  background: var(--color-surface);
   border-color: var(--color-border-strong);
   box-shadow: var(--shadow-md);
   transform: translateY(-1px);
 }
 
-.lv-tile:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
-}
-
-.lv-tile.is-selected {
+.ui-button.lv-tile.is-selected {
   border-color: var(--color-accent);
   box-shadow: 0 0 0 1px var(--color-accent);
 }
@@ -1242,7 +1081,7 @@
   display: none;
 }
 
-@media (max-width: 820px) {
+@media (max-width: 768px) {
   .lv-viewer,
   .lv-viewer.sidebar-collapsed {
     grid-template:
@@ -1304,7 +1143,7 @@
   }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .lv-canvas {
     padding: 12px;
   }

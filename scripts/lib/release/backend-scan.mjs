@@ -20,6 +20,13 @@ import { incompatibleMigrations } from './migration-compat.mjs';
 
 const SHARED_PREFIX = 'supabase/functions/_shared/';
 const FUNCTIONS_PREFIX = 'supabase/functions/';
+/**
+ * The functions bundle `packages/shared/dist` at deploy time, through `_shared` (errors.ts
+ * alone reaches nearly every function). A change to the shared package's source is a change
+ * to them all, though no file under `supabase/functions` moved — 1.5.9's creatives target
+ * reached next only because a comment was added to two functions to force their redeploy.
+ */
+const SHARED_PACKAGE_PATHS = ['packages/shared/src/', 'packages/shared/package.json'];
 
 /**
  * Which Edge Functions this release must redeploy.
@@ -29,15 +36,41 @@ const FUNCTIONS_PREFIX = 'supabase/functions/';
  * makes: the diff looks like one file, and it silently changes ten deployed
  * programs.
  *
- * @param {{changedPaths: readonly string[], functions: readonly string[]}} input
+ * A function can also bundle another function's files: team-recovery imports
+ * `../space-storage/catalog-variant-recovery.ts`. A change there changes it too,
+ * and through it whatever imports it in turn. 1.8.0's quick re-release deployed
+ * space-storage and left team-recovery on the old claim code.
+ *
+ * @param {{
+ *   changedPaths: readonly string[],
+ *   functions: readonly string[],
+ *   importsFrom?: Readonly<Record<string, readonly string[]>>
+ * }} input `importsFrom[name]` names the other functions whose files `name` imports.
  */
-export function functionsNeedingDeploy({ changedPaths, functions }) {
-  if (changedPaths.some(entry => entry.startsWith(SHARED_PREFIX))) return [...functions].sort();
+export function functionsNeedingDeploy(input) {
+  const { changedPaths, functions } = input;
+  if (
+    changedPaths.some(
+      entry =>
+        entry.startsWith(SHARED_PREFIX) ||
+        SHARED_PACKAGE_PATHS.some(prefix => entry === prefix || entry.startsWith(prefix))
+    )
+  )
+    return [...functions].sort();
   const touched = new Set();
   for (const entry of changedPaths) {
     if (!entry.startsWith(FUNCTIONS_PREFIX)) continue;
     const name = entry.slice(FUNCTIONS_PREFIX.length).split('/')[0];
     if (functions.includes(name)) touched.add(name);
+  }
+  const importsFrom = input.importsFrom ?? {};
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const name of functions) {
+      if (touched.has(name) || !(importsFrom[name] ?? []).some(dep => touched.has(dep))) continue;
+      touched.add(name);
+      grew = true;
+    }
   }
   return [...touched].sort();
 }

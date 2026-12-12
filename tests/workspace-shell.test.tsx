@@ -1,17 +1,23 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
+import { buildTeamRoute } from '../apps/web/src/team/routes';
 import { makeClient, makeTeam } from './team-space-fixtures';
+// TeamSpace loads the workspace and its explorer lazily; loaded here, the first test does not
+// wait for the module's first transform (seconds on this machine, past the 5 s timeout).
+import '../apps/web/src/team/workspace/WorkspaceShell';
+import '../apps/web/src/team/explorer/ExplorerShell';
 
 const STORAGE_KEY = 'wishly.active-team.v1';
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  window.history.replaceState(null, '', '/');
   vi.restoreAllMocks();
 });
 
@@ -41,7 +47,7 @@ describe('content-first workspace shell', () => {
 
     // Empty space → zero facet controls until a search is opened; search itself is one click away.
     expect(screen.queryByText('GEO')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Search files' })).toBeTruthy();
+    expect(screen.getByRole('searchbox', { name: 'Search files' })).toBeTruthy();
 
     // Management is not shown beside the content by default.
     expect(screen.queryByRole('heading', { name: 'Google Drive storage' })).toBeNull();
@@ -51,6 +57,48 @@ describe('content-first workspace shell', () => {
     await user.click(screen.getByRole('button', { name: 'Space' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Space settings' }));
     expect(await screen.findByRole('heading', { name: 'Google Drive storage' })).toBeTruthy();
+  }, 15_000);
+
+  it('closes the space switcher while route-driven settings are open and can switch afterward', async () => {
+    const team = makeTeam();
+    const other = makeTeam({ id: '20000000-0000-4000-8000-000000000002', name: 'DreamTeam' });
+    const client = makeClient({ listTeams: vi.fn().mockResolvedValue([team, other]) });
+    const user = userEvent.setup();
+    renderEnteredSpace(client, team.id);
+
+    const trigger = await screen.findByRole('button', { name: /Media buyers/ });
+    await user.click(trigger);
+    expect(await screen.findByRole('link', { name: 'DreamTeam' })).toBeTruthy();
+
+    act(() => {
+      window.history.pushState(
+        null,
+        '',
+        buildTeamRoute({ spaceId: team.id, query: { settings: true } })
+      );
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(await screen.findByRole('dialog', { name: 'Space settings' })).toBeTruthy();
+    // The header may re-render under the dialog; read the switcher afresh each time.
+    const current = () =>
+      screen.getAllByRole('button', { name: /Media buyers/, hidden: true })[0] as HTMLButtonElement;
+    await waitFor(() => expect(current().getAttribute('aria-expanded')).toBe('false'));
+    expect(screen.queryByRole('link', { name: 'DreamTeam' })).toBeNull();
+    expect(current().disabled).toBe(true);
+    // Not `user.click`: under the dialog no pointer can reach the switcher, and a simulated one
+    // leaves React Aria holding a press on the disabled button. It clicks by itself 80 ms later,
+    // which — once Escape had re-enabled the button — opened or shut the menu on its own.
+    fireEvent.click(current());
+    expect(screen.queryByRole('link', { name: 'DreamTeam' })).toBeNull();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Space settings' })).toBeNull()
+    );
+    expect(current().getAttribute('aria-expanded')).toBe('false');
+    await user.click(current());
+    await user.click(await screen.findByRole('link', { name: 'DreamTeam' }));
+    expect(await screen.findByRole('heading', { name: 'DreamTeam' })).toBeTruthy();
   }, 15_000);
 
   it('keeps the indexed catalog browsable, read-only, when storage needs a person', async () => {
@@ -90,10 +138,14 @@ describe('content-first workspace shell', () => {
     renderEnteredSpace(client, team.id);
 
     expect(await screen.findByText('summer-lp.zip')).toBeTruthy();
+    // Said once, in the header, with the effect and the cause in one chip (070, US5).
     expect(
-      screen.getByText('Read-only until storage is reconnected — nothing here is lost.')
+      await screen.findByRole('button', { name: 'View only · Drive disconnected' })
     ).toBeTruthy();
+    expect(
+      screen.queryByText('Read-only until storage is reconnected — nothing here is lost.')
+    ).toBeNull();
     // The writes are the only thing that goes away.
-    expect(screen.queryByRole('button', { name: 'Add files' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull();
   });
 });

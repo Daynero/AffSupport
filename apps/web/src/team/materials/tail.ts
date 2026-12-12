@@ -106,6 +106,27 @@ export function productCatalogNameFor(videoName: string, variant: number): strin
   return `${stem.length > 0 ? stem : videoName}_v${variant}_catalog`;
 }
 
+/**
+ * A catalog's name after its video is renamed: the video's old name in it becomes the new one,
+ * and the rest stays as the space's catalog template made it (owner, 2026-12-05: «назви
+ * каталогів всюди так як в налаштованому шаблоні»). A name without the video's name in it is not
+ * the video's to change. Before, every catalog was renamed to `<video>_vN_catalog`, so a rename
+ * undid the template and dropped a catalog's `+N`.
+ */
+export function renamedCatalogName(
+  catalogName: string,
+  oldVideoName: string,
+  newVideoName: string
+): string | null {
+  const stem = (name: string) => name.replace(/\.[^.]+$/u, '') || name;
+  const before = stem(oldVideoName);
+  const at = catalogName.indexOf(before);
+  if (!before || at < 0) return null;
+  const renamed =
+    catalogName.slice(0, at) + stem(newVideoName) + catalogName.slice(at + before.length);
+  return renamed === catalogName ? null : renamed;
+}
+
 /** `<stem>.txt` for a video's name — the one naming rule for a transcript. */
 export function transcriptNameFor(videoName: string): string {
   return `${videoName.replace(/\.[^.]+$/u, '')}.txt`;
@@ -342,10 +363,10 @@ export async function renameMaterialWithTail(input: {
   });
   const renames = [
     tail.transcript && { id: tail.transcript.id, name: transcriptNameFor(newName) },
-    ...tail.catalogs.map(catalog => ({
-      id: catalog.id,
-      name: productCatalogNameFor(newName, catalog.variant)
-    }))
+    ...tail.catalogs.map(catalog => {
+      const name = renamedCatalogName(catalog.name, material.name, newName);
+      return name && { id: catalog.id, name };
+    })
   ];
   for (const companion of renames) {
     if (!companion) continue;

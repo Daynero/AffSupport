@@ -410,6 +410,221 @@ PID використовують `tests/support/power-governor.ts`: він із�
 локальну історію міграцій один раз на спробу й перевіряє кожну заплановану
 зміну; наступна спроба завжди читає історію заново.
 
+### 3а. Дві фази: «поки ви тут» і «без людини»
+
+Реліз іде у дві фази. Межа — подія журналу `unattended_ready`.
+
+**Фаза 1 — поки людина поруч.** Тут виконується все, що колись зупиняло реліз
+із передбачуваної причини:
+
+- `preflight`, `prepare` (разом із перевіркою сертифіката, нотаризації та ключа
+  автооновлення), `candidate_gate`;
+- `beta_package`, `beta_verify`, `backend_beta`, `readiness` — запакована бета
+  справді збирається й перевіряється;
+- `windows_smoke` — повний suite і Windows-збірка на GitHub. Раннер запускає цей
+  run **у першу секунду релізу** й стежить за ним паралельно з локальними
+  кроками. Крок `windows_smoke` лише забирає відповідь.
+
+Коли `windows_smoke` завершено, раннер пише `unattended_ready` з переліком
+пройдених перевірок. Якщо Mac-застосунки збирає GitHub (так за замовчуванням,
+див. нижче), вердикт чекає ще й хмарну збірку: раннер пише `unattended_ready`,
+коли `windows_smoke` завершено **і** запечатаний доказ хмарної збірки Mac
+перевірено (поле `early` події називає `macos_package`). Підпис, нотаризація й
+образи на цій машині йдуть уже після вердикту — як і в локальному режимі; їхні
+входи (сертифікат, відповідь Apple, підпис без діалогу Keychain) перевірено на
+старті. Якщо за хмарною збіркою простежити не вдалося, вердикт іде після
+`macos_package`. До вердикту будь-яка зупинка — подія `attention_needed`
+(`reason` і `action` — по одному реченню для людини). Червоний run на GitHub
+видно одразу (`remote_failed`), навіть якщо локальний крок ще працює; новий
+важкий крок після цього не стартує.
+
+**Фаза 2 — без людини.** `macos_package`, `publish`, `manifest`,
+`manifest_beta_verify`, `backend_apply`, `deploy`, `live_verify`. Збій мережі чи
+зайнятий ресурс (порт бети, змонтований том DMG) раннер повторює сам — подія
+`step_retry`, не більше чотирьох повторів, лише для кроків без зовнішнього
+ефекту. `publish`, `manifest`, `backend_apply`, `deploy` автоматично не
+повторюються ніколи.
+
+**Windows-інсталятор.** `publish` більше не запускає workflow вдруге. Він бере
+інсталятор із того самого run, що пройшов smoke (`gh run download … --name
+windows-installer`), звіряє sha256 з `release-evidence.json` цього run і
+прикріплює до релізу. Опубліковані байти — ті самі, що тестувалися. Якщо такого
+run немає або артефакт зник, раннер чесно пише `windows_publish_fallback` і
+запускає старий publish-run. Примусово старий шлях:
+`SOTY_RELEASE_WINDOWS_PUBLISH=workflow`.
+
+**Збірка для Mac: важке на GitHub, довіра на машині релізу (за замовчуванням).**
+Обидва Mac-застосунки збирає workflow `release-macos.yml` на раннерах GitHub:
+arm64 на `macos-15`, x64 на `macos-15-intel`, одночасно. Раннер запускає цей run
+**у першу секунду релізу**, разом із Windows. Ноутбук власника нічого не
+компілює. GitHub не отримує жодного секрету: хмарна збірка підписує застосунок
+ad-hoc і образ диска не робить.
+
+Усе, що потребує ключа, робить крок `macos_package` на машині релізу. Developer
+ID і профіль нотаризації вже там, і нікуди не їдуть:
+
+1. Забирає `macos-<arch>-package` (архів застосунку й `signing.json`) і звіряє
+   sha256 обох із доказом run'а (`macos-release-evidence`). Не ті байти —
+   `MACOS_CLOUD_BYTES_MISMATCH`, і нічого не підписується.
+2. `scripts/finish-mac-package.sh` розпаковує архів і звіряє кожен підписаний
+   файл із `signing.json` збірки. Далі підписує Developer ID
+   (`scripts/sign-mac-app.sh`, той самий ланцюжок, що в локальній збірці),
+   чекає нотаризацію Apple, ставить квиток і пакує фінальний zip.
+3. Підписує дескриптор оновлення над фінальним архівом (якщо автооновлення не
+   вимкнено).
+4. `scripts/package-dmg.sh` робить образ із підписаного застосунку: підпис,
+   нотаризація, квиток.
+5. Проганяє ту саму перевірку Gatekeeper, що й `publish`.
+
+Intel-застосунок раннер починає, щойно ARM дійшов до першого очікування Apple.
+
+- **Опубліковані байти = перевірені.** Журнал називає і зібране, і фінальне:
+  `macos_collected` (sha256 архіву з хмари) і `macos_packaged` (`builtSha256`,
+  `archiveSha256`, `imageSha256`). Фінальний `signing.json` веде кожен файл від
+  закріплених upstream-байтів до тих, що публікуються; розрив ланцюжка —
+  `SIGNING_CHAIN_BROKEN`.
+- Доказ прив'язаний до коміту, run'а, довіри й політики автооновлення. Раннер
+  просить у хмари лише `trust=adhoc`. Доказ, що називає образ або Developer ID,
+  не приймається.
+- Перевірка довіри на кроці `prepare` та сама, що для локальної збірки:
+  ідентичність у keychain, сертифікат, профіль нотаризації.
+- Прапорець автооновлення в `Info.plist` ставить хмарна збірка за політикою
+  релізу. `finish-mac-package.sh` читає його назад; не збігся —
+  `FINISH_UPDATER_MISMATCH`.
+- За політики власника `SOTY_MACOS_TRUST_POLICY=adhoc-pre-048` нічого не
+  підписується вдруге: архів із хмари лишається байт у байт, образ без підпису.
+- Після збою готовий zip (файл + збіг `.sha256`) вдруге не підписується, а образ
+  робиться із застосунку всередині цього архіву. Завантажене з хмари лежить у
+  `hosted-<run>-<arch>` поруч із пакетом, доки ціль не готова, і вдруге не
+  качається.
+- **Застосунок Mac обробляється на внутрішньому диску.** Тека релізу лежить на
+  зовнішньому диску, а він механічний: кожен прохід по 3 500 файлах застосунку
+  там повільний. Тому `macos_package` розпаковує, підписує і готує до образу
+  кожен застосунок у `/private/tmp/soty-mac-<run>-…`, а в `release/` пише лише
+  те, що публікується: архів, образ, їхні digest і `signing.json`. Ціль бере
+  внутрішній диск, лише коли на ньому є місце для застосунку й образу разом
+  (0,9 ГБ) і ще 3 ГБ запасу. Якщо місця немає — ціль обробляється в
+  `release/`, як раніше, а журнал називає причину (`macos_scratch`,
+  `where: 'release'`). Образ диска тоді робиться поруч із застосунком (та сама
+  подія з `part: 'image'`). Перед образом диск перевіряється ще раз, але лише
+  на нижню межу: 0,25 ГБ для образу і 2 ГБ запасу. Причина: місце, що зникло
+  після старту цілі, забрав хтось інший (swap системи росте на цьому диску по
+  1 ГБ), і це не привід робити образ на повільному диску. Нижче межі образ
+  робиться в `release/`, журнал називає причину, реліз іде далі. Якщо друга
+  ціль не знаходить місця, поки там лежить застосунок першої, вона чекає це
+  місце (`macos_scratch_waiting`), щонайбільше 6 хв. Перша віддає застосунок,
+  щойно її образ зроблено й передано Apple: далі читається лише образ.
+  Віддає лише після повторної звірки архіву в `release/` з його digest
+  (`macos_scratch_app`, `released`). Якщо чекати довелося б довше, друга ціль
+  обробляється в `release/`, і журнал це каже. Образ,
+  зроблений поруч із застосунком, `package-dmg.sh` переносить у `release/`
+  цілим: копія під іншою назвою, звірка digest з оригіналом, перейменування.
+  Тека
+  прибирається, коли крок закінчився, хоч би як він закінчився; залишок від
+  прогону, що загинув, прибирає наступний (`macos_scratch_cleared`). Після
+  такого кроку `release/Soty.app` немає: застосунок лежить у запечатаному
+  архіві, і резюм бере його звідти. `SOTY_RELEASE_MAC_SCRATCH=off` лишає все в
+  `release/`.
+- **Кваліфікація автооновлення йде поруч із релізом.** Якщо старт заморозив
+  для автооновлення `deferred`, адаптер кроків двічі запускає
+  `scripts/qualify/qualify-release.mjs run` і не чекає жодного запуску
+  (`scripts/lib/release/qualification-lane.mjs`). Перший — після preflight:
+  працюють лише Mac у хмарі. Другий — коли останній крок успішний, з
+  `--local --packages`: цей Mac підписує фікстури, проганяє сценарії,
+  перевіряє пакети релізу і пише запис у
+  `<runner>/native-update-qualification/`. Обидва запуски відчеплені, без
+  оренди релізу, і йдуть із checkout, з якого працює раннер: воркдерево
+  релізу видаляється після успіху. Тому другий запуск отримує власну копію
+  двох архівів, двох образів і підписаного маніфесту. Робоча тека
+  кваліфікації лежить поруч із воркдеревом релізу:
+  `soty-qualification/<sourceSha>/`. Це том, який релізу дали під збірку: там
+  вистачає місця на гігабайти фікстур, а копія пакетів — клон. У теку раннера
+  йде лише запис. Журнал: `qualification_started` (`run`, `root`, `stateFile`, `pid`,
+  `log`), `qualification_finished` (поки воркер живий),
+  `qualification_skipped` з причиною. Хід — у `<root>/state.json`. Реліз це
+  не зупиняє ніколи: збій або відмова в записі — це `attention_needed` з
+  кодом `QUALIFICATION_FAILED`, реліз іде далі, а promote без запису
+  відмовляє, як і раніше.
+- **Образ диска робиться без Finder.** Вікно образу (місця іконок, розмір,
+  фон) записано один раз на кожну назву тому в `packaging/macos/dmg-window/` і
+  копіюється в образ: `package-dmg.sh` сам нічого не монтує і не чекає на Finder.
+  Розкладка має одне джерело — `window.applescript`. Після її зміни запусти
+  `zsh scripts/dmg-window.sh record` на Mac з екраном: скрипт питає Finder про
+  образ, який розклав Finder, і про образ із запису, і замінює запис лише коли
+  відповіді однакові. Доки цього не зроблено, тест
+  `tests/release-dmg-window.test.ts` червоний, а образи розкладає Finder, як
+  раніше. `SOTY_DMG_WINDOW=finder` вмикає цей шлях примусово.
+- Workflow нічого не публікує (`permissions: contents: read`) і стартує лише
+  через `workflow_dispatch`.
+- **Ключ маніфесту і seed автооновлення в GitHub не йдуть.** Дескриптор
+  оновлення раннер підписує сам, на машині релізу.
+- Схвалені бінарники (Node, FFmpeg, whisper) workflow бере з асетів релізу
+  `macos-inputs-1` і звіряє з дайджестом вмісту в
+  `packaging/macos/cloud-inputs.json`. Оновлює їх власник:
+  `zsh scripts/release-cloud-secrets.sh --only=inputs` (секретів не торкається).
+- Політика автооновлення `enabled` (потрібен запис кваліфікації під час
+  пакування) у хмарі не підтримується — раннер каже про це на кроці `prepare`
+  (`MACOS_CLOUD_POLICY_UNSUPPORTED`). Такий реліз збирається локально.
+
+Час (оцінка за локальними релізами; у режимі з Developer ID ще не заміряно): Mac
+зайнятий помірно ≈ 8–10 хв, решта — очікування Apple; разом ≈ 12–14 хв після
+готовності хмарної збірки.
+
+**Підпис на GitHub (`trust=developer-id`) — необов'язковий шлях, зараз не
+використовується.** Workflow вміє підписати, нотаризувати й зробити образ у
+хмарі, якщо в GitHub Environment `release` лежать секрети підпису. Раннер цього
+не просить, і жоден run цього шляху не довів. Environment `release` існує, але
+секретів у ньому немає. Якщо власник колись вирішить тримати ключі в GitHub,
+налаштування робить він сам, у своєму Terminal:
+
+```sh
+zsh scripts/release-cloud-secrets.sh --dry-run     # показати план, нічого не міняти
+zsh scripts/release-cloud-secrets.sh               # Environment, секрети, входи
+zsh scripts/release-cloud-secrets.sh --only=inputs # лише входи (секретів не торкається)
+```
+
+Скрипт не друкує секретів і нічого не пише в репозиторій.
+
+Нотаризація в хмарі — ключем App Store Connect (так радить Apple для машин
+збірки). Його можна задати параметрами, тоді скрипт про нотаризацію не питає:
+
+```sh
+zsh scripts/release-cloud-secrets.sh --only=secrets \
+  --notary-key ~/шлях/AuthKey_XXXXXXXXXX.p8 --notary-key-id XXXXXXXXXX --notary-issuer <UUID>
+```
+
+- Збережений профіль `notarytool` (`soty-notary`) перенести не можна: його запис
+  у keychain має закритий формат. Локальна нотаризація й далі працює з профілю.
+- Перед експортом ключа Developer ID macOS сама питає пароль keychain. Це
+  питання системи, скрипт його не пропускає.
+- `--yes` прибирає лише питання «Продовжити?» і приймається, коли питати більше
+  нічого: з `--only=inputs`, з `--only=environment` або з трьома параметрами
+  ключа нотаризації.
+- Тестову гілку додає `--allow-branch НАЗВА`; після тесту її прибирають у
+  Settings → Environments → release.
+
+**Збірка для Mac локально: `SOTY_RELEASE_MACOS_BUILD=local`.** Запасний шлях,
+якщо GitHub недоступний або потрібна політика `enabled`: і збирає, і підписує ця
+машина. Усе нижче — про нього.
+`macos_package` спершу один раз виконує
+`npm run package:mac:prepare`: збірку web/shared/agent і три перевірки, що її
+читають. Результат — штамп `release/.package-build.json` (коміт + дайджест
+усіх файлів збірки). `package:mac` і `package:dmg` обох архітектур отримують
+штамп (`SOTY_PACKAGE_BUILD_STAMP`), перевіряють, що він досі описує дерево, і
+не збирають удруге. Штамп не збігся — пакувальник зупиняється
+(`PACKAGE_BUILD_STAMP_MISMATCH`), а не перезбирає мовчки. Intel-збірка стартує,
+коли ARM-збірка дійшла до першого очікування Apple, тож її компіляція йде в
+час, який і так витрачався на нотаризацію. Повернути старий порядок (по черзі,
+кожна архітектура збирає сама): `SOTY_RELEASE_MACOS_SERIAL=1`.
+
+**Збірка для Mac після збою.** Готовий zip (файл + збіг `.sha256`) зберігається.
+Незавершений dmg (без `.sha256`) прибирається (`artifact_discarded`) і робиться
+заново. Повтор більше не впирається в «already exists».
+
+Журнал також пише підкроки (`substep_started` / `substep_completed` з полями
+`where: mac|cloud` і `load`), щоб було видно, коли Mac зайнятий, а коли робота
+в хмарі чи чекає Apple.
+
 ### 4. Коли крок упав
 
 Полагодьте причину і **запустіть `start` з тим самим наміром**. Воркер прочитає
@@ -419,7 +634,10 @@ zip переживають перезапуск, Windows-збірка, яка в
 
 Очікування Windows у кроках `windows_smoke` і `publish` має той самий
 бюджет 210 хвилин, що й GitHub watcher, із хвилиною на завершення. Він покриває
-60 хвилин перевірки CI, 120 хвилин Windows-збірки й 30 хвилин очікування runner.
+суму лімітів job'ів workflow (15 хвилин статичних перевірок, 60 — шардів suite,
+120 — Windows-збірки, 10 — фінального `seal`) й очікування runner. Збірка йде
+паралельно з перевірками; `windows-release-evidence` і прикріплення до тегу
+з'являються лише в `seal`, тобто після зелених перевірок і збірки.
 Локальний
 30-хвилинний ліміт завантаження не обриває віддалену збірку; після перезапуску
 раннер підхоплює той самий run.
@@ -630,7 +848,8 @@ npm run release:watch -- <run-id>
 
 Не завантажуйте `.exe` вручну. Publish-run повторно збирає і smoke-тестує пакет,
 тому для manifest треба скачати саме опубліковані bytes, а не artifact з
-build-only run:
+build-only run. (Це ручний шлях. Раннер публікує інакше: прикріплює інсталятор
+build-only run після звірки sha256 з його evidence — див. розділ 3а.)
 
 ```bash
 mkdir -p release/windows/download-<version>
@@ -800,6 +1019,179 @@ objects to roll back. Any temporary selection-off procedure must use compatible 
 be validated against historical snapshots first. Explicit revocation/team deletion uses durable
 purge evidence; an acknowledged managed-CDN purge does not erase third-party downloaded copies.
 
+## Catalog feeds of R2 spaces (057)
+
+A catalog in an R2 space has no Google sheet: its rows are a CSV feed in the public catalog-video
+bucket (`soty-catalog-videos-{env}-public`), key `feeds/{feed_id}.csv`, served as
+`text/csv; charset=utf-8` at `https://catalog-videos[-beta].soty.pp.ua/feeds/{feed_id}.csv`.
+Every update rewrites the same key and purges that one address with `R2_CATALOG_PURGE_TOKEN`
+(`supabase/functions/_shared/catalog-feed.ts`). The object carries `Cache-Control: public,
+max-age=60`, but the zone forces `cache-control: max-age=14400` on everything it serves
+(evidence/meta-feed-from-r2-2026-11-27.md), so a consumer that honours the browser cache could
+read a four-hour-old feed.
+
+**Required zone cache rule, per environment, before any R2 space has a catalog:**
+
+- Match: hostname `catalog-videos.soty.pp.ua` (beta: `catalog-videos-beta.soty.pp.ua`) and URI
+  path starts with `/feeds/`.
+- Edge TTL: respect origin, at most 60 s. Browser TTL: override to 60 s (or «respect origin»).
+- Everything else on the host keeps the existing year-long immutable video rule.
+
+The purge is the fast path; the rule is the bound if a purge fails (the write still succeeds and
+logs `[catalog-feed] purge failed` with the feed id only). The rule is applied by hand in the
+Cloudflare dashboard together with T002/T062 — nothing in this repository configures the zone.
+Check after applying: `curl -sI <feed url>` shows `cache-control: ... max-age=60` (or lower),
+never `max-age=14400`. Feed bytes count in the space meter under `catalogs`
+(`service_record_catalog_feed`). The feed holds exactly what the public sheet held, product links
+included (a Launch link may carry `fb_capi_token`, as the sheet's did); its id is random, and no
+log line or journal entry carries a row, a link or a token.
+
+## Space bucket and files host (057)
+
+The bytes of an R2 space live in a private bucket `soty-spaces-{env}`. Browsers and agents
+upload parts straight to it on presigned URLs, and read through the `space-read` Worker on
+`files.soty.pp.ua` for next and production (research.md R3/R4). Beta reads through the
+`space-storage` function instead (see «Reads on beta» below). To qualify the real beta bucket, run
+`node scripts/space-storage-qualify.mjs --env-file <functions .env>`. It refuses any bucket that
+does not end in `-beta`, works only under `qualify/` and empties that prefix when it is done.
+The results are in `specs/057-r2-workspaces/evidence/qualification.md`.
+
+**Bucket, as code.** `config/space-storage/r2-cors.production.json` (bucket `soty-spaces-production`),
+`config/space-storage/r2-cors.json` (beta, bucket `soty-spaces-beta`: also the beta window `:43140` and
+Vite `:5173`) and `config/space-storage/r2-lifecycle.json`
+hold exactly what the bucket carries. They use the Cloudflare API format, which
+`wrangler r2 bucket {cors,lifecycle} set --file` also takes. Change the file first, then apply it
+as a whole and read it back:
+
+```sh
+cd apps/catalog-image-delivery
+npx --yes wrangler@4.112.0 r2 bucket cors set soty-spaces-beta --file ../../config/space-storage/r2-cors.json --force
+npx --yes wrangler@4.112.0 r2 bucket lifecycle set soty-spaces-beta --file ../../config/space-storage/r2-lifecycle.json --force
+npx --yes wrangler@4.112.0 r2 bucket cors list soty-spaces-beta
+npx --yes wrangler@4.112.0 r2 bucket lifecycle list soty-spaces-beta
+# production: its own file, never the beta one
+npx --yes wrangler@4.112.0 r2 bucket cors set soty-spaces-production --file ../../config/space-storage/r2-cors.production.json --force
+```
+
+The production rule (site, next, and the Soty window on `:43120`) was applied on 2026-12-07.
+
+- CORS covers the web origins: `https://next.soty.pp.ua`, `https://soty.pp.ua`, the beta web on
+  `localhost`/`127.0.0.1:5173`, and the Soty window — the web the installed agent serves on
+  `127.0.0.1`/`localhost` port `43120` (beta agent: `43140`). The window calls the Edge Functions
+  from that origin (`_shared/cors.ts`), so a bucket without it admits an upload and then refuses
+  every part: on 2026-12-07 a Windows user in the window saw «Сховище Soty зараз не відповідає»
+  for each video. The same set, per environment, is `SPACE_ALLOWED_ORIGINS` of the files host
+  (`apps/catalog-image-delivery/wrangler.toml`); `tests/space-storage-cors-origins.test.ts` keeps
+  the three in step. The same file is applied to `soty-spaces-production`. It allows `GET`/`HEAD`/`PUT` with `Content-MD5` among the
+  allowed headers, and it exposes `ETag`, because the browser reads each part's ETag from the
+  PUT response.
+- Lifecycle aborts incomplete multipart uploads after 1 day (`abort-incomplete-multipart`). The
+  bucket also kept R2's own `Default Multipart Abort Rule` (7 days). That rule is harmless, and it
+  stays in the file so the file matches the bucket. There is no rule for staging keys, for two
+  reasons: originals upload straight to `t/{team}/o/{content_id}`, so nothing is written under
+  `t/*/u/*`, and R2 lifecycle conditions are plain prefixes with no wildcards.
+- `soty-spaces-beta` has location hint EEUR and the **default jurisdiction** (not EU). It has no
+  `r2.dev` access and no custom domain. The beta S3 token `soty-beta-catalog-videos` (object
+  read/write) covers it. That token cannot read the bucket's CORS or lifecycle back
+  (`AccessDenied`), so readback goes through `wrangler` or the dashboard.
+
+**Sweeper (057 T059).** `space-storage-sweeper` deletes what nothing in a space refers to any
+more. pg_cron wakes it every minute (`soty-space-storage-sweeper`) and once a day at 03:23
+(`soty-space-storage-reconcile`), through the same vault entries and named secret as the
+catalog-sync workers (`wishly_catalog_sync_url` with `/space-storage-sweeper` in place of
+`/catalog-sync`, `wishly_catalog_sync_secret`). A removal wakes it at once. It needs the
+`R2_SPACE_*` secrets for the space bucket. For the catalogs of R2 spaces it also uses the 050
+configuration (`R2_CATALOG_*`, `R2_CATALOG_VIDEO_*`, `R2_CATALOG_PURGE_TOKEN`). It deletes their
+video copies and feeds in batches and purges the zone cache for all their addresses in one call,
+up to 30 per call. Without that configuration the 050 sweep stays the only one, and it works the
+same rows as before. A day-old incomplete multipart counts as closed because the lifecycle rule
+above aborts it. The sweeper relies on that rule, so do not lengthen it without changing
+`20261226380000_space_storage_sweeper.sql` too: `tests/space-storage-sweeper.test.ts` reads both.
+`npm run analytics -- space-storage [team-id]` shows the queue, the deletion delay and the last
+reconciliation.
+
+**Reads on beta (lead decision 2026-11-28).** The local beta stack's Supabase API listens only on
+`127.0.0.1:54321`, so a Worker on the internet can never read a space's `access_epoch` there and
+every read through `files-beta.soty.pp.ua` would answer 503. Beta therefore reads through
+`GET|HEAD <API>/functions/v1/space-storage/files/t/{team}/…?g=<grant>`
+(`supabase/functions/space-storage/files.ts`). It is the same handler as the Worker
+(`packages/shared/src/team/space-read.ts`): the same grant checks in the same order, Range/206,
+HEAD, `Referrer-Policy: no-referrer`, CSP, `Content-Disposition` and `Cache-Control`, the same
+30-second epoch cache; it streams from the bucket over S3 and keeps no edge cache. The grant is
+never logged. `tests/space-read-local-route.test.ts` holds the two to identical answers.
+
+The route exists only when the function's config says so, and fails closed:
+`CATALOG_IMAGES_ENVIRONMENT` must be `beta` or `dev` **and** `SPACE_FILES_ORIGIN` must be the
+route itself. Under `production`, a missing environment or the Worker's host it answers 404 like
+any unknown path, and `/read-grant` refuses a route-shaped `SPACE_FILES_ORIGIN` in production
+(STORAGE_UNAVAILABLE), so no production grant can point at it. The clients follow the
+`filesOrigin` of the grant: a web bundle built with `VITE_APP_ENVIRONMENT=beta` accepts the
+route, a production bundle refuses it as an invalid answer; the agent already accepts a loopback
+`http:` source URL. The beta web CSP already allows `http://127.0.0.1:*` for images and media.
+
+**Files host, beta (optional, not the read path).** `[env.beta]` in `apps/catalog-image-delivery/wrangler.toml` defines a
+separate Worker, `soty-catalog-image-delivery-beta`. It has the `SPACE_BUCKET` binding to
+`soty-spaces-beta` and the route `files-beta.soty.pp.ua/*`. The production section is not
+touched: its binding is switched on in T062, after `soty-spaces-production` exists. Each of these
+steps on the Cloudflare side needs the owner's authorization:
+
+1. DNS: add a proxied record for `files-beta.soty.pp.ua`, using the usual route-only placeholder
+   `AAAA 100::`, so the route has a hostname to match.
+2. Deploy the beta Worker, which also creates the route: `cd apps/catalog-image-delivery && npm
+run build && npx --yes wrangler@4.112.0 deploy --env beta`.
+3. Set the Worker secrets for `--env beta`:
+   - `SPACE_READ_GRANT_KEYS`, equal to the beta `space-storage` secret of the same name;
+   - `SUPABASE_SERVICE_ROLE_KEY`;
+   - `SUPABASE_URL`, a **public HTTPS** address of the beta API.
+
+   The local beta stack listens only on `127.0.0.1:54321`, and the Worker refuses `http:` outside
+   `dev`. So the beta files host needs a reachable address for that API, for example a
+   Cloudflare Tunnel. Without one, every read answers 503 — which is why beta reads through
+   `space-storage` (above) and these steps are needed only to rehearse the Worker itself.
+
+4. Set the route failure mode for `files-beta.soty.pp.ua/*` to fail closed. The hostname has no
+   origin, so failing open would only swap the daily-limit error for a different one.
+5. Make sure no zone cache rule, transform or page rule matches the files hosts. Responses are
+   `private`, and the Worker keeps its own edge cache, keyed without the grant.
+
+The beta `space-storage` function needs these in its ignored env file:
+
+- `R2_SPACE_BUCKET=soty-spaces-beta`;
+- the account and keys: either `R2_SPACE_ACCOUNT_ID`, `R2_SPACE_ACCESS_KEY_ID` and
+  `R2_SPACE_SECRET_ACCESS_KEY`, or none of the three. With none, the functions read the bucket with
+  the catalog videos token of the same environment (`R2_CATALOG_ACCOUNT_ID`,
+  `R2_CATALOG_VIDEO_ACCESS_KEY_ID`, `R2_CATALOG_VIDEO_SECRET_ACCESS_KEY`), which covers
+  `soty-spaces-beta` on beta and `soty-spaces-production` in production (lead decision
+  2026-11-28: no new secret). The two sets are never mixed;
+- `SPACE_READ_GRANT_KEYS` and `SPACE_READ_GRANT_KEY_VERSION`;
+- `SPACE_FILES_ORIGIN=http://127.0.0.1:54321/functions/v1/space-storage/files` (the beta read
+  route; `https://files-beta.soty.pp.ua` only while rehearsing the Worker behind a tunnel).
+
+Next and production set `SPACE_FILES_ORIGIN=https://files.soty.pp.ua` and never the route.
+
+**Free Workers plan limits** (developers.cloudflare.com/workers/platform/limits, read 2026-11-28):
+
+- 100 000 requests per day **per account**, reset at 00:00 UTC, with error 1027 beyond that when
+  the route fails closed. The same account also serves the production `/g/*` catalog image
+  aliases, so they share this budget.
+- 10 ms CPU per request. Waiting on R2, the cache or `fetch` does not count.
+- 50 subrequests per request. R2 calls count, and Cache API calls share the quota.
+
+Per request, `space-read` makes at most one epoch fetch (cached ≤30 s per isolate), one R2
+`get`/`head`, one cache `match`/`put` and an HMAC check. That is far below the CPU and subrequest
+limits. The daily count is the real bound: every thumbnail in a grid is one request on first
+view, and `immutable` addresses keep repeat views in the same browser from coming back. M2
+measures the actual count (T089).
+
+**Production** (T062):
+
+- create `soty-spaces-production` from the same two config files, with production origins only.
+  Drop the beta loopback origins, and decide on the installed app's loopback origin the way the
+  catalog staging bucket did;
+- add the route `files.soty.pp.ua/*`;
+- uncomment the binding in the production section;
+- add the `/feeds/*` rule from the section above.
+
 ## Intel Mac release contract (049)
 
 New full releases require `macos-arm64`, `macos-x64` and `windows-x64` together. Historical signed channels retain their original platform set; new signed channels declare `platformSetVersion: 2`. Never add fabricated Intel entries to an old release. The runner packages both Mac targets sequentially and binds Windows hosted smoke and final installer checksums to the same source.
@@ -808,10 +1200,36 @@ Use `-- --arch=x64` for the Intel variant of Mac package commands; ARM defaults 
 
 Both Mac records must match the exact source, public beta configuration, agent seal and web seal. ARM retains native packaged-beta verification. Owner-ratified `intel-user-feedback-v1` accepts schema-3 Intel static qualification: runtime/hardware remain unverified, and physical Intel/native-beta testing is first-user feedback rather than a release prerequisite. `hardware-acceptance.json` is optional observed evidence. Static checks or Rosetta must never be labelled physical success. [Policy](../specs/049-macos-intel-support/release-policy.md).
 
-**Owner decision 2026-11-09 (047+049 release):** publish with `SOTY_MACOS_TRUST_POLICY=adhoc-pre-048` — no Apple Developer ID yet, installation behaves exactly as 1.3.3. Switch to `developer-id` only after 048 provisions the certificate and `MACOS_EXPECTED_TEAM_ID`.
+**Since 2026-11-14 Mac releases ship under `developer-id`** (Developer ID signed, notarized and stapled; the native updater stays off with `SOTY_NATIVE_UPDATES=disabled`, see [052](../specs/052-macos-native-updates/spec.md)). The earlier `adhoc-pre-048` decision of 2026-11-09 for 047+049 is history; the policy value remains only as an explicit owner override.
 
-Before publication `scripts/verify-macos-release-trust.mjs` checks each Mac DMG's x86_64/arm64 payload and its sealed `release.json` identity (`target`, `architecture`, `buildId`, `stable` channel). Its default policy `developer-id` additionally requires the expected public Developer ID team in `MACOS_EXPECTED_TEAM_ID`, strict signatures, hardened runtime, Gatekeeper and stapled notarization; missing trust evidence blocks release. Until 048 provides Developer ID signing, the owner may explicitly select `SOTY_MACOS_TRUST_POLICY=adhoc-pre-048` (the way every release up to 1.3.3 shipped): ad-hoc signature integrity, payload and identity are still verified and the result reports `appleTrust: "unverified"`; it never claims notarization. There is no implicit fallback. This verifier does not sign or notarize an artifact. To re-sign an older signed channel without adding the Intel slot use `node scripts/sign-release-manifest.mjs --historical`; a current-version manifest missing a platform gets a zero-digest placeholder, never `null`. Existing immutable assets must match their published SHA-256; partial or uncertain publication stops for reconciliation rather than replacing assets.
+Before publication `scripts/verify-macos-release-trust.mjs` checks each Mac DMG's x86_64/arm64 payload and its sealed `release.json` identity (`target`, `architecture`, `buildId`, `stable` channel). Its default policy `developer-id` additionally requires the expected public Developer ID team in `MACOS_EXPECTED_TEAM_ID`, strict signatures, hardened runtime, Gatekeeper and stapled notarization; missing trust evidence blocks release. Until 048 provides Developer ID signing, the owner may explicitly select `SOTY_MACOS_TRUST_POLICY=adhoc-pre-048` (the way every release up to 1.3.3 shipped): ad-hoc signature integrity, payload and identity are still verified and the result reports `appleTrust: "unverified"`; it never claims notarization. There is no implicit fallback. This verifier does not sign or notarize an artifact. The signing chain itself is `scripts/sign-mac-app.sh` ([048](../specs/048-macos-apple-trust/spec.md)): inside-out, hardened runtime, one measured entitlement profile per binary, notarization and stapling with a Developer ID; under `developer-id` the gate also requires the hardened runtime on every Mach-O and a stapled ticket on the app as well as the DMG. Packaging signs through that chain (048 T008 to T011): an ad-hoc production package or image requires the explicit `SOTY_MACOS_TRUST_POLICY=adhoc-pre-048`, and under `developer-id` the runner proves the trust inputs (identity in the keychain, its team, the notary profile) before the first build, then journals each artifact's `signing.json` beside the gate result into the platform baseline. To re-sign an older signed channel without adding the Intel slot use `node scripts/sign-release-manifest.mjs --historical`; a current-version manifest missing a platform gets a zero-digest placeholder, never `null`. Existing immutable assets must match their published SHA-256; partial or uncertain publication stops for reconciliation rather than replacing assets.
 
 Manifest-only verification reuses sealed binaries and refreshes exact-source qualification (native ARM, static-qualified Intel). The resulting `release/beta/platform-baseline.json` binds both Mac seals and Windows workflow proof to the signed channel. Web mini releases retain and validate this complete baseline; they never rebuild an installer or change its architecture. All existing production authorization, activation and recovery gates still apply.
 
 For one ARM build host, prepare/verify the Intel beta target first (`npm run beta:package -- --arch=x64`, then `npm run beta:verify -- --arch=x64`), which never launches x64 code; then prepare/verify ARM natively. Packaging still refuses a running same-flavor app. Intel production package/DMG verification is static and does not require stopping a running production app. Public signature/notarization, all-three-artifact final-byte checks, Windows hosted proof, G0 and explicit activation are unchanged. Mini binds the qualification mode and may not relabel static Intel evidence native.
+
+### Future052 global image activation
+
+Feature052 is inactive by migration and excluded from the1.4.3 release worktree.
+Its separate full-release acceptance is documented in `docs/CATALOG_IMAGES.md`
+and `specs/052-shared-white-images/quickstart.md`. Provisioning the new delivery
+Worker, exact `/g/*` route/canonical-cache rules and beta provider evidence precede
+T0. Both current and archived rollback builds must understand the policy; otherwise
+ship a separately verified compatibility baseline first. The read-only release
+preflight checks `catalogGlobalCutover` evidence if explicitly declared; trusted
+`recordCatalogGlobalAcceptance` records the short-lived exact-bound permit.
+Operator control cannot mint it. Publication to next and promotion never call
+activate. Activation, cleanup timing and source/config proof require a separate
+explicit validated owner intent; no command in this implementation runs them.
+
+## Native macOS updates (052)
+
+The first qualified release containing the native host still needs the normal one-time signed installer. Later macOS updates use an explicitly accepted, dual-bound ZIP from the promoted production `stable.json`; next does not independently activate native updates. A web rollback never automatically downgrades an already-started native target.
+
+Production packaging now embeds the checksum-pinned Sparkle framework and attests every helper’s upstream and signed Mach-O bytes. ZIP signatures use separate local updater Ed25519 keys, while the entire descriptor remains covered by the existing P-256 manifest signature. `updates:keys` provisions updater keys locally without rotating existing pins. The manifest-only release commit includes the exact published ZIP descriptor; the runner publishes and reads back ZIPs alongside DMGs. Assets remain immutable.
+
+A Developer ID production package also requires `SOTY_NATIVE_UPDATE_QUALIFICATION`, a local source-bound record with reviewed workload, helper-budget, recovery, trust, Windows and successive-update evidence. The new implementation has not yet passed those runs. Follow [052’s implementation checkpoint](../specs/052-macos-native-updates/implementation.md) for the deferred test session. The existing explicit release authorization, packaged beta, source/config seals, Apple trust and next/promote/rollback gates still apply. A tiny notarized probe does not qualify Soty or replace clean-host acceptance.
+
+**Owner decision 2026-11-14 (release after 1.4.4):** ship Developer ID signed, notarized and stapled Mac packages with the native updater compiled in but switched off: `SOTY_NATIVE_UPDATES=disabled` (exactly that value; anything else fails closed with `NATIVE_UPDATES_POLICY_INVALID`). The Apple trust gates are unchanged. The package records `SotyNativeUpdatesEnabled=false`, the runner skips the updater key and qualification preflight, no `.native-update.json` descriptor is signed and `stable.json` carries none, so users update through the trusted installer as before. Qualification of the updater remains a separate track for a later release; the first release with it enabled still needs one installer step.
+
+**Owner decision 2026-11-16 (supersedes the switch-off for next):** `SOTY_NATIVE_UPDATES=qualification-deferred-until-promote` (exactly that value; it also refuses a simultaneous `SOTY_NATIVE_UPDATE_QUALIFICATION` with `NATIVE_UPDATES_POLICY_CONFLICT`). The package records `SotyNativeUpdatesEnabled=true`, the runner still requires the pinned updater key, signs `.native-update.json` descriptors and `stable.json` carries them; only the qualification record moves from packaging to `release:channel -- promote --native-update-qualification=<record>`, which refuses without a valid record for the descriptors' source revision. The deferral is accepted only for a run that lands on next first (`NATIVE_UPDATE_DEFERRAL_REQUIRES_NEXT`). Opting a Mac into next's manifest: see `docs/RELEASE-CHANNEL.md`.

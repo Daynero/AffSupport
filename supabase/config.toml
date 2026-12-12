@@ -21,6 +21,9 @@ additional_redirect_urls = [
 [functions.delete-account]
 verify_jwt = true
 
+[functions.session-handoff]
+verify_jwt = true
+
 [functions.team-invitations]
 verify_jwt = true
 
@@ -63,8 +66,20 @@ verify_jwt = false
 [functions.team-finance-export]
 verify_jwt = false
 
+# Transcript translation (063): verifies the caller's JWT itself, like the space functions.
+[functions.transcript-translate]
+verify_jwt = false
+
+# Launch assistant (064): verifies the caller's JWT itself, like the space functions.
+[functions.assistant]
+verify_jwt = false
+
 # Per-action user JWT or scoped desktop credential is verified by the handler.
 [functions.team-recovery]
+verify_jwt = false
+
+# Soty spaces on R2 (057): verifies the caller's JWT itself, like the space functions.
+[functions.space-storage]
 verify_jwt = false
 
 # 045: handler authenticates user routes; the scheduled worker requires its named secret.
@@ -74,4 +89,16 @@ verify_jwt = false
 # 050: handler authenticates user routes; the scheduled worker requires the same
 # named catalog-sync secret as catalog-images (no new secret is provisioned).
 [functions.catalog-video-r2]
+verify_jwt = false
+
+# 057: the R2 spaces' sweeper is called only by pg_cron with the named catalog-sync secret.
+[functions.space-storage-sweeper]
+verify_jwt = false
+
+# 080: an operator's space copy. The caller's key must be the service role: the database grant
+# of service_space_copy_drive_credential is the check, so the gateway's JWT check is off.
+[functions.space-copy]
+verify_jwt = false
+
+[functions.catalog-global-images]
 verify_jwt = false

@@ -38,6 +38,10 @@ export interface TeamRouteQuery {
   taskId: string | null;
   launchId?: string | null;
   launchMaterialId?: string | null;
+  /** The chosen creative's file name, so a launch from Explorer is named like one from the picker. */
+  launchMaterialName?: string | null;
+  /** Explorer's selection, kept in this tab for the launch it opens (launches/launchSeed.ts). */
+  launchSeed?: string | null;
   launchTab?: 'result' | 'settings' | null;
   revisionId?: string | null;
   /** Tasks tagged with one agent (017) — how the Accounts tab links into the list. */
@@ -298,6 +302,10 @@ export function parseTeamRoute(route: string): TeamRoute | null {
     ...(params.has('launchMaterial')
       ? { launchMaterialId: trimmedParam(params, 'launchMaterial') }
       : {}),
+    ...(params.has('launchMaterialName')
+      ? { launchMaterialName: trimmedParam(params, 'launchMaterialName') }
+      : {}),
+    ...(params.has('launchSeed') ? { launchSeed: trimmedParam(params, 'launchSeed') } : {}),
     ...(params.has('launch') ? { launchId: trimmedParam(params, 'launch') } : {}),
     ...(params.get('launchTab') === 'result'
       ? { launchTab: 'result' as const }
@@ -425,11 +433,18 @@ export function buildTeamRoute(input: TeamRouteInput): string {
   if (query.storage) params.set('storage', '1');
   if (section === 'launches') {
     if (query.launchId) params.set('launch', query.launchId);
-    if (query.launchId === 'new' && query.launchMaterialId)
+    if (query.launchId === 'new' && query.launchMaterialId) {
       params.set('launchMaterial', query.launchMaterialId);
+      if (query.launchMaterialName) params.set('launchMaterialName', query.launchMaterialName);
+    }
+    // A new full launch, or the quick form (no launch open), takes the selection it came with.
+    if (query.launchSeed && (!query.launchId || query.launchId === 'new'))
+      params.set('launchSeed', query.launchSeed);
     if (query.launchTab) params.set('launchTab', query.launchTab);
     if (query.revisionId) params.set('revision', query.revisionId);
   }
+  // The agent a task's chip points at (070, T048): the accounts open on its row.
+  if (section === 'accounts' && query.agentId) params.set('agent', query.agentId);
   if (section === 'tasks') {
     if (query.taskId) params.set('task', query.taskId);
     // One scope at a time: an agent is narrower than its account, so it wins.

@@ -63,9 +63,9 @@ describe('a video on a task', () => {
       taskContext,
       {
         open: noop,
-        productCatalog: noop,
+        launchQuick: noop,
+        launchFull: noop,
         transcribe: noop,
-        compress: noop,
         process: noop,
         copyLink: noop,
         showInFolder: noop,
@@ -74,13 +74,14 @@ describe('a video on a task', () => {
       { maxInline: 2 }
     );
     const make = list.groups.find(group => group.group === 'make');
+    // Compressing lives inside «Обробити» (owner, 2026-12-04); a catalog is made by a launch.
     expect(make?.actions.map(entry => entry.action.id)).toEqual([
-      'productCatalog',
+      'launchQuick',
+      'launchFull',
       'transcribe',
-      'compress',
       'process'
     ]);
-    expect(list.inline.map(entry => entry.action.id)).toEqual(['open', 'productCatalog']);
+    expect(list.inline.map(entry => entry.action.id)).toEqual(['open', 'launchQuick']);
   });
 
   it('compresses into jobs that carry the task their result belongs on', () => {

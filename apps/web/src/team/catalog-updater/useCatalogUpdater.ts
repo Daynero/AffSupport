@@ -9,6 +9,8 @@ import {
 } from '../../api/team';
 import type { CatalogUpdateProfile, CatalogUpdateProfilePatch } from '@video-compressor/shared';
 import { useTeam } from '../TeamContext';
+import { privateCacheActor } from '../private-cache-scope';
+import { catalogRowActivity } from './catalogRowActivity';
 
 /**
  * The space's catalog updater and its catalogs, as the chip and the dialog read them (023).
@@ -87,6 +89,11 @@ export function useCatalogUpdater(teamId: string, client: CatalogUpdaterClient =
     true,
     client
   );
+  // The space page reads the manager's list ahead, after it settles: opening it finds it.
+  useEffect(() => {
+    const timer = window.setTimeout(() => warmCatalogRegistry(teamId, client), 1500);
+    return () => window.clearTimeout(timer);
+  }, [teamId, client]);
   // Server time minus local time when the state was read; applied to every countdown tick.
   useEffect(() => {
     if (!value?.activeCount) return;
@@ -99,6 +106,45 @@ export function useCatalogUpdater(teamId: string, client: CatalogUpdaterClient =
     [value]
   );
   return { state: value, error, reload, offsetMs };
+}
+
+/**
+ * The last list of the manager read in this tab, per person and space (owner, 2026-12-05:
+ * «кожен раз коли відкриваю менеджер є затримка… чим більше їх то більша»). The window shows
+ * it at once and the fresh read replaces it a moment later; the space page reads it ahead, once,
+ * so even the first open finds it.
+ */
+type RegistrySnapshot = { rows: CatalogRegistryRow[]; invalidRowCount: number };
+// Per client: one in the app; each test brings its own, so no list leaks from one to the next.
+const registries = new WeakMap<CatalogUpdaterClient, Map<string, RegistrySnapshot>>();
+const warmings = new WeakMap<CatalogUpdaterClient, Set<string>>();
+const registryOf = (client: CatalogUpdaterClient) => {
+  let map = registries.get(client);
+  if (!map) registries.set(client, (map = new Map()));
+  return map;
+};
+const warmingOf = (client: CatalogUpdaterClient) => {
+  let set = warmings.get(client);
+  if (!set) warmings.set(client, (set = new Set()));
+  return set;
+};
+const registryKey = (teamId: string) => `${privateCacheActor() ?? ''}:${teamId}`;
+
+export function warmCatalogRegistry(teamId: string, client: CatalogUpdaterClient = defaultClient) {
+  const key = registryKey(teamId);
+  const lastRegistry = registryOf(client);
+  const warming = warmingOf(client);
+  if (lastRegistry.has(key) || warming.has(key) || !client.listCatalogManagerSnapshot) return;
+  warming.add(key);
+  void client
+    .listCatalogManagerSnapshot(teamId)
+    .then(snapshot => {
+      if (!lastRegistry.has(key)) lastRegistry.set(key, snapshot);
+    })
+    .catch(() => {
+      // A head start only: the window reads the list itself when it opens.
+    })
+    .finally(() => warming.delete(key));
 }
 
 export function useCatalogRegistry(
@@ -133,10 +179,14 @@ export function useCatalogRegistry(
     enabled,
     client
   );
+  // Any work the row shows — a round, the check after it, videos made outside a round — is
+  // followed closely (072, П5): the button and the bar must not wait a minute to learn it ended.
   const hasPendingUpdate =
     value?.rows.some(
       row =>
-        row.updatePending || (row.profile?.restitch && row.profile.restitchStatus === 'preparing')
+        row.updatePending ||
+        catalogRowActivity(row, Date.now()).active ||
+        (row.profile?.restitch && row.profile.restitchStatus === 'preparing')
     ) ?? false;
   // A deferred link near or past its time, or waiting for its videos, changes within seconds:
   // follow it like a running round, and read once more the moment the earliest scheduled
@@ -146,7 +196,7 @@ export function useCatalogRegistry(
   const publicationDue = (value?.rows ?? [])
     .map(row => row.videoPublication)
     .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
-    .map(entry => ({ due: Date.parse(entry.dueAt), waiting: entry.waitingForVideos }))
+    .map(entry => ({ due: Date.parse(entry.dueAt ?? ''), waiting: entry.waitingForVideos }))
     .filter(entry => Number.isFinite(entry.due));
   const publicationActive = publicationDue.some(
     entry => entry.waiting || entry.due <= now + PUBLICATION_NEAR_MS
@@ -172,9 +222,12 @@ export function useCatalogRegistry(
     return () => window.clearTimeout(timer);
     // Every read re-arms it: after the "near" read the same time still needs its after-read.
   }, [enabled, nextDue, poll, value]);
+  const key = registryKey(teamId);
+  if (value) registryOf(client).set(key, value);
+  const shown = value ?? (enabled ? (registryOf(client).get(key) ?? null) : null);
   return {
-    rows: value?.rows ?? null,
-    invalidRowCount: value?.invalidRowCount ?? 0,
+    rows: shown?.rows ?? null,
+    invalidRowCount: shown?.invalidRowCount ?? 0,
     error,
     lastLoadedAt,
     reloadFresh,
@@ -192,6 +245,7 @@ export function filterCatalogRows(
   return rows.filter(
     row =>
       row.videoName.toLocaleLowerCase().includes(needle) ||
-      row.name.toLocaleLowerCase().includes(needle)
+      row.name.toLocaleLowerCase().includes(needle) ||
+      (row.nameAliases ?? []).some(name => name.toLocaleLowerCase().includes(needle))
   );
 }

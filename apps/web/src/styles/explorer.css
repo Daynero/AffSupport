@@ -1,0 +1,2117 @@
+/*
+ * The explorer (011, US3), in one sheet (070, FR-042).
+ *
+ * These rules lived in seven places in `styles.css`, between the compressor's
+ * and the catalog manager's, so a change to one control was a search through
+ * twenty thousand lines. They moved here whole: the same selectors, in the
+ * order they had, inside the same `@media` conditions.
+ *
+ * `styles/index.css` loads this sheet directly after `styles.css`. That puts
+ * every rule here after everything that used to follow it there; 070 T004
+ * checked each such pair that sets the same property at the same specificity
+ * and could meet on one element, and found one — the rank emblem's layer,
+ * which is also the tile's badge layer — so `.creative-rank-tile-layer` came
+ * along with it. The method and the result are in
+ * `specs/070-explorer-cabinet-polish/findings.md`.
+ */
+
+/* Its own columns: the explorer's row is built for a checkbox, a kind, a size
+   and a menu, and the trash has none of those. Borrowing the chrome without
+   the template pushed the restore button past the row's own right edge. */
+.team-explorer-rows.team-trash-list {
+  --ui-table-columns: auto minmax(0, 1fr) minmax(0, 12rem) auto;
+}
+.team-explorer-rows.team-trash-list .team-trash-row-glyph {
+  grid-column: 1;
+}
+.team-explorer-rows.team-trash-list .team-explorer-row-date {
+  grid-column: 3;
+}
+.team-explorer-rows.team-trash-list .team-explorer-row-actions {
+  grid-column: 4;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+@container (max-width: 620px) {
+  .team-trash-list .team-explorer-row-date {
+    display: none;
+  }
+}
+/* A name nobody can click should not be painted as a link. */
+.team-trash-list .team-explorer-row-name {
+  padding-inline: var(--space-1);
+  color: var(--color-text);
+  font-weight: 500;
+}
+/* The explorer's rows are 40px controls; the trash borrows their chrome, so its
+   restore reads as the same rhythm rather than a shorter row. */
+.team-trash-list .team-explorer-row-actions .ui-button {
+  min-height: 40px;
+  padding-block: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Team explorer (011) — tree, path, rows. Tokens only; no new colours.
+   --------------------------------------------------------------------------- */
+.team-explorer {
+  display: grid;
+  /* The tree's column is the width its edge was left at (070, FR-006); with the details pane
+     out on a narrower screen it gives way to its floor before the files do. */
+  grid-template-columns: minmax(200px, var(--explorer-tree-width, 280px)) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+.team-explorer-tree-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.team-explorer-tree-head .team-explorer-tree-root {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+/* Beside the "Усі файли" label, sized to its cap height; a coiled arrow, not a
+   plain ring; a quarter turn on press. */
+.team-explorer-tree-collapse {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  /* Buttons carry a 44px min-height tap target; without clearing it here the
+     36px-wide icon button is forced tall and reads as an oval, not a ring. */
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition:
+    color var(--dur-micro) var(--ease-standard),
+    border-color var(--dur-micro) var(--ease-standard),
+    transform var(--dur-control) var(--ease-standard);
+}
+.team-explorer-tree-collapse:hover {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+.team-explorer-tree-collapse:active {
+  transform: rotate(-180deg);
+}
+.team-explorer-tree {
+  position: sticky;
+  /* A file manager's sidebar, at the list's type (070): it inherited the page's 21 px body and
+     drew «Soty Cache» bigger than the files it holds. */
+  font-size: var(--text-label);
+  /* Below the topbar and the space's tab strip (both in --topbar-h here), not
+     under them: at 12px from the window's edge its head scrolled out of sight. */
+  top: calc(var(--topbar-h, 62px) + var(--space-3));
+  max-height: calc(100vh - var(--topbar-h, 62px) - var(--space-5) * 2);
+  overflow: auto;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+.team-explorer-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.team-explorer-tree ul ul {
+  padding-inline-start: var(--space-4);
+}
+/* One focus ring across this tab, and it is the product's own: there were four
+   shapes in two colours here, none of them `--color-focus`. */
+.team-explorer-tree [role='treeitem']:focus-visible > .team-explorer-tree-row {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 1px;
+  border-radius: var(--radius-sm);
+}
+.team-explorer-tree [role='treeitem'] {
+  outline: none;
+}
+.team-explorer-tree-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 32px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+}
+.team-explorer-tree-row.is-current {
+  background: var(--color-accent-softer);
+}
+.team-explorer-tree-toggle {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.team-explorer-tree-name,
+.team-explorer-tree-root {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+  padding: var(--space-1);
+}
+.team-explorer-tree-root {
+  width: 100%;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+}
+.team-explorer-tree-root.is-current {
+  background: var(--color-accent-softer);
+}
+.team-explorer-tree-count {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.team-explorer-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+/* Where you are: the way back, the arrows and the path, on one line that gives way first
+   (070, T012). The path is what shrinks; the controls before it keep their size. */
+.team-explorer-location {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  /* A basis of its own: the path measures itself (`container-type`), so it adds nothing to
+     the group's natural width, and with `auto` the search box took the row first. */
+  flex: 1 1 22rem;
+}
+.team-explorer-history {
+  display: inline-flex;
+  flex: none;
+}
+.team-explorer-breadcrumb {
+  min-width: 0;
+  /* A basis wide enough that the toolbar's buttons wrap to their own line
+     before the path is starved. At `12rem` the strip went 372px at 1280 and
+     200px at 1100 and back to 685px at 1024 — narrowing the window made the
+     path shorter, then longer again, which is not a thing a layout should do. */
+  flex: 1 1 auto;
+  /* The path ran right up against Search. */
+  padding-right: var(--space-2);
+  /* Measured on the strip the path actually gets, not on the window: with the
+     tree open and the preview pane out, a 1440px screen leaves it 190. */
+  container-type: inline-size;
+}
+/* Wide enough for the trail: the compact menu stands down. Written at the same
+   weight as the `li` rule above, which otherwise wins and leaves both showing. */
+.team-explorer-breadcrumb li.team-explorer-breadcrumb-compact {
+  display: none;
+}
+@container (max-width: 200px) {
+  /* One name fits, and it has to be the folder you are standing in. Everything
+     above it — the root included — is in the menu beside it. At 360 px (before 070) a
+     one-row toolbar folded "Усі файли / Креативи" into "… / Креативи" with room to spare;
+     the names shrink with an ellipsis first now, and fold only when even that does not fit. */
+  .team-explorer-breadcrumb li.team-explorer-breadcrumb-compact {
+    display: flex;
+  }
+  .team-explorer-breadcrumb li.team-explorer-breadcrumb-step,
+  .team-explorer-breadcrumb .team-explorer-breadcrumb-separator.team-explorer-breadcrumb-step {
+    display: none;
+  }
+  /* Except the last one, which is the folder you are standing in — and at the
+     space root it is the only item there is. Hiding it left the strip blank:
+     no location, nothing to tab to, on the screen every session starts on. */
+  .team-explorer-breadcrumb li.team-explorer-breadcrumb-step:last-child {
+    display: flex;
+  }
+}
+/* One line, always. Wrapping made the toolbar taller for a deep folder than a
+   shallow one, so the whole grid of files jumped up or down on every step into
+   or out of a folder.
+
+   It used to scroll sideways instead, which is how "Усі файли / OneMediaCreo /
+   EG - Єгипет" became "…айли / OneMedi" hard against the Search button: the
+   path was cut mid-word, at the wrong end, with no way to read it or to step
+   back to anywhere but the root. The middle of a deep path folds behind a "…"
+   menu now, and what is left shrinks with an ellipsis at the end of each name,
+   where a person can still tell what it was. */
+.team-explorer-breadcrumb ol {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  align-items: center;
+  min-height: 32px;
+  gap: var(--space-1);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.team-explorer-breadcrumb li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-1);
+}
+/* The open folder is the one being read, so it is the last to give way. */
+.team-explorer-breadcrumb li:last-child {
+  flex: 1 1 auto;
+}
+/* Ancestors give way first, and the open folder keeps the most room: it is the
+   one a person is reading. */
+.team-explorer-breadcrumb .team-explorer-crumb,
+.team-explorer-breadcrumb [aria-current] {
+  /* `min-width: 0` on both the item and the thing inside it, or the flex row
+     hands each name its full intrinsic width and the ellipsis never fires —
+     the row just overflows, which is where the mid-word cut came from. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The trail is one line of one size, as Drive's is: the folder you are in reads as the place's
+   name, and the steps above it are the same words, quieter, each a ghost button of the
+   inventory (070, T012) whose label is what shrinks. */
+.team-explorer-breadcrumb {
+  font-size: var(--text-section);
+}
+.team-explorer-breadcrumb .team-explorer-crumb {
+  max-width: 10rem;
+  padding: 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: inherit;
+  font-weight: var(--weight-label);
+}
+.team-explorer-breadcrumb .team-explorer-crumb:hover {
+  color: var(--color-text);
+}
+.team-explorer-breadcrumb .team-explorer-crumb .ui-button-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Any `aria-current`: the markup says "page", and a rule written for
+   "location" left "Нові аккаунти" free to break onto a second line. */
+.team-explorer-breadcrumb [aria-current] {
+  display: block;
+  min-width: 3rem;
+  padding: 0 var(--space-1);
+  font-weight: var(--weight-label);
+}
+.team-explorer-breadcrumb-separator {
+  flex: none;
+  color: var(--color-text-muted);
+}
+/* The folded middle: a target of its own, not a decoration. */
+.team-explorer-breadcrumb-folded {
+  display: inline-flex;
+}
+/* An empty folder is an answer, given once and in the middle of the space it is
+   about — not a muted line hugging the top-left corner of a card that shrank to
+   fit it. */
+.team-explorer-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 14rem;
+  margin: 0;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+.team-explorer-content-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.team-explorer-total,
+.team-explorer-muted {
+  color: var(--color-text-muted);
+  margin: 0;
+}
+/*
+ * The folder's listing is the inventory's Table (T089). What is left here is
+ * what a folder's columns are — the card chrome each row used to carry is the
+ * table's own ruling now, which is also what made the list read as a table
+ * before it was one.
+ */
+.team-explorer-rows .ui-table-row {
+  /* One press selects, two open — so the whole row is the target and says so. */
+  cursor: pointer;
+  min-height: 44px;
+  padding: var(--space-1) var(--space-2);
+}
+.team-explorer-rows .ui-table-header,
+.team-explorer-rows .ui-table-row {
+  /* One column per child — checkbox, name, kind, size, actions — because the
+     row auto-placed into a second line otherwise, which read as a broken
+     table: the name sat mid-row and the size wrapped under the checkbox. The
+     reason line still spans the whole row beneath them. */
+  /* Ruled columns — name, kind, date, size — so a list reads as a table. The
+     name column may shrink to nothing (minmax(0, 1fr)); a hard 120px floor let
+     the fixed columns push the actions past the row's own border on a mid-width
+     pane. It ellipsizes instead, and the container queries drop columns before
+     it gets too tight. */
+  /* `minmax(0, …)` on the fixed columns, not a bare `6em`: a grid item's
+     automatic minimum is its content, so "Транскрипт" and "17.2 MB" grew their
+     tracks past the size asked for and took the room out of the name — which
+     then ellipsized to "5.transc…" with two hundred pixels of table beside it.
+     They ellipsize instead; the name is the column a person reads.
+
+     And sized `auto`, not in any absolute unit: the row's type is on a fluid
+     scale, so `6em` measured 125px and took a quarter of the row, while `5rem`
+     measured against a fixed 16px root and cut "17.2 MB" to "17.2 …" at the
+     desktop width. `auto` is what each column needs and no more, and it still
+     gives way under pressure — the name takes everything left. */
+  gap: 0;
+  /* One set of tracks for the whole listing, not one per row. Each row sized
+     its own `auto` columns from its own content, so the header's "Розмір" sat
+     sixty pixels right of the sizes beneath it and "1.58 MB" and "224 KB"
+     started at different x. Drive and Airtable rule a column once; the rows
+     borrow the table's tracks. */
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.team-explorer-rows {
+  /* The name takes the free width and the rank sits at its own width beside the kind (070): a
+     1fr rank track left a hole mid-row between the combs and «Тип». */
+  --ui-table-columns: auto minmax(0, 1fr) auto auto auto auto auto;
+  grid-template-columns: var(--ui-table-columns);
+  column-gap: 0;
+}
+/* Every cell names its track, so a column the width drops (display: none)
+   leaves its track empty — zero wide — instead of the next cell sliding into
+   it. That is what lets the tracks be set once, on the table. */
+.team-explorer-rows .team-explorer-row-check {
+  grid-column: 1;
+}
+.team-explorer-rows .team-explorer-row-name {
+  grid-column: 2;
+}
+.team-explorer-rows .team-explorer-row-kind {
+  grid-column: 4;
+}
+.team-explorer-rows .team-explorer-row-date {
+  grid-column: 5;
+}
+.team-explorer-rows .team-explorer-row-meta {
+  grid-column: 6;
+}
+.team-explorer-rows .team-explorer-row-actions {
+  grid-column: 7;
+}
+.team-explorer-rows .ui-table-header {
+  padding-inline: var(--space-2);
+}
+/* The name is a label now, not a target. It was a button — a violet,
+   underlined strip that lit up across most of the row — so the row itself
+   could barely be pressed: a press that meant "select this" opened whatever it
+   landed on. Selecting is the row's own press, opening is the second one, and
+   the name simply says which file this is. */
+.team-explorer-row-name {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  margin-left: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text);
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/*
+ * The name is a control again, and looks like the name (024).
+ *
+ * Text-sized rather than cell-sized, unstyled apart from the focus ring: what
+ * 021 removed was a highlighted strip the width of the column that swallowed
+ * every press aimed at the row. What it removed with it was the only thing in
+ * the row a keyboard could land on.
+ */
+.team-explorer-row-open {
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-explorer-row-open:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.team-explorer-row-kind,
+.team-explorer-row-date,
+.team-explorer-row-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 var(--space-2);
+  line-height: 28px;
+  color: var(--color-text-muted);
+  font-size: 0.9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-explorer-row-meta {
+  /* Not clipped: the tag's menu opens out of this cell, and what it holds
+     besides the dot is a file size — short, and already `nowrap`. */
+  overflow: visible;
+  text-align: right;
+}
+.team-explorer-row-actions {
+  padding-left: var(--space-2);
+}
+.team-explorer-row-check {
+  margin-right: var(--space-1);
+}
+.team-explorer-row-name:disabled {
+  cursor: default;
+  color: var(--color-text);
+  font-weight: 500;
+}
+.team-explorer-row-kind,
+.team-explorer-row-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  color: var(--color-text-muted);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+/* The row a menu is open in comes forward. Without it the menu is painted
+   under the rows after it — same stacking level, later in the DOM — and a
+   press meant for a colour landed on the file below. */
+.team-explorer-row:has(.team-tag-menu),
+.team-explorer-tile:has(.team-tag-menu) {
+  position: relative;
+  z-index: 3;
+}
+
+/* A narrow list keeps the name and drops the columns a person can read from
+   the icon and the pane: the kind first, then the size. */
+.team-explorer-rows {
+  container-type: inline-size;
+}
+@container (max-width: 680px) {
+  .team-explorer-row-date {
+    display: none;
+  }
+}
+@container (max-width: 620px) {
+  .team-explorer-row-kind {
+    display: none;
+  }
+}
+@container (max-width: 400px) {
+  .team-explorer-row-meta {
+    display: none;
+  }
+}
+.team-explorer-row-reason {
+  grid-column: 1 / -1;
+  color: var(--color-text-muted);
+  font-size: 0.85em;
+}
+@media (max-width: 1024px) {
+  .team-explorer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* The tree in its drawer (070, FR-007): the drawer is the card, so the tree drops its own frame
+   and the stickiness it needs beside a scrolling list. */
+.team-explorer-tree-drawer .team-explorer-tree {
+  position: static;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* The tree's edge (070, FR-006): in the gap between the tree and the files, the gap's own
+   height, drawn only when it is reached for — a full-height rule between two cards was noise. */
+.team-explorer > .team-explorer-tree-splitter {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  justify-self: end;
+  z-index: 1;
+  margin-inline-end: calc(-1 * (var(--space-4) + var(--space-2)) / 2);
+}
+.team-explorer-tree-splitter::before {
+  background-color: transparent;
+}
+
+/* Explorer tiles and the selected-item pane (011, US2). */
+.team-explorer.has-pane {
+  /* The content column has a floor: below it the tree and the pane give way,
+     not the file names. At 1040px the old 0-floor let the pane and tree take
+     their maxima and left 334px for the files — one tile per row, and list
+     rows whose names shrank to "be…" while the kind and size stayed whole. */
+  grid-template-columns:
+    minmax(200px, var(--explorer-tree-width, 280px)) minmax(380px, 1fr)
+    minmax(240px, 340px);
+}
+/* One row at every width (070, FR-002): nothing here wraps. What does not fit leaves for the
+   "…" with its name (T014); the path shrinks with an ellipsis before anything else moves. */
+.team-explorer-toolbar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--control-height-md);
+}
+.team-explorer-breadcrumb li {
+  flex: 0 0 auto;
+}
+/* What you do here, at the far end of the row: the one primary, then how the list is shown. */
+.team-explorer-toolbar-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+/* The search box, between where you are and what you do. When the row is short it gives way
+   before the path does — the folder you are in is the thing a person reads — but not below
+   its placeholder: a box narrower than its own words is a box nobody reads. */
+.team-explorer-search {
+  flex: 0 4 18rem;
+  min-width: 11rem;
+}
+/* The box is the row's height, like every control beside it — its input is 38 px and its
+   frame added two more, so the row stood a pixel taller around it. */
+.team-explorer-search .ui-search-field-group {
+  box-sizing: border-box;
+  height: var(--control-height-md);
+}
+.team-explorer-search .ui-search-field-group input {
+  min-height: 0;
+}
+.team-explorer-folders-toggle,
+.team-explorer-back-to-task {
+  flex: none;
+  white-space: nowrap;
+}
+/* The way back to the task is a control of the row, at the row's type — not the path's. */
+.team-explorer-back-to-task {
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+}
+/* The view switch at the row's height, as the launch editor's switches are: the inventory's md
+   track is its 38 px segments plus its own frame, and stood 8 px taller than the buttons
+   beside it. Its segments hold an icon, so they are square plates, not word-wide pills. */
+.team-explorer-toolbar .team-explorer-view-toggle {
+  box-sizing: border-box;
+  height: var(--control-height-md);
+}
+.team-explorer-toolbar .team-explorer-view-toggle button {
+  min-height: 0;
+  height: 100%;
+  padding: 0 var(--space-2);
+}
+/* The glyph at the size it was drawn for (docs/DESIGN.md, 20 px): the library's toggle shrinks
+   any svg to its own 1rem, which left a 12 px list mark in a 36 px plate. */
+.team-explorer-toolbar .team-explorer-view-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+.team-explorer-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  /* A tile keeps its size; only how many fit changes (024, US28). With `1fr` the tiles grew to
+     fill whatever width was left, so opening the details pane — which takes a third of the row —
+     resized every tile on the page at once. A capped track re-flows instead of re-sizing, which
+     is what a file manager does. */
+  /* Tiles stretch to fill the row (070): a capped track left a column-wide strip of nothing
+     at the row's end at 1024 and 1440. They re-size when the pane opens, as Drive's do. */
+  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+  justify-content: stretch;
+  gap: var(--space-3);
+}
+.team-explorer-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  /* Not `hidden`: the row menu is absolutely positioned inside the tile, and
+     clipping it meant the button opened a panel nobody could see. Only the
+     picture needs clipping, and it does its own. */
+  overflow: visible;
+  transition:
+    border-color var(--dur-control) var(--ease-standard),
+    transform var(--motion-spring) var(--ease-spring),
+    box-shadow var(--dur-control) var(--ease-standard);
+}
+/* The compressor's card, in the space.
+   Its tiles lift on hover, take the purple edge and press in when clicked, and that
+   tactility is most of what makes them read as things you can pick up. The space's tiles
+   are the same kind of object and were the only ones behaving like a static list. */
+.team-explorer-tile:hover {
+  border-color: var(--purple-300);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+.team-explorer-tile:active:not(:has(:is(input, label, [aria-haspopup]):active)) {
+  transform: scale(var(--press-scale-surface));
+  transition-duration: var(--motion-press);
+}
+.team-explorer-tile:focus-within {
+  border-color: var(--color-accent);
+}
+.team-explorer-tile.is-selected {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent);
+}
+/*
+ * Checked is not selected (024).
+ *
+ * Selected is where you are: one thing, outlined. Checked is what the next
+ * action will reach: any number of things, filled. Drawing both as an outline
+ * in the accent colour made a grid of forty checked tiles look like forty
+ * cursors, and a checked row in the list looked like nothing at all.
+ */
+.team-explorer-tile.is-checked,
+.team-explorer-row.is-checked {
+  background: var(--color-accent-softer);
+}
+.team-explorer-tile.is-checked.is-selected,
+.team-explorer-row.is-checked[aria-selected='true'] {
+  background: var(--color-accent-soft);
+}
+/* A folder is a place to go into, not a picture to look at: a short tile, so a
+   folder full of folders reads as a list of places rather than a wall of the
+   same purple glyph (024, US14). */
+.team-explorer-tile.is-folder .team-explorer-tile-visual {
+  /* A height of its own rather than a share of the width: a wide tile turned the folder's strip
+     into a field of empty purple with a small glyph adrift in it. */
+  aspect-ratio: auto;
+  height: auto;
+  min-height: 84px;
+  /* Every tile in a row is one height (070, phase 9е). A folder used to keep its own
+     (`align-self: start`), so the one whose name took two lines stood taller than the row and
+     looked like the one being pointed at; now the row decides, and a folder that is given more
+     room gives it to its strip, keeping the name and the date together under it. */
+  flex: 1 0 auto;
+}
+/* A folder has no picture to show, so it does not need a picture's worth of
+   height: full-size preview boxes full of the same glyph made a folder list
+   scroll for no reason. */
+.team-explorer-tile.is-folder /* 057 (FR-038): an R2 file whose picture is still being made says so in words under its mark,
+   and the mark breathes — a deliberate wait, not a broken picture. The file is already there. */
+.team-explorer-tile-icon.is-pending {
+  gap: var(--space-1);
+}
+.team-explorer-tile-pending {
+  padding-inline: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-micro);
+  text-align: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-explorer-tile-icon.is-pending .team-kind-icon {
+    animation: ui-pending-breathe var(--motion-progress) var(--ease-out-curve) infinite alternate;
+  }
+}
+.team-explorer-tile-icon .team-kind-icon {
+  color: var(--color-accent);
+}
+.team-explorer-tile-visual {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  width: 100%;
+  border: 0;
+  /* The inner curve of the card's own corner: the tile is `--radius-lg` with a
+     1px border, so its inside is 13px. At `--radius-md - 1` this was 9px, and
+     the four pixels of difference showed as a step where the picture's corner
+     cut inside the border's — visible on any tile whose image or fill reaches
+     the edge. */
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--color-surface-muted);
+  cursor: pointer;
+  /* Lets the fallback glyph scale to the tile (cqmin), so a folder or a
+     no-preview file fills most of the frame instead of a small mark. */
+  container-type: size;
+}
+.team-explorer-tile-visual img {
+  /* Laid over the frame, not placed in it (070, phase 9е). As the frame's grid item the picture
+     kept its own size — `height: 100%` has nothing to resolve against in an auto row — so a
+     square thumbnail stood taller than the 4:3 frame and a portrait one sat in it with a strip
+     of the frame down each side. Every picture now covers the frame edge to edge, whatever its
+     shape, under the card's own top corners. */
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.team-explorer-tile-icon {
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-explorer-tile-icon.is-fallback {
+    animation: ui-content-enter var(--motion-fast) var(--ease-fade);
+  }
+}
+.team-explorer-tile-icon .team-kind-icon {
+  /* A modest mark in the middle of the frame (070), the same size on a folder and on a file:
+     at 72cqmin a video's camera filled half the tile and read as the picture itself. Sized
+     against the frame still (cqmin), so a short folder strip does not get more than it holds. */
+  width: min(40px, 48cqmin);
+  height: min(40px, 48cqmin);
+}
+/* No picture: the mark stands on the card's own surface, not on a dark slab of nothing, ruled
+   off from the caption the same way on a folder and on a file. */
+.team-explorer-tile-visual:has(> .team-explorer-tile-icon),
+.team-explorer-tile-visual:has(> .ui-button-label > .team-explorer-tile-icon) {
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+}
+/* The details card's frame is the thing being looked at: a larger mark, still not a poster. */
+.team-material-detail-visual .team-explorer-tile-icon .team-kind-icon {
+  width: min(72px, 36cqmin);
+  height: min(72px, 36cqmin);
+}
+/* A play mark belongs over the frame it plays, centred, and only when there is
+   a frame — on the fallback glyph it was a second icon saying the same thing. */
+.team-explorer-tile-play {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-black) 55%, transparent);
+  color: var(--color-white);
+  pointer-events: none;
+}
+/* 057 T123: a video's frames under the pointer (R2 spaces). The layer covers the frame and
+   takes the pointer; a press still reaches the tile's button around it. The frame is one cell of
+   the sprite, kept at its own shape and cut to cover the 4:3 frame like the poster under it. */
+.team-explorer-tile-frames {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  /* The frame is sized against this layer (cqw/cqh), not against whatever holds it. A holder
+     that measured nothing (a task's attachment, beta 2026-12-05) left the units to the window,
+     and the frame came out the size of the screen: two colour bars of seven, the same at every
+     point of the clip. */
+  container-type: size;
+}
+.team-explorer-tile-start {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  opacity: 0;
+}
+.team-explorer-tile-start[data-ready='true'] {
+  opacity: 1;
+}
+.team-explorer-tile-frame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100cqw, calc(100cqh * var(--frame-aspect)));
+  aspect-ratio: var(--frame-aspect);
+  transform: translate(-50%, -50%);
+  background-repeat: no-repeat;
+  background-position: calc(var(--frame-x) * 100%) calc(var(--frame-y) * 100%);
+  animation: team-explorer-tile-frame-in var(--motion-fast) var(--ease-fade) both;
+}
+@keyframes team-explorer-tile-frame-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* Where in the clip the frame is: a thin line along the bottom of the picture. */
+.team-explorer-tile-frames-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(var(--space-px) * 2);
+  background: var(--color-secondary-solid);
+  transform-origin: left center;
+  transform: scaleX(var(--frame-progress));
+}
+.team-explorer-tile-frames[data-state='showing'] ~ .team-explorer-tile-play {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .team-explorer-tile-frame {
+    animation: none;
+  }
+}
+.team-explorer-tile-play svg {
+  width: 22px;
+  height: 22px;
+}
+/* One row of two 28px controls on the picture — the checkbox and the menu —
+   the same size, the same distance from the top edge. They were 20px and 28px
+   boxes hung from different anchors, which read as two afterthoughts. */
+.team-explorer-tile-check,
+.team-explorer-tile-actions {
+  position: absolute;
+  top: 8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  /* 28px was under every guideline there is, on the two controls a tile has. */
+  width: 40px;
+  height: 40px;
+  opacity: 0;
+  transition: opacity var(--dur-control) var(--ease-standard);
+}
+/* Selection and the menu live over the picture and stay out of the way until
+   the tile is pointed at, focused, or already part of a selection. */
+.team-explorer-tile-check {
+  left: 8px;
+}
+/* The same box in a list row, in the flow rather than on a picture — and only
+   there: written flat, this also caught the tile's checkbox, which carries both
+   classes, and put it back in the flow. Every tile then held a forty-pixel band
+   of nothing between its picture and its caption, with the box landing on the
+   file name when it appeared. The row's box is now a child of its own table
+   cell, so the two are told apart by where they sit rather than by a pair of
+   classes on one element — and this element is still the positioned ancestor
+   the hidden input measures itself against. */
+.team-explorer-row-check > .team-explorer-check {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  cursor: pointer;
+}
+.team-explorer-tile-actions {
+  right: 8px;
+  display: inline-flex;
+  width: auto;
+  gap: var(--space-1);
+}
+.team-explorer-tile-actions .team-row-menu {
+  display: block;
+  width: 40px;
+  height: 40px;
+  line-height: 0;
+}
+@media (hover: none) {
+  .team-explorer-tile-check,
+  .team-explorer-tile-actions {
+    opacity: 1;
+  }
+}
+.team-explorer-tile:hover .team-explorer-tile-check,
+.team-explorer-tile:hover .team-explorer-tile-actions,
+.team-explorer-tile:focus-within .team-explorer-tile-check,
+.team-explorer-tile:focus-within .team-explorer-tile-actions,
+.team-explorer-tile.is-selected .team-explorer-tile-check,
+.team-explorer-tile.is-selected .team-explorer-tile-actions,
+.team-explorer-tile.is-checked .team-explorer-tile-check {
+  opacity: 1;
+}
+.team-explorer-check input {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+/* The box itself is the target, and it is what a finger aims at. */
+.team-explorer-check > span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  /* A 1px border in --color-border all but vanished on the dark theme; a
+     stronger border and a lifted fill make the empty box legible over both the
+     dark surface and a video thumbnail. */
+  border: 1.5px solid var(--color-text-muted);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+}
+.team-explorer-check > span::after {
+  content: '';
+  width: 12px;
+  height: 7px;
+  border: 2px solid var(--color-on-accent, var(--color-white));
+  border-top: 0;
+  border-right: 0;
+  transform: translateY(-1px) rotate(-45deg);
+  opacity: 0;
+}
+.team-explorer-check input:checked + span {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+.team-explorer-check input:checked + span::after {
+  opacity: 1;
+}
+.team-explorer-check input:focus-visible + span {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+/* «Швидкий запуск» beside the «…», in the place share once had: icon buttons on the picture,
+   not words in the caption competing with the file's own name. */
+.ui-icon-button.team-explorer-quick-launch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* 40, not 28: this and the "…" beside it are the only two things a tile can
+     be asked to do, and on a touch screen they were a third under any
+     guideline there is. `min-height: 0` stays so the app's 44px control floor
+     does not stretch it taller than it is wide. */
+  width: 40px;
+  height: 40px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  transition: color var(--dur-micro) var(--ease-standard);
+}
+.ui-icon-button.team-explorer-quick-launch:hover:not(:disabled) {
+  color: var(--color-accent);
+}
+.ui-icon-button.team-explorer-quick-launch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* «Швидкий запуск» sits left of the menu, both the same size, a small gap between. */
+.team-explorer-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/*
+ * Written after every rule that sets `background` or `border` on these same
+ * selectors — the first attempt at this sat above them, lost the shorthand
+ * fight at equal specificity, and shipped unchanged.
+ *
+ * The two controls a tile carries sit on top of its thumbnail, which is any
+ * colour at all. On the dark theme they took the panel's own surface and the
+ * plain border, so over a photo they read as two black holes punched in the
+ * picture, with a corner that argued with the card's. They are lifted glass
+ * now: the raised surface at most of its opacity, the stronger border, and a
+ * shadow — legible over a bright image and over a dark one, and rounded enough
+ * not to fight the 14px card.
+ */
+.team-explorer-tile-actions .ui-icon-button.team-explorer-quick-launch,
+.team-explorer-tile-actions .team-row-menu > button {
+  border-color: var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background-color: color-mix(in srgb, var(--color-surface-raised) 86%, transparent);
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(8px);
+}
+.team-explorer-tile-date {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+.team-explorer-tile-caption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* The list's name and meta steps, not the page's (070): a tile's name was 21 px. */
+  font-size: var(--text-label);
+  padding: var(--space-2);
+  min-width: 0;
+}
+.team-explorer-tile-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.team-explorer-tile-meta,
+.team-explorer-tile-reason,
+.team-explorer-tile-render {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+/* The tile's meta line carries the tag the way the row's does. */
+.team-explorer-tile-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.team-explorer-tile-facts {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A file the space's queue holds (2026-12-05): one quiet word before the facts, the accent
+   only while it runs. */
+.team-explorer-queue-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.team-explorer-queue-mark.is-running {
+  color: var(--color-accent-text);
+}
+.team-explorer-tile-render.is-failed {
+  color: var(--color-error);
+}
+/* The league's line keeps to the tile (070, phase 9е): one line, as the list draws it, but on a
+   phone's narrow tile "14 запусків · 51 день тому" ran past the card's right edge. */
+.team-explorer-tile-caption .creative-rank-facts {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The file's own card, and read as one: the same corner, the same surface and a little more
+   room to breathe than a tile, because this is the thing being looked at rather than one of
+   many being scanned. */
+.team-explorer-pane {
+  position: sticky;
+  /* Under the topbar, the tab strip (both in --topbar-h here) and the explorer's own sticky
+     header, which spans this column: at 12px from the window's edge it slid beneath all three. */
+  --explorer-pane-top: calc(
+    var(--topbar-h, 62px) + var(--explorer-header-height, 0px) + var(--space-3)
+  );
+  top: var(--explorer-pane-top);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  /* A sticky card taller than the window could never show its end: the page stops scrolling
+     before the card does, so on a short screen the transcript and catalog actions sat below the
+     fold with no way to reach them. The card keeps to the window and scrolls inside itself. */
+  max-height: calc(100vh - var(--explorer-pane-top) - var(--space-3));
+  max-height: calc(100dvh - var(--explorer-pane-top) - var(--space-3));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Over the copy of the list that fades beside it while the list takes its new width. */
+  z-index: calc(var(--layer-header) + 1);
+  /* Which way the card comes from: the side it stands on. Stacked under the list, or as a
+     sheet at the bottom of a phone, that is from below. */
+  --pane-from-x: var(--space-6);
+  --pane-from-y: 0px;
+}
+@media (max-width: 1024px) {
+  .team-explorer-pane {
+    --pane-from-x: 0px;
+    --pane-from-y: var(--space-5);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-explorer-pane {
+    animation: team-pane-in var(--motion-base) var(--ease-soft-out);
+  }
+  .team-explorer-pane.is-leaving {
+    animation: team-pane-out var(--motion-fast) var(--ease-fade) both;
+  }
+}
+/* In a height-capped column the pieces would otherwise shrink to fit — a squashed preview
+   instead of a scroll. Each keeps its own size. */
+.team-explorer-pane > * {
+  flex-shrink: 0;
+}
+/* The end of the list, which is also where the next page is asked for (024). */
+.team-explorer-more {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-3) 0;
+}
+.team-explorer-pane-visual {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  overflow: hidden;
+}
+.team-explorer-pane-visual img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* The file's name leads its card, at the weight the compressor gives a card title. It used
+   to sit at body size under a picture, so the card had no head and read as a list of facts. */
+.team-explorer-pane-name {
+  margin: 0;
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+/* On the file's card every action is a control, not a link: the transcript row used to be
+   three bare words under two boxed buttons, which read as a caption rather than as things to
+   press. Scoped to the card so the creative library's own dense rows keep their look. */
+
+.team-explorer-pane-transcript {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  display: grid;
+  gap: var(--space-2);
+}
+.team-explorer-pane-transcript-title {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+/* 022: a video's product catalog sits under its transcript, in the same ruled block. */
+.team-explorer-pane-catalog {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  display: grid;
+  gap: var(--space-2);
+}
+.team-explorer-pane-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+.team-explorer-pane-facts dt {
+  color: var(--color-text-muted);
+}
+.team-explorer-pane-facts dd {
+  margin: 0;
+}
+@media (max-width: 1024px) {
+  .team-explorer.has-pane {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .team-explorer-pane {
+    position: static;
+    /* Stacked under the list, the card is part of the page again and the page scrolls it. */
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
+/* Explorer kinds, scope, selection bar, settings dialog (011, US3). */
+/* What arranges the list, on the list (070, FR-002): the kind filter, and in the grid the sort
+   (the list's own headers sort it). A strip of quiet controls, as Drive's chips are. */
+.team-explorer-list-controls {
+  font-size: var(--text-label);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: nowrap;
+  /* One height whatever it holds — the list's controls, the search's scope, the selection —
+     so swapping one for another moves no row of the list (070, T024). */
+  min-height: var(--control-height-md);
+  min-width: 0;
+}
+.team-explorer-filter,
+.team-explorer-sort {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.team-explorer-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.team-explorer-kind-chip {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font: inherit;
+  padding: 2px var(--space-3);
+  cursor: pointer;
+}
+.team-explorer-kind-chip[aria-pressed='true'] {
+  background: var(--color-accent-softer);
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+/* What to do with a selection (070, T024): the inventory's SelectionBar, in the strip on the
+   list where the list's own controls are — the same place and the same height, so a ticked box
+   moves nothing and covers nothing. It used to lie over the toolbar row, and the path, the
+   search and «Завантажити» went away for as long as anything was checked. */
+.team-explorer-list-controls > .team-explorer-selection-bar {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+  min-height: var(--control-height-md);
+  padding-block: 0;
+  padding-inline: var(--space-2);
+  container-type: inline-size;
+}
+.team-explorer-selection-bar .ui-selection-count {
+  flex: none;
+  font-size: var(--text-label);
+  white-space: nowrap;
+}
+.team-explorer-selection-bar .ui-selection-actions {
+  flex-wrap: nowrap;
+  min-width: 0;
+  gap: var(--space-1);
+}
+.team-explorer-selection-bar > .ui-button {
+  flex: none;
+  white-space: nowrap;
+}
+/* Quieter than the count it follows: the number is the subject, where those files are is the
+   caveat. */
+.team-explorer-selection-elsewhere {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-body);
+}
+/* The acts keep their words while there is room; on a narrow bar the word goes (CSS only — the
+   name stays for a reader and the tooltip), and the count's caveat with it. */
+@container (max-width: 560px) {
+  .team-explorer-selection-act-label,
+  .team-explorer-selection-elsewhere,
+  .team-explorer-selection-bar .ui-selection-clear-label {
+    display: none;
+  }
+}
+.team-explorer-selection-bar[data-fit='tight'] .team-explorer-selection-elsewhere {
+  display: none;
+}
+/* The acts never shrink under their own content: a squeezed «⋯» read as a stray dot. */
+.team-explorer-selection-bar .ui-selection-actions > * {
+  flex: none;
+}
+/* Files held over the folder (070, FR-008): a layer over the list that names where they will
+   land. It takes no pointer events, so moving across the rows under it does not flicker it, and
+   its message keeps to the middle of the window on a folder longer than the window. */
+.team-explorer-drop-layer {
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--layer-header) + 1);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  border: 2px dashed var(--color-secondary-solid);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-surface) 82%, transparent);
+  pointer-events: none;
+}
+.team-explorer-drop-message {
+  position: sticky;
+  top: 40vh;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: min(32rem, calc(100% - 2 * var(--space-4)));
+  margin: var(--space-6) 0;
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--color-secondary-solid);
+  color: var(--color-secondary-on-solid);
+  font-weight: var(--weight-label);
+  box-shadow: var(--shadow-lg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-explorer-drop-layer {
+    animation: team-drop-layer-in var(--motion-fast) var(--ease-out-curve);
+  }
+}
+@keyframes team-drop-layer-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Still going up: the same border the drop showed, held while the transfer
+   runs, so the zone does not go dark the instant the pointer leaves. */
+.team-explorer-dropzone.is-uploading {
+  border-color: color-mix(in srgb, var(--color-accent) 55%, transparent);
+}
+.team-explorer-tree [role='treeitem'].is-drop-target > .team-explorer-tree-row {
+  outline: 2px dashed var(--color-accent);
+}
+/* A folder in the list or the grid, while files are held over it. */
+.team-explorer-row.is-drop-target,
+.team-explorer-tile.is-drop-target {
+  outline: 2px dashed var(--color-accent);
+  outline-offset: -2px;
+  background: color-mix(in oklab, var(--color-accent) 12%, transparent);
+}
+/* The rubber band (2026-10): a rectangle drawn over empty space in the folder checks what it
+   touches. Drawn in the window's coordinates by the hook, clipped below the sticky header, and
+   never in the way of the pointer. */
+.team-explorer-marquee {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--layer-header);
+  pointer-events: none;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--color-accent) 12%, transparent);
+}
+/* What is being dragged, in words: the browser's own ghost was the whole row, faded. Drawn once
+   off screen for the drag image and removed at once. */
+.team-explorer-drag-ghost {
+  position: fixed;
+  top: -1000px;
+  left: -1000px;
+  max-width: 280px;
+  padding: var(--space-1) var(--space-3);
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: var(--text-label);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 768px) {
+  .team-explorer-pane {
+    position: fixed;
+    /* A sheet from the bottom (070): the sticky pane's `top` stayed set, so the sheet ran from
+       under the header to the window's foot and the sticky list header was drawn over it. */
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: 60vh;
+    max-height: 60dvh;
+    overflow: auto;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    box-shadow: var(--shadow-md);
+    z-index: calc(var(--layer-header) + 3);
+  }
+  .team-explorer-pane.is-empty {
+    display: none;
+  }
+}
+.team-explorer-alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* The question a drop with videos waits on (070): the words keep their width and the three
+   answers drop under them, past the icon, when the strip is too narrow for one line. */
+.team-upload-video-question {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.team-upload-video-question .ui-alert-body {
+  flex: 1 1 24ch;
+}
+.team-upload-video-question .ui-alert-action {
+  margin-left: auto;
+  flex: 0 1 auto;
+}
+@media (max-width: 768px) {
+  .team-upload-video-question .ui-alert-action {
+    margin-left: calc(var(--icon-size) + var(--space-3));
+  }
+}
+
+/* The list row's kind glyph, at text size. */
+.team-explorer-row-name .team-kind-icon {
+  width: 17px;
+  height: 17px;
+  margin-right: 6px;
+  vertical-align: -3px;
+  color: var(--color-text-muted);
+}
+/* A file's own picture in the list: the tile's frame in small, cut to cover it like the tile's.
+   The kind icon stands in the same box until the picture has decoded, so nothing moves. The
+   sprite's frames and their progress line are the tile's own layers, laid over it. */
+.team-explorer-row-thumb {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--explorer-row-thumb-width);
+  height: var(--explorer-row-thumb-height);
+  margin-right: var(--space-1);
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+}
+.team-explorer-row-thumb.is-icon {
+  background: none;
+}
+.team-explorer-row-name .team-explorer-row-thumb .team-kind-icon {
+  margin-right: 0;
+  vertical-align: baseline;
+}
+.team-explorer-row-thumb > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.team-explorer-pane-visual .team-kind-icon {
+  width: 44px;
+  height: 44px;
+  color: var(--color-text-muted);
+}
+
+/* The tree's own folder glyph, at label size. */
+.team-explorer-tree .team-kind-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  vertical-align: -3px;
+  color: var(--color-accent);
+}
+/* File-card actions as icons, in the compressor's idiom: a quiet square that colours on
+   hover, with the name carried by the tooltip and the accessible label rather than by text. */
+.team-explorer-pane-icons {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* The background transcription queue: always visible, never blocking. */
+.team-explorer-pane-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+/* Folder batch processing (015): one action per row, its scope beside it. */
+.team-explorer-pane-icon:hover {
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+  background: color-mix(in srgb, var(--color-border) 30%, transparent);
+}
+.team-explorer-pane-icon.is-destructive:hover {
+  color: var(--color-error);
+  border-color: color-mix(in srgb, var(--color-error) 45%, transparent);
+  background: color-mix(in srgb, var(--color-error) 10%, transparent);
+}
+
+/* 011 layout (owner, 2026-08-30): the toolbar row spans the breadcrumb and the
+   corner actions across the whole right side, and the preview card starts a
+   row lower — a long path no longer runs under the card. */
+.team-explorer {
+  /* Row 1 is exactly the toolbar's height; the spanning tree contributes only
+     to the 1fr second row — without this the span inflated row 1 and a wide
+     gap opened between the toolbar and the list. */
+  grid-template-rows: auto 1fr;
+}
+.team-explorer > .team-explorer-toolbar {
+  grid-column: 2 / -1;
+  grid-row: 1;
+}
+.team-explorer > .team-explorer-tree {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+.team-explorer > .team-explorer-main {
+  grid-column: 2;
+  grid-row: 2;
+  /* Files are dropped here, and the zone was as tall as whatever the folder held: one file made
+     it a strip a few pixels deep, which is not a target anyone can hit (024, US28). */
+  align-self: stretch;
+  min-height: 24rem;
+}
+.team-explorer > .team-explorer-pane {
+  grid-column: 3;
+  grid-row: 2;
+}
+@media (max-width: 1024px) {
+  .team-explorer > .team-explorer-toolbar,
+  .team-explorer > .team-explorer-tree,
+  .team-explorer > .team-explorer-main,
+  .team-explorer > .team-explorer-pane {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+
+/* A kind's fact as a quiet mark beside the name (024, FR-095). */
+.team-explorer-kind-note {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-left: var(--space-1);
+  color: var(--color-text-muted);
+  vertical-align: -0.125em;
+  cursor: help;
+}
+.team-explorer-kind-note:focus-visible {
+  outline: 2px solid var(--color-focus);
+  border-radius: var(--radius-full);
+}
+@media (max-width: 640px) {
+  .team-explorer-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    justify-content: stretch;
+    gap: var(--space-2);
+  }
+}
+@media (hover: hover) {
+  .team-explorer-rows:not(:has(.team-explorer-row.is-checked))
+    .team-explorer-row:not(:hover):not(:focus-within)
+    .team-explorer-row-check
+    .team-explorer-check
+    > span {
+    opacity: 0;
+  }
+}
+.team-explorer-row-check .team-explorer-check > span {
+  transition: opacity var(--dur-control) var(--ease-standard);
+}
+/* A video's own files, on its picture (024, US25): a paperclip and a count where a version stack
+   sits, always drawn — a thing that only shows on hover is a thing nobody finds. */
+.team-explorer-tile-badge-layer {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  aspect-ratio: 4 / 3;
+  padding: var(--space-2);
+  pointer-events: none;
+}
+/* 059: the honey-league emblem holds the picture's bottom-right corner (070, phase 9е), the one
+   corner nothing else uses — the checkbox and the menu hold the top, the companions' count the
+   bottom left. Top left, where it was, it shared the checkbox's corner and vanished whenever the
+   tile was pointed at or chosen, which is exactly when a person looks at it. It is a picture,
+   not a control: presses fall through to the tile, and it stays on hover, on focus and in a
+   selection. */
+.creative-rank-tile-layer {
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: var(--rank-emblem-tile-inset);
+}
+@media (max-width: 640px) {
+  .creative-rank-tile-layer .creative-rank-emblem-tile {
+    width: var(--rank-emblem-tile-compact);
+    height: var(--rank-emblem-tile-compact);
+  }
+}
+/* The list gives the emblem its own column right after the names: the name column is as wide as
+   the longest name, so the combs line up in one vertical run beside them, and the free width
+   falls to this column instead. */
+.team-explorer-rows .team-explorer-row-rank {
+  grid-column: 3;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  padding-inline: var(--space-1);
+}
+.team-explorer-tile-badge {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--control-height-xs);
+  min-height: 0;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-black) 62%, transparent);
+  color: var(--color-white);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-label);
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+.team-explorer-tile-badge:hover,
+.team-explorer-tile-badge[aria-expanded='true'],
+.team-explorer-tile.has-selected-companion .team-explorer-tile-badge {
+  background: var(--color-secondary-solid);
+}
+/* The pane is showing one of this video's files: the tile it came from keeps a quiet edge, so
+   the file in the pane is not an orphan. */
+.team-explorer-tile.has-selected-companion {
+  border-color: var(--color-secondary-border);
+}
+.team-explorer-companions {
+  display: grid;
+  gap: var(--space-1);
+  width: 280px;
+  max-width: calc(100vw - var(--space-6));
+  padding: var(--space-2);
+}
+.team-explorer-companions-title {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.team-explorer-companions ul {
+  display: grid;
+  gap: var(--space-px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-explorer-companions li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.team-explorer-companion {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--control-height-md);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-neutral-text);
+  text-align: left;
+  cursor: pointer;
+}
+.team-explorer-companion svg {
+  flex: none;
+  color: var(--color-neutral-text-muted);
+}
+.team-explorer-companion:hover,
+.team-explorer-companion-open:hover {
+  background: var(--color-neutral-surface-muted);
+}
+.team-explorer-companion-copy {
+  display: grid;
+  min-width: 0;
+}
+.team-explorer-companion-name {
+  overflow: hidden;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-explorer-companion-kind {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-micro);
+}
+.team-explorer-companion-open {
+  display: grid;
+  flex: none;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  min-height: 0;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-neutral-text-muted);
+  cursor: pointer;
+}
+.team-explorer-row-companions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  /* One width on every row, so the kind marks and the names after it line up (070). */
+  justify-content: flex-start;
+  width: calc(14px + 3ch);
+  font-variant-numeric: tabular-nums;
+  gap: 2px;
+  min-height: 0;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-micro);
+  cursor: pointer;
+}
+.team-explorer-row-name.is-nested {
+  padding-left: var(--space-5);
+}
+/* A single measured header keeps every sticky surface below the previous one,
+   including when the toolbar wraps or sync details open. */
+.team-explorer > .team-explorer-header {
+  grid-column: 2 / -1;
+  grid-row: 1;
+  position: sticky;
+  top: var(--topbar-h, 62px);
+  z-index: calc(var(--layer-header) + 2);
+  display: grid;
+  gap: var(--space-4);
+  /* Cancels the explorer's row gap and leaves a tight step to the list — half of it
+     painted, half clear: a selected tile lifts 2px on hover and wears a 1px ring, and
+     with the header's opaque band ending exactly at the first row the ring's top edge
+     went under it. */
+  padding-bottom: var(--space-1);
+  margin-bottom: calc(var(--space-1) - var(--space-4));
+  background: var(--color-surface);
+}
+/* Nothing to say above the list (no selection, no read-only note): no empty band. */
+.team-explorer-list-header:empty {
+  display: none;
+}
+
+/* 028 — what one manual sync is doing, under the explorer toolbar. */
+.team-explorer-list-header {
+  position: sticky;
+  top: calc(var(--topbar-h, 62px) + var(--explorer-header-height, 0px));
+  z-index: calc(var(--layer-header) + 1);
+  display: grid;
+  gap: var(--space-3);
+  /* The band of surface the scrolled rows pass under, kept thin (070, phase 9е): at a full
+     step it reached down to the first row's top edge, so a tile lifting on hover slid its top
+     border and its shadow under the header and looked cut off. The gap above the first row is
+     the parent's gap, unchanged. */
+  padding-bottom: var(--space-1);
+  margin-bottom: calc(-1 * var(--space-1));
+  background: var(--color-surface);
+}
+.team-explorer-toolbar {
+  position: relative;
+}
+.team-explorer .team-explorer-rows .ui-table-header {
+  top: calc(
+    var(--topbar-h, 62px) + var(--explorer-header-height, 0px) +
+      var(--explorer-list-header-height, 0px)
+  );
+  z-index: var(--layer-header);
+  background: var(--color-surface);
+}
+@media (max-width: 1024px) {
+  .team-explorer > .team-explorer-header {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+
+/* ── 070 US3 — one search ─────────────────────────────────────────────────────────────── */
+
+/* The search's details pane lands in a host that is not a box of its own: the pane takes the
+   explorer's third column exactly as the folder's pane does. */
+.team-explorer-pane-host {
+  display: contents;
+}
+.team-explorer > .team-explorer-pane-host > .team-explorer-pane {
+  grid-column: 3;
+  grid-row: 2;
+}
+@media (max-width: 1024px) {
+  .team-explorer > .team-explorer-pane-host > .team-explorer-pane {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+
+/* The key that puts the caret in the box, as a keycap at the box's end — not words in the
+   placeholder. */
+.team-explorer-search {
+  position: relative;
+}
+.team-explorer-search-key {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-3);
+  display: flex;
+  align-items: center;
+  margin-block: auto;
+  height: 1.5em;
+  padding-inline: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-family: inherit;
+  font-size: var(--text-caption);
+  line-height: 1;
+  pointer-events: none;
+}
+/* On a short row the open box stands where the path was, and takes its room. */
+.team-explorer-search.is-over-path {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.team-explorer-back-to-results {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* The search's own strip: where it looks, and how much it found. */
+.team-explorer-results-strip .team-explorer-search-scope {
+  box-sizing: border-box;
+  flex: none;
+  height: var(--control-height-md);
+}
+.team-explorer-results-strip .team-explorer-search-scope button {
+  min-height: 0;
+  height: 100%;
+}
+.team-explorer-results-strip {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.team-explorer-results-count {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The results are the folder's table, without the rank's column: a result's rank is in its
+   pane, and an empty 1fr track there was a hole in the middle of every row. */
+.team-explorer-rows.team-explorer-results {
+  --ui-table-columns: auto minmax(0, 1fr) 0 auto auto auto auto;
+}
+.team-explorer-result-name {
+  gap: var(--space-2);
+  font-weight: var(--weight-body);
+}
+.team-explorer-result-check {
+  display: grid;
+  place-items: center;
+  width: var(--control-height-md);
+  height: var(--control-height-md);
+}
+.team-explorer-result-glyph {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+.team-explorer-result-glyph img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.team-explorer-result-glyph .team-kind-icon {
+  width: var(--space-4);
+  height: var(--space-4);
+  margin: 0;
+}
+.team-explorer-result-text {
+  display: grid;
+  min-width: 0;
+}
+.team-explorer-result-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.team-explorer-result-label {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--weight-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Where it lives, or what of it matched — the line that tells two files of one name apart. */
+.team-explorer-result-where {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-explorer-result-matched {
+  margin-inline-end: var(--space-1);
+  font-weight: var(--weight-label);
+}
+.team-explorer-result-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.team-explorer-result-facts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-explorer-result-facts li {
+  border-radius: var(--radius-full);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-micro);
+}
+/* Embedded, the catalogue draws no frame of its own: its facets and its note sit on the list. */
+.team-catalog.is-embedded {
+  gap: var(--space-3);
+}
+
+/* The sheet's way down (070): drawn only where the card is a sheet over the list. */
+.team-explorer-pane-close {
+  display: none;
+}
+@media (max-width: 768px) {
+  .team-explorer-pane-close {
+    display: inline-flex;
+    align-self: flex-end;
+    margin-block-end: calc(-1 * var(--space-2));
+  }
+}
+
+/* --- The list's and the grid's own controls on the inventory (070, phase 8б) --------------- */
+
+/* The picture is the inventory's button: the press, the focus ring, the disabled look are the
+   button's; the frame stays the tile's. Its words wrapper steps aside so the picture, the
+   glyph and the play mark are the frame's own grid items again; no press scale or hover wash
+   on a picture. */
+.team-explorer-tile-visual.ui-button {
+  /* The library gives every button a fixed height; the picture is as tall as its 4:3 frame. */
+  height: auto;
+  min-height: 0;
+  transform: none;
+  font-weight: inherit;
+}
+.team-explorer-tile-visual > .ui-button-label {
+  display: contents;
+}
+.team-explorer-tile-visual.ui-button:hover:not(:disabled) {
+  background: var(--color-surface-muted);
+}
+.team-explorer-tile-visual.ui-button:has(> .ui-button-label > .team-explorer-tile-icon):hover {
+  background: transparent;
+}
+
+/* The name in a row: text that takes the press, with no box of its own. */
+.team-explorer-row-open.ui-button {
+  display: inline-block;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: inherit;
+  text-align: start;
+}
+.team-explorer-row-open.ui-button:hover:not(:disabled) {
+  background: none;
+}
+.team-explorer-row-open > .ui-button-label {
+  display: inline;
+}
+
+/* The count of a video's own files before its name, at the width every row keeps for it. */
+.team-explorer-row-companions.ui-button {
+  justify-content: flex-start;
+  font-weight: inherit;
+}
+
+/* The badge and the rows of the companions' list. */
+.team-explorer-tile-badge.ui-button {
+  min-height: 0;
+  height: var(--control-height-xs);
+}
+.team-explorer-companion.ui-button {
+  justify-content: flex-start;
+  height: auto;
+  font-weight: inherit;
+  white-space: normal;
+  text-align: start;
+}
+.team-explorer-companion > .ui-button-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The boxes: the inventory's checkbox in a 40px cell, waiting for the pointer until a row is
+   ticked — as the hand-drawn box did — and on a picture a plate under it, so it reads over an
+   image as well as over the card. */
+.team-explorer-row-check > .team-explorer-row-box {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  transition: opacity var(--dur-control) var(--ease-standard);
+}
+@media (hover: hover) {
+  .team-explorer-rows:not(:has(.team-explorer-row.is-checked))
+    .team-explorer-row:not(:hover):not(:focus-within)
+    .team-explorer-row-box {
+    opacity: 0;
+  }
+}
+.team-explorer-tile-check .ui-checkbox-mark {
+  background: var(--color-surface);
+}
+
+/* A folder on its way (owner, 25.11): as many placeholders as the tree counts in it, and only
+   once the wait is long enough to see — a folder that answers inside --delay-skeleton never
+   shows a bar. They sit quieter than the rows they stand for: bright bars read as content. */
+.team-explorer-placeholder {
+  animation: ui-route-skeleton-in var(--motion-slow) var(--ease-out-curve) var(--delay-skeleton)
+    both;
+}
+.team-explorer-placeholder .ui-skeleton {
+  opacity: 0.55;
+}
+.team-explorer-placeholder .ui-skeleton--row {
+  height: var(--control-height-sm);
+}

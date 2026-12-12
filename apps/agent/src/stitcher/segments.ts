@@ -14,7 +14,8 @@ import type {
   SourceProfile,
   StitchScreenSegmentPlan
 } from '@video-compressor/shared';
-import { ffmpegPath } from '../ffmpeg/tools.js';
+import { buildHeldPicture, type HeldStep } from '../ffmpeg/held-picture.js';
+import { ffmpegPath, ffprobePath } from '../ffmpeg/tools.js';
 import {
   buildScreenHoldArgs,
   buildScreenStillArgs,
@@ -24,7 +25,7 @@ import {
   isStitchArgumentError
 } from '../ffmpeg/stitch-presets.js';
 import { imageOrientation } from './exif.js';
-import { runTool, toolSucceeded } from './run.js';
+import { runTool, toolSucceeded, type ToolResult } from './run.js';
 
 export interface ScreenSegmentOptions {
   imagePath: string;
@@ -43,12 +44,16 @@ export interface ScreenSegmentOptions {
 
 export type SegmentResult = { ok: true; path: string } | { ok: false; error: string };
 
+/** A screen's encoded picture. It stays in the working directory beside the muxed screen. */
+function screenPicturePath(workDir: string, name: string): string {
+  return path.join(workDir, `${name}-v.mp4`);
+}
+
 export async function buildScreenSegment(options: ScreenSegmentOptions): Promise<SegmentResult> {
-  const videoPath = path.join(options.workDir, `${options.name}-v.mp4`);
+  const videoPath = screenPicturePath(options.workDir, options.name);
   const audioPath = path.join(options.workDir, `${options.name}-a.aac`);
   const output = path.join(options.workDir, `${options.name}.mp4`);
 
-  let videoArgs: string[];
   const videoOptions = {
     imagePath: options.imagePath,
     output: videoPath,
@@ -59,7 +64,7 @@ export async function buildScreenSegment(options: ScreenSegmentOptions): Promise
     orientation: await imageOrientation(options.imagePath)
   };
   try {
-    videoArgs = buildScreenVideoArgs(videoOptions);
+    buildScreenVideoArgs(videoOptions);
   } catch (error) {
     // A screen the builders refuse is a planning mistake, not a media failure; it must never
     // reach FFmpeg, because the shape they refuse is the one that hangs it.
@@ -67,27 +72,125 @@ export async function buildScreenSegment(options: ScreenSegmentOptions): Promise
   }
 
   const run = { signal: options.signal, onChild: options.onChild };
-  // A held screen is fitted once and looped (see `buildScreenStillArgs`). If that shorter
-  // road fails for any reason other than a cancellation, the original single encode runs:
-  // the two-step path may only ever save time, never cost a screen.
-  const held =
-    options.screen.frames > 2 && (await encodeHeldScreen(videoOptions, options.workDir, run));
-  if (held === 'cancelled') return { ok: false, error: 'STITCH_CANCELLED' };
-  if (held !== true) {
-    const picture = await runTool(ffmpegPath, videoArgs, run);
-    if (!toolSucceeded(picture)) return { ok: false, error: failureOf(picture, 'SCREEN_ENCODE') };
+  const last: { failure: ToolResult | null } = { failure: null };
+  const stepOf = (result: ToolResult): HeldStep => {
+    if (result.cancelled) return 'cancelled';
+    if (toolSucceeded(result)) return 'ok';
+    last.failure = result;
+    return 'failed';
+  };
+
+  /*
+   * A held screen is fitted once and that one frame is looped (see `buildScreenStillArgs`).
+   * If the shorter road fails for any reason other than a cancellation, the original single
+   * encode runs: the two-step path may only ever save time, never cost a screen.
+   */
+  const framePath = path.join(options.workDir, `${options.name}-v-frame.raw`);
+  let fitted = false;
+  if (options.screen.frames > 2) {
+    const still = await runTool(
+      ffmpegPath,
+      buildScreenStillArgs({ ...videoOptions, frameOutput: framePath }),
+      run
+    ).catch(() => null);
+    if (still?.cancelled) return { ok: false, error: 'STITCH_CANCELLED' };
+    fitted = still !== null && toolSucceeded(still);
   }
 
-  const wantsSilence = options.screen.aacFrames > 0 && options.silenceBankPath;
+  /** `frames` pictures of this screen, encoded with the screen's own arguments. */
+  const encode = async (frames: number, output: string): Promise<HeldStep> => {
+    const planned = {
+      ...videoOptions,
+      output,
+      screen:
+        frames === options.screen.frames
+          ? options.screen
+          : {
+              ...options.screen,
+              frames,
+              durationSeconds: frames / options.screen.frameRate,
+              aacFrames: 0
+            }
+    };
+    if (fitted) {
+      const hold = stepOf(
+        await runTool(ffmpegPath, buildScreenHoldArgs({ ...planned, framePath }), run)
+      );
+      if (hold !== 'failed') return hold;
+    }
+    return stepOf(await runTool(ffmpegPath, buildScreenVideoArgs(planned), run));
+  };
+
+  /*
+   * The picture at the body's rate for as long as the screen lasts. A long screen is not
+   * encoded frame by frame: `buildHeldPicture` encodes a short seed and assembles the rest
+   * from it by stream copy, and falls back to `encode` for the whole length if anything
+   * about the seed is not what it measures for.
+   */
+  let built: Awaited<ReturnType<typeof buildHeldPicture>>;
+  try {
+    built = await buildHeldPicture({
+      frames: options.screen.frames,
+      frameRate: options.screen.frameRate,
+      timescale: options.profile.videoTimescale,
+      workDir: options.workDir,
+      name: `${options.name}-held`,
+      output: videoPath,
+      encode,
+      runner: {
+        ffmpeg: async args => stepOf(await runTool(ffmpegPath, args, run)),
+        ffprobe: async args => {
+          const probed = await runTool(ffprobePath, args, { signal: options.signal });
+          return toolSucceeded(probed) ? probed.stdout : null;
+        }
+      }
+    });
+  } finally {
+    await rm(framePath, { force: true }).catch(() => undefined);
+  }
+  if (built.step === 'cancelled') return { ok: false, error: 'STITCH_CANCELLED' };
+  if (built.step !== 'ok')
+    return {
+      ok: false,
+      error: last.failure ? failureOf(last.failure, 'SCREEN_ENCODE') : 'SCREEN_ENCODE_FAILED'
+    };
+
+  return muxScreen({
+    videoPath,
+    audioPath,
+    output,
+    silenceBankPath: options.silenceBankPath,
+    aacFrames: options.screen.aacFrames,
+    videoTimescale: options.profile.videoTimescale,
+    signal: options.signal,
+    onChild: options.onChild
+  });
+}
+
+interface ScreenMuxOptions {
+  videoPath: string;
+  audioPath: string;
+  output: string;
+  silenceBankPath: string | null;
+  aacFrames: number;
+  videoTimescale: number;
+  signal?: AbortSignal;
+  onChild?: (child: ChildProcess) => void;
+}
+
+/** Cuts the screen's silence from the bank and muxes it with the encoded picture. */
+async function muxScreen(options: ScreenMuxOptions): Promise<SegmentResult> {
+  const run = { signal: options.signal, onChild: options.onChild };
+  const wantsSilence = options.aacFrames > 0 && options.silenceBankPath;
   if (wantsSilence && options.silenceBankPath) {
     const silence = await runTool(
       ffmpegPath,
       buildSilenceSliceArgs({
         bankPath: options.silenceBankPath,
-        aacFrames: options.screen.aacFrames,
-        output: audioPath
+        aacFrames: options.aacFrames,
+        output: options.audioPath
       }),
-      { signal: options.signal, onChild: options.onChild }
+      run
     );
     if (!toolSucceeded(silence)) return { ok: false, error: failureOf(silence, 'SCREEN_SILENCE') };
   }
@@ -95,48 +198,49 @@ export async function buildScreenSegment(options: ScreenSegmentOptions): Promise
   const muxed = await runTool(
     ffmpegPath,
     buildSegmentMuxArgs({
-      videoPath,
-      audioPath: wantsSilence ? audioPath : null,
-      output,
-      videoTimescale: options.profile.videoTimescale
+      videoPath: options.videoPath,
+      audioPath: wantsSilence ? options.audioPath : null,
+      output: options.output,
+      videoTimescale: options.videoTimescale
     }),
-    { signal: options.signal, onChild: options.onChild }
+    run
   );
   if (!toolSucceeded(muxed)) return { ok: false, error: failureOf(muxed, 'SCREEN_MUX') };
 
-  return { ok: true, path: output };
+  return { ok: true, path: options.output };
 }
 
-/** True when the two-step encode produced the screen; false sends the caller to the old road. */
-async function encodeHeldScreen(
-  videoOptions: Parameters<typeof buildScreenVideoArgs>[0],
-  workDir: string,
-  run: { signal?: AbortSignal; onChild?: (child: ChildProcess) => void }
-): Promise<boolean | 'cancelled'> {
-  const framePath = path.join(
-    workDir,
-    `${path.basename(videoOptions.output, path.extname(videoOptions.output))}-frame.raw`
-  );
-  try {
-    const still = await runTool(
-      ffmpegPath,
-      buildScreenStillArgs({ ...videoOptions, frameOutput: framePath }),
-      run
-    );
-    if (still.cancelled) return 'cancelled';
-    if (!toolSucceeded(still)) return false;
-    const hold = await runTool(
-      ffmpegPath,
-      buildScreenHoldArgs({ ...videoOptions, framePath }),
-      run
-    );
-    if (hold.cancelled) return 'cancelled';
-    return toolSucceeded(hold);
-  } catch {
-    return false;
-  } finally {
-    await rm(framePath, { force: true }).catch(() => undefined);
-  }
+export interface ScreenSoundOptions {
+  /** The working directory and name stem `buildScreenSegment` was given for this screen. */
+  workDir: string;
+  name: string;
+  /** A bank of the silence the screen must carry now. */
+  silenceBankPath: string;
+  /** Whole AAC frames of it, counted at that bank's sample rate. */
+  aacFrames: number;
+  videoTimescale: number;
+  signal?: AbortSignal;
+  onChild?: (child: ChildProcess) => void;
+}
+
+/**
+ * A screen that is already built, given other silence.
+ *
+ * The picture is the one `buildScreenSegment` encoded — nothing about it is made again — and
+ * the muxing is the same muxing, so the new segment differs from the first one in its sound
+ * alone. A new file each time: the first segment stays as it was.
+ */
+export function refitScreenSound(options: ScreenSoundOptions): Promise<SegmentResult> {
+  return muxScreen({
+    videoPath: screenPicturePath(options.workDir, options.name),
+    audioPath: path.join(options.workDir, `${options.name}-refit-a.aac`),
+    output: path.join(options.workDir, `${options.name}-refit.mp4`),
+    silenceBankPath: options.silenceBankPath,
+    aacFrames: options.aacFrames,
+    videoTimescale: options.videoTimescale,
+    signal: options.signal,
+    onChild: options.onChild
+  });
 }
 
 function failureOf(result: { spawnErrorCode: string | null; cancelled: boolean }, stage: string) {

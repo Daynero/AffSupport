@@ -15,6 +15,12 @@ import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TaskCard } from '../apps/web/src/team/tasks/TaskCard';
 import { TaskEditor, type TaskEditorClient } from '../apps/web/src/team/tasks/TaskEditor';
 import { TaskSpace, type TaskSpaceClient } from '../apps/web/src/team/tasks/TaskSpace';
+import { TaskAgentTagList } from '../apps/web/src/team/tasks/TaskAgentTags';
+import { translate, type TranslationKey } from '../apps/web/src/i18n';
+import { agentCountKey } from '../apps/web/src/team/accounts/plural';
+
+const t = (key: TranslationKey, values?: Record<string, string | number>) =>
+  translate('en', key, values);
 
 /**
  * Accounts inside tasks (017, part 2): the tag row on a card, the picker and
@@ -281,16 +287,59 @@ describe('a card', () => {
     expect(row.textContent).toBe('v31-401v31-434');
     // Natural order: …401 before …434; the free one is marked, the busy one names its run.
     const chips = row.querySelectorAll('.team-task-agent-chip');
+    // Each chip is the way to its agent's row in Accounts (070, T048).
+    expect(chips[0]?.tagName).toBe('A');
+    expect(chips[0]?.getAttribute('href')).toMatch(/\/accounts\?agent=/u);
     expect(chips[0]?.classList.contains('is-free')).toBe(true);
     expect(chips[1]?.classList.contains('is-free')).toBe(false);
     // The tooltip spells out what the chip abbreviates: account, full id, runs.
     expect(chips[1]?.getAttribute('title')).toBe(
-      'Account: v31\nID: 1000098765434\nRun: Pro Caps | TR 02/09\nBusy'
+      'Account: v31\nID: 1000098765434\nNote: Pro Caps | TR 02/09\nBusy'
     );
     unmount();
 
     wrap(<TaskCard task={task()} canEdit onOpen={() => {}} onUpdate={vi.fn()} />);
     expect(screen.queryByLabelText('Ad accounts')).toBeNull();
+  });
+});
+
+describe('a chip on a card', () => {
+  // 070, T048: the chip is the way to the agent's row in Accounts, not a press on the card.
+  it('leads to the agent in Accounts without opening the task', async () => {
+    const onOpen = vi.fn();
+    const user = userEvent.setup();
+    wrap(<TaskCard task={task([tagFor(A434)])} canEdit onOpen={onOpen} onUpdate={vi.fn()} />);
+    await user.click(screen.getByRole('link', { name: 'v31-434 — open in Accounts' }));
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(location.pathname).toContain('/accounts');
+    expect(new URLSearchParams(location.search).get('agent')).toBe(A434);
+    history.replaceState(null, '', '/');
+  });
+
+  it('is only a label where no space is open to lead into', () => {
+    renderRaw(<TaskAgentTagList tags={[tagFor(A434)]} />);
+    const chip = document.querySelector('.team-task-agent-chip')!;
+    expect(chip.tagName).toBe('SPAN');
+    expect(chip.textContent).toBe('v31-434');
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('says when the agent is held by launches, and reads an unconfirmed state as busy', () => {
+    const unknown: TeamTaskAgentTag = {
+      ...tagFor(A401),
+      availability: { status: 'unknown', assignmentCount: 0, legacyCount: 0 }
+    };
+    const assigned: TeamTaskAgentTag = {
+      ...tagFor(A211),
+      availability: { status: 'busy', assignmentCount: 2, legacyCount: 0 }
+    };
+    renderRaw(<TaskAgentTagList tags={[unknown, assigned]} />);
+    expect(screen.getByText('v31-401').getAttribute('title')).toBe(
+      'Account: v31\nID: 1000098765401\nBusy'
+    );
+    expect(screen.getByText('v3-211').getAttribute('title')).toBe(
+      'Account: v3\nID: 1000011122211\nBusy\nCurrent launch assignments: 2'
+    );
   });
 });
 
@@ -332,7 +381,7 @@ describe('the editor', () => {
     // Step two: the agents, free ones marked; "Free" narrows to them.
     expect(within(dialog).getByText('v31-434')).toBeTruthy();
     expect(within(dialog).getByText('v31-401')).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Free' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'Free' }));
     expect(within(dialog).queryByText('v31-434')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: /v31-401/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Only tag (1)' }));
@@ -399,7 +448,7 @@ describe('the editor', () => {
         note: 'Pro Caps | TR 05/09'
       })
     );
-    await waitFor(() => expect(screen.getByText('Runs:')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Notes:')).toBeTruthy());
     expect(screen.getByText('Run written onto v31-401')).toBeTruthy();
     // The chip's dot follows: no longer free.
     expect(screen.getByRole('button', { name: /^v31-401/ }).classList.contains('is-free')).toBe(
@@ -427,7 +476,7 @@ describe('the editor', () => {
     expect(within(panel).getByText('Pro Caps | TR 02/09')).toBeTruthy();
 
     await user.click(
-      within(panel).getByRole('button', { name: 'Edit the run: Pro Caps | TR 02/09' })
+      within(panel).getByRole('button', { name: 'Edit the note: Pro Caps | TR 02/09' })
     );
     const edit = screen.getByRole('textbox', { name: 'Run to write onto the ad account' });
     expect((edit as HTMLInputElement).value).toBe('Pro Caps | TR 02/09');
@@ -441,7 +490,7 @@ describe('the editor', () => {
     await waitFor(() => expect(within(panel).getByText('Pro Caps | TR 03/09')).toBeTruthy());
 
     await user.click(
-      within(panel).getByRole('button', { name: 'Delete the run: Keto | PL 06/09' })
+      within(panel).getByRole('button', { name: 'Delete the note: Keto | PL 06/09' })
     );
     await waitFor(() => expect(within(panel).queryByText('Keto | PL 06/09')).toBeNull());
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
@@ -525,7 +574,7 @@ describe('the editor', () => {
     openEditor(api);
     await user.click(screen.getByRole('button', { name: 'Ad account' }));
     const dialog = await screen.findByRole('dialog', { name: 'Ad account' });
-    await user.click(within(dialog).getByRole('button', { name: 'Free' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'Free' }));
     // v31 has a free agent, v3 has one too — both stay; a fully busy one would go.
     expect(within(dialog).getByText('v31', { selector: 'strong' })).toBeTruthy();
     expect(within(dialog).getByText('v3', { selector: 'strong' })).toBeTruthy();
@@ -549,6 +598,139 @@ describe('the editor', () => {
     expect(screen.queryByRole('button', { name: 'Ad account' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^v31-434/ })).toBeNull();
   });
+
+  it('names the agent state in the panel and leads to the agent in Accounts', async () => {
+    const unknown: TeamTaskAgentTag = {
+      ...tagFor(A401),
+      availability: { status: 'unknown', assignmentCount: 0, legacyCount: 0 }
+    };
+    const assigned: TeamTaskAgentTag = {
+      ...tagFor(A211),
+      availability: { status: 'busy', assignmentCount: 3, legacyCount: 0 }
+    };
+    const api = client([unknown, assigned]);
+    const user = userEvent.setup();
+    openEditor(api, [unknown, assigned]);
+
+    await user.click(screen.getByRole('button', { name: 'v31-401 — Busy' }));
+    expect(within(screen.getByRole('region', { name: 'v31-401' })).getByText('Busy')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: /^v3-211/ }));
+    const panel = screen.getByRole('region', { name: 'v3-211' });
+    expect(within(panel).getByText('Current launch assignments: 3')).toBeTruthy();
+    await user.click(within(panel).getByRole('link', { name: 'In Accounts' }));
+    expect(new URLSearchParams(location.search).get('agent')).toBe(A211);
+    history.replaceState(null, '', '/');
+  });
+
+  it('writes the run onto every agent chosen, and says how many', async () => {
+    const api = client();
+    const user = userEvent.setup();
+    const onTagsChange = openEditor(api);
+    await user.click(screen.getByRole('button', { name: 'Ad account' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ad account' });
+    await user.click(within(dialog).getByText('v31', { selector: 'strong' }).closest('button')!);
+    await user.click(within(dialog).getByRole('button', { name: /v31-434/ }));
+    await user.click(within(dialog).getByRole('button', { name: /v31-401/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Launch on it (2)' }));
+
+    await waitFor(() => expect(api.addAgentRun).toHaveBeenCalledTimes(2));
+    expect(
+      await screen.findByText(
+        t('teamTaskRunsWritten', { agents: t(agentCountKey('en', 2), { count: 2 }) })
+      )
+    ).toBeTruthy();
+    expect(onTagsChange).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the editor, when a write does not land', () => {
+  const unknownError = () => t('teamErrorUnknown');
+
+  function openEditor(api: TaskEditorClient, tags: TeamTaskAgentTag[]) {
+    wrap(
+      <TaskEditor
+        teamId={TEAM_ID}
+        task={task(tags)}
+        members={[]}
+        canEdit
+        client={api}
+        onClose={() => {}}
+        onChanged={() => {}}
+        onTagsChange={vi.fn()}
+      />
+    );
+  }
+
+  it('says so when tagging fails, and keeps the row as it was', async () => {
+    const api = client();
+    vi.mocked(api.attachTaskAgent).mockRejectedValueOnce(new Error('offline'));
+    const user = userEvent.setup();
+    openEditor(api, []);
+    await user.click(screen.getByRole('button', { name: 'Ad account' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ad account' });
+    await user.click(within(dialog).getByText('v31', { selector: 'strong' }).closest('button')!);
+    await user.click(within(dialog).getByRole('button', { name: /v31-401/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Only tag (1)' }));
+    expect(await screen.findByText(unknownError())).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^v31-401/ })).toBeNull();
+  });
+
+  it('says so when undoing a removed tag fails', async () => {
+    const api = client([tagFor(A434)]);
+    const user = userEvent.setup();
+    openEditor(api, [tagFor(A434)]);
+    await user.click(screen.getByRole('button', { name: /^v31-434/ }));
+    await user.click(screen.getByRole('button', { name: 'Remove from the task' }));
+    vi.mocked(api.attachTaskAgent).mockRejectedValueOnce(new Error('offline'));
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(unknownError())).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^v31-434/ })).toBeNull();
+  });
+
+  it('says so when undoing a deleted run fails', async () => {
+    const api = client([tagFor(A434)]);
+    const user = userEvent.setup();
+    openEditor(api, [tagFor(A434)]);
+    await user.click(screen.getByRole('button', { name: /^v31-434/ }));
+    const panel = screen.getByRole('region', { name: 'v31-434' });
+    await user.click(
+      within(panel).getByRole('button', { name: 'Delete the note: Pro Caps | TR 02/09' })
+    );
+    await waitFor(() => expect(within(panel).queryByText('Pro Caps | TR 02/09')).toBeNull());
+    vi.mocked(api.addAgentRun).mockRejectedValueOnce(new Error('offline'));
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(unknownError())).toBeTruthy();
+    expect(within(panel).queryByText('Pro Caps | TR 02/09')).toBeNull();
+  });
+
+  it('refuses an empty run and keeps the field when a save fails', async () => {
+    const api = client([tagFor(A434)]);
+    const user = userEvent.setup();
+    openEditor(api, [tagFor(A434)]);
+    await user.click(screen.getByRole('button', { name: /^v31-434/ }));
+    const panel = screen.getByRole('region', { name: 'v31-434' });
+    await user.click(
+      within(panel).getByRole('button', { name: 'Edit the note: Pro Caps | TR 02/09' })
+    );
+    const field = screen.getByRole('textbox', { name: 'Run to write onto the ad account' });
+    await user.clear(field);
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(t('teamAgentNoteInvalid'))).toBeTruthy();
+    expect(api.updateAgentRun).not.toHaveBeenCalled();
+
+    vi.mocked(api.updateAgentRun).mockRejectedValueOnce(new Error('offline'));
+    await user.type(field, 'Pro Caps | TR 04/09{Enter}');
+    expect(await screen.findByText(unknownError())).toBeTruthy();
+    // Still open with what was typed: nothing is lost to a failed write.
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: 'Run to write onto the ad account'
+        }) as HTMLInputElement
+      ).value
+    ).toBe('Pro Caps | TR 04/09');
+  });
 });
 
 describe('the list', () => {
@@ -569,9 +751,10 @@ describe('the list', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Only tasks of a social account or ad account' })
     );
-    const list = screen.getByRole('listbox');
-    expect(within(list).getByRole('option', { name: 'v31' })).toBeTruthy();
-    await user.click(within(list).getByRole('option', { name: /v31-434/ }));
+    // The inventory's menu (070, T079): an account and each of its agents are answers.
+    const list = await screen.findByRole('menu');
+    expect(within(list).getByRole('menuitemradio', { name: 'v31' })).toBeTruthy();
+    await user.click(within(list).getByRole('menuitemradio', { name: /v31-434/ }));
     expect(onScopeChange).toHaveBeenCalledWith({ kind: 'agent', agentRowId: A434 });
   });
 
@@ -772,7 +955,7 @@ describe('the list', () => {
     // 024 put the pill behind "Filters" and the answer in front of it: a chip
     // in the bar names what the board is narrowed to, and taking it off is one
     // press. A filter you cannot see is a filter you blame the data for.
-    const chip = await screen.findByRole('button', { name: 'Remove the filter v31-434' });
-    expect(chip.textContent).toContain('v31-434');
+    const remove = await screen.findByRole('button', { name: 'Remove the filter v31-434' });
+    expect(remove.closest('.task-filter-chip')?.textContent).toContain('v31-434');
   });
 });

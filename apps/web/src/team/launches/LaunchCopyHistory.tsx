@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { launchCopyMarksApi, type LaunchCopyScope } from '../../api/launch-copy-marks';
+import { registerPrivateCache } from '../private-cache-scope';
 
 interface History {
   seen: (field: string, value: string) => boolean;
@@ -15,20 +16,74 @@ export function useLaunchCopyMark(field: string | undefined, value: string) {
   const history = useContext(Context);
   return {
     seen: Boolean(field && history?.seen(field, value)),
+    managed: Boolean(field && history),
     remember: () => (field && history ? history.remember(field, value) : true)
   };
 }
+/**
+ * The marks of a result still being made (production 2026-12-07): kept by the launch's session per
+ * field, not by the row on screen, so a refresh of the launch, a remount or the switch to the
+ * finished result does not take «Copied» away. A mark holds while the value is the one copied.
+ */
+export function LaunchPreviewCopyMarks({
+  marks,
+  onRemember,
+  children
+}: {
+  marks: Readonly<Record<string, string>>;
+  onRemember: (field: string, value: string) => void;
+  children: ReactNode;
+}) {
+  return (
+    <Context.Provider
+      value={{
+        seen: (field, value) => marks[field] === value,
+        remember: (field, value) => {
+          onRemember(field, value);
+          return true;
+        }
+      }}
+    >
+      {children}
+    </Context.Provider>
+  );
+}
 type Pending = { value: string; copied: boolean; epoch: number };
+/**
+ * The marks last read for each launch, for as long as the page lives (058).
+ *
+ * They were read again on every opening of a launch, and until the answer came the result
+ * stood unmarked: a quarter of a second in, every copied row turned green and "reset marks"
+ * pushed the card down — each time the same launch was opened (owner, beta: "it rebuilds
+ * itself on every open"). What was read last is now shown at once and the same read brings
+ * it up to date underneath. In memory only, as the marks themselves are, per signed-in
+ * person and launch, and dropped with the other private caches when the access changes.
+ */
+const REMEMBERED_LAUNCHES = 60;
+const rememberedMarks = new Map<string, Record<string, string>>();
+registerPrivateCache(() => rememberedMarks.clear());
+function rememberMarks(identity: string, marks: Record<string, string>) {
+  rememberedMarks.delete(identity);
+  rememberedMarks.set(identity, marks);
+  while (rememberedMarks.size > REMEMBERED_LAUNCHES)
+    rememberedMarks.delete(rememberedMarks.keys().next().value!);
+}
+/** Tests only. */
+export function forgetLaunchCopyMarks() {
+  rememberedMarks.clear();
+}
 /** Protected server receipts; copied content exists only in the already-authorized UI's RAM. */
 export function LaunchCopyHistory({
   scope,
   lineageId,
   values,
+  seedCopies,
   children
 }: {
   scope: LaunchCopyScope | null;
   lineageId: string;
   values: Record<string, string>;
+  seedCopies?: Record<string, string>;
   children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -46,13 +101,15 @@ export function LaunchCopyHistory({
   const signature = JSON.stringify(eligible);
   const current = useRef({ identity, owner, scope, values });
   current.current = { identity, owner, scope, values: eligible };
-  const [state, setState] = useState<{ identity: string; marks: Record<string, string> }>({
+  const [state, setState] = useState<{ identity: string; marks: Record<string, string> }>(() => ({
     identity,
-    marks: {}
-  });
+    marks: (scope && rememberedMarks.get(identity)) || {}
+  }));
   const [loading, setLoading] = useState(Boolean(scope));
   const [readFailed, setReadFailed] = useState(false);
-  const [readyIdentity, setReadyIdentity] = useState<string | null>(null);
+  const [readyIdentity, setReadyIdentity] = useState<string | null>(() =>
+    scope && rememberedMarks.has(identity) ? identity : null
+  );
   const [writeFailed, setWriteFailed] = useState(false);
   const [undo, setUndo] = useState<Record<string, string> | null>(null);
   const queueRef = useRef<{
@@ -146,12 +203,19 @@ export function LaunchCopyHistory({
     setLoading(Boolean(scope));
     setReadFailed(false);
     setWriteFailed(false);
-    setState({ identity, marks: {} });
+    const seen = scope ? rememberedMarks.get(identity) : undefined;
+    setState({ identity, marks: seen ?? {} });
+    if (seen) setReadyIdentity(identity);
     return () => {
       mounted.current = false;
       ++request.current;
     };
   }, [identity]);
+  // What a read answered, and every mark made since, is what the next opening starts from.
+  useEffect(() => {
+    if (scope && state.identity === identity && readyIdentity === identity)
+      rememberMarks(identity, state.marks);
+  }, [identity, readyIdentity, state, Boolean(scope)]);
   const lastRead = useRef<{ identity: string; revisionId: string | undefined } | null>(null);
   useEffect(() => {
     const initial =
@@ -211,6 +275,17 @@ export function LaunchCopyHistory({
       });
     void flush();
   };
+  const seedSignature = JSON.stringify(seedCopies ?? {});
+  const seedApply = useRef(apply);
+  seedApply.current = apply;
+  useEffect(() => {
+    const matching = Object.fromEntries(
+      Object.entries(seedCopies ?? {}).filter(
+        ([field, value]) => current.current.values[field] === value
+      )
+    );
+    if (Object.keys(matching).length) seedApply.current(matching, true);
+  }, [identity, seedSignature]);
   const visible = eligible;
   const completed = Object.fromEntries(
     Object.entries(visible).filter(([field, value]) => seen(field, value))

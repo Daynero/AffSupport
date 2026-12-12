@@ -18,6 +18,10 @@ import {
   RELEASE_MANIFEST_PUBLIC_KEY_SPKI_B64,
   releaseManifestSigningPayload
 } from '../../../packages/shared/dist/release.js';
+import {
+  isNativeUpdateDescriptor,
+  nativeUpdateMatchesManifest
+} from '../../../packages/shared/dist/native-app-updates.js';
 import { outputDigest, readWebFile } from '../../release-web-meta.mjs';
 import { webReleaseStateFile } from '../web-only-lock.mjs';
 
@@ -65,7 +69,7 @@ export function assertBuildRecord(record) {
     typeof r.buildId !== 'string' ||
     typeof r.deployedAt !== 'string' ||
     !Number.isFinite(Date.parse(String(r.deployedAt))) ||
-    !['full', 'web-only', 'adopted'].includes(String(r.kind))
+    !['full', 'web-only', 'adopted', 'prod-hotfix'].includes(String(r.kind))
   )
     throw new ChannelError('CHANNEL_STATE_INVALID', 'a build record is malformed');
   return /** @type {BuildRecord} */ (record);
@@ -194,6 +198,24 @@ export function verifiedManifest(bytes, publicKeySpki = RELEASE_MANIFEST_PUBLIC_
     );
   if (!ok)
     throw new ChannelError('CHANNEL_MANIFEST_INVALID', 'stable.json signature does not verify');
+  if (manifest.nativeUpdates !== undefined) {
+    if (
+      !manifest.nativeUpdates ||
+      typeof manifest.nativeUpdates !== 'object' ||
+      Array.isArray(manifest.nativeUpdates) ||
+      !Object.entries(manifest.nativeUpdates).every(
+        ([target, candidate]) =>
+          isNativeUpdateDescriptor(candidate) &&
+          candidate.target === target &&
+          candidate.channel === 'stable' &&
+          nativeUpdateMatchesManifest(candidate, manifest)
+      )
+    )
+      throw new ChannelError(
+        'CHANNEL_NATIVE_UPDATE_INVALID',
+        'native update metadata differs from the signed release identity'
+      );
+  }
   return manifest;
 }
 
@@ -297,7 +319,7 @@ export async function pruneBundles(dir, state) {
  * @typedef {{
  *   outputDigest: string, indexDigest: string, manifestDigest: string,
  *   sourceSha: string|null, manifestSha?: string|null, version: string, buildId: string,
- *   deployedAt: string, kind: 'full'|'web-only'|'adopted'
+ *   deployedAt: string, kind: 'full'|'web-only'|'adopted'|'prod-hotfix'
  * }} BuildRecord
  * @typedef {{
  *   schemaVersion: 1,

@@ -11,10 +11,9 @@ import {
 import { Maximize2, Minimize2 } from 'lucide-react';
 import type { LandingAsset } from '@video-compressor/shared';
 import { formatSize } from '../format';
-import type { Language } from '../i18n';
+import type { Language, Translate } from '../i18n';
 import { Modal } from '../components/Modal';
-import type { Translate } from '../components/ui';
-import { Badge, ErrorState, IconButton, Spinner } from '../components/ui/index';
+import { Badge, ErrorState, IconButton, Slider, Spinner } from '../components/ui/index';
 import { landingPreviewPath } from '../api/client';
 import { useSubresourceUrl } from '../api/useSubresourceUrl';
 
@@ -226,7 +225,6 @@ export function ImageCompareModal({
               className="landing-compare-zoom"
               label={t(zoomed ? 'landingPreviewZoomOut' : 'landingPreviewZoomIn')}
               pressed={zoomed}
-              data-tip={t(zoomed ? 'landingPreviewZoomOut' : 'landingPreviewZoomIn')}
               onClick={toggleZoom}
             >
               {zoomed ? (
@@ -311,16 +309,17 @@ export function ImageCompareModal({
                 <i>‹</i>
                 <i>›</i>
               </span>
-              <input
+              {/* The inventory's slider, its track stretched invisibly over the stage (070
+                  T037): a press anywhere puts the divider there and a drag carries it. */}
+              <Slider
                 className="landing-compare-range"
-                type="range"
-                min="0"
-                max="100"
-                step="1"
+                min={0}
+                max={100}
+                step={1}
                 value={position}
                 aria-label={t('landingPreviewSlider')}
-                aria-valuetext={`${position}%`}
-                onChange={event => move(Number(event.target.value))}
+                formatOptions={{ style: 'unit', unit: 'percent' }}
+                onChange={move}
               />
             </>
           )}

@@ -60,13 +60,6 @@
   gap: var(--space-2) var(--space-4);
 }
 
-.home-title {
-  margin: 0;
-  font-size: var(--text-title);
-  font-weight: var(--weight-heading);
-  line-height: var(--leading-heading);
-}
-
 .home-status {
   display: inline-flex;
   flex-wrap: wrap;
@@ -100,6 +93,32 @@
 .home-panel .onboarding-panel {
   justify-self: start;
   margin-top: 0;
+}
+
+/* On the stage the panel is the raised step, the width of the rows under it
+   (070, phase 9k). Bare on the stage it was a column of loose lines at the left
+   of an empty half-page, and the spaces row below looked like part of it. Its
+   words keep a reading measure inside the wider card. */
+.home-panel .onboarding-panel {
+  width: 100%;
+  max-width: none;
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--color-neutral-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-neutral-surface-raised);
+}
+
+/* The rows inside keep the column they were drawn for: stretched to the card, the
+   install choices, the "not available" reason and the check ran into one line. */
+.home-panel .onboarding-panel > * {
+  max-width: var(--dialog-sm);
+}
+
+/* The notice that asks for something has a way onward, not a side button: its
+   actions always take the line under the words, starting where the words do. */
+.home-panel .blocking-message .ui-alert-action {
+  flex-basis: 100%;
+  margin-left: 0;
 }
 
 .home-section {
@@ -171,14 +190,16 @@
   list-style: none;
 }
 
-@media (min-width: 720px) {
+@media (width > 768px) {
   .home-tools {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-4);
   }
 }
 
-@media (min-width: 1100px) {
+/* Three columns from a laptop up, as the integration build had them (from 1100 px): at 1280
+   two columns left the third group, 2FA, alone under the fold beside an empty half-row. */
+@media (width > 1024px) {
   .home-tools {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -382,11 +403,6 @@
   filter: drop-shadow(0 0 var(--space-2) color-mix(in srgb, currentColor 7%, transparent));
 }
 
-.home-tile-icon svg .compressor-play {
-  fill: currentColor;
-  stroke: none;
-}
-
 .home-tile-copy {
   display: grid;
   gap: var(--space-px);
@@ -436,6 +452,18 @@
   font-weight: var(--weight-label);
 }
 
+/* 077: the note is a lock — Soty on a computer runs this tool. The tile still opens. */
+.home-tile-note.is-locked {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.home-tile-note.is-locked svg {
+  flex: none;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+
 /* Decoration over the tile's stretched link: "Open →" said it and swallowed the
    click, so pressing the very words that promise to open the space did nothing. */
 .home-tile-trailing {
@@ -471,18 +499,41 @@
   max-width: 100%;
 }
 
-/* When the alert wraps, its action lines up under the words, past the icon. */
-@media (max-width: 760px) {
-  .home-panel .blocking-message .ui-alert-action {
-    margin-left: calc(var(--space-6) + var(--space-4));
+@media (max-width: 768px) {
+  /* The banner is a scene beside the words, and up to a small tablet there is
+     no beside: the bee stood a fixed distance from the tile's end, so on any
+     tile narrower than about 800px it landed on the title and the note
+     ("Цей простір ще налаштовується." under its wings — 070, T082). The tile
+     keeps the space's own tint instead, the one it wears without a banner. */
+  .home-tile-artwork {
+    display: none;
+  }
+
+  .home-section--spaces .home-tile.has-artwork {
+    background-image: linear-gradient(var(--color-secondary-soft), var(--color-secondary-soft));
+  }
+
+  /* On that tint the icon's own tinted plate disappeared into the tile. */
+  .home-section--spaces .home-tile.has-artwork .home-tile-icon {
+    background: var(--color-neutral-surface-raised);
   }
 }
 
-@media (max-width: 500px) {
-  .home-panel .blocking-message .ui-alert-action {
-    margin-left: 0;
+/* From there to a laptop the scene keeps to the tile's end, so the words have
+   the whole of the left; the bee is a size smaller there, or its antennae reach
+   "All spaces" above the tile. */
+@media (width > 768px) and (width <= 1024px) {
+  .home-tile-bee {
+    right: var(--space-3);
+    height: 128%;
   }
 
+  .home-tile-boxes {
+    right: calc(var(--space-6) * 2);
+  }
+}
+
+@media (max-width: 480px) {
   .home {
     gap: var(--space-5);
     margin-top: var(--space-3);
@@ -494,22 +545,25 @@
     padding: var(--space-3);
   }
 
-  .home-tile-artwork {
-    width: 52%;
-    opacity: 0.72;
+  /* On a phone the laptop's 85 px plate took a quarter of the row and pushed
+     every caption onto two lines; the glyph still carries recognition at 32. */
+  .home .home-tile {
+    min-height: 0;
   }
 
-  .home-tile-boxes {
-    right: calc(var(--space-1-5) + var(--space-1) + var(--space-1-5));
+  .home-tile-icon {
+    width: calc(var(--control-height-xl) + var(--space-1));
+    height: calc(var(--control-height-xl) + var(--space-1));
+    border-radius: var(--radius-md);
   }
 
-  .home-tile-bee {
-    right: calc(var(--space-1-5) + var(--space-1) + var(--space-1-5));
+  .home-tile-icon svg {
+    width: calc(var(--space-6) + var(--space-2));
   }
 
   .home-panel .onboarding-panel {
     gap: var(--space-3);
-    padding: var(--space-5);
+    padding: var(--space-4);
   }
 
   .home-panel .onboarding-panel > .inline-actions {

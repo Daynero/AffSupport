@@ -24,7 +24,16 @@ import {
   TEAM_CATALOG_PUBLICATION_ERROR_CODES,
   RESTITCH_RECOVERY_ERROR_CODES,
   CATALOG_IMAGE_ERROR_CODES,
+  GLOBAL_CATALOG_IMAGE_ERROR_CODES,
   CATALOG_VIDEO_R2_ERROR_CODES,
+  LAUNCH_CREATIVE_ERROR_CODES,
+  TEAM_TRANSLATION_ERROR_CODES,
+  TEAM_ASSISTANT_ERROR_CODES,
+  TEAM_DRIVE_STORAGE_ERROR_CODES,
+  TEAM_CATALOG_HANG_ERROR_CODES,
+  TEAM_BACKEND_REACH_ERROR_CODES,
+  SPACE_STORAGE_ERROR_CODES,
+  SPACE_LIMIT_ERROR_CODES,
   TEAM_INVITATION_DELIVERY_STATES,
   TEAM_INVITATION_STATES,
   TEAM_MATERIAL_LIFECYCLES,
@@ -72,7 +81,24 @@ const extensionCodes = new Set([
   ...TEAM_CATALOG_PUBLICATION_ERROR_CODES,
   ...RESTITCH_RECOVERY_ERROR_CODES,
   ...CATALOG_IMAGE_ERROR_CODES,
-  ...CATALOG_VIDEO_R2_ERROR_CODES
+  ...GLOBAL_CATALOG_IMAGE_ERROR_CODES,
+  ...CATALOG_VIDEO_R2_ERROR_CODES,
+  // 062: a hand-written additive batch, like the global image codes.
+  ...LAUNCH_CREATIVE_ERROR_CODES,
+  // 063: transcript translation, hand-written the same way.
+  ...TEAM_TRANSLATION_ERROR_CODES,
+  // 064: credits and the launch assistant, hand-written the same way.
+  ...TEAM_ASSISTANT_ERROR_CODES,
+  // 2026-11-24: a full Google storage, hand-written the same way.
+  ...TEAM_DRIVE_STORAGE_ERROR_CODES,
+  // 072: a catalog that would hang says why, hand-written the same way.
+  ...TEAM_CATALOG_HANG_ERROR_CODES,
+  // Soty's own server not reached; hand-written (20261226800000), never part of the base seed.
+  ...TEAM_BACKEND_REACH_ERROR_CODES,
+  // 057: Soty spaces on R2, hand-written the same way.
+  ...SPACE_STORAGE_ERROR_CODES,
+  // Spaces on Soty storage per owner; hand-written (20261229400000), never part of the base seed.
+  ...SPACE_LIMIT_ERROR_CODES
 ]);
 const baselineErrorCodes = TEAM_ERROR_CODES.filter(code => !extensionCodes.has(code));
 if (
@@ -94,7 +120,16 @@ if (
       TEAM_CATALOG_PUBLICATION_ERROR_CODES.length +
       RESTITCH_RECOVERY_ERROR_CODES.length +
       CATALOG_IMAGE_ERROR_CODES.length +
-      CATALOG_VIDEO_R2_ERROR_CODES.length
+      GLOBAL_CATALOG_IMAGE_ERROR_CODES.length +
+      CATALOG_VIDEO_R2_ERROR_CODES.length +
+      LAUNCH_CREATIVE_ERROR_CODES.length +
+      TEAM_TRANSLATION_ERROR_CODES.length +
+      TEAM_ASSISTANT_ERROR_CODES.length +
+      TEAM_DRIVE_STORAGE_ERROR_CODES.length +
+      TEAM_CATALOG_HANG_ERROR_CODES.length +
+      TEAM_BACKEND_REACH_ERROR_CODES.length +
+      SPACE_STORAGE_ERROR_CODES.length +
+      SPACE_LIMIT_ERROR_CODES.length
 )
   fail('Duplicate team error code');
 
@@ -293,6 +328,19 @@ const retirementInsert =
 const retirementCodes = [...retirementInsert.matchAll(/\('([^']+)'\)/gu)].map(match => match[1]);
 if (JSON.stringify(retirementCodes) !== JSON.stringify([...TEAM_RETIREMENT_ERROR_CODES]))
   fail('Retirement error catalog is out of date: ' + retirementPath);
+
+// 063: the translation codes are a hand-written additive batch; check it, never rewrite it.
+const translationPath = resolve(
+  root,
+  'supabase/migrations/20261222112000_translation_error_codes.sql'
+);
+const translationInsert =
+  /insert into public\.team_error_codes\s*\(code\)\s+values\s+([\s\S]*?)on conflict/iu.exec(
+    readFileSync(translationPath, 'utf8')
+  )?.[1] ?? '';
+const translationCodes = [...translationInsert.matchAll(/\('([^']+)'\)/gu)].map(match => match[1]);
+if (JSON.stringify(translationCodes) !== JSON.stringify([...TEAM_TRANSLATION_ERROR_CODES]))
+  fail('Translation error catalog is out of date: ' + translationPath);
 
 const commercialPath = resolve(
   root,

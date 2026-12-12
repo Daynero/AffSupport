@@ -1,7 +1,10 @@
+import { NATIVE_UPDATE_CODES } from '../../packages/shared/src/native-app-updates.js';
 import { RESTITCH_RECOVERY_ERROR_CODES } from '../../packages/shared/src/team/restitch-recovery-errors.js';
 import { STITCH_ERROR_CODES } from '../../packages/shared/src/stitch-errors.js';
+import { GLOBAL_CATALOG_IMAGE_ERROR_CODES } from '../../packages/shared/src/team/catalog-global-images.js';
 import { CATALOG_IMAGE_ERROR_CODES } from '../../packages/shared/src/team/catalog-images.js';
 import { CATALOG_VIDEO_R2_REASONS } from '../../packages/shared/src/team/catalog-video-r2.js';
+import { SPACE_STORAGE_ERROR_CODES } from '../../packages/shared/src/team/space-storage.js';
 import {
   AUTH_SESSION_MUTATION_CODES,
   MACOS_STARTUP_CODES,
@@ -438,7 +441,8 @@ export const STITCH_CODES: Readonly<Record<string, CodeSpec>> = {
   STITCH_AUDIO_MISMATCH: {
     stage: 'stitch',
     agent: [AGENT_STITCH_PIPELINE],
-    check: 'Why the segment audio parameters disagree before the join.'
+    check:
+      'The parts still disagreed about their sound after the pipeline tried to give them one shape. Read the stitcher:audio_normalized record with the same runId: disagreed names the fields, reason why the repair was refused.'
   },
   MEDIA_TOOL_UNAVAILABLE: {
     stage: 'stitch',
@@ -615,14 +619,76 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     files: [AGENT_SPAWN, AGENT_FFMPEG_TOOLS],
     check: 'The outcome prop: nonzero or spawn_error means the media tool itself failed to run.'
   },
+  'stitcher:hevc_normalization_started': {
+    files: [
+      'apps/agent/src/stitcher/hevc-normalize.ts',
+      'apps/agent/src/stitcher/verified-source-cache.ts'
+    ],
+    check:
+      'Inspect the operation and shared normalizationId. A cancelled consumer does not stop peers; ready proves a verified local H.264 copy only. Missing journal delivery remains unknown. Read the closed reason, then the parent catalog and publication outcome.'
+  },
+  'stitcher:hevc_normalization_stage': {
+    files: [
+      'apps/agent/src/stitcher/hevc-normalize.ts',
+      'apps/agent/src/stitcher/verified-source-cache.ts'
+    ],
+    check:
+      'Inspect the operation and shared normalizationId. A cancelled consumer does not stop peers; ready proves a verified local H.264 copy only. Missing journal delivery remains unknown. Read the closed reason, then the parent catalog and publication outcome.'
+  },
+  'stitcher:hevc_normalization_completed': {
+    files: [
+      'apps/agent/src/stitcher/hevc-normalize.ts',
+      'apps/agent/src/stitcher/verified-source-cache.ts'
+    ],
+    check:
+      'Inspect the operation and shared normalizationId. A cancelled consumer does not stop peers; ready proves a verified local H.264 copy only. Missing journal delivery remains unknown. Read the closed reason, then the parent catalog and publication outcome.'
+  },
+  'stitcher:hevc_normalization_failed': {
+    files: [
+      'apps/agent/src/stitcher/hevc-normalize.ts',
+      'apps/agent/src/stitcher/verified-source-cache.ts'
+    ],
+    check:
+      'Inspect the operation and shared normalizationId. A cancelled consumer does not stop peers; ready proves a verified local H.264 copy only. Missing journal delivery remains unknown. Read the closed reason, then the parent catalog and publication outcome.'
+  },
   'stitcher:body_recovery_started': {
     files: [AGENT_STITCH_BODY],
     check: 'The reason prop identifies the copied body defect that triggered a full re-encode.'
+  },
+  'stitcher:body_sound_fitted': {
+    files: [AGENT_STITCH_BODY],
+    check:
+      'A copied body ended gapMs apart from its sound and was copied again with the sound fitted; at names the part. A body_recovery_started after it means the fit did not pass and the picture was re-encoded.'
+  },
+  'stitcher:audio_normalized': {
+    files: [AGENT_STITCH_PIPELINE, 'apps/agent/src/stitcher/audio-normalize.ts'],
+    check:
+      'The screens and the body disagreed about their sound before the join; disagreed names the fields (presence, codec, profile, rate, channels). applied=true: they were given one shape (sampleRate, channels) — body kept means only the screens had their silence cut again (screens counts them), encoded that the body sound was rebuilt as AAC-LC, silence that a body with no sound was given silence. applied=false with reason is the run that ends in STITCH_AUDIO_MISMATCH. Absent on a run whose parts agreed.'
+  },
+  'stitcher:result_body_first': {
+    files: [AGENT_STITCH_PIPELINE],
+    check:
+      'Only on a computer with SOTY_RESTITCH_BODY_FIRST=1 and an R2 source. applied=false keeps the joined file, index first; reason says why (small: the body is under one upload part).'
+  },
+  'stitcher:result_repeats_shared': {
+    files: [AGENT_STITCH_PIPELINE],
+    check:
+      'Only on a computer with SOTY_RESTITCH_SHARED_SAMPLES=1 and an R2 source. applied=true: the result holds each repeated run of samples once and is sharedMiB shorter. applied=false keeps what was there; reason says why (small: under 1 MiB repeats; check: the shorter file did not read back as the joined one).'
   },
   'stitcher:pipeline_stage_started': {
     files: [AGENT_STITCH_PIPELINE, AGENT_STITCH_SILENCE, AGENT_STITCH_BODY],
     check:
       'Pair stage and runId with pipeline_stage_completed; an absent completion alone does not distinguish interruption from missing journal delivery.'
+  },
+  'stitcher:verification_failed': {
+    files: [AGENT_STITCH_PIPELINE, 'apps/agent/src/stitcher/verify.ts'],
+    check:
+      'Read at (body or output), check and mismatches, then the millisecond differences against toleranceMs: unmeasured means the probe could not read the file, a large videoDeltaMs a lost or doubled segment, trackGapMs a sound track of another length. Pair runId with pipeline_failed.'
+  },
+  'power:keep_awake': {
+    files: ['apps/agent/src/power/keep-awake.ts', 'apps/agent/src/index.ts'],
+    check:
+      'state held and released bracket the time the system was asked not to idle-sleep; work that stalled with no held record before it ran on a computer free to sleep. unavailable means the helper could not start three times.'
   },
   'stitcher:pipeline_failed': {
     files: [
@@ -647,6 +713,28 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     files: ['apps/agent/src/team-bridge/restitch.ts'],
     check:
       'Check cancellation and source decoding for the correlated operation; no image library or saved workspace setup is required.'
+  },
+  'stitcher:restitch_prep_rejected': {
+    files: [
+      'apps/agent/src/team-bridge/restitch.ts',
+      'supabase/migrations/20261231945000_restitch_prep_describes_its_material.sql'
+    ],
+    check:
+      'The stored preparation record was read from another file than the one this run downloaded, so the run looked for itself. reason size: preparedBytes against sourceBytes; reason content: preparedVersion against sourceVersion. The record stays in the database until it is removed; find it by the material of runId.'
+  },
+  'stitcher:restitch_prepare_source_changed': {
+    files: ['apps/agent/src/team-bridge/restitch-prepare.ts'],
+    check:
+      'The preparation button downloaded another version than the page asked for (askedVersion, readVersion), so nothing was recorded for that file. The page prepares it again once it has listed the change.'
+  },
+  'team:restitch_finding_dropped': {
+    files: [
+      'apps/agent/src/team-bridge/process.ts',
+      'apps/agent/src/team-bridge/source-integrity.ts',
+      'apps/agent/src/team-bridge/restitch.ts'
+    ],
+    check:
+      'A re-stitch handed back findings read from a file of another size than the one it downloaded (sourceBytes), and they were not reported. The run itself is not affected. One such record means runs share state: read the delegate before anything else.'
   },
   'stitcher:pipeline_stage_completed': {
     files: [AGENT_STITCH_PIPELINE, AGENT_STITCH_SILENCE, AGENT_STITCH_BODY],
@@ -689,6 +777,25 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     files: [AGENT_SSE],
     check: 'A stream was evicted for capacity, a failed write or a stall.'
   },
+  'update:native_update_stage': {
+    files: [
+      'apps/agent/src/update/service.ts',
+      'packaging/NativeUpdates/Coordinator.swift',
+      WEB_FORWARDER
+    ],
+    check:
+      'Read the correlated attempt and native receipt revision. Native readiness and browser visibility are separate; missing or delayed receipts remain unknown.'
+  },
+  'update:native_update_flush_refused': {
+    files: ['apps/agent/src/index.ts', 'apps/agent/src/update/coordinator.ts'],
+    check:
+      'The participant prop names which part refused the update drain (team_recovery, catalog_foreground, native_restitch, module_<tool>); error_code is its own code, usually APP_UPDATE_BUSY.'
+  },
+  'update:native_update_handshake': {
+    files: ['apps/agent/src/index.ts', 'packaging/NativeUpdates/Coordinator.swift'],
+    check:
+      'The agent could not greet its native host at start and retried. outcome recovered (attempts) means the host answered late; admission_reopened_without_host means work resumed after the bounded wait while retries continued — look for a slow or translated start in the native startup journal.'
+  },
   'update:drain_requested': {
     files: [AGENT_QUEUE],
     check: 'An update asked the queues to drain; new work is refused until restart.'
@@ -699,7 +806,13 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
   },
   'drop:resolve_file': {
     files: [AGENT_DROP, 'apps/agent/src/platform/platform.ts'],
-    check: 'Whether a dropped file was found in the usual folders or the OS index (outcome prop).'
+    check:
+      'Whether a dropped file was found in the usual folders or the OS index (outcome prop; timeout when the lookup waited past four seconds, usually on a macOS folder permission question).'
+  },
+  'drop:output_fallback': {
+    files: ['apps/agent/src/files/output-destination.ts', 'apps/agent/src/queue/queue.ts'],
+    check:
+      'Downloads could not be written for an uploaded video result (outcome: denied, or timeout while a macOS permission question was open); the result went to the Movies folder instead (Videos on Windows).'
   },
   'drop:resolve_folder': {
     files: [AGENT_DROP, 'apps/agent/src/platform/platform.ts'],
@@ -922,6 +1035,7 @@ function build(): Record<string, CodeLocation> {
   map['catalog:stop:*'] = {
     files: [
       'apps/web/src/team/catalog-updater/CatalogUpdaterDialog.tsx',
+      'apps/web/src/team/catalog-updater/useCatalogStop.ts',
       'apps/web/src/api/team.ts',
       'supabase/migrations/20261207135000_catalog_cancel_observed_round.sql',
       'supabase/migrations/20261207137000_catalog_legacy_stop_hold.sql'
@@ -938,6 +1052,7 @@ function build(): Record<string, CodeLocation> {
       'apps/web/src/team/materials/tail.ts',
       'apps/web/src/team/catalog/useMaterialActions.ts',
       'apps/web/src/team/explorer/ExplorerShell.tsx',
+      'apps/web/src/team/explorer/useExplorerFileOps.ts',
       'apps/web/src/team/catalog/TrashView.tsx'
     ],
     check:
@@ -954,11 +1069,12 @@ function build(): Record<string, CodeLocation> {
   map['team:library:TEAM_TRANSPORT_UNAVAILABLE'] = {
     files: [
       'apps/web/src/api/team.ts',
+      'apps/web/src/team/product-catalog/CreateProductCatalogDialog.tsx',
       'apps/web/src/team/catalog-updater/useCatalogCommands.ts',
       'apps/web/src/team/materials/useMaterialLink.ts'
     ],
     check:
-      'The browser fetch failed without a server response. Reconcile the retained command identity; connectivity failure does not prove an in-flight mutation was absent.'
+      'The browser fetch failed without a server response. A catalog_manager_template readback with setting_name restitch is a pre-submit settings read, before native work; check its bounded retry and next attempt. Reconcile retained command identities separately; connectivity failure does not prove an in-flight mutation was absent.'
   };
   const claimQuarantine = {
     files: [
@@ -1038,6 +1154,7 @@ function build(): Record<string, CodeLocation> {
     files: [
       'apps/web/src/api/team.ts',
       'apps/web/src/team/catalog-updater/CatalogUpdaterDialog.tsx',
+      'apps/web/src/team/catalog-updater/useCatalogStop.ts',
       'supabase/migrations/20261207143000_catalog_actor_bound_mutations.sql'
     ],
     check:
@@ -1242,7 +1359,12 @@ function build(): Record<string, CodeLocation> {
     ],
     [
       'team:transfer',
-      ['apps/agent/src/team-bridge/transfer.ts', 'apps/web/src/team/catalog/useMaterialActions.ts'],
+      [
+        'apps/agent/src/team-bridge/transfer.ts',
+        'apps/web/src/team/catalog/useMaterialActions.ts',
+        'apps/web/src/team/launches/LaunchCreativePicker.tsx',
+        'supabase/functions/drive-ops/task-drop-folder.ts'
+      ],
       'Inspect source range identity, measured binary checksum and upload acknowledgements between the local app and team storage.'
     ],
     [
@@ -1319,6 +1441,18 @@ function build(): Record<string, CodeLocation> {
     check: 'Whether the update prompt was shown and why the local app was not updated.'
   };
 
+  for (const code of NATIVE_UPDATE_CODES)
+    map[`update:native:${code}`] = {
+      files: [
+        'apps/agent/src/update/service.ts',
+        'apps/agent/src/update/coordinator.ts',
+        'packaging/NativeUpdates/Coordinator.swift',
+        'apps/web/src/components/NativeAppUpdateNotice.tsx',
+        WEB_FORWARDER
+      ],
+      check:
+        'Inspect native receipt stage, attempt, last proven revision and delivery coverage before retrying. Never infer replacement or user-visible success from a restarted process.'
+    };
   for (const [key, spec] of Object.entries(JOURNAL_CODES)) {
     map[`journal:${key}`] = { files: unique(spec.files), check: spec.check };
   }
@@ -1537,6 +1671,72 @@ function build(): Record<string, CodeLocation> {
         'Inspect the generation and child receipt, including a child found by the frozen process key but not yet bound. Settle before choosing explicit retry; reconcile lost acceptance replies without creating a new Launch. Do not repeat provider creation while its outcome is unknown.'
     };
   }
+  // 062 — several creatives and image creatives in catalog Launches.
+  const creativeFiles: Record<string, string[]> = {
+    CREATIVES_MIXED: [
+      'packages/shared/src/team/launches/validation.ts',
+      'packages/shared/src/team/launches/preview.ts',
+      'supabase/functions/drive-ops/product-catalog.ts'
+    ],
+    CREATIVES_LIMIT: ['packages/shared/src/team/launches/validation.ts'],
+    CREATIVE_DUPLICATE: [
+      'packages/shared/src/team/launches/validation.ts',
+      'supabase/functions/drive-ops/product-catalog.ts'
+    ],
+    DISTRIBUTION_INVALID: [
+      'packages/shared/src/team/launches/creative-distribution.ts',
+      'packages/shared/src/team/launches/validation.ts',
+      'supabase/functions/drive-ops/product-catalog.ts'
+    ],
+    VARIATIONS_RANGE: [
+      'packages/shared/src/team/launches/validation.ts',
+      'supabase/functions/drive-ops/launch-catalog-video.ts',
+      'supabase/functions/drive-ops/catalog-video-generation.ts'
+    ],
+    CREATIVE_IMAGE_FORMAT: [
+      'supabase/functions/drive-ops/creative-images.ts',
+      'supabase/functions/_shared/catalog-image-optimization.ts'
+    ],
+    CREATIVE_IMAGE_TOO_LARGE: [
+      'supabase/functions/drive-ops/creative-images.ts',
+      'supabase/functions/_shared/catalog-image-optimization.ts'
+    ],
+    PUBLIC_READ_UNVERIFIED: [
+      'supabase/functions/drive-ops/creative-images.ts',
+      'supabase/functions/_shared/catalog-image-sharing.ts',
+      'supabase/functions/catalog-updater/publication-io.ts'
+    ],
+    MULTI_CREATIVE_UNSUPPORTED: [
+      'supabase/functions/catalog-updater/worker.ts',
+      'supabase/functions/drive-ops/product-catalog.ts',
+      'supabase/functions/drive-ops/launch-catalog.ts'
+    ]
+  };
+  const creativeChecks: Record<string, string> = {
+    CREATIVES_MIXED:
+      'One catalog takes creatives of one kind: check the material categories of every creative against creativeKind (the first decides).',
+    CREATIVES_LIMIT:
+      'More creatives than products (400 at most), or several creatives on the "other" method, which takes one.',
+    CREATIVE_DUPLICATE: 'The same material appears twice in the creative list.',
+    DISTRIBUTION_INVALID:
+      'The shares must be whole, at least one each, and add up to the product count; compare the saved copies with creative-distribution.',
+    VARIATIONS_RANGE:
+      'With restitch the variation count lies between the number of videos and the product count.',
+    CREATIVE_IMAGE_FORMAT:
+      'The image creative is not a JPEG, PNG or WebP of at least 500 px a side after optimization; the creativeOrdinal names which one.',
+    CREATIVE_IMAGE_TOO_LARGE:
+      'The image creative is over 50 MB in Drive or does not fit 8 MB after optimization.',
+    PUBLIC_READ_UNVERIFIED:
+      'A signed-out read of the creative link failed (the R2 read-back or the Drive picture link). Retryable: check the bucket origin and the Drive link grant.',
+    MULTI_CREATIVE_UNSUPPORTED:
+      'An action hidden for several creatives or images was attempted (legacy one-link write, restitch on images, catalog off the video protocol). Check the catalog snapshot _catalogCreatives.'
+  };
+  for (const [code, files] of Object.entries(creativeFiles))
+    for (const prefix of ['launches:generation', 'catalog:generation', 'catalog:update'])
+      map[`${prefix}:${code}`] = {
+        files: [...files, 'apps/web/src/team/errors.ts'],
+        check: creativeChecks[code]!
+      };
   for (const code of ACCOUNT_ANALYTICS_CODES) {
     map[`accounts:workspace:${code}`] = {
       files: [
@@ -1625,7 +1825,37 @@ function build(): Record<string, CodeLocation> {
         'Inspect this exact correlated attempt. API completion validates the server response only; visible editor refresh is separate. Implicit preserve-draft keeps local typing and its original conflict version. An explicit Keep mine retries only unacknowledged fields against the reviewed version; a further peer change must conflict again. Take their version clears pending typing and renders the newest confirmed snapshot for that same task. For missing terminals read the protected current task before retrying; do not infer rollback or delivery from missing events.'
     };
   }
+  for (const code of GLOBAL_CATALOG_IMAGE_ERROR_CODES) {
+    for (const prefix of [
+      'catalog:global',
+      'catalog:generation',
+      'catalog:update',
+      'launches:generation',
+      'team:library'
+    ]) {
+      map[`${prefix}:${code}`] = {
+        files: [
+          'supabase/functions/_shared/catalog-global-images.ts',
+          'supabase/functions/catalog-global-images/worker.ts',
+          'supabase/migrations/20261208100000_catalog_global_pool.sql',
+          'apps/web/src/team/errors.ts'
+        ],
+        check:
+          'Check the global policy epoch, issued assignment and ready proof before retrying this same intent.'
+      };
+    }
+  }
   for (const code of CATALOG_IMAGE_ERROR_CODES) {
+    map[`catalog:generation:${code}`] = {
+      files: [
+        'supabase/functions/drive-ops/catalog-durable.ts',
+        'supabase/functions/_shared/product-catalog.ts',
+        'supabase/functions/_shared/catalog-image-rows.ts',
+        'supabase/migrations/20261208121000_automatic_catalog_content_diagnostics.sql'
+      ],
+      check:
+        'Inspect the exact intent and frozen recipe before retrying; count receipts prove planning only and never provider or browser delivery.'
+    };
     map[`catalog:update:${code}`] = {
       files: [
         'supabase/functions/catalog-updater/worker.ts',
@@ -1709,6 +1939,32 @@ function build(): Record<string, CodeLocation> {
           : 'The catalog kept its Drive link. Check the copy state, verified parts and full_hash_verified before retrying; the next update retries on its own.'
     };
   }
+  // 057 — Soty spaces on R2: the closed codes of space-storage and its journal.
+  for (const code of [...SPACE_STORAGE_ERROR_CODES, 'UNKNOWN']) {
+    map[`space:storage:${code}`] = {
+      files:
+        code === 'STORAGE_UNAVAILABLE' || code === 'CHECKSUM_MISMATCH'
+          ? [
+              'supabase/functions/_shared/r2-space.ts',
+              'packages/shared/src/team/space-storage.ts',
+              'supabase/functions/_shared/space-storage-journal.ts'
+            ]
+          : [
+              'packages/shared/src/team/space-storage.ts',
+              'supabase/functions/space-storage/handler.ts',
+              'supabase/functions/_shared/space-storage-journal.ts',
+              'supabase/migrations/20261226110000_space_storage_foundation.sql'
+            ],
+      check:
+        code === 'UNKNOWN'
+          ? 'A storage journal row without a closed code is unknown evidence, never proof that the operation stopped there; read the upload, reservation and object state directly.'
+          : code === 'CHECKSUM_MISMATCH'
+            ? 'The content identity recomputed from the part ETags R2 listed differs from the one the client declared; nothing was committed. Compare the part count and size before suspecting the client hash.'
+            : code === 'STORAGE_UNAVAILABLE'
+              ? 'The space bucket did not answer or refused our own credentials. A non-retryable refusal is configuration; check the function secrets and bucket name before retrying.'
+              : 'Read the storage journal stages of this operation and the space state (backend, pilot, quota, revision) before retrying.'
+    };
+  }
   map['catalog:image:POOL_REMOVED'] = {
     files: [
       'supabase/migrations/20261206150000_catalog_r2_images.sql',
@@ -1733,6 +1989,48 @@ export const CODE_MAP: Readonly<Record<string, CodeLocation>> = Object.freeze({
       }
     ])
   ),
+  // 063: transcript translation through Claude. The server row and the ledger are authoritative.
+  ...Object.fromEntries(
+    (
+      [
+        [
+          'TRANSLATION_ALLOWANCE_EXCEEDED',
+          'The daily allowance (private.ai_feature_allowances, Kyiv day) was smaller than the text; nothing was reserved. Compare usedUnits with the reservations of that day in analytics_ai_allowance_daily.'
+        ],
+        [
+          'TRANSLATION_SOURCE_UNAVAILABLE',
+          'The space transcript was not fully ingested, was truncated, or was empty when the function read it with the caller rights.'
+        ],
+        [
+          'TRANSLATION_UNAVAILABLE',
+          'No ANTHROPIC_API_KEY in the function secrets, or the model was unreachable after SDK retries (a failed ledger row with zero usage).'
+        ],
+        [
+          'TRANSLATION_REFUSED',
+          'Haiku 5.5 and then Sonnet 5.5 returned stop_reason refusal for a chunk; minutes were returned. Check that the system prompt still describes the job truthfully.'
+        ],
+        [
+          'TRANSLATION_FAILED',
+          'A chunk answered with the wrong number of lines twice, or saving the result failed; minutes were returned.'
+        ],
+        [
+          'TRANSLATION_TIMEOUT',
+          'The attempt outlived the four-minute budget or was found processing after five minutes; minutes were returned.'
+        ]
+      ] as const
+    ).map(([code, check]) => [
+      `translation:transcript:${code}`,
+      {
+        files: [
+          'supabase/functions/transcript-translate/handler.ts',
+          'supabase/functions/transcript-translate/translate.ts',
+          'supabase/migrations/20261222111000_transcript_translations.sql',
+          'apps/web/src/translation/useTextVariants.ts'
+        ],
+        check
+      }
+    ])
+  ),
   'tariff:commercial:review_required': {
     files: [
       'supabase/migrations/20261207110000_commercial_access_guards.sql',
@@ -1749,7 +2047,7 @@ export const CODE_MAP: Readonly<Record<string, CodeLocation>> = Object.freeze({
       'apps/web/src/team/drive/DriveConnectionPanel.tsx'
     ],
     check:
-      'Inspect the last proven authorization stage and current owner, tariff and identity reservation; absent callback delivery does not prove that Google consent failed.'
+      'Inspect the last proven permission stage and current owner, tariff and identity reservation; absent callback delivery does not prove that Google consent failed.'
   },
   'team:access:GOOGLE_ACCOUNT_NOT_APPROVED': {
     files: [
@@ -1874,6 +2172,7 @@ export const CODE_MAP: Readonly<Record<string, CodeLocation>> = Object.freeze({
     WORKSPACE_READ_CODES.flatMap(code =>
       [
         'team:read',
+        'team:library',
         'members:members_list',
         'members:assignees_list',
         'members:member_access_refresh',
@@ -1884,6 +2183,7 @@ export const CODE_MAP: Readonly<Record<string, CodeLocation>> = Object.freeze({
         {
           files: [
             'apps/web/src/team/readCoordinator.ts',
+            'apps/web/src/team/product-catalog/CreateProductCatalogDialog.tsx',
             'apps/web/src/team/useScopedRefresh.ts',
             'apps/web/src/team/catalog/useVisibleSerialRead.ts',
             'apps/web/src/team/members/diagnostics.ts',

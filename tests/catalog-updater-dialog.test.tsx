@@ -40,6 +40,7 @@ const { setPrivateCacheScope } = await import('../apps/web/src/team/private-cach
 const { TeamProvider } = await import('../apps/web/src/team/TeamContext');
 const { ToastProvider } = await import('../apps/web/src/components/toast');
 const { TeamApiError } = await import('../apps/web/src/api/team');
+const { en } = await import('../apps/web/src/locales/en');
 const { CatalogUpdaterDialog } =
   await import('../apps/web/src/team/catalog-updater/CatalogUpdaterDialog');
 const { filterCatalogRows } =
@@ -297,14 +298,31 @@ it('shows all five independent controls, with video first and IDs explained by t
   await userEvent.click(screen.getByRole('button', { name: 'What do the icons mean?' }));
   const help = screen.getByRole('dialog', { name: 'What do the icons mean?' });
   const settingsLinks = within(help).getAllByRole('link', { name: 'space settings' });
-  expect(settingsLinks).toHaveLength(3);
+  expect(settingsLinks).toHaveLength(1);
   expect(settingsLinks[0].getAttribute('href')).toContain('tab=restitch');
-  expect(settingsLinks[1].getAttribute('href')).toContain('tab=product-catalog');
-  expect(settingsLinks[2].getAttribute('href')).toContain('tab=product-catalog');
+  expect(within(help).getByText(/Generates names and descriptions for each image/)).toBeTruthy();
+  expect(within(help).getByText(/images must match the retained names/)).toBeTruthy();
+  expect(help.querySelector('a[href*="product-catalog"]')).toBeNull();
   expect(document.querySelector('.catalog-legend-strip')).toBeNull();
   fireEvent.keyDown(help, { key: 'Escape' });
   expect(screen.queryByRole('dialog', { name: 'What do the icons mean?' })).toBeNull();
   expect(screen.getByRole('searchbox')).toBeTruthy();
+});
+it('opens the space catalog settings over the manager from its menu', async () => {
+  window.history.replaceState(null, '', `/team/${TEAM_ID}?updater=1&folder=folder-1`);
+  renderDialog(client([row('1', 'polo.mp4')], stopped));
+  await screen.findByLabelText('Select polo.mp4 catalog');
+  await userEvent.click(screen.getByRole('button', { name: 'Catalog manager actions' }));
+  // Nothing is selected, so the menu offers the settings and no deletion.
+  expect(screen.queryByRole('menuitem', { name: 'Delete selected' })).toBeNull();
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Catalog settings' }));
+  const address = new URLSearchParams(window.location.search);
+  expect(window.location.pathname).toBe(`/team/${TEAM_ID}`);
+  expect(address.get('settings')).toBe('1');
+  expect(address.get('tab')).toBe('product-catalog');
+  expect(address.get('updater')).toBe('1');
+  expect(address.get('folder')).toBe('folder-1');
+  window.history.replaceState(null, '', '/');
 });
 it('closes on Escape from an empty search field', async () => {
   const { onClose } = renderDialog(client([row('1', 'polo.mp4')], stopped));
@@ -343,19 +361,17 @@ it('selects from empty row space without intercepting buttons or toggling twice 
   expect(checkbox.checked).toBe(false);
 });
 it('shows per-catalog frequency, next run and confirmed success without hovering', async () => {
-  // Always in the future: a fixed date turns into "due now" once the calendar passes it.
-  const next = new Date(Date.now() + 30 * 86_400_000);
-  next.setUTCHours(12, 0, 0, 0);
-  const nextDay = `${String(next.getDate()).padStart(2, '0')}/${String(next.getMonth() + 1).padStart(2, '0')}`;
   const item = row('1', 'polo.mp4', {
     updateInterval: '6h',
-    nextRunAt: next.toISOString(),
+    // Far ahead: a next run in the past is no longer shown as a date (it was a time bomb
+    // that went off at 2026-11-20T10:00Z).
+    nextRunAt: '2099-11-20T10:00:00Z',
     lastUpdatedAt: '2026-10-17T10:00:00Z'
   });
   renderDialog(client([item], running));
   await screen.findByLabelText('polo.mp4 catalog');
   expect(screen.getByText('Every 6 h')).toBeTruthy();
-  expect(screen.getByText(new RegExp(nextDay))).toBeTruthy();
+  expect(screen.getByText(/20\/11/)).toBeTruthy();
   expect(
     screen.getByRole('button', { name: /^Last success: polo.mp4 catalog/ }).textContent
   ).toContain('17/10');
@@ -372,10 +388,71 @@ it('says the restitch round is waiting for the agent instead of a bare 0 of N', 
   });
   renderDialog(client([item], running));
   await screen.findByLabelText('polo.mp4 catalog');
-  const status = screen.getByText(/Videos ready: 0 of 1/);
-  expect(status.textContent).toContain('Waiting for the computer agent');
+  expect(screen.getByText(/Videos ready: 0 of 1/)).toBeTruthy();
+  // 072 П5: the reason stands in the row's problem line, in the catalog's own words.
+  const problem = document.querySelector('.catalog-row-problem');
+  expect(problem?.textContent).toContain(en.catalogWaitAgentRequired);
+  // Work is under way: the row offers Stop, never «run». These videos are not this person's to
+  // stop (the server did not say `canStop`), so the stop says who can instead of failing.
+  expect(screen.queryByRole('button', { name: /Update polo\.mp4 catalog now/ })).toBeNull();
+  const stop = screen.getByRole('button', { name: en.catalogStopVideosNotYours });
+  expect((stop as HTMLButtonElement).disabled).toBe(true);
 });
-it('says background work stopped and resumes it from the row (1.4.3)', async () => {
+// Production 2026-12-04: three catalogs stood on «preparing videos» for fourteen hours — the
+// computer they were handed to was gone and the row's stop was disabled.
+it('stops the first videos from the row by the set the row showed', async () => {
+  const setId = '23000000-0000-4000-8000-000000000781';
+  const item = row('1', 'polo.mp4', {
+    videoGeneration: {
+      setId,
+      requestedCount: 1,
+      registeredCount: 0,
+      state: 'accepted',
+      waitReason: 'AGENT_REQUIRED',
+      canStop: true
+    }
+  });
+  const api = client([item], running, {
+    cancelCatalogInitialVideo: vi.fn().mockResolvedValue(true)
+  });
+  renderDialog(api);
+  await screen.findByLabelText('polo.mp4 catalog');
+  const stop = screen.getByRole('button', { name: en.catalogStopVideosAction });
+  expect((stop as HTMLButtonElement).disabled).toBe(false);
+  await userEvent.click(stop);
+  await waitFor(() => expect(api.cancelCatalogInitialVideo).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(api.cancelCatalogInitialVideo!).mock.calls[0]!.slice(0, 3)).toEqual([
+    TEAM_ID,
+    item.catalogId,
+    setId
+  ]);
+  expect(api.cancelCatalogUpdate).not.toHaveBeenCalled();
+  expect(await screen.findByText(en.catalogStopVideosDone)).toBeTruthy();
+});
+it('says the server stopped videos nobody was going to make, and runs them again', async () => {
+  const item = row('1', 'polo.mp4', {
+    profile: { ...profileFor('23000000-0000-4000-8000-000000000001'), restitch: true },
+    videoGeneration: {
+      setId: '23000000-0000-4000-8000-000000000782',
+      requestedCount: 1,
+      registeredCount: 0,
+      state: 'canceled',
+      cancelCode: 'AGENT_REQUIRED'
+    }
+  });
+  const api = client([item], running);
+  renderDialog(api);
+  await screen.findByLabelText('polo.mp4 catalog');
+  const problem = document.querySelector('.catalog-row-problem');
+  expect(problem?.textContent).toContain(
+    en.catalogVideosAutoStopped.replace('{reason}', en.catalogWaitAgentRequired)
+  );
+  await userEvent.click(screen.getByRole('button', { name: en.catalogVideosRunAgain }));
+  await waitFor(() =>
+    expect(api.runCatalogUpdateNow).toHaveBeenCalledWith(TEAM_ID, [item.catalogId])
+  );
+});
+it('waits for automatic background recovery without a manual resume/settings action', async () => {
   retryBackgroundRecovery.mockClear();
   const item = row('1', 'polo.mp4', {
     videoGeneration: {
@@ -388,12 +465,11 @@ it('says background work stopped and resumes it from the row (1.4.3)', async () 
   });
   renderDialog(client([item], running));
   await screen.findByLabelText('polo.mp4 catalog');
-  const status = screen.getByText(/Videos ready: 0 of 1/);
-  expect(status.textContent).toContain('Background work on this computer has stopped');
-  await userEvent.click(within(status).getByRole('button', { name: 'Resume' }));
-  await waitFor(() => expect(retryBackgroundRecovery).toHaveBeenCalledOnce());
-  expect(retryBackgroundRecovery.mock.calls[0]![0]).toBeTruthy();
-  await waitFor(() => expect(status.textContent).toContain('Resuming background work'));
+  const status = document.querySelector('.catalog-row-problem') as HTMLElement;
+  expect(status.textContent).toContain('Waiting for the computer agent');
+  expect(within(status).queryByRole('button', { name: 'Resume' })).toBeNull();
+  expect(within(status).queryByRole('button', { name: 'Open settings' })).toBeNull();
+  expect(retryBackgroundRecovery).not.toHaveBeenCalled();
 });
 it('points an unconfirmed restitch round at Stop instead of an endless wait', async () => {
   const item = row('1', 'polo.mp4', {
@@ -632,7 +708,7 @@ it('starts manual preparation immediately when the requested video is not ready'
 it.each([
   ['waiting', null, 'Waiting for video preparation…'],
   ['preparing', 'PROCESS_FAILED', 'Preparing replacement video…'],
-  ['blocked', 'PROCESS_FAILED', 'Video preparation failed · details']
+  ['blocked', 'PROCESS_FAILED', null]
 ] as const)(
   'distinguishes pending video %s from an active preparation',
   async (status, code, label) => {
@@ -648,13 +724,15 @@ it.each([
     renderDialog(client([item], running));
     const identity = await screen.findByLabelText('polo.mp4 catalog');
     const tableRow = identity.closest('tr')!;
-    expect(within(tableRow).getByText(label)).toBeTruthy();
+    if (label) expect(within(tableRow).getByText(label)).toBeTruthy();
     expect(within(tableRow).queryByText('Updating…')).toBeNull();
     if (status === 'blocked') {
       expect(within(tableRow).queryByText('Preparing replacement video…')).toBeNull();
-      await userEvent.click(within(tableRow).getByRole('button', { name: label }));
+      // 072 П5: the refusal stands in the row itself, with the way to its history.
+      const problem = tableRow.querySelector('.catalog-row-problem')!;
+      expect(problem.textContent).toMatch(/This file could not be processed on this computer/);
       expect(
-        await screen.findByText(/This file could not be processed on this computer/)
+        within(problem as HTMLElement).getByRole('button', { name: 'Update history' })
       ).toBeTruthy();
     }
   }
@@ -679,6 +757,29 @@ it('shows the round stitching instead of the profile still waiting for video', a
   expect(feedback.classList.contains('sr-only')).toBe(false);
   expect(feedback.textContent).toBe('Preparing replacement video…');
 });
+it.each([
+  [undefined, 'Preparing the catalog update… · waiting its turn'],
+  [{ ready: 2, total: 4 }, 'Re-stitching videos · 2 of 4']
+] as const)(
+  'says an R2 round re-stitches instead of waiting its turn (%o)',
+  async (restitchRound, text) => {
+    // Production 2026-12-10: «Готуємо оновлення каталогу… · чекає черги» for the whole round.
+    const item = row('1', 'polo.mp4', {
+      updatePending: true,
+      updateStage: 'preparing',
+      ...(restitchRound ? { restitchRound } : {}),
+      profile: {
+        ...profileFor(row('1', '').catalogId),
+        restitch: true,
+        restitchStatus: 'preparing'
+      }
+    });
+    renderDialog(client([item], running));
+    const identity = await screen.findByLabelText('polo.mp4 catalog');
+    const feedback = identity.closest('tr')!.querySelector('.catalog-row-feedback')!;
+    expect(feedback.textContent).toBe(text);
+  }
+);
 it('keeps a frozen video failure visible after restitch is disabled for future runs', async () => {
   const item = row('1', 'polo.mp4', {
     updatePending: true,
@@ -693,16 +794,11 @@ it('keeps a frozen video failure visible after restitch is disabled for future r
   renderDialog(client([item], running));
   const identity = await screen.findByLabelText('polo.mp4 catalog');
   const tableRow = identity.closest('tr')!;
-  const details = within(tableRow).getByRole('button', {
-    name: 'Video preparation failed · details'
-  });
   expect(within(tableRow).queryByText('Updating…')).toBeNull();
-  await userEvent.click(details);
-  expect(
-    await screen.findByText(
-      /Before retrying|before retrying|could not confirm|could not be confirmed/i
-    )
-  ).toBeTruthy();
+  // 072 П5: the frozen failure is said in the row, not behind a details button.
+  expect(tableRow.querySelector('.catalog-row-problem')?.textContent).toMatch(
+    /Before retrying|before retrying|could not confirm|could not be confirmed/i
+  );
 });
 it('does not label an active sheet write as waiting for next-run video', async () => {
   const item = row('1', 'polo.mp4', {
@@ -770,11 +866,13 @@ it('shows one reconciliation status instead of running and stacked errors', asyn
   const tableRow = identity.closest('tr')!;
   expect(tableRow.getAttribute('aria-busy')).toBe('true');
   expect(tableRow.style.getPropertyValue('--catalog-row-progress')).toBe('0.94');
-  expect(tableRow.getAttribute('data-tip')).toBe('Checking the sheet on Google Drive…');
+  expect(tableRow.getAttribute('title')).toBe('Checking the written sheet…');
   expect(within(tableRow).queryByText('Updating…')).toBeNull();
   expect(within(tableRow).queryByText('Unknown result')).toBeNull();
   expect(
-    within(tableRow).queryByRole('button', { name: 'Checking Drive confirmation… · details' })
+    within(tableRow).queryByRole('button', {
+      name: 'Checking that the sheet was written… · details'
+    })
   ).toBeNull();
   expect(screen.queryByRole('button', { name: /Needs attention/ })).toBeNull();
   expect(within(tableRow).queryByRole('button', { name: 'Cancel this update' })).toBeNull();
@@ -1110,6 +1208,51 @@ it('keeps a genuinely unresolved write distinct from normal confirmation progres
   expect(screen.getByRole('button', { name: /Needs attention/ })).toBeTruthy();
 });
 
+it('does not count a catalog that kept its video while the next one is made as needing attention', async () => {
+  // Owner, 2026-12-05: «Відео попереднє · деталі» is calm; only the failed catalog needs a look.
+  const kept = row('1', 'kept.mp4', {
+    inUpdater: true,
+    profile: {
+      ...profileFor(row('1', '').catalogId),
+      restitch: true,
+      restitchStatus: 'preparing',
+      lastResult: 'partial'
+    }
+  });
+  const failed = row('2', 'failed.mp4', {
+    inUpdater: true,
+    profile: { ...profileFor(row('2', '').catalogId), lastResult: 'failed' }
+  });
+  renderDialog(client([kept, failed], running));
+  const keptRow = (await screen.findByLabelText('kept.mp4 catalog')).closest('tr')!;
+  expect(within(keptRow).getByRole('button', { name: 'Previous video · details' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Needs attention/ }).textContent).toContain('(1)');
+});
+
+it('says in the row that the video was not updated because the computer does not answer', async () => {
+  // Production 2026-12-10 (space ec7bc82c): the row read «Previous video» while no computer was
+  // going to make the next one.
+  const silent = row('1', 'silent.mp4', {
+    inUpdater: true,
+    videoKept: { reason: 'COMPUTER_SILENT', computerSeenAt: '2026-12-07T19:35:00Z' },
+    profile: {
+      ...profileFor(row('1', '').catalogId),
+      restitch: true,
+      restitchStatus: 'preparing',
+      lastResult: 'partial'
+    }
+  });
+  renderDialog(client([silent], running));
+  const silentRow = (await screen.findByLabelText('silent.mp4 catalog')).closest('tr')!;
+  expect(
+    within(silentRow).getByRole('button', { name: 'Video not updated · details' })
+  ).toBeTruthy();
+  expect(within(silentRow).queryByRole('button', { name: 'Previous video · details' })).toBeNull();
+  const said = within(silentRow).getByText(/the computer has not answered since/);
+  expect(said.textContent).toContain('Open Soty on your computer');
+  expect(screen.getByRole('button', { name: /Needs attention/ }).textContent).toContain('(1)');
+});
+
 it('shows catalog creation dates and filters inclusively by creation instead of last update', async () => {
   const now = new Date();
   const year = now.getFullYear();
@@ -1215,8 +1358,11 @@ it('refreshes partial trash results and keeps failed and unstarted catalogs sele
   for (const name of ['first', 'second', 'third']) {
     await userEvent.click(await screen.findByLabelText(`Select ${name}.mp4 catalog`));
   }
-  await userEvent.click(screen.getByRole('button', { name: 'Catalog manager actions' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Delete selected' }));
+  await userEvent.click(
+    within(screen.getByRole('group', { name: 'Selected catalogs' })).getByRole('button', {
+      name: 'Delete selected'
+    })
+  );
   const confirmation = screen.getAllByRole('dialog').at(-1)!;
   const readsBefore = vi.mocked(api.listTeamProductCatalogs).mock.calls.length;
   await userEvent.click(within(confirmation).getByRole('button', { name: 'Delete selected' }));
@@ -1231,6 +1377,19 @@ it('refreshes partial trash results and keeps failed and unstarted catalogs sele
   expect((screen.getByLabelText('Select third.mp4 catalog') as HTMLInputElement).checked).toBe(
     true
   );
+});
+
+// Click test of the beta, 2026-12-05: «Delete selected» was only in the «…» menu at the top of
+// the window, away from the bar that names the selection and holds every other bulk action.
+it('offers deleting the ticked catalogs in the bar that names the selection', async () => {
+  const catalogs = [row('1', 'first.mp4'), row('2', 'second.mp4')];
+  renderDialog(client(catalogs, stopped));
+  await userEvent.click(await screen.findByLabelText('Select first.mp4 catalog'));
+  const bar = screen.getByRole('group', { name: 'Selected catalogs' });
+  await userEvent.click(within(bar).getByRole('button', { name: 'Delete selected' }));
+  const confirmation = screen.getAllByRole('dialog').at(-1)!;
+  expect(within(confirmation).getByRole('button', { name: 'Delete selected' })).toBeTruthy();
+  expect(confirmation.textContent).toContain('1 selected catalog');
 });
 
 it('rediscovers an unfinished hosted catalog batch after reopening without unrelated file batches', async () => {
@@ -1279,6 +1438,7 @@ it('rediscovers an unfinished hosted catalog batch after reopening without unrel
   // One panel, in the corner stack above the dialog, and the Files corner is told to leave it.
   expect(screen.getByText('Move files to trash').closest('.team-updater-dialog')).toBeNull();
   expect(screen.getByText('Move files to trash').closest('.team-process-stack')).toBeTruthy();
+  // The panel commits before its passive ownership effect has to run.
   await waitFor(() =>
     expect(hostedWorkspace.value?.bulkTrash?.claim).toHaveBeenCalledWith([group.id])
   );

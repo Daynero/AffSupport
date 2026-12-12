@@ -1,14 +1,19 @@
+/** Maximum explicitly selected drafts in one session-local batch. */
+export const LAUNCH_BATCH_MAX_ITEMS = 100;
 /** Launches are a separate workspace aggregate; Tasks remain unchanged. */
 import type { LaunchNote } from './launches/notes.js';
 import type { LaunchAnalyticsStage } from './launches/lifecycle.js';
 import type { LaunchAssignmentState } from './launch-assignment.js';
 import type { CatalogVideoRowProgress } from './catalog-video-progress.js';
+import type { CatalogNameUsage } from './catalog-name-usage.js';
 export const LAUNCH_SCHEMA_VERSION = 1;
 export const LAUNCH_CAMPAIGN_MAX = 100;
 export const LAUNCH_BUDGET_MAX = 999999;
 export const LAUNCH_ADS_MAX = 1000;
 export const LAUNCH_URL_MAX = 8192;
 export const LAUNCH_SUB_VALUE_MAX = 512;
+/** Characters of a typed name of several creatives (SUB «Креатив», campaign names). */
+export const LAUNCH_CREATIVE_LABEL_MAX = 80;
 export const LAUNCH_SUB_VARIABLES = [
   'buyer',
   'social',
@@ -39,19 +44,47 @@ export interface LaunchCatalogConfig {
   /** Inclusive random bounds, in seconds; absent for legacy centered windows. */
   finalDurationRangeSeconds?: readonly [number, number];
 }
+/** Characters of a creative alias that prefix a product ID. */
+export const CATALOG_ID_PREFIX_MAX = 40;
+export type LaunchCreativeKind = 'video' | 'image';
+/** 062: one creative of a catalog Launch and its share of the products. */
+export interface LaunchCreative {
+  materialId: string;
+  /** Product-ID prefix and naming stem; same alphabet as `creativeAlias`. */
+  alias: string;
+  /** At least one; all together equal `catalog.productCount` (≤ CATALOG_PRODUCT_COUNT_MAX). */
+  copies: number;
+  /**
+   * null while the share follows the others; otherwise the order in which the
+   * operator typed this share (larger is newer), so typed values hold.
+   */
+  pinned: number | null;
+}
 export interface LaunchConfig {
   schemaVersion: 1;
   agentRowId: string;
   offerId: string;
   buyerId: string;
+  /** Always the first creative, so single-creative readers stay correct. */
   materialId: string;
+  /** Always the first creative's alias. */
   creativeAlias: string;
+  /** 062: absent on older launches, which read as one creative of `materialType`. */
+  creativeKind?: LaunchCreativeKind;
+  /** 062: ordered creatives; absent on older launches. */
+  creatives?: LaunchCreative[];
+  /**
+   * The name of several creatives as the person typed it («pak_1»): SUB «Креатив», campaign
+   * names and the result's title use it instead of the automatic «<first>+N». Absent = automatic;
+   * read only while the Launch has two or more creatives. `[A-Za-z0-9_+-]`, ≤ 80 characters.
+   */
+  creativeLabel?: string;
   campaignCount: number;
   maxBudget: number;
   /** Absent on legacy launches, which retain max/count allocation. */
   minBudget?: number;
   adsCount: number;
-  budgetMode: 'auto' | 'manual';
+  budgetMode: 'auto' | 'manual' | 'single';
   budgets: number[] | null;
   age: number;
   gender: 'M' | 'W' | 'ALL';
@@ -77,6 +110,15 @@ export interface LaunchSources {
   catalogSettingsVersion?: string | null;
   restitchSettingsVersion?: string | null;
   materialType: 'video' | 'image';
+  /** 062: every creative in config order; absent on older servers (first only). */
+  materials?: LaunchSourceMaterial[];
+}
+export interface LaunchSourceMaterial {
+  materialId: string;
+  type: 'video' | 'image';
+  version: string | null;
+  checksum?: string | null;
+  driveFileId?: string;
 }
 export interface LaunchSourceSnapshot extends LaunchSources {
   schemaVersion: 1;
@@ -113,6 +155,16 @@ export const LAUNCH_GENERATION_STATES = [
   'canceled'
 ] as const;
 export type LaunchGenerationState = (typeof LAUNCH_GENERATION_STATES)[number];
+/**
+ * Picture-pool answers a catalog Launch waits out instead of stopping on (production 2026-12-10,
+ * 20261231949100): the generation is interrupted with one of them and the recovery pass takes it
+ * up again after a growing pause, for up to about 52 minutes; then it stops with
+ * GLOBAL_IMAGE_POOL_UNAVAILABLE.
+ */
+export const LAUNCH_POOL_WAIT_CODES: readonly string[] = [
+  'GLOBAL_IMAGE_READINESS_UNKNOWN',
+  'GLOBAL_IMAGE_ALLOCATION_UNKNOWN'
+];
 export type LaunchStage = LaunchAnalyticsStage | 'unknown';
 export const LAUNCH_STEP_STATES = [
   'pending',
@@ -153,6 +205,9 @@ export interface LaunchGeneration {
   childOperationIds: string[];
 }
 export interface LaunchSummary {
+  sourceMaterialId?: string;
+  /** Bounded protected live projection; absent on older servers. */
+  generation?: LaunchGeneration | null;
   id: string;
   assignment?: LaunchAssignmentState;
   version: string;
@@ -161,6 +216,11 @@ export interface LaunchSummary {
   offer: string;
   social: string;
   creativeAlias: string;
+  /** 062: number of creatives; absent on older servers (one). */
+  creativeCount?: number;
+  /** The typed name of several creatives; absent or null = automatic «<first>+N». */
+  creativeLabel?: string | null;
+  creativeKind?: LaunchCreativeKind;
   method: 'catalog' | 'other';
   workStatus: 'todo' | 'in_progress' | 'done';
   assigneeId: string | null;
@@ -199,6 +259,11 @@ export interface LaunchRevision {
     materialId: string;
     variant: number;
     name: string;
+    /** Live material name; the original name above remains immutable. */
+    currentName?: string;
+    boundNames?: string[];
+    /** Names still used, with where (079 US4); absent from older servers. */
+    boundUsages?: CatalogNameUsage[];
     url: string;
     available?: boolean;
     restitchMaterialId: string | null;
@@ -206,6 +271,8 @@ export interface LaunchRevision {
   createdAt: string;
 }
 export interface LaunchDetail {
+  /** Authoritative name reservation; not a completed catalog. */
+  pendingCatalogName?: string | null;
   id: string;
   version: string;
   draft: LaunchDraft;
@@ -215,13 +282,19 @@ export interface LaunchDetail {
   activeRevision: LaunchRevision | null;
   generation: LaunchGeneration | null;
 }
-export function launchInputsLocked(state: LaunchGenerationState | null): boolean {
+export function launchInputsLocked(
+  state: LaunchGenerationState | null,
+  errorCode?: string | null
+): boolean {
+  if (state === 'interrupted' && errorCode === 'TOO_LARGE') return false;
   return state !== null && !['succeeded', 'canceled', 'failed'].includes(state);
 }
 export * from './launches/validation.js';
+export * from './launches/creative-distribution.js';
 export * from './launches/url.js';
 export * from './launches/budgets.js';
 export * from './launches/naming.js';
+export * from './launches/name-template.js';
 export * from './launches/preview.js';
 export * from './launches/revisions.js';
 
@@ -230,6 +303,8 @@ export * from './launches/persistence.js';
 export * from './launches/lifecycle.js';
 
 export * from './launches/defaults.js';
+export * from './launches/defaults-merge.js';
+export * from './launches/creative-patch.js';
 
 export * from './launches/notes.js';
 

@@ -1,33 +1,26 @@
 import {
-  createElement,
-  lazy,
   Suspense,
+  startTransition,
   useCallback,
   useEffect,
   useRef,
   useState,
-  type ComponentType
+  type ReactNode
 } from 'react';
+import { AssistantWidget } from '../assistant/AssistantWidget';
+import { flushSync } from 'react-dom';
 import { useI18n, type TranslationKey } from '../../i18n';
-import { internalLink, navigateTo } from '../../lib/navigation';
+import { internalLink, navigateTo, registerRoutePreparer } from '../../lib/navigation';
+import { crossfadePart } from '../../lib/auto-crossfade';
+import { screenOf, type MotionKind, type ScreenKind } from '../../lib/motion-registry';
+import { recoverableLazy } from '../../lib/recoverable-lazy';
 import { PaletteHost } from '../palette/PaletteHost';
 import { HistoryDialog } from './HistoryDialog';
 import { rememberRecent } from '../palette/recent';
 import { ShortcutSheet } from '../palette/ShortcutSheet';
-import { formatShortcut, matches, shortcutOf } from '../palette/shortcuts';
-import {
-  ChevronDown,
-  ChevronRight,
-  History as HistoryIcon,
-  Keyboard,
-  RefreshCw,
-  Search,
-  Settings,
-  Sparkles,
-  Trash2
-} from 'lucide-react';
+import { matches } from '../palette/shortcuts';
+import { ChevronRight } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { DropdownMenu } from '../../components/ui/index';
 import { trackTeamWorkspaceSession } from '../../analytics/service';
 import { useTeam } from '../TeamContext';
 import { useOptionalAgent } from '../../AgentContext';
@@ -40,31 +33,36 @@ import { MaterialPreview } from '../preview/MaterialPreview';
 import { LandingFullView } from '../landings/LandingFullView';
 import type { CatalogMaterialItem } from '@video-compressor/shared';
 import type { TaskAccountScope } from '../tasks/useTasks';
-import { StorageChip, type StorageChipClient } from '../storage/StorageChip';
+import type { StorageChipClient } from '../storage/StorageChip';
 import { useStorageHealth, type StorageHealthClient } from '../storage/useStorageHealth';
+import { spaceOnR2 } from '../storage/spaceSignals';
+import { useSpriteRebuilder } from '../storage/useSpriteRebuilder';
 import type { SpaceSettingsClient } from './SpaceSettings';
 import { SettingsDialog } from './SettingsDialog';
-import { CatalogUpdaterChip } from '../catalog-updater/CatalogUpdaterChip';
 import { CatalogUpdaterDialog } from '../catalog-updater/CatalogUpdaterDialog';
 import { useCatalogUpdater } from '../catalog-updater/useCatalogUpdater';
 import { TariffBanner } from '../tariffs/TariffBanner';
+import { DriveSpaceMovedBanner } from './DriveSpaceMovedBanner';
 import { UpdaterResumeNotice } from '../tariffs/UpdaterResumeNotice';
 import { useRestitchPreparer } from '../catalog-updater/useRestitchPreparer';
 import { MembersSection } from './MembersSection';
-import { SpaceSwitcher } from './SpaceSwitcher';
-import { RealtimeChip } from './RealtimeChip';
-import { AgentLinkChip } from './AgentLinkChip';
-import { BackgroundWorkChip } from './BackgroundWorkChip';
+import { SpaceHeader } from './SpaceHeader';
 import { LibraryProcessingProvider } from '../library/LibraryProcessingProvider';
 import { AgentQueueProvider } from '../processing/AgentQueueProvider';
 import { AddToTaskProvider } from '../tasks/AddToTask';
 import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
-import { ProcessLibraryDialog, type LibraryBatchScope } from '../library/ProcessLibraryDialog';
-import { SpaceStatePanel } from './SpaceStatePanel';
+import type { LibraryBatchScope } from '../library/ProcessLibraryDialog';
+import { ProcessScopeDialog } from '../processing/ProcessScopeDialog';
+import type { ProcessOrigin } from '../processing/processScope';
+import { SpaceStatePanel, spaceFilesBrowsable } from './SpaceStatePanel';
 import type { ExplorerShellClient } from '../explorer/ExplorerShell';
 import { BackgroundRenderProvider } from '../explorer/BackgroundRenderProvider';
+import { explorerListAtRest } from '../explorer/listPart';
 import { WorkspaceOperationsProvider } from '../explorer/WorkspaceOperationsProvider';
 import { useOptionalAuth } from '../../auth/AuthContext';
+import { privateCacheActorEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
+import { observeBackgroundSetup } from '../catalog-updater/backgroundSetupAnalytics.js';
+import { BackgroundRecoveryNotice } from '../catalog-updater/BackgroundRecoveryNotice.js';
 import { renderTeamLanding } from '../../api/client';
 import {
   buildTeamRoute,
@@ -73,50 +71,99 @@ import {
   type TeamSection
 } from '../routes';
 import type { CatalogSearchFilters } from '@video-compressor/shared';
-import { Tabs } from '../../components/ui/index';
+import { IconButton, RouteSkeleton, Tabs } from '../../components/ui/index';
 
 /**
- * A section loaded on demand, drawn at once when its code is already here (024).
+ * The sections loaded on demand (024, 058).
  *
- * `lazy` suspends for a tick on its first render even when the module has long been fetched, so
- * a first visit to Tasks painted an empty page between the tab press and the board. The code is
- * fetched in the background after the explorer is up; a section that finds it rendered directly,
- * and one that does not falls back to `lazy` for good (switching mid-life would remount it).
+ * Each is drawn at once when its code is already here, and its code is
+ * fetched in the background once the space is up, so a first visit does not
+ * wait on a chunk. A tab press passes the section's `preload` to the router
+ * as `prepare`: the current section stays on screen while the code finishes
+ * arriving (up to the skeleton delay), and only then do the two crossfade. A
+ * chunk that will not load says so and offers to try again instead of leaving
+ * the body empty.
  */
-function preloadable<Module, Props extends object>(
-  load: () => Promise<Module>,
-  pick: (module: Module) => ComponentType<Props>
-) {
-  let loaded: Module | null = null;
-  const fetch = () =>
-    load().then(module => {
-      loaded = module;
-      return module;
-    });
-  const Lazy = lazy(() => fetch().then(module => ({ default: pick(module) })));
-  function Section(props: Props) {
-    const [ready] = useState(() => loaded !== null);
-    return ready && loaded ? createElement(pick(loaded), props) : createElement(Lazy, props);
-  }
-  return { Section, fetch };
+const taskSection = recoverableLazy(() =>
+  import('../tasks/TaskSpace').then(module => module.TaskSpace)
+);
+const accountSection = recoverableLazy(() =>
+  import('../accounts/AccountSpace').then(module => module.AccountSpace)
+);
+const launchSection = recoverableLazy(() =>
+  import('../launches/LaunchSpace').then(module => module.LaunchSpace)
+);
+const explorerSection = recoverableLazy(() =>
+  import('../explorer/ExplorerShell').then(module => module.ExplorerShell)
+);
+const TaskSpace = taskSection.Component;
+const AccountSpace = accountSection.Component;
+const LaunchSpace = launchSection.Component;
+const ExplorerShell = explorerSection.Component;
+
+const SECTION_PRELOAD: Partial<Record<TeamSection, () => Promise<unknown> | void>> = {
+  explorer: explorerSection.preload,
+  tasks: taskSection.preload,
+  launches: launchSection.preload,
+  accounts: accountSection.preload
+};
+
+const SCREEN_SECTION: Partial<Record<ScreenKind, TeamSection>> = {
+  team_explorer: 'explorer',
+  team_trash: 'explorer',
+  team_tasks: 'tasks',
+  team_launches: 'launches',
+  team_accounts: 'accounts'
+};
+
+// Any way into a section — a tab, "Show in folder", a task chip, a palette
+// result — waits for that section's code before the route changes.
+registerRoutePreparer(path => {
+  const section = SCREEN_SECTION[screenOf(path)];
+  return section ? SECTION_PRELOAD[section]?.() : undefined;
+});
+
+/** How long after the space is up the other sections' code starts loading. */
+const SECTION_PRELOAD_DELAY_MS = 600;
+/** How long after the space is up the other sections start being built out of sight… */
+const SECTION_WARM_DELAY_MS = 1_800;
+/** …and the pause between one and the next, so they never arrive as one long task. */
+const SECTION_WARM_STEP_MS = 700;
+/** How long a tab press waits for its section to fill, out of sight, before going anyway. */
+const PENDING_SECTION_MAX_MS = 1_200;
+/** What a section that is still reading shows (Reveal, Skeleton, RouteSkeleton). */
+const SECTION_BUSY = '[aria-busy="true"], .ui-skeleton, .ui-route-skeleton';
+
+/**
+ * Keeps a section's element as it was until `deps` change (058).
+ *
+ * Every section of a space stays mounted, and each change of address renders
+ * the shell again. Handed a fresh element every time, React went through all
+ * of them — four boards nobody was looking at, thousands of rows — inside the
+ * one frame the press was waiting on: 165–270ms on a full space. An element
+ * that is the same object as last time is skipped whole, so a section that is
+ * not on screen costs a tab press nothing. Its own state, its context and its
+ * live updates still reach it; only the shell's re-render does not.
+ *
+ * A section on screen passes `LIVE()` and is always rendered. The first
+ * render after it leaves the screen still goes through — that is the one that
+ * tells it so (an open task closes, a board stops its clock) — and from then
+ * on it is kept.
+ */
+function Keep({ deps, children }: { deps: readonly unknown[]; children: ReactNode }) {
+  const kept = useRef<{ deps: readonly unknown[]; node: ReactNode } | null>(null);
+  const previous = kept.current;
+  if (
+    !previous ||
+    previous.deps.length !== deps.length ||
+    previous.deps.some((value, index) => !Object.is(value, deps[index]))
+  )
+    kept.current = { deps, node: children };
+  return kept.current!.node;
 }
 
-const taskSection = preloadable(
-  () => import('../tasks/TaskSpace'),
-  module => module.TaskSpace
-);
-const accountSection = preloadable(
-  () => import('../accounts/AccountSpace'),
-  module => module.AccountSpace
-);
-const TaskSpace = taskSection.Section;
-const AccountSpace = accountSection.Section;
-const LaunchSpace = lazy(() =>
-  import('../launches/LaunchSpace').then(module => ({ default: module.LaunchSpace }))
-);
-const ExplorerShell = lazy(() =>
-  import('../explorer/ExplorerShell').then(module => ({ default: module.ExplorerShell }))
-);
+/** Deps that never equal the last ones: the section is on screen and always rendered. */
+const LIVE = (): readonly unknown[] => [{}];
 
 export type WorkspaceShellClient = TeamCatalogClient &
   SpaceSettingsClient &
@@ -175,6 +222,10 @@ function landingViewerMaterial(material: TeamMaterialSummary): CatalogMaterialIt
  * are revealed on demand — the search affordance only appears once the space
  * has content, so an empty space shows neither filters nor side panels.
  */
+
+/** The space menu's door: the whole space, nothing else to offer (070, T062). */
+const SPACE_ORIGIN: ProcessOrigin = { intent: 'process', initial: 'space', space: true };
+
 export function WorkspaceShell({
   teamId,
   client,
@@ -191,8 +242,10 @@ export function WorkspaceShell({
   query?: TeamRouteQuery;
 }) {
   const { t } = useI18n();
-  const user = useOptionalAuth()?.user;
-  const { activeTeam, teams, revision, can, notifyStateChanged } = useTeam();
+  const auth = useOptionalAuth();
+  const user = auth?.user;
+  usePrivateCacheEpoch();
+  const { activeTeam, teams, revision, updaterRevision, can, notifyStateChanged } = useTeam();
   const { push } = useToasts();
   const agent = useOptionalAgent();
   const connectedToDrive = activeTeam?.connectionState === 'connected';
@@ -204,9 +257,7 @@ export function WorkspaceShell({
    * list is exactly the states the chip reports as `attention`, so the two
    * never disagree — `unavailable` reads as disconnected and keeps the panel.
    */
-  const browsable =
-    activeTeam !== null &&
-    ['connected', 'needs_reauth', 'root_missing'].includes(activeTeam.connectionState);
+  const browsable = spaceFilesBrowsable(activeTeam);
   const connectionNeedsPerson =
     activeTeam !== null && ['needs_reauth', 'root_missing'].includes(activeTeam.connectionState);
   // One storage state for the whole space (011, FR-031): the chip in the header
@@ -255,10 +306,10 @@ export function WorkspaceShell({
     }, INDEXING_REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [health?.kind, section]);
-  const [batchSelectionOpen, setBatchSelectionOpen] = useState(false);
+  /* The one processing dialog (070, T061): the door it was opened from. The
+     whole space is in the address instead (024, FR-050). */
+  const [processOrigin, setProcessOrigin] = useState<ProcessOrigin | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [spaceMenuOpen, setSpaceMenuOpen] = useState(false);
-  const spaceMenuTrigger = useRef<HTMLButtonElement>(null);
   /** Which materials the batch is about; empty is the whole space. */
   const [batchSources, setBatchSources] = useState<string[]>([]);
   /* The same set said in words, for the window's title. The explorer knows
@@ -302,9 +353,9 @@ export function WorkspaceShell({
    *
    * A section stays mounted after its first visit — hidden, not unmounted — so
    * a filter, a search, a scroll position and a half-finished edit are all
-   * still there when somebody comes back. Mounting only on first visit is the
-   * other half of that deal: a space that is opened and never leaves the
-   * explorer must not pay for loading three sections nobody asked for.
+   * still there when somebody comes back. Nothing but the section asked for is
+   * built with the space; the rest follow in idle time (below), so a press on a
+   * tab finds its board already there.
    */
   const [remembered, setVisited] = useState<ReadonlySet<TeamSection>>(() => new Set([section]));
   useEffect(() => {
@@ -315,15 +366,151 @@ export function WorkspaceShell({
    * from state alone, the first frame after a tab press had the old section hidden and the new
    * one not yet mounted — an empty page, with the honeycomb behind it flashing through.
    */
-  const visited = remembered.has(section) ? remembered : new Set(remembered).add(section);
+  /*
+   * The section a tab press is heading for (058). The press is answered at once — the tab's
+   * mark travels to it — while the section itself is mounted out of sight and reads what it
+   * shows first; the screen changes when that is ready, already filled. The page stays live
+   * meanwhile, which a transition holding the old picture could not offer.
+   */
+  const [pendingSection, setPendingSection] = useState<TeamSection | null>(null);
+  useEffect(() => {
+    setPendingSection(null);
+  }, [section]);
+  useEffect(() => {
+    if (!pendingSection) return;
+    // A navigation that was refused (unsaved work) leaves the mark where the screen is.
+    const timer = window.setTimeout(() => setPendingSection(null), PENDING_SECTION_MAX_MS);
+    return () => window.clearTimeout(timer);
+  }, [pendingSection]);
+  const visited = new Set(remembered).add(section);
+  if (pendingSection) visited.add(pendingSection);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * The waits for a section to finish its first read, each as the function that ends it.
+   *
+   * A wait polls on a timer, and a timer outlives the screen that set it: left alone it keeps
+   * asking a workspace that is gone whether its section has arrived, for up to
+   * `PENDING_SECTION_MAX_MS`. Ending them on the way out lets the navigation that was waiting
+   * go, and leaves nothing running behind a closed workspace.
+   */
+  const sectionWaits = useRef<Set<() => void> | null>(new Set());
+  useEffect(() => {
+    sectionWaits.current ??= new Set();
+    return () => {
+      const waits = sectionWaits.current;
+      sectionWaits.current = null;
+      waits?.forEach(end => end());
+    };
+  }, []);
+  const openSection = useCallback(
+    (next: TeamSection, route: string) => {
+      if (next === section) return;
+      // Mounted before the navigation asks whether it is ready — and remembered from now on:
+      // a second tab pressed before this one arrived must not throw away what it has built.
+      flushSync(() => {
+        setPendingSection(next);
+        setVisited(previous => (previous.has(next) ? previous : new Set(previous).add(next)));
+      });
+      navigateTo(route, {
+        motion: 'section',
+        prepare: () => {
+          const code = SECTION_PRELOAD[next]?.();
+          const panel = () =>
+            bodyRef.current?.querySelector<HTMLElement>(`[data-section-panel="${next}"]`) ?? null;
+          const mounted = panel();
+          // Seen before and at rest: nothing to wait for, the move happens now.
+          if (!code && mounted && !mounted.querySelector(SECTION_BUSY)) return;
+          return Promise.resolve(code).then(
+            () =>
+              new Promise<void>(resolve => {
+                const waits = sectionWaits.current;
+                // The workspace closed while the section's code was still arriving.
+                if (!waits) return resolve();
+                const startedAt = Date.now();
+                let timer = 0;
+                const end = () => {
+                  window.clearTimeout(timer);
+                  waits.delete(end);
+                  resolve();
+                };
+                const check = () => {
+                  const node = panel();
+                  if (
+                    (node && !node.querySelector(SECTION_BUSY)) ||
+                    Date.now() - startedAt > PENDING_SECTION_MAX_MS
+                  )
+                    end();
+                  else timer = window.setTimeout(check, 16);
+                };
+                waits.add(end);
+                timer = window.setTimeout(check, 16);
+              })
+          );
+        }
+      });
+    },
+    [section]
+  );
   // The other sections' code, fetched once the explorer is up, so a first visit does not wait on
   // a chunk with nothing on screen.
   useEffect(() => {
     const idle = window.setTimeout(() => {
-      void taskSection.fetch();
-      void accountSection.fetch();
-    }, 1500);
+      Object.values(SECTION_PRELOAD).forEach(preload => void preload?.());
+    }, SECTION_PRELOAD_DELAY_MS);
     return () => window.clearTimeout(idle);
+  }, []);
+  /*
+   * And the sections themselves, built out of sight while the space is idle (058).
+   *
+   * A first visit used to start from nothing at the press — code, then the first read, then
+   * the render — and on a full space that was most of a second with only the tab's mark to
+   * show for it. Now, a moment after the space is up, the other sections are mounted one at a
+   * time, hidden, each as a transition React may interrupt for anything the reader does; by
+   * the time a tab is pressed its board is already there. Not on a metered connection, and
+   * not in a background tab: there the old bargain holds, and a section costs nothing until
+   * it is asked for.
+   */
+  useEffect(() => {
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } })
+      .connection;
+    if (connection?.saveData) return;
+    let cancelled = false;
+    let timer: number | null = null;
+    const queue = CONTENT_TABS.map(tab => tab.section);
+    const next = () => {
+      if (cancelled) return;
+      const target = queue.shift();
+      if (!target) return;
+      const mount = () => {
+        if (cancelled) return;
+        if (document.visibilityState === 'hidden') {
+          timer = window.setTimeout(mount, SECTION_WARM_STEP_MS);
+          return;
+        }
+        void Promise.resolve(SECTION_PRELOAD[target]?.()).then(
+          () => {
+            if (cancelled) return;
+            startTransition(() =>
+              setVisited(previous =>
+                previous.has(target) ? previous : new Set(previous).add(target)
+              )
+            );
+            timer = window.setTimeout(next, SECTION_WARM_STEP_MS);
+          },
+          () => {
+            timer = window.setTimeout(next, SECTION_WARM_STEP_MS);
+          }
+        );
+      };
+      if (typeof window.requestIdleCallback === 'function')
+        window.requestIdleCallback(mount, { timeout: 2_000 });
+      else mount();
+    };
+    timer = window.setTimeout(next, SECTION_WARM_DELAY_MS);
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
   }, []);
   // Switching spaces needs no reset here: TeamSpace keys this shell on the
   // team, so another space arrives as a new shell with an empty memory.
@@ -359,9 +546,16 @@ export function WorkspaceShell({
 
   // The updater's state for the chip beside the settings link (023); the dialog reads its own.
   const catalogUpdater = useCatalogUpdater(teamId);
-  // With re-stitching on, this tab lends the connected Soty app to the updater's spare copies (023).
+  // One workspace owner enables durable background execution on authenticated connection.
   const restitchPreparer = useRestitchPreparer({
     teamId,
+    onR2: spaceOnR2(teamId, activeTeam),
+    automatic:
+      auth?.status === 'authenticated' && user && can('process')
+        ? { actorId: user.id, sessionKey: String(privateCacheActorEpoch()) }
+        : undefined,
+    onSetupStage: observeBackgroundSetup,
+    wake: updaterRevision,
     enabled:
       catalogUpdater.state?.state === 'running' &&
       catalogUpdater.state.restitch &&
@@ -371,6 +565,10 @@ export function WorkspaceShell({
     onOutdated: () => push({ tone: 'error', text: t('teamRestitchClientOutdated') }),
     onAgentOutdated: () => push({ tone: 'error', text: t('teamRestitchAgentTooOld') })
   });
+
+  // Owner, 2026-12-05: an R2 video whose hover frames came out as two pictures has them made
+  // again by this page while the space is open.
+  useSpriteRebuilder(teamId, spaceOnR2(teamId, activeTeam) && can('download'));
 
   /** An explorer address that keeps the current folder and view. */
   /*
@@ -507,7 +705,7 @@ export function WorkspaceShell({
    * section (SC-003).
    */
   const updateQuery = useCallback(
-    (target: TeamSection, patch: Partial<TeamRouteQuery>) => {
+    (target: TeamSection, patch: Partial<TeamRouteQuery>, motion: MotionKind = 'none') => {
       // Sections stay mounted while hidden, so a stray report from one of them
       // must not move the address out from under the section being looked at.
       // Every caller reports its own state, so "only the visible one writes"
@@ -527,8 +725,13 @@ export function WorkspaceShell({
           section: toFiles ? 'explorer' : section,
           query: { ...query, ...patch, ...(toFiles ? { trash: false } : {}) }
         }),
-        !toFiles,
-        false
+        {
+          replace: !toFiles,
+          // The trash is another place: it crossfades like a section. Tiles or rows, another
+          // kind of file — those are pressed on a control, and the press already crossfades
+          // what it changes (lib/auto-crossfade.ts) without holding the screen still (058).
+          motion: motion === 'none' && 'trash' in patch ? 'section' : motion
+        }
       );
     },
     [query, section, teamId, trashOver]
@@ -539,7 +742,17 @@ export function WorkspaceShell({
       // The way back to the task that sent you here stays through folder moves (024): picking
       // creatives means opening a folder or two, and the pill vanished on the first press, which
       // is what sent people to a second browser tab. Leaving Files, or the pill itself, ends it.
-      updateQuery('explorer', { folderId, itemId: null }),
+      // Another folder changes the list of files and nothing else, so only the list dissolves:
+      // a copy of the old one stays over it until the new one is read, while the tree and the
+      // path answer the press at once. As a transition of the whole section this dimmed the
+      // tree, the toolbar and the panel under them on every folder (owner, beta: "everything
+      // blinks; only the content should change"). Scrolled down the list, the new folder
+      // opens from its top — that one is still the section's move.
+      updateQuery(
+        'explorer',
+        { folderId, itemId: null },
+        crossfadePart(explorerListAtRest()) ? 'none' : 'section'
+      ),
     [updateQuery]
   );
 
@@ -563,6 +776,8 @@ export function WorkspaceShell({
   // While tasks is the visible section the address is the truth; while it is
   // hidden the address describes somewhere else, so the remembered query is.
   const taskQuery = section === 'tasks' ? query : tasksQuery;
+  /** The agent a task's chip opened the accounts on (070, T048). */
+  const accountsFocus = section === 'accounts' ? (query?.agentId ?? null) : null;
   const taskScope: TaskAccountScope = taskQuery?.agentId
     ? { kind: 'agent', agentRowId: taskQuery.agentId }
     : taskQuery?.accountId
@@ -638,11 +853,16 @@ export function WorkspaceShell({
   const chromeObserver = useRef<ResizeObserver | null>(null);
   const sectionTabsRef = useRef<HTMLDivElement>(null);
   const [moreSections, setMoreSections] = useState(false);
+  /* Sections scrolled past on the left (070, T078): the strip fades there too, so a tab cut at
+     the start reads as "more this way", not as a broken word. */
+  const [earlierSections, setEarlierSections] = useState(false);
   useEffect(() => {
     const tabs = sectionTabsRef.current?.querySelector<HTMLElement>('.team-space-tabs');
     if (!tabs) return;
-    const measure = () =>
+    const measure = () => {
       setMoreSections(tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 2);
+      setEarlierSections(tabs.scrollLeft > 2);
+    };
     measure();
     tabs.addEventListener('scroll', measure, { passive: true });
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
@@ -652,6 +872,18 @@ export function WorkspaceShell({
       observer?.disconnect();
     };
   }, [teamId]);
+  /* The open section is always in view on a strip that scrolls (070, T078): a link into
+     Members on a phone opened the section with its tab past the edge. */
+  const shownSection = pendingSection ?? section;
+  useEffect(() => {
+    const tabs = sectionTabsRef.current?.querySelector<HTMLElement>('.team-space-tabs');
+    const tab = tabs?.querySelector<HTMLElement>('.ui-tab.is-selected');
+    if (!tabs || !tab || tabs.scrollWidth <= tabs.clientWidth) return;
+    const left =
+      tab.getBoundingClientRect().left - tabs.getBoundingClientRect().left + tabs.scrollLeft;
+    if (left < tabs.scrollLeft || left + tab.offsetWidth > tabs.scrollLeft + tabs.clientWidth)
+      tabs.scrollLeft = Math.max(0, left - (tabs.clientWidth - tab.offsetWidth) / 2);
+  }, [shownSection]);
   const chromeRef = useCallback((chrome: HTMLDivElement | null) => {
     chromeObserver.current?.disconnect();
     chromeObserver.current = null;
@@ -708,268 +940,218 @@ export function WorkspaceShell({
                 sections and the utilities sat straight on the hexagon field,
                 and a lit cell swallowed whatever crossed it. */}
                 <div ref={chromeRef} className="team-space-shell-chrome">
-                  <header className="team-space-shell-header">
-                    <div className="team-space-shell-identity">
-                      <SpaceSwitcher
-                        activeTeam={activeTeam}
-                        teams={teams}
-                        headingId="team-space-shell-title"
-                      />
-                    </div>
-                    <div className="team-space-shell-utilities">
-                      {activeTeam && (
-                        <StorageChip
-                          teamId={teamId}
-                          health={health}
-                          client={client}
-                          isOwner={activeTeam.role === 'owner'}
-                          canManage={activeTeam.role === 'owner' || activeTeam.role === 'admin'}
-                          settingsHref={explorerRoute({ settings: true })}
-                          onRefresh={refreshHealth}
-                          staleSince={healthStaleSince}
-                          open={Boolean(query?.storage)}
-                          onOpenChange={next => navigateTo(hereRoute({ storage: next }), !next)}
-                        />
-                      )}
-                      <RealtimeChip />
-                      <AgentLinkChip />
-                      <BackgroundWorkChip
-                        /* The chip only appears while a batch is running, so opening it
-                   must show *that* batch. Resetting the scope here retitled a
-                   folder run "the whole space" and widened what a second press
-                   of Start would touch. */
-                        onOpen={() => navigateTo(hereRoute({ process: true }))}
-                      />
-                      <CatalogUpdaterChip
-                        state={catalogUpdater.state}
-                        offsetMs={catalogUpdater.offsetMs}
-                        href={explorerRoute({ updater: true })}
-                        onNavigate={event => internalLink(event, explorerRoute({ updater: true }))}
-                      />
-                      {/* One way in, said on screen (024, FR-094): the palette had
-                    only a chord, which is a feature for whoever read the code. */}
-                      <button
-                        type="button"
-                        className="team-space-shell-utility-link team-space-shell-find"
-                        aria-label={`${t('teamSpaceFind')} (${formatShortcut(shortcutOf('palette')!.keys)})`}
-                        onClick={() => navigateTo(explorerRoute({ palette: true }), true)}
-                      >
-                        <Search size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                        {t('teamSpaceFind')}
-                        <kbd>{formatShortcut(shortcutOf('palette')!.keys)}</kbd>
-                      </button>
-                      {/* The space's own surfaces, in one menu (024, FR-094). Three
-                    links and a chip were the header's loudest row, and each of
-                    them is visited rarely. Trash, the updater and the settings
-                    still have addresses, so Back closes them and a pasted link
-                    opens them (011); they ride over whatever section is open
-                    (FR-045). */}
-                      <button
-                        ref={spaceMenuTrigger}
-                        type="button"
-                        className="team-space-shell-utility-link"
-                        aria-haspopup="menu"
-                        aria-expanded={spaceMenuOpen}
-                        onClick={() => setSpaceMenuOpen(true)}
-                      >
-                        {t('teamSpaceMenu')}
-                        <ChevronDown size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                      </button>
-                      <DropdownMenu
-                        open={spaceMenuOpen}
-                        onClose={() => setSpaceMenuOpen(false)}
-                        anchor={spaceMenuTrigger}
-                        label={t('teamSpaceMenu')}
-                        items={[
-                          {
-                            id: 'settings',
-                            label: t('teamSpaceSettings'),
-                            icon: (
-                              <Settings
-                                size={ICON_SIZE}
-                                strokeWidth={ICON_STROKE}
-                                aria-hidden="true"
-                              />
-                            ),
-                            onSelect: () => navigateTo(explorerRoute({ settings: true }))
-                          },
-                          /* Grouped by what they are about (024): the space itself, the work it
-                           runs, its record and its bin, then help. Six rows in one run read as
-                           one block. */
-                          'separator',
-                          {
-                            id: 'updater',
-                            label: t('catalogUpdaterEntry'),
-                            icon: (
-                              <RefreshCw
-                                size={ICON_SIZE}
-                                strokeWidth={ICON_STROKE}
-                                aria-hidden="true"
-                              />
-                            ),
-                            onSelect: () => navigateTo(explorerRoute({ updater: true }))
-                          },
-                          /* The whole space at once, in the space's menu (024): at the root it
-                           was a bare "Process everything" beside "Add files" — rare, heavy,
-                           and it looked like the next step. A folder's own "Process" menu
-                           and a selection's "Process N" stay where the files are. */
-                          ...(can('process') && browsable
-                            ? [
-                                {
-                                  id: 'process-space',
-                                  label: t('teamProcessWholeSpace'),
-                                  icon: (
-                                    <Sparkles
-                                      size={ICON_SIZE}
-                                      strokeWidth={ICON_STROKE}
-                                      aria-hidden="true"
-                                    />
-                                  ),
-                                  onSelect: () => {
-                                    setBatchSources([]);
-                                    setBatchScope({ kind: 'space' });
-                                    navigateTo(hereRoute({ process: true }));
-                                  }
-                                }
-                              ]
-                            : []),
-                          'separator',
-                          ...(activeTeam?.role === 'owner' || activeTeam?.role === 'admin'
-                            ? [
-                                {
-                                  id: 'history',
-                                  label: t('teamAuditTitle'),
-                                  icon: (
-                                    <HistoryIcon
-                                      size={ICON_SIZE}
-                                      strokeWidth={ICON_STROKE}
-                                      aria-hidden="true"
-                                    />
-                                  ),
-                                  onSelect: () => navigateTo(explorerRoute({ history: true }))
-                                }
-                              ]
-                            : []),
-                          {
-                            id: 'trash',
-                            label: t('teamTrashEntry'),
-                            icon: (
-                              <Trash2
-                                size={ICON_SIZE}
-                                strokeWidth={ICON_STROKE}
-                                aria-hidden="true"
-                              />
-                            ),
-                            onSelect: () => navigateTo(explorerRoute({ trash: true }))
-                          },
-                          'separator',
-                          {
-                            id: 'shortcuts',
-                            label: t('shortcutSheet'),
-                            icon: (
-                              <Keyboard
-                                size={ICON_SIZE}
-                                strokeWidth={ICON_STROKE}
-                                aria-hidden="true"
-                              />
-                            ),
-                            trailing: formatShortcut(shortcutOf('shortcuts')!.keys),
-                            onSelect: () => setShortcutsOpen(true)
+                  <SpaceHeader
+                    activeTeam={activeTeam}
+                    teams={teams}
+                    settingsOpen={Boolean(query?.settings)}
+                    health={
+                      activeTeam
+                        ? {
+                            teamId,
+                            client,
+                            storage: health,
+                            staleSince: healthStaleSince,
+                            onRefreshStorage: refreshHealth,
+                            isOwner: activeTeam.role === 'owner',
+                            canManage: activeTeam.role === 'owner' || activeTeam.role === 'admin',
+                            settingsHref: explorerRoute({ settings: true }),
+                            storageOpen: Boolean(query?.storage),
+                            onStorageOpenChange: next =>
+                              navigateTo(hereRoute({ storage: next }), !next),
+                            updater: catalogUpdater.state,
+                            updaterOffsetMs: catalogUpdater.offsetMs,
+                            background: {
+                              status: restitchPreparer.backgroundStatus,
+                              errorCode: restitchPreparer.setupErrorCode
+                            },
+                            updaterHref: explorerRoute({ updater: true }),
+                            onUpdaterNavigate: event =>
+                              internalLink(event, explorerRoute({ updater: true })),
+                            /* The chip only appears while a batch is running, so opening it
+                               must show *that* batch: resetting the scope here retitled a
+                               folder run "the whole space". */
+                            onOpenProcess: () => navigateTo(hereRoute({ process: true }))
                           }
-                        ]}
-                      />
-                    </div>
-                  </header>
+                        : null
+                    }
+                    onFind={() => navigateTo(explorerRoute({ palette: true }), true)}
+                    menu={{
+                      onSettings: () => navigateTo(explorerRoute({ settings: true })),
+                      onUpdater: () => navigateTo(explorerRoute({ updater: true })),
+                      onProcessSpace:
+                        can('process') && browsable
+                          ? () => navigateTo(hereRoute({ process: true }))
+                          : undefined,
+                      onHistory:
+                        activeTeam?.role === 'owner' || activeTeam?.role === 'admin'
+                          ? () => navigateTo(explorerRoute({ history: true }))
+                          : undefined,
+                      onTrash: () => navigateTo(explorerRoute({ trash: true })),
+                      onShortcuts: () => setShortcutsOpen(true)
+                    }}
+                  />
 
+                  {/* Owner, 2026-12-05: an old Drive space says where the work went. */}
+                  <DriveSpaceMovedBanner
+                    teamId={teamId}
+                    onDrive={
+                      activeTeam?.storageBackend === 'drive' && !spaceOnR2(teamId, activeTeam)
+                    }
+                  />
                   {/* 034 — the term running out, and the updater the pause left off. */}
                   <TariffBanner teamId={teamId} />
                   <UpdaterResumeNotice teamId={teamId} onResumed={catalogUpdater.reload} />
+                  <BackgroundRecoveryNotice
+                    teamId={teamId}
+                    status={restitchPreparer.backgroundStatus}
+                    errorCode={restitchPreparer.setupErrorCode}
+                    onR2={spaceOnR2(teamId, activeTeam)}
+                    autoRepair={auth?.status === 'authenticated' && !!user && can('process')}
+                  />
 
                   {/* Real links, not toggles: middle-click, copy-link and Back all work,
           and the active one is announced rather than merely coloured. The strip
           is the inventory's (021, T082), which grew the address variant for
           exactly this. */}
-                  <div ref={sectionTabsRef} className="team-space-tabs-frame">
+                  <div
+                    ref={sectionTabsRef}
+                    className={`team-space-tabs-frame${moreSections ? ' has-more' : ''}${earlierSections ? ' has-before' : ''}`}
+                  >
                     <Tabs
                       className="team-space-tabs"
                       label={t('teamSectionsNavLabel')}
-                      value={section}
-                      /* No page crossfade between sections (the owner, 024): the header and
-                     the tabs stay where they are, and fading the whole page out and
-                     back in let the honeycomb behind it flash through on every switch. */
-                      onChange={next => navigateTo(sectionRoute(next), false, false)}
-                      onNavigate={(event, tab) => internalLink(event, sectionRoute(tab.id), false)}
+                      value={pendingSection ?? section}
+                      /* A section move (058): the header and the tabs stay where they are
+                     and only the body crossfades. The whole-page fade of 024 let the
+                     honeycomb flash through, so sections had no motion at all; the
+                     body crossfade is complementary and short. */
+                      onChange={next => openSection(next, sectionRoute(next))}
+                      onNavigate={(event, tab) => {
+                        // A modified click is the browser's: a new tab, a copied link.
+                        if (
+                          event.defaultPrevented ||
+                          event.button !== 0 ||
+                          event.metaKey ||
+                          event.ctrlKey ||
+                          event.shiftKey ||
+                          event.altKey
+                        )
+                          return;
+                        event.preventDefault();
+                        openSection(tab.id, sectionRoute(tab.id));
+                      }}
                       items={CONTENT_TABS.map(tab => ({
                         id: tab.section,
                         label: t(tab.label),
                         href: sectionRoute(tab.section)
                       }))}
                     />
-                    <button
-                      type="button"
+                    {/* The way to the sections past the edge (070, T078): on a phone five
+                        tabs are wider than the strip, and a cut «Ак…» was the only hint. */}
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
                       className={`team-space-tabs-next${moreSections ? '' : ' is-hidden'}`}
-                      aria-label={t('teamMoreSections')}
+                      label={t('teamMoreSections')}
+                      title=""
                       tabIndex={moreSections ? 0 : -1}
                       onClick={() =>
                         sectionTabsRef.current
                           ?.querySelector<HTMLElement>('.team-space-tabs')
-                          ?.scrollBy({ left: 160 })
+                          ?.scrollBy({ left: 160, behavior: 'smooth' })
                       }
                     >
                       <ChevronRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                    </button>
+                    </IconButton>
                   </div>
                 </div>
 
-                <Suspense fallback={<div className="team-space-shell-body" aria-busy="true" />}>
-                  <div className="team-space-shell-body">
+                <Suspense
+                  fallback={
+                    <div className="team-space-shell-body">
+                      <RouteSkeleton variant="tiles" label={t('loading')} />
+                    </div>
+                  }
+                >
+                  <div className="team-space-shell-body" ref={bodyRef}>
                     {/* Every section behaves the way the explorer already did: mounted
             on its first visit and hidden afterwards, never unmounted. A filter
             in Tasks, a scroll position in Accounts, a half-typed invitation in
             Members — all of it is still there on the way back, because none of
             it was thrown away. */}
                     {visited.has('members') && (
-                      <div hidden={section !== 'members' || trashOver}>
-                        <MembersSection
-                          key={`members:${teamId}`}
-                          teamId={teamId}
-                          client={client}
-                          directAddMode={directAddMode}
-                        />
+                      <div hidden={section !== 'members' || trashOver} data-section-panel="members">
+                        <Keep deps={[teamId, client, directAddMode]}>
+                          <MembersSection
+                            key={`members:${teamId}`}
+                            teamId={teamId}
+                            client={client}
+                            directAddMode={directAddMode}
+                          />
+                        </Keep>
                       </div>
                     )}
                     {visited.has('tasks') && (
-                      <div hidden={section !== 'tasks' || trashOver}>
-                        <Suspense fallback={null}>
-                          <TaskSpace
-                            key={`tasks:${teamId}`}
-                            teamId={teamId}
-                            /* The editor is a dialog, portalled to the page: while Tasks is
+                      <div hidden={section !== 'tasks' || trashOver} data-section-panel="tasks">
+                        <Suspense fallback={<RouteSkeleton variant="board" label={t('loading')} />}>
+                          <Keep deps={section === 'tasks' ? LIVE() : [teamId]}>
+                            <TaskSpace
+                              key={`tasks:${teamId}`}
+                              teamId={teamId}
+                              /* The editor is a dialog, portalled to the page: while Tasks is
                       hidden it would float over whatever section is showing — "Show
                       in folder" opened Files under a task that stayed on top of it.
                       The open task is remembered either way, and comes back with
                       the tab or the way-back chip. */
-                            openTaskId={section === 'tasks' ? (taskQuery?.taskId ?? null) : null}
-                            onOpenTaskChange={onOpenTaskChange}
-                            scope={taskScope}
-                            onScopeChange={onTaskScopeChange}
-                          />
+                              openTaskId={section === 'tasks' ? (taskQuery?.taskId ?? null) : null}
+                              onOpenTaskChange={onOpenTaskChange}
+                              scope={taskScope}
+                              onScopeChange={onTaskScopeChange}
+                            />
+                          </Keep>
                         </Suspense>
                       </div>
                     )}
-                    {section === 'launches' && !trashOver && (
-                      <Suspense fallback={null}>
-                        <LaunchSpace
-                          key={`launches:${teamId}`}
-                          teamId={teamId}
-                          query={query ?? emptyTeamRouteQuery()}
-                        />
-                      </Suspense>
+                    {/* Launches stays too (058): the board it drew is there at once on the
+            way back. It is hidden like the others, not put to sleep — waking a
+            board of fifty cards re-ran every effect on it and cost a 170ms frame
+            on each visit; its own polling stops while it is not shown instead.
+            Its query — an open launch is a dialog — is only passed while it is
+            the section on screen. */}
+                    {visited.has('launches') && (
+                      <div
+                        hidden={section !== 'launches' || trashOver}
+                        data-section-panel="launches"
+                      >
+                        <Suspense fallback={<RouteSkeleton variant="list" label={t('loading')} />}>
+                          <Keep deps={section === 'launches' ? LIVE() : [teamId]}>
+                            <LaunchSpace
+                              key={`launches:${teamId}`}
+                              teamId={teamId}
+                              shown={section === 'launches' && !trashOver}
+                              query={
+                                section === 'launches'
+                                  ? (query ?? emptyTeamRouteQuery())
+                                  : emptyTeamRouteQuery()
+                              }
+                            />
+                          </Keep>
+                        </Suspense>
+                      </div>
                     )}
                     {visited.has('accounts') && (
-                      <div hidden={section !== 'accounts' || trashOver}>
-                        <Suspense fallback={null}>
-                          <AccountSpace key={`accounts:${teamId}`} teamId={teamId} />
+                      <div
+                        hidden={section !== 'accounts' || trashOver}
+                        data-section-panel="accounts"
+                      >
+                        <Suspense fallback={<RouteSkeleton variant="list" label={t('loading')} />}>
+                          <Keep deps={[teamId, accountsFocus]}>
+                            <AccountSpace
+                              key={`accounts:${teamId}`}
+                              teamId={teamId}
+                              focusAgentId={accountsFocus}
+                            />
+                          </Keep>
                         </Suspense>
                       </div>
                     )}
@@ -989,54 +1171,65 @@ export function WorkspaceShell({
             shown wherever it is asked for — including from Tasks or Accounts,
             which is where a file you deleted from a task actually went. */}
                     <div
+                      data-section-panel="explorer"
                       hidden={
                         (section !== 'explorer' && !query?.trash) ||
                         (!browsable && Boolean(activeTeam))
                       }
                     >
-                      <ExplorerShell
-                        key={`explorer:${teamId}`}
-                        teamId={teamId}
-                        client={client}
-                        revision={revision + browserRevision}
-                        query={
-                          (section === 'explorer' || query?.trash) && query ? query : explorerQuery
-                        }
-                        onQueryChange={onExplorerQuery}
-                        onFolderChange={onExplorerFolderChange}
-                        onSearched={onSearched}
-                        onReset={resetExplorer}
-                        trashReturnLabel={
-                          trashOver
-                            ? t(CONTENT_TABS.find(tab => tab.section === section)!.label)
-                            : undefined
-                        }
-                        onPreview={openPreview}
-                        onCreateTask={asset =>
-                          void createTaskFrom({ ids: [asset.id], name: taskTitleFor([asset], t) })
-                        }
-                        onCreateTaskFromSelection={assets => {
-                          if (assets.length === 0) return;
-                          void createTaskFrom({
-                            ids: assets.map(asset => asset.id),
-                            name: taskTitleFor(assets, t)
-                          });
-                        }}
-                        /* The file in hand, not the whole space: the dialog opens on
-                   the material that was chosen. */
-                        onProcessSelection={(materialIds, scope) => {
-                          setBatchSources(materialIds);
-                          setBatchScope(scope ?? { kind: 'selection', count: materialIds.length });
-                          setBatchSelectionOpen(true);
-                        }}
-                        onProcessLibrary={() => {
-                          setBatchSources([]);
-                          setBatchScope({ kind: 'space' });
-                          navigateTo(hereRoute({ process: true }));
-                        }}
-                        onChanged={() => setBrowserRevision(value => value + 1)}
-                        readOnly={storageAttention}
-                      />
+                      <Suspense fallback={<RouteSkeleton variant="tiles" label={t('loading')} />}>
+                        {/* Out of sight it is still told when the space's files change — the
+                            one thing it takes from this shell rather than from context — so
+                            it is up to date when it is shown, not a moment after. */}
+                        <Keep
+                          deps={
+                            section === 'explorer' || query?.trash
+                              ? LIVE()
+                              : [teamId, client, revision + browserRevision]
+                          }
+                        >
+                          <ExplorerShell
+                            key={`explorer:${teamId}`}
+                            teamId={teamId}
+                            client={client}
+                            revision={revision + browserRevision}
+                            query={
+                              (section === 'explorer' || query?.trash) && query
+                                ? query
+                                : explorerQuery
+                            }
+                            onQueryChange={onExplorerQuery}
+                            onFolderChange={onExplorerFolderChange}
+                            onSearched={onSearched}
+                            onReset={resetExplorer}
+                            trashReturnLabel={
+                              trashOver
+                                ? t(CONTENT_TABS.find(tab => tab.section === section)!.label)
+                                : undefined
+                            }
+                            onPreview={openPreview}
+                            onCreateTask={asset =>
+                              void createTaskFrom({
+                                ids: [asset.id],
+                                name: taskTitleFor([asset], t)
+                              })
+                            }
+                            onCreateTaskFromSelection={assets => {
+                              if (assets.length === 0) return;
+                              void createTaskFrom({
+                                ids: assets.map(asset => asset.id),
+                                name: taskTitleFor(assets, t)
+                              });
+                            }}
+                            /* Every door to processing opens the one dialog, on the
+                   scope it came from (070, T062). */
+                            onProcess={setProcessOrigin}
+                            onProcessLibrary={() => navigateTo(hereRoute({ process: true }))}
+                            onChanged={() => setBrowserRevision(value => value + 1)}
+                            readOnly={storageAttention}
+                          />
+                        </Keep>
+                      </Suspense>
                     </div>
                   </div>
                 </Suspense>
@@ -1119,11 +1312,18 @@ export function WorkspaceShell({
 
                 {/* The whole space is in the address; a batch over picked files is
               not, because the pick is not (024, FR-050). */}
-                {(batchSelectionOpen || query?.process) && (
-                  <ProcessLibraryDialog
+                {(processOrigin || query?.process) && (
+                  <ProcessScopeDialog
+                    teamId={teamId}
+                    origin={processOrigin ?? SPACE_ORIGIN}
+                    client={teamApi}
                     scope={batchScope}
+                    onScope={(ids, scope) => {
+                      setBatchSources(ids);
+                      setBatchScope(scope);
+                    }}
                     onClose={() => {
-                      if (batchSelectionOpen) setBatchSelectionOpen(false);
+                      if (processOrigin) setProcessOrigin(null);
                       else navigateTo(hereRoute({ process: false }), true);
                     }}
                   />
@@ -1141,6 +1341,8 @@ export function WorkspaceShell({
                   ) : (
                     <MaterialPreview teamId={teamId} material={previewing} onClose={closePreview} />
                   ))}
+                {/* 064: the assistant belongs to the whole space, in the corner of every section. */}
+                <AssistantWidget teamId={teamId} canEdit={can('edit') && Boolean(user)} />
               </section>
             </AgentQueueProvider>
           </AddToTaskProvider>

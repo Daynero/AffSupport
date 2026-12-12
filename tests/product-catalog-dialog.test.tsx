@@ -3,10 +3,11 @@
 // @ts-nocheck
 import { catalogForegroundPreparationFailure } from '../apps/web/src/api/catalog-video-foreground';
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
+import { analytics } from '../apps/web/src/analytics/service';
 import type {
   ProductCatalogCreateResult,
   ProductCatalogSettings,
@@ -16,7 +17,7 @@ import type {
 
 /**
  * Feature 022, US1 and US5: the dialog behind "Create catalog" — what it refuses before sending,
- * what it says when the space is not set up, and what it shows once there is a sheet.
+ * preparation failures, automatic content without setup, and the finished sheet.
  */
 
 const { AuthContextOverride } = await import('../apps/web/src/auth/AuthContext');
@@ -149,6 +150,108 @@ function renderDialog(
 const confirm = () => screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement;
 
 describe('creating a catalog', () => {
+  it('in an R2 space offers neither re-stitching nor the R2 copy option (057)', async () => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    try {
+      const client = dialogClient({
+        getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
+        canRestitch: vi.fn().mockResolvedValue('yes')
+      });
+      renderDialog(client);
+      const user = userEvent.setup();
+      await user.type(
+        screen.getByLabelText(/^Link(?: · Required)?$/),
+        'https://offer.example.test/'
+      );
+      expect(screen.queryByRole('checkbox', { name: 'Re-stitch video' })).toBeNull();
+      expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+      await waitFor(() => expect(confirm().disabled).toBe(false));
+      await user.click(confirm());
+      await waitFor(() => expect(client.createProductCatalog).toHaveBeenCalled());
+      const sent = vi.mocked(client.createProductCatalog).mock.calls[0]![0];
+      expect(sent).not.toHaveProperty('restitchOperationId');
+      expect(sent).not.toHaveProperty('copyVideoToR2');
+      expect(document.body.textContent ?? '').not.toMatch(/Google/u);
+    } finally {
+      rememberSpaceBackend(TEAM_ID, 'drive');
+    }
+  });
+
+  it('in an R2 space offers re-stitched variations, published at once by default (057 T099)', async () => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    try {
+      const createProductCatalogVideo = vi.fn().mockResolvedValue(created);
+      const client = dialogClient({
+        getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
+        canRestitch: vi.fn().mockResolvedValue('yes'),
+        createProductCatalogVideo
+      } as Partial<DialogClient>);
+      renderDialog(client);
+      const user = userEvent.setup();
+      await user.type(
+        screen.getByLabelText(/^Link(?: · Required)?$/),
+        'https://offer.example.test/'
+      );
+      expect(screen.getByRole('switch', { name: 'Schedule the video link' })).toBeTruthy();
+      expect(screen.queryByRole('checkbox', { name: /Copy the video to R2/u })).toBeNull();
+      await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+      const variations = await screen.findByLabelText(/^Video variations/u);
+      await user.clear(variations);
+      await user.type(variations, '10');
+      await waitFor(() => expect(confirm().disabled).toBe(false));
+      await user.click(confirm());
+      await waitFor(() => expect(createProductCatalogVideo).toHaveBeenCalled());
+      const sent = createProductCatalogVideo.mock.calls[0]![0];
+      expect(sent).toMatchObject({
+        catalogVideoProtocolVersion: 1,
+        restitchEnabled: true,
+        videoVariationCount: 10,
+        videoPublication: { mode: 'immediate' }
+      });
+      expect(sent).not.toHaveProperty('copyVideoToR2');
+      expect(document.body.textContent ?? '').not.toMatch(/Google/u);
+    } finally {
+      rememberSpaceBackend(TEAM_ID, 'drive');
+    }
+  });
+
+  it('in an R2 space publishes the video link later, without «Google» (057 T101)', async () => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    try {
+      const createProductCatalogVideo = vi.fn().mockResolvedValue(created);
+      const client = dialogClient({
+        getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
+        canRestitch: vi.fn().mockResolvedValue('yes'),
+        createProductCatalogVideo
+      } as Partial<DialogClient>);
+      renderDialog(client);
+      const user = userEvent.setup();
+      await user.type(
+        screen.getByLabelText(/^Link(?: · Required)?$/),
+        'https://offer.example.test/'
+      );
+      await user.click(screen.getByRole('switch', { name: 'Schedule the video link' }));
+      await waitFor(() => expect(confirm().disabled).toBe(false));
+      await user.click(confirm());
+      await waitFor(() => expect(createProductCatalogVideo).toHaveBeenCalled());
+      const sent = createProductCatalogVideo.mock.calls[0]![0];
+      expect(sent).toMatchObject({
+        catalogVideoProtocolVersion: 1,
+        restitchEnabled: false,
+        videoVariationCount: 1,
+        videoPublication: { mode: 'scheduled', timeZone: expect.any(String) }
+      });
+      expect(Date.parse(sent.videoPublication.dueAt)).toBeGreaterThan(Date.now());
+      expect(sent).not.toHaveProperty('copyVideoToR2');
+      expect(document.body.textContent ?? '').not.toMatch(/Google/u);
+    } finally {
+      rememberSpaceBackend(TEAM_ID, 'drive');
+    }
+  });
+
   it('always enables link variation without showing a choice', async () => {
     const client = dialogClient();
     renderDialog(client);
@@ -415,6 +518,120 @@ describe('creating a catalog', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('recovers one temporary settings failure without leaving Create disabled (DreamTeam Windows)', async () => {
+    const track = vi.spyOn(analytics, 'track');
+    const client = dialogClient({
+      getRestitchDefaults: vi
+        .fn()
+        .mockRejectedValueOnce(new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true))
+        .mockResolvedValue(restitchDefaults)
+    });
+    renderDialog(client);
+    await userEvent.type(
+      screen.getByLabelText(/^Link(?: · Required)?$/),
+      'https://offer.example.test/'
+    );
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    expect(client.getRestitchDefaults).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(client.createProductCatalog).not.toHaveBeenCalled();
+    expect(
+      track.mock.calls.some(
+        ([event, p]) =>
+          event === 'operation_completed' &&
+          p.flow_step === 'catalog_manager_template' &&
+          p.setting_name === 'restitch'
+      )
+    ).toBe(true);
+  });
+
+  it('records the precise settings refusal before any native catalog operation and lets Repeat recover', async () => {
+    const track = vi.spyOn(analytics, 'track');
+    const client = dialogClient({
+      getRestitchDefaults: vi
+        .fn()
+        .mockRejectedValueOnce(new TeamApiError('PERMISSION_DENIED', false))
+        .mockResolvedValue(restitchDefaults)
+    });
+    renderDialog(client);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await screen.findByRole('alert');
+    expect(client.getRestitchDefaults).toHaveBeenCalledTimes(1);
+    const failure = track.mock.calls.find(
+      ([event, p]) =>
+        event === 'operation_failed' &&
+        p.flow_step === 'catalog_manager_template' &&
+        p.setting_name === 'restitch'
+    );
+    expect(failure?.[1]).toMatchObject({
+      error_code: 'PERMISSION_DENIED',
+      action_identifier: 'readback_requested'
+    });
+    expect(confirm().disabled).toBe(true);
+    expect(client.createProductCatalog).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Repeat' }));
+    expect(await screen.findAllByRole('slider')).toHaveLength(2);
+    const success = track.mock.calls.find(
+      ([event, p]) =>
+        event === 'operation_completed' &&
+        p.flow_step === 'catalog_manager_template' &&
+        p.setting_name === 'restitch'
+    );
+    expect(success?.[1].flow_id).toBe(failure?.[1].flow_id);
+    expect(success?.[1].attempt_id).not.toBe(failure?.[1].attempt_id);
+  });
+
+  it('bounds a hung settings read, aborts both attempts and ignores a late answer', async () => {
+    let finish;
+    const pending = new Promise(resolve => {
+      finish = resolve;
+    });
+    const client = dialogClient({ getRestitchDefaults: vi.fn().mockReturnValue(pending) });
+    renderDialog(client);
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(screen.getByRole('alert')).toBeTruthy();
+      expect(client.getRestitchDefaults).toHaveBeenCalledTimes(2);
+      for (const [, options] of client.getRestitchDefaults.mock.calls)
+        expect(options.signal.aborted).toBe(true);
+      await act(async () => {
+        finish(restitchDefaults);
+      });
+      expect(screen.getByRole('alert')).toBeTruthy();
+      expect(confirm().disabled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels the pre-submit settings read on close without retrying or accepting its late result', async () => {
+    const track = vi.spyOn(analytics, 'track');
+    let finish;
+    const pending = new Promise(resolve => {
+      finish = resolve;
+    });
+    const client = dialogClient({ getRestitchDefaults: vi.fn().mockReturnValue(pending) });
+    renderDialog(client);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    const signal = client.getRestitchDefaults.mock.calls[0][1].signal;
+    cleanup();
+    expect(signal.aborted).toBe(true);
+    await act(async () => {
+      finish(restitchDefaults);
+    });
+    expect(client.getRestitchDefaults).toHaveBeenCalledTimes(1);
+    const events = track.mock.calls.filter(
+      ([, p]) => p.flow_step === 'catalog_manager_template' && p.setting_name === 'restitch'
+    );
+    expect(events.some(([event]) => event === 'operation_cancelled')).toBe(true);
+    expect(events.some(([event]) => event === 'operation_completed')).toBe(false);
+  });
+
   it('remembers exact time immediately across toggles and reopening, isolated by user', async () => {
     const client = dialogClient({
       getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults)
@@ -496,6 +713,70 @@ describe('creating a catalog', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('clip_v2_catalog'));
   });
 
+  it('names the catalog by the space catalog template, shown and sent (owner, 2026-12-05)', async () => {
+    // «назви каталогів всюди так як в налаштованому шаблоні»: this window alone sent no template,
+    // so its catalogs took `<video>_vN_catalog` whatever the settings said.
+    const today = new Date().toISOString().slice(0, 10);
+    const client = dialogClient({
+      nextProductCatalogVariant: vi.fn().mockResolvedValue(2),
+      readNameTemplates: vi.fn().mockResolvedValue({
+        catalog: [
+          { kind: 'field', field: 'creative' },
+          { kind: 'separator', text: ' ' },
+          { kind: 'text', text: 'v' },
+          { kind: 'field', field: 'variant' }
+        ]
+      })
+    });
+    renderDialog(client);
+    expect(await screen.findByText('clip v2')).toBeTruthy();
+    expect(screen.queryByText('clip_v2_catalog')).toBeNull();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test/');
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    await user.click(confirm());
+    await waitFor(() =>
+      expect(client.createProductCatalog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          nameTemplate: expect.objectContaining({ date: today, ordinal: 1 })
+        })
+      )
+    );
+  });
+
+  it('shows a DD/MM date in the catalog name as DD.MM, since a file name has no slash', async () => {
+    const client = dialogClient({
+      nextProductCatalogVariant: vi.fn().mockResolvedValue(2),
+      readNameTemplates: vi.fn().mockResolvedValue({
+        catalog: [
+          { kind: 'field', field: 'date', format: 'DD/MM' },
+          { kind: 'separator', text: ' ' },
+          { kind: 'field', field: 'creative' }
+        ]
+      })
+    });
+    renderDialog(client);
+    const [, month, day] = new Date().toISOString().slice(0, 10).split('-');
+    expect(await screen.findByText(`${day}.${month} clip`)).toBeTruthy();
+  });
+
+  it('keeps the standing name for a space without a catalog template', async () => {
+    const client = dialogClient({
+      nextProductCatalogVariant: vi.fn().mockResolvedValue(2),
+      readNameTemplates: vi.fn().mockResolvedValue({ catalog: null })
+    });
+    renderDialog(client);
+    expect(await screen.findByText('clip_v2_catalog')).toBeTruthy();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test/');
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    await user.click(confirm());
+    await waitFor(() => expect(client.createProductCatalog).toHaveBeenCalled());
+    expect(vi.mocked(client.createProductCatalog).mock.calls[0]![0]).not.toHaveProperty(
+      'nameTemplate'
+    );
+  });
+
   it('opens with the count at 100 and confirm waiting for a link', async () => {
     renderDialog(dialogClient());
     expect(
@@ -505,7 +786,7 @@ describe('creating a catalog', () => {
     await waitFor(() => expect(confirm().disabled).toBe(true));
   });
 
-  it.each(['0', '401', ''])('keeps confirm unavailable for the count %j', async value => {
+  it.each(['0', ''])('keeps confirm unavailable for the count %j', async value => {
     renderDialog(dialogClient());
     const user = userEvent.setup();
     await user.type(
@@ -520,15 +801,36 @@ describe('creating a catalog', () => {
     expect(screen.getByText('A whole number from 1 to 400.')).toBeTruthy();
   });
 
-  it('does not let a fourth digit or a letter into the count', () => {
+  it('holds a Google Drive space to 400 products and an R2 space to 2 500, as typed (owner, 2026-12-05)', async () => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    renderDialog(dialogClient());
+    const field = () =>
+      screen.getByRole('textbox', { name: /^Products(?: · Required)?$/ }) as HTMLInputElement;
+    fireEvent.change(field(), { target: { value: '2501' } });
+    expect(field().value).toBe('400');
+    expect(screen.getByText('1–400')).toBeTruthy();
+    expect(screen.queryByText(/A whole number from 1 to/)).toBeNull();
+    cleanup();
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    try {
+      renderDialog(dialogClient());
+      fireEvent.change(field(), { target: { value: '9999' } });
+      expect(field().value).toBe('2500');
+      expect(screen.getByText('1–2,500')).toBeTruthy();
+    } finally {
+      rememberSpaceBackend(TEAM_ID, 'drive');
+    }
+  });
+
+  it('does not let a fifth digit or a letter into the count', () => {
     renderDialog(dialogClient());
     const count = screen.getByRole('textbox', {
       name: /^Products(?: · Required)?$/
     }) as HTMLInputElement;
     // A change event rather than typed keys: what is asserted is the field's own filter, and
     // simulated typing into a controlled field races under load.
-    fireEvent.change(count, { target: { value: '12345' } });
-    expect(count.value).toBe('123');
+    fireEvent.change(count, { target: { value: '123456' } });
+    expect(count.value).toBe('400');
     fireEvent.change(count, { target: { value: 'a7' } });
     expect(count.value).toBe('7');
   });
@@ -627,7 +929,7 @@ describe('creating a catalog', () => {
     renderDialog(dialogClient({ createProductCatalogVideo: vi.fn() } as Partial<DialogClient>));
     const user = userEvent.setup();
     await user.click(await screen.findByRole('switch', { name: 'Schedule the video link' }));
-    expect(await screen.findByText('Link publication date')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Link publication date:/ })).toBeTruthy();
     expect(screen.queryByText('When local time repeats')).toBeNull();
   });
 
@@ -708,7 +1010,7 @@ describe('creating a catalog', () => {
     expect(confirm().disabled).toBe(false);
   });
 
-  it('offers the way to the catalog settings when the server says there are none', async () => {
+  it('keeps a legacy preparation refusal actionable without a removed settings link', async () => {
     renderDialog(
       dialogClient({
         createProductCatalog: vi
@@ -722,35 +1024,47 @@ describe('creating a catalog', () => {
     await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test/');
     await waitFor(() => expect(confirm().disabled).toBe(false));
     await user.click(confirm());
-    expect(await screen.findByText('This space has no catalog settings yet.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open catalog settings' })).toBeTruthy();
+    expect(
+      await screen.findByText('The catalog could not be prepared. Try creating it again.')
+    ).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Open catalog settings' })).toBeNull();
+    expect(confirm().disabled).toBe(false);
   });
 });
 
-describe('a space without catalog settings', () => {
-  it('saves default price settings when a manager creates the first catalog', async () => {
-    const setProductCatalogSettings = vi.fn().mockResolvedValue(settings);
-    const client = dialogClient({
-      getProductCatalogSettings: vi.fn().mockResolvedValue(null),
-      setProductCatalogSettings
-    });
-    renderDialog(client);
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test/');
-    await waitFor(() => expect(confirm().disabled).toBe(false));
-    await user.click(confirm());
-    await waitFor(() => expect(setProductCatalogSettings).toHaveBeenCalledOnce());
-    expect(await screen.findByText('The catalog is ready')).toBeTruthy();
-  });
-
-  it('tells a member who cannot fix it who can', async () => {
-    renderDialog(dialogClient({ getProductCatalogSettings: vi.fn().mockResolvedValue(null) }), {
-      team: viewing
-    });
-    expect(
-      await screen.findByText('A space manager needs to fill in the catalog settings first.')
-    ).toBeTruthy();
-  });
+describe('creating without catalog setup', () => {
+  it.each(['missing', 'unavailable', 'absent'] as const)(
+    'creates for a member without metadata permission when legacy settings are %s',
+    async state => {
+      const getProductCatalogSettings = vi
+        .fn()
+        .mockImplementation(() =>
+          state === 'unavailable' ? Promise.reject(new Error('unavailable')) : Promise.resolve(null)
+        );
+      const setProductCatalogSettings = vi.fn().mockRejectedValue(new Error('must not write'));
+      const client = dialogClient({
+        getProductCatalogSettings: state === 'absent' ? undefined : getProductCatalogSettings,
+        setProductCatalogSettings
+      });
+      const member = {
+        ...owned,
+        role: 'editor' as const,
+        permissions: { ...DEFAULT_ROLE_PERMISSIONS.editor, manage_metadata: false }
+      };
+      renderDialog(client, { team: member });
+      await userEvent.type(
+        screen.getByLabelText(/^Link(?: · Required)?$/),
+        'https://offer.example.test/'
+      );
+      expect(confirm().disabled).toBe(false);
+      await userEvent.click(confirm());
+      expect(await screen.findByText('The catalog is ready')).toBeTruthy();
+      expect(client.createProductCatalog).toHaveBeenCalledOnce();
+      expect(getProductCatalogSettings).not.toHaveBeenCalled();
+      expect(setProductCatalogSettings).not.toHaveBeenCalled();
+      expect(screen.queryByRole('link', { name: 'Open catalog settings' })).toBeNull();
+    }
+  );
 });
 
 describe('re-creating a catalog', () => {
@@ -970,6 +1284,37 @@ describe('a video’s catalogs (024, US15)', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("says it is loading in the list's own window, not an empty one (070, T058)", async () => {
+    let answer: (rows: ProductCatalogSummary[]) => void = () => undefined;
+    renderList(
+      listClient({
+        listProductCatalogs: vi.fn().mockReturnValue(
+          new Promise<ProductCatalogSummary[]>(resolve => {
+            answer = resolve;
+          })
+        )
+      })
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Catalogs' });
+    expect(within(dialog).getByRole('status').textContent).toContain('Loading…');
+    expect(dialog.className).toContain('modal-md');
+    // No raw controls while it waits: the one way out is the inventory's button.
+    expect(dialog.querySelector('button:not(.ui-button):not(.modal-close)')).toBeNull();
+    answer([catalog, second]);
+    expect(await screen.findByText('clip_v2_catalog')).toBeTruthy();
+  });
+
+  it('says what failed and offers to try again when the list cannot be read (070, T058)', async () => {
+    const listProductCatalogs = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('NETWORK'))
+      .mockResolvedValue([catalog]);
+    renderList(listClient({ listProductCatalogs }));
+    expect(await screen.findByText('Could not load this video’s catalogs.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('clip catalog')).toBeTruthy();
+  });
+
   it('opens straight on the form when the video has none', async () => {
     renderList(listClient({ listProductCatalogs: vi.fn().mockResolvedValue([]) }));
     expect(await screen.findByRole('heading', { name: 'Create catalog' })).toBeTruthy();
@@ -1042,6 +1387,80 @@ describe('a creation still running behind the catalogs list (1.4.3)', () => {
     );
     // The next free number is not the running creation's name.
     expect(screen.queryByText(/_v3_catalog/)).toBeNull();
+  });
+
+  it.each([
+    [
+      'retrying after Soty went silent',
+      { waitReason: 'AGENT_STALLED', retry: { attempt: 2, of: 3 } },
+      /The next attempt \(2 of 3\) starts on its own as soon as Soty answers\./u
+    ],
+    [
+      'out of attempts',
+      { state: 'unknown', variantsFailed: true },
+      /A video could not be made in three attempts\. Cancel the creation and create the catalog again\./u
+    ]
+  ])(
+    'says when an R2 variation is %s, never an eternal «working» (057 T113)',
+    async (_label, extra, text) => {
+      const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+      rememberSpaceBackend(TEAM_ID, 'r2');
+      try {
+        localStorage.setItem(
+          `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`,
+          pendingKey
+        );
+        const listClient = client({
+          readProductCatalogVideo: vi.fn().mockResolvedValue({ ...pending, ...extra })
+        });
+        renderList(listClient);
+        await userEvent.click(await screen.findByRole('button', { name: 'Show progress' }));
+        expect(await screen.findByText('Videos ready: 2 of 5')).toBeTruthy();
+        expect(await screen.findByText(text)).toBeTruthy();
+        if ('retry' in extra)
+          expect(screen.getByText(/Soty with background work has not answered/u)).toBeTruthy();
+        else expect(screen.queryByText(/The next attempt/u)).toBeNull();
+        expect(document.body.textContent ?? '').not.toMatch(/Google/u);
+      } finally {
+        rememberSpaceBackend(TEAM_ID, 'drive');
+      }
+    }
+  );
+
+  it('says why the server stopped a creation, not only that it is canceled (catalog-flow 2.2)', async () => {
+    localStorage.setItem(
+      `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`,
+      pendingKey
+    );
+    const listClient = client({
+      readProductCatalogVideo: vi
+        .fn()
+        .mockResolvedValue({ ...pending, state: 'canceled', cancelCode: 'STITCH_AUDIO_MISMATCH' })
+    });
+    renderList(listClient);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show progress' }));
+    expect(
+      await screen.findByText(
+        /The videos were not made; their creation was stopped\. The parts of this video carry incompatible sound/u
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText('Catalog creation canceled.')).toBeNull();
+  });
+
+  it('shows a creation the person canceled as canceled, whatever else the answer carries', async () => {
+    localStorage.setItem(
+      `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`,
+      pendingKey
+    );
+    const listClient = client({
+      readProductCatalogVideo: vi
+        .fn()
+        .mockResolvedValue({ ...pending, state: 'canceled', cancelCode: 'not a code' })
+    });
+    renderList(listClient);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show progress' }));
+    expect(await screen.findByText('Catalog creation canceled.')).toBeTruthy();
+    expect(screen.queryByText(/their creation was stopped/u)).toBeNull();
   });
 
   it('shows no running creation when this browser has none', async () => {
@@ -1183,6 +1602,59 @@ describe('a creation still running behind the catalogs list (1.4.3)', () => {
       renderList(client({ listUnfinishedProductCatalogCreations: vi.fn().mockResolvedValue([]) }));
       expect(await screen.findByText(catalog.name)).toBeTruthy();
       expect(screen.queryByText('A catalog is being created')).toBeNull();
+    });
+
+    // Production, 2026-11-24: the catalog went to the trash while its videos were still
+    // preparing; every «Каталог товарів» reopened its progress and «Готово» closed the window.
+    it('opens a new form, not a deleted catalog, when the server has nothing for the video', async () => {
+      const storageKey = `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`;
+      localStorage.setItem(storageKey, pendingKey);
+      localStorage.setItem(
+        `${storageKey}:form`,
+        JSON.stringify({
+          key: pendingKey,
+          link: 'https://offer.example.test/old',
+          count: '100',
+          restitch: true,
+          videoDraft: { variationCount: '5', delayed: false, date: '', time: '12:00', zone: 'UTC' },
+          name: 'clip_v1_catalog',
+          savedAt: Date.now() - 3 * 60 * 60 * 1000
+        })
+      );
+      const listClient = client({
+        listProductCatalogs: vi.fn().mockResolvedValue([]),
+        listUnfinishedProductCatalogCreations: vi.fn().mockResolvedValue([])
+      });
+      renderList(listClient);
+      expect(await screen.findByRole('heading', { name: 'Create catalog' })).toBeTruthy();
+      expect(localStorage.getItem(storageKey)).toBeNull();
+      expect(localStorage.getItem(`${storageKey}:form`)).toBeNull();
+      expect(listClient.readProductCatalogVideo).not.toHaveBeenCalled();
+      expect(screen.queryByText('Videos ready: 2 of 5')).toBeNull();
+    });
+
+    it('keeps a creation sent from here moments ago that the server has not listed yet', async () => {
+      const storageKey = `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`;
+      localStorage.setItem(storageKey, pendingKey);
+      localStorage.setItem(
+        `${storageKey}:form`,
+        JSON.stringify({
+          key: pendingKey,
+          link: 'https://offer.example.test/new',
+          count: '100',
+          restitch: false,
+          videoDraft: { variationCount: '5', delayed: false, date: '', time: '12:00', zone: 'UTC' },
+          name: 'clip_v1_catalog',
+          savedAt: Date.now() - 5_000
+        })
+      );
+      const listClient = client({
+        listProductCatalogs: vi.fn().mockResolvedValue([]),
+        listUnfinishedProductCatalogCreations: vi.fn().mockResolvedValue([])
+      });
+      renderList(listClient);
+      expect(await screen.findByText('Videos ready: 2 of 5')).toBeTruthy();
+      expect(localStorage.getItem(storageKey)).toBe(pendingKey);
     });
   });
 });
@@ -1459,6 +1931,50 @@ describe('beta durable video creation', () => {
       )
     ).toBeNull();
   });
+
+  it('keeps reading a creation whose answer was lost while the server says it is still being made (057 T041)', async () => {
+    // An R2 space: the create answer was lost and the creation is still held (or not due
+    // again). Its read answers GROUP_RECONCILING until the server has continued it under the
+    // same key: never «not received», never a second creation, then the catalog itself.
+    const key = 'product-catalog:47000000-0000-4000-8000-000000000033';
+    const storageKey = `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`;
+    localStorage.setItem(storageKey, key);
+    localStorage.setItem(
+      `${storageKey}:form`,
+      JSON.stringify({
+        key,
+        savedAt: Date.now() - 5 * 60_000,
+        link: 'https://offer.example.test/lost',
+        count: '7',
+        restitch: false,
+        copyVideoToR2: false,
+        videoDraft: { variationCount: '1', delayed: false, date: '', time: '12:00', zone: 'UTC' },
+        name: 'clip_v11_catalog'
+      })
+    );
+    let held = true;
+    const read = vi.fn(async () => {
+      if (held) throw new TeamApiError('GROUP_RECONCILING', true);
+      return created;
+    });
+    const client = dialogClient({
+      getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
+      createProductCatalogVideo: vi.fn(),
+      readProductCatalogVideo: read
+    });
+    renderDialog(client);
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(localStorage.getItem(storageKey)).toBe(key);
+    expect(screen.queryByText(/never reached the server/)).toBeNull();
+    expect(screen.queryByText(/still being reconciled/)).toBeNull();
+    held = false;
+    expect(await screen.findByText('The catalog is ready', {}, { timeout: 8_000 })).toBeTruthy();
+    expect(read).toHaveBeenCalledWith(TEAM_ID, key, expect.any(Object));
+    expect(client.createProductCatalogVideo).not.toHaveBeenCalled();
+  }, 15_000);
 
   it('lets the person close the window while the server and the agent prepare the videos', async () => {
     // 1.4.3 (beta 2026-11-11): a 40-minute re-stitch kept the window open; the ✕
@@ -1823,7 +2339,7 @@ it('shows current N progress after the scheduled blank catalog was already creat
     expect(screen.getByText(catalog.name)).toBeTruthy();
     expect(screen.getByText(/catalog is created with empty video fields/)).toBeTruthy();
     // 1.4.3: a restitched deferred catalog names its scheduled time too.
-    expect(await screen.findByText(/Video-link publication is scheduled for/)).toBeTruthy();
+    expect(await screen.findByText(/Creative-link publication is scheduled for/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel video generation' }));
     expect(
       await screen.findByText('Video generation canceled. The created catalog is preserved.')
@@ -1876,5 +2392,117 @@ describe('catalog assembly once every video is ready (1.4.3)', () => {
     await waitFor(() => expect(client.resumeProductCatalogVideo).toHaveBeenCalled());
     expect(await screen.findByText('Videos ready: 3 of 3')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+  it('says why the catalog was not assembled when the server names the reason', async () => {
+    // Beta 2026-11-26: every video was ready, the picture pool could not be confirmed, and the
+    // window stood at «Готово відео: 1 з 1» with a «Продовжити» that changed nothing.
+    const client = dialogClient({
+      createProductCatalogVideo: vi.fn(),
+      readProductCatalogVideo: vi.fn().mockResolvedValue(allReady),
+      resumeProductCatalogVideo: vi
+        .fn()
+        .mockRejectedValue(new TeamApiError('GLOBAL_IMAGE_READINESS_UNKNOWN', false))
+    });
+    renderDialog(client);
+    expect(
+      await screen.findByText(
+        'The catalog pictures cannot be confirmed right now, so the catalog was not assembled. The videos are kept — continue the creation in a few minutes.'
+      )
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continue catalog creation' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancel video generation' })).toBeTruthy();
+  });
+});
+
+// 1.8.2 feedback: in a team the catalog settings overwrote one another. The name template, the
+// count and the «add video later» time are each person's own in a space.
+describe('the person’s own catalog settings', () => {
+  const ownKey = (kind: string, user = preferenceUserId) =>
+    `soty.catalog-preference.v1:${kind}:${user}:${TEAM_ID}`;
+  const countField = () =>
+    screen.getByRole('textbox', { name: /^Products(?: · Required)?$/ }) as HTMLInputElement;
+
+  it('names the catalog by the own template over the space’s', async () => {
+    localStorage.setItem(
+      ownKey('name'),
+      JSON.stringify([
+        { kind: 'text', text: 'MY_' },
+        { kind: 'field', field: 'creative' },
+        { kind: 'text', text: '_v' },
+        { kind: 'field', field: 'variant' }
+      ])
+    );
+    const client = dialogClient({
+      nextProductCatalogVariant: vi.fn().mockResolvedValue(2),
+      readNameTemplates: vi.fn().mockResolvedValue({
+        catalog: [
+          { kind: 'field', field: 'creative' },
+          { kind: 'text', text: '_space_v' },
+          { kind: 'field', field: 'variant' }
+        ]
+      })
+    });
+    renderDialog(client);
+    expect(await screen.findByText('MY_clip_v2')).toBeTruthy();
+    expect(screen.queryByText('clip_space_v2')).toBeNull();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test/');
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    await user.click(confirm());
+    await waitFor(() => expect(client.createProductCatalog).toHaveBeenCalled());
+    expect(
+      vi.mocked(client.createProductCatalog).mock.calls[0]![0].nameTemplate?.catalog[0]
+    ).toEqual({ kind: 'text', text: 'MY_' });
+  });
+
+  it('starts from the count this person used last, and remembers what they type', async () => {
+    localStorage.setItem(ownKey('count'), '35');
+    renderDialog(dialogClient());
+    expect(countField().value).toBe('35');
+    fireEvent.change(countField(), { target: { value: '60' } });
+    expect(localStorage.getItem(ownKey('count'))).toBe('60');
+    // Another member of the space keeps their own.
+    expect(localStorage.getItem(ownKey('count', 'catalog-user-b'))).toBeNull();
+  });
+
+  it('a catalog made again keeps its own count over the remembered one', async () => {
+    localStorage.setItem(ownKey('count'), '35');
+    renderDialog(dialogClient(), { replaces: catalog });
+    expect(countField().value).toBe(String(catalog.productCount));
+  });
+
+  it('a new variation takes the video’s last count over the remembered one', async () => {
+    localStorage.setItem(ownKey('count'), '35');
+    render(
+      wrap(
+        <CreateProductCatalogDialog
+          teamId={TEAM_ID}
+          video={VIDEO}
+          initialCount={70}
+          client={dialogClient()}
+          onClose={vi.fn()}
+        />
+      )
+    );
+    expect(countField().value).toBe('70');
+  });
+
+  it('opens «later» at the time used last, today or tomorrow, and remembers a change', async () => {
+    localStorage.setItem(
+      ownKey('publication'),
+      JSON.stringify({ delayed: true, time: '23:59', zone: 'UTC' })
+    );
+    renderDialog(dialogClient({ createProductCatalogVideo: vi.fn() } as Partial<DialogClient>));
+    expect(
+      (screen.getByRole('switch', { name: 'Schedule the video link' }) as HTMLInputElement).checked
+    ).toBe(true);
+    expect((screen.getByLabelText('Time') as HTMLInputElement).value).toBe('23:59');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('switch', { name: 'Schedule the video link' }));
+    expect(JSON.parse(localStorage.getItem(ownKey('publication'))!)).toEqual({
+      delayed: false,
+      time: '23:59',
+      zone: 'UTC'
+    });
   });
 });

@@ -3,6 +3,7 @@ import { parseCatalogVideoRowProgress } from '../catalog-video-progress.js';
 import { parseLaunchNotes } from './notes.js';
 import { parseLaunchAssignmentState } from '../launch-assignment.js';
 import { isRecord } from '../contract.js';
+import { parseCatalogNameUsages } from '../catalog-name-usage.js';
 import {
   LAUNCH_GENERATION_STATES,
   LAUNCH_STEP_STATES,
@@ -34,7 +35,30 @@ export function parseLaunchDraft(value: unknown): LaunchDraft | null {
     else if (k === 'buyerId' && typeof v === 'string') result.buyerId = v;
     else if (k === 'materialId' && typeof v === 'string') result.materialId = v;
     else if (k === 'creativeAlias' && typeof v === 'string') result.creativeAlias = v;
-    else if (k === 'originalUrl' && typeof v === 'string') result.originalUrl = v;
+    else if (k === 'creativeKind' && (v === 'video' || v === 'image')) result.creativeKind = v;
+    else if (k === 'creativeLabel' && typeof v === 'string') result.creativeLabel = v;
+    else if (k === 'creatives' && Array.isArray(v)) {
+      // A draft may be mid-edit; full rules apply in parseLaunchConfig.
+      const creatives = v.flatMap(item =>
+        isRecord(item) &&
+        typeof item.materialId === 'string' &&
+        typeof item.alias === 'string' &&
+        typeof item.copies === 'number' &&
+        Number.isFinite(item.copies) &&
+        (item.pinned === null || (typeof item.pinned === 'number' && Number.isFinite(item.pinned)))
+          ? [
+              {
+                materialId: item.materialId,
+                alias: item.alias,
+                copies: item.copies,
+                pinned: item.pinned
+              }
+            ]
+          : []
+      );
+      if (creatives.length !== v.length) return null;
+      result.creatives = creatives;
+    } else if (k === 'originalUrl' && typeof v === 'string') result.originalUrl = v;
     else if (k === 'launchDate' && typeof v === 'string') result.launchDate = v;
     else if (k === 'timezone' && typeof v === 'string') result.timezone = v;
     else if (k === 'campaignCount' && typeof v === 'number' && Number.isFinite(v))
@@ -46,7 +70,8 @@ export function parseLaunchDraft(value: unknown): LaunchDraft | null {
     else if (k === 'gender' && (v === 'M' || v === 'W' || v === 'ALL')) result.gender = v;
     else if (k === 'method' && (v === 'other' || v === 'catalog')) result.method = v;
     else if (k === 'advantagePlus' && typeof v === 'boolean') result.advantagePlus = v;
-    else if (k === 'budgetMode' && (v === 'auto' || v === 'manual')) result.budgetMode = v;
+    else if (k === 'budgetMode' && (v === 'auto' || v === 'manual' || v === 'single'))
+      result.budgetMode = v;
     else if (
       k === 'budgets' &&
       (v === null ||
@@ -120,7 +145,7 @@ export function parseLaunchPreview(value: unknown): LaunchPreview | null {
     (sub3 !== null && typeof sub3 !== 'string')
   )
     return null;
-  const campaigns = [];
+  const campaigns: LaunchPreview['campaigns'] = [];
   for (const c of value.campaigns) {
     if (
       !isRecord(c) ||
@@ -129,6 +154,10 @@ export function parseLaunchPreview(value: unknown): LaunchPreview | null {
       typeof c.adStart !== 'number' ||
       typeof c.adEnd !== 'number' ||
       typeof c.name !== 'string' ||
+      (c.currentName !== undefined && typeof c.currentName !== 'string') ||
+      (c.boundNames !== undefined &&
+        (!Array.isArray(c.boundNames) ||
+          !c.boundNames.every((name: unknown) => typeof name === 'string'))) ||
       ![c.ordinal, c.budget, c.adStart, c.adEnd].every(n => Number.isSafeInteger(n) && n > 0)
     )
       return null;
@@ -170,6 +199,11 @@ export function parseLaunchRevision(value: unknown): LaunchRevision | null {
       typeof c.materialId !== 'string' ||
       typeof c.variant !== 'number' ||
       typeof c.name !== 'string' ||
+      (c.currentName !== undefined && typeof c.currentName !== 'string') ||
+      (c.boundNames !== undefined &&
+        (!Array.isArray(c.boundNames) ||
+          !c.boundNames.every((name: unknown) => typeof name === 'string'))) ||
+      (c.boundUsages !== undefined && parseCatalogNameUsages(c.boundUsages) === null) ||
       typeof c.url !== 'string' ||
       (c.available !== undefined && typeof c.available !== 'boolean') ||
       (c.restitchMaterialId !== null && typeof c.restitchMaterialId !== 'string')
@@ -180,6 +214,11 @@ export function parseLaunchRevision(value: unknown): LaunchRevision | null {
       materialId: c.materialId,
       variant: c.variant,
       name: c.name,
+      ...(typeof c.currentName === 'string' ? { currentName: c.currentName } : {}),
+      ...(Array.isArray(c.boundNames) ? { boundNames: [...c.boundNames] as string[] } : {}),
+      ...(c.boundUsages !== undefined
+        ? { boundUsages: parseCatalogNameUsages(c.boundUsages) ?? [] }
+        : {}),
       url: c.url,
       available: typeof c.available === 'boolean' ? c.available : true,
       restitchMaterialId: c.restitchMaterialId
@@ -288,7 +327,10 @@ export function parseLaunchGeneration(value: unknown): LaunchGeneration | null {
     ...(steps === undefined ? {} : { steps }),
     ...(typeof value.stepsTruncated === 'boolean' ? { stepsTruncated: value.stepsTruncated } : {}),
     stateVersion: value.stateVersion,
-    errorCode: value.errorCode === null ? null : safeLaunchAnalyticsCode(value.errorCode),
+    errorCode:
+      value.errorCode === null || value.errorCode === 'TOO_LARGE'
+        ? value.errorCode
+        : safeLaunchAnalyticsCode(value.errorCode),
     childOperationIds: value.childOperationIds,
     progress
   };
@@ -303,6 +345,15 @@ export function parseLaunchDetail(value: unknown): LaunchDetail | null {
     (value.workStatus !== 'todo' &&
       value.workStatus !== 'in_progress' &&
       value.workStatus !== 'done')
+  )
+    return null;
+  if (
+    value.pendingCatalogName !== undefined &&
+    value.pendingCatalogName !== null &&
+    (typeof value.pendingCatalogName !== 'string' ||
+      !value.pendingCatalogName.trim() ||
+      value.pendingCatalogName.length > 1024 ||
+      /\p{Cc}/u.test(value.pendingCatalogName))
   )
     return null;
   const draft = parseLaunchDraft(value.draft);
@@ -322,6 +373,9 @@ export function parseLaunchDetail(value: unknown): LaunchDetail | null {
     version: value.version,
     draft,
     expectedSourceSnapshot: sources,
+    ...(typeof value.pendingCatalogName === 'string' || value.pendingCatalogName === null
+      ? { pendingCatalogName: value.pendingCatalogName }
+      : {}),
     assigneeId: value.assigneeId,
     workStatus: value.workStatus,
     activeRevision: active,
@@ -357,6 +411,8 @@ export function parseLaunchSummary(value: unknown): LaunchSummary | null {
       ? null
       : LAUNCH_GENERATION_STATES.find(s => s === value.generationState);
   if (generationState === undefined) return null;
+  const generation = value.generation == null ? null : parseLaunchGeneration(value.generation);
+  if (value.generation != null && !generation) return null;
   return {
     id: value.id,
     ...(assignment ? { assignment } : {}),
@@ -395,6 +451,21 @@ export function parseLaunchSummary(value: unknown): LaunchSummary | null {
       ? { campaignCount: value.campaignCount }
       : {}),
     ...(typeof value.advantagePlus === 'boolean' ? { advantagePlus: value.advantagePlus } : {}),
-    generationState
+    ...(typeof value.sourceMaterialId === 'string'
+      ? { sourceMaterialId: value.sourceMaterialId }
+      : {}),
+    ...(typeof value.creativeCount === 'number' &&
+    Number.isSafeInteger(value.creativeCount) &&
+    value.creativeCount >= 1
+      ? { creativeCount: value.creativeCount }
+      : {}),
+    ...(typeof value.creativeLabel === 'string' && value.creativeLabel
+      ? { creativeLabel: value.creativeLabel }
+      : {}),
+    ...(value.creativeKind === 'video' || value.creativeKind === 'image'
+      ? { creativeKind: value.creativeKind }
+      : {}),
+    generationState,
+    ...(value.generation !== undefined ? { generation } : {})
   };
 }

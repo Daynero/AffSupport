@@ -3,7 +3,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { Session, User } from '@supabase/supabase-js';
+import { AuthSessionMissingError, type Session, type User } from '@supabase/supabase-js';
 import type { Profile } from '../apps/web/src/lib/database.types';
 import { createTestAuthLocks } from './support/auth-mutation-locks';
 import { analytics } from '../apps/web/src/analytics/service';
@@ -13,6 +13,9 @@ const testState = vi.hoisted(() => ({
   session: null as Session | null,
   unsubscribe: vi.fn(),
   getSession: vi.fn(),
+  getUser: vi.fn(),
+  verifyOtp: vi.fn(),
+  pendingTicket: null as Promise<void> | null,
   onAuthStateChange: vi.fn(),
   signOut: vi.fn(),
   pendingSignOut: null as Promise<void> | null,
@@ -65,6 +68,8 @@ vi.mock('../apps/web/src/lib/supabase', () => ({
   getSupabaseClient: () => ({
     auth: {
       getSession: testState.getSession,
+      getUser: testState.getUser,
+      verifyOtp: testState.verifyOtp,
       onAuthStateChange: testState.onAuthStateChange,
       signOut: testState.signOut,
       refreshSession: testState.refreshSession,
@@ -102,6 +107,8 @@ import {
   resetInitialSessionForTests,
   useAuth
 } from '../apps/web/src/auth/AuthContext';
+import { forgetSessionLiveness } from '../apps/web/src/auth/session-liveness';
+import { PROFILE_ACTIVATION_PAIR_MS } from '../apps/web/src/auth/profile-invalidation';
 
 const user = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -154,6 +161,14 @@ function Probe() {
         }}
       >
         adopt
+      </button>
+      <button
+        onClick={() => {
+          testState.pendingTicket = auth.adoptHandoffTicket('synthetic-ticket');
+          void testState.pendingTicket.catch(() => {});
+        }}
+      >
+        ticket
       </button>
       <span data-testid="status">{auth.status}</span>
       <span data-testid="profile">{auth.profile?.display_name ?? 'none'}</span>
@@ -218,6 +233,14 @@ beforeEach(() => {
   });
   testState.signOut.mockResolvedValue({ error: null });
   testState.refreshSession.mockResolvedValue({ data: { session }, error: null });
+  // The server cannot be asked about the session unless a test says it can:
+  // the answer is then "unknown", which changes nothing.
+  testState.getUser.mockReset();
+  testState.verifyOtp.mockReset();
+  testState.verifyOtp.mockResolvedValue({ data: { session }, error: null });
+  testState.pendingTicket = null;
+  testState.getUser.mockRejectedValue(new TypeError('Failed to fetch'));
+  forgetSessionLiveness();
   resetInitialSessionForTests();
 });
 
@@ -230,6 +253,61 @@ afterEach(() => {
 });
 
 describe('global Supabase auth provider', () => {
+  // Incident 2026-12-03: a session signed out elsewhere left this page looking
+  // signed in for as long as its access token lasted.
+  const serverForgotTheSession = async () => {
+    // What the session library does on `session_not_found`: drop it, announce it.
+    testState.session = null;
+    testState.onAuthStateChange.mock.calls[0]![0]('SIGNED_OUT', null);
+    return { data: { user: null }, error: new AuthSessionMissingError() };
+  };
+
+  it('shows sign-in when the server no longer has the session the page loaded with', async () => {
+    testState.session = session;
+    testState.profile = profile;
+    testState.getUser.mockImplementation(serverForgotTheSession);
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unauthenticated'));
+    expect(testState.getUser).toHaveBeenCalledOnce();
+    expect(testState.signOut).not.toHaveBeenCalled();
+  });
+
+  it('asks the server again when the tab comes back, and signs out on its word alone', async () => {
+    testState.session = session;
+    testState.profile = profile;
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authenticated'));
+    await waitFor(() => expect(testState.getUser).toHaveBeenCalledOnce());
+
+    // No answer is not an answer.
+    act(() => window.dispatchEvent(new Event('focus')));
+    await waitFor(() => expect(testState.getUser).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('status').textContent).toBe('authenticated');
+
+    testState.getUser.mockImplementation(serverForgotTheSession);
+    // Past the window that pairs `focus` with `visibilitychange` into one activation: the clock
+    // moves on instead of the test sleeping through it.
+    const realNow = Date.now.bind(Date);
+    const later = vi
+      .spyOn(Date, 'now')
+      .mockImplementation(() => realNow() + PROFILE_ACTIVATION_PAIR_MS + 100);
+    try {
+      act(() => window.dispatchEvent(new Event('focus')));
+      await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unauthenticated'));
+    } finally {
+      later.mockRestore();
+    }
+    expect(testState.signOut).not.toHaveBeenCalled();
+  });
+
   it('still finishes owned logout cleanup when the SDK emits SIGNED_OUT before resolving', async () => {
     testState.session = session;
     testState.profile = profile;
@@ -321,8 +399,19 @@ describe('global Supabase auth provider', () => {
           finish = resolve;
         })
     );
+    // An activation starts the read; sibling changes keep arriving while it is under way.
+    // (Repeated focus events are one activation since the 2026-11-20 audit, so the changes
+    // that must force a second read are the ones a sibling reports.)
     act(() => {
-      for (let i = 0; i < 5; i++) window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('focus'));
+      for (let i = 0; i < 4; i++)
+        window.dispatchEvent(
+          new StorageEvent('storage', {
+            key: 'soty.auth.profile-change.v1:https://project.supabase.co',
+            newValue: `opaque-change-${i}`,
+            storageArea: localStorage
+          })
+        );
     });
     expect(testState.readProfile).toHaveBeenCalledTimes(before + 1);
     testState.profile = profile;
@@ -359,6 +448,170 @@ describe('global Supabase auth provider', () => {
     expect(screen.getByTestId('onboarded').textContent).toBe('true');
   });
 
+  it('keeps the read that lands when the browser reports one return to the tab twice', async () => {
+    // Backend audit 2026-11-20: `visibilitychange` and `focus` arrive together and each
+    // started a read — 38% of all background profile reads were the second of such a pair.
+    // The session library also re-announces the session when a tab becomes visible, and the
+    // page re-establishes the identity, which disowns any read started before it. So the one
+    // read that is kept has to start after that, or every return would report a cancelled
+    // read and nothing else.
+    testState.session = session;
+    testState.profile = profile;
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authenticated'));
+    const observed = vi.spyOn(analytics, 'trackForActor').mockImplementation(() => {});
+    const before = testState.readProfile.mock.calls.length;
+    testState.profile = { ...profile, display_name: 'Changed elsewhere' };
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+      // What auth-js does a few milliseconds after the tab becomes visible.
+      testState.onAuthStateChange.mock.calls[0]![0]('SIGNED_IN', session);
+    });
+    await waitFor(() =>
+      expect(observed.mock.calls.map(([, name]) => name)).toContain('operation_completed')
+    );
+    expect(screen.getByTestId('profile').textContent).toBe('Changed elsewhere');
+    // The identity re-read and one activation read: the pair did not start a second one.
+    expect(testState.readProfile).toHaveBeenCalledTimes(before + 2);
+    const refreshes = observed.mock.calls
+      .filter(
+        ([, , props]) => (props as { flow_step?: string }).flow_step === 'auth_profile_refresh'
+      )
+      .map(([, name, props]) => `${name}:${(props as { source_kind?: string }).source_kind}`);
+    expect(refreshes).toEqual(['operation_started:visible', 'operation_completed:visible']);
+  });
+
+  it('reads at once for a focus that comes on its own', async () => {
+    // Another window or application, with the tab visible all along: no session event, no wait.
+    testState.session = session;
+    testState.profile = profile;
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authenticated'));
+    const before = testState.readProfile.mock.calls.length;
+    act(() => window.dispatchEvent(new Event('focus')));
+    expect(testState.readProfile).toHaveBeenCalledTimes(before + 1);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(testState.readProfile).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it('queues one more read for a return to the tab that arrives during a slow read', async () => {
+    testState.session = session;
+    testState.profile = { ...profile, onboarding_completed: false };
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('onboarded').textContent).toBe('false'));
+    const before = testState.readProfile.mock.calls.length;
+    let finish!: (value: unknown) => void;
+    testState.readProfile.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        })
+    );
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      const start = 1_800_000_000_000;
+      clock.mockReturnValue(start);
+      act(() => window.dispatchEvent(new Event('focus')));
+      // The person left and came back while the first read is still under way.
+      clock.mockReturnValue(start + 5_000);
+      act(() => window.dispatchEvent(new Event('focus')));
+      expect(testState.readProfile).toHaveBeenCalledTimes(before + 1);
+      testState.profile = profile;
+      await act(async () => {
+        finish({ data: { ...profile, onboarding_completed: false }, error: null });
+      });
+      await waitFor(() => expect(screen.getByTestId('onboarded').textContent).toBe('true'));
+      expect(testState.readProfile).toHaveBeenCalledTimes(before + 2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('tries a failed activation read once more, and only once', async () => {
+    // The pair of events used to supply this retry by accident; a laptop that has just woken
+    // up is the usual reason the first read fails.
+    testState.session = session;
+    testState.profile = profile;
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authenticated'));
+    const before = testState.readProfile.mock.calls.length;
+    testState.profile = { ...profile, display_name: 'After the retry' };
+    testState.readProfile.mockRejectedValueOnce(new Error('network'));
+    act(() => window.dispatchEvent(new Event('focus')));
+    await waitFor(() => expect(screen.getByTestId('profile').textContent).toBe('After the retry'));
+    expect(testState.readProfile).toHaveBeenCalledTimes(before + 2);
+
+    // Two failures in a row: the page keeps the profile it has and waits for the next return.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    try {
+      testState.readProfile
+        .mockRejectedValueOnce(new Error('network'))
+        .mockRejectedValueOnce(new Error('network'));
+      act(() => window.dispatchEvent(new Event('focus')));
+      await waitFor(() => expect(testState.readProfile).toHaveBeenCalledTimes(before + 4));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(testState.readProfile).toHaveBeenCalledTimes(before + 4);
+      expect(screen.getByTestId('status').textContent).toBe('authenticated');
+      expect(screen.getByTestId('profile').textContent).toBe('After the retry');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('reads again on a later return to the tab', async () => {
+    testState.session = session;
+    testState.profile = profile;
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authenticated'));
+    const before = testState.readProfile.mock.calls.length;
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      const start = 1_800_000_000_000;
+      clock.mockReturnValue(start);
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+      });
+      await waitFor(() => expect(testState.readProfile).toHaveBeenCalledTimes(before + 1));
+      clock.mockReturnValue(start + 999);
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+      });
+      expect(testState.readProfile).toHaveBeenCalledTimes(before + 1);
+      clock.mockReturnValue(start + 1_000);
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+      });
+      await waitFor(() => expect(testState.readProfile).toHaveBeenCalledTimes(before + 2));
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('bounds a stalled background read and retries on the next activation without blocking the page', async () => {
     testState.session = session;
     testState.profile = profile;
@@ -381,9 +634,17 @@ describe('global Supabase auth provider', () => {
     });
     expect(screen.getByTestId('status').textContent).toBe('authenticated');
     vi.useRealTimers();
-    testState.profile = { ...profile, display_name: 'Recovered' };
-    act(() => window.dispatchEvent(new Event('focus')));
-    await waitFor(() => expect(screen.getByTestId('profile').textContent).toBe('Recovered'));
+    // Ten seconds passed for the page while the read stalled. The timers are real again, so
+    // the wall clock has to keep saying so: an activation that close to the one before it
+    // would be the same return to the tab, not the next one.
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10_000);
+    try {
+      testState.profile = { ...profile, display_name: 'Recovered' };
+      act(() => window.dispatchEvent(new Event('focus')));
+      await waitFor(() => expect(screen.getByTestId('profile').textContent).toBe('Recovered'));
+    } finally {
+      later.mockRestore();
+    }
   });
 
   it('aborts a background read and removes activation listeners on unmount', async () => {
@@ -549,6 +810,49 @@ describe('global Supabase auth provider', () => {
     expect(screen.getByTestId('status').textContent).toBe('error');
     expect(screen.getByTestId('profile').textContent).toBe('User');
   });
+  it('exchanges a handoff ticket for a session of its own, inside the session lane', async () => {
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unauthenticated'));
+    await userEvent.click(screen.getByRole('button', { name: 'ticket' }));
+    await act(async () => {
+      await testState.pendingTicket;
+    });
+    expect(testState.verifyOtp).toHaveBeenCalledExactlyOnceWith({
+      token_hash: 'synthetic-ticket',
+      type: 'magiclink'
+    });
+    // The lane records that a sign-in happened, so a logout captured before it cannot undo it.
+    expect(localStorage.getItem('soty.auth.session-intent.v1:https://project.supabase.co')).toMatch(
+      /^[a-f0-9-]{36}$/u
+    );
+  });
+
+  it.each([
+    [
+      'the ticket is spent',
+      () => testState.verifyOtp.mockResolvedValue({ error: new Error('otp_expired') })
+    ],
+    ['the session lane is unavailable', () => Reflect.deleteProperty(navigator, 'locks')]
+  ])('fails the sign-in visibly when %s', async (_name, arrange) => {
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unauthenticated'));
+    arrange();
+    await userEvent.click(screen.getByRole('button', { name: 'ticket' }));
+    await act(async () => {
+      await expect(testState.pendingTicket).rejects.toThrow('SESSION_HANDOFF_FAILED');
+    });
+    expect(screen.getByTestId('status').textContent).toBe('error');
+    expect(screen.getByTestId('error').textContent).toBe('callback');
+  });
+
   it('maps an unavailable handoff mutation lane to the existing callback failure instead of leaving initialization pending', async () => {
     testState.session = session;
     testState.profile = profile;

@@ -21,8 +21,7 @@ import {
 } from '../apps/web/src/components/ImageEmbeddingSection';
 import { SettingsPanel } from '../apps/web/src/components/SettingsPanel';
 import { JobRow } from '../apps/web/src/components/JobRow';
-import { translate, type Language } from '../apps/web/src/i18n';
-import type { Translate } from '../apps/web/src/components/ui';
+import { translate, type Language, type Translate } from '../apps/web/src/i18n';
 import { makeEmbedding, makeEmbeddingSettings, makeJob, optimalSettings } from './helpers.js';
 import { mergeSettingsPatches } from '../apps/web/src/settings-patch';
 
@@ -61,15 +60,15 @@ describe('image embedding settings UI', () => {
     render(<SettingsHarness />);
     // The panel stays mounted for a smooth expand animation but is hidden
     // from assistive technology until the switch is enabled.
-    const hiddenPanel = screen.getByText('Opening frame').closest('.collapse');
+    const hiddenPanel = screen.getByText('Opening frame').closest('.ui-collapse');
     expect(hiddenPanel?.getAttribute('aria-hidden')).toBe('true');
     expect(hiddenPanel?.classList.contains('is-open')).toBe(false);
     await user.click(screen.getByText('Embed images into video'));
     expect(
-      screen.getByText('Opening frame').closest('.collapse')?.getAttribute('aria-hidden')
+      screen.getByText('Opening frame').closest('.ui-collapse')?.getAttribute('aria-hidden')
     ).toBe(null);
     expect(
-      screen.getByText('Opening frame').closest('.collapse')?.classList.contains('is-open')
+      screen.getByText('Opening frame').closest('.ui-collapse')?.classList.contains('is-open')
     ).toBe(true);
     expect(screen.getByText('Opening frame')).toBeTruthy();
     expect(screen.getByText('Final image')).toBeTruthy();
@@ -141,7 +140,7 @@ describe('image embedding settings UI', () => {
       />
     );
 
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Replace existing' }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Replace existing' }));
     expect(updateSettings.mock.calls.at(-1)?.[0]).toEqual({
       imageEmbedding: { replaceExisting: true }
     });
@@ -212,10 +211,11 @@ describe('image embedding settings UI', () => {
     const validity = vi.fn();
     render(<SettingsHarness enabled endImage={asset('end.webp')} onValidity={validity} />);
     for (const name of ['Random: 30–40 min', 'Random: 40–50 min', 'Random: 50–60 min']) {
-      await user.click(screen.getByRole('button', { name }));
-      expect(screen.getByRole('button', { name, pressed: true })).toBeTruthy();
+      // Pictos are a radio group on the inventory since 070 T036.
+      await user.click(screen.getByRole('radio', { name }));
+      expect(screen.getByRole('radio', { name, checked: true })).toBeTruthy();
     }
-    await user.click(screen.getAllByRole('button', { name: 'Custom duration' })[1]);
+    await user.click(screen.getAllByRole('radio', { name: 'Custom duration' })[1]);
     const custom = screen.getByLabelText('Custom duration in minutes');
     expect(screen.getByText('minutes')).toBeTruthy();
     await user.clear(custom);
@@ -226,8 +226,9 @@ describe('image embedding settings UI', () => {
     await waitFor(() => expect(validity).toHaveBeenLastCalledWith(true));
 
     for (const name of ['Fill and crop', 'Fit completely', 'Stretch']) {
-      await user.click(screen.getByRole('button', { name }));
-      expect(screen.getByRole('button', { name, pressed: true })).toBeTruthy();
+      // Pictos are a radio group on the inventory since 070 T036.
+      await user.click(screen.getByRole('radio', { name }));
+      expect(screen.getByRole('radio', { name, checked: true })).toBeTruthy();
     }
     expect(screen.getByText('Stretching can distort the image proportions.')).toBeTruthy();
   });
@@ -236,8 +237,8 @@ describe('image embedding settings UI', () => {
     const user = userEvent.setup();
     const validity = vi.fn();
     render(<SettingsHarness enabled startImage={asset('opening.png')} onValidity={validity} />);
-    expect(screen.getByRole('button', { name: '1 frame', pressed: true })).toBeTruthy();
-    await user.click(screen.getAllByRole('button', { name: 'Custom duration' })[0]);
+    expect(screen.getByRole('radio', { name: '1 frame', checked: true })).toBeTruthy();
+    await user.click(screen.getAllByRole('radio', { name: 'Custom duration' })[0]);
     const custom = screen.getByLabelText('Custom duration in milliseconds');
     await user.clear(custom);
     await user.type(custom, '0');
@@ -252,7 +253,7 @@ describe('image embedding settings UI', () => {
     const user = userEvent.setup();
     const validity = vi.fn();
     render(<SettingsHarness enabled startImage={asset('opening.png')} onValidity={validity} />);
-    await user.click(screen.getAllByRole('button', { name: 'Custom duration' })[1]);
+    await user.click(screen.getAllByRole('radio', { name: 'Custom duration' })[1]);
     const custom = screen.getByLabelText('Custom duration in minutes');
     await user.clear(custom);
     await user.type(custom, '0');
@@ -293,7 +294,7 @@ describe('image embedding settings UI', () => {
       />
     );
     expect(await screen.findByAltText('opening.png')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Вмістити повністю' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Вмістити повністю' })).toBeTruthy();
     expect(settings.imageEmbedding.startImages[0]?.id).toBe('asset-1');
   });
 

@@ -1,9 +1,8 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Search, SlidersHorizontal, X } from 'lucide-react';
+import { useId, useMemo, type ReactNode } from 'react';
 import type { TeamAccountSummary, TeamTaskLabel } from '@video-compressor/shared';
-import { ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
-import { Popover } from '../../components/ui/index';
+import { Chip, SearchField } from '../../components/ui/index';
+import { TaskFiltersButton } from './TaskFiltersButton';
 import { TaskAccountFilter, taskScopeLabel } from './TaskAccountFilter';
 import { TaskLabelFilter } from './TaskLabelFilter';
 import { TaskSortControl } from './TaskSortControl';
@@ -47,7 +46,8 @@ export function TaskFilterBar({
   sort,
   onSortChange,
   trailing,
-  display
+  display,
+  selection
 }: {
   query: string;
   onQueryChange: (value: string) => void;
@@ -67,10 +67,14 @@ export function TaskFilterBar({
   trailing?: ReactNode;
   /** How the cards are drawn (024): switches that change the view, not what is on it. */
   display?: ReactNode;
+  /**
+   * The selection bar, drawn in this row's place while cards are selected — the explorer's
+   * way (070, phase 9ж). The row stays laid out under it, unseen and inert, so the bar takes
+   * exactly its height: a card a rectangle selects is never pushed out from under it.
+   */
+  selection?: ReactNode;
 }) {
   const { t } = useI18n();
-  const filtersRoot = useRef<HTMLDivElement | null>(null);
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const headingId = useId();
 
   /**
@@ -103,56 +107,27 @@ export function TaskFilterBar({
 
   return (
     <div className="task-filter-bar">
-      <div className="task-filter-row">
-        <div className="task-filter-search">
-          <Search size={15} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          <input
-            type="search"
-            value={query}
+      <div className={`team-board-controls${selection ? ' is-selecting' : ''}`}>
+        <div className="task-filter-row" inert={selection ? true : undefined}>
+          {/* The inventory's search box (070, T079): the raw field inherited the panel's body
+            size and set its placeholder at 20px, taller than every control beside it. */}
+          <SearchField
+            className="task-board-search"
             aria-label={t('teamTasksSearch')}
             placeholder={t('teamTasksSearch')}
-            onChange={event => onQueryChange(event.target.value)}
+            clearLabel={t('teamSearchClear')}
+            value={query}
+            onChange={onQueryChange}
           />
-        </div>
-        <TaskDateFilterControl
-          value={date}
-          onChange={onDateChange}
-          status={status}
-          onStatusChange={onStatusChange}
-          inlineDays
-        >
-          <div ref={filtersRoot} className="task-filter-more">
-            {/* The chip says how many are on before the panel is opened: a
-                count in the chip, and the chip lit the way the date chip is
-                once it narrows the board. */}
-            <button
-              type="button"
-              className={`task-quick-range${chips.length > 0 ? ' is-active' : ''}`}
-              aria-expanded={filtersOpen}
-              aria-label={
-                chips.length > 0
-                  ? t('teamTasksMoreFiltersActive', { count: chips.length })
-                  : undefined
-              }
-              onClick={() => setFiltersOpen(current => !current)}
-            >
-              <SlidersHorizontal size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
-              <span>{t('teamTasksMoreFilters')}</span>
-              {chips.length > 0 && (
-                <span className="task-filter-more-count" aria-hidden="true">
-                  {chips.length}
-                </span>
-              )}
-            </button>
-            <Popover
-              open={filtersOpen}
-              onClose={() => setFiltersOpen(false)}
-              anchor={filtersRoot}
-              placement="bottom-start"
-              frequent
-              label={t('teamTasksMoreFilters')}
-              className="task-filter-more-popover"
-            >
+          <TaskDateFilterControl
+            value={date}
+            onChange={onDateChange}
+            status={status}
+            onStatusChange={onStatusChange}
+            inlineDays
+            size="sm"
+          >
+            <TaskFiltersButton count={chips.length} size="sm">
               {/* Three kinds of thing, named apart the way Linear parts Filter
                   from Display: what is shown, in what order, and how the cards
                   are drawn. One column, every control the panel's full width,
@@ -207,24 +182,24 @@ export function TaskFilterBar({
                   <div className="task-filter-display">{display}</div>
                 </div>
               )}
-            </Popover>
-          </div>
-          {trailing}
-        </TaskDateFilterControl>
+            </TaskFiltersButton>
+            {trailing}
+          </TaskDateFilterControl>
+        </div>
+        {selection}
       </div>
       {chips.length > 0 && (
         <div className="task-filter-chips" aria-label={t('teamTasksActiveFilters')}>
           {chips.map(chip => (
-            <button
+            <Chip
               key={chip.id}
-              type="button"
+              color="secondary"
               className="task-filter-chip"
-              onClick={chip.clear}
-              aria-label={t('teamTasksRemoveFilter', { name: chip.label })}
+              onRemove={chip.clear}
+              removeLabel={t('teamTasksRemoveFilter', { name: chip.label })}
             >
-              <span>{chip.label}</span>
-              <X size={12} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            </button>
+              {chip.label}
+            </Chip>
           ))}
         </div>
       )}

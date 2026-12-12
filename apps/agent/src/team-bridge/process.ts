@@ -24,9 +24,11 @@ import type { LandingOptimizer } from '../landing/optimizer.js';
 import type { JobQueue } from '../queue/queue.js';
 import { activeGovernorOrNull } from '../power/spawn.js';
 import type { TranscriptionQueue } from '../queue/transcription-queue.js';
+import { stripMetadataInPlace } from '../files/strip-metadata.js';
 import { audioFingerprint } from './audio-fingerprint.js';
 import type { TeamOperationEvents } from './events.js';
-import { TeamSourceIntegrityError } from './transfer.js';
+import { TeamSourceIntegrityError, restitchPrepReport } from './transfer.js';
+import { discoveryDescribesSource } from './source-integrity.js';
 import type {
   DownloadedTeamSource,
   TeamResultUploadRequest,
@@ -405,11 +407,32 @@ export class TeamProcessBridge {
 
       await execution?.authorize();
       throwIfAborted(controller.signal);
+      // 073: what a tool makes lands in the space and from there in catalogs and on Facebook,
+      // so it is uploaded clean whatever the person's local compressor switch says. Soty's own
+      // file, patched in place in milliseconds; the size is read again because an image or a
+      // re-mux can change it.
+      const cleanSize = await cleanForUpload(output.file, output.sizeBytes, controller.signal);
+      throwIfAborted(controller.signal);
       this.#events.update(request.operationId, {
         stage: 'uploading',
         progress: 70
       });
       uploadStarted = true;
+      // Only a finding about the file this run downloaded: it is stored under that file's
+      // version, and every later re-stitch of the video is cut by it.
+      const restitchPrep =
+        request.toolId === 'restitch'
+          ? restitchPrepReport(output.discovered, downloaded.sourceVersion, downloaded.sizeBytes)
+          : undefined;
+      if (
+        request.toolId === 'restitch' &&
+        output.discovered &&
+        !discoveryDescribesSource(output.discovered, downloaded.sizeBytes)
+      )
+        diagnostics.record('team', 'restitch_finding_dropped', {
+          operationId: request.operationId,
+          sourceBytes: downloaded.sizeBytes
+        });
       const upload = transfer.uploadResult(
         {
           operationId: request.operationId,
@@ -417,8 +440,11 @@ export class TeamProcessBridge {
           finalizeGrant: request.finalizeGrant,
           file: output.file,
           mimeType: output.mimeType,
-          sizeBytes: output.sizeBytes,
+          sizeBytes: cleanSize,
           ...(output.audioFingerprint ? { audioFingerprint: output.audioFingerprint } : {}),
+          // 071: a background re-stitch (catalog round, launch) keeps what it read, as a
+          // manual delivery always did, so the next one of the same video takes seconds.
+          ...(restitchPrep ? { restitchPrep } : {}),
           onProgress: (completed, total) => {
             const ratio = total > 0 ? completed / total : 0;
             this.#events.update(request.operationId, {
@@ -872,6 +898,21 @@ function validateRequest(request: TeamProcessRequest) {
     typeof request.cloudBaseUrl !== 'string'
   ) {
     throw new Error('INVALID_INPUT');
+  }
+}
+
+/**
+ * 073: cleans a tool's output in place and returns the size to upload. A file that is not there
+ * is not this step's failure to report — the upload that follows names it with its own code —
+ * so it keeps the size the delegate reported; any other problem stops the upload.
+ */
+async function cleanForUpload(file: string, reportedSize: number, signal: AbortSignal) {
+  try {
+    await stripMetadataInPlace(file, { signal });
+    return (await stat(file)).size;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return reportedSize;
+    throw error;
   }
 }
 

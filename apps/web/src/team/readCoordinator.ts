@@ -83,6 +83,13 @@ export function createReadCoordinator<T = void>(read: (signal: AbortSignal) => P
   };
 }
 
+/** Where the page was when a read ran out of time: in front or not, online or not. */
+export function readDeadlineContext(): string {
+  const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
+  const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+  return `read_${visible ? 'visible' : 'hidden'}_${online ? 'online' : 'offline'}`;
+}
+
 /** Bounds token acquisition as well as HTTP; a late transport result cannot win. */
 export function withReadDeadline<T>(
   read: (signal: AbortSignal) => Promise<T>,
@@ -115,7 +122,10 @@ export function withReadDeadline<T>(
           analytics.track('error_occurred', {
             error_code: code,
             error_stage: 'library',
-            error_fingerprint: `team:read:${code}`
+            error_fingerprint: `team:read:${code}`,
+            // 2026-12-03: 70–360 of these a day with no slow query behind them. Whether the tab
+            // was in front and online tells a sleeping laptop from a slow server.
+            flow_step: readDeadlineContext()
           });
       } catch {
         /* Diagnostics cannot change read settlement. */

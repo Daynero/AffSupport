@@ -41,8 +41,15 @@ import {
   type RestitchScreen,
   teamPosterFrameSupported,
   teamProcessPauseSupported,
-  toolContractCompatible
+  teamRestitchParallelSupported,
+  toolContractCompatible,
+  cleanDeliverySupported,
+  isMetadataBearingFileName,
+  spaceStorageAgentSupported,
+  TEAM_LANDING_RENDER_CONTRACT
 } from '@video-compressor/shared';
+import { isSpaceRun, spaceStorageAgentEndpoints } from './space-operations';
+import type { SpaceDerivativeJob } from './space-storage';
 import { agentFetchOptions, pairingPath, probeAgent, versionState } from '../connection';
 import { configuredAgentOrigin, publicConfig, servedByAgent } from '../lib/config';
 import { pairingToken } from './pairing-token';
@@ -154,6 +161,7 @@ export async function connect(signal?: AbortSignal): Promise<{
   architecture: 'arm64' | 'x64' | 'unknown';
   packageTarget: NonNullable<HealthResponse['packageTarget']>;
   nativeStartupId: string | null;
+  nativeAppUpdateStatus?: HealthResponse['nativeAppUpdateStatus'];
   channel: string;
   apiVersion: number;
   capabilities: string[];
@@ -212,6 +220,11 @@ export async function connect(signal?: AbortSignal): Promise<{
       health.packageTarget === 'windows-x64'
         ? health.packageTarget
         : 'unknown',
+    nativeAppUpdateStatus:
+      health.nativeAppUpdateStatus === 'available' ||
+      health.nativeAppUpdateStatus === 'recovery_required'
+        ? health.nativeAppUpdateStatus
+        : 'unsupported',
     nativeStartupId:
       typeof health.nativeStartupId === 'string' &&
       /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iu.test(
@@ -290,6 +303,14 @@ export function fetchPowerState(signal?: AbortSignal): Promise<PowerState> {
  */
 export function setPowerLimit(limitPercent: number): Promise<PowerState> {
   return requestBody<PowerState>('/api/power/limit', { limitPercent });
+}
+
+/**
+ * The person's choice to keep the computer awake while Soty works. Only asked of a local app
+ * whose state carries `keepAwake`; the answer is the whole state, authoritative as above.
+ */
+export function setPowerKeepAwake(enabled: boolean): Promise<PowerState> {
+  return requestBody<PowerState>('/api/power/keep-awake', { enabled });
 }
 
 /* ── Diagnostics journal (031 FR-054) ─────────────────────────────────────── */
@@ -535,6 +556,12 @@ function teamCloudBaseUrl() {
   return `${publicConfig.value.supabaseUrl}/functions/v1/drive-ops`;
 }
 
+/** 057: where the agent reads and writes an R2 space (space-storage), as the two above for Drive. */
+export function spaceAgentEndpoints(): { transferUrl: string; cloudBaseUrl: string } {
+  if (!publicConfig.ok) throw new Error('SUPABASE_CONFIGURATION_MISSING');
+  return spaceStorageAgentEndpoints(publicConfig.value.supabaseUrl);
+}
+
 export interface TeamAgentPreviewRequest {
   operationId: string;
   transferGrant: TeamTransferGrant;
@@ -589,7 +616,7 @@ export async function renderTeamLanding(
   signal?: AbortSignal
 ): Promise<TeamLandingAgentRenderResult> {
   const health = await request<Partial<HealthResponse>>('/api/health', 'GET', signal);
-  if ((health.toolContracts?.teamWorkspace ?? 0) < AGENT_TOOL_CONTRACTS.teamWorkspace) {
+  if ((health.toolContracts?.teamWorkspace ?? 0) < TEAM_LANDING_RENDER_CONTRACT) {
     throw new Error('AGENT_UPDATE_REQUIRED');
   }
   const value = await requestBody<Partial<TeamLandingAgentRenderResult>>(
@@ -631,6 +658,12 @@ export async function downloadTeamFileWithAgent(input: {
   compress?: { embed: boolean; suffix: string };
   /** Show the saved file in the file manager; a batch asks for it once. Defaults to yes. */
   reveal?: boolean;
+  /**
+   * 073: `clean` (the default) saves a picture or video without metadata; `original` is
+   * "Download with metadata", byte for byte.
+   */
+  metadata?: 'clean' | 'original';
+  folders?: string[];
   /** 015: re-stitch after downloading, with the space's defaults. */
   process?:
     | { tool: 'compressor'; embed: boolean; suffix: string }
@@ -663,6 +696,15 @@ export async function downloadTeamFileWithAgent(input: {
   ) {
     throw new Error('AGENT_UPDATE_REQUIRED');
   }
+  // 057: a file of an R2 space is read through space-storage, which an agent before contract 3
+  // does not know; it would refuse the address rather than save anything.
+  if (
+    publicConfig.ok &&
+    input.transferUrl === spaceAgentEndpoints().transferUrl &&
+    !spaceStorageAgentSupported(health.toolContracts ?? {})
+  ) {
+    throw new Error('AGENT_UPDATE_REQUIRED');
+  }
   if (
     (input.compress || input.process?.tool === 'compressor') &&
     !localCompressSupported(health.toolContracts ?? {})
@@ -671,6 +713,17 @@ export async function downloadTeamFileWithAgent(input: {
     // original's name — a "compressed" file that is not. Refused here instead.
     throw new Error('AGENT_UPDATE_REQUIRED');
   }
+  if (
+    input.metadata !== 'original' &&
+    !cleanDeliverySupported(health.toolContracts ?? {}) &&
+    (input.process || input.compress || isMetadataBearingFileName(input.fileName))
+  ) {
+    // The same reasoning for 073: an older app would save the picture with its camera,
+    // place and date still in it. "Download with metadata" still works with it.
+    throw new Error('AGENT_UPDATE_REQUIRED');
+  }
+  if (input.folders?.length && (health.toolContracts?.teamFolderDelivery ?? 0) < 1)
+    throw new Error('AGENT_UPDATE_REQUIRED');
   const value = await requestBody<{
     saved?: unknown;
     fileName?: unknown;
@@ -683,9 +736,11 @@ export async function downloadTeamFileWithAgent(input: {
     transferGrant: input.transferGrant,
     fileName: input.fileName,
     ...(input.destination ? { destination: input.destination } : {}),
+    ...(input.folders?.length ? { folders: input.folders } : {}),
     ...(input.process ? { process: input.process } : {}),
     ...(input.compress ? { compress: input.compress } : {}),
-    ...(input.reveal === false ? { reveal: false } : {})
+    ...(input.reveal === false ? { reveal: false } : {}),
+    metadata: input.metadata === 'original' ? 'keep' : 'strip'
   });
   if (
     value.saved !== true ||
@@ -745,11 +800,19 @@ export async function prepareTeamRestitchMaterials(input: {
   return { accepted: true };
 }
 
+export type TeamRestitchPreparationPhase =
+  'downloading' | 'inspecting' | 'converting' | 'verifying';
+
 export interface TeamRestitchPreparationReport {
   state: 'running' | 'finished' | 'canceled';
   done: number;
   total: number;
   current: string | null;
+  phase?: TeamRestitchPreparationPhase | null;
+  currentProgress?: number;
+  /** 071: how much of the file in hand has arrived (an older app reports none). */
+  currentBytes?: number;
+  currentBytesTotal?: number | null;
   findings: {
     materialId: string;
     state: 'inspecting' | 'prepared' | 'unsupported' | 'failed';
@@ -811,6 +874,29 @@ export async function readTeamRestitchPreparation(
     done: value.done,
     total: value.total,
     current: typeof value.current === 'string' ? value.current : null,
+    phase:
+      value.phase === 'converting' ||
+      value.phase === 'verifying' ||
+      value.phase === 'inspecting' ||
+      value.phase === 'downloading'
+        ? value.phase
+        : null,
+    currentProgress:
+      typeof value.currentProgress === 'number' && Number.isFinite(value.currentProgress)
+        ? Math.max(0, Math.min(1, value.currentProgress))
+        : 0,
+    currentBytes:
+      typeof value.currentBytes === 'number' &&
+      Number.isFinite(value.currentBytes) &&
+      value.currentBytes >= 0
+        ? value.currentBytes
+        : 0,
+    currentBytesTotal:
+      typeof value.currentBytesTotal === 'number' &&
+      Number.isFinite(value.currentBytesTotal) &&
+      value.currentBytesTotal > 0
+        ? value.currentBytesTotal
+        : null,
     findings
   };
 }
@@ -964,6 +1050,43 @@ export async function agentCanRestitch(automaticEndFrame = false): Promise<Resti
   }
 }
 
+/**
+ * 057 T119: whether Soty on this computer can make an R2 space's re-stitched variations now —
+ * reachable, a stitcher, and speaking the space's storage (team workspace contract 3), which is
+ * how its runs read the source and write the output.
+ */
+export async function agentCanRunSpaceVariants(): Promise<RestitchCapability> {
+  return (await spaceVariantAgent()).restitch;
+}
+
+export interface SpaceVariantAgent {
+  restitch: RestitchCapability;
+  /**
+   * Whether it can be handed several variations at once. An agent from before
+   * `teamRestitchParallel` kept one slot of findings for all its runs, so it is handed one
+   * variation at a time, as it always was.
+   */
+  together: boolean;
+}
+
+/** `agentCanRunSpaceVariants`, and how the variations may be handed over — from one answer. */
+export async function spaceVariantAgent(): Promise<SpaceVariantAgent> {
+  try {
+    const health = await request<Partial<HealthResponse>>('/api/health', 'GET');
+    const contracts = health.toolContracts ?? {};
+    const able =
+      toolContractCompatible('teamWorkspace', contracts) &&
+      toolContractCompatible('stitcher', contracts) &&
+      spaceStorageAgentSupported(contracts);
+    return {
+      restitch: able ? 'yes' : 'too-old',
+      together: able && teamRestitchParallelSupported(contracts)
+    };
+  } catch {
+    return { restitch: 'unreachable', together: false };
+  }
+}
+
 export async function startTeamAgentProcess(
   input: TeamAgentProcessRequest
 ): Promise<TeamFileOperationResult> {
@@ -984,10 +1107,17 @@ export async function startTeamAgentProcess(
   if (!toolContractCompatible(tool, health.toolContracts ?? {})) {
     throw new Error('AGENT_UPDATE_REQUIRED');
   }
+  // 057: a run opened in an R2 space reads and writes through space-storage, and only an agent
+  // that speaks R2 (team workspace contract 3) is handed it.
+  const space = isSpaceRun(input.operationId);
+  if (space && !spaceStorageAgentSupported(health.toolContracts ?? {})) {
+    throw new Error('AGENT_UPDATE_REQUIRED');
+  }
   const value: unknown = await requestBody('/api/team/process', {
     ...input,
-    transferUrl: teamTransferRangeUrl(),
-    cloudBaseUrl: teamCloudBaseUrl()
+    ...(space
+      ? spaceAgentEndpoints()
+      : { transferUrl: teamTransferRangeUrl(), cloudBaseUrl: teamCloudBaseUrl() })
   });
   const parsed = parseTeamFileOperationResult(value);
   if (!parsed) throw new Error('INVALID_RESPONSE');
@@ -1067,6 +1197,109 @@ export async function requestTeamPosterFrame(input: {
   }
 }
 
+/**
+ * 057 T047: one picture job of an R2 space for this computer's Soty — a format the uploading
+ * browser could not read (HEVC, PDF…), or a video's codec and frame rate. The agent reads the
+ * file with the job's source ticket, makes what is missing with its ffmpeg under the power
+ * governor, and hands it to space-storage itself; the page only passes the job on. False when
+ * this Soty cannot (older contract, busy, gone) — the job's lease then simply runs out.
+ */
+export async function requestSpaceDerivatives(job: SpaceDerivativeJob): Promise<boolean> {
+  try {
+    const value = await requestBody<{ state?: unknown }>('/api/team/space/derivatives', {
+      job,
+      ...spaceAgentEndpoints()
+    });
+    return typeof value.state === 'string';
+  } catch {
+    return false;
+  }
+}
+
+/** Whether this computer's Soty can take R2 picture jobs: asked before one is claimed. */
+export async function spaceDerivativesAgentReady(): Promise<boolean> {
+  try {
+    const health = await request<Partial<HealthResponse>>('/api/health', 'GET');
+    return spaceStorageAgentSupported(health.toolContracts ?? {});
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether this computer's Soty is here, paired and able to carry the parts of an R2 upload the
+ * browser could not send (agent `team-bridge/space-part-relay.ts`). Asked at the moment the
+ * browser has failed to reach R2; a few seconds at most, never an error.
+ */
+export async function spacePartRelayReady(): Promise<boolean> {
+  try {
+    const health = await request<Partial<HealthResponse>>(
+      '/api/health',
+      'GET',
+      AbortSignal.timeout(3_000)
+    );
+    return health.capabilities?.includes('space-part-relay') === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Parts this page hands the agent at once: what the agent carries (it refuses more with 429). */
+const SPACE_PART_RELAY_SLOTS = 4;
+let spacePartRelayBusy = 0;
+const spacePartRelayWaiting: Array<() => void> = [];
+
+/**
+ * One part of an R2 upload, sent by this computer's Soty to the URL the server signed for the
+ * member's own upload. R2's answer comes back as it was; `null` when R2 never answered the agent
+ * either. Throws when the agent itself could not be asked.
+ */
+export async function relaySpacePart(input: {
+  url: string;
+  contentMd5: string;
+  body: Blob;
+  signal?: AbortSignal;
+}): Promise<{ status: number; etag: string | null } | null> {
+  if (!pairingToken()) throw new PairingRequiredError(false);
+  if (spacePartRelayBusy >= SPACE_PART_RELAY_SLOTS)
+    await new Promise<void>(resolve => spacePartRelayWaiting.push(resolve));
+  else spacePartRelayBusy += 1;
+  try {
+    input.signal?.throwIfAborted();
+    // The fields go first: the agent reads them before the part's bytes.
+    const body = new FormData();
+    body.append('url', input.url);
+    body.append('contentMd5', input.contentMd5);
+    body.append('part', input.body, 'part');
+    let response: Response;
+    try {
+      response = await fetch(agentUrl + '/api/team/space/part', {
+        method: 'POST',
+        headers: { 'x-session-token': pairingToken() },
+        body,
+        cache: 'no-store',
+        ...(input.signal ? { signal: input.signal } : {}),
+        ...privateNetworkInit
+      });
+    } catch (error) {
+      reportRequestFailure('connection_failed');
+      throw new Error('CONNECTION_FAILED', { cause: error });
+    }
+    if (response.status === 502) {
+      await response.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    const value = (await assertOk(response)) as { status?: unknown; etag?: unknown };
+    if (typeof value.status !== 'number') throw new Error('INVALID_RESPONSE');
+    return { status: value.status, etag: typeof value.etag === 'string' ? value.etag : null };
+  } finally {
+    // The slot passes straight to the next part waiting for it.
+    const next = spacePartRelayWaiting.shift();
+    if (next) next();
+    else spacePartRelayBusy -= 1;
+  }
+}
+
 /** Stops a download the app is running, transfer and local work together. */
 export async function cancelTeamDownload(operationId: string): Promise<boolean> {
   const value = await requestBody<{ canceled?: unknown }>(
@@ -1134,7 +1367,7 @@ export async function landingGalleryOpenTeamSpace(
   snapshot: TeamLandingPreviewCatalogRequest
 ): Promise<LandingPreviewState> {
   const health = await request<Partial<HealthResponse>>('/api/health', 'GET');
-  if ((health.toolContracts?.teamWorkspace ?? 0) < AGENT_TOOL_CONTRACTS.teamWorkspace) {
+  if ((health.toolContracts?.teamWorkspace ?? 0) < TEAM_LANDING_RENDER_CONTRACT) {
     throw new Error('AGENT_UPDATE_REQUIRED');
   }
   return requestBody<LandingPreviewState>('/api/landing-preview/team-space', snapshot);
@@ -1206,6 +1439,29 @@ export async function uploadForm<T>(url: string, body: FormData): Promise<T> {
   }
   return assertOk(response) as Promise<T>;
 }
+export async function trimVideoForUpload(
+  file: File,
+  defaults: import('@video-compressor/shared').TeamRestitchDefaults,
+  signal?: AbortSignal
+): Promise<File> {
+  if (!pairingToken()) throw new PairingRequiredError(false);
+  const body = new FormData();
+  body.append('options', JSON.stringify({ defaults }));
+  body.append('file', file);
+  const response = await fetch(agentUrl + '/api/team/uploads/trim', {
+    method: 'POST',
+    headers: { 'x-session-token': pairingToken() },
+    body,
+    signal,
+    ...privateNetworkInit
+  });
+  if (response.status === 404) throw new Error('AGENT_UPDATE_REQUIRED');
+  if (!response.ok) await assertOk(response);
+  const trimmed = await response.blob();
+  if (trimmed.size === 0 || trimmed.type !== 'video/mp4') throw new Error('PROCESS_FAILED');
+  return new File([trimmed], file.name, { type: trimmed.type });
+}
+
 export async function uploadLandingZip(file: File): Promise<LandingState> {
   const body = new FormData();
   // Size/lastModified let the agent match the dropped archive back to the

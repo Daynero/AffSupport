@@ -102,11 +102,12 @@ it('renders 50 authoritative results, continues after failure, and recovers the 
       item.errorCode = null;
     })
   };
+  const refreshExplorer = vi.fn();
   function View() {
     const state = useBulkTrash(team, 0, client);
     return (
       <>
-        <button onClick={() => void state.start(rows, tail)}>Start</button>
+        <button onClick={() => void state.start(rows, tail, refreshExplorer)}>Start</button>
         <button onClick={() => void state.retry(state.groups[0]!, rows, tail)}>Retry</button>
         {state.groups.flatMap(group =>
           group.items.map(item => (
@@ -122,6 +123,7 @@ it('renders 50 authoritative results, continues after failure, and recovers the 
   fireEvent.click(screen.getByText('Start'));
   await waitFor(() => expect(screen.getAllByText(/:confirmed$/u)).toHaveLength(49));
   expect(screen.getAllByText(/:failed$/u)).toHaveLength(1);
+  await waitFor(() => expect(refreshExplorer).toHaveBeenCalledTimes(1));
   const invalidatedAt = performance.now();
   first.unmount();
   render(<View />);

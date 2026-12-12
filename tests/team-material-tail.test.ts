@@ -247,7 +247,7 @@ describe('a material and what belongs to it', () => {
   describe('the product catalog (022)', () => {
     it('renames the catalog after the video, beside its transcript', async () => {
       shared.companion = { id: 'txt-1', name: 'clip.txt' };
-      shared.catalog = { id: 'sheet-1', name: 'clip catalog' };
+      shared.catalog = { id: 'sheet-1', name: 'clip_v1_catalog' };
       const api = client();
 
       await renameMaterialWithTail({
@@ -284,6 +284,31 @@ describe('a material and what belongs to it', () => {
         'IN 40.mp4',
         'IN 40_v1_catalog',
         'IN 40_v3_catalog'
+      ]);
+      shared.variations = [];
+    });
+
+    it('renames a templated catalog by the video name alone (owner, 2026-12-05)', async () => {
+      // Before, a rename turned «2026-12-05 clip» into «IN 40_v1_catalog», undoing the template.
+      shared.companion = null;
+      shared.catalog = { id: 'sheet-1', name: '2026-12-05 clip' };
+      shared.variations = [
+        { id: 'sheet-3', name: 'clip+1_v3_catalog', variant: 3 },
+        { id: 'sheet-4', name: 'Offer TR #4', variant: 4 }
+      ];
+      const api = client();
+
+      await renameMaterialWithTail({
+        teamId: TEAM,
+        material: VIDEO,
+        newName: 'IN 40.mp4',
+        client: api
+      });
+
+      expect(api.renameMaterial.mock.calls.map(([input]) => input.newName)).toEqual([
+        'IN 40.mp4',
+        '2026-12-05 IN 40',
+        'IN 40+1_v3_catalog'
       ]);
       shared.variations = [];
     });

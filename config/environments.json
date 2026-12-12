@@ -44,6 +44,15 @@
       },
       "productionSource": "config/production.env (tracked)",
       "note": "Tracked on purpose: none of these are secret, and packaging must not depend on a file only one machine has."
+    },
+    "catalog-image-delivery": {
+      "description": "052 read-only public image alias Worker; inactive until explicit provider acceptance.",
+      "scan": {
+        "roots": ["apps/catalog-image-delivery/src"],
+        "pattern": "worker"
+      },
+      "productionSource": "Environment-scoped Cloudflare Worker bindings and secrets, reviewed through canonical full-release acceptance.",
+      "note": "Optional for an inactive compatibility release; all bindings and exact route/cache proof are mandatory before T0. Never expose HMAC key values."
     }
   },
   "variables": [
@@ -118,6 +127,14 @@
       "secret": false,
       "format": "any",
       "note": "Multi-selection opt-in for the storage list."
+    },
+    {
+      "name": "VITE_NEXT_BUILD_LABEL",
+      "surface": "web",
+      "required": [],
+      "secret": false,
+      "format": "any",
+      "note": "Set only by next:quick: the next badge names the offered app build and the site commit. Absent means the badge shows the release build id."
     },
     {
       "name": "VITE_ANALYTICS_ENABLED",
@@ -339,6 +356,30 @@
       "note": "Absent means production, matching the web surface."
     },
     {
+      "name": "ANTHROPIC_API_KEY",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "Claude API key from the Claude Console (never a Claude subscription login). Absent, transcript-translate answers TRANSLATION_UNAVAILABLE and reserves nothing."
+    },
+    {
+      "name": "SOTY_TRANSLATION_PROVIDER",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "enum:fake|fake-refuse|fake-down",
+      "note": "Beta only: a deterministic stand-in for Claude so the translation UI can be checked without a key. Ignored unless SOTY_ENVIRONMENT=beta and ANTHROPIC_API_KEY is absent."
+    },
+    {
+      "name": "SOTY_ASSISTANT_PROVIDER",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "enum:fake|fake-down",
+      "note": "Beta only (064): a deterministic stand-in for Claude so the launch assistant can be checked without a key. Ignored unless SOTY_ENVIRONMENT=beta and ANTHROPIC_API_KEY is absent."
+    },
+    {
       "name": "PUBLIC_SITE_ORIGIN",
       "surface": "agent",
       "required": ["production"],
@@ -507,6 +548,22 @@
       "note": "Part verification strategy; absent means readback. R2 answers 501 to part checksums (2026-11-10), so keep readback."
     },
     {
+      "name": "CATALOG_VIDEOS_R2_STEPS_PER_ISOLATE",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "enum:1|2|3",
+      "note": "Copy steps one catalog-video-r2 isolate runs side by side; absent or anything else means 3. Lower to 2 (or 1, the old behaviour) if WORKER_RESOURCE_LIMIT (546) answers reappear; takes effect in new isolates without a deploy."
+    },
+    {
+      "name": "CATALOG_VIDEOS_R2_SERVER_COPY",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "enum:on|off",
+      "note": "feat/r2-server-copy: off moves every byte of a catalog video copy through catalog-video-r2 again. Absent or anything else: a part of an R2 space source that needs no cleaning is copied inside R2 (UploadPartCopy), when the space bucket is read with the catalog video token."
+    },
+    {
       "name": "R2_CATALOG_VIDEO_STAGING_BUCKET",
       "surface": "functions",
       "required": [],
@@ -553,6 +610,134 @@
       "secret": true,
       "format": "non-empty",
       "note": "Secret counterpart of the video-bucket R2 S3 key."
+    },
+    {
+      "name": "R2_SPACE_BUCKET",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "Private Soty workspace bucket. Must equal soty-spaces-<environment>. Required when R2 workspaces are enabled."
+    },
+    {
+      "name": "R2_SPACE_ACCOUNT_ID",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "Optional dedicated R2 account for workspace files. Set together with both R2_SPACE S3 keys, or omit all three to use the catalog video credentials."
+    },
+    {
+      "name": "R2_SPACE_ACCESS_KEY_ID",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "Optional workspace-bucket S3 key ID, used with the dedicated R2_SPACE account and secret key."
+    },
+    {
+      "name": "R2_SPACE_SECRET_ACCESS_KEY",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "Optional secret counterpart of the dedicated workspace-bucket R2 S3 key."
+    },
+    {
+      "name": "CATALOG_GLOBAL_ALIAS_KEYS",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "052 version-to-base64 HMAC keyring. Isolated worker and delivery Worker must match. Keep every issued key; never print values. Missing configuration leaves global pool unready; never activates T0."
+    },
+    {
+      "name": "CATALOG_IMAGES_ENVIRONMENT",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "052 exact environment/origin/route/keyring binding; mandatory by trusted T0 acceptance, never auto-provisioned or printed."
+    },
+    {
+      "name": "R2_CATALOG_PUBLIC_ORIGIN",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "052 exact environment/origin/route/keyring binding; mandatory by trusted T0 acceptance, never auto-provisioned or printed."
+    },
+    {
+      "name": "CATALOG_GLOBAL_ALIAS_KEYS",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "052 exact environment/origin/route/keyring binding; mandatory by trusted T0 acceptance, never auto-provisioned or printed."
+    },
+    {
+      "name": "CATALOG_GLOBAL_ROUTING_REVISION",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "052 exact environment/origin/route/keyring binding; mandatory by trusted T0 acceptance, never auto-provisioned or printed."
+    },
+    {
+      "name": "CATALOG_GLOBAL_DELIVERY_CONFIRMATION",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "052 exact environment/origin/route/keyring binding; mandatory by trusted T0 acceptance, never auto-provisioned or printed."
+    },
+    {
+      "name": "SPACE_FILES_HOST",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "057 space-read Worker (files[-beta].soty.pp.ua). Inactive until the bucket and route exist (T002/T062); never printed."
+    },
+    {
+      "name": "SPACE_BUCKET",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "057 R2 binding of soty-spaces-{env} for the space-read Worker. Inactive until T002/T062."
+    },
+    {
+      "name": "SPACE_READ_GRANT_KEYS",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "057 space-read Worker (files[-beta].soty.pp.ua). Inactive until the bucket and route exist (T002/T062); never printed. Must equal the space-storage secret of the same name."
+    },
+    {
+      "name": "SPACE_ALLOWED_ORIGINS",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "057 space-read Worker (files[-beta].soty.pp.ua). Inactive until the bucket and route exist (T002/T062); never printed."
+    },
+    {
+      "name": "SUPABASE_URL",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "057 space-read Worker (files[-beta].soty.pp.ua). Inactive until the bucket and route exist (T002/T062); never printed. Reads access_epoch through service_space_read_epoch."
+    },
+    {
+      "name": "SUPABASE_SERVICE_ROLE_KEY",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "057 space-read Worker (files[-beta].soty.pp.ua). Inactive until the bucket and route exist (T002/T062); never printed. Reads access_epoch through service_space_read_epoch."
     }
   ]
 }

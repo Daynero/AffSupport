@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useIntakeHeight } from '../components/useIntakeHeight';
+import { SettingsPanelHeader } from '../components/SettingsPanelHeader';
 import {
+  AlertTriangle,
   Ban,
   Broom,
-  ChevronDown,
-  Pause,
-  Trash2,
+  Check,
+  Crown,
   Files,
   FolderOpen,
-  Crown,
+  Loader,
+  Pause,
   Play,
-  Settings as SettingsIcon,
-  Sparkles
+  Sparkles,
+  Trash2
 } from 'lucide-react';
 import {
   LANDING_JOB_LIFECYCLE,
@@ -50,19 +53,27 @@ import { Onboarding } from '../App';
 import { useAgent } from '../AgentContext';
 import { useAgentEventStream } from '../api/useAgentEventStream';
 import { DropZone } from '../components/DropZone';
-import { Alert, Button, Checkbox, Spinner, Tooltip, type Translate } from '../components/ui';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { useToolStateRead } from '../lib/use-tool-state-read';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
-import { useCompactToolbar } from '../components/useCompactToolbar';
 import { compactPath } from '../format';
-import { landingCountKey, useI18n } from '../i18n';
+import { landingCountKey, useI18n, type Translate } from '../i18n';
 import { usePageEntrance } from '../lib/navigation';
 import { analytics } from '../analytics/service';
 import { analyticsRunId, toolJobActivityEvents } from '../analytics/tools';
 import { landingFailureError, trackToolError, type ToolErrorStage } from '../analytics/errors';
 import { LandingJobCard } from './LandingJobCard';
-import { RadioGroup } from '../components/ui/index';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  HelpTip,
+  IconButton,
+  RadioGroup,
+  Spinner,
+  Switch,
+  useCompactToolbar
+} from '../components/ui/index';
 
 interface ToastMessage {
   id: number;
@@ -78,6 +89,8 @@ interface UploadFile {
 const readLandingState = () => request<LandingState>('/api/landing/state', 'GET');
 
 export default function LandingOptimizerPage() {
+  // The batch bar pins itself right under the intake, by the intake's real height.
+  const intakeRef = useIntakeHeight();
   const { language, t } = useI18n();
   const { capabilities, connection, connectedOnce, reconnect } = useAgent();
   const multiplexed = capabilities.includes('event-stream');
@@ -433,7 +446,7 @@ export default function LandingOptimizerPage() {
   if (connection === 'checking') {
     return (
       <main className={`workspace compact-state${entering ? ' page-enter' : ''}`}>
-        <Spinner />
+        <Spinner size="md" />
         <span>{t('connectingAgent')}</span>
       </main>
     );
@@ -487,7 +500,7 @@ export default function LandingOptimizerPage() {
             came to do, then the way it will be done. Nothing sits under the zone — the two
             pickers are the zone's own, because a landing arrives as either an archive or a
             folder and no system dialog offers both at once. */}
-        <section className="add-files-section" aria-label={t('landingDropTitle')}>
+        <section ref={intakeRef} className="add-files-section" aria-label={t('landingDropTitle')}>
           <DropZone
             disabled={!connected || importing || !state?.tools.ffmpeg}
             importing={importing}
@@ -534,9 +547,7 @@ export default function LandingOptimizerPage() {
                   className="select-all-box"
                   checked={selectableIds.length > 0 && selected.size === selectableIds.length}
                   disabled={!connected || selectableIds.length === 0}
-                  onChange={event =>
-                    setSelected(event.target.checked ? new Set(selectableIds) : new Set())
-                  }
+                  onChange={all => setSelected(all ? new Set(selectableIds) : new Set())}
                   label={<strong>{t('selectAll')}</strong>}
                 />
                 <Button
@@ -553,22 +564,26 @@ export default function LandingOptimizerPage() {
                 <LandingChip
                   count={jobs.length}
                   phrase={t(landingCountKey(language, jobs.length), { count: jobs.length })}
+                  icon={<Files size={12} strokeWidth={2} aria-hidden="true" />}
                 />
                 {/* All four stay on screen — a zero is information too. */}
                 <LandingChip
                   className="is-processing"
                   count={counts.processing}
                   phrase={t('chipProcessing', { count: counts.processing })}
+                  icon={<Loader size={12} strokeWidth={2} aria-hidden="true" />}
                 />
                 <LandingChip
                   className="is-done"
                   count={counts.completed}
                   phrase={t('chipCompleted', { count: counts.completed })}
+                  icon={<Check size={12} strokeWidth={2} aria-hidden="true" />}
                 />
                 <LandingChip
                   className="is-failed"
                   count={counts.failed}
                   phrase={t('chipFailed', { count: counts.failed })}
+                  icon={<AlertTriangle size={12} strokeWidth={2} aria-hidden="true" />}
                 />
               </div>
               <div className="primary-actions">
@@ -593,9 +608,10 @@ export default function LandingOptimizerPage() {
                   </Button>
                 ) : (
                   <Button
-                    /* Ghost while there is nothing to run: a dimmed primary reads as broken,
-                       not as "nothing to do". */
-                    variant={runnable.length === 0 ? 'ghost' : 'primary'}
+                    /* Outlined while there is nothing to run: a dimmed primary reads as broken,
+                       not as "nothing to do"; a ghost read as a stray icon once the bar folded. */
+                    color={runnable.length === 0 ? 'neutral' : 'primary'}
+                    variant={runnable.length === 0 ? 'outline' : 'solid'}
                     disabled={!connected || runnable.length === 0}
                     title={selected.size ? t('landingOptimizeSelected') : t('landingOptimizeAll')}
                     onClick={() => void startSelected()}
@@ -619,25 +635,24 @@ export default function LandingOptimizerPage() {
                     <span className="action-label">{t('stopAll')}</span>
                   </Button>
                 )}
-                <Button
-                  variant="danger"
+                {/* Housekeeping as icons beside the run, as in the compressor (070, the tools
+                    pass). */}
+                <IconButton
+                  color="error"
+                  label={t('removeSelected')}
                   disabled={!connected || selected.size === 0}
-                  title={t('removeSelected')}
                   onClick={() => void removeSelected()}
                 >
                   <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
-                  <span className="action-label">{t('removeSelected')}</span>
-                </Button>
+                </IconButton>
                 {finishedJobs.length > 0 && (
-                  <Button
-                    variant="ghost"
+                  <IconButton
+                    label={t('landingClearFinished')}
                     disabled={!connected}
-                    title={t('landingClearFinished')}
                     onClick={() => void clearFinished()}
                   >
                     <Broom size={18} strokeWidth={1.75} aria-hidden="true" />
-                    <span className="action-label">{t('landingClearFinished')}</span>
-                  </Button>
+                  </IconButton>
                 )}
               </div>
             </div>
@@ -759,38 +774,33 @@ export function LandingSettingsPanel({
       {/* The whole header is the toggle: gear and title on the left, what will actually run in
           the middle, chevron in the corner — the compressor's own header, because this is the
           same panel doing the same job. */}
-      <button
-        type="button"
-        className="settings-collapse section-heading compact-heading"
-        aria-expanded={open}
-        aria-controls="landing-settings-body"
-        onClick={() => setOpen(current => !current)}
-      >
-        <SettingsIcon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        <h2 id="landing-settings-title">{t('landingQualityTitle')}</h2>
-        <span className="settings-summary">
-          <span>
-            <span className="settings-summary-key">{t('landingSettingsSummaryImages')}</span>
-            {mediaName(settings.optimizeImages, settings.imageQuality)}
-          </span>
-          <span>
-            <span className="settings-summary-key">{t('landingSettingsSummaryVideos')}</span>
-            {mediaName(settings.optimizeVideos, settings.videoQuality)}
-          </span>
-          <span>
-            {settings.outputMode === 'next-to-originals' ? t('nextToOriginals') : t('chooseFolder')}
-          </span>
-          {/* Each of these is worth a word only when it is on. */}
-          {settings.archive && <span>{t('landingArchive')}</span>}
-          {settings.renameMedia && <span>{t('landingRenameMedia')}</span>}
-        </span>
-        <ChevronDown
-          size={ICON_SIZE}
-          strokeWidth={ICON_STROKE}
-          className={`settings-chevron ${open ? '' : 'is-rotated'}`.trim()}
-          aria-hidden="true"
-        />
-      </button>
+      <SettingsPanelHeader
+        title={t('landingQualityTitle')}
+        titleId="landing-settings-title"
+        bodyId="landing-settings-body"
+        open={open}
+        onToggle={() => setOpen(current => !current)}
+        summary={
+          <>
+            <span>
+              <span className="settings-summary-key">{t('landingSettingsSummaryImages')}</span>
+              {mediaName(settings.optimizeImages, settings.imageQuality)}
+            </span>
+            <span>
+              <span className="settings-summary-key">{t('landingSettingsSummaryVideos')}</span>
+              {mediaName(settings.optimizeVideos, settings.videoQuality)}
+            </span>
+            <span>
+              {settings.outputMode === 'next-to-originals'
+                ? t('nextToOriginals')
+                : t('chooseFolder')}
+            </span>
+            {/* Each of these is worth a word only when it is on. */}
+            {settings.archive && <span>{t('landingArchive')}</span>}
+            {settings.renameMedia && <span>{t('landingRenameMedia')}</span>}
+          </>
+        }
+      />
 
       <div id="landing-settings-body" className="settings-body" hidden={!open}>
         <div className="settings-primary-row landing-settings-primary-row">
@@ -878,7 +888,7 @@ export function LandingSettingsPanel({
             {settings.outputMode === 'chosen-folder' && (
               <span
                 className="selected-folder"
-                data-tip={settings.outputFolder ?? t('noFolderSelected')}
+                title={settings.outputFolder ?? t('noFolderSelected')}
               >
                 {settings.outputFolder ? compactPath(settings.outputFolder) : t('noFolderSelected')}
               </span>
@@ -927,14 +937,18 @@ export function LandingSettingsPanel({
 function LandingChip({
   count,
   phrase,
+  icon,
   className = ''
 }: {
   count: number;
   phrase: string;
+  /** What stands in for the word once the bar folds it away (070, the tools pass). */
+  icon: ReactNode;
   className?: string;
 }) {
   return (
     <span className={`batch-chip ${className}`.trim()} title={phrase}>
+      <span className="chip-icon">{icon}</span>
       <b>{count}</b>
       <span className="chip-word"> {phrase.replace(String(count), '').trim()}</span>
     </span>
@@ -957,14 +971,14 @@ function LandingSwitch({
 }) {
   return (
     <div className="metadata-control">
-      <Checkbox
+      <Switch
         className="feature-switch"
         checked={checked}
         disabled={disabled}
         label={<strong>{label}</strong>}
-        onChange={event => onChange(event.target.checked)}
+        onChange={onChange}
       />
-      <Tooltip label={hint}>{hint}</Tooltip>
+      <HelpTip label={hint}>{hint}</HelpTip>
     </div>
   );
 }
@@ -1040,7 +1054,7 @@ function LandingFieldLabel({ label, tooltip }: { label: string; tooltip: string 
   return (
     <div className="field-label">
       <span>{label}</span>
-      <Tooltip label={tooltip}>{tooltip}</Tooltip>
+      <HelpTip label={tooltip}>{tooltip}</HelpTip>
     </div>
   );
 }

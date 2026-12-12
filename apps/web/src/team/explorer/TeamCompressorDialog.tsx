@@ -1,10 +1,11 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Modal } from '../../components/Modal';
 import { Button, Checkbox, FormField, Input, RadioGroup } from '../../components/ui/index';
 import type { RadioOption } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { useOptionalAgent } from '../../AgentContext';
 import { localCompressSupported } from '../../api/client';
+import { isR2Space } from '../../api/space-storage';
 import { compactPath } from '../../format';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import type { AgentQueueItem } from './useAgentQueue';
@@ -15,7 +16,8 @@ import type { AgentQueueItem } from './useAgentQueue';
  * compressor page (cached on the agent); here the person only decides the
  * embedding on/off, the name ending, and where the results land — beside the
  * originals, in a chosen Drive folder, overwriting the originals in place
- * (same file id, transcripts stay attached, only after a successful run), or
+ * (same file id, transcripts stay attached, only after a successful run — on
+ * Drive as a new revision, in Soty storage by swapping the file's bytes), or
  * on this computer only (B5: nothing is written to the space).
  */
 export interface CompressPlanItem {
@@ -95,12 +97,19 @@ export function TeamCompressorDialog({
   teamId,
   items,
   client,
+  scope,
   onRun,
   onClose
 }: {
   teamId: string;
   items: CompressPlanItem[];
   client: FolderPickerClient;
+  /**
+   * The scope question (070, T061): which videos — the ones in hand, this
+   * folder. Given, the window is the one door to compression; without it the
+   * items are fixed (a task attachment).
+   */
+  scope?: ReactNode;
   onRun: (plan: CompressPlan) => void;
   onClose: () => void;
 }) {
@@ -110,6 +119,7 @@ export function TeamCompressorDialog({
   const [embed, setEmbed] = useState(false);
   const [suffix, setSuffix] = useState('');
   const [mode, setMode] = useState<'beside' | 'folder' | 'local' | 'overwrite'>('beside');
+  const r2 = isR2Space(teamId);
   const [folder, setFolder] = useState<{ id: string | null; name: string } | null>(null);
   const [picking, setPicking] = useState(false);
   const suffixId = useId();
@@ -154,7 +164,14 @@ export function TeamCompressorDialog({
     {
       value: 'overwrite',
       label: t('teamCompressOverwrite'),
-      description: mode === 'overwrite' ? t('teamCompressOverwriteHint') : undefined
+      // Soty storage replaces the file in place too (owner, 2026-12-07; 20261231100000): same
+      // file, so tasks and catalogs keep it. Unlike Drive it keeps no older version, and says so.
+      description:
+        mode === 'overwrite'
+          ? r2
+            ? t('teamCompressOverwriteR2')
+            : t('teamCompressOverwriteHint')
+          : undefined
     }
   ];
 
@@ -185,7 +202,12 @@ export function TeamCompressorDialog({
       onClose={onClose}
       closeLabel={t('teamClose')}
     >
-      <h3 id={titleId}>{t('teamCompressTitle', { count: items.length })}</h3>
+      <h2 id={titleId}>
+        {scope && items.length === 0
+          ? t('processScopeCompressTitle')
+          : t('teamCompressTitle', { count: items.length })}
+      </h2>
+      {scope}
       <p className="team-explorer-muted">{t('teamCompressQualityNote')}</p>
 
       <Checkbox label={t('teamCompressEmbed')} checked={embed} onChange={setEmbed} />
@@ -230,6 +252,9 @@ export function TeamCompressorDialog({
       </div>
 
       <div className="team-dialog-actions">
+        <Button color="neutral" variant="ghost" onClick={onClose}>
+          {t('teamCancel')}
+        </Button>
         <Button
           color="primary"
           variant="solid"
@@ -237,9 +262,6 @@ export function TeamCompressorDialog({
           onClick={run}
         >
           {t('teamCompressStart', { count: items.length })}
-        </Button>
-        <Button color="neutral" variant="ghost" onClick={onClose}>
-          {t('teamCancel')}
         </Button>
       </div>
 

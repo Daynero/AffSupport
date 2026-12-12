@@ -23,6 +23,7 @@ export * from './transcript.js';
 export * from './transport.js';
 
 export * from './launches.js';
+export * from './launch-batch.js';
 
 export * from './account-order.js';
 export * from './account-lifecycle.js';
@@ -34,6 +35,7 @@ export * from './task-cleanup.js';
 
 export * from './launch-assignment.js';
 export * from './catalog-images.js';
+export * from './catalog-content.js';
 export * from './catalog-video-r2.js';
 export * from './catalog-publication-api.js';
 export * from './catalog-publication-lifecycle.js';
@@ -42,3 +44,19 @@ export * from './catalog-publication-source.js';
 export * from './catalog-video-progress.js';
 
 export * from './catalog-video-foreground.js';
+
+export * from './catalog-rename.js';
+export * from './catalog-sheet.js';
+export * from './catalog-name-usage.js';
+export * from './catalog-global-images.js';
+export * from './catalog-global-alias.js';
+
+export * from './catalog-video-replacement.js';
+export * from './transcript-translation.js';
+export * from './ai-credits.js';
+export * from './launches/fields.js';
+export * from './assistant.js';
+export * from './assistant-apply.js';
+export * from './space-storage.js';
+export * from './space-storage-md5.js';
+export * from './space-read-grant.js';

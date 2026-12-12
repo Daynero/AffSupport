@@ -33,6 +33,30 @@ describe('power.json', () => {
     expect(typeof loaded?.updatedAt).toBe('string');
   });
 
+  it('keeps the keep-awake choice beside the limit, and only once it was made', async () => {
+    const file = await temporaryStore();
+    await savePowerLimit(40, file);
+    // Never chosen: nothing is written, and it reads as "on" by being absent.
+    expect(await loadPowerState(file)).not.toHaveProperty('keepAwake');
+    await savePowerLimit(40, file, false);
+    expect(await loadPowerState(file)).toMatchObject({ limitPercent: 40, keepAwake: false });
+    // A later save of the limit writes the stored choice back instead of dropping it.
+    await savePowerLimit(60, file, false);
+    expect(await loadPowerState(file)).toMatchObject({ limitPercent: 60, keepAwake: false });
+    await savePowerLimit(60, file, true);
+    expect(await loadPowerState(file)).toMatchObject({ limitPercent: 60, keepAwake: true });
+  });
+
+  it('reads a damaged keep-awake value as never chosen and keeps the limit', async () => {
+    const file = await temporaryStore();
+    for (const keepAwake of ['false', 0, null, {}]) {
+      await writeFile(file, JSON.stringify({ limitPercent: 40, keepAwake }), 'utf8');
+      const loaded = await loadPowerState(file);
+      expect(loaded?.limitPercent).toBe(40);
+      expect(loaded).not.toHaveProperty('keepAwake');
+    }
+  });
+
   it('writes atomically and leaves no temp file behind', async () => {
     const file = await temporaryStore();
     await savePowerLimit(40, file);

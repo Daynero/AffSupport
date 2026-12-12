@@ -6,6 +6,13 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { TeamFileOperationResult, TeamTransferGrant } from '@video-compressor/shared';
 import type { TeamSourceCache } from './source-cache.js';
+import {
+  isSpaceAgentSourceUrl,
+  isSpaceStorageBase,
+  SpaceR2Transfer,
+  type SpaceRangeFetch
+} from './r2-transfer.js';
+import { TeamSourceIntegrityError, discoveryDescribesSource } from './source-integrity.js';
 
 const MAX_RANGE_BYTES = 32 * 1024 * 1024;
 const MAX_TRANSFER_BYTES = 100 * 1024 * 1024 * 1024;
@@ -15,15 +22,7 @@ const UPLOAD_CHUNK_MULTIPLE = 256 * 1024;
 // each upload buffer bounded and retaining progress between acknowledgements.
 const UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 
-/** Safe local diagnostic detail; contains no source identity or content. */
-export type TeamSourceIntegrityReason = 'checksum_invalid' | 'checksum_mismatch' | 'size_mismatch';
-export class TeamSourceIntegrityError extends Error {
-  readonly reason: TeamSourceIntegrityReason;
-  constructor(reason: TeamSourceIntegrityReason) {
-    super(reason === 'checksum_invalid' ? 'INVALID_RESPONSE' : 'SOURCE_CHANGED');
-    this.reason = reason;
-  }
-}
+export { TeamSourceIntegrityError, type TeamSourceIntegrityReason } from './source-integrity.js';
 
 export interface TeamSourceDownloadRequest {
   operationId: string;
@@ -40,6 +39,52 @@ export interface TeamSourceDownloadRequest {
    * honest measure of it, and the range loop already counts them.
    */
   onProgress?: (bytesWritten: number, totalBytes: number | null) => void;
+}
+
+/** 071: the preparation a re-stitch found, keyed to the Drive version of the bytes it read. */
+export interface TeamRestitchPrepReport {
+  driveVersion: string;
+  detectorVersion: number;
+  detectedStartSeconds: number;
+  detectedEndSeconds: number;
+  profile: Record<string, unknown>;
+}
+
+/**
+ * The discovery a re-stitch delegate hands back, narrowed to what the finalize may carry.
+ * Anything malformed is dropped: storing it is an optimisation, never a reason to fail a file.
+ * So is a finding about a file of another size than the one downloaded (`sourceSizeBytes`).
+ */
+export function restitchPrepReport(
+  discovered: unknown,
+  driveVersion: string | null,
+  sourceSizeBytes?: number
+): TeamRestitchPrepReport | undefined {
+  if (!driveVersion || driveVersion.length > 1024 || !isRecord(discovered)) return undefined;
+  if (sourceSizeBytes !== undefined && !discoveryDescribesSource(discovered, sourceSizeBytes))
+    return undefined;
+  const { detectorVersion, detectedStartSeconds, detectedEndSeconds, profile } = discovered;
+  if (
+    !Number.isSafeInteger(detectorVersion) ||
+    (detectorVersion as number) < 1 ||
+    typeof detectedStartSeconds !== 'number' ||
+    !Number.isFinite(detectedStartSeconds) ||
+    detectedStartSeconds < 0 ||
+    typeof detectedEndSeconds !== 'number' ||
+    !Number.isFinite(detectedEndSeconds) ||
+    detectedEndSeconds < 0 ||
+    !isRecord(profile)
+  )
+    return undefined;
+  // The profile travels whole, as a manual delivery stores it: its `path` is this machine's copy
+  // and is replaced by whoever uses the record, but the shared parser requires one.
+  return {
+    driveVersion,
+    detectorVersion: detectorVersion as number,
+    detectedStartSeconds,
+    detectedEndSeconds,
+    profile
+  };
 }
 
 export interface DownloadedTeamSource {
@@ -60,28 +105,88 @@ export interface TeamResultUploadRequest {
   sizeBytes: number;
   /** 012 (T004): the source's decoded-audio fingerprint, reported with the finalize. */
   audioFingerprint?: string;
+  /**
+   * 071: what a re-stitch had to find out about its source (edges and profile), with the Drive
+   * version of the bytes it read. The server stores it as the material's preparation record, so
+   * the next re-stitch of the same video skips the reading. Numbers and a profile only.
+   */
+  restitchPrep?: TeamRestitchPrepReport;
   onProgress?: (completed: number, total: number) => void;
 }
 
 export interface TeamTransferClientOptions {
   fetchImpl?: typeof fetch;
+  /** 057: how an R2 source range is read (see `SpaceTransferOptions.rangeFetchImpl`). */
+  rangeFetchImpl?: SpaceRangeFetch;
   temporaryRoot?: string;
   /**
    * Sources already held on this computer, by content identity. When the first ranged read
    * names bytes the cache holds, the rest of the download is read from disk (verified).
    */
-  sourceCache?: Pick<TeamSourceCache, 'place' | 'keep'>;
+  sourceCache?: Pick<TeamSourceCache, 'place' | 'keep'> &
+    Partial<Pick<TeamSourceCache, 'placeContent' | 'keepContent'>>;
+  /** 057: the R2 half, injectable for tests; built from the options above otherwise. */
+  space?: SpaceR2Transfer;
+}
+
+export interface CachedSpaceTransferOptions {
+  /** Files of a Soty space this computer already holds, by content id. */
+  sourceCache: Pick<TeamSourceCache, 'placeContent' | 'keepContent'>;
+  fetchImpl?: typeof fetch;
+  rangeFetchImpl?: SpaceRangeFetch;
+  temporaryRoot?: string;
+}
+
+/**
+ * The transfer for work that reads the same video of a Soty space more than once: the tools
+ * (the process bridge) and the look-ahead that inspects a video.
+ *
+ * Its R2 half shares the content cache. Every re-stitched variation of a catalog is its own
+ * run over the same video, and 93 % of the sets production made in two weeks read a source
+ * another set had just read: without the cache each of them downloaded the whole video again,
+ * and each finished output was downloaded back for its poster (the derivative bridge looks in
+ * this same cache for it). The Drive half is left exactly as it was.
+ */
+export function createCachedSpaceTransfer(options: CachedSpaceTransferOptions): TeamTransferClient {
+  const shared = {
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.temporaryRoot ? { temporaryRoot: options.temporaryRoot } : {})
+  };
+  return new TeamTransferClient({
+    ...shared,
+    space: new SpaceR2Transfer({
+      ...shared,
+      ...(options.rangeFetchImpl ? { rangeFetchImpl: options.rangeFetchImpl } : {}),
+      sourceCache: options.sourceCache
+    })
+  });
 }
 
 export class TeamTransferClient {
   readonly #fetch: typeof fetch;
   readonly #temporaryRoot: string;
   readonly #sourceCache: Pick<TeamSourceCache, 'place' | 'keep'> | null;
+  readonly #space: SpaceR2Transfer;
 
   constructor(options: TeamTransferClientOptions = {}) {
     this.#fetch = options.fetchImpl ?? fetch;
     this.#temporaryRoot = options.temporaryRoot ?? os.tmpdir();
     this.#sourceCache = options.sourceCache ?? null;
+    const cache = options.sourceCache;
+    this.#space =
+      options.space ??
+      new SpaceR2Transfer({
+        ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+        ...(options.rangeFetchImpl ? { rangeFetchImpl: options.rangeFetchImpl } : {}),
+        temporaryRoot: this.#temporaryRoot,
+        sourceCache:
+          cache?.placeContent && cache.keepContent
+            ? {
+                placeContent: cache.placeContent.bind(cache),
+                keepContent: cache.keepContent.bind(cache)
+              }
+            : null
+      });
   }
 
   async downloadSource(
@@ -91,6 +196,9 @@ export class TeamTransferClient {
     request = { ...request, grant: { ...request.grant } };
     validateOperationId(request.operationId);
     validateTransferGrant(request.grant, ['process_input', 'download_range']);
+    // 057: a source in an R2 space is named by space-storage, never by drive-transfer.
+    if (isSpaceAgentSourceUrl(request.transferUrl))
+      return this.#space.downloadSource(request, signal);
     const maximumBytes = request.maxTotalBytes ?? MAX_TRANSFER_BYTES;
     const maximumRetries = request.maxRetries ?? 4;
     if (
@@ -331,6 +439,8 @@ export class TeamTransferClient {
   ): Promise<TeamFileOperationResult> {
     validateOperationId(request.operationId);
     validateTransferGrant(request.finalizeGrant, ['finalize']);
+    // 057: the output of a run in an R2 space goes to R2 through space-storage (protocol 3).
+    if (isSpaceStorageBase(request.cloudBaseUrl)) return this.#space.uploadResult(request, signal);
     const baseUrl = cloudBaseUrl(request.cloudBaseUrl);
     throwIfAborted(signal);
     const { source, checksum } = await fingerprintUpload(request.file, request.sizeBytes, signal);
@@ -402,7 +512,7 @@ export class TeamTransferClient {
           continue;
         }
         if (response.status !== 200 && response.status !== 201) {
-          throw new Error(await edgeError(response));
+          throw new Error(await googleUploadError(response));
         }
         const payload: unknown = await response.json().catch(() => null);
         driveFileId = isRecord(payload) && typeof payload.id === 'string' ? payload.id : null;
@@ -426,7 +536,9 @@ export class TeamTransferClient {
         // A server that predates it ignores the field; one that knows it records it.
         ...(request.audioFingerprint && /^[a-f0-9]{64}$/u.test(request.audioFingerprint)
           ? { audioFingerprint: request.audioFingerprint }
-          : {})
+          : {}),
+        // Same rule: a server that predates 071 ignores it and the video is simply read again.
+        ...(request.restitchPrep ? { restitchPrep: request.restitchPrep } : {})
       },
       signal
     );
@@ -448,6 +560,7 @@ export class TeamTransferClient {
     finalizeGrant: TeamTransferGrant;
   }): Promise<void> {
     validateOperationId(request.operationId);
+    if (isSpaceStorageBase(request.cloudBaseUrl)) return this.#space.ackUploadQuiescence(request);
     const baseUrl = cloudBaseUrl(request.cloudBaseUrl);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
@@ -625,8 +738,34 @@ function edgePayloadError(payload: unknown, status: number) {
   return status === 403 ? 'PERMISSION_DENIED' : 'DRIVE_UNAVAILABLE';
 }
 
-async function edgeError(response: Response) {
-  return edgePayloadError(await response.json().catch(() => null), response.status);
+/** Drive's 403 reasons for a full storage, as the server reads them (`_shared/drive.ts`). */
+const DRIVE_STORAGE_FULL_REASONS: ReadonlySet<string> = new Set([
+  'storageQuotaExceeded',
+  'teamDriveFileLimitExceeded'
+]);
+
+/**
+ * A chunk PUT is answered by Google itself, not by our edge: its error body carries a numeric
+ * `code` and the reason in `errors[].reason`. A full storage answered 403 storageQuotaExceeded
+ * and read as PERMISSION_DENIED («У вас немає дозволу»), so a round that could never finish was
+ * told the wrong thing. A full storage is its own answer; everything else is classified as before.
+ */
+async function googleUploadError(response: Response) {
+  const payload: unknown = await response.json().catch(() => null);
+  if (
+    response.status === 403 &&
+    isRecord(payload) &&
+    isRecord(payload.error) &&
+    Array.isArray(payload.error.errors) &&
+    payload.error.errors.some(
+      entry =>
+        isRecord(entry) &&
+        typeof entry.reason === 'string' &&
+        DRIVE_STORAGE_FULL_REASONS.has(entry.reason)
+    )
+  )
+    return 'DRIVE_STORAGE_FULL';
+  return edgePayloadError(payload, response.status);
 }
 
 function throwIfAborted(signal: AbortSignal) {

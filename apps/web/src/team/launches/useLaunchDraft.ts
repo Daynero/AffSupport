@@ -6,16 +6,39 @@ import {
   type LaunchSourceSnapshot
 } from '@video-compressor/shared';
 import { newLaunchDraft } from './launchDraftDefaults';
-export function useLaunchDraft(detail: LaunchDetail | null, materialId?: string | null) {
-  const [config, setConfig] = useState<LaunchDraft>(
-    () => detail?.draft ?? { ...newLaunchDraft(), ...(materialId ? { materialId } : {}) }
+import { mergeLaunchDraft } from './launchDraftMerge';
+import { withSeedCreatives, type LaunchSeedCreatives } from './launchSeed';
+/**
+ * A new launch opened with a creative already chosen (Explorer's «Launch») starts from
+ * an edit, not from a blank form: the baseline is the blank form, so the chosen creative
+ * is unsaved and autosave keeps the launch as a draft at once. With the creative as the
+ * baseline, closing the editor without touching anything else lost the launch.
+ */
+export function useLaunchDraft(
+  detail: LaunchDetail | null,
+  seed?: LaunchSeedCreatives | null,
+  /** Fields this editor and a newer saved draft both changed; `from` is the version it knew. */
+  onClash?: (
+    clashes: string[],
+    latest: LaunchDetail,
+    from: string | null,
+    kept: LaunchDraft
+  ) => void
+) {
+  const clashHandler = useRef(onClash);
+  clashHandler.current = onClash;
+  const [blank] = useState<LaunchDraft>(() => detail?.draft ?? newLaunchDraft());
+  const [config, setConfig] = useState<LaunchDraft>(() =>
+    detail ? detail.draft : withSeedCreatives(blank, seed?.materials, seed?.kind)
   );
   const [sources, setSources] = useState<LaunchSourceSnapshot | null>(
     detail?.expectedSourceSnapshot ?? null
   );
   const [baseVersion, setBaseVersion] = useState(detail?.version ?? null);
+  const knownVersion = useRef(baseVersion);
+  knownVersion.current = baseVersion;
   const saved = useRef({
-    config: detail?.draft ?? config,
+    config: blank,
     sources: detail?.expectedSourceSnapshot ?? null
   });
   const id = useRef(detail?.id ?? null);
@@ -54,17 +77,12 @@ export function useLaunchDraft(detail: LaunchDetail | null, materialId?: string 
       saved.current = { config: detail.draft, sources };
       setConfig(detail.draft);
       setSources(sources);
-    } else if (
-      detail &&
-      detail.version !== baseVersion &&
-      launchValuesEqual(
-        { config: detail.draft, sources: detail.expectedSourceSnapshot },
-        saved.current
-      )
-    ) {
-      // The launch version moved without a draft change (an account assignment, a
-      // status or dictionary write). Keep local edits; only rebase their next save.
-      setBaseVersion(detail.version);
+    } else if (detail && detail.version !== baseVersion && newer(detail.version, baseVersion)) {
+      // The launch moved on under local edits: an RK assignment, a status, this person's own
+      // save seen before its reply, or another tab or person. Local edits are rebased onto it
+      // field by field and saved over it — never parked behind a «changed elsewhere» banner
+      // that also kept the dialog from closing (1.8.2, owner, a copied launch).
+      rebaseOnto(detail);
     }
   }, [detail, dirty]);
   useEffect(() => {
@@ -99,6 +117,26 @@ export function useLaunchDraft(detail: LaunchDetail | null, materialId?: string 
     setConfig(draft);
     setSources(expectedSources);
   };
+  /**
+   * Takes a newer saved launch as the base of local edits: what only this editor changed is
+   * kept, what only the newer draft changed is taken, a field both changed keeps the value on
+   * screen. Returns what the form holds afterwards, for a save to send at once.
+   */
+  const rebaseOnto = (latest: LaunchDetail) => {
+    const merged = mergeLaunchDraft(saved.current, current.current, {
+      config: latest.draft,
+      sources: latest.expectedSourceSnapshot
+    });
+    const from = knownVersion.current;
+    saved.current = { config: latest.draft, sources: latest.expectedSourceSnapshot };
+    current.current = { config: merged.config, sources: merged.sources };
+    knownVersion.current = latest.version;
+    if (merged.clashes.length) clashHandler.current?.(merged.clashes, latest, from, merged.config);
+    setConfig(merged.config);
+    setSources(merged.sources);
+    setBaseVersion(latest.version);
+    return merged;
+  };
   const resolveSources = useCallback((next: LaunchSourceSnapshot) => {
     // Filling an initially absent authoritative snapshot is not an edit.
     // A changed configuration or a previously saved snapshot still stays dirty.
@@ -120,6 +158,17 @@ export function useLaunchDraft(detail: LaunchDetail | null, materialId?: string 
     acknowledge,
     adopt,
     baseVersion,
+    rebase: rebaseOnto,
     isDirty: () => !launchValuesEqual({ config, sources }, saved.current)
   };
+}
+
+/** Launch versions are decimal integers; a missing base is older than any saved version. */
+function newer(next: string, base: string | null) {
+  if (base === null) return true;
+  try {
+    return BigInt(next) > BigInt(base);
+  } catch {
+    return next !== base;
+  }
 }

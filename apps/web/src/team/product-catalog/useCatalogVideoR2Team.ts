@@ -3,6 +3,7 @@ import type { CatalogVideoR2Signal } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
 import type { CatalogVideoR2Client } from '../../api/team-catalog-video-r2';
 import { useOptionalTeam } from '../TeamContext';
+import { isR2Space } from '../../api/space-storage';
 import { useCatalogVideoR2Availability } from './useCatalogVideoR2Availability';
 
 export interface CatalogVideoR2Row {
@@ -19,7 +20,8 @@ export interface CatalogVideoR2Team {
   available: boolean;
   canManage: boolean;
   row(catalogId: string): CatalogVideoR2Row;
-  toggle(catalogId: string, enabled: boolean): Promise<void>;
+  /** `image`: 062 image catalogs, whose links switch between R2 and Drive. */
+  toggle(catalogId: string, enabled: boolean, kind?: 'video' | 'image'): Promise<void>;
 }
 
 const OFF: CatalogVideoR2Row = {
@@ -68,7 +70,7 @@ export function useCatalogVideoR2Team(
   }, [client, teamId, revision, updaterRevision]);
 
   const toggle = useCallback(
-    async (catalogId: string, enabled: boolean) => {
+    async (catalogId: string, enabled: boolean, kind: 'video' | 'image' = 'video') => {
       setPending(current => new Map(current).set(catalogId, enabled));
       setErrors(current => {
         const next = new Map(current);
@@ -76,7 +78,10 @@ export function useCatalogVideoR2Team(
         return next;
       });
       try {
-        const receipt = await client.setPreference(catalogId, { enabled });
+        const receipt =
+          kind === 'image' && client.setImagePreference
+            ? await client.setImagePreference(catalogId, { enabled })
+            : await client.setPreference(catalogId, { enabled });
         setSignals(current => {
           const next = new Map(current);
           const before = next.get(catalogId);
@@ -126,7 +131,9 @@ export function useCatalogVideoR2Team(
   );
 
   return {
-    available: availability?.available === true,
+    // An R2 space keeps every catalog video in R2 already: no «copy to R2» to offer (owner,
+    // 2026-12-05: «ми і так в р2»).
+    available: availability?.available === true && !isR2Space(teamId),
     canManage: availability?.canManage === true,
     row,
     toggle

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import React from 'react';
+import React, { useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -110,7 +110,7 @@ describe('explorer keyboard', () => {
     await waitFor(() => expect(selectedName()).toContain('file-2.png'));
     fireEvent.keyDown(area, { key: ' ' });
     // The bar's own name is static; the count is the text inside it.
-    const bar = await screen.findByRole('region', { name: 'What to do with the selection' });
+    const bar = await screen.findByRole('toolbar', { name: 'What to do with the selection' });
     expect(bar.textContent).toContain('Selected: 1');
     fireEvent.keyDown(area, { key: 'Enter' });
     await waitFor(() =>
@@ -120,7 +120,26 @@ describe('explorer keyboard', () => {
     await waitFor(() =>
       expect(document.querySelector('.team-explorer-row.is-selected')).toBeNull()
     );
-    expect(screen.queryByRole('region', { name: 'What to do with the selection' })).toBeNull();
+    expect(screen.queryByRole('toolbar', { name: 'What to do with the selection' })).toBeNull();
+  });
+
+  it('leaves Cmd+C to the browser while text is selected, and copies the file otherwise', async () => {
+    // 063: a transcript or its translation selected with the mouse is what Cmd+C means.
+    renderShell(makeClient([row(1)]));
+    await screen.findByText('file-1.png');
+    const area = document.querySelector<HTMLElement>('.team-explorer-content-keys')!;
+    fireEvent.keyDown(area, { key: 'ArrowDown' });
+    const text = document.createElement('p');
+    text.textContent = 'Обіцяю тобі, вибір тепер у твоїх руках.';
+    document.body.append(text);
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    expect(fireEvent.keyDown(document.body, { key: 'c', metaKey: true })).toBe(true);
+    window.getSelection()!.removeAllRanges();
+    text.remove();
+    expect(fireEvent.keyDown(document.body, { key: 'c', metaKey: true })).toBe(false);
   });
 
   it('follows the selected row in the pane', async () => {
@@ -133,6 +152,22 @@ describe('explorer keyboard', () => {
       expect(screen.getByRole('complementary', { name: 'Selected item' }).textContent).toContain(
         'file-1.png'
       )
+    );
+  });
+
+  it('waits out a double-click before the pane narrows the list', async () => {
+    renderShell(makeClient([row(1)]));
+    await screen.findByText('file-1.png');
+    fireEvent.click(document.querySelector('.team-explorer-row')!);
+    await waitFor(() =>
+      expect(document.querySelector('.team-explorer-row.is-selected')).not.toBeNull()
+    );
+    // next QA 2026-11-17: the pane used to arrive with the first press, the list
+    // reflowed, and the second press of a double-click landed on the pane.
+    expect(document.querySelector('.team-explorer.has-pane')).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Selected item' })).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByRole('complementary', { name: 'Selected item' })).toBeTruthy()
     );
   });
 });
@@ -193,16 +228,29 @@ describe('showing a file in its folder', () => {
 });
 
 describe('explorer narrow layout', () => {
-  it('keeps the tree behind a toggle instead of dropping it', async () => {
+  it('keeps the tree behind a toggle, in a drawer, instead of dropping it (070, FR-007)', async () => {
     const user = userEvent.setup();
-    renderShell(makeClient([row(1)]));
-    await screen.findByText('file-1.png');
-    const shell = document.querySelector('.team-explorer')!;
-    expect(shell.classList.contains('is-tree-open')).toBe(false);
-    await user.click(screen.getByRole('button', { name: 'Folders' }));
-    expect(shell.classList.contains('is-tree-open')).toBe(true);
-    // The tree is still in the document either way; CSS decides its visibility per width.
-    expect(screen.getByRole('complementary', { name: 'Folders' })).toBeTruthy();
+    // Up to 1024 px the tree is a drawer; jsdom has no layout, so the width is stated.
+    vi.stubGlobal(
+      'matchMedia',
+      (query: string) =>
+        ({
+          matches: query.includes('max-width: 1024px'),
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {}
+        }) as unknown as MediaQueryList
+    );
+    try {
+      renderShell(makeClient([row(1)]));
+      await screen.findByText('file-1.png');
+      expect(screen.queryByRole('complementary', { name: 'Folders' })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Folders' }));
+      const drawer = await screen.findByRole('dialog', { name: 'Folders' });
+      expect(within(drawer).getByRole('complementary', { name: 'Folders' })).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -305,14 +353,15 @@ describe('explorer keyboard, second pass', () => {
     );
     expect(onPreview).not.toHaveBeenCalled();
     // Space in the new name toggled nothing.
-    expect(screen.queryByRole('region', { name: 'What to do with the selection' })).toBeNull();
+    expect(screen.queryByRole('toolbar', { name: 'What to do with the selection' })).toBeNull();
   }, 20_000);
 
-  it('opens the search on `/` before the search bar exists', async () => {
+  it('puts the caret in the toolbar search box on `/` (070, T012)', async () => {
     const { onQueryChange } = renderWithActions([row(1)]);
     await screen.findByText('file-1.png');
     fireEvent.keyDown(document.body, { key: '/' });
-    expect(onQueryChange).toHaveBeenCalledWith({ scope: 'space' });
+    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search files' }));
+    expect(onQueryChange).not.toHaveBeenCalledWith({ scope: 'space' });
   });
 
   it('leaves `/` and Cmd+V alone while another section hides it', async () => {
@@ -375,13 +424,13 @@ describe('the batch entry points', () => {
     thumbnailReadyCount: 0
   };
 
-  function renderInFolder(rows: TeamMaterialRow[]) {
+  function renderInFolder(rows: TeamMaterialRow[], folderId: string | null = FOLDER.driveFileId) {
     // The provider reads the active space from storage; without it the space has
     // no permissions and the toolbar renders no actions at all.
     localStorage.setItem('wishly.active-team.v1', TEAM.id);
     const client = makeClient(rows);
     (client.listFolderTree as ReturnType<typeof vi.fn>).mockResolvedValue([FOLDER]);
-    const onProcessSelection = vi.fn();
+    const onProcess = vi.fn();
     const onProcessLibrary = vi.fn();
     render(
       <ToastProvider>
@@ -389,50 +438,44 @@ describe('the batch entry points', () => {
           <ExplorerShell
             teamId={TEAM.id}
             client={client}
-            query={{ ...emptyTeamRouteQuery(), view: 'list', folderId: FOLDER.driveFileId }}
+            query={{ ...emptyTeamRouteQuery(), view: 'list', folderId }}
             onQueryChange={vi.fn()}
             onFolderChange={vi.fn()}
             onSearched={vi.fn()}
             onPreview={vi.fn()}
-            onProcessSelection={onProcessSelection}
+            onProcess={onProcess}
             onProcessLibrary={onProcessLibrary}
           />
         </TeamProvider>
       </ToastProvider>
     );
-    return { onProcessSelection, onProcessLibrary };
+    return { onProcess, onProcessLibrary };
   }
 
-  it('opens the scope menu from the keyboard and gives focus back on Escape', async () => {
+  it('holds the folder work in the toolbar "…", named, and gives focus back on Escape (070, T013)', async () => {
     const user = userEvent.setup();
-    const { onProcessLibrary } = renderInFolder([row(1), row(2)]);
-    const button = await screen.findByRole('button', { name: 'Process' });
+    renderInFolder([row(1), row(2)]);
+    const button = await screen.findByRole('button', { name: 'More actions' });
+    // The rare work left the row: no Process or Compress button beside the primary.
+    expect(screen.queryByRole('button', { name: 'Process' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Compress this folder…' })).toBeNull();
 
     button.focus();
     await user.keyboard('{Enter}');
     const items = await screen.findAllByRole('menuitem');
-    expect(items.map(item => item.textContent)).toEqual([
-      'This folder and everything in it',
-      'Everything in the space'
-    ]);
-    expect(screen.getByRole('button', { name: 'Compress everything in this folder' })).toBeTruthy();
-    await waitFor(() => expect(document.activeElement).toBe(items[0]));
-
-    await user.keyboard('{ArrowDown}');
-    expect(document.activeElement).toBe(items[1]);
-    await user.keyboard('{End}');
-    expect(document.activeElement).toBe(items[1]);
-
+    // Compressing is one of Process's answers now (owner, 2026-12-04), not its own item.
+    expect(items.map(item => item.textContent?.trim())).toEqual(['Process this folder…', 'Trash']);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
-    expect(document.activeElement).toBe(button);
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
 
-    await user.click(button);
-    await user.click(await screen.findByRole('menuitem', { name: 'Everything in the space' }));
+  it('offers the whole space from the "…" at the root, where there is no folder to process', async () => {
+    const user = userEvent.setup();
+    const { onProcessLibrary } = renderInFolder([row(1)], null);
+    await user.click(await screen.findByRole('button', { name: 'More actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Process the whole space…' }));
     expect(onProcessLibrary).toHaveBeenCalledTimes(1);
-    // The trigger takes focus back before the window opens, so the window has
-    // something live to restore to when it closes.
-    expect(document.activeElement).toBe(button);
   });
 
   it('hands the batch every chosen file it can take, and counts only those', async () => {
@@ -447,7 +490,7 @@ describe('the batch entry points', () => {
       });
     // The third is an image: checkable like anything else, and nothing the
     // batch can do. It must not be counted and must not be sent.
-    const { onProcessSelection } = renderInFolder([clip(1), clip(2), row(3)]);
+    const { onProcess } = renderInFolder([clip(1), clip(2), row(3)]);
     await screen.findByText('file-3.png');
     const boxes = document.querySelectorAll<HTMLInputElement>(
       '.team-explorer-row input[type="checkbox"]'
@@ -458,11 +501,19 @@ describe('the batch entry points', () => {
 
     const process = await screen.findByRole('button', { name: 'Process 2' });
     await user.click(process);
-    expect(onProcessSelection).toHaveBeenCalledWith(['id-1', 'id-2'], {
-      kind: 'selection',
-      count: 2,
-      picked: 3
-    });
+    // One dialog behind every door (070, T062): it opens on the selection, and
+    // knows the folder and the space as the other scopes it may offer.
+    expect(onProcess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        intent: 'process',
+        initial: 'selection',
+        picked: 3,
+        space: true,
+        folder: expect.objectContaining({ driveFileId: FOLDER.driveFileId })
+      })
+    );
+    const origin = onProcess.mock.calls[0]![0] as { selection: Array<{ id: string }> };
+    expect(origin.selection.map(file => file.id)).toEqual(['id-1', 'id-2']);
   });
 
   it('offers no batch at all when nothing chosen can be processed', async () => {
@@ -473,7 +524,7 @@ describe('the batch entry points', () => {
       '.team-explorer-row input[type="checkbox"]'
     );
     await user.click(boxes[0]!);
-    const bar = await screen.findByRole('region', { name: 'What to do with the selection' });
+    const bar = await screen.findByRole('toolbar', { name: 'What to do with the selection' });
     // "Everything is already up to date" over an image reads as done; the
     // honest answer is not to offer the action. (The toolbar's own scope menu
     // is a different button and stays.)
@@ -537,33 +588,40 @@ describe('the batch entry points', () => {
       }
     );
     localStorage.setItem('wishly.active-team.v1', TEAM.id);
+    // The folder lives in the address: opening one writes it there and the shell follows (058).
+    function Routed() {
+      const [folderId, setFolderId] = useState<string | null>(FOLDER.driveFileId);
+      return (
+        <ExplorerShell
+          teamId={TEAM.id}
+          client={client}
+          query={{ ...emptyTeamRouteQuery(), view: 'list', folderId }}
+          onQueryChange={vi.fn()}
+          onFolderChange={setFolderId}
+          onSearched={vi.fn()}
+          onPreview={vi.fn()}
+        />
+      );
+    }
     render(
       <ToastProvider>
         <TeamProvider realtime={false} initialTeams={[TEAM]}>
-          <ExplorerShell
-            teamId={TEAM.id}
-            client={client}
-            query={{ ...emptyTeamRouteQuery(), view: 'list', folderId: FOLDER.driveFileId }}
-            onQueryChange={vi.fn()}
-            onFolderChange={vi.fn()}
-            onSearched={vi.fn()}
-            onPreview={vi.fn()}
-          />
+          <Routed />
         </TeamProvider>
       </ToastProvider>
     );
     await screen.findByText('file-1.png');
     await user.click(document.querySelector('.team-explorer-row input[type="checkbox"]')!);
-    let bar = await screen.findByRole('region', { name: 'What to do with the selection' });
+    let bar = await screen.findByRole('toolbar', { name: 'What to do with the selection' });
     // On screen, so nothing is elsewhere — including at the root, where the
     // folder id is null and every row still carries the drive's real one.
     expect(bar.textContent).toContain('Selected: 1');
-    expect(bar.textContent).not.toContain('from other folders');
+    expect(bar.textContent).not.toContain('in other folders');
 
     // Two presses to open, one to select: the list's own grammar (011).
     await user.dblClick(screen.getByText('nested'));
     await screen.findByText('inside.png');
-    bar = await screen.findByRole('region', { name: 'What to do with the selection' });
-    expect(bar.textContent).toContain('1 from other folders');
+    bar = await screen.findByRole('toolbar', { name: 'What to do with the selection' });
+    expect(bar.textContent).toContain('1 of them in other folders');
   });
 });

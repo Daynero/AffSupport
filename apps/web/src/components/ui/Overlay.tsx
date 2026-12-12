@@ -1,5 +1,13 @@
 import { OVERLAY_OPEN_EVENT } from '../../lib/overlayTips';
-import { useCallback, useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  type ReactNode,
+  type Ref,
+  type RefObject
+} from 'react';
 import { createPortal } from 'react-dom';
 import { Menu as HeroMenu } from '@heroui/react/menu';
 import { MenuItem as HeroMenuItem } from '@heroui/react/menu-item';
@@ -7,7 +15,9 @@ import { Popover as HeroPopover } from '@heroui/react/popover';
 import { MenuSection as HeroMenuSection } from '@heroui/react/menu-section';
 import { Header } from 'react-aria-components/Header';
 import { Text } from 'react-aria-components/Text';
-import { useAnchoredLayer } from '../useAnchoredLayer';
+import { Lock } from 'lucide-react';
+import { ICON_STROKE } from '../icons';
+import { useAnchoredLayer } from './useAnchoredLayer';
 import { uiClasses, type UiSize } from './types';
 
 /**
@@ -97,6 +107,126 @@ function unlockPageScroll(): void {
   if (openStack.length > 0 || lockedOverflow === null || typeof document === 'undefined') return;
   document.body.style.overflow = lockedOverflow;
   lockedOverflow = null;
+}
+
+/* ---------------------------------------------------------------------------
+ * Leaving (058, FR-019…FR-021).
+ *
+ * A surface that is closed is usually removed in the same render — most
+ * dialogs in the product are written `{open && <Dialog />}` — so there is no
+ * component left to play a closing motion. Instead, at the moment React
+ * detaches the surface (a callback ref's cleanup runs before the node leaves
+ * the document, while its scroll and field values are still there), a static
+ * copy takes its place for one short mirrored motion and then removes itself.
+ * The copy is inert and hidden from assistive technology, so nothing can be
+ * pressed or read in it; it carries the live scroll positions and field
+ * values, so the content does not jump while it fades.
+ *
+ * Skipped where a copy would not look like the original: under reduced motion,
+ * for a surface not fixed to the viewport, and for one holding media or a
+ * canvas (a cloned video is a black box).
+ * ------------------------------------------------------------------------- */
+
+const EXIT_CLASS = 'is-closing';
+/** Upper bound; the copy normally leaves on its own animationend. */
+const EXIT_REMOVE_MS = 400;
+
+function reducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function copyLiveState(from: HTMLElement, to: HTMLElement) {
+  const sources = [from, ...from.querySelectorAll<HTMLElement>('*')];
+  const targets = [to, ...to.querySelectorAll<HTMLElement>('*')];
+  sources.forEach((source, index) => {
+    const target = targets[index];
+    if (!target) return;
+    if (source.scrollTop) target.scrollTop = source.scrollTop;
+    if (source.scrollLeft) target.scrollLeft = source.scrollLeft;
+    // A file input's value can only be set to empty: copying a chosen file's name threw
+    // InvalidStateError out of the exit motion when the upload menu closed on its pick
+    // (070 T069). The copy only has to look the same, and a file input draws nothing.
+    if (source instanceof HTMLInputElement && source.type === 'file') return;
+    if (
+      source instanceof HTMLInputElement ||
+      source instanceof HTMLTextAreaElement ||
+      source instanceof HTMLSelectElement
+    ) {
+      (target as HTMLInputElement).value = source.value;
+      if (source instanceof HTMLInputElement) (target as HTMLInputElement).checked = source.checked;
+    }
+  });
+}
+
+export function playExitMotion(node: HTMLElement) {
+  if (typeof document === 'undefined' || !node.isConnected || reducedMotion()) return;
+  // An engine without Web Animations (jsdom) cannot play the motion, and a copy
+  // that never animates would only sit in the document until its timeout.
+  if (typeof document.getAnimations !== 'function') return;
+  const fixedRoot =
+    node.classList.contains('ui-overlay') || node.classList.contains('modal-backdrop');
+  // The copy goes to the page's root, so it only stands where the original did if that is
+  // where the original was placed from: a fixed surface, or one portalled to the body. A
+  // menu opened often leaves too (058) — in five frames of opacity, not at a cut.
+  const placedFromRoot =
+    node.offsetParent === null ||
+    node.offsetParent === document.body ||
+    window.getComputedStyle(node).position === 'fixed';
+  if (!fixedRoot && !placedFromRoot) return;
+  if (node.querySelector('video, audio, iframe, canvas')) return;
+  const ghost = node.cloneNode(true) as HTMLElement;
+  ghost.classList.add(EXIT_CLASS);
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.setAttribute('inert', '');
+  ghost.dataset.exitCopy = 'true';
+  // A copy is a picture: no ids to clash with the next dialog, no roles or
+  // names for code or assistive technology to find a dialog in.
+  for (const element of [ghost, ...ghost.querySelectorAll<HTMLElement>('*')]) {
+    for (const attribute of ['id', 'role', 'aria-modal', 'aria-labelledby', 'aria-label']) {
+      element.removeAttribute(attribute);
+    }
+  }
+  document.body.appendChild(ghost);
+  copyLiveState(node, ghost);
+  let removed = false;
+  const remove = () => {
+    if (removed) return;
+    removed = true;
+    ghost.remove();
+  };
+  ghost.addEventListener('animationend', event => {
+    if (event.target === ghost) remove();
+  });
+  window.setTimeout(remove, EXIT_REMOVE_MS);
+}
+
+/**
+ * A callback ref that plays the leaving motion when its element is removed.
+ * Pass the other ref the element needs as `forward`; it is set as usual.
+ */
+export function useExitMotionRef<T extends HTMLElement>(
+  forward?: Ref<T | null>
+): (node: T | null) => (() => void) | void {
+  const live = useRef(forward);
+  live.current = forward;
+  return useCallback((node: T | null) => {
+    assignRef(live.current, node);
+    if (!node) return;
+    return () => {
+      playExitMotion(node);
+      assignRef(live.current, null);
+    };
+  }, []);
+}
+
+function assignRef<T>(ref: Ref<T | null> | undefined, value: T | null) {
+  if (!ref) return;
+  if (typeof ref === 'function') ref(value);
+  else (ref as { current: T | null }).current = value;
 }
 
 export interface DialogBehaviour {
@@ -254,10 +384,18 @@ export interface ModalProps {
   nested?: boolean;
   /** Work is running inside: the surface says so and keeps its controls. */
   busy?: boolean;
+  closeOnEscape?: boolean;
+  /**
+   * Whether a press beside the dialog closes it. A form that holds unsent work says no: a
+   * stray click must not throw away what was filled in (owner, 2026-12-05).
+   */
+  closeOnBackdrop?: boolean;
   className?: string;
   children: ReactNode;
   /** Drawn along the bottom, actions right-aligned. */
   footer?: ReactNode;
+  /** One quiet action at the right of the title, about the whole window. */
+  headerAction?: ReactNode;
   /**
    * A selector for what should hold focus when this opens.
    *
@@ -266,6 +404,8 @@ export interface ModalProps {
    * be typed into.
    */
   initialFocus?: string;
+  /** The id of the sentence that says what the dialog is asking. */
+  describedBy?: string;
 }
 
 export function Modal({
@@ -278,23 +418,36 @@ export function Modal({
   layout = 'content',
   nested = false,
   busy = false,
+  closeOnEscape = true,
+  closeOnBackdrop = true,
   className,
   children,
   footer,
-  initialFocus
+  headerAction,
+  initialFocus,
+  describedBy
 }: ModalProps) {
   const surface = useRef<HTMLDivElement>(null);
   const generatedId = useId();
   const close = useCallback(() => onClose(), [onClose]);
-  useDialogBehaviour({ surface, active: open, onClose: close, initialFocus, returnFocus });
+  useDialogBehaviour({
+    surface,
+    active: open,
+    onClose: close,
+    closeOnEscape,
+    initialFocus,
+    returnFocus
+  });
+  const leaving = useExitMotionRef<HTMLDivElement>();
 
   if (!open || typeof document === 'undefined') return null;
 
   return createPortal(
     <div
+      ref={leaving}
       className={uiClasses('overlay', { states: { nested } })}
       onMouseDown={event => {
-        if (event.target === event.currentTarget) close();
+        if (closeOnBackdrop && event.target === event.currentTarget) close();
       }}
     >
       <div
@@ -302,6 +455,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelledBy ?? (title ? generatedId : undefined)}
+        aria-describedby={describedBy}
         aria-busy={busy || undefined}
         className={uiClasses('modal', {
           size: size === 'full' ? undefined : size,
@@ -312,6 +466,7 @@ export function Modal({
         {title && (
           <div className="ui-modal-header">
             <h2 id={generatedId}>{title}</h2>
+            {headerAction}
           </div>
         )}
         <div className="ui-modal-body">{children}</div>
@@ -397,6 +552,7 @@ export function Popover({
   const surface = useRef<HTMLDivElement>(null);
   const close = useCallback(() => onClose(), [onClose]);
   useDialogBehaviour({ surface, active: open, onClose: close, modal: false });
+  const leaving = useExitMotionRef<HTMLDivElement>(surface);
   const placed = useAnchoredLayer(anchor ?? emptyAnchor, surface, open && Boolean(anchor), {
     align: placement.endsWith('end') ? 'end' : 'start',
     side: placement.startsWith('top') ? 'top' : 'bottom',
@@ -445,7 +601,7 @@ export function Popover({
 
   const surfaceElement = (
     <div
-      ref={surface}
+      ref={leaving}
       role={surfaceRole === 'none' ? undefined : 'dialog'}
       aria-label={surfaceRole === 'none' ? undefined : label}
       className={uiClasses('popover', {
@@ -485,16 +641,37 @@ export interface MenuItem {
    */
   note?: ReactNode;
   /**
+   * The item cannot run yet, and choosing it is how the reader finds out what to do (077).
+   *
+   * `disabled` is for what nothing here can change: no permission, a file in the bin. A
+   * locked item is waiting on something the reader can supply, so it stays reachable,
+   * carries a lock where a shortcut would be, and its `onSelect` opens the explanation
+   * instead of the act. Give it a `note`; do not give it `disabled`.
+   */
+  locked?: boolean;
+  /**
    * Present when the item is one answer to a question the menu is asking —
    * a sort key, a direction, a filter. It then reads as a radio rather than a
    * command, and carries a tick.
    */
   checked?: boolean;
   /**
+   * With `checked`: the item is a switch of its own — on or off whatever its neighbours
+   * are — rather than one answer of several (070). Its section then reads as checkboxes:
+   * a viewer's "Grid" and "Full screen" can both be on, and as radios of one question
+   * only one of them could be announced as chosen.
+   */
+  toggle?: boolean;
+  /**
    * Choosing it leaves the menu open, whatever the menu's own rule: a tag is
    * put on or taken off and the reader goes on to the next one.
    */
   keepOpen?: boolean;
+  /**
+   * The item's name when the visible label is short for its context: "Edit"
+   * in a row's menu is announced as "Edit ad account 123".
+   */
+  ariaLabel?: string;
   onSelect: () => void;
 }
 
@@ -570,6 +747,8 @@ export function DropdownMenu({
 }: DropdownMenuProps) {
   const rows = items.filter((item): item is MenuItem => item !== 'separator' && !isHeading(item));
   const byId = new Map(rows.map(item => [item.id, item]));
+  // The library removes a closed menu at once; the copy left in its place fades (058).
+  const leaving = useExitMotionRef<HTMLDivElement>();
 
   /*
    * The flat list, folded into sections.
@@ -582,6 +761,9 @@ export function DropdownMenu({
    */
   /** Whether this menu is asking a question at all, or only listing commands. */
   const menuSelects = rows.some(item => item.checked !== undefined);
+  /** A section of switches is a set of checkboxes, whatever the menu asks elsewhere. */
+  const modeOf = (items: ReadonlyArray<MenuItem>) =>
+    items.some(item => item.toggle) ? ('multiple' as const) : selection;
   const sections: Array<{ heading: ReactNode | null; items: MenuItem[] }> = [];
   for (const entry of items) {
     // A separator starts a section too, not only a heading: it is how a menu
@@ -592,7 +774,11 @@ export function DropdownMenu({
       continue;
     }
     if (isHeading(entry)) {
-      sections.push({ heading: entry.heading, items: [] });
+      // A heading right after a separator names the section the separator opened: two
+      // sections there drew two rules, one above an empty group (070 phase 9г).
+      const last = sections.at(-1);
+      if (last && last.heading === null && last.items.length === 0) last.heading = entry.heading;
+      else sections.push({ heading: entry.heading, items: [] });
       continue;
     }
     if (sections.length === 0) sections.push({ heading: null, items: [] });
@@ -603,6 +789,7 @@ export function DropdownMenu({
 
   return (
     <HeroPopover.Content
+      ref={leaving as never}
       triggerRef={anchor as RefObject<HTMLElement>}
       isOpen={open}
       onOpenChange={next => {
@@ -623,98 +810,132 @@ export function DropdownMenu({
           : minWidth === undefined
             ? undefined
             : `min(${minWidth}px, calc(100vw - var(--space-4)))`,
-        width: matchWidth ? 'var(--trigger-width)' : undefined,
-        ['--trigger-width' as string]: matchWidth ? 'var(--trigger-width)' : undefined
+        /* React Aria writes `--trigger-width` on this element; restating it here as itself made
+           the property invalid and `matchWidth` a no-op (070). */
+        width: matchWidth ? 'var(--trigger-width)' : undefined
       }}
     >
-      <HeroMenu
-        className="ui-menu"
-        aria-label={label}
-        /*
-         * Selection belongs to a section, not to the menu (024).
-         *
-         * A menu can ask more than one question and still carry a command: a
-         * task's menu offers a status, an assignee, a tag — three answers —
-         * and a delete. Putting the mode on the menu made every item a radio,
-         * so "Delete" announced itself as one of several states the task could
-         * be in. A section whose items carry a tick is a radio group; a section
-         * of commands is a list of commands.
-         */
-        selectionMode={menuSelects ? selection : 'none'}
-        selectedKeys={rows.filter(item => item.checked).map(item => item.id)}
-        disabledKeys={rows.filter(item => item.disabled).map(item => item.id)}
-        onAction={key => {
-          const item = byId.get(String(key));
-          if (!item || item.disabled) return;
-          item.onSelect();
-          if (closeOnSelect && !item.keepOpen) onClose();
+      {/* Tab leaves a menu rather than walking into the page behind it. */}
+      <div
+        className="contents"
+        onKeyDown={event => {
+          if (event.key === 'Tab') onClose();
         }}
       >
-        {sections.map((section, index) => (
-          <HeroMenuSection
-            key={`section-${index}`}
-            className="ui-menu-section"
-            /*
-             * Only where the menu is asking something.
-             *
-             * A section whose items carry a tick is a radio group; a section of
-             * commands under the same menu says so, or "Delete" announces
-             * itself as one of the states the thing could be in. And where the
-             * menu asks nothing at all, the prop is left off entirely —
-             * setting it switches the collection's disabled behaviour, and an
-             * item that carries a reason has to keep saying it.
-             */
-            {...(menuSelects
-              ? section.items.some(item => item.checked !== undefined)
-                ? {
-                    selectionMode: selection,
-                    selectedKeys: section.items.filter(item => item.checked).map(item => item.id)
-                  }
-                : { selectionMode: 'none' as const }
-              : {})}
-          >
-            {section.heading !== null && (
-              <Header className="ui-menu-heading">{section.heading}</Header>
-            )}
-            {section.items.map(item => (
-              <HeroMenuItem
-                key={item.id}
-                id={item.id}
-                textValue={typeof item.label === 'string' ? item.label : item.id}
-                className={[
-                  'ui-menu-item',
-                  item.destructive ? 'is-destructive' : '',
-                  item.checked ? 'is-checked' : ''
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
+        <HeroMenu
+          className="ui-menu"
+          aria-label={label}
+          /* A menu opens onto its first item, as the pattern says: the arrows
+           then walk from there rather than from the surface. */
+          autoFocus="first"
+          /*
+           * Selection belongs to a section, not to the menu (024).
+           *
+           * A menu can ask more than one question and still carry a command: a
+           * task's menu offers a status, an assignee, a tag — three answers —
+           * and a delete. Putting the mode on the menu made every item a radio,
+           * so "Delete" announced itself as one of several states the task could
+           * be in. A section whose items carry a tick is a radio group; a section
+           * of commands is a list of commands.
+           */
+          selectionMode={menuSelects ? modeOf(rows) : 'none'}
+          selectedKeys={rows.filter(item => item.checked).map(item => item.id)}
+          disabledKeys={rows.filter(item => item.disabled).map(item => item.id)}
+          onAction={key => {
+            const item = byId.get(String(key));
+            if (!item || item.disabled) return;
+            item.onSelect();
+            if (closeOnSelect && !item.keepOpen) onClose();
+          }}
+        >
+          {sections
+            .filter(section => section.items.length > 0)
+            .map((section, index) => (
+              <HeroMenuSection
+                key={`section-${index}`}
+                className="ui-menu-section"
+                /*
+                 * Only where the menu is asking something.
+                 *
+                 * A section whose items carry a tick is a radio group; a section of
+                 * commands under the same menu says so, or "Delete" announces
+                 * itself as one of the states the thing could be in. And where the
+                 * menu asks nothing at all, the prop is left off entirely —
+                 * setting it switches the collection's disabled behaviour, and an
+                 * item that carries a reason has to keep saying it.
+                 */
+                {...(menuSelects
+                  ? section.items.some(item => item.checked !== undefined)
+                    ? {
+                        selectionMode: modeOf(section.items),
+                        selectedKeys: section.items
+                          .filter(item => item.checked)
+                          .map(item => item.id)
+                      }
+                    : { selectionMode: 'none' as const }
+                  : {})}
               >
-                {item.checked !== undefined && (
-                  <span className="ui-menu-check" aria-hidden="true">
-                    {item.checked ? '✓' : ''}
-                  </span>
+                {section.heading !== null && (
+                  <Header className="ui-menu-heading">{section.heading}</Header>
                 )}
-                {item.icon && (
-                  <span className="ui-menu-icon" aria-hidden="true">
-                    {item.icon}
-                  </span>
-                )}
-                <span className="ui-menu-copy">
-                  <Text slot="label" className="ui-menu-label">
-                    {item.label}
-                  </Text>
-                  {item.note && (
-                    <Text slot="description" className="ui-menu-note">
-                      {item.note}
-                    </Text>
-                  )}
-                </span>
-                {item.trailing && <span className="ui-menu-trailing">{item.trailing}</span>}
-              </HeroMenuItem>
+                {section.items.map(item => (
+                  <HeroMenuItem
+                    key={item.id}
+                    id={item.id}
+                    textValue={typeof item.label === 'string' ? item.label : item.id}
+                    aria-label={item.ariaLabel}
+                    className={[
+                      'ui-menu-item',
+                      item.destructive ? 'is-destructive' : '',
+                      item.checked ? 'is-checked' : '',
+                      item.locked ? 'is-locked' : ''
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    {/* The tick's gutter is kept on every item of a menu that ticks
+                      anything, so a command under a group of answers starts on the same
+                      line as they do (070 phase 9г). */}
+                    {(item.checked !== undefined || menuSelects) && (
+                      <span className="ui-menu-check" aria-hidden="true">
+                        {item.checked ? '✓' : ''}
+                      </span>
+                    )}
+                    {item.icon && (
+                      <span className="ui-menu-icon" aria-hidden="true">
+                        {item.icon}
+                      </span>
+                    )}
+                    <span className="ui-menu-copy">
+                      {/* The labelled slot names the item by its visible text and
+                        would override the fuller name it was given, so an item
+                        that has one draws its label as plain text. */}
+                      {item.ariaLabel ? (
+                        <span className="ui-menu-label">{item.label}</span>
+                      ) : (
+                        <Text slot="label" className="ui-menu-label">
+                          {item.label}
+                        </Text>
+                      )}
+                      {item.note && (
+                        <Text slot="description" className="ui-menu-note">
+                          {item.note}
+                        </Text>
+                      )}
+                    </span>
+                    {item.locked ? (
+                      <span className="ui-menu-trailing ui-menu-lock" aria-hidden="true">
+                        <Lock strokeWidth={ICON_STROKE} />
+                      </span>
+                    ) : (
+                      item.trailing && <span className="ui-menu-trailing">{item.trailing}</span>
+                    )}
+                  </HeroMenuItem>
+                ))}
+              </HeroMenuSection>
             ))}
-          </HeroMenuSection>
-        ))}
-      </HeroMenu>
+        </HeroMenu>
+      </div>
     </HeroPopover.Content>
   );
 }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryVideoTextVariants, TeamMaterialRow } from '@video-compressor/shared';
@@ -35,7 +35,8 @@ function renderPane(
   variants: LibraryVideoTextVariants,
   onTranscribe = vi.fn(),
   material = video,
-  overrides: Partial<PreviewPaneClient> = {}
+  overrides: Partial<PreviewPaneClient> = {},
+  pane: Partial<React.ComponentProps<typeof PreviewPane>> = {}
 ) {
   vi.spyOn(teamApi, 'listVideoTextVariants').mockResolvedValue(variants);
   const client = {
@@ -67,6 +68,7 @@ function renderPane(
             browseClient={client}
             onChanged={() => {}}
             onTranscribe={onTranscribe}
+            {...pane}
           />
         </ExplorerProvider>
       </TeamProvider>
@@ -160,5 +162,77 @@ describe('PreviewPane transcript block (012, T016/T017)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'View text' }));
     expect(screen.getByRole('dialog').textContent).toContain('hello');
     expect(screen.getByRole('dialog').textContent).not.toContain('привіт');
+  });
+
+  // Owner, 2026-12-05: three videos sent to Transcribe, and the first one's pane still offered
+  // «Transcribe», took the press silently, and said nothing of the queue.
+  it('says a waiting video is queued, with its place, and offers no second Transcribe', async () => {
+    renderPane(
+      { sourceVersion: '1', variants: [], canProcess: true },
+      vi.fn(),
+      video,
+      {},
+      {
+        transcription: { state: 'queued', position: 2 }
+      }
+    );
+    expect(await screen.findByText('Queued · place 2')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Transcribe' })).toBeNull();
+  });
+
+  it('shows the running video its progress, not the button', async () => {
+    renderPane(
+      { sourceVersion: '1', variants: [], canProcess: true },
+      vi.fn(),
+      video,
+      {},
+      {
+        transcription: { state: 'running', progress: 40 }
+      }
+    );
+    expect(await screen.findByText('Transcribing')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Transcribe' })).toBeNull();
+  });
+
+  it('waits for a just-made transcript to arrive instead of offering Transcribe again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderPane(
+        { sourceVersion: '1', variants: [], canProcess: true },
+        vi.fn(),
+        video,
+        {},
+        {
+          textRefresh: 1
+        }
+      );
+      // The run reads finished a moment before the server has read the text in and linked it.
+      const list = vi.mocked(teamApi.listVideoTextVariants);
+      expect(
+        await screen.findByText('The transcript is made; its text is on its way…')
+      ).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Transcribe' })).toBeNull();
+      list.mockResolvedValue({
+        sourceVersion: '1',
+        canProcess: true,
+        variants: [
+          {
+            materialId: 'c-orig',
+            kind: 'original',
+            language: 'en',
+            ingestState: 'full',
+            truncated: false,
+            text: 'hello',
+            updatedAt: new Date().toISOString()
+          }
+        ]
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3100);
+      });
+      expect(await screen.findByRole('button', { name: 'View text' })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

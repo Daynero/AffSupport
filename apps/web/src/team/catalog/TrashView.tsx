@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseTeamFileOperationResult, type TeamErrorCode } from '@video-compressor/shared';
 import type { TeamTrashedMaterial } from '../../api/team';
 import { teamApi, TeamApiError } from '../../api/team';
+import { isR2Space, spaceStorageApi } from '../../api/space-storage';
+import { useOptionalTeam } from '../TeamContext';
 import { privateClientId, usePrivateCacheEpoch } from '../private-cache-scope';
 import { captureCatalogMutationOwner } from '../catalog-updater/captureCatalogMutationOwner';
 import { withReadDeadline } from '../readCoordinator';
@@ -19,7 +21,9 @@ import {
 import { formatDate } from '../../format';
 import { KindIcon } from '../explorer/KindIcon';
 import {
+  Badge,
   Button,
+  ConfirmDialog,
   EmptyState,
   Table,
   TableCell,
@@ -42,9 +46,21 @@ export interface TrashViewClient {
     idempotencyKey: string;
     expectedActorId?: string;
   }) => Promise<unknown>;
+  /**
+   * 057: an R2 space's own trash is emptied for good at once (FR-048) — all of it, or the
+   * items named (owner, 2026-12-04: one file, not only the whole bin).
+   */
+  emptyTrash?: (teamId: string, materialIds?: readonly string[]) => Promise<unknown>;
+  /** Rows whose catalog's schedule is on hold while they are here; it resumes when they return. */
+  listCatalogScheduleHolds?: (input: { teamId: string; signal?: AbortSignal }) => Promise<string[]>;
 }
 
-const defaultClient: TrashViewClient = teamApi;
+const defaultClient: TrashViewClient = {
+  listTrashedMaterials: input => teamApi.listTrashedMaterials(input),
+  restoreMaterial: input => teamApi.restoreMaterial(input),
+  emptyTrash: (teamId, materialIds) => spaceStorageApi.emptyTrash(teamId, materialIds),
+  listCatalogScheduleHolds: input => teamApi.listCatalogScheduleHolds(input)
+};
 const PAGE_SIZE = 50;
 
 /**
@@ -90,6 +106,13 @@ function TrashViewScope({
   const [loadingMore, setLoadingMore] = useState(false);
   const [exhausted, setExhausted] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
+  // 057: an R2 space keeps its own trash (30 days, FR-048); Drive's retention is Drive's.
+  const r2 = isR2Space(teamId);
+  const canDelete = useOptionalTeam()?.can('delete') !== false;
+  const [confirmingEmpty, setConfirmingEmpty] = useState(false);
+  const [emptying, setEmptying] = useState(false);
+  /** The one item asked about before it goes for good. */
+  const [purging, setPurging] = useState<TeamTrashedMaterial | null>(null);
   const restoreFlows = useRef(new Map<string, WorkspaceOperationFlow>());
   const restoreFeedback = useRef(
     new Map<
@@ -158,6 +181,20 @@ function TrashViewScope({
       active = false;
     };
   }, [load, owner]);
+
+  // Which rows hold a catalog's schedule. A note on the row, never a reason for the list to fail.
+  const [scheduleHolds, setScheduleHolds] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    const read = client.listCatalogScheduleHolds;
+    if (!read) return;
+    const controller = new AbortController();
+    void read({ teamId, signal: controller.signal })
+      .then(ids => {
+        if (!controller.signal.aborted && owner.current()) setScheduleHolds(new Set(ids));
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [client, teamId, owner]);
 
   const requestPage = (before: string | null, beforeId: string | null = null) => {
     if (!owner.current() || morePending.current) return;
@@ -242,6 +279,44 @@ function TrashViewScope({
     }
   };
 
+  const emptyTrash = async () => {
+    if (!client.emptyTrash) return;
+    setEmptying(true);
+    try {
+      await client.emptyTrash(teamId);
+      if (!owner.current()) return;
+      push({ tone: 'success', text: t('spaceStorageTrashEmptied') });
+      setConfirmingEmpty(false);
+      // What a task or a catalog still uses stays in the trash: the list is read again.
+      requestPage(null);
+    } catch (cause) {
+      if (owner.current()) push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+    } finally {
+      if (owner.current()) setEmptying(false);
+    }
+  };
+
+  const purge = async (item: TeamTrashedMaterial) => {
+    if (!client.emptyTrash) return;
+    setEmptying(true);
+    try {
+      const result = (await client.emptyTrash(teamId, [item.id])) as { deleted?: number } | null;
+      if (!owner.current()) return;
+      setPurging(null);
+      // A task or a catalog still holding it keeps it in the trash; saying "done" would lie.
+      if (result?.deleted === 0) {
+        push({ tone: 'info', text: t('teamTrashDeleteKept', { name: item.name }) });
+        return;
+      }
+      setItems(current => current?.filter(candidate => candidate.id !== item.id) ?? current);
+      push({ tone: 'success', text: t('spaceStorageDeleted', { name: item.name }) });
+    } catch (cause) {
+      if (owner.current()) push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+    } finally {
+      if (owner.current()) setEmptying(false);
+    }
+  };
+
   return (
     <section className="team-trash-view" aria-labelledby="team-trash-title">
       <div className="team-panel-heading">
@@ -249,7 +324,44 @@ function TrashViewScope({
       </div>
       {/* Honest about what this is: Drive's own retention decides how long a
           trashed file can still be restored, and this view cannot change that. */}
-      <p className="team-trash-note">{t('teamTrashRetentionNote')}</p>
+      <p className="team-trash-note">
+        {t(r2 ? 'teamTrashRetentionNoteR2' : 'teamTrashRetentionNote')}
+      </p>
+      {r2 && canDelete && client.emptyTrash && items !== null && items.length > 0 && (
+        <div>
+          <Button
+            size="sm"
+            variant="outline"
+            color="error"
+            onClick={() => setConfirmingEmpty(true)}
+          >
+            {t('spaceStorageEmptyTrash')}
+          </Button>
+        </div>
+      )}
+      {confirmingEmpty && (
+        <ConfirmDialog
+          busy={emptying}
+          onCancel={() => setConfirmingEmpty(false)}
+          onConfirm={() => void emptyTrash()}
+          title={t('spaceStorageEmptyTrashTitle')}
+          body={t('teamTrashEmptyBodyR2')}
+          confirmLabel={t('spaceStorageEmptyTrash')}
+          cancelLabel={t('cancel')}
+        />
+      )}
+
+      {purging && (
+        <ConfirmDialog
+          busy={emptying}
+          onCancel={() => setPurging(null)}
+          onConfirm={() => void purge(purging)}
+          title={t('spaceStorageDeleteForeverTitle', { name: purging.name })}
+          body={t('teamTrashDeleteForeverBody')}
+          confirmLabel={t('spaceStorageDeleteForever')}
+          cancelLabel={t('cancel')}
+        />
+      )}
 
       {items === null && !failed && <LabeledSkeleton label="teamTrashLoading" rows={3} />}
       {failed && (
@@ -298,6 +410,14 @@ function TrashViewScope({
               </TableCell>
               <TableCell className="team-explorer-row-name" title={item.name}>
                 {item.name}
+                {scheduleHolds.has(item.id) && (
+                  <>
+                    {' '}
+                    <Badge color="warning" size="xs">
+                      {t('teamTrashSchedulePaused')}
+                    </Badge>
+                  </>
+                )}
               </TableCell>
               <TableCell className="team-explorer-row-date" title={item.parentPathHint ?? ''}>
                 {item.parentPathHint ?? formatDate(item.trashedAt, language)}
@@ -306,8 +426,10 @@ function TrashViewScope({
                 {/* A word, not a bordered button on every row (024, benchmarked on
                     Drive's trash): the list is read as a list of files, and the
                     one thing to do to each is said quietly beside it. */}
+                {/* Neutral, not honey (070 T069): a honey word on every row was a column of
+                    the surface's loudest colour, ten primaries in a list. */}
                 <Button
-                  color="primary"
+                  color="neutral"
                   variant="ghost"
                   size="sm"
                   loading={restoringId === item.id}
@@ -315,6 +437,19 @@ function TrashViewScope({
                 >
                   {t('teamFileRestore')}
                 </Button>
+                {/* The same quiet word, only where the space's own trash can let go of
+                    one thing (an R2 space); Drive keeps its own bin. */}
+                {r2 && canDelete && client.emptyTrash && (
+                  <Button
+                    color="neutral"
+                    variant="ghost"
+                    size="sm"
+                    disabled={emptying || restoringId === item.id}
+                    onClick={() => setPurging(item)}
+                  >
+                    {t('spaceStorageDeleteForever')}
+                  </Button>
+                )}
               </TableCell>
             </TableRow>
           ))}

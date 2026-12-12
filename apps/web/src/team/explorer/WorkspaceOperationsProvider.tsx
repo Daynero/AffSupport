@@ -16,12 +16,22 @@ import type {
 import { useOptionalTeam } from '../TeamContext';
 import { useBulkTrash } from './useBulkTrash';
 import { teamApi } from '../../api/team';
+import { isR2Space } from '../../api/space-storage';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useOptionalToasts } from '../../components/toast';
 import { uploadTeamFile, type TeamFileUploadInput } from '../catalog/material-actions-client';
 import type { LocalManifest } from './localManifest';
 import { localStageProgress } from './localProgress';
 import { WorkspaceOperationJournal, type JournalGroup } from './workspaceOperationJournal';
+import {
+  errorCode,
+  fromJournal,
+  Semaphore,
+  filePreparer,
+  keptBesideInR2,
+  terminalState,
+  workspaceToastInput
+} from './workspaceOperationHelpers';
 import { catalogNameKey, type WorkspaceCatalogResult } from './catalogPostcondition';
 
 export interface WorkspaceDestination {
@@ -37,6 +47,7 @@ export interface WorkspaceOperationItem {
   operationId?: string | null;
   resultMaterialId?: string | null;
   resultFolderId?: string | null;
+  reused?: boolean;
 }
 export interface WorkspaceOperationGroup {
   id: string;
@@ -49,6 +60,8 @@ export interface WorkspaceOperationGroup {
   confirmedBytes?: number;
   totalBytes?: number;
   progress?: number | 'indeterminate';
+  /** Files made ready on this computer before they go up — the stitching cut off. */
+  preparation?: { label: TranslationKey; total: number; done: number; running: number };
   items: WorkspaceOperationItem[];
 }
 export interface WorkspaceOperationsClient {
@@ -64,6 +77,18 @@ export interface WorkspaceUploadRequest {
   teamId: string;
   destination: WorkspaceDestination;
   manifest: LocalManifest;
+  prepareFile?: (
+    source: Extract<LocalManifest['entries'][number], { kind: 'file' }>['source'],
+    signal: AbortSignal
+  ) => Promise<Extract<LocalManifest['entries'][number], { kind: 'file' }>['source']>;
+  /** Which files `prepareFile` works on, and the name of that work in the toast. */
+  preparation?: {
+    label: TranslationKey;
+    applies: (
+      source: Extract<LocalManifest['entries'][number], { kind: 'file' }>['source']
+    ) => boolean;
+  };
+
   onConflict?: (input: {
     name: string;
     parentKey: string | null;
@@ -96,73 +121,6 @@ const defaultClient: WorkspaceOperationsClient = {
   uploadFile: uploadTeamFile,
   getOperation: (teamId, operationId) => teamApi.getOperation(teamId, operationId),
   cancelOperation: (teamId, operationId) => teamApi.cancelOperation(teamId, operationId)
-};
-
-function fromJournal(group: JournalGroup): WorkspaceOperationGroup {
-  return {
-    id: group.id,
-    teamId: group.teamId,
-    createdAt: group.createdAt,
-    destination: { ...group.destination },
-    state: group.state,
-    stage: group.stage,
-    attempt: group.attempt,
-    confirmedBytes: 0,
-    totalBytes: group.items
-      .filter(item => item.kind === 'file' && item.state !== 'succeeded')
-      .reduce((total, item) => total + item.sizeBytes, 0),
-    progress: 'indeterminate',
-    items: group.items.map(item => ({
-      clientItemKey: item.clientItemKey,
-      relativePath: item.relativePath,
-      idempotencyKey: item.idempotencyKey,
-      state: item.state,
-      errorCode: item.errorCode,
-      operationId: item.operationId,
-      resultMaterialId: item.resultMaterialId,
-      resultFolderId: item.resultFolderId
-    }))
-  };
-}
-
-class Semaphore {
-  private active = 0;
-  private readonly waiting: Array<() => void> = [];
-  constructor(private readonly limit: number) {}
-
-  async use<T>(work: () => Promise<T>): Promise<T> {
-    if (this.active >= this.limit) await new Promise<void>(resolve => this.waiting.push(resolve));
-    else this.active += 1;
-    try {
-      return await work();
-    } finally {
-      const next = this.waiting.shift();
-      if (next) next();
-      else this.active -= 1;
-    }
-  }
-}
-
-function errorCode(cause: unknown): string {
-  if (cause && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string')
-    return cause.code;
-  return 'DRIVE_UNAVAILABLE';
-}
-
-function terminalState(group: WorkspaceOperationGroup, issueCount: number): LocalOperationState {
-  const succeeded = group.items.filter(item => item.state === 'succeeded').length;
-  const failed = group.items.some(item => item.state === 'failed' || item.state === 'skipped');
-  if (!failed && issueCount === 0) return 'succeeded';
-  return succeeded > 0 ? 'partial' : 'failed';
-}
-
-const STAGE_LABEL: Record<LocalOperationStage, TranslationKey> = {
-  preparing: 'teamWorkspaceStagePreparing',
-  creating_folders: 'teamWorkspaceStageFolders',
-  transferring: 'teamWorkspaceStageTransfer',
-  moving: 'teamWorkspaceStageMoving',
-  updating_catalog: 'teamWorkspaceStageCatalog',
-  done: 'teamOperationSucceeded'
 };
 
 /** One space-level owner for browser transfer groups and their local metadata. */
@@ -232,15 +190,7 @@ export function WorkspaceOperationsProvider({
       toastIds.current.delete(id);
     }
     for (const group of visible) {
-      const confirmed = group.items.filter(item => item.state === 'succeeded').length;
-      const input = {
-        tone: 'info' as const,
-        sticky: true,
-        text: t('teamOperationRunning'),
-        stageLabel: t(STAGE_LABEL[group.stage]),
-        detail: t('teamWorkspaceItemsProgress', { done: confirmed, total: group.items.length }),
-        progress: group.progress ?? 'indeterminate'
-      };
+      const input = workspaceToastInput(group, t, activeControllers.current.get(group.id));
       const existing = toastIds.current.get(group.id);
       if (existing === undefined) toastIds.current.set(group.id, toastPush(input));
       else toastUpdate(existing, input);
@@ -572,6 +522,14 @@ export function WorkspaceOperationsProvider({
         update();
         await saveGroup();
         const files = request.manifest.entries.filter(entry => entry.kind === 'file');
+        const prepare = filePreparer({
+          request,
+          files,
+          group,
+          fileSizes,
+          update,
+          signal: controller.signal
+        });
         const conflictsByParent = new Map<string | null, Promise<ReadonlyMap<string, string>>>();
         const conflictsFor = (
           parentKey: string | null,
@@ -651,12 +609,17 @@ export function WorkspaceOperationsProvider({
             const item = group.items.find(
               candidate => candidate.clientItemKey === entry.clientItemKey
             )!;
+            const source = await keptBesideInR2(
+              await prepare(entry),
+              parent.driveFolderId,
+              choice === 'keep_both' && isR2Space(teamId) ? request.findConflicts : undefined
+            );
             const upload = () =>
               globalSlots.current.use(() =>
                 client.uploadFile({
                   teamId,
                   destinationFolderId: parent.driveFolderId,
-                  file: entry.source,
+                  file: source,
                   conflictMode: choice === null ? 'cancel' : 'keep_both',
                   replaceMaterialId: null,
                   versionOfMaterialId: choice === 'replace' ? (existingMaterialId ?? null) : null,
@@ -721,6 +684,7 @@ export function WorkspaceOperationsProvider({
               typeof result.materialId === 'string'
             ) {
               item.resultMaterialId = result.materialId;
+              item.reused = isR2Space(teamId) && 'reused' in result && result.reused === true;
               await saveItem(entry.clientItemKey, {
                 state: 'succeeded',
                 resultMaterialId: result.materialId
@@ -800,7 +764,6 @@ export function WorkspaceOperationsProvider({
     controller.abort(Object.assign(new Error('CANCELED'), { code: 'CANCELED' }));
     return true;
   }, []);
-
   const value = useMemo<WorkspaceOperationsValue>(
     () => ({ groups, bulkTrash, sessionOnly, startUploadGroup, retryUploadGroup, cancelGroup }),
     [groups, bulkTrash, sessionOnly, startUploadGroup, retryUploadGroup, cancelGroup]

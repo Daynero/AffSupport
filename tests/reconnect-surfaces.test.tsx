@@ -24,7 +24,8 @@ vi.mock('../apps/web/src/AgentContext.js', async importOriginal => {
     ...real,
     useAgent: () => current.value,
     useOptionalAgent: () => current.value,
-    useAgentStatus: () => current.value
+    useAgentStatus: () => current.value,
+    useOptionalAgentStatus: () => current.value
   };
 });
 vi.mock('../apps/web/src/analytics/service.js', () => ({
@@ -62,7 +63,10 @@ vi.mock('../apps/web/src/api/stream-client.js', () => ({
 }));
 
 import { ConnectionBadge } from '../apps/web/src/App';
-import { ReconnectAction } from '../apps/web/src/components/ReconnectAction';
+import {
+  ReconnectAction,
+  useSpaceOffersReconnect
+} from '../apps/web/src/components/ReconnectAction';
 import LocalAppDialog from '../apps/web/src/components/LocalAppDialog';
 import { PowerReadout } from '../apps/web/src/components/PowerReadout';
 import { PowerContextOverride, type PowerContextValue } from '../apps/web/src/lib/power';
@@ -183,6 +187,26 @@ describe('the reconnect action', () => {
     view.rerender(<ReconnectAction surface="power" />);
     expect(screen.getByRole('status').textContent).toBe(t('linkReasonPairingRejected'));
   });
+
+  // 070: the header on a phone keeps the word as the arrow's name, and the arrow does what the word did.
+  it('as a bare arrow keeps the word as its name, shows the attempt and answers it', () => {
+    const view = render(<ReconnectAction surface="header_badge" iconOnly />);
+    const arrow = screen.getByRole('button', { name: RECONNECT });
+    expect(arrow.textContent).toBe('');
+    fireEvent.click(arrow);
+    expect(current.value.reconnect).toHaveBeenCalledWith('header_badge');
+
+    current.value = lost({
+      attempt: { id: 'a4', startedAt: 1, trigger: 'manual', stage: 'probe', joined: false }
+    });
+    view.rerender(<ReconnectAction surface="header_badge" iconOnly />);
+    expect(screen.getByRole('button', { name: RECONNECTING })).toBeTruthy();
+
+    // Nothing better known than "it did not come back": the not-running sentence.
+    current.value = lost({ reason: null });
+    view.rerender(<ReconnectAction surface="header_badge" iconOnly />);
+    expect(screen.getByRole('status').textContent).toBe(t('linkReasonNotRunning'));
+  });
 });
 
 describe('the header badge', () => {
@@ -191,6 +215,36 @@ describe('the header badge', () => {
     expect(screen.getByRole('button', { name: RECONNECT })).toBeTruthy();
     view.rerender(<ConnectionBadge state="connected" t={t} />);
     expect(screen.queryByRole('button', { name: RECONNECT })).toBeNull();
+  });
+
+  // 070 T069: in a space the header's agent chip carries the reconnect; the bar keeps the fact.
+  it('leaves the reconnect to the page when the page already offers it', () => {
+    render(<ConnectionBadge state="disconnected" t={t} reconnect={false} />);
+    expect(screen.getByText(t('agentDisconnected'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: RECONNECT })).toBeNull();
+  });
+
+  it('knows a space reconnect is on screen only while one is mounted', () => {
+    function Probe() {
+      return <output>{useSpaceOffersReconnect() ? 'space' : 'bar'}</output>;
+    }
+    const view = render(
+      <>
+        <Probe />
+        <ReconnectAction surface="header_badge" />
+      </>
+    );
+    expect(screen.getByRole('status').textContent).toBe('bar');
+    view.rerender(
+      <>
+        <Probe />
+        <ReconnectAction surface="team_shell" />
+      </>
+    );
+    expect(screen.getByRole('status').textContent).toBe('space');
+    view.unmount();
+    render(<Probe />);
+    expect(screen.getByRole('status').textContent).toBe('bar');
   });
 
   it('offers the Agent copy of this page, not a retry, when the browser blocks loopback', () => {
@@ -274,7 +328,10 @@ describe('the other surfaces', () => {
       setLimit: vi.fn(),
       watch: vi.fn(() => () => {}),
       error: null,
-      limitApplied: false
+      limitApplied: false,
+      keepAwake: null,
+      setKeepAwake: vi.fn(),
+      keepAwakeFailed: false
     };
     render(
       <PowerContextOverride value={value}>
@@ -380,7 +437,8 @@ describe('the other surfaces', () => {
 
   it('team workspace chip: lost asks for the link back; too old asks for the update', () => {
     const view = render(<AgentLinkChip />);
-    expect(screen.getByText('Підключіть Soty')).toBeTruthy();
+    // 077: a link that dropped is said as that, with the way back beside it.
+    expect(screen.getByText('Soty від’єднано')).toBeTruthy();
     expect(screen.getByRole('button', { name: RECONNECT })).toBeTruthy();
 
     current.value = fakeAgentValue({
@@ -391,7 +449,7 @@ describe('the other surfaces', () => {
     view.rerender(<AgentLinkChip />);
     expect(screen.getByText(t('localAppUpdateTitle'))).toBeTruthy();
     expect(screen.queryByRole('button', { name: RECONNECT })).toBeNull();
-    expect(screen.queryByText('Підключіть Soty')).toBeNull();
+    expect(screen.queryByText('Soty від’єднано')).toBeNull();
 
     current.value = fakeAgentValue({ state: emptyQueueState });
     view.rerender(<AgentLinkChip />);

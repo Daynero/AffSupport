@@ -1,0 +1,563 @@
+{
+  "at": "2026-12-03T19:46:30.438Z",
+  "problems": [
+    "3 file(s) failed"
+  ],
+  "comparison": [
+    {
+      "table": "team_members_all",
+      "source": 1,
+      "target": 1,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_labels",
+      "source": 10,
+      "target": 10,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_tasks",
+      "source": 81,
+      "target": 81,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_task_label_links",
+      "source": 79,
+      "target": 79,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_task_agents",
+      "source": 74,
+      "target": 74,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_agent_runs",
+      "source": 17,
+      "target": 17,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_agent_labels",
+      "source": 116,
+      "target": 116,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_accounts",
+      "source": 19,
+      "target": 19,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_accounts_archived",
+      "source": 8,
+      "target": 8,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_account_agents",
+      "source": 80,
+      "target": 80,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_account_agents_archived",
+      "source": 66,
+      "target": 66,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_account_two_factor",
+      "source": 17,
+      "target": 17,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_agent_placements",
+      "source": 102,
+      "target": 102,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_account_parent_history",
+      "source": 83,
+      "target": 83,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_account_lifecycle_events",
+      "source": 82,
+      "target": 82,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_agent_finance_values",
+      "source": 712,
+      "target": 712,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_agent_finance_values_sum_cents",
+      "source": 18316357,
+      "target": 18316357,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_agent_finance_events",
+      "source": 759,
+      "target": 759,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_agent_transfer_events",
+      "source": 22,
+      "target": 22,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_agent_finance_legacy",
+      "source": 0,
+      "target": 0,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_account_preferences",
+      "source": 30,
+      "target": 30,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_launch_offers",
+      "source": 14,
+      "target": 14,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_launch_buyers",
+      "source": 2,
+      "target": 2,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_launch_defaults",
+      "source": 0,
+      "target": 0,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_launch_offer_defaults",
+      "source": 12,
+      "target": 12,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "launch_name_templates",
+      "source": 0,
+      "target": 0,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_launches",
+      "source": 260,
+      "target": 260,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_launch_revisions",
+      "source": 233,
+      "target": 233,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_launch_campaigns",
+      "source": 1250,
+      "target": 1250,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_launch_assignments",
+      "source": 144,
+      "target": 144,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_launch_assignment_events",
+      "source": 283,
+      "target": 283,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_share_preferences",
+      "source": 0,
+      "target": 0,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_launch_member_preferences",
+      "source": 1,
+      "target": 1,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_restitch_defaults",
+      "source": 1,
+      "target": 1,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_member_restitch_preferences",
+      "source": 0,
+      "target": 0,
+      "expected": "=",
+      "ok": true
+    },
+    {
+      "table": "team_creative_ranks",
+      "source": 114,
+      "target": 113,
+      "expected": "<=",
+      "ok": true
+    },
+    {
+      "table": "team_creative_launch_events",
+      "source": 695,
+      "target": 694,
+      "expected": "<=",
+      "ok": true
+    },
+    {
+      "table": "team_restitch_sources",
+      "source": 2,
+      "target": 2,
+      "expected": "<=",
+      "ok": true
+    },
+    {
+      "table": "team_launch_generation_steps",
+      "source": 1685,
+      "target": 1685,
+      "expected": "<=",
+      "ok": true
+    },
+    {
+      "table": "team_task_attachments",
+      "source": 77,
+      "target": 75,
+      "expected": "= source - 2",
+      "ok": true
+    },
+    {
+      "table": "team_launch_generations",
+      "source": 226,
+      "target": 226,
+      "expected": "= finished (226)",
+      "ok": true
+    },
+    {
+      "table": "files_active",
+      "source": 1291,
+      "target": 707,
+      "expected": "= copied (707)",
+      "ok": true
+    },
+    {
+      "table": "team_members_active",
+      "source": 1,
+      "target": 1,
+      "expected": "=",
+      "ok": true
+    }
+  ],
+  "verify": {
+    "run": {
+      "files": {
+        "copied": 707,
+        "failed": 3
+      },
+      "runId": "75e19063-f1e6-4aeb-b748-cf64753578fb",
+      "actorId": "f563468c-406d-47de-aab6-f7fcfec4518b",
+      "createdAt": "2026-12-03T19:31:48.121617+00:00",
+      "updatedAt": "2026-12-03T19:46:22.317335+00:00",
+      "targetName": "Goor (R2)",
+      "domainsDone": [
+        "members",
+        "labels",
+        "folders",
+        "accounts",
+        "tasks",
+        "launch_setup",
+        "files",
+        "attachments",
+        "launches",
+        "ranks",
+        "restitch",
+        "finalize"
+      ],
+      "tokenGrants": 18,
+      "sourceTeamId": "94eff3f2-ba92-4efa-a86a-1956b08a11b8",
+      "targetTeamId": "17d5b2c2-fffd-49c3-a006-d86317450be0",
+      "sourceConnectionId": "17b6e515-0b35-4535-9d93-1a71318bcd75",
+      "targetRootMaterialId": "f7f74068-c2b7-49b2-ae0f-c14d44e6fa77"
+    },
+    "files": {
+      "copied": 707,
+      "failed": 3,
+      "planned": 710,
+      "failures": [
+        {
+          "code": "DRIVE_FORBIDDEN",
+          "name": "527a8d3a-8148-4d33-a592-80244fdfdb65.zip",
+          "materialId": "67049203-e39a-407e-b70b-157b89823f82"
+        },
+        {
+          "code": "DRIVE_FORBIDDEN",
+          "name": "edb5ed44-128e-4799-8ec5-2d08583e505c.zip",
+          "materialId": "c3d163fd-b2e2-4d1c-8300-28d1487387cb"
+        },
+        {
+          "code": "DRIVE_FORBIDDEN",
+          "name": "942fa01b-d0e3-41d9-baa7-db99516c639a.zip",
+          "materialId": "62b58f7b-8fb4-4bae-a588-a344bfaf19a2"
+        }
+      ],
+      "notStarted": 0,
+      "copiedBytes": "3039534479",
+      "plannedBytes": "3057500624",
+      "md5Mismatches": [],
+      "sizeMismatches": []
+    },
+    "source": {
+      "team_tasks": 81,
+      "team_labels": 10,
+      "files_active": 1291,
+      "team_accounts": 19,
+      "team_launches": 260,
+      "folders_active": 79,
+      "team_agent_runs": 17,
+      "team_members_all": 1,
+      "team_task_agents": 74,
+      "team_agent_labels": 116,
+      "files_active_bytes": 23416406113,
+      "team_launch_buyers": 2,
+      "team_launch_offers": 14,
+      "not_copied_catalogs": 310,
+      "team_account_agents": 80,
+      "team_creative_ranks": 114,
+      "team_members_active": 1,
+      "team_launch_defaults": 0,
+      "launch_name_templates": 0,
+      "team_agent_placements": 102,
+      "team_launch_campaigns": 1250,
+      "team_launch_revisions": 233,
+      "team_restitch_sources": 2,
+      "team_task_attachments": 77,
+      "team_task_label_links": 79,
+      "team_accounts_archived": 8,
+      "team_restitch_defaults": 1,
+      "team_share_preferences": 0,
+      "team_account_two_factor": 17,
+      "team_launch_assignments": 144,
+      "team_launch_generations": 226,
+      "team_account_preferences": 30,
+      "team_agent_finance_events": 759,
+      "team_agent_finance_legacy": 0,
+      "team_agent_finance_values": 712,
+      "team_agent_transfer_events": 22,
+      "team_launch_offer_defaults": 12,
+      "team_account_parent_history": 83,
+      "team_creative_launch_events": 695,
+      "team_account_agents_archived": 66,
+      "team_launch_generation_steps": 1685,
+      "team_account_lifecycle_events": 82,
+      "team_launch_assignment_events": 283,
+      "team_launch_member_preferences": 1,
+      "team_launch_generations_finished": 226,
+      "team_member_restitch_preferences": 0,
+      "team_agent_finance_values_sum_cents": 18316357
+    },
+    "target": {
+      "team_tasks": 81,
+      "team_labels": 10,
+      "files_active": 707,
+      "team_accounts": 19,
+      "team_launches": 260,
+      "folders_active": 77,
+      "team_agent_runs": 17,
+      "team_members_all": 1,
+      "team_task_agents": 74,
+      "team_agent_labels": 116,
+      "files_active_bytes": 3039534479,
+      "team_launch_buyers": 2,
+      "team_launch_offers": 14,
+      "not_copied_catalogs": 0,
+      "team_account_agents": 80,
+      "team_creative_ranks": 113,
+      "team_members_active": 1,
+      "team_launch_defaults": 0,
+      "launch_name_templates": 0,
+      "team_agent_placements": 102,
+      "team_launch_campaigns": 1250,
+      "team_launch_revisions": 233,
+      "team_restitch_sources": 2,
+      "team_task_attachments": 75,
+      "team_task_label_links": 79,
+      "team_accounts_archived": 8,
+      "team_restitch_defaults": 1,
+      "team_share_preferences": 0,
+      "team_account_two_factor": 17,
+      "team_launch_assignments": 144,
+      "team_launch_generations": 226,
+      "team_account_preferences": 30,
+      "team_agent_finance_events": 759,
+      "team_agent_finance_legacy": 0,
+      "team_agent_finance_values": 712,
+      "team_agent_transfer_events": 22,
+      "team_launch_offer_defaults": 12,
+      "team_account_parent_history": 83,
+      "team_creative_launch_events": 694,
+      "team_account_agents_archived": 66,
+      "team_launch_generation_steps": 1685,
+      "team_account_lifecycle_events": 82,
+      "team_launch_assignment_events": 283,
+      "team_launch_member_preferences": 1,
+      "team_launch_generations_finished": 226,
+      "team_member_restitch_preferences": 0,
+      "team_agent_finance_values_sum_cents": 18316357
+    },
+    "domains": {
+      "files": {
+        "copied": 707,
+        "planned": 710
+      },
+      "ranks": {
+        "team_creative_ranks": 113,
+        "team_creative_launch_events": 694
+      },
+      "tasks": {
+        "team_tasks": 81,
+        "team_agent_runs": 17,
+        "team_task_agents": 74,
+        "team_task_label_links": 79
+      },
+      "labels": {
+        "team_labels": 10
+      },
+      "folders": {
+        "folders": 76
+      },
+      "members": {
+        "team_members": 0,
+        "team_share_preferences": 0,
+        "team_launch_member_preferences": 1
+      },
+      "accounts": {
+        "team_accounts": 19,
+        "team_agent_labels": 116,
+        "team_account_agents": 80,
+        "team_agent_placements": 102,
+        "team_account_two_factor": 17,
+        "team_account_preferences": 30,
+        "team_agent_finance_events": 759,
+        "team_agent_finance_legacy": 0,
+        "team_agent_finance_values": 712,
+        "team_agent_transfer_events": 22,
+        "team_account_parent_history": 83,
+        "team_account_lifecycle_events": 82
+      },
+      "finalize": {
+        "archived_agents": 66,
+        "accounts_restored": 8
+      },
+      "launches": {
+        "team_launches": 260,
+        "launch_copy_marks": 1728,
+        "team_launch_campaigns": 1250,
+        "team_launch_revisions": 233,
+        "team_launch_assignments": 144,
+        "team_launch_generations": 226,
+        "team_launch_generation_steps": 1685,
+        "team_launch_assignment_events": 283,
+        "launch_name_template_snapshots": 0,
+        "generations_in_flight_not_copied": 0
+      },
+      "restitch": {
+        "team_restitch_sources": 2,
+        "team_restitch_defaults": 1,
+        "team_member_restitch_preferences": 0
+      },
+      "attachments": {
+        "team_task_attachments": 75,
+        "transcript_companions": 10,
+        "attachments_not_copied": 2
+      },
+      "launch_setup": {
+        "team_launch_buyers": 2,
+        "team_launch_offers": 14,
+        "team_launch_defaults": 0,
+        "launch_name_templates": 0,
+        "team_launch_offer_defaults": 12
+      }
+    },
+    "storage": {
+      "usage": {
+        "materials": {
+          "bytes": "2984849516",
+          "objects": 698
+        }
+      },
+      "objects": 698,
+      "usageBytes": "2984849516",
+      "objectBytes": "2984849516",
+      "capacityBytes": "100000000000",
+      "derivativeJobs": {
+        "ready": 40,
+        "claimed": 1,
+        "pending_agent": 625
+      }
+    },
+    "sourceUntouched": {
+      "status": "active",
+      "storageBackend": "drive"
+    },
+    "membersNotPilots": [],
+    "launchesNamingUncopiedMaterials": 0
+  }
+}

@@ -1,3 +1,4 @@
+import type { GlobalImageReadiness } from '@video-compressor/shared';
 import {
   createContext,
   useCallback,
@@ -23,10 +24,13 @@ import {
 } from './useTeamRealtime';
 import { CatalogFreshness, CatalogFreshnessContext } from './catalog/CatalogFreshness';
 import { useWakeCatalogSync } from './useWakeCatalogSync';
+import { retainSpaceCache } from './storage/spaceCache';
+import { spaceOnR2 } from './storage/spaceSignals';
 
 const ACTIVE_TEAM_STORAGE_KEY = 'wishly.active-team.v1';
 
 export interface TeamContextValue {
+  globalImagePolicy?: GlobalImageReadiness | null;
   teams: TeamContextSnapshot[];
   activeTeamId: string | null;
   activeTeam: TeamContextSnapshot | null;
@@ -40,6 +44,8 @@ export interface TeamContextValue {
   accountsRevision?: number;
   updaterRevision?: number;
   storageRevision?: number;
+  /** 059 — creative ranks changed; only the rank reads follow it. */
+  ranksRevision?: number;
   realtimeState: TeamRealtimeState;
   /** Channel/read health, independent of an ordinary catalog cache invalidation. */
   realtimeConnectionState: TeamRealtimeState;
@@ -93,6 +99,7 @@ export function TeamProvider({
   initialTeams?: TeamContextSnapshot[];
   loading?: boolean;
   client?: {
+    getGlobalCatalogImageReadiness?: (teamId: string) => Promise<GlobalImageReadiness>;
     listTeams: (options?: { signal?: AbortSignal }) => Promise<TeamContextSnapshot[]>;
     /**
      * 034 — whether a space that just left the list is paused rather than
@@ -125,6 +132,7 @@ export function TeamProvider({
   const [accountsRevision, setAccountsRevision] = useState(0);
   const [updaterRevision, setUpdaterRevision] = useState(0);
   const [storageRevision, setStorageRevision] = useState(0);
+  const [ranksRevision, setRanksRevision] = useState(0);
   const privateAccessScope = JSON.stringify([
     client ? privateClientId(client) : null,
     accessRevision,
@@ -140,6 +148,18 @@ export function TeamProvider({
       if (privateCacheEpoch() === epoch) setPrivateCacheScope(null, '');
     };
   }, [actor, privateAccessScope]);
+  /*
+   * 057 (FR-037): once the server has said which spaces this account sees, the cache of any
+   * other space — and of any other account — goes. Only a confirmed list counts: an empty list
+   * while it is still loading, or after a failed read, says nothing about access.
+   */
+  useEffect(() => {
+    if (!actor || !client || loadingTeams || error) return;
+    void retainSpaceCache(
+      actor,
+      teams.filter(team => team.permissions.view).map(team => team.id)
+    );
+  }, [actor, client, loadingTeams, error, teams]);
   const catalogFreshness = useMemo(() => new CatalogFreshness(), []);
   const catalogRevision = useSyncExternalStore(
     catalogFreshness.subscribe,
@@ -279,6 +299,7 @@ export function TeamProvider({
         setUpdaterRevision(value => value + 1);
       if (broad || domains.includes('storage') || domains.includes('launches'))
         setStorageRevision(value => value + 1);
+      if (broad || domains.includes('ranks')) setRanksRevision(value => value + 1);
       const selected = activeTeamIdRef.current;
       if (catalog) {
         if (selected) catalogFreshness.invalidate(selected);
@@ -307,14 +328,17 @@ export function TeamProvider({
    * when the address leaves it; which space to reopen is remembered, and `/team` walks back in.
    */
   const insideSpace = useBrowserRoute().startsWith('/team');
+  // 057: an R2 space has no Drive feed to wake; its changes arrive as signals (FR-040).
+  const activeOnR2 = spaceOnR2(activeTeam?.id, activeTeam);
   const channelState = useTeamRealtime({
     teamId: insideSpace ? (activeTeam?.id ?? null) : null,
     onRefetch: handleRealtimeRefetch,
     retryNonce: realtimeRetryNonce,
-    enabled: realtime && insideSpace
+    enabled: realtime && insideSpace,
+    r2: activeOnR2
   });
   // An open space keeps its Drive feed on the 1-minute cadence (perf 1.4.3).
-  useWakeCatalogSync(realtime && insideSpace ? (activeTeam?.id ?? null) : null);
+  useWakeCatalogSync(realtime && insideSpace && !activeOnR2 ? (activeTeam?.id ?? null) : null);
   const realtimeState = useMemo(
     () =>
       channelState === 'connected' && activeTeam && !catalogFreshness.isFresh(activeTeam.id)
@@ -328,8 +352,69 @@ export function TeamProvider({
     [activeTeam]
   );
 
+  const [globalPolicy, setGlobalPolicy] = useState<{
+    teamId: string;
+    value: GlobalImageReadiness;
+  } | null>(null);
+  // Retain each space's proven epoch even across failed reads. Per space, not global: a
+  // pilot space works in the epoch T0 will open while the others are still a step behind
+  // (20261217100000), and one shared mark would hide every other space's answer.
+  const globalPolicyWatermark = useRef(new Map<string, { epoch: number; observedAt: number }>());
+  useEffect(() => {
+    if (!activeTeam || !client?.getGlobalCatalogImageReadiness) return;
+    let current = true;
+    let readGeneration = 0;
+    const controller = new AbortController();
+    const revalidate = () => {
+      const generation = ++readGeneration;
+      void withReadDeadline(
+        () => client.getGlobalCatalogImageReadiness!(activeTeam.id),
+        controller.signal
+      )
+        .then(value => {
+          if (current && generation === readGeneration) {
+            const observedAt = Date.parse(value.observedAt);
+            const previous = globalPolicyWatermark.current.get(activeTeam.id) ?? {
+              epoch: 0,
+              observedAt: 0
+            };
+            if (
+              value.policyEpoch < previous.epoch ||
+              (value.policyEpoch === previous.epoch && observedAt < previous.observedAt)
+            )
+              return;
+            globalPolicyWatermark.current.set(activeTeam.id, {
+              epoch: value.policyEpoch,
+              observedAt
+            });
+            setGlobalPolicy({ teamId: activeTeam.id, value });
+          }
+        })
+        .catch(() => {
+          if (current && generation === readGeneration) setGlobalPolicy(null);
+        });
+    };
+    const foreground = () => {
+      if (document.visibilityState === 'visible') revalidate();
+    };
+    revalidate();
+    window.addEventListener('focus', foreground);
+    document.addEventListener('visibilitychange', foreground);
+    return () => {
+      current = false;
+      controller.abort();
+      window.removeEventListener('focus', foreground);
+      document.removeEventListener('visibilitychange', foreground);
+    };
+  }, [activeTeam?.id, client, revision, storageRevision]);
+  const globalImagePolicy = client?.getGlobalCatalogImageReadiness
+    ? globalPolicy?.teamId === activeTeam?.id
+      ? globalPolicy?.value
+      : null
+    : undefined;
   const value = useMemo<TeamContextValue>(
     () => ({
+      globalImagePolicy,
       teams,
       activeTeamId: activeTeam?.id ?? null,
       activeTeam,
@@ -343,6 +428,7 @@ export function TeamProvider({
       accountsRevision,
       updaterRevision,
       storageRevision,
+      ranksRevision,
       realtimeState,
       realtimeConnectionState: channelState,
       membershipLostTeamId,
@@ -358,6 +444,7 @@ export function TeamProvider({
       can
     }),
     [
+      globalImagePolicy,
       acknowledgeMembershipLoss,
       activeTeam,
       can,
@@ -380,6 +467,7 @@ export function TeamProvider({
       accountsRevision,
       updaterRevision,
       storageRevision,
+      ranksRevision,
       setActiveTeamId,
       teams
     ]
@@ -418,4 +506,10 @@ export function selectEffectivePermissions(value: TeamContextValue): TeamPermiss
 
 export function selectCan(value: TeamContextValue, permission: TeamPermissionFlag): boolean {
   return value.activeTeam?.permissions[permission] === true;
+}
+
+/** Unknown current policy hides legacy controls until the authoritative read completes. */
+export function useLegacyCatalogImageSettings(): boolean {
+  const policy = useOptionalTeam()?.globalImagePolicy;
+  return policy === undefined || policy?.state === 'prepared';
 }

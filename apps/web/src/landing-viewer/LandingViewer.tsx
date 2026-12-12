@@ -24,10 +24,17 @@ import {
   PanelLeft,
   Plus,
   Scan,
-  Search,
   TriangleAlert
 } from 'lucide-react';
-import { Button, Progress, Spinner } from '../components/ui/index';
+import {
+  Button,
+  IconButton,
+  Progress,
+  SearchField,
+  Spinner,
+  useToolbarStages,
+  type MenuEntry
+} from '../components/ui/index';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { useI18n } from '../i18n';
@@ -43,9 +50,8 @@ import { useLandingViewport } from './useLandingViewport';
 import type { UseLandingViewer } from './useLandingViewer';
 import { GalleryIconButton } from './internal/GalleryIconButton';
 import { GalleryEmpty } from './internal/GalleryEmpty';
-import { MenuHeading, MenuItem, MenuSeparator } from './internal/ViewerMenu';
 import { phaseKey } from './internal/phaseKey';
-import { useToolbarStages } from './internal/useToolbarStages';
+import { VIEWER_TOOLBAR_STAGES, viewerToolbarFits } from './internal/viewerToolbarFit';
 import { LandingTree } from './LandingTree';
 import { LandingGalleryGrid } from './LandingGalleryGrid';
 import { GallerySettingsMenu } from './GallerySettingsMenu';
@@ -117,7 +123,7 @@ export function LandingViewer({
   const canvasRef = useRef<HTMLDivElement>(null);
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
-  const toolbar = useToolbarStages();
+  const toolbar = useToolbarStages({ stages: VIEWER_TOOLBAR_STAGES, fits: viewerToolbarFits });
 
   const preferences = useMemo(() => readViewerPreferences(), []);
   const selectedIndexRef = useRef(selectedIndex);
@@ -476,102 +482,90 @@ export function LandingViewer({
             running={state.running}
             hasActiveCatalog={Boolean(state.activeCatalogId)}
             capabilities={capabilities}
-            leading={close => (
-              <>
-                {/* The page counter has no room in the toolbar on a phone; it lives here. */}
-                {narrow && state.landings.length > 0 && (
-                  <MenuHeading>
-                    {t('landingGalleryCounter', {
-                      current: selectedIndex >= 0 ? selectedIndex + 1 : 0,
-                      total: state.landings.length
-                    })}
-                  </MenuHeading>
-                )}
-                {!gridMode && (
-                  <>
-                    <MenuItem
-                      icon={<MoveHorizontal {...menuIcon} />}
-                      checked={zoomMode === 'fit-width'}
-                      onClick={() => {
-                        close();
-                        viewport.setZoomMode('fit-width');
-                      }}
-                    >
-                      {t('landingGalleryFitWidth')}
-                    </MenuItem>
-                    <MenuItem
-                      icon={<Scan {...menuIcon} />}
-                      checked={zoomMode === 'fit-page'}
-                      onClick={() => {
-                        close();
-                        viewport.setZoomMode('fit-page');
-                      }}
-                    >
-                      {t('landingGalleryFitPage')}
-                    </MenuItem>
-                    <MenuItem
-                      icon={<ImageIcon {...menuIcon} />}
-                      checked={zoomMode === 'custom' && Math.round(scale * 100) === 100}
-                      onClick={() => {
-                        close();
-                        viewport.resetZoom();
-                      }}
-                    >
-                      {t('landingGalleryActualSize')}
-                    </MenuItem>
-                    <MenuSeparator />
-                  </>
-                )}
-                <MenuItem
-                  icon={<LayoutGrid {...menuIcon} />}
-                  checked={gridMode}
-                  disabled={!state.landings.length}
-                  onClick={() => {
-                    close();
-                    setGridMode(value => !value);
-                  }}
-                >
-                  {t('landingGalleryViewGrid')}
-                </MenuItem>
-                <MenuItem
-                  icon={
-                    viewport.fullscreen ? <Minimize {...menuIcon} /> : <Maximize {...menuIcon} />
-                  }
-                  checked={viewport.fullscreen}
-                  onClick={() => {
-                    close();
-                    viewport.toggleFullscreen();
-                  }}
-                >
-                  {t('landingGalleryFullscreen')}
-                </MenuItem>
-                {(capabilities.reveal || capabilities.openExtracted) && <MenuSeparator />}
-                {capabilities.reveal && (
-                  <MenuItem
-                    icon={<FolderSearch {...menuIcon} />}
-                    disabled={!canReveal}
-                    onClick={() => {
-                      close();
-                      if (selected) reveal(selected.id);
-                    }}
-                  >
-                    {t('landingGalleryReveal')}
-                  </MenuItem>
-                )}
-                {capabilities.openExtracted && (
-                  <MenuItem
-                    icon={<FolderOpen {...menuIcon} />}
-                    disabled={!canOpenExtracted}
-                    onClick={() => {
-                      close();
-                      if (selected) openExtracted(selected.id);
-                    }}
-                  >
-                    {t('landingGalleryOpenExtracted')}
-                  </MenuItem>
-                )}
-              </>
-            )}
+            leading={[
+              // The page counter has no room in the toolbar on a phone; it lives here.
+              ...(narrow && state.landings.length > 0
+                ? [
+                    {
+                      heading: t('landingGalleryCounter', {
+                        current: selectedIndex >= 0 ? selectedIndex + 1 : 0,
+                        total: state.landings.length
+                      })
+                    }
+                  ]
+                : []),
+              ...(!gridMode
+                ? ([
+                    {
+                      id: 'fit-width',
+                      icon: <MoveHorizontal {...menuIcon} />,
+                      label: t('landingGalleryFitWidth'),
+                      checked: zoomMode === 'fit-width',
+                      onSelect: () => viewport.setZoomMode('fit-width')
+                    },
+                    {
+                      id: 'fit-page',
+                      icon: <Scan {...menuIcon} />,
+                      label: t('landingGalleryFitPage'),
+                      checked: zoomMode === 'fit-page',
+                      onSelect: () => viewport.setZoomMode('fit-page')
+                    },
+                    {
+                      id: 'actual-size',
+                      icon: <ImageIcon {...menuIcon} />,
+                      label: t('landingGalleryActualSize'),
+                      checked: zoomMode === 'custom' && Math.round(scale * 100) === 100,
+                      onSelect: () => viewport.resetZoom()
+                    },
+                    'separator'
+                  ] satisfies MenuEntry[])
+                : []),
+              // Two switches of their own, not answers to one question: both can be on.
+              {
+                id: 'grid',
+                icon: <LayoutGrid {...menuIcon} />,
+                label: t('landingGalleryViewGrid'),
+                checked: gridMode,
+                toggle: true,
+                disabled: !state.landings.length,
+                onSelect: () => setGridMode(value => !value)
+              },
+              {
+                id: 'fullscreen',
+                icon: viewport.fullscreen ? <Minimize {...menuIcon} /> : <Maximize {...menuIcon} />,
+                label: t('landingGalleryFullscreen'),
+                checked: viewport.fullscreen,
+                toggle: true,
+                onSelect: viewport.toggleFullscreen
+              },
+              ...(capabilities.reveal || capabilities.openExtracted ? ['separator' as const] : []),
+              ...(capabilities.reveal
+                ? [
+                    {
+                      id: 'reveal',
+                      icon: <FolderSearch {...menuIcon} />,
+                      label: t('landingGalleryReveal'),
+                      disabled: !canReveal,
+                      onSelect: () => {
+                        if (selected) reveal(selected.id);
+                      }
+                    }
+                  ]
+                : []),
+              ...(capabilities.openExtracted
+                ? [
+                    {
+                      id: 'open-extracted',
+                      icon: <FolderOpen {...menuIcon} />,
+                      label: t('landingGalleryOpenExtracted'),
+                      disabled: !canOpenExtracted,
+                      onSelect: () => {
+                        if (selected) openExtracted(selected.id);
+                      }
+                    }
+                  ]
+                : [])
+            ]}
             onClearCache={clearCache}
             onRemoveActiveCatalog={() =>
               state.activeCatalogId && removeCatalog(state.activeCatalogId)
@@ -580,25 +574,20 @@ export function LandingViewer({
         </div>
       </header>
 
-      {/* A tap on the dimmed page closes the sheet; the toolbar button is the one AT sees. */}
-      <button
-        type="button"
-        className="lv-scrim"
-        aria-hidden="true"
-        tabIndex={-1}
-        onClick={() => setSidebarOpen(false)}
-      />
+      {/* A tap on the dimmed page closes the sheet; the toolbar button is the one AT sees.
+          Not a control (070 T037): hidden from assistive technology and out of the tab order,
+          it was a `<button>` only to take a pointer, which a plain surface does as well. */}
+      <div className="lv-scrim" aria-hidden="true" onClick={() => setSidebarOpen(false)} />
       <aside className="lv-sidebar" inert={!sidebarOpen} aria-label={t('landingGalleryTree')}>
-        <label className="lv-search">
-          <Search size={16} strokeWidth={2} aria-hidden="true" />
-          <input
-            type="search"
-            value={search}
-            onChange={event => setSearch(event.target.value)}
-            placeholder={t('landingGallerySearch')}
-            aria-label={t('landingGallerySearch')}
-          />
-        </label>
+        <SearchField
+          className="lv-search"
+          size="sm"
+          value={search}
+          onChange={setSearch}
+          placeholder={t('landingGallerySearch')}
+          aria-label={t('landingGallerySearch')}
+          clearLabel={t('teamSearchClear')}
+        />
         <div className="lv-tree-scroll">
           <LandingTree
             landings={state.landings}
@@ -760,30 +749,30 @@ export function LandingViewer({
                   {t('landingGalleryRefreshFolder')}
                 </Button>
               ) : capabilities.chooseFolder ? (
-                <Button onClick={chooseFolder}>{t('landingGalleryChooseAnother')}</Button>
+                <Button color="neutral" onClick={chooseFolder}>
+                  {t('landingGalleryChooseAnother')}
+                </Button>
               ) : undefined
             }
           />
         )}
         {!gridMode && selectedIndex > 0 && (
-          <button
+          <IconButton
             className="lv-edge-nav is-left"
-            type="button"
-            aria-label={t('landingGalleryPrevious')}
+            label={t('landingGalleryPrevious')}
             onClick={() => onStep(-1)}
           >
             <ChevronLeft size={24} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          </button>
+          </IconButton>
         )}
         {!gridMode && selectedIndex >= 0 && selectedIndex < state.landings.length - 1 && (
-          <button
+          <IconButton
             className="lv-edge-nav is-right"
-            type="button"
-            aria-label={t('landingGalleryNext')}
+            label={t('landingGalleryNext')}
             onClick={() => onStep(1)}
           >
             <ChevronRight size={24} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          </button>
+          </IconButton>
         )}
       </main>
 

@@ -10,7 +10,10 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../i18n';
-import { Progress } from './ui/index';
+import { X } from 'lucide-react';
+import { ICON_SIZE, ICON_STROKE } from './icons';
+import { Button, IconButton, Progress } from './ui/index';
+import type { UiColor } from './ui/types';
 
 /**
  * A toast says one of four things, and each one is a colour role (021, T024):
@@ -44,6 +47,30 @@ export interface ToastInput {
   /** Current local-only stage; not a server status. */
   stageLabel?: string;
   detail?: string;
+  /**
+   * Two kinds of work running side by side, each on its own line in its own colour — the
+   * stitching being cut on this computer while the cut videos go up (owner, 2026-12-04). In
+   * place of `progress` and `stageLabel`: one bar cannot say two things.
+   */
+  tracks?: readonly ToastTrack[];
+  /**
+   * False for work still running (owner, 2026-12-04): closing the only sign of an upload left
+   * no way to tell whether it went on, and no way to stop it. Such a toast offers its own
+   * Cancel as the action and goes away when the work ends.
+   */
+  dismissible?: boolean;
+}
+
+export interface ToastTrack {
+  id: string;
+  label: string;
+  /** 0–100, or 'indeterminate' while work runs that nothing measures yet. */
+  value: number | 'indeterminate';
+  /** The number at the line's end: "1 of 2", "45%", "after trimming". */
+  detail?: string;
+  color: UiColor;
+  /** Work is moving on this line now: its fill drifts, in its own colour. */
+  active: boolean;
 }
 
 export interface ToastMessage extends ToastInput {
@@ -208,6 +235,26 @@ function ToastRegion({
               </p>
             )}
             {toast.detail && <p className="ui-toast-text">{toast.detail}</p>}
+            {toast.tracks && toast.tracks.length > 0 && (
+              <div className="ui-toast-tracks" aria-live="off">
+                {toast.tracks.map(track => (
+                  <div key={track.id} className="ui-toast-track">
+                    <div className="ui-toast-track-heading">
+                      <span>{track.label}</span>
+                      {track.detail && <span>{track.detail}</span>}
+                    </div>
+                    <Progress
+                      value={typeof track.value === 'number' ? track.value : undefined}
+                      color={track.color}
+                      size="xs"
+                      flowing={track.active}
+                      label={track.label}
+                      valueText={track.detail ? `${track.label} ${track.detail}` : undefined}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
             {toast.progress !== undefined && (
               <div aria-live="off">
                 <Progress
@@ -226,8 +273,13 @@ function ToastRegion({
           </div>
           <div className="ui-toast-controls">
             {toast.action && (
-              <button
-                type="button"
+              /* The inventory's controls (024, T035): the toast stays ours —
+                 its tones, lifetimes, action and progress — but what is
+                 pressed in it is the same button as everywhere else. */
+              <Button
+                size="sm"
+                variant="ghost"
+                color="primary"
                 className="ui-toast-action"
                 onClick={() => {
                   const run = toast.action?.run;
@@ -239,16 +291,18 @@ function ToastRegion({
                 }}
               >
                 {toast.action.label}
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              className="ui-toast-dismiss"
-              aria-label={t('toastDismiss')}
-              onClick={() => onDismiss(toast.id)}
-            >
-              ×
-            </button>
+            {toast.dismissible !== false && (
+              <IconButton
+                size="sm"
+                className="ui-toast-dismiss"
+                label={t('toastDismiss')}
+                onClick={() => onDismiss(toast.id)}
+              >
+                <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              </IconButton>
+            )}
           </div>
         </div>
       ))}

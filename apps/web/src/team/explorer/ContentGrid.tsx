@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useAgentMode } from '../../lib/agent-mode';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   LandingRenderPointer,
   RenderArtifactRef,
@@ -6,13 +7,40 @@ import type {
   ThumbnailSession
 } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
-import { EmptyState, ErrorState, Popover, FadeImage } from '../../components/ui/index';
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  ErrorState,
+  FadeImage,
+  IconButton,
+  LoadingState,
+  Popover,
+  Reveal
+} from '../../components/ui/index';
 import { ICON_STROKE } from '../../components/icons';
 import { ExternalLink, FolderOpen, Paperclip } from 'lucide-react';
-import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { QueueMark } from './QueueMark';
+import { RankEmblem } from '../ranks/RankEmblem';
+import { RankFacts } from '../ranks/RankFacts';
+import {
+  carriesRank,
+  emptyRank,
+  freshnessOf,
+  leagueOf,
+  type CreativeRank
+} from '../ranks/creativeRanks';
+import type { CreativeRanksState } from '../ranks/useCreativeRanks';
+import { placeholderCount } from './placeholderCount';
 import { displayedSize, formatDate } from '../../format';
+import { isR2Space, spaceMaterialOf, spaceMaterialUrl } from '../../api/space-storage';
+import { forgetSpaceMediaUrl } from '../storage/spaceMediaUrls';
+import { retryTileOnce } from './tileRetry';
+import { TileHoverFrames } from './TileHoverFrames';
+import { useSpriteRecipesVersion } from '../storage/spriteRecipes';
 import { KIND_LABEL, KIND_REASON, previewSummary } from './rowKinds';
+import { knownBroken, markBroken } from './brokenPictures';
 import { KindIcon } from './KindIcon';
 import { KindNote } from './KindNote';
 import { useMaterialDrag } from './materialDrag';
@@ -25,6 +53,7 @@ import { TagDot } from './TagDot';
 import type { TaggingProps } from './ContentList';
 import type { FolderPageClient, FolderPageState } from './useFolderPage';
 import { useThumbnailSession, type ThumbnailSessionClient } from './useThumbnailSession';
+import { rememberPreviewPoster } from '../preview/previewPoster';
 
 /**
  * Tiles (011, FR-014/FR-016): a prepared image or video shows its provider
@@ -59,8 +88,10 @@ export function ContentGrid({
   tagging,
   emptyAction,
   emptyState,
+  expectedCount,
   onDropMaterials,
-  companionRows
+  companionRows,
+  ranks
 }: {
   client: ContentGridClient;
   /** The folder's rows, held by the shell so one listing serves everything. */
@@ -90,11 +121,16 @@ export function ContentGrid({
    */
   emptyAction?: ReactNode;
   emptyState?: 'uploading' | 'syncing' | 'unchecked';
+  /** What the tree already counts in this folder: the placeholder draws that many, not a fixed
+      handful (owner, 25.11 — three bright bars over a folder of six read as wrong). */
+  expectedCount?: number | null;
   /** An unconfirmed catalog is not an empty folder. */
   /** Each video's own files — its text, its catalogs — listed on its tile (024, US25). */
   companionRows?: ReadonlyMap<string, readonly TeamMaterialRow[]>;
   /** Files dropped on a folder here move into it; absent for a reader who may not move them. */
   onDropMaterials?: (folderDriveId: string, materialIds: string[]) => void;
+  /** 059 — the videos' honey leagues; nothing is drawn until the first answer. */
+  ranks?: CreativeRanksState;
 }) {
   const { t } = useI18n();
   const { teamId, openFolder, selectedId, select, selectedIds, toggleSelected } = useExplorer();
@@ -109,6 +145,8 @@ export function ContentGrid({
    * hundred rows and never grew.
    */
   const session = useThumbnailSession({ teamId, client });
+  /* 057: a space on R2 makes its own pictures; one still on its way says so (T047). */
+  const onR2 = isR2Space(teamId);
   const landingIds = useMemo(
     () =>
       page.rows
@@ -152,10 +190,15 @@ export function ContentGrid({
         </h2>
         {/* No "Items: N" (024, FR-096): the tree beside it already counts the folder. */}
       </div>
-      {page.loading && page.rows.length === 0 && (
-        <LabeledSkeleton label="teamMaterialsLoading" rows={4} />
+      {/* What failed, and the one thing that may fix it (070, FR-009): the folder is read
+          again. It said what failed and left the reader to find a refresh. */}
+      {page.error && (
+        <ErrorState
+          message={t('teamExplorerLoadFailed')}
+          onRetry={() => void page.reload()}
+          retryLabel={t('tryAgain')}
+        />
       )}
-      {page.error && <ErrorState message={t('teamExplorerLoadFailed')} />}
       {/* One sentence, centred in a content area that keeps its shape. It was
           "Елементів: 0" and "Ця папка порожня." stacked flush left, saying the
           same thing twice above a card that had collapsed to a strip. */}
@@ -175,32 +218,54 @@ export function ContentGrid({
           action={emptyState ? undefined : emptyAction}
         />
       )}
-      <ul className="team-explorer-grid" role="list">
-        {rows.map(row => (
-          <Tile
-            key={row.id}
-            row={row}
-            session={session}
-            client={client}
-            render={renders.get(row.id) ?? null}
-            selected={selectedId === row.id}
-            checked={selectedIds.has(row.id)}
-            drag={drag.dragProps(row)}
-            dropTarget={drag.dropTarget === row.id}
-            onOpenFolder={openFolder}
-            onSelect={select}
-            onPress={press}
-            onToggle={toggleSelected}
-            onPreview={onPreview}
-            actions={actions}
-            tagging={tagging}
-            companions={companionRows?.get(row.id) ?? NO_COMPANIONS}
-            companionSelected={Boolean(
-              companionRows?.get(row.id)?.some(companion => companion.id === selectedId)
-            )}
-          />
-        ))}
-      </ul>
+      {/* Tiles stand in for tiles (058): rows here made the grid change shape twice. */}
+      <Reveal
+        busy={page.loading && page.rows.length === 0}
+        placeholder={
+          placeholderCount(expectedCount, 8) > 0 && (
+            <LoadingState
+              label={t('teamMaterialsLoading')}
+              shape="tile"
+              count={placeholderCount(expectedCount, 8)}
+              className="team-explorer-grid team-explorer-placeholder"
+            />
+          )
+        }
+      >
+        <ul className="team-explorer-grid" role="list">
+          {rows.map(row => (
+            <Tile
+              key={row.id}
+              row={row}
+              onR2={onR2}
+              session={session}
+              client={client}
+              render={renders.get(row.id) ?? null}
+              selected={selectedId === row.id}
+              checked={selectedIds.has(row.id)}
+              drag={drag.dragProps(row)}
+              dropTarget={drag.dropTarget === row.id}
+              onOpenFolder={openFolder}
+              onSelect={select}
+              onPress={press}
+              onToggle={toggleSelected}
+              onPreview={onPreview}
+              actions={actions}
+              tagging={tagging}
+              companions={companionRows?.get(row.id) ?? NO_COMPANIONS}
+              rank={
+                ranks?.known && carriesRank(row)
+                  ? (ranks.ranks.get(row.id) ?? emptyRank(row.id))
+                  : null
+              }
+              rankNow={ranks?.now ?? 0}
+              companionSelected={Boolean(
+                companionRows?.get(row.id)?.some(companion => companion.id === selectedId)
+              )}
+            />
+          ))}
+        </ul>
+      </Reveal>
       <MorePages
         hasMore={page.hasMore}
         loading={page.loading}
@@ -212,6 +277,7 @@ export function ContentGrid({
 
 function Tile({
   row,
+  onR2 = false,
   session,
   client,
   render,
@@ -227,9 +293,13 @@ function Tile({
   drag,
   dropTarget,
   companions = NO_COMPANIONS,
-  companionSelected = false
+  companionSelected = false,
+  rank = null,
+  rankNow = 0
 }: {
   row: TeamMaterialRow;
+  /** The space keeps its files on R2 (057): its pictures are its own, and kept by address. */
+  onR2?: boolean;
   drag: ReturnType<ReturnType<typeof useMaterialDrag>['dragProps']>;
   dropTarget: boolean;
   session: ThumbnailSession | null;
@@ -247,12 +317,33 @@ function Tile({
   tagging?: TaggingProps;
   /** Its own files, listed from a badge on the picture (024, US25). */
   companions?: readonly TeamMaterialRow[];
+  /** 059 — a video's league, or null where none is drawn. */
+  rank?: CreativeRank | null;
+  rankNow?: number;
   /** The file open in the pane is one of them: the tile says whose it is. */
   companionSelected?: boolean;
 }) {
+  // A sprite made again (recipe 2) has an address of its own: build it again when told.
+  useSpriteRecipesVersion();
   const { t, language } = useI18n();
-  const [broken, setBroken] = useState(false);
-  useEffect(() => setBroken(false), [row.id, row.driveVersion]);
+  const pictureKey = `${row.id}:${row.driveVersion}${onR2 ? `:${session?.expiresAt ?? ''}` : ''}`;
+  const tileRetried = useRef<string | null>(null);
+  const [broken, setBroken] = useState(() => knownBroken(pictureKey));
+  /** It failed while this tile was on screen: the icon arrives, rather than was there. */
+  const [fellBack, setFellBack] = useState(false);
+  /** A refused R2 picture is asked for once more under a fresh address; this re-renders it. */
+  const [, setRetry] = useState(0);
+  /** The sprite's one retry under a fresh address (T123); a clip without one stops there. */
+  const spriteRetried = useRef(false);
+  const previewStartUrl = useCallback(
+    async () => (await spaceMaterialUrl({ teamId: row.teamId, materialId: row.id })).url,
+    [row.teamId, row.id]
+  );
+  useEffect(() => {
+    setBroken(knownBroken(pictureKey));
+    setFellBack(false);
+  }, [pictureKey]);
+  const rankLeague = rank ? leagueOf(rank.rankCredit) : null;
 
   const thumbnail =
     !broken && session && row.thumbnailReady && (row.kind === 'image' || row.kind === 'video')
@@ -265,11 +356,31 @@ function Tile({
   const image = thumbnail ?? renderImage;
   // A landing's picture is its own render; Drive's thumbnail has nothing to
   // add, so "no thumbnail in Google Drive yet" under a rendered page is noise.
+  /*
+   * Who is missing, when a picture is (077). A video Drive made no thumbnail for, and an R2
+   * file the uploading browser could not read, both get their picture from Soty on a
+   * computer and from nobody else. With Soty away the tile said "Google Drive gave no
+   * thumbnail" or "preview on its way" — one blames a third party, the other promises
+   * something nobody is making. It says who will make it.
+   */
+  const agentMode = useAgentMode();
+  const sotyAway = agentMode !== 'ready' && agentMode !== 'pending';
+  const sotyMakesPoster =
+    sotyAway && !onR2 && row.kind === 'video' && row.previewState === 'unavailable';
   const reason =
     KIND_REASON[row.kind] ??
-    (row.kind !== 'landing' && row.previewState === 'unavailable' && row.previewReason
-      ? (`teamExplorerThumbnail_${row.previewReason}` as TranslationKey)
-      : undefined);
+    (sotyMakesPoster
+      ? ('teamExplorerPreviewBySoty' as TranslationKey)
+      : row.kind !== 'landing' && row.previewState === 'unavailable' && row.previewReason
+        ? (`teamExplorerThumbnail_${row.previewReason}` as TranslationKey)
+        : undefined);
+  /* 057 (FR-038): an R2 picture or video whose pictures are still being made — by an agent,
+     for a format the uploading browser could not read. The file itself is already there. */
+  const previewPending =
+    onR2 &&
+    !image &&
+    row.previewState === 'pending' &&
+    (row.kind === 'image' || row.kind === 'video');
 
   const open = () => {
     if (row.kind === 'folder') onOpenFolder(row.driveFileId);
@@ -288,8 +399,8 @@ function Tile({
       onClick={event => onPress(row, event)}
       onDoubleClick={open}
     >
-      <button
-        type="button"
+      <Button
+        variant="ghost"
         className="team-explorer-tile-visual"
         aria-label={t('teamExplorerOpenNamed', { name: row.name })}
         /*
@@ -302,23 +413,58 @@ function Tile({
           event.stopPropagation();
           onPress(row, event);
         }}
-        onDoubleClick={event => {
-          event.stopPropagation();
-          open();
-        }}
       >
+        {/* A double press reaches the tile's own, which opens. */}
         {image ? (
           <FadeImage
             src={image}
             alt=""
             loading="lazy"
             decoding="async"
-            onError={() => setBroken(true)}
+            // The viewer opens in this picture's shape, on this picture (070, phase 9е).
+            onLoad={event => {
+              if (row.kind === 'video') rememberPreviewPoster(row.id, event.currentTarget);
+            }}
+            onError={() => {
+              // An R2 picture's kept address may carry a grant the browser's cache no longer
+              // covers: forget it once and take the next from the current grant (T051).
+              if (retryTileOnce(row.teamId, row.id, pictureKey, tileRetried)) {
+                setRetry(value => value + 1);
+                return;
+              }
+              markBroken(pictureKey);
+              setBroken(true);
+              setFellBack(true);
+            }}
           />
         ) : (
-          <span className="team-explorer-tile-icon" aria-hidden="true">
+          <span
+            className={`team-explorer-tile-icon${fellBack ? ' is-fallback' : ''}${
+              previewPending ? ' is-pending' : ''
+            }`}
+            aria-hidden={previewPending ? undefined : 'true'}
+          >
             <KindIcon kind={row.kind} />
+            {previewPending && (
+              <span className="team-explorer-tile-pending">
+                {t(sotyAway ? 'teamExplorerPreviewBySoty' : 'teamExplorerPreviewPending')}
+              </span>
+            )}
           </span>
+        )}
+        {/* 057 T123: an R2 video's frames under the pointer, from its sprite. */}
+        {onR2 && row.kind === 'video' && thumbnail && session && client.spriteUrl && (
+          <TileHoverFrames
+            url={client.spriteUrl(session, row.id)}
+            startUrl={previewStartUrl}
+            onUnavailable={() => {
+              const contentId = spaceMaterialOf(row.teamId, row.id)?.contentId;
+              if (spriteRetried.current || !contentId) return;
+              spriteRetried.current = true;
+              if (forgetSpaceMediaUrl(row.teamId, contentId, 'sprite'))
+                setRetry(value => value + 1);
+            }}
+          />
         )}
         {row.kind === 'video' && image && (
           <span className="team-explorer-tile-play" aria-hidden="true">
@@ -327,25 +473,37 @@ function Tile({
             </svg>
           </span>
         )}
-      </button>
+      </Button>
       {companions.length > 0 && (
         <TileCompanions owner={row} rows={companions} onSelect={onSelect} onPreview={onPreview} />
+      )}
+      {rankLeague && rank && (
+        // Bottom right of the picture, always (070, phase 9е): top left it shared a corner with
+        // the checkbox and had to step aside whenever the tile was pointed at or chosen — the
+        // owner: "if it gets in the way of selection, just move it". Nothing else lives there:
+        // the checkbox and the menu hold the top, the companions' count the bottom left.
+        // A picture, not a control — presses go to the tile beneath.
+        <span className="team-explorer-tile-badge-layer creative-rank-tile-layer">
+          <RankEmblem
+            league={rankLeague}
+            freshness={freshnessOf(rank.lastLaunchedAt, rankNow)}
+            size="tile"
+          />
+        </span>
       )}
       {/* Selection and the menu sit over the picture, the way every file
           manager puts them: out of the caption, where they competed with the
           name, and out of the flow, where the bare checkbox floated loose. */}
-      <label
-        className="team-explorer-check team-explorer-tile-check"
-        onClick={event => event.stopPropagation()}
-      >
-        <input
-          type="checkbox"
+      {/* The inventory's checkbox on the picture (070, phase 8б); its plate keeps the press to
+          itself, so ticking never also selects or opens the tile. */}
+      <div className="team-explorer-tile-check" onClick={event => event.stopPropagation()}>
+        <Checkbox
+          size="sm"
           aria-label={t('teamExplorerSelectNamed', { name: row.name })}
           checked={checked}
           onChange={() => onToggle(row)}
         />
-        <span aria-hidden="true" />
-      </label>
+      </div>
       {actions && (
         <div className="team-explorer-tile-actions" onClick={event => event.stopPropagation()}>
           <RowActions {...actions} row={row} />
@@ -370,6 +528,7 @@ function Tile({
               onChange={color => tagging?.onSetTag(row, color)}
             />
           )}
+          {row.kind !== 'folder' && <QueueMark id={row.id} />}
           <span className="team-explorer-tile-facts">
             {[
               image || row.kind === 'folder' ? null : t(KIND_LABEL[row.kind]),
@@ -385,6 +544,7 @@ function Tile({
             {t(RENDER_LABEL[row.landingRender.state])}
           </span>
         )}
+        {rank && <RankFacts rank={rank} now={rankNow} quietWhenNever />}
         {reason && <KindNote text={t(reason)} />}
       </div>
     </li>
@@ -432,24 +592,28 @@ function TileCompanions({
     <>
       {/* The picture's own box, laid over it: the badge sits in the picture's corner without
           being inside the button that is the picture. */}
-      <span className="team-explorer-tile-badge-layer">
-        <button
+      <span
+        className="team-explorer-tile-badge-layer"
+        /* A double press on the badge is two presses on the badge, not "open the video". */
+        onDoubleClick={event => event.stopPropagation()}
+      >
+        <Button
           ref={badge}
-          type="button"
+          size="xs"
+          variant="ghost"
           className="team-explorer-tile-badge"
           aria-label={`${owner.name}: ${label}`}
           aria-haspopup="dialog"
           aria-expanded={open}
           title={label}
+          leading={<Paperclip size={14} strokeWidth={ICON_STROKE} />}
           onClick={event => {
             event.stopPropagation();
             setOpen(value => !value);
           }}
-          onDoubleClick={event => event.stopPropagation()}
         >
-          <Paperclip size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
           {rows.length}
-        </button>
+        </Button>
       </span>
       <Popover
         open={open}
@@ -463,15 +627,14 @@ function TileCompanions({
         <p className="team-explorer-companions-title">{t('teamExplorerCompanionsOf')}</p>
         <ul role="list" onClick={event => event.stopPropagation()}>
           {rows.map(row => (
-            <li key={row.id}>
-              <button
-                type="button"
+            <li key={row.id} onDoubleClick={() => onPreview?.(previewSummary(row))}>
+              <Button
+                variant="ghost"
                 className="team-explorer-companion"
                 onClick={() => {
                   onSelect(row.id);
                   setOpen(false);
                 }}
-                onDoubleClick={() => onPreview?.(previewSummary(row))}
               >
                 <KindIcon kind={row.kind} />
                 <span className="team-explorer-companion-copy">
@@ -480,20 +643,19 @@ function TileCompanions({
                   </span>
                   <span className="team-explorer-companion-kind">{t(companionLabel(row))}</span>
                 </span>
-              </button>
+              </Button>
               {onPreview && (
-                <button
-                  type="button"
+                <IconButton
+                  size="sm"
                   className="team-explorer-companion-open"
-                  aria-label={t('teamExplorerOpenNamed', { name: row.name })}
-                  title={t('teamExplorerOpenNamed', { name: row.name })}
+                  label={t('teamExplorerOpenNamed', { name: row.name })}
                   onClick={() => {
                     onPreview(previewSummary(row));
                     setOpen(false);
                   }}
                 >
                   <ExternalLink size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                </button>
+                </IconButton>
               )}
             </li>
           ))}

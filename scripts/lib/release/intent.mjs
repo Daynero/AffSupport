@@ -15,7 +15,8 @@ const KEYS = new Set([
   'resourceProfile',
   'createdAt',
   'deadlineAt',
-  'backendPlanDigest'
+  'backendPlanDigest',
+  'nativeUpdates'
 ]);
 const SHA = /^[a-f0-9]{40,64}$/u;
 const DIGEST = /^[a-f0-9]{64}$/u;
@@ -66,6 +67,10 @@ export function resolveIntent(value) {
   iso(input.createdAt, 'createdAt');
   if (input.deadlineAt !== undefined) iso(input.deadlineAt, 'deadlineAt');
   if (input.backendPlanDigest !== undefined && (typeof input.backendPlanDigest !== 'string' || !DIGEST.test(input.backendPlanDigest))) throw new IntentError('backendPlanDigest must be SHA-256');
+  // Optional, so an intent written before it still resolves to the same digest:
+  // 'qualify' ships the macOS updater on next with its qualification due before
+  // promote; anything else, or nothing, ships without it (native-updates-plan.mjs).
+  if (input.nativeUpdates !== undefined && input.nativeUpdates !== 'qualify' && input.nativeUpdates !== 'off') throw new IntentError('nativeUpdates must be qualify or off');
   const resolved = {
     schemaVersion: 1,
     runId: input.runId,
@@ -79,7 +84,8 @@ export function resolveIntent(value) {
     resourceProfile: { ...resourceProfile },
     createdAt: input.createdAt,
     ...(input.deadlineAt ? { deadlineAt: input.deadlineAt } : {}),
-    ...(input.backendPlanDigest ? { backendPlanDigest: input.backendPlanDigest } : {})
+    ...(input.backendPlanDigest ? { backendPlanDigest: input.backendPlanDigest } : {}),
+    ...(input.nativeUpdates ? { nativeUpdates: input.nativeUpdates } : {})
   };
   return Object.freeze(resolved);
 }

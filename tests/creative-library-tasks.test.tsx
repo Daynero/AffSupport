@@ -226,6 +226,28 @@ describe('Creative Library task workflows', () => {
     expect(taskVideoPreviewTimeSeconds(0.6)).toBe(0.6);
   });
 
+  it('opens the file’s details card over the task, the explorer’s own (070, T025)', async () => {
+    const video: TeamTaskAttachmentSummary = {
+      id: '31000000-0000-4000-8000-000000000016',
+      taskId: TASK_ID,
+      materialId: ASSET_ID,
+      name: 'launch.mp4',
+      category: 'video',
+      availability: 'ready',
+      previewState: 'ready',
+      position: 0,
+      driveVersion: '17'
+    };
+    render(<TaskAttachmentTile teamId={TEAM_ID} attachment={video} client={client()} />);
+    const items = await openTileMenu();
+    const details = items.find(item => item.textContent?.includes('Details'));
+    expect(details).toBeTruthy();
+    await userEvent.setup().click(details!);
+    const card = await screen.findByRole('dialog', { name: 'Details' });
+    expect(card.querySelector('.team-material-detail-name')?.textContent).toContain('launch.mp4');
+    expect(card.textContent).toContain('Video');
+  });
+
   it('offers a re-stitched download of a saved video, and of nothing else', async () => {
     const video: TeamTaskAttachmentSummary = {
       id: '31000000-0000-4000-8000-000000000015',
@@ -253,13 +275,16 @@ describe('Creative Library task workflows', () => {
     expect(items.map(item => item.textContent)).toEqual(
       expect.arrayContaining([expect.stringContaining('Download')])
     );
-    // Offered, and honest about what it is waiting for: with no Soty running on
-    // this computer there is nothing to re-cut the file with, and the item says
-    // so rather than vanishing or failing when pressed (024).
+    // Offered, and honest about what it is waiting for: with no Soty on this
+    // computer there is nothing to re-cut the file with. 077: the item is locked,
+    // not disabled — it says who does it, and a press explains instead of running.
     const restitched = screen.getByRole('menuitem', { name: 'Download re-stitched' });
-    expect(restitched.getAttribute('aria-disabled')).toBe('true');
+    expect(restitched.getAttribute('aria-disabled')).not.toBe('true');
+    expect(restitched.classList.contains('is-locked')).toBe(true);
     const reason = restitched.getAttribute('aria-describedby');
-    expect(reason && document.getElementById(reason)?.textContent).toContain('Soty is not running');
+    expect(reason && document.getElementById(reason)?.textContent).toContain(
+      'Soty on a computer does this'
+    );
     fireEvent.click(restitched);
     expect(onDownloadRestitched).toHaveBeenCalledTimes(0);
 
@@ -391,6 +416,13 @@ describe('Creative Library task workflows', () => {
     const anchorClick = vi
       .spyOn(HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => undefined);
+    // 073: the browser fetches the file and saves a clean copy, so the test serves a movie
+    // whose user data names a place, and reads back what was handed to the save.
+    const movie = Uint8Array.from([
+      ...[0, 0, 0, 16, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 2, 0],
+      ...[0, 0, 0, 28, 0x6d, 0x6f, 0x6f, 0x76, 0, 0, 0, 20, 0x75, 0x64, 0x74, 0x61],
+      ...new TextEncoder().encode('GPS 50.45 30')
+    ]);
     render(<TaskAttachmentTile teamId={TEAM_ID} attachment={attachment} client={api} />);
 
     await screen.findByLabelText('Video preview for launch.mp4 at one second');
@@ -398,14 +430,32 @@ describe('Creative Library task workflows', () => {
     expect(await screen.findByRole('dialog')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(() =>
+        Promise.resolve(new Response(movie, { headers: { 'content-type': 'video/mp4' } }))
+      );
+    const saved: Blob[] = [];
+    const createObjectURL = vi.fn((blob: Blob) => {
+      saved.push(blob);
+      return 'blob:clean';
+    });
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
     fireEvent.click(screen.getByRole('button', { name: /^Actions for / }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Download' }));
     await waitFor(() =>
       expect(api.requestDownload).toHaveBeenCalledWith(TEAM_ID, ASSET_ID, 'browser')
     );
-    expect(anchorClick).toHaveBeenCalledOnce();
+    await waitFor(() => expect(anchorClick).toHaveBeenCalledOnce());
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const clean = new Uint8Array(await saved[0]!.arrayBuffer());
+    expect(clean.length).toBe(movie.length);
+    expect(new TextDecoder().decode(clean)).not.toContain('GPS');
+    fetchMock.mockRestore();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    // The card's second place is «Швидкий запуск» (bug 1.8.1); the link waits behind «…».
+    fireEvent.click(screen.getByRole('button', { name: /^Actions for / }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy link' }));
     await waitFor(() =>
       expect(api.shareLibraryMaterial).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -605,9 +655,10 @@ describe('Creative Library task workflows', () => {
     );
 
     await vi.waitFor(() => expect(screen.getByText('launch.mp4')).toBeTruthy());
-    fireEvent.change(document.querySelector('.team-task-description-input')!, {
-      target: { value: 'Half a thought' }
-    });
+    // The brief is a text field drawn by hand (launch chips, 2026-12-05): typed into as such.
+    const brief = document.querySelector<HTMLElement>('.team-task-description-input')!;
+    brief.textContent = 'Half a thought';
+    fireEvent.input(brief);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await vi.waitFor(() =>
       expect(api.updateTask).toHaveBeenCalledWith(

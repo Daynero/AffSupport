@@ -19,12 +19,15 @@ import { getSupabaseClient } from '../lib/supabase';
 import { rememberReturnPath } from '../lib/redirects';
 import {
   declineHandoff,
+  handoffDeclined,
   handoffRequestUrl,
+  leaveForWebsite,
   releaseHandoffAttempts,
   sessionHandoffOrigin
 } from './session-handoff';
 import { beginGoogleSignIn, finishGoogleSignIn, isDirectGoogleCallback } from './google-sign-in';
 import { observeSessionLogout } from './session-mutation-analytics';
+import { confirmSessionAlive, SESSION_LIVENESS_ACTIVATION_MS } from './session-liveness';
 import { observeProfileSync } from './profile-sync-analytics';
 import { subscribeProfileInvalidation, type ProfileRefreshSource } from './profile-invalidation';
 import { syncProfileLanguage } from '../i18n';
@@ -81,6 +84,7 @@ export type AuthContextValue = AuthSnapshot & {
   signInWithBetaFixture: (fixture?: 'owner' | 'member' | 'visitor') => Promise<void>;
   completeOAuthCallback: (code: string, state?: string | null) => Promise<void>;
   adoptHandedOverSession: (accessToken: string, refreshToken: string) => Promise<void>;
+  adoptHandoffTicket: (ticket: string) => Promise<void>;
   signOut: () => Promise<void>;
   updateProfile: (patch: EditableProfilePatch) => Promise<Profile>;
   refreshProfile: () => Promise<void>;
@@ -313,7 +317,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (error) {
           setSnapshot({ ...initialSnapshot, status: 'error', error: authErrorCode(error) });
         } else if (data.session) {
+          // A stored session proves nothing about the server still having it.
+          // Asked beside the profile read, not before it: the answer is almost
+          // always yes, and the page must not wait for it.
           void establishIdentity(data.session);
+          void confirmSessionAlive(SESSION_LIVENESS_ACTIVATION_MS);
         } else {
           setSnapshot({ ...initialSnapshot, status: 'unauthenticated' });
         }
@@ -375,12 +383,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true;
     let controller: AbortController | null = null;
     let pending: ProfileRefreshSource | null = null;
-    const refresh = async (source: ProfileRefreshSource) => {
+    const refresh = async (source: ProfileRefreshSource, secondTry = false) => {
       if (!active) return;
       if (controller) {
         pending = source;
         return;
       }
+      let failed = false;
       const current = snapshotRef.current;
       if (current.status !== 'authenticated' || !current.user) return;
       const actor = current.user.id,
@@ -410,10 +419,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         observation.completed();
       } catch {
         if (!owns()) observation.superseded();
-        else
+        else {
+          failed = true;
           observation.failed(
             request.signal.aborted ? 'PROFILE_REFRESH_TIMEOUT' : 'PROFILE_REFRESH_FAILED'
           );
+        }
         // Keep the last known profile usable. A later activation retries the read.
       } finally {
         window.clearTimeout(timeout);
@@ -421,10 +432,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const next = pending;
         pending = null;
         if (active && next) void refresh(next);
+        // One more try for a read that failed on its own. While `focus` and
+        // `visibilitychange` each started a read, the second of the pair did this by
+        // accident — the usual case being a laptop that has just woken up. They are one
+        // activation now (profile-invalidation.ts), so the retry is said out loud. Once:
+        // a second failure waits for the next activation, as before.
+        else if (active && failed && !secondTry) void refresh(source, true);
       }
     };
     const subscription = subscribeProfileInvalidation(publicConfig.value.supabaseUrl, source => {
       void refresh(source);
+      // Coming back to the tab is also when a sign-out made elsewhere — the
+      // Agent's copy of the app, another browser — becomes this page's business.
+      if (source !== 'sibling' && snapshotRef.current.status === 'authenticated')
+        void confirmSessionAlive(SESSION_LIVENESS_ACTIVATION_MS);
     });
     profileInvalidation.current = subscription;
     return () => {
@@ -448,11 +469,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // In the Agent's copy of the app the provider callback is registered against
     // the website, so signing in here means signing in there and being handed the
     // result back. Asking explicitly also lifts a previous sign-out's block.
-    const handoff = handoffRequestUrl(returnPath ?? location.pathname);
+    // Read before it is lifted: a sign-in that follows a sign-out here is the
+    // person's chance to pick another account.
+    const handoff = handoffRequestUrl(returnPath ?? location.pathname, {
+      chooseAccount: handoffDeclined()
+    });
     if (handoff) {
       releaseHandoffAttempts();
       setSnapshot(current => ({ ...current, status: 'authenticating', error: null }));
-      location.assign(handoff);
+      leaveForWebsite(handoff);
       return;
     }
     const supabase = getSupabaseClient();
@@ -546,6 +571,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         access_token: accessToken,
         refresh_token: refreshToken
       })
+    );
+    if (error) {
+      setSnapshot({ ...initialSnapshot, status: 'error', error: 'callback' });
+      throw new Error('SESSION_HANDOFF_FAILED');
+    }
+  }, []);
+
+  /**
+   * Exchanges the website's ticket for a session that belongs to this origin
+   * alone (see auth/session-handoff): its own refresh tokens, its own end.
+   *
+   * The ticket is spent by the attempt, successful or not; a failure sends the
+   * user to the sign-in screen, whose button asks the website for another.
+   */
+  const adoptHandoffTicket = useCallback(async (ticket: string) => {
+    if (LOCAL_DEV_AUTH) return;
+    signInGeneration.current += 1;
+    const supabase = getSupabaseClient();
+    if (!supabase) throw new Error('SUPABASE_CONFIGURATION_MISSING');
+    setSnapshot(current => ({ ...current, status: 'initializing', error: null }));
+    const { error } = await mutateSession(() =>
+      supabase.auth.verifyOtp({ token_hash: ticket, type: 'magiclink' })
     );
     if (error) {
       setSnapshot({ ...initialSnapshot, status: 'error', error: 'callback' });
@@ -663,11 +710,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     // Remembered sync jobs belong to the account that started them.
     const { clearFolderResyncMemory } = await import('../team/explorer/useFolderResync');
+    // So are the catalog settings remembered for the person: name template, count, «later» time.
+    const { clearCatalogPreferences } = await import('../team/product-catalog/catalogPreferences');
     if (!stillOwnsLogout()) {
       observation.superseded();
       return;
     }
     clearFolderResyncMemory();
+    clearCatalogPreferences();
     analytics.setUser(null);
     sessionStorage.removeItem('wishly.auth.analytics-user.v1');
     // Otherwise the next automatic ask would find the website's session still
@@ -783,6 +833,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithBetaFixture,
       completeOAuthCallback,
       adoptHandedOverSession,
+      adoptHandoffTicket,
       signOut,
       updateProfile,
       refreshProfile
@@ -794,6 +845,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithBetaFixture,
       completeOAuthCallback,
       adoptHandedOverSession,
+      adoptHandoffTicket,
       signOut,
       updateProfile,
       refreshProfile

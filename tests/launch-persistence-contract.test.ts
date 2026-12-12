@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  launchInputsLocked,
   parseLaunchDetail,
   parseLaunchDraft,
   parseLaunchGeneration,
@@ -48,6 +49,16 @@ const generation = {
 };
 
 describe('Launch persisted transport boundary', () => {
+  it('retains a definitive file-size refusal on an interrupted catalog', () => {
+    expect(
+      parseLaunchGeneration({ ...generation, state: 'interrupted', errorCode: 'TOO_LARGE' })
+        ?.errorCode
+    ).toBe('TOO_LARGE');
+    expect(launchInputsLocked('interrupted', 'TOO_LARGE')).toBe(false);
+    expect(launchInputsLocked('interrupted', 'GROUP_RECONCILING')).toBe(true);
+    expect(launchInputsLocked('cancel_requested', 'TOO_LARGE')).toBe(true);
+  });
+
   it('retains independent video progress after the catalog generation succeeded', () => {
     const videoGeneration = {
       setId: '47000000-0000-4000-8000-000000000001',
@@ -164,4 +175,37 @@ describe('Launch persisted transport boundary', () => {
     expect(parseLaunchSummary({ ...summary, workStatus: 'archived' })).toBeNull();
     expect(parseLaunchGeneration({ ...generation, childOperationIds: ['child', 2] })).toBeNull();
   });
+});
+
+it('retains only validated optional card generation and pending catalog name', () => {
+  const base = {
+    id: 'launch',
+    version: '1',
+    launchDate: null,
+    offer: '',
+    social: '',
+    creativeAlias: '',
+    method: 'other',
+    workStatus: 'todo',
+    assigneeId: null,
+    budgets: [],
+    generationState: 'running'
+  };
+  expect(parseLaunchSummary({ ...base, generation })?.generation?.stage).toBe('catalog_creating');
+  expect(
+    parseLaunchSummary({ ...base, generation: { ...generation, state: 'invented' } })
+  ).toBeNull();
+  const detail = {
+    id: 'launch',
+    version: '1',
+    draft: {},
+    expectedSourceSnapshot: null,
+    assigneeId: null,
+    workStatus: 'todo',
+    activeRevision: null,
+    generation,
+    pendingCatalogName: 'Reserved catalog'
+  };
+  expect(parseLaunchDetail(detail)?.pendingCatalogName).toBe('Reserved catalog');
+  expect(parseLaunchDetail({ ...detail, pendingCatalogName: { secret: true } })).toBeNull();
 });

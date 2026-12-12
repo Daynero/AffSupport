@@ -1,4 +1,11 @@
+export { GLOBAL_CATALOG_IMAGE_ERROR_CODES } from './team/catalog-global-images.js';
+export * from './native-app-updates.js';
 export { STITCH_ERROR_CODES, type StitchErrorCode } from './stitch-errors.js';
+export {
+  SPACE_LIMIT_ERROR_CODES,
+  SPACE_STORAGE_ERROR_CODES,
+  type SpaceStorageErrorCode
+} from './team/space-storage.js';
 
 export type JobStatus =
   | 'analyzing'
@@ -54,6 +61,7 @@ export {
 
 export {
   imageSelectionSupported,
+  cleanDeliverySupported,
   compareProductVersions,
   isPinnedReleaseArtifact,
   isSotySiteOrigin,
@@ -62,11 +70,16 @@ export {
   releaseManifestSigningPayload,
   releaseArtifactName,
   historicalReleasePlatforms,
+  restitchBuiltinScreensSupported,
   restitchSourcesSupported,
+  spaceStorageAgentSupported,
   teamPosterFrameSupported,
   teamProcessPauseSupported,
+  teamRestitchParallelSupported,
   toolContractCompatible,
   MIN_POWER_CONTRACT,
+  SPACE_STORAGE_AGENT_CONTRACT,
+  TEAM_LANDING_RENDER_CONTRACT,
   RELEASE_ARTIFACT_ORIGIN,
   RELEASE_ARTIFACT_PATH_PREFIX,
   RELEASE_MANIFEST_PUBLIC_KEY_SPKI_B64,
@@ -93,6 +106,8 @@ export {
 export type { AppEnvironment, ParsedAppEnvironment } from './environment-runtime.js';
 export * from './environment.js';
 export * from './lifecycle.js';
+export * from './media-metadata.js';
+export * from './machine-load.js';
 export * from './inserts.js';
 export * from './stitcher.js';
 export * from './totp.js';
@@ -754,6 +769,7 @@ export interface HealthResponse {
   architecture?: 'arm64' | 'x64' | 'unknown';
   packageTarget?: 'macos-arm64' | 'macos-x64' | 'windows-x64' | 'unknown';
   nativeStartupId?: string | null;
+  nativeAppUpdateStatus?: 'available' | 'recovery_required' | 'unsupported';
   ok: boolean;
   tools: QueueState['tools'];
   version: string;
@@ -790,6 +806,13 @@ export interface HealthResponse {
 export const AGENT_CAPABILITIES = [
   'team-background-recovery',
   'team-background-recovery-actor-bound',
+  /**
+   * A space whose stored handle this computer lost (it no longer reads back) is reported as
+   * needing setup again, and «Налаштувати заново» withdraws it cleanly. Older agents retried
+   * the unreadable handle for good and parked a repaired space as «retiring», so the page
+   * offers that button on a stalled round only where this is advertised (2026-11-24).
+   */
+  'team-background-recovery-lost-handle',
   'catalog-video-foreground-v1',
   /**
    * One connection carries every channel, instead of one connection per tool.
@@ -799,6 +822,7 @@ export const AGENT_CAPABILITIES = [
    * upgraded in step with the other.
    */
   'event-stream',
+  'native-app-updates-v1',
   'finder-image-conversion',
   'landing',
   'landing-preview',
@@ -807,6 +831,12 @@ export const AGENT_CAPABILITIES = [
   'directory-intake',
   'stitcher',
   'team-workspace',
+  /**
+   * The page may hand this Soty a part of its own R2 upload that the browser could not send
+   * (`POST /api/team/space/part`): a VPN, a blocker or Safari cutting the browser off R2 then
+   * costs nothing but the switch (2026-12-07).
+   */
+  'space-part-relay',
   'transcription'
 ] as const;
 export type AgentCapability = (typeof AGENT_CAPABILITIES)[number];
@@ -1940,6 +1970,26 @@ export interface PowerState {
   holdingToLimit: boolean;
   activeChildren: number;
   updatedAt: string;
+  /**
+   * Whether Soty holds off the computer's idle sleep while it works. Absent from a local app
+   * that predates it; the interface then shows nothing rather than a switch that does nothing.
+   */
+  keepAwake?: KeepAwakeState;
+}
+
+/**
+ * The computer staying awake for the length of a job.
+ *
+ * Only idle sleep, and only while work is running: the display may still sleep, and a closed
+ * lid or the sleep menu still put the computer to sleep.
+ */
+export interface KeepAwakeState {
+  /** The person's choice; on unless they turned it off. */
+  enabled: boolean;
+  /** True while the system is being asked right now — work is running. */
+  holding: boolean;
+  /** False where this computer offers no way to ask. */
+  supported: boolean;
 }
 
 export type PowerEvent = PowerState;
@@ -1969,10 +2019,27 @@ export function parsePowerLimitRequest(
   return { ok: true, value: { limitPercent: raw } };
 }
 
+export interface KeepAwakeRequest {
+  enabled: boolean;
+}
+
+/** Narrows an untrusted request body; only a real boolean is a choice. */
+export function parseKeepAwakeRequest(
+  input: unknown
+): { ok: true; value: KeepAwakeRequest } | { ok: false; error: string } {
+  if (typeof input !== 'object' || input === null || Array.isArray(input))
+    return { ok: false, error: 'KEEP_AWAKE_INVALID' };
+  const raw = (input as Record<string, unknown>).enabled;
+  if (typeof raw !== 'boolean') return { ok: false, error: 'KEEP_AWAKE_INVALID' };
+  return { ok: true, value: { enabled: raw } };
+}
+
 /** On-disk shape of power.json. Read as `unknown` and parsed, never trusted. */
 export interface PersistedPowerState {
   limitPercent: number;
   updatedAt: string;
+  /** Written only once the person chose; absent means on. */
+  keepAwake?: boolean;
 }
 
 export function parsePersistedPowerState(
@@ -1989,7 +2056,10 @@ export function parsePersistedPowerState(
     ok: true,
     value: {
       limitPercent: Math.round(record.limitPercent),
-      updatedAt: typeof record.updatedAt === 'string' ? record.updatedAt : new Date(0).toISOString()
+      updatedAt:
+        typeof record.updatedAt === 'string' ? record.updatedAt : new Date(0).toISOString(),
+      // Anything but a real boolean is "never chosen", which is on.
+      ...(typeof record.keepAwake === 'boolean' ? { keepAwake: record.keepAwake } : {})
     }
   };
 }
@@ -2088,3 +2158,8 @@ export interface MacosStartupRecord {
   architecture: 'arm64' | 'x64';
   buildId: string;
 }
+
+export type {
+  GlobalImageDiagnosticMetadata,
+  GlobalImageLifecycleStage
+} from './team/catalog-global-images.js';

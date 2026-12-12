@@ -1,9 +1,11 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   executeLaunchCatalog,
   type LaunchCatalogExecutionDeps
 } from '../supabase/functions/drive-ops/launch-catalog';
 import { launchConfig, launchSources } from './fixtures/launches';
+import { TeamFunctionError } from '../supabase/functions/_shared/errors';
+import { CatalogStepYield } from '../supabase/functions/drive-ops/creative-image-pool';
 
 it.each([1, 2])(
   'keeps the server-accepted image contract %i when creating the child',
@@ -353,6 +355,29 @@ it('leaves a generation whose lease moved to another executor running instead of
   expect(rpc.mock.calls.map(([name]) => name)).not.toContain('service_interrupt_launch_generation');
 });
 
+it('persists a provider cooldown atomically when catalog source verification is rate limited', async () => {
+  const rpc = vi.fn(async (name: string) => ({
+    data: name === 'service_restore_registered_launch_catalog' ? false : claimedCatalog(name),
+    error: null
+  }));
+  const deps = executionDeps(rpc);
+  deps.proveSource.mockRejectedValue(
+    new TeamFunctionError('RATE_LIMITED', {
+      retryable: true,
+      details: { retryAfterMs: 3_600_000 }
+    })
+  );
+  await expect(executeLaunchCatalog(deps, 'team', 'generation', 'actor')).rejects.toMatchObject({
+    code: 'RATE_LIMITED',
+    details: { retryAfterMs: 3_600_000 }
+  });
+  expect(rpc).toHaveBeenCalledWith(
+    'service_interrupt_launch_generation_with_backoff',
+    expect.objectContaining({ p_code: 'RATE_LIMITED', p_retry_after_ms: 3_600_000, p_fence: '2' })
+  );
+  expect(deps.driveFor).not.toHaveBeenCalled();
+});
+
 it('still stops the generation with the real code for any other failure', async () => {
   const rpc = vi.fn(async (name: string) =>
     name === 'service_publish_launch_generation'
@@ -400,4 +425,127 @@ it('keeps the generation lease alive while a slow step runs and stops beating af
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('hands a generation whose image step yielded straight on instead of stopping it (2026-11-25)', async () => {
+  const durable = await import('../supabase/functions/drive-ops/catalog-durable');
+  const create = vi
+    .spyOn(durable, 'createDurableProductCatalog')
+    .mockRejectedValueOnce(new CatalogStepYield());
+  const rpc = vi.fn(async (name: string) => ({
+    error: null,
+    data: name === 'service_restore_registered_launch_catalog' ? false : claimedCatalog(name)
+  }));
+  try {
+    await expect(
+      executeLaunchCatalog(executionDeps(rpc), 'team', 'generation', 'actor')
+    ).resolves.toEqual({ id: 'generation', state: 'running', yielded: true });
+    expect(rpc).toHaveBeenCalledWith(
+      'service_yield_launch_generation',
+      expect.objectContaining({ p_generation: 'generation', p_fence: '2' })
+    );
+    const names = rpc.mock.calls.map(([name]) => name);
+    expect(names).not.toContain('service_interrupt_launch_generation');
+    expect(names).not.toContain('service_interrupt_launch_generation_with_backoff');
+  } finally {
+    create.mockRestore();
+  }
+});
+
+describe('a picture pool not ready yet (production 2026-12-10, 20261231949100)', () => {
+  const failing = async (
+    code: string,
+    waited: { data: unknown; error: { message: string } | null }
+  ) => {
+    const durable = await import('../supabase/functions/drive-ops/catalog-durable');
+    const create = vi
+      .spyOn(durable, 'createDurableProductCatalog')
+      .mockRejectedValueOnce(new TeamFunctionError(code as 'GLOBAL_IMAGE_READINESS_UNKNOWN'));
+    const rpc = vi.fn(async (name: string) =>
+      name === 'service_wait_launch_generation_for_images'
+        ? waited
+        : {
+            error: null,
+            data:
+              name === 'service_restore_registered_launch_catalog' ? false : claimedCatalog(name)
+          }
+    );
+    const run = executeLaunchCatalog(executionDeps(rpc), 'team', 'generation', 'actor');
+    return { run, rpc, restore: () => create.mockRestore() };
+  };
+
+  it.each(['GLOBAL_IMAGE_READINESS_UNKNOWN', 'GLOBAL_IMAGE_ALLOCATION_UNKNOWN'])(
+    'waits on %s instead of stopping, and the run ends without an error',
+    async code => {
+      const { run, rpc, restore } = await failing(code, { data: 'waiting', error: null });
+      try {
+        await expect(run).resolves.toEqual({
+          id: 'generation',
+          state: 'interrupted',
+          waiting: 'images'
+        });
+        expect(rpc).toHaveBeenCalledWith(
+          'service_wait_launch_generation_for_images',
+          expect.objectContaining({
+            p_team: 'team',
+            p_generation: 'generation',
+            p_actor: 'actor',
+            p_fence: '2',
+            p_code: code
+          })
+        );
+        const names = rpc.mock.calls.map(([name]) => name);
+        expect(names).not.toContain('service_interrupt_launch_generation');
+        expect(names).not.toContain('service_interrupt_launch_generation_with_backoff');
+      } finally {
+        restore();
+      }
+    }
+  );
+
+  it('says the pool is unavailable once the wait is over its bound', async () => {
+    const { run, rpc, restore } = await failing('GLOBAL_IMAGE_READINESS_UNKNOWN', {
+      data: 'stopped',
+      error: null
+    });
+    try {
+      await expect(run).rejects.toMatchObject({ code: 'GLOBAL_IMAGE_POOL_UNAVAILABLE' });
+      expect(rpc.mock.calls.map(([name]) => name)).not.toContain(
+        'service_interrupt_launch_generation'
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  it('stops as before on a database without the wait', async () => {
+    const { run, rpc, restore } = await failing('GLOBAL_IMAGE_READINESS_UNKNOWN', {
+      data: null,
+      error: { message: 'Could not find the function' }
+    });
+    try {
+      await expect(run).rejects.toMatchObject({ code: 'GLOBAL_IMAGE_READINESS_UNKNOWN' });
+      expect(rpc).toHaveBeenCalledWith(
+        'service_interrupt_launch_generation',
+        expect.objectContaining({ p_code: 'GLOBAL_IMAGE_READINESS_UNKNOWN' })
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  it('still stops at once on an empty pool', async () => {
+    const { run, rpc, restore } = await failing('GLOBAL_IMAGE_POOL_UNAVAILABLE', {
+      data: 'waiting',
+      error: null
+    });
+    try {
+      await expect(run).rejects.toMatchObject({ code: 'GLOBAL_IMAGE_POOL_UNAVAILABLE' });
+      expect(rpc.mock.calls.map(([name]) => name)).not.toContain(
+        'service_wait_launch_generation_for_images'
+      );
+    } finally {
+      restore();
+    }
+  });
 });

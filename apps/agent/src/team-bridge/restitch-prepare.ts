@@ -20,10 +20,17 @@
  * The shared silence is built first, before any material. It costs eleven to nineteen seconds
  * once per machine, and paying it here rather than inside the first delivery is most of what
  * separates a prepared space from an unprepared one.
+ *
+ * 071: progress inside a file. Every video is read in full from the drive before it can be
+ * looked at, and a long one sat as «1 of 256» for minutes. The report says which step the current
+ * file is on (`downloading` → `converting`/`verifying` → `inspecting`) and how many of its bytes
+ * have arrived. Numbers only: the event channel still carries a stage and a percentage, and the
+ * bytes ride on the report beside the findings.
  */
 
 import {
   RESTITCH_DETECTOR_VERSION,
+  hevcRestitchSource,
   stitchUnsupportedReason,
   type MaterialRestitchPrep
 } from '@video-compressor/shared';
@@ -33,9 +40,16 @@ import { ensureSilenceBank } from '../stitcher/silence.js';
 import type { TeamOperationEvents } from './events.js';
 import type { DownloadedTeamSource, TeamSourceDownloadRequest } from './transfer.js';
 import type { TeamTransferGrant } from '@video-compressor/shared';
+import { HevcCompatibility } from '../stitcher/hevc-normalize.js';
+import { diagnostics } from '../server/diagnostics-log.js';
 
 /** How many finished runs stay readable, so a reload can still collect the tail. */
 const REMEMBERED_RUNS = 4;
+/**
+ * The share of a file's progress its download takes. Reading the file from the drive is most of
+ * the wait for an ordinary video; a HEVC conversion, when there is one, fills the rest.
+ */
+const DOWNLOAD_SHARE = 0.5;
 
 export interface RestitchPrepareMaterial {
   materialId: string;
@@ -61,6 +75,8 @@ export interface RestitchPrepareFinding {
   reason: string | null;
 }
 
+export type RestitchPreparePhase = 'downloading' | 'inspecting' | 'converting' | 'verifying';
+
 export interface RestitchPrepareReport {
   operationId: string;
   state: 'running' | 'finished' | 'canceled';
@@ -68,6 +84,11 @@ export interface RestitchPrepareReport {
   total: number;
   /** What is being looked at right now, so a row can say so rather than a page-wide spinner. */
   current: string | null;
+  phase: RestitchPreparePhase | null;
+  currentProgress: number;
+  /** 071: how much of the current file has arrived, and of how much (null until the drive says). */
+  currentBytes: number;
+  currentBytesTotal: number | null;
   findings: RestitchPrepareFinding[];
 }
 
@@ -82,6 +103,7 @@ export interface RestitchPrepareBridgeOptions {
   transfer: RestitchPrepareTransfer;
   /** The same coarse progress every other team operation publishes. */
   events?: Pick<TeamOperationEvents, 'update'>;
+  compatibility?: Pick<HevcCompatibility, 'prepare'>;
 }
 
 interface PrepareRun {
@@ -93,6 +115,12 @@ interface PrepareRun {
   current: string | null;
   state: RestitchPrepareReport['state'];
   findings: Map<string, RestitchPrepareFinding>;
+  currentProgress: number;
+  phase: RestitchPrepareReport['phase'];
+  currentBytes: number;
+  currentBytesTotal: number | null;
+  /** The last percentage and stage put on the event channel, so a chunk does not re-send them. */
+  published: string | null;
 }
 
 export class RestitchPrepareBridge {
@@ -100,10 +128,12 @@ export class RestitchPrepareBridge {
   readonly #events: RestitchPrepareBridgeOptions['events'];
   readonly #runs = new Map<string, PrepareRun>();
   #closing = false;
+  readonly #compatibility: Pick<HevcCompatibility, 'prepare'>;
 
   constructor(options: RestitchPrepareBridgeOptions) {
     this.#transfer = options.transfer;
     this.#events = options.events;
+    this.#compatibility = options.compatibility ?? new HevcCompatibility();
   }
 
   /**
@@ -123,7 +153,12 @@ export class RestitchPrepareBridge {
       done: 0,
       current: null,
       state: 'running',
-      findings: new Map()
+      findings: new Map(),
+      currentProgress: 0,
+      phase: null,
+      currentBytes: 0,
+      currentBytesTotal: null,
+      published: null
     };
     this.#remember(request.operationId, run);
     // Own completion before publishing or starting I/O. Abort requests and UI
@@ -134,6 +169,10 @@ export class RestitchPrepareBridge {
         if (run.state === 'running') run.state = 'finished';
         run.active = false;
         run.current = null;
+        run.phase = null;
+        run.currentProgress = 0;
+        run.currentBytes = 0;
+        run.currentBytesTotal = null;
         this.#publish(request.operationId, run);
         this.#prune();
       });
@@ -146,10 +185,14 @@ export class RestitchPrepareBridge {
     if (!run) return null;
     return {
       operationId,
-      state: run.active && run.state === 'canceled' ? 'running' : run.state,
+      state: run.active && run.state !== 'running' ? 'running' : run.state,
       done: run.done,
       total: run.total,
       current: run.current,
+      phase: run.phase,
+      currentProgress: run.currentProgress,
+      currentBytes: run.currentBytes,
+      currentBytesTotal: run.currentBytesTotal,
       findings: [...run.findings.values()]
     };
   }
@@ -198,12 +241,22 @@ export class RestitchPrepareBridge {
   #publish(operationId: string, run: PrepareRun): void {
     // Deliberately only the shape of progress: how far along, and whether it is still going.
     // What was found stays here, where a broadcast cannot reach it.
+    const state = run.active ? 'running' : run.state === 'canceled' ? 'canceled' : 'succeeded';
+    const stage = run.active
+      ? run.phase === 'downloading'
+        ? 'downloading'
+        : 'processing'
+      : state === 'canceled'
+        ? 'canceled'
+        : 'completed';
+    const progress =
+      run.total > 0 ? Math.round(((run.done + run.currentProgress) / run.total) * 100) : 100;
+    // A file arrives in hundreds of chunks; the channel hears only what changes its numbers.
+    const key = `${state}:${stage}:${progress}`;
+    if (key === run.published) return;
+    run.published = key;
     try {
-      this.#events?.update(operationId, {
-        state: run.active ? 'running' : run.state === 'canceled' ? 'canceled' : 'succeeded',
-        stage: run.active ? 'processing' : run.state === 'canceled' ? 'canceled' : 'completed',
-        progress: run.total > 0 ? Math.round((run.done / run.total) * 100) : 100
-      });
+      this.#events?.update(operationId, { state, stage, progress });
     } catch {
       // A diagnostic sink failure cannot strand work or prevent quiescence.
     }
@@ -227,6 +280,10 @@ export class RestitchPrepareBridge {
     for (const material of request.materials) {
       if (signal.aborted) return;
       run.current = material.materialId;
+      run.currentProgress = 0;
+      run.currentBytes = 0;
+      run.currentBytesTotal = null;
+      run.phase = 'downloading';
       run.findings.set(material.materialId, {
         materialId: material.materialId,
         state: 'inspecting',
@@ -235,8 +292,30 @@ export class RestitchPrepareBridge {
       });
       this.#publish(request.operationId, run);
 
-      const finding = await this.#inspect(request, material, signal);
+      const finding = await this.#inspect(
+        request,
+        material,
+        signal,
+        fraction => {
+          run.currentProgress = Math.max(run.currentProgress, Math.min(0.95, fraction));
+          this.#publish(request.operationId, run);
+        },
+        phase => {
+          run.phase = phase;
+          this.#publish(request.operationId, run);
+        },
+        (bytes, total) => {
+          run.currentBytes = bytes;
+          run.currentBytesTotal = total;
+          if (total && total > 0)
+            run.currentProgress = Math.max(run.currentProgress, (bytes / total) * DOWNLOAD_SHARE);
+          this.#publish(request.operationId, run);
+        }
+      );
       run.done += 1;
+      run.currentProgress = 0;
+      run.currentBytes = 0;
+      run.currentBytesTotal = null;
       run.findings.set(material.materialId, finding);
       // Whatever finished stays found: a stop keeps what it has rather than discarding a run's
       // worth of work because the last material was interrupted.
@@ -248,7 +327,10 @@ export class RestitchPrepareBridge {
   async #inspect(
     request: RestitchPrepareRequest,
     material: RestitchPrepareMaterial,
-    signal: AbortSignal
+    signal: AbortSignal,
+    progress: (fraction: number) => void,
+    phase: (value: RestitchPrepareReport['phase']) => void,
+    bytes: (written: number, total: number | null) => void
   ): Promise<RestitchPrepareFinding> {
     let source: DownloadedTeamSource | null = null;
     try {
@@ -256,25 +338,72 @@ export class RestitchPrepareBridge {
         {
           operationId: `${request.operationId}:${material.materialId}`,
           transferUrl: request.transferUrl,
-          grant: material.transferGrant
+          grant: material.transferGrant,
+          onProgress: (written, total) => {
+            try {
+              bytes(written, total);
+            } catch {
+              // Progress is a courtesy; it never stops the transfer.
+            }
+          }
         },
         signal
       );
+      /*
+       * The record is keyed by the version of the bytes that were read, and only the download
+       * knows it: the Drive version its answer named, the content id it recomputed in an R2
+       * space. The page's version is what it believed when it asked. When the two disagree the
+       * file is no longer the one the page listed, and a record under either name would
+       * describe other bytes — nothing is recorded, and the page prepares it again once it has
+       * seen the change. A transfer that names no version leaves the page's as it was, and a
+       * page that named none takes the download's.
+       */
+      const readVersion = source.sourceVersion ?? material.driveVersion;
+      if (
+        source.sourceVersion !== null &&
+        material.driveVersion !== '' &&
+        source.sourceVersion !== material.driveVersion
+      ) {
+        diagnostics.record('stitcher', 'restitch_prepare_source_changed', {
+          askedVersion: journalVersion(material.driveVersion),
+          readVersion: journalVersion(source.sourceVersion),
+          readBytes: source.sizeBytes
+        });
+        throw new Error('SOURCE_CHANGED');
+      }
+      const keyed = { ...material, driveVersion: readVersion };
+      phase('inspecting');
       const probed = await probeSource(source.file, { signal });
-      if (!probed.ok) return unsupported(material, 'unreadable');
-      const refusal = stitchUnsupportedReason(probed.value);
+      if (!probed.ok) return unsupported(keyed, 'unreadable');
+      const hevc = hevcRestitchSource(probed.value);
+      const refusal = hevc ? null : stitchUnsupportedReason(probed.value);
       // A refusal is recorded rather than dropped: knowing a file cannot be served is worth as
       // much as knowing where its screens are, and it stops the answer being recomputed.
-      if (refusal) return unsupported(material, refusal);
+      if (refusal) return unsupported(keyed, refusal);
 
-      const detected = await detectStitching(probed.value, signal);
+      const normalized = hevc
+        ? await this.#compatibility.prepare({
+            sourceFile: source.file,
+            workspace: source.workspace,
+            sourceIdentity: source.sourceChecksum
+              ? `md5:${source.sourceChecksum}:${source.sizeBytes}`
+              : null,
+            signal,
+            runId: request.operationId,
+            onProgress: fraction => progress(DOWNLOAD_SHARE + fraction * (0.95 - DOWNLOAD_SHARE)),
+            onStage: phase
+          })
+        : null;
+      phase('inspecting');
+      const detected = await detectStitching(normalized?.profile ?? probed.value, signal);
       return {
         materialId: material.materialId,
         state: 'prepared',
         reason: null,
         prep: {
           materialId: material.materialId,
-          driveVersion: material.driveVersion,
+          // Of the bytes this run read (see above), not of the ones the page asked for.
+          driveVersion: readVersion,
           // Stamped by whoever did the reading. The agent ships separately from the web, so a
           // member running an older one must not have its findings passed off as this build's.
           detectorVersion: RESTITCH_DETECTOR_VERSION,
@@ -302,7 +431,15 @@ export class RestitchPrepareBridge {
   }
 }
 
-function unsupported(material: RestitchPrepareMaterial, reason: string): RestitchPrepareFinding {
+/** A version as the journal may carry it: a content id or a Drive version, never a name. */
+function journalVersion(value: string): string {
+  return /^[A-Za-z0-9_-]{1,64}$/u.test(value) ? value : 'unknown';
+}
+
+function unsupported(
+  material: Pick<RestitchPrepareMaterial, 'materialId' | 'driveVersion'>,
+  reason: string
+): RestitchPrepareFinding {
   return {
     materialId: material.materialId,
     state: 'unsupported',

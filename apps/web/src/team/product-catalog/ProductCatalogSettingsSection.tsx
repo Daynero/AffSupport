@@ -23,7 +23,7 @@ import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { navigateTo } from '../../lib/navigation';
 import { teamErrorMessageFor } from '../errors';
-import { useTeam } from '../TeamContext';
+import { useTeam, useLegacyCatalogImageSettings } from '../TeamContext';
 import { useCatalogSettingsFlow } from './useCatalogSettingsFlow';
 import './catalog-text-schedule.css';
 import './catalog-settings-layout.css';
@@ -66,7 +66,7 @@ export interface ProductCatalogSettingsClient {
       description: string | null;
       priceMin: number;
       priceMax: number;
-      imageLink: string | null;
+      imageLink?: string | null;
     }
   ) => Promise<ProductCatalogSettings>;
   listProductCatalogImageSources?: (
@@ -89,7 +89,32 @@ export interface ProductCatalogSettingsClient {
   listProductCatalogPoolNames?: (teamId: string) => Promise<string[]>;
 }
 
+/**
+ * What the space's own pictures need: the R2 gallery and, for an older space, its Drive
+ * sources. Texts and prices are not part of it — 055 made them automatic.
+ */
+export type CatalogImagesSettingsClient = Pick<
+  ProductCatalogSettingsClient,
+  'catalogImages' | 'listProductCatalogImageSources' | 'setProductCatalogImageSources'
+> &
+  Partial<TaskAttachmentPickerClient & FolderPickerClient>;
+
 const EditorContext = createContext({ open: '', toggle: (_id: string) => {} });
+/**
+ * Beside the save button while an edit is not kept: "Unsaved", or — once the server has
+ * refused it — "Could not save", read out as an alert (070, T052). The edit stays either way.
+ */
+function UnsavedWord({ failed }: { failed: boolean }) {
+  const { t } = useI18n();
+  return failed ? (
+    <span className="product-catalog-unsaved is-failed" role="alert">
+      {t('accountSaveFailed')}
+    </span>
+  ) : (
+    <span className="product-catalog-unsaved">{t('productCatalogUnsaved')}</span>
+  );
+}
+
 function CatalogSection({
   titleId,
   title,
@@ -150,6 +175,7 @@ export function ProductCatalogSettingsSection({
   onOpenEditorChange?: (id: string) => void;
   onDraftChange?: (state: { dirty: boolean; saving: boolean }) => void;
 }) {
+  const legacyImages = useLegacyCatalogImageSettings();
   const [localOpen, setLocalOpen] = useState('');
   const open = openEditor ?? localOpen;
   const setOpen = (id: string) => {
@@ -160,7 +186,8 @@ export function ProductCatalogSettingsSection({
   const [scheduleDraft, setScheduleDraft] = useState({ dirty: false, saving: false });
   const [imagesBusy, setImagesBusy] = useState(false);
   const [textsBusy, setTextsBusy] = useState(false);
-  const saving = valueDraft.saving || scheduleDraft.saving || imagesBusy || textsBusy;
+  const saving =
+    valueDraft.saving || scheduleDraft.saving || (legacyImages && imagesBusy) || textsBusy;
   useEffect(() => {
     onDraftChange?.({ dirty: valueDraft.dirty || scheduleDraft.dirty, saving });
   }, [onDraftChange, valueDraft.dirty, scheduleDraft.dirty, saving]);
@@ -195,12 +222,14 @@ export function ProductCatalogSettingsSection({
           hasImageSources={Boolean(client.listProductCatalogImageSources || client.catalogImages)}
           hasTextPool={Boolean(client.listProductCatalogTexts)}
         />
-        <CatalogImagesSection
-          teamId={teamId}
-          client={client}
-          onPool={setImages}
-          onBusyChange={setImagesBusy}
-        />
+        {legacyImages && (
+          <CatalogImagesSection
+            teamId={teamId}
+            client={client}
+            onPool={setImages}
+            onBusyChange={setImagesBusy}
+          />
+        )}
         <CatalogTextsSection
           teamId={teamId}
           client={client}
@@ -245,12 +274,16 @@ function CatalogSummarySection({
   hasTextPool: boolean;
 }) {
   const { t } = useI18n();
+  const legacyImages = useLegacyCatalogImageSettings();
+  const globalPolicy = useTeam().globalImagePolicy;
   const known =
-    fallback !== null && (!hasTextPool || texts !== null) && (!hasImageSources || images !== null);
+    fallback !== null &&
+    (!hasTextPool || texts !== null) &&
+    (!legacyImages || !hasImageSources || images !== null);
   const ready =
     known &&
     ((texts ?? 0) > 0 || fallback?.title) &&
-    ((images ?? 0) > 0 || fallback?.image) &&
+    (legacyImages ? (images ?? 0) > 0 || fallback?.image : globalPolicy?.usable === true) &&
     range !== null;
   return (
     <header className="catalog-settings-heading">
@@ -264,9 +297,11 @@ function CatalogSummarySection({
               : 'productCatalogSummaryBlocked'
         )}
       </p>
-      {known && ((!(texts ?? 0) && fallback?.title) || (!(images ?? 0) && fallback?.image)) && (
-        <p className="field-hint">{t('productCatalogFallbackInUse')}</p>
-      )}
+      {known &&
+        ((!(texts ?? 0) && fallback?.title) ||
+          (legacyImages && !(images ?? 0) && fallback?.image)) && (
+          <p className="field-hint">{t('productCatalogFallbackInUse')}</p>
+        )}
       <a
         className="product-catalog-updater-link"
         href={updaterHref()}
@@ -295,6 +330,42 @@ function updaterHref(): string {
 // Pictures
 // ---------------------------------------------------------------------------------------------
 
+/** The tab shows the gallery's own count; nothing above it sums the columns any more. */
+const ignorePoolCount = () => undefined;
+
+/**
+ * The space's own pictures, alone, for the Catalog tab of space settings.
+ *
+ * 055 took the whole Catalog tab away with the text and price setup it retired, and the gallery
+ * went with it although nothing replaced it for a space the shared pool does not serve yet. This
+ * is that gallery without the retired parts. The open panel is the tab's to hold, so it can keep
+ * one editor open at a time across this and the update defaults beside it.
+ */
+export function ProductCatalogImagesSettings({
+  teamId,
+  client,
+  open,
+  onOpenChange,
+  onBusyChange
+}: {
+  teamId: string;
+  client: CatalogImagesSettingsClient;
+  open: string;
+  onOpenChange: (id: string) => void;
+  onBusyChange: (busy: boolean) => void;
+}) {
+  return (
+    <EditorContext.Provider value={{ open, toggle: id => onOpenChange(open === id ? '' : id) }}>
+      <CatalogImagesSection
+        teamId={teamId}
+        client={client}
+        onPool={ignorePoolCount}
+        onBusyChange={onBusyChange}
+      />
+    </EditorContext.Provider>
+  );
+}
+
 function CatalogImagesSection({
   teamId,
   client,
@@ -302,7 +373,7 @@ function CatalogImagesSection({
   onBusyChange
 }: {
   teamId: string;
-  client: ProductCatalogSettingsClient & Partial<TaskAttachmentPickerClient & FolderPickerClient>;
+  client: CatalogImagesSettingsClient;
   onBusyChange: (busy: boolean) => void;
   onPool: (count: number | null) => void;
 }) {
@@ -359,7 +430,7 @@ function LegacyCatalogImagesSection({
 }: {
   section?: typeof SettingsSection;
   teamId: string;
-  client: ProductCatalogSettingsClient & Partial<TaskAttachmentPickerClient & FolderPickerClient>;
+  client: CatalogImagesSettingsClient;
   onBusyChange: (busy: boolean) => void;
   onPool: (count: number | null) => void;
   /** How many Drive sources the space has, or null when they could not be read. */
@@ -1026,14 +1097,16 @@ function TextBrowser({
         <ol className="product-catalog-texts">
           {found.slice(0, shown).map(text => (
             <li key={text.id}>
-              <button
-                type="button"
+              <Button
+                block
+                color="neutral"
+                variant="ghost"
                 className="product-catalog-text"
                 disabled={!editable}
                 onClick={() => onPick(text)}
               >
                 <strong>{text.title}</strong>
-              </button>
+              </Button>
               {!editable && <p className="field-hint">{text.description}</p>}
             </li>
           ))}
@@ -1077,6 +1150,7 @@ function CatalogValuesSection({
   hasTexts: boolean | null;
 }) {
   const { t } = useI18n();
+  const legacyImages = useLegacyCatalogImageSettings();
   const diagnostic = useCatalogSettingsFlow();
   const { push } = useToasts();
   const { can } = useTeam();
@@ -1143,11 +1217,13 @@ function CatalogValuesSection({
   const maxCheck = validatePrice(max);
   const rangeOk = minCheck.ok && maxCheck.ok && minCheck.value <= maxCheck.value;
   const linkCheck = link.trim() === '' ? null : validateWebLink(link, IMAGE_LINK_MAX);
-  const linkOk = linkCheck === null || linkCheck.ok;
+  const linkOk = !legacyImages || linkCheck === null || linkCheck.ok;
   const titleOk = title.trim().length <= TITLE_MAX;
   const descriptionOk = description.trim().length <= DESCRIPTION_MAX;
   const valid = rangeOk && linkOk && titleOk && descriptionOk;
-  const fallbackUsed = Boolean(persisted?.title || persisted?.description || persisted?.imageLink);
+  const fallbackUsed = Boolean(
+    persisted?.title || persisted?.description || (legacyImages && persisted?.imageLink)
+  );
 
   useEffect(
     () => () => {
@@ -1156,7 +1232,12 @@ function CatalogValuesSection({
     [onDraftChange]
   );
   const priceDirty = loaded && snapshot(min, max) !== savedPrice;
-  const fallbackDirty = loaded && snapshot(title, description, link) !== savedFallback;
+  const fallbackDirty =
+    loaded &&
+    (legacyImages
+      ? snapshot(title, description, link) !== savedFallback
+      : snapshot(title, description) !==
+        snapshot(persisted?.title ?? '', persisted?.description ?? ''));
   useEffect(() => {
     onDraftChange?.({ dirty: priceDirty || fallbackDirty, saving });
   }, [priceDirty, fallbackDirty, saving, onDraftChange]);
@@ -1169,6 +1250,8 @@ function CatalogValuesSection({
     window.addEventListener('beforeunload', prevent);
     return () => window.removeEventListener('beforeunload', prevent);
   }, [priceDirty, fallbackDirty, saving]);
+  /** Which half's last save was refused (070, T052): its edit stays, and says so in words. */
+  const [failedPart, setFailedPart] = useState<'price' | 'fallback' | null>(null);
   const save = async (part: 'price' | 'fallback') => {
     if (
       !loaded ||
@@ -1185,12 +1268,16 @@ function CatalogValuesSection({
         title: part === 'fallback' ? title.trim() || null : (persisted?.title ?? null),
         description:
           part === 'fallback' ? description.trim() || null : (persisted?.description ?? null),
-        imageLink:
-          part === 'fallback'
-            ? linkCheck?.ok
-              ? linkCheck.value
-              : null
-            : (persisted?.imageLink ?? null),
+        ...(legacyImages
+          ? {
+              imageLink:
+                part === 'fallback'
+                  ? linkCheck?.ok
+                    ? linkCheck.value
+                    : null
+                  : (persisted?.imageLink ?? null)
+            }
+          : {}),
         priceMin: part === 'price' && minCheck.ok ? minCheck.value : persisted!.priceMin,
         priceMax: part === 'price' && maxCheck.ok ? maxCheck.value : persisted!.priceMax
       });
@@ -1211,8 +1298,10 @@ function CatalogValuesSection({
       }
       onRange({ min: result.priceMin, max: result.priceMax });
       onFallback({ title: Boolean(result.title), image: Boolean(result.imageLink) });
+      setFailedPart(null);
       push({ tone: 'success', text: t('productCatalogSettingsSaved') });
     } catch (error) {
+      setFailedPart(part);
       diagnostic.fail('SAVE_FAILED');
       push({ tone: 'error', text: teamErrorMessageFor(error, t) });
     } finally {
@@ -1233,7 +1322,7 @@ function CatalogValuesSection({
             : !loaded
               ? t('catalogSettingsLoading')
               : priceDirty
-                ? t('productCatalogUnsaved')
+                ? t(failedPart === 'price' ? 'accountSaveFailed' : 'productCatalogUnsaved')
                 : persisted
                   ? `${persisted.priceMin}–${persisted.priceMax} USD`
                   : t('productCatalogSummaryPriceUnsaved')
@@ -1290,9 +1379,7 @@ function CatalogValuesSection({
               >
                 {t('productCatalogSettingsSave')}
               </Button>
-              {loaded && priceDirty && rangeOk && (
-                <span className="product-catalog-unsaved">{t('productCatalogUnsaved')}</span>
-              )}
+              {loaded && priceDirty && rangeOk && <UnsavedWord failed={failedPart === 'price'} />}
             </div>
           )}
         </div>
@@ -1305,17 +1392,19 @@ function CatalogValuesSection({
       <CatalogSection
         icon={FileSpreadsheet}
         titleId="product-catalog-fallback-title"
-        title={t('productCatalogFallbackTitle')}
-        description={t('productCatalogFallbackHint')}
+        title={t(legacyImages ? 'productCatalogFallbackTitle' : 'productCatalogTextFallbackTitle')}
+        description={t(
+          legacyImages ? 'productCatalogFallbackHint' : 'productCatalogTextFallbackHint'
+        )}
         aside={
           fallbackDirty
-            ? t('productCatalogUnsaved')
-            : hasImages === null || hasTexts === null
+            ? t(failedPart === 'fallback' ? 'accountSaveFailed' : 'productCatalogUnsaved')
+            : (legacyImages && hasImages === null) || hasTexts === null
               ? t('catalogSettingsUnknown')
               : t(
                   !fallbackUsed
                     ? 'productCatalogFallbackEmpty'
-                    : hasImages && hasTexts
+                    : (!legacyImages || hasImages) && hasTexts
                       ? 'productCatalogFallbackUnused'
                       : 'productCatalogFallbackInUse'
                 )
@@ -1335,7 +1424,7 @@ function CatalogValuesSection({
               )}
             </p>
           )}
-          {persisted?.imageLink && (
+          {legacyImages && persisted?.imageLink && (
             <p className="field-hint">
               {t(
                 hasImages === null
@@ -1372,20 +1461,22 @@ function CatalogValuesSection({
               onChange={event => setDescription(event.target.value)}
             />
           </div>
-          <div className="field-group">
-            <label className="field-label" htmlFor={ids.link}>
-              <span>{t('productCatalogImageLinkLabel')}</span>
-            </label>
-            <Input
-              id={ids.link}
-              type="text"
-              inputMode="url"
-              value={link}
-              readOnly={!editable || saving || !loaded}
-              invalid={!linkOk}
-              onChange={event => setLink(event.target.value)}
-            />
-          </div>
+          {legacyImages && (
+            <div className="field-group">
+              <label className="field-label" htmlFor={ids.link}>
+                <span>{t('productCatalogImageLinkLabel')}</span>
+              </label>
+              <Input
+                id={ids.link}
+                type="text"
+                inputMode="url"
+                value={link}
+                readOnly={!editable || saving || !loaded}
+                invalid={!linkOk}
+                onChange={event => setLink(event.target.value)}
+              />
+            </div>
+          )}
           {!linkOk && <p className="team-inline-error">{t('productCatalogLinkInvalid')}</p>}
           {editable && (
             <div className="settings-section-actions">
@@ -1401,7 +1492,7 @@ function CatalogValuesSection({
                 {t('productCatalogFallbackSave')}
               </Button>
               {loaded && fallbackDirty && valid && (
-                <span className="product-catalog-unsaved">{t('productCatalogUnsaved')}</span>
+                <UnsavedWord failed={failedPart === 'fallback'} />
               )}
             </div>
           )}

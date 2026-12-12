@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   LAUNCH_RECOVERY_PATIENCE_MS,
+  LAUNCH_SILENCE_MS,
   LaunchGenerationProgress
 } from '../apps/web/src/team/launches/LaunchGenerationProgress';
 import { LAUNCH_STATUS_POLL_MS } from '../apps/web/src/team/launches/useLaunchProgressWatch';
@@ -73,7 +74,38 @@ it('keeps video progress independent when a deferred blank catalog has already f
   fireEvent.click(screen.getByRole('button', { name: 'Cancel video generation' }));
   expect(cancel).toHaveBeenCalledOnce();
 });
-it('keeps catalog progress steady through cache invalidation and preserves it on a real disconnect', () => {
+it('says what to do when nothing makes an R2 Launch’s variations (057 T119)', () => {
+  const props = {
+    generation: {
+      ...generation,
+      state: 'accepted',
+      stage: 'restitch_preparing',
+      videoGeneration: {
+        setId: '47000000-0000-4000-8000-000000000001',
+        requestedCount: 4,
+        registeredCount: 0,
+        state: 'preparing' as const,
+        waitReason: 'AGENT_REQUIRED'
+      }
+    } as LaunchGeneration,
+    teamId: 'r2-team',
+    onCancel: vi.fn(),
+    restitchEnabled: true,
+    disabled: false
+  };
+  Object.assign(workspace, { teams: [] });
+  const view = render(<LaunchGenerationProgress {...props} space />);
+  expect(
+    screen.getByText(
+      'Nothing is making the variations: Soty is not open on this computer and background work is not set up for this space. Open Soty here — or turn on background work, and they are made while this page is closed.'
+    )
+  ).toBeTruthy();
+  // A Drive Launch's progress says nothing new.
+  view.rerender(<LaunchGenerationProgress {...props} />);
+  expect(screen.queryByText(/Nothing is making the variations/u)).toBeNull();
+  delete (workspace as Record<string, unknown>).teams;
+});
+it('keeps catalog progress steady through cache invalidation and quiet through a channel drop', () => {
   vi.useFakeTimers();
   const props = {
     generation: {
@@ -93,25 +125,29 @@ it('keeps catalog progress steady through cache invalidation and preserves it on
     expect(catalog.dataset.state).toBe('active');
     expect(fill()).toBe(confirmed);
     expect(screen.getByRole('progressbar')).toBeTruthy();
-    expect(screen.queryByText(/Live progress is unavailable/u)).toBeNull();
+    expect(screen.queryByText(/has not answered/u)).toBeNull();
   }
   workspace.realtimeConnectionState = 'reconnecting';
   view.rerender(<LaunchGenerationProgress {...props} />);
-  // A brief outage keeps the last confirmed progress and says so calmly.
-  expect(screen.getByRole('progressbar')).toBeTruthy();
-  expect(screen.getByText(/The connection to the server dropped/u)).toBeTruthy();
-  expect(screen.queryByText(/Live progress is unavailable/u)).toBeNull();
-  expect(catalog.dataset.state).toBe('active');
-  // Only a sustained one asks the user to act.
+  // A dropped channel says nothing: the run goes on, and so does its progress.
   act(() => {
-    vi.advanceTimersByTime(30_000);
+    vi.advanceTimersByTime(60_000);
+  });
+  expect(screen.getByRole('progressbar')).toBeTruthy();
+  expect(screen.queryByText(/has not answered|connection to the server dropped/u)).toBeNull();
+  expect(catalog.dataset.state).toBe('active');
+  // Only minutes with no word at all say what happened, with the time it began.
+  act(() => {
+    vi.advanceTimersByTime(LAUNCH_SILENCE_MS);
   });
   expect(screen.queryByRole('progressbar')).toBeNull();
-  expect(screen.getByText(/Live progress is unavailable/u)).toBeTruthy();
+  expect(screen.getByText(/The server has not answered since \d\d:\d\d/u)).toBeTruthy();
+  expect(screen.queryByText(/may still be running/u)).toBeNull();
   expect(catalog.dataset.state).toBe('attention');
   expect(fill()).toBe(confirmed);
   workspace.realtimeConnectionState = 'connected';
   view.rerender(<LaunchGenerationProgress {...props} />);
+  expect(screen.queryByText(/has not answered/u)).toBeNull();
   expect(fill()).toBe(confirmed);
   view.rerender(
     <LaunchGenerationProgress
@@ -121,6 +157,37 @@ it('keeps catalog progress steady through cache invalidation and preserves it on
   );
   expect(catalog.dataset.state).toBe('attention');
   expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
+});
+
+it('says the computer does not answer when the server stopped an R2 launch for its silence', () => {
+  const stopped = { ...generation, state: 'interrupted', errorCode: 'AGENT_REQUIRED' };
+  const retry = <button type="button">Retry</button>;
+  const view = render(
+    <LaunchGenerationProgress
+      generation={stopped as LaunchGeneration}
+      onCancel={vi.fn()}
+      disabled={false}
+      method="catalog"
+      space
+      retryActions={retry}
+    />
+  );
+  expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
+  expect(screen.getByRole('alert').textContent).toContain(
+    'Failed — your computer is not answering.'
+  );
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  // Elsewhere the code keeps its own sentence.
+  view.rerender(
+    <LaunchGenerationProgress
+      generation={stopped as LaunchGeneration}
+      onCancel={vi.fn()}
+      disabled={false}
+      method="catalog"
+      retryActions={retry}
+    />
+  );
+  expect(screen.getByRole('alert').textContent).not.toContain('your computer is not answering');
 });
 
 it('retains measured fill through missing or older samples and resets it for another attempt', () => {
@@ -198,7 +265,7 @@ it('explains invalid re-stitch settings and stops presenting the operation as ac
     />
   );
   expect(screen.getByRole('alert').textContent).toContain(
-    'Re-stitching settings are missing or invalid'
+    'Re-stitching is off: both the start and the end of the video are turned off'
   );
   expect(screen.queryByRole('progressbar')).toBeNull();
 });
@@ -254,6 +321,30 @@ it('keeps cancellation available after failure without showing work as still run
   expect(cancel).toHaveBeenCalledTimes(1);
 });
 
+it('tells a launch stopped on a changed source to start again, not to reopen a file', () => {
+  // Incident 2026-11-26: the catalog video of a launch is frozen with its re-stitch pictures;
+  // when one of them really changes the generation stops with SOURCE_CHANGED.
+  render(
+    <LaunchGenerationProgress
+      method="catalog"
+      generation={{
+        ...generation,
+        state: 'interrupted',
+        stage: 'catalog_planning',
+        errorCode: 'SOURCE_CHANGED'
+      }}
+      onCancel={vi.fn()}
+      disabled={false}
+    />
+  );
+  const alert = screen.getByRole('alert').textContent ?? '';
+  expect(alert).toContain('Generation stopped');
+  expect(alert).toContain(
+    'The video or the re-stitch pictures changed while the launch was running. Start the generation again.'
+  );
+  expect(alert).not.toContain('Reopen it');
+  expect(alert).not.toContain('unexpected');
+});
 it('names unresolved cancellation without claiming that cleanup already finished', () => {
   render(
     <LaunchGenerationProgress
@@ -425,10 +516,11 @@ it('keeps a finished video separate from the still unconfirmed catalog result', 
   );
 });
 
-it('labels disconnected progress as unconfirmed and leaves an explicit status read available', () => {
+it('says nothing over a dropped stream while the server keeps answering', async () => {
   vi.useFakeTimers();
   child.streamDisconnected = true;
   child.localProgress = { stage: 'uploading', progress: 90 };
+  workspace.realtimeConnectionState = 'reconnecting';
   const refresh = vi.fn().mockResolvedValue(undefined);
   render(
     <LaunchGenerationProgress
@@ -444,19 +536,105 @@ it('labels disconnected progress as unconfirmed and leaves an explicit status re
       teamId="team"
     />
   );
-  // A brief disconnect is a calm note over the last confirmed progress.
-  expect(screen.getByText(/The connection to the server dropped/u)).toBeTruthy();
-  expect(screen.queryByText(/Live progress is unavailable/u)).toBeNull();
-  act(() => {
-    vi.advanceTimersByTime(30_000);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(LAUNCH_SILENCE_MS * 2);
   });
-  expect(screen.queryByRole('progressbar')).toBeNull();
-  expect(screen.getByText(/Live progress is unavailable/u)).toBeTruthy();
-  expect(screen.queryByText('90%')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Check status' })).toBeNull();
+  expect(refresh).toHaveBeenCalled();
+  expect(screen.getByRole('progressbar')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText(/has not answered|connection to the server dropped/u)).toBeNull();
 });
 
-it('gives a refused status read the same patience before asking to retry (1.4.3 QA)', async () => {
+it('hides the note when progress arrives after a pause of every channel (production 2026-12-10)', async () => {
+  vi.useFakeTimers();
+  workspace.realtimeConnectionState = 'reconnecting';
+  const refresh = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+  const props = {
+    onRefresh: refresh,
+    onCancel: vi.fn(),
+    disabled: false,
+    teamId: 'team',
+    retryActions: <button type="button">Retry</button>
+  };
+  const making = (registeredCount: number) =>
+    ({
+      ...generation,
+      stage: 'restitch_processing',
+      videoGeneration: {
+        setId: '47000000-0000-4000-8000-000000000010',
+        requestedCount: 15,
+        registeredCount,
+        state: 'preparing'
+      }
+    }) as LaunchGeneration;
+  const view = render(<LaunchGenerationProgress {...props} generation={making(1)} />);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(LAUNCH_SILENCE_MS + 1_000);
+  });
+  expect(screen.getByText(/The server has not answered since \d\d:\d\d/u)).toBeTruthy();
+  // The run may well be alive: Retry would only start it twice.
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  // The next video comes through some channel: that is contact, and the note goes.
+  view.rerender(<LaunchGenerationProgress {...props} generation={making(2)} />);
+  expect(screen.queryByText(/has not answered/u)).toBeNull();
+  expect(screen.getByText('Videos ready: 2 of 15')).toBeTruthy();
+  expect(screen.getByRole('progressbar')).toBeTruthy();
+});
+
+it('keeps a live agent’s progress free of notes while the realtime channel is dead', async () => {
+  vi.useFakeTimers();
+  workspace.realtimeConnectionState = 'reconnecting';
+  // The server read fails too; only Soty on this computer is heard from.
+  const refresh = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+  const props = {
+    generation: {
+      ...generation,
+      state: 'waiting_dependency',
+      stage: 'restitch_processing',
+      restitchOperationId: 'child'
+    } as LaunchGeneration,
+    onRefresh: refresh,
+    onCancel: vi.fn(),
+    disabled: false,
+    teamId: 'team',
+    retryActions: <button type="button">Retry</button>
+  };
+  child.operation = { progress: 0, state: 'running' };
+  const view = render(<LaunchGenerationProgress {...props} />);
+  for (let percent = 5; percent <= 60; percent += 5) {
+    child.localProgress = { stage: 'processing', progress: percent };
+    view.rerender(<LaunchGenerationProgress {...props} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+  }
+  // Six minutes on, every one of them with a word from the agent.
+  expect(screen.queryByText(/has not answered|No internet/u)).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  expect(screen.getByRole('progressbar')).toBeTruthy();
+});
+
+it('reads a quick R2 catalog result before the normal polling interval', async () => {
+  vi.useFakeTimers();
+  const refresh = vi.fn(async () => {});
+  render(
+    <LaunchGenerationProgress
+      generation={generation}
+      method="catalog"
+      space
+      onRefresh={refresh}
+      onCancel={vi.fn()}
+      disabled={false}
+    />
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2_000);
+  });
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it('never offers Retry over a run whose status reads are refused (1.4.3 QA)', async () => {
   vi.useFakeTimers();
   // A restarted agent still refusing its set made the launch read fail with a
   // non-transport error, and the dialog asked to retry at once.
@@ -476,12 +654,19 @@ it('gives a refused status read the same patience before asking to retry (1.4.3 
     await vi.advanceTimersByTimeAsync(LAUNCH_STATUS_POLL_MS);
   });
   expect(refresh).toHaveBeenCalled();
-  expect(screen.getByText(/The connection to the server dropped/u)).toBeTruthy();
+  expect(screen.queryByText(/has not answered|connection to the server dropped/u)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(LAUNCH_SILENCE_MS);
+  });
+  // Minutes without an answer are said plainly; Retry still waits for a run that has ended.
+  expect(screen.getByText(/The server has not answered since/u)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  refresh.mockResolvedValue(undefined);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(30_000);
   });
-  expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  expect(screen.queryByText(/has not answered/u)).toBeNull();
 });
 
 it('keeps long processing active, displays a timer and automatically refreshes', async () => {
@@ -568,7 +753,7 @@ it('offers image settings for a durable or immediate missing-image failure', () 
       onOpenRestitchSettings={open}
     />
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Choose re-stitching images' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open re-stitching settings' }));
   expect(open).toHaveBeenCalledOnce();
   view.rerender(
     <LaunchGenerationProgress
@@ -580,7 +765,7 @@ it('offers image settings for a durable or immediate missing-image failure', () 
       onOpenRestitchSettings={open}
     />
   );
-  expect(screen.getByRole('button', { name: 'Choose re-stitching images' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Open re-stitching settings' })).toBeTruthy();
   expect(screen.queryByRole('progressbar')).toBeNull();
 });
 
@@ -1012,7 +1197,7 @@ it('keeps the proven terminal codec cause and its action over a later busy retry
 });
 
 it.each(['cancel_requested', 'canceled_with_cleanup_pending', 'video_only'] as const)(
-  'does not offer Repeat while canonical cancellation is %s and permits only a status read',
+  'does not offer Repeat while canonical cancellation is %s and observes cleanup automatically',
   async state => {
     const refresh = vi.fn(async () => {});
     render(
@@ -1040,12 +1225,8 @@ it.each(['cancel_requested', 'canceled_with_cleanup_pending', 'video_only'] as c
     expect(screen.queryByText(/waiting for active video work/)).toBeNull();
     expect(screen.getByText(/waiting for safe cleanup/)).toBeTruthy();
     expect(screen.queryByRole('progressbar')).toBeNull();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Check status' })).toBeTruthy());
-    expect(refresh).toHaveBeenCalledOnce();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
-    });
-    expect(refresh).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('button', { name: 'Check status' })).toBeNull();
   }
 );
 it('keeps exact cancellation retry reachable when its reply is unconfirmed rather than canonically accepted', () => {
@@ -1129,6 +1310,102 @@ it('shows an interruption the server recovers as continuing work, not a stopped 
   expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
 });
 
+it('waits for pictures without an error while the server waits for the picture pool (2026-12-10)', () => {
+  const view = render(
+    <LaunchGenerationProgress
+      generation={{
+        ...generation,
+        state: 'interrupted',
+        stage: 'catalog_planning',
+        errorCode: 'GLOBAL_IMAGE_READINESS_UNKNOWN'
+      }}
+      method="catalog"
+      retryActions={<button type="button">Retry</button>}
+      onCancel={vi.fn()}
+      disabled={false}
+    />
+  );
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText('Waiting for pictures…')).toBeTruthy();
+  expect(screen.getByRole('progressbar')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  // The pass that tries again runs with the code still set: still a wait, not an error.
+  view.rerender(
+    <LaunchGenerationProgress
+      generation={{
+        ...generation,
+        state: 'running',
+        stage: 'catalog_planning',
+        errorCode: 'GLOBAL_IMAGE_ALLOCATION_UNKNOWN'
+      }}
+      method="catalog"
+      onCancel={vi.fn()}
+      disabled={false}
+    />
+  );
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText('Waiting for pictures…')).toBeTruthy();
+  // Past the wait's bound the server stops it with another code: an error now.
+  view.rerender(
+    <LaunchGenerationProgress
+      generation={{
+        ...generation,
+        state: 'interrupted',
+        stage: 'catalog_planning',
+        errorCode: 'GLOBAL_IMAGE_POOL_UNAVAILABLE'
+      }}
+      method="catalog"
+      onCancel={vi.fn()}
+      disabled={false}
+    />
+  );
+  expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
+  expect(screen.queryByText('Waiting for pictures…')).toBeNull();
+});
+
+it('keeps the wait for pictures while words arrive, and says the silence when none does', async () => {
+  vi.useFakeTimers();
+  const refresh = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+  const props = {
+    method: 'catalog' as const,
+    onRefresh: refresh,
+    onCancel: vi.fn(),
+    disabled: false,
+    teamId: 'team',
+    retryActions: <button type="button">Retry</button>
+  };
+  const waiting = (stateVersion: string) =>
+    ({
+      ...generation,
+      state: 'interrupted',
+      stage: 'catalog_planning',
+      stateVersion,
+      errorCode: 'GLOBAL_IMAGE_READINESS_UNKNOWN'
+    }) as LaunchGeneration;
+  const view = render(<LaunchGenerationProgress {...props} generation={waiting('1')} />);
+  // A word on the run arrives before the silence is long: the wait is still the wait.
+  // (Well inside the recovery patience, after which Retry is offered as a way out.)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000);
+  });
+  view.rerender(<LaunchGenerationProgress {...props} generation={waiting('2')} />);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(LAUNCH_SILENCE_MS - 5_000);
+  });
+  expect(screen.getByText('Waiting for pictures…')).toBeTruthy();
+  expect(screen.queryByText(/has not answered/u)).toBeNull();
+  // Nothing at all for the whole silence: that is said, and Retry stays away over a live run.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+  expect(screen.getByText(/The server has not answered since \d\d:\d\d/u)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  // The next word is contact: the note goes and the wait is said again.
+  view.rerender(<LaunchGenerationProgress {...props} generation={waiting('3')} />);
+  expect(screen.queryByText(/has not answered/u)).toBeNull();
+  expect(screen.getByText('Waiting for pictures…')).toBeTruthy();
+});
+
 it('keeps a non-catalog interruption a stop: nothing on the server picks it up again', () => {
   render(
     <LaunchGenerationProgress
@@ -1144,4 +1421,48 @@ it('keeps a non-catalog interruption a stop: nothing on the server picks it up a
     />
   );
   expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
+});
+
+it('says an R2 Launch’s videos wait for the computer when the open page’s passes find no Soty', () => {
+  // perf-bench, 2026-12-07: with the agent gone the page tries again every few seconds, and
+  // the progress went on reading «re-stitching» as if somebody were doing it.
+  const props = {
+    generation: {
+      ...generation,
+      state: 'accepted',
+      stage: 'restitch_preparing',
+      videoGeneration: {
+        setId: '47000000-0000-4000-8000-000000000001',
+        requestedCount: 4,
+        registeredCount: 1,
+        state: 'preparing' as const
+      }
+    } as LaunchGeneration,
+    teamId: 'r2-team',
+    onCancel: vi.fn(),
+    restitchEnabled: true,
+    disabled: false
+  };
+  Object.assign(workspace, { teams: [] });
+  const waits = 'Open Soty on your computer — we carry on by ourselves.';
+  const view = render(<LaunchGenerationProgress {...props} space />);
+  expect(screen.queryByText(waits)).toBeNull();
+  expect(screen.queryByText('Waiting for your computer')).toBeNull();
+
+  view.rerender(<LaunchGenerationProgress {...props} space sotyAway />);
+  expect(screen.getByText(waits)).toBeTruthy();
+  expect(screen.getAllByText('Waiting for your computer').length).toBeGreaterThan(0);
+
+  // Soty answered a pass: the videos are being made again.
+  view.rerender(<LaunchGenerationProgress {...props} space />);
+  expect(screen.queryByText(waits)).toBeNull();
+
+  // Nothing left to make: there is nothing to wait for, whatever the page last learned.
+  const made = {
+    ...props.generation,
+    videoGeneration: { ...props.generation.videoGeneration!, registeredCount: 4 }
+  } as LaunchGeneration;
+  view.rerender(<LaunchGenerationProgress {...props} generation={made} space sotyAway />);
+  expect(screen.queryByText(waits)).toBeNull();
+  delete (workspace as Record<string, unknown>).teams;
 });

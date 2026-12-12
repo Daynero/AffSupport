@@ -223,6 +223,18 @@ const RPC: Record<string, (args: Record<string, unknown>) => unknown> = {
   can_access_team_workspace: () => mockAccessMode() === 'workspace',
   list_my_invitations: () => [],
   list_my_teams: () => (mockAccessMode() === 'workspace' ? TEAMS : []),
+  // 057: the list a non-production address asks for; the seed has Drive spaces only.
+  list_my_teams_v2: () =>
+    mockAccessMode() === 'workspace'
+      ? TEAMS.map(team => ({
+          ...team,
+          storage_backend: 'drive',
+          storage_pilot: false,
+          content_revision: 0
+        }))
+      : [],
+  is_storage_r2_pilot: () => false,
+  storage_r2_space_allowance: () => null,
   list_team_members: () => MEMBERS,
   list_team_invitations: () => [],
   list_team_audit: () => [],
@@ -267,15 +279,6 @@ const RPC: Record<string, (args: Record<string, unknown>) => unknown> = {
     { agent_version: '1.0.3', total: 5 }
   ],
   admin_list_users: () => ADMIN_USERS,
-  admin_active_support_goal: () => SUPPORT_GOAL,
-  admin_update_support_goal: args => ({
-    ...SUPPORT_GOAL,
-    title_en: args.p_title_en,
-    title_uk: args.p_title_uk,
-    target_cents: args.p_target_cents,
-    raised_cents: args.p_raised_cents,
-    updated_at: new Date().toISOString()
-  }),
   admin_list_team_workspace_waitlist: () => [
     { user_id: 'u-w1', email: 'buyer@example.com', created_at: ago(48) },
     { user_id: 'u-w2', email: 'media@example.com', created_at: ago(12) }
@@ -346,21 +349,6 @@ const ADMIN_USERS = [
     account_status: 'deleted'
   }
 ];
-
-const SUPPORT_GOAL = {
-  id: 'goal-1',
-  slug: 'for-bug-fixes',
-  title_en: 'For bug fixes',
-  title_uk: 'На виправлення багів',
-  description_en: 'Keeping the lights on.',
-  description_uk: 'Щоб світло не гасло.',
-  currency: 'USD',
-  raised_cents: 0,
-  target_cents: 2_500,
-  status: 'active',
-  created_at: ago(24 * 30),
-  updated_at: ago(5)
-};
 
 /* Two accounts and five agents, with runs, balances and markers — the density
    reference the accounts table was designed against. */
@@ -907,10 +895,20 @@ export function createMockSupabaseClient(): unknown {
       exchangeCodeForSession: async () => ({ data: {}, error: null }),
       signOut: async () => ({ error: null })
     },
-    rpc: async (name: string, args: Record<string, unknown> = {}) => ({
-      data: (RPC[name] ?? (() => fallback(name)))(args),
-      error: null
-    }),
+    /* A PostgREST builder, not a bare promise: the API layer chains `abortSignal()` onto every
+       read that can be cancelled and `setHeader()` onto a replay, and a promise without them
+       threw before the seed was ever asked — every space read failed (070, found walking T014). */
+    rpc: (name: string, args: Record<string, unknown> = {}) => {
+      const answer = Promise.resolve({
+        data: (RPC[name] ?? (() => fallback(name)))(args),
+        error: null
+      });
+      return Object.assign(answer, {
+        abortSignal: () => answer,
+        setHeader: () => answer,
+        throwOnError: () => answer
+      });
+    },
     from: () => builder(),
     functions: { invoke: async () => ({ data: null, error: null }) },
     storage: {

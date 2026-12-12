@@ -1,5 +1,19 @@
 # Rollback notes
 
+## 054 — Replace a catalog video
+
+Disable new Change video admission through a compatible forward release. Keep
+`catalog_video_replacements`, absence tombstones, publication receipts and all
+pending-writer fences until every accepted request is authoritatively reconciled.
+An expired lease or missing browser response is not proof that Sheets or Drive
+was unchanged. Do not restore the old association, move the document back, replay
+an uncertain move, delete either video, or clear reconciliation flags as rollback.
+The existing publication lane verifies only video cells; placement recovery reads
+the actual parent and exact ETag before committing the association. Preserve the
+safe diagnostic view and SELECT-only consumer until those requests settle.
+Local fixture rollback may discard its disposable database; this does not
+authorize a production migration, provider write or destructive cleanup.
+
 ## 045 — R2 catalog images
 
 This is a forward-only metadata feature; rollback must retain issued public image URLs and their
@@ -1465,6 +1479,21 @@ entries exist, never drop the finance tables, restore old write RPCs, or copy
 daily values back to undated balance/topup. A UI rollback leaves finance editing
 unavailable until a forward fix. Export/read access and original legacy values
 remain preserved. Validate rollback against a disposable local snapshot first.
+
+### Finance draft-team guard (20261003104000)
+
+Forward fix preferred. To revert only this guard, restore
+`public.delete_draft_team(uuid)` from `20261003103000_team_agent_finance_operations.sql`.
+Do not restore the pre-finance version from `20260823120000_team_ux_lifecycle.sql`:
+it would let an owner delete a draft space that already holds money history.
+
+### Finance history paging (20261003105000)
+
+Forward fix preferred. To revert only the paging, restore
+`public.list_team_agent_finance_history(...)` from
+`20261003101000_team_agent_finance_values.sql`; later redefinitions (for example
+`20261125110000_team_agent_transfer_rehome.sql`) must then be re-applied on top.
+No data is changed. The older form loads an agent's whole transfer archive at once.
 
 # Finance delete compatibility (20261003106000)
 
@@ -3146,3 +3175,2607 @@ upload was published and that finished more than five minutes ago) and patches
 already patched — production was patched with this body on 2026-11-13). Rolling back means
 restoring the 399995 body through a reviewed forward migration and dropping the helper; sets
 already canceled stay canceled and their outputs stay in Drive.
+
+### 20261207400700_launch_bulk_projection.sql — bulk Launch projection
+
+This additive migration keeps all existing public RPC signatures, grants and JSON fields.
+It adds optional creation cursors, bounded generation/video progress, source-grouping identity,
+a reserved catalog name, a partial index for newest-first listing and an index for the latest generation lookup. The prior detail body
+remains in `private.get_launch_before_bulk`; its public grants are revoked. Public generated
+DB types do not change: both RPC arguments and their JSON return types are unchanged.
+
+For a product rollback, deploy the previous verified web/agent snapshot through the normal
+release channel. Leave the additive projection and index in place: older clients ignore the
+new fields and continue using legacy date pagination when `sort=created` is absent. No data,
+generation receipts, copied marks or catalog resources need reversal. Do not run a down
+migration, remove the index or replay uncertain writes. A defect in this projection is repaired
+with a new forward migration after checking the original wrapper chain and its ACL tests.
+
+### 20261207401000–20261207401300 — durable launches, automatic background and catalog names
+
+These migrations add durable batch receipts and pending admission, automatic recovery setup,
+fair background claims, canonical catalog rename intents and searchable prior names. Existing
+launch generations, native ownership grants and material operation identities remain authoritative.
+The new worker paths retry only retained identities and respect leases, cancellation, source
+versions and conditional provider writes. The analytics views expose metadata only.
+
+A product rollback uses the previous verified release snapshot. Keep the additive tables,
+receipts, aliases and indexes: deleting them could lose accepted work or permit a repeated
+provider write. Inspect pending batches, recovery grants and rename operations before changing
+worker behavior. An unknown rename is reconciled against its original provider ETag; do not
+issue a fresh rename merely to repair the UI, revoke an unrelated native owner or replay a
+consumed upload grant. A fenced absent rename request must remain fenced.
+
+Any correction uses a reviewed forward migration preserving the public wrapper chain and ACLs.
+Do not remove old-name aliases, rewrite immutable launch URLs/name snapshots or revert names
+as a rollback action. Confirmed names and outputs are user data. These source migrations have
+not been applied to production by this feature task.
+
+The durable batch, background claim schedule and canonical rename tables retain
+`task_cleanup_reference_fence` while they exist. It guards late material references
+and keeps global cleanup coverage verified. Disabling it intentionally fails
+closed and retains files as `cleanup_unverified`; never exempt these consumers or
+bypass the coverage check to restore cleanup. An application rollback requires no
+trigger removal.
+
+### 20261207401400 — single launch budget
+
+Additive enum admission in the existing profile validator; no data rewrite. Forward-fix only. Older clients do not understand single mode, so retain the updated shared/web/Edge code together; never restore the old validator while single profiles exist. Existing automatic/manual rules and ACLs are unchanged.
+
+### 20261208120000–20261208121000 — automatic catalog content
+
+Add an immutable INSERT-only policy discriminator for catalog generation intents,
+policy-aware source hashes/resource freezing, one latest content recipe per catalog
+and bounded historical attempt receipts. Diagnostic views append only validated
+scalar policy/count/quality fields; their existing ACLs and column order remain.
+No legacy text, settings, catalog rows or historical attempts are rewritten.
+
+A rollback must retain a worker that understands policy1 frozen recipes and updater
+receipt authority. Replaying old creation code against newly admitted policy1 work
+can demand retired settings or reroll choices. Keep the additive schema, triggers,
+source-version helper and recipe data; reconcile uncertain provider writes before
+changing workers. Do not remove a recipe, clear a marker, run a down migration or
+restart an old text-schedule tick merely to restore the old UI. Correct defects
+through reviewed forward migrations and the normal release channel. Existing
+legacy admissions retain their previous source hash and checkpoint interpretation.
+
+These migrations do not activate the global image pool or authorize production.
+Public generated DB types must reflect the new receipt columns and service RPC;
+JSON-only diagnostic additions retain their existing return types.
+
+The latest content recipe is a registered material-reference consumer and keeps
+`task_cleanup_reference_fence`. Removing or disabling that trigger intentionally
+closes automatic cleanup as unverified; never exempt the recipe table to bypass
+coverage. Existing recipes may retain images needed by an unresolved catalog write.
+
+### 055 analytics guard compatibility
+
+`20261208122000_automatic_catalog_analytics_guard.sql` adds seven closed global-image
+Launch error values to the existing analytics guard. Retain these values while any
+compatible client or queued historical event may emit them. Restoring an older
+body would silently discard those diagnostic events. No property names, payload
+limits, path/credential filters or function privileges are broadened.
+
+## 20261208123000 — pasted launch batch inputs
+
+Forward correction only. Copy retains the reviewed input expectation without results or assignment; explicit batch admission records an initial RK assignment only for a fresh unassigned copy, atomically with successful generation acceptance. Released/mismatched assignments and changed sources are refused. To disable the added behavior, ship a forward migration restoring `copy_launch` from 20261202125000 and `private.accept_launch_batch` from 20261207401000; retain all already accepted generations, assignments, event history and receipts. Never delete assignments or rewrite frozen work to roll back this behavior.
+
+## 20261208130000 — resumed R2 integrity
+
+Forward recovery only. Keep full-source verification and ready guards: restoring the old ready RPC would allow mixed resumed content to be published. Checkpoints and staging-cleanup obligations are private and may coexist with older readers. Before activation, drain legacy R2 claim invocations and deploy the matching worker plus additive schema as a coordinated cutover; a DB lease cannot cancel an already signed provider request. Keep copy object keys generation-unique and never reuse them. Do not use the public purge queue for ready staging cleanup. A rollback must pause new R2 copies or ship a compatible forward worker; existing public ready objects and diagnostic history remain intact. No production migration or rollout was performed during implementation.
+
+## 20261218100000 — navigation analytics guard (058)
+
+Additive only: `analytics_properties_are_safe_v2` keeps every previous key, value,
+bound and privacy filter, and admits the eleven `navigation_attempt_finished`
+keys (closed screen, motion, mode, skip-reason, final and history vocabularies;
+four bounded integers). Restoring the 20261208122000 body is safe at any time —
+the web client then loses only its navigation-smoothness events, which the guard
+rejects whole; no stored row changes. Prefer a forward migration if a client that
+emits the event is already live.
+
+## 20261218210000 — creative ranks join the cleanup fence (059)
+
+Additive only: the attachment cleanup guard on `team_creative_launch_events` and
+`team_creative_ranks`. Do not drop the two triggers while the tables exist:
+`task_cleanup_coverage_verified` then answers false for the whole database and no
+orphaned task upload can be claimed. Removing creative ranks removes the tables and the
+triggers with them.
+
+## 20261221100000–20261221150000 — several creatives and images in catalog Launches (062)
+
+Forward-only in production. Every migration keeps configs without `creatives` on the
+exact path they took before, so the compatible rollback is a web/edge release that
+stops writing `creatives`/`creativeKind`; the SQL stays. Do not drop anything while a
+Launch, catalog or image created by 062 exists. What each step would need, and why it
+must not be done casually:
+
+- `20261221100000_launch_multi_creative_config` — `save_launch_draft` and admission
+  patches only add refusals; `launch_sources_from_config` adds `materials` only for a
+  list. Reverting the identity/equivalence functions would make a retry of a
+  several-creative Launch blind to changes of its non-first creatives. To undo on a
+  disposable database: restore the four functions from `20261201121000`,
+  `20261201156000` and `20261215100000` bodies as they are live before this migration
+  (`pg_get_functiondef` on a copy), then drop `private.launch_creatives_error`,
+  `launch_creatives_kind_error`, `launch_normalize_sub`, `launch_json_positive`,
+  `launch_material_entry_identity`, `launch_materials_versionless`,
+  `launch_generation_creative_count`.
+- `20261221110000_launch_catalog_video_segments` — `catalog_video_sets` unique per
+  (intent, source) and recipe references per (intent, set) cannot go back to one per
+  intent while an intent holds several sets. `launch_catalog_video_segments` is the
+  only record of which set belongs to which creative block: dropping it orphans the
+  sets of running generations from waiting, cancellation and retry. Settle or cancel
+  every such generation first; never delete sets or variants.
+- `20261221115000_catalog_image_creatives_invariants` — `video_link` may not return to
+  `not null` while an image catalog exists; the widened payload limits are harmless.
+- `20261221116000_catalog_publication_creatives_target` — a `creatives` target is the
+  publication truth of its catalog (segments, sets, sources, images). Do not delete
+  targets, segments, policies or jobs; a future single-video target can only be added
+  by a forward migration after the catalog is rebuilt.
+- `20261221120000_launch_creative_images` — rows are the evidence of public `c1/`
+  objects. Never delete a row that is not `purged`: the object would outlive its
+  record and nothing would ever remove it. Stopping new images is a release of the
+  edge, not a schema change. Purge only through the catalog-images worker (delete,
+  404, CDN purge, `service_mark_launch_creative_image_purged`).
+- `20261221130000_launch_multi_creative_ranks` — the ledger is unique per material of
+  a source. Going back would require deleting the extra events of several-creative
+  Launches and re-running `private.backfill_creative_ranks()`; ranks shown to people
+  would drop. Prefer leaving it.
+- `20261221140000_catalog_updater_multi_creative` — only refusals, a wider
+  `list_team_catalog_update_profiles` (extra columns are ignored by old clients), video
+  R2 sources of `creatives` targets and `set_catalog_creative_image_r2`. The renamed
+  `*_before_062` functions are the original bodies; restoring them by rename is safe
+  once no catalog with several creatives can be reached by the manager.
+- `20261221150000_launch_multi_creative_analytics` — additive allowlist entries;
+  removing them only drops the new events again.
+- `20261221090000_launch_creative_error_codes` — additive vocabulary; keep the codes
+  while any client can still receive them.
+- `20261221160000_launch_multi_creative_edge_followups` — the widened publication
+  source check and `service_confirm_catalog_creative_links` only serve catalogs with a
+  `creatives` target; drop the RPC only after no worker build calls it.
+
+## 20261220100000 — empty recovery claims leave no secret
+
+Additive in schema (no column, no table): `service_team_recovery_core` is patched in place,
+`prune_empty_recovery_claims` is new and `sweep_workspace_recovery` calls it.
+
+To go back, do both of these in **one transaction**:
+
+1. restore the core's previous body (20261207197000 applied over 20261206100000);
+2. `delete from private.team_recovery_claim_receipts where state = 'confirmed' and response_secret_id is null`.
+
+The delete is not optional and waiting does not replace it. While the new body is live every
+empty poll writes a confirmed receipt without a secret, and under the old body such a receipt
+replays `null`: the Edge handler passes it on, the agent reads a non-record answer as
+`DRIVE_UNAVAILABLE` and retries the same request id against the same receipt until its retry
+budget parks background work for that computer. Deleting the receipt turns the next retry
+into an ordinary new poll.
+
+The prune may keep running under the old body — it only removes receipts that handed out no
+job, with their secrets — or be stopped by recreating `sweep_workspace_recovery` without its
+third call. Receipts and secrets it has already removed are not restored and are not needed.
+
+## 20261220110000 — cheap copy retirement
+
+Same rows, same order, same limit; only the plan changed. Restoring the previous body of
+`retire_unused_restitch_copies` (20261207184000) is safe at any time and brings back the
+211 ms a minute. `catalog_video_variants_output_material_idx` is a plain partial index and can
+stay or go independently.
+
+## 20261220120000 — lean analytics events
+
+Additive: `analytics_tool_contract_sets`, `analytics_events.tool_contract_set_id`,
+`private.analytics_tool_contract_list_is_plain` and a new body for `ingest_analytics_events`.
+Restoring the 20261117110000 body is safe at any time: events again carry their own
+`tool_contracts` and leave `tool_contract_set_id` empty; rows written in between keep their
+reference, so do not drop the dictionary or the column. Do not drop the dictionary's
+`task_cleanup_reference_fence` trigger while the table exists:
+`task_cleanup_coverage_verified` then answers false for the whole database and no orphaned
+task upload can be claimed. The shape function is used by the dictionary's check constraint
+and must outlive it.
+
+Four indexes were dropped. If a query ever needs one, recreate it from 20260718211000 or
+20260720130000 with `create index concurrently`, outside a transaction, on a table this size:
+`analytics_events_local_build_idx`, `analytics_events_event_name_idx`,
+`analytics_events_tool_idx`, `analytics_events_user_id_idx`.
+
+The file sets `lock_timeout = '5s'`. If it fails with a lock timeout nothing was changed;
+apply it again.
+
+## 20261220130000 — re-stitch candidate retention
+
+Stop it with `select cron.unschedule('soty-restitch-candidate-retention')`; the function can
+stay, and scheduling it again later loses nothing — a run reaches every root whose operation
+ended more than seven days ago, however old. Rows it removed are not restored and nothing reads them: every reader of
+`restitch_selection_candidates` refuses an operation that is not pending or running. Roots,
+slots, grants and the candidates a grant points at are never touched, so the screen
+accounting of 047 is as it was. `restitch_selection_roots_created_idx` can stay.
+
+## 20261220140000 — agent journal duplicate index
+
+`agent_journal_records_instance_seq_idx` duplicated the unique constraint's index
+`agent_journal_records_instance_seq_key`. Nothing to roll back; recreating it only brings
+back 20 MB and a second index write per journal record.
+
+## 20261221180000–20261221190000 — updater restitch per video and creative diagnostics (062 follow-up)
+
+- `20261221180000_catalog_updater_restitch_segments` — forward-only while any update
+  attempt holds more than one set. `catalog_video_sets` is unique per (update attempt,
+  source) and recipe references per (update attempt, set); going back to one per attempt
+  needs every multi-video round settled or canceled first, and never deletes sets,
+  variants or references. `private.catalog_updater_variant_segments` is the only record of
+  which set of a round belongs to which video: dropping it while a round runs orphans its
+  sets from read, cancel, the sweeps and publication. Every patched function keeps its
+  old branch for single-video catalogs, so the compatible rollback is an edge release
+  that stops reading `segments` (an old edge treats a segmented answer as one set and
+  admits only the first video); restoring a patched body means re-applying it from the
+  live database copy before this migration (`pg_get_functiondef`), never from an older
+  file. A `creatives` target written by an attached round is the catalog's publication
+  truth: do not delete it, its segments, the policy or the jobs. Do not drop the
+  `task_cleanup_reference_fence` trigger of the segments table while it exists:
+  `task_cleanup_coverage_verified` then answers false for the whole database.
+- `20261221190000_analytics_catalog_generations_creatives` — additive: a last view
+  column and two pure functions. Re-creating the view from `20261208121000` drops
+  `creative_diagnostics` (the analytics CLI then reports no creative evidence) and the
+  nine 062 safe error codes (they read as `UNKNOWN` again); the functions can stay.
+
+## 20261222100000 — a repeated update error closes the attempt
+
+`private.track_catalog_update_result()` gained one branch: the same error recorded again
+(a new `last_update_error_at`, the code unchanged) fails the running attempt of the catalog's
+current round. Rolling back is re-applying the body from `20261207177000` — then an update
+that fails the way the previous one did stays «в роботі» again until someone cancels it, as
+TR 84_v1 did on 2026-11-20. Attempts this branch closed stay closed; nothing to restore.
+
+## 20261222110000–20261222113000 — transcript translation through Claude (063)
+
+- `20261222110000_ai_allowance_and_usage` — additive: allowance, reservations and the model-call
+  ledger. Dropping `private.ai_allowance_reservations` loses who spent what today (every
+  allowance is full again until midnight); dropping `private.ai_usage_events` loses the cost
+  history the `ai-usage` CLI reports. The compatible rollback is a function release that stops
+  calling the model; the tables can stay. Changing the limit is an `update` of
+  `private.ai_feature_allowances`, never a migration rollback.
+- `20261222111000_transcript_translations` — additive. Dropping the table deletes every saved
+  translation (people pay again to get them back). Do not drop the `task_cleanup_reference_fence`
+  trigger while the table exists: `task_cleanup_coverage_verified` then answers false for the
+  whole database and attachment cleanup stops. Rolling back the web without the function leaves
+  the rows unread and harmless.
+- `20261222112000_translation_error_codes` — additive seed; codes stay (rows reference them).
+- `20261222113000_ai_usage_analytics` — views only; dropping them makes `ai-usage` report the
+  feature as unsupported, nothing else.
+
+## 20261222114000 — delete a translation (063)
+
+Additive: one RPC. Dropping it removes the "Delete translation" action (the web then answers
+the delete with an error toast); rows already deleted stay deleted — there is nothing to restore.
+
+## 20261223250000 — the assistant's space tools (064)
+
+Widens the card kind check with `table` and lets a `purpose: 'tool'` review card be remembered as
+done. Rolling back: put the old check back only after deleting `table` cards (they are answers,
+nothing depends on them); the old `assistant_card_confirmed` refuses tool cards, which then stay
+open in the window — every action they performed is already done.
+
+## 20261223260000 — the minute R2 sweep is no longer starved by trashed catalogs
+
+Patches `public.service_catalog_video_r2_reconcile_pending` (through `pg_get_functiondef`, failing
+if the text it replaces is missing): candidates are only active catalogs whose policy is neither
+held nor awaiting legacy verification, visited in random order instead of oldest first. Production
+2026-11-22: 55 of 66 candidates were trashed or missing, filled all 50 slots every minute, and no
+catalog made after 2026-11-19 got its missed copies planned. Rolling back means restoring the body
+left by 20261207399998 through a reviewed forward migration; nothing else changes state.
+
+## 20261223270000 — a lost rotation reply no longer revokes background work
+
+Patches `private.service_team_recovery_core` (through `pg_get_functiondef`, failing if the text it
+replaces is missing): a `rotate` that presents the previous handle under the same rotation ID,
+within 30 minutes, while the credentials of that rotation were never used (no claim, no probe
+since), rotates again from the held handle and drops the lost claim instead of revoking the
+family. Production 2026-11-20/21: a reply lost while the database was slow left two spaces with
+«Фонова робота очікує. У вас немає дозволу на цю дію.» for good. Rolling back means restoring the
+body left by 20261220100000 through a reviewed forward migration.
+
+## 20261223270100 — one-time repair of the two delegations revoked that way
+
+Data only: delegations `3df94e9b…` and `b612180e…` get their previous handle back as current and
+are live again, only if every guard above still holds and nothing newer exists for the same
+person, space and computer. Rolling back means revoking them again
+(`update private.team_recovery_delegations set revoked_at=clock_timestamp(),version=version+1`
+for those two ids); their desktops then show the same notice as before.
+
+## 20261223280000 — «Не треба» on an assistant card (064)
+
+Additive: one RPC. Dropping it removes the «Не треба» button's effect (the web shows the card
+cancelled until a reload, then open again); cards already cancelled stay cancelled.
+
+## 20261223290000 — removal by day sees launched launches (064)
+
+Additive: `service_assistant_rows_v2` beside the unchanged `service_assistant_rows`. Dropping it
+makes the assistant's removal cards fail with an error until the function release is rolled back
+too; nothing is stored by it.
+
+## 20261223300000 — claimed action cards, launch retry, command sweep (064)
+
+Additive: `assistant_card_claim`, `assistant_card_finish`, `service_assistant_sweep_stuck` and two
+indexes. Dropping the claim and finish functions makes the assistant's action buttons refuse with
+an error until the web is rolled back too; nothing is lost. Dropping the sweep leaves a command
+that died after its debit unrefunded, as before.
+
+## 20261223310000 — assistant dialogs deleted after seven idle days (064)
+
+Additive: `private.prune_idle_assistant_dialogs`, an index on `assistant_conversations(last_active_at)`
+and the hourly cron job `soty-assistant-dialog-retention`. To stop deleting:
+`select cron.unschedule('soty-assistant-dialog-retention')`. Dialogs already deleted are not
+recoverable — they were past the seven days the window promises. Money records are untouched.
+
+## 20261223320000 — new spaces join the picture pool
+
+Drop the trigger `teams_join_catalog_global_pilot` on `public.teams` and the function
+`private.join_catalog_global_pilot()`; rows it added to `private.catalog_global_pilot_teams` can stay
+(the owner's rule is «пілот для всіх») or be deleted by `note`.
+
+## 20261223330000 — catalog cells read creative blocks by their rows
+
+Restores nothing destructive: it rewrites one expression of
+`public.service_prepare_catalog_publication_cells`. To undo, re-run the definition from
+20261221116000's era (the expression `context->'sources'->((product.ordinality-1)::integer)`), which
+brings back the SOURCE_CHANGED of multi-video catalogs without re-stitching.
+
+## 20261223340000 — creative links confirmed while their job is verified
+
+Rewrites one condition of `public.service_confirm_catalog_creative_links`: a dispatched job may be
+confirmed before it is marked verified. To undo, drop `and j.dispatched_at is null` from that
+condition — which brings back the 'unknown' loop of every second publication of a creatives target.
+
+## 20261223350000 — launch attach counts variations per creative
+
+Rewrites one condition of `public.service_attach_launch_catalog_before_catalog_sub` so a set matches
+its own segment's `variantCount`. Undo by restoring the bare
+`s.requested_count=(x.initial_video_plan#>>'{preferences,videoVariationCount}')::integer`.
+
+## 20261224100000 — a desktop that lost its recovery handle can be set up again
+
+Patches `public.service_team_recovery` (through `pg_get_functiondef`, failing if the text it
+replaces is missing): automatic setup naming `renewalDelegationId` may replace that delegation while
+it is still live (it used to have to be expired), and only that one — any other live delegation of
+the same person, space and computer still refuses automatic setup. Production 2026-11-24: a Windows
+desktop could no longer read its stored handle after a hard shutdown and «Soty не бере це завдання»
+stayed for good. Undo by restoring `and d.expires_at<=clock_timestamp()` to the renewal check and
+dropping the `renewalDelegationId` exclusion from the live-credential check; desktops that lost their
+handle then need the delegation revoked by hand again.
+
+## 20261224110000 — catalog work goes to the delegation that worked last
+
+Adds `private.recovery_executor_for(team, actor)` and patches `public.service_adopt_catalog_variant_round`
+and `public.service_initial_catalog_video_context_before_foreground` (through `pg_get_functiondef`,
+failing if the replaced text is missing): with several live delegations of one person the most
+recently active one carries the work instead of «Чекає на комп'ютерний агент». Production
+2026-11-24: an orphaned delegation of an earlier setup blocked every catalog round. Undo by restoring
+`if executors<>1 then return private.note_catalog_variant_round_wait(p_attempt,'AGENT_REQUIRED');end if;`
+and the `count(*)=1` executor select, then dropping the helper.
+
+## 20261224120000 — the code for a full Google storage
+
+Additive: one row in `public.team_error_codes` (`DRIVE_STORAGE_FULL`). Leave it in place on rollback;
+an older build never writes it, and rows that reference it keep their foreign key.
+
+## 20261224130000 — an orphaned working variant is requeued; a trashed catalog stops its videos
+
+Patches `private.release_silent_catalog_video_variants` (through `pg_get_functiondef`, failing if the
+replaced text is missing): a 'working' variant with no operation, no heartbeat and no execution
+fence is requeued after an observed silence instead of being skipped for ever. Adds
+`private.cancel_unfinished_video_sets_of_catalog` and the trigger `catalog_removed_cancels_video_sets`
+on `public.team_materials` (a product catalog moved to the trash or removed from Drive stops its
+unfinished sets: 'cancel_requested' or 'canceled'), and stops once the unfinished sets of catalogs
+already in the trash. Undo by dropping the trigger and both functions' additions; sets already
+cancelled stay cancelled (restoring a catalog from the trash never resumed its videos).
+
+## 20261224140000 — catalog intents found by their catalog without reading the checkpoint
+
+Additive: two expression indexes on `private.catalog_generation_intents` (created concurrently on
+production during the 1.6.3 release, so the heal of 20261224130000 fit the statement timeout).
+Dropping them is safe; finding a removed catalog's unfinished videos becomes slow again.
+
+## 20261224150000 — opening the assistant twice at once gives one dialog
+
+Replaces `private.assistant_latest_dialog` and `public.assistant_new_dialog` with the same bodies
+plus a transaction-scoped advisory lock per (space, person). No data changes. Undo by restoring the
+bodies from 20261223160000; concurrent opens can then make two dialogs again.
+
+## 20261224160000 — a catalog round without re-stitch settings ends instead of waiting for ever
+
+Adds `private.close_catalog_round_without_restitch_settings` and
+`private.settle_unconfigured_catalog_variant_request`, and patches (through `pg_get_functiondef`,
+failing if the replaced text is missing) `private.capture_catalog_round_video_snapshot` (marks a
+round opened without configured settings RESTITCH_INVALID), `public.service_adopt_catalog_variant_round`
+(re-reads the settings; still missing, the round ends 'failed' with RESTITCH_INVALID and no request),
+both resume functions (a request admitted with empty settings and no video set takes settings saved
+since, or ends the same way) and `public.service_read_catalog_updater_variants_before_foreground`
+(a failed request-less round reads 'canceled'). No table or column. Undo by restoring the bodies
+from 20261224110000 / 20261221180000 and dropping both helpers; rounds already ended stay ended.
+
+## 20261224190000 — the desktop says why its background work stopped (072, agent package)
+
+Adds `agent_block_reason`, `agent_block_code`, `agent_block_at` to `private.team_recovery_delegations`
+(text and timestamptz only: no jsonb, no foreign key, so the recovery tables stay outside the
+cleanup-fence inventory) and `private.record_recovery_agent_state`; patches (through
+`pg_get_functiondef`, failing if the replaced text is missing) `public.service_team_recovery` (a probe
+carrying `localState` records it after the probe itself was authorized),
+`public.service_complete_catalog_video_variant` and `private.catalog_video_failure_code` (DISK_FULL,
+NEEDS_REAUTH, DRIVE_STORAGE_FULL are closure codes). Undo by restoring the three bodies from
+20261224100000 / 20261207180000 / 20261207168000 and dropping the helper and the columns. Desktops
+that send the field keep working (an unpatched probe ignores it; a refused closure code falls back to
+PROCESS_FAILED on the desktop).
+
+## 20261224200000 — a catalog round ends with its code or waits with a limit (072, server П1)
+
+Adds `retry_at`, `first_error_at` (timestamptz) to `private.catalog_updater_variant_requests`, widens
+the failure-code checks of the request and of `private.catalog_variant_round_snapshots`, adds
+`private.catalog_round_failure_kind`, `private.close_catalog_variant_round`,
+`private.pause_catalog_variant_request`, `public.service_fail_catalog_updater_variant_admission`,
+`public.service_fail_catalog_updater_variant_target`, `private.settle_catalog_round_limits` and the cron
+job `soty-catalog-round-limits`; redefines `public.service_note_catalog_updater_variant_admission`,
+`public.service_list_catalog_variant_rounds`, `public.service_list_catalog_updater_variant_targets`;
+patches `private.catalog_registry_video_generation` (`waitCode`, `agent_block_code`). Undo:
+`cron.unschedule('soty-catalog-round-limits')`, drop the new functions, restore the three bodies from
+20261207172000 / 20261207175000 and the registry from 20261207390000. The columns and the wider checks
+may stay. drive-ops falls back to the old diagnostic note when the service functions are missing.
+Rounds already ended stay ended.
+
+## 20261224220000 — runs that cannot run are refused; waiting for a computer has a limit (072, server П2)
+
+Adds `private.catalog_run_preflight` and one `perform` line at the top of
+`public.run_team_catalog_update_now`, `public.retry_team_catalog_update` and
+`public.request_team_catalog_update_command` (through `pg_get_functiondef`, failing if the replaced
+text is missing); redefines `private.note_catalog_variant_round_wait` (final codes end the round,
+AGENT_REQUIRED/AGENT_ID_CONFLICT wait 2 hours with a growing pause) and
+`private.settle_catalog_round_limits` (sets no computer took up: 6 hours, or 1 hour after the computer
+reported a stop). Undo by removing the three preflight lines, dropping the helper, restoring
+`note_catalog_variant_round_wait` from 20261207175000 and `settle_catalog_round_limits` from 20261224200000.
+
+## 20261224210000 — publish again, Drive coming back, creation preflight (072, П3/П6)
+
+Adds `public.retry_team_catalog_publication` (a blocked, undispatched job goes back to `retry_wait`;
+a dispatched one answers `republish`), `private.requeue_catalog_publications_for_connection`, the
+trigger `team_drive_connections_requeue_catalog_publications` with
+`private.team_drive_connection_requeue_catalog_publications`, and `public.team_catalog_creation_preflight`;
+requeues once the `target_unavailable` jobs whose connection is already connected; redefines
+`public.service_read_initial_catalog_video` (adds `waitReason`/`backgroundStalled`). No table or column.
+Undo: drop the trigger and the four functions, restore `service_read_initial_catalog_video` from 20261207240000. Requeued jobs simply publish or block again; the web hides
+«Опублікувати ще раз» and the preflight when the functions are missing (PGRST202).
+
+## 20261224260000 — DISK_FULL and AGENT_STALLED codes (072, П6)
+
+Inserts two rows into `public.team_error_codes`. Forward-only vocabulary: leave the rows; a web without
+them shows the general sentence.
+
+## 20261224250000 — the catalog updater dispatches its next tick when rounds are waiting
+
+Adds `public.service_continue_catalog_updater()` (service_role only): it calls
+`private.invoke_catalog_updater_worker()`, the minute's dispatcher with its own gate (due work, the
+lease cap), and answers null when nothing is sent. The catalog-updater function calls it when its
+time budget ran out on a full claim it made progress on. No table, column or cron change. Undo by
+dropping the function; the worker logs «continuation not dispatched» and the rest waits for the
+minute's schedule, as before.
+
+## 20261224271000 — a space's final picture as any range of minutes (071)
+
+Adds `final_duration_range_seconds integer[]` (with a range check) to `team_restitch_defaults` and
+`team_member_restitch_preferences`, widens both duration-mode checks with `random-centered`, adds
+`private.restitch_duration_range_input`, and redefines `public.set_restitch_defaults`,
+`public.set_member_restitch_defaults` and `private.effective_restitch_defaults_json` (the latter
+unchanged from 20261224170000 but for `finalDurationRangeSeconds`). Undo: first rewrite any row with
+`final_duration_mode = 'random-centered'` to `'random-40-50'` (or `'custom'`), restore the three
+functions from 20261029100000/20261224170000, restore the old checks, then drop the helper and the
+two columns. A web without the column saves the three old windows and `custom` only.
+
+## 20261224290000 — launches re-stitch out of the box too
+
+Adds `private.launch_restitch_draw` and patches (through `pg_get_functiondef`, failing if the
+replaced text is missing) `public.prepare_launch_restitch_unchecked` (a draw or a redraw with
+nothing left falls back to Soty's standard pictures; a redraw after the pictures changed takes
+today's settings instead of SOURCE_CHANGED; both screens off is RESTITCH_INVALID instead of the
+automatic end frame) and `public.service_accept_launch_catalog_video_generation` (both screens
+off is RESTITCH_INVALID; `builtin` is left out of the settings comparison). No table or column.
+Undo by restoring both bodies from their previous migrations and dropping the helper.
+
+## 20261224280000 — the catalog updater keeps within a Drive owner's Sheets quota
+
+Adds `private.google_sheets_read_budgets` (one row per Drive credential: tokens, refilled_at; no
+FK, no jsonb, not a team table), `public.service_take_google_sheets_reads(uuid, integer, integer)`
+(a bucket of 28 reads refilling 0.5 a second; answers 0 or the milliseconds to wait, and reserves
+a wait no longer than the caller's limit) and `public.service_defer_catalog_update(uuid, text,
+timestamptz)` (the lease holder hands a round back for at most ten minutes and the claim's try is
+returned). Both service_role only. Undo by dropping the two functions and the table; the worker
+then treats the budget as granted (logged «Sheets budget unavailable») and a deferral that fails
+falls back to the ordinary retry, as before.
+
+## 20261224300000 — a background re-stitch keeps what it read (071)
+
+Adds `public.service_record_material_restitch_prep(uuid, jsonb)` (service_role only): drive-ops
+calls it after an agent's successful process finalize that carries `restitchPrep`, and it upserts
+`team_material_restitch_prep` for the operation's own source only when the Drive version the agent
+read is the material's current one, the actor may still `process`, and the record is not older than
+the existing one. No table or column. Undo by dropping the function; drive-ops ignores the failed
+call (best effort) and background re-stitches simply read their source again, as before.
+
+## 20261224310000 — a typed name for several creatives (062)
+
+Patches `private.launch_creatives_error(jsonb, boolean)` to refuse a config whose `creativeLabel`
+is not 1..80 characters of `[A-Za-z0-9_+-]` (`LAUNCH_SUB_INVALID`, at the draft and at admission),
+and `private.list_launches_pre_assignment(uuid, jsonb, integer)` to list `creativeLabel` and search
+it. No table or column: the name lives in the Launch config jsonb. Undo by re-running the two
+functions' definitions from 20261221100000 / 20261221110000 without the inserted lines; a stored
+`creativeLabel` then passes unchecked and the card falls back to «<first> +N» (the shared naming
+still reads it from the config).
+
+## 20261224340000 — leaving or deleting a space (owner, 2026-11-25)
+
+Adds `public.get_space_removal_preview(uuid)` (stable; owner gets counts of what deleting would
+take, anyone else only their role) and `public.delete_space(uuid)` (owner alone in the space:
+`OWNER_TRANSFER_REQUIRED` while any other member is active). Deleting archives the team
+(`teams.status = 'archived'`), revokes pending invitations, pauses scheduled catalog updates,
+unbinds a live tariff (`create_team` binds it to the owner's next space), queues the team's R2
+video copies and catalog pictures for purging with reason `team_deleted` (copies → `deleted`) and
+closes its global-pool identities. No table or column. Undo by dropping the two functions; the
+lobby then answers `NOT_FOUND`/unknown RPC on delete. An archived space comes back with
+`update public.teams set status = 'active'` (R2 copies are re-made on demand by the reconcile;
+a tariff already rebound elsewhere stays there).
+
+## 20261224350000 — a Launch's image step hands itself on (2026-11-25)
+
+Adds `public.service_yield_launch_generation(uuid, uuid, uuid, text, text)` (service_role only):
+the executor that holds a running catalog generation's lease releases it and its catalog
+intent's lease, makes the generation due now and wakes `/drive-ops/launches/recover` through
+pg_net, so twenty image creatives continue in fresh invocations instead of waiting out a 180 s
+lease after each CPU-limited one. No table or column. Undo by dropping the function: drive-ops
+ignores the failed call and the generation is resumed by the per-minute pass once its lease
+expires, as before.
+
+## 20261224360000 — a preparing catalog video is read again (hotfix 2026-11-26)
+
+Replaces `public.service_read_initial_catalog_video(uuid, uuid, text)`: the row variable that
+20261224210000 named `s` is `vset`, so it no longer collides with the table alias `s` of the
+agentSilent check (42702 on every read of a launch whose catalog video was still preparing).
+Behaviour is otherwise that of 20261224210000. No table or column. Applied to production by hand
+on 2026-11-26 09:42 UTC; the migration re-declares the same body. Do not undo: the previous body
+cannot be executed on that path.
+
+## 20261224370000 — a re-stitch picture is its content, not its Drive version
+
+Replaces the trigger function `private.restitch_selection_freeze_candidate()`: a picture
+candidate whose checksum, size and MIME type are what the set froze is accepted under a newer
+Drive version (Drive raises the version of a fresh upload by itself), and the frozen row records
+the version it was accepted at. No table or column; the video source keeps its strict version
+policy. Undo by re-running the function from 20261207156000: launches started within minutes of
+uploading their pictures fail with SOURCE_CHANGED again.
+
+## 20261224380000 — the children of a folder, whatever their lifecycle
+
+Adds the index `public.team_materials_children_idx (team_id, connection_id, parent_folder_id)`
+for the walk below «Soty cache» in `public.search_materials`, which no partial index could
+answer. No function changes, so no result changes. Undo with
+`drop index concurrently public.team_materials_children_idx`: the search of a large space goes
+back to seconds and statement timeouts.
+
+## 20261224390000 — a kept catalog sheet closes a cancelled launch's cleanup
+
+Replaces `public.service_finish_launch_cleanup_before_video(uuid, uuid, uuid, text, text, text)`:
+a created output that is a material of a space (any lifecycle) is settled as kept, marked
+`launchOutputRetained` on the intent's checkpoint, instead of leaving the generation in
+`canceled_with_cleanup_pending` for ever. Replaces `private.archive_launch_pre_assignment`: a
+launch whose only unfinished generation is `canceled_with_cleanup_pending` can be deleted. No
+table or column. Undo by re-running both functions from 20261207171000 and 20261201167000; a
+generation already closed stays closed, and the checkpoint mark is read by nothing.
+
+## 20261224400000 — a rebased catalog video set keeps its window and its pictures
+
+Replaces `public.service_rebase_catalog_video_source(uuid, bytea, uuid, integer, text, text)`:
+the rebase also moves `source_version` of the set's `private.catalog_video_foreground_authorities`
+row and of its `private.catalog_video_restitch_contexts` row, which used to stay behind and
+refuse every later call of the set (AUTH_REQUIRED, REQUEST_REUSE_CONFLICT). Replaces
+`private.guard_catalog_foreground_immutable()` and puts the new
+`private.guard_catalog_video_context_immutable()` on the context's update trigger: both rows
+stay frozen except that their source version may follow their own set. Replaces
+`public.service_read_initial_catalog_video(uuid, uuid, text)`: `agentSilent` is also answered for
+a window-bound creation with videos still owed and no sign of life for two minutes. No table or
+column. Undo by re-running the three functions from 20261215110000, 20261207180000 and
+20261224360000 and pointing the trigger back at `private.restitch_candidate_version_immutable()`;
+sets rebased in the meantime keep working only while the new functions are in place.
+
+## 20261224410000 — sets rebased before 20261224400000 get their copies back in step
+
+New `private.heal_rebased_foreground_sets()` (owner-only), run once by the migration: for sets
+in `accepted`, `preparing` or `unknown`, `source_version` of their
+`private.catalog_video_foreground_authorities` row (and its `updated_at`) and of their
+`private.catalog_video_restitch_contexts` row is set to the set's own `source_version` where it
+lagged — the one move the guards of 20261224400000 allow. Nothing else changes; ready,
+cancel_requested and canceled sets are left as they are. No table or column. Undo: drop the
+function; the healed rows keep their set's version, which is what the rebase writes since
+20261224400000, so there is nothing to move back.
+
+## 20261224420000 — a refused publication preparation ends
+
+Replaces `public.service_release_catalog_publication_preparation(uuid, uuid, text)`: the first
+reported refusal of a due, undispatched job stamps `validation_epoch_started_at` (the stamp
+`service_catalog_publication_cells_context` sets and loses when it raises), and a refusal with
+SOURCE_CHANGED, PERMISSION_DENIED or SHARE_NOT_ALLOWED blocks the job as `job_blocked` ten
+minutes later, keeping its code. A job not due yet, or dispatched, is released as before. No
+table or column. Undo by re-running the function from 20261207176000: a job whose videos are
+gone is then refused every thirty seconds until the daily sweep blocks it.
+
+## 20261224470000 — the pool image check finds each assignment by its key
+
+Replaces `public.service_catalog_global_validate_rows(uuid, jsonb)` with the same checks, but the
+assignment is looked up by `a.id = <uuid>` instead of `a.id::text = <text>`, so the primary key
+is used instead of a walk over every open pool catalog of the space. An id that is not canonical
+lowercase uuid text is refused, as the text comparison refused it. No table or column. Undo by
+re-running the function body that production held before (the one with `a.id::text`): large
+spaces then time out again in the updater's pre-write check.
+
+## 20261225100000 — a withdrawn delegation can be renewed by name
+
+Patches `public.service_team_recovery` (through `pg_get_functiondef`, failing if the text it
+replaces is missing): automatic setup naming `renewalDelegationId` is no longer refused when that
+delegation — still this person's, space's and computer's — is already revoked; it proceeds as a
+fresh setup. Every other live delegation of the computer still refuses automatic setup
+(AUTH_REQUIRED). Production 2026-11-27: a desktop whose handle the server had refused renewed it by
+name after a sign-out had withdrawn it, and PERMISSION_DENIED kept background work off for good.
+Undo by restoring `and d.revoked_at is null` to the renewal check; such desktops then need their
+journal removed by hand again.
+
+## 20261225110000 — a walked scan waiting for its feed is not a failed scan
+
+Patches `public.get_team_storage_health(uuid)` and `private.claim_catalog_sync_jobs(text, integer,
+integer)` (through `pg_get_functiondef`, failing if the text they replace is missing). Health: a
+finite scan pending behind the replay barrier reads as indexing while the space's change feed
+confirms progress within 15 minutes, not `sync_failed`. Scheduler: a feed that such a scan waits for
+is claimed before every other ready job. No table or column. Undo by re-running both functions from
+their previous definitions (20260924100000 and the 034 patch of the claim); a scan waiting for a
+slow feed then reads «Останнє сканування не вдалося» again after 15 minutes.
+
+## 20261225120000 — a catalog in the previous Drive folder can be taken out of Soty
+
+Adds `public.forget_team_detached_catalog(uuid, uuid)` (members who may delete): a catalog whose
+Drive connection is detached is marked removed in Soty exactly as the sync marks a sheet deleted on
+Drive (`lifecycle` 'missing', `missing_reason` 'removed', audit `catalog.forgotten`); Drive is not
+touched and the sheet stays in that folder. Any other catalog answers WRONG_STATE. Undo with
+`drop function public.forget_team_detached_catalog(uuid, uuid)`; a catalog already taken out is
+brought back by setting its `lifecycle` to 'active' and `missing_reason`/`missing_at` to null.
+
+## 20261226100000 — 057 storage codes
+
+Additive: twelve rows in `public.team_error_codes` (`SPACE_STORAGE_ERROR_CODES`). Leave them in
+place on rollback; an older client maps an unknown code to its generic sentence.
+
+## 20261226110000 — 057 foundation of R2 spaces
+
+Adds `teams.storage_backend` (fixed after creation), `storage_pilot`, `content_revision`,
+`access_epoch`, `storage_root_material_id`; makes `team_materials.connection_id` and
+`drive_file_id` nullable with `team_materials_storage_shape_check`, `space_object_id` and
+`material_revision`; new tables `space_objects`, `space_object_refs`, `space_storage_usage`,
+`space_storage_reservations`, `space_uploads`, `space_upload_derivatives`,
+`space_derivative_jobs`, `space_object_purges`, `space_storage_reconciliations`,
+`team_space_storage_signals` (Realtime, fenced), `storage_r2_pilots`,
+`private.storage_r2_pilot_events`, `private.space_storage_journal`; the pilot admin RPCs, the
+journal RPC and an hourly retention cron `soty-space-storage-retention`. Replaces
+`private.fence_process_output_adoption()` with the same body plus an early return for a row
+without `drive_file_id`.
+
+While no R2 space exists, every new trigger on `team_materials` is inert (it fires only for rows
+without a connection) and Drive behaviour is unchanged. Undo, only while no `teams` row has
+`storage_backend = 'r2'`: `select cron.unschedule('soty-space-storage-retention')`; drop the
+triggers `team_materials_space_shape`, `team_drive_connections_backend`,
+`teams_storage_backend_fixed`; drop the new tables (signals out of `supabase_realtime` first) and
+functions; drop the two new `team_materials` columns and constraint; re-run
+`private.fence_process_output_adoption()` from 20261206138000. Do not restore `NOT NULL` on the
+two Drive columns once an R2 row has existed — delete those rows first. The new `teams` columns
+may stay: nothing old reads them.
+
+## 20261226120000 — 057 who sees an R2 space
+
+Replaces `public.list_my_teams()` (now `storage_backend = 'drive'` only),
+`private.team_workspace_allowed(uuid)` (a pilot space opens to pilot users only),
+`public.list_team_folder_page`, `list_team_folder_tree`, `list_team_folder_subtree`,
+`list_team_materials` and `list_team_trashed_materials_v2` (an R2 branch at the top; the Drive
+branch is the previous body). Adds `public.list_my_teams_v2()`, the R2 list helpers
+`private.space_list_folder_*`, and the `access_epoch` triggers on `team_members`, `teams` and
+`storage_r2_pilots`. No table or column. While no R2 space exists the result of every replaced
+function is unchanged. Undo by re-running the previous bodies (20261130100000 for the team list
+and the gate, 20261128100000, 20260906080000, 20260906130000, 20260815113000 and 20261207150000
+for the lists) and dropping the new function and triggers; an R2 space then shows to every
+client as a Drive space without a connection.
+
+## 20261226130000 — 057 creating an R2 space
+
+Adds `private.space_create_requests` (idempotency of a creation per person and key),
+`private.space_created_snapshot`, `public.service_create_r2_space` and
+`public.service_space_storage_context` (both service-only). No existing function or table
+changes. Undo by dropping the three functions and the table; spaces already created stay, and a
+retry with an old key then creates a new space instead of returning the old one.
+
+## 20261226140000 — 057 the Drive paths refuse an R2 space
+
+Replaces `public.service_get_material_operation_context` and
+`public.service_get_root_operation_context` (plpgsql now; the previous query behind
+`private.require_drive_space`), patches `public.service_team_recovery` ('claim' calls
+`private.require_recovery_workspace_contract` first) and `private.claim_catalog_sync_jobs` (a
+join on `teams.storage_backend = 'drive'`), and adds `public.service_space_storage_backend`.
+For a Drive space every answer is unchanged. Undo by re-running the two context functions from
+20260801102000 and 20260829110000, re-running the two patched functions without their
+`space_storage_claim_contract` / `space_storage_drive_only` lines (pg_get_functiondef and replace,
+as the patch did), and dropping the three new functions; an R2 space then answers the Drive paths
+with an empty context (PERMISSION_DENIED) instead of STORAGE_BACKEND_MISMATCH. Edge functions
+from this release read a missing `service_space_storage_backend` as Drive.
+
+## 20261226150000 — 057 uploads into an R2 space
+
+Adds `space_uploads.verified_content_id` and `object_etag`, the admit/attach/session/
+completing/complete/reject/abort service functions, the reference triggers on R2 rows of
+`team_materials` (`team_materials_space_refs`, `team_materials_space_refs_deleted`, both
+`when connection_id is null`), the purge-queue trigger on `space_object_refs` and private
+helpers; replaces the R2-only `private.space_list_folder_page` and `private.space_list_folder_tree`
+(folder key = its id, plus `contentId` and `materialRevision`). A Drive space executes none of
+it. Undo by dropping the two triggers on `team_materials` and the one on `space_object_refs`, the
+new functions and the two columns, and re-running the two list functions from 20261226120000;
+R2 references then stop following materials and the meter stops moving.
+
+## 20261226160000 — 057 changing an R2 space
+
+Adds `service_mutate_space_materials`, `service_empty_space_trash` and the R2-folder cascade
+trigger `cascade_space_folder_trash` (`when connection_id is null`). The Drive cascade is
+untouched. Undo by dropping the trigger and the functions; trashing an R2 folder then no longer
+hides its children.
+
+## 20261226170000 — 057 the access epoch for the files host
+
+Adds the service-only `service_space_read_epoch(uuid)`. Undo by dropping it; the space-read
+Worker then answers 503 for every read.
+
+## 20261226180000 — 057 task attachments in an R2 space
+
+Makes `private.task_owned_uploads.upload_operation_id` and `drive_file_id` nullable, adds
+`space_upload_id` with a check that one source is set, adds triggers on `space_uploads`
+(task capture) and `team_task_attachments` (attachment references), and redefines
+`private.task_cleanup_has_reference` (a null Drive id no longer turns the match unknown; a
+material's own space upload receipt is not a reference) and `public.service_claim_task_cleanup`
+(an R2 file is trashed in SQL and settled at once). Both bodies are otherwise the
+20261205122000 ones, so a Drive material is answered as before. Undo by re-running those two
+functions from 20261205122000 and dropping the two triggers and the column; R2 task uploads
+then stay as ordinary materials and their cleanups are never claimed.
+
+## 20261226190000 — 057 tool runs in an R2 space
+
+Adds the service-only `service_space_process_source`, `service_space_process_upload` and
+`service_finalize_space_process_output`, and redefines `private.space_material_category` (a
+tool's output counts under `process`; otherwise the 20261226150000 body). Every new function
+refuses a Drive space, and the category function is read only for R2 rows. Undo by dropping the
+three functions and re-running `private.space_material_category` from 20261226150000; R2 tool
+runs then answer 503 at `/process/start`, and existing outputs move back to `materials` on their
+next reference change.
+
+## 20261226200000 — 057 catalog feeds of R2 spaces
+
+Adds `feed_id`, `feed_revision`, `feed_written_at` and `feed_bytes` to
+`public.team_product_catalogs` (with checks and a unique index on `feed_id`), the service-only
+`service_record_catalog_feed` (an R2 space only: counts the feed's bytes under `catalogs`) and the
+delete trigger `catalog_feed_released` (`when old.feed_id is not null`), which takes them out
+again. A Drive catalog never has a feed, so none of it runs for one. Undo by dropping the trigger,
+its function, `service_record_catalog_feed`, the index, the checks and the four columns; an R2
+catalog then has no feed to rewrite and its updates fail retryably, and the `catalogs` meter keeps
+whatever feed bytes it last counted until the space's ledger is reconciled.
+
+## 20261226210000 — 057 catalog sources of R2 spaces
+
+Replaces `service_catalog_video_r2_claim` (a source material with a space object is claimed with
+its content id, no Drive fields and `sourceKind: 'space'`; the Drive branch is unchanged) and
+`service_catalog_video_r2_verification_advance` (adds the `space-1` part-MD5 state, accepted only
+for a space source; the Drive checks are unchanged), adds `private.catalog_video_r2_space_source`
+and `private.catalog_update_target_usable`, patches `private.claim_catalog_updater_items` to use
+the latter, recreates `service_claim_catalog_updater_items` with two more columns (`feed_id`,
+`feed_revision`, null for every Drive catalog) and a left join on the connection, and adds the
+feed removal queue `private.catalog_feed_removals` (delete trigger on `team_product_catalogs`
+when `old.feed_id is not null`, `service_catalog_feed_claim_removal`,
+`service_catalog_feed_finish_removal`, one more `has_work('sweep')` condition). Undo by restoring
+the two functions from 20261207195000 and 20261208130000, the wrapper from 20261203110000, the
+predicate in the private claim to `catalog_connection_usable`, the `has_work` text, and dropping
+the trigger, the queue and the new functions. Space-sourced copies then fail as
+`VIDEO_R2_SOURCE_UNAVAILABLE`, feed catalogs are no longer claimed by the updater, and queued feed
+CSVs stay in the public bucket until removed by hand (`feeds/{feed_id}.csv`).
+
+## 20261226220000 — 057 what a finished run in an R2 space leaves
+
+Adds the service-only `service_commit_space_transcript` (an R2 transcript only, while its object
+still holds the named content id) and patches `service_record_material_restitch_prep` to read the
+source's bytes identity as `coalesce(drive_version, content_id of its committed object)`; for a
+Drive material that is its Drive version, exactly as before. Undo by dropping the new function and
+re-running the recorder's definition from 20261224300000. R2 transcription results then keep no
+text for search, and R2 re-stitch findings are no longer kept (each answers false as before).
+
+## 20261226230000 — 057 creating a catalog in an R2 space
+
+Adds the service-only `service_space_catalog_material`, `service_space_catalog_names`,
+`service_space_catalog_video_link` (plans or finds the video's R2 copy under its object's content
+id and returns its address), `service_commit_space_catalog_feed` (the feed's companion row: an R2
+row without an object, `text/csv`, committed by the catalog's upload operation) and
+`service_link_space_catalog_feed` (the Drive link function, then `service_record_catalog_feed` and
+the catalog's R2 video preference in the same transaction). Patches two function bodies in place:
+`service_link_product_catalog_companion` (a companion row without a connection may be a CSV feed
+that is already the video's companion, and a retired one keeps its companion fields) and
+`service_catalog_video_r2_resolve_current` (`coalesce` of the Drive identity and the R2 object's
+content id). Every Drive row has a connection and a Drive identity, so both answer as before for
+it. Undo by dropping the five new functions and re-running the two bodies from the migrations that
+last defined them (20261221115000 and 20261207195000). Creating a catalog in an R2 space
+then fails with `STORAGE_BACKEND_MISMATCH`; feed catalogs already made keep their rows and feeds,
+but their updater no longer finds their R2 copy and keeps the address it wrote.
+
+## 20261226240000 — 057 catalog pictures from the files of an R2 space
+
+Widens `team_catalog_image_imports_source_kind_check` to `'space'`, patches two bodies in place —
+`private.catalog_image_control_impl_v2` (`'space'` accepted for an R2 space only and `'drive'` for
+a Drive space only, `'space'` enumerates like `'drive'`, `continue` repeats the job's own source
+kind) and `service_catalog_image_claim_v2` (an enumeration claim names `sourceKind`) — and adds the
+service-only `service_catalog_image_space_enumerate` and `service_catalog_image_space_source`. A
+Drive space's import answers as before. Undo by re-running the two bodies from the migrations that
+last defined them, dropping the two functions and, once no job has `source_kind = 'space'`,
+restoring the check to `('local', 'drive')`. Space imports then fail at `begin` with
+`INVALID_INPUT`; jobs already staged from a space fail their entries as unavailable.
+
+## 20261226260000 — 057 background completion of an R2 catalog's variations
+
+Adds the lease columns of `private.space_catalog_variants` (`job_id`, `lease_hash`,
+`lease_expires_at`), the service-only claim/bind/heartbeat/defer/complete functions,
+`service_list_space_catalog_completions` and `private.space_recovery_receipt`; replaces the R2-only
+`service_space_catalog_variant_run` (answers `background` under a live lease) and patches
+`service_team_recovery` so an R2 receipt names `storageBackend`. A Drive receipt is unchanged. Undo
+by re-running `service_team_recovery` and `service_space_catalog_variant_run` from the migrations
+that last defined them (20261226140000 and 20261226250000), then dropping the new functions and the
+three columns. R2 variations then wait for the page that created the catalog again; runs a lease
+had opened stay ordinary runs of the space.
+
+## 20261226270000 — 057 emptying a tool's output from an R2 trash
+
+Replaces the R2-only `service_empty_space_trash`: a material emptied from the trash takes its
+`processed_from` links with it in the same subtransaction, and the other side is counted again.
+Undo by re-running the body from 20261226160000. A tool's output (or a source that had one) then
+stays in the trash again when it is emptied; nothing already deleted comes back.
+
+## 20261226280000 — 057 an R2 space's catalog copies count in its own ledger
+
+Widens `space_storage_reservations_purpose_check` with `catalog_video`, adds
+`catalog_video_r2_copies.space_counted`, `private.space_free_bytes`,
+`private.space_catalog_copy_uncount` and the three `space_catalog_copy_ledger` triggers, and patches
+the quota line of `service_catalog_video_r2_resolve` (an R2 space checks its free bytes and is
+refused `STORAGE_QUOTA_EXCEEDED`; a Drive space keeps `VIDEO_R2_QUOTA_EXCEEDED` against
+`team_quota_bytes`). Undo by re-running the resolve body from the migration that last defined it,
+dropping the triggers and functions, subtracting the counted copies from each R2 space's
+`catalogs` row (`sum(size_bytes) where space_counted`), releasing the `catalog_video` reservations,
+then dropping the column and restoring the check.
+
+## 20261226290000 — 057 a silent variation run of an R2 space is closed
+
+Adds `private.space_catalog_variant_run_life`, `private.sweep_space_catalog_variant_runs` and the
+pg_cron job `soty-space-catalog-variant-stalled-runs`, and replaces the R2-only
+`service_read_space_catalog_variants` (adds `waitReason`/`retry` and `variantsFailed`). Nothing of
+a Drive space is touched. Undo with `select cron.unschedule('soty-space-catalog-variant-stalled-runs')`,
+re-running the read body from 20261226250000 and dropping the two functions. Runs already closed
+as `AGENT_STALLED` stay closed and their variations keep their next attempt; a silent run then stays
+`working` again until a page hands it over or the member's agent claims after a lapsed lease.
+
+## 20261226300000 — 057 a catalog of an R2 space publishes its video link later
+
+Adds `private.space_catalog_publication_source_version`, `private.register_space_catalog_publication`,
+`private.space_catalog_publication_claimable`, `private.space_catalog_publication_work_due`,
+`service_claim_space_catalog_publication_jobs`, `service_space_catalog_publication_context` and the
+`space_catalog_publication_removed` trigger on `team_materials` (R2 catalog rows only); replaces the
+R2-only `service_link_space_catalog_feed` (registers a scheduled policy with `spacePublicationKey`);
+patches `catalog_publication_source_matches` (a `space-v1:` branch first),
+`catalog_publication_work_due` (`or private.space_catalog_publication_work_due(p_recent)`),
+`service_mark_due_catalog_publications_unsupported` and `service_list_initial_catalog_recovery`
+(both skip R2 spaces). Undo by re-running those four bodies and the link body from the migrations
+that last defined them (20261226250000 for the link), dropping the trigger and the new functions.
+Scheduled R2 policies already registered then have no writer: hold them first
+(`service_save_catalog_publication` with `held`), or their catalogs keep empty video cells; such a
+catalog can no longer be deleted for good until its publication rows are removed by hand.
+
+## 20261226310000 — 057 a Launch's catalog in an R2 space: several videos or pictures
+
+Adds `service_reserve_space_creative_image`, `private.space_creative_image_ledger` (two triggers on
+`private.launch_creative_images`, R2 spaces only), the column `launch_creative_images.space_counted`
+and `private.space_launch_material_version`; replaces the R2-only `service_link_space_catalog_feed`
+(uses every video creative's copy, no video copy for a picture catalog); patches
+`private.launch_sources_from_config` (`coalesce` of the Drive version with the space version, no
+`materialDriveFileId` for a file without a Drive connection) and
+`service_attach_launch_catalog_before_catalog_sub` (`not private.space_is_r2(p_team) and` before the
+Drive publication check). Undo by re-running the link body from 20261226300000 and the two patched
+bodies from the migrations that last defined them (20261221100000 for the sources,
+20261223350000 for the attach), dropping the triggers, the functions and the column. Pictures
+already counted keep their bytes in `space_storage_usage` until recounted; R2 Launch catalogs
+already made keep working, only new R2 Launches fail at their source again.
+
+## 20261226320000 — 057 a re-stitched Launch catalog and bulk launches in an R2 space
+
+Replaces the unique index `space_catalog_variant_sets_intent` (one set per creation) with
+`space_catalog_variant_sets_intent_source` (one per creation and video); adds
+`private.admit_launch_space_catalog_set`, `private.launch_space_video_sets`,
+`private.launch_space_video_generation_json` and the trigger `launch_space_catalog_variants_cancel`
+on `team_launch_generations` (R2 spaces only, `when ... private.space_is_r2(new.team_id)`);
+replaces the R2-only `service_link_space_catalog_feed` (`spaceVariantSetIds`) and
+`service_space_catalog_variant_links` (null for a catalog with several sets); patches
+`service_admit_space_catalog_variants` (a plan's video segment; the set by creation and video),
+`service_accept_launch_catalog_video_generation` (R2 branch before the Drive context, before the
+Drive set acceptance, and `case ... null` for the context's Drive set),
+`accept_launch_catalog_video_segments` (R2 admission before the Drive proof, no Drive set on the
+segment rows), `service_wait_launch_catalog_video` (space sets when there are no Drive sets),
+`get_launch_before_started_at` (`coalesce` with the space progress),
+`private.list_launches_pre_assignment` (an R2 `when` before the Drive branch) and
+`service_attach_launch_catalog_before_catalog_sub` (the R2 sets check before the insert). Undo by
+re-running each patched body from the migrations that last defined it (20261226250000 for the
+admit and the variant links, 20261226310000 for the link and the attach, 20261224290000 for the
+acceptance, 20261224310000 for the list, 20261221110000 for the segments, the wait and the Launch
+read), dropping the trigger and the new functions and recreating the old index — which fails while
+a creation holds more than one set: cancel such Launches first (their generations' sets go
+`canceled`) and delete their extra sets. Every Drive branch is the text it was, so a Drive space is unaffected either way.
+
+## 20261226330000 — 057 a later link for several creatives or pictures in an R2 space
+
+Adds `private.register_space_catalog_creatives_target` and
+`private.space_catalog_creatives_publication_context`; replaces the R2-only
+`private.register_space_catalog_publication` (a 'creatives' target for several creatives or
+pictures), `private.space_catalog_publication_source_version` (a picture is named by its content
+too), `service_space_catalog_publication_context` (a 'creatives' target answers its segments; the
+'source' answer is unchanged) and `private.space_catalog_publication_removed` (the segments of the
+removed targets leave first). Undo by re-running the four bodies from 20261226300000 and dropping
+the two new functions. A catalog already registered with a 'creatives' target then reads as
+`blocked` in the feed's context (its job never publishes): hold such catalogs' publications or
+publish them first. Nothing here is a Drive function.
+
+## 20261226340000 — 057 an R2 space's variations on the member's open Soty
+
+Adds `private.space_catalog_variant_wait_reason`; replaces the R2-only
+`private.launch_space_video_generation_json` (`waitReason`, `spaceSets`) and
+`service_read_space_catalog_variants` (`waitReason: AGENT_REQUIRED`); patches the R2 branch of
+`service_accept_launch_catalog_video_generation` (the delegation check is skipped when the
+admission carries `spaceForeground: true`). Undo by re-running the acceptance body from
+20261226320000 (or replacing the patched line back), the two bodies from 20261226320000 and
+20261226290000, and dropping the new function. Launches already accepted without background work
+keep their sets; their variations then need the page again or background work, as before. No Drive
+line changes.
+
+## 20261226360000 — 057 what an R2 space's storage holds (T053)
+
+Adds `private.space_shared_catalog_uncount`, `private.space_catalog_image_ledger` (trigger
+`space_catalog_image_ledger` on `private.catalog_image_storage`), `private.space_usage_signal` (five
+statement triggers on `space_storage_usage` and `space_storage_reservations`),
+`private.space_pool_bytes`, `private.space_catalog_breakdown` and the reads
+`get_space_storage_summary`, `get_catalog_storage_breakdown`, `list_space_storage_items`; replaces
+the R2-only `private.space_content_changed` (its `usage` row is skipped when the transaction already
+wrote one). The backfill adds an R2 space's charged library pictures under `catalogs` (shared).
+Undo: drop the triggers and functions, re-run `space_content_changed` from 20261226150000, and
+subtract each R2 space's charged `catalog_image_storage` bytes from its `catalogs` row (bytes and
+shared_bytes). Drive spaces: the library trigger returns at its first line for them; nothing else
+of theirs is touched.
+
+## 20261226370000 — 057 an R2 space's pictures made in the background (T121)
+
+Adds `public.service_space_recovery_derivative_actor(bytea, jsonb)` (service role only). Nothing
+else changes; `service_team_recovery` is untouched. Undo: drop the function. Agents that ask
+`derivative_claim` are then refused with an unclassified error and keep working through the page's
+own claims; Drive spaces never call it.
+
+## 20261226380000 — 057 the sweeper of R2 spaces (T059)
+
+Adds lease and fence columns to `space_object_purges`, `space_storage_reconciliations` and
+`space_uploads` (settle), the tombstone table `private.space_storage_removed_spaces`, the service
+RPCs of `space-storage-sweeper` (purge claim/finish, trash expiry, upload expiry, uncertain
+reservations, removed spaces, reconciliation pages, R2-only catalog retire and feed claims), the
+triggers `space_restore_within_capacity` (team_materials, R2 restore over the limit),
+`space_storage_before_team_delete` (teams, R2 only) and `space_storage_wake_for_catalog` (on 050's
+copies and feed removals; exits at once for a Drive team), and two pg_cron jobs. Replaces
+`private.space_object_refs_released` (orphan due after a day; wakes the sweeper),
+`service_empty_space_trash` (same body via `private.space_trash_delete`) and
+`private.space_catalog_variant_removed` (cancels a still-running variation run). Undo: unschedule
+`soty-space-storage-sweeper` and `soty-space-storage-reconcile`, drop the three triggers and the
+new functions, restore the three replaced bodies from 20261226150000, 20261226270000 and
+20261226250000; the added columns are inert without them. Drive spaces: no Drive row ever reaches
+the new code paths beyond the first-line exits named above.
+
+## 20261226390000 — 057 the space storage projection (T061)
+
+Adds the view `public.analytics_space_storage` (select for `wishly_analytics_ro` only). Undo: drop
+the view; the `space-storage` CLI command then answers `unsupported`.
+
+## 20261226400000 — 057 an R2 creation whose answer was lost (T041)
+
+Replaces `service_read_space_catalog_variants` (an unfinished R2 creation without a variation set
+answers `outcome: creating` with its lease instead of null) and adds the service-only
+`service_read_space_catalog_request` (the frozen request it is continued from). Undo: restore the
+function from `20261226340000_space_storage_variant_foreground.sql` and drop the reader; drive-ops
+then reads such a creation as nothing again (the dialog calls it «not received» after 90 s).
+
+## 20261226410000 — 057 the cron lane finishes a plain R2 creation
+
+Adds the service-only `public.service_list_space_catalog_creations(integer)`: the unfinished
+creations of an R2 space with no variation set and no re-stitch, once their lease is gone and their
+paced attempt is due. drive-ops `/launches/recover` continues each from
+`service_read_space_catalog_request`. Undo: drop the function; drive-ops then answers
+`spaceCreations: {pending: true}` and such a creation is again continued only by its dialog read.
+Drive spaces: never listed.
+
+## 20261226420000 — 057 the folder tree of an R2 space
+
+Replaces `private.space_list_folder_tree`: the space's root folder is no longer listed (its children
+are the top level, as on Drive) and `indexed_at` falls back to the folder's creation time. Undo:
+restore the body from `20261226120000_space_storage_access.sql`; the tree then shows the root as a
+folder again and every R2 folder reads «still being read». Drive spaces never reach this function.
+
+## 20261226430000 — 057 the text of a video of an R2 space
+
+Patches `public.list_video_text_variants`: the video's version falls back to its space object's
+content id after the Drive version and checksum. Undo: restore the body from
+`20261207090000_retire_translation.sql`; an R2 video's preview then answers NOT_FOUND again. A
+Drive video reads exactly as before.
+
+## 20261226440000 — 057 the R2 creation lanes are dispatched
+
+Patches `private.launch_catalog_recovery_due()`: also due while
+`service_list_space_catalog_completions(1)` or `service_list_space_catalog_creations(1)` has an entry,
+so the minute's catalog-updater dispatch posts to drive-ops `/launches/recover`. Undo: restore the
+body from `20261207176000_catalog_video_cell_publication.sql`; the R2 lanes then run only when other
+Launch or Drive recovery work happens to be due.
+
+## 20261226450000 — 057 the publication read of an R2 catalog
+
+Patches `private.catalog_publication_source_version`: a row without a Drive connection in an R2
+space is versioned by `private.space_catalog_publication_source_version` (`space-v1:<content id>`).
+Undo: restore the body from `20261221116000_catalog_publication_creatives_target.sql`; the
+publication read of an R2 catalog then answers SOURCE_CHANGED again. Drive rows are untouched.
+
+## 20261226720000 — 079 a quick catalog batch is listed by its catalogs' names
+
+Replaces `public.list_quick_catalog_attempts`: each item also carries `names`, the names of its
+first three ready catalogs that are still active, in row order. Nothing else in the answer changes.
+Undo: restore the body from `20261226650000_quick_catalog_row_cancel_and_list.sql`; the launch list
+then titles every batch «Quick catalogs · N» again. A client that does not read `names` is unaffected.
+
+## 20261226800000 — background work names a miss of Soty's own server
+
+Registers the error code `BACKEND_UNREACHABLE`. Undo: nothing to undo while an agent that sends it
+is installed — removing the row makes the server refuse that agent's reports. With no such agent
+left: `delete from public.team_error_codes where code='BACKEND_UNREACHABLE'`.
+
+## 20261226810000 — a catalog variant that never started is requeued without spending a retry
+
+Adds `private.catalog_video_variants.unstarted_requeues` (0–8, default 0) and patches two functions
+at their seams: `private.release_silent_catalog_video_variants` (a silent operation that consumed no
+execution fence, heartbeat, grant, upload or output is requeued without counting as a retry) and
+`public.service_claim_catalog_video_set` (a set holding an admitted, live operation is claimed
+before fresh ones). Undo: restore both bodies from the migrations that last defined them
+(`pg_get_functiondef` on a database without this migration, or remove the block marked
+`unstarted_requeues` and the `interrupted_first` ordering); the column may stay, nothing else reads
+it. A never-started variant then spends its two retries again and ends PROCESS_RESULT_UNCERTAIN.
+
+## 20261226820000 — an abandoned rotate request is refused instead of withdrawing the permission
+
+Patches `private.service_team_recovery_core`: a rotate that presents the previous handle and whose
+`receivedAt` stamp (set by the `team-recovery` edge function) is 20 seconds to 10 minutes old answers
+RATE_LIMITED and changes nothing. Without a stamp the function behaves as before, so the migration
+is safe ahead of the function and with any agent. Undo: remove the block marked
+`abandoned_rotation` (or restore the body from the migration that last defined it); a rotate
+request the computer gave up on can then again revoke the delegation when it reaches the database
+late. The edge function may keep sending the stamp — an unpatched database ignores it.
+
+## 20261226830000 — an R2 variation run that never reached the computer is handed out again
+
+Adds `private.space_catalog_variants.unstarted_handouts` (0–3) and
+`private.space_catalog_variant_rehand`, and patches four functions at their seams, each marked
+`unstarted_rehand`: `public.service_claim_space_catalog_variant` (a lapsed lease's never-started
+run is this claim's hand-out, named by `operationId` and `destinationFolderId`, same attempt),
+`private.sweep_space_catalog_variant_runs` (such a run is given up on after the long silence, not
+ten minutes after its lease lapsed), `public.service_read_space_catalog_variants` (the dialog is
+told AGENT_STALLED at the same ten minutes) and `public.service_defer_space_catalog_variant_job`
+(a re-handed run that could be handed nothing is held and its hand-out given back). Safe ahead of
+the functions: the older claim step opens the run again under its own key, finds the same run and
+binds it as the binding it already is. Undo: restore the four bodies from the migrations that last
+defined them (20261226260000 for the claim and the defer, 20261226290000, 20261226400000) — the
+column and the predicate may stay, nothing else reads them. A never-started run then costs one of
+the variation's three attempts again. The newer claim step keeps working against the restored
+claim: an answer that names no run is an ordinary first hand-out.
+
+## 20261226840000 — a recovery claim cut half-way holds its space for 5 minutes, not 15
+
+Patches one interval in `private.service_team_recovery_core` (marker
+`pending_claim_credential_life`): a 'pending' claim receipt is dropped once it is five minutes old —
+the life of the claim credential that alone could confirm it — instead of fifteen. Needs no function
+deploy and no agent change. Undo: put `interval '15 minutes'` back in that delete (or restore the
+body from 20261226820000's result); a claim interrupted between its receipt and its registration
+then parks the space's background work for up to seventeen minutes again. Nothing else depends on
+the value.
+
+## 20261226850000 — a page that takes over a lapsed lease's run lets the lease go
+
+Patches `public.service_space_catalog_variant_run` at one seam (block marked
+`page_takeover_releases_lease`): when it hands a variation over and a lapsed background lease
+still sits on it, `job_id`, `lease_hash` and `lease_expires_at` are cleared. A live lease still
+answers `background`. Undo: remove that block (or restore the body from
+`20261226260000_space_storage_catalog_variant_background.sql`); the next background claim then
+again fails a run a page took over from a lapsed lease. Functions are unaffected either way.
+
+## 20261226860000 — 080 space copy (Drive → new R2 space), operator only
+
+Adds `private.space_copy_runs`, `private.space_copy_map` (both fenced for attachment cleanup),
+service_role-only `service_space_copy_*` functions and one guard line in
+`private.team_set_updated_at` (keep a row's own `updated_at` while the transaction-local
+`soty.space_copy` is `on`; nothing but the copy sets it). Nothing a user path calls changes.
+Undo: drop the `service_space_copy_*` and `private.space_copy_*` functions and the two tables,
+and restore `private.team_set_updated_at` without the guard. A space a copy already made is an
+ordinary R2 space: rolling the code back neither deletes it nor touches the old Drive space.
+The `space-copy` edge function can simply be removed.
+
+## 20261226870000 — automatic setup replaces a delegation nothing has used for 15 minutes
+
+Patches `public.service_team_recovery` at one seam (line marked `silent_delegation`): the guard
+that refuses automatic setup while another live delegation of the same person, space and computer
+exists (AUTH_REQUIRED) now ignores a delegation on which nothing — creation, rotation, claim or
+probe — has happened for fifteen minutes. The setup then revokes it through the existing delegate
+path, as a named renewal does. Production 2026-12-02..03: 1.7.2 and older desktops whose handle
+the server no longer recognised asked for setup without naming the delegation and were refused on
+every page until it expired. Needs no function deploy and no agent change. Undo: remove the
+marked condition (or restore the body from 20261225100000's result); such desktops then stay
+without background work until their delegation is revoked by hand or expires.
+
+## 20261226880000 — a hold left by a cancel no longer holds a later round's videos
+
+Adds `private.catalog_round_publication_mode(uuid, text)` and patches one anchor in each of
+`public.service_accept_catalog_updater_variants(...)` and `public.service_adopt_catalog_variant_round(...)`:
+a new round takes `immediate` instead of `held` when the hold was left by a cancelled updater round
+of the same catalog or by a cancel of its first videos (`private.catalog_initial_video_cancellations`).
+A hold chosen in the publication dialog is kept. Written 2026-11-30 as 20261224420000 and never
+applied; that number went to another migration. No table or column. Undo by patching both anchors
+back to `coalesce(<mode>,'immediate')` and dropping the helper; rounds already published stay
+published. With it undone, do not keep 20261226890000's sweep running: every set it stops would
+leave its catalog held for all later rounds.
+
+## 20261226890000 — a catalog's first videos can be stopped, and stop when no computer takes them
+
+Adds `public.cancel_team_catalog_initial_video_as_actor(uuid, uuid, uuid, uuid, uuid)` (the
+manager row's stop, creator only), `private.settle_catalog_unclaimed_initial_sets(integer)` with
+the cron job `soty-catalog-unclaimed-first-videos` (every five minutes),
+`private.catalog_initial_video_auto_cancel_code(uuid, uuid)`, the index
+`private.catalog_initial_video_cancellations_key`, and patches two anchors of
+`private.catalog_registry_video_generation(uuid, uuid)`: the wait reason is said for first-video
+sets too, and a stopped set reports `cancelCode`. Both cancels go through
+`public.service_cancel_initial_catalog_video`; the sweep adds `autoCancel` to that cancellation's
+receipt. No table or column. Undo: `select cron.unschedule('soty-catalog-unclaimed-first-videos')`,
+drop the three functions and the index, and patch the two anchors back
+(`s.update_attempt_id is not null and s.native_instance_id is null` in place of the condition
+that names `catalog_video_foreground_authorities`; remove the `'cancelCode'` pair). Sets already stopped stay stopped; an older page ignores `cancelCode`, and a page that
+calls the dropped function says the command is not supported.
+
+## 20261226900000 — the manager row is told whether this person may stop a catalog's first videos
+
+Adds `private.catalog_initial_video_stoppable_by(uuid, uuid, uuid)` and patches one anchor of
+`private.catalog_registry_video_generation(uuid, uuid)`: the set's progress carries
+`canStop: true` for the creator of first videos that can still be stopped. The cancel function of
+20261226890000 is unchanged and stays the authority. No table, column or index. Undo: remove the
+`'canStop'` pair from the registry and drop the helper. A page that needs `canStop` then offers no
+stop for first videos to anyone (the sweep still closes sets nothing will make), so undo the web
+change with it, or keep this migration.
+
+## 20261226910000 — a catalog in the bin or gone from Drive is not claimed for publication
+
+Patches `public.service_claim_catalog_publication_preparations` at one seam (condition marked
+`publication_skips_gone_catalog`): a job whose catalog sheet is not `active` is left unclaimed,
+still `waiting`, and goes on if the catalog comes back. Undo: remove that condition (the body
+before it is the one on production since 20261224420000); the worker then again claims such a
+job every 30 seconds and is refused `SOURCE_CHANGED` until its publication time.
+
+## 20261226920000 — a launch whose videos are in goes on at once
+
+Adds `private.wake_launch_recovery()` (the pg_net dispatch to `drive-ops/launches/recover`,
+best-effort). Patches `public.service_wait_launch_catalog_video` at two seams (marked
+`launch_ready_video_resumes_at_once`): when every set is already `ready` and the last became so
+within 30 s (`private.launch_video_ready_just_now`, added), the generation is due now instead
+of in 15 s and the recovery route is woken. Replaces `private.catalog_ready_set_wakes_launch()`:
+it now finds the launch by any of its sets (segments too, not only the context's first set),
+wakes it once none is still `accepted` or `preparing`, and wakes a due one as well. Undo:
+restore `next_attempt_at=clock_timestamp()+interval '15 seconds'` and drop the added
+`if agg='ready'` line in the wait; recreate the trigger function from 20261207399910; drop
+`private.launch_video_ready_just_now(uuid,uuid)` and `private.wake_launch_recovery()`. Launches then wait for the per-minute
+recovery pass again, up to a minute after their last video.
+
+## 20261226930000 — the space's batch sees an R2 space's files
+
+Patches `public.scan_library_requirements` (five places), `public.claim_library_job` and
+`public.service_accept_library_result` (one each) where a file's version is read: after the Drive
+version and the checksum comes the content id of the file's `space_objects` row. Replaces
+`public.get_library_processing_context` with an R2 branch (the folder is the material whose id is
+the file's parent). Undo: restore the three functions from 20261207090000 and the context from 20260906040000. An R2 space's batch then finds no work again; Drive spaces see no change either way
+(a Drive file always has a Drive version, so the added fallback is never reached).
+
+## 20261226940000 — a launch card names its creatives' files
+
+Adds `private.launch_card_creative_ids(jsonb)` and patches `private.list_launches_pre_assignment`
+at one seam (after `'sourceMaterialId'`): each card carries `creativeMaterialIds`, at most 24, from
+the same config `creativeCount` counts. Undo: remove the `'creativeMaterialIds', …` line from the
+function and drop `private.launch_card_creative_ids(jsonb)`. The web then draws no pictures on the
+cards (the key is optional); nothing else reads it.
+
+## 20261226950000 — re-stitch pictures and preparation in an R2 space
+
+Adds the column `public.space_objects.md5` (with `space_objects_md5_check`), fills it once from
+`private.space_copy_map`, and patches two anchors marked `r2_restitch_md5`: in
+`public.service_space_copy_bind_file` (the copier's md5 lands on the bound object) and in
+`public.service_complete_space_upload` (a one-part upload's `md5` from the edge function). Renames
+`private.restitch_pool_images(uuid, uuid, text)` and `private.restitch_pool_json(uuid, uuid, text)`
+to `*_drive` (bodies untouched) and puts dispatchers under the old names that send an R2 space to
+the new `private.restitch_pool_images_r2` / `private.restitch_pool_json_r2`. Patches
+`private.replace_restitch_sources` (anchor `r2_restitch_sources`: a Drive-id source is refused in
+an R2 space), `public.get_material_restitch_prep` (compares with the new
+`private.material_restitch_prep_version(uuid)`) and `public.set_material_restitch_prep` (anchor
+`r2_restitch_prep`: an R2 record only for the current content id). Adds
+`public.service_space_restitch_prep(uuid, uuid)` for space-storage. Undo: drop the two dispatchers
+and the two `*_r2` functions, rename the `*_drive` functions back, revert the four anchors
+(`prep.drive_version is not distinct from material.drive_version` in the read), drop
+`service_space_restitch_prep` and `material_restitch_prep_version`; the column can stay (nothing
+else reads it) or be dropped. An R2 space's pools then read empty and «not connected to Google
+Drive» again, and its preparation records are no longer read; Drive spaces see no change either
+way. Undo the space-storage change with it (the claim calls the dropped function, and an upload
+passes `md5`, which the unpatched commit ignores).
+
+## 20261227200000 — the catalog updater's spare video in an R2 space
+
+Adds `private.catalog_spare_public_state(uuid)`, `public.service_claim_space_restitch_job(uuid,
+uuid, bytea, integer)`, `public.service_space_job_is_updater_spare(uuid)`,
+`private.space_catalog_spare_finalized(uuid, uuid, uuid)`,
+`public.service_retire_space_restitch_copies(integer)` and the trigger
+`space_catalog_spare_copy_ready` on `private.catalog_video_r2_copies` (function
+`private.space_catalog_spare_copy_ready()`). Patches three functions at one anchor each:
+`private.catalog_has_usable_spare(uuid)` (an R2 spare counts while its public copy is ready or
+being made), `public.service_claim_catalog_updater_items(text, integer, integer)` (a round takes an
+R2 spare only with a ready public copy) and
+`public.service_finalize_space_process_output(uuid, uuid, uuid)` (after
+`private.space_catalog_variant_finalized` it calls `private.space_catalog_spare_finalized`). Undo:
+remove the added `and (… .connection_id is not null or private.catalog_spare_public_state(…) …)`
+line from the first two and the `perform private.space_catalog_spare_finalized(…);` line from the
+third, drop the trigger and the six functions. Undo the edge change with it (team-recovery's claim
+for an R2 space calls the dropped functions; `catalog-updater` only loses a call it already
+tolerates failing). An R2 space's catalog then never gets its next video ahead of the round again
+(«Відео ще не підготовлене»), as before; spares already recorded stay as rows of
+`team_catalog_restitch_copies` with `drive_file_id` `space:<material>` and are swapped in by the
+next round without the readiness check — retire them first
+(`update public.team_catalog_restitch_copies set role = 'retired', next_delete_at = now() where
+drive_file_id like 'space:%' and role = 'spare'`) and delete their files from «Restitched» by hand.
+Drive spaces see no change either way: every added condition passes a file with a Drive connection.
+
+## 20261227500000 — quick catalogs wait 3 s for an R2 copy
+
+Replaces `public.service_settle_quick_catalog_row(uuid, integer, uuid, text, boolean, boolean,
+boolean)` with 20261226710000's body plus one case: a yield with `p_release_intent` (a row that
+stopped for an R2 copy of its video) is due again in 3 s instead of 15 s. Undo: re-run the
+`create function` of 20261226710000 as `create or replace` (same signature and grants). Rows that
+wait for a copy then come back after 15 s again; nothing else changes.
+
+## 20261227510000 — a quick catalog receipt names its rows' re-stitch sets
+
+Replaces `private.quick_catalog_receipt(uuid)` with 20261226680000's body plus `videoSets` on each
+pending or running row: the row's `private.space_catalog_variant_sets` still `preparing`, with
+their requested and registered counts. Undo: re-run 20261226680000's `create or replace function
+private.quick_catalog_receipt`. The web then hands no quick catalog set to the open Soty (the
+field is optional) and the background worker makes them as before.
+
+## 20261227210000 — what re-stitching made, for the space's preparation
+
+Adds `public.list_team_restitch_outputs(uuid)`: for a member who may view the space, the ids of the
+videos re-stitching made (`team_material_links` of the `restitch` tool, a catalog's copies, the
+variations of a catalog in an R2 space). Nothing is changed or stored. Undo: drop the function. The
+web then leaves out of «Перезашиті відео — за секунди» only what lies in «Restitched» (it treats a
+failed call as an empty answer); nothing else reads it.
+
+## 20261227220000 — a catalog of an R2 space is deleted at once and for good
+
+Adds `public.service_purge_trashed_space_catalogs(uuid, uuid, uuid[])` (space-storage calls it
+after every trash), the trigger `space_catalog_copy_removed` on `public.team_catalog_restitch_copies`
+(function `private.space_catalog_copy_removed()`) and the trigger `space_catalog_spare_job_removed`
+on `private.catalog_restitch_jobs` (function `private.space_catalog_spare_job_removed()`). Undo:
+drop the two triggers and the three functions. space-storage tolerates the missing function (the
+catalog then stays in the trash, as before), so the edge change need not be undone with it; the
+web's storage list still deletes a catalog for good by asking «empty the trash» for it. Without
+the triggers a catalog deleted for good leaves its updater's copies as files in «Restitched» again,
+and a run making its next video ends by itself when its lease lapses. Catalogs already deleted
+cannot be brought back. Drive spaces see no change either way.
+
+## 20261226960000 — a catalog adds an exact number of products
+
+Adds `grow_count smallint` (1–50, null = the old behaviour) to
+`public.team_catalog_update_profiles` and `public.team_catalog_updaters`; the before-insert
+trigger `catalog_round_grow_count` on `public.team_catalog_update_attempts`
+(`private.freeze_catalog_round_grow_count()`), which writes `growCount` into a round's profile
+snapshot; `private.catalog_round_grow_count(jsonb)`; `public.service_catalog_update_grow_count`,
+`public.get_team_catalog_updater_grow_count` and
+`public.set_team_catalog_updater_grow_count_as_actor`. Recreates
+`public.list_team_catalog_update_profiles(uuid)` with a last column `grow_count`. Loosens
+`catalog_growth_video_recipes_check` from «one more product» to «up to fifty more». Patches four
+functions at anchored seams: `private.capture_catalog_round_video_snapshot()` (adds the number
+instead of 1), `private.prepare_catalog_growth_video_recipe(uuid,text)` (`n` new recipe rows in a
+loop instead of one), `public.patch_team_catalog_update_profile` (accepts and returns
+`growCount`) and `private.seed_catalog_update_profile()` (a new catalog takes the space's
+number).
+
+Undo, in this order: set `grow_count = null` in both tables (every round then grows as before
+and nothing below is reached with a number); drop the trigger and its function; drop the three
+new public functions (the list's extra column may stay: readers ignore it). The patched functions may stay — without a number they behave as before —
+or be restored from their previous definitions (20261207175000, 20261207178000, the live
+`patch_team_catalog_update_profile`, 20261221140000). The constraint goes back to
+`product_count = base_product_count + 1` only once no row in
+`private.catalog_growth_video_recipes` is more than one product larger than its base. Dropping
+the two columns needs the patched `patch_team_catalog_update_profile` and
+`seed_catalog_update_profile` restored first: both name `grow_count`. Deploy the previous
+`catalog-updater` function before dropping `service_catalog_update_grow_count`, or its rounds
+with the growth tick fail until then.
+
+## 20261226970000 — a catalog keeps its product IDs when it updates
+
+Adds `change_ids boolean not null default true` to `public.team_catalog_update_profiles` and
+`public.team_catalog_updaters`; the before-insert trigger `catalog_round_change_ids` on
+`public.team_catalog_update_attempts` (`private.freeze_catalog_round_change_ids()`), which writes
+`changeIds: false` into a round's profile snapshot when its catalog keeps its IDs;
+`private.catalog_public_ids_of(jsonb,integer)`; `public.service_catalog_update_kept_ids`,
+`public.get_team_catalog_updater_change_ids` and
+`public.set_team_catalog_updater_change_ids_as_actor`. Recreates
+`public.list_team_catalog_update_profiles(uuid)` with a last column `change_ids` (it copies the
+body 20261226960000 made, and refuses to apply over any other). Patches two functions at
+anchored seams: `public.patch_team_catalog_update_profile` (accepts and returns `changeIds`) and
+`private.seed_catalog_update_profile()` (a new catalog takes the space's choice).
+
+Nothing is rewritten: with `change_ids = true` everywhere a round's snapshot has no new key and
+the updater worker is told to change IDs, as before. The `catalog-updater` function that comes
+with this migration also records the IDs it writes in every catalog's snapshot
+(`_catalogPublicIds`, until now only for catalogs with a publication policy); the key is ignored
+by readers that do not know it and may stay after a rollback.
+
+Undo, in this order: set `change_ids = true` in both tables (every round then changes its IDs
+again); deploy the previous `catalog-updater` function — it does not call
+`service_catalog_update_kept_ids`, and the function of this migration fails its rounds without
+it; drop the trigger and its function; drop the three new public functions and
+`private.catalog_public_ids_of` (the list's extra column may stay: readers ignore it). The two
+patched functions may stay — with the default they behave as before — or be restored from the
+definitions 20261226960000 left. Dropping the two columns needs both restored first: they name
+`change_ids`, and so does the recreated profile list.
+
+## 20261227400000 — the catalog sheet editor
+
+Adds `public.team_catalog_sheet_pins` and `private.catalog_sheet_edits` (both under the cleanup
+fence trigger), the private helpers `private.catalog_sheet_*`, `private.restore_catalog_sheet_pins`,
+`private.release_catalog_sheet_lease`, the service RPCs `public.service_catalog_sheet_context`,
+`service_begin_catalog_sheet_edit`, `service_settle_catalog_sheet_edit`,
+`service_catalog_sheet_edit_status`, `service_due_catalog_sheet_edits`, `service_catalog_sheet_pins`,
+`service_record_catalog_sheet_autos`, and the view `public.analytics_catalog_sheet_edits`. No
+existing function is patched. Undo: first release any lease the editor holds
+(`update public.team_catalog_updater_items set lease_owner = null, lease_expires_at = null where
+lease_owner like 'catalog-sheet-edit:%'`), then drop the view, the service RPCs, the helpers and the
+two tables. The cells people pinned stay in the sheets as last written; the next round writes the
+automatic values over them. The catalog-updater function treats a missing
+`service_catalog_sheet_pins` as no pins (PGRST202/42883), so it may stay deployed; the web's «Редагувати таблицю» then fails to
+read and must be rolled back with the migration.
+
+## 20261227900000 — the unfinished catalog creations say their name template
+
+Replaces `public.list_my_unfinished_product_catalog_creations(uuid,uuid)` with the same read plus
+one key, `nameTemplate`, copied from the creation's frozen request. Undo: re-run the function from
+20261207370000 as `create or replace`. The web treats a missing `nameTemplate` as none and shows
+the creation's row as `<video>_vN_catalog`; nothing else reads the key.
+
+## 20261227800000 — quick catalogs reserve their variant numbers at admission
+
+Adds `private.quick_catalog_variant_reservations`, the statement trigger
+`reserve_quick_catalog_variants` on `private.quick_catalog_rows`,
+`private.quick_reserved_catalog_variant`, widens `private.next_catalog_variant` to count live
+quick reservations, and patches `private.catalog_image_begin_intent_legacy` to take a quick
+row's reserved number. Roll back: drop the trigger and `private.reserve_quick_catalog_variants()`,
+restore `private.next_catalog_variant` from 20261215100000, replace
+`private.quick_reserved_catalog_variant(p_team,p_video,p_key),` with nothing in
+`private.catalog_image_begin_intent_legacy`, then drop the function and the table. Intents
+already begun keep their numbers; no data is lost.
+
+## 20261228000000 — an invitation into a storage pilot space names the pilot
+
+Replaces `public.accept_invitation(uuid,text)` with the same function, except that a refusal for
+a Soty-storage pilot space whose invitee is not in the pilot says `R2_PILOT_REQUIRED` instead of
+`SPACE_BLOCKED`. Undo: re-run the function from 20261207110000 as `create or replace`. Both codes
+refuse the same request; only the message the invitee reads differs.
+
+## 20261227600000 — a catalog may hold 2 500 products
+
+Widens, from 400 to 2 500, every guard of a catalog's row count: fifteen check constraints on
+twelve tables (`public.team_product_catalogs`, `public.team_catalog_update_attempts`, and in
+`private`: `catalog_growth_video_recipes`, `catalog_publication_baseline_checks`,
+`catalog_publication_target_segments`, `catalog_update_content_recipes`,
+`catalog_updater_variant_requests`, `catalog_updater_variant_segments`,
+`catalog_variant_round_snapshots`, `catalog_video_set_recipes`, `catalog_video_sets`,
+`launch_catalog_video_segments`) and the same number inside the functions that carry it, each
+patched at an anchored seam; three of them read the count as three digits of text and now read
+four. The migration refuses a body it was not written against.
+
+Also in it:
+
+- `public.analytics_properties_are_safe_v2` is written out whole: the body of 20261221150000
+  with `product_count` up to 10000 — a sanity range of the event, wider than the limit.
+- `private.catalog_spread_images(jsonb,integer,jsonb)` is new, and
+  `public.service_draw_product_catalog_images_v3` asks the shared pool for 400 pictures at most
+  and repeats them down a longer catalog. The count of different videos and pictures
+  (variations, creatives, variant sets) and the size of one pool draw stay at 400.
+- `public.service_catalog_image_validate_rows_v2` is replaced whole: it checks each different
+  picture once, 400 at a time, where it refused more than 400 rows.
+- `public.service_admit_quick_catalogs` refuses a quick batch of more than 50 000 products
+  together (no batch could reach that before, 100 catalogs of 400 being 40 000).
+
+No table is rewritten and no row changes. With no catalog above 400 products everything behaves
+as before.
+
+Undo is only possible while no catalog holds more than 400 products — the old constraints do
+not validate otherwise, and a catalog cannot be shortened by a migration. Check first:
+`select count(*) from public.team_product_catalogs where product_count > 400`. If it is zero:
+deploy the previous `drive-ops` and `catalog-updater` functions and the previous web (they
+refuse a count above 400 before the database is asked); then restore the constraints and the
+functions from the definitions the earlier migrations left, and drop
+`private.catalog_spread_images`. If it is not zero, leave the database as it is and roll back
+only the functions and the web: catalogs above 400 then stop updating
+(`PROCESS_RESULT_UNCERTAIN`) until the new code is back, and nothing is lost.
+
+## 20261228200000 — an R2 catalog's scheduled round skips the Drive video sets
+
+Replaces `private.freeze_catalog_round_variant_profile()` with the same trigger function, except
+that a round of an R2 space never takes `catalogVideoProtocolVersion` (its first read wanted a
+Drive connection: SOURCE_CHANGED). Adds the trigger `space_publication_policy_verified` on
+`private.catalog_video_publication_policies` (an R2 space's policy starts with
+`legacy_delivery_unverified = false`) and releases the R2 jobs blocked as
+`legacy_adoption_required` to `waiting` (one on production, 2026-12-05). Undo: re-run the
+function from 20261207175000 as `create or replace`; drop the trigger and
+`private.space_publication_policy_verified()`. The released jobs are not blocked again: a
+released job publishes its link when due, which is what its policy asked for.
+
+## 20261228400000 — a name colour belongs to the ad account, not to its row
+
+Inserts one statement into `public.update_team_account_agent(uuid,uuid,text)`: when a row gets a
+different ad account ID, every person's `team_account_preferences.name_color` of that row is set
+to 0 and its `version` moves forward. Undo: remove that statement (from the comment «The colour
+belongs to the ad account» to its semicolon) and re-create the function from the definition the
+database then holds. Colours cleared in the meantime stay cleared; a person sets them again with
+one click. No other table or function changes.
+
+## 20261228500000 — R2 hover frames made again by a member's page
+
+Adds `private.space_sprite_rebuilds`, the trigger `space_derivative_jobs_sprite_rebuild` on
+`public.space_derivative_jobs`, and four service functions:
+`public.service_claim_space_sprite_rebuild`, `public.service_space_sprite_rebuild_lease`,
+`public.service_finish_space_sprite_rebuild`, `public.service_space_rebuilt_sprites`. A finished
+job adds a second sprite row (`recipe_version` 2, key `…/2/sprite`); the recipe-1 sprite stays
+as it was. Roll back: drop the trigger and its function, the four service functions, then the
+table. The recipe-2 rows may stay: nothing reads them once the web stops asking
+`/sprites/rebuilt`, and the sweeper purges them with their original. To drop them as well,
+mark the `space_objects` rows of kind `derivative` with `recipe_version = 2` and variant
+`sprite` as `purged` and let the sweeper remove their R2 objects. The space-storage function
+answers `/sprites/*` with an RPC error once the functions are gone; the web treats that as
+nothing to do.
+
+## 20261228600000 — a failed sprite remake waits and comes back
+
+Adds `next_attempt_at` to `private.space_sprite_rebuilds` (and keys its open index on it),
+patches `public.service_claim_space_sprite_rebuild` (eight attempts, not three; a job waiting for
+its time is not taken) and `public.service_finish_space_sprite_rebuild` (a failure is put back
+1–256 minutes later; only the eighth, `DERIVATIVE_UNSUPPORTED` or `SOURCE_TOO_LARGE` is final),
+and puts every `failed` job back in the queue. Undo: re-run both functions from 20261228500000 as
+`create or replace`, recreate the index on `(team_id, created_at)`, drop the column. Jobs put
+back stay pending; the old claim takes them in their first three attempts.
+
+## 20261228700000 — a pool picture that failed its check is checked again in a minute
+
+Patches `public.service_catalog_global_work` (action `probe`, failure branch): `next_probe_at`
+is now one minute after a failed serving probe, not fifteen. Makes every active `unknown`
+picture due at once. Undo: run the same replacement backwards (`'1 minute'` → `'15 minutes'`)
+on the function's definition. Nothing else changes.
+
+## 20261228800000 — a catalog sheet edit is one-off
+
+Deletes every row of `public.team_catalog_sheet_pins` (the table stays) and replaces, as
+`create or replace`, `private.catalog_sheet_value_ok` (adds `id` and `in stock`),
+`private.restore_catalog_sheet_pins` (does nothing), `public.service_catalog_sheet_context`
+(answers `pins: []`), `public.service_begin_catalog_sheet_edit` (pins nothing; `before` is empty;
+`in stock` is written, not given back), `public.service_catalog_sheet_pins` (answers `[]`) and
+`public.service_record_catalog_sheet_autos` (does nothing). Undo: re-run those functions from
+20261227400000 as `create or replace`. The deleted pins do not come back: the cells stay in the
+sheets as last written, and the next round writes the automatic values over them — what the owner
+asked for. The web and edge functions of the previous build work against either version.
+
+## 20261229100000 — quick catalogs claim within a budget of products in flight
+
+Replaces `public.service_claim_quick_catalog_rows(uuid, integer, uuid)` with
+`(uuid, integer, uuid, integer default null)` and adds `private.quick_catalog_row_products(jsonb)`.
+Without the new argument the function claims and answers exactly as before (a JSON array), so an
+Edge function older than this migration keeps working; the Edge function of this change passes
+`p_product_budget` and reads `{rows, deferred}`, so **apply the migration before deploying
+drive-ops**. Roll back: deploy the previous drive-ops first, then drop the 4-argument function,
+recreate the 3-argument one from 20261226650000 with its grants (service_role only), and drop
+`private.quick_catalog_row_products`. No data changes.
+
+## 20261229000000 — the picture pool's draws wait their turn
+
+Patches `public.service_catalog_global_allocate(uuid,uuid,uuid,uuid,integer,bigint,text,jsonb)` in
+place: after the reuse branch a draw takes `pg_advisory_xact_lock` on
+`catalog-global-draw:<environment>` with `lock_timeout` 6 s (then back to the function's 50 ms) and
+restarts its 750 ms bound. No table or stored picture changes. Undo: re-run the definition the
+function had before (pg_get_functiondef from a backup, or 20261208100000 with the pilot patches of
+20261216100000 and 20261217100000) as `create or replace`. The functions' longer deadline
+(`allocationQueueMs`) is harmless without it: a draw then simply never waits.
+
+## 20261229200000 — an update may add up to 2 500 products, not 50
+
+Widens `grow_count` on `public.team_catalog_update_profiles` and `public.team_catalog_updaters`
+to 1–2 500, the growth recipe check to `base + 2500`, and patches the same bound (and the digit
+count of the accepted number) in `public.patch_team_catalog_update_profile`,
+`private.catalog_round_grow_count` and `public.set_team_catalog_updater_grow_count_as_actor`.
+Undo: first `update … set grow_count = 50 where grow_count > 50` on both tables, then put the
+three checks back to 50 and run the five replacements backwards. A catalog never holds more than
+2 500 either way: the round clamps to it.
+
+## 20261228900000 — a catalog being made keeps its big data beside its checkpoint
+
+Adds `private.catalog_generation_intent_parts` (one row per intent and key: `sheetRows`,
+`rowRecipe`, `images`, `texts`) and four functions: `private.catalog_intent_part_names`,
+`private.catalog_intent_part`, `private.catalog_intent_full_checkpoint`,
+`private.catalog_intent_store_parts`. Patches nine functions in place: the two checkpoint
+writers (`service_checkpoint_catalog_intent`, `service_plan_catalog_resources`) store those keys
+in the table, and every reader of them (`service_plan_catalog_resources`,
+`catalog_baseline_video_rows`, `service_authorize_launch_permission_cleanup`,
+`service_begin_initial_catalog_publication`, `service_catalog_publication_cells_context`,
+`service_catalog_update_kept_ids`, `catalog_image_begin_intent_legacy`) reads them through
+`catalog_intent_part` / `catalog_intent_full_checkpoint`.
+
+Undo in this order, or catalogs being made lose their rows:
+
+1. Put the parts back first:
+   `update private.catalog_generation_intents i set checkpoint = private.catalog_intent_full_checkpoint(i.id, i.checkpoint) where exists (select 1 from private.catalog_generation_intent_parts p where p.intent_id = i.id);`
+2. Re-create the nine functions from the definitions before this migration: replace each
+   `private.catalog_intent_part(<row>.id, <row>.checkpoint, '<key>')` with
+   `<row>.checkpoint->'<key>'`, `private.catalog_intent_part(known.id, known.checkpoint, 'images') is not null`
+   with `known.checkpoint ? 'images'`, `private.catalog_intent_full_checkpoint(r.id,r.checkpoint)`
+   with `r.checkpoint`, and each `(checkpoint-private.catalog_intent_part_names())||private.catalog_intent_store_parts(<intent>,checkpoint,<patch>)`
+   with `checkpoint||<patch>`.
+3. Drop the four functions, then the table.
+
+Step 1 rewrites big checkpoints again (about 9 MB each at 2 500 products), so run it when few
+catalogs are being made. Nothing outside the database changes; the Edge Functions read the
+same checkpoint object before and after.
+
+## 20261229110000 — quick catalog drains hand on to the next request
+
+Replaces `public.service_claim_quick_catalog_rows(uuid, integer, uuid, integer)` in place (same
+signature, same grants; the budgeted answer gains `nextDueInMs`), and adds
+`private.quick_catalog_wakes` (one row) and `public.service_wake_quick_catalogs()` (service_role).
+An older drive-ops ignores `nextDueInMs` and never calls the wake, so the migration can go first.
+Roll back: deploy the previous drive-ops, drop `public.service_wake_quick_catalogs()` and
+`private.quick_catalog_wakes`, and re-run the function body of 20261229100000. No data changes.
+
+## 20261229300000 — a quick catalog batch says how long it took
+
+Adds `private.quick_catalog_finished_at(uuid)` and puts `createdAt` / `finishedAt` into
+`private.quick_catalog_receipt` and `finishedAt` into each entry of
+`public.list_quick_catalog_attempts`. Undo: run both replacements backwards on the two
+functions' definitions, then drop `private.quick_catalog_finished_at`. Pages without the fields
+show no timer; nothing else reads them.
+
+## 20261229500000 — an old Drive space says where it was moved
+
+Adds the read-only `public.space_moved_to(uuid)`: for a member of a Drive space, the newest copy
+run's target (id, name, and whether the asker is a member there), or null. Undo: drop the
+function. The web shows no banner while it cannot read the answer.
+
+## 20261229400000 / 20261229410000 — new spaces on Soty storage for everyone, per-owner limit
+
+20261229400000 only adds the row `SPACE_LIMIT_REACHED` to `public.team_error_codes`; it stays.
+20261229410000 adds `storage_r2_pilots.max_spaces` and `storage_r2_pilot_events.max_spaces`,
+`private.r2_spaces_owned`, `private.r2_space_limit`, `public.service_create_r2_space_v2`,
+`public.storage_r2_space_allowance`; replaces `private.space_capacity_bytes` (25 GB default, active
+overrides only) and `public.service_create_r2_space` (anyone, under create_team's tariff rule;
+pilots as before); patches `public.transfer_ownership` in place; and replaces
+`admin_add_storage_r2_pilot(text,bigint)` by `(text,bigint,integer default null)` and
+`admin_list_storage_r2_pilots()` by one with `max_spaces`, `owned_spaces`. Undo: re-create
+`service_create_r2_space` from 20261226130000 and `space_capacity_bytes` from 20261226150000 (both
+`create or replace`); re-create `transfer_ownership` from 20260801100000 (with any later patch);
+drop the three-argument `admin_add_storage_r2_pilot` and the new `admin_list_storage_r2_pilots`
+and re-create both from 20261226110000 with their grants; drop `service_create_r2_space_v2` only
+after the space-storage function that calls it is rolled back too. The columns and helpers may
+stay. Spaces already made on R2 by people without an override stay R2 spaces; with the old
+capacity function they get 0 bytes of room (uploads refused) until an override is added.
+
+## 20261229600000 — a Google Drive space's catalogs hold 400 products
+
+Adds `private.catalog_product_cap` (2 500 in an R2 space, 400 in any other),
+`private.catalog_copies_capped`, `private.catalog_request_capped`,
+`private.launch_config_capped`, `public.service_cap_catalog_request` (service role), and three
+triggers that bring a launch draft and launch defaults down to the cap:
+`team_launches_cap_catalog`, `team_launch_defaults_cap_catalog`,
+`team_launch_offer_defaults_cap_catalog`. Patches six functions in place:
+`service_admit_quick_catalogs` (rows stored brought down), `service_begin_catalog_intent` (a new
+creation above the cap refused), `capture_catalog_round_video_snapshot`,
+`catalog_nonvideo_update_context`, `prepare_catalog_growth_video_recipe` (growth up to the cap)
+and `set_team_catalog_updater_grow_count_as_actor` (grow count no higher than the cap).
+
+Undo: drop the three triggers and their two functions; in the six functions put back the text
+this migration replaced (each `private.catalog_product_cap(…)` back to `2500`, the
+`greatest(c.product_count, …)` wrapper and the inserted refusal, grow-count line and admission
+lines removed); then drop `public.service_cap_catalog_request` and the four private functions.
+Nothing stored was rewritten, so no data needs to go back. The Edge Functions read the new
+function only when it exists (PGRST202 reads as «as sent»), so they may stay.
+
+## 20261229700000 — R2 re-stitch preparation is taken in turn
+
+Adds `private.r2_restitch_preparation_leases` (RLS on, cleanup fence trigger),
+`private.r2_restitch_profile_readable`, `private.write_material_restitch_prep` (the previous body of
+`public.set_material_restitch_prep`), replaces `public.set_material_restitch_prep` with a wrapper
+that refuses a write under another member's live lease in an R2 space, and adds
+`public.r2_restitch_preparation_lease`. Undo: re-create `public.set_material_restitch_prep` from
+`private.write_material_restitch_prep`'s body, then drop the lease function, the two private
+functions and the table. Pages without the lease keep preparing one video at a time as before.
+
+## 20261229710000 — a pilot R2 space is open to all its members
+
+`private.team_workspace_allowed`: a pilot space is open while its owner is a pilot, whoever acts
+(it was: while the acting member is a pilot). Undo: put back
+`private.is_storage_r2_pilot_user(coalesce(auth.uid(), team.owner_id))` in the pilot branch.
+Also forces RLS on `public.team_catalog_sheet_pins` (undo: `no force row level security`).
+
+## 20261230300000 — a bulk launch's catalogs go on pass after pass
+
+Adds `private.recovery_route_wakes` and `public.service_wake_launch_recovery(boolean, boolean)`.
+Undo after 20261230310000's undo (its fan-out throttle keeps a row in the table):
+`drop function public.service_wake_launch_recovery(boolean, boolean)`, then
+`drop table private.recovery_route_wakes`. An Edge Function that still calls the wake reads the
+missing function as «not woken» and the per-minute cron picks the rest up, as before.
+
+**`private.wake_launch_recovery()` is the base function of 20261226920000: do NOT drop or
+replace it.** This migration and the ones after it only call it, as 20261226920000's ready-video
+wake and 20261229110000's quick hand-off do. Without it every such wake fails and a Launch waits
+for the per-minute pass (beta, 2026-12-07: 45 and 57 s between stages, the safety net failing
+with «function private.wake_launch_recovery() does not exist»).
+
+## 20261230310000 — quick catalogs in several invocations, woken on their own route
+
+Replaces `public.service_claim_quick_catalog_rows` (adds `p_room`) and
+`public.service_wake_quick_catalogs` (adds `p_fan_out`, `p_invocations`; wakes `/drive-ops/quick-catalogs/drain`
+instead of the recovery route), adds `private.wake_quick_catalog_drain()`. Undo after
+20261230320000's undo (its triggers call the new wake): drop the 5-argument claim and the
+`(boolean, integer)` wake, re-create both from 20261229110000 (4-argument claim, no-argument wake), drop
+`private.wake_quick_catalog_drain()`, `delete from private.recovery_route_wakes where route =
+'quick-fan-out'`. drive-ops may stay: a claim with `p_room` answered PGRST202 is sent again
+without it, and a fan-out wake that fails reads as «not woken».
+
+## 20261230320000 — a registered variation wakes the catalog waiting for it
+
+Adds `private.wake_space_variant_waiters(uuid)`, the triggers
+`space_variant_registered_wakes_waiters` on `private.space_catalog_variants` and
+`catalog_registered_wakes_quick_row` on `private.catalog_generation_intents` with their two
+functions, and the variant-registered branch of `public.service_settle_quick_catalog_row`
+(`copy_turned_ready`). Undo: drop both triggers and the three functions, then re-create
+`public.service_settle_quick_catalog_row` from `pg_get_functiondef` with the block this migration
+inserted removed (from its `-- 20261230320000:` comment to the `);` closing that `exists`; the
+body is otherwise 20261227500000's). Without them a waiting row is due again on its own 15 s
+retry, as before; nothing stored changes.
+
+## 20261230330000 — a quick row's lease is renewed and lasts 90 s
+
+Adds `public.service_renew_quick_catalog_row(uuid, uuid, integer)` and turns the claim's lease
+from 180 s to 90 s in place. Undo before drive-ops goes back to a version without renewal: put
+`interval '180 seconds'` back in `public.service_claim_quick_catalog_rows` (pg_get_functiondef,
+the one `lease_until = clock_timestamp() + interval '90 seconds'`), then drop the renewal
+function. drive-ops may stay: it reads the missing function as «nothing to renew».
+
+## 20261230340000 — every 10 s, due catalog work nothing is doing is woken
+
+Adds `private.recovery_safety_net()` and the pg_cron job `soty-recovery-safety-net`
+(`'10 seconds'`): it calls `private.invoke_catalog_updater_worker()` for catalog update rounds
+that came due, `service_wake_quick_catalogs()` and `private.wake_launch_recovery()`. Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-recovery-safety-net'`, then
+`drop function private.recovery_safety_net()`. The per-minute `wishly-catalog-updater` stays
+the fallback, as before; nothing else depends on the function. The functions it calls are not
+its own and stay (`private.wake_launch_recovery()` is 20261226920000's).
+
+## 20261230350000 — a copy turning ready wakes the route of what waits for it
+
+Replaces the body of `private.catalog_video_r2_ready_wakes_waiters()` (same trigger, same
+signature). Undo: run the `create or replace function private.catalog_video_r2_ready_wakes_waiters()`
+of `20261226620000_catalog_copy_wake_spares_backoff.sql` again: the gates it opens are the same,
+and its wake is `private.invoke_catalog_updater_worker()` for every copy. Nothing else depends on
+the new body; it calls `service_wake_quick_catalogs(boolean, integer)` (20261230310000) and
+`service_wake_launch_recovery` (20261230300000), so undo this before either of those.
+
+## 20261230360000 — a copy turning ready wakes the Launch that waits for it
+
+Replaces the body of `private.catalog_video_r2_ready_wakes_waiters()` again (same trigger, same
+signature): `accepted` generations are opened too (a Launch waiting for its videos parks as
+`accepted`/`catalog_planning`), the Launch route is also woken for one already due and free, and
+the route's 2 s throttle is read before the recovery listing. Undo: run the
+`create or replace function private.catalog_video_r2_ready_wakes_waiters()` of
+`20261230350000_copy_ready_wakes_its_route.sql` again; a Launch waiting for a copy then waits for
+the 10 s safety net (about 20 s on beta).
+
+## 20261230370000 — a copy-worker kick starts each waiting copy, up to four in flight
+
+Replaces the body of `public.service_catalog_video_r2_kick(text)` (same signature and grants):
+`'claim'` invokes the worker once for each copy due and free, up to four with a live lease, more
+than once at most every 2 s (route `'copy-fan-out'` of `private.recovery_route_wakes`). Undo:
+`create or replace function public.service_catalog_video_r2_kick(p_route text default 'claim')
+returns void language plpgsql security definer set search_path='' as $$ begin perform
+private.invoke_catalog_video_r2_worker(p_route); end $$;` (20261207193000's body), then
+`delete from private.recovery_route_wakes where route = 'copy-fan-out'`. The copies of one
+pass then run one at a time again. `private.invoke_catalog_video_r2_worker(text)` is
+20261207193000's and stays.
+
+## 20261230380000 — a failed wake of the quick-catalog drain is said in the log
+
+Replaces the body of `private.wake_quick_catalog_drain()` (same signature and grants): its
+`exception when others` raises a warning with SQLSTATE and text instead of `null`, and a sync URL
+that does not end in `/catalog-updater` is a warning too. Undo: run the
+`create function private.wake_quick_catalog_drain()` of
+`20261230310000_quick_catalog_drain_route.sql` again as `create or replace`. Nothing else
+changes; the callers never see either version fail.
+
+## 20261230600000 — a computer that went to sleep no longer spends a variant's retries
+
+Patches `private.retry_failed_catalog_video_variant` at one seam: before the abandoned run is
+failed, a run silent from the start (progress 0, no byte moved, no upload, no heartbeat later than
+two minutes after its admission) is requeued under a new request id with `unstarted_requeues+1`
+(bounded at 24; the column's check is widened from 8 to 24) and the answer `requeued`, instead of
+a retry. Undo: remove the block marked `sleep_requeue` (from its comment to its `end if;`) and
+re-create the function; to narrow the check back, first `update private.catalog_video_variants set
+unstarted_requeues=8 where unstarted_requeues>8`. Nothing stored
+needs to go back: a requeued variant is an ordinary queued one.
+
+## 20261230620000 — a scheduled round no longer waits hours for a sleeping computer
+
+Adds `private.catalog_variant_round_snapshots.video_deferred_at`, the function
+`private.defer_catalog_round_videos(integer)` and the cron job `soty-catalog-round-video-deadline`
+(every minute): a scheduled variant round with no variant heartbeat for 3 minutes after its first
+10 (or 45 minutes whatever moves), or one never adopted for want of a computer, has its request
+and sets cancelled and its regular write released with `video_deferred_at`. Patches at one seam
+each: `public.service_complete_catalog_update` (a deferred round ends `partial` with
+`round_due_at=null`), `public.service_list_catalog_variant_rounds` (`and not s.regular_released`)
+and `public.service_adopt_catalog_variant_round` (`snap.regular_released or` → WRONG_STATE).
+Undo: `select cron.unschedule('soty-catalog-round-video-deadline')`; drop the function; remove the
+block from `if r.video_deferred_at is not null then` to its `end if;` in the complete function and
+the two added conditions, and re-create the three functions. The column may stay (nothing reads it
+then). Rounds already ended `partial` stay as they are: their catalog was updated, their video is
+the previous one.
+
+## 20261230610000 / 20261230630000 — the screens say when videos wait for a computer
+
+Add `private.video_sets_computer(uuid,uuid[])`, `private.catalog_executor_seen_at(uuid,uuid,uuid)`
+(an R2 space: its spare-video job and the space's live delegations), `private.space_sets_computer(uuid,uuid[])`
+and `private.request_videos_computer(uuid,uuid,text)` (Drive or R2 sets of a creation), two partial indexes on `private.catalog_video_sets` (`catalog_video_sets_unfinished_catalog_idx`,
+`catalog_video_sets_unfinished_executor_idx`), and patch at one seam each:
+`private.catalog_manager_runtime` (`executor_seen_at`), `public.get_launch`
+(`generation.computer`) and `private.quick_catalog_receipt` (each row's `computer`). All advisory.
+Undo: re-create the three functions without the blocks marked `perf-pickup`, then drop the four
+helper functions and the two indexes. Nothing stored changes.
+
+## 20261230640000 — the deferred video catches up when the computer is back
+
+Adds `private.catalog_variant_round_snapshots.catchup_of`, the BEFORE INSERT trigger
+`catalog_round_video_catchup` on `public.team_catalog_update_attempts` (a no-op unless the
+transaction-local setting `soty.catalog_video_catchup` is `on`), the function
+`private.open_catalog_video_catchups(integer)` and the cron job `soty-catalog-round-video-catchup`
+(every minute). Undo: `select cron.unschedule('soty-catalog-round-video-catchup')`; drop the
+trigger and the two functions. The column may stay. A catch-up round already open finishes as an
+ordinary scheduled round.
+
+## 20261230650000 — a re-stitch job whose lease keeps lapsing waits before it is taken again
+
+Adds `private.catalog_restitch_jobs.lease_lapses`, the BEFORE UPDATE trigger
+`catalog_restitch_lease_lapses` (counts a lapsed lease taken over under a new token, resets when the
+job leaves 'leased'), the function `private.catalog_restitch_lapse_pause(smallint)`, and patches
+`public.service_claim_restitch_job` at one seam: a lapsed lease is claimable after
+`catalog_restitch_lapse_pause(lease_lapses)` (0, then 1, 2, 4 … 30 minutes). Undo: re-create the
+claim with `and (job.state='queued' or job.lease_expires_at <= clock_timestamp())`, then drop the
+trigger and the two functions. The column may stay.
+
+## 20261230660000 — manual and retry rounds stop waiting for a computer too
+
+Re-creates `private.defer_catalog_round_videos` (manual/retry: 30 minutes with no variant beat, or 2
+hours; scheduled unchanged) and patches `private.claim_catalog_updater_items` at one seam (marked
+`-- 20261230660000`): a legacy round of any trigger takes the video it has after 30 minutes when no
+copy runs, and after 2 hours regardless. Undo: re-apply the function from 20261230620000, and
+re-create the claim with `or (coalesce(attempt.trigger_kind, 'unknown') not in ('manual', 'retry')`
+in place of the two patched lines.
+
+## 20261230670000 — launch and quick-catalog videos stop after a week without their computer
+
+Adds `private.agent_silence_launch_stops`, `private.agent_silence_quick_stops`, the function
+`private.stop_silent_launch_videos(integer)` and the cron job `soty-launch-videos-silent-week`, and
+patches `public.get_launch` (`generation.stoppedFor`) and `private.quick_catalog_receipt`
+(`stoppedFor` on a row) at one seam each, after the 20261230630000 seams. Undo:
+`select cron.unschedule('soty-launch-videos-silent-week')`; re-create the two functions without the
+`stoppedFor` blocks (or re-apply 20261230630000 over their 20261230620000-era definitions); drop the
+function and the two tables. Generations and rows already stopped stay cancelled.
+
+## 20261230680000 — an R2 variation whose computer slept mid-run keeps its attempt
+
+Adds `private.space_catalog_variants.silent_requeues`, the function
+`private.requeue_silent_space_variant(uuid,integer,uuid)`, and patches
+`private.sweep_space_catalog_variant_runs` and `public.service_claim_space_catalog_variant` at one
+seam each (a `perform private.requeue_silent_space_variant(…)` line marked `perf-pickup`): a run
+failed for silence (AGENT_STALLED by the sweep, PROCESS_FAILED by the lapsed-lease loop) puts its
+variation back on the same attempt under a new request id, 24 times at most, with
+`silent_retry_at` set 0, 1, 2, 4 … 30 minutes ahead; a third seam in the claim's pick (`and
+(v2.silent_retry_at is null or …)`) waits it out. Undo: re-create the two functions without those
+lines, then drop the helper. The columns may stay. Variations already requeued
+are ordinary pending ones.
+
+A fourth seam patches `public.service_admit_space_catalog_variants`: a resumed creation's admission
+compares the plan's ids with `coalesce(v.plan_request_id, v.request_id)` (the column keeps a
+requeued variation's first request id). Leave this seam in place on undo while any variation has
+`plan_request_id` set (`select count(*) from private.space_catalog_variants where plan_request_id
+is not null`): without it such a creation is answered PROCESS_RESULT_UNCERTAIN when resumed.
+
+## 20261230690000 — a quick batch stopped by a week without its computer stays in the history
+
+Patches `public.list_quick_catalog_attempts` at three seams (marked `perf-pickup`): a left join of
+`private.agent_silence_quick_stops`; a row stopped by the week counts in `total` and in the
+`having` that drops a batch with no row of its own; the item gains `stopped`. Undo: in the
+function's current definition, remove the left join, put both `count(*) filter (where r.state <>
+'canceled' or x.attempt_id is not null)` back to `count(*) filter (where r.state <> 'canceled')`,
+and remove the `stopped` column and its `'stopped', stopped,` key; `create or replace` it. Pages
+ignore `stopped`; a batch the week stopped whole is then hidden again.
+
+## 20261231700000 — a pilot space's members act on its storage while its owner is a pilot
+
+Replaces `private.require_space_actor`: `R2_PILOT_REQUIRED` is judged by the space's owner
+(`teams.owner_id`), as `private.team_workspace_allowed` does since 20261229710000, not by the acting
+member. Undo: recreate the function from its production body before the change, saved in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-pilot-owner/rollback-20261231700000.sql`.
+
+## 20261231730000 — a segment of several creatives may start past row 399
+
+Replaces the `row_start` check of `private.launch_catalog_video_segments`,
+`private.catalog_publication_target_segments` and `private.catalog_updater_variant_segments`:
+`between 0 and 399` becomes `between 0 and 2499`, as 20261227600000 already set `row_count` and
+`row_start + row_count` (production 2026-12-08: a Launch of three videos × 300 products failed every
+generate on its third segment at row 600). Undo: put the three checks back to `between 0 and 399`
+and delete the migration's row, in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-segments/rollback-20261231730000.sql`. The undo fails while
+any segment starting past row 399 exists; such a catalog has to be removed first.
+
+## 20261230900000 — a person's round of an R2 catalog takes its re-stitched video
+
+Adds `private.catalog_has_linkable_spare`, `private.catalog_spare_source`,
+`private.catalog_r2_spare_takes_video` and `private.catalog_r2_spare_owns_video`, and patches seven
+functions at one seam each (marked `20261230900000`): `private.claim_catalog_updater_items`,
+`public.service_catalog_publication_allows_legacy_write`, `public.service_begin_catalog_update_write`,
+`public.service_space_catalog_variant_links`, `private.catalog_video_r2_reconcile`,
+`public.service_catalog_video_r2_confirm_use`, `public.list_team_catalog_update_profiles`. Undo:
+recreate the seven functions from their production bodies as they were before (saved with
+`pg_get_functiondef` on 2026-12-08), then drop the four helpers. A catalog whose video a spare
+took over keeps it (the old publication is not repeated by itself); publishing from the manager
+again writes the old target back.
+
+## 20261231100000 — «Перезаписати оригінал» in an R2 space
+
+Adds `public.service_bind_space_process_source` and four private functions
+(`space_upload_replacement`, `space_replacement_refusal`, `space_replace_material_object`,
+`space_replacement_credit`), and replaces `public.service_space_process_source` (one more key,
+`parentFolderId`), `public.service_admit_space_upload`, `public.service_complete_space_upload` and
+`public.service_finalize_space_process_output` with bodies whose non-overwrite branch is the
+previous one verbatim. Undo: deploy the space-storage function that refuses `versionOfMaterialId`
+first (nothing then opens an overwrite run), re-create the four replaced functions from
+20261226190000 (process source), 20261226150000 (admit), 20261226350000 (complete) and
+20261226250000 (finalize), then drop the five new functions. Nothing stored changes shape: a
+material that was overwritten keeps its new object, and an old object already queued for purge
+stays queued — do not re-point a material at it.
+
+## 20261231300000 — the catalog name shown during a launch is the name the catalog gets
+
+Adds the nullable column `private.launch_catalog_name_reservations.name`,
+`private.launch_frozen_catalog_name`, `public.service_launch_catalog_name` and
+`public.service_freeze_launch_catalog_name`, and patches `public.get_launch` at one seam: the
+stored name first, and no early name for a generation with a frozen catalog template and nothing
+stored. Undo: deploy the drive-ops function without `launch-catalog-name.ts` first, then put the
+seam back (`    if reserved is null and generation is not null then` alone, as 20261221100000
+wrote it), drop the three functions and the column. Catalogs already made keep their names.
+
+## 20261231400000 — an R2 overwrite keeps a catalog's video
+
+Adds `private.space_material_in_live_catalog`, `public.service_space_material_in_live_catalog`
+and `private.space_free_material_name`, and patches three bodies of 20261231100000 at one seam
+each (marker `r2_overwrite_catalog`): `service_complete_space_upload` and
+`service_admit_space_upload` keep an overwrite of a catalog's video beside it, and
+`service_finalize_space_process_output` finalizes such a run as a copy. Undo: deploy the
+space-storage function that does not call `service_space_material_in_live_catalog` first, then
+take each seam back out (the inserted block in complete and in the admit's known-content branch;
+`or private.space_material_in_live_catalog(...)` in the admit's quota credit; in finalize, put back
+`if i.version_of_material_id is not null then` with its `WRONG_STATE` check), and drop the three
+functions. Files already kept beside stay ordinary copies.
+
+## 20261231500000 — an R2 catalog's copy waits for its round
+
+Adds `private.catalog_video_r2_awaits_round` and patches
+`public.service_catalog_video_r2_retire_orphans` at one seam: a ready copy of a live space file's
+current content, whose file a live catalog links through another copy, is not an orphan. Undo:
+deploy the catalog-updater function without `keptVideoCells` first (a round then confirms «drive»
+again and releases the linked copy — only do this with no R2 catalog whose video changed), remove
+the `and not private.catalog_video_r2_awaits_round(...)` line from the orphan loop, drop the
+function. Waiting copies then retire after the usual grace.
+
+## 20261231700000 — a pilot space's members act on its storage while its owner is a pilot
+
+Replaces `private.require_space_actor`: `R2_PILOT_REQUIRED` is judged by the space's owner
+(`teams.owner_id`), as `private.team_workspace_allowed` does since 20261229710000, not by the acting
+member. Undo: recreate the function from its production body before the change, saved in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-pilot-owner/rollback-20261231700000.sql`.
+
+## 20261231710000 — the catalog manager's snapshot within its time limit
+
+Sets `private.catalog_round_sets(uuid)` to `rows 2`, and patches at anchored seams (marked
+`20261231710000`) `public.list_team_catalog_manager_snapshot` (the video generation once a
+catalog: `offset 0` in its lateral) and `public.list_team_catalog_update_profiles` (one
+`jsonb_to_record` of the settings snapshot, one lateral look at the spare, the visible re-stitch
+error asked only of a catalog with a job). Answers are unchanged. Undo: `alter function
+private.catalog_round_sets(uuid) rows 1000;` and recreate the two functions from their production
+bodies saved with `pg_get_functiondef` on 2026-12-08 (md5 `036d09ba…` and `90f72436…`).
+
+## 20261231720000 — a settle whose reply was lost is answered again
+
+Adds `private.recovery_settled_credentials` (a settle's replay record, 30 minutes) and patches at
+anchored seams (marked `20261231720000`) `private.service_team_recovery_core` (a settled
+credential answers `authorize_execute` and `settle` again while its operation is finished; a repeat
+changes nothing) and `public.service_begin_team_recovery_execution` (a credential authorized only
+from that record is refused `AUTH_REQUIRED`, as before). Undo: recreate the two functions from their
+production bodies saved with `pg_get_functiondef` on 2026-12-08 (md5 `3ac42397…` and
+`375468e5…`), then drop the table — all in
+`/Volumes/LaCie/DevData/Soty/fleur/cedric-settle/rollback-20261231720000.sql`. A settle whose reply
+is lost is then refused `AUTH_REQUIRED` again, as before.
+
+## 20261231730000 — a segment of several creatives may start past row 399
+
+Replaces the `row_start` check of `private.launch_catalog_video_segments`,
+`private.catalog_publication_target_segments` and `private.catalog_updater_variant_segments`:
+`between 0 and 399` becomes `between 0 and 2499`, as 20261227600000 already set `row_count` and
+`row_start + row_count` (production 2026-12-08: a Launch of three videos × 300 products failed every
+generate on its third segment at row 600). Undo: put the three checks back to `between 0 and 399`
+and delete the migration's row, in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-segments/rollback-20261231730000.sql`. The undo fails while
+any segment starting past row 399 exists; such a catalog has to be removed first.
+
+## 20261231750000 — a catalog video part copied inside R2
+
+`private.catalog_video_r2_parts` takes `verified_by = 'server_copy'` with a null `sha256` and a
+quoted part MD5 as `etag`; `public.service_catalog_video_r2_part` takes such a part only for a copy
+of a space file; `public.service_catalog_video_r2_verification_advance` holds each copied part's
+digest to its ETag and, under `space-1`, the last MD5 to MD5 over the digests. Undo, in order:
+
+1. Set `CATALOG_VIDEOS_R2_SERVER_COPY=off` and wait until no copy in `planned`, `uploading` or
+   `verifying` holds a part with `verified_by = 'server_copy'`. The new function still finishes
+   those copies; an older one cannot read a part without a SHA-256.
+2. Re-create the two functions from `20261208130000` (part) and `20261226210000` (advance).
+3. The relaxed constraints may stay: nothing writes a copied part any more. To tighten them too,
+   delete the copied parts' rows first (only history once their copy is ready), then put back
+   `sha256 not null` and the two checks (`verified_by in ('provider_checksum', 'readback')`,
+   `sha256 ~ '^[0-9a-f]{64}$'`).
+4. Delete the migration's row; only then deploy an older `catalog-video-r2`.
+
+## 20261231760000 — a round no R2 spare serves neither orders one nor waits for it
+
+Adds `private.catalog_r2_spare_unserved(uuid)` and patches two functions at one seam each (marked
+`20261231760000`): `private.catalog_wants_restitch` (no spare is ordered for an R2 catalog of
+several creatives or variations) and `private.claim_catalog_updater_items` (a person's round of
+it is taken without waiting for a spare). Undo: take out of the two bodies as they are now
+exactly the lines the migration put in — in the claim, the line
+`or private.catalog_r2_spare_unserved(item.catalog_material_id) -- 20261231760000: …`; in
+`catalog_wants_restitch`, the comment marked `20261231760000` and the line
+`and not private.catalog_r2_spare_unserved(p_catalog)` — then drop the predicate. Do not recreate
+the bodies from before: 1.8.2 also changes the claim (20261230660000), and an old body would undo
+that. Roll back `20261231830000` first if it is applied. The script, which refuses when a line is
+not found exactly once, is
+`/Volumes/LaCie/DevData/Soty/fleur/bill-hotfix-20261231760000/rollback-20261231760000.sql`. The
+migration writes no rows, so nothing else is to be put back; the next sync orders a spare for such
+catalogs again.
+
+## 20261231830000 — a person's round of an R2 catalog re-stitches each creative
+
+Adds `round_catalog_id`/`round_segment` to `private.space_catalog_variant_sets` (a set made for a
+catalog's round, no creation intent), the table `private.catalog_r2_slot_swaps`, ten functions
+(`private.catalog_r2_round_*`, `private.queue_catalog_r2_round_sets`,
+`private.confirm_catalog_r2_slot_swap`, `public.service_catalog_r2_slot_swap`), and patches nine
+functions at marked seams (`20261231830000`): `private.queue_restitch_jobs`,
+`public.service_claim_space_catalog_variant`, `private.space_catalog_variant_finalized`,
+`private.claim_catalog_updater_items`, `public.service_catalog_publication_allows_legacy_write`,
+`public.service_begin_catalog_update_write`, `public.service_complete_catalog_update`,
+`private.catalog_video_r2_reconcile`, `public.list_team_catalog_update_profiles`. Undo, in order:
+
+1. Deploy the `catalog-updater` edge from before this change (it asks for a swap only when the
+   function exists).
+2. Cancel the sets still being made (`state = 'canceled'` where `round_catalog_id` is set and no
+   catalog owns them); their files stay as files of the space.
+3. Put each patched seam back as it was, last first, in the bodies as they are now (not bodies
+   saved from before: other migrations change some of these functions too), then drop the ten
+   functions and the swap table. The script, which refuses when a patched fragment is not found
+   exactly once, is
+   `/Volumes/LaCie/DevData/Soty/fleur/bill-hotfix-20261231830000/rollback-20261231830000.sql`.
+4. The two columns may stay. A catalog whose round already swapped keeps its new videos, sets and
+   copies: nothing writes the old ones back.
+
+## 20261231860000 — a deleted launch does not open by its address
+
+Patches one function at a marked seam (`20261231860000`): `private.get_launch_pre_assignment`,
+the innermost body of `public.get_launch`, reads the launch only when `archived_at is null`, so a
+deleted launch (and any result of it) is refused NOT_FOUND. Undo: put the seam back — replace the
+fragment that carries `20261231860000` by the one the migration found, in the body as it is now,
+refusing when it is not found exactly once. The script is
+`/Volumes/LaCie/DevData/Soty/fleur/kingsley-get-launch-860000/rollback-20261231860000.sql`.
+Nothing else: the migration writes no rows, and no edge or web build depends on it.
+
+## 20261231840000 — a growing round of an R2 catalog of one creative re-stitches too
+
+Patches one function of `20261231830000` at a marked seam (`20261231840000`):
+`private.catalog_r2_round_sets_wanted` lets a round that adds products ask for the sets when the
+catalog has one segment. Undo, in order:
+
+1. Deploy the `catalog-updater` edge of `20261231830000` (it refuses a growing swap: 'growth').
+2. Put the seam back: replace the fragment that carries `20261231840000` by the one the migration
+   found, in the body as it is now, refusing when it is not found exactly once. The script is
+   `/Volumes/LaCie/DevData/Soty/fleur/bill-hotfix-20261231840000/rollback-20261231840000.sql`.
+3. Nothing else: the migration writes no rows. A growing round already swapped keeps its new
+   videos and its grown rows. Sets made for a growing round that has not swapped yet wait for the
+   catalog's next person's round, as a set whose round went without it does (20261231830000); the
+   growing round itself goes as before 20261231840000 (old video).
+
+## 20261231800000 — the catalog manager finds every catalog's video set at once
+
+Adds `private.catalog_registry_video_set_ids(uuid)` (each catalog's set, found the four ways
+`catalog_registry_video_generation` looks, in its order, one pass over each source) and
+`private.catalog_registry_video_generation_of(uuid, uuid, uuid)` (the generation's body after its
+lookup, the set given); `private.catalog_registry_video_generation` keeps its lookup and answers
+through it, and `public.list_team_catalog_manager_snapshot` finds the sets together. Answers are
+unchanged. Undo: recreate `catalog_registry_video_generation` and the snapshot from their bodies
+before the change, then drop the two functions — all in
+`/Volumes/LaCie/DevData/Soty/fleur/bill-snapshot-hotfix/rollback-20261231800000.sql`. Undo
+20261231810000 first if it is undone too.
+
+## 20261231650000 — a draw of rows with different garment-and-colour pairs is set-based
+
+Replaces the body of `public.service_catalog_global_allocate(uuid,uuid,uuid,uuid,integer,bigint,text,jsonb)`
+(same signature, grants and settings). The row-by-row path and its 750 ms bound are gone; rows
+are matched to pictures in one statement. A row whose pair no usable picture shows is
+IMAGE_TEXT_PAIRING_CONFLICT; pictures held by other transactions are
+GLOBAL_IMAGE_ALLOCATION_UNKNOWN; GLOBAL_IMAGE_POOL_UNAVAILABLE only when no usable picture is
+left. Undo: run the function as `20261229000000_catalog_image_draw_waits_its_turn.sql` left it
+(`pg_get_functiondef` of a database still on that version, or 20261208100000's body with
+20261229000000's patch applied) as `create or replace`. Nothing is stored differently: recipes,
+assignments, issued slots and the journal are written as before.
+
+## 20261230695000 — the two functions of 20261230650000 are no one's to call
+
+Revokes EXECUTE on `private.count_catalog_restitch_lease_lapses()` and
+`private.catalog_restitch_lapse_pause(smallint)` from public, anon, authenticated and service_role.
+The trigger and the security-definer callers (`service_claim_restitch_job`,
+`requeue_silent_space_variant`) run them as before. Undo (not advised: it reopens them to anon):
+`grant execute on function private.count_catalog_restitch_lease_lapses() to public;` and the same
+for `private.catalog_restitch_lapse_pause(smallint)`.
+
+## 20261231810000 — a 'source' catalog that grows gets its recipe with re-stitching on
+
+Patches one fragment of `private.prepare_catalog_growth_video_recipe(uuid,text)`: the early return
+for a re-stitching round is kept only when the catalog's publication target is not 'source'.
+Production md5 of `pg_get_functiondef` before: `de2b8316aa6e4500ef97e3761c862c13`, after:
+`f0c165f770b5c27df2f3c8c302bf7046` (applied to production 2026-12-09 08:44 UTC). Undo: replace the
+two lines marked `20261231810000` with the original single line
+`if coalesce((a.profile_snapshot->>'restitch')::boolean,false)or not coalesce((a.profile_snapshot->>'growProducts')::boolean,false)then return;end if;`
+and run the body as `create or replace`. Not advised: such a round then fails with
+CATALOG_PUBLICATION_PENDING without end. Growth recipes already written stay valid.
+
+## 20261231850000 — a catalog made with re-stitching on seeds its update profile with re-stitching on
+
+Patches one fragment of the trigger function `private.seed_catalog_update_profile()`: `restitch` is
+seeded true when the space default is true OR the new catalog's settings snapshot carries
+`restitchRequested: true` (written by the drive-ops edge when the catalog was made with re-stitching
+on). Production md5 of `pg_get_functiondef` before: `9876983cf704925ac7261a4de2d61044`, after:
+`43f6cba9d81adca883dc31df8921368b` (replay of the full chain on a disposable database, 2026-12-09;
+the replay's body before the change equals production's). Undo: replace the two lines of the patched
+fragment (the one marked `20261231850000`) with the original single line
+`coalesce(updater.default_restitch, false) and private.catalog_multi_creative_kind(new.material_id) is distinct from 'image'`
+and run the body as `create or replace`; the reverse script is `rollback-20261231850000.sql` in the
+package. Profiles already seeded keep their value; the key left in settings snapshots is read by
+nothing once the seam is back.
+
+## 20261231870000 — a hidden file is never a picture of a re-stitch pool
+
+Replaces `private.restitch_image_ok(text,bigint,text,text)` with one more condition: the name's last
+path part must not start with a dot (`._*` AppleDouble from an unpacked zip's `__MACOSX` folder,
+`.DS_Store`). Signature, `immutable`, search_path and grants are unchanged; no index or generated
+column uses it. Undo: run the function as `20261029100000_restitch_sources.sql` defines it (section 3)
+as `create or replace`, then the same `revoke`. Not advised: such files join the pools again and a
+variation that draws one fails with RESTITCH_SCREEN_FETCH_FAILED. Nothing is stored differently.
+
+## 20261231880000 — a round's dead or orphaned re-stitch set is closed; a round waiting on one ends «failed»
+
+Adds `private.catalog_r2_round_set_failed(uuid)`, `private.catalog_open_round_started_at(uuid)` and
+`private.close_catalog_r2_round_sets()`, and patches one fragment each (marker `20261231880000`) of
+`private.claim_catalog_updater_items(text,integer,integer)` (calls the closer right after
+`private.close_unreachable_catalog_rounds()`) and `private.queue_catalog_r2_round_sets(uuid)` (a set
+with a variation out of attempts that was not made for the open round counts as stale). Each tick the
+closer cancels a round's set in the making that has a failed variation or whose round has ended; the
+round a failed set was made for ends «failed» with the run's error code (else PROCESS_FAILED), the
+catalog's last error is set and the updater item's round is cleared; an open round whose set came from
+an earlier round gets a fresh one. The migration runs the closer once on apply. Undo: remove the lines
+marked `20261231880000` from both bodies (restoring `queue_catalog_r2_round_sets`' original
+`and wanted.variant_count = variant_set.variant_count))` line) and run them as `create or replace`,
+then drop the three functions. Not advised: a round waits for a dead set for good again («чекає
+черги»), and every later round re-attaches to it. Rounds already closed stay «failed»; cancelled sets
+keep their files as files of the space; rows in `private.settle_row_failures` with scope
+`catalog_r2_round_set_failed` may be deleted.
+
+## 20261231890000 — the catalog manager says how many of a round's re-stitched videos are ready
+
+Patches two fragments of `public.list_team_catalog_manager_snapshot(uuid)` (marker
+`20261231890000`): a `left join lateral … r` over the catalog's R2 round re-stitch sets in the
+making, and `restitch_round` {ready, total} added to each catalog row (absent without such sets).
+Reads only; nothing is written. Undo: remove the lateral join marked `20261231890000` and the
+`||jsonb_strip_nulls(jsonb_build_object('restitch_round',r.progress))` after
+`catalog_manager_runtime(…)`, and run the body as `create or replace`. A web that reads the key then
+falls back to the stages it showed before.
+
+## 20261231900000 — the admin's list of Soty storage limits with usage, changed in the row
+
+Adds two functions and changes nothing else: `public.admin_list_storage_r2_pilots_v2()` (everyone
+with an active override or an active R2 space, the limit in force and the ledger's usage) and
+`public.admin_set_storage_r2_pilot(uuid,bigint,integer)` (the override set by account). Undo:
+`drop function public.admin_list_storage_r2_pilots_v2(); drop function public.admin_set_storage_r2_pilot(uuid,bigint,integer);`
+after the web that calls them is withdrawn. Overrides written through the second stay, as rows
+written by `admin_add_storage_r2_pilot` do.
+
+## 20261231910000 — the reconciliation claim hands out R2 catalogs' rounds too
+
+Adds `public.service_claim_catalog_reconciliations_v2(integer)`: the same due rows, order, limit,
+skip-locked and five-minute step as `service_claim_catalog_reconciliations`, plus the R2 rows
+(no Drive connection, a feed in `team_product_catalogs`) with two more columns, `feed_id` and
+`feed_revision`. The catalog-updater edge function reads such a round's feed back and settles it
+through the unchanged `service_resolve_catalog_reconciliation`; it falls back to the first claim
+on a database without this function. `service_claim_catalog_reconciliations` is not touched.
+Undo: `drop function public.service_claim_catalog_reconciliations_v2(integer);` — an edge
+function of this change then claims through the first function again (Drive only) and R2 rounds
+wait as before; nothing is stored differently.
+
+## 20261231911000 — a confirmation of pool picture uses waits its turn instead of timing out
+
+Patches one fragment of `public.service_catalog_global_confirm(uuid,uuid,uuid)` (signature,
+grants and `SET` clauses unchanged): before the first counter row of a call is locked, the call
+takes the transaction-scoped advisory lock `hashtextextended('catalog-global-confirm',520)`,
+waiting up to 6 s for it; every other wait keeps the 50 ms `lock_timeout`. md5 of
+`pg_get_functiondef` before: `8bd945656c237b78ae6fe016e6f43064`, after:
+`a8801dfbdd7b766fe20132355f69f508` (replay of the full chain on a disposable database,
+2026-12-10). Undo: remove the six lines of the `if delta=0 then … end if;` block marked
+`20261231911000` and run the body as `create or replace` (or run 20261208100000's body of the
+function as `create or replace`). Counts, receipts and the journal are written as before in
+both versions; without the turn, confirmations of a burst fail on each other's rows again.
+
+## 20261231930000 — the catalog invoker counts only workers' leases
+
+Patches one fragment each of `private.invoke_catalog_updater_worker()` and
+`private.recovery_safety_net()`: the count of live leases behind the limit of twelve leaves out
+`lease_owner like 'catalog-variants:%'` (a round waiting for its videos holds such a lease with
+`lease_expires_at = 'infinity'`). Idempotent (the fragment carries the marker `20261231930000`); a
+seam that moved raises `CATALOG_INVOKER_LEASE_SEAM_MOVED` / `CATALOG_SAFETY_NET_LEASE_SEAM_MOVED`
+and changes nothing. Undo: remove the two lines marked `20261231930000` from each body and run it
+as `create or replace` (in the invoker also restore the closing `) >= 12` on the line above). Not
+advised: twelve catalogs waiting for a computer then stop every scheduled update again.
+
+## 20261231931000 — a catalog's update round always ends
+
+Adds `private.catalog_round_try_limit()`, `private.catalog_round_idle_limit(text)`,
+`private.catalog_publication_held_by_person(uuid)`,
+`private.catalog_round_last_life(timestamptz,timestamptz,jsonb,timestamptz)`,
+`private.end_catalog_round(uuid,timestamptz,text,text,text)`,
+`private.close_stalled_catalog_rounds(integer)`, the trigger `catalog_round_tries_reset` on
+`public.team_catalog_updater_items` (function `private.reset_catalog_round_tries()`), the cron job
+`soty-catalog-round-ends` (every minute), and re-creates
+`public.service_retry_catalog_update(uuid,text,text,timestamptz)` with the fifth try as the last.
+Undo, in this order: `select cron.unschedule('soty-catalog-round-ends');` then
+`drop trigger catalog_round_tries_reset on public.team_catalog_updater_items;` then run the body of
+`service_retry_catalog_update` from 20261203110000 (lines 786–806) as `create or replace`; the new
+functions may stay (nothing calls them once the job and the seam are gone) or be dropped. Rounds
+already ended stay ended: their attempts are `partial`, `failed` or `unknown` with an end, and
+their items are free — nothing to restore. Not advised: the three production shapes (a verified
+round whose video never comes, a round retried without end, a worker that keeps dying) stand again
+and hold their catalogs' schedules.
+
+One statement touches data, once: when the trigger is first created,
+`private.forget_carried_catalog_round_tries()` sets `attempts = 0` on every item (the counter was
+carried from round to round by variant rounds, and read as one round's tries it would end live
+rounds on the first pass); an item that refuses the change (its catalog's video is being replaced)
+is left as it is. Nothing to undo: the counter only limits tries, and each round under way gets
+the whole ladder again.
+
+## 20261231932000 — a re-stitch job stops after its fifth failure in a row
+
+Adds the column `private.catalog_restitch_jobs.failed_tries` (smallint, default 0), the function
+`private.catalog_restitch_try_limit()` and the trigger `catalog_restitch_tries_cap`
+(`private.cap_catalog_restitch_tries()`), which sets `next_attempt_at = 'infinity'` on the fifth
+failure in a row. Undo: `drop trigger catalog_restitch_tries_cap on private.catalog_restitch_jobs;`
+then release the parked jobs:
+`update private.catalog_restitch_jobs set next_attempt_at = clock_timestamp() where next_attempt_at = 'infinity';`
+The column may stay (nothing else reads it). A person's own run of the catalog releases a parked
+job without any of this.
+
+## 20261231933000 — a catalog in the trash keeps its schedule on hold
+
+Adds the table `private.catalog_schedule_holds`, the functions
+`private.catalog_schedule_hold_reason(uuid)`, `private.settle_catalog_schedule_holds(integer)`,
+`private.keep_deleted_catalog_schedule(uuid,uuid,text)` and
+`public.list_team_catalog_schedule_holds(uuid)` (members with `view`), the cron job
+`soty-catalog-schedule-holds` (every minute), and one seam in
+`private.claim_catalog_updater_items(text,integer,integer)`: the loop that deletes the item of a
+catalog that is not live hands the item's interval to the hold first. Needs 20261231931000
+(`private.end_catalog_round`). Idempotent; a seam that moved raises
+`CATALOG_CLAIM_SCHEDULE_HOLD_SEAM_MOVED`.
+Undo: `select cron.unschedule('soty-catalog-schedule-holds');` — holds then neither appear nor
+resume; and in the body of `claim_catalog_updater_items` remove the two lines marked
+`20261231933000` and `, item.update_interval` from the `returning` above them, then run it as
+`create or replace`. To give the held schedules back before dropping anything, restore the trashed sources or
+re-insert the items by hand:
+`insert into public.team_catalog_updater_items (catalog_material_id, team_id, update_interval, next_run_at) select catalog_material_id, team_id, update_interval, clock_timestamp() + private.catalog_updater_interval(update_interval) from private.catalog_schedule_holds on conflict (catalog_material_id) do nothing;`
+followed by `select private.sync_catalog_updater(team_id)` for each team (a catalog still in the
+trash then fails `SOURCE_CHANGED` at every slot, as before). The web build that reads
+`list_team_catalog_schedule_holds` shows no note when the function is missing; keep the function
+while that build is live.
+
+## 20261231934000 — a round under a person's publication hold does not re-stitch
+
+Adds `private.keep_held_catalog_round_video(uuid)`, `private.catalog_round_needs_its_set(uuid)`
+and two seams. In `public.service_adopt_catalog_variant_round(uuid,uuid,uuid,uuid,uuid)`: a round
+of a catalog whose video publication a person holds is released for the ordinary write with its
+video deferred (`regular_released`, `video_deferred_at`), and its attempt carries
+`actual_changes._videoKeptReason = 'PUBLICATION_HELD'`; a round that adds products on a video-set
+target is adopted as before. In `private.open_catalog_video_catchups(integer)`: the catch-up
+leaves a catalog under a person's hold alone. Needs 20261231931000
+(`private.catalog_publication_held_by_person`). Idempotent; a seam that moved raises
+`CATALOG_ADOPT_HOLD_SEAM_MOVED` / `CATALOG_CATCHUP_HOLD_SEAM_MOVED`. Undo: remove the three lines
+marked `20261231934000` from the body of `service_adopt_catalog_variant_round` and the two from
+`open_catalog_video_catchups`, and run each as `create or replace`. A held catalog's rounds
+then re-stitch again, copy the hold into their request and end `partial` a minute after the table
+is written (20261231931000), instead of at the write. Rounds already ended keep their result; the
+key in `actual_changes` is read only by the web build that shows the reason.
+
+## 20261231934500 — a round is not handed to a computer silent for two hours
+
+Adds `private.catalog_executor_silence_limit()`,
+`private.catalog_executor_last_seen(uuid,uuid,uuid)`,
+`private.note_catalog_round_computer_silent(uuid)`, `private.catalog_video_kept_note(uuid,uuid)`
+and three seams: `public.service_adopt_catalog_variant_round(uuid,uuid,uuid,uuid,uuid)` counts as
+executors only computers seen within the limit; `private.defer_catalog_round_videos(integer)`
+writes `actual_changes._videoKeptReason = 'COMPUTER_SILENT'` (and `_computerSeenAt`) on a round it
+defers while its computer is silent; `private.catalog_manager_runtime(uuid,uuid,uuid)` gives the
+row `video_kept`. Idempotent; a seam that moved raises `CATALOG_ADOPT_EXECUTOR_SEAM_MOVED`,
+`CATALOG_DEADLINE_REASON_SEAM_MOVED` or `CATALOG_RUNTIME_VIDEO_KEPT_SEAM_MOVED`. Undo, each
+independent of the others: in `service_adopt_catalog_variant_round` remove the comment line marked
+`20261231934500` and the condition
+`and private.catalog_executor_last_seen(…)>clock_timestamp()-private.catalog_executor_silence_limit()`
+from the statement under it; in `defer_catalog_round_videos` and `catalog_manager_runtime` remove
+the two lines marked `20261231934500`; run each as `create or replace`. To change only the limit,
+re-create `private.catalog_executor_silence_limit()` with another interval. Rounds already ended
+keep their result; the keys in `actual_changes` and the row's `video_kept` are read only by the
+web build that shows the reason, and an older build ignores them.
+
+## 20261231934600 — a cancelled video set says when it was cancelled
+
+Adds the trigger `catalog_video_set_cancel_time` on `private.catalog_video_sets`
+(`private.stamp_catalog_video_set_cancel()`): the step into `cancel_requested` or `canceled` sets
+`updated_at` when the statement did not. Undo:
+`drop trigger catalog_video_set_cancel_time on private.catalog_video_sets;` — cancelled sets then
+keep the `updated_at` they had, as before. Rows are not rewritten either way.
+
+## 20261231934700 — a round that needs its own video set ends at the video deadline
+
+Adds `private.catalog_round_computer_seen(uuid)`, `private.catalog_round_set_verdict(uuid)`,
+`private.catalog_round_keeps_its_time(uuid)`, `private.end_catalog_round_without_its_set(uuid)`
+and two seams in `private.defer_catalog_round_videos(integer)`: a round that adds products on a
+video-set target is left out of the deadline's list while its computer is there and its time is
+not over, and otherwise ends `failed` with its reason (`AGENT_STALLED`, the computer's own block
+code, `AGENT_REQUIRED`, `AGENT_ID_CONFLICT`, `AGENT_UPDATE_REQUIRED` or `PROCESS_FAILED`; in
+`actual_changes._videoKeptReason`: `COMPUTER_SILENT` or `VIDEO_NOT_READY`) instead of being
+released for an ordinary write that cannot be made. Needs 20261231934000
+(`private.catalog_round_needs_its_set`) and 20261231934500
+(`private.catalog_executor_last_seen`). Idempotent; a seam that moved raises
+`CATALOG_DEADLINE_OWN_SET_SEAM_MOVED`. Undo: remove the ten lines marked `20261231934700` from the
+body of `defer_catalog_round_videos` (the comment and the condition under it in the list's
+`where`; the comment and the `if … end if;` block under it in the loop) and run it as
+`create or replace`. Such rounds are then released without their set again and end `failed`
+`CATALOG_PUBLICATION_PENDING` after five tries. The four functions may stay. Rounds already ended
+keep their result.
+
+## 20261231935000 — a creation the server closes says why
+
+Adds the table `private.creation_closures`, the view `public.analytics_catalog_creation_closures`
+(select for `wishly_analytics_ro` only), the functions `private.creation_origin(uuid,uuid,text)`,
+`private.launch_creation_stop_code(text)`, `private.creation_close_plan(uuid,text)`,
+`private.close_catalog_creation(uuid,text,text)` and `private.creation_closure_answer(uuid,boolean)`,
+and patches one seam of `public.service_read_space_catalog_variants(uuid,uuid,text)`: the answer
+gains `cancelCode` when the creation is canceled and a closure is recorded. Nothing calls the closer
+until 20261231936000, 20261231937000 or 20261231939000 is applied. Undo (after undoing those three):
+remove the two lines marked `catalog-flow 2.2` from the read (its last expression ends
+`else '{}'::jsonb end;` again) and run the body as `create or replace`; then
+`drop view public.analytics_catalog_creation_closures;`, drop the five functions and
+`drop table private.creation_closures;`. An older web ignores `cancelCode`; a web that reads it
+shows «Catalog creation canceled.» without a reason once the key is gone.
+
+## 20261231936000 — a creation whose re-stitched video failed for good is closed at once
+
+Adds `private.close_failed_space_creation_videos(integer)` and the cron job
+`soty-catalog-creation-failed-videos` (every minute). Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-catalog-creation-failed-videos';`
+then `drop function private.close_failed_space_creation_videos(integer);`. Creations already closed
+stay closed (their reservations are `canceled`, quick-catalog rows `failed`, launch generations
+`interrupted` with the video's code — a launch can be retried); nothing reopens them. Without the
+job such creations stand `interrupted` without a code again.
+
+## 20261231937000 — an abandoned reservation is released
+
+Adds the index `private.catalog_generation_unfinished_reservations`, the function
+`private.close_stale_catalog_reservations(integer,interval)` and the cron job
+`soty-catalog-creation-stale-reservations` (every five minutes). Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-catalog-creation-stale-reservations';`
+then `drop function private.close_stale_catalog_reservations(integer,interval);` and
+`drop index private.catalog_generation_unfinished_reservations;`. Reservations already released stay
+`canceled`; nothing had been made for them.
+
+## 20261231938000 — a quick-catalog row cannot wait for ever on nothing
+
+Adds the columns `yields` and `idle_since` to `private.quick_catalog_rows`, the function
+`private.quick_catalog_idle_limit()` and patches three anchors of
+`public.service_settle_quick_catalog_row(uuid,integer,uuid,text,boolean,boolean,boolean)`: a wait is
+counted, and one with nothing being made for the row for two hours ends it `failed` with
+LAUNCH_RESULT_UNCERTAIN. Undo: in the function remove the declaration `videos_wait boolean;`, the
+block that begins `-- catalog-flow 2.3` and ends at its `end if;`, and the two lines `yields = …` and
+`idle_since = …` of the yield's update, and run the body as `create or replace`; then
+`drop function private.quick_catalog_idle_limit();`. The two columns may stay (nothing else reads
+them); to remove them: `alter table private.quick_catalog_rows drop column yields, drop column idle_since;`.
+Rows already ended stay `failed`.
+
+## 20261231939000 — unclaimed first videos of an R2 space are stopped like a Drive space's
+
+Adds `private.unclaimed_creation_video_origins()`,
+`private.settle_unclaimed_space_creation_videos(integer)` and the cron job
+`soty-space-creation-unclaimed-videos` (every five minutes). Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-space-creation-unclaimed-videos';`
+then drop the two functions. Creations already closed stay `canceled`. Without the job a creation
+with re-stitching that no computer takes waits without end again.
+
+## 20261231939500 — the same rule for launches and quick catalogs
+
+Redefines `private.unclaimed_creation_video_origins()` to answer `{standalone,quick,launch}`. This
+reverses the decision of 2026-12-07 recorded in 20261230670000 (a launch's and a quick catalog's
+videos wait for their computer up to a week). Undo, which restores that decision:
+`create or replace function private.unclaimed_creation_video_origins() returns text[] language sql stable set search_path = '' as $$ select array['standalone']::text[] $$;`
+Launches already stopped stay `interrupted` with AGENT_REQUIRED and can be retried; quick-catalog
+rows already ended stay `failed`.
+
+## 20261231939600 — a launch's and a quick catalog's videos close after thirty silent minutes
+
+Replaces 20261231939500: `private.unclaimed_creation_video_origins()` answers `{standalone}` again.
+Adds the column `private.creation_closures.reopened_at`, the functions
+`private.creation_videos_silence()`, `private.creation_retry_keep()`,
+`private.creation_videos_quiet_since(uuid)`, `private.stop_quick_creation_wait(uuid, text)`,
+`private.close_silent_creation_videos(integer)` and `public.retry_quick_catalog_row(uuid, uuid, integer, uuid)`,
+the cron job `soty-creation-videos-silent` (every five minutes), and two seams: the `retry` key of
+`private.quick_catalog_receipt(uuid)` and the «kept for a week» check of
+`private.creation_close_plan(uuid, text)`. Undo, in this order:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-creation-videos-silent';` —
+with the job gone nothing is closed for silence any more, and launches and quick catalogs wait for
+their computer up to a week as before (20261230670000). The rest may stay; to remove it, take
+`pg_get_functiondef` of the two seamed functions, cut the `'retry', … ,` key and the
+`if v_row_state = 'failed' and exists (… creation_retry_keep …) then return null; end if;` block,
+run each as `create or replace`, then drop the six functions and the column. Launches already
+stopped stay `interrupted` with AGENT_REQUIRED and can be retried; quick-catalog rows already
+stopped stay `failed`, and without `retry_quick_catalog_row` they are started over as a new batch.
+
+## 20261231940000 — a stale scheduled publication is published again by itself (catalog-flow 2.6)
+
+Adds two columns to `private.catalog_video_publication_jobs` (`stale_retries smallint not null
+default 0`, 0–3; `stale_retried_at timestamptz`), `private.retry_stale_catalog_publications(integer)`
+(no grants) and the cron job `soty-catalog-stale-publication-retry` (every 10 min), and patches two
+fragments of `private.settle_catalog_stuck_shapes(integer)`: the day a job is given counts from its
+last self-retry too (`coalesce(j.stale_retried_at,j.created_at)` in the `greatest(...)`), and the
+line `and not exists(select 1 from private.catalog_publication_cell_writes w where w.job_id=j.id)`
+is replaced by a comment, so a prepared job nobody dispatched is closed like any other. Undo:
+`select cron.unschedule(jobid) from cron.job where jobname='soty-catalog-stale-publication-retry';`,
+`drop function private.retry_stale_catalog_publications(integer);`, and restore the two fragments of
+the sweep (remove `,coalesce(j.stale_retried_at,j.created_at)`; put the `not exists` line back) as
+`create or replace`. The columns may stay; nothing else reads them. Jobs already sent back are
+ordinary `retry_wait` jobs.
+
+## 20261231941000 — a reconciliation nobody can confirm ends after a day
+
+Adds `readback_checks integer not null default 0` to `private.catalog_update_reconciliations`,
+replaces `public.service_claim_catalog_reconciliations_v2(integer)` (same signature, grants and
+rows; it also counts `readback_checks`), adds `private.close_overdue_catalog_reconciliations(integer)`
+(no grants) and the cron job `soty-catalog-overdue-reconciliations` (every 10 min). A legacy
+reconciliation (no publication job) older than 24 h with at least 12 readbacks and no live lease
+is deleted, its round's attempt ends `failed` / `PROCESS_RESULT_UNCERTAIN`, and the item is freed
+(`reconciliation_required=false`, `round_due_at=null`). Undo: unschedule the cron job, drop the
+function, and run 20261231910000's body of the v2 claim as `create or replace`. The column may
+stay. Rounds already closed stay closed (their next round has run since).
+
+## 20261231941500 — `unchanged` replays a round after a failed round's pauses
+
+Patches one fragment of `private.catalog_image_resolve_reconciliation_v1(uuid,uuid,text,text)`
+(the legacy resolve; signature and grants unchanged): on `unchanged` the item keeps its `attempts`
+and `next_attempt_at` is now + 0 s / 1 min / 5 min / 15 min for attempts ≤1 / 2 / 3 / more,
+instead of now with `attempts = 0`. Undo: put back
+`set reconciliation_required = false, next_attempt_at = clock_timestamp(),` / `attempts = 0`
+(20261203110000) in place of the marked fragment and run the body as `create or replace`.
+
+## 20261231941600 — a Drive round handed back by a tick without Drive is handed back an hour at most
+
+Adds `drive_handback_round timestamptz` and `drive_handbacks smallint not null default 0` to
+`public.team_catalog_updater_items` and `public.service_hand_back_catalog_update(uuid,text,timestamptz,integer)`
+(service_role). Undo: `drop function public.service_hand_back_catalog_update(uuid,text,timestamptz,integer);`
+after an edge function that defers with `service_defer_catalog_update` is deployed; the columns
+may stay.
+
+## 20261231942000 — a delivered readback is settled whatever the pictures' readiness now
+
+Patches `private.publication_legacy_resolve_catalog_reconciliation(uuid,uuid,text,text)` (three
+fragments: on `delivered` it sets the transaction-local `soty.catalog_readback_delivered` to the
+catalog id; a refusal of `validate_uses_v3` or `validate_rows_v2` with a code `GLOBAL_IMAGE_*`,
+`IMAGE_*` or `CATALOG_IMAGE_*` is a warning, not an error; a failing `finalize_uses_v3` is a
+warning) and `private.nonvideo_legacy_complete_catalog_update(uuid,text,integer,uuid,integer,jsonb)`
+(one fragment: it skips `validate_rows_v2` while that setting names the catalog) and
+`public.service_complete_catalog_update(uuid,text,integer,uuid,integer,jsonb)` (one fragment, the
+same condition in its native non-video branch of a video round). Signatures and grants unchanged.
+Undo: run 20261217110000's version of the resolve (20261206152000's body with `_v3` names),
+20261206152000's body of the image completion wrapper and 20261207177000's body of the public
+completion as `create or replace`. Rounds settled meanwhile keep their result.
+
+## 20261231942100 — a delivered readback marks pictures it did not check again
+
+Patches five fragments of `private.publication_legacy_resolve_catalog_reconciliation(uuid,uuid,text,text)`
+(signature and grants unchanged): when one of the picture checks 20261231942000 turned into a
+warning refused, the settled round's attempt gets `_picturesUnverified: true` in
+`actual_changes`. Undo: run the resolve as 20261231942000 left it (`create or replace`, without
+the `unverified` variable and its update). The marks already written may stay: nothing but
+analytics reads them.
+
+## 20261231943000 — a pool of refused pictures fails the variation; a cancelled set frees its leases
+
+Adds the nullable column `private.space_catalog_variants.failure_code` (with the check
+`space_catalog_variants_failure_code_check`), `public.service_fail_space_catalog_variant_job(uuid,
+uuid, bytea, text)`, `private.space_catalog_variant_set_canceled_releases()` with the trigger
+`space_catalog_variant_sets_canceled_releases` on `private.space_catalog_variant_sets`, and
+`public.restitch_pool_refused(uuid, text, text, jsonb)`; patches one fragment of
+`private.close_catalog_r2_round_sets()` (marker `20261231943000`: the failed variation's own
+`failure_code` before its run's error code, `left join` on the run). On apply, leases held by
+variations of cancelled sets with no run working are released. Undo: deploy the space-storage
+function of the previous release first (it calls the new service function and falls back to the
+hour-long hold when it is missing), then restore the fragment as 20261231880000 wrote it and run the
+body as `create or replace`, `drop trigger space_catalog_variant_sets_canceled_releases on
+private.space_catalog_variant_sets`, and drop the three functions. The column may stay (nothing
+else reads it); dropping it is a `-- soty:cleanup` migration. Not advised: a pool whose every
+picture the computer refused holds the round's variations for an hour a time again, and the round
+ends «partial» after half an hour with no reason. Variations already failed this way stay failed
+(attempt 3); released leases stay released.
+
+## 20261231945000 — a preparation record is kept only when it describes its own video
+
+Adds the trigger function `private.restitch_prep_describes_material()` and the trigger
+`restitch_prep_describes_material` (before insert, before update of `source_profile` or
+`drive_version`) on `public.team_material_restitch_prep`: a row whose profile names another byte
+count than its material has (the committed R2 object, else `team_materials.size_bytes`) is not
+written, and a warning `RESTITCH_PREP_OTHER_FILE` names the material. Rows without a profile,
+profiles without `sizeBytes` and materials of unknown size are written as before. No row is
+changed or removed by the migration. Undo:
+`drop trigger restitch_prep_describes_material on public.team_material_restitch_prep;` then
+`drop function private.restitch_prep_describes_material();`. Not advised while agents before
+1.8.2 are installed: two of their re-stitches running at once again store one video's profile as
+another's, and every background re-stitch of that video then fails (STITCH_AUDIO_MISMATCH) or
+hangs. Records written while the trigger was on stay valid.
+
+## 20261231948000 — a run that failed on the computer is reported, not left open
+
+Patches one fragment of `private.service_team_recovery_before_automatic(text,bytea,jsonb)` (the
+`report_failure` step of a settle, marked `20261231948000`): beside the three picture codes it takes
+the failures of the run itself (RECOVERY_RUN_FAILURE_CODES of `packages/shared/src/team/recovery.ts`),
+and one of those that `public.team_error_codes` does not hold closes the run as `PROCESS_FAILED`
+(the three picture codes are written as before). Every
+guard of the report is unchanged. Undo, after team-recovery is back on the build that sends only the
+three picture codes (otherwise it answers `DRIVE_UNAVAILABLE` for the others): replace the fragment
+from the marker line to the `end if;` that follows `code:='PROCESS_FAILED';` with the original three
+lines
+
+```sql
+ if code is null or code not in ('RESTITCH_SCREEN_FETCH_FAILED','RESTITCH_SCREEN_UNAVAILABLE','RESTITCH_SCREEN_UNSUPPORTED') then
+  raise exception 'INVALID_INPUT' using errcode='22023';
+ end if;
+```
+
+and run the body as `create or replace`. A computer of the build that reports those failures then
+gets `INVALID_INPUT` for them and settles the job without the code, as it does on any server from
+before this migration; runs already closed stay closed.
+
+## 20261231949000 — the picture pool proves its serving on every tick; one failed probe run is no longer a strike
+
+Adds `private.catalog_global_images.probe_failures` (smallint, default 0) and patches four fragments
+of `public.service_catalog_global_work(text,text,jsonb)` and one of
+`private.invoke_catalog_global_images_worker()`: candidates when serving is older than 15 s (was
+60 s) or a picture has a failed run; a ready picture with one failed run is probed first; a success
+sets `probe_failures=0` and the next probe in 25 s (was 60 s); a failed run of a ready picture with a
+valid content proof keeps it ready (`probe_failures=1`, next probe in 10 s), a second in a row sets
+it unknown as before; the worker call times out after 10 s (was 65 s). Undo: replace each fragment
+back (`interval '15 seconds' or z.probe_failures>0` → `interval '60 seconds'`; drop the
+`(z.state='ready' and z.probe_failures>0) desc,` order term; `probe_failures=0,` and
+`interval '25 seconds'` → `interval '60 seconds'` in the success update; the failure update back to
+`set state='unknown',next_probe_at=clock_timestamp()+interval '1 minute' where id=i.id`;
+`timeout_milliseconds:=10000` → `65000`) and run each body as `create or replace`. The column can
+stay: nothing else reads it. Not advised: serving is then proven every 80–100 s against a 120 s
+window again, and one passing network fault refuses every catalog holding a picture.
+
+## 20261231949100 — a catalog Launch waits for the picture pool instead of stopping
+
+Adds `public.team_launch_generations.pool_waits` (smallint, default 0), the trigger
+`launch_generation_retry_resets_pool_waits` (resets it when `attempt_no` changes) with
+`private.reset_launch_pool_waits()`, the function
+`public.service_wait_launch_generation_for_images(uuid,uuid,uuid,text,text,text)` (service_role),
+and patches one fragment of `public.service_list_launch_catalog_recovery(integer)`: a generation
+with `pool_waits between 1 and 20` and code GLOBAL_IMAGE_READINESS_UNKNOWN or
+GLOBAL_IMAGE_ALLOCATION_UNKNOWN is taken up again. Undo: remove the added
+`or (g.pool_waits between 1 and 20 and g.safe_error_code in(...))` term and run the body as
+`create or replace`; drop the trigger, then the two functions (the drive-ops edge falls back to
+`service_interrupt_launch_generation` when the wait is missing). The column can stay. Deploy order:
+database, then the drive-ops edge, then the web.
+
+## 20261231960000 — a member's own catalog name template
+
+Adds `private.personal_catalog_name_template(jsonb)` (the same validator as the space's catalog
+template, plus an 8 KiB cap), redefines `public.service_accept_launch_generation_before_video` (the
+body of 20261226510000 plus the own template: checked before admission, frozen into
+`private.launch_name_template_snapshots.catalog` in place of the space's, and a snapshot written for
+a space without saved templates when one is sent) and patches three fragments of
+`public.service_admit_quick_catalogs(uuid,uuid,uuid,jsonb)` (marked `20261231960000`: the check, the
+key dropped from the stored request, `coalesce(..., t.catalog)` in the name snapshot). Undo: run the
+`before_video` body of 20261226510000 as `create or replace`; in the quick catalog body put back
+`'catalog', t.catalog,`, `private.catalog_request_capped(request, private.catalog_product_cap(p_team)) || jsonb_build_object('nameSnapshot', jsonb_build_object(`
+and remove the three lines of the check; then drop the function. Snapshots and rows already written
+keep the own template they were made with; nothing else reads the key.
+
+## 20261231970000 — a held video link is said in the catalog manager's row
+
+Patches three fragments of `private.catalog_registry_video_publication(uuid,uuid)` (marked
+`20261231970000`): `waiting_for_videos` is false for a held policy; the job join also takes the
+current job of a held policy (`j.state = 'held'`, same revision); the filter also passes a held
+policy whose target `catalog_publication_target_observation` does not call `unavailable`. Other
+answers are unchanged. md5 of `pg_get_functiondef` before: `d9a23d6e4368aad3151bacd9fb5eac18`, after:
+`1463c5eca1a651f11d5d1177c0055522` (replay of the full chain on a disposable database, 2026-12-10;
+production's body was not readable from the read-only role). Undo: put back the three original fragments —
+`'waiting_for_videos', coalesce(`, `and j.state not in ('published', 'superseded', 'held')` and
+`and (p.mode = 'scheduled' or j.state in ('blocked', 'unknown'))` — and run the body as
+`create or replace`, or re-run section 4 of `20261224230000`. Not advised: a held link is then
+again invisible in the manager. The web reads the held row as it reads any timeless row; an older
+web shows nothing for it.
+
+## 20261231971000 — a quick catalog stopped for silence is shown as made once its creation finishes
+
+Adds `private.settle_late_registered_quick_rows(uuid)`, the trigger
+`catalog_registered_settles_stopped_quick_row` on `private.catalog_generation_intents` (after the
+state becomes `registered`) and the cron job `soty-quick-late-registered` (every two minutes).
+They move a quick-catalog row that stands `failed`/`AGENT_REQUIRED` under a `no_computer` closure to
+`ready` with the catalog its creation registered; no other row and no other table is written.
+Undo: `drop trigger catalog_registered_settles_stopped_quick_row on private.catalog_generation_intents;`,
+`select cron.unschedule('soty-quick-late-registered');`, then drop the two functions. Rows already
+moved to `ready` keep their catalog (it exists); putting them back to `failed` would show a made
+catalog as a failure again and is not advised.
+
+## 20261231980000 — a launch editor can ask whether another person saved its settings meanwhile
+
+Adds one read-only function, `public.get_launch_draft_other_writers(uuid,uuid,text)`, executable by
+`authenticated` only. It reads `public.team_launch_requests` ('draft-save' rows of the launch after
+the given version, by an actor other than the caller) and returns `{others: boolean}`; it writes no
+rows and changes no other function. Undo:
+`drop function public.get_launch_draft_other_writers(uuid,uuid,text);`. A web build that calls it
+treats a missing function as «no one else» and keeps saving, without the one-line field note.

@@ -10,6 +10,7 @@ import {
 } from '../apps/agent/src/server/diagnostics-log.js';
 import { createRestitchDelegate } from '../apps/agent/src/team-bridge/restitch.js';
 import { PreparedBodyCache } from '../apps/agent/src/stitcher/body-cache.js';
+import { topLevelLayout } from '../apps/agent/src/stitcher/body-first.js';
 import { runStitchPipeline } from '../apps/agent/src/stitcher/pipeline.js';
 import { detectStitching } from '../apps/agent/src/stitcher/plan.js';
 import { probeSource } from '../apps/agent/src/stitcher/probe.js';
@@ -137,7 +138,15 @@ async function pixelAt(file: string, seconds: number): Promise<string> {
   return Buffer.from(result.stdout, 'binary').toString('hex');
 }
 
-async function stitch(source: string, screens = SCREENS) {
+async function stitch(
+  source: string,
+  screens = SCREENS,
+  extra: {
+    bodyFirst?: { minLeadingBytes: number };
+    sharedRepeats?: { minSharedBytes: number };
+    groupSamples?: boolean;
+  } = {}
+) {
   const probed = await probeSource(source);
   expect(probed.ok).toBe(true);
   if (!probed.ok) throw new Error(probed.error);
@@ -161,7 +170,8 @@ async function stitch(source: string, screens = SCREENS) {
     onChild: () => {},
     onStage: () => {},
     imagePathFor: async () => photo,
-    bodies: new PreparedBodyCache({ root: directory })
+    bodies: new PreparedBodyCache({ root: directory }),
+    ...extra
   });
   return { produced, plan: planned.value, detected, profile: probed.value };
 }
@@ -544,7 +554,41 @@ describeRequiring(ffmpegBinaries, 'stitching a real creative', () => {
     expect(produced.verification.withinTolerance).toBe(true);
   }, 120_000);
 
-  it('places a sparse end screen after every B-frame of the cut body', async () => {
+  // Production 2026-11-24 (onemedia, «KZ v12»): a creative whose sound ends before its picture
+  // failed every re-stitch with BODY_RECOVERY_VERIFICATION_FAILED.
+  it('stitches a creative whose sound ends before its picture', async () => {
+    const shortSound = path.join(directory, 'short-sound.mp4');
+    await ffmpeg([
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc2=size=320x320:rate=30:duration=6',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=440:sample_rate=48000:duration=4.5',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'ultrafast',
+      '-crf',
+      '28',
+      '-pix_fmt',
+      'yuv420p',
+      '-g',
+      '30',
+      '-c:a',
+      'aac',
+      shortSound
+    ]);
+    const { produced } = await stitch(shortSound);
+    expect(produced.ok, produced.ok ? '' : produced.error).toBe(true);
+    if (!produced.ok) throw new Error(produced.error);
+    expect(produced.verification.withinTolerance).toBe(true);
+  }, 120_000);
+
+  it('places the end screen after every B-frame of the cut body', async () => {
     const profile = unwrap(await probeSource(bframeCut));
     const screens = { ...SCREENS, startImageId: null, endDurationSeconds: 1200 };
     const plan = unwrap(
@@ -573,13 +617,23 @@ describeRequiring(ffmpegBinaries, 'stitching a real creative', () => {
       'csv=p=0',
       produced.stagedPath
     ]);
-    const times = packets.stdout.split('\n').map(Number).filter(Number.isFinite);
-    const firstScreenIndex = times.findIndex(
-      (time, index) => index > 0 && index < times.length - 1 && times[index + 1]! - time > 2
-    );
+    const times = packets.stdout
+      .split('\n')
+      .filter(line => line.trim() !== '')
+      .map(Number)
+      .filter(Number.isFinite);
+    // The screen is the last pictures of the file, one per frame period of the body.
+    const screenFrames = plan.endScreen?.frames ?? 0;
+    expect(screenFrames).toBe(Math.round(1200 * profile.frameRate));
+    const firstScreenIndex = times.length - screenFrames;
     expect(firstScreenIndex).toBeGreaterThan(0);
     const previousBodyPresentation = Math.max(...times.slice(0, firstScreenIndex));
     expect(times[firstScreenIndex]!).toBeGreaterThan(previousBodyPresentation);
+    // And from there the file keeps the body's own rate to its last frame: no gap for a
+    // re-encoder to average into a slideshow.
+    const period = 1 / profile.frameRate;
+    for (let index = firstScreenIndex + 1; index < times.length; index += 1)
+      expect(Math.abs(times[index]! - times[index - 1]! - period)).toBeLessThan(period * 0.02);
   }, 120_000);
 
   it('re-stitches it into a file that matches what it promised', async () => {
@@ -601,7 +655,7 @@ describeRequiring(ffmpegBinaries, 'stitching a real creative', () => {
     if (!produced.ok) throw new Error(produced.error);
     const middleOfEndScreen =
       produced.verification.durationSeconds - (plan.endScreen?.durationSeconds ?? 0) / 2;
-    // A single-frame end screen returns nothing here; a 1 fps one returns the photo.
+    // A single-frame end screen returns nothing here; one with a picture per frame returns the photo.
     expect(await pixelAt(produced.stagedPath, middleOfEndScreen)).not.toBe('');
   }, 120_000);
 
@@ -619,6 +673,161 @@ describeRequiring(ffmpegBinaries, 'stitching a real creative', () => {
     // The copied stretch of this fixture is about four of its six body seconds.
     expect(shared.length).toBeGreaterThan(100);
   }, 120_000);
+
+  it('lays the result out as the muxer does unless grouping is asked for, as release 1.8.1 did', async () => {
+    const { produced } = await stitch(legacy);
+    if (!produced.ok) throw new Error(produced.error);
+    const remuxed = path.join(directory, 'remuxed.mp4');
+    await ffmpeg([
+      '-y',
+      '-i',
+      produced.stagedPath,
+      '-map',
+      '0',
+      '-c',
+      'copy',
+      '-movflags',
+      '+faststart',
+      remuxed
+    ]);
+    const made = await indexCounts(produced.stagedPath);
+    const left = await indexCounts(remuxed);
+    expect(made.samples).toBeGreaterThan(100);
+    expect(made.samples).toBe(left.samples);
+    // The tracks alternate sample by sample, as the muxer writes them left to itself.
+    expect(made.chunks).toBe(left.chunks);
+  }, 120_000);
+
+  it('writes a second of each track to a chunk, and every packet stays the one it was', async () => {
+    const { produced } = await stitch(legacy, SCREENS, { groupSamples: true });
+    if (!produced.ok) throw new Error(produced.error);
+    // The same file as the muxer lays it out left to itself: the tracks alternate sample by
+    // sample, and every such run is a chunk with its own rows in the index.
+    const alone = path.join(directory, 'ungrouped.mp4');
+    await ffmpeg([
+      '-y',
+      '-i',
+      produced.stagedPath,
+      '-map',
+      '0',
+      '-c',
+      'copy',
+      '-movflags',
+      '+faststart',
+      alone
+    ]);
+    const grouped = await indexCounts(produced.stagedPath);
+    const ungrouped = await indexCounts(alone);
+    expect(grouped.samples).toBe(ungrouped.samples);
+    expect(grouped.samples).toBeGreaterThan(100);
+    expect(grouped.chunks).toBeLessThan(ungrouped.chunks / 3);
+    expect((await stat(produced.stagedPath)).size).toBeLessThan((await stat(alone)).size);
+    // Only where the samples lie in the file changed: every packet of either track has the
+    // timestamps, the length, the size and the key-frame mark it had, and the same bytes.
+    for (const track of ['v:0', 'a:0']) {
+      const before = await packetTable(alone, track);
+      expect(before.split('\n').length).toBeGreaterThan(50);
+      expect(await packetTable(produced.stagedPath, track)).toBe(before);
+    }
+    expect(await frameHashes(produced.stagedPath)).toEqual(await frameHashes(alone));
+    for (const field of ['r_frame_rate', 'avg_frame_rate', 'nb_frames'])
+      expect(await videoFact(produced.stagedPath, field)).toBe(await videoFact(alone, field));
+  }, 120_000);
+
+  it('lays the body first when asked, as the same media the join made', async () => {
+    const plain = await stitch(legacy);
+    const first = await stitch(legacy, SCREENS, { bodyFirst: { minLeadingBytes: 1024 } });
+    if (!plain.produced.ok) throw new Error(plain.produced.error);
+    if (!first.produced.ok) throw new Error(first.produced.error);
+    expect(await topLevelLayout(plain.produced.stagedPath)).toEqual([
+      'ftyp',
+      'moov',
+      'free',
+      'mdat'
+    ]);
+    expect(await topLevelLayout(first.produced.stagedPath)).toEqual([
+      'ftyp',
+      'mdat',
+      'mdat',
+      'moov'
+    ]);
+    // The two runs encode the same screens from the same plan, so their results are the same
+    // packets; only where they lie differs.
+    for (const track of ['v:0', 'a:0'])
+      expect(await packetTable(first.produced.stagedPath, track)).toBe(
+        await packetTable(plain.produced.stagedPath, track)
+      );
+    expect(await frameHashes(first.produced.stagedPath)).toEqual(
+      await frameHashes(plain.produced.stagedPath)
+    );
+    // And the pipeline's own verification holds for the file that ships.
+    const measured = await measureSegment(first.produced.stagedPath);
+    expect(measured?.frameCount).toBe(first.produced.verification.frameCount);
+    // A body too small to fill a part is left alone: the gain is the only reason to move it.
+    const small = await stitch(legacy, SCREENS, {
+      bodyFirst: { minLeadingBytes: 16 * 1024 * 1024 }
+    });
+    if (!small.produced.ok) throw new Error(small.produced.error);
+    expect(await topLevelLayout(small.produced.stagedPath)).toEqual([
+      'ftyp',
+      'moov',
+      'free',
+      'mdat'
+    ]);
+  }, 180_000);
+
+  it('stores the repeats of a long end screen once when asked, as the same media', async () => {
+    // Two minutes of one picture: long enough for the empty frames to repeat by the kilobyte.
+    const screens = { ...SCREENS, endDurationSeconds: 120 };
+    const plain = await stitch(legacy, screens);
+    const shared = await stitch(legacy, screens, { sharedRepeats: { minSharedBytes: 1024 } });
+    const both = await stitch(legacy, screens, {
+      bodyFirst: { minLeadingBytes: 1024 },
+      sharedRepeats: { minSharedBytes: 1024 }
+    });
+    if (!plain.produced.ok) throw new Error(plain.produced.error);
+    if (!shared.produced.ok) throw new Error(shared.produced.error);
+    if (!both.produced.ok) throw new Error(both.produced.error);
+    const sizeOf = async (file: string) => (await stat(file)).size;
+    // On its own the index stays in front; with the body first it goes last, as without it.
+    expect(await topLevelLayout(shared.produced.stagedPath)).toEqual(['ftyp', 'moov', 'mdat']);
+    expect(await topLevelLayout(both.produced.stagedPath)).toEqual([
+      'ftyp',
+      'mdat',
+      'mdat',
+      'moov'
+    ]);
+    const plainBytes = await sizeOf(plain.produced.stagedPath);
+    expect(await sizeOf(shared.produced.stagedPath)).toBeLessThan(plainBytes - 1024);
+    expect(await sizeOf(both.produced.stagedPath)).toBeLessThan(plainBytes - 1024);
+    // The three runs encode the same screens from the same plan: the same packets, the same
+    // frames, the same rates — only where the bytes lie differs.
+    for (const made of [shared, both]) {
+      if (!made.produced.ok) throw new Error(made.produced.error);
+      for (const track of ['v:0', 'a:0'])
+        expect(await packetTable(made.produced.stagedPath, track)).toBe(
+          await packetTable(plain.produced.stagedPath, track)
+        );
+      expect(await frameHashes(made.produced.stagedPath)).toEqual(
+        await frameHashes(plain.produced.stagedPath)
+      );
+      for (const field of ['r_frame_rate', 'avg_frame_rate', 'nb_frames'])
+        expect(await videoFact(made.produced.stagedPath, field)).toBe(
+          await videoFact(plain.produced.stagedPath, field)
+        );
+      const measured = await measureSegment(made.produced.stagedPath);
+      expect(measured?.frameCount).toBe(made.produced.verification.frameCount);
+    }
+    // A screen of a few seconds repeats too little to be worth an unusual file: left alone.
+    const short = await stitch(legacy, SCREENS, { sharedRepeats: { minSharedBytes: 1024 * 1024 } });
+    if (!short.produced.ok) throw new Error(short.produced.error);
+    expect(await topLevelLayout(short.produced.stagedPath)).toEqual([
+      'ftyp',
+      'moov',
+      'free',
+      'mdat'
+    ]);
+  }, 240_000);
 
   it('finds a long screen held on a detailed photograph', async () => {
     const probed = { ok: true as const, value: unwrap(await probeSource(photoTail)) };
@@ -858,6 +1067,60 @@ describeRequiring(ffmpegBinaries, 'stitching a real creative', () => {
       .split('\n')
       .filter(line => line && !line.startsWith('#'))
       .map(line => line.trim().split(/\s+/).pop() ?? '');
+  }
+
+  /** Chunks and samples of an MP4, counted in its own index (`stco`/`co64`, `stsz`). */
+  async function indexCounts(file: string): Promise<{ chunks: number; samples: number }> {
+    const bytes = await readFile(file);
+    const counts = { chunks: 0, samples: 0 };
+    const containers = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl']);
+    const walk = (start: number, end: number): void => {
+      for (let at = start; at + 8 <= end;) {
+        const size = bytes.readUInt32BE(at);
+        const kind = bytes.toString('latin1', at + 4, at + 8);
+        // The media data closes the file, with a size that may not fit this field.
+        if (size < 8 || kind === 'mdat') return;
+        if (containers.has(kind)) walk(at + 8, at + size);
+        else if (kind === 'stco' || kind === 'co64') counts.chunks += bytes.readUInt32BE(at + 12);
+        else if (kind === 'stsz') counts.samples += bytes.readUInt32BE(at + 16);
+        at += size;
+      }
+    };
+    walk(0, bytes.length);
+    return counts;
+  }
+
+  /** Every packet of one track as the demuxer reads it: timestamps, length, size, flags. */
+  async function packetTable(file: string, track: string): Promise<string> {
+    const result = await runTool('ffprobe', [
+      '-v',
+      'error',
+      '-select_streams',
+      track,
+      '-show_entries',
+      'packet=pts,dts,duration,size,flags',
+      '-of',
+      'csv',
+      file
+    ]);
+    expect(result.code, result.stderr).toBe(0);
+    return result.stdout.trim();
+  }
+
+  async function videoFact(file: string, field: string): Promise<string> {
+    const result = await runTool('ffprobe', [
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      `stream=${field}`,
+      '-of',
+      'default=noprint_wrappers=1:nokey=1',
+      file
+    ]);
+    expect(result.code, result.stderr).toBe(0);
+    return result.stdout.trim();
   }
 
   /**

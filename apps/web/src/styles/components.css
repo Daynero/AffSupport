@@ -36,11 +36,17 @@
 .hold-confirm-button.is-holding .hold-confirm-fill {
   animation: destructive-hold-fill var(--motion-destructive-hold) linear forwards;
 }
+.hold-confirm-button.is-long.is-holding .hold-confirm-fill {
+  animation-duration: var(--motion-space-delete-hold);
+}
 /* Functional elapsed-time feedback must match the confirmation timer even
    when decorative animation is disabled. */
 @media (prefers-reduced-motion: reduce) {
   .hold-confirm-button.is-holding .hold-confirm-fill {
     animation-duration: var(--motion-destructive-hold) !important;
+  }
+  .hold-confirm-button.is-long.is-holding .hold-confirm-fill {
+    animation-duration: var(--motion-space-delete-hold) !important;
   }
 }
 .hold-confirm-label {
@@ -72,7 +78,7 @@
     background-color var(--motion-fast) var(--ease-out-curve),
     border-color var(--motion-fast) var(--ease-out-curve),
     color var(--motion-fast) var(--ease-out-curve),
-    transform var(--motion-fast) var(--ease-out-curve);
+    transform var(--motion-spring) var(--ease-spring);
 }
 
 .ui-button:disabled,
@@ -85,6 +91,8 @@
    token to 1, so this rule needs no media query of its own. */
 .ui-button:active:not(:disabled) {
   transform: scale(var(--press-scale));
+  /* Down at once, back on the spring (058). */
+  transition-duration: var(--motion-press);
 }
 
 .ui-button--xs {
@@ -145,6 +153,22 @@
   display: inline-flex;
   flex: none;
 }
+/* Locked (077): the label steps back and the lock after it says why. Still pressable. */
+.ui-button.is-locked .ui-button-label,
+.ui-button.is-locked .ui-button-leading {
+  opacity: 0.6;
+}
+
+/* A glyph beside a label at the product's small icon size (070). The slot is shrink-to-fit, so
+   the base `max-width: 100%` resolved against it and held every leading and trailing icon in the
+   product at 12px, whatever size it was drawn at. The `:not()` mirrors the library's own rule,
+   which a plain `.x svg` loses to. */
+.ui-button-leading svg:not([data-slot='spinner'] svg),
+.ui-button-trailing svg:not([data-slot='spinner'] svg) {
+  max-width: none;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
 
 .ui-button-label {
   display: inline-flex;
@@ -153,12 +177,61 @@
   min-width: 0;
 }
 
+/* Batch outcomes and long offer names remain readable on narrow screens. */
+.ui-button.launch-batch-item-button {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--control-height-sm);
+  white-space: normal;
+  text-align: start;
+}
+.launch-batch-item-button .ui-button-label {
+  display: block;
+  overflow-wrap: anywhere;
+}
+/* 079 US1.9: a quick catalog batch in the launch list — title and time on the left,
+   what is ready on the right, the whole row opens the batch. */
+.quick-catalog-batch {
+  height: auto;
+  padding-block: var(--space-2);
+}
+/* «⋯» sits inside the card's right edge; the card keeps room for it. */
+.quick-catalog-batch-item {
+  position: relative;
+}
+.quick-catalog-batch-item > .quick-catalog-batch {
+  padding-inline-end: calc(var(--space-6) + var(--space-4));
+}
+.quick-catalog-batch-menu {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: var(--space-2);
+  transform: translateY(-50%);
+}
+.quick-catalog-batch .ui-button-label {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  text-align: start;
+}
+
+/* Launches use their own container-driven grid and reserve expansion space.
+   Progress/status updates consume this space without moving neighbouring rows. */
+.team-task-grid.launch-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--launch-card-min-width)), 1fr));
+  grid-auto-rows: minmax(var(--launch-card-min-height), auto);
+  align-items: stretch;
+}
 /* The launch has one opening surface; only selection and actions stand apart. */
 .team-task-card.launch-card {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: calc(var(--text-body) * 2.6) 1fr var(--space-1) auto;
   align-items: stretch;
-  min-height: 0;
+  min-height: var(--launch-card-min-height);
+  height: 100%;
   gap: var(--space-2);
   padding: var(--space-3);
   border-color: color-mix(in oklab, var(--color-accent) 30%, var(--color-border));
@@ -167,8 +240,73 @@
 .launch-card .team-task-card-strip {
   flex-wrap: nowrap;
 }
-.launch-card-body {
+.launch-card .team-task-card-select,
+.launch-card .team-task-card-menu {
+  flex-shrink: 0;
+}
+.launch-card .team-task-agent-chip {
   min-width: 0;
+  max-width: 35%;
+}
+.launch-card-account-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.launch-card .team-task-agent-chip-dot {
+  flex-shrink: 0;
+}
+.launch-card-progress {
+  min-width: 0;
+}
+.launch-card-state {
+  max-width: 100%;
+  white-space: normal;
+}
+.launch-card-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+/* The launch's creatives in the card's empty middle (owner, 2026-12-05): the whole width between
+   the facts and the dates, one line that scrolls sideways, at the foot of the free space. */
+.launch-creative-tiles.launch-card-creatives {
+  width: 100%;
+  margin-top: auto;
+  padding: 0;
+  scrollbar-width: none;
+}
+.launch-card-creative {
+  position: relative;
+  display: grid;
+  flex: 0 0 auto;
+  width: 4em;
+  height: 3em;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  background: var(--color-neutral-surface);
+  container-type: size;
+}
+.launch-card-creative img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Too small for a play mark beside the frames' bar: the bar says «video» on hover. */
+.launch-card-creative .launch-creative-play {
+  display: none;
+}
+.launch-card-creatives-more {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding-inline: var(--space-1);
+  color: var(--color-text-muted);
 }
 /* Historical source identity and missing authority never imply current availability. */
 .launch-card .team-task-agent-chip.is-neutral {
@@ -181,8 +319,20 @@
   box-shadow: none;
 }
 .launch-card .team-task-card-footer {
+  display: grid;
+  grid-template-rows: 1.5em 1.5em;
+  align-content: end;
+  justify-content: stretch;
+  gap: 0;
   margin: 0;
   padding: 0;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.launch-card .team-task-card-footer > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .launch-card .team-task-card-footer .team-task-card-date {
   margin-left: 0;
@@ -200,6 +350,10 @@
   white-space: normal;
 }
 .launch-card-heading {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
   padding: 0;
   border: 0;
   background: transparent;
@@ -213,7 +367,7 @@
   font-weight: 600;
   line-height: 1.3;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 .launch-card-context {
   overflow: hidden;
@@ -221,7 +375,7 @@
   color: var(--color-text);
   font-size: var(--text-caption);
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 .launch-card-context strong {
   color: var(--color-accent);
@@ -230,17 +384,16 @@
 .launch-card-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  align-content: start;
+  min-height: 3em;
+  line-height: 1.5;
+  gap: 0 var(--space-2);
   color: var(--color-text-muted);
   font-size: var(--text-caption);
 }
 .launch-card-facts > span + span::before {
   content: '·';
   margin-right: var(--space-2);
-}
-.launch-card-date {
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
 }
 
 /* Long Launch URLs and campaign names must wrap inside the shared copy button. */
@@ -337,6 +490,43 @@
   gap: var(--space-4);
   margin-top: var(--space-3);
 }
+/* The creatives of a generated Launch: one line in words, then the pictures with their names. */
+.launch-result-creatives {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.launch-result-creatives-list {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0 0 var(--space-1);
+  list-style: none;
+}
+.launch-result-creative {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  width: calc(var(--space-5) * 5);
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.launch-result-creative-name {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-badge.launch-result-creative-count {
+  position: absolute;
+  inset-inline-start: var(--space-1);
+  inset-block-start: var(--space-1);
+  pointer-events: none;
+}
 .launch-result-campaigns,
 .launch-result-copy-section {
   display: flex;
@@ -378,10 +568,6 @@
   min-width: 0;
   flex-direction: column;
   gap: var(--space-3);
-}
-.launch-copy-icon {
-  flex: none;
-  margin-inline-start: auto;
 }
 .launch-result-row {
   display: grid;
@@ -430,8 +616,11 @@
 .launch-result-row.launch-result-campaign-row > :nth-child(2) {
   min-width: 0;
 }
-.launch-result-row.launch-result-campaign-row .ui-button.launch-result-value {
+.launch-result-row.launch-result-campaign-row:has(.launch-result-edit)
+  .ui-button.launch-result-value {
   padding-inline-end: calc(var(--control-height-md) + var(--space-5));
+}
+.launch-result-row.launch-result-campaign-row .ui-button.launch-result-value {
   border: 1px solid var(--color-neutral-border);
   border-radius: var(--radius-md);
   background: var(--color-neutral-surface-raised);
@@ -569,13 +758,6 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-}
-.launch-result-copy-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
 }
 .launch-result-row .launch-result-edit {
   width: var(--control-height-md);
@@ -728,7 +910,7 @@
   background: transparent;
   outline: none;
 }
-@media (max-width: 639px) {
+@media (max-width: 640px) {
   .launch-result-warning {
     grid-template-columns: auto minmax(0, 1fr);
   }
@@ -809,16 +991,6 @@
   width: 100%;
   max-width: 42rem;
 }
-.launch-creative-controls {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-.launch-creative-controls > .ui-input {
-  flex: 1 1 12rem;
-}
 .launch-editor-budget {
   display: flex;
   min-width: 0;
@@ -867,8 +1039,11 @@
   font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
 }
-.launch-editor-budget-preview > span {
+.launch-editor-budget-preview > span,
+.launch-editor-budget-ruler > span {
   display: inline-flex;
+  flex: 0 0 auto;
+  white-space: nowrap;
   align-items: center;
   height: var(--control-height-md);
   padding: 0 var(--space-2);
@@ -1048,14 +1223,10 @@
   color: var(--color-warning-text);
   font-size: var(--text-caption);
 }
-/* Reserve the longest localized notice at the current width, including zoom/wrapping. */
-.launch-editor-url-warning::before {
-  content: attr(data-reserve);
-  visibility: hidden;
-  grid-area: 1 / 1;
-}
-.launch-editor-url-warning > span {
-  grid-area: 1 / 1;
+/* No notice, no room: a line reserved for it stood empty under every link (next QA
+   2026-11-21). The live region stays in the document, so the notice is still announced. */
+.launch-editor-url-warning:has(> span:empty) {
+  margin-top: calc(var(--space-3) * -1);
 }
 .launch-editor-sub-content {
   display: flex;
@@ -1158,7 +1329,7 @@
   padding-inline-start: var(--space-1);
   border-inline-start: 1px solid var(--color-neutral-border);
 }
-@media (max-width: 639px) {
+@media (max-width: 640px) {
   .launch-editor-source-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1179,6 +1350,16 @@
   .launch-detail-toolbar .ui-tabs {
     order: -1;
     width: 100%;
+  }
+  /* The close stands at the top right, where a dialog keeps it, above the full-width tabs
+     (070 T069): after them it fell onto a line of its own under «Налаштування». The tabs
+     keep their whole labels and scroll if a language makes them longer. */
+  .launch-detail-close {
+    order: -2;
+  }
+  .launch-detail-toolbar .launch-detail-copy,
+  .launch-detail-toolbar .launch-detail-delete {
+    order: -3;
   }
 }
 
@@ -1391,6 +1572,21 @@
   cursor: not-allowed;
   opacity: 0.5;
 }
+/* A filled plate (070): the one primary of a row too narrow for its word keeps its fill,
+   as Drive's "+" does. `variant="solid"` used to be accepted and drawn as a ghost. */
+.ui-icon-button--solid {
+  background: var(--ui-solid);
+  border-color: var(--ui-solid);
+  color: var(--ui-on-solid);
+}
+.ui-icon-button--solid:hover:not(:disabled) {
+  background: var(--ui-hover);
+  color: var(--ui-on-solid);
+}
+/* An outlined plate (070, the tools pass): asked for and drawn as a ghost until now. */
+.ui-icon-button--outline {
+  border-color: var(--ui-border);
+}
 
 /* ============================================================
    Badge and Chip
@@ -1554,7 +1750,10 @@
 }
 .ui-card.is-interactive {
   cursor: pointer;
-  transition: border-color var(--motion-fast) var(--ease-out-curve);
+  transition:
+    border-color var(--motion-fast) var(--ease-out-curve),
+    box-shadow var(--motion-base) var(--ease-out-curve),
+    transform var(--motion-spring) var(--ease-spring);
 }
 .ui-card.is-interactive:hover {
   border-color: var(--color-secondary-border);
@@ -1631,6 +1830,7 @@
    ============================================================ */
 .ui-alert {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-3);
   padding: var(--space-3);
@@ -1654,8 +1854,16 @@
   display: inline-flex;
   flex: none;
 }
+/* The words keep a readable width of their own. An action wider than what is
+   left beside them moves to the line below instead of squeezing the words into
+   a column one word wide (the home's "browser blocks Soty" notice, 24.11). */
 .ui-alert-body {
   display: grid;
+  /* HeroUI's content slot is `height: 100%`. In a row that wraps, that percentage resolves
+     against the height of the first line only, and an action that wrapped to the second line
+     hung out under the alert's frame (the held-publication dialog, 10.12). */
+  height: auto;
+  flex: 1 1 min(100%, 20rem);
   gap: var(--space-1);
   min-width: 0;
 }
@@ -1670,6 +1878,7 @@
 .ui-alert-action {
   margin-left: auto;
   flex: none;
+  max-width: 100%;
 }
 
 /* ============================================================
@@ -1728,6 +1937,20 @@
   border: 0;
   background: none;
   outline: none;
+}
+/* The page's global field rules (`input[type='number']` in styles.css: a height, a border, a
+   hover, a focus outline, a disabled fill) reach the input inside this frame as well, which
+   then drew a second box inside the first. The frame draws all of that itself (070 phase 9г). */
+.ui-input input[type],
+.ui-input input[type]:hover:not(:disabled),
+.ui-input input[type]:focus-visible,
+.ui-input input[type]:disabled {
+  height: auto;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
 }
 .ui-input--xs {
   min-height: var(--control-height-xs);
@@ -1790,6 +2013,9 @@
   place-items: center;
   width: var(--control-height-sm);
   height: var(--control-height-sm);
+  /* Not the old sheet's 44px floor for every button (070 T069): it stood the
+     steppers taller than the field they sit in. */
+  min-height: var(--control-height-sm);
   border: 1px solid var(--color-neutral-border);
   border-radius: var(--radius-sm);
   background: none;
@@ -1809,9 +2035,14 @@
   border-radius: var(--radius-sm);
   background: var(--color-neutral-surface);
   color: var(--color-neutral-text);
-  font-size: var(--text-body);
+  /* The step of the input beside it (070 T069): a description in a form read larger than
+     the title field above it. A long-text editor sets its own size. */
+  font-size: var(--text-label);
   line-height: var(--leading-body);
   resize: vertical;
+}
+.ui-textarea--sm {
+  font-size: var(--text-caption);
 }
 .ui-textarea:focus {
   border-color: var(--color-secondary-solid);
@@ -1850,6 +2081,9 @@
 }
 .ui-select-value {
   flex: 1;
+  /* The trigger's step, not the library's smaller one (070 T069): a select read
+     a size below the input beside it in the same form. */
+  font-size: inherit;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1897,8 +2131,20 @@
 .ui-select-trigger :focus-visible {
   outline: none;
 }
+/* One red for every control with an error: a select drew the pale border token while the
+   inputs beside it drew the solid one, and «Офер» looked less wrong than «РК» (next QA
+   2026-11-21). */
 .ui-select.is-invalid .ui-select-trigger {
-  border-color: var(--color-error-border);
+  border-color: var(--color-error-solid);
+}
+/* A field that shows an error shows it on the control too, not only in the line under it:
+   the line alone did not say which box to fix (next QA 2026-11-21). */
+.ui-field.is-invalid > .ui-field-control .ui-input,
+.ui-field.is-invalid > .ui-field-control .ui-textarea {
+  border-color: var(--color-error-solid);
+}
+.ui-field.is-invalid > .ui-field-control .ui-select-trigger {
+  border-color: var(--color-error-solid);
 }
 .ui-select.is-disabled .ui-select-trigger {
   cursor: not-allowed;
@@ -1975,6 +2221,11 @@
   background: none;
   color: var(--color-neutral-text);
   outline: none;
+}
+/* The box's words at the size of every other control's (070, T079): at `md` the input inherited
+   whatever its surface was set in, and read a step smaller than the buttons beside it. */
+.ui-search-field--md .ui-search-field-group input {
+  font-size: var(--text-label);
 }
 .ui-search-field--sm .ui-search-field-group input {
   min-height: var(--control-height-sm);
@@ -2180,10 +2431,14 @@
   padding: 0 var(--space-4);
   font-size: var(--text-label);
 }
+/* Selected is never a shade alone: in the dark theme a lighter surface on the track was one
+   step of grey, and which of «Каталог / Без каталогу» was on could not be told at a glance
+   (next QA 2026-11-17). The segment takes the selection colour the picto group and the date
+   choices already wear — fill, edge and text together. */
 .ui-segmented button.is-selected {
-  background: var(--color-neutral-surface);
-  color: var(--color-neutral-text);
-  box-shadow: var(--shadow-sm);
+  background: var(--color-secondary-soft);
+  color: var(--color-secondary-text);
+  box-shadow: inset 0 0 0 1px var(--color-secondary-border);
 }
 /* One option out of reach while the rest stay live; its `title` says why. */
 .ui-segmented button[data-disabled='true'] {
@@ -2230,6 +2485,54 @@
 .ui-pictos button:hover:not(:disabled) {
   color: var(--color-neutral-text);
 }
+/* One picto that is on or off (070): the plate of a picto group, standing alone — no frame,
+   per docs/DESIGN.md's `is-single`. Unavailable is announced, not dimmed out of reach: the
+   plate keeps answering presses with its reason. A job behind it fills it from the bottom. */
+.ui-picto-toggle {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--icon-plate-row-width);
+  height: var(--icon-plate-row-height);
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-neutral-text-muted);
+  cursor: pointer;
+}
+.ui-picto-toggle svg {
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  max-width: none;
+}
+.ui-picto-toggle::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--color-success-soft);
+  transform: scaleY(var(--ui-picto-fill, 0));
+  transform-origin: bottom;
+  transition: transform var(--motion-base) var(--ease-out-curve);
+}
+.ui-picto-toggle:hover {
+  color: var(--color-neutral-text);
+}
+.ui-picto-toggle.is-selected {
+  border-color: var(--color-secondary-solid);
+  background: var(--color-secondary-softer);
+  color: var(--color-secondary-text);
+}
+.ui-picto-toggle[aria-disabled='true'] {
+  cursor: help;
+}
+.ui-picto-toggle:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
 /* `is-selected`, never `is-active` — there is no such class in this system. */
 .ui-pictos button.is-selected {
   border-color: var(--color-secondary-solid);
@@ -2267,7 +2570,9 @@
   background: var(--color-secondary-softer);
 }
 .ui-radio input {
-  margin-top: 3px;
+  flex: none;
+  margin-top: var(--space-1);
+  accent-color: var(--color-secondary-solid);
 }
 .ui-radio-copy {
   display: grid;
@@ -2275,6 +2580,7 @@
   min-width: 0;
 }
 .ui-radio-label {
+  font-size: var(--text-label);
   font-weight: var(--weight-label);
 }
 .ui-radio-description {
@@ -2297,6 +2603,33 @@
 }
 .ui-slider--sm .ui-slider-track {
   height: 4px;
+}
+.ui-slider--lg .ui-slider-track {
+  height: 10px;
+  background: var(--color-neutral-border);
+}
+/* The library paints the space it keeps for the thumb at the start in its own accent;
+   it reads as a stray stripe before the fill. It is the fill's colour here. */
+.ui-slider-track[data-fill-start='true'] {
+  border-inline-start-color: var(--color-secondary-solid);
+}
+.ui-slider-track[data-fill-end='true'] {
+  border-inline-end-color: var(--color-secondary-solid);
+}
+/* The fill begins where that reserved space ends; rounded there, the two read as a
+   short pill and a bar with a notch between them. The track's own radius rounds the end. */
+.ui-slider-track[data-fill-start='true'] .ui-slider-fill {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.ui-slider-track[data-fill-end='true'] .ui-slider-fill {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.ui-slider--lg .ui-slider-thumb {
+  width: var(--space-5);
+  height: var(--space-5);
+  border-width: 2px;
 }
 .ui-slider-fill {
   height: 100%;
@@ -2356,6 +2689,12 @@
 .ui-empty-title {
   font-size: var(--text-section);
   font-weight: var(--weight-heading);
+}
+/* A small empty state is a line in a panel, a menu or a palette, not a section's heading
+   (070 T069: the palette's "start typing" stood at section size in an empty dialog). */
+.ui-empty--sm .ui-empty-title {
+  font-size: var(--text-body);
+  font-weight: var(--weight-label);
 }
 .ui-empty-description {
   margin: 0;
@@ -2417,6 +2756,80 @@
   }
 }
 
+/* Route skeleton (058): the outline of a screen whose code is on its way. It
+   waits out --delay-skeleton invisible and then fades in over the slow step,
+   so a skeleton replaced right after it began is barely drawn. */
+/* Reveal (058): content that replaces a placeholder already on screen fades
+   in over the same place instead of cutting to it. Opacity only — the box is
+   in its final place from the first frame. */
+.ui-reveal.is-arriving {
+  animation: ui-fade-in var(--motion-base) var(--ease-fade) both;
+}
+
+/* Collapse: a form part that opens to its own height. Rows 0fr→1fr is the one layout
+   transition allowed, and only for disclosures; the content fades with it. */
+.ui-collapse {
+  display: grid;
+  min-width: 0;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--dur-section) var(--ease-standard),
+    opacity var(--dur-section) var(--ease-fade);
+}
+.ui-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.ui-collapse-body {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.ui-collapse.is-settled > .ui-collapse-body {
+  overflow: visible;
+}
+
+.ui-route-skeleton {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+  animation: ui-route-skeleton-in var(--motion-slow) var(--ease-out-curve) var(--delay-skeleton)
+    both;
+}
+.ui-route-skeleton-head {
+  width: 40%;
+  min-width: 160px;
+}
+.ui-route-skeleton-head .ui-skeleton--text {
+  height: var(--space-6);
+}
+.ui-route-skeleton-body {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.ui-route-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-4);
+}
+.ui-route-skeleton-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+/* The navigation already kept the old screen through the delay (058). */
+:root[data-nav-waited] .ui-route-skeleton,
+:root[data-nav-recent] .ui-route-skeleton {
+  animation: ui-route-skeleton-in var(--motion-fast) var(--ease-out-curve) both;
+}
+@keyframes ui-route-skeleton-in {
+  from {
+    opacity: 0;
+  }
+}
+
 .ui-progress {
   width: 100%;
   overflow: hidden;
@@ -2443,6 +2856,11 @@
   transform-origin: left center;
   transition: transform var(--motion-base) var(--ease-out-curve);
 }
+.ui-progress.is-flowing .ui-progress-fill {
+  background: var(--gradient-progress);
+  background-size: 200% 100%;
+  animation: gradient-flow calc(var(--motion-progress) * 4) var(--ease-linear) infinite;
+}
 .ui-progress.is-indeterminate .ui-progress-fill {
   width: 40%;
   animation: ui-progress-slide var(--motion-slow) var(--ease-in-out-curve) infinite alternate;
@@ -2460,6 +2878,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .ui-progress.is-flowing .ui-progress-fill {
+    animation: none;
+  }
   .ui-progress.is-indeterminate .ui-progress-fill {
     animation: none;
     width: 100%;
@@ -2483,6 +2904,26 @@
   width: 18px;
   height: 18px;
 }
+/* The language switch while the chosen language is still on its way (070 T069):
+   the choice has moved and breathes until the words arrive, so the switch never
+   looks dead on a slow line. Asked for less motion, it is simply dimmed. */
+.language-switch.is-pending {
+  cursor: progress;
+}
+.language-switch.is-pending .is-selected {
+  animation: ui-pending-breathe var(--motion-progress) var(--ease-out-curve) infinite alternate;
+}
+@keyframes ui-pending-breathe {
+  to {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .language-switch.is-pending .is-selected {
+    animation: none;
+    opacity: 0.6;
+  }
+}
 @keyframes ui-spin {
   to {
     transform: rotate(360deg);
@@ -2495,19 +2936,44 @@
 }
 .ui-tooltip {
   z-index: var(--layer-tooltip);
-  max-width: 280px;
-  padding: var(--space-1) var(--space-2);
+  /* The same small dark label as an instant hint (058): one look for every
+     hint in the product. */
+  max-width: var(--tooltip-width);
+  padding: 3px var(--space-2);
+  border: 1px solid var(--tooltip-border);
   border-radius: var(--radius-sm);
-  background: var(--color-neutral-surface-raised);
-  color: var(--color-neutral-text);
-  box-shadow: var(--shadow-menu);
+  background: var(--tooltip-surface);
+  color: var(--tooltip-text);
+  box-shadow: var(--shadow-sm);
   font-size: var(--text-caption);
+  font-weight: 400;
+  line-height: 1.35;
   white-space: normal;
   /* HeroUI's own tooltip class breaks anywhere, which split Ukrainian words in
      half; wrap between words and only break a word that alone is too wide. */
   word-break: normal;
   overflow-wrap: break-word;
   pointer-events: none;
+}
+/* The hint behind a `title` (070, T033): the same label, placed by the hint
+   layer rather than by React Aria — fixed to the viewport, centred under its
+   element, above every layer a toast can be above. Breaks a single unbroken
+   run, a long file name, rather than running off the screen. */
+.ui-tooltip.ui-hint {
+  position: fixed;
+  z-index: var(--layer-toast);
+  max-width: min(var(--tooltip-width), calc(100vw - 32px));
+  transform: translateX(-50%);
+  text-align: center;
+  overflow-wrap: anywhere;
+  animation: ui-fade-in var(--motion-fast) var(--ease-out-curve);
+}
+/* A hint written as lines — an agent's account, id and runs — reads as a
+   column, not a sentence: the lines are kept and set flush left. */
+.ui-tooltip.ui-hint.is-multiline {
+  white-space: pre-line;
+  text-align: left;
+  line-height: 1.45;
 }
 /* ============================================================
    Overlay
@@ -2520,10 +2986,68 @@
   place-items: center;
   padding: var(--space-4);
   background: var(--color-overlay-backdrop);
-  animation: ui-fade-in var(--motion-base) var(--ease-out-curve);
+  animation: ui-fade-in var(--motion-base) var(--ease-soft-out);
 }
 .ui-overlay.is-nested {
   z-index: var(--layer-modal-nested);
+  /* The page is already dimmed by the dialog underneath; a second veil made
+     every nested confirmation darken the screen again (058, FR-020). */
+  background: transparent;
+}
+
+/* Leaving (058): the static copy Overlay.tsx leaves in a closed surface's
+   place plays the opening in reverse, faster, and then removes itself. */
+/* An even curve, not the entering one: on ease-out four fifths of a fade
+   happen in its first frames, and a dialog that large read as cut off rather
+   than leaving (058, frame-by-frame smoke). */
+.ui-overlay.is-closing,
+.modal-backdrop.is-closing {
+  pointer-events: none;
+  animation: ui-fade-out var(--motion-base) var(--ease-fade) both;
+}
+.ui-overlay.is-closing > .ui-modal,
+.modal-backdrop.is-closing > .modal {
+  animation: ui-surface-out var(--motion-base) var(--ease-fade) both;
+}
+.ui-popover.is-closing {
+  pointer-events: none;
+  animation: ui-surface-out var(--motion-fast) var(--ease-fade) both;
+}
+/* A list of options is the same kind of surface: it is opened all day, and it
+   arrived in a single frame. */
+.ui-select-popover[data-entering] {
+  animation: ui-fade-in var(--motion-press) var(--ease-linear);
+}
+/* A frequent one leaves as it came: opacity only, five frames. The library's
+   own menus say when they are leaving, and are waited for. */
+.ui-popover.is-frequent.is-closing,
+.ui-select-popover[data-exiting],
+.ui-menu-popover[data-exiting] {
+  pointer-events: none;
+  animation: ui-fade-out var(--motion-press) var(--ease-linear) both;
+}
+@keyframes ui-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ui-surface-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-overlay.is-closing,
+  .modal-backdrop.is-closing,
+  .ui-overlay.is-closing > .ui-modal,
+  .modal-backdrop.is-closing > .modal,
+  .ui-menu-popover[data-exiting],
+  .ui-select-popover[data-entering],
+  .ui-select-popover[data-exiting],
+  .ui-popover.is-closing {
+    animation: none;
+  }
 }
 @keyframes ui-fade-in {
   from {
@@ -2543,7 +3067,7 @@
   background: var(--color-neutral-surface-raised);
   box-shadow: var(--shadow-lg);
   /* From 0.95, never from nothing (docs/DESIGN-PRINCIPLES.md). */
-  animation: ui-surface-in var(--motion-base) var(--ease-out-curve);
+  animation: ui-surface-in var(--motion-base) var(--ease-soft-out);
 }
 .ui-modal--xs {
   --ui-modal-width: 380px;
@@ -2573,6 +3097,12 @@
 .ui-modal.is-full {
   --ui-modal-width: calc(100vw - var(--space-6) * 2);
   max-height: calc(100vh - var(--space-6) * 2);
+}
+.ui-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
 }
 .ui-modal-header h2 {
   margin: 0;
@@ -2622,7 +3152,7 @@
   background: var(--color-neutral-surface-raised);
   box-shadow: var(--shadow-menu);
   transform-origin: top left;
-  animation: ui-surface-in var(--motion-fast) var(--ease-out-curve);
+  animation: ui-surface-in var(--motion-fast) var(--ease-soft-out);
   overflow: auto;
   overscroll-behavior: contain;
   grid-auto-rows: max-content;
@@ -2638,9 +3168,11 @@
   bottom: 100%;
   transform-origin: bottom left;
 }
-/* Opened dozens of times an hour: no animation at all. */
+/* Opened dozens of times an hour: nothing to wait for — no travel, no scale —
+   but not a hard cut either (058): five frames of opacity, over before the
+   pointer has reached the first item. */
 .ui-popover.is-frequent {
-  animation: none;
+  animation: ui-fade-in var(--motion-press) var(--ease-linear);
 }
 
 /* React Aria owns the menu's coordinates and available height. Scroll the
@@ -2652,7 +3184,11 @@
   max-width: min(340px, calc(100vw - var(--space-4)));
   overflow: hidden;
 }
-.ui-menu-popover > .ui-menu {
+/* DropdownMenu wraps the menu in a `display: contents` div (Tab handling), so the menu is
+   not a direct child: without the second selector the rule never matched and a long menu
+   on a short screen was clipped with no way to reach its last actions (owner, 27.11). */
+.ui-menu-popover > .ui-menu,
+.ui-menu-popover > .contents > .ui-menu {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -2727,6 +3263,20 @@
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
 }
+/* Locked (077): waiting on something the reader can supply. Quieter than a command, not
+   dimmed like a disabled one — it still answers a press, and its reason is not a warning. */
+.ui-menu-item.is-locked .ui-menu-label,
+.ui-menu-item.is-locked .ui-menu-icon {
+  color: var(--color-neutral-text-muted);
+}
+.ui-menu-lock {
+  display: inline-flex;
+  flex: none;
+}
+.ui-menu-lock svg {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
 /* A separator in the items becomes a new section in the collection, so the line is drawn between
    sections: without it groups were told apart by a gap nobody could read (024). */
 .ui-menu-section + .ui-menu-section {
@@ -2772,12 +3322,14 @@
    Navigation
    ============================================================ */
 .ui-tabs {
+  position: relative;
   display: flex;
   gap: var(--space-2);
   overflow-x: auto;
   scrollbar-width: thin;
 }
 .ui-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -2787,6 +3339,47 @@
   color: var(--color-neutral-text-muted);
   font-weight: var(--weight-emphasis);
   cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-out-curve),
+    transform var(--motion-spring) var(--ease-spring);
+}
+.ui-tab:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--motion-press);
+}
+/* The mark of the chosen tab is one object that travels to the next tab
+   instead of going out here and coming on there (058). It is a layer as wide
+   as the strip, cut down to the chosen tab with `clip-path` — which animates
+   without moving anything in the layout and keeps a pill's corners round the
+   whole way. Drawn only once the strip has been measured; until then, and
+   wherever nothing can be measured, the tab keeps its own mark. */
+.ui-tabs-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--tabs-width, 100%);
+  height: 100%;
+  pointer-events: none;
+  clip-path: inset(0 var(--tab-right, 100%) 0 var(--tab-left, 0) round var(--tab-round, 0));
+}
+.ui-tabs.is-measured .ui-tabs-indicator {
+  transition: clip-path var(--motion-spring) var(--ease-spring);
+}
+.ui-tabs--underline .ui-tabs-indicator {
+  top: auto;
+  bottom: 0;
+  height: 2px;
+  background: var(--color-secondary-solid);
+}
+.ui-tabs--pill .ui-tabs-indicator {
+  --tab-round: var(--radius-full);
+  background: var(--color-secondary-soft);
+}
+.ui-tabs.has-indicator.ui-tabs--underline .ui-tab.is-selected {
+  border-bottom-color: transparent;
+}
+.ui-tabs.has-indicator.ui-tabs--pill .ui-tab.is-selected {
+  background: none;
 }
 .ui-tabs--sm .ui-tab {
   min-height: var(--control-height-sm);
@@ -2872,16 +3465,28 @@
   align-items: center;
   gap: var(--space-2);
 }
-.ui-pagination button {
+.ui-pagination-content {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ui-pagination-step {
   min-height: var(--control-height-sm);
   padding: 0 var(--space-3);
+  /* A step is a small button, not a run of the page's text (070 T069): it
+     inherited the body step and grew with the page's type. */
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
   border: 1px solid var(--color-neutral-border);
   border-radius: var(--radius-md);
   background: none;
   color: var(--color-neutral-text);
   cursor: pointer;
 }
-.ui-pagination button:disabled {
+.ui-pagination-step[data-disabled] {
   cursor: not-allowed;
   opacity: 0.5;
 }
@@ -2904,6 +3509,20 @@
   align-items: center;
   gap: 0 var(--space-3);
   min-width: 0;
+}
+/* A template that sizes a track by its content (070, T069): the header and the
+   rows lay out on the table's one grid, so every cell stays under its caption.
+   `:where` keeps the row rule at one class, so a screen's own row layout wins. */
+.ui-table.is-shared-columns {
+  grid-template-columns: var(--ui-table-columns, 1fr);
+  column-gap: var(--space-3);
+}
+.ui-table.is-shared-columns > * {
+  grid-column: 1 / -1;
+}
+.ui-table-header:where(.ui-table.is-shared-columns > *),
+.ui-table-row:where(.ui-table.is-shared-columns > *) {
+  grid-template-columns: subgrid;
 }
 .ui-table--xs .ui-table-row {
   min-height: var(--control-height-sm);
@@ -2932,6 +3551,51 @@
   z-index: var(--layer-sticky);
   background: var(--color-neutral-surface);
 }
+/* A sortable column's name (070): the header's own type, as a button. The arrow keeps its
+   place whether or not it shows, so sorting by another column moves no header. */
+.ui-table-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.ui-table-sort-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-table-sort:hover,
+.ui-table-header-cell.is-sorted .ui-table-sort {
+  color: var(--color-neutral-text);
+}
+.ui-table-sort:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+.ui-table-sort-arrow {
+  display: inline-flex;
+  flex: none;
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-out-curve);
+}
+.ui-table-sort:hover .ui-table-sort-arrow,
+.ui-table-sort:focus-visible .ui-table-sort-arrow {
+  opacity: 0.5;
+}
+.ui-table-header-cell.is-sorted .ui-table-sort-arrow {
+  opacity: 1;
+}
 .ui-table-row {
   border-top: 1px solid var(--color-neutral-border);
 }
@@ -2943,10 +3607,24 @@
 .ui-table-row.is-selected {
   background: var(--color-secondary-softer);
 }
+/*
+ * A cell still ends its text with "…", but no longer cuts what is drawn just
+ * outside it (070, phase 8): `hidden` took the focus ring of every button and
+ * menu trigger sitting flush against the cell's edge. `clip` with a margin the
+ * size of the ring (2px wide, 2px off) keeps the ellipsis and lets the ring
+ * through; an engine without `overflow-clip-margin` stops clipping while
+ * something inside has keyboard focus.
+ */
 .ui-table-cell {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: var(--space-1);
   text-overflow: ellipsis;
+}
+@supports not (overflow-clip-margin: 1px) {
+  .ui-table-cell:has(:focus-visible) {
+    overflow: visible;
+  }
 }
 
 .ui-accordion {
@@ -2964,10 +3642,16 @@
   background: none;
   color: var(--color-neutral-text);
   font-weight: var(--weight-label);
+  /* Its own step (070 T069): it inherited the old sheet's section-sized body, so a
+     launch group's title wrapped to two lines at headline size on a phone. */
+  font-size: var(--text-label);
   text-align: left;
   cursor: pointer;
 }
 .ui-accordion-title {
+  /* The title takes the row, so the chevron stands at the end whether or not
+     there is an aside (070 T069: without one it followed the words). */
+  flex: 1 1 auto;
   min-width: 0;
 }
 .ui-accordion-aside {
@@ -3123,6 +3807,53 @@
 }
 
 /* ============================================================
+   Splitter (070, R5) — the movable edge between two panes.
+
+   The handle is a strip of `--space-2` across, wide enough to grab and drawn
+   as a hairline down its middle; hover, a drag and keyboard focus thicken the
+   line into the secondary role. Only the line's colour transitions, on
+   `--motion-fast`, which the token layer collapses under reduced motion — the
+   pane itself follows the pointer and never animates.
+   ============================================================ */
+.ui-splitter {
+  position: relative;
+  flex: none;
+  touch-action: none;
+  user-select: none;
+}
+.ui-splitter--vertical {
+  width: var(--space-2);
+  align-self: stretch;
+  cursor: col-resize;
+}
+.ui-splitter--horizontal {
+  height: var(--space-2);
+  justify-self: stretch;
+  cursor: row-resize;
+}
+.ui-splitter::before {
+  content: '';
+  position: absolute;
+  background-color: var(--color-neutral-border);
+  transition: background-color var(--motion-fast) var(--ease-out-curve);
+}
+.ui-splitter--vertical::before {
+  inset: 0 calc(50% - 1px);
+}
+.ui-splitter--horizontal::before {
+  inset: calc(50% - 1px) 0;
+}
+.ui-splitter:hover::before,
+.ui-splitter.is-dragging::before,
+.ui-splitter:focus-visible::before {
+  background-color: var(--color-secondary-solid);
+}
+.ui-splitter:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* ============================================================
    Patterns
    ============================================================ */
 .ui-selection-bar {
@@ -3144,6 +3875,12 @@
   align-items: center;
   gap: var(--space-2);
   margin-right: auto;
+}
+/* The bar's own measure of its room (owner, 25.11): the clear button's word goes first, then
+   the acts' words one by one from the last. The × and every name stay. */
+.ui-selection-bar[data-fit='tight'] .ui-selection-clear-label,
+.ui-selection-act-label[data-bare] {
+  display: none;
 }
 
 /* ============================================================
@@ -3206,6 +3943,25 @@
 .ds-row-body > * {
   min-width: 0;
 }
+/* Two panes and the edge between them, for the splitter's row. */
+.ds-split {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: calc(var(--space-6) * 3);
+}
+.ds-split-pane {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-neutral-border);
+  border-radius: var(--radius-md);
+}
+.ds-split-pane.is-start {
+  flex: none;
+  width: var(--ds-pane-width);
+}
 .ds-anchor {
   position: relative;
   display: inline-flex;
@@ -3263,7 +4019,6 @@
    accounts, the fold-all control, and the empty-state door added in 020. One
    shape now, which is what they were always trying to be. */
 .team-agent-run-add,
-.team-accounts-fold-all,
 .team-empty-action {
   display: inline-flex;
   align-items: center;
@@ -3284,14 +4039,12 @@
     border-color var(--motion-fast) var(--ease-out-curve);
 }
 .team-agent-run-add:hover:not(:disabled),
-.team-accounts-fold-all:hover:not(:disabled),
 .team-empty-action:hover {
   border-color: var(--color-secondary-solid);
   background: var(--color-secondary-softer);
 }
 
 /* Inline notices — four shapes for one job (cleared by C1–C14). */
-.inline-alert,
 .team-inline-error,
 .team-inline-note,
 .team-test-mode-note {
@@ -3305,14 +4058,9 @@
   font-size: var(--text-caption);
   line-height: var(--leading-caption);
 }
-.inline-alert-error,
 .team-inline-error {
   color: var(--color-error-text);
   background: var(--color-error-soft);
-}
-.inline-alert-success {
-  color: var(--color-success-text);
-  background: var(--color-success-soft);
 }
 .team-inline-note {
   color: var(--color-neutral-text);
@@ -3330,20 +4078,11 @@
   font-size: var(--text-caption);
   line-height: var(--leading-caption);
 }
-
-/* Empty states — the shape the Empty component draws (cleared by C1–C14). */
-.team-empty-state {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-2);
-  padding: var(--space-6) var(--space-4);
-  text-align: center;
-}
-.team-empty-state > p {
-  margin: 0;
-  max-width: var(--measure);
-  color: var(--color-neutral-text-muted);
-  font-size: var(--text-caption);
+/* The words arrive in a line that was already there. */
+@media (prefers-reduced-motion: no-preference) {
+  .catalog-publication-line:not(.is-pending) {
+    animation: ui-content-enter var(--motion-fast) var(--ease-fade);
+  }
 }
 
 /* Panels — the compressor's slab and the team panel were different answers to
@@ -3355,21 +4094,7 @@
 }
 
 .team-space-state {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-.team-space-state > h2,
-.team-space-state > p {
-  margin: 0;
-}
-.team-space-state > p {
-  max-width: var(--measure);
-}
-.team-space-state > .soty-button,
-.team-space-state > .team-space-state-hint {
-  margin-top: var(--space-2);
+  display: grid;
 }
 
 /* The product's own status badge (cleared by C3/C5/C6 as its screens migrate).
@@ -3407,6 +4132,13 @@
   gap: var(--space-2);
 }
 
+/* "Install Soty" before the processor choices is their caption, not a control
+   and not a heading: it reads at the size of the buttons' neighbours, quietly. */
+.installer-download-label {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+
 /* Picker lists (cleared by C9–C11). Three pickers, one row. */
 .team-task-picker-results {
   display: grid;
@@ -3436,26 +4168,6 @@
 .team-task-picker-results button.is-selected {
   border-color: var(--color-secondary-solid);
   background: var(--color-secondary-softer);
-}
-
-/* Tab strips (cleared by C8, C13). Four of them, one active treatment. */
-.team-space-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-height-md);
-  padding: 0 var(--space-3);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  color: var(--color-neutral-text-muted);
-  font-weight: var(--weight-emphasis);
-  cursor: pointer;
-}
-.team-space-tab.is-active {
-  border-bottom-color: var(--color-secondary-solid);
-  color: var(--color-neutral-text);
 }
 
 /* Icon plates (cleared by C9, C12). docs/DESIGN.md: 30×30 on tiles, 44×38 in
@@ -3488,6 +4200,42 @@
 }
 .ui-toast .ui-toast-text {
   color: inherit;
+}
+/* Two lines of work in one toast (owner, 2026-12-04): cutting the stitching and sending the
+   files. Each keeps its role's colour while it moves — the product's honey flow would turn
+   both lines the same colour and erase the one thing that tells them apart. */
+.ui-toast-tracks {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+.ui-toast-track {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.ui-toast-track-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.ui-toast-track-heading > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-toast-track .ui-progress.is-flowing .ui-progress-fill {
+  background: linear-gradient(
+    90deg,
+    var(--ui-solid) 0%,
+    color-mix(in oklab, var(--ui-solid) 55%, var(--ui-soft)) 50%,
+    var(--ui-solid) 100%
+  );
+  background-size: 200% 100%;
 }
 
 /* ============================================================
@@ -3524,6 +4272,13 @@
 .ui-input-number-group {
   display: inline-flex;
   align-items: center;
+  /* The library fixes the group a few px short of the field inside it, which
+     then overhung its border; the group is the control (070 T069), 38px like
+     the input beside it, and the field fills it less the border. */
+  box-sizing: border-box;
+  height: auto;
+  min-height: var(--control-height-md);
+  padding: 0;
   gap: var(--space-px);
   border: 1px solid var(--color-neutral-border-strong);
   border-radius: var(--radius-sm);
@@ -3532,7 +4287,8 @@
 .ui-input-number-group input {
   width: 96px;
   min-width: 0;
-  min-height: var(--control-height-md);
+  min-height: calc(var(--control-height-md) - var(--space-px) * 2);
+  font-size: var(--text-label);
   padding: 0 var(--space-2);
   border: 0;
   background: none;
@@ -3540,8 +4296,11 @@
   text-align: center;
   outline: none;
 }
-.ui-input-number--sm .ui-input-number-group input {
+.ui-input-number--sm .ui-input-number-group {
   min-height: var(--control-height-sm);
+}
+.ui-input-number--sm .ui-input-number-group input {
+  min-height: calc(var(--control-height-sm) - var(--space-px) * 2);
   font-size: var(--text-caption);
 }
 .ui-input-number-group:has(input:focus-visible) {
@@ -3550,7 +4309,7 @@
   outline-offset: 2px;
 }
 .ui-input-number.is-invalid .ui-input-number-group {
-  border-color: var(--color-error-border);
+  border-color: var(--color-error-solid);
 }
 
 /* The wrapper a slider grows only when its keyboard step differs from its drag
@@ -3687,7 +4446,7 @@
   box-shadow: inset 0 0 0 1px var(--color-secondary-solid);
 }
 /* The band: every chosen day, end to end. */
-.ui-calendar-day[data-selected='true'] {
+.ui-calendar-day[data-selected='true']:has(.range-calendar__cell-button) {
   background: var(--color-secondary-soft);
   color: var(--color-secondary-text);
 }
@@ -3725,6 +4484,89 @@
   gap: var(--space-1);
   padding-top: var(--space-2);
   border-top: 1px solid var(--color-neutral-border);
+}
+
+.ui-time-wheel {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
+}
+.ui-time-wheel-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: calc(var(--control-height-md) * 1.75);
+  min-width: 0;
+}
+.ui-time-wheel-label {
+  text-align: center;
+  font-size: var(--text-caption);
+  color: var(--color-neutral-text-muted);
+}
+.ui-time-wheel-frame {
+  position: relative;
+}
+/* The chosen row is marked the way a chosen segment is — a soft fill and its edge — and
+   the rows above and below fade out, so the wheel reads as one control and not a column
+   of loose large numbers (next QA 2026-11-21). */
+.ui-time-wheel-frame::before {
+  content: '';
+  position: absolute;
+  inset: calc(var(--control-height-sm) * 2) 0 auto;
+  height: var(--control-height-sm);
+  border: 1px solid var(--color-secondary-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-secondary-soft);
+  pointer-events: none;
+}
+.ui-time-wheel-list {
+  position: relative;
+  height: calc(var(--control-height-sm) * 5);
+  padding-block: calc(var(--control-height-sm) * 2);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  border-radius: var(--radius-sm);
+  mask-image: linear-gradient(transparent, black 35%, black 65%, transparent);
+}
+.ui-time-wheel-list::-webkit-scrollbar {
+  display: none;
+}
+.ui-time-wheel-list:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+.ui-time-wheel-option {
+  display: block;
+  width: 100%;
+  height: var(--control-height-sm);
+  min-height: var(--control-height-sm);
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--color-neutral-text-muted);
+  font-family: inherit;
+  font-size: var(--text-body);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  scroll-snap-align: center;
+  cursor: pointer;
+}
+.ui-time-wheel-option:hover {
+  color: var(--color-neutral-text);
+}
+.ui-time-wheel-option[aria-selected='true'] {
+  color: var(--color-secondary-text);
+  font-weight: var(--weight-label);
+}
+.ui-time-wheel-separator {
+  align-self: center;
+  padding-top: calc(var(--text-caption) + var(--space-1));
+  font-size: var(--text-body);
+  color: var(--color-neutral-text-muted);
 }
 
 /* An overflow that exists only to be the right-click menu: reachable by
@@ -3863,7 +4705,7 @@
 .finance-daily-table .finance-daily-actions {
   grid-area: auto;
 }
-@media (max-width: 900px) {
+@media (max-width: 1024px) {
   .finance-daily-table .finance-daily-columns {
     display: none;
   }
@@ -3930,6 +4772,11 @@
 }
 .ui-fade-image[data-loaded] {
   opacity: 1;
+}
+/* Under a crossfade that already carries the change: there the moment it decodes. */
+.ui-fade-image[data-immediate] {
+  opacity: 1;
+  transition: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .ui-fade-image {
@@ -4161,8 +5008,10 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
-  margin-bottom: var(--space-6);
+  margin-bottom: var(--space-4);
 }
+/* The four cadences are four tiles, as the owner drew them: the inventory's segmented control
+   drew them as a cramped strip at a quarter of the panel (070, phase 9д). */
 .catalog-schedule-preset {
   display: flex;
   align-items: center;
@@ -4196,12 +5045,16 @@
 .catalog-schedule-fields {
   display: grid;
   gap: var(--space-3);
-  margin-bottom: var(--space-6);
+  margin-bottom: var(--space-4);
 }
 .catalog-schedule-fields {
   align-content: start;
   min-height: 0;
   overflow-y: auto;
+  /* The scroll box clipped the time field's bottom rule and every focus ring at its edge; a
+     little room inside, given back outside, keeps the fields where they were. */
+  padding: var(--space-1);
+  margin-inline: calc(-1 * var(--space-1));
 }
 .catalog-schedule-weekdays {
   display: grid;
@@ -4375,6 +5228,31 @@
   min-height: var(--control-height-xl);
   overflow: hidden;
 }
+/* Nothing to undo: the slot keeps its place (the list does not jump when an undo appears) but
+   draws no rule — an empty bar with a border read as a footer with nothing in it (070, T056). */
+.catalog-manager-dialog > .catalog-undo-notice:empty {
+  border-top-color: transparent;
+}
+/* Re-stitching off in the space (2026-11-25): the warning over the list keeps the toolbar's
+   inset instead of running into the dialog's edges; the row's own note sits under the name. */
+.catalog-manager-dialog > .catalog-restitch-off-notice {
+  flex-shrink: 0;
+  margin: 0 var(--space-6) var(--space-2);
+}
+/* A request whose answer is not in (2026-11-27): the warning keeps the toolbar's inset like the
+   re-stitching notice, and its two buttons wrap under the sentence instead of over it. */
+.catalog-manager-dialog > .catalog-command-notice {
+  flex-shrink: 0;
+  margin: 0 var(--space-6) var(--space-2);
+}
+.catalog-command-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.catalog-row-restitch-off {
+  margin-top: var(--space-2);
+}
 .launch-defaults-actions {
   display: flex;
   flex-direction: column;
@@ -4415,6 +5293,19 @@
 .ui-button.launch-account-trigger {
   white-space: nowrap;
 }
+/* РК is chosen like «Офер» and «Баєр» beside it, so it is drawn like them: the field's
+   edge, surface and weight, and a muted «Обрати РК» until one is chosen — it stood out as a
+   bold bright button between two quiet selects (next QA 2026-11-21). */
+.launch-editor-compact .ui-button.launch-account-trigger {
+  border-color: var(--color-neutral-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-neutral-surface);
+  color: var(--color-neutral-text);
+  font-weight: var(--weight-body);
+}
+.launch-account-trigger .launch-account-placeholder {
+  color: var(--color-neutral-text-muted);
+}
 .launch-account-trigger .ui-button-label {
   flex: 1;
 }
@@ -4444,7 +5335,7 @@
 .launch-account-browser .team-task-picker-item-copy small.text-warning-text {
   color: var(--color-warning-text);
 }
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .launch-editor-budget-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, max-content));
@@ -4499,75 +5390,53 @@
   border-top: 1px solid var(--color-border);
   padding-top: var(--space-3);
 }
-/* Persistent personal copy state: quiet content, readable and still interactive. */
+/* Personal copy state remains legible in both themes, including after the flash. */
 .launch-result-row.launch-result-already-copied:not(.launch-result-copied)
   .ui-button.launch-result-value {
-  background: var(--color-neutral-surface-subtle);
-  border-color: var(--color-neutral-border);
-  color: var(--color-neutral-text-muted);
+  background: var(--color-success-soft);
+  border-color: var(--color-success-border);
+  color: var(--color-success-text);
 }
-.launch-result-already-copied .launch-result-campaign-budget {
-  background: var(--color-neutral-surface-muted);
-  color: var(--color-neutral-text-muted);
-}
-.launch-copy-mark {
-  flex-shrink: 0;
-  margin-inline-start: var(--space-2);
-  color: var(--color-neutral-text-muted);
-}
-.ui-button.launch-note-copy.launch-note-already-copied {
-  background: var(--color-neutral-surface-subtle);
-  color: var(--color-neutral-text-muted);
-  border-color: var(--color-neutral-border);
-}
-.launch-note-editor .team-tag-dot.is-button.is-palette {
+.launch-copy-affordance {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: var(--control-height-lg);
-  min-width: var(--control-height-lg);
-  height: var(--control-height-md);
-  min-height: var(--control-height-md);
-  border: 1px solid var(--color-secondary-border);
-  border-radius: var(--radius-md);
-  background: var(--color-secondary-soft);
-  color: var(--team-tag-color, var(--color-secondary-text));
-  opacity: 1;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  font-size: var(--text-label);
+  color: var(--color-secondary-text);
 }
-.launch-note-editor .team-tag-dot.is-button.is-palette:hover {
-  background: var(--color-secondary-softer);
+.launch-result-already-copied .launch-copy-affordance,
+.launch-result-copied .launch-copy-affordance {
+  color: var(--color-success-text);
 }
-:is(.launch-note-editor, .launch-note-copy)[data-color='red'] {
-  --launch-note-color: var(--team-tag-red);
+.launch-card[data-state='draft'] {
+  border-style: dashed;
 }
-:is(.launch-note-editor, .launch-note-copy)[data-color='orange'] {
-  --launch-note-color: var(--team-tag-orange);
+.launch-card[data-state='ready'] {
+  border-color: var(--color-success-border);
 }
-:is(.launch-note-editor, .launch-note-copy)[data-color='yellow'] {
-  --launch-note-color: var(--team-tag-yellow);
+.launch-card[data-state='failed'] {
+  border-color: var(--color-error-border);
 }
-:is(.launch-note-editor, .launch-note-copy)[data-color='green'] {
-  --launch-note-color: var(--team-tag-green);
+.launch-card[data-state='partial'] {
+  border-color: var(--color-warning-border);
 }
-:is(.launch-note-editor, .launch-note-copy)[data-color='blue'] {
-  --launch-note-color: var(--team-tag-blue);
+.launch-card[data-state='running'],
+.launch-card[data-state='queued'] {
+  border-color: var(--color-info-border);
 }
-:is(.launch-note-editor, .launch-note-copy)[data-color='purple'] {
-  --launch-note-color: var(--team-tag-purple);
-}
-:is(.launch-note-editor, .launch-note-copy)[data-color='grey'] {
-  --launch-note-color: var(--team-tag-grey);
-}
-.launch-note-editor[data-color],
-.ui-button.launch-note-copy[data-color] {
-  background: color-mix(in srgb, var(--launch-note-color) 18%, var(--color-neutral-surface-subtle));
-  border-color: color-mix(in srgb, var(--launch-note-color) 45%, var(--color-neutral-border));
-}
-.launch-note-editor[data-color] :is(.ui-input, .ui-textarea) {
-  background: transparent;
+/* A copied note keeps the same green mark as every other copied result field. */
+.ui-button.launch-note-copy.launch-note-already-copied {
+  background: var(--color-success-soft);
+  color: var(--color-success-text);
+  border-color: var(--color-success-border);
 }
 .launch-copy-progress {
   display: flex;
+  /* As tall as the "reset marks" button that joins it once the marks are read, so that its
+     arrival moves nothing under it. */
+  min-height: calc(var(--control-height-sm) + 2 * var(--border-width));
   min-width: 0;
   align-items: center;
   justify-content: space-between;
@@ -4659,4 +5528,448 @@
   overflow: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
+}
+
+/* On narrow screens, show the name instead of making a copy target a tiny scroll strip. */
+@media (max-width: 640px) {
+  .launch-result-row .ui-button.launch-result-value {
+    height: auto;
+  }
+  .launch-result-row .launch-result-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: visible;
+  }
+  .launch-result-campaign-row .launch-result-value .ui-button-label {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+  .launch-result-campaign-row .launch-result-text {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .launch-result-campaign-row > :first-child {
+    top: var(--space-2);
+    transform: none;
+  }
+}
+
+/* A screen whose code did not load (058, FR-009): two ways forward, side by side. */
+.chunk-failed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+/* ============================================================
+   Feel (058)
+   What a surface does under a pointer and a finger, and how a
+   grid arrives. One place, so a new card inherits it.
+   ============================================================ */
+
+/* A press on a whole surface: it gives a little, at once, and comes back on
+   the spring. Not while the press is on a control inside it — that control
+   answers for itself. */
+.team-task-card:active:not(:has(:is(button, input, label, select, [aria-haspopup]):active)),
+.ui-card.is-interactive:active:not(:has(:is(button, input, label, select):active)) {
+  transform: scale(var(--press-scale-surface));
+  transition-duration: var(--motion-press);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  /* A tool or a space on the launcher lifts towards the pointer. */
+  .home .home-tile.is-interactive:hover {
+    box-shadow: var(--shadow-md);
+    transform: translateY(-2px);
+  }
+  .home .home-tile.is-interactive:active {
+    transform: scale(var(--press-scale-surface));
+  }
+
+  /* The light under the pointer (lib/pointer-glow.ts). It sits between the
+     surface and what is written on it, so words never dim. */
+  :is(.home-tile.is-interactive, .team-task-card, .team-explorer-tile, [data-glow]) {
+    isolation: isolate;
+  }
+  :is(.home-tile.is-interactive, .team-task-card, .team-explorer-tile, [data-glow])::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: radial-gradient(
+      var(--glow-size) circle at var(--glow-x, 50%) var(--glow-y, 50%),
+      color-mix(in oklab, var(--color-secondary-solid) 18%, transparent),
+      transparent 72%
+    );
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-slow) var(--ease-out-curve);
+  }
+  :is(.home-tile.is-interactive, .team-task-card, .team-explorer-tile, [data-glow]):hover::before {
+    opacity: 1;
+  }
+}
+.team-task-card {
+  position: relative;
+}
+
+/* A grid lands as a cascade (058): its first items rise in one after another,
+   a step apart, instead of the whole slab appearing at once. Only when the
+   screen has just arrived (`data-nav-stagger`, lib/navigation.ts) or its
+   content has just replaced a placeholder — never on a live update, which
+   changes rows in place — and never on a move between sections, where a full
+   board landing card by card was half a second of waiting. From the eighth
+   item on they land together. */
+:root[data-nav-stagger] :is(.team-task-grid, .team-explorer-grid, .home-stack, .home-grid) > *,
+.ui-reveal.is-arriving > :is(.team-task-grid, .team-explorer-grid) > *,
+.ui-reveal.is-arriving > .team-explorer-rows tbody > tr {
+  /* `backwards` only: once landed, the item is its own again — hover and press
+     move it, and a finished animation that still held `transform` would not let them. */
+  animation: ui-cascade-in var(--motion-base) var(--ease-out-curve) backwards;
+  animation-delay: calc(var(--stagger-step) * var(--stagger-i, 8));
+}
+:is(.team-task-grid, .team-explorer-grid, .home-stack, .home-grid) > :nth-child(1) {
+  --stagger-i: 0;
+}
+:is(.team-task-grid, .team-explorer-grid, .home-stack, .home-grid) > :nth-child(2) {
+  --stagger-i: 1;
+}
+:is(.team-task-grid, .team-explorer-grid, .home-stack, .home-grid) > :nth-child(3) {
+  --stagger-i: 2;
+}
+:is(.team-task-grid, .team-explorer-grid, .home-stack, .home-grid) > :nth-child(4) {
+  --stagger-i: 3;
+}
+:is(.team-task-grid, .team-explorer-grid, .home-stack, .home-grid) > :nth-child(5) {
+  --stagger-i: 4;
+}
+:is(.team-task-grid, .team-explorer-grid, .home-stack, .home-grid) > :nth-child(6) {
+  --stagger-i: 5;
+}
+:is(.team-task-grid, .team-explorer-grid, .home-stack, .home-grid) > :nth-child(7) {
+  --stagger-i: 6;
+}
+:is(.team-task-grid, .team-explorer-grid, .home-stack, .home-grid) > :nth-child(8) {
+  --stagger-i: 7;
+}
+@keyframes ui-cascade-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-nav-stagger] :is(.team-task-grid, .team-explorer-grid, .home-stack, .home-grid) > *,
+  .ui-reveal.is-arriving > :is(.team-task-grid, .team-explorer-grid) > *,
+  .ui-reveal.is-arriving > .team-explorer-rows tbody > tr {
+    animation: none;
+  }
+}
+
+/* The launch editor's stand-in, the editor's own height (DeferredLaunchEditor). */
+.launch-editor-loading .ui-skeleton {
+  height: 62dvh;
+}
+
+/* The copy a press leaves over the part of the screen it is about to change
+   (lib/auto-crossfade.ts). It stands exactly where the original does, takes no
+   input and plays nothing of its own — the script fades it out once the new
+   state is ready underneath. */
+.auto-ghost {
+  position: absolute;
+  /* Over everything the section draws on itself — a sticky toolbar, an inline
+     menu — or those would show the new state while the rest still showed the
+     old. Its parent is a stacking context, so this is not over dialogs. */
+  z-index: var(--layer-overlay);
+  margin: 0;
+  /* `clip`, not `hidden`: a scroll container here would unstick the copy's own
+     sticky bars from the window. */
+  overflow: clip;
+  pointer-events: none;
+}
+.auto-ghost,
+.auto-ghost * {
+  animation: none !important;
+  transition: none !important;
+}
+/* A copy of one part of a section (the explorer's list of files). The bars
+   above it are not in the copy and stay over it; what stands beside it and
+   comes later in the page — the file's card — stays over it too. */
+.auto-ghost.is-part {
+  z-index: calc(var(--layer-header) + 1);
+}
+/* A copy left behind by a part that was unmounted, playing its way out
+   (`leaveCopy`): the motion is its own class's, nothing inside it moves. */
+.auto-leaving {
+  margin: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+.auto-leaving * {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* A board of cards is long and mostly off screen (058): cards outside the
+   window are not laid out or painted until they are scrolled to, so showing a
+   full section costs what the visible dozen cost. Only cards that clip their
+   own content anyway — containment would cut a menu that hangs out of one. */
+.team-task-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px;
+}
+/* In the copy a press leaves (auto-crossfade) the cards are already cut down to
+   the ones on screen, and those must be their true size from its first frame —
+   a card standing at its placeholder height for one frame would be a jump. */
+.auto-ghost .team-task-card {
+  content-visibility: visible;
+}
+
+.ui-modal.launch-name-modal {
+  border-radius: var(--radius-md);
+}
+/* Many rows scroll inside; the title and «Згенерувати» stay on screen (079 UI review).
+   The dialog hangs from the top rather than the centre: a centred dialog grew upwards on
+   every «Дублювати», so the row and its button moved away from under the pointer and a
+   second click in the same place missed (spec 079 US1.3). */
+.ui-modal.quick-catalogs-modal {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  align-self: start;
+  margin-top: var(--space-6);
+  max-height: calc(100dvh - var(--space-6) * 2 - var(--space-4) * 2);
+}
+.ui-modal.quick-catalogs-modal > .ui-modal-body {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+/* The sample reads like text; its matching parts in the builder read like controls. */
+.launch-name-editor,
+.launch-name-builder,
+.launch-name-inspector {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.launch-name-editor {
+  gap: var(--space-4);
+}
+.launch-name-editor h3,
+.launch-name-inspector strong {
+  margin: 0;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--color-neutral-text-muted);
+}
+.launch-name-sample {
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-neutral-surface);
+  border-inline-start: 2px solid var(--color-neutral-border-strong);
+  /* The owner asked for squarer fields here than in the rest of the forms (079 US3.11). */
+  border-radius: calc(var(--radius-sm) / 2);
+}
+.launch-name-preview,
+.launch-name-parts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.launch-name-preview {
+  margin-top: var(--space-1);
+}
+.launch-name-parts {
+  gap: var(--space-1);
+}
+.launch-name-block {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-sm) / 2);
+  color: var(--color-neutral-text);
+  transition:
+    background-color var(--motion-fast),
+    border-color var(--motion-fast);
+}
+.launch-name-block:disabled {
+  cursor: default;
+}
+.launch-name-preview .launch-name-block {
+  padding: 0;
+  border: 0;
+  min-height: var(--control-height-sm);
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+/* Keep the name contiguous while giving fine punctuation a wider mouse target. */
+.launch-name-preview .launch-name-block:not([data-kind='field']) {
+  position: relative;
+}
+.launch-name-preview .launch-name-block:not([data-kind='field'])::before {
+  content: '';
+  position: absolute;
+  inset: 0 calc(-1 * var(--space-1) / 2);
+}
+.launch-name-parts .launch-name-block {
+  min-height: var(--control-height-sm);
+  padding-inline: var(--space-2);
+  border-color: var(--color-neutral-border-strong);
+  font-size: var(--text-caption);
+  font-weight: 500;
+}
+.launch-name-parts .launch-name-block[data-kind='field'] {
+  background-color: var(--color-neutral-surface-muted);
+}
+.launch-name-parts .launch-name-block:not([data-kind='field']) {
+  color: var(--color-neutral-text-muted);
+  min-width: var(--control-height-sm);
+}
+.launch-name-editor
+  .launch-name-block:is([data-highlighted], [aria-pressed='true'], [data-dragging]) {
+  background-color: var(--color-secondary-softer);
+  box-shadow: inset 0 -2px var(--color-secondary-solid);
+}
+/* In the preview a soft tint only: the underline on a one-letter value read as a caret (1.8.2 QA).
+   The tint spreads a little past the part's edges, so a «+» at the very edge reads as inside it. */
+.launch-name-preview
+  .launch-name-block:is([data-highlighted], [aria-pressed='true']):not([data-dragging]) {
+  box-shadow: 0 0 0 calc(var(--space-1) / 2) var(--color-secondary-softer);
+}
+.launch-name-editor .launch-name-block[data-dragging] {
+  cursor: grabbing;
+  box-shadow: var(--shadow-md);
+  outline: 1px solid var(--color-secondary-solid);
+}
+/* The template as one line of text: literal runs and variables, edited in place (079 US3.11). */
+.launch-name-text {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.launch-name-text h3 {
+  margin: 0;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--color-neutral-text-muted);
+}
+.launch-name-text-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.launch-name-text-field {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--control-height-sm);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-neutral-border-strong);
+  border-radius: calc(var(--radius-sm) / 2);
+  background: var(--color-neutral-surface);
+  color: var(--color-neutral-text);
+  font-size: var(--text-label);
+  line-height: var(--leading-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+  outline: none;
+}
+.launch-name-text-field:focus {
+  border-color: var(--color-secondary-solid);
+  box-shadow: 0 0 0 3px var(--color-secondary-softer);
+}
+.launch-name-text-field[aria-readonly='true'] {
+  cursor: default;
+}
+.launch-name-text-field:empty::before {
+  content: attr(data-placeholder);
+  color: var(--color-neutral-text-muted);
+}
+.launch-name-variable {
+  /* Thin, so the padding never reads as a space the name does not have. */
+  padding-inline: calc(var(--space-1) / 4);
+  border-radius: calc(var(--radius-sm) / 2);
+  background-color: var(--color-secondary-softer);
+  /* An edge, not a gap: two variables side by side stay two, and no space appears between them. */
+  box-shadow: inset 0 0 0 1px var(--color-secondary-border);
+  color: var(--color-secondary-text);
+  font-weight: 500;
+  cursor: default;
+  user-select: all;
+  box-decoration-break: clone;
+  transition: background-color var(--motion-fast);
+}
+.launch-name-variable[data-highlighted] {
+  /* Filled, not underlined: a 2px line under a chip that is already tinted and edged read as
+     unchanged next to the builder's highlighted block (beta 2026-12-03). */
+  background-color: var(--color-secondary-solid);
+  color: var(--color-secondary-on-solid);
+  box-shadow: inset 0 0 0 1px var(--color-secondary-solid);
+}
+.launch-name-inspector {
+  padding: var(--space-2);
+  max-width: 20rem;
+}
+
+/*
+ * A launch named in a task's brief (owner, 2026-12-05): its offer and ad account as a chip in
+ * the text, where its address was. It wraps with the words around it, never inside itself.
+ */
+.task-note-field {
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.task-note-field:focus {
+  outline: none;
+}
+.task-note-field[aria-disabled='true'] {
+  cursor: default;
+}
+.task-note-field:empty::before {
+  content: attr(data-placeholder);
+  color: var(--color-neutral-text-muted);
+  pointer-events: none;
+}
+.task-launch-chip {
+  padding-inline: var(--space-1);
+  border-radius: calc(var(--radius-sm) / 2);
+  background-color: var(--color-secondary-softer);
+  box-shadow: inset 0 0 0 1px var(--color-secondary-border);
+  color: var(--color-secondary-text);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: all;
+}
+a.task-launch-chip {
+  cursor: pointer;
+}
+a.task-launch-chip:hover {
+  background-color: var(--color-secondary-soft);
+}
+.task-launch-chip[data-missing] {
+  background-color: var(--color-neutral-surface-muted);
+  box-shadow: inset 0 0 0 1px var(--color-neutral-border);
+  color: var(--color-neutral-text-muted);
+}
+
+/* «1–5» or «+N» beside the products toggle; its choice opens under it. */
+.catalog-grow-count-button {
+  font-variant-numeric: tabular-nums;
+}
+.catalog-grow-count-popover {
+  display: grid;
+  gap: var(--space-2);
+  width: min(22rem, calc(100vw - var(--space-6)));
+  padding: var(--space-3);
 }

@@ -7,11 +7,10 @@ import { droppedFilePaths, droppedFiles, DropZone } from '../apps/web/src/compon
 import { JobRow } from '../apps/web/src/components/JobRow';
 import { SettingsPanel } from '../apps/web/src/components/SettingsPanel';
 import {
-  Tooltip,
+  HelpTip as Tooltip,
   tooltipInteraction,
-  type TooltipInteractionState,
-  type Translate
-} from '../apps/web/src/components/ui';
+  type TooltipInteractionState
+} from '../apps/web/src/components/ui/HelpTip';
 import { isSupportedVideoPath } from '../apps/agent/src/queue/queue.js';
 import {
   batchMetrics,
@@ -25,7 +24,7 @@ import {
   timerState,
   toggleSelection
 } from '../apps/web/src/queue-ui';
-import { translate, type Language } from '../apps/web/src/i18n';
+import { translate, type Language, type Translate } from '../apps/web/src/i18n';
 import { customEncoding, makeEmbedding, makeJob, optimalSettings } from './helpers.js';
 
 /**
@@ -73,7 +72,7 @@ describe('compression settings UI', () => {
     // Custom settings stay mounted for smooth expand/collapse, but they are
     // hidden from assistive tech and their controls are disabled.
     expect(markup).toMatch(
-      /<div class="collapse" aria-hidden="true"><div class="collapse-body"><div class="custom-settings">/
+      /<div class="ui-collapse" aria-hidden="true" inert=""><div class="ui-collapse-body"><div class="custom-settings">/
     );
     expect(picto(markup, '30 FPS', false, true)).toBe(true);
     expect(picto(markup, '720p', false, true)).toBe(true);
@@ -432,7 +431,7 @@ describe('tooltip accessibility and responsive layout', () => {
 
   it('contains narrow-screen stacking rules and avoids forced horizontal layout', async () => {
     const css = await readFile(new URL('../apps/web/src/styles.css', import.meta.url), 'utf8');
-    expect(css).toContain('@media (max-width: 760px)');
+    expect(css).toContain('@media (max-width: 768px)');
     // `.media-grid` is what a job row actually renders; `.job-comparison` was
     // the name of a layout that has not been on screen for some time, and the
     // dead-rule pass (021, T150) took its CSS with it.

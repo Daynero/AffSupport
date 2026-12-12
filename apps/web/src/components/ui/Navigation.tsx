@@ -1,5 +1,14 @@
-import { type AnchorHTMLAttributes, type MouseEvent, type ReactNode } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type AnchorHTMLAttributes,
+  type MouseEvent,
+  type ReactNode
+} from 'react';
 import { Breadcrumbs as HeroBreadcrumbs } from '@heroui/react/breadcrumbs';
+import { Pagination as HeroPagination } from '@heroui/react/pagination';
+import { Toolbar as HeroToolbar } from '@heroui/react/toolbar';
 import { uiClasses, type UiSize } from './types';
 
 /**
@@ -58,6 +67,45 @@ export function Tabs<T extends string>({
   panelId,
   onNavigate
 }: TabsProps<T>) {
+  const strip = useRef<HTMLElement | null>(null);
+  const [measured, setMeasured] = useState(false);
+  /*
+   * Where the chosen tab is, handed to the stylesheet (058): the indicator is
+   * one layer that travels there. Measured after every render that could have
+   * moved it and whenever the strip changes size — a font landing, a language
+   * switch, a badge appearing. An engine that lays nothing out (tests) reports
+   * no width, and the tab keeps its own mark.
+   */
+  useLayoutEffect(() => {
+    const node = strip.current;
+    if (!node) return;
+    const place = () => {
+      const tab = node.querySelector<HTMLElement>('.ui-tab.is-selected');
+      if (!tab || tab.offsetWidth === 0) {
+        node.classList.remove('has-indicator');
+        return;
+      }
+      const width = node.scrollWidth;
+      node.style.setProperty('--tabs-width', `${width}px`);
+      node.style.setProperty('--tab-left', `${tab.offsetLeft}px`);
+      node.style.setProperty('--tab-right', `${width - tab.offsetLeft - tab.offsetWidth}px`);
+      node.classList.add('has-indicator');
+    };
+    place();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(place);
+    observer.observe(node);
+    node.querySelectorAll('.ui-tab').forEach(tab => observer.observe(tab));
+    return () => observer.disconnect();
+  });
+  // The first placement is not a journey: the indicator only starts travelling
+  // once it has been somewhere.
+  useLayoutEffect(() => {
+    if (typeof requestAnimationFrame !== 'function') return;
+    const frame = requestAnimationFrame(() => setMeasured(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
   const enabled = () => items.filter(item => !item.disabled);
   const go = (index: number) => {
     const list = enabled();
@@ -97,13 +145,16 @@ export function Tabs<T extends string>({
 
   return (
     <Strip
+      ref={strip as never}
       className={uiClasses('tabs', {
         size,
+        states: { measured },
         className: [`ui-tabs--${variant}`, className].filter(Boolean).join(' ')
       })}
       role={addresses ? undefined : 'tablist'}
       aria-label={label}
     >
+      <span className="ui-tabs-indicator" aria-hidden="true" />
       {items.map(item =>
         item.href !== undefined ? (
           <a
@@ -266,17 +317,65 @@ export function Pagination({
   className
 }: PaginationProps) {
   if (pageCount <= 1) return null;
+  /* On the library's pagination (024, T030): a real list of controls inside a
+     `navigation` landmark, whose buttons are React Aria's — press, keyboard and
+     disabled handled the one way every other control here handles them. The
+     product's shape stays: back, where you are, forward. */
   return (
-    <nav className={uiClasses('pagination', { className })} aria-label={label}>
-      <button type="button" disabled={page <= 1} onClick={() => onChange(page - 1)}>
-        {previousLabel}
-      </button>
-      <span className="ui-pagination-position numeric">
-        {page} / {pageCount}
-      </span>
-      <button type="button" disabled={page >= pageCount} onClick={() => onChange(page + 1)}>
-        {nextLabel}
-      </button>
-    </nav>
+    <HeroPagination className={uiClasses('pagination', { className })} aria-label={label}>
+      <HeroPagination.Content className="ui-pagination-content">
+        <HeroPagination.Item>
+          <HeroPagination.Previous
+            className="ui-pagination-step"
+            isDisabled={page <= 1}
+            onPress={() => onChange(page - 1)}
+          >
+            {previousLabel}
+          </HeroPagination.Previous>
+        </HeroPagination.Item>
+        <HeroPagination.Item>
+          <span className="ui-pagination-position numeric" aria-current="page">
+            {page} / {pageCount}
+          </span>
+        </HeroPagination.Item>
+        <HeroPagination.Item>
+          <HeroPagination.Next
+            className="ui-pagination-step"
+            isDisabled={page >= pageCount}
+            onPress={() => onChange(page + 1)}
+          >
+            {nextLabel}
+          </HeroPagination.Next>
+        </HeroPagination.Item>
+      </HeroPagination.Content>
+    </HeroPagination>
+  );
+}
+
+export interface ToolbarProps {
+  /** What the row of controls is for — "Selection actions". */
+  label: string;
+  children: ReactNode;
+  orientation?: 'horizontal' | 'vertical';
+  className?: string;
+}
+
+/**
+ * A row of controls that is one stop for Tab (024, T030).
+ *
+ * The library's toolbar: Tab reaches it once and the arrows walk its
+ * controls, which is what a selection bar, an editor's tool row or a strip of
+ * section addresses wants. A row of buttons without it is as many Tab stops as
+ * it has buttons on the way to the page.
+ */
+export function Toolbar({ label, children, orientation = 'horizontal', className }: ToolbarProps) {
+  return (
+    <HeroToolbar
+      aria-label={label}
+      orientation={orientation}
+      className={uiClasses('toolbar', { className })}
+    >
+      {children}
+    </HeroToolbar>
   );
 }

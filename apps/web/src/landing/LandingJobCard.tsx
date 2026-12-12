@@ -8,21 +8,22 @@ import {
 import { landingPreviewPath } from '../api/client';
 import { useSubresourceUrl } from '../api/useSubresourceUrl';
 import { formatSize } from '../format';
-import type { Language, TranslationKey } from '../i18n';
+import type { Language, TranslationKey, Translate } from '../i18n';
 import { Card } from '../components/Card';
 /* The compressor's own set, at the compressor's own size: every action on a card wears
    the icon that action wears everywhere else in Soty. */
 import { Ban, ExternalLink, FolderOpen, Pause, Play, RefreshCw, Trash2 } from 'lucide-react';
+import { SotyLoader } from '../components/SotyLoader';
+import { ImageCompareModal } from './ImageCompareModal';
 import {
+  Alert,
   Button,
   Checkbox,
   Collapse,
-  ProgressBar,
-  SotyLoader,
-  type Translate
-} from '../components/ui';
-import { ImageCompareModal } from './ImageCompareModal';
-import { Alert } from '../components/ui/index';
+  IconButton,
+  Progress,
+  SegmentedControl
+} from '../components/ui/index';
 
 export function LandingJobCard({
   job,
@@ -149,12 +150,14 @@ export function LandingJobCard({
             checked={selected === true}
             aria-label={t('landingSelectOne', { name: job.name })}
             // The name is beside it already; the box carries the label for a screen reader.
-            label={null}
-            onChange={event => onSelect(event.target.checked)}
+            onChange={checked => onSelect(checked)}
           />
         )}
-        <button
-          type="button"
+        {/* The inventory's button around the card's identity (070 T037); the label slot steps
+            aside (`display: contents`) so the icon, the words and the chevron keep their grid. */}
+        <Button
+          color="neutral"
+          variant="ghost"
           className="landing-batch-toggle"
           disabled={!canExpand}
           aria-label={
@@ -203,73 +206,92 @@ export function LandingJobCard({
               <ChevronIcon />
             </span>
           )}
-        </button>
+        </Button>
 
         <div className="landing-batch-actions">
           {/* Same button, same place, same words as a compression: a landing is the same kind
               of long local work, and a person who has learned to hold one has learned both. */}
+          {/* One verb with its word — optimise, or open the result — and the rest by their
+              icon, each named for a reader and under the pointer (070, the tools pass): five
+              worded buttons made the card's header its widest and loudest part. */}
           {running && onPause && (
-            <Button variant="secondary" disabled={!connected} onClick={() => onPause(!job.paused)}>
+            <IconButton
+              variant="outline"
+              label={t(job.paused ? 'jobResume' : 'jobPause')}
+              disabled={!connected}
+              onClick={() => onPause(!job.paused)}
+            >
               {job.paused ? (
                 <Play size={16} strokeWidth={1.75} aria-hidden="true" />
               ) : (
                 <Pause size={16} strokeWidth={1.75} aria-hidden="true" />
               )}
-              <span className="action-label">{t(job.paused ? 'jobResume' : 'jobPause')}</span>
-            </Button>
+            </IconButton>
           )}
           {running && onStop && (
-            <Button variant="danger" disabled={!connected} onClick={onStop}>
+            <IconButton
+              color="error"
+              label={t('teamQueueStopNow')}
+              disabled={!connected}
+              onClick={onStop}
+            >
               <Ban size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className="action-label">{t('teamQueueStopNow')}</span>
-            </Button>
+            </IconButton>
           )}
           {/* Secondary inside a card: the page's one primary action is the
               toolbar's, and a grid of cards each raising a filled button leaves
               nothing leading anywhere (FR-022). */}
           {ready && (
             <Button
-              variant="secondary"
+              color="neutral"
+              variant="outline"
+              size="sm"
               disabled={!connected || job.assets.length === 0}
+              leading={<Play size={16} strokeWidth={1.75} aria-hidden="true" />}
               onClick={onStart}
             >
-              <Play size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className="action-label">{t('landingOptimizeButton')}</span>
-            </Button>
-          )}
-          {/* Including `preparing`. A landing whose upload died sat there with no action at
-              all, and the only way past it was restarting the local app. */}
-          {(ready || queued || job.status === 'preparing') && (
-            <Button variant="danger" disabled={!connected} onClick={onReset}>
-              <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className="action-label">{t('landingRemove')}</span>
+              {t('landingOptimizeButton')}
             </Button>
           )}
           {completed && job.outputPath && (
             <>
-              <Button variant="secondary" disabled={!connected} onClick={() => onReveal('open')}>
-                <ExternalLink size={16} strokeWidth={1.75} aria-hidden="true" />
-                <span className="action-label">{t('landingOpenResult')}</span>
+              <Button
+                color="neutral"
+                variant="outline"
+                size="sm"
+                disabled={!connected}
+                leading={<ExternalLink size={16} strokeWidth={1.75} aria-hidden="true" />}
+                onClick={() => onReveal('open')}
+              >
+                {t('landingOpenResult')}
               </Button>
-              <Button variant="success" disabled={!connected} onClick={() => onReveal('reveal')}>
-                <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" />
-                <span className="action-label">{t('landingShowResult')}</span>
-              </Button>
+              <IconButton
+                label={t('landingShowResult')}
+                disabled={!connected}
+                onClick={() => onReveal('reveal')}
+              >
+                <FolderOpen size={18} strokeWidth={1.75} aria-hidden="true" />
+              </IconButton>
             </>
           )}
           {/* The compressor offers a repeat on anything that has finished; so does this, when
               the landing it came from is still on the machine. */}
           {(completed || failed || cancelled) && onRepeat && (
-            <Button variant="secondary" disabled={!connected} onClick={onRepeat}>
-              <RefreshCw size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className="action-label">{t('landingRepeat')}</span>
-            </Button>
+            <IconButton label={t('landingRepeat')} disabled={!connected} onClick={onRepeat}>
+              <RefreshCw size={18} strokeWidth={1.75} aria-hidden="true" />
+            </IconButton>
           )}
-          {(completed || failed || cancelled) && (
-            <Button variant="danger" disabled={!connected} onClick={onReset}>
-              <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className="action-label">{t('landingRemove')}</span>
-            </Button>
+          {/* Including `preparing`. A landing whose upload died sat there with no action at
+              all, and the only way past it was restarting the local app. */}
+          {(ready || queued || job.status === 'preparing' || completed || failed || cancelled) && (
+            <IconButton
+              color="error"
+              label={t('landingRemove')}
+              disabled={!connected}
+              onClick={onReset}
+            >
+              <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
+            </IconButton>
           )}
         </div>
       </div>
@@ -283,10 +305,10 @@ export function LandingJobCard({
             <span>{job.paused ? t('jobPaused') : landingPhaseLabel(job, t)}</span>
             {progress !== null && <strong>{Math.round(progress)}%</strong>}
           </div>
-          <ProgressBar
-            value={progress}
+          <Progress
+            value={progress ?? undefined}
             label={t('landingOverallProgress')}
-            active={running && !job.paused}
+            flowing={running && !job.paused}
           />
         </div>
       )}
@@ -442,50 +464,53 @@ function LandingAssetControls({
           order they are shown in belongs on the right. */}
       <div className="landing-asset-scope">
         {sharedFolder && <span className="landing-shared-folder">{sharedFolder}/</span>}
-        <div className="landing-asset-filters" role="group">
-          <button
-            type="button"
-            className={filter === 'all' ? 'is-selected' : ''}
-            aria-pressed={filter === 'all'}
-            onClick={() => onFilter('all')}
-          >
-            {t('landingAssetFilterAll')} <b>{total}</b>
-          </button>
-          {skipped > 1 && (
-            <button
-              type="button"
-              className={filter === 'skipped' ? 'is-selected' : ''}
-              aria-pressed={filter === 'skipped'}
-              onClick={() => onFilter('skipped')}
-            >
-              {t('landingAssetFilterSkipped')} <b>{skipped}</b>
-            </button>
-          )}
-        </div>
+        <SegmentedControl
+          className="landing-asset-filters"
+          size="xs"
+          label={t('landingAssetFilterLabel')}
+          value={filter}
+          onChange={onFilter}
+          options={[
+            {
+              value: 'all' as const,
+              title: `${t('landingAssetFilterAll')} ${total}`,
+              label: (
+                <>
+                  {t('landingAssetFilterAll')} <b>{total}</b>
+                </>
+              )
+            },
+            ...(skipped > 1
+              ? [
+                  {
+                    value: 'skipped' as const,
+                    title: `${t('landingAssetFilterSkipped')} ${skipped}`,
+                    label: (
+                      <>
+                        {t('landingAssetFilterSkipped')} <b>{skipped}</b>
+                      </>
+                    )
+                  }
+                ]
+              : [])
+          ]}
+        />
       </div>
-      <div className="landing-asset-filters" role="group">
-        {/* Off while the run is going: the list holds the order it was walked in so rows do
-            not jump under the cursor as each file finishes, and a control that visibly
-            responds while changing nothing is worse than one that says it cannot. */}
-        <button
-          type="button"
-          className={sort === 'saving' ? 'is-selected' : ''}
-          aria-pressed={sort === 'saving'}
-          disabled={!sortable}
-          onClick={() => onSort('saving')}
-        >
-          {t('landingAssetSortSaving')}
-        </button>
-        <button
-          type="button"
-          className={sort === 'size' ? 'is-selected' : ''}
-          aria-pressed={sort === 'size'}
-          disabled={!sortable}
-          onClick={() => onSort('size')}
-        >
-          {t('landingAssetSortSize')}
-        </button>
-      </div>
+      {/* Off while the run is going: the list holds the order it was walked in so rows do
+          not jump under the cursor as each file finishes, and a control that visibly
+          responds while changing nothing is worse than one that says it cannot. */}
+      <SegmentedControl
+        className="landing-asset-filters"
+        size="xs"
+        label={t('landingAssetSortLabel')}
+        value={sort}
+        disabled={!sortable}
+        onChange={onSort}
+        options={[
+          { value: 'saving' as const, label: t('landingAssetSortSaving') },
+          { value: 'size' as const, label: t('landingAssetSortSize') }
+        ]}
+      />
     </div>
   );
 }
@@ -565,14 +590,15 @@ function RowCopy({
 }) {
   if (!openable) return <div className="landing-asset-copy">{children}</div>;
   return (
-    <button
-      type="button"
+    <Button
+      color="neutral"
+      variant="ghost"
       className="landing-asset-copy is-openable"
       title={title}
       onClick={event => onOpen(event.currentTarget)}
     >
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -690,7 +716,11 @@ function LandingAssetRow({
 
       {asset.status === 'processing' && (
         <div className="landing-asset-progress">
-          <ProgressBar value={asset.progress} label={t('landingStatusProcessing')} active />
+          <Progress
+            value={asset.progress ?? undefined}
+            label={t('landingStatusProcessing')}
+            flowing
+          />
           {asset.progress !== null && <strong>{Math.round(asset.progress)}%</strong>}
         </div>
       )}
@@ -732,8 +762,9 @@ function ImagePreviewThumbnail({
     );
   }
   return (
-    <button
-      type="button"
+    <Button
+      color="neutral"
+      variant="ghost"
       className={`landing-preview-thumbnail ${comparison ? 'is-comparison' : 'is-single'}`}
       /* Out of the tab order: the name and numbers beside it open the same comparison with a
          better label, and two adjacent stops per row is forty-four for a landing of
@@ -784,7 +815,7 @@ function ImagePreviewThumbnail({
           />
         )
       )}
-    </button>
+    </Button>
   );
 }
 

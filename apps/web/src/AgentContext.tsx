@@ -37,6 +37,7 @@ import {
   releaseAutomaticPairing,
   type RequestFailureKind
 } from './api/client';
+import { reportAgentLinked } from './api/agent-link';
 import { ensureAgentEntitlement } from './api/entitlement';
 import { flushAgentRetirements } from './api/entitlement-retirement';
 import {
@@ -51,9 +52,9 @@ import { useAgentEventStream } from './api/useAgentEventStream';
 import { failureState, type ConnectionState, type LinkReason, versionState } from './connection';
 import { analytics } from './analytics/service';
 import {
+  createLinkCheckReporter,
+  type LinkCheckReport,
   trackBlockedByBrowser,
-  trackLinkCheckCompleted,
-  trackLinkCheckStarted,
   trackLinkInconsistency,
   trackLinkLost,
   trackLinkRecovered,
@@ -136,12 +137,22 @@ export interface AgentContextValue {
   state: QueueState;
   setState: Dispatch<SetStateAction<QueueState>>;
   connectedOnce: boolean;
+  /**
+   * The last answer a connection attempt actually gave (077).
+   *
+   * `connection` passes through `checking` and `connecting` on every attempt, and a surface
+   * that draws from it changes its mind twice per reconnect: the chip left, the space said
+   * "all good", the chip came back. What a person is shown is this — the standing answer —
+   * until the attempt in flight has one of its own. `checking` until the first answer.
+   */
+  settledConnection?: ConnectionState;
   agentVersion: string | null;
   agentRuntime?: {
     platform?: string | null;
     architecture?: string | null;
     packageTarget?: string | null;
     nativeStartupId?: string | null;
+    nativeAppUpdateStatus?: 'available' | 'recovery_required' | 'unsupported';
   };
   agentBuildId: string | null;
   agentChannel: string | null;
@@ -270,6 +281,10 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const accountRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const accountRetryDelay = useRef(ACCOUNT_RETRY_MIN_MS);
   const consecutiveFailures = useRef(0);
+  // One per page: it remembers which failure the current streak has already reported.
+  const [linkChecks] = useState(() => createLinkCheckReporter());
+  // The report of the attempt in flight, so a request that arrives meanwhile can claim it.
+  const runningLinkCheck = useRef<LinkCheckReport | null>(null);
   const mounted = useRef(true);
   /** When the link was lost, for the recovery duration; null while connected. */
   const lostAt = useRef<number | null>(null);
@@ -340,6 +355,9 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       // the attempt that is running will answer it (032 FR-009).
       const running = attemptRef.current;
       if (running) {
+        // Whoever asks now gets the answer of the attempt already running — so that attempt
+        // is one somebody asked for, even if it began as a silent background retry.
+        if (trigger !== 'retry') runningLinkCheck.current?.asked();
         if (trigger === 'manual' && !running.joined) {
           running.joined = true;
           setAttempt({ ...running });
@@ -362,7 +380,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       };
       attemptRef.current = current;
       setAttempt(current);
-      trackLinkCheckStarted({ flowId: current.id, trigger });
+      const linkCheck = linkChecks.begin({ flowId: current.id, trigger });
+      runningLinkCheck.current = linkCheck;
       const setStage = (stage: LinkStage) => {
         current.stage = stage;
         if (mounted.current) setAttempt({ ...current });
@@ -405,8 +424,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         outcome: 'success' | 'failure' | 'blocked',
         nextReason: LinkReason | null
       ) => {
-        trackLinkCheckCompleted({
-          flowId: current.id,
+        linkCheck.complete({
           outcome,
           reason: outcome === 'success' ? undefined : toReasonProp(nextReason),
           stage: current.stage,
@@ -471,6 +489,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         setAgentRuntime({
           platform: result.platform,
           nativeStartupId: result.nativeStartupId,
+          nativeAppUpdateStatus: result.nativeAppUpdateStatus,
           architecture: result.architecture,
           packageTarget: result.packageTarget
         });
@@ -520,6 +539,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         // freeze the interface on the previous run's last state forever.
         const instance = result.instanceId || result.buildId || null;
         applyState(result.state, { freshConnect: true, instance });
+        const linkedBefore = connectionRef.current === 'connected';
         setConnection('connected');
         setReason(result.update && result.update.state !== 'none' ? 'update_in_progress' : null);
         setAccountCheckPending(false);
@@ -540,6 +560,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           recoveryMode.current = 'auto';
         }
         finish('success', null);
+        // Work that waited for Soty with a wait of its own starts now, not at its next look.
+        if (!linkedBefore) reportAgentLinked();
       } catch (error) {
         window.clearTimeout(deadline);
         if (!mounted.current || !stillCurrent()) return;
@@ -625,6 +647,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       } finally {
         window.clearTimeout(deadline);
         attemptRef.current = null;
+        if (runningLinkCheck.current === linkCheck) runningLinkCheck.current = null;
         if (mounted.current) setAttempt(null);
         if (rerunAfterAttempt.current) {
           rerunAfterAttempt.current = false;
@@ -632,7 +655,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [applyState, scheduleRetry, setConnectionAndReason]
+    [applyState, linkChecks, scheduleRetry, setConnectionAndReason]
   );
   establishRef.current = establish;
 
@@ -809,10 +832,29 @@ export function AgentProvider({ children }: { children: ReactNode }) {
 
   // A request refused while the page believes it is connected is the one signal that the
   // stream and the API have come apart (032 FR-026). Re-check, at most once per interval.
+  // A request refused for its token while the page knows the link is down says the opposite:
+  // Soty is back.
   useEffect(
     () =>
       onRequestFailure((kind: RequestFailureKind) => {
-        if (connectionRef.current !== 'connected') return;
+        if (connectionRef.current !== 'connected') {
+          // A 401 is an answer: Soty is running again — it restarted and minted a new token —
+          // and a request found that out before the retry that is due, which may be fifteen
+          // seconds away. The page's work stood still for those seconds after every restart
+          // (perf-bench, 2026-12-07), so that retry is run now. Not while pairing is refused:
+          // that needs the person, and asking faster changes nothing.
+          if (
+            kind !== 'unauthorized' ||
+            !retryTimer.current ||
+            connectionRef.current === 'pairing_required'
+          )
+            return;
+          const at = Date.now();
+          if (at - lastInconsistencyAt.current < INCONSISTENCY_INTERVAL_MS) return;
+          lastInconsistencyAt.current = at;
+          void establish('retry');
+          return;
+        }
         const now = Date.now();
         if (now - lastInconsistencyAt.current < INCONSISTENCY_INTERVAL_MS) return;
         lastInconsistencyAt.current = now;
@@ -882,6 +924,11 @@ export function AgentProvider({ children }: { children: ReactNode }) {
    * Memoised so a queue snapshot arriving four times a second does not hand
    * every status consumer a new object to compare against.
    */
+  const settledConnectionRef = useRef<ConnectionState>('checking');
+  if (connection !== 'checking' && connection !== 'connecting')
+    settledConnectionRef.current = connection;
+  const settledConnection = settledConnectionRef.current;
+
   const status = useMemo(() => {
     const connected = connection === 'connected';
     const availability = (compatible: boolean): Availability => {
@@ -897,6 +944,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       lastKnownAgent,
       accountCheckPending,
       connectedOnce,
+      settledConnection,
       agentVersion,
       agentRuntime,
       agentBuildId,
@@ -952,6 +1000,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     lastKnownAgent,
     accountCheckPending,
     connectedOnce,
+    settledConnection,
     agentVersion,
     agentRuntime,
     agentBuildId,
@@ -991,6 +1040,11 @@ export function useAgentStatus() {
   return value;
 }
 
+/** The agent status where a component may also render outside the provider. */
+export function useOptionalAgentStatus() {
+  return useContext(AgentStatusContext);
+}
+
 export function useOptionalAgent() {
   return useContext(AgentContext);
 }
@@ -1002,5 +1056,9 @@ export function AgentContextOverride({
   value: AgentContextValue;
   children: ReactNode;
 }) {
-  return <AgentContext.Provider value={value}>{children}</AgentContext.Provider>;
+  return (
+    <AgentStatusContext.Provider value={value}>
+      <AgentContext.Provider value={value}>{children}</AgentContext.Provider>
+    </AgentStatusContext.Provider>
+  );
 }

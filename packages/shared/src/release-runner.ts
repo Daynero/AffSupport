@@ -38,6 +38,8 @@ export interface ReleaseIntent {
   createdAt: string;
   deadlineAt?: string;
   backendPlanDigest?: string;
+  /** 'qualify': the macOS updater ships, qualification due before promote; else it does not. */
+  nativeUpdates?: 'qualify' | 'off';
 }
 
 export interface ReleaseEffect {

@@ -1,49 +1,29 @@
 import { useAccountReorderItem } from './AccountReorderProvider';
+import { releasedView } from './releasedView';
 import { TEAM_ACCOUNT_NAME_COLORS, type TeamAccountNameColor } from '@video-compressor/shared';
 /**
  * One agent under an account, in whichever of its states it is in.
  *
- * Reading it, left to right: the agent as `v31-434` with a copy beside it, the
- * one word that says whether it is free or running, the runs written on it —
- * one line each, dated — how many tasks name it, and the two things you do to
- * the agent itself.
+ * Reading it, left to right: the agent as `v31-434`, the one word that says
+ * whether it is busy or free, what holds it — the launches linked to it, then
+ * the notes written on it by hand, one line each, dated — its money, and the
+ * things done to the agent itself: another note, or free it.
  *
- * The two levels are kept apart on purpose. A run's pencil and bin sit on the
- * run's own line and are small; the agent's own edit and delete live behind
- * the row's "…", so a press meant for a run can never be a deleted agent. The
- * one action promoted out of the menu is freeing a busy agent, because that is
- * the thing this list is opened to do.
+ * A note carries its own colour dot, "Edit" and "Delete" (`AgentRunNote`, owner
+ * 25.11: a whole line that silently cycled a colour was read as a launch that
+ * could not be deleted). Everything about the agent itself is behind the row's
+ * "…" (070, T041/T042): copying the full id, the money's history, the notes
+ * again, and the agent's own edit, move, order, archive and delete; its entries
+ * come from one registry, `agentActions.tsx`.
  *
  * Being corrected: the same row. The id is edited as a field in place of the
  * chip; a run is edited as a field in place of its line; a new run is a field
  * under the last line. Enter saves, Escape lets go.
  */
 
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Check, CircleCheck, MoreHorizontal, Plus, X } from 'lucide-react';
 import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode
-} from 'react';
-import {
-  Archive,
-  History,
-  ArrowUp,
-  ArrowDown,
-  ArrowRightLeft,
-  Check,
-  CircleCheck,
-  Copy,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  Trash2,
-  X
-} from 'lucide-react';
-import {
-  nextTeamAgentRunMarker,
   getTeamAgentAvailability,
   normalizeTeamAgentId,
   normalizeTeamAgentNote,
@@ -53,20 +33,28 @@ import {
   type TeamAgentRunMarker,
   type TeamTaskLabel
 } from '@video-compressor/shared';
-import { IconButton, ConfirmDialog } from '../../components/ui';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ConfirmDialog } from '../../components/ui/index';
+import { ICON_STROKE } from '../../components/icons';
 import { useToasts } from '../../components/toast';
 import { useI18n, type Language, type TranslationKey } from '../../i18n';
 import { internalLink } from '../../lib/navigation';
 import { teamErrorMessageFor } from '../errors';
-import { Marked } from './Marked';
+import { AgentRunNote } from './AgentRunNote';
 import { AgentIdentity } from './AgentIdentity';
 import { AgentLabels } from './AgentLabels';
 import { AgentTasksPeek } from './AgentTasksPeek';
 import { useTeam } from '../TeamContext';
 import { copyText } from '../../two-factor/clipboard';
 import { runCountKey, taskCountKey } from './plural';
-import { Popover } from '../../components/ui/index';
+import {
+  Button,
+  DropdownMenu,
+  IconButton,
+  Input,
+  TableCell,
+  TableRow
+} from '../../components/ui/index';
+import { agentMenuEntries } from './agentActions';
 import { ArchivedAccountActions } from './AccountArchiveDrawer';
 
 const ICON = 18;
@@ -107,14 +95,6 @@ export function runAgeLabel(createdAt: string, language: Language): string | nul
   );
 }
 
-/** What the run's marker is called, for the press's own label. */
-function markerLabelKey(marker: TeamAgentRunMarker | null): TranslationKey {
-  if (marker === 'green') return 'teamAgentRunMarkerGreen';
-  if (marker === 'amber') return 'teamAgentRunMarkerAmber';
-  if (marker === 'red') return 'teamAgentRunMarkerRed';
-  return 'teamAgentRunMarkerNone';
-}
-
 /** The codes the row explains itself; everything else goes through the shared copy. */
 function agentErrorKey(error: unknown): TranslationKey {
   if (error && typeof error === 'object' && 'code' in error) {
@@ -137,15 +117,7 @@ export function agentTooltip(
   ];
   for (const run of agent.runs) lines.push(t('teamAgentTooltipRun', { note: run.note }));
   const availability = getTeamAgentAvailability(agent);
-  lines.push(
-    t(
-      availability === 'unknown'
-        ? 'teamAgentAvailabilityUnknown'
-        : availability === 'free'
-          ? 'teamAgentFree'
-          : 'teamAgentBusy'
-    )
-  );
+  lines.push(t(availability === 'free' ? 'teamAgentFree' : 'teamAgentBusy'));
   if (agent.availability?.assignmentCount)
     lines.push(t('launchesAssignmentCount', { count: agent.availability.assignmentCount }));
   return lines.join('\n');
@@ -154,293 +126,10 @@ export function agentTooltip(
 /** Which run of the row is being written, if any: a new one, or one by id. */
 export type RunEditing = { runId: string | null } | null;
 
-/**
- * At most one row menu is open in the list at a time. A `pointerdown` outside
- * closes the one that is open, but a keyboard never issues one — Enter on a
- * second row's "…" left two menus open, both claiming `aria-expanded`, and
- * Escape then ran in both and threw the focus at whichever trigger answered
- * last. So opening registers here, and registering closes whoever held it.
- */
-let closeOpenAgentMenu: (() => void) | null = null;
-
-/**
- * The row's own actions, behind a "…": correcting the id and deleting the
- * agent. Both are rare and both are destructive of something typed, which is
- * exactly why they do not sit beside a run's pencil and bin.
- *
- * It is a real menu, so it takes the keys a menu takes: it opens onto its
- * first item, the arrows and Home/End walk it, Escape and Tab close it, and
- * the focus goes back to the "…" that opened it — including after the delete
- * dialog, which is why the trigger's ref belongs to the row above.
- */
-function AgentMenu({
-  label,
-  editLabel,
-  moveLabel,
-  deleteLabel,
-  triggerRef,
-  onEdit,
-  onMove,
-  onDelete,
-  onHistory,
-  historyLabel,
-  onArchive,
-  archiveLabel,
-  onOrderUp,
-  onOrderDown
-}: {
-  label: string;
-  editLabel: string;
-  moveLabel: string;
-  deleteLabel: string;
-  triggerRef: React.RefObject<HTMLButtonElement | null>;
-  onEdit?: () => void;
-  /** Absent when there is nowhere to move to. */
-  onMove?: () => void;
-  onDelete?: () => void;
-  onHistory?: () => void;
-  historyLabel?: string;
-  onArchive?: () => void;
-  archiveLabel?: string;
-  onOrderUp?: () => void;
-  onOrderDown?: () => void;
-}) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  /** Which item the roving focus is on; only that one is tabbable. */
-  const [active, setActive] = useState(0);
-  const box = useRef<HTMLDivElement>(null);
-  const menuItems = useRef<HTMLDivElement>(null);
-  const items = useRef<(HTMLButtonElement | null)[]>([]);
-
-  const close = useCallback(
-    (returnFocus: boolean) => {
-      setOpen(false);
-      if (returnFocus) triggerRef.current?.focus();
-    },
-    [triggerRef]
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    closeOpenAgentMenu?.();
-    const forget = () => setOpen(false);
-    closeOpenAgentMenu = forget;
-    // The outside press and Escape are the shared popover's; what stays here is
-    // the rule that only one agent menu in the table is ever open.
-    return () => {
-      if (closeOpenAgentMenu === forget) closeOpenAgentMenu = null;
-    };
-  }, [open]);
-
-  // Opening lands on the first item, as a menu does.
-  useEffect(() => {
-    if (open) items.current[active]?.focus();
-  }, [open, active]);
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const last = items.current.length - 1;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close(true);
-      return;
-    }
-    // Tab leaves the menu rather than walking into the row behind it.
-    if (event.key === 'Tab') {
-      close(false);
-      return;
-    }
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      setActive(index => (index >= last ? 0 : index + 1));
-    }
-    if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      setActive(index => (index <= 0 ? last : index - 1));
-    }
-    if (event.key === 'Home') {
-      event.preventDefault();
-      setActive(0);
-    }
-    if (event.key === 'End') {
-      event.preventDefault();
-      setActive(last);
-    }
-  };
-
-  const choose = (run: () => void) => {
-    setOpen(false);
-    triggerRef.current?.focus();
-    run();
-  };
-
-  const item = (
-    index: number,
-    className: string,
-    ariaLabel: string,
-    icon: ReactNode,
-    text: string,
-    onClick: () => void
-  ) => (
-    <button
-      ref={element => {
-        items.current[index] = element;
-      }}
-      type="button"
-      role="menuitem"
-      tabIndex={active === index ? 0 : -1}
-      className={className}
-      aria-label={ariaLabel}
-      onFocus={() => setActive(index)}
-      onClick={onClick}
-    >
-      {icon}
-      {text}
-    </button>
-  );
-
-  const actions = [
-    ...(onEdit
-      ? [
-          {
-            label: editLabel,
-            text: t('teamAgentEdit'),
-            icon: <Pencil size={ICON} strokeWidth={ICON_STROKE} />,
-            run: onEdit
-          }
-        ]
-      : []),
-    ...(onMove
-      ? [
-          {
-            label: moveLabel,
-            text: t('financeMove'),
-            icon: <ArrowRightLeft size={ICON} strokeWidth={ICON_STROKE} />,
-            run: onMove
-          }
-        ]
-      : []),
-    ...(onOrderUp
-      ? [
-          {
-            label: t('accountsMoveUp'),
-            text: t('accountsMoveUp'),
-            icon: <ArrowUp size={ICON_SIZE} strokeWidth={ICON_STROKE} />,
-            run: onOrderUp
-          }
-        ]
-      : []),
-    ...(onOrderDown
-      ? [
-          {
-            label: t('accountsMoveDown'),
-            text: t('accountsMoveDown'),
-            icon: <ArrowDown size={ICON_SIZE} strokeWidth={ICON_STROKE} />,
-            run: onOrderDown
-          }
-        ]
-      : []),
-    ...(onHistory
-      ? [
-          {
-            label: historyLabel ?? t('financeHistory'),
-            text: t('financeHistory'),
-            icon: <History size={ICON} strokeWidth={ICON_STROKE} />,
-            run: onHistory
-          }
-        ]
-      : []),
-    ...(onArchive
-      ? [
-          {
-            label: archiveLabel ?? t('accountsArchive'),
-            text: t('accountsArchive'),
-            icon: <Archive size={ICON} strokeWidth={ICON_STROKE} />,
-            run: onArchive
-          }
-        ]
-      : []),
-    ...(onDelete
-      ? [
-          {
-            label: deleteLabel,
-            text: t('teamAgentDelete'),
-            icon: <Trash2 size={ICON} strokeWidth={ICON_STROKE} />,
-            run: onDelete,
-            danger: true
-          }
-        ]
-      : [])
-  ];
-  items.current.length = actions.length;
-
-  return (
-    <div className="team-agent-menu" ref={box}>
-      <button
-        ref={triggerRef}
-        type="button"
-        className="icon-button team-agent-action team-agent-menu-trigger"
-        aria-label={label}
-        title={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        data-reorder-keyboard={onOrderUp || onOrderDown ? 'true' : undefined}
-        aria-keyshortcuts={onOrderUp || onOrderDown ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
-        onClick={() => {
-          setActive(0);
-          setOpen(value => !value);
-        }}
-      >
-        <MoreHorizontal size={ICON} strokeWidth={ICON_STROKE} aria-hidden="true" />
-      </button>
-      <Popover
-        open={open}
-        onClose={() => close(true)}
-        anchor={box}
-        placement="bottom-end"
-        frequent
-        label={label}
-        surface="none"
-        className="team-agent-menu-list"
-      >
-        <div
-          ref={menuItems}
-          className="team-agent-menu-items"
-          role="menu"
-          aria-label={label}
-          onKeyDown={onKeyDown}
-          // The pointer can leave a menu without a click — into another row's
-          // trigger, or out of the window. Losing the focus closes it too.
-          // Measured against the menu itself, not against the row: the surface
-          // is portalled to the body, so the row no longer contains it.
-          onBlur={event => {
-            const next = event.relatedTarget;
-            if (next instanceof Node && menuItems.current?.contains(next)) return;
-            if (next instanceof Node && box.current?.contains(next)) return;
-            setOpen(false);
-          }}
-        >
-          {actions.map((action, index) => (
-            <span key={action.label} className="contents">
-              {item(
-                index,
-                `team-agent-menu-item${'danger' in action ? ' is-danger' : ''}`,
-                action.label,
-                action.icon,
-                action.text,
-                () => choose(action.run)
-              )}
-            </span>
-          ))}
-        </div>
-      </Popover>
-    </div>
-  );
-}
-
 export function AgentRow({
   agent,
   index = 0,
+  focused = false,
   finance,
   linkedLaunches,
   nameColor = 0,
@@ -473,6 +162,8 @@ export function AgentRow({
 }: {
   agent: TeamAccountAgentSummary;
   index?: number;
+  /** Where a task's chip led (070, T048): drawn as the selected row for a moment. */
+  focused?: boolean;
   finance?: ReactNode;
   linkedLaunches?: ReactNode;
   nameColor?: TeamAccountNameColor;
@@ -531,23 +222,26 @@ export function AgentRow({
    * `document.activeElement`, so what it would remember is `<body>`.
    */
   const menuTrigger = useRef<HTMLButtonElement>(null);
-  const [copied, setCopied] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const canMoveUp = reorder.canMove(-1);
+  const canMoveDown = reorder.canMove(1);
   const [revealed, setRevealed] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const availability = getTeamAgentAvailability(agent);
+  /*
+   * Freeing shows at once (owner, 2026-12-04): the release reads the agent's state, checks it
+   * again and writes it — about a second of nothing after the press. The row reads as free from
+   * the press on, the work finishes underneath, and a refusal puts the row back with its reason.
+   */
+  const [releasing, setReleasing] = useState(false);
+  const shown = releasing ? releasedView(agent) : agent;
+  const availability = getTeamAgentAvailability(shown);
   const free = availability === 'free';
   const tag = teamAgentLabel(accountName, agent.agentId);
   const waiting = busy || pending;
   /** Every row's buttons say which agent they act on, not just what they do. */
   const named = (key: TranslationKey) => `${t(key)} ${tag}`;
   const tooltip = agentTooltip(accountName, agent, t);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1800);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
 
   /**
    * The clipboard write happens inside the click, synchronously — Safari
@@ -557,7 +251,6 @@ export function AgentRow({
   const copyId = () => {
     void copyText(agent.agentId).then(ok => {
       if (ok) {
-        setCopied(true);
         // A copy that works undoes the reveal a refused one left behind;
         // otherwise the row wore the raw id until the page was reloaded.
         setRevealed(false);
@@ -582,6 +275,20 @@ export function AgentRow({
 
   const editingNew = runEditing !== null && runEditing.runId === null;
   /**
+   * Nothing at all in the Launch column — no launch held, no note: the way to write the first
+   * note is said there, in words. Once the column holds anything, the plus in the buttons'
+   * column adds the next note and the row keeps its height.
+   */
+  const holdsLaunch =
+    (agent.availability?.assignmentCount ?? 0) + (agent.availability?.legacyCount ?? 0) > 0;
+  const inlineAdd =
+    canEdit &&
+    agent.runs.length === 0 &&
+    !holdsLaunch &&
+    !editingNew &&
+    !agent.archivedAt &&
+    !parentArchived;
+  /**
    * While a run of this row is being written, the buttons that would throw it
    * away wait: freeing the agent or deleting the line under the caret is never
    * what the press meant.
@@ -594,21 +301,21 @@ export function AgentRow({
     }
   )}`;
   /**
-   * Writing a run is the point of the row, so the control says so in words.
-   * On a free agent it is the row's own call to action, in place of the runs
-   * it does not have; on a busy one it is a quiet "+ Run" after the last line.
+   * One more note on an agent that already carries one. The first note is offered in words in
+   * the Launch column (`inlineAdd`); once there are notes, this plus in the buttons' column adds
+   * the next, and its hint says it is a note — not a launch.
    */
   const addRunButton = (
-    <button
-      type="button"
+    <IconButton
+      size="sm"
       className="team-agent-run-add"
-      aria-label={named('teamAgentRunAdd')}
+      label={named('teamAgentRunAdd')}
+      title={named('teamAgentRunAdd')}
       disabled={waiting || editingNew}
       onClick={() => onRunEditingChange({ runId: null })}
     >
-      <Plus size={15} strokeWidth={ICON_STROKE} aria-hidden="true" />
-      <span>{t('teamAgentRunAddShort')}</span>
-    </button>
+      <Plus size={ICON} strokeWidth={ICON_STROKE} aria-hidden="true" />
+    </IconButton>
   );
   /**
    * How many tasks name this agent, and the way to them — under its state. It had a column of
@@ -634,38 +341,17 @@ export function AgentRow({
       />
     ) : null;
 
-  /*
-   * The same control on a free agent, filled rather than outlined: nothing
-   * else in its row competes with it. It says the same short word as the busy
-   * row's, because the two now sit in one column of buttons and a column whose
-   * items are different widths reads as a mistake; which of the two it is, is
-   * said by the label a screen reader hears and by the Status column beside
-   * it.
-   */
-  const assignRunButton = (
-    <button
-      type="button"
-      className="team-agent-run-add is-assign"
-      aria-label={named('teamAgentRunAssign')}
-      disabled={waiting || editingNew}
-      onClick={() => onRunEditingChange({ runId: null })}
-    >
-      <Plus size={15} strokeWidth={ICON_STROKE} aria-hidden="true" />
-      <span>{t('teamAgentRunAddShort')}</span>
-    </button>
-  );
-
   return (
-    <li
+    <TableRow
       ref={reorder.ref}
-      role="listitem"
       data-reorder-id={agent.id}
       data-finance-social={agent.accountId}
       data-name-color-value={TEAM_ACCOUNT_NAME_COLORS[nameColor]}
       className={`team-agent-row${free ? ' is-free' : ''}${pending ? ' is-pending' : ''}`}
       data-agent-row-id={agent.id}
       data-free={free ? 'true' : 'false'}
-      aria-busy={pending || undefined}
+      busy={pending}
+      selected={focused}
       onKeyDown={event => {
         if (
           event.target instanceof Element &&
@@ -684,9 +370,9 @@ export function AgentRow({
           id, the same chip a task shows — so an ad account never reads like a
           second social account, however its id happens to end. The name cycles
           personal decoration; the separate small control copies the full ID. */}
-      <div className="team-agent-id">
-        <button
-          type="button"
+      <TableCell className="team-agent-id" aria-colindex={1}>
+        <Button
+          variant="ghost"
           data-name-color="true"
           data-color={TEAM_ACCOUNT_NAME_COLORS[nameColor]}
           aria-label={t('accountsColor', { color: t(colorKey[nameColor]) })}
@@ -704,19 +390,7 @@ export function AgentRow({
           <span className="team-agent-tag-text">
             <AgentIdentity accountName={accountName} agentId={agent.agentId} revealed={revealed} />
           </span>
-        </button>
-        <IconButton
-          label={`${named('teamAgentCopyId')}: ${agent.agentId}`}
-          title={tooltip}
-          className={`team-agent-action is-small team-agent-copy${copied ? ' is-copied' : ''}`}
-          onClick={copyId}
-        >
-          {copied ? (
-            <Check size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          ) : (
-            <Copy size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          )}
-        </IconButton>
+        </Button>
         {/* The agent's own tags (019), beside its name — the heading the
             copied payment list will group this row under. */}
         <AgentLabels
@@ -727,37 +401,29 @@ export function AgentRow({
           agentLabel={tag}
           onToggle={(label, next) => void run(() => onToggleLabel(label.id, next))}
         />
-      </div>
+      </TableCell>
 
       {/* The state in one word, in its own column, so a folded eye can run
           down it. A dot and the word, not a pill: a row already carries two
           real buttons, and a third thing shaped like one is a press wasted. */}
-      <div className="team-agent-status">
+      <TableCell className="team-agent-status" aria-colindex={2}>
         <span
           className={`team-agent-state${agent.archivedAt ? ' is-archived' : free ? ' is-free' : ' is-busy'}`}
         >
           <span className="team-agent-state-dot" aria-hidden="true" />
-          {agent.archivedAt
-            ? t('accountsArchived')
-            : t(
-                availability === 'unknown'
-                  ? 'teamAgentAvailabilityUnknown'
-                  : free
-                    ? 'teamAgentFree'
-                    : 'teamAgentBusy'
-              )}
+          {agent.archivedAt ? t('accountsArchived') : t(free ? 'teamAgentFree' : 'teamAgentBusy')}
         </span>
         {/* Under the state, the same place on every row (024). On the last run's line it
             pushed that run's age out of line with the others, and on a free agent it stood
             under Run. Tasks belong to the agent, not to one of its runs. */}
         {tasksLink}
-      </div>
+      </TableCell>
 
       {/* The runs: one line each, with the day it was written. A line being
           corrected is a field; a new run is a field under the last line. */}
-      <div className="team-agent-runs">
-        {linkedLaunches}
-        {agent.runs.map(item =>
+      <TableCell className="team-agent-runs" aria-colindex={3}>
+        {releasing ? null : linkedLaunches}
+        {shown.runs.map(item =>
           runEditing?.runId === item.id ? (
             <RunField
               key={item.id}
@@ -769,67 +435,40 @@ export function AgentRow({
               onSaved={() => onRunEditingChange(null)}
             />
           ) : (
-            <div
+            <AgentRunNote
               key={item.id}
-              className={`team-agent-run${item.marker ? ` is-marked is-${item.marker}` : ''}`}
-              data-run-id={item.id}
-              data-marker={item.marker ?? 'none'}
-              onClick={event => {
-                const target = event.target;
-                if (!(target instanceof HTMLElement)) return;
-                if (target.closest('button, a, input, textarea, select, [role="button"]')) return;
-                if (waiting || editingRun) return;
-                void run(() => onSetRunMarker(item, nextTeamAgentRunMarker(item.marker)));
-              }}
-            >
-              {/*
-               * The whole run is the target, as a button laid under its own
-               * text rather than around it: the pencil, the bin and the tasks
-               * link inside it are buttons and links of their own, and one
-               * cannot be nested in another. A press cycles the colour —
-               * unmarked, green, amber, red — so marking costs no menu, and
-               * four presses always put the run back where it was.
-               */}
-              {canEdit && (
-                <button
-                  type="button"
-                  className="team-agent-run-mark"
-                  aria-label={`${t('teamAgentRunMark')}: ${item.note} · ${t(markerLabelKey(item.marker))}`}
-                  disabled={waiting || editingRun}
-                  onClick={() =>
-                    void run(() => onSetRunMarker(item, nextTeamAgentRunMarker(item.marker)))
-                  }
-                />
-              )}
-              <span className="team-agent-run-text" data-tip={item.note} data-tip-overflow>
-                <Marked text={item.note} term={search} />
-              </span>
-              <RunAge createdAt={item.createdAt} />
-              {/* Beside the run they act on. Half a screen away, at the end
-                  of a column that is mostly empty, the bin of one line sat
-                  level with the text of another. */}
-              {canEdit && (
-                <span className="team-agent-run-actions">
-                  <IconButton
-                    label={`${t('teamAgentRunEdit')}: ${item.note}`}
-                    className="team-agent-action is-small"
-                    disabled={waiting}
-                    onClick={() => onRunEditingChange({ runId: item.id })}
-                  >
-                    <Pencil size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  </IconButton>
-                  <IconButton
-                    label={`${t('teamAgentRunDelete')}: ${item.note}`}
-                    className="team-agent-action is-small is-danger"
-                    disabled={waiting || editingRun}
-                    onClick={() => void run(() => onDeleteRun(item))}
-                  >
-                    <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  </IconButton>
-                </span>
-              )}
-            </div>
+              run={item}
+              canEdit={canEdit}
+              search={search}
+              disabled={editingRun}
+              busy={waiting}
+              age={<RunAge createdAt={item.createdAt} />}
+              onSetMarker={marker => void run(() => onSetRunMarker(item, marker))}
+              onEdit={() => onRunEditingChange({ runId: item.id })}
+              // The line and its bin are gone once the write lands; the row's "…" takes the
+              // focus, so a keyboard is not dropped back to the top of the page.
+              onDelete={() =>
+                void run(() => onDeleteRun(item)).then(() =>
+                  requestAnimationFrame(() => menuTrigger.current?.focus())
+                )
+              }
+            />
           )
+        )}
+        {/* An agent with nothing written on it says, in words, what can be written: a note.
+            "+" alone in the buttons' column read as "add a launch" (owner, beta 25.11). */}
+        {inlineAdd && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="team-agent-note-add"
+            aria-label={named('teamAgentRunAdd')}
+            leading={<Plus size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+            disabled={waiting}
+            onClick={() => onRunEditingChange({ runId: null })}
+          >
+            {t('teamAgentRunAddShort')}
+          </Button>
         )}
         {editingNew && (
           <RunField
@@ -841,9 +480,9 @@ export function AgentRow({
             onSaved={() => onRunEditingChange(null)}
           />
         )}
-      </div>
+      </TableCell>
 
-      <div className="team-agent-actions">
+      <TableCell className="team-agent-actions" aria-colindex={4}>
         {canEdit && (
           <>
             {/*
@@ -855,24 +494,25 @@ export function AgentRow({
              * press it. Here the eye runs down one column and finds both.
              */}
             <div className="team-agent-actions-stack">
-              {free ? assignRunButton : addRunButton}
+              {!inlineAdd && addRunButton}
               {/* Freeing an agent is the one thing done to the agent itself
                   often enough to be worth a word and a place of its own. */}
               {availability === 'busy' && (
-                <button
-                  type="button"
+                <IconButton
+                  size="sm"
                   className="team-agent-release"
                   // One press clears every run on the agent, so both the name
                   // and the tooltip say how many that is before the press
                   // rather than after it.
-                  aria-label={releaseLabel}
-                  title={releaseLabel}
+                  label={releaseLabel}
                   disabled={waiting || editingRun}
-                  onClick={() => void run(onRelease)}
+                  onClick={() => {
+                    setReleasing(true);
+                    void run(onRelease).finally(() => setReleasing(false));
+                  }}
                 >
-                  <CircleCheck size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  <span className="team-agent-release-label">{t('teamAgentRelease')}</span>
-                </button>
+                  <CircleCheck size={ICON} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                </IconButton>
               )}
             </div>
             {/*
@@ -898,26 +538,59 @@ export function AgentRow({
             onDelete={() => setConfirming(true)}
           />
         ) : (
-          (canEdit || onHistory) && (
-            <AgentMenu
+          <div className="team-agent-menu">
+            <IconButton
+              ref={menuTrigger}
               label={named('teamAgentMore')}
-              editLabel={named('teamAgentEdit')}
-              moveLabel={named('teamAgentMove')}
-              deleteLabel={named('teamAgentDelete')}
-              historyLabel={`${t('financeHistory')} · ${accountName} · ${agent.agentId}`}
-              archiveLabel={t('accountsArchiveAction', { name: tag })}
-              triggerRef={menuTrigger}
-              onEdit={canEdit ? onEdit : undefined}
-              onMove={canEdit ? onMove : undefined}
-              onDelete={canEdit ? () => setConfirming(true) : undefined}
-              onHistory={onHistory}
-              onArchive={canEdit ? onArchive : undefined}
-              onOrderUp={reorder.canMove(-1) ? () => reorder.move(-1) : undefined}
-              onOrderDown={reorder.canMove(1) ? () => reorder.move(1) : undefined}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              className="team-agent-action team-agent-menu-trigger"
+              data-reorder-keyboard={canMoveUp || canMoveDown ? 'true' : undefined}
+              aria-keyshortcuts={canMoveUp || canMoveDown ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+              onClick={() => setMenuOpen(value => !value)}
+            >
+              <MoreHorizontal size={ICON} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            </IconButton>
+            {/* The shared menu (024, T117), its entries from the row's registry (070, T042):
+                React Aria walks it, closes it on Escape, Tab and an outside press, and one
+                open menu sets the rest of the page aside, so a second cannot be open. */}
+            <DropdownMenu
+              open={menuOpen}
+              onClose={() => {
+                setMenuOpen(false);
+                // After the popover has let go of the page: while it is open the
+                // rest of the document is inert, and focus cannot land there.
+                requestAnimationFrame(() => menuTrigger.current?.focus());
+              }}
+              anchor={menuTrigger}
+              placement="bottom-end"
+              label={named('teamAgentMore')}
+              className="team-agent-menu-list"
+              items={agentMenuEntries(
+                {
+                  tag,
+                  agentId: agent.agentId,
+                  runs: agent.runs,
+                  waiting,
+                  editingRun,
+                  onCopyId: copyId,
+                  onHistory,
+                  historyLabel: `${t('financeHistory')} · ${accountName} · ${agent.agentId}`,
+                  onEditRun: canEdit ? item => onRunEditingChange({ runId: item.id }) : undefined,
+                  onDeleteRun: canEdit ? item => void run(() => onDeleteRun(item)) : undefined,
+                  onEdit: canEdit ? onEdit : undefined,
+                  onMove: canEdit ? onMove : undefined,
+                  onOrderUp: canMoveUp ? () => reorder.move(-1) : undefined,
+                  onOrderDown: canMoveDown ? () => reorder.move(1) : undefined,
+                  onArchive: canEdit ? onArchive : undefined,
+                  onDelete: canEdit ? () => setConfirming(true) : undefined
+                },
+                t
+              )}
             />
-          )
+          </div>
         )}
-      </div>
+      </TableCell>
       {finance}
 
       {/* Focus starts on Cancel: Enter on the menu item and Enter again must
@@ -952,7 +625,7 @@ export function AgentRow({
           }
         />
       )}
-    </li>
+    </TableRow>
   );
 }
 
@@ -1175,9 +848,9 @@ export function AgentEditRow({
   };
 
   return (
-    <li className="team-agent-row is-editing">
+    <TableRow className="team-agent-row is-editing">
       <span className="team-agent-rail" aria-hidden="true" />
-      <div className="team-agent-edit-fields">
+      <div className="team-agent-edit-fields" role="cell" aria-colspan={3}>
         <EditField
           inputRef={firstField}
           className="team-agent-edit-id"
@@ -1214,7 +887,7 @@ export function AgentEditRow({
           </span>
         )}
       </div>
-      <div className="team-agent-actions">
+      <div className="team-agent-actions" role="cell" aria-colindex={4}>
         <IconButton
           title=""
           label={t('teamAccountsSave')}
@@ -1233,7 +906,7 @@ export function AgentEditRow({
           <X size={ICON} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </IconButton>
       </div>
-    </li>
+    </TableRow>
   );
 }
 
@@ -1256,33 +929,35 @@ export function EditField({
   const ownInput = useRef<HTMLInputElement>(null);
   const fieldInput = inputRef ?? ownInput;
   return (
-    <div className={`team-accounts-field ${className}`.trim()}>
-      <input
-        ref={fieldInput}
-        type="text"
-        value={value}
-        spellCheck={false}
-        autoComplete="off"
-        aria-label={label}
-        placeholder={label}
-        onChange={event => onChange(event.target.value)}
-        onKeyDown={onKeyDown}
-      />
-      {/* Out of the tab order: Tab from the id should land in the note, not
-          on the clear mark beside it. The mouse still reaches it. */}
-      {value !== '' && (
-        <IconButton
-          title=""
-          label={t('teamAccountsClearField')}
-          tabIndex={-1}
-          onClick={() => {
-            onChange('');
-            fieldInput.current?.focus({ preventScroll: true });
-          }}
-        >
-          <X size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </IconButton>
-      )}
-    </div>
+    /* The inventory's field (070): the box is the row's own (`team-accounts-field`), the clear
+       mark rides at its end. Out of the tab order: Tab from the id should land in the note, not
+       on the clear mark beside it. The mouse still reaches it. */
+    <Input
+      ref={fieldInput}
+      className={`team-accounts-field ${className}`.trim()}
+      type="text"
+      value={value}
+      spellCheck={false}
+      autoComplete="off"
+      aria-label={label}
+      placeholder={label}
+      onChange={event => onChange(event.target.value)}
+      onKeyDown={onKeyDown}
+      trailing={
+        value !== '' && (
+          <IconButton
+            title=""
+            label={t('teamAccountsClearField')}
+            tabIndex={-1}
+            onClick={() => {
+              onChange('');
+              fieldInput.current?.focus({ preventScroll: true });
+            }}
+          >
+            <X size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
+        )
+      }
+    />
   );
 }

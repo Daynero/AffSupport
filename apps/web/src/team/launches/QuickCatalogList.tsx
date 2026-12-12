@@ -1,0 +1,277 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  quickCatalogApi,
+  type QuickCatalogAttemptSummary,
+  type QuickCatalogCursor
+} from '../../api/quick-catalogs';
+import { MoreHorizontal, Trash2 } from 'lucide-react';
+import { isR2Space } from '../../api/space-storage';
+import {
+  Button,
+  ConfirmDialog,
+  DropdownMenu,
+  IconButton,
+  Progress
+} from '../../components/ui/index';
+import { useOptionalToasts } from '../../components/toast';
+import { useI18n } from '../../i18n';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { teamErrorMessageFor } from '../errors';
+import { batchDurationMs, formatBatchDuration } from './QuickCatalogTimer';
+import { localDateValue, type TaskDateFilter } from '../tasks/useTasks';
+
+/**
+ * 079 US1.9: quick catalog batches stand in the launch list as one entry each,
+ * «Швидкі каталоги · 10», and open their table and results again. Like the bulk batches
+ * above the grid, they are this user's own; a batch still working refreshes itself.
+ */
+/**
+ * Whether a batch belongs under the launch list's dates. The list opens on «today», and the
+ * batches were hidden under any date at all: a batch just started from Explorer could not be
+ * found (owner, 2026-12-05). One still working is always shown.
+ */
+export function quickBatchInDates(
+  item: Pick<QuickCatalogAttemptSummary, 'createdAt' | 'active'>,
+  dates: TaskDateFilter
+): boolean {
+  if (dates.kind === 'all' || item.active > 0) return true;
+  const created = new Date(item.createdAt);
+  if (!Number.isFinite(created.getTime())) return true;
+  const day = localDateValue(created);
+  return day >= dates.from && day <= dates.to;
+}
+
+export function QuickCatalogList({
+  teamId,
+  actorId,
+  epoch,
+  dates = { kind: 'all' },
+  onOpen,
+  onCount
+}: {
+  teamId: string;
+  /** Who made the batches: a batch is deleted in its maker's name. */
+  actorId: string;
+  /** The launch list's dates: batches made on other days are left out. */
+  dates?: TaskDateFilter;
+  /** Bumped when a batch was made, canceled or closed. */
+  epoch: number;
+  onOpen: (attemptKey: string) => void;
+  /** How many batches stand in the list, so the launch list does not call itself empty. */
+  onCount?: (count: number) => void;
+}) {
+  const { t, language } = useI18n();
+  const [readItems, setItems] = useState<QuickCatalogAttemptSummary[]>([]);
+  const items = readItems.filter(item => quickBatchInDates(item, dates));
+  const [next, setNext] = useState<QuickCatalogCursor | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const read = useRef(0);
+  const active = items.some(item => item.active > 0);
+  const toasts = useOptionalToasts();
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const menuAnchor = useRef<HTMLButtonElement | null>(null);
+  const [deleting, setDeleting] = useState<QuickCatalogAttemptSummary | null>(null);
+  const [busy, setBusy] = useState(false);
+  /**
+   * The whole batch at once (owner, 2026-12-05: «щоб просто взяти і видалити … весь цей масовий
+   * запуск», not row by row). The batch is canceled: what is still to make is not made, it
+   * leaves the list, and in an R2 space the catalogs it made are deleted by the cleanup.
+   */
+  const deleteBatch = async (item: QuickCatalogAttemptSummary) => {
+    setBusy(true);
+    try {
+      await quickCatalogApi.cancel(teamId, actorId, item.attemptKey);
+      setItems(current => current.filter(known => known.id !== item.id));
+      setDeleting(null);
+    } catch (cause) {
+      toasts?.push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    onCount?.(items.length);
+  }, [items.length, onCount]);
+  useEffect(() => () => onCount?.(0), [onCount]);
+
+  useEffect(() => {
+    let timer: number | undefined;
+    let disposed = false;
+    const load = async () => {
+      const current = ++read.current;
+      try {
+        const page = await quickCatalogApi.list(teamId);
+        if (disposed || current !== read.current) return;
+        setItems(page.items);
+        setNext(page.next);
+        if (page.items.some(item => item.active > 0))
+          timer = window.setTimeout(() => void load(), 4000);
+      } catch {
+        // The list is a way back to past batches, not the batches themselves: a server
+        // without it (or a failed read) leaves the launch list as it was.
+      }
+    };
+    void load();
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [teamId, epoch]);
+
+  if (!items.length) return null;
+  const stamp = new Intl.DateTimeFormat(language, {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+  return (
+    <section
+      aria-label={t('quickCatalogs')}
+      aria-busy={active || undefined}
+      className="flex min-w-0 flex-col gap-2"
+    >
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {items.map(item => {
+          const done = item.ready + item.failed;
+          return (
+            <li key={item.id} className="quick-catalog-batch-item">
+              <Button
+                block
+                variant="outline"
+                className="quick-catalog-batch"
+                onClick={() => onOpen(item.attemptKey)}
+              >
+                {/* Named by what it made (beta 2026-12-03): seven «Quick catalogs · 1» alike
+                    could not be told apart without opening each. */}
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate font-medium" title={item.names.join(', ') || undefined}>
+                    {item.names.length
+                      ? item.total > 1
+                        ? t('quickCatalogBatchNamed', {
+                            name: item.names[0]!,
+                            more: item.total - 1
+                          })
+                        : item.names[0]
+                      : item.ready > 0
+                        ? // Ready, yet nothing to name it by: every catalog it made was deleted.
+                          `${t('quickCatalogBatchTitle', { count: item.total })} · ${t(
+                            item.ready > 1
+                              ? 'quickCatalogBatchDeletedMany'
+                              : 'quickCatalogBatchDeleted'
+                          )}`
+                        : item.failed > 0 && item.active === 0
+                          ? // Nothing made and nothing still at work: the batch failed.
+                            `${t('quickCatalogBatchTitle', { count: item.total })} · ${t('quickCatalogBatchFailed')}`
+                          : t('quickCatalogBatchTitle', { count: item.total })}
+                  </span>
+                  <span className="text-caption text-ink-muted">
+                    {item.names.length
+                      ? `${t('quickCatalogBatchTitle', { count: item.total })} · ${stamp.format(new Date(item.createdAt))}`
+                      : stamp.format(new Date(item.createdAt))}
+                  </span>
+                </span>
+                <span className="flex shrink-0 flex-col items-end gap-1 text-caption">
+                  <span className={item.failed ? 'text-error-text' : 'text-ink-muted'}>
+                    {item.failed
+                      ? t('quickCatalogBatchReadyFailed', {
+                          ready: item.ready,
+                          total: item.total,
+                          failed: item.failed
+                        })
+                      : t('quickCatalogBatchReady', { ready: item.ready, total: item.total })}
+                    {(() => {
+                      const took = batchDurationMs(item.createdAt, item.finishedAt);
+                      return took === null
+                        ? null
+                        : ` · ${t('quickCatalogTimerDone', { time: formatBatchDuration(took) })}`;
+                    })()}
+                  </span>
+                  {item.active > 0 && (
+                    <Progress
+                      value={(100 * done) / Math.max(1, item.total)}
+                      label={t('launchesProgressTitle')}
+                      size="xs"
+                    />
+                  )}
+                </span>
+              </Button>
+              <IconButton
+                ref={menuFor === item.id ? menuAnchor : undefined}
+                title=""
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                className="quick-catalog-batch-menu"
+                label={t('launchesCardActions')}
+                onClick={event => {
+                  menuAnchor.current = event.currentTarget;
+                  setMenuFor(current => (current === item.id ? null : item.id));
+                }}
+              >
+                <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              </IconButton>
+            </li>
+          );
+        })}
+      </ul>
+      <DropdownMenu
+        open={menuFor !== null}
+        onClose={() => setMenuFor(null)}
+        anchor={menuAnchor}
+        placement="start-top"
+        label={t('launchesCardActions')}
+        items={[
+          {
+            id: 'delete',
+            label: t('quickCatalogBatchDelete'),
+            icon: <Trash2 size={ICON_SIZE} />,
+            destructive: true,
+            onSelect: () => {
+              setDeleting(items.find(item => item.id === menuFor) ?? null);
+              setMenuFor(null);
+            }
+          }
+        ]}
+      />
+      {deleting && (
+        <ConfirmDialog
+          title={t('quickCatalogBatchDeleteTitle', { count: deleting.total })}
+          body={t(
+            isR2Space(teamId) ? 'quickCatalogBatchDeleteBodyR2' : 'quickCatalogBatchDeleteBody'
+          )}
+          confirmLabel={t('quickCatalogBatchDelete')}
+          cancelLabel={t('launchesCancel')}
+          busy={busy}
+          onConfirm={() => void deleteBatch(deleting)}
+          onCancel={() => setDeleting(null)}
+        />
+      )}
+      {next && (
+        <Button
+          className="self-start"
+          size="sm"
+          variant="ghost"
+          disabled={loadingMore}
+          onClick={() => {
+            setLoadingMore(true);
+            void quickCatalogApi
+              .list(teamId, next)
+              .then(page => {
+                setItems(current => [
+                  ...current,
+                  ...page.items.filter(item => !current.some(known => known.id === item.id))
+                ]);
+                setNext(page.next);
+              })
+              .catch(() => undefined)
+              .finally(() => setLoadingMore(false));
+          }}
+        >
+          {t('teamExplorerLoadMore')}
+        </Button>
+      )}
+    </section>
+  );
+}

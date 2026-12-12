@@ -66,37 +66,32 @@ it('preserves a colored note while editing is disabled without exposing a palett
       .getByRole('textbox', { name: 'Note 1 text' })
       .closest('.launch-note-editor')
       ?.getAttribute('data-color')
-  ).toBe('blue');
+  ).toBeNull();
   expect(screen.queryByRole('button', { name: /Tag of Note 1 title/ })).toBeNull();
   expect(onChange).not.toHaveBeenCalled();
 });
-it('uses file marker colors for editing, clearing and the corresponding result', async () => {
-  function Host() {
-    const [notes, setNotes] = useState<LaunchNote[]>([note]);
-    return (
-      <>
-        <LaunchNotesEditor notes={notes} onChange={setNotes} disabled={false} />
-        <LaunchNotesResult notes={notes} disabled={false} />
-      </>
-    );
-  }
-  render(<Host />);
-  const user = userEvent.setup();
-  await user.click(screen.getAllByRole('button', { name: 'Notes' })[0]);
-  await user.click(screen.getByRole('button', { name: /Tag of Note 1 title/i }));
-  await user.click(screen.getByRole('menuitemradio', { name: 'Purple' }));
+it('renders legacy note colors neutrally and offers no palette in editable notes', async () => {
+  const onChange = vi.fn();
+  render(
+    <>
+      <LaunchNotesEditor
+        notes={[{ ...note, color: 'green' }]}
+        onChange={onChange}
+        disabled={false}
+      />
+      <LaunchNotesResult notes={[{ ...note, color: 'green' }]} disabled={false} />
+    </>
+  );
+  await userEvent.setup().click(screen.getAllByRole('button', { name: 'Notes' })[0]);
   expect(
     screen
       .getByRole('textbox', { name: 'Note 1 text' })
       .closest('.launch-note-editor')
-      ?.getAttribute('data-color')
-  ).toBe('purple');
-  expect(screen.getByRole('button', { name: 'Audience' }).getAttribute('data-color')).toBe(
-    'purple'
-  );
-  await user.click(screen.getByRole('button', { name: /Tag of Note 1 title/i }));
-  await user.click(screen.getByRole('menuitem', { name: 'Remove tag' }));
+      ?.hasAttribute('data-color')
+  ).toBe(false);
   expect(screen.getByRole('button', { name: 'Audience' }).hasAttribute('data-color')).toBe(false);
+  expect(screen.queryByRole('button', { name: /Tag of Note 1 title/i })).toBeNull();
+  expect(onChange).not.toHaveBeenCalled();
 });
 it('adds named cells, edits content, removes one and preserves the other', async () => {
   function Host() {
@@ -175,4 +170,17 @@ it('does not render result notes for a title-only or empty collection and respec
   fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
   expect(screen.getByRole('textbox', { name: 'Note 1 text' })).toHaveProperty('disabled', true);
   expect(screen.getByRole('button', { name: 'Add note' })).toHaveProperty('disabled', true);
+});
+it('says on the closed section how many notes the launch has, so applied offer notes are seen', () => {
+  const view = render(<LaunchNotesEditor notes={[]} onChange={vi.fn()} disabled={false} />);
+  const section = screen.getByRole('button', { name: 'Notes' });
+  expect(section.textContent).toBe('Notes');
+  view.rerender(
+    <LaunchNotesEditor
+      notes={[note, { ...note, id: '80000000-0000-4000-8000-000000000002' }]}
+      onChange={vi.fn()}
+      disabled={false}
+    />
+  );
+  expect(screen.getByRole('button', { name: 'Notes' }).textContent).toBe('Notes2');
 });

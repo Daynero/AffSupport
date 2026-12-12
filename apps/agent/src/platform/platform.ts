@@ -1,5 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, realpathSync, statSync, type Stats } from 'node:fs';
+import { constants, existsSync, realpathSync, statSync, type Stats } from 'node:fs';
+import { open } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -21,6 +22,7 @@ import { WindowsSuspendHelper } from './windows-suspend.js';
 
 /** Feature switches for behavior that only some platforms can offer. */
 export interface PlatformCapabilities {
+  nativeAppUpdates?: boolean;
   recoveryCredentials?: boolean;
   /** Native OS file/folder pickers (osascript on macOS). */
   nativeFilePicker: boolean;
@@ -49,6 +51,8 @@ export function capabilities(): PlatformCapabilities {
   switch (process.platform) {
     case 'darwin':
       return {
+        nativeAppUpdates:
+          process.env.PACKAGED_APP === '1' && process.env.AGENT_NATIVE_UPDATES === '1',
         recoveryCredentials: true,
         nativeFilePicker: true,
         directoryIntake: true,
@@ -83,6 +87,81 @@ export function capabilities(): PlatformCapabilities {
         processPause: true
       };
   }
+}
+
+export interface NativeUpdateHostConfiguration {
+  socketPath: string;
+  receiptDirectory: string;
+  token: string;
+  launcherPid: number;
+  bundleRoot: string;
+}
+/** Only a packaged macOS host can provide the private updater endpoint. */
+export function nativeUpdateHostConfiguration(): NativeUpdateHostConfiguration | null {
+  if (
+    process.platform !== 'darwin' ||
+    process.env.PACKAGED_APP !== '1' ||
+    process.env.AGENT_NATIVE_UPDATES !== '1'
+  )
+    return null;
+  const socketPath = process.env.AGENT_NATIVE_UPDATE_SOCKET ?? '';
+  const receiptDirectory = process.env.AGENT_NATIVE_UPDATE_STATE ?? '';
+  const token = process.env.AGENT_NATIVE_UPDATE_TOKEN ?? '';
+  const bundleRoot = process.env.AGENT_NATIVE_UPDATE_BUNDLE ?? '';
+  const launcherPid = Number(process.env.AGENT_LAUNCHER_PID);
+  if (
+    !path.isAbsolute(receiptDirectory) ||
+    !path.isAbsolute(socketPath) ||
+    Buffer.byteLength(socketPath) > 103 ||
+    !/^[A-Za-z0-9-]{64,160}$/.test(token) ||
+    !bundleRoot.endsWith('.app') ||
+    !path.isAbsolute(bundleRoot) ||
+    !Number.isSafeInteger(launcherPid) ||
+    launcherPid <= 0
+  )
+    return null;
+  return { socketPath, receiptDirectory, token, bundleRoot, launcherPid };
+}
+
+/** Discover only helper descendants of this installation's locked native host.
+ * This is platform mechanism, not a second process suspender. The governor owns signals.
+ */
+export async function nativeUpdateHelperPids(
+  host: NativeUpdateHostConfiguration
+): Promise<number[]> {
+  if (process.platform !== 'darwin') return [];
+  const { stdout } = await promisify(execFile)('/bin/ps', ['-axo', 'pid=,ppid=,uid=,comm='], {
+    maxBuffer: 8 * 1024 * 1024
+  });
+  const rows = stdout.split('\n').flatMap(line => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/.exec(line);
+    return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), uid: Number(m[3]), command: m[4] }] : [];
+  });
+  const framework =
+    path.join(realpathSync(host.bundleRoot), 'Contents/Frameworks/Sparkle.framework') + path.sep;
+  const owned = new Set<number>();
+  for (const row of rows) {
+    if (
+      row.uid !== process.getuid?.() ||
+      !['Autoupdate', 'Updater', 'Installer', 'Downloader'].includes(path.basename(row.command))
+    )
+      continue;
+    try {
+      if (realpathSync(row.command).startsWith(framework)) owned.add(row.pid);
+    } catch {
+      /* exited */
+    }
+  }
+  for (let i = 0; i < rows.length; i++) {
+    let changed = false;
+    for (const row of rows)
+      if (row.uid === process.getuid?.() && owned.has(row.ppid) && !owned.has(row.pid)) {
+        owned.add(row.pid);
+        changed = true;
+      }
+    if (!changed) break;
+  }
+  return [...owned];
 }
 
 /**
@@ -131,6 +210,21 @@ export function hostPlatform(): 'macos' | 'windows' | 'linux' | undefined {
     default:
       return undefined;
   }
+}
+
+/**
+ * The operating system's own version, as the kernel reports it, for the boot record.
+ *
+ * Nothing said which macOS a computer runs, and the update descriptor refuses a Mac below
+ * the minimum the bundled tools were built for: whether that minimum shuts anyone out was a
+ * question with no data behind it. On macOS this is the Darwin release, whose major and
+ * minor follow the system's (24.5.0 is macOS 15.5; 23.x is 14.x; 22.x is 13.x).
+ *
+ * Only the leading dotted number is kept: a Linux release carries a distribution suffix,
+ * and one value the journal's fence refuses would cost the whole boot record.
+ */
+export function hostOsRelease(release = os.release()): string | undefined {
+  return /^\d{1,4}(?:\.\d{1,6}){1,3}/u.exec(release)?.[0];
 }
 
 export function runtimeArchitecture(arch = currentArch()): 'arm64' | 'x64' | 'unknown' {
@@ -880,6 +974,14 @@ export function isRecoveryCredentialAccount(account: unknown): account is string
   return typeof account === 'string' && /^soty-recovery-[a-z0-9-]{1,100}$/u.test(account);
 }
 
+/**
+ * A stored recovery handle that exists but can no longer be read back (it does not decrypt,
+ * or what decrypts is not a handle). Unlike AGENT_REQUIRED (the store is busy or absent) it
+ * never heals by itself: the handle is gone, and background work has to be set up again.
+ */
+export const RECOVERY_SECRET_LOST = 'RECOVERY_SECRET_LOST';
+const LOST_SECRET_EXIT = 3;
+
 export async function recoveryCredential(
   action: 'read' | 'write' | 'delete',
   account: string,
@@ -929,6 +1031,13 @@ export async function recoveryCredential(
   const file = path.join(appSupportRoot(), 'SotyRecovery', `${account}.bin`);
   // DPAPI CurrentUser binds ciphertext to this Windows account. No secret enters
   // the command line or a temporary plaintext file; replacement is atomic.
+  //
+  // Production 2026-11-24 (Windows, 1.6.2): after the computer went down mid-session
+  // the stored handle no longer decrypted. Every read failed exactly like a busy
+  // PowerShell does, so background work retried it for good and a restart never
+  // helped. A file that exists but does not decrypt now exits 3 (the handle is
+  // lost, not the store busy), and a write reaches the disk before it replaces the
+  // old file: the temporary file is written through and flushed, then moved.
   const script = `$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Security
 $r = [Console]::In.ReadToEnd() | ConvertFrom-Json
@@ -936,13 +1045,19 @@ $p = $r.file
 if ($r.action -eq 'delete') { if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p }; exit }
 if ($r.action -eq 'read') {
  if (!(Test-Path -LiteralPath $p)) { exit }
- $b = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($p),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
+ $c = [IO.File]::ReadAllBytes($p)
+ if ($c.Length -eq 0) { exit ${LOST_SECRET_EXIT} }
+ try { $b = [Security.Cryptography.ProtectedData]::Unprotect($c,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser) } catch [Security.Cryptography.CryptographicException] { exit ${LOST_SECRET_EXIT} }
  [Console]::Out.Write([Text.Encoding]::UTF8.GetString($b)); exit
 }
 $b = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($r.value),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
 [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p)) | Out-Null
 $t = $p + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
-try { [IO.File]::WriteAllBytes($t,$b); Move-Item -LiteralPath $t -Destination $p -Force } finally { if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t } }`;
+try {
+ $s = New-Object IO.FileStream($t,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None,4096,[IO.FileOptions]::WriteThrough)
+ try { $s.Write($b,0,$b.Length); $s.Flush($true) } finally { $s.Dispose() }
+ for ($i = 0; ; $i++) { try { Move-Item -LiteralPath $t -Destination $p -Force; break } catch { if ($i -ge 4) { throw }; Start-Sleep -Milliseconds (100 * ($i + 1)) } }
+} finally { if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t } }`;
   const result = await nativeSecretCommand(
     'powershell.exe',
     [
@@ -954,6 +1069,7 @@ try { [IO.File]::WriteAllBytes($t,$b); Move-Item -LiteralPath $t -Destination $p
     JSON.stringify({ action, file, value }),
     WINDOWS_SECRET_TIMEOUT_MS
   );
+  if (action === 'read' && result.code === LOST_SECRET_EXIT) throw new Error(RECOVERY_SECRET_LOST);
   if (result.code !== 0) throw new Error('AGENT_REQUIRED');
   return action === 'read' ? result.output || null : null;
 }
@@ -1002,4 +1118,59 @@ function nativeSecretCommand(
     child.stdin.on('error', () => undefined);
     child.stdin.end(input);
   });
+}
+
+/**
+ * Make a rename inside `directory` durable.
+ *
+ * POSIX needs the directory itself fsynced for a new entry to survive a power
+ * cut. Windows cannot open a directory for writing back at all — Node's
+ * `open(dir).sync()` fails with EPERM — and NTFS journals the rename's
+ * metadata itself, so there is nothing left to flush there.
+ */
+export async function syncDirectory(directory: string): Promise<void> {
+  if (process.platform === 'win32') return;
+  const handle = await open(directory, constants.O_RDONLY);
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Whether a directory's own permission bits keep it to its owner.
+ *
+ * POSIX reads this from the mode: no group or other bits. Windows has no such
+ * bits — Node synthesizes 0o666/0o444 from the read-only attribute, so the
+ * check could never pass there — and privacy comes from the profile ACL the
+ * directory inherits, so only the directory-and-not-a-link part applies.
+ */
+export function ownerOnlyDirectory(metadata: {
+  isDirectory(): boolean;
+  isSymbolicLink(): boolean;
+  mode: number;
+}): boolean {
+  if (!metadata.isDirectory() || metadata.isSymbolicLink()) return false;
+  return process.platform === 'win32' || (metadata.mode & 0o077) === 0;
+}
+
+/**
+ * Flush an existing file someone else wrote, without following a link.
+ *
+ * Windows flushes a file only through a handle that may write to it
+ * (`FlushFileBuffers` needs GENERIC_WRITE), so a read-only open fails with
+ * EPERM there; POSIX flushes through any descriptor and keeps O_NOFOLLOW.
+ * Nothing is written through the handle.
+ */
+export async function syncExistingFile(file: string): Promise<void> {
+  const handle = await open(
+    file,
+    process.platform === 'win32' ? constants.O_RDWR : constants.O_RDONLY | constants.O_NOFOLLOW
+  );
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
 }

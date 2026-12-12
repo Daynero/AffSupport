@@ -33,6 +33,7 @@ import type { TeamPreviewBridge } from '../team-bridge/preview.js';
 import type { TeamProcessBridge } from '../team-bridge/process.js';
 import type { RestitchPrepareBridge } from '../team-bridge/restitch-prepare.js';
 import type { TeamPosterBridge } from '../team-bridge/poster.js';
+import type { SpaceDerivativeBridge } from '../team-bridge/r2-derivatives.js';
 import type { StitchQueue } from '../stitcher/queue.js';
 import { registerStitcherRoutes } from '../stitcher/routes.js';
 import { registerTeamBridgeRoutes } from '../team-bridge/routes.js';
@@ -76,6 +77,12 @@ export interface ToolModule {
   register(app: FastifyInstance, ctx: ToolContext): void;
   busy(): boolean;
   /**
+   * Whether the tool is doing work a sleeping computer would interrupt. Absent means `busy()`;
+   * a tool whose `busy()` also counts waiting or asking (it holds an app update, not the
+   * computer's sleep) answers this separately — see power/keep-awake.ts.
+   */
+  working?(): boolean;
+  /**
    * Stop one run. Resolves false when there is no such run, or it has already finished.
    *
    * Required rather than optional, so "this tool cannot be stopped" is a compile error
@@ -86,6 +93,8 @@ export interface ToolModule {
   cancel(id: string): Promise<boolean>;
   /** Stop everything this tool is running, and report how many runs that was (FR-007). */
   cancelAll(): Promise<number>;
+  /** Flush durable state without cancelling work or stopping schedulers. */
+  flushForUpdate?(): Promise<void>;
   shutdown(): Promise<void>;
 }
 
@@ -113,10 +122,12 @@ export interface ToolModulesDeps {
     process: TeamProcessBridge;
     recovery?: TeamRecoveryWorker;
     poster: TeamPosterBridge;
+    spaceDerivatives?: SpaceDerivativeBridge;
     download: TeamDownloadBridge;
     landings: TeamLandingRenderBridge;
     library: CreativeLibraryProcessBridge;
     restitch: RestitchPrepareBridge;
+    trimUpload?: import('../team-bridge/process.js').TeamProcessDelegate;
     events: EventChannel<TeamOperationEvent>;
   };
 }
@@ -128,8 +139,22 @@ export interface ToolModulesDeps {
  */
 export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
   const { compressor, mediaActions, landing, landingPreview, transcription, teamWorkspace } = deps;
+  let trimUploadBusy = () => false;
   const { stitcher } = deps;
   const directoryIntake = new DirectoryIntake();
+  /** Everything the team bridge runs on this computer, except the background worker's asking. */
+  const teamWorkActive = () =>
+    teamWorkspace.preview.busy() ||
+    teamWorkspace.process.busy() ||
+    teamWorkspace.poster.busy() ||
+    Boolean(teamWorkspace.spaceDerivatives?.busy()) ||
+    teamWorkspace.download.busy() ||
+    teamWorkspace.landings.busy() ||
+    teamWorkspace.library.busy() ||
+    teamWorkspace.restitch.busy() ||
+    trimUploadBusy() ||
+    (teamWorkspace.nativeRestitch?.busy() ?? false) ||
+    (teamWorkspace.catalogForeground?.busy() ?? false);
   return [
     {
       id: 'files',
@@ -176,6 +201,7 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
           acceptingNewTasks: ctx.acceptingNewTasks
         }),
       busy: () => landing.optimizer.state().running,
+      flushForUpdate: () => landing.optimizer.flushForUpdate(),
       cancel: id => landing.optimizer.cancel(id),
       cancelAll: () => landing.optimizer.cancelAll(),
       shutdown: () => landing.optimizer.shutdown()
@@ -190,6 +216,7 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
           acceptingNewTasks: ctx.acceptingNewTasks
         }),
       busy: () => landingPreview.catalog.busy(),
+      flushForUpdate: () => landingPreview.catalog.flushForUpdate(),
       // A preview run is a single render of the whole catalog, so stopping one item and
       // stopping the run are the same act. Reporting the count keeps `cancelAll` honest
       // about whether anything was actually stopped.
@@ -236,31 +263,27 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
       register: (app, ctx) => {
         if (teamWorkspace.recovery)
           registerRecoveryRoutes(app, teamWorkspace.recovery, ctx.acceptingNewTasks);
-        registerTeamBridgeRoutes(app, {
+        trimUploadBusy = registerTeamBridgeRoutes(app, {
           screenCache: teamWorkspace.screenCache,
           nativeRestitch: teamWorkspace.nativeRestitch,
           catalogForeground: teamWorkspace.catalogForeground,
           preview: teamWorkspace.preview,
           process: teamWorkspace.process,
           poster: teamWorkspace.poster,
+          spaceDerivatives: teamWorkspace.spaceDerivatives,
           download: teamWorkspace.download,
           landings: teamWorkspace.landings,
           library: teamWorkspace.library,
           restitch: teamWorkspace.restitch,
+          trimUpload: teamWorkspace.trimUpload,
           events: teamWorkspace.events,
           acceptingNewTasks: ctx.acceptingNewTasks
         });
       },
-      busy: () =>
-        teamWorkspace.preview.busy() ||
-        teamWorkspace.process.busy() ||
-        teamWorkspace.poster.busy() ||
-        teamWorkspace.download.busy() ||
-        teamWorkspace.landings.busy() ||
-        teamWorkspace.library.busy() ||
-        teamWorkspace.restitch.busy() ||
-        (teamWorkspace.nativeRestitch?.busy() ?? false) ||
-        (teamWorkspace.catalogForeground?.busy() ?? false),
+      busy: () => teamWorkActive() || (teamWorkspace.recovery?.busyForUpdate() ?? false),
+      // The background worker asks for work every thirty seconds; only a set it is actually
+      // running counts as work that sleep would interrupt.
+      working: () => teamWorkActive() || (teamWorkspace.recovery?.working() ?? false),
       // Cancellation belongs to whichever tool is doing the work; the bridge holds nothing
       // to stop. Reported as "no such run" rather than pretended away.
       cancel: async id => teamWorkspace.nativeRestitch?.cancelOperation(id) ?? false,
@@ -271,6 +294,7 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
         await teamWorkspace.recovery?.shutdown();
         await teamWorkspace.restitch.shutdown();
         await teamWorkspace.poster.shutdown();
+        await teamWorkspace.spaceDerivatives?.shutdown();
         await teamWorkspace.library.shutdown();
         await teamWorkspace.landings.shutdown();
         await teamWorkspace.download.shutdown();

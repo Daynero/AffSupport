@@ -15,6 +15,21 @@ private let expectedBuildNumber = "__BUILD_NUMBER__"
 private let expectedBuildID = "__BUILD_ID__"
 private let expectedAPIVersion = __API_VERSION__
 private let releaseChannel = "__RELEASE_CHANNEL__"
+private let effectiveSupportDirectoryName: String = {
+  do {
+    let name = try NativeUpdateFixtureProfile.supportDirectoryName(
+      base: supportDirectoryName, channel: releaseChannel, info: Bundle.main.infoDictionary ?? [:])
+    if name != supportDirectoryName {
+      guard let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+      else { fatalError("NATIVE_UPDATE_PROFILE_UNAVAILABLE") }
+      try NativeUpdateFixtureProfile.prepareDirectory(root: root, name: name)
+    }
+    return name
+  } catch {
+    // Never fall back to the owner's normal profile on a malformed test bundle.
+    fatalError("NATIVE_UPDATE_PROFILE_INVALID")
+  }
+}()
 private let sourceRevision = "__SOURCE_REVISION__"
 private let nativeToken = [UUID(), UUID()].map(\.uuidString).joined()
 private let finderActionPasteboardType = NSPasteboard.PasteboardType("com.wishly.finder-action")
@@ -72,7 +87,7 @@ private func loadOrCreateUpdateHandoffToken() -> String? {
   guard
     let root = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
   else { return nil }
-  let directory = root.appendingPathComponent(supportDirectoryName, isDirectory: true)
+  let directory = root.appendingPathComponent(effectiveSupportDirectoryName, isDirectory: true)
   do {
     try manager.createDirectory(
       at: directory,
@@ -223,7 +238,7 @@ private struct NativeStartupRecord: Codable {
 private func recordNativeStartup(_ stage: NativeStartupStage, _ code: NativeStartupCode, _ attempt: UUID) {
   let manager = FileManager.default
   guard let base = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
-  let directory = base.appendingPathComponent(supportDirectoryName, isDirectory: true)
+  let directory = base.appendingPathComponent(effectiveSupportDirectoryName, isDirectory: true)
   let file = directory.appendingPathComponent("native-startup.json")
   do {
     try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -256,10 +271,83 @@ private func recordInterruptedNativeStartup(_ child: Process?, _ ready: Bool, _ 
 }
 // End native startup evidence.
 
+// First launch: the one start on which Soty opens its website by itself (070, owner
+// 2026-11-24). A newcomer's first start goes straight to the menu bar, while everything
+// Soty does is controlled on the site, so they never found their way back to the tab they
+// downloaded it from. Every later start stays quiet.
+private let firstLaunchMarkerName = "first-launch-site-opened"
+/// Files the Agent writes on its first start. Any of them means Soty has already run for
+/// this user here — an install from before the marker existed, or an update of one.
+private let existingAgentStateNames = ["state.json", "session-token.json"]
+
+/// Whether this start is the first for this user on this Mac, decided once and recorded.
+///
+/// The marker is created exclusively, so two launches racing each other cannot both open
+/// the site, and it is written even when the answer is no, so the question is never asked
+/// again. A support directory that cannot be written answers no: a site opened on every
+/// start would be worse than one never opened.
+func claimFirstLaunch(directory: URL, suppressed: Bool) -> Bool {
+  guard !suppressed else { return false }
+  let manager = FileManager.default
+  let marker = directory.appendingPathComponent(firstLaunchMarkerName)
+  if manager.fileExists(atPath: marker.path) { return false }
+  let ranBefore = existingAgentStateNames.contains {
+    manager.fileExists(atPath: directory.appendingPathComponent($0).path)
+  }
+  do {
+    try manager.createDirectory(
+      at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+  } catch {
+    return false
+  }
+  let descriptor = marker.path.withCString {
+    Darwin.open($0, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, S_IRUSR | S_IWUSR)
+  }
+  guard descriptor >= 0 else { return false }
+  Darwin.close(descriptor)
+  return !ranBefore
+}
+
+/// Where the first start lands: the spaces route, which opens the space this browser last
+/// used, the list of spaces, or sign-in first — the place the download tab moves on to.
+func firstLaunchSiteURL(origin: String) -> URL? {
+  guard
+    let base = URL(string: origin),
+    let scheme = base.scheme, ["https", "http"].contains(scheme),
+    base.host != nil
+  else { return nil }
+  return base.appendingPathComponent("team")
+}
+
+/// Which site the first start opens. A next build is the production build byte for byte
+/// (promote ships the bytes tested on next), so the build cannot say it came from next; the
+/// one thing that can is this Mac's own opt-in to next updates (`SotyUpdateChannel` =
+/// `next`, see `NativeUpdateManifestChannel`). With it, and only when the built origin is
+/// the production site the update manifests belong to, the first start opens the next
+/// site those manifests name. A tester who has not opted in yet lands on production.
+func firstLaunchSiteOrigin(built: String, info: [String: Any], preference: Any?) -> String {
+  func site(_ manifest: Any?) -> String? {
+    guard let value = manifest as? String, let url = URLComponents(string: value),
+      url.scheme == "https", let host = url.host, !host.isEmpty, url.port == nil,
+      url.path == "/.well-known/wishly/stable.json"
+    else { return nil }
+    return "https://\(host)"
+  }
+  guard preference as? String == "next",
+    let production = site(info["SotyUpdateManifestURL"]), production == built,
+    let next = site(info["SotyUpdateNextManifestURL"]), next != production
+  else { return built }
+  return next
+}
+// End first launch.
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationWillTerminate(_ notification: Notification) {
     recordInterruptedNativeStartup(process, agentReady, nativeStartupAttempt)
   }
+  private var nativeUpdates: NativeAppUpdateCoordinator?
+  private var nativeUpdateStartupFailed = false
+  private var nativeUpdateInitializationAttempted = false
   private var process: Process?
   private var stderrText = ""
   private var readinessTimer: Timer?
@@ -281,6 +369,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var pendingFinderActions: [FinderActionPayload] = []
   private var nativeStartupAttempt = UUID()
   private var agentReady = false
+  /// Set once, on the first start for this user (see `claimFirstLaunch`).
+  private var openSiteWhenReady = false
+  /// The first start opens the site; the Finder offer, 1.5 s after readiness, landed on
+  /// top of the page the person came for and took its focus (070 T069). On that start it
+  /// waits: the offer is not marked as made, so the next start of Soty makes it.
+  private var finderOfferDeferred = false
   private var pendingFinderJobIDs = Set<String>()
   private var finderPollScheduled = false
   private var finderPollInFlight = false
@@ -313,6 +407,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     installMenuBarItem()
     beginInstalledBuildMonitoring()
     if acquireInstanceLock() {
+      // Asked before the Agent starts: its first start writes the very state that says
+      // Soty has run here before.
+      openSiteWhenReady = decideFirstLaunch()
+      finderOfferDeferred = openSiteWhenReady
+      initializeNativeUpdates()
       startAgentWhenPortIsFree()
     } else if ProcessInfo.processInfo.environment["AGENT_UPDATE_HANDOFF"] == "1" {
       beginHandoff()
@@ -328,6 +427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    if nativeUpdates?.permitsQuit == false { return .terminateCancel }
     isTerminating = true
     readinessTimer?.invalidate()
     handoffTimer?.invalidate()
@@ -341,6 +441,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       process.waitUntilExit()
     }
     return .terminateNow
+  }
+
+  private func initializeNativeUpdates() {
+    guard lockFD >= 0, !nativeUpdateInitializationAttempted else { return }
+    nativeUpdateInitializationAttempted = true
+    if Bundle.main.object(forInfoDictionaryKey: "SotyNativeUpdatesEnabled") as? Bool == true {
+        do {
+          let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(effectiveSupportDirectoryName)
+          nativeUpdates = try NativeAppUpdateCoordinator(support: support, channel: releaseChannel,
+            target: NativeUpdateBuildPolicy.target, version: expectedVersion, buildId: expectedBuildID,
+            revision: sourceRevision, agentURL: agentBaseURL)
+          nativeUpdates?.onChange = { [weak self] in self?.refreshNativeUpdateMenu() }
+          // A handoff proven not to have replaced this bundle gives the person their agent back.
+          nativeUpdates?.onAgentRestartRequired = { [weak self] in
+            guard let self, !self.isTerminating, self.process == nil else { return }
+            self.startAgentWhenPortIsFree()
+          }
+          refreshNativeUpdateMenu()
+        } catch {
+          nativeUpdateStartupFailed = true
+          updateStatusItem?.title = "Soty update needs attention…"
+          updateStatusItem?.isHidden = false
+        }
+      }
+  }
+
+  private func refreshNativeUpdateMenu() {
+    guard let updater = nativeUpdates else { return }
+    updateStatusItem?.title = updater.menuTitle()
+    updateStatusItem?.isEnabled = true
+    updateStatusItem?.isHidden = false
+    updateStatusItem?.action = #selector(checkForNativeUpdate)
+    updateStatusItem?.target = self
+  }
+
+  @objc private func checkForNativeUpdate() {
+    if process?.isRunning != true, let help = URL(string: "__PUBLIC_SITE_ORIGIN__") {
+      NSWorkspace.shared.open(help)
+      return
+    }
+    nativeUpdates?.requestCheck(); openInterface()
   }
 
   private func installedLocationAllowed() -> Bool {
@@ -438,6 +579,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func clearUpdateStatus() {
+    if nativeUpdates != nil { refreshNativeUpdateMenu(); return }
     guard !installedUpdatePending, !waitingForPreviousAgent else { return }
     updateStatusItem?.isHidden = true
     restartUpdateItem?.isHidden = true
@@ -683,6 +825,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func startAgentWhenPortIsFree() {
+    initializeNativeUpdates()
     probeHealth(timeout: 0.35) { [weak self] health in
       guard let self, !self.isTerminating else { return }
       if let health {
@@ -874,6 +1017,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     child.standardError = output
     var packagedEnvironment = [
       "PACKAGED_APP": "1",
+      // Disabled channels cannot inherit another launcher's updater authority.
+      "AGENT_NATIVE_UPDATES": "0",
+      "AGENT_NATIVE_UPDATE_STARTUP_FAILED": "0",
       "AGENT_NATIVE_STARTUP_ID": startupAttempt.uuidString.lowercased(),
       "NO_OPEN": "1",
       // Release channel and application environment are distinct at build time,
@@ -881,7 +1027,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // Without this, a beta bundle falls back to production defaults.
       "SOTY_ENVIRONMENT": releaseChannel == "beta" ? "beta" : (releaseChannel == "development" ? "dev" : "production"),
       "AGENT_PORT": String(agentPort),
-      "AGENT_SUPPORT_DIRECTORY_NAME": supportDirectoryName,
+      "AGENT_SUPPORT_DIRECTORY_NAME": effectiveSupportDirectoryName,
       "PUBLIC_SITE_ORIGIN": "__PUBLIC_SITE_ORIGIN__",
       "AGENT_VERSION": expectedVersion,
       "AGENT_BUILD_NUMBER": expectedBuildNumber,
@@ -893,6 +1039,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       "AGENT_NATIVE_TOKEN": nativeToken,
       "AGENT_ENTITLEMENT_PUBLIC_KEY": "__AGENT_ENTITLEMENT_PUBLIC_KEY__",
     ]
+    if let updater = nativeUpdates {
+      packagedEnvironment["AGENT_NATIVE_UPDATES"] = "1"
+      packagedEnvironment["AGENT_NATIVE_UPDATE_SOCKET"] = updater.socketPath
+      packagedEnvironment["AGENT_NATIVE_UPDATE_STATE"] = updater.directory.path
+      packagedEnvironment["AGENT_NATIVE_UPDATE_TOKEN"] = updater.token
+      packagedEnvironment["AGENT_NATIVE_UPDATE_BUNDLE"] = Bundle.main.bundleURL.path
+    }
+    if nativeUpdateStartupFailed { packagedEnvironment["AGENT_NATIVE_UPDATE_STARTUP_FAILED"] = "1" }
     if let updateHandoffToken {
       packagedEnvironment["AGENT_UPDATE_HANDOFF_TOKEN"] = updateHandoffToken
     }
@@ -915,6 +1069,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.stopBusyMonitoring()
         self.readinessTimer?.invalidate()
         self.process = nil
+        if let updater = self.nativeUpdates, updater.awaitingAgentExit {
+          updater.agentDidExit(finished.terminationStatus)
+          return // Sparkle must retain this host until its replacement handoff.
+        }
+        self.nativeUpdates?.agentDidExit(finished.terminationStatus)
+        if finished.terminationStatus == updateHandoffExitStatus, let updater = self.nativeUpdates,
+          updater.releasedWithoutHandoff {
+          // The agent left for a native update that ended (proven) without a handoff — Sparkle
+          // failed in the same instant. Bring the agent back instead of quitting Soty.
+          self.startAgentWhenPortIsFree()
+          return
+        }
         if finished.terminationStatus == updateHandoffExitStatus {
           // The Agent accepted a coordinated update drain. When this app was
           // updated in place, reopen the new payload; when a newer launcher is
@@ -949,6 +1115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       recordNativeStartup(.spawn, .begin, startupAttempt)
       try child.run()
       process = child
+      nativeUpdates?.agentPid = child.processIdentifier
       beginReadinessChecks()
     } catch {
       recordNativeStartup(.spawn, nativeStartupFailureCode(error), startupAttempt)
@@ -981,6 +1148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.agentReady = true
         self.beginBusyMonitoring()
         self.flushFinderActions()
+        self.openSiteOnFirstLaunch()
         self.scheduleFinderIntegrationOffer()
       } else if let health, !self.matchesExpectedBuild(health) {
         self.readinessTimer?.invalidate()
@@ -989,7 +1157,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
           NSApp.terminate(nil)
         }
-      } else if self.readinessAttempts >= 60 {
+      } else if self.readinessAttempts >= (self.process?.isRunning == true ? 1200 : 60) {
+        // 15 s was too short for an agent that is alive and still starting: under Rosetta its
+        // first listen came after ~23 s, the modal «could not start» blocked the main thread,
+        // and with it the native update bridge (1.7.0 qualification). A living agent gets
+        // 5 min — longer than the native 2 min target-readiness deadline, which then records
+        // the slow target first and lets it still prove itself late.
         self.readinessTimer?.invalidate()
         if self.portIsOccupied() {
           self.waitForPortToBecomeAvailable()
@@ -1336,9 +1509,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     FIFinderSyncController.showExtensionManagementInterface()
   }
 
+  /// Never for a fixture profile, a verification run (`NO_OPEN`), or the relaunch that
+  /// finishes an update: none of those is a person starting Soty for the first time.
+  private func decideFirstLaunch() -> Bool {
+    guard
+      let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+        .first
+    else { return false }
+    let environment = ProcessInfo.processInfo.environment
+    return claimFirstLaunch(
+      directory: root.appendingPathComponent(effectiveSupportDirectoryName, isDirectory: true),
+      suppressed: effectiveSupportDirectoryName != supportDirectoryName
+        || environment["NO_OPEN"] == "1"
+        || environment["AGENT_UPDATE_HANDOFF"] == "1"
+    )
+  }
+
+  /// Once the Agent answers, so the site that opens finds it at once instead of saying
+  /// Soty is not installed for the second it takes to start.
+  private func openSiteOnFirstLaunch() {
+    guard openSiteWhenReady else { return }
+    openSiteWhenReady = false
+    let origin = firstLaunchSiteOrigin(
+      built: "__PUBLIC_SITE_ORIGIN__", info: Bundle.main.infoDictionary ?? [:],
+      preference: UserDefaults.standard.object(forKey: "SotyUpdateChannel"))
+    guard let site = firstLaunchSiteURL(origin: origin) else { return }
+    NSWorkspace.shared.open(site)
+  }
+
   private func scheduleFinderIntegrationOffer() {
     guard
+      // A fixture relaunch must not change the owner's Finder preference or open setup.
+      effectiveSupportDirectoryName == supportDirectoryName,
       ProcessInfo.processInfo.environment["NO_OPEN"] != "1",
+      !finderOfferDeferred,
       !FIFinderSyncController.isExtensionEnabled,
       !UserDefaults.standard.bool(forKey: finderIntegrationOfferKey)
     else { return }
@@ -1380,6 +1584,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 }
 
+// A write to a peer that already went away must be an error, never the end of Soty: after a
+// refused macOS permission request Sparkle wrote to its departed installer and SIGPIPE killed
+// the whole host, leaving the update unresolved (1.7.0 qualification, 2026-11-26).
+signal(SIGPIPE, SIG_IGN)
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

@@ -11,6 +11,7 @@
  */
 
 import { TaskAttachmentsPeek } from './TaskAttachmentsPeek';
+import { TaskNoteText } from './TaskNoteEditor';
 import {
   useEffect,
   useLayoutEffect,
@@ -30,7 +31,7 @@ import { TaskStatusControl } from './TaskStatusControl';
 import { TaskAgentTagList } from './TaskAgentTags';
 import { TaskLabelChips } from '../labels/TaskLabelChip';
 import { formatTaskDate } from './TaskDateField';
-import { Card, Checkbox, DropdownMenu, IconButton } from '../../components/ui/index';
+import { Button, Card, Checkbox, DropdownMenu, IconButton } from '../../components/ui/index';
 import { useTaskActions, type TaskActionHandlers } from './useTaskActions';
 import type { TeamAssigneeSummary } from '../../api/team';
 import type { TeamTaskLabel } from '@video-compressor/shared';
@@ -98,7 +99,7 @@ export function TaskCard({
    * is doing bulk work on.
    */
   selected?: boolean;
-  onSelectedChange?: (next: boolean) => void;
+  onSelectedChange?: (next: boolean, modifiers?: { shiftKey: boolean }) => void;
 }) {
   const { t, language } = useI18n();
   const menuAnchor = useRef<HTMLButtonElement>(null);
@@ -187,6 +188,12 @@ export function TaskCard({
     pressedAt.current = null;
     if (isInteractiveTarget(event.target)) return;
     if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > PRESS_SLOP) return;
+    // ⌘/Ctrl ticks one card and Shift a range, as on the launch board.
+    if ((event.metaKey || event.ctrlKey || event.shiftKey) && onSelectedChange) {
+      event.currentTarget.ownerDocument.defaultView?.getSelection()?.removeAllRanges();
+      onSelectedChange(selected !== true, { shiftKey: event.shiftKey });
+      return;
+    }
     const selection = event.currentTarget.ownerDocument.defaultView?.getSelection();
     if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) return;
     onOpen();
@@ -205,8 +212,10 @@ export function TaskCard({
     <Card
       as="article"
       interactive
+      selected={selected === true}
       className={`team-task-card${expanded ? ' is-expanded' : ''}`}
       data-status={status}
+      data-task-id={task.id}
       tabIndex={0}
       aria-label={t('teamTaskOpenCard', { name: task.title })}
       onPointerDown={event => {
@@ -291,17 +300,22 @@ export function TaskCard({
       {/* No brief, no line: "Add a description" on every card of a board read as a to-do list
           of its own, the same grey words repeated down the page (024; Linear shows nothing). */}
       <div className="team-task-card-description">
-        {task.note && <p ref={noteRef}>{task.note}</p>}
+        {task.note && (
+          <p ref={noteRef}>
+            <TaskNoteText teamId={task.teamId} text={task.note} />
+          </p>
+        )}
         {(clamped || expanded) && (
-          <button
-            type="button"
+          <Button
+            size="xs"
+            variant="ghost"
             className="team-task-card-more"
             aria-expanded={expanded}
+            leading={<ChevronDown size={14} strokeWidth={ICON_STROKE} />}
             onClick={() => setExpanded(!expanded)}
           >
-            <ChevronDown size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
             {t(expanded ? 'teamTaskCardLess' : 'teamTaskCardMore')}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -312,6 +326,7 @@ export function TaskCard({
           value={progressValue}
           max={task.progressMax}
           label={t('teamTaskProgressScale')}
+          quiet
           disabled={!canEdit}
           onChange={setProgressValue}
           onCommit={next => {
@@ -340,8 +355,11 @@ export function TaskCard({
           />
         )}
         {task.assigneeLabelSnapshot && (
-          <span className="team-task-assignee" title={t('teamTaskAssignee')}>
+          /* A person's name beside a person icon needs no hint saying "assignee" (058); the
+             word stays for a reader who cannot see the icon. */
+          <span className="team-task-assignee">
             <UserRound size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span className="visually-hidden">{t('teamTaskAssignee')}: </span>
             {task.assigneeLabelSnapshot}
           </span>
         )}

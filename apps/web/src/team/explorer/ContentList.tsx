@@ -1,9 +1,17 @@
 import type { ReactNode } from 'react';
-import type { TeamMaterialRow, TeamMaterialTagColor } from '@video-compressor/shared';
+import type {
+  TeamMaterialRow,
+  TeamMaterialTagColor,
+  ThumbnailSession
+} from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
 import {
+  Button,
+  Checkbox,
   EmptyState,
   ErrorState,
+  LoadingState,
+  Reveal,
   Table,
   TableCell,
   TableHeader,
@@ -12,14 +20,17 @@ import {
 } from '../../components/ui/index';
 import { ICON_STROKE } from '../../components/icons';
 import { ChevronDown, ChevronRight, FolderOpen } from 'lucide-react';
-import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { useI18n } from '../../i18n';
+import { QueueMark } from './QueueMark';
 import { displayedSize, formatDate } from '../../format';
 import { KIND_LABEL, KIND_REASON, PREVIEWABLE_KINDS, previewSummary } from './rowKinds';
 import { useExplorer } from './ExplorerProvider';
 import { MorePages } from './MorePages';
+import { sortByColumn, type ExplorerSort, type SortKey } from './sort';
 import type { FolderPageState } from './useFolderPage';
 import { KindIcon } from './KindIcon';
+import { RowThumbnail, hasRowPicture } from './RowThumbnail';
+import { useThumbnailSession, type ThumbnailSessionClient } from './useThumbnailSession';
 import { KindNote } from './KindNote';
 import { companionOf } from './companions';
 import { useMaterialDrag } from './materialDrag';
@@ -27,6 +38,17 @@ import { suppressShiftTextSelection, useRowPress } from './useSelectionGestures'
 import type { Modifiers } from './selectionGestures';
 import { RowActions, type RowActionsProps } from './RowActions';
 import { TagDot } from './TagDot';
+import { RankEmblem } from '../ranks/RankEmblem';
+import { launchCountText, rankFactsText } from '../ranks/RankFacts';
+import {
+  carriesRank,
+  emptyRank,
+  freshnessOf,
+  leagueOf,
+  type CreativeRank
+} from '../ranks/creativeRanks';
+import type { CreativeRanksState } from '../ranks/useCreativeRanks';
+import { placeholderCount } from './placeholderCount';
 
 /** Setting a tag is the space owner's; everyone else is handed nothing. */
 export interface TaggingProps {
@@ -41,19 +63,29 @@ export interface TaggingProps {
  */
 export function ContentList({
   page,
+  client,
   rows = page.rows,
   onPreview,
   actions,
   tagging,
   emptyAction,
   emptyState,
+  expectedCount,
   companionCounts,
   openedCompanions,
   onToggleCompanions,
-  onDropMaterials
+  onDropMaterials,
+  ranks,
+  sort,
+  onSortChange
 }: {
   /** The folder's rows, held by the shell so one listing serves everything. */
   page: FolderPageState;
+  /**
+   * Where the pictures come from. A name is introduced by a small picture of its file, the
+   * tile's own, when this is given; without it every row keeps its kind icon.
+   */
+  client?: ThumbnailSessionClient;
   /**
    * The rows to draw, already in order (024).
    *
@@ -80,6 +112,9 @@ export function ContentList({
    */
   emptyAction?: ReactNode;
   emptyState?: 'uploading' | 'syncing' | 'unchecked';
+  /** What the tree already counts in this folder: the placeholder draws that many, not a fixed
+      handful (owner, 25.11 — three bright bars over a folder of six read as wrong). */
+  expectedCount?: number | null;
   /** An unconfirmed catalog is not an empty folder. */
   /** How many companions each video holds, folded away until opened (024, US25). */
   companionCounts?: ReadonlyMap<string, number>;
@@ -87,11 +122,42 @@ export function ContentList({
   onToggleCompanions?: (rowId: string) => void;
   /** Files dropped on a folder here move into it; absent for a reader who may not move them. */
   onDropMaterials?: (folderDriveId: string, materialIds: string[]) => void;
+  /** 059 — the videos' honey leagues; a row shows one only once the video was launched. */
+  ranks?: CreativeRanksState;
+  /** The order the rows are in, and the way to change it from a header (070, FR-005). */
+  sort?: ExplorerSort;
+  onSortChange?: (sort: ExplorerSort) => void;
 }) {
   const { t } = useI18n();
-  const { openFolder, selectedId, selectedIds, toggleSelected } = useExplorer();
+  const { teamId, openFolder, selectedId, selectedIds, toggleSelected } = useExplorer();
   const drag = useMaterialDrag({ selectedIds, rows, onDropMaterials });
+  /* The team's one thumbnail session, shared with the tiles: asked for only when some row here
+     has a picture to show. */
+  const pictures = Boolean(client) && rows.some(hasRowPicture);
+  const session = useThumbnailSession({
+    teamId,
+    client: client ?? NO_PICTURES,
+    enabled: pictures
+  });
+  /* Names start at one x down the list (070): when any video here holds its own files, every
+     row keeps the expander's slot, the rows without one an empty slot of the same width. */
+  const expanderSlot =
+    Boolean(onToggleCompanions) && rows.some(row => (companionCounts?.get(row.id) ?? 0) > 0);
+  /* The rank's column is named, and drawn only where there is a rank to show (070). */
+  const rankColumn = Boolean(ranks?.known) && rows.some(carriesRank);
   const press = useRowPress(rows);
+  const sortable = (key: SortKey) =>
+    sort && onSortChange
+      ? {
+          sort:
+            sort.key !== key
+              ? ('none' as const)
+              : sort.direction === 'asc'
+                ? ('ascending' as const)
+                : ('descending' as const),
+          onSort: () => onSortChange(sortByColumn(sort, key))
+        }
+      : {};
   /*
    * The page comes from the shell, which is the only place that can hold it:
    * this component used to run its own `useFolderPage` with the same arguments,
@@ -109,10 +175,15 @@ export function ContentList({
         </h2>
         {/* No "Items: N" (024, FR-096): the tree beside it already counts the folder. */}
       </div>
-      {page.loading && page.rows.length === 0 && (
-        <LabeledSkeleton label="teamMaterialsLoading" rows={4} />
+      {/* What failed, and the one thing that may fix it (070, FR-009): the folder is read
+          again. It said what failed and left the reader to find a refresh. */}
+      {page.error && (
+        <ErrorState
+          message={t('teamExplorerLoadFailed')}
+          onRetry={() => void page.reload()}
+          retryLabel={t('tryAgain')}
+        />
       )}
-      {page.error && <ErrorState message={t('teamExplorerLoadFailed')} />}
       {/* One sentence, centred in a content area that keeps its shape. It was
           "Елементів: 0" and "Ця папка порожня." stacked flush left, saying the
           same thing twice above a card that had collapsed to a strip. */}
@@ -132,60 +203,94 @@ export function ContentList({
           action={emptyState ? undefined : emptyAction}
         />
       )}
-      {rows.length > 0 && (
-        <Table
-          stickyHeader
-          size="sm"
-          className="team-explorer-rows"
-          aria-labelledby="team-explorer-content-title"
-        >
-          {/* The columns were ruled to read as a table before they were one;
-              now they are named, so a reader arriving at "17.2 MB" is told
-              which column that is. */}
-          <TableHeader>
-            <TableHeaderCell className="team-explorer-row-check" />
-            <TableHeaderCell className="team-explorer-row-name">
-              {t('teamExplorerSortName')}
-            </TableHeaderCell>
-            <TableHeaderCell className="team-explorer-row-kind">
-              {t('teamExplorerPaneKind')}
-            </TableHeaderCell>
-            <TableHeaderCell className="team-explorer-row-date">
-              {t('teamExplorerSortModified')}
-            </TableHeaderCell>
-            <TableHeaderCell className="team-explorer-row-meta">
-              {t('teamExplorerPaneSize')}
-            </TableHeaderCell>
-            {actions && (
-              <TableHeaderCell className="team-explorer-row-actions">
-                {/* Named for a screen reader; a sighted reader sees the "…" (Drive
-                    does not caption its row actions either). */}
-                <span className="visually-hidden">{t('teamAccountColumnActions')}</span>
-              </TableHeaderCell>
-            )}
-          </TableHeader>
-          {rows.map(row => (
-            <Row
-              key={row.id}
-              row={row}
-              selected={selectedId === row.id}
-              checked={selectedIds.has(row.id)}
-              drag={drag.dragProps(row)}
-              dropTarget={drag.dropTarget === row.id}
-              onPress={press}
-              onToggle={toggleSelected}
-              onOpenFolder={openFolder}
-              onPreview={onPreview}
-              actions={actions}
-              tagging={tagging}
-              companions={companionCounts?.get(row.id) ?? 0}
-              companionsOpen={openedCompanions?.has(row.id) ?? false}
-              onToggleCompanions={onToggleCompanions}
-              nested={Boolean(companionOf(row))}
+      <Reveal
+        busy={page.loading && page.rows.length === 0}
+        placeholder={
+          placeholderCount(expectedCount, 4) > 0 && (
+            <LoadingState
+              label={t('teamMaterialsLoading')}
+              shape="row"
+              count={placeholderCount(expectedCount, 4)}
+              className="team-explorer-placeholder"
             />
-          ))}
-        </Table>
-      )}
+          )
+        }
+      >
+        {rows.length > 0 && (
+          <Table
+            stickyHeader
+            size="sm"
+            className="team-explorer-rows"
+            aria-labelledby="team-explorer-content-title"
+          >
+            {/* The columns were ruled to read as a table before they were one;
+                now they are named, so a reader arriving at "17.2 MB" is told
+                which column that is. */}
+            <TableHeader>
+              <TableHeaderCell className="team-explorer-row-check" />
+              {/* The names sort the list (070, FR-005), through the same order the sort menu
+                  sets: pressed, a column sorts; pressed again, the other way. */}
+              <TableHeaderCell className="team-explorer-row-name" {...sortable('name')}>
+                {t('teamExplorerSortName')}
+              </TableHeaderCell>
+              {/* The honey league and its launch count, under a name of their own (070): an
+                  unlabelled number mid-row was a guess, and the column sorts like the rest. */}
+              <TableHeaderCell
+                className="team-explorer-row-rank"
+                {...(rankColumn ? sortable('rank') : {})}
+              >
+                {rankColumn ? t('teamExplorerColumnRank') : null}
+              </TableHeaderCell>
+              <TableHeaderCell className="team-explorer-row-kind" {...sortable('kind')}>
+                {t('teamExplorerPaneKind')}
+              </TableHeaderCell>
+              <TableHeaderCell className="team-explorer-row-date" {...sortable('modified')}>
+                {t('teamExplorerSortModified')}
+              </TableHeaderCell>
+              <TableHeaderCell className="team-explorer-row-meta" {...sortable('size')}>
+                {t('teamExplorerPaneSize')}
+              </TableHeaderCell>
+              {actions && (
+                <TableHeaderCell className="team-explorer-row-actions">
+                  {/* Named for a screen reader; a sighted reader sees the "…" (Drive
+                      does not caption its row actions either). */}
+                  <span className="visually-hidden">{t('teamAccountColumnActions')}</span>
+                </TableHeaderCell>
+              )}
+            </TableHeader>
+            {rows.map(row => (
+              <Row
+                key={row.id}
+                row={row}
+                selected={selectedId === row.id}
+                checked={selectedIds.has(row.id)}
+                drag={drag.dragProps(row)}
+                dropTarget={drag.dropTarget === row.id}
+                onPress={press}
+                onToggle={toggleSelected}
+                onOpenFolder={openFolder}
+                onPreview={onPreview}
+                actions={actions}
+                tagging={tagging}
+                companions={companionCounts?.get(row.id) ?? 0}
+                companionsOpen={openedCompanions?.has(row.id) ?? false}
+                onToggleCompanions={onToggleCompanions}
+                nested={Boolean(companionOf(row))}
+                expanderSlot={expanderSlot}
+                rank={
+                  ranks?.known && carriesRank(row)
+                    ? (ranks.ranks.get(row.id) ?? emptyRank(row.id))
+                    : null
+                }
+                rankNow={ranks?.now ?? 0}
+                client={client}
+                session={session}
+                pictures={pictures}
+              />
+            ))}
+          </Table>
+        )}
+      </Reveal>
       <MorePages
         hasMore={page.hasMore}
         loading={page.loading}
@@ -194,6 +299,12 @@ export function ContentList({
     </section>
   );
 }
+
+/** Stands in for a client when the list is drawn without pictures; never asked. */
+const NO_PICTURES: ThumbnailSessionClient = {
+  mintThumbnailSession: () => Promise.reject(new Error('no pictures')),
+  thumbnailUrl: () => null
+};
 
 function Row({
   row,
@@ -210,9 +321,19 @@ function Row({
   companions = 0,
   companionsOpen = false,
   onToggleCompanions,
-  nested = false
+  nested = false,
+  expanderSlot = false,
+  rank = null,
+  rankNow = 0,
+  client,
+  session = null,
+  pictures = false
 }: {
   row: TeamMaterialRow;
+  client?: ThumbnailSessionClient;
+  /** Some row of the list shows a picture: the rows without one keep its slot. */
+  pictures?: boolean;
+  session?: ThumbnailSession | null;
   drag: ReturnType<ReturnType<typeof useMaterialDrag>['dragProps']>;
   dropTarget: boolean;
   selected: boolean;
@@ -229,8 +350,13 @@ function Row({
   companionsOpen?: boolean;
   onToggleCompanions?: (rowId: string) => void;
   nested?: boolean;
+  /** Some row of the list has an expander: this one keeps its slot, empty or not. */
+  expanderSlot?: boolean;
+  rank?: CreativeRank | null;
+  rankNow?: number;
 }) {
   const { t, language } = useI18n();
+  const rankLeague = rank ? leagueOf(rank.rankCredit) : null;
   const reason = KIND_REASON[row.kind];
   const previewable = PREVIEWABLE_KINDS.has(row.kind);
   const open = () => {
@@ -269,22 +395,23 @@ function Row({
       onClick={event => onPress(row, event)}
       onDoubleClick={open}
     >
-      <TableCell className="team-explorer-row-check">
-        <label className="team-explorer-check" onClick={event => event.stopPropagation()}>
-          <input
-            type="checkbox"
-            aria-label={t('teamExplorerSelectNamed', { name: row.name })}
-            checked={checked}
-            onChange={() => onToggle(row)}
-          />
-          <span aria-hidden="true" />
-        </label>
+      {/* The inventory's checkbox, the one the search results tick (070, phase 8б); the cell
+          keeps the press to itself, so ticking never also selects or opens the row. */}
+      <TableCell className="team-explorer-row-check" onClick={event => event.stopPropagation()}>
+        <Checkbox
+          size="sm"
+          className="team-explorer-row-box"
+          aria-label={t('teamExplorerSelectNamed', { name: row.name })}
+          checked={checked}
+          onChange={() => onToggle(row)}
+        />
       </TableCell>
       <TableCell className={`team-explorer-row-name${nested ? ' is-nested' : ''}`}>
         {companions > 0 && onToggleCompanions ? (
           /* The video's own files, on a press (024, US25). */
-          <button
-            type="button"
+          <Button
+            size="xs"
+            variant="ghost"
             className="team-explorer-row-companions"
             aria-expanded={companionsOpen}
             aria-label={t(
@@ -304,11 +431,24 @@ function Row({
               <ChevronRight size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
             )}
             <span>{companions}</span>
-          </button>
+          </Button>
+        ) : expanderSlot ? (
+          <span className="team-explorer-row-companions is-empty" aria-hidden="true" />
         ) : null}
-        <KindIcon kind={row.kind} />{' '}
-        <button
-          type="button"
+        {/* Where the list shows pictures, every row keeps the picture's slot — a row with none
+            (a folder, a document, a video still being prepared) centres its icon in it — so the
+            names stay in one column. */}
+        {client && hasRowPicture(row) ? (
+          <RowThumbnail row={row} client={client} session={session} />
+        ) : pictures ? (
+          <span className="team-explorer-row-thumb is-icon">
+            <KindIcon kind={row.kind} />
+          </span>
+        ) : (
+          <KindIcon kind={row.kind} />
+        )}{' '}
+        <Button
+          variant="ghost"
           className="team-explorer-row-open"
           /* The name selects like the rest of the row, and opens on the
              second press like the rest of the row (024): it used to open on
@@ -318,13 +458,10 @@ function Row({
             event.stopPropagation();
             onPress(row, event);
           }}
-          onDoubleClick={event => {
-            event.stopPropagation();
-            open();
-          }}
         >
+          {/* A double press reaches the row's own, which opens. */}
           {row.name}
-        </button>
+        </Button>
         {/* The colour mark belongs to the file, so it follows the file's name,
             as Finder's does (the owner, 024). Beside the size it read as part of
             the size. */}
@@ -337,6 +474,23 @@ function Row({
         {/* A fact about the kind, not about this file: an icon that says it on
             hover and focus, rather than a second line under every such row. */}
         {reason && <KindNote text={t(reason)} />}
+        {row.kind !== 'folder' && <QueueMark id={row.id} />}
+      </TableCell>
+      {/* Its own column right after the names, so the combs line up down the list; the launch
+          count sits beside the comb, the date on hover. A video with no rank (never launched) is left
+          blank: that is every video's starting state. */}
+      <TableCell className="team-explorer-row-rank">
+        {rankLeague && rank && (
+          <span className="creative-rank-list-mark">
+            <RankEmblem
+              league={rankLeague}
+              freshness={freshnessOf(rank.lastLaunchedAt, rankNow)}
+              size="list"
+              facts={rankFactsText(rank, t, language, rankNow)}
+            />
+            <span className="creative-rank-list-count">{launchCountText(rank)}</span>
+          </span>
+        )}
       </TableCell>
       <TableCell className="team-explorer-row-kind">{t(KIND_LABEL[row.kind])}</TableCell>
       <TableCell className="team-explorer-row-date">

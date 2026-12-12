@@ -129,13 +129,15 @@ function NoteText({ note }: { note: string }) {
         {folds && !whole ? `${note.slice(0, FOLDED_AT).trimEnd()}…` : note}
       </p>
       {folds && (
-        <button
-          type="button"
+        <Button
+          color="neutral"
+          variant="link"
+          size="xs"
           className="team-material-note-more"
           onClick={() => setWhole(current => !current)}
         >
           {t(whole ? 'materialNoteShowLess' : 'materialNoteShowAll')}
-        </button>
+        </Button>
       )}
     </>
   );
@@ -161,6 +163,10 @@ export function MaterialNoteBlock({
 
   useEffect(() => setEditing(false), [materialId]);
 
+  // Being read: nothing to show yet, but a card that is replacing another waits for this (058),
+  // so that the note's row does not drop out and come back.
+  if (entry.state === 'loading')
+    return <span className="team-material-note-pending" aria-busy="true" hidden />;
   if (entry.state !== 'ready') return null;
   const note = entry.note;
 

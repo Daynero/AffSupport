@@ -1,35 +1,122 @@
+import {
+  launchCardState,
+  launchCardLabels,
+  launchCardProgress,
+  type LaunchCardState
+} from './launchPresentation.js';
 import { formatTaskDate } from '../tasks/TaskDateField';
 import { useRef, useState } from 'react';
-import { Link2, MoreHorizontal, Trash2 } from 'lucide-react';
+import {
+  Check,
+  CircleDashed,
+  Clock3,
+  AlertCircle,
+  Square,
+  Link2,
+  MoreHorizontal,
+  Trash2
+} from 'lucide-react';
 import { teamTaskDate, type LaunchSummary } from '@video-compressor/shared';
-import { Card, Badge, Checkbox, DropdownMenu, IconButton } from '../../components/ui/index';
+import {
+  Button,
+  Card,
+  Badge,
+  Checkbox,
+  DropdownMenu,
+  IconButton,
+  Progress
+} from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { campaignCountLabel } from './campaignCountLabel';
+import { CreativePicture, useCreativePictures } from './creativePictures';
+import type { LaunchCardSummary } from '../../api/launch-card-creatives';
+
+/**
+ * The launch's creatives on its card (owner, 2026-12-04): the source files as a row of small
+ * pictures in the card's free space — beside the dates at its foot, two lines high — one line
+ * that scrolls sideways and never makes the card taller (beta 1440×800: under the facts there
+ * were 19 px to spare); a video's frames under the pointer. A press anywhere opens the launch.
+ */
+function LaunchCardCreatives({
+  teamId,
+  ids,
+  total,
+  kind
+}: {
+  teamId: string;
+  ids: readonly string[];
+  total: number;
+  kind: LaunchSummary['creativeKind'] | null;
+}) {
+  const { t } = useI18n();
+  const pictures = useCreativePictures(teamId, ids, kind ?? null, { readFacts: false });
+  const more = total - ids.length;
+  return (
+    <ul className="launch-creative-tiles launch-card-creatives" aria-label={t('launchesCreatives')}>
+      {ids.map(id => (
+        <li key={id} className="launch-card-creative">
+          <CreativePicture
+            picture={pictures.picture(id)}
+            sprite={pictures.sprite(id)}
+            kind={kind ?? null}
+          />
+        </li>
+      ))}
+      {more > 0 && <li className="launch-card-creatives-more text-caption">+{more}</li>}
+    </ul>
+  );
+}
+
 export function LaunchCard({
+  teamId,
   value,
   onOpen,
   onCopyLink,
   onDelete,
   selected = false,
   onSelectedChange,
-  actionsDisabled = false
+  queueState,
+  actionsDisabled = false,
+  deleteNote
 }: {
-  value: LaunchSummary;
+  /** The space the launch is in; without it the card shows no pictures. */
+  teamId?: string;
+  value: LaunchCardSummary;
   onOpen: () => void;
   onCopyLink?: () => void;
   onDelete?: () => void;
   selected?: boolean;
-  onSelectedChange?: (selected: boolean) => void;
+  onSelectedChange?: (selected: boolean, modifiers?: { shiftKey: boolean }) => void;
   actionsDisabled?: boolean;
+  /** Why "Delete" cannot run now, shown under it while it is dimmed. */
+  deleteNote?: string;
+  queueState?: LaunchCardState;
 }) {
   const { t, language } = useI18n();
   const menuAnchor = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const attention = ['failed', 'partial', 'interrupted'].includes(value.generationState ?? '');
-  const generating =
-    value.generationState !== null &&
-    !['succeeded', 'canceled', 'failed', 'partial', 'interrupted'].includes(value.generationState);
+  const state = queueState ?? launchCardState(value);
+  const color =
+    state === 'ready'
+      ? 'success'
+      : state === 'failed'
+        ? 'error'
+        : state === 'partial'
+          ? 'warning'
+          : state === 'running' || state === 'queued'
+            ? 'info'
+            : 'neutral';
+  const StateIcon =
+    state === 'ready'
+      ? Check
+      : state === 'failed' || state === 'partial'
+        ? AlertCircle
+        : state === 'running' || state === 'queued'
+          ? Clock3
+          : state === 'canceled'
+            ? Square
+            : CircleDashed;
   // The card names the day the launch is for: the list filters by it, and a copy's
   // toast tells the user to look the copy up by it. When it was made goes in the title.
   const createdOn = value.createdAt
@@ -60,46 +147,55 @@ export function LaunchCard({
     assignment?.state === 'assigned' &&
     assignment.agentRowId !== null &&
     assignment.agentRowId === assignment.sourceAgentRowId;
-  const accountStatus: 'free' | 'busy' | 'unknown' | 'historical' = assignment
-    ? assignment.state === 'legacy_unknown'
-      ? 'unknown'
-      : !matchingCurrentAssignment
-        ? 'historical'
-        : value.agentFree === false
-          ? 'busy'
-          : 'unknown' // A confirmed assignment and "free" contradict each other.
+  /*
+   * Busy or free, nothing in between (owner, beta 25.11): a launch held on the account — confirmed
+   * or carried over from before assignments were recorded — makes it busy. "historical" is not an
+   * occupancy but this launch's own story (it ran on an account it no longer holds); "neutral" is
+   * only a page that has not been told yet, and says nothing rather than guess.
+   */
+  const accountStatus: 'free' | 'busy' | 'historical' | 'neutral' = assignment
+    ? assignment.state === 'legacy_unknown' || matchingCurrentAssignment
+      ? 'busy'
+      : 'historical'
     : value.agentFree === true
       ? 'free'
       : value.agentFree === false
         ? 'busy'
-        : 'unknown';
+        : 'neutral';
   const accountTooltip = [
     t('teamAgentTooltipAccount', { name: accountLabel }),
     t('teamAgentTooltipId', { id: value.agentId || value.agentSuffix || '' }),
     ...(matchingCurrentAssignment ? [t('launchesAssignmentCurrentAccount')] : []),
-    accountStatus === 'historical'
-      ? t('launchesAssignmentOriginalAccount')
-      : assignment?.state === 'legacy_unknown'
-        ? t('launchesAssignmentLegacy')
-        : t(
-            accountStatus === 'unknown'
-              ? 'teamAgentAvailabilityUnknown'
-              : accountStatus === 'busy'
-                ? 'teamAgentBusy'
-                : 'teamAgentFree'
-          )
+    ...(accountStatus === 'historical'
+      ? [t('launchesAssignmentOriginalAccount')]
+      : accountStatus === 'neutral'
+        ? []
+        : [t(accountStatus === 'busy' ? 'teamAgentBusy' : 'teamAgentFree')])
   ].join('\n');
-  const methodLabel = t(value.method === 'catalog' ? 'launchesCatalog' : 'launchesOther');
+  // 062: the first creative names the launch; the others show as a count — unless several
+  // creatives were given a name of their own, which then names them here as everywhere.
+  const others = (value.creativeCount ?? 1) - 1;
+  const creativeLabel =
+    others > 0 && value.creativeLabel
+      ? value.creativeLabel
+      : value.creativeAlias.trim()
+        ? `${value.creativeAlias.trim()}${others > 0 ? ` +${others}` : ''}`
+        : '';
+  const methodLabel = [
+    t(value.method === 'catalog' ? 'launchesCatalog' : 'launchesOther'),
+    value.creativeKind === 'image' ? t('launchCreativeKindImage') : ''
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const heading =
-    value.offer.trim() ||
-    value.creativeAlias.trim() ||
-    [accountLabel, methodLabel].filter(Boolean).join(' · ');
+    value.offer.trim() || creativeLabel || [accountLabel, methodLabel].filter(Boolean).join(' · ');
   return (
     <Card
       role="surface"
       interactive
       selected={selected}
       className="launch-card team-task-card"
+      data-state={state}
       data-launch-id={value.id}
       onClick={event => {
         const target = event.target;
@@ -107,6 +203,10 @@ export function LaunchCard({
         if (!(target instanceof Element) || !event.currentTarget.contains(target)) return;
         if (target.closest('button, a, input, label, [role="checkbox"], [role="menuitem"]')) return;
         if (window.getSelection()?.toString()) return;
+        if ((event.metaKey || event.ctrlKey || event.shiftKey) && onSelectedChange) {
+          onSelectedChange(!selected, { shiftKey: event.shiftKey });
+          return;
+        }
         onOpen();
       }}
     >
@@ -119,24 +219,27 @@ export function LaunchCard({
             onChange={onSelectedChange}
           />
         )}
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           className="launch-card-heading"
           title={heading}
-          onClick={() => {
-            if (!window.getSelection()?.toString()) onOpen();
+          onClick={event => {
+            if (window.getSelection()?.toString()) return;
+            if ((event.metaKey || event.ctrlKey || event.shiftKey) && onSelectedChange)
+              onSelectedChange(!selected, { shiftKey: event.shiftKey });
+            else onOpen();
           }}
         >
           {heading}
-        </button>
+        </Button>
         {accountChipLabel && (
           <span
-            className={`team-task-agent-chip${accountStatus === 'free' ? ' is-free' : accountStatus === 'unknown' || accountStatus === 'historical' ? ' is-neutral' : ''}`}
+            className={`team-task-agent-chip${accountStatus === 'free' ? ' is-free' : accountStatus === 'neutral' || accountStatus === 'historical' ? ' is-neutral' : ''}`}
             data-availability={accountStatus}
             title={accountTooltip}
           >
             <span className="team-task-agent-chip-dot" aria-hidden="true" />
-            {accountChipLabel}
+            <span className="launch-card-account-label">{accountChipLabel}</span>
           </span>
         )}
         {(onCopyLink || onDelete) && (
@@ -178,6 +281,7 @@ export function LaunchCard({
                         icon: <Trash2 size={ICON_SIZE} />,
                         destructive: true,
                         disabled: actionsDisabled,
+                        ...(actionsDisabled && deleteNote ? { note: deleteNote } : {}),
                         onSelect: onDelete
                       }
                     ]
@@ -189,15 +293,15 @@ export function LaunchCard({
       </div>
       <div className="launch-card-body">
         <span className="launch-card-content">
-          {(attention || generating) && (
-            <Badge color={attention ? 'warning' : 'primary'}>
-              {t(attention ? 'launchesNeedsAttention' : 'launchesBusy')}
-            </Badge>
-          )}
-          <span className="launch-card-context">
-            {value.creativeAlias.trim() && value.creativeAlias.trim() !== heading && (
-              <strong>{value.creativeAlias} · </strong>
-            )}
+          <Badge color={color} className="launch-card-state">
+            <StateIcon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            {t(launchCardLabels[state])}
+          </Badge>
+          <span
+            className="launch-card-context"
+            title={[creativeLabel, methodLabel].filter(Boolean).join(' · ')}
+          >
+            {creativeLabel && creativeLabel !== heading && <strong>{creativeLabel} · </strong>}
             <span>{methodLabel}</span>
           </span>
           <span className="launch-card-facts">
@@ -216,25 +320,59 @@ export function LaunchCard({
             ) : null}
           </span>
         </span>
+        {/* The card's empty middle, its whole width, between the facts and the dates
+            (owner, 2026-12-05): the pictures are what a launch is told apart by. */}
+        {teamId && value.creativeMaterialIds?.length ? (
+          <LaunchCardCreatives
+            teamId={teamId}
+            ids={value.creativeMaterialIds}
+            total={Math.max(value.creativeCount ?? 1, value.creativeMaterialIds.length)}
+            kind={value.creativeKind ?? null}
+          />
+        ) : null}
       </div>
-      {shownOn && (
-        <div className="team-task-card-footer">
-          <time
-            className="team-task-card-date"
-            dateTime={shownOn}
-            title={
-              value.launchDate
-                ? t('launchesCardDateTitle', {
-                    date: formatTaskDate(language, value.launchDate, true),
-                    created: createdOn ? formatTaskDate(language, createdOn, true) : '—'
-                  })
-                : t('teamTaskCreatedAt', { date: formatTaskDate(language, shownOn, true) })
-            }
-          >
-            {formatTaskDate(language, shownOn)}
-          </time>
-        </div>
-      )}
+      <div className="launch-card-progress">
+        {(state === 'running' || state === 'queued' || state === 'partial') && (
+          <Progress
+            size="xs"
+            color={color}
+            label={t(launchCardLabels[state])}
+            value={queueState ? undefined : launchCardProgress(value)}
+          />
+        )}
+      </div>
+      <div className="team-task-card-footer">
+        {shownOn && (
+          <>
+            <time
+              className="team-task-card-date"
+              dateTime={shownOn}
+              title={
+                value.launchDate
+                  ? t('launchesCardDateTitle', {
+                      date: formatTaskDate(language, value.launchDate, true),
+                      created: createdOn ? formatTaskDate(language, createdOn, true) : '—'
+                    })
+                  : t('teamTaskCreatedAt', { date: formatTaskDate(language, shownOn, true) })
+              }
+            >
+              {formatTaskDate(language, shownOn)}
+            </time>
+            {value.createdAt && Number.isFinite(Date.parse(value.createdAt)) && (
+              <span className="text-micro text-ink-muted">
+                {t('launchesBulkCreated', {
+                  date: new Intl.DateTimeFormat(language === 'uk' ? 'uk-UA' : 'en-US', {
+                    day: '2-digit',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  }).format(new Date(value.createdAt))
+                })}
+              </span>
+            )}
+          </>
+        )}
+      </div>
     </Card>
   );
 }

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { stripMetadataInPlace } from '../files/strip-metadata.js';
 import { access, mkdir, rm, statfs, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -39,7 +40,10 @@ import {
   type MediaToolName
 } from '../ffmpeg/tools.js';
 import { fileSize, nextOutputPath } from '../files/paths.js';
-import { UPLOADED_VIDEO_OUTPUT_FOLDER, uploadedOutputDir } from '../files/output-destination.js';
+import {
+  UPLOADED_VIDEO_OUTPUT_FOLDER,
+  writableUploadedOutputDir
+} from '../files/output-destination.js';
 import {
   freezeImageEmbedding,
   outputDimensions,
@@ -622,8 +626,12 @@ export class JobQueue {
     return this.running();
   }
 
+  private nativeUpdateHold = false;
+  holdNewTasksForNativeUpdate(held: boolean) {
+    this.nativeUpdateHold = held;
+  }
   acceptingNewTasks() {
-    return this.updateState.state === 'none';
+    return !this.nativeUpdateHold && this.updateState.state === 'none';
   }
 
   requestUpdateDrain(targetBuildId: string) {
@@ -1775,7 +1783,7 @@ export class JobQueue {
     // own private copy under Application Support, and writing beside it would
     // bury the result in an internal folder that gets removed with the card.
     if (!folder && current?.sourceKind === 'uploaded') {
-      folder = uploadedOutputDir(UPLOADED_VIDEO_OUTPUT_FOLDER);
+      folder = await writableUploadedOutputDir(UPLOADED_VIDEO_OUTPUT_FOLDER);
     }
     if (folder) await mkdir(folder, { recursive: true });
     const reserved = this.jobs
@@ -2083,11 +2091,11 @@ export class JobQueue {
     job.finalSize = producedSize;
     job.finalWidth = media.width;
     job.finalHeight = media.height;
-    // A long final image is deliberately encoded as a sparse held segment.
-    // FFprobe's average rate then describes that still frame distribution, not
-    // the encoded video rate people chose and see while the creative moves.
-    // probeMedia measures the moving cadence; a sparse stream's nominal rate
-    // can also be misleading. Keep the result card consistent with validation.
+    // A held final image now runs at the video's own frame rate, so the file has
+    // one rate. The opening image is still a single frame with a duration of its
+    // own, which can nudge FFprobe's average or nominal figure a hair off the
+    // rate people chose; probeMedia measures the moving cadence when they
+    // disagree. Keep the result card consistent with validation.
     job.finalFrameRate = heldFinalImage(job)
       ? (media.measuredBodyFrameRate ?? media.nominalFrameRate ?? media.frameRate)
       : media.frameRate;
@@ -2296,7 +2304,15 @@ export class JobQueue {
     if (this.current.kind === 'encoding')
       this.setActivity({ ...this.current, child: operation.child });
     void this.runPrioritizedEstimates();
-    return operation.done;
+    return operation.done.then(async result => {
+      // 073: FFmpeg's three switches leave the muxer's own name, the default handler names and
+      // the x264 signature in the first picture. With "Remove metadata" on (the default), the
+      // finished file is patched in place — same size, same frames — so nothing says which
+      // tool made it either. A failure here keeps FFmpeg's already tag-free file.
+      if (result.code === 0 && !result.cancelled && job.encoding.stripMetadata)
+        await stripMetadataInPlace(job.outputPath).catch(() => undefined);
+      return result;
+    });
   }
 }
 
@@ -2520,12 +2536,12 @@ function validateEmbeddedOutput(job: CompressionJob, media: MediaInfo) {
   /*
    * The frame rate is judged on the moving part, not on the average.
    *
-   * A final image held for half an hour is a few hundred pictures spread across it — that is
-   * the whole reason such a file encodes in a minute instead of twelve. Averaged over the
-   * finished file that reads as two frames a second, and this check called a correct output
-   * broken. probeMedia reads moving packet cadence, including a short opening
-   * when later windows contain only the held image. Prefer that measurement:
-   * the container's nominal rate can describe the sparse tail as well.
+   * A held final image used to be a few hundred pictures spread over half an hour, which
+   * averaged two frames a second over the finished file and made this check call a correct
+   * output broken. The image now runs at the video's rate — it has to, because Facebook
+   * re-encodes an upload at exactly that average — but a one-frame opening image still has
+   * a duration of its own, so the measured cadence of the moving part stays the figure this
+   * check trusts first.
    */
   const measured = heldFinalImage(job)
     ? (media.measuredBodyFrameRate ?? media.nominalFrameRate ?? media.frameRate)

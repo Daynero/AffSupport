@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import type { CatalogRegistryRow } from '../../api/team';
 import { useI18n, type TranslationKey } from '../../i18n';
-import { catalogRowProgress } from './CatalogProgressRow';
+import { catalogRestitchCount, catalogRowProgress, catalogStageText } from './CatalogProgressRow';
 
 /** The stages of one update, in the order they happen. */
 const STAGE_ORDER: readonly TranslationKey[] = [
@@ -9,6 +9,7 @@ const STAGE_ORDER: readonly TranslationKey[] = [
   'catalogUpdaterVideoWaiting',
   'catalogRunPreparingVideo',
   'catalogUpdaterStagePreparing',
+  'catalogRestitchingVideos',
   'catalogUpdaterStageRefreshing',
   'catalogUpdaterStageBuilding',
   'catalogUpdaterStageUploading',
@@ -37,6 +38,8 @@ export function useSteadyStage(identity: string, label: TranslationKey): Transla
 function roundReportsStage(row: CatalogRegistryRow): boolean {
   return (
     Boolean(row.updateStage) ||
+    // An R2 round waiting for its re-stitches has no stage yet; the count is its report.
+    Boolean(catalogRestitchCount(row)) ||
     Boolean(
       row.videoGeneration &&
       ['accepted', 'preparing', 'cancel_requested'].includes(row.videoGeneration.state)
@@ -51,10 +54,13 @@ function roundReportsStage(row: CatalogRegistryRow): boolean {
  */
 export function CatalogRowStage({
   row,
-  fallback
+  fallback,
+  suffix = null
 }: {
   row: CatalogRegistryRow;
   fallback: TranslationKey;
+  /** What standing work adds to its stage: «waiting its turn», «next try at 12:40» (072). */
+  suffix?: string | null;
 }) {
   const { t } = useI18n();
   const live = catalogRowProgress(row);
@@ -70,5 +76,10 @@ export function CatalogRowStage({
     `${row.catalogId}:${identity}`,
     live.active && roundReportsStage(row) ? live.label : fallback
   );
-  return <span className="catalog-row-stage">{t(label)}</span>;
+  return (
+    <span className="catalog-row-stage">
+      <span>{catalogStageText(t, label, label === live.label ? live.count : null)}</span>
+      {suffix && <span className="catalog-row-stage-suffix"> · {suffix}</span>}
+    </span>
+  );
 }

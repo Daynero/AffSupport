@@ -3,6 +3,13 @@ import {
   type CatalogVideoForegroundExecutor
 } from '../../../packages/shared/dist/team/catalog-video-foreground.js';
 import { prepareLaunchCatalogVideoAdmission } from './launch-catalog-video.ts';
+import { freezeLaunchCatalogName } from './launch-catalog-name.ts';
+import {
+  campaignNameTemplate,
+  personalCatalogTemplate,
+  type LaunchNameTemplateReader
+} from './launch-name-templates.ts';
+import { assertSpaceLaunchCatalog } from './launch-space-source.ts';
 import { launchFailure } from '../_shared/launch-failures.ts';
 import {
   parseLaunchConfig,
@@ -31,14 +38,44 @@ export interface LaunchGenerationDeps {
     receipt: CatalogVideoForegroundExecutor;
     retireUnused?: boolean;
   }) => Promise<void>;
+  readNameTemplates?: LaunchNameTemplateReader;
   caller: ServiceRpcClient;
   service: ServiceRpcClient;
+  /**
+   * 057 T104/T115: the Launch is an R2 space's. What its catalog cannot make there yet is refused
+   * before anything is accepted (launch-space-source.ts), and its admission reads no Drive
+   * video context (re-stitched, it freezes the space's variation sets); a Drive space's Launch
+   * never sets it.
+   */
+  spaceStorage?: boolean;
+  dispatchCatalog?: (teamId: string, generationId: string, actor: string) => void;
+  /**
+   * Wakes the recovery route for a catalog Launch this request does not make itself (a Drive
+   * space's, or one waiting for re-stitched videos). Without it the per-minute cron was the
+   * only executor: production p50 31 s, p90 62 s from acceptance to the first step
+   * (perf/catalog-many, 2026-12-07). Best effort; never throws.
+   */
+  wakeRecovery?: () => Promise<unknown>;
   proveSource?: (
     teamId: string,
     actor: string,
     config: LaunchConfig,
     source: LaunchSourceSnapshot
   ) => Promise<void>;
+}
+/**
+ * 062: the source snapshot of each creative after the first, so each one is proven against
+ * the identity the server resolved for it (the first is the snapshot itself).
+ */
+export function launchOtherMaterialSnapshots(source: LaunchSourceSnapshot): LaunchSourceSnapshot[] {
+  return (source.materials ?? []).slice(1).map(material => ({
+    ...source,
+    materialId: material.materialId,
+    materialType: material.type,
+    materialVersion: material.version,
+    ...(material.checksum !== undefined ? { materialChecksum: material.checksum } : {}),
+    ...(material.driveFileId !== undefined ? { materialDriveFileId: material.driveFileId } : {})
+  }));
 }
 async function rpc(
   client: ServiceRpcClient,
@@ -68,9 +105,13 @@ async function generateLaunchUnchecked(
       (typeof input.expectedExecutorId !== 'string' ||
         !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu.test(
           input.expectedExecutorId
-        )))
+        ))) ||
+    (input.spaceForeground !== undefined && input.spaceForeground !== true)
   )
     throw new TeamFunctionError('INVALID_INPUT');
+  // 057 T119: only an R2 space's page hands its variations to the member's open Soty itself.
+  if (input.spaceForeground === true && !deps.spaceStorage)
+    throw new TeamFunctionError('STORAGE_BACKEND_MISMATCH', { retryable: false });
   const foregroundExecutor =
     input.foregroundExecutor === undefined
       ? undefined
@@ -80,6 +121,10 @@ async function generateLaunchUnchecked(
     (!foregroundExecutor || input.expectedExecutorId !== undefined)
   )
     throw new TeamFunctionError('INVALID_INPUT');
+  // 057 T115: an R2 space's variations run on the member's own agent, never in a paired Drive
+  // foreground session (whose enrollment is a Drive one); T119: the page hands them over itself.
+  if (deps.spaceStorage && foregroundExecutor)
+    throw new TeamFunctionError('STORAGE_BACKEND_MISMATCH', { retryable: false });
   const params = { p_team: input.teamId, p_launch: input.launchId };
   // Lookup before live source resolution, including after an authoritative commit whose reply was lost.
   const previous = await rpc(deps.caller, 'find_launch_generation', {
@@ -135,6 +180,7 @@ async function generateLaunchUnchecked(
     throw new TeamFunctionError('LAUNCH_VERSION_CONFLICT');
   const parsed = parseLaunchConfig(detail.draft);
   if (!parsed.ok) throw new TeamFunctionError('INVALID_INPUT');
+  if (deps.spaceStorage) assertSpaceLaunchCatalog(parsed.value);
   // Both methods use the hosted catalog coordinator after any Launch-owned local child.
   if (parsed.value.method === 'catalog') {
     if (!deps.catalogReady) throw new TeamFunctionError('NO_WORK');
@@ -145,7 +191,20 @@ async function generateLaunchUnchecked(
   );
   if (!source) throw new TeamFunctionError('SOURCE_CHANGED');
   await deps.proveSource?.(input.teamId, actor, parsed.value, source);
-  const preview = launchPreview(parsed.value, source);
+  const templates = await deps.readNameTemplates?.(input.teamId, actor);
+  const nameTemplateVersion = templates === null ? null : templates?.version;
+  // The member's own catalog name template (1.8.2), frozen with the generation in place of the
+  // space's; an unusable one is no template, and the space's names the catalog.
+  const catalogNameTemplate =
+    parsed.value.method === 'catalog' && nameTemplateVersion !== undefined
+      ? personalCatalogTemplate(input.catalogNameTemplate)
+      : null;
+  const preview = launchPreview(
+    parsed.value,
+    source,
+    undefined,
+    campaignNameTemplate(templates, parsed.value.method === 'catalog')
+  );
   if (!preview.ok) throw new TeamFunctionError('INVALID_INPUT');
   if (foregroundExecutor) {
     if (
@@ -170,8 +229,11 @@ async function generateLaunchUnchecked(
           actorId: actor,
           launchId: input.launchId,
           config: parsed.value,
+          ...(deps.spaceStorage ? { spaceStorage: true } : {}),
+          ...(deps.spaceStorage && input.spaceForeground === true ? { spaceForeground: true } : {}),
           ...(foregroundExecutor ? { foregroundExecutor } : {}),
-          ...(typeof input.expectedExecutorId === 'string'
+          // An R2 space names no executor (its acceptance requires the member's delegation).
+          ...(typeof input.expectedExecutorId === 'string' && !deps.spaceStorage
             ? { expectedExecutorId: input.expectedExecutorId }
             : {})
         })
@@ -206,13 +268,38 @@ async function generateLaunchUnchecked(
       p_digest: digest,
       p_config: parsed.value,
       p_sources: source,
-      p_preview: preview.value,
+      p_preview:
+        nameTemplateVersion === undefined
+          ? preview.value
+          : {
+              ...preview.value,
+              nameTemplateVersion,
+              ...(catalogNameTemplate ? { catalogNameTemplate } : {})
+            },
       ...(videoAdmission ? { p_video: videoAdmission } : {})
     }
   );
   if (!isRecord(accepted) || typeof accepted.id !== 'string' || typeof accepted.fence !== 'string')
     throw new TeamFunctionError('INVALID_RESPONSE');
-  if (parsed.value.method === 'catalog') return { ...accepted, state: 'accepted' };
+  if (parsed.value.method === 'catalog') {
+    // Named once, now: what the result shows while the videos are made is the catalog's name.
+    await freezeLaunchCatalogName(deps, {
+      teamId: input.teamId,
+      actorId: actor,
+      generationId: accepted.id,
+      date: parsed.value.launchDate,
+      offer: source.offer,
+      buyer: source.buyer
+    });
+    if (
+      deps.dispatchCatalog &&
+      !parsed.value.catalog.restitchEnabled &&
+      accepted.state === 'accepted'
+    )
+      deps.dispatchCatalog(input.teamId, accepted.id, actor);
+    else await deps.wakeRecovery?.().catch(() => undefined);
+    return { ...accepted, state: 'accepted' };
+  }
   return rpc(deps.service, 'service_publish_launch_generation', {
     p_team: input.teamId,
     p_generation: accepted.id,

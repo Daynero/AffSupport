@@ -1,5 +1,4 @@
-import { CatalogPublicationSchedule } from './CatalogPublicationSchedule';
-import { CatalogTimeZoneSelect } from './CatalogTimeZoneSelect';
+import { CatalogPublicationFields } from './CatalogPublicationFields';
 import { useCatalogPublicationVerification } from './useCatalogPublicationVerification';
 import { withReadDeadline } from '../readCoordinator';
 import { withCatalogCommandDeadline } from '../catalog-updater/catalogCommandCoordinator';
@@ -14,26 +13,16 @@ import {
 import { privateCacheActor, privateCacheEpoch, usePrivateCacheEpoch } from '../private-cache-scope';
 import { teamApi } from '../../api/team';
 import { Modal } from '../../components/Modal';
-import {
-  Button,
-  Calendar,
-  FormField,
-  Select,
-  fromCalendarDate,
-  toCalendarDate
-} from '../../components/ui/index';
+import { Alert, Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
-import {
-  catalogPublicationFirstDay,
-  catalogPublicationTimeRepeats,
-  resolveCatalogPublicationDraft
-} from './catalogPublicationDraft';
+import { resolveCatalogPublicationDraft } from './catalogPublicationDraft';
+import { CatalogPublicationBlockedNote } from './CatalogPublicationBlockedNote';
+import { catalogFeedWording, useCatalogFeedSpace } from './CatalogFeedAddress';
 
 /** How often «Публікуємо…» reads the publication until the write is verified. */
 export const CATALOG_PUBLISH_NOW_POLL_MS = 3_000;
 const CATALOG_PUBLISH_NOW_MAX_READS = 60;
-import { CatalogTimeInput } from './CatalogTimeInput';
 export function CatalogPublicationDialog({
   teamId,
   catalogId,
@@ -49,10 +38,9 @@ export function CatalogPublicationDialog({
 }) {
   const { t } = useI18n(),
     title = useId(),
-    timeId = useId(),
-    zoneId = useId(),
     epoch = usePrivateCacheEpoch(),
     actor = privateCacheActor();
+  const feed = useCatalogFeedSpace(teamId);
   const flow = useRef<ReturnType<typeof beginCatalogUiFlow> | null>(null);
   const [saved, setSaved] = useState(false);
   const [confirmNow, setConfirmNow] = useState(false);
@@ -167,16 +155,29 @@ export function CatalogPublicationDialog({
   // After «Опублікувати зараз» the dialog said only «Налаштування публікації збережено»
   // and never showed the link going out (1.4.3 QA, 87 s later): follow it to «Опубліковано».
   const publishReads = useRef(0);
+  // 072: the follow used to stop after its last read and leave «Публікуємо посилання…» on
+  // screen for good — a blocked write looked exactly like one in progress. A blocked job ends
+  // the follow (the note under the fields says why and what to press); a follow that ran out
+  // says so and offers to check again.
+  const [publishStalled, setPublishStalled] = useState(false);
   useEffect(() => {
     if (publishing !== 'publishing') {
       publishReads.current = 0;
+      setPublishStalled(false);
       return;
     }
     if (snapshot?.job?.state === 'published') {
       setPublishing('published');
       return;
     }
-    if (publishReads.current >= CATALOG_PUBLISH_NOW_MAX_READS) return;
+    if (snapshot?.job?.state === 'blocked') {
+      setPublishing(null);
+      return;
+    }
+    if (publishReads.current >= CATALOG_PUBLISH_NOW_MAX_READS) {
+      setPublishStalled(true);
+      return;
+    }
     const timer = setTimeout(() => {
       publishReads.current += 1;
       void read();
@@ -203,6 +204,10 @@ export function CatalogPublicationDialog({
     let command: CatalogPublicationCommand;
     try {
       let publication: CatalogPublicationCommand['publication'];
+      // Production 2026-12-10 (ETH): «Зберегти» with the switch off wrote `held`, and a catalog's
+      // link stood still for ten days with nothing on screen saying so. The switch off means
+      // «not later»: the link goes out as soon as its videos are ready. Only a canceled creation
+      // or round holds a link, on the server.
       if (action === 'add_now') publication = { mode: 'immediate' };
       else if (delayed) {
         const resolved = resolveCatalogPublicationDraft(
@@ -219,7 +224,7 @@ export function CatalogPublicationDialog({
           return;
         }
         publication = resolved.publication;
-      } else publication = { mode: 'held' };
+      } else publication = { mode: 'immediate' };
       command = {
         requestId,
         catalogId,
@@ -304,9 +309,16 @@ export function CatalogPublicationDialog({
       saving.current = false;
     }
   };
+  // A held link goes nowhere until someone resumes it; the dialog says so first. A held link
+  // whose videos or source are gone has nothing left to publish: no way back is offered.
+  const held = snapshot?.mode === 'held';
+  const resumable = held && snapshot.targetObservation?.state !== 'unavailable';
+  // The switch off over an immediate link has nothing to save.
+  const unchanged = !delayed && snapshot?.mode === 'immediate';
   return (
     <Modal
       labelledBy={title}
+      closeLabel={t('teamClose')}
       onClose={() => {
         if (!pending && !verification.pending) onClose();
       }}
@@ -324,6 +336,7 @@ export function CatalogPublicationDialog({
         <>
           <p role="status">{t('catalogPublicationUnknown')}</p>
           <Button
+            color="neutral"
             disabled={verification.pending}
             onClick={() => void (unknown ? read(unknown) : verification.check())}
           >
@@ -332,91 +345,53 @@ export function CatalogPublicationDialog({
         </>
       ) : (
         <>
-          <CatalogPublicationSchedule
-            enabled={delayed}
+          {held && (
+            <Alert
+              className="catalog-publication-held"
+              color="warning"
+              variant="subtle"
+              action={
+                resumable && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pending || verification.pending || publishing !== null}
+                    onClick={() => void save('add_now')}
+                  >
+                    {t('catalogPublicationResume')}
+                  </Button>
+                )
+              }
+            >
+              {t('catalogPublicationHeld')}
+            </Alert>
+          )}
+          <CatalogPublicationFields
+            value={{ delayed, date, time, zone, occurrence: choice }}
             disabled={pending || verification.pending || !snapshot}
-            date={date}
-            time={time}
-            zone={zone}
-            onChange={(enabled, date, time) => {
+            onChange={next => {
               setSaved(false);
-              setDelayed(enabled);
-              setDate(date);
-              setTime(time);
-              setChoice(undefined);
+              setDelayed(next.delayed);
+              setDate(next.date);
+              setTime(next.time);
+              setZone(next.zone);
+              setChoice(next.occurrence);
             }}
-          >
-            <Calendar
-              label={t('catalogPublicationDate')}
-              // Past days are unavailable; a pending save freezes the calendar rather
-              // than marking every day, the chosen one too, invalid (1.4.3).
-              minValue={catalogPublicationFirstDay(zone)}
-              isDisabled={pending || verification.pending}
-              value={toCalendarDate(date)}
-              onChange={value => {
-                setSaved(false);
-                setDate(fromCalendarDate(value) ?? '');
-                setChoice(undefined);
-              }}
-            />
-            <FormField label={t('catalogScheduleTime')} htmlFor={timeId}>
-              <CatalogTimeInput
-                id={timeId}
-                value={time}
-                disabled={pending || verification.pending}
-                onChange={next => {
-                  setSaved(false);
-                  setTime(next);
-                  setChoice(undefined);
-                }}
-              />
-            </FormField>
-            <FormField label={t('catalogPublicationZone')} htmlFor={zoneId}>
-              <CatalogTimeZoneSelect
-                id={zoneId}
-                value={zone}
-                date={date}
-                time={time}
-                disabled={pending || verification.pending}
-                onChange={zone => {
-                  setSaved(false);
-                  setZone(zone);
-                  setChoice(undefined);
-                }}
-              />
-            </FormField>
-            {(choice !== undefined || catalogPublicationTimeRepeats(`${date}T${time}`, zone)) && (
-              <FormField label={t('catalogPublicationOccurrence')}>
-                <Select
-                  aria-label={t('catalogPublicationOccurrence')}
-                  value={choice ?? ''}
-                  placeholder={t('catalogPublicationChoose')}
-                  disabled={pending || verification.pending}
-                  onChange={value => {
-                    setSaved(false);
-                    setChoice(
-                      value === 'earlier' ? 'earlier' : value === 'later' ? 'later' : undefined
-                    );
-                  }}
-                  options={[
-                    { value: 'earlier', label: t('catalogPublicationEarlier') },
-                    { value: 'later', label: t('catalogPublicationLater') }
-                  ]}
-                />
-              </FormField>
-            )}
-          </CatalogPublicationSchedule>
+          />
+          {/* Seen at a glance (owner, 2026-12-05): a dark «Зберегти» and a bare «Запросити
+              публікацію зараз» on the dark dialog read as text, not as buttons. */}
           <Button
-            disabled={pending || verification.pending || !snapshot || saved}
+            color="primary"
+            disabled={pending || verification.pending || !snapshot || saved || unchanged}
             onClick={() => void save()}
           >
             {t('catalogScheduleSave')}
           </Button>
           {/* Publishing now writes into the sheet at once: a secondary action with its
               own confirmation, not an equal button above «Зберегти» (1.4.3 QA). */}
-          {confirmNow ? (
+          {held ? null : confirmNow ? (
             <div className="catalog-publication-confirm" role="group">
-              <p>{t('catalogPublicationAddNowConfirm')}</p>
+              <p>{t(catalogFeedWording('catalogPublicationAddNowConfirm', feed))}</p>
               <Button
                 variant="secondary"
                 disabled={pending || verification.pending || !snapshot}
@@ -433,7 +408,7 @@ export function CatalogPublicationDialog({
             </div>
           ) : (
             <Button
-              variant="ghost"
+              variant="outline"
               disabled={
                 pending ||
                 verification.pending ||
@@ -457,13 +432,41 @@ export function CatalogPublicationDialog({
         !unknown &&
         !verification.unknown && (
           <Button
+            color="neutral"
             disabled={pending || verification.pending}
             onClick={() => void verification.verify(snapshot.revision)}
           >
             {t('catalogPublicationVerify')}
           </Button>
         )}
-      {publishing === 'publishing' ? (
+      {snapshot && !unknown && !verification.unknown && (
+        <CatalogPublicationBlockedNote
+          teamId={teamId}
+          catalogId={catalogId}
+          snapshot={snapshot}
+          onRetried={() => {
+            onChanged();
+            // Follow only once the requeued job is read: the blocked snapshot still on screen
+            // would end the follow at once.
+            void read().then(() => setPublishing('publishing'));
+          }}
+        />
+      )}
+      {publishing === 'publishing' && publishStalled ? (
+        <>
+          <p role="status">{t('catalogPublicationStillPending')}</p>
+          <Button
+            color="neutral"
+            onClick={() => {
+              publishReads.current = 0;
+              setPublishStalled(false);
+              void read();
+            }}
+          >
+            {t('catalogPublicationCheck')}
+          </Button>
+        </>
+      ) : publishing === 'publishing' ? (
         <p role="status">{t('catalogPublicationPublishing')}</p>
       ) : publishing === 'published' ? (
         <p role="status">{t('catalogPublicationPublished')}</p>
@@ -476,7 +479,11 @@ export function CatalogPublicationDialog({
         </p>
       )}
       {(!snapshot || error) && !unknown && !verification.unknown && (
-        <Button disabled={pending || verification.pending} onClick={() => void read()}>
+        <Button
+          color="neutral"
+          disabled={pending || verification.pending}
+          onClick={() => void read()}
+        >
           {t('catalogPublicationCheck')}
         </Button>
       )}

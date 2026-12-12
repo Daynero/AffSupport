@@ -1,21 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { analytics } from './analytics/service';
-import { en } from './locales/en';
-import { uk } from './locales/uk';
+import type { en } from './locales/en';
 import { pluralRules } from './lib/plural-rules';
+import { dictionaryFor, isLanguageLoaded, loadLanguage } from './dictionaries';
 
 export type Language = 'en' | 'uk';
 
 export type TranslationKey = keyof typeof en;
-const dictionaries = { en, uk };
-export const translationKeys = Object.keys(en) as TranslationKey[];
+
+/** The shape of `t`, for a component handed one rather than calling `useI18n` (moved here from the shim, 070). */
+export type Translate = (key: TranslationKey, values?: Record<string, string | number>) => string;
+
+export { isLanguageLoaded, loadLanguage };
 
 export function detectLanguage(
   saved: string | null,
   browserLanguages: readonly string[]
 ): Language {
   if (saved === 'en' || saved === 'uk') return saved;
-  return browserLanguages.some(value => value.toLowerCase().startsWith('uk')) ? 'uk' : 'en';
+  // A browser set to Russian belongs, among the people this product is made
+  // for, to someone who reads Ukrainian far more readily than English; the
+  // first screen they see — sign-in, before any choice is saved — should not
+  // be the one they have to translate.
+  return browserLanguages.some(value => /^(uk|ru)\b/u.test(value.toLowerCase())) ? 'uk' : 'en';
 }
 
 export function translate(
@@ -23,9 +30,12 @@ export function translate(
   key: TranslationKey,
   values: Record<string, string | number> = {}
 ) {
+  // A language still on its way borrows whichever one is here; a key is the last resort, and
+  // only reachable if the boot could not load any dictionary at all.
+  const dictionary = dictionaryFor(language);
   return Object.entries(values).reduce(
     (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
-    dictionaries[language][key]
+    dictionary?.[key] ?? key
   );
 }
 
@@ -70,10 +80,49 @@ export function catalogSelectedCountKey(language: Language, count: number): Tran
 }
 
 /** 1.4.3 — "Move 4 selected catalogs to the trash?", declined like every other count. */
-export function catalogDeleteConfirmKey(language: Language, count: number): TranslationKey {
+export function catalogDeleteConfirmKey(
+  language: Language,
+  count: number,
+  /** A space on Soty storage deletes a catalog at once and for good (20261227220000). */
+  forever = false
+): TranslationKey {
   const category = pluralCategory(language, count);
+  if (forever) {
+    if (category === 'one') return 'catalogUpdaterDeleteForeverOne';
+    return category === 'few'
+      ? 'catalogUpdaterDeleteForeverFew'
+      : 'catalogUpdaterDeleteForeverMany';
+  }
   if (category === 'one') return 'catalogUpdaterDeleteConfirmOne';
   return category === 'few' ? 'catalogUpdaterDeleteConfirmFew' : 'catalogUpdaterDeleteConfirmMany';
+}
+
+/** 064 — «1 чернетка», «3 чернетки», «5 чернеток» on an assistant card. */
+export function assistantDraftsKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'assistantDraftsOne';
+  return category === 'few' ? 'assistantDraftsFew' : 'assistantDraftsMany';
+}
+
+/** 064 — «98 чарунок»: the AI balance, wherever it is shown. */
+export function creditsCountKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'creditsCountOne';
+  return category === 'few' ? 'creditsCountFew' : 'creditsCountMany';
+}
+
+/** 071 — «1 хвилина», «54 хвилини», «45 хвилин»: an exact final-picture length, read aloud. */
+export function restitchMinutesKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'teamRestitchValueExactOne';
+  return category === 'few' ? 'teamRestitchValueExactFew' : 'teamRestitchValueExactMany';
+}
+
+/** 20261229400000 — «не більше 1 простору», «не більше 5 просторів» on Soty storage. */
+export function spaceLimitKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'spaceStorageSpaceLimitOne';
+  return category === 'few' ? 'spaceStorageSpaceLimitFew' : 'spaceStorageSpaceLimitMany';
 }
 
 /** 023 — "12 catalogs" on the updater's chip. */
@@ -81,6 +130,55 @@ export function catalogCountKey(language: Language, count: number): TranslationK
   const category = pluralCategory(language, count);
   if (category === 'one') return 'catalogUpdaterChipCatalogsOne';
   return category === 'few' ? 'catalogUpdaterChipCatalogsFew' : 'catalogUpdaterChipCatalogsMany';
+}
+
+/** "Delete 1 task?" — the bulk delete question, declined like every other count. */
+export function taskDeleteTitleKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'teamTaskBulkDeleteTitleOne';
+  return category === 'few' ? 'teamTaskBulkDeleteTitleFew' : 'teamTaskBulkDeleteTitleMany';
+}
+
+/** 059 — "14 launches" beside a creative's emblem: "14 запусків", "2 запуски", "1 запуск". */
+export function launchCountKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'creativeRankLaunchesOne';
+  return category === 'few' ? 'creativeRankLaunchesFew' : 'creativeRankLaunchesMany';
+}
+
+/** 1.5.9 — the picker of a catalog launch takes several: "Обрати 3 креативи". */
+export function creativeSelectKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'launchesSelectCreativesOne';
+  return category === 'few' ? 'launchesSelectCreativesFew' : 'launchesSelectCreativesMany';
+}
+
+/** «14 креативів» — the count of a generated Launch's creatives. */
+export function launchCreativeCountKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'launchResultCreativesOne';
+  return category === 'few' ? 'launchResultCreativesFew' : 'launchResultCreativesMany';
+}
+
+/** «Згенерувати 3 каталоги» — the quick catalogs button names what it will make. */
+export function quickCatalogCountKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'quickCatalogGenerateOne';
+  return category === 'few' ? 'quickCatalogGenerateFew' : 'quickCatalogGenerateMany';
+}
+
+/** «140 товарів». */
+export function launchProductCountKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'launchResultProductsOne';
+  return category === 'few' ? 'launchResultProductsFew' : 'launchResultProductsMany';
+}
+
+/** «по 10 товарів кожен» — every creative holds the same share. */
+export function launchEachProductKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'launchResultEachProductOne';
+  return category === 'few' ? 'launchResultEachProductFew' : 'launchResultEachProductMany';
 }
 
 export function selectedCountKey(language: Language, count: number): TranslationKey {
@@ -100,17 +198,26 @@ export function syncProfileLanguage(language: Language) {
   window.dispatchEvent(new CustomEvent('wishly-language-changed', { detail: language }));
 }
 
-export function useI18n() {
-  const [language, update] = useState<Language>(() =>
-    detectLanguage(
-      typeof localStorage === 'undefined' ? null : localStorage.getItem('language'),
-      typeof navigator === 'undefined'
-        ? ['en']
-        : navigator.languages?.length
-          ? navigator.languages
-          : [navigator.language]
-    )
+/** The language this browser will be shown in, before anything has rendered. */
+export function initialLanguage(): Language {
+  return detectLanguage(
+    typeof localStorage === 'undefined' ? null : localStorage.getItem('language'),
+    typeof navigator === 'undefined'
+      ? ['en']
+      : navigator.languages?.length
+        ? navigator.languages
+        : [navigator.language]
   );
+}
+
+/** Runs `apply` once `language` is here: at once when it already is, so a switch between two loaded languages stays synchronous. */
+function whenLoaded(language: Language, apply: () => void) {
+  if (isLanguageLoaded(language)) apply();
+  else void loadLanguage(language).then(apply, () => undefined);
+}
+
+export function useI18n() {
+  const [language, update] = useState<Language>(initialLanguage);
   const languageRef = useRef(language);
   languageRef.current = language;
   useEffect(() => {
@@ -124,7 +231,7 @@ export function useI18n() {
           : event instanceof StorageEvent
             ? event.newValue
             : null;
-      if (next === 'en' || next === 'uk') update(next);
+      if (next === 'en' || next === 'uk') whenLoaded(next, () => update(next));
     };
     window.addEventListener('wishly-language-changed', sync);
     window.addEventListener('storage', sync);
@@ -136,11 +243,15 @@ export function useI18n() {
   const setLanguage = useCallback((next: Language) => {
     localStorage.setItem('language', next);
     if (languageRef.current === next) return;
-    languageRef.current = next;
-    update(next);
-    analytics.setLocale(next);
-    analytics.track('language_changed', { language: next });
-    window.dispatchEvent(new CustomEvent('wishly-language-changed', { detail: next }));
+    whenLoaded(next, () => {
+      // A second choice made while this one was loading wins.
+      if (languageRef.current === next || localStorage.getItem('language') !== next) return;
+      languageRef.current = next;
+      update(next);
+      analytics.setLocale(next);
+      analytics.track('language_changed', { language: next });
+      window.dispatchEvent(new CustomEvent('wishly-language-changed', { detail: next }));
+    });
   }, []);
   const t = useMemo(
     () => (key: TranslationKey, values?: Record<string, string | number>) =>

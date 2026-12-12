@@ -25,9 +25,12 @@ describe('catalog video variation count', () => {
   it('requires restitch for additional physical variants', () => {
     expect(() => parseCatalogVideoVariationCount(5, 17, false)).toThrow('INVALID_INPUT');
   });
-  it.each([0, -1, 1.5, NaN, Infinity, 401])('rejects invalid effective product count %s', count => {
-    expect(() => parseCatalogVideoVariationCount(1, count, true)).toThrow('INVALID_INPUT');
-  });
+  it.each([0, -1, 1.5, NaN, Infinity, 2_501])(
+    'rejects invalid effective product count %s',
+    count => {
+      expect(() => parseCatalogVideoVariationCount(1, count, true)).toThrow('INVALID_INPUT');
+    }
+  );
 });
 describe('persisted catalog row assignment', () => {
   it.each([1, 2, 5, 17, 400])('balances every variant for %s product rows', products => {

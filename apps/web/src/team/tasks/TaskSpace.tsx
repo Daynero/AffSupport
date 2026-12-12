@@ -1,9 +1,11 @@
 import { withReadDeadline } from '../readCoordinator';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ListChecks } from 'lucide-react';
 import type { TeamAccountSummary, TeamTaskSummary } from '@video-compressor/shared';
 import { teamApi, type TeamMemberSummary, type TeamAssigneeSummary } from '../../api/team';
-import { useI18n } from '../../i18n';
-import { Empty, Input, Switch } from '../../components/ui/index';
+import { taskDeleteTitleKey, useI18n } from '../../i18n';
+import { crossfadeLayout } from '../../lib/navigation';
+import { Empty, Input, Reveal, Switch } from '../../components/ui/index';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { useVisibleSerialRead } from '../catalog/useVisibleSerialRead';
 import { useTeam } from '../TeamContext';
@@ -27,7 +29,10 @@ import {
 import { buildTeamRoute } from '../routes';
 import { useTaskActions, type TaskActionHandlers } from './useTaskActions';
 import { useTaskClipboard, type TaskCopyClient } from './useTaskClipboard';
+import { useTaskListSelection } from './useTaskListSelection';
+import { useCardMarqueeSelection } from '../useCardMarqueeSelection';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 
 export type TaskSpaceClient = TaskCopyClient &
   TasksClient &
@@ -93,7 +98,7 @@ export function TaskSpace({
   scope?: TaskAccountScope;
   onScopeChange?: (scope: TaskAccountScope) => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { push } = useToasts();
   const {
     can,
@@ -209,6 +214,37 @@ export function TaskSpace({
     rememberedOpen.current = listedOpenTask.id;
     rememberRecent(teamId, { kind: 'task', id: listedOpenTask.id, name: listedOpenTask.title });
   }, [listedOpenTask, teamId]);
+  /*
+   * An address naming a task the board has not read — made a moment ago from the launches
+   * (2026-12-05), or outside the board's filter — opened nothing until a reload: the editor
+   * only opened what the board listed. The task is read by itself, and the board read again.
+   */
+  const [unlistedOpen, setUnlistedOpen] = useState<TeamTaskSummary | null>(null);
+  const missingOpenId =
+    effectiveOpenId &&
+    !listedOpenTask &&
+    lastOpenTask.current?.id !== effectiveOpenId &&
+    !tasks.loading
+      ? effectiveOpenId
+      : null;
+  const refetchTasks = tasks.refetch;
+  useEffect(() => {
+    if (!missingOpenId) return;
+    let live = true;
+    void client
+      .getTask({ teamId, taskId: missingOpenId, attachmentPageSize: 1 })
+      .then(({ task }) => {
+        if (live && task.id === missingOpenId) setUnlistedOpen(task);
+      })
+      // Gone or not this person's: the board stays as it is, as before.
+      .catch(() => {});
+    void refetchTasks();
+    return () => {
+      live = false;
+    };
+  }, [client, missingOpenId, refetchTasks, teamId]);
+  if (!listedOpenTask && unlistedOpen && unlistedOpen.id === effectiveOpenId)
+    lastOpenTask.current = unlistedOpen;
   const openTask =
     listedOpenTask ??
     (effectiveOpenId && lastOpenTask.current?.id === effectiveOpenId ? lastOpenTask.current : null);
@@ -498,6 +534,22 @@ export function TaskSpace({
     labels: labels.labels,
     handlers: bulk
   });
+  const taskIds = useMemo(() => tasks.tasks.map(task => task.id), [tasks.tasks]);
+  const listSelection = useTaskListSelection({
+    ids: taskIds,
+    selected: selectedIds,
+    setSelected: setSelectedIds,
+    enabled: can('edit') && !effectiveOpenId && confirmingDelete.length === 0,
+    anchor: quickAddInput,
+    onDelete: () => setConfirmingDelete(selected)
+  });
+  const marquee = useCardMarqueeSelection(
+    tasks.tasks,
+    selectedIds,
+    setSelectedIds,
+    'data-task-id',
+    can('edit')
+  );
 
   const allExpanded = tasks.tasks.length > 0 && expandedIds.size >= tasks.tasks.length;
   // Nothing on the board and nothing filtering it: the empty state speaks.
@@ -506,7 +558,11 @@ export function TaskSpace({
     setExpandedIds(allExpanded ? new Set() : new Set(tasks.tasks.map(task => task.id)));
 
   return (
-    <section className="team-panel team-task-space" aria-labelledby="team-tasks-title">
+    <section
+      className="team-panel team-task-space"
+      aria-labelledby="team-tasks-title"
+      onPointerDown={marquee.onPointerDown}
+    >
       <div className="team-panel-heading team-task-space-heading">
         <h2 id="team-tasks-title">{t('teamTasksTitle')}</h2>
         {/* One way to make a task, and it is the fast one (024, FR-090): type
@@ -547,17 +603,21 @@ export function TaskSpace({
         query={tasks.query}
         onQueryChange={tasks.setQuery}
         date={tasks.filter}
-        onDateChange={tasks.setFilter}
+        /* A filter, a scope or a sort is one move (058): the board that was there stays
+           until the one that answers is ready, and the two crossfade — it used to cut to
+           the new cards in a single frame. Typing in the search is not held: letters must
+           land as they are typed. */
+        onDateChange={next => crossfadeLayout(() => tasks.setFilter(next), true)}
         status={tasks.statusFilter}
-        onStatusChange={tasks.setStatusFilter}
+        onStatusChange={next => crossfadeLayout(() => tasks.setStatusFilter(next), true)}
         accounts={accounts}
         scope={scope}
-        onScopeChange={setScope}
+        onScopeChange={next => crossfadeLayout(() => setScope(next), true)}
         labels={labels.labels}
         labelIds={tasks.labelIds}
-        onLabelIdsChange={tasks.setLabelIds}
+        onLabelIdsChange={next => crossfadeLayout(() => tasks.setLabelIds(next), true)}
         sort={tasks.sort}
-        onSortChange={tasks.setSort}
+        onSortChange={next => crossfadeLayout(() => tasks.setSort(next), true)}
         /* The eye and "Unfold all" lived in the heading beside the title — an icon nobody could
            name and a button that looked like an action on the board (024). They are how the
            cards are drawn, so they sit with the order, as Linear's Display does. */
@@ -581,18 +641,61 @@ export function TaskSpace({
             </>
           ) : undefined
         }
+        selection={
+          selected.length > 0 ? (
+            <SelectionBar
+              className="team-board-selection-bar"
+              count={selected.length}
+              label={t('teamTaskSelectedCount', { count: selected.length })}
+              clearLabel={t('teamTaskClearSelection', { count: selected.length })}
+              onClear={() => setSelectedIds(new Set())}
+              actions={
+                <div ref={bulkAnchor} className="team-task-bulk">
+                  {/* "All loaded" belongs to a selection that has begun (070 T069): it hung
+                      alone on its own row at the right of the board, an action with no
+                      selection to act on. Its word goes on a narrow bar; the name stays. */}
+                  {selected.length < taskIds.length && (
+                    <Button
+                      size="sm"
+                      color="neutral"
+                      variant="ghost"
+                      className="team-board-selection-act"
+                      aria-label={t('teamTasksSelectLoaded')}
+                      leading={
+                        <ListChecks size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      }
+                      onClick={() => setSelectedIds(new Set(taskIds))}
+                    >
+                      <span className="team-board-selection-act-label ui-selection-act-label">
+                        {t('teamTasksSelectLoaded')}
+                      </span>
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    color="neutral"
+                    variant="outline"
+                    aria-haspopup="menu"
+                    aria-expanded={bulkOpen}
+                    onClick={() => setBulkOpen(current => !current)}
+                  >
+                    {t('teamTaskBulkActions')}
+                  </Button>
+                  <DropdownMenu
+                    open={bulkOpen}
+                    onClose={() => setBulkOpen(false)}
+                    anchor={bulkAnchor}
+                    placement="bottom-start"
+                    items={bulkItems}
+                    label={t('teamTaskBulkActions')}
+                  />
+                </div>
+              }
+            />
+          ) : null
+        }
       />
-      {error && (
-        <p className="team-inline-error" role="alert">
-          {t('teamTaskCreateFailed')}
-        </p>
-      )}
-      {/* The shape of the board that is coming, so the cards do not push the
-          filters when they land — with the sentence still there, because a
-          shimmer alone is indistinguishable from a stuck screen. */}
-      {tasks.loading && tasks.tasks.length === 0 && (
-        <LabeledSkeleton label="teamTasksLoadingList" rows={3} />
-      )}
+      {error && <ErrorState className="team-inline-error" message={t('teamTaskCreateFailed')} />}
       {tasks.error && (
         <ErrorState className="team-inline-error" message={t('teamTasksLoadFailed')} />
       )}
@@ -612,35 +715,11 @@ export function TaskSpace({
           }
         />
       )}
-      <SelectionBar
-        count={selected.length}
-        label={t('teamTaskSelectedCount', { count: selected.length })}
-        clearLabel={t('teamTaskClearSelection', { count: selected.length })}
-        onClear={() => setSelectedIds(new Set())}
-        actions={
-          <div ref={bulkAnchor} className="team-task-bulk">
-            <Button
-              size="sm"
-              color="neutral"
-              variant="outline"
-              onClick={() => setBulkOpen(current => !current)}
-            >
-              {t('teamTaskBulkActions')}
-            </Button>
-            <DropdownMenu
-              open={bulkOpen}
-              onClose={() => setBulkOpen(false)}
-              anchor={bulkAnchor}
-              placement="top-start"
-              items={bulkItems}
-              label={t('teamTaskBulkActions')}
-            />
-          </div>
-        }
-      />
       {confirmingDelete.length > 0 && (
         <ConfirmDialog
-          title={t('teamTaskBulkDeleteTitle', { count: confirmingDelete.length })}
+          title={t(taskDeleteTitleKey(language, confirmingDelete.length), {
+            count: confirmingDelete.length
+          })}
           body={t('teamTaskBulkDeleteBody', { count: confirmingDelete.length })}
           confirmLabel={t('teamTaskDelete')}
           cancelLabel={t('teamCancel')}
@@ -648,46 +727,57 @@ export function TaskSpace({
           onConfirm={() => void removeConfirmed()}
         />
       )}
-      <div className="team-task-grid">
-        {tasks.tasks.map(task => (
-          <TaskCard
-            key={task.id}
-            task={task}
-            canEdit={can('edit')}
-            showProgress={progressShown}
-            expanded={expandedIds.has(task.id)}
-            onExpandedChange={next =>
-              setExpandedIds(current => {
-                const ids = new Set(current);
-                if (next) ids.add(task.id);
-                else ids.delete(task.id);
-                return ids;
-              })
-            }
-            onDuplicate={
-              can('edit') && client.copyTasks ? () => taskClipboard.duplicate([task.id]) : undefined
-            }
-            duplicating={taskClipboard.copying}
-            onOpen={() => setOpenTask(task)}
-            onUpdate={patch => tasks.update(task, patch, { checkVersion: false })}
-            members={members}
-            labels={labels.labels}
-            actions={can('edit') ? cardActions(task) : undefined}
-            selected={can('edit') ? selectedIds.has(task.id) : undefined}
-            onSelectedChange={
-              can('edit')
-                ? next =>
-                    setSelectedIds(current => {
-                      const ids = new Set(current);
-                      if (next) ids.add(task.id);
-                      else ids.delete(task.id);
-                      return ids;
-                    })
-                : undefined
-            }
+      {/* The shape of the board that is coming — cards, not rows — so the cards
+          do not push the filters when they land, with the sentence still there,
+          because a shimmer alone is indistinguishable from a stuck screen. */}
+      <Reveal
+        busy={tasks.loading && tasks.tasks.length === 0}
+        placeholder={
+          <LabeledSkeleton
+            label="teamTasksLoadingList"
+            rows={6}
+            shape="tile"
+            className="team-task-grid"
           />
-        ))}
-      </div>
+        }
+      >
+        <div className="team-task-grid">
+          {tasks.tasks.map(task => (
+            <TaskCard
+              key={task.id}
+              task={task}
+              canEdit={can('edit')}
+              showProgress={progressShown}
+              expanded={expandedIds.has(task.id)}
+              onExpandedChange={next =>
+                setExpandedIds(current => {
+                  const ids = new Set(current);
+                  if (next) ids.add(task.id);
+                  else ids.delete(task.id);
+                  return ids;
+                })
+              }
+              onDuplicate={
+                can('edit') && client.copyTasks
+                  ? () => taskClipboard.duplicate([task.id])
+                  : undefined
+              }
+              duplicating={taskClipboard.copying}
+              onOpen={() => setOpenTask(task)}
+              onUpdate={patch => tasks.update(task, patch, { checkVersion: false })}
+              members={members}
+              labels={labels.labels}
+              actions={can('edit') ? cardActions(task) : undefined}
+              selected={can('edit') ? selectedIds.has(task.id) : undefined}
+              onSelectedChange={
+                can('edit')
+                  ? (next, modifiers) => listSelection.select(task.id, next, modifiers?.shiftKey)
+                  : undefined
+              }
+            />
+          ))}
+        </div>
+      </Reveal>
       {tasks.hasMore && (
         <Button
           type="button"

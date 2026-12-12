@@ -66,9 +66,11 @@ describe('Soty product launcher', () => {
     // "Open →" sits over the stretched link; it must let the click through to it.
     expect(home).toMatch(/\.home-tile-trailing\s*\{[^}]*pointer-events:\s*none/);
     expect(home).toContain(':focus-visible');
-    expect(home).toContain('@media (min-width: 720px)');
-    expect(home).toContain('@media (min-width: 1100px)');
-    expect(home).toContain('@media (max-width: 500px)');
+    expect(home).toContain('@media (width > 768px)');
+    // Three columns of tools from 1025px, as the owner's home had them (070, phase 9к): at
+    // 1280 the third group fell under the fold.
+    expect(home).toContain('@media (width > 1024px)');
+    expect(home).toContain('@media (max-width: 480px)');
     // The legacy launcher is gone from the big sheet rather than shadowed.
     const legacy = await readFile('apps/web/src/styles.css', 'utf8');
     expect(legacy).not.toMatch(/\.launcher\b|\.tool-card\b|\.tool-grid\b/);
@@ -105,13 +107,13 @@ describe('Soty product launcher', () => {
       readFile('apps/web/public/_redirects', 'utf8')
     ]);
     expect(styles).toContain(':focus-visible');
-    expect(styles).toContain('@media (max-width: 760px)');
-    expect(styles).toContain('@media (max-width: 500px)');
+    expect(styles).toContain('@media (max-width: 768px)');
+    expect(styles).toContain('@media (max-width: 480px)');
     expect(styles).toContain('@media (prefers-reduced-motion: reduce)');
     expect(redirects).toContain('/* /index.html 200');
   });
 
-  it('starts the Agent quietly and leaves opening Soty to the user', async () => {
+  it('starts the Agent quietly; only the first launch opens the site (070)', async () => {
     const [launcher, entrypoint, serverFactory] = await Promise.all([
       readFile('packaging/Launcher.swift', 'utf8'),
       readFile('apps/agent/src/index.ts', 'utf8'),
@@ -125,6 +127,7 @@ describe('Soty product launcher', () => {
       launcher.indexOf('private func waitForPreviousAgent')
     );
     expect(existingInstance).not.toContain('openInterface()');
+    expect(existingInstance).not.toContain('openSiteOnFirstLaunch');
     expect(agent).not.toContain("import open from 'open'");
     expect(agent).not.toContain('Could not open Soty in the browser');
   });

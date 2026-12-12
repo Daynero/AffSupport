@@ -196,6 +196,21 @@ it('keeps the gallery concise and preserves a queued selection when Add is close
   expect(transfer.upload).not.toHaveBeenCalled();
 });
 
+it('reads an unfinished server-side import again on its own', async () => {
+  const client = fixture();
+  const running = job('running');
+  vi.mocked(client.listImports).mockResolvedValue({
+    items: [running],
+    hasMore: false,
+    nextCursor: null
+  });
+  vi.mocked(client.getImport).mockResolvedValue(running);
+  mount(client);
+  await waitFor(() => expect(client.listImports).toHaveBeenCalledTimes(1));
+  // A folder import moves on the server; the dialog must not stay at «0 of N».
+  await waitFor(() => expect(client.listImports).toHaveBeenCalledTimes(2), { timeout: 4500 });
+}, 8000);
+
 it('keeps an uncertain current import visible without opening history and only checks its result', async () => {
   const client = fixture();
   const uncertain = job('awaiting_reconciliation');
@@ -1095,6 +1110,44 @@ describe('catalog image import', () => {
     );
     expect(JSON.stringify(vi.mocked(client.beginImport).mock.calls)).not.toContain('"root"');
   });
+  it('imports a folder of an R2 space as the space files, never naming Google (057)', async () => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    rememberSpaceBackend(TEAM, 'r2');
+    try {
+      const client = fixture();
+      const folderId = '22000000-0000-4000-8000-0000000000bc';
+      const folderClient: FolderPickerClient = {
+        listMaterials: vi.fn(async (_team, parent) =>
+          parent === null
+            ? [
+                {
+                  id: folderId,
+                  teamId: TEAM,
+                  providerId: folderId,
+                  name: 'Clothing',
+                  kind: 'folder' as const,
+                  category: null
+                }
+              ]
+            : []
+        )
+      };
+      mount(client, { folderClient });
+      await openUpload();
+      expect(screen.queryByRole('button', { name: 'Choose a Google Drive folder' })).toBeNull();
+      fireEvent.click(await screen.findByRole('button', { name: 'Choose a folder of this space' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Clothing' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Select “Clothing”' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Analyze and upload' }));
+      await waitFor(() =>
+        expect(client.beginImport).toHaveBeenCalledWith(
+          expect.objectContaining({ sourceKind: 'space', sourceMaterialIds: [folderId] })
+        )
+      );
+    } finally {
+      rememberSpaceBackend(TEAM, 'drive');
+    }
+  });
   it('preserves selecting the root by default for existing destination flows', async () => {
     const select = vi.fn();
     render(
@@ -1442,6 +1495,8 @@ it('manages 400 images with full search, explicit shown selection and cancellabl
   mount(client);
   expect(await screen.findByText('Used: 400 KB')).toBeTruthy();
   expect(screen.getAllByText('Free: 99.6 MB').length).toBeGreaterThan(0);
+  // The collapsed row's bytes are the owner's, not this space's: it says so.
+  expect(screen.getByText("Owner's storage: 400 KB used, 99.6 MB free")).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Manage images' }));
   await screen.findByText('All 400 images are available for search.');
   expect(client.readLibrary).toHaveBeenCalledWith(TEAM, '300');

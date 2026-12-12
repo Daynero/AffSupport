@@ -1,0 +1,801 @@
+/*
+ * The space's own frame (070, FR-042): the page, the header with its utilities
+ * and switcher, the section tabs, the lobby and its cards, and the no-access
+ * screen — every `.team-space-*` rule of that frame, lifted out of `styles.css`
+ * whole, in its order and inside its `@media` conditions.
+ *
+ * `styles/shell.css` is a different header — the tools' top bar and the account
+ * menu (024, US27); the space's settings (`.team-space-settings*`) stay with the
+ * settings they style.
+ *
+ * Loaded after `explorer.css`. 070 T005 checked every tie that order could
+ * flip and found one: an openable space card is also `[role='button']`, whose
+ * shared minimum height came later and won, so `.team-space-card` itself stays
+ * in `styles.css`. The method is in `specs/070-explorer-cabinet-polish/findings.md`.
+ */
+
+:root.wishly-section-transition .team-space-shell-body {
+  view-transition-name: wishly-section;
+}
+
+/* The header rides the same axis as what is under it (024): the workspace takes a wide screen,
+   and a bar still pinned to the narrower page axis left the logo adrift from the panel below. */
+.app-shell:has(.team-space-page) .topbar {
+  --shell-gutter: max(var(--app-header-padding-inline), calc((100% - var(--shell-width-team)) / 2));
+}
+
+/* --- Guided team space: lobby, create wizard, content-first shell --- */
+.team-space-page {
+  width: min(calc(100% - 32px), var(--shell-width-team));
+  margin-inline: auto;
+  min-width: 0;
+}
+.team-space-lobby {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+.team-space-lobby-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.team-space-lobby-header h1 {
+  margin: 0;
+}
+.team-space-lobby-header h1,
+.team-space-lobby-subtitle,
+.team-space-shell-header h1,
+.team-space-card-copy h3,
+.team-space-card-hint {
+  overflow-wrap: anywhere;
+}
+.team-space-lobby-subtitle {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  /* The body step (070 T069): it inherited the old sheet's section-sized body and stood
+     almost as large as the title above it — five lines on a phone. */
+  font-size: var(--text-body);
+}
+.team-space-lobby-empty {
+  min-height: 40vh;
+  place-content: center;
+  justify-items: center;
+  text-align: center;
+}
+
+/*
+ * "This space is unavailable" is a screen a stranger reaches from a shared
+ * link, so it is dressed like the rest of the product rather than left as a
+ * heading in the corner: the same violet-tinted panel the settings sections
+ * use, centred, with the lock that says what happened before the sentence does.
+ */
+.team-space-no-access-card {
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border: 1px solid color-mix(in oklab, var(--color-accent) 45%, transparent);
+  border-radius: var(--radius-xl);
+  background: color-mix(in oklab, var(--purple-900) 55%, var(--color-surface));
+  text-align: center;
+}
+
+.team-space-no-access-card h1 {
+  font-size: var(--text-8xl);
+}
+.team-space-no-access-card p {
+  color: var(--color-text-muted);
+  max-width: 40ch;
+}
+:root[data-theme='light'] .team-space-no-access-card,
+:root:not([data-theme='dark']) .team-space-no-access-card {
+  border-color: color-mix(in oklab, var(--color-accent) 30%, transparent);
+  background: color-mix(in oklab, var(--color-accent) 8%, var(--color-white));
+}
+
+.team-space-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: var(--space-4);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.team-space-card.is-preparing {
+  opacity: 0.75;
+}
+.team-space-card-copy {
+  min-width: 0;
+  width: 100%;
+}
+.team-space-card-copy h3 {
+  margin: 0;
+}
+.team-space-card-role {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+.team-space-card-hint {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+.team-space-card-action {
+  flex: none;
+  max-width: 100%;
+  border-radius: var(--radius-full);
+  padding: 4px 12px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.team-space-card-action.is-ready {
+  background: var(--color-accent-softer);
+  color: var(--color-accent);
+}
+.team-space-card-action.is-setup_incomplete {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.team-space-shell {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+  /* One frame for every section (058): the space fills the window below the
+     topbar, and the body takes what the chrome leaves. Each section used to be
+     as tall as its content, so the panel's bottom edge jumped with every tab —
+     from the explorer's 520px to the tasks' 400px and back. */
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: calc(100dvh - var(--app-header-height) - 98px);
+}
+/*
+ * The header row (070, US5): name, health, «Перейти до…», the space's menu. One row at every
+ * width — the name gives way (ellipsis) and the two controls shrink to icons on a phone. Only
+ * chips that need a person may take a second row there, the width of the panel.
+ */
+.team-space-shell-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.team-space-shell-header h1 {
+  margin: 0;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+/* Grow into the header's free space. Without this the identity column sits at
+   the bare name's max-content width, and the switcher's own chrome — padding,
+   gap, caret — is then subtracted from that same width rather than added to it,
+   so the name wraps to two lines and the caret floats away from it the moment a
+   second space makes the title a switcher. */
+.team-space-shell-identity {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.team-space-shell-utilities {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+/* The catalog manager's own door (070, phase 9д): its chip or its link, beside «Перейти до…». */
+.team-space-shell-updater {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+/* Its own height, not its tooltip anchor's: the touch floor makes the anchor 44 px. */
+.team-space-shell-updater .ui-tooltip-anchor {
+  align-items: center;
+}
+/* Everything on the right of the header is one set of equal pills (owner, 25.11): the health
+   indicator, the catalog manager's door, «Перейти до…» and «Простір» — one height, one frame,
+   one ground, one row of type. They had been four shapes: a frameless word, a two-line chip
+   twice the height in a gold wash, and two outlined buttons. A pill's tone is now carried by
+   its icon and its status, never by a different shape or ground; only a door that needs a
+   person keeps a tinted edge. */
+.team-space-shell-header .team-space-shell-pill.ui-button,
+.team-space-shell-header .team-space-health-indicator.ui-button,
+.team-space-shell-updater .team-updater-entry,
+.team-space-shell-updater .team-updater-chip {
+  box-sizing: border-box;
+  min-height: var(--control-height-sm);
+  padding: 0 var(--space-3);
+  gap: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+  line-height: var(--leading-caption);
+}
+.team-space-shell-header .team-space-shell-pill.ui-button:hover:not(:disabled),
+.team-space-shell-header .team-space-health-indicator.ui-button:hover:not(:disabled),
+.team-space-shell-updater .team-updater-entry:hover,
+.team-space-shell-updater .team-updater-chip:hover {
+  border-color: var(--color-border-strong);
+}
+.team-space-shell-updater .team-updater-entry {
+  color: var(--color-text);
+}
+/* The manager's chip says its title, its count and where it is in one line, like its
+   neighbours' labels; the gold wash of a busy or troubled run is gone with the second line. */
+.team-space-shell-updater .team-updater-chip {
+  color: var(--color-text);
+  background-image: none;
+}
+.team-space-shell-updater .team-updater-chip.ui-chip-warn {
+  border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-border));
+}
+.team-space-shell-updater .catalog-chip-copy {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.team-space-shell-updater .catalog-chip-title {
+  gap: var(--space-1);
+  font-size: var(--text-caption);
+}
+.team-space-shell-updater .catalog-chip-status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-body);
+}
+.team-space-shell-updater .catalog-chip-status::before {
+  content: '·';
+  color: var(--color-text-muted);
+}
+.team-space-shell-updater .team-updater-chip.ui-chip-busy .catalog-chip-status,
+.team-space-shell-updater .team-updater-chip.ui-chip-busy .ui-chip-spinner {
+  color: var(--color-accent-text);
+}
+.team-space-shell-updater .team-updater-chip.ui-chip-warn .catalog-chip-status,
+.team-space-shell-updater .team-updater-chip.ui-chip-warn > svg {
+  color: var(--color-warning-text);
+}
+.team-space-shell-find kbd {
+  font-family: inherit;
+  font-size: var(--text-caption);
+  color: var(--color-text-muted);
+}
+
+/* ---- The space's health (070, US5) ---------------------------------------- */
+
+.team-space-health {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.team-space-health:empty {
+  display: none;
+}
+.team-space-health-chip,
+.team-space-health-anchor {
+  display: flex;
+  min-width: 0;
+}
+.team-space-health-anchor:empty {
+  display: none;
+}
+/* A chip is what gives way, and says the rest in its name. */
+.team-space-health .ui-chip {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.team-space-health .ui-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.team-space-health-indicator .ui-button-leading {
+  color: var(--color-success);
+}
+.team-space-health-indicator {
+  color: var(--color-text-muted);
+}
+
+.team-space-health-panel {
+  display: grid;
+  gap: var(--space-2);
+  width: min(24rem, calc(100vw - 2 * var(--space-4)));
+  box-sizing: border-box;
+  padding: var(--space-3) var(--space-4);
+}
+.team-space-health-heading {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+}
+.team-space-health-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-space-health-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+}
+.team-space-health-row + .team-space-health-row {
+  border-top: 1px solid var(--color-border);
+}
+.team-space-health-icon {
+  display: inline-flex;
+  color: var(--color-text-muted);
+}
+.team-space-health-row[data-tone='ok'] .team-space-health-icon {
+  color: var(--color-success);
+}
+.team-space-health-row[data-tone='attention'] .team-space-health-icon {
+  color: var(--color-warning);
+}
+.team-space-health-row[data-tone='busy'] .team-space-health-icon {
+  color: var(--color-info-text);
+}
+/* A row's scale takes the row's width under its words, not the narrow column between the icon
+   and the button, where the legend's names were cut to «Мат…» and «Ката…». */
+.team-space-health-detail {
+  grid-column: 2 / -1;
+  min-width: 0;
+}
+.team-space-health-copy {
+  display: grid;
+  gap: var(--space-px);
+  min-width: 0;
+}
+.team-space-health-copy strong {
+  color: var(--color-text);
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+}
+.team-space-health-copy span {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
+}
+
+@media (width > 640px) {
+  .team-space-shell-header {
+    flex-wrap: nowrap;
+  }
+  /* The space's name gives way last: chips are status, the name is where you are. */
+  .team-space-shell-header > .team-space-shell-identity {
+    min-width: min(14rem, 40%);
+  }
+}
+
+@media (max-width: 640px) {
+  /* Chips that need a person take their own row under the name; the quiet indicator stays in
+     the first row as its icon (its word stays in its name). */
+  .team-space-health[data-state='chips'] {
+    order: 3;
+    flex: 1 1 100%;
+    /* Their row wraps (070 T069): Drive's chip, the agent's chip and its reconnect ran
+       65 px past a 390 px screen and the reconnect was cut off. */
+    flex-wrap: wrap;
+  }
+  .team-space-health[data-state='chips'] .team-space-health-chip,
+  .team-space-health[data-state='chips'] .team-agent-link {
+    max-width: 100%;
+  }
+  /* The catalog manager's door keeps its icon and its count; the words stay in its name. */
+  /* Only the icon on a phone (the count too took the space's name down to «Креати…»); the chip
+     keeps its tone and its spinner, and says the rest in its name. */
+  .team-space-shell-updater .team-updater-chip {
+    min-height: var(--control-height-sm);
+    padding: var(--space-1) var(--space-2);
+  }
+  .team-space-shell-updater .team-updater-entry-label,
+  .team-space-shell-updater .catalog-chip-copy {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .team-space-health-indicator .ui-button-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* On the chips' own surface (024). The header sits on the live hexagon field,
+   and a bare muted link over a lit cell was unreadable; the chip beside it
+   never was, because it carries its own ground. One row, one ground. */
+.team-space-shell-utility-link {
+  padding: 2px var(--space-2);
+  font-size: var(--text-label);
+  color: var(--color-text);
+  text-decoration: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-muted);
+}
+.team-space-shell-utility-link:hover {
+  border-color: var(--color-border-strong);
+}
+.team-space-shell-utility-link[aria-current='page'] {
+  /* The accent wash is translucent and let a lit cell through; the ground
+     stays opaque and the state is carried by the ink and the edge. */
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+/* The tab bar. Horizontal scroll rather than wrapping: a second row of tabs
+   reads as a second, unrelated navigation, and at these widths there are only
+   four of them. */
+.team-space-tabs {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-border);
+  scrollbar-width: none;
+}
+.team-space-tabs::-webkit-scrollbar {
+  display: none;
+}
+.team-space-tabs-frame {
+  display: flex;
+  min-width: 0;
+}
+.team-space-tabs-frame .team-space-tabs {
+  flex: 1;
+}
+.team-space-tabs-next {
+  display: none;
+}
+@media (max-width: 640px) {
+  .team-space-tabs-next {
+    display: inline-flex;
+    flex: none;
+    align-self: center;
+  }
+  .team-space-tabs-next.is-hidden {
+    visibility: hidden;
+  }
+  /* What is past the edge fades rather than being cut mid-word (070, T078). */
+  .team-space-tabs-frame.has-more .team-space-tabs {
+    mask-image: linear-gradient(to left, transparent, var(--color-text) var(--space-6));
+  }
+  .team-space-tabs-frame.has-before .team-space-tabs {
+    mask-image: linear-gradient(to right, transparent, var(--color-text) var(--space-6));
+  }
+  .team-space-tabs-frame.has-before.has-more .team-space-tabs {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--color-text) var(--space-6),
+      var(--color-text) calc(100% - var(--space-6)),
+      transparent
+    );
+  }
+}
+.team-space-shell-chrome {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-3) var(--space-5) 0;
+  /* Sticks with only the tab strip in view: the name and the utilities above it
+     slide under the topbar (WorkspaceShell measures how far). */
+  position: sticky;
+  top: calc(var(--topbar-h) - var(--team-space-chrome-hidden, 0px));
+  z-index: calc(var(--layer-header) + 5);
+}
+@media (max-width: 640px) {
+  .team-space-shell-chrome {
+    padding-inline: var(--space-3);
+  }
+}
+/* Every section's sticky surface measures from the topbar; inside the space
+   that edge is the bottom of the tab strip. */
+.team-space-shell-body {
+  --topbar-h: calc(var(--app-header-height) + var(--team-space-tabs-bar, 0px));
+}
+/* The panel's own edge closes the strip; a second rule under it doubled it. */
+.team-space-shell-chrome > .team-space-tabs-frame .team-space-tabs {
+  border-bottom: 0;
+}
+.team-space-tabs .ui-tab {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  /* Overlap the container's border so the active underline replaces it rather
+     than stacking a second line under it. */
+  margin-bottom: -1px;
+}
+@media (max-width: 640px) {
+  .team-space-tabs .ui-tab {
+    padding-inline: var(--space-2);
+  }
+}
+.team-space-tabs .ui-tab:hover {
+  color: var(--color-text);
+}
+.team-space-tabs .ui-tab.is-selected {
+  color: var(--color-accent);
+  border-bottom-color: var(--color-accent);
+}
+/* Inside the tab (024): the strip clips what spills past its top and bottom, so the page's ring
+   showed as two purple bars either side of the label. Keyboard focus only — a click draws none. */
+.team-space-tabs .ui-tab:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+.team-space-tabs .ui-tab:focus:not(:focus-visible) {
+  outline: none;
+}
+.team-space-shell-body {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  /* The open section fills the body (058); its panel keeps its own rows at
+     the top and grows only at the bottom. */
+  grid-template-rows: minmax(0, 1fr);
+}
+.team-space-shell-body > div:not([hidden]) {
+  display: grid;
+  min-height: 0;
+}
+.team-space-shell-body :is(.team-panel, .team-space-settings) {
+  align-content: start;
+}
+
+/* Space switcher (010 US1). The space name is the control, so the trigger has
+   to look like the heading it replaces — no button chrome until hover. */
+.team-space-switcher {
+  position: relative;
+  min-width: 0;
+}
+
+.team-space-shell-title {
+  margin: 0;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.team-space-switcher-trigger {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  max-width: 100%;
+  padding: 2px var(--space-2);
+  margin-left: calc(var(--space-2) * -1);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+}
+
+.team-space-switcher-trigger:hover {
+  background: var(--color-surface-muted);
+}
+
+/* The trigger is the inventory's button (070): the title's own size and weight, laid out from
+   the start, and a drawn caret where a "▾" character used to stand. */
+.team-space-switcher-trigger.ui-button {
+  justify-content: flex-start;
+  min-height: 0;
+  font-weight: inherit;
+}
+
+.team-space-switcher-trigger > .ui-button-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.team-space-switcher-caret {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+}
+
+/* Placed by the component (021). */
+.team-space-switcher-menu {
+  /* The shared anchor's inline layer is for popovers that can live inside dialogs. */
+  z-index: var(--layer-popover) !important;
+  width: 240px;
+  max-height: 60vh;
+  padding: var(--space-2);
+  overflow-y: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+}
+
+.team-space-switcher-menu ul {
+  display: grid;
+  gap: 2px;
+  padding: 0;
+  margin: 0 0 var(--space-2);
+  list-style: none;
+}
+
+.team-space-switcher-label {
+  padding: var(--space-1) var(--space-2);
+  margin: 0;
+  font-size: var(--text-caption);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.team-space-switcher-item,
+.team-space-switcher-all {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  justify-content: space-between;
+  padding: var(--space-2);
+  font-size: var(--text-label);
+  color: var(--color-text);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+
+.team-space-switcher-item:hover,
+.team-space-switcher-all:hover {
+  background: var(--color-surface-muted);
+}
+
+.team-space-switcher-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-space-switcher-state {
+  flex: 0 0 auto;
+  font-size: var(--text-caption);
+  color: var(--color-text-muted);
+}
+
+.team-space-switcher-all {
+  color: var(--color-accent);
+  border-top: 1px solid var(--color-border);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+}
+
+/* "All spaces" and "Create a new space" are one group under one rule. */
+.team-space-switcher-all + .team-space-switcher-all {
+  border-top: 0;
+}
+
+/* The way out of a space (2026-11-25): a "…" in the card's corner, beside the card rather than
+   inside it, because the card is itself a button. The name keeps clear of it. */
+.team-space-card-shell {
+  position: relative;
+  min-width: 0;
+}
+.team-space-card-shell .team-space-card-copy {
+  padding-inline-end: calc(var(--control-height-sm) + var(--space-2));
+}
+.team-space-card-menu.ui-icon-button {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+}
+/* A connection its owner has to fix reads as a call to act, not as a dimmed wait. */
+.team-space-card.has-attention {
+  opacity: 1;
+}
+
+/* What deleting a space takes, and what it leaves alone. */
+.space-removal-body {
+  display: grid;
+  gap: var(--space-3);
+}
+.space-removal-body p {
+  margin: 0;
+}
+.space-removal-list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-3);
+  list-style: none;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+.space-removal-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-label);
+}
+.space-removal-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-label);
+}
+.space-removal-stays {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+.space-removal-start.ui-button {
+  justify-self: start;
+}
+
+/* The space picker (024): a centred panel, spaces as rows in one column. */
+.team-space-lobby-list {
+  width: min(100%, 44rem);
+  margin: var(--space-6) auto 0;
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+.team-space-lobby-list .team-space-card-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* Checking, resolving: said on the same ground, not on the hexagons. */
+.team-space-lobby[aria-busy='true'] {
+  width: min(100%, 44rem);
+  margin: var(--space-6) auto 0;
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+}
+.team-space-lobby-list > .ui-button,
+.team-space-lobby-list > .soty-button {
+  justify-self: start;
+}
+
+/* The header's chips are inventory buttons wearing the chip (070): the chip keeps its own size,
+   shape and tone; the button brings the press and the focus ring. */
+.workspace-chip-button.ui-button {
+  min-height: var(--control-height-sm);
+  height: auto;
+  padding: 0 var(--space-3);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+}
+
+.workspace-chip-body {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+}

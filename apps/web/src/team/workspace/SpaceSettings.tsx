@@ -1,28 +1,24 @@
 import './space-settings.css';
-import { BackgroundRecoverySettings } from '../tariffs/BackgroundRecoverySettings';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link2 } from 'lucide-react';
 import { ICON_STROKE } from '../../components/icons';
-import { Button } from '../../components/ui';
+import { Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
 import type { MemberManagementClient } from '../members/MemberList';
 import type { InvitationPanelClient } from '../members/InvitationPanel';
 import type { LeaveSpaceClient } from '../members/LeaveSpacePanel';
-import type { TeamAuditClient } from '../members/TeamAuditPanel';
+import type { TeamAuditClient } from './HistoryDialog';
 import { DriveConnectionPanel, type DrivePanelClient } from '../drive/DriveConnectionPanel';
 import { RestitchDefaultsSection, type RestitchDefaultsClient } from './RestitchDefaultsSection';
+import { readRestitchRow } from './restitch/restitch-row';
+import { prefetchRestitchSettings } from './restitch/restitch-settings-cache';
 import { TaskLabelsSection, type TaskLabelsSectionClient } from '../labels/TaskLabelsSection';
 import { TeamPreferencesSection, type TeamPreferencesClient } from './TeamPreferencesSection';
-import {
-  ProductCatalogSettingsSection,
-  type ProductCatalogSettingsClient
-} from '../product-catalog/ProductCatalogSettingsSection';
-import {
-  CatalogDefaultsEditor,
-  type CatalogDefaultsClient
-} from '../catalog-updater/CatalogDefaultsEditor';
 import { SpaceNameSection, type SpaceNameClient } from './SpaceNameSection';
+import { SpaceRemovalSection } from './SpaceRemovalSection';
+import type { SpaceRemovalClient } from '../lobby/SpaceRemovalDialog';
+import { CatalogSettingsSection, type CatalogSettingsClient } from './CatalogSettingsSection';
 import { SpaceTariffSection } from '../tariffs/SpaceTariffSection';
 import { CatalogVideoR2UsageSection } from '../tariffs/CatalogVideoR2UsageSection';
 import type { TeamSettingsTab } from '../routes';
@@ -46,9 +42,9 @@ export type SpaceSettingsClient = MemberManagementClient &
   } & RestitchDefaultsClient &
   TaskLabelsSectionClient &
   TeamPreferencesClient &
-  ProductCatalogSettingsClient &
-  CatalogDefaultsClient &
-  SpaceNameClient;
+  CatalogSettingsClient &
+  SpaceNameClient &
+  SpaceRemovalClient;
 
 /**
  * The remembered answer to "open this file to anyone with the link?" (024).
@@ -148,30 +144,32 @@ export function SpaceSettings({
   initialTab?: TeamSettingsTab | null;
   /** The room now open — so the address names it, and a reload comes back to it. */
   onTabChange?: (tab: TeamSettingsTab) => void;
+  /** Hands the dialog the question "may this close now?", asked before it does. */
   onBeforeCloseChange?: (guard: () => boolean) => void;
   onBack: () => void;
 }) {
   const { t } = useI18n();
   const { activeTeam, notifyStateChanged, refreshTeams, replaceTeams, teams } = useTeam();
   const [revision, setRevision] = useState(0);
+  // An unsaved update default or a running picture upload keeps the reader in the Catalog tab
+  // until they say to leave it: a click elsewhere should not cost either silently.
   const [catalogDraft, setCatalogDraft] = useState({ dirty: false, saving: false });
-  const [catalogEditor, setCatalogEditor] = useState('');
-  const [contentDraft, setContentDraft] = useState({ dirty: false, saving: false });
-  const allowLeave = () =>
-    !catalogDraft.saving &&
-    !contentDraft.saving &&
-    ((!catalogDraft.dirty && !contentDraft.dirty) ||
-      window.confirm(t('catalogUpdaterDiscardDraft')));
+  const allowLeave = useCallback(
+    () =>
+      !catalogDraft.saving &&
+      (!catalogDraft.dirty || window.confirm(t('catalogUpdaterDiscardDraft'))),
+    [catalogDraft, t]
+  );
+  // The re-stitch tab draws only what it has read (owner 2026-12-07); reading it as the settings
+  // open means the tab usually has it by the time it is picked.
+  const ownsSpace = activeTeam?.role === 'owner';
   useEffect(() => {
-    onBeforeCloseChange?.(
-      () =>
-        !catalogDraft.saving &&
-        !contentDraft.saving &&
-        ((!catalogDraft.dirty && !contentDraft.dirty) ||
-          window.confirm(t('catalogUpdaterDiscardDraft')))
-    );
+    if (activeTeam) prefetchRestitchSettings(client, teamId, ownsSpace, readRestitchRow);
+  }, [client, teamId, ownsSpace, activeTeam]);
+  useEffect(() => {
+    onBeforeCloseChange?.(allowLeave);
     return () => onBeforeCloseChange?.(() => true);
-  }, [catalogDraft, contentDraft, onBeforeCloseChange, t]);
+  }, [allowLeave, onBeforeCloseChange]);
   const tabs = [
     { id: 'general' as const, label: t('teamSettingsTabGeneral') },
     { id: 'tags' as const, label: t('teamSettingsTabTags') },
@@ -195,7 +193,7 @@ export function SpaceSettings({
     >
       {/* Title and tab strip travel together: the strip used to scroll away on
           the first turn of the wheel, leaving a long panel with nothing saying
-          which of the five rooms it belonged to. */}
+          which settings section it belonged to. */}
       <div className="team-space-settings-bar">
         <header className="team-space-settings-header">
           <h2 id="team-space-settings-title">{t('teamSpaceSettings')}</h2>
@@ -211,7 +209,7 @@ export function SpaceSettings({
         </header>
 
         {/*
-         * Four rooms rather than one wall.
+         * Four focused rooms rather than one wall.
          *
          * Every panel used to sit in a single two-column grid: link sharing
          * beside the whole re-stitch editor, members under it, the space's
@@ -240,7 +238,7 @@ export function SpaceSettings({
         /* Two columns only where two panels genuinely balance. General is three
            short cards and history and re-stitch are one panel each; side by side
            they left half the dialog's width empty. */
-        className="team-space-settings-grid is-single"
+        className={`team-space-settings-grid is-single${tab === 'tags' ? ' is-tags' : ''}`}
         role="tabpanel"
         id={`team-settings-panel-${tab}`}
         aria-labelledby={`tab-${tab}`}
@@ -255,8 +253,9 @@ export function SpaceSettings({
             {/* How team mode behaves, first: it is what a person opens these
                 settings to change. */}
             <TeamPreferencesSection teamId={teamId} client={client} />
-            <BackgroundRecoverySettings teamId={teamId} />
-            {activeTeam?.role === 'owner' && (
+            {/* 057: a space on Soty storage has no Drive folder to connect (2026-12-03: its
+                settings offered «Connect Google Drive»). */}
+            {activeTeam?.role === 'owner' && activeTeam.storageBackend !== 'r2' && (
               <DriveConnectionPanel
                 key={`drive:${teamId}`}
                 teamId={teamId}
@@ -275,6 +274,8 @@ export function SpaceSettings({
               />
             )}
             <SharePreferenceSettings teamId={teamId} client={client} />
+            {/* Last, as the settings of every product people know keep it (2026-11-25). */}
+            <SpaceRemovalSection teamId={teamId} client={client} />
           </>
         )}
 
@@ -287,27 +288,17 @@ export function SpaceSettings({
           </>
         )}
 
-        {tab === 'restitch' && <RestitchDefaultsSection teamId={teamId} client={client} />}
+        {tab === 'restitch' && (
+          <RestitchDefaultsSection teamId={teamId} client={client} readRow={readRestitchRow} />
+        )}
 
         {tab === 'product-catalog' && (
-          <>
-            <ProductCatalogSettingsSection
-              key={teamId}
-              teamId={teamId}
-              client={client}
-              onBeforeLeave={allowLeave}
-              openEditor={catalogEditor}
-              onOpenEditorChange={setCatalogEditor}
-              onDraftChange={setContentDraft}
-            />
-            <CatalogDefaultsEditor
-              teamId={teamId}
-              client={client}
-              open={catalogEditor === 'rules'}
-              onOpenChange={open => setCatalogEditor(open ? 'rules' : '')}
-              onDraftChange={setCatalogDraft}
-            />
-          </>
+          <CatalogSettingsSection
+            key={teamId}
+            teamId={teamId}
+            client={client}
+            onDraftChange={setCatalogDraft}
+          />
         )}
       </div>
     </section>

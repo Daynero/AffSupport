@@ -6,9 +6,9 @@ import {
   detectLanguage,
   selectedCountKey,
   translate,
-  translationKeys,
   type TranslationKey
 } from '../apps/web/src/i18n';
+import { translationKeys } from './support/translation-keys';
 
 const teamSourceDirectory = join(dirname(fileURLToPath(import.meta.url)), '../apps/web/src/team');
 
@@ -38,6 +38,11 @@ describe('language selection and dictionaries', () => {
   it('defaults Ukrainian browsers to Ukrainian and others to English', () => {
     expect(detectLanguage(null, ['uk-UA', 'en'])).toBe('uk');
     expect(detectLanguage(null, ['de-DE'])).toBe('en');
+    // The product's readers: a Russian-language browser gets Ukrainian, not English.
+    expect(detectLanguage(null, ['ru-RU', 'en-US'])).toBe('uk');
+    expect(detectLanguage(null, ['ru'])).toBe('uk');
+    expect(detectLanguage('en', ['ru-RU'])).toBe('en');
+    expect(detectLanguage(null, ['rue', 'ukx'])).toBe('en');
   });
 
   it('contains English and Ukrainian text for every UI key', () => {
@@ -48,6 +53,8 @@ describe('language selection and dictionaries', () => {
     }
   });
 
+  // Compiles the team UI's keys against the dictionaries: ~4 s on an idle machine, so the 5 s
+  // default fails it under load (next:quick, 2026-12-09 and 12-10).
   it('compile-checks and renders every translation key used by the team UI', async () => {
     const declaredTeamKeys = new Set<TranslationKey>(
       translationKeys.filter((key): key is TranslationKey => key.startsWith('team'))
@@ -70,7 +77,7 @@ describe('language selection and dictionaries', () => {
       expect(ukrainian.trim(), `empty Ukrainian copy: ${key}`).not.toBe('');
       expect(placeholders(ukrainian), `placeholder drift: ${key}`).toEqual(placeholders(english));
     }
-  });
+  }, 20_000);
 
   it('keeps every shared-landings and previewer-interop key in English/Ukrainian parity', () => {
     const keys = translationKeys.filter(

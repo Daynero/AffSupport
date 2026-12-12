@@ -18,6 +18,8 @@ import {
   type SyntheticEvent
 } from 'react';
 import { uiClasses, type UiColor, type UiSize } from './types';
+import { skeletonVisible } from '../../lib/navigation-analytics';
+import type { RouteSkeletonVariant } from '../../lib/motion-registry';
 
 /**
  * Feedback (021, T021, T024).
@@ -98,6 +100,166 @@ export function Skeleton({ shape = 'text', count = 1, label, className, ...props
   );
 }
 
+/** Longer than the fade and the cascade it starts: twelve steps and the last item's rise. */
+export const REVEAL_ARRIVAL_MS = 800;
+
+export interface RevealProps {
+  /** The content is still loading what it shows first. */
+  busy: boolean;
+  /** What stands in meanwhile — a skeleton in the content's own shape. */
+  placeholder: ReactNode;
+  children: ReactNode;
+  /** Classes for the content's box (it replaces the parent's flow for its children). */
+  className?: string;
+}
+
+/**
+ * Loading → content, in one piece and without a cut (058, beta feedback).
+ *
+ * While `busy`, the placeholder is shown and the content is mounted but
+ * hidden, so everything inside it — lists, lazy parts, their own reads — can
+ * load at once instead of popping in one after another. When it is ready it
+ * replaces the placeholder whole. If the placeholder was actually on screen
+ * the content fades in over it; if it was ready before anything was painted
+ * (a transition held the old screen meanwhile) it simply is there.
+ *
+ * The box is `aria-busy` while loading, which is also what a route
+ * transition waits for before it reveals the new screen.
+ */
+export function Reveal({ busy, placeholder, children, className }: RevealProps) {
+  const [placeholderPainted, setPlaceholderPainted] = useState(false);
+  useEffect(() => {
+    if (!busy || typeof requestAnimationFrame !== 'function') return;
+    // Frames do not run while a transition holds the old screen, so content
+    // that is ready by then never had a placeholder to fade over.
+    const frame = requestAnimationFrame(() => setPlaceholderPainted(true));
+    return () => cancelAnimationFrame(frame);
+  }, [busy]);
+  const arriving = !busy && placeholderPainted;
+  // The arrival lasts as long as the cascade inside it (components.css), then the box is
+  // ordinary again.
+  useEffect(() => {
+    if (!arriving) return;
+    const timer = setTimeout(() => setPlaceholderPainted(false), REVEAL_ARRIVAL_MS);
+    return () => clearTimeout(timer);
+  }, [arriving]);
+  return (
+    <>
+      {busy && placeholder}
+      <div
+        className={uiClasses('reveal', { className, states: { arriving } })}
+        hidden={busy}
+        aria-busy={busy || undefined}
+      >
+        {children}
+      </div>
+    </>
+  );
+}
+
+export interface CollapseProps {
+  open: boolean;
+  children: ReactNode;
+  /** Classes for the outer box, which takes the content's place in its parent's flow. */
+  className?: string;
+}
+
+/**
+ * A part of a form that opens to its own height and closes back to nothing,
+ * instead of cutting in or out (next QA 2026-11-21: «Каталог / Без каталогу»
+ * threw the catalog shelf in and out in one frame).
+ *
+ * The rows go `0fr`→`1fr` — the one layout transition the token check allows,
+ * reserved for disclosures — with the content fading alongside. The content
+ * stays mounted while closed, inert and hidden from assistive technology, so
+ * closing has something to fold away. It clips only while it moves or is
+ * closed: once open it lets focus rings and shadows spill over as usual.
+ */
+export function Collapse({ open, children, className }: CollapseProps) {
+  const [settled, setSettled] = useState(open);
+  useEffect(() => {
+    if (!open) setSettled(false);
+  }, [open]);
+  return (
+    <div
+      className={uiClasses('collapse', { className, states: { open, settled: open && settled } })}
+      aria-hidden={open ? undefined : true}
+      inert={!open}
+      onTransitionEnd={event => {
+        if (event.target === event.currentTarget && open) setSettled(true);
+      }}
+    >
+      <div className="ui-collapse-body">{children}</div>
+    </div>
+  );
+}
+
+export interface RouteSkeletonProps {
+  /** The shape of the screen that is coming (lib/motion-registry.ts). */
+  variant: RouteSkeletonVariant;
+  /** What is loading, for a reader who cannot see the shimmer. */
+  label?: string;
+  className?: string;
+}
+
+const ROUTE_SKELETON_ROWS = 6;
+const ROUTE_SKELETON_TILES = 8;
+const ROUTE_SKELETON_COLUMNS = 3;
+
+/**
+ * The stand-in for a screen whose code is still on its way (058, FR-006).
+ *
+ * It has the screen's outline — a heading, a toolbar, rows or tiles or
+ * columns — so that when the screen lands nothing around it moves. It does
+ * not appear at once: a navigation keeps the current screen for
+ * `--delay-skeleton` first, and the skeleton itself then fades in slowly, so
+ * one replaced a moment after it appeared is barely there rather than a
+ * flash (FR-008). It also tells navigation analytics how long it stood.
+ */
+export function RouteSkeleton({ variant, label, className }: RouteSkeletonProps) {
+  useEffect(() => skeletonVisible(), []);
+  const bar = (shape: SkeletonProps['shape'], key?: number) => (
+    <span key={key} className={`ui-skeleton ui-skeleton--${shape}`} aria-hidden="true" />
+  );
+  const repeat = (count: number, shape: SkeletonProps['shape']) =>
+    Array.from({ length: count }, (_, index) => bar(shape, index));
+  return (
+    <div
+      className={uiClasses('route-skeleton', { variant: undefined, className })}
+      data-variant={variant}
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      {label && <span className="visually-hidden">{label}</span>}
+      {(variant === 'tool' ||
+        variant === 'settings' ||
+        variant === 'lobby' ||
+        variant === 'workspace') && <div className="ui-route-skeleton-head">{bar('text')}</div>}
+      {variant === 'workspace' && <div className="ui-route-skeleton-toolbar">{bar('row')}</div>}
+      {(variant === 'list' || variant === 'tiles' || variant === 'board') && (
+        <div className="ui-route-skeleton-toolbar">{bar('row')}</div>
+      )}
+      {variant === 'tool' && <div className="ui-route-skeleton-body">{repeat(2, 'block')}</div>}
+      {(variant === 'settings' || variant === 'list') && (
+        <div className="ui-route-skeleton-body">{repeat(ROUTE_SKELETON_ROWS, 'row')}</div>
+      )}
+      {(variant === 'lobby' || variant === 'tiles' || variant === 'workspace') && (
+        <div className="ui-route-skeleton-grid">{repeat(ROUTE_SKELETON_TILES, 'tile')}</div>
+      )}
+      {variant === 'board' && (
+        <div className="ui-route-skeleton-columns">
+          {Array.from({ length: ROUTE_SKELETON_COLUMNS }, (_, column) => (
+            <div key={column} className="ui-route-skeleton-body">
+              {repeat(3, 'block')}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export interface ProgressProps {
   /** 0–100, or absent for work whose length is unknown. */
   value?: number;
@@ -118,6 +280,13 @@ export interface ProgressProps {
   decorative?: boolean;
   /** A ring instead of a bar — the TOTP countdown, a small inline job. */
   circular?: boolean;
+  /**
+   * Work is happening right now: the brand gradient drifts along the fill
+   * (the compressor's row, 070 T036). Off, the bar holds still at its value —
+   * which is what a bar must do when nobody can confirm the work is moving. A
+   * full bar does not flow: the work it describes has ended.
+   */
+  flowing?: boolean;
   className?: string;
 }
 
@@ -129,6 +298,7 @@ export function Progress({
   valueText,
   decorative = false,
   circular = false,
+  flowing = false,
   className
 }: ProgressProps) {
   const indeterminate = value === undefined || Number.isNaN(value);
@@ -138,7 +308,7 @@ export function Progress({
       className={uiClasses(circular ? 'progress-ring' : 'progress', {
         color,
         size,
-        states: { indeterminate },
+        states: { indeterminate, flowing: flowing && !indeterminate && clamped < 100 },
         className
       })}
       role={decorative ? undefined : 'progressbar'}
@@ -183,6 +353,30 @@ export function Spinner({ size = 'sm', label }: { size?: 'sm' | 'md'; label?: st
  * is often a non-focusable glyph and the layouts around it are written against
  * `.ui-tooltip-anchor`.
  */
+/**
+ * The one delay every hint in the product waits (058, 070 T033): the
+ * `--delay-tooltip` token, said once more here because React Aria takes it as a
+ * number. A hint waits this long on a still pointer; once one is up, the next
+ * answers at once for `HINT_WARM_MS` after it closes, so reading along a
+ * toolbar is not a string of waits.
+ */
+export const HINT_DELAY_MS = 450;
+export const HINT_WARM_MS = 400;
+
+let hintShownUntil = 0;
+let hintOpen = false;
+
+/** Called by every hint as it opens and closes, so all of them are one group. */
+export function noteHint(open: boolean): void {
+  hintOpen = open;
+  if (!open) hintShownUntil = Date.now() + HINT_WARM_MS;
+}
+
+/** Whether a hint is up, or closed a moment ago: the next one does not wait. */
+export function hintWarm(): boolean {
+  return hintOpen || Date.now() < hintShownUntil;
+}
+
 export interface TooltipProps {
   /** Temporarily suspend tooltips while their control is being changed. */
   disabled?: boolean;
@@ -237,7 +431,7 @@ function TooltipAnchor({
 export function Tooltip({
   label,
   children,
-  delay = 400,
+  delay = HINT_DELAY_MS,
   placement = 'top',
   className,
   asChild = false,
@@ -268,11 +462,12 @@ export function Tooltip({
       shouldSkipAnimation
       isOpen={open && !disabled}
       isDisabled={disabled}
-      onOpenChange={next =>
-        setOpen(
-          next && !disabled && Boolean(anchor.current && tooltipAnchorAllowed(anchor.current))
-        )
-      }
+      onOpenChange={next => {
+        const shown =
+          next && !disabled && Boolean(anchor.current && tooltipAnchorAllowed(anchor.current));
+        noteHint(shown);
+        setOpen(shown);
+      }}
     >
       <HeroTooltip.Trigger
         render={props => (
@@ -307,47 +502,56 @@ export function Tooltip({
  * in half-painted. A cached one fades too: it still replaces a holder that was
  * on screen a moment ago, and a snap there is the flicker this exists to stop.
  */
-export const FadeImage = forwardRef<HTMLImageElement, ImgHTMLAttributes<HTMLImageElement>>(
-  function FadeImage({ className, onLoad, src, ...props }, forwarded) {
-    /** The address that has decoded; a new address fades in again. */
-    const [loadedFor, setLoadedFor] = useState<string | undefined>(undefined);
+export const FadeImage = forwardRef<
+  HTMLImageElement,
+  ImgHTMLAttributes<HTMLImageElement> & {
     /**
-     * The address the holder has been painted for. A cached picture decodes before the first
-     * frame, and a style that is already final when first computed has nothing to fade from —
-     * so it waits for one painted frame at the holder.
+     * Shown the moment it has decoded, with no fade of its own: for a picture that replaces
+     * another under a crossfade that is already carrying the change (058). Two fades at once
+     * let the holder show through between them.
      */
-    const [paintedFor, setPaintedFor] = useState<string | undefined>(undefined);
-    useEffect(() => {
-      let second = 0;
-      const first = requestAnimationFrame(() => {
-        second = requestAnimationFrame(() => setPaintedFor(src));
-      });
-      return () => {
-        cancelAnimationFrame(first);
-        cancelAnimationFrame(second);
-      };
-    }, [src]);
-    const ref = useCallback(
-      (element: HTMLImageElement | null) => {
-        if (element?.complete && element.naturalWidth > 0) setLoadedFor(src);
-        if (typeof forwarded === 'function') forwarded(element);
-        else if (forwarded) forwarded.current = element;
-      },
-      [forwarded, src]
-    );
-    const loaded = src !== undefined && loadedFor === src && paintedFor === src;
-    return (
-      <img
-        {...props}
-        ref={ref}
-        src={src}
-        className={['ui-fade-image', className].filter(Boolean).join(' ')}
-        data-loaded={loaded || undefined}
-        onLoad={(event: SyntheticEvent<HTMLImageElement>) => {
-          setLoadedFor(src);
-          onLoad?.(event);
-        }}
-      />
-    );
+    immediate?: boolean;
   }
-);
+>(function FadeImage({ className, onLoad, src, immediate, ...props }, forwarded) {
+  /** The address that has decoded; a new address fades in again. */
+  const [loadedFor, setLoadedFor] = useState<string | undefined>(undefined);
+  /**
+   * The address the holder has been painted for. A cached picture decodes before the first
+   * frame, and a style that is already final when first computed has nothing to fade from —
+   * so it waits for one painted frame at the holder.
+   */
+  const [paintedFor, setPaintedFor] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => setPaintedFor(src));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [src]);
+  const ref = useCallback(
+    (element: HTMLImageElement | null) => {
+      if (element?.complete && element.naturalWidth > 0) setLoadedFor(src);
+      if (typeof forwarded === 'function') forwarded(element);
+      else if (forwarded) forwarded.current = element;
+    },
+    [forwarded, src]
+  );
+  const loaded = src !== undefined && loadedFor === src && paintedFor === src;
+  return (
+    <img
+      {...props}
+      ref={ref}
+      src={src}
+      className={['ui-fade-image', className].filter(Boolean).join(' ')}
+      data-loaded={loaded || undefined}
+      data-immediate={immediate || undefined}
+      onLoad={(event: SyntheticEvent<HTMLImageElement>) => {
+        setLoadedFor(src);
+        onLoad?.(event);
+      }}
+    />
+  );
+});

@@ -1,6 +1,10 @@
 import { captureCatalogMutationOwner } from '../catalog-updater/captureCatalogMutationOwner';
 import { RESTITCH_CONTRACT_VERSION, TEAM_ERROR_CODES } from '@video-compressor/shared';
-import { agentRestitchContractVersion, getRestitchScreenRefusals } from '../../api/client';
+import {
+  agentCanRunSpaceVariants,
+  agentRestitchContractVersion,
+  getRestitchScreenRefusals
+} from '../../api/client';
 import { teamApi, type RestitchClaim } from '../../api/team';
 import { beginCatalogUiFlow, type CatalogUiFlow } from '../catalog-updater/analytics';
 
@@ -41,5 +45,27 @@ export async function claimRestitchForInstalledAgent(
     const code = error instanceof Error ? error.message : '';
     flow?.fail(TEAM_ERROR_CODES.find(known => known === code) ?? 'UNKNOWN', 'claim_refused');
     throw error;
+  }
+}
+
+/**
+ * An R2 space's next spare, for this page to hand to the member's open Soty (owner,
+ * 2026-12-05). Soty here must speak R2; one that is not reachable takes nothing.
+ */
+export async function claimSpaceRestitchForInstalledAgent(
+  teamId: string
+): Promise<RestitchClaim | null> {
+  const capability = await agentCanRunSpaceVariants();
+  if (capability === 'unreachable') return null;
+  if (capability !== 'yes') throw new Error('AGENT_UPDATE_REQUIRED');
+  const version = await agentRestitchContractVersion();
+  if (version < RESTITCH_CONTRACT_VERSION) throw new Error('AGENT_UPDATE_REQUIRED');
+  const refusals = await getRestitchScreenRefusals(teamId, '*');
+  try {
+    return await teamApi.claimSpaceRestitchJob(teamId, refusals, version);
+  } catch (caught) {
+    if (caught instanceof Error && caught.message === 'RESTITCH_CLIENT_OUTDATED')
+      throw new Error('AGENT_UPDATE_REQUIRED', { cause: caught });
+    throw caught;
   }
 }

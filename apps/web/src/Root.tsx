@@ -15,12 +15,15 @@ import {
   HANDOFF_PATH,
   claimHandoffAttempt,
   handoffRequestUrl,
+  leaveForWebsite,
   sessionHandoffOrigin
 } from './auth/session-handoff';
 import PublicHomePage from './PublicHomePage';
 import { DRIVE_OAUTH_CALLBACK_PATH, DriveOAuthForwardPage } from './auth/DriveOAuthForward';
 import { loginUrl } from './lib/redirects';
 import { navigateTo, useBrowserRoute } from './lib/navigation';
+import { installAutoCrossfade } from './lib/auto-crossfade';
+import { installPointerGlow } from './lib/pointer-glow';
 import { useI18n } from './i18n';
 
 const ProtectedSoty = lazy(() => import('./ProtectedSoty'));
@@ -77,6 +80,8 @@ export default function Root() {
 
 function Routes() {
   const route = useBrowserRoute();
+  useEffect(installPointerGlow, []);
+  useEffect(installAutoCrossfade, []);
   const path = new URL(route, location.origin).pathname;
   const auth = useAuth();
 
@@ -157,7 +162,7 @@ function AskWebsiteForSession({ route }: { route: string }) {
     if (started.current) return;
     started.current = true;
     const url = handoffRequestUrl(route);
-    if (url && claimHandoffAttempt()) location.assign(url);
+    if (url && claimHandoffAttempt()) leaveForWebsite(url);
     else setAsking(false);
   }, [route]);
   return asking ? <AuthLoadingScreen /> : <RedirectToLogin route={route} />;

@@ -13,7 +13,8 @@ import {
   shortcutKeys,
   matches
 } from '../apps/web/src/team/palette/shortcuts';
-import { translationKeys } from '../apps/web/src/i18n';
+import { translate } from '../apps/web/src/i18n';
+import { translationKeys } from './support/translation-keys';
 import { isCatalogSheet, rankByName } from '../apps/web/src/team/palette/usePaletteResults';
 
 /**
@@ -73,7 +74,7 @@ function palette(onClose: () => void = vi.fn(), onShortcuts: () => void = vi.fn(
 describe('the workspace palette', () => {
   it.each([
     ['file', /creative\.mp4/, `/team/${TEAM_ID}?folder=drive-f1&item=m1`],
-    ['folder', /^Creatives$/, `/team/${TEAM_ID}?folder=drive-f1`],
+    ['folder', /^Creatives/, `/team/${TEAM_ID}?folder=drive-f1`],
     ['task', /Creative for TR/, `/team/${TEAM_ID}/tasks?task=t1`],
     ['account', /Creative Team/, `/team/${TEAM_ID}/accounts`]
   ])('opens the selected %s after closing the palette', async (_kind, name, destination) => {
@@ -119,7 +120,7 @@ describe('the workspace palette', () => {
     await waitFor(() =>
       expect(within(list).getByRole('option', { name: /creative\.mp4/ })).toBeTruthy()
     );
-    expect(within(list).getByRole('option', { name: /^Creatives$/ })).toBeTruthy();
+    expect(within(list).getByRole('option', { name: /^Creatives/ })).toBeTruthy();
     expect(within(list).getByRole('option', { name: /Creative for TR/ })).toBeTruthy();
     expect(within(list).getByRole('option', { name: /Creative Team/ })).toBeTruthy();
 
@@ -134,12 +135,12 @@ describe('the workspace palette', () => {
     const user = userEvent.setup();
     palette();
     await user.type(screen.getByRole('combobox'), 'creative');
-    await waitFor(() => expect(screen.getByRole('option', { name: /^Creatives$/ })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('option', { name: /^Creatives/ })).toBeTruthy());
 
     // A second keystroke: what is on screen stays on screen. A list that
     // empties itself while you type is a list that makes you stop typing.
     await user.type(screen.getByRole('combobox'), ' ');
-    expect(screen.getByRole('option', { name: /^Creatives$/ })).toBeTruthy();
+    expect(screen.getByRole('option', { name: /^Creatives/ })).toBeTruthy();
   });
 
   it('walks the whole list with the arrows, across the group boundaries', async () => {
@@ -175,6 +176,16 @@ describe('the workspace palette', () => {
     expect(isCatalogSheet('clip catalog (2)', sheet)).toBe(true);
     expect(isCatalogSheet('Budget', sheet)).toBe(false);
     expect(isCatalogSheet('IN 40_v2_catalog', 'text/plain')).toBe(false);
+  });
+
+  it('is named for what it does — going somewhere — not as a second search (070, FR-011)', () => {
+    palette();
+    expect(screen.getByRole('dialog', { name: 'Go to…' })).toBeTruthy();
+    expect(screen.queryByText('Find anything')).toBeNull();
+    // The space's header names its door the same way, in both languages.
+    expect(translate('en', 'teamSpaceFind')).toBe('Go to…');
+    expect(translate('uk', 'teamSpaceFind')).toBe('Перейти до…');
+    expect(translate('uk', 'paletteTitle')).toBe('Перейти до…');
   });
 
   it('says what to do before anything is typed', () => {

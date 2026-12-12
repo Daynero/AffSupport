@@ -2,9 +2,13 @@
  * One slot's pool of pictures, as the space's settings show it (030).
  *
  * The pictures of a space are not on anybody's computer: they are files and folders of the
- * connected Drive, chosen with the same pickers the tasks and the catalog use, and the server
- * says what each source is worth right now — how many pictures it gives, which were skipped
- * and why, whether it is still there at all. Nothing here uploads anything anywhere.
+ * space, chosen with the same pickers the tasks and the catalog use, and the server says what
+ * each source is worth right now — how many pictures it gives, which were skipped and why,
+ * whether it is still there at all. Nothing here uploads anything anywhere.
+ *
+ * A space on Soty storage (R2) has no Drive, so its pool never speaks of one (owner,
+ * 2026-12-04): the server does not answer the Drive states there (20261226950000), and should
+ * one arrive all the same it reads as plainly unavailable.
  */
 
 import { useState } from 'react';
@@ -13,10 +17,11 @@ import type {
   RestitchPoolSummary,
   RestitchSlot,
   RestitchSource,
-  RestitchSourceInput
+  RestitchSourceInput,
+  StorageBackend
 } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
-import { Badge, Button, IconButton } from '../../components/ui/index';
+import { Alert, Badge, Button, FadeImage, IconButton } from '../../components/ui/index';
 import { ICON_STROKE } from '../../components/icons';
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
@@ -39,6 +44,21 @@ const AVAILABILITY_KEYS: Record<RestitchSource['availability'], TranslationKey |
   disconnected: 'teamRestitchSourceDisconnected'
 };
 
+/** The states that only a Drive space has; an R2 space says none of them. */
+const DRIVE_ONLY: ReadonlySet<RestitchSource['availability']> = new Set([
+  'out_of_root',
+  'pending',
+  'disconnected'
+]);
+
+function availabilityKey(
+  availability: RestitchSource['availability'],
+  storage?: StorageBackend
+): TranslationKey | null {
+  if (storage === 'r2' && DRIVE_ONLY.has(availability)) return 'teamRestitchSourceUnavailable';
+  return AVAILABILITY_KEYS[availability];
+}
+
 /** What the server stores back when a source is kept: its reference, never its bytes. */
 function inputOf(source: RestitchSource): RestitchSourceInput {
   if (source.materialId) return { materialId: source.materialId };
@@ -51,7 +71,12 @@ export function RestitchSourcePool({
   pool,
   editable,
   client,
-  onChange
+  onChange,
+  thumbnailFor,
+  folderCoverFor,
+  builtin,
+  storage,
+  allRefused = false
 }: {
   teamId: string;
   slot: RestitchSlot;
@@ -61,6 +86,26 @@ export function RestitchSourcePool({
   /** Absent when the space's catalog cannot be browsed from here; the pickers are then hidden. */
   client?: RestitchSourcePoolClient;
   onChange: (slot: RestitchSlot, items: RestitchSourceInput[]) => void;
+  /** A file's thumbnail, when the explorer's thumbnail session is at hand (071). */
+  thumbnailFor?: (materialId: string) => string | null;
+  /**
+   * A folder's face (owner 2026-12-07): its first picture's thumbnail; null when it has none to
+   * show (the folder glyph stays); undefined while it is being read, when the tile stays a plain
+   * ground rather than show a glyph that would then flip to a picture.
+   */
+  folderCoverFor?: (folderMaterialId: string) => string | null | undefined;
+  /**
+   * Soty's standard picture, when it stands in for this slot (071): shown as the slot's one
+   * tile, so "nothing chosen" reads as "this is what will be used" rather than as a gap.
+   */
+  builtin?: { picture: string; label: string } | null;
+  /** Where the space keeps its files (see the head of this file). */
+  storage?: StorageBackend;
+  /**
+   * Every picture of the pool is one Soty on this computer could not read (20261231943000): no
+   * video can be made from it, so the pool says what to do.
+   */
+  allRefused?: boolean;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -89,21 +134,48 @@ export function RestitchSourcePool({
         {overlap && ` ${t('teamRestitchPoolOverlap')}`}
         {pool.overLimit && ` ${t('teamRestitchPoolOverLimit')}`}
       </p>
-      {pool.sources.length > 0 && (
-        <ul className="product-catalog-sources">
+      {allRefused && <Alert color="warning">{t('teamRestitchPoolAllRefused')}</Alert>}
+      {(pool.sources.length > 0 || builtin) && (
+        <ul className="team-restitch-tiles">
+          {builtin && pool.sources.length === 0 && (
+            <li className="team-restitch-tile is-builtin">
+              <span className="team-restitch-tile-picture">
+                <FadeImage src={builtin.picture} alt="" />
+              </span>
+              <span className="team-restitch-tile-name">{builtin.label}</span>
+            </li>
+          )}
           {pool.sources.map(source => {
             const key = source.materialId ?? source.driveFileId ?? source.name;
-            const reason = AVAILABILITY_KEYS[source.availability];
+            const reason = availabilityKey(source.availability, storage);
             const skippedHere =
               source.skipped.format + source.skipped.size + source.skipped.animated;
+            const usable = Boolean(source.materialId) && source.availability === 'available';
+            const cover =
+              source.kind === 'folder' && usable && folderCoverFor
+                ? folderCoverFor(source.materialId as string)
+                : null;
+            const thumbnail =
+              source.kind === 'file' && usable
+                ? (thumbnailFor?.(source.materialId as string) ?? null)
+                : (cover ?? null);
             return (
-              <li key={key} data-availability={source.availability}>
-                {source.kind === 'folder' ? (
-                  <Folder size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                ) : (
-                  <Image size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                )}
-                <span className="product-catalog-source-name" title={source.name}>
+              <li key={key} className="team-restitch-tile" data-availability={source.availability}>
+                <span className="team-restitch-tile-picture">
+                  {thumbnail ? (
+                    <FadeImage src={thumbnail} alt="" />
+                  ) : cover === undefined ? null : source.kind === 'folder' ? (
+                    <Folder size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  ) : (
+                    <Image size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  )}
+                  {source.kind === 'folder' && !reason && (
+                    <span className="team-restitch-tile-count" aria-hidden="true">
+                      {source.imageCount}
+                    </span>
+                  )}
+                </span>
+                <span className="team-restitch-tile-name" title={source.name}>
                   {source.name}
                 </span>
                 {reason ? (
@@ -125,9 +197,10 @@ export function RestitchSourcePool({
                 )}
                 {editable && (
                   <IconButton
+                    className="team-restitch-tile-remove"
                     title=""
                     size="xs"
-                    variant="ghost"
+                    variant="soft"
                     label={t('productCatalogImagesRemove', { name: source.name })}
                     onClick={() =>
                       onChange(

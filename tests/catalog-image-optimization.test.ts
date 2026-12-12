@@ -102,7 +102,7 @@ describe('lossless canonical catalog images', () => {
     expect(parts(a.bytes).find(p => p.type === 'gAMA')?.data).toEqual(gamma);
     expect(parts(a.bytes).find(p => p.type === 'sRGB')?.data).toEqual(Buffer.from([0]));
   });
-  it('retains WebP ICC and orientation-one EXIF in the canonical PNG without changing RGBA', async () => {
+  it('retains WebP ICC and drops an orientation-one EXIF from the canonical PNG without changing RGBA (073)', async () => {
     const original = readFileSync('tests/fixtures/catalog-images/garment.webp');
     const profile = Buffer.alloc(128);
     profile.writeUInt32BE(128);
@@ -139,10 +139,34 @@ describe('lossless canonical catalog images', () => {
     const separator = icc.indexOf(0);
     expect(icc[separator + 1]).toBe(0);
     expect(inflateSync(icc.subarray(separator + 2))).toEqual(profile);
-    expect(pngParts.find(p => p.type === 'eXIf')!.data).toEqual(tiff);
+    // 073: nothing but rendering survives into a public catalog; orientation one is the default.
+    expect(pngParts.find(p => p.type === 'eXIf')).toBeUndefined();
   });
-  it('strips JPEG comments without changing any quantized scan, ICC or EXIF bytes', async () => {
+  it('drops a JPEG’s camera, place and editor along with its EXIF (073)', async () => {
     const original = readFileSync('tests/fixtures/catalog-images/garment.jpg');
+    // IFD0: Make "Apple", Orientation 1 (catalogs refuse any other orientation before this).
+    const tiff = Buffer.from(
+      '4d4d002a000000080002010f000200000006000000260112000300000001000100000000000000004170706c6500',
+      'hex'
+    );
+    const payload = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]);
+    const segment = Buffer.alloc(payload.length + 4);
+    segment[0] = 255;
+    segment[1] = 225;
+    segment.writeUInt16BE(payload.length + 2, 2);
+    segment.set(payload, 4);
+    const source = Buffer.concat([original.subarray(0, 2), segment, original.subarray(2)]);
+    const bytes = Buffer.from((await optimizeCatalogImage(source, 'image/jpeg')).bytes);
+    for (const gone of ['Apple', 'Exif', 'Photoshop']) {
+      expect(bytes.includes(Buffer.from(gone, 'latin1')), gone).toBe(false);
+    }
+  });
+  it('strips JPEG comments and EXIF without changing any quantized scan or ICC bytes', async () => {
+    const fixture = readFileSync('tests/fixtures/catalog-images/garment.jpg');
+    // The fixture's metadata is an EXIF APP1 and a Photoshop/IPTC APP13 between JFIF and the
+    // frame header at 156; 073 removes both.
+    expect([fixture[21], fixture[99]]).toEqual([0xe1, 0xed]);
+    const original = Buffer.concat([fixture.subarray(0, 20), fixture.subarray(156)]);
     const comment = Buffer.from('removable'.repeat(200));
     const segment = Buffer.alloc(comment.length + 4);
     segment[0] = 255;
@@ -173,7 +197,11 @@ describe('lossless canonical catalog images', () => {
     segment.writeUInt16BE(payload.length + 2, 2);
     segment.set(payload, 4);
     const source = Buffer.concat([original.subarray(0, 2), segment, original.subarray(2)]);
-    expect((await optimizeCatalogImage(source)).bytes).toEqual(new Uint8Array(source));
+    // 073: JFIF stays first, the ICC follows it untouched, and the fixture's EXIF and IPTC go.
+    const withoutExif = original.subarray(156);
+    expect((await optimizeCatalogImage(source)).bytes).toEqual(
+      new Uint8Array(Buffer.concat([original.subarray(0, 20), segment, withoutExif]))
+    );
   });
   it('converts real lossless WebP to PNG preserving every RGBA component including transparent RGB', async () => {
     const source = readFileSync('tests/fixtures/catalog-images/garment.webp');
@@ -267,5 +295,80 @@ describe('lossless canonical catalog images', () => {
         encode([sourceParts[0]!, trns, ...sourceParts.slice(1).filter(p => p.type !== 'tRNS')])
       )
     ).rejects.toMatchObject({ code: 'IMAGE_CONTENT_INVALID' });
+  });
+});
+
+describe('a Launch image creative keeps its own compressed raster (2026-11-25)', () => {
+  const creative = { recompress: 'when-too-large' as const };
+  it('drops text metadata but keeps every IDAT byte when the original already fits', async () => {
+    const source = makeCatalogPng({ level: 0, text: 'Camera owner'.repeat(50) });
+    const result = await optimizeCatalogImage(source, 'image/png', undefined, creative);
+    const idat = (b: Uint8Array) =>
+      Buffer.concat(
+        parts(b)
+          .filter(p => p.type === 'IDAT')
+          .map(p => Buffer.from(p.data))
+      );
+    // An uncompressed (level 0) raster stays as it was: nothing deflated it again.
+    expect(hash(idat(result.bytes))).toBe(hash(idat(source)));
+    expect(parts(result.bytes).some(p => p.type === 'tEXt')).toBe(false);
+    expect(hash(PNG.sync.read(Buffer.from(result.bytes)).data)).toBe(
+      hash(PNG.sync.read(source).data)
+    );
+    // The white pool's canonical form is unchanged: it still re-deflates.
+    const pool = await optimizeCatalogImage(source, 'image/png');
+    expect(pool.bytes.length).toBeLessThan(result.bytes.length);
+  });
+  it('still inflates and checks every row, refusing a corrupt or bombed raster', async () => {
+    const source = makeCatalogPng();
+    const p = parts(source);
+    const id = p.find(x => x.type === 'IDAT')!;
+    const broken = Uint8Array.from(id.data);
+    broken[broken.length - 1] ^= 1;
+    const corrupt = Buffer.concat([
+      source.subarray(0, 33),
+      testPngChunk('IDAT', broken),
+      testPngChunk('IEND', Buffer.alloc(0))
+    ]);
+    await expect(
+      optimizeCatalogImage(corrupt, 'image/png', undefined, creative)
+    ).rejects.toMatchObject({ code: 'IMAGE_CONTENT_INVALID' });
+    const bomb = makeCatalogPng({ width: 1024, height: 1024 });
+    const header = Uint8Array.from(parts(bomb)[0]!.data);
+    new DataView(header.buffer).setUint32(0, 500);
+    new DataView(header.buffer).setUint32(4, 500);
+    await expect(
+      optimizeCatalogImage(
+        Buffer.concat([
+          bomb.subarray(0, 8),
+          testPngChunk('IHDR', header),
+          ...parts(bomb)
+            .slice(1)
+            .map(v => testPngChunk(v.type, v.data))
+        ]),
+        'image/png',
+        undefined,
+        creative
+      )
+    ).rejects.toMatchObject({ code: 'IMAGE_CONTENT_INVALID' });
+    for (const depth of [1, 2, 4, 8])
+      await expect(
+        optimizeCatalogImage(
+          makeIndexedCatalogPng(depth, 4, false, true),
+          'image/png',
+          undefined,
+          creative
+        )
+      ).rejects.toMatchObject({ code: 'IMAGE_CONTENT_INVALID' });
+  });
+  it('re-deflates only a PNG above the public limit', async () => {
+    // 1600×1600 RGBA stored uncompressed is ~10 MB, above the 8 MB public limit.
+    const source = makeCatalogPng({ width: 1600, height: 1600, level: 0 });
+    expect(source.length).toBeGreaterThan(8_000_000);
+    const result = await optimizeCatalogImage(source, 'image/png', undefined, creative);
+    expect(result.bytes.length).toBeLessThan(8_000_000);
+    expect(hash(PNG.sync.read(Buffer.from(result.bytes)).data)).toBe(
+      hash(PNG.sync.read(source).data)
+    );
   });
 });

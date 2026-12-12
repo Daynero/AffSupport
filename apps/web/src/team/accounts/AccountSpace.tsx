@@ -1,7 +1,5 @@
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { teamApi } from '../../api/team';
-import { buildTeamRoute } from '../routes';
-import { internalLink } from '../../lib/navigation';
 /**
  * The Accounts section of a space (017): which agent sits under which account,
  * which of them are free and what is running on the rest.
@@ -19,10 +17,9 @@ import { internalLink } from '../../lib/navigation';
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Archive, ChevronsDownUp, ChevronsUpDown, Plus, Search, UserRound, X } from 'lucide-react';
+import { Archive, ChevronsDownUp, ChevronsUpDown, Plus, UserRound } from 'lucide-react';
 import {
   countTeamAccounts,
-  filterTeamAccounts,
   sortTeamAccounts,
   sortTeamAgents,
   TEAM_AGENT_RUN_MARKERS,
@@ -33,7 +30,17 @@ import {
   type TeamAgentRun
 } from '@video-compressor/shared';
 import { boundedText, oneOf, persistedViewKey, usePersistedState } from '../persistedView';
-import { Button, IconButton } from '../../components/ui/index';
+import {
+  Button,
+  IconButton,
+  SearchField,
+  SegmentedControl,
+  Table,
+  TableHeader,
+  TableHeaderCell
+} from '../../components/ui/index';
+import { countAgentTags, filterAccountsView } from './accountFilters';
+import { TagFilter } from './TagFilter';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Empty, ErrorState, LoadingState } from '../../components/ui/index';
 import { useToasts } from '../../components/toast';
@@ -69,11 +76,12 @@ import { Modal, DropdownMenu } from '../../components/ui/index';
 import { MoreHorizontal } from 'lucide-react';
 import type { TeamAccountEntityKind } from '@video-compressor/shared';
 import { MoveAgentDialog } from './finance/MoveAgentDialog';
+import { withReleasing } from './releasedView';
 import { financeToday } from '@video-compressor/shared';
 
 export type AccountSpaceClient = AccountsClient & TaskLabelsClient;
 
-const OCCUPANCY: readonly TeamAccountOccupancyFilter[] = ['all', 'free', 'busy', 'unknown'];
+const OCCUPANCY: readonly TeamAccountOccupancyFilter[] = ['all', 'free', 'busy'];
 
 /** Which editor is open: the new-account row, or one row inside one account. */
 type Editor = { kind: 'create' } | { kind: 'account'; accountId: string; state: AgentEditing };
@@ -90,7 +98,16 @@ type AppliedProof =
     }
   | { action: 'reorder'; flowId: string; request: ReorderRequest; version: string; view: string };
 
-export function AccountSpace({ teamId, client }: { teamId: string; client?: AccountSpaceClient }) {
+export function AccountSpace({
+  teamId,
+  client,
+  focusAgentId = null
+}: {
+  teamId: string;
+  client?: AccountSpaceClient;
+  /** An agent to bring into view and mark — where a task's chip leads (070, T048). */
+  focusAgentId?: string | null;
+}) {
   const { can, accountsRevision, revision: generalRevision } = useTeam();
   const revision = accountsRevision ?? generalRevision;
   const auth = useOptionalAuth();
@@ -103,12 +120,20 @@ export function AccountSpace({ teamId, client }: { teamId: string; client?: Acco
       canEdit={can('edit')}
       revision={revision}
     >
-      <AccountSpaceContent teamId={teamId} client={client} />
+      <AccountSpaceContent teamId={teamId} client={client} focusAgentId={focusAgentId} />
     </UnifiedFinanceProvider>
   );
 }
 
-function AccountSpaceContent({ teamId, client }: { teamId: string; client?: AccountSpaceClient }) {
+function AccountSpaceContent({
+  teamId,
+  client,
+  focusAgentId
+}: {
+  teamId: string;
+  client?: AccountSpaceClient;
+  focusAgentId: string | null;
+}) {
   const { t } = useI18n();
   const { push } = useToasts();
   const { can, accountsRevision, revision: generalRevision } = useTeam();
@@ -455,6 +480,14 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
     'all',
     oneOf<TeamAccountMarkerFilter>(['all', ...TEAM_AGENT_RUN_MARKERS])
   );
+  /** One agent tag to keep (070, T047): the toolbar's tag menu and the heads' tag counts. */
+  const [tagFilter, setTagFilter] = usePersistedState(
+    persistedViewKey(teamId, 'accounts.tag'),
+    '',
+    boundedText()
+  );
+  /** A tag that has since been deleted filters nothing; it is read as no tag at all. */
+  const tag = agentLabels.labels.some(label => label.id === tagFilter) ? tagFilter : null;
   /** One editor at a time, across the whole list. */
   const [editor, setEditor] = useState<Editor | null>(null);
   /**
@@ -540,17 +573,26 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
    * many of the matching agents are free and running, which is the question
    * the chips answer, rather than a total for a list that is not on screen.
    */
+  /**
+   * Agents whose «Звільнити» is in flight. They read free everywhere — the row, the chips' counts,
+   * the group's dot, the occupancy filter — until the release settles; a refusal puts them back.
+   */
+  const [releasingIds, setReleasingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const liveAccounts = useMemo(
+    () => withReleasing(accounts.accounts, releasingIds),
+    [accounts.accounts, releasingIds]
+  );
   const periodAccounts = useMemo(() => {
-    if (client) return accounts.accounts;
+    if (client) return liveAccounts;
     return accountsForPeriod(
-      accounts.accounts,
+      liveAccounts,
       finance.reportRange?.[0] ?? finance.date,
       finance.reportRange?.[1] ?? finance.date,
       finance.reportRange ? finance.reports.snapshot : finance.snapshot,
       id => finance.getAffectedDrafts([id]).length > 0
     );
   }, [
-    accounts.accounts,
+    liveAccounts,
     client,
     finance.snapshot,
     finance.reports.snapshot,
@@ -559,10 +601,15 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
     finance.timezone,
     finance.drafts.records
   ]);
-  const counts = useMemo(
-    () => countTeamAccounts(filterTeamAccounts(periodAccounts, { occupancy: 'all', search })),
+  const searched = useMemo(
+    () => filterAccountsView(periodAccounts, { occupancy: 'all', search }),
     [periodAccounts, search]
   );
+  const counts = useMemo(
+    () => countTeamAccounts(filterAccountsView(searched, { occupancy: 'all', search: '', tag })),
+    [searched, tag]
+  );
+  const tagCounts = useMemo(() => countAgentTags(searched), [searched]);
 
   /**
    * What the filter leaves — plus the account being edited, whatever the
@@ -576,7 +623,7 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
       ? editor.state.agentRowId
       : null;
   const visible = useMemo(() => {
-    const filtered = filterTeamAccounts(periodAccounts, { occupancy, search, marker });
+    const filtered = filterAccountsView(periodAccounts, { occupancy, search, marker, tag });
     if (!editingAccountId || filtered.some(account => account.id === editingAccountId)) {
       return filtered;
     }
@@ -589,14 +636,14 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
      * "Free", the moment a run was assigned the row it was assigned to came
      * back with all its busy neighbours, in server order.
      */
-    const kept = filterTeamAccounts([held], { occupancy, search, marker })[0]?.agents ?? [];
+    const kept = filterAccountsView([held], { occupancy, search, marker, tag })[0]?.agents ?? [];
     const edited =
       editingAgentRowId && !kept.some(agent => agent.id === editingAgentRowId)
         ? held.agents.filter(agent => agent.id === editingAgentRowId)
         : [];
     const agents = edited.length > 0 ? sortTeamAgents([...kept, ...edited]) : kept;
     return sortTeamAccounts([...filtered, { ...held, agents }]);
-  }, [periodAccounts, editingAccountId, editingAgentRowId, marker, occupancy, search]);
+  }, [periodAccounts, editingAccountId, editingAgentRowId, marker, occupancy, search, tag]);
   const deferAccountRows =
     periodAccounts.reduce((total, social) => total + social.agents.length, 0) > 100;
 
@@ -625,23 +672,15 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
   const allCollapsed = visible.length > 0 && visible.every(account => collapsed.has(account.id));
 
   const occupancyCount = (value: TeamAccountOccupancyFilter) =>
-    value === 'all'
-      ? counts.agents
-      : value === 'unknown'
-        ? (counts.unknown ?? 0)
-        : value === 'free'
-          ? counts.free
-          : counts.busy;
+    value === 'all' ? counts.agents : value === 'free' ? counts.free : counts.busy;
 
   const occupancyLabel = (value: TeamAccountOccupancyFilter) =>
     t(
       value === 'all'
         ? 'teamAccountsFilterAll'
-        : value === 'unknown'
-          ? 'teamAgentAvailabilityUnknown'
-          : value === 'free'
-            ? 'teamAccountsFilterFree'
-            : 'teamAccountsFilterBusy'
+        : value === 'free'
+          ? 'teamAccountsFilterFree'
+          : 'teamAccountsFilterBusy'
     );
 
   const panel = useRef<HTMLElement>(null);
@@ -654,10 +693,57 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
     surface.querySelector<HTMLElement>('.team-accounts-list')?.style.removeProperty('min-height');
     const table = surface.querySelector<HTMLElement>('.team-accounts-table');
     if (table) table.scrollTop = 0;
-  }, [search, occupancy, marker]);
+  }, [search, occupancy, marker, tag]);
   useEffect(() => {
     preferences.confirmPresentation(panel.current);
   });
+
+  /*
+   * The agent a task's chip led here (070, T048): its account unfolds, a filter that
+   * would hide it lets go, and the row is brought to the middle of the view and marked
+   * for a moment — the place the person came to look at, not the top of the list.
+   */
+  const [focusedAgent, setFocusedAgent] = useState<string | null>(null);
+  const focusHandled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusAgentId || focusHandled.current === focusAgentId) return;
+    const owner = accounts.accounts.find(account =>
+      account.agents.some(agent => agent.id === focusAgentId)
+    );
+    if (!owner) return;
+    focusHandled.current = focusAgentId;
+    if (!visible.some(account => account.agents.some(agent => agent.id === focusAgentId))) {
+      setSearch('');
+      setOccupancy('all');
+      setMarker('all');
+      setTagFilter('');
+    }
+    setAccountCollapsed(owner.id, false);
+    setFocusedAgent(focusAgentId);
+  }, [
+    focusAgentId,
+    accounts.accounts,
+    visible,
+    setSearch,
+    setOccupancy,
+    setMarker,
+    setTagFilter,
+    setAccountCollapsed
+  ]);
+  useEffect(() => {
+    if (!focusedAgent) return;
+    const frame = requestAnimationFrame(() => {
+      panel.current
+        ?.querySelector<HTMLElement>(`[data-agent-row-id="${CSS.escape(focusedAgent)}"]`)
+        // Optional, as in AccountGroup: an engine without it (jsdom) has nothing to scroll.
+        ?.scrollIntoView?.({ block: 'center' });
+    });
+    const timer = window.setTimeout(() => setFocusedAgent(null), 2400);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [focusedAgent]);
   useEffect(() => {
     if (!pendingProofs.length || accounts.loading || accounts.error || !panel.current) return;
     const settled = new Set<AppliedProof>();
@@ -985,7 +1071,10 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
     });
   };
 
-  /** Deleting one run gets the same undo. */
+  /**
+   * Deleting one note gets the same undo, and the undo brings its colour back too: a red note
+   * restored as an unmarked one is not the note that was deleted.
+   */
   const deleteRun = async (agent: TeamAccountAgentSummary, run: TeamAgentRun) => {
     await accounts.deleteRun(run.id);
     push({
@@ -996,7 +1085,11 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
         run: async () => {
           markPending(agent.id, true);
           try {
-            await accounts.addRun(agent, run.note);
+            const restored = await accounts.addRun(agent, run.note);
+            // Runs come oldest first, so the note just written back is the last one.
+            const added = restored.runs.at(-1);
+            if (added?.note === run.note && run.marker)
+              await accounts.setRunMarker(added.id, run.marker);
           } catch (cause) {
             push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
           } finally {
@@ -1163,52 +1256,45 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
           {/* Nothing to search or filter yet: no toolbar of zeros over the invitation. */}
           {showToolbar && (
             <div className="team-accounts-toolbar">
-              <label className="team-accounts-search">
-                <Search size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                <input
-                  type="search"
-                  value={search}
-                  aria-label={t('teamAccountsSearchLabel')}
-                  placeholder={t('teamAccountsSearchPlaceholder')}
-                  onChange={event => setSearch(event.target.value)}
-                />
-                {search !== '' && (
-                  <IconButton
-                    title=""
-                    label={t('teamAccountsClearField')}
-                    tabIndex={-1}
-                    onClick={() => setSearch('')}
-                  >
-                    <X size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  </IconButton>
-                )}
-              </label>
+              <SearchField
+                className="team-accounts-search"
+                value={search}
+                aria-label={t('teamAccountsSearchLabel')}
+                placeholder={t('teamAccountsSearchPlaceholder')}
+                onChange={setSearch}
+              />
               {/* The chips have always counted agents, never accounts; now they say
               so out loud rather than only to a screen reader. */}
               <div className="team-accounts-toolbar-end">
-                <div
+                {/* One answer out of three — all, free, busy — so one control (070, T044):
+                    the inventory's segmented control, each segment carrying its count. */}
+                <SegmentedControl
+                  size="sm"
                   className="team-accounts-occupancy"
-                  role="group"
-                  aria-label={t('teamAccountsFilterLabel')}
-                >
-                  {OCCUPANCY.filter(
-                    value => value !== 'unknown' || counts.unknown || occupancy === 'unknown'
-                  ).map(value => (
-                    <button
-                      key={value}
-                      type="button"
-                      className={`task-status-filter-option team-accounts-occupancy-option is-${value}${occupancy === value ? ' is-active' : ''}`}
-                      aria-pressed={occupancy === value}
-                      onClick={() => setOccupancy(value)}
-                    >
-                      {value !== 'all' && (
-                        <span className="team-accounts-occupancy-dot" aria-hidden="true" />
-                      )}
-                      <span>{occupancyLabel(value)}</span>
-                      <b>{occupancyCount(value)}</b>
-                    </button>
-                  ))}
-                </div>
+                  label={t('teamAccountsFilterLabel')}
+                  value={occupancy}
+                  onChange={setOccupancy}
+                  options={OCCUPANCY.map(value => ({
+                    value,
+                    label: (
+                      <span className={`team-accounts-occupancy-option is-${value}`}>
+                        {value !== 'all' && (
+                          <span className="team-accounts-occupancy-dot" aria-hidden="true" />
+                        )}
+                        <span>{occupancyLabel(value)}</span>
+                        <b className="numeric">{occupancyCount(value)}</b>
+                      </span>
+                    )
+                  }))}
+                />
+                {agentLabels.labels.length > 0 && (
+                  <TagFilter
+                    value={tag}
+                    tags={agentLabels.labels}
+                    counts={tagCounts}
+                    onChange={next => setTagFilter(next ?? '')}
+                  />
+                )}
                 {/* The colours, behind one control: they are the filter reached for
               least, and four more chips in this row pushed the fold onto a line
               of its own. Clearing every marker in the space lives in the same
@@ -1232,10 +1318,19 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
                 {/* Only with two accounts or more (024): with one, folding everything is the
                   same press as folding its own head. */}
                 {visible.length > 1 && (
-                  <button
+                  <Button
                     type="button"
+                    size="sm"
+                    variant="ghost"
                     className="team-accounts-fold-all"
                     aria-expanded={!allCollapsed}
+                    leading={
+                      allCollapsed ? (
+                        <ChevronsUpDown size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+                      ) : (
+                        <ChevronsDownUp size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+                      )
+                    }
                     onClick={() =>
                       toggleAll(
                         visible.map(account => account.id),
@@ -1243,15 +1338,8 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
                       )
                     }
                   >
-                    {allCollapsed ? (
-                      <ChevronsUpDown size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                    ) : (
-                      <ChevronsDownUp size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                    )}
-                    <span>
-                      {t(allCollapsed ? 'teamAccountsExpandAll' : 'teamAccountsCollapseAll')}
-                    </span>
-                  </button>
+                    {t(allCollapsed ? 'teamAccountsExpandAll' : 'teamAccountsCollapseAll')}
+                  </Button>
                 )}
               </div>
             </div>
@@ -1296,32 +1384,46 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
             <p className="text-label text-ink-muted">{t('accountsLaunchPartial')}</p>
           )}
           {(creating || accounts.accounts.length > 0) && (
-            <div className="team-accounts-table">
+            /* The inventory's table (070, T041): a real table to a screen reader — the
+               captions are column headers, every account is a group of rows, every agent a
+               row of cells — with the grid this screen already draws. The cells are placed
+               by the screen's own columns, so `aria-colindex` says which caption each one
+               sits under whatever order they come in. */
+            <Table
+              size="sm"
+              label={t('teamAccountsTitle')}
+              className="team-accounts-table"
+              aria-colcount={client ? 4 : 5}
+            >
               {/* Printed once, above every account, and left where it is while the
               list scrolls under it. Not hidden from a screen reader either:
               read once at the top it is orientation, which is what it was
               never able to be when every account repeated it. */}
-              <div className="team-accounts-columns">
-                <span />
-                <span>{t('teamAccountColumnAgent')}</span>
-                <span>{t('teamAccountColumnStatus')}</span>
-                <span>{t('teamAccountColumnRun')}</span>
+              <TableHeader className="team-accounts-columns">
+                <span aria-hidden="true" />
+                <TableHeaderCell aria-colindex={1}>{t('teamAccountColumnAgent')}</TableHeaderCell>
+                <TableHeaderCell aria-colindex={2}>{t('teamAccountColumnStatus')}</TableHeaderCell>
+                <TableHeaderCell aria-colindex={3}>{t('teamAccountColumnRun')}</TableHeaderCell>
                 {!client && (
-                  <div className="unified-finance-headings">
+                  <TableHeaderCell aria-colindex={5} className="unified-finance-headings">
                     <span>{t('financeBalance')}</span>
                     <span>{t('financeTopup')}</span>
                     <span>{t('financeSpend')}</span>
-                  </div>
+                  </TableHeaderCell>
                 )}
                 {/* Named for a screen reader only; the row's buttons speak for
                 themselves, as they do in Airtable and Linear lists. */}
-                <span>
+                <TableHeaderCell aria-colindex={4}>
                   <span className="visually-hidden">{t('teamAccountColumnActions')}</span>
-                </span>
-              </div>
+                </TableHeaderCell>
+              </TableHeader>
               <div className="team-accounts-list" id="team-accounts-list">
                 {creating && (
-                  <section className="team-account is-new" aria-label={t('teamAccountsCreate')}>
+                  <section
+                    className="team-account is-new"
+                    role="rowgroup"
+                    aria-label={t('teamAccountsCreate')}
+                  >
                     <AccountNameRow
                       canSave={canEdit}
                       hold={hold}
@@ -1363,6 +1465,9 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
                     index={accountIndex}
                     deferRows={deferAccountRows}
                     onRowsVisible={onRowsVisible}
+                    onFilterTag={next => setTagFilter(next ?? '')}
+                    activeTag={tag}
+                    focusedAgentId={focusedAgent}
                     reorderEnabled={!client && !archiveBusy}
                     colorOf={preferences.color}
                     onCycleColor={client ? undefined : preferences.cycle}
@@ -1376,7 +1481,6 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
                               teamId={teamId}
                               launch={launch}
                               canEdit={canEdit}
-                              canAssign={canEdit && !account.archivedAt && !agent.archivedAt}
                               canMutate={() =>
                                 assignmentScope.current.alive &&
                                 assignmentScope.current.canEdit &&
@@ -1508,7 +1612,18 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
                         : accounts.detachLabel(agent, labelId)
                       ).then(() => undefined)
                     }
-                    onRelease={release}
+                    onRelease={async agent => {
+                      setReleasingIds(current => new Set(current).add(agent.id));
+                      try {
+                        await release(agent);
+                      } finally {
+                        setReleasingIds(current => {
+                          const next = new Set(current);
+                          next.delete(agent.id);
+                          return next;
+                        });
+                      }
+                    }}
                     onMoveAgent={
                       canEdit && accounts.accounts.length > 1
                         ? agent => setMoving(agent.id)
@@ -1550,42 +1665,14 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
                   </p>
                 )}
               </div>
-            </div>
+            </Table>
           )}
 
           {accounts.assignmentCoverage === 'partial' && !client && (
             <p className="team-accounts-notice">{t('launchesAssignmentPartial')}</p>
           )}
-          {accounts.launchSummaries.some(launch => launch.unmatchedReason) && (
-            <section className="account-unmatched-launches">
-              <h3>{t('accountsUnmatchedLaunches')}</h3>
-              {accounts.launchSummaries
-                .filter(launch => launch.unmatchedReason)
-                .map(launch => (
-                  <a
-                    key={launch.id}
-                    className="account-linked-launch"
-                    href={buildTeamRoute({
-                      spaceId: teamId,
-                      section: 'launches',
-                      query: { launchId: launch.id }
-                    })}
-                    onClick={event =>
-                      internalLink(
-                        event,
-                        buildTeamRoute({
-                          spaceId: teamId,
-                          section: 'launches',
-                          query: { launchId: launch.id }
-                        })
-                      )
-                    }
-                  >
-                    {launch.creativeAlias || t('launchesTitle')} · {t('accountsHistorical')}
-                  </a>
-                ))}
-            </section>
-          )}
+          {/* Launches that lost their ad account are not listed here (owner, 2026-11-22): they
+              stay in Launches, where they are found by date and offer. */}
           {listEmpty && !creating && (
             <Empty
               className="team-accounts-empty"
@@ -1635,7 +1722,7 @@ function AccountSpaceContent({ teamId, client }: { teamId: string; client?: Acco
           }}
           footer={
             <>
-              <Button disabled={archiveBusy} onClick={() => setArchiveTarget(null)}>
+              <Button color="neutral" disabled={archiveBusy} onClick={() => setArchiveTarget(null)}>
                 {t('financeCancel')}
               </Button>
               {finance.getAffectedDrafts(archiveTarget.agents).length > 0 ? (

@@ -1,3 +1,4 @@
+import { NativeAppUpdateNotice } from './NativeAppUpdateNotice';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAgent } from '../AgentContext';
 import { analytics } from '../analytics/service';
@@ -6,12 +7,35 @@ import { installedReleaseStatus, localizedReleaseSummary } from '../release-mani
 import { InstallerDownload } from './InstallerDownload';
 import { siteChannel } from '../lib/config';
 import { useReleaseTester } from '../lib/release-tester';
+import { Button, IconButton } from './ui/index';
+import { X } from 'lucide-react';
 
 const DISMISSED_RELEASE_KEY = 'wishly.release-notice.dismissed.v1';
 
 export default function ReleaseUpdateNotice() {
-  const { agentVersion, agentChannel, connection, releaseManifest, state, toolAvailable } =
-    useAgent();
+  const agent = useAgent();
+  const native =
+    agent.capabilities.includes('native-app-updates-v1') ||
+    (!['connected', 'agent_update_required'].includes(agent.connection) &&
+      agent.lastKnownAgent?.capabilities.includes('native-app-updates-v1')) ||
+    agent.agentRuntime?.nativeAppUpdateStatus === 'recovery_required';
+  return native ? (
+    <NativeAppUpdateNotice fallback={<LegacyReleaseUpdateNotice />} />
+  ) : (
+    <LegacyReleaseUpdateNotice />
+  );
+}
+
+function LegacyReleaseUpdateNotice() {
+  const {
+    agentVersion,
+    agentChannel,
+    connection,
+    releaseManifest,
+    state,
+    toolAvailable,
+    agentRuntime
+  } = useAgent();
   const { language, t } = useI18n();
   const titleId = useId();
   const promptedBuild = useRef<string | null>(null);
@@ -25,6 +49,10 @@ export default function ReleaseUpdateNotice() {
     installedChannel: agentChannel,
     compatible: toolAvailable('compressor')
   });
+  const bootstrapTarget = agentRuntime?.packageTarget;
+  const nativeBootstrap =
+    (bootstrapTarget === 'macos-arm64' || bootstrapTarget === 'macos-x64') &&
+    Boolean(manifest?.nativeUpdates?.[bootstrapTarget]);
   const updateAlreadyInstalled =
     state.update?.state === 'pending' || state.update?.state === 'draining';
   // 051: on the main site, a production agent newer than the signed channel
@@ -74,14 +102,14 @@ export default function ReleaseUpdateNotice() {
       aria-live="polite"
       aria-labelledby={titleId}
     >
-      <button
+      <IconButton
         className="release-update-close"
-        type="button"
-        aria-label={t('supportClose')}
+        size="lg"
+        label={t('supportClose')}
         onClick={dismiss}
       >
-        ✕
-      </button>
+        <X aria-hidden="true" />
+      </IconButton>
       <div className="release-update-mark" aria-hidden="true">
         W
       </div>
@@ -96,20 +124,22 @@ export default function ReleaseUpdateNotice() {
         </h2>
         <p className="prose">{summary}</p>
         <small>
-          {t(returnToStable ? 'releaseRollbackInstruction' : 'releaseNoticeInstruction')}
+          {t(
+            returnToStable
+              ? 'releaseRollbackInstruction'
+              : nativeBootstrap
+                ? 'appUpdateBootstrap'
+                : 'releaseNoticeInstruction'
+          )}
         </small>
       </div>
       <div className="release-update-actions">
         <InstallerDownload intent="update">
           {t(returnToStable ? 'releaseRollbackDownload' : 'releaseNoticeDownload')}
         </InstallerDownload>
-        <button
-          className="ui-button ui-button--link ui-button--md ui-color-neutral"
-          type="button"
-          onClick={dismiss}
-        >
+        <Button color="neutral" variant="link" onClick={dismiss}>
           {t('releaseNoticeLater')}
-        </button>
+        </Button>
       </div>
     </aside>
   );

@@ -1,43 +1,64 @@
-import { lazy, Suspense, type ComponentType, useEffect } from 'react';
-import { InstantTips } from './components/InstantTips';
+import { Suspense, type ComponentType, useEffect, useState } from 'react';
 import { AgentProvider, useAgent, useAgentStatus } from './AgentContext';
+import { AgentLockProvider } from './agent-lock/AgentLockProvider';
 import { Header } from './App';
 import { ProfileOnboarding } from './auth/AuthScreens';
 import HomePage from './HomePage';
 import FeatureLockDialog from './components/FeatureLockDialog';
 import { useFeatureLock, type FeatureId } from './lib/feature-flags';
 import { toolByPath, type WebTool } from './lib/tool-registry';
-import type { SotyToolId } from '@video-compressor/shared';
 import { useI18n } from './i18n';
-import { navigateTo, usePageEntrance } from './lib/navigation';
+import { navigateTo, registerRoutePreparer } from './lib/navigation';
+import { useInstallHandoff } from './lib/install-handoff';
+import { recoverableLazy } from './lib/recoverable-lazy';
+import { HintLayer, RouteSkeleton } from './components/ui/index';
 import AccountPage from './pages/AccountPage';
 import AdminPage from './pages/AdminPage';
-import LocalAppDialog from './components/LocalAppDialog';
+import { ToolSetupState } from './components/ToolSetupState';
 import ReleaseUpdateNotice from './components/ReleaseUpdateNotice';
 import { NextChannelBadge } from './components/NextChannelBadge';
 import { ReleaseTesterGate } from './components/ReleaseTesterGate';
-import { SupportGoalProvider } from './support/SupportGoalContext';
 import { teamApi } from './api/team';
 import { PowerProvider } from './lib/power';
 import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
+import { useSpaceOffersReconnect } from './components/ReconnectAction';
 
-const TeamSpace = lazy(() => import('./team/TeamSpace'));
+const teamSpace = recoverableLazy(() => import('./team/TeamSpace').then(module => module.default));
+const TeamSpace = teamSpace.Component;
+
+/*
+ * Every navigation into a tool or a space waits for that screen's code (up to
+ * the skeleton delay) before the route changes (058, FR-007). For a space that
+ * is the space screen and the workspace shell behind it — the shell is what
+ * fills the screen, and arriving without it would crossfade into a skeleton.
+ */
+registerRoutePreparer(path => {
+  const pathname = path.split(/[?#]/u, 1)[0] ?? path;
+  const tool = toolByPath(pathname);
+  if (tool) return tool.preload();
+  if (pathname !== '/team' && !pathname.startsWith('/team/')) return;
+  const pending = [
+    teamSpace.preload(),
+    import('./team/TeamSpace').then(module => module.preloadWorkspaceShell())
+  ].filter(Boolean);
+  return pending.length > 0 ? Promise.all(pending) : undefined;
+});
 
 export default function ProtectedSoty({ path, route = path }: { path: string; route?: string }) {
   return (
     <AgentProvider>
       <PowerProvider>
-        <SupportGoalProvider>
-          <ReleaseTesterGate>
+        <ReleaseTesterGate>
+          <AgentLockProvider>
             <TeamProvider client={teamApi}>
               <ApplicationShell path={path} route={route} />
             </TeamProvider>
-            <ReleaseUpdateNotice />
-            <ProfileOnboarding />
-          </ReleaseTesterGate>
-          <NextChannelBadge />
-        </SupportGoalProvider>
+          </AgentLockProvider>
+          <ReleaseUpdateNotice />
+          <ProfileOnboarding />
+        </ReleaseTesterGate>
+        <NextChannelBadge />
       </PowerProvider>
     </AgentProvider>
   );
@@ -54,11 +75,18 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
   const { t } = useI18n();
   // Status only: this sits above every page and has no interest in a
   // progress tick.
-  const { connection } = useAgentStatus();
+  // The bar stands on the last answer an attempt gave (077): the page asks again every few
+  // seconds, and a badge that said "looking for Soty" each time read as a fault.
+  const { connection, settledConnection } = useAgentStatus();
+  // The tab the installer came from follows the app into the space once it connects (070).
+  useInstallHandoff(connection, path);
+  // A space's header carries its own reconnect (070 T031); while it is on screen the bar
+  // keeps the fact and drops its copy of the button, so the screen has one (070 T069).
+  const spaceReconnects = useSpaceOffersReconnect();
   return (
     <div className="app-shell">
-      <InstantTips />
-      <Header connection={connection} t={t} />
+      <HintLayer />
+      <Header connection={settledConnection ?? connection} t={t} reconnect={!spaceReconnects} />
       <div className="page-viewport">
         <ProtectedApplication path={path} route={route} />
       </div>
@@ -78,7 +106,13 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
   const teamRoute = parseTeamRoute(route);
   if (teamRoute)
     return (
-      <Suspense fallback={<main className="page-container" />}>
+      <Suspense
+        fallback={
+          <main className="page-container team-space-page">
+            <RouteSkeleton variant={teamRoute.kind === 'space' ? 'workspace' : 'lobby'} />
+          </main>
+        }
+      >
         <TeamSpace route={teamRoute} />
       </Suspense>
     );
@@ -96,20 +130,16 @@ function ToolRoute({ tool }: { tool: WebTool }) {
   // no capability to check, no version to be compatible with, and no setup
   // screen that would tell the truth.
   if (tool.runtime === 'browser') return <ToolPage tool={tool} />;
-  if (tool.capability) {
-    if (capabilities.includes(tool.capability) && toolAvailable(tool.id))
-      return <ToolPage tool={tool} />;
-    // A connected agent without the capability cannot serve this tool — send the
-    // user home. Before connecting, keep the page mounted so it can pair/onboard.
-    if (connection === 'connected') return <RedirectHome />;
-    return <ToolPage tool={tool} />;
-  }
+  // A connected agent without the capability cannot serve this tool at all — a build for
+  // another platform, say — and there is nothing to set up: send the user home.
+  if (tool.capability && connection === 'connected' && !capabilities.includes(tool.capability))
+    return <RedirectHome />;
   // An installation the signed manifest no longer supports does not get to open
   // a tool and find out the hard way. This is checked before every other path,
   // including the one that keeps a page mounted through a dropped connection:
   // "you have connected before" is not a reason to keep using a build that is
   // known broken.
-  if (releaseBlocked) return <ToolSetupScreen tool={tool.id} connection="agent_update_required" />;
+  if (releaseBlocked) return <ToolSetupState tool={tool} connection="agent_update_required" />;
   if (connection === 'connected' && toolAvailable(tool.id)) return <ToolPage tool={tool} />;
   // D1/FR-039. The setup screen is for someone who has to *do* something —
   // install the app, or update it. It is not for someone whose wifi dropped
@@ -118,7 +148,45 @@ function ToolRoute({ tool }: { tool: WebTool }) {
   // software they are already running. Anyone who has connected once keeps
   // their page.
   if (connectedOnce && connection !== 'agent_update_required') return <ToolPage tool={tool} />;
-  return <ToolSetupScreen tool={tool.id} connection={connection} />;
+  // One way of standing without Soty, for every tool the app runs (077). A tool with a
+  // capability used to mount its own page here "so it can pair": the stitcher then drew a
+  // warning over a page of disabled controls, the landing tools an install panel, and the
+  // gallery a spinner that never stopped — four answers to one question.
+  return <ToolSetupGate tool={tool} connection={connection} />;
+}
+
+/**
+ * How long the first connection check may take before the setup dialog is
+ * shown (058, FR-008). The check usually answers in well under a second; the
+ * dialog used to open for that moment and close again as the tool appeared.
+ * Mirrors `--delay-patience` in tokens.css.
+ */
+const FIRST_CHECK_PATIENCE_MS = 1_200;
+
+function ToolSetupGate({
+  tool,
+  connection
+}: {
+  tool: WebTool;
+  connection: ReturnType<typeof useAgent>['connection'];
+}) {
+  const checking = connection === 'checking';
+  const [patient, setPatient] = useState(checking);
+  useEffect(() => {
+    if (!checking) {
+      setPatient(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setPatient(false), FIRST_CHECK_PATIENCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [checking]);
+  if (checking && patient)
+    return (
+      <main className="page-container">
+        <RouteSkeleton variant="tool" />
+      </main>
+    );
+  return <ToolSetupState tool={tool} connection={connection} />;
 }
 
 /**
@@ -128,25 +196,6 @@ function ToolRoute({ tool }: { tool: WebTool }) {
 function useToolLock(feature: FeatureId | null): boolean {
   const locked = useFeatureLock(feature ?? 'videoCompressor');
   return feature !== null && locked;
-}
-
-function ToolSetupScreen({
-  tool,
-  connection
-}: {
-  tool: SotyToolId;
-  connection: ReturnType<typeof useAgent>['connection'];
-}) {
-  // Setup ↔ tool swaps remount this branch; the entrance animation makes the
-  // "not connected → connected" switch fade instead of popping. Retry ticks
-  // (AgentContext keeps its state during background retries) never remount.
-  const entering = usePageEntrance();
-  return (
-    <>
-      <main className={entering ? 'page-container page-enter' : 'page-container'} />
-      <LocalAppDialog tool={tool} connection={connection} onClose={() => navigateTo('/', true)} />
-    </>
-  );
 }
 
 function RedirectHome() {
@@ -178,13 +227,20 @@ function FeatureLockScreen({ feature }: { feature: FeatureId }) {
  * Renders a tool page behind a Suspense boundary.
  *
  * The pages are loaded on demand, so React needs somewhere to wait while the
- * chunk arrives. The fallback is an empty viewport rather than a spinner: the
- * chunk is served from the same origin and is usually already cached, so a
- * spinner would flash for a frame and read as jank rather than as progress.
+ * chunk arrives. A navigation waits for the chunk first (058), so this is
+ * rarely reached; when it is, the tool's skeleton fades in — after the
+ * skeleton delay, so a chunk that is only a moment late shows nothing at all
+ * rather than a flash.
  */
 function ToolPage({ tool }: { tool: { page: ComponentType } }) {
   return (
-    <Suspense fallback={<main className="page-container" />}>
+    <Suspense
+      fallback={
+        <main className="page-container">
+          <RouteSkeleton variant="tool" />
+        </main>
+      }
+    >
       <tool.page />
     </Suspense>
   );

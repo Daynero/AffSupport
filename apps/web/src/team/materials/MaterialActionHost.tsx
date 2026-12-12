@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { startLaunchWith } from '../launches/launchSeed';
 import { recordOriginalResultDelivery } from '../library/original-result-analytics';
 import type { TeamAnalyticsStorage, TeamPermissions } from '@video-compressor/shared';
 import {
@@ -8,11 +9,15 @@ import {
   ErrorState,
   FormField,
   Input,
+  FileTrigger,
   LoadingState,
-  Modal
+  Modal,
+  type FileTriggerHandle
 } from '../../components/ui/index';
 import { useMaterialLink } from './useMaterialLink';
 import { useI18n } from '../../i18n';
+import { isR2Space } from '../../api/space-storage';
+import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
 import { teamApi } from '../../api/team';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
@@ -51,6 +56,18 @@ export interface MaterialActionHostInput {
   onChanged: () => void;
   /** Raised after a video is trashed, so its transcript companion follows. */
   onTrashed?: () => void;
+  /**
+   * This material is a catalog of a space on Soty storage: «trash» deletes it at once and for
+   * good (20261227220000), so it is asked first, in those words, and nothing offers an undo.
+   */
+  spaceCatalog?: boolean;
+  /**
+   * This material is a catalog and this is its address: the Google sheet of a Drive space, the CSV
+   * feed of an R2 space. «Copy link» copies it instead of the file's own link — in the catalog
+   * manager the file's Soty link led to a preview of the feed, and on Drive opened the sheet's
+   * sharing dialog (production, 2026-12-07).
+   */
+  catalogAddress?: { url: string; feed: boolean };
 }
 
 export interface MaterialActionHostResult {
@@ -72,13 +89,15 @@ export function useMaterialActionHost({
   destinationFolderId = null,
   replaceMaterialId = null,
   onChanged,
-  onTrashed
+  onTrashed,
+  spaceCatalog = false,
+  catalogAddress
 }: MaterialActionHostInput): MaterialActionHostResult {
   const { t } = useI18n();
   const { push } = useToasts();
   const [prompt, setPrompt] = useState<'rename' | 'move' | 'note' | null>(null);
   const [newName, setNewName] = useState(material.name);
-  const uploadInput = useRef<HTMLInputElement>(null);
+  const uploadInput = useRef<FileTriggerHandle>(null);
   const link = useMaterialLink({
     teamId,
     materialId: material.id,
@@ -152,8 +171,10 @@ export function useMaterialActionHost({
   };
 
   const [confirmR2Trash, setConfirmR2Trash] = useState(false);
-  const trashNow = () =>
-    actions.trash().then(code => {
+  // In a space on Soty storage a catalog is deleted for good, whichever way it was found to be one.
+  const spaceR2 = isR2Space(teamId);
+  const trashNow = (forever = false) =>
+    actions.trash({ forever }).then(code => {
       if (!code) onTrashed?.();
     });
   /**
@@ -164,6 +185,11 @@ export function useMaterialActionHost({
    * can be catalogs, and only when the space reports the option on for this one.
    */
   const trashWithR2Warning = async () => {
+    // The catalog manager knows its row is a catalog: no need to ask the server what it is.
+    if (spaceCatalog) {
+      setConfirmR2Trash(true);
+      return;
+    }
     if (material.kind === 'file' && material.category !== 'video') {
       const signals = await teamApi.catalogVideoR2
         .listSignals(teamId, { signal: AbortSignal.timeout(5000) })
@@ -176,34 +202,80 @@ export function useMaterialActionHost({
     await trashNow();
   };
 
+  /** The file's own address in Soty, on its preview: what a member opens from a chat. */
+  const copySotyLink = async () => {
+    const address =
+      window.location.origin +
+      buildTeamRoute({
+        spaceId: teamId,
+        section: 'explorer',
+        query: {
+          ...emptyTeamRouteQuery(),
+          folderId: material.parentFolderId ?? null,
+          itemId: material.id,
+          open: true
+        }
+      });
+    try {
+      await navigator.clipboard.writeText(address);
+      push({ tone: 'success', text: t('materialSotyLinkCopied') });
+    } catch {
+      push({ tone: 'error', text: t('quickCatalogCopyAllFailed') });
+    }
+  };
+
+  /** A catalog's address, as the person means «the link»: what they paste into Meta. */
+  const copyCatalogAddress = async (address: NonNullable<typeof catalogAddress>) => {
+    try {
+      await navigator.clipboard.writeText(address.url);
+      push({
+        tone: 'success',
+        text: t(address.feed ? 'catalogFeedCopied' : 'productCatalogLinkCopied')
+      });
+    } catch {
+      push({ tone: 'error', text: t('teamToastLinkCopyFailed') });
+    }
+  };
+
   const handlers: ActionHandlers = {
-    copyLink: () => void link.open('get_link'),
+    copyLink: () =>
+      void (catalogAddress
+        ? copyCatalogAddress(catalogAddress)
+        : isR2Space(teamId)
+          ? copySotyLink()
+          : link.open('get_link')),
     copyText: () => void copyText(),
     share: () => void link.open('share'),
     download: () => void actions.download(),
+    downloadWithMetadata: () => void actions.downloadWithMetadata(),
     rename: () => {
       setNewName(material.name);
       setPrompt('rename');
     },
     move: () => setPrompt('move'),
     note: () => setPrompt('note'),
-    uploadInto: () => uploadInput.current?.click(),
+    uploadInto: () => uploadInput.current?.open(),
     trash: () => void trashWithR2Warning(),
-    restore: () => void actions.restore()
+    restore: () => void actions.restore(),
+    launchQuick: () =>
+      startLaunchWith(teamId, 'quick', material.category === 'image' ? 'image' : 'video', [
+        { id: material.id, name: material.name }
+      ]),
+    launchFull: () =>
+      startLaunchWith(teamId, 'full', material.category === 'image' ? 'image' : 'video', [
+        { id: material.id, name: material.name }
+      ])
   };
 
   const dialogs = (
     <>
-      <input
+      {/* The inventory's picker, opened through its handle (070, phase 8). */}
+      <FileTrigger
         ref={uploadInput}
-        type="file"
-        hidden
-        // Named even though it is hidden: the browser's own picker announces
-        // it, and it is how "upload into this folder" is reached at all.
-        aria-label={t('teamFileUpload')}
-        onChange={event => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = '';
+        label={t('teamFileUpload')}
+        allowsMultiple={false}
+        onSelect={files => {
+          const file = files[0];
           if (file) void actions.upload(file, 'cancel');
         }}
       />
@@ -243,7 +315,7 @@ export function useMaterialActionHost({
             <>
               <ErrorState className="team-inline-error" message={link.error} />
               {!link.awaitingConfirmation && link.visible.result.sharing !== 'uncertain' && (
-                <Button loading={link.busy} onClick={() => void link.check()}>
+                <Button color="neutral" loading={link.busy} onClick={() => void link.check()}>
                   {t('materialLinkCheck')}
                 </Button>
               )}
@@ -258,7 +330,7 @@ export function useMaterialActionHost({
                     : 'materialLinkPending'
                 )}
               </p>
-              <Button loading={link.busy} onClick={() => void link.check()}>
+              <Button color="neutral" loading={link.busy} onClick={() => void link.check()}>
                 {t('materialLinkCheck')}
               </Button>
             </div>
@@ -278,14 +350,14 @@ export function useMaterialActionHost({
                       disabled={link.busy}
                       onChange={link.setRemember}
                     />
-                    <Button loading={link.busy} onClick={() => void link.approve()}>
+                    <Button color="neutral" loading={link.busy} onClick={() => void link.approve()}>
                       {t('creativeLibraryShareApprove')}
                     </Button>
                   </>
                 )}
               </div>
             ) : permissions.edit ? (
-              <Button disabled={link.busy} onClick={() => void link.open('share')}>
+              <Button color="neutral" disabled={link.busy} onClick={() => void link.open('share')}>
                 {t('materialActionShare')}
               </Button>
             ) : null
@@ -294,20 +366,24 @@ export function useMaterialActionHost({
             !link.awaitingConfirmation &&
             link.visible.result.sharing !== 'uncertain' &&
             !link.error && (
-              <Button loading={link.busy} onClick={() => void link.check()}>
+              <Button color="neutral" loading={link.busy} onClick={() => void link.check()}>
                 {t('materialLinkCheck')}
               </Button>
             )}
           <div className="team-dialog-actions">
-            <Button onClick={link.copy}>{t('materialActionCopyLink')}</Button>
-            <Button onClick={link.openUrl}>{t('materialActionOpen')}</Button>
+            <Button color="neutral" onClick={link.copy}>
+              {t('materialActionCopyLink')}
+            </Button>
+            <Button color="neutral" onClick={link.openUrl}>
+              {t('materialActionOpen')}
+            </Button>
           </div>
         </Modal>
       )}
       {!link.visible && link.error && (
         <Modal nested size="sm" title={t('materialLinkTitle')} onClose={link.dismiss}>
           <ErrorState message={link.error} />
-          <Button loading={link.busy} onClick={() => void link.check()}>
+          <Button color="neutral" loading={link.busy} onClick={() => void link.check()}>
             {t('materialLinkCheck')}
           </Button>
         </Modal>
@@ -316,13 +392,15 @@ export function useMaterialActionHost({
         <ConfirmDialog
           nested
           title={t('catalogVideoR2DeleteTitle')}
-          body={t('catalogVideoR2DeleteBody', { name: material.name })}
+          body={t(spaceR2 ? 'catalogSpaceDeleteBody' : 'catalogVideoR2DeleteBody', {
+            name: material.name
+          })}
           confirmLabel={t('catalogVideoR2DeleteConfirm')}
           cancelLabel={t('teamCancel')}
           onCancel={() => setConfirmR2Trash(false)}
           onConfirm={() => {
             setConfirmR2Trash(false);
-            void trashNow();
+            void trashNow(spaceR2);
           }}
         />
       )}

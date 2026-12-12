@@ -3,7 +3,7 @@ import React from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSupabaseClient } from '../apps/web/src/lib/supabase';
-import { useTeamRealtime } from '../apps/web/src/team/useTeamRealtime';
+import { REALTIME_REJOIN_MS, useTeamRealtime } from '../apps/web/src/team/useTeamRealtime';
 import { TeamProvider, useTeam } from '../apps/web/src/team/TeamContext';
 import type { TeamContextSnapshot } from '../apps/web/src/api/team';
 import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
@@ -276,6 +276,23 @@ describe('team Realtime invalidation', () => {
     view.unmount();
   });
 
+  it('shows a launch step at once after quiet, and gathers steps that follow each other', async () => {
+    const onRefetch = vi.fn(async () => {});
+    const view = renderHook(() => useTeamRealtime({ teamId: 'team-1', onRefetch }));
+    act(() => status('SUBSCRIBED'));
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    onRefetch.mockClear();
+    act(() => events.get('team_launch_signals')!());
+    await act(async () => vi.advanceTimersByTimeAsync(150));
+    expect(onRefetch).toHaveBeenCalledTimes(1);
+    act(() => events.get('team_launch_signals')!());
+    await act(async () => vi.advanceTimersByTimeAsync(150));
+    expect(onRefetch).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(850));
+    expect(onRefetch).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
   it('does not let an older catalog response clear a newer invalidation', async () => {
     const team: TeamContextSnapshot = {
       id: '21000000-0000-4000-8000-000000000002',
@@ -403,6 +420,51 @@ describe('team Realtime invalidation', () => {
     act(() => status('SUBSCRIBED'));
     await act(async () => vi.advanceTimersByTimeAsync(1_000));
     expect(onRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes a closed channel anew by itself, backing off, and stops once it subscribes', async () => {
+    const onRefetch = vi.fn().mockResolvedValue(undefined);
+    const { result } = renderHook(() => useTeamRealtime({ teamId: 'team-1', onRefetch }));
+    const made = () => vi.mocked(vi.mocked(getSupabaseClient)()!.channel).mock.calls.length;
+    act(() => status('SUBSCRIBED'));
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(result.current).toBe('connected');
+    const first = made();
+    // Supabase does not rejoin a closed channel; nobody has to press the chip for it.
+    act(() => status('CLOSED'));
+    expect(result.current).toBe('reconnecting');
+    await act(async () => vi.advanceTimersByTimeAsync(REALTIME_REJOIN_MS[0]));
+    expect(made()).toBe(first + 1);
+    expect(removeChannel).toHaveBeenCalledTimes(1);
+    act(() => status('TIMED_OUT'));
+    // The second try waits longer.
+    await act(async () => vi.advanceTimersByTimeAsync(REALTIME_REJOIN_MS[0]));
+    expect(made()).toBe(first + 1);
+    await act(async () => vi.advanceTimersByTimeAsync(REALTIME_REJOIN_MS[1]));
+    expect(made()).toBe(first + 2);
+    act(() => status('SUBSCRIBED'));
+    await act(async () => vi.advanceTimersByTimeAsync(REALTIME_REJOIN_MS[3]));
+    expect(result.current).toBe('connected');
+    expect(made()).toBe(first + 2);
+  });
+
+  it('counts a delivered change as a live channel even without a fresh SUBSCRIBED (production 2026-12-10)', async () => {
+    const onRefetch = vi.fn().mockResolvedValue(undefined);
+    const { result } = renderHook(() => useTeamRealtime({ teamId: 'team-1', onRefetch }));
+    const made = () => vi.mocked(vi.mocked(getSupabaseClient)()!.channel).mock.calls.length;
+    act(() => status('SUBSCRIBED'));
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    const first = made();
+    act(() => status('CHANNEL_ERROR'));
+    expect(result.current).toBe('reconnecting');
+    // Supabase rejoined by itself and a Launch step arrives.
+    act(() => events.get('team_launch_signals')!());
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(result.current).toBe('connected');
+    // Nothing is torn down under a channel that works.
+    await act(async () => vi.advanceTimersByTimeAsync(REALTIME_REJOIN_MS[3]));
+    expect(made()).toBe(first);
+    expect(removeChannel).not.toHaveBeenCalled();
   });
 
   it('drops a removed membership after an authoritative team read', async () => {

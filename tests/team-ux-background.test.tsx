@@ -10,6 +10,10 @@ import {
 } from '../apps/web/src/team/library/LibraryProcessingProvider';
 import { ProcessLibraryDialog } from '../apps/web/src/team/library/ProcessLibraryDialog';
 import { BackgroundWorkChip } from '../apps/web/src/team/workspace/BackgroundWorkChip';
+import {
+  WorkspaceOperationsContextOverride,
+  type WorkspaceOperationsValue
+} from '../apps/web/src/team/explorer/WorkspaceOperationsProvider';
 import type {
   ProcessLibraryAgent,
   ProcessLibraryClient
@@ -248,9 +252,9 @@ describe('stopping is a decision, not a side effect', () => {
     // Asking is not doing.
     expect(client.cancelLibraryJob).not.toHaveBeenCalled();
 
-    const dialog = await screen.findByText('Stop this batch?');
-    const confirm = dialog.parentElement?.querySelector('button');
-    await userEvent.click(confirm as HTMLElement);
+    // The question is the inventory's ConfirmDialog (070): its verb is the last "Stop processing".
+    const stops = await screen.findAllByRole('button', { name: 'Stop processing' });
+    await userEvent.click(stops.at(-1)!);
     await waitFor(() => expect(client.cancelLibraryJob).toHaveBeenCalledTimes(1));
     // Said once in the dialog and once as a toast; both are the same sentence.
     await waitFor(() => expect(screen.getAllByText('Processing stopped.').length).toBe(2));
@@ -268,5 +272,44 @@ describe('stopping is a decision, not a side effect', () => {
     // Leaving team mode is the one thing that still gives the lease back.
     unmount();
     await waitFor(() => expect(client.cancelLibraryJob).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('what the header says without a batch', () => {
+  const operations = (sessionOnly: boolean) => ({ sessionOnly }) as WorkspaceOperationsValue;
+
+  it('says nothing while nothing needs a person', () => {
+    const { container } = render(
+      <WorkspaceOperationsContextOverride value={operations(false)}>
+        <BackgroundWorkChip onOpen={vi.fn()} />
+      </WorkspaceOperationsContextOverride>
+    );
+    expect(container.textContent).toBe('');
+  });
+
+  it('offers to set background work up when the space is blocked, and opens that, not the batch', async () => {
+    const onOpen = vi.fn();
+    const onBlocked = vi.fn();
+    render(<BackgroundWorkChip onOpen={onOpen} blocked onBlocked={onBlocked} />);
+
+    const chip = screen.getByRole('button', { name: 'Background work needs setup' });
+    expect(chip.getAttribute('aria-haspopup')).toBe('dialog');
+    await userEvent.click(chip);
+
+    expect(onBlocked).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('warns that local recovery lasts only as long as the tab, with nothing to press', () => {
+    render(
+      <WorkspaceOperationsContextOverride value={operations(true)}>
+        <BackgroundWorkChip onOpen={vi.fn()} />
+      </WorkspaceOperationsContextOverride>
+    );
+
+    expect(screen.getByRole('status').textContent).toBe(
+      'Local recovery is available only until this tab closes.'
+    );
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

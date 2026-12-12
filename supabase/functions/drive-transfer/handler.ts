@@ -9,7 +9,14 @@ import type { MaterialCategory } from '../../../packages/shared/dist/team/materi
 import { TeamFunctionError } from '../_shared/errors.ts';
 
 export const MAX_PREVIEW_RANGE_BYTES = 32 * 1024 * 1024;
-export const MAX_BROWSER_DOWNLOAD_BYTES = 100 * 1024 * 1024;
+/**
+ * A browser download is one plain GET with no Range, and the range endpoint answers that with at
+ * most one 32 MiB range — so a larger file reached the browser as its first 32 MiB, saved as if
+ * whole (owner, 2026-11-22: a 74 MB video downloaded as 32 MiB, «лише 1 хв, а далі порожнеча»).
+ * The browser takes what one answer holds; anything larger goes through the local agent, which
+ * reads every range and checks the whole file.
+ */
+export const MAX_BROWSER_DOWNLOAD_BYTES = MAX_PREVIEW_RANGE_BYTES;
 export const MAX_LANDING_RENDER_SEGMENTS = 64;
 const MAX_EDITABLE_TEXT_BYTES = 1024 * 1024;
 
@@ -96,8 +103,15 @@ export function parseLandingArtifactGrantTool(value: unknown): LandingArtifactGr
 }
 
 export interface LandingArtifactFolderClient {
-  listChildren: (input: { parentId: string }) => Promise<{
+  listChildren: (input: {
+    parentId: string;
+    pageToken?: string | null;
+    namePrefix?: string;
+  }) => Promise<{
     files: Array<{ id: string; name: string; mimeType: string; trashed: boolean }>;
+    nextPageToken?: string | null;
+    incompleteSearch?: boolean;
+    invalidEntries?: number;
   }>;
   createFolder: (input: { name: string; parentId: string }) => Promise<{ id: string }>;
 }
@@ -107,11 +121,23 @@ async function ensureFolder(
   parentId: string,
   name: string
 ): Promise<string> {
-  const page = await client.listChildren({ parentId });
-  const existing = page.files.find(
-    file => !file.trashed && file.mimeType === FOLDER_MIME_TYPE && file.name === name
-  );
-  if (existing) return existing.id;
+  let pageToken: string | null = null;
+  const seen = new Set<string>();
+  do {
+    const page = await client.listChildren({ parentId, pageToken, namePrefix: name });
+    if (page.incompleteSearch || (page.invalidEntries ?? 0) > 0)
+      throw new TeamFunctionError('INVALID_RESPONSE', { retryable: true });
+    const existing = page.files.find(
+      file => !file.trashed && file.mimeType === FOLDER_MIME_TYPE && file.name === name
+    );
+    if (existing) return existing.id;
+    pageToken = page.nextPageToken ?? null;
+    if (pageToken) {
+      if (seen.has(pageToken) || seen.size >= 100)
+        throw new TeamFunctionError('INVALID_RESPONSE', { retryable: true });
+      seen.add(pageToken);
+    }
+  } while (pageToken);
   return (await client.createFolder({ name, parentId })).id;
 }
 

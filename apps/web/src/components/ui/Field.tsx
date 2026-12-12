@@ -166,6 +166,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 export interface InputNumberProps {
   /** Draws − and + plates beside the field, as the money column does. */
   steppers?: boolean;
+  /** The unit, drawn outside the border as muted text, as `Input`'s suffix is: `USD`, `чарунок/день`. */
+  suffix?: ReactNode;
   value?: number;
   defaultValue?: number;
   onChange?: (value: number) => void;
@@ -196,6 +198,7 @@ export interface InputNumberProps {
  */
 export function InputNumber({
   steppers = false,
+  suffix,
   value,
   defaultValue,
   onChange,
@@ -211,7 +214,7 @@ export function InputNumber({
   className,
   ...props
 }: InputNumberProps) {
-  return (
+  const field = (
     <NumberField
       {...props}
       value={value}
@@ -242,6 +245,13 @@ export function InputNumber({
         )}
       </NumberField.Group>
     </NumberField>
+  );
+  if (!suffix) return field;
+  return (
+    <span className="ui-input-with-suffix">
+      {field}
+      <span className="ui-input-suffix">{suffix}</span>
+    </span>
   );
 }
 
@@ -367,6 +377,10 @@ export interface SearchFieldProps {
   disabled?: boolean;
   autoFocus?: boolean;
   className?: string;
+  /** The input's id, for a dialog that puts its first focus there. */
+  id?: string;
+  /** The ×'s name in the reader's language (the library's own is English). */
+  clearLabel?: string;
   'aria-label'?: string;
   'aria-labelledby'?: string;
 }
@@ -384,6 +398,8 @@ export function SearchField({
   onChange,
   onSubmit,
   placeholder,
+  id,
+  clearLabel,
   ...props
 }: SearchFieldProps) {
   return (
@@ -395,11 +411,14 @@ export function SearchField({
       className={uiClasses('search-field', { size, states: { disabled }, className })}
     >
       <HeroSearchField.Group className="ui-search-field-group">
-        <HeroSearchField.SearchIcon
-          render={iconProps => <Search {...iconProps} size={16} strokeWidth={1.75} />}
-        />
-        <HeroSearchField.Input placeholder={placeholder} />
-        <HeroSearchField.ClearButton>
+        {/* The glyph as the child, which the library clones: a `render` prop is not one it
+            reads, so it reached the DOM as an attribute (a React warning on every search box)
+            and the library's own magnifier was drawn instead of this one (070). */}
+        <HeroSearchField.SearchIcon>
+          <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+        </HeroSearchField.SearchIcon>
+        <HeroSearchField.Input id={id} placeholder={placeholder} />
+        <HeroSearchField.ClearButton aria-label={clearLabel}>
           <X size={14} strokeWidth={2} aria-hidden="true" />
         </HeroSearchField.ClearButton>
       </HeroSearchField.Group>
@@ -466,7 +485,18 @@ export function InputTags({
 /** Open only on an intentional press or input, never on restored dialog focus. */
 function SelectMenuInput(props: InputHTMLAttributes<HTMLInputElement>) {
   const state = useContext(ComboBoxStateContext);
-  return <HeroInput {...props} onClick={() => state?.open(null, 'manual')} />;
+  return (
+    <HeroInput
+      {...props}
+      onClick={() => state?.open(null, 'manual')}
+      onKeyDown={event => {
+        // React Aria lets Escape go on from an empty combo box, so the dialog around it
+        // closed with the list: Escape on «Офер» threw away the whole launch editor (next
+        // QA 2026-11-21). While the list is open, Escape is the list's alone.
+        if (event.key === 'Escape' && state?.isOpen) event.stopPropagation();
+      }}
+    />
+  );
 }
 
 /** The searchable closed-choice control in the inventory contract (024). */

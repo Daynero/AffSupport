@@ -1,16 +1,18 @@
+import { spaceOnR2 } from '../storage/spaceSignals';
+import { browserDownloadVerdict, type DownloadMetadata } from './download-material';
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowDownToLine,
-  ClipboardList,
+  Rocket,
   ClipboardPaste,
   Copy,
   Eye,
+  FileDown,
   FileText,
   FolderOpen,
   GitBranch,
   Link2,
   ListPlus,
-  Minimize2,
   PencilLine,
   Scissors,
   Share2,
@@ -22,6 +24,7 @@ import {
   Undo2,
   Upload
 } from 'lucide-react';
+import { isMetadataBearingFileName } from '@video-compressor/shared';
 import type { MaterialKind, TeamPermissionFlag, TeamPermissions } from '@video-compressor/shared';
 import type { Availability as LinkAvailability } from '../../AgentContext';
 import type { TranslationKey } from '../../i18n';
@@ -63,12 +66,13 @@ export const MATERIAL_ACTION_IDS = [
   'copyLink',
   'share',
   'download',
+  'downloadWithMetadata',
   'downloadRestitched',
   'copyText',
   // make
-  'productCatalog',
+  'launchQuick',
+  'launchFull',
   'transcribe',
-  'compress',
   'process',
   'processInside',
   'regeneratePreview',
@@ -170,6 +174,11 @@ export interface ActionContext {
   currentFolderId?: string | null;
   /** Whether the local app is there for the work, and if not, why (032 FR-013). */
   agentAvailability: LinkAvailability;
+  /**
+   * Where the space keeps its files. Left out by every surface: the registry reads it from
+   * the space itself. Present so a test can say which it is asking about.
+   */
+  storageBackend?: 'drive' | 'r2';
   storageConnected: boolean;
   restitchConfigured: boolean;
   catalogSettingsReady: boolean;
@@ -187,6 +196,10 @@ export const UNAVAILABLE_REASONS = [
   'NO_PERMISSION',
   'AGENT_REQUIRED',
   'AGENT_UPDATE_REQUIRED',
+  /** The browser's path does not take a file this large; Soty's does (077). */
+  'AGENT_REQUIRED_FOR_SIZE',
+  /** The browser cannot make the clean copy of this file; Soty can (077). */
+  'AGENT_REQUIRED_TO_CLEAN',
   'STORAGE_DISCONNECTED',
   'CATALOG_SETTINGS_MISSING',
   'RESTITCH_UNCONFIGURED',
@@ -197,6 +210,25 @@ export const UNAVAILABLE_REASONS = [
 export type UnavailableReason = (typeof UNAVAILABLE_REASONS)[number];
 
 export type Availability = { ok: true } | { ok: false; reason: UnavailableReason };
+
+/**
+ * The reasons that are a lock rather than a refusal (077).
+ *
+ * Every other reason is something this screen cannot change — no permission, a file in the
+ * bin. These four are the same thing said four ways: Soty on a computer does this, and it
+ * is not here (or is too old). A surface draws them as a lock, keeps the control pressable,
+ * and the press opens the one explanation with the way to get Soty.
+ */
+const AGENT_LOCKS: ReadonlySet<UnavailableReason> = new Set<UnavailableReason>([
+  'AGENT_REQUIRED',
+  'AGENT_UPDATE_REQUIRED',
+  'AGENT_REQUIRED_FOR_SIZE',
+  'AGENT_REQUIRED_TO_CLEAN'
+]);
+
+export function isAgentLock(availability: Availability): boolean {
+  return !availability.ok && AGENT_LOCKS.has(availability.reason);
+}
 
 const OK: Availability = { ok: true };
 const no = (reason: UnavailableReason): Availability => ({ ok: false, reason });
@@ -225,6 +257,12 @@ const isFolder = (m: MaterialRef) => m.kind === 'folder';
 const isFile = (m: MaterialRef) => m.kind !== 'folder';
 const isVideo = (m: MaterialRef) => m.category === 'video';
 const isLanding = (m: MaterialRef) => m.category === 'landing';
+/** What a launch can carry as a creative. */
+const isCreative = (m: MaterialRef) => m.category === 'video' || m.category === 'image';
+/** A picture or a video: what "Download" cleans and "Download with metadata" does not (073). */
+const carriesMetadata = (m: MaterialRef) =>
+  isFile(m) &&
+  (m.category === 'video' || m.category === 'image' || isMetadataBearingFileName(m.name));
 const isText = (m: MaterialRef) => m.category === 'transcript' || m.category === 'text';
 /** The explorer's own surfaces: the folder it is showing is already on screen. */
 const inExplorer = (c: ActionContext) =>
@@ -256,6 +294,38 @@ const needsAgent = (context: ActionContext): Availability =>
       : no('AGENT_REQUIRED');
 
 /**
+ * A download the browser can finish on its own is nobody's business but the browser's;
+ * one it cannot is Soty's, and is locked while Soty is away (077). A folder is always
+ * Soty's: the browser's path saves files one at a time.
+ */
+const browserOrAgent = (
+  material: MaterialRef,
+  context: ActionContext,
+  metadata: DownloadMetadata
+): Availability => {
+  if (context.agentAvailability === 'ready') return OK;
+  if (material.kind === 'folder') return needsAgent(context);
+  const verdict = browserDownloadVerdict({
+    backend: context.storageBackend ?? (spaceOnR2(material.teamId) ? 'r2' : 'drive'),
+    sizeBytes: material.sizeBytes,
+    fileName: material.name,
+    metadata
+  });
+  if (verdict.ok) return OK;
+  if (context.agentAvailability === 'too_old') return no('AGENT_UPDATE_REQUIRED');
+  return no(verdict.why === 'size' ? 'AGENT_REQUIRED_FOR_SIZE' : 'AGENT_REQUIRED_TO_CLEAN');
+};
+
+/**
+ * A link to a file is Drive's own sharing, and a space on Soty storage has none yet: «Скопіювати
+ * посилання» and «Поділитися» sat in the menu of every file there and both ended in «ця дія поки
+ * недоступна» (click test, 2026-12-05). An action that cannot work anywhere in the space is not
+ * offered in it.
+ */
+const spaceHasFileLinks = (material: MaterialRef, context: ActionContext): boolean =>
+  (context.storageBackend ?? (spaceOnR2(material.teamId) ? 'r2' : 'drive')) !== 'r2';
+
+/**
  * The registry.
  *
  * Order within a group is the order on screen, everywhere. A surface renders
@@ -281,10 +351,9 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     labelKey: 'materialActionDetails',
     icon: SquarePen,
     inlinePriority: null,
-    // Not in the updater: `showInFolder` already answers "where does this
-    // live", and a dialog that owns the address needs one way out, not two.
-    applies: (_material, context) =>
-      context.host !== 'explorer-detail' && context.host !== 'updater-row',
+    // Everywhere but the card itself (070, T025): the updater's row and a task's
+    // attachment open the same card the explorer's pane is, over themselves.
+    applies: (_material, context) => context.host !== 'explorer-detail',
     available: () => OK
   },
   {
@@ -325,6 +394,8 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     labelKey: 'materialActionCopyLink',
     icon: Link2,
     inlinePriority: 70,
+    // In an R2 space it copies Soty's own address of the file (owner, 2026-12-05: «мені потрібне
+    // посилання»): it opens for the space's members, on the file in its preview.
     applies: material => !material.draft,
     available: material => ready(material)
   },
@@ -335,7 +406,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     labelKey: 'materialActionShare',
     icon: Share2,
     inlinePriority: null,
-    applies: material => !material.draft,
+    applies: (material, context) => !material.draft && spaceHasFileLinks(material, context),
     available: material => ready(material)
   },
   {
@@ -345,8 +416,24 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     labelKey: 'materialActionDownload',
     icon: ArrowDownToLine,
     inlinePriority: 65,
-    applies: isFile,
-    available: (material, context) => all(ready(material), may(context, 'download'))
+    applies: (material, context) =>
+      isFile(material) || (material.kind === 'folder' && context.host === 'explorer-row'),
+    available: (material, context) =>
+      all(ready(material), may(context, 'download'), browserOrAgent(material, context, 'clean'))
+  },
+  {
+    // 073: the original, tags and all — kept one level down, in the menu only, because the
+    // everyday download is the clean one.
+    id: 'downloadWithMetadata',
+    group: 'get',
+    order: 3.5,
+    labelKey: 'materialActionDownloadWithMetadata',
+    icon: FileDown,
+    inlinePriority: null,
+    applies: (material, context) =>
+      carriesMetadata(material) && !material.draft && context.host !== 'palette',
+    available: (material, context) =>
+      all(ready(material), may(context, 'download'), browserOrAgent(material, context, 'original'))
   },
   {
     id: 'downloadRestitched',
@@ -379,44 +466,36 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
 
   // ── Make ──────────────────────────────────────────────────────────────────
   {
-    id: 'productCatalog',
+    id: 'launchQuick',
     group: 'make',
     order: 1,
-    labelKey: 'materialActionProductCatalog',
-    icon: ClipboardList,
-    // The owner's example. High enough to be on the tile itself, because
-    // reaching it through a menu is most of what was wrong with it.
+    labelKey: 'materialActionLaunchQuick',
+    icon: Rocket,
+    // Where «Каталог товарів» stood on the tile (owner, 2026-12-05: «в провіднику прибери
+    // каталог, зроби швидкий запуск чи детальний»): a catalog is made by a launch, named by the
+    // space's template, never by a window of its own.
     inlinePriority: 80,
-    applies: (material, context) => isVideo(material) && context.host !== 'selection',
-    available: (material, context) =>
-      all(
-        ready(material),
-        may(context, 'upload'),
-        context.storageConnected ? OK : no('STORAGE_DISCONNECTED'),
-        // An existing catalog can always be opened; only making one needs the
-        // space's defaults.
-        material.companions?.productCatalog || context.catalogSettingsReady
-          ? OK
-          : no('CATALOG_SETTINGS_MISSING')
-      )
+    applies: (material, context) =>
+      isCreative(material) && context.host !== 'selection' && context.host !== 'explorer-detail',
+    available: (material, context) => all(ready(material), may(context, 'upload'))
+  },
+  {
+    id: 'launchFull',
+    group: 'make',
+    order: 2,
+    labelKey: 'materialActionLaunchFull',
+    icon: Rocket,
+    inlinePriority: null,
+    applies: (material, context) =>
+      isCreative(material) && context.host !== 'selection' && context.host !== 'explorer-detail',
+    available: (material, context) => all(ready(material), may(context, 'edit'))
   },
   {
     id: 'transcribe',
     group: 'make',
-    order: 2,
+    order: 3,
     labelKey: 'materialActionTranscribe',
     icon: FileText,
-    inlinePriority: null,
-    applies: isVideo,
-    available: (material, context) =>
-      all(ready(material), may(context, 'process'), needsAgent(context))
-  },
-  {
-    id: 'compress',
-    group: 'make',
-    order: 3,
-    labelKey: 'materialActionCompress',
-    icon: Minimize2,
     inlinePriority: null,
     applies: isVideo,
     available: (material, context) =>
@@ -452,7 +531,10 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     icon: Sparkles,
     inlinePriority: null,
     applies: isLanding,
-    available: (material, context) => all(ready(material), may(context, 'edit'))
+    // The picture of a landing is rendered by Soty and by nothing else (077): it was offered
+    // as if anyone could, and failed after the press.
+    available: (material, context) =>
+      all(ready(material), may(context, 'edit'), needsAgent(context))
   },
   {
     id: 'editText',

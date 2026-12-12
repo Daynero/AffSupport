@@ -1,22 +1,22 @@
 import { workspaceAnnouncementEnabled } from '../lib/feature-flags';
 import { SpaceComingSoon } from './SpaceComingSoon';
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import { useOptionalAuth } from '../auth/AuthContext';
-import { Modal } from '../components/Modal';
 import { ToastProvider, useToasts } from '../components/toast';
-import { Button } from '../components/ui';
+import { Button } from '../components/ui/index';
 import { ICON_STROKE } from '../components/icons';
-import { Alert, Empty } from '../components/ui/index';
+import { Empty, RouteSkeleton } from '../components/ui/index';
 import type { TeamContextSnapshot, TeamInvitationSummary } from '../api/team';
 import { spaceTariffApi, teamApi } from '../api/team';
 import { useI18n } from '../i18n';
 import { navigateTo, useBrowserRoute, usePageEntrance } from '../lib/navigation';
+import { recoverableLazy } from '../lib/recoverable-lazy';
 import { configuredTeamDirectAddMode } from '../lib/config';
 import { readRememberedSpaceId, useTeam } from './TeamContext';
 import { readDriveAuthorization, type DriveAuthorizationTarget } from './drive/authorizationReturn';
-import { teamErrorMessageFor } from './errors';
 import { SpaceLobby } from './lobby/SpaceLobby';
+import { SpaceRemovalDialog, type SpaceRemovalClient } from './lobby/SpaceRemovalDialog';
 import {
   buildTeamRoute,
   parseTeamRoute,
@@ -40,9 +40,15 @@ import { TariffToastNotice } from './tariffs/TariffBanner';
 import { formatTariffDay, planName } from './tariffs/format';
 import type { TariffContactChannel } from '@video-compressor/shared';
 
-const WorkspaceShell = lazy(() =>
-  import('./workspace/WorkspaceShell').then(module => ({ default: module.WorkspaceShell }))
+const workspaceShell = recoverableLazy(() =>
+  import('./workspace/WorkspaceShell').then(module => module.WorkspaceShell)
 );
+const WorkspaceShell = workspaceShell.Component;
+
+/** Starts loading the workspace shell's code; nothing once it is in (058). */
+export function preloadWorkspaceShell(): Promise<unknown> | void {
+  return workspaceShell.preload();
+}
 
 export type TeamSpaceClient = {
   listTeams: () => Promise<TeamContextSnapshot[]>;
@@ -54,7 +60,8 @@ export type TeamSpaceClient = {
   acceptInvitation: (invitationId: string, token?: string) => Promise<unknown>;
   declineInvitation: (invitationId: string, token?: string) => Promise<unknown>;
 } & CreateSpaceWizardClient &
-  WorkspaceShellClient;
+  WorkspaceShellClient &
+  SpaceRemovalClient;
 
 /** What the address, the loaded spaces, and the local cache add up to. */
 export type TeamEntry =
@@ -232,12 +239,20 @@ export function TeamSpace({
   const browserRoute = useBrowserRoute();
   const route: TeamRoute = routeProp ??
     parseTeamRoute(browserRoute) ?? { kind: 'resolver', driveReturn: null, showAll: false };
-  const { teams, activeTeam, loading, error: teamError, replaceTeams, setActiveTeamId } = useTeam();
+  const {
+    teams,
+    activeTeam,
+    loading,
+    error: teamError,
+    replaceTeams,
+    refreshTeams,
+    setActiveTeamId
+  } = useTeam();
   const [flow, setFlow] = useState<Flow>({ mode: 'browse' });
   const [loadError, setLoadError] = useState<string | null>(null);
   const [teamsLoaded, setTeamsLoaded] = useState(false);
   const [pendingInvitations, setPendingInvitations] = useState<number | null>(null);
-  const [discarding, setDiscarding] = useState<TeamContextSnapshot | null>(null);
+  const [removing, setRemoving] = useState<TeamContextSnapshot | null>(null);
   // Captured once: the resolver needs the value from before this session began
   // writing to it (see readRememberedSpaceId).
   const [rememberedTeamId] = useState(readRememberedSpaceId);
@@ -418,7 +433,14 @@ export function TeamSpace({
         <ToastProvider>
           <MembershipLostNotice />
           <TariffToastNotice />
-          <Suspense fallback={<section className="team-space-lobby" aria-busy="true" />}>
+          <Suspense
+            fallback={
+              <RouteSkeleton
+                variant={route.kind === 'space' ? 'workspace' : 'lobby'}
+                label={t('loading')}
+              />
+            }
+          >
             {node}
           </Suspense>
         </ToastProvider>
@@ -450,13 +472,14 @@ export function TeamSpace({
   const contactEmail = access?.showcase?.email || authEmail || '';
 
   if (workspaceAccess === 'checking') {
-    // Labeled: an unexplained dimmed screen is indistinguishable from a hang.
+    // Labeled for a reader: an unexplained dimmed screen is indistinguishable
+    // from a hang. Drawn as the lobby's outline (058): the check usually takes
+    // a moment, and a sentence that flashes for a moment reads as a flicker.
     return wrap(
-      <section className="team-space-lobby" aria-busy="true">
-        <p className="team-workspace-gate-checking" aria-live="polite">
-          {t('teamAccessChecking')}
-        </p>
-      </section>
+      <RouteSkeleton
+        variant={route.kind === 'space' ? 'workspace' : 'lobby'}
+        label={t('teamAccessChecking')}
+      />
     );
   }
 
@@ -551,11 +574,15 @@ export function TeamSpace({
   }
 
   if (entry.kind === 'checking' || entry.kind === 'redirect') {
-    // Labeled, not a bare ellipsis: the reader is told what is being waited on.
+    // Labeled for a reader: they are told what is being waited on. Drawn as
+    // the outline of what is coming (058) — a space, or the list of spaces —
+    // because this lasts a moment, and a caption that flashes for a moment is
+    // a flicker between the transition and the screen.
+    const intoSpace =
+      route.kind === 'space' ||
+      (entry.kind === 'redirect' && parseTeamRoute(entry.to)?.kind === 'space');
     return wrap(
-      <section className="team-space-lobby" aria-busy="true">
-        <p aria-live="polite">{t('teamSpaceResolving')}</p>
-      </section>
+      <RouteSkeleton variant={intoSpace ? 'workspace' : 'lobby'} label={t('teamSpaceResolving')} />
     );
   }
 
@@ -604,11 +631,33 @@ export function TeamSpace({
     // not leave cached content behind a failed reread. Restoring access mounts
     // a fresh workspace rather than reviving old dialogs and local drafts.
     if (!activeTeam.permissions.view) {
+      /* A terminus with a way out (070, T030, FR-022): this was a red sentence alone on the
+         page — the person had nowhere to press but Back. */
       return wrap(
-        <section className="team-space-lobby">
-          <Alert color="error" live="alert">
-            {t('teamErrorPermissionDenied')}
-          </Alert>
+        <section
+          className="team-space-lobby team-space-lobby-empty team-space-no-access"
+          aria-labelledby="team-permission-lost"
+        >
+          <Empty
+            className="team-space-no-access-card"
+            size="lg"
+            icon={<LockKeyhole size={26} strokeWidth={ICON_STROKE} />}
+            titleAs="h2"
+            title={<span id="team-permission-lost">{t('teamSpaceNoAccessTitle')}</span>}
+            description={t('teamErrorPermissionDenied')}
+            action={
+              <Button
+                type="button"
+                color="primary"
+                onClick={() => {
+                  setActiveTeamId(null);
+                  navigateTo(teamResolverRoute(), true);
+                }}
+              >
+                {t('teamSpaceNoAccessAction')}
+              </Button>
+            }
+          />
         </section>
       );
     }
@@ -626,11 +675,9 @@ export function TeamSpace({
 
   if (entry.kind === 'space') {
     // The address resolved but TeamContext has not caught up for one render.
-    return wrap(
-      <section className="team-space-lobby" aria-busy="true">
-        <p aria-live="polite">{t('teamSpaceResolving')}</p>
-      </section>
-    );
+    // Drawn as the space's outline (058): a caption here flashed between the
+    // transition and the space.
+    return wrap(<RouteSkeleton variant="workspace" label={t('teamSpaceResolving')} />);
   }
 
   return wrap(
@@ -642,17 +689,24 @@ export function TeamSpace({
         onEnter={teamId => navigateTo(buildTeamRoute({ spaceId: teamId }))}
         onResume={teamId => setFlow({ mode: 'resume', teamId })}
         onCreate={() => setFlow({ mode: 'create' })}
-        onDeleteDraft={setDiscarding}
+        onRemove={setRemoving}
         invitationClient={client}
       />
-      {discarding && (
-        <DiscardDraftDialog
-          space={discarding}
+      {removing && (
+        <SpaceRemovalDialog
+          space={removing}
           client={client}
-          onClose={() => setDiscarding(null)}
-          onDiscarded={() => {
-            setDiscarding(null);
-            replaceTeams(teams.filter(team => team.id !== discarding.id));
+          onClose={() => setRemoving(null)}
+          onRemoved={() => {
+            setRemoving(null);
+            // Off the list at once: the server already said so, and a refetch racing the
+            // resolver could send the person back into the space they just left.
+            replaceTeams(teams.filter(team => team.id !== removing.id));
+            void refreshTeams();
+          }}
+          onTransferred={() => {
+            setRemoving(null);
+            void refreshTeams();
           }}
         />
       )}
@@ -668,60 +722,6 @@ export function TeamSpace({
  * above. Sticky, because a message that dismisses itself while the screen is
  * also changing underneath is a message nobody reads (FR-019).
  */
-/**
- * Confirms discarding a space that never finished setup.
- *
- * The confirmation names what is lost rather than asking "are you sure?", and
- * the server still decides whether the space really is a draft — a space that
- * has ever had a drive connection is refused with `TEAM_NOT_DRAFT`, which is
- * the case where discarding would actually destroy something.
- */
-function DiscardDraftDialog({
-  space,
-  client,
-  onClose,
-  onDiscarded
-}: {
-  space: TeamContextSnapshot;
-  client: Pick<TeamSpaceClient, 'deleteDraftTeam'>;
-  onClose: () => void;
-  onDiscarded: () => void;
-}) {
-  const { t } = useI18n();
-  const { push } = useToasts();
-  const [busy, setBusy] = useState(false);
-  const titleId = useId();
-
-  const discard = async () => {
-    setBusy(true);
-    try {
-      await client.deleteDraftTeam(space.id);
-      push({ tone: 'success', text: t('teamDraftDeleteDone') });
-      onDiscarded();
-    } catch (cause) {
-      push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
-      onClose();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal labelledBy={titleId} size="sm" onClose={onClose}>
-      <h3 id={titleId}>{t('teamDraftDeleteConfirmTitle', { name: space.name })}</h3>
-      <p>{t('teamDraftDeleteConfirmBody')}</p>
-      <div className="team-dialog-actions">
-        <Button type="button" variant="danger" loading={busy} onClick={() => void discard()}>
-          {t('teamDraftDeleteAction')}
-        </Button>
-        <Button type="button" variant="secondary" onClick={onClose}>
-          {t('teamCancel')}
-        </Button>
-      </div>
-    </Modal>
-  );
-}
-
 export function MembershipLostNotice() {
   const { t } = useI18n();
   const { push } = useToasts();

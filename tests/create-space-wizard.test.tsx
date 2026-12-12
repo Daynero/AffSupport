@@ -7,6 +7,10 @@ import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
 import type { DriveRootResult } from '../apps/web/src/api/team';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
+// TeamSpace loads the workspace and its explorer lazily; loaded here, entering a space after its folder connects
+// does not wait for the module's first transform (seconds on this machine, past the 5 s timeout).
+import '../apps/web/src/team/workspace/WorkspaceShell';
+import '../apps/web/src/team/explorer/ExplorerShell';
 import { makeClient, makeTeam } from './team-space-fixtures';
 import { adminAuthStub } from './support/auth-stub';
 
@@ -24,10 +28,22 @@ afterEach(() => {
 function wizardClient() {
   return makeClient({
     listTeams: vi.fn().mockResolvedValue([]),
-    createTeam: vi
-      .fn()
-      .mockResolvedValue(makeTeam({ id: NEW_ID, name: 'Media buyers', connectionState: 'none' })),
-    pickFolders: vi.fn().mockResolvedValue([picked]),
+    createR2Space: vi.fn().mockResolvedValue(
+      makeTeam({
+        id: NEW_ID,
+        name: 'Media buyers',
+        connectionState: 'none',
+        storageBackend: 'r2'
+      })
+    )
+  });
+}
+
+/** A Google Drive space made before, whose folder step was left unfinished. */
+function resumeClient(name: string, pickFolders = vi.fn().mockResolvedValue([picked])) {
+  return makeClient({
+    listTeams: vi.fn().mockResolvedValue([makeTeam({ id: NEW_ID, name, connectionState: 'none' })]),
+    pickFolders,
     chooseRoot: vi
       .fn()
       .mockResolvedValue({ state: 'connected', folder, syncState: 'queued' } as DriveRootResult)
@@ -48,7 +64,7 @@ function renderSpace(client: ReturnType<typeof makeClient>) {
 describe('create space wizard', () => {
   it('explains denied creation without reporting a loading failure', async () => {
     const client = wizardClient();
-    vi.mocked(client.createTeam).mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+    vi.mocked(client.createR2Space).mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
     const user = userEvent.setup();
     renderSpace(client);
     await user.click(await screen.findByRole('button', { name: 'Create your first space' }));
@@ -62,9 +78,47 @@ describe('create space wizard', () => {
     expect(screen.queryByText('Could not load this space.')).toBeNull();
   });
 
+  it('makes a new space on Soty storage in one step: a name, no Drive folder', async () => {
+    const client = wizardClient();
+    const user = userEvent.setup();
+    renderSpace(client);
+
+    await user.click(await screen.findByRole('button', { name: 'Create your first space' }));
+    expect(screen.getByText('Step 1 of 1')).toBeTruthy();
+    expect(screen.queryByText(/Google Drive/u)).toBeNull();
+
+    // A suggested name is there, and Continue is blocked only once it is cleared.
+    const field = screen.getByLabelText(/Space name/) as HTMLInputElement;
+    expect(field.value).toBe('My space');
+    await user.clear(field);
+    expect(screen.getByRole('button', { name: 'Continue' })).toHaveProperty('disabled', true);
+    await user.type(field, 'Media buyers');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    await waitFor(() =>
+      expect(client.createR2Space).toHaveBeenCalledWith(
+        'Media buyers',
+        expect.stringMatching(/^[0-9a-f-]{36}$/u)
+      )
+    );
+    expect(screen.queryByRole('heading', { name: 'Connect a Google Drive folder' })).toBeNull();
+  });
+
+  it('at the limit says so before Continue, and offers no Continue', async () => {
+    const client = wizardClient();
+    Object.assign(client, {
+      r2SpaceAllowance: vi.fn().mockResolvedValue({ maxSpaces: 1, ownedSpaces: 1 })
+    });
+    const user = userEvent.setup();
+    renderSpace(client);
+    await user.click(await screen.findByRole('button', { name: 'Create your first space' }));
+    expect(await screen.findByText('You may have at most 1 space on Soty storage.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continue' })).toHaveProperty('disabled', true);
+    expect(client.createR2Space).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])('keeps a resumed draft identity after Back (rename=%s)', async rename => {
-    const existing = makeTeam({ id: NEW_ID, name: 'Existing draft', connectionState: 'none' });
-    const client = makeClient({ listTeams: vi.fn().mockResolvedValue([existing]) });
+    const client = resumeClient('Existing draft');
     const renameTeam = vi.fn().mockResolvedValue('Renamed draft');
     Object.assign(client, { renameTeam });
     const user = userEvent.setup();
@@ -81,60 +135,25 @@ describe('create space wizard', () => {
     expect(
       await screen.findByRole('heading', { name: 'Connect a Google Drive folder' })
     ).toBeTruthy();
-    expect(client.createTeam).not.toHaveBeenCalled();
-    expect(client.deleteDraftTeam).not.toHaveBeenCalled();
+    expect(client.createR2Space).not.toHaveBeenCalled();
     if (rename) expect(renameTeam).toHaveBeenCalledWith(NEW_ID, 'Renamed draft');
     else expect(renameTeam).not.toHaveBeenCalled();
   });
 
-  it('requires a name and a connected folder, then opens the new space', async () => {
-    const client = wizardClient();
-    const user = userEvent.setup();
-    renderSpace(client);
-
-    await user.click(await screen.findByRole('button', { name: 'Create your first space' }));
-
-    // Name step: a suggested name is there, and Continue is blocked only once it is cleared.
-    const field = screen.getByLabelText(/Space name/) as HTMLInputElement;
-    expect(field.value).toBe('My space');
-    await user.clear(field);
-    expect(screen.getByRole('button', { name: 'Continue' })).toHaveProperty('disabled', true);
-    await user.type(field, 'Media buyers');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-
-    // Folder step: two inputs in total — the name, and a folder picked in
-    // Google's chooser. Nothing to confirm afterwards (011, FR-001).
-    expect(
-      await screen.findByRole('heading', { name: 'Connect a Google Drive folder' })
-    ).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Connect Google Drive' }));
-    await user.click(await screen.findByRole('button', { name: 'Choose folder in Google Drive' }));
-
-    // Completion lands in the new space's workspace shell.
-    expect(await screen.findByRole('heading', { name: 'Media buyers' })).toBeTruthy();
-    await waitFor(() => {
-      expect(client.createTeam).toHaveBeenCalledWith('Media buyers');
-      expect(client.chooseRoot).toHaveBeenLastCalledWith(
-        expect.objectContaining({ teamId: NEW_ID, folderId: 'root-folder', name: 'Team media' })
-      );
-    });
-    expect(screen.queryByRole('button', { name: 'Confirm folder' })).toBeNull();
-  });
-
-  it('names the space after its folder when the suggested name is kept', async () => {
-    const client = makeClient({
-      listTeams: vi.fn().mockResolvedValue([]),
-      createTeam: vi
-        .fn()
-        .mockResolvedValue(makeTeam({ id: NEW_ID, name: 'My space', connectionState: 'none' })),
-      pickFolders: vi.fn().mockResolvedValue([picked]),
-      chooseRoot: vi
-        .fn()
-        .mockResolvedValue({ state: 'connected', folder, syncState: 'queued' } as DriveRootResult)
-    });
+  it('names a resumed Drive space after its folder when the suggested name was kept', async () => {
+    const client = resumeClient('My space');
+    // The server's list answers whatever the space is called now, as the real one does: the
+    // space is entered after its folder connects and the list may be read again then.
+    let name = 'My space';
+    vi.mocked(client.listTeams).mockImplementation(async () => [
+      makeTeam({ id: NEW_ID, name, connectionState: name === 'My space' ? 'none' : 'connected' })
+    ]);
     const getConnectionStatus = client.getConnectionStatus;
     Object.assign(client, {
-      renameTeam: vi.fn().mockResolvedValue('Team media'),
+      renameTeam: vi.fn(async () => {
+        name = 'Team media';
+        return name;
+      }),
       getConnectionStatus: vi.fn(async (teamId: string) => ({
         ...(await getConnectionStatus(teamId)),
         rootFolderName: 'Team media'
@@ -143,9 +162,7 @@ describe('create space wizard', () => {
     const user = userEvent.setup();
     renderSpace(client);
 
-    await user.click(await screen.findByRole('button', { name: 'Create your first space' }));
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(client.createTeam).toHaveBeenCalledWith('My space');
+    await user.click(await screen.findByRole('button', { name: /My space/ }));
     await user.click(await screen.findByRole('button', { name: 'Connect Google Drive' }));
     await user.click(await screen.findByRole('button', { name: 'Choose folder in Google Drive' }));
 
@@ -157,24 +174,13 @@ describe('create space wizard', () => {
     expect(await screen.findByRole('heading', { name: 'Team media' })).toBeTruthy();
   });
 
-  it('leaves setup where it was when the chooser is closed, and connects on the next pick', async () => {
+  it('leaves a resumed setup where it was when the chooser is closed, and connects on the next pick', async () => {
     const pickFolders = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce([picked]);
-    const client = makeClient({
-      listTeams: vi.fn().mockResolvedValue([]),
-      createTeam: vi
-        .fn()
-        .mockResolvedValue(makeTeam({ id: NEW_ID, name: 'Media buyers', connectionState: 'none' })),
-      pickFolders,
-      chooseRoot: vi
-        .fn()
-        .mockResolvedValue({ state: 'connected', folder, syncState: 'queued' } as DriveRootResult)
-    });
+    const client = resumeClient('Media buyers', pickFolders);
     const user = userEvent.setup();
     renderSpace(client);
 
-    await user.click(await screen.findByRole('button', { name: 'Create your first space' }));
-    await user.type(screen.getByLabelText(/Space name/), 'Media buyers');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(await screen.findByRole('button', { name: /Media buyers/ }));
     await user.click(await screen.findByRole('button', { name: 'Connect Google Drive' }));
 
     // Closed without picking: still on the folder step, nothing connected.
@@ -190,26 +196,5 @@ describe('create space wizard', () => {
         expect.objectContaining({ teamId: NEW_ID, folderId: 'root-folder' })
       );
     });
-  });
-
-  it('leaves an abandoned setup as a resumable "Continue setup" card, not a ready space', async () => {
-    const client = wizardClient();
-    const user = userEvent.setup();
-    renderSpace(client);
-
-    await user.click(await screen.findByRole('button', { name: 'Create your first space' }));
-    await user.type(screen.getByLabelText(/Space name/), 'Media buyers');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(
-      await screen.findByRole('heading', { name: 'Connect a Google Drive folder' })
-    ).toBeTruthy();
-
-    // Abandon before connecting a folder.
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-
-    // The space is shown only as "Continue setup", never as a ready/openable space.
-    const card = await screen.findByRole('button', { name: /Media buyers/ });
-    expect(card.textContent).toContain('Continue setup');
-    expect(card.textContent).not.toContain('Open');
   });
 });

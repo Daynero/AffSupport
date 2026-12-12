@@ -378,7 +378,7 @@ describe('a video and its catalog', () => {
       link(v, await sheet('bad catalog'), null, { productCount: 'many' })
     ).rejects.toThrow(/INVALID_INPUT/);
     await expect(
-      link(v, await sheet('bad catalog 2'), null, { productCount: 401 })
+      link(v, await sheet('bad catalog 2'), null, { productCount: 2_501 })
     ).rejects.toThrow(/product_count_check/);
   }, 60_000);
 

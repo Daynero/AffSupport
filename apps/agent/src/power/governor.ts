@@ -5,6 +5,7 @@ import {
   powerModeFor,
   DEFAULT_POWER_LIMIT,
   POWER_LIMIT_MAX,
+  type KeepAwakeState,
   type PowerSample,
   type PowerState
 } from '@video-compressor/shared';
@@ -133,7 +134,7 @@ export interface ManagedChildOptions {
 }
 
 interface ManagedChild {
-  child: ChildProcess;
+  child: ChildProcess | null;
   pid: number;
   toolId: string;
   /** Descendant PIDs, for trees like Playwright's. Filled in by the tree tracker. */
@@ -200,7 +201,14 @@ export interface PowerGovernorOptions {
   persist?: (limitPercent: number) => Promise<void>;
 }
 
+/** What the governor needs from the keep-awake holder; structural, so tests pass a stub. */
+export interface KeepAwakeSource {
+  state(): KeepAwakeState;
+  setEnabled(enabled: boolean): Promise<void>;
+}
+
 export class PowerGovernor {
+  private keepAwake: KeepAwakeSource | null = null;
   private limit = DEFAULT_POWER_LIMIT;
   private updatedAt = new Date(0).toISOString();
   private readonly children = new Map<number, ManagedChild>();
@@ -265,6 +273,27 @@ export class PowerGovernor {
 
   setChangeListener(listener: (() => void) | null) {
     this.onChange = listener;
+  }
+
+  /**
+   * Where the keep-awake state comes from (power/keep-awake.ts). Set after construction: the
+   * holder reads the tool modules, which do not exist yet when the governor is built.
+   */
+  setKeepAwake(source: KeepAwakeSource | null) {
+    this.keepAwake = source;
+  }
+
+  /** Persists the person's choice, then applies it. Rejecting leaves the choice unchanged. */
+  async setKeepAwakeEnabled(enabled: boolean): Promise<void> {
+    if (!this.keepAwake) throw new Error('KEEP_AWAKE_UNSUPPORTED');
+    // The holder announces the change itself (keepAwakeChanged), as it does for a hold that
+    // begins or ends; `updatedAt` stays the limit's own.
+    await this.keepAwake.setEnabled(enabled);
+  }
+
+  /** The hold began or ended; every open window should say so. */
+  keepAwakeChanged(): void {
+    this.onChange?.();
   }
 
   limitPercent(): number {
@@ -370,6 +399,39 @@ export class PowerGovernor {
     });
     this.retune();
     this.onChange?.();
+  }
+
+  /** Adopt a verified native helper while its launcher remains the lifetime owner.
+   * The caller must refresh ownership from the platform process table and release
+   * immediately when the PID disappears. Only this governor suspends the helper.
+   */
+  registerNativeHelper(pid: number): () => void {
+    if (!Number.isSafeInteger(pid) || pid <= 0 || this.children.has(pid)) return () => {};
+    const entry: ManagedChild = {
+      child: null,
+      pid,
+      toolId: 'native-app-update',
+      descendants: [],
+      suspendedDescendants: new Set(),
+      deprioritized: new Set(),
+      suspended: false,
+      holds: new Set(),
+      terminating: false,
+      terminationPinUntil: 0,
+      live: true
+    };
+    this.children.set(pid, entry);
+    this.retune();
+    this.onChange?.();
+    return () => {
+      // A stale release belongs only to this adoption, even if the PID is reused.
+      if (this.children.get(pid) !== entry) return;
+      if (this.isStopped(entry)) this.resume(entry);
+      entry.live = false;
+      this.children.delete(pid);
+      this.retune();
+      this.onChange?.();
+    };
   }
 
   /**
@@ -522,6 +584,7 @@ export class PowerGovernor {
       // Read through the accessor, never the field: a snapshot is exactly where
       // a stale capability would become a promise the lever cannot keep.
       throttlingSupported: this.throttlingSupported(),
+      ...(this.keepAwake ? { keepAwake: this.keepAwake.state() } : {}),
       activeChildren,
       updatedAt: this.updatedAt
     };
@@ -564,7 +627,9 @@ export class PowerGovernor {
         // Through the ChildProcess handle, never the raw PID: Node drops the
         // handle once the child is reaped, so this can never signal a PID the
         // OS has since recycled onto something unrelated.
-        entry.child.kill('SIGKILL');
+        // A native installer is owned by the native host, not by agent shutdown.
+        // Release/resume it; never kill a potentially committed replacement.
+        entry.child?.kill('SIGKILL');
       } catch (error) {
         this.onError(error, 'Could not stop a managed child process during shutdown');
       }
@@ -735,7 +800,8 @@ export class PowerGovernor {
     if (!entry.live) return;
     if (entry.terminating) return;
     try {
-      if (!entry.suspended && pauseProcess(entry.child)) entry.suspended = true;
+      if (!entry.suspended && (entry.child ? pauseProcess(entry.child) : pauseProcessId(entry.pid)))
+        entry.suspended = true;
     } catch (error) {
       this.onError(error, 'Could not suspend a managed child process');
     }
@@ -778,7 +844,8 @@ export class PowerGovernor {
     }
     entry.suspendedDescendants.clear();
     try {
-      resumeProcess(entry.child);
+      if (entry.child) resumeProcess(entry.child);
+      else resumeProcessId(entry.pid);
     } catch (error) {
       this.onError(error, 'Could not resume a managed child process');
     }

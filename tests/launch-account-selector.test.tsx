@@ -109,6 +109,13 @@ it('hides archived socials and accounts and never accepts free-form search text'
   expect(changed).not.toHaveBeenCalled();
   expect(within(screen.getByRole('dialog')).queryByRole('button', { name: /ID / })).toBeNull();
 });
+it('says a space without ad accounts has none, not that the search missed', async () => {
+  const { user, trigger } = setup([]);
+  await user.click(trigger);
+  expect(
+    screen.getByText('This space has no ad accounts yet. Add them on the Accounts tab.')
+  ).toBeTruthy();
+});
 it('does not replace an unavailable selection or open a locked control', async () => {
   const changed = vi.fn();
   render(
@@ -144,8 +151,9 @@ it('browses socials with occupancy counts, filters busy RK and selects the real 
   await user.click(screen.getByRole('button', { name: 'Choose account' }));
   const dialog = screen.getByRole('dialog');
   const ui = within(dialog);
-  expect(ui.getByRole('button', { name: /Free · 2/ })).toBeTruthy();
-  await user.click(ui.getByRole('button', { name: /^Busy · 1$/ }));
+  // The occupancy filter is a segmented control (070, T080): one radio each.
+  expect(ui.getByRole('radio', { name: /Free · 2/ })).toBeTruthy();
+  await user.click(ui.getByRole('radio', { name: /^Busy · 1$/ }));
   expect(ui.queryByRole('button', { name: /g2/ })).toBeNull();
   await user.click(ui.getByRole('button', { name: /Main social/ }));
   expect(ui.getByText('TR ProCaps')).toBeTruthy();

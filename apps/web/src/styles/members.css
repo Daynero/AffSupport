@@ -1,0 +1,214 @@
+/* ============================================================
+   Members — who is in the space, who has been asked, and how you
+   stop being one of them.
+
+   Two cards side by side, as the owner shaped them before 070: the
+   members on the left at three fifths, the invitation on the right at
+   two. 070 stacked them full width, which stretched a two-line list
+   into a four-column table with air between the columns and laid the
+   form out as a band under it (Phase 9ж). A member is one line — the
+   name, the address, the role — and the row's two actions at its end.
+   ============================================================ */
+
+.team-members-stack {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* The settings grid already gives the cards their gap, their neutral ground and
+   the air under the tabs; this adds only the split. */
+@container (min-width: 56rem) {
+  .team-space-settings-grid.team-members-grid {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+}
+
+.team-member-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-member-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+/* The name, the address and the role, on one line. A row without actions (the
+   owner's) is as tall as one with them, so the list keeps one rhythm. */
+.team-member-identity {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--control-height-sm);
+}
+.team-member-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--text-body);
+  font-weight: var(--weight-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-member-self {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-body);
+}
+.team-member-email {
+  flex: 0 2 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-member-identity > .team-role-badge,
+.team-member-identity > .team-member-custom {
+  flex: none;
+}
+
+.team-member-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+/* The way out, under the list it belongs to — a line, not a third card. */
+.team-member-footer {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+.team-leave-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.team-leave-icon {
+  flex: none;
+  color: var(--color-text-muted);
+}
+.team-leave-copy {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+}
+.team-leave-title {
+  color: var(--color-text);
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+}
+.team-leave-row > .ui-button {
+  margin-left: auto;
+}
+.team-leave-note {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+/* Without the member list (no right to manage it), the line stands on its own
+   surface, as the permission notice above it does. */
+.team-members-stack > .team-leave-row {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+/* The invitation form in one row once the card is wide enough for it: the
+   address, the role, the press. What the role allows and the beta's note go
+   under the whole row. */
+.team-space-settings.team-members-section .team-invite-form p.team-member-scope,
+.team-members-section .team-invite-form .team-invite-role-hint {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+/* The (i) belongs to the sentence it explains, not to the card's far edge. */
+.team-members-section .team-invite-role-summary > span {
+  flex: 0 1 auto;
+}
+/* The address field is the inventory's, at the inventory's height — the old
+   settings rule gave its inner input 40 px of its own, which put the field 4 px
+   taller than the role beside it and the two labels on different lines. */
+.team-members-section .team-invite-form .ui-input input {
+  height: auto;
+  min-height: 0;
+}
+@container (min-width: 46rem) {
+  .team-members-section .team-invite-form {
+    grid-template-columns: minmax(14rem, 1fr) minmax(10rem, 16rem) auto;
+  }
+  .team-members-section .team-invite-form > .ui-button {
+    grid-row: 1;
+    grid-column: 3;
+    align-self: end;
+  }
+}
+
+/* The invitations: address, state and the one menu, as a member row is. */
+.team-members-section .team-invitation-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-members-section .team-invitation-list li {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+.team-members-section .team-invitation-email {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A phone: the name and the role on the first line, the address under them,
+   and a manageable member's actions on a line of their own at the row's end —
+   beside the name they squeezed the role chip onto a line by itself. */
+@media (max-width: 640px) {
+  .team-member-list li {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+  .team-member-identity {
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .team-member-email {
+    flex-basis: 100%;
+    order: 3;
+  }
+  .team-leave-row {
+    flex-wrap: wrap;
+  }
+  .team-leave-row > .ui-button {
+    margin-left: calc(20px + var(--space-3));
+  }
+  .team-members-section .team-invitation-list li {
+    flex-wrap: wrap;
+  }
+}

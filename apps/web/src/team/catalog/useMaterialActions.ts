@@ -1,3 +1,6 @@
+import { useOptionalAgent } from '../../AgentContext';
+import { cleanDeliverySupported } from '@video-compressor/shared';
+import { downloadMaterial, type DownloadMetadata } from '../materials/download-material';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
 import { captureCatalogMutationOwner } from '../catalog-updater/captureCatalogMutationOwner';
 import { WorkspaceMutationJournal } from '../workspace/mutationJournal';
@@ -9,18 +12,24 @@ import { moveWorkspaceMaterials } from '../explorer/moveCoordinator';
 import type {
   MaterialKind,
   TeamAnalyticsAction,
-  TeamAnalyticsOutcome,
   TeamAnalyticsStorage,
   TranscriptIngestState
 } from '@video-compressor/shared';
 import {
   completeTeamFileAttempt,
-  isTeamFileAttemptCurrent,
   startTeamFileAttempt,
-  teamAnalyticsSizeBucket,
-  type TeamFileAttemptFlow
+  teamAnalyticsSizeBucket
 } from '../../analytics/service';
-import { trackToolError } from '../../analytics/errors';
+import {
+  analyticsOutcome,
+  reportFileAttemptError,
+  retryableError
+} from '../../analytics/file-attempt-errors';
+export {
+  analyticsOutcome,
+  reportFileAttemptError,
+  retryableError
+} from '../../analytics/file-attempt-errors';
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessage } from '../errors';
@@ -99,6 +108,7 @@ export function useMaterialActions(input: {
     onChanged
   } = input;
 
+  const agent = useOptionalAgent();
   const { t } = useI18n();
   const { push, update, dismiss } = useToasts();
   const currentScope = useRef({ teamId, materialId: material.id, client });
@@ -282,41 +292,30 @@ export function useMaterialActions(input: {
     ]
   );
 
-  const download = useCallback(
-    () =>
-      run('download', async () => {
-        try {
-          const grant = await client.requestDownload(teamId, material.id, 'browser');
-          if (grant.kind === 'agent') {
-            await client.downloadWithAgent({
-              transferUrl: grant.transferUrl,
-              transferGrant: grant.grant,
-              fileName: grant.fileName ?? material.name
-            });
-            return 'agent_saved';
-          }
-          const anchor = document.createElement('a');
-          anchor.href = grant.rangeUrl;
-          anchor.download = grant.fileName ?? material.name;
-          anchor.rel = 'noreferrer';
-          anchor.click();
-          return 'browser_handoff';
-        } catch (caught) {
-          // A browser grant can be refused for a file only the local agent can
-          // fetch; ask again for the agent path before giving up.
-          if (errorCodeOf(caught) !== 'AGENT_REQUIRED') throw caught;
-          const grant = await client.requestDownload(teamId, material.id, 'agent');
-          if (grant.kind !== 'agent') throw new Error('INVALID_RESPONSE', { cause: caught });
-          await client.downloadWithAgent({
-            transferUrl: grant.transferUrl,
-            transferGrant: grant.grant,
-            fileName: grant.fileName ?? material.name
-          });
-          return 'agent_saved';
-        }
-      }),
-    [client, material.id, material.name, run, teamId]
+  /*
+   * Clean by default; "Download with metadata" is the original, byte for byte (073). Both go
+   * through the one door that picks the browser or Soty by size and cleans on whichever side
+   * holds the bytes.
+   */
+  const deliver = useCallback(
+    (metadata: DownloadMetadata) =>
+      run('download', () =>
+        downloadMaterial({
+          teamId,
+          materialId: material.id,
+          fileName: material.name,
+          metadata,
+          askAgentDestination:
+            agent?.teamWorkspaceAvailability === 'ready' &&
+            (metadata === 'original' || cleanDeliverySupported(agent.toolContracts ?? {})),
+          requestDownload: (team, id, consumer) => client.requestDownload(team, id, consumer),
+          downloadWithAgent: input => client.downloadWithAgent(input)
+        })
+      ),
+    [agent, client, material.id, material.name, run, teamId]
   );
+  const download = useCallback(() => deliver('clean'), [deliver]);
+  const downloadWithMetadata = useCallback(() => deliver('original'), [deliver]);
 
   // Rename, move and trash all take the material's tail with them, and all of
   // them ask the same module how (012 T008/T009, generalized 2026-09-02): the
@@ -407,23 +406,37 @@ export function useMaterialActions(input: {
    * fix (FR-028). Undo retains the original actor and a durable restore identity;
    * an uncertain acknowledgement cannot authorize a replacement request.
    */
-  const trash = useCallback(async () => {
-    const owner = captureOwner();
-    const code = await run(
-      'trash',
-      () => trashMaterialWithTail({ teamId, material: tailMaterial, client, owner }),
-      null,
-      owner
-    );
-    if (code) return code;
-    if (!owner.current()) return 'PERMISSION_DENIED';
-    push({
-      tone: 'success',
-      text: t('teamToastTrashed'),
-      action: { label: t('teamUndo'), run: () => void restore(owner) }
-    });
-    return null;
-  }, [captureOwner, client, push, restore, run, t, tailMaterial, teamId]);
+  const trash = useCallback(
+    /**
+     * `forever`: a catalog of a space on Soty storage does not wait in the trash — the server
+     * deletes it for good right after (20261227220000). There is nothing to undo, and the toast
+     * said «У кошику» with an Undo that could only fail (click test, 2026-12-05).
+     */
+    async (options?: { forever?: boolean }) => {
+      const owner = captureOwner();
+      const code = await run(
+        'trash',
+        () => trashMaterialWithTail({ teamId, material: tailMaterial, client, owner }),
+        null,
+        owner
+      );
+      if (code) return code;
+      if (!owner.current()) return 'PERMISSION_DENIED';
+      if (options?.forever)
+        push({
+          tone: 'success',
+          text: t('productCatalogRemovedForever', { name: tailMaterial.name })
+        });
+      else
+        push({
+          tone: 'success',
+          text: t('teamToastTrashed'),
+          action: { label: t('teamUndo'), run: () => void restore(owner) }
+        });
+      return null;
+    },
+    [captureOwner, client, push, restore, run, t, tailMaterial, teamId]
+  );
 
   return {
     busy,
@@ -433,6 +446,7 @@ export function useMaterialActions(input: {
     clearConflict: useCallback(() => setConflictFile(null), []),
     upload,
     download,
+    downloadWithMetadata,
     rename,
     move,
     trash,
@@ -442,53 +456,4 @@ export function useMaterialActions(input: {
 
 function errorCodeOf(error: unknown) {
   return error instanceof Error ? error.message : 'PROCESS_FAILED';
-}
-
-/**
- * 031 FR-052 — `error_occurred` for a file action that failed, on the attempt's id. A cancel or
- * a question put to the person (a name clash, a permission they lack) is an outcome of the
- * attempt, not an error, and stays in `team_file_attempt_completed` alone.
- */
-export function reportFileAttemptError(attempt: TeamFileAttemptFlow, error: unknown): void {
-  if (!isTeamFileAttemptCurrent(attempt)) return;
-  const outcome = analyticsOutcome(error);
-  if (outcome !== 'failure' && outcome !== 'unsupported') return;
-  trackToolError({
-    tool: 'team',
-    stage:
-      attempt.action === 'upload'
-        ? 'transfer'
-        : attempt.action === 'download'
-          ? 'download'
-          : 'library',
-    code: errorCodeOf(error),
-    attemptId: attempt.attemptId,
-    retryable: retryableError(error)
-  });
-}
-
-export function retryableError(error: unknown): boolean {
-  if (error && typeof error === 'object' && 'retryable' in error) {
-    return (error as { retryable?: unknown }).retryable === true;
-  }
-  return ['RATE_LIMITED', 'DRIVE_UNAVAILABLE', 'DELIVERY_UNAVAILABLE'].includes(errorCodeOf(error));
-}
-
-export function analyticsOutcome(error: unknown): TeamAnalyticsOutcome {
-  const code = errorCodeOf(error);
-  if (code === 'UNSUPPORTED_MEDIA' || code === 'TOO_LARGE') return 'unsupported';
-  if (code === 'ABORTED' || code === 'CANCELED') return 'cancelled';
-  if (
-    [
-      'AGENT_REQUIRED',
-      'AGENT_UPDATE_REQUIRED',
-      'NAME_CONFLICT',
-      'NOT_A_MEMBER',
-      'PERMISSION_DENIED',
-      'ROOT_ESCAPE'
-    ].includes(code)
-  ) {
-    return 'blocked';
-  }
-  return 'failure';
 }

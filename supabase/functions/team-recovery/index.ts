@@ -18,6 +18,35 @@ import {
 } from '../_shared/errors.ts';
 import { isRecord } from '../_shared/validation.ts';
 import { handleRecovery } from './handler.ts';
+import { recoveryDriveResult } from './drive-response.ts';
+import { BUILD_ID } from '../../../packages/shared/dist/release.js';
+import { publicFunctionEndpoint } from '../_shared/function-endpoints.ts';
+import { writeSpaceStorageJournal } from '../_shared/space-storage-journal.ts';
+import { spaceRpcError } from '../space-storage/handler.ts';
+import { type SpaceVariantRecoveryDeps } from '../space-storage/catalog-variant-recovery.ts';
+import {
+  claimSpaceRecoveryJob,
+  completeSpaceRecoveryJob,
+  heartbeatSpaceRecoveryJob
+} from '../space-storage/updater-spare-recovery.ts';
+import { claimDerivativeJob, type SpaceDerivativeBucket } from '../space-storage/derivatives.ts';
+
+/** A claim reads no bucket: the job's bytes are read by the agent through its ticket. */
+const NO_DERIVATIVE_BUCKET: SpaceDerivativeBucket = {
+  signPut: () => Promise.reject(new TeamFunctionError('STORAGE_UNAVAILABLE')),
+  head: () => Promise.reject(new TeamFunctionError('STORAGE_UNAVAILABLE')),
+  rangeGet: () => Promise.reject(new TeamFunctionError('STORAGE_UNAVAILABLE')),
+  copy: () => Promise.reject(new TeamFunctionError('STORAGE_UNAVAILABLE')),
+  remove: () => Promise.reject(new TeamFunctionError('STORAGE_UNAVAILABLE'))
+};
+
+/** Refusals from variant admission that are answers, not lost replies. */
+const DEFINITE_ADMISSION_REFUSALS = [
+  'SOURCE_CHANGED',
+  'WRONG_STATE',
+  'PERMISSION_DENIED',
+  'NOT_FOUND'
+] as const;
 
 Deno.serve(async request => {
   const preflight = corsPreflight(request);
@@ -33,6 +62,29 @@ Deno.serve(async request => {
       auth: { persistSession: false, autoRefreshToken: false }
     });
     const hash = recoveryTokenHash;
+    const randomToken = () =>
+      btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+        .replaceAll('+', '-')
+        .replaceAll('/', '_')
+        .replace(/=+$/u, '');
+    // 057 T107: an R2 space's background step runs here, as its member, over space-storage's
+    // own modules (the agent then reads and writes through space-storage, never Drive).
+    const spaceDeps = (actorId: string): SpaceVariantRecoveryDeps => ({
+      actorId,
+      rpc: async (name, args) => {
+        const { data, error } = await service.rpc(name, args);
+        if (error) throw spaceRpcError(error);
+        return data;
+      },
+      bucket: null,
+      readGrant: null,
+      journal: entry => writeSpaceStorageJournal(service, entry),
+      operationId: crypto.randomUUID(),
+      client: { kind: 'server', version: BUILD_ID },
+      signal: request.signal,
+      sourceUrl: publicFunctionEndpoint(request, 'space-storage/agent/source'),
+      randomToken
+    });
     const result = await handleRecovery(request, {
       user: async request => (await authorizeCaller(request, service)).userId,
       rpc: async (action, digest, input) => {
@@ -56,7 +108,11 @@ Deno.serve(async request => {
               | 'SPACE_BLOCKED'
               | 'RATE_LIMITED'
               | 'AGENT_UPDATE_REQUIRED'
-              | 'PROCESS_RESULT_UNCERTAIN') ?? 'INVALID_RESPONSE'
+              | 'PROCESS_RESULT_UNCERTAIN') ??
+              // An unclassified database failure (timeout, lost connection) is
+              // transient: installed agents retry DRIVE_UNAVAILABLE, but parked
+              // INVALID_RESPONSE as a permanent verdict (next QA 2026-11-17).
+              'DRIVE_UNAVAILABLE'
           );
         return data;
       },
@@ -86,10 +142,48 @@ Deno.serve(async request => {
             signal: AbortSignal.timeout(10_000)
           }
         );
-        const value: unknown = await response.json();
-        if (!response.ok || !isRecord(value) || value.ok !== true)
-          throw new TeamFunctionError('DRIVE_UNAVAILABLE');
-        return value.value;
+        return recoveryDriveResult(response);
+      },
+      space: {
+        // A variation of a catalog being created first, else the updater's next spare video
+        // (20261227200000): both are this member's background work in an R2 space.
+        claim: (actorId, body) =>
+          claimSpaceRecoveryJob(spaceDeps(actorId), {
+            teamId: String(body.teamId),
+            restitchContractVersion: Number(body.restitchContractVersion),
+            claimStoreVersion: Number(body.claimStoreVersion) || 1,
+            screenRefusals: body.screenRefusals
+          }),
+        heartbeat: (actorId, body) => heartbeatSpaceRecoveryJob(spaceDeps(actorId), body),
+        complete: (actorId, body) => completeSpaceRecoveryJob(spaceDeps(actorId), body),
+        // 057 T121: the credential names the member and the space; space-storage's own claim
+        // leases the job and issues its source ticket, as for the page's `/derivatives/claim`.
+        derivativeClaim: async (digest, body) => {
+          const { data, error } = await service.rpc('service_space_recovery_derivative_actor', {
+            p_hash: digest,
+            p_input: body
+          });
+          if (error) throw spaceRpcError(error);
+          if (
+            !isRecord(data) ||
+            typeof data.actorId !== 'string' ||
+            typeof data.teamId !== 'string'
+          )
+            throw new TeamFunctionError('INVALID_RESPONSE');
+          const deps = spaceDeps(data.actorId);
+          return claimDerivativeJob(
+            { teamId: data.teamId },
+            {
+              actorId: data.actorId,
+              rpc: deps.rpc,
+              bucket: NO_DERIVATIVE_BUCKET,
+              journal: deps.journal,
+              operationId: deps.operationId,
+              client: deps.client,
+              signal: request.signal
+            }
+          );
+        }
       },
       variants: nativeRestitchEnabled({
         enabled: Deno.env.get('SOTY_CATALOG_VIDEO_VARIANTS'),
@@ -252,10 +346,24 @@ Deno.serve(async request => {
                     requestId: child.requestId
                   }),
                   redirect: 'error',
-                  signal: AbortSignal.timeout(10000)
+                  // Admission proves the source and the destination in Drive, and may
+                  // rebase the set first: ten seconds lost replies that had succeeded.
+                  signal: AbortSignal.timeout(40000)
                 }
               );
               const result: unknown = await response.json();
+              // A definite refusal keeps its name: «result unknown» made a source that
+              // really changed retry forever (owner QA 2026-11-15).
+              const refused =
+                isRecord(result) && isRecord(result.error) ? result.error.code : undefined;
+              if (
+                !response.ok &&
+                typeof refused === 'string' &&
+                (DEFINITE_ADMISSION_REFUSALS as readonly string[]).includes(refused)
+              )
+                throw new TeamFunctionError(
+                  refused as (typeof DEFINITE_ADMISSION_REFUSALS)[number]
+                );
               if (
                 !response.ok ||
                 !isRecord(result) ||
@@ -268,11 +376,7 @@ Deno.serve(async request => {
             throw new TeamFunctionError('INVALID_INPUT');
           }
         : undefined,
-      token: () =>
-        btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
-          .replaceAll('+', '-')
-          .replaceAll('/', '_')
-          .replace(/=+$/u, ''),
+      token: randomToken,
       hash
     });
     return successResponse(result, cors ?? {});

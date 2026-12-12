@@ -1,4 +1,4 @@
-import type { TeamErrorCode } from '@video-compressor/shared';
+import type { StorageBackend, TeamErrorCode } from '@video-compressor/shared';
 import { TEAM_ERROR_CODES } from '@video-compressor/shared';
 import type { TranslationKey } from '../i18n';
 import type { UnavailableReason } from './materials/actions';
@@ -12,7 +12,42 @@ import type { UnavailableReason } from './materials/actions';
  * it a sentence is a type error rather than a silent fallback in production.
  */
 const COPY: Record<TeamErrorCode, TranslationKey> = {
+  CREATIVES_MIXED: 'launchCreativesMixed',
+  CREATIVES_LIMIT: 'launchCreativesLimit',
+  CREATIVE_DUPLICATE: 'launchCreativeDuplicate',
+  DISTRIBUTION_INVALID: 'launchProductsBelowCreatives',
+  VARIATIONS_RANGE: 'launchVariationsRange',
+  CREATIVE_IMAGE_FORMAT: 'launchCreativeImageFormat',
+  CREATIVE_IMAGE_TOO_LARGE: 'launchCreativeImageTooLarge',
+  PUBLIC_READ_UNVERIFIED: 'launchCreativeImageUnverified',
+  MULTI_CREATIVE_UNSUPPORTED: 'catalogMultiCreativeUnsupported',
   FEATURE_RETIRED: 'teamErrorWrongState',
+  TRANSLATION_ALLOWANCE_EXCEEDED: 'textTranslationFailed',
+  TRANSLATION_SOURCE_UNAVAILABLE: 'textTranslationFailed',
+  TRANSLATION_UNAVAILABLE: 'textTranslationUnavailable',
+  TRANSLATION_REFUSED: 'textTranslationRefused',
+  TRANSLATION_FAILED: 'textTranslationFailed',
+  TRANSLATION_TIMEOUT: 'textTranslationTimedOut',
+  INSUFFICIENT_CREDITS: 'aiInsufficientCredits',
+  AI_MONTH_EXHAUSTED: 'aiMonthExhausted',
+  PRICE_CHANGED: 'aiPriceChanged',
+  CLIENT_UPGRADE: 'aiClientUpgrade',
+  ASSISTANT_DISABLED: 'assistantDisabled',
+  ASSISTANT_FORBIDDEN: 'assistantForbidden',
+  MESSAGE_TOO_LONG: 'assistantTooLong',
+  MODEL_UNAVAILABLE: 'assistantModelUnavailable',
+  MODEL_OUTPUT_REJECTED: 'assistantOutputRejected',
+  PLAN_TOO_LARGE: 'assistantPlanTooLarge',
+  REVIEW_CHANGED: 'assistantReviewChanged',
+  EDIT_CONFLICT: 'assistantEditConflict',
+  KEY_REUSED: 'assistantKeyReused',
+  GLOBAL_IMAGE_POOL_UNAVAILABLE: 'catalogImagesErrorUnavailable',
+  GLOBAL_IMAGE_READINESS_UNKNOWN: 'catalogImagesErrorVerification',
+  GLOBAL_IMAGE_ALLOCATION_UNKNOWN: 'catalogImagesErrorUncertain',
+  GLOBAL_IMAGE_SETTINGS_RETIRED: 'catalogGlobalSettingsRetired',
+  GLOBAL_IMAGE_CLIENT_UPGRADE_REQUIRED: 'catalogImagesErrorUpgrade',
+  GLOBAL_IMAGE_POLICY_CONFLICT: 'catalogImagesErrorConflict',
+  GLOBAL_IMAGE_CLEANUP_UNKNOWN: 'catalogImagesErrorUncertain',
   CATALOG_IMAGE_UPGRADE_REQUIRED: 'catalogImagesErrorUpgrade',
   CATALOG_IMAGE_IMPORT_DISABLED: 'catalogImagesErrorDisabled',
   IMAGE_QUOTA_EXCEEDED: 'catalogImagesErrorQuota',
@@ -83,7 +118,9 @@ const COPY: Record<TeamErrorCode, TranslationKey> = {
   LEGACY_TARGET_OCCUPIED: 'financeConflict',
   PLACEMENT_CONFLICT: 'financePlacementConflict',
   TRANSFER_DATE_INVALID: 'financeTransferDateInvalid',
-  AGENT_ID_CONFLICT: 'teamErrorNameConflict',
+  // The accounts' meaning (an agent ID already in the target account); it named a file before.
+  // A catalog round waiting on several background executors reads `catalogCodeMessage` instead.
+  AGENT_ID_CONFLICT: 'teamErrorAgentIdConflict',
   FUTURE_FINANCE_DATE: 'financeFutureDate',
   DATE_BEFORE_AGENT: 'financeBeforeAgent',
   AUTH_REQUIRED: 'teamErrorAuthRequired',
@@ -107,6 +144,11 @@ const COPY: Record<TeamErrorCode, TranslationKey> = {
   CORRUPT_OR_PROTECTED: 'teamErrorCorruptOrProtected',
   RATE_LIMITED: 'teamErrorRateLimited',
   DRIVE_UNAVAILABLE: 'teamErrorDriveUnavailable',
+  BACKEND_UNREACHABLE: 'teamErrorBackendUnreachable',
+  DRIVE_STORAGE_FULL: 'teamErrorDriveStorageFull',
+  // 072 — the computer running Soty is out of disk; background work never ran a round.
+  DISK_FULL: 'teamErrorDiskFull',
+  AGENT_STALLED: 'catalogWaitAgentStalled',
   NEEDS_REAUTH: 'teamErrorNeedsReauth',
   GOOGLE_ACCOUNT_NOT_APPROVED: 'teamErrorGoogleAccountNotApproved',
   DELIVERY_UNAVAILABLE: 'teamErrorDeliveryUnavailable',
@@ -162,13 +204,26 @@ const COPY: Record<TeamErrorCode, TranslationKey> = {
   SPACE_BLOCKED: 'tariffErrorSpaceBlocked',
   TARIFF_BOUND: 'tariffErrorBound',
   LEGACY_SPACES_REMAIN: 'tariffErrorLegacyRemain',
-  TARIFF_DATE_INVALID: 'tariffErrorDateInvalid'
+  TARIFF_DATE_INVALID: 'tariffErrorDateInvalid',
+  // 057 — Soty spaces on R2.
+  STORAGE_BACKEND_MISMATCH: 'spaceStorageErrorBackendMismatch',
+  R2_PILOT_REQUIRED: 'spaceStorageErrorPilotRequired',
+  SPACE_LIMIT_REACHED: 'spaceStorageErrorSpaceLimit',
+  CLIENT_UPDATE_REQUIRED: 'spaceStorageErrorClientUpdate',
+  STORAGE_QUOTA_EXCEEDED: 'spaceStorageErrorQuota',
+  STORAGE_OBJECT_TOO_LARGE: 'spaceStorageErrorTooLarge',
+  REVISION_CONFLICT: 'spaceStorageErrorRevisionConflict',
+  UPLOAD_EXPIRED: 'spaceStorageErrorUploadExpired',
+  CHECKSUM_MISMATCH: 'spaceStorageErrorChecksum',
+  SPACE_ARCHIVED: 'spaceStorageErrorArchived',
+  SHARE_LINK_EXPIRED: 'spaceStorageErrorShareExpired',
+  SHARE_LINK_LIMIT: 'spaceStorageErrorShareLimit',
+  STORAGE_UNAVAILABLE: 'spaceStorageErrorUnavailable'
 };
 
 const KNOWN = new Set<string>(TEAM_ERROR_CODES);
 
 const SYNC_COPY: Record<string, TranslationKey> = {
-  DISK_FULL: 'errorDiskFull',
   MEDIA_TOOL_UNAVAILABLE: 'errorToolUnavailable',
   STITCH_PLAN_VIDEO_CODEC: 'stitcherUnsupportedVideoCodec',
   STITCH_PLAN_AUDIO_CODEC: 'stitcherUnsupportedAudioCodec',
@@ -188,7 +243,20 @@ const SYNC_COPY: Record<string, TranslationKey> = {
   RETRY_EXHAUSTED: 'teamErrorDriveUnavailable',
   CURSOR_PROVENANCE_RESET: 'teamErrorDriveUnavailable',
   SYNC_UNAVAILABLE: 'teamErrorDriveUnavailable',
-  DRIVE_NOT_CONNECTED: 'teamErrorWrongState'
+  DRIVE_NOT_CONNECTED: 'teamErrorWrongState',
+  // catalog-flow 2.2 — a creation whose re-stitched video failed is closed with the video's own
+  // code; this is the one production met most, and it read «щось пішло не так».
+  STITCH_AUDIO_MISMATCH: 'stitcherFailedAudioMismatch',
+  // 072 — codes that reached people as «щось пішло не так» because nothing translated them.
+  RESTITCH_DEFAULTS_INVALID: 'teamRestitchDefaultsInvalid',
+  CATALOG_VIDEO_PREPARING: 'catalogErrorVideoPreparing',
+  NOT_ELIGIBLE: 'catalogErrorNotEligible',
+  TRANSPORT_UNKNOWN: 'teamTransportUnavailable',
+  DRIVE_FILE_MISSING: 'teamErrorDriveFileMissing',
+  CONNECTION_DETACHED: 'teamSyncErrorDetached',
+  LEASE_LOST_EXHAUSTED: 'teamSyncErrorLeaseLost',
+  // The browser could not reach R2 at all (spaceUpload.ts): not «storage is not answering».
+  STORAGE_UNREACHABLE: 'spaceStorageErrorUnreachable'
 };
 
 function syncErrorCopy(code: string): TranslationKey | undefined {
@@ -200,6 +268,15 @@ function isTeamErrorCode(value: string): value is TeamErrorCode {
 }
 
 /**
+ * The codes whose sentence names Google Drive, and what a space on Soty storage (R2) is told
+ * instead: such a space never mentions Drive, it has none (owner, 2026-12-04).
+ */
+const R2_COPY: Partial<Record<TeamErrorCode, TranslationKey>> = {
+  RESTITCH_SOURCES_INVALID: 'teamRestitchSourcesInvalidR2',
+  VIDEO_R2_UNSUPPORTED_FORMAT: 'catalogVideoR2ErrorFormatR2'
+};
+
+/**
  * Turn whatever came back from the boundary into a sentence.
  *
  * The parameter is a plain `string` on purpose: `throwRpc` extracts the code
@@ -209,12 +286,14 @@ function isTeamErrorCode(value: string): value is TeamErrorCode {
  */
 export function teamErrorMessage(
   code: string | null | undefined,
-  t: (key: TranslationKey) => string
+  t: (key: TranslationKey) => string,
+  /** Where the space keeps its files, when the caller knows it (see R2_COPY). */
+  storage?: StorageBackend
 ): string {
   const syncCopy = code ? syncErrorCopy(code) : undefined;
   if (syncCopy) return t(syncCopy);
   if (!code || !isTeamErrorCode(code)) return t('teamErrorUnknown');
-  return t(COPY[code]);
+  return t((storage === 'r2' ? R2_COPY[code] : undefined) ?? COPY[code]);
 }
 
 /**
@@ -227,16 +306,20 @@ export function teamErrorMessage(
  * error. Only a registered code is read out of a message: anything else is
  * still the generic sentence, so no raw text can reach the DOM (FR-014).
  */
-export function teamErrorMessageFor(error: unknown, t: (key: TranslationKey) => string): string {
+export function teamErrorMessageFor(
+  error: unknown,
+  t: (key: TranslationKey) => string,
+  storage?: StorageBackend
+): string {
   if (error && typeof error === 'object' && 'code' in error) {
     const { code } = error;
     if (typeof code === 'string' && (isTeamErrorCode(code) || syncErrorCopy(code)))
-      return teamErrorMessage(code, t);
+      return teamErrorMessage(code, t, storage);
     if (typeof code === 'string' && code in LOCAL_RUN) return t(LOCAL_RUN[code]!);
   }
   if (error instanceof Error) {
     if (isTeamErrorCode(error.message) || syncErrorCopy(error.message))
-      return teamErrorMessage(error.message, t);
+      return teamErrorMessage(error.message, t, storage);
     if (error.message in LOCAL_RUN) return t(LOCAL_RUN[error.message]!);
   }
   return t('teamErrorUnknown');
@@ -256,7 +339,9 @@ const LOCAL_RUN: Record<string, TranslationKey> = {
   // (production 2026-11-12, Windows): «something went wrong» told nobody to restart it.
   UPDATE_PENDING: 'teamErrorAgentUpdatePending',
   // Stitching was asked for and the compressor's library has no pictures (013 B5).
-  EMBED_IMAGES_REQUIRED: 'embeddingNeedsImage'
+  EMBED_IMAGES_REQUIRED: 'embeddingNeedsImage',
+  // 073: the app would not save a picture or video it could not clean.
+  METADATA_STRIP_FAILED: 'teamErrorMetadataStripFailed'
 };
 
 /**
@@ -271,8 +356,11 @@ const LOCAL_RUN: Record<string, TranslationKey> = {
  */
 const UNAVAILABLE: Record<UnavailableReason, TranslationKey> = {
   NO_PERMISSION: 'materialReasonNoPermission',
-  AGENT_REQUIRED: 'materialReasonAgentRequired',
+  // Said as what it is, not as what is wrong (077): Soty on a computer does this.
+  AGENT_REQUIRED: 'agentLockNote',
   AGENT_UPDATE_REQUIRED: 'teamErrorAgentUpdateRequired',
+  AGENT_REQUIRED_FOR_SIZE: 'agentLockSizeNote',
+  AGENT_REQUIRED_TO_CLEAN: 'agentLockCleanNote',
   STORAGE_DISCONNECTED: 'materialReasonStorageDisconnected',
   CATALOG_SETTINGS_MISSING: 'materialReasonCatalogSettings',
   RESTITCH_UNCONFIGURED: 'materialReasonRestitchUnconfigured',

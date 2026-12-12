@@ -1,16 +1,16 @@
 import { memo, useEffect, useId, useState } from 'react';
-import { ChevronDown, Settings as SettingsIcon, Target, Zap } from 'lucide-react';
+import { SettingsPanelHeader } from '../components/SettingsPanelHeader';
+import { Target, Zap } from 'lucide-react';
 import {
   TRANSCRIPTION_LANGUAGE_CODES,
   type TranscriptionQualityMode,
   type TranscriptionSettings
 } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
-import { Tooltip, type Translate } from '../components/ui';
-import type { Language } from '../i18n';
+import type { Language, Translate } from '../i18n';
 import { LanguageCombobox } from './LanguageCombobox';
 import { languageDisplayName } from './language';
-import { RadioGroup } from '../components/ui/index';
+import { HelpTip, RadioGroup } from '../components/ui/index';
 
 const SETTINGS_OPEN_KEY = 'soty.transcription.settings-open.v1';
 
@@ -81,40 +81,33 @@ export const TranscriptionSettingsPanel = memo(function TranscriptionSettingsPan
     >
       {/* The compressor's strip, so the two tools fold the same way: the whole header is the
           toggle, the current choices sit in the middle and stay put when it opens. */}
-      <button
-        type="button"
-        className="settings-collapse section-heading compact-heading"
-        aria-expanded={open}
-        aria-controls={bodyId}
-        onClick={() => setChosen(!open)}
-      >
-        <SettingsIcon size={18} strokeWidth={1.75} aria-hidden="true" />
-        <h2 id={titleId}>{t('transcriptionSettingsTitle')}</h2>
-        <span className="settings-summary">
-          <span>
-            <span className="settings-summary-key">{t('transcriptionSummaryLanguage')}</span>
-            {languageName}
-          </span>
-          <span>
-            <span className="settings-summary-key">{t('transcriptionSummaryQuality')}</span>
-            {qualityName}
-          </span>
-        </span>
-        <ChevronDown
-          size={18}
-          strokeWidth={1.75}
-          className={`settings-chevron${open ? '' : ' is-rotated'}`}
-          aria-hidden="true"
-        />
-      </button>
+      <SettingsPanelHeader
+        title={t('transcriptionSettingsTitle')}
+        titleId={titleId}
+        bodyId={bodyId}
+        open={open}
+        onToggle={() => setChosen(!open)}
+        summary={
+          <>
+            <span>
+              <span className="settings-summary-key">{t('transcriptionSummaryLanguage')}</span>
+              {languageName}
+            </span>
+            <span>
+              <span className="settings-summary-key">{t('transcriptionSummaryQuality')}</span>
+              {qualityName}
+            </span>
+          </>
+        }
+      />
       <div id={bodyId} className="settings-body" hidden={!open}>
         <div className="transcription-settings-grid">
           <div className="field-group transcription-language-field">
             <div className="field-label">
               <span id={languageFieldId}>{t('transcriptionLanguage')}</span>
-              <Tooltip label={t('transcriptionLanguageHintShort')}>
+              <HelpTip label={t('transcriptionLanguageHintShort')}>
                 {t('transcriptionLanguageHint')}
-              </Tooltip>
+              </HelpTip>
             </div>
             {/* Searchable speech language picker. */}
             <LanguageCombobox
@@ -132,9 +125,9 @@ export const TranscriptionSettingsPanel = memo(function TranscriptionSettingsPan
           <div className="field-group transcription-quality-field">
             <div className="field-label">
               <span>{t('transcriptionQuality')}</span>
-              <Tooltip label={t('transcriptionQualityHintShort')}>
+              <HelpTip label={t('transcriptionQualityHintShort')}>
                 {t('transcriptionQualityHint')}
-              </Tooltip>
+              </HelpTip>
             </div>
             {/* The compressor's picto pair: two marks in one bordered group, and the choice
                 spelled out under it. Which model each mode loads is the download band's

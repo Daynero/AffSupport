@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, Broom, Pause, Play, Trash2 } from 'lucide-react';
+import { useIntakeHeight } from './components/useIntakeHeight';
+import { openNativeAppUpdate } from './updates/openNativeAppUpdate';
+import { AlertTriangle, Ban, Broom, Check, Files, Loader, Pause, Play, Trash2 } from 'lucide-react';
 import {
   COMPRESSION_LIFECYCLE,
   imageSelectionSupported,
@@ -23,7 +25,8 @@ import {
 import { InstallerDownload } from './components/InstallerDownload';
 import { type ConnectionState } from './connection';
 import { formatSize } from './format';
-import { fileCountKey, type TranslationKey, useI18n } from './i18n';
+import { useAgentLock } from './agent-lock/AgentLockProvider';
+import { fileCountKey, type TranslationKey, useI18n, type Translate } from './i18n';
 import { mergeSettingsPatches } from './settings-patch';
 import {
   batchMetrics,
@@ -39,15 +42,15 @@ import { DropZone } from './components/DropZone';
 import { JobRow } from './components/JobRow';
 import { MediaActionsPanel } from './components/MediaActionsPanel';
 import { SettingsPanel } from './components/SettingsPanel';
-import { type Translate } from './components/ui';
 import { SotyLogo, SotyMark } from './components/SotyLogo';
+import { EnvironmentBadge } from './components/EnvironmentBadge';
+import { NARROW_SM_QUERY, useMediaQuery } from './lib/useMediaQuery';
 import { PowerThrottle } from './components/PowerThrottle';
 import { ThemeToggle } from './components/ThemeToggle';
-import { useCompactToolbar } from './components/useCompactToolbar';
 import { useAgent } from './AgentContext';
 import { internalLink, usePageEntrance } from './lib/navigation';
 import { UserMenu } from './components/UserMenu';
-import { SupportButton } from './components/SupportDialog';
+import { CreditsButton } from './credits/CreditsButton';
 import { analytics } from './analytics/service';
 import {
   compressionErrorCategory,
@@ -65,9 +68,11 @@ import {
   Button,
   Checkbox,
   EmptyState,
+  IconButton,
   Progress,
   Spinner,
-  uiClasses
+  uiClasses,
+  useCompactToolbar
 } from './components/ui/index';
 import { LanguageSwitch } from './components/LanguageSwitch';
 import { ReconnectAction } from './components/ReconnectAction';
@@ -92,6 +97,8 @@ interface ToastMessage {
 }
 
 export default function CompressorPage() {
+  // The batch bar pins itself right under the intake, by the intake's real height.
+  const intakeRef = useIntakeHeight();
   const { language, t } = useI18n();
   const { state, setState, connection, connectedOnce, reconnect, capabilities, toolContracts } =
     useAgent();
@@ -622,7 +629,7 @@ export default function CompressorPage() {
           <BlockingMessage title={localizedAgentText(state.warning, t)} tone="warning" />
         )}
 
-        <section className="add-files-section" aria-label={t('chooseFiles')}>
+        <section ref={intakeRef} className="add-files-section" aria-label={t('chooseFiles')}>
           <DropZone
             disabled={!connected || importing || !state.tools.ffprobe}
             importing={importing}
@@ -690,6 +697,11 @@ export default function CompressorPage() {
                     className="batch-chip"
                     title={t('chipFilesMany', { count: state.jobs.length })}
                   >
+                    {/* The word folds away on a narrow bar; the icon stays, so a count is never a
+                        bare digit told apart by colour alone (070, the tools pass). */}
+                    <span className="chip-icon">
+                      <Files size={12} strokeWidth={2} aria-hidden="true" />
+                    </span>
                     <b>{state.jobs.length}</b>
                     <span className="chip-word">
                       {' '}
@@ -703,6 +715,9 @@ export default function CompressorPage() {
                     className="batch-chip is-processing"
                     title={t('chipProcessing', { count: counts.processing })}
                   >
+                    <span className="chip-icon">
+                      <Loader size={12} strokeWidth={2} aria-hidden="true" />
+                    </span>
                     <b>{counts.processing}</b>
                     <span className="chip-word">
                       {' '}
@@ -715,6 +730,9 @@ export default function CompressorPage() {
                     className="batch-chip is-done"
                     title={t('chipCompleted', { count: counts.completed })}
                   >
+                    <span className="chip-icon">
+                      <Check size={12} strokeWidth={2} aria-hidden="true" />
+                    </span>
                     <b>{counts.completed}</b>
                     <span className="chip-word">
                       {' '}
@@ -727,6 +745,9 @@ export default function CompressorPage() {
                     className="batch-chip is-failed"
                     title={t('chipFailed', { count: counts.failed })}
                   >
+                    <span className="chip-icon">
+                      <AlertTriangle size={12} strokeWidth={2} aria-hidden="true" />
+                    </span>
                     <b>{counts.failed}</b>
                     <span className="chip-word">
                       {' '}
@@ -787,31 +808,33 @@ export default function CompressorPage() {
                       <span className="action-label">{t('stopAll')}</span>
                     </Button>
                   )}
-                  <Button
+                  {/* The two housekeeping actions are icons beside the one primary (070, the
+                      tools pass): two more worded buttons made the bar fold all three to
+                      icons, and the run itself lost its name. */}
+                  <IconButton
                     color="error"
-                    variant="soft"
+                    label={t('removeSelected')}
                     disabled={!connected || selectedRemovable.length === 0}
-                    title={t('removeSelected')}
                     onClick={() => void removeSelected()}
                   >
                     <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
-                    <span className="action-label">{t('removeSelected')}</span>
-                  </Button>
+                  </IconButton>
                   {state.jobs.some(job => isSettled(COMPRESSION_LIFECYCLE, job.status)) && (
-                    <Button
-                      color="neutral"
-                      variant="ghost"
+                    <IconButton
+                      label={t('clearFinished')}
                       disabled={!connected}
-                      title={t('clearFinished')}
                       onClick={() => void action('/api/jobs/completed', 'DELETE')}
                     >
                       <Broom size={18} strokeWidth={1.75} aria-hidden="true" />
-                      <span className="action-label">{t('clearFinished')}</span>
-                    </Button>
+                    </IconButton>
                   )}
                 </div>
               </div>
-              {state.batch && <BatchProgress metrics={metrics} t={t} />}
+              {/* Only while something runs: a bar at 0% under an idle queue was a promise of
+                  progress with nothing behind it (070, the tools pass). */}
+              {state.batch && (state.running || metrics.processing > 0) && (
+                <BatchProgress metrics={metrics} t={t} />
+              )}
             </section>
           </>
         )}
@@ -910,8 +933,23 @@ export default function CompressorPage() {
 /**
  * The shell every tool sits in. The language switch reads the context itself
  * (021, T040), so the header no longer takes a language it only passed on.
+ *
+ * On a phone (070, T077) the mark and the account are what the bar keeps
+ * first: the wordmark becomes the hexagon, the credits chip says only its
+ * number, and the theme and language move into the account menu. The beta
+ * badge sits beside the mark in every width rather than floating over content.
  */
-export function Header({ connection, t }: { connection: ConnectionState; t: Translate }) {
+export function Header({
+  connection,
+  t,
+  reconnect = true
+}: {
+  connection: ConnectionState;
+  t: Translate;
+  /** False where the page beside it already offers the reconnect (a space's header). */
+  reconnect?: boolean;
+}) {
+  const narrow = useMediaQuery(NARROW_SM_QUERY);
   return (
     <header className="topbar">
       <div className="topbar-lead">
@@ -923,33 +961,48 @@ export function Header({ connection, t }: { connection: ConnectionState; t: Tran
             aria-label={t('backToTools')}
           >
             <SotyLogo name={t('appName')} />
+            <SotyMark size={32} />
           </a>
         </h1>
-        <SupportButton />
+        <EnvironmentBadge placement="bar" />
       </div>
       <div className="topbar-actions">
+        <CreditsButton compact={narrow} />
         <PowerThrottle />
-        <ThemeToggle />
+        {!narrow && <ThemeToggle />}
         {/* A group of two states where one is always chosen, which is what
             `radiogroup` describes. Previously it was an unlabelled pair of
             buttons: a screen reader announced "EN, button" with no indication
             that a language was already selected, or which one. The active state
             was carried by a class — visible, and invisible to anything that is
             not looking at pixels. */}
-        <LanguageSwitch />
-        <ConnectionBadge state={connection} t={t} />
+        {!narrow && <LanguageSwitch />}
+        <ConnectionBadge state={connection} t={t} narrow={narrow} reconnect={reconnect} />
         <UserMenu />
       </div>
     </header>
   );
 }
 
-export function ConnectionBadge({ state, t }: { state: ConnectionState; t: Translate }) {
+export function ConnectionBadge({
+  state,
+  t,
+  narrow = false,
+  reconnect = true
+}: {
+  state: ConnectionState;
+  t: Translate;
+  /** A phone's bar: the reconnect is its arrow, not its word. */
+  narrow?: boolean;
+  /** False where the page already shows the same reconnect (070 T069). */
+  reconnect?: boolean;
+}) {
   const keys: Record<ConnectionState, TranslationKey> = {
     checking: 'connectingAgent',
     connecting: 'lookingForAgent',
     connected: 'agentConnected',
-    not_installed_or_not_running: 'agentNotRunning',
+    // Not a fault to report (077): the site works without the app, and says which way it is.
+    not_installed_or_not_running: 'agentChipNone',
     pairing_required: 'agentReady',
     agent_update_required: 'agentUpdateRequired',
     web_update_required: 'webUpdateRequired',
@@ -957,19 +1010,42 @@ export function ConnectionBadge({ state, t }: { state: ConnectionState; t: Trans
     entitlement_blocked: 'entitlementBlocked',
     disconnected: 'agentDisconnected'
   };
+  // 077: with no Soty the badge is the one place that says so, and the way to what it means.
+  // The page finds the app by itself once it runs, so the fact needs no "reconnect" beside it.
+  const { explain } = useAgentLock();
+  const without = state === 'not_installed_or_not_running';
+  // Its own element, so a phone can keep the dot and drop the words from sight without
+  // dropping them from the page (024): cut to fit, the chip read "підк".
+  const words = <span className="connection-badge-text">{t(keys[state])}</span>;
   return (
     <>
-      <span className={`connection-badge connection-${state}`} title={t(keys[state])}>
-        <i aria-hidden="true" />
-        {/* Its own element, so a phone can keep the dot and drop the words from
-          sight without dropping them from the page (024): cut to fit, the chip
-          read "підк". */}
-        <span className="connection-badge-text">{t(keys[state])}</span>
-      </span>
+      {without ? (
+        // The inventory's button wearing the badge's skin: the press, the focus ring and the
+        // keyboard come from the one place every other control takes them from.
+        <Button
+          color="neutral"
+          variant="soft"
+          size="sm"
+          className={`connection-badge connection-badge-action connection-${state}`}
+          aria-label={t('agentChipNoneLabel')}
+          aria-haspopup="dialog"
+          leading={<i />}
+          onClick={() => explain()}
+        >
+          {words}
+        </Button>
+      ) : (
+        <span className={`connection-badge connection-${state}`} title={t(keys[state])}>
+          <i aria-hidden="true" />
+          {words}
+        </span>
+      )}
       {/* The way out, beside the fact (032, FR-010). A browser that blocks
           loopback blocks every retry, so there the one action is the Agent's
           own copy of this page. */}
-      {RECONNECTABLE.has(state) && <ReconnectAction surface="header_badge" compact />}
+      {reconnect && RECONNECTABLE.has(state) && (
+        <ReconnectAction surface="header_badge" compact iconOnly={narrow} />
+      )}
       {state === 'connection_blocked' && (
         <a
           className={uiClasses('button', { color: 'neutral', variant: 'outline', size: 'xs' })}
@@ -985,7 +1061,6 @@ export function ConnectionBadge({ state, t }: { state: ConnectionState; t: Trans
 /** The states the header offers to reconnect from: Soty is, or was, reachable. */
 const RECONNECTABLE: ReadonlySet<ConnectionState> = new Set<ConnectionState>([
   'disconnected',
-  'not_installed_or_not_running',
   'pairing_required'
 ]);
 
@@ -1002,7 +1077,7 @@ export function Onboarding({
   connect: () => void;
   t: Translate;
 }) {
-  const { reason } = useAgent();
+  const { reason, capabilities } = useAgent();
   // A manual connect flips the connection to "connecting" for a moment. Rather
   // than swapping the whole panel for a spinner (which read as a flicker), we
   // keep the panel mounted and let the button animate the search in place.
@@ -1024,7 +1099,9 @@ export function Onboarding({
     return (
       <BlockingMessage
         title={t('updateTitle')}
-        body={t('updateBody')}
+        body={t(
+          capabilities.includes('native-app-updates-v1') ? 'appUpdateRequired' : 'updateBody'
+        )}
         action={
           <div className="inline-actions">
             <a
@@ -1033,7 +1110,13 @@ export function Onboarding({
             >
               {t('openInstalledVersion')}
             </a>
-            <InstallerDownload intent="update">{t('downloadLatest')}</InstallerDownload>
+            {capabilities.includes('native-app-updates-v1') ? (
+              <Button color="primary" onClick={openNativeAppUpdate}>
+                {t('appUpdateDetails')}
+              </Button>
+            ) : (
+              <InstallerDownload intent="update">{t('downloadLatest')}</InstallerDownload>
+            )}
           </div>
         }
       />
@@ -1079,7 +1162,9 @@ export function Onboarding({
             >
               {t('reconnectThroughSoty')}
             </a>
-            <Button onClick={connect}>{t('tryAgain')}</Button>
+            <Button color="neutral" onClick={connect}>
+              {t('tryAgain')}
+            </Button>
           </div>
         }
       />
@@ -1130,14 +1215,14 @@ export function Onboarding({
             >
               {t('openSoty')}
             </a>
-            <Button onClick={connect} loading={busy}>
+            <Button color="neutral" onClick={connect} loading={busy}>
               {t('checkAgain')}
             </Button>
           </>
         ) : (
           <>
             <InstallerDownload>{t('downloadAgent')}</InstallerDownload>
-            <Button onClick={connect} loading={busy}>
+            <Button color="neutral" onClick={connect} loading={busy}>
               {t('connectAgent')}
             </Button>
           </>
@@ -1155,24 +1240,20 @@ export function Onboarding({
         <span className="agent-search-dot" aria-hidden="true" />
         {t('lookingForAgent')}
       </p>
-      <button className="text-button" onClick={() => setHelp(!help)} aria-expanded={help}>
+      <Button
+        variant="link"
+        color="primary"
+        className="onboarding-help-toggle"
+        aria-expanded={help}
+        onClick={() => setHelp(!help)}
+      >
         {t('installationHelp')}
-      </button>
+      </Button>
       {help && (
         <div className="installation-help">
           <h3>{t('installTitle')}</h3>
           <ol>
-            {(
-              [
-                'install1',
-                'install2',
-                'install3',
-                'install4',
-                'install5',
-                'install6',
-                'install7'
-              ] as TranslationKey[]
-            ).map(key => (
+            {(['install1', 'install2', 'install3', 'install4'] as TranslationKey[]).map(key => (
               <li key={key}>{t(key)}</li>
             ))}
           </ol>

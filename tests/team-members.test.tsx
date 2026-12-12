@@ -4,11 +4,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
-import type {
-  TeamAuditEventSummary,
-  TeamContextSnapshot,
-  TeamMemberSummary
-} from '../apps/web/src/api/team';
+import type { TeamContextSnapshot, TeamMemberSummary } from '../apps/web/src/api/team';
 import { TeamProvider, useTeam } from '../apps/web/src/team/TeamContext';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { MemberList, type MemberManagementClient } from '../apps/web/src/team/members/MemberList';
@@ -16,7 +12,6 @@ import {
   MembersSection,
   type MembersSectionClient
 } from '../apps/web/src/team/workspace/MembersSection';
-import { TeamAuditPanel } from '../apps/web/src/team/members/TeamAuditPanel';
 
 const TEAM_ID = '21000000-0000-4000-8000-000000000001';
 const OWNER_ID = '11000000-0000-4000-8000-000000000001';
@@ -129,7 +124,8 @@ describe('team membership management', () => {
     // Rare and heavy, so behind "…" (024, FR-097).
     await user.click(screen.getByRole('button', { name: 'More for Alex Editor' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Transfer ownership' }));
-    await user.selectOptions(screen.getByLabelText('Your new role'), 'editor');
+    await user.click(screen.getByRole('button', { name: /Your new role/ }));
+    await user.click(await screen.findByRole('option', { name: 'Editor' }));
     await user.click(screen.getByLabelText('I understand that Alex Editor will become owner'));
     await user.click(screen.getByRole('button', { name: 'Transfer ownership' }));
     await waitFor(() =>
@@ -145,36 +141,6 @@ describe('team membership management', () => {
     expect(screen.getByText(/direct Google Drive access is managed separately/i)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Remove member' }));
     await waitFor(() => expect(client.removeMember).toHaveBeenCalledWith(TEAM_ID, MEMBER_ID));
-  });
-
-  it('renders only the safe owner/admin audit projection', async () => {
-    const events: TeamAuditEventSummary[] = [
-      {
-        id: '41000000-0000-4000-8000-000000000001',
-        actorLabel: 'Owner User',
-        action: 'membership.updated',
-        target: { role: 'editor' },
-        result: 'succeeded',
-        errorCode: null,
-        occurredAt: '2026-08-01T12:00:00.000Z',
-        subjectLabel: null
-      }
-    ];
-    const client = { listAuditEvents: vi.fn().mockResolvedValue(events) };
-    render(
-      <TeamProvider initialTeams={[team]} realtime={false}>
-        <TeamAuditPanel teamId={TEAM_ID} client={client} />
-      </TeamProvider>
-    );
-
-    // The history is read by people, so it says what happened; the stored
-    // identifier and the role token behind it never reach the page.
-    expect(await screen.findByText('Member role changed')).toBeTruthy();
-    expect(screen.getByText('Editor')).toBeTruthy();
-    expect(screen.queryByText('membership.updated')).toBeNull();
-    expect(screen.getByText('Owner User')).toBeTruthy();
-    expect(screen.getByText('Succeeded')).toBeTruthy();
-    expect(screen.queryByText(/41000000-/)).toBeNull();
   });
 });
 
@@ -291,4 +257,42 @@ it('refreshes members and invitations when the workspace receives a remote revis
   await waitFor(() => expect(client.listMembers).toHaveBeenCalledTimes(2));
   expect(await screen.findByText('Alex Editor')).toBeTruthy();
   expect(client.listInvitations).toHaveBeenCalledTimes(2);
+});
+
+it('lets an owner leave by transferring from the leave line, choosing the new owner by search', async () => {
+  const client: MembersSectionClient = {
+    listMembers: vi.fn().mockResolvedValue([owner, editor]),
+    updateMembership: vi.fn(),
+    removeMember: vi.fn(),
+    transferOwnership: vi.fn().mockResolvedValue({ ...team, role: 'admin' }),
+    listInvitations: vi.fn().mockResolvedValue([]),
+    createInvitation: vi.fn(),
+    leaveTeam: vi.fn()
+  };
+  const user = userEvent.setup();
+  render(
+    <TeamProvider initialTeams={[team]} realtime={false}>
+      <ToastProvider>
+        <MembersSection teamId={TEAM_ID} client={client} />
+      </ToastProvider>
+    </TeamProvider>
+  );
+  // The way out is an action on the members table, not a sentence describing where one is.
+  expect(await screen.findByRole('list', { name: 'Members' })).toBeTruthy();
+  await user.click(await screen.findByRole('button', { name: 'Transfer ownership…' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Transfer ownership of this space' });
+  const confirm = screen.getByRole('checkbox', { name: 'Choose the new owner first' });
+  expect((confirm as HTMLInputElement).disabled).toBe(true);
+  await user.type(screen.getByRole('combobox', { name: 'New owner' }), 'alex@');
+  await user.click(await screen.findByRole('option', { name: /Alex Editor/ }));
+  await user.click(screen.getByLabelText('I understand that Alex Editor will become owner'));
+  await user.click(screen.getByRole('button', { name: 'Transfer ownership' }));
+  await waitFor(() =>
+    expect(client.transferOwnership).toHaveBeenCalledWith({
+      teamId: TEAM_ID,
+      toUserId: MEMBER_ID,
+      demoteTo: 'admin'
+    })
+  );
+  expect(dialog).toBeTruthy();
 });

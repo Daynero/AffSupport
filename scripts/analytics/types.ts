@@ -1,6 +1,8 @@
 // Stable, machine-readable output shapes for the Soty analytics CLI.
 // The coding agent parses these; keep field names and meanings stable.
 
+import { isLaunchTimezone } from '../../packages/shared/src/team/launches/naming.js';
+
 export type PeriodToken = 'today' | '7d' | '30d' | '90d' | 'all';
 
 export interface ResolvedPeriod {
@@ -20,12 +22,22 @@ export interface ResolvedPeriod {
 export interface AnalyticsSchema {
   events: { attempt_id: boolean; agent_instance_id: boolean; agent_platform: boolean };
   tables: {
+    analytics_catalog_global_coverage?: boolean;
+    analytics_catalog_global_images?: boolean;
+    analytics_catalog_global_policy?: boolean;
+    analytics_catalog_global_cleanup?: boolean;
+    analytics_catalog_global_journal?: boolean;
     agent_journal_records: boolean;
     analytics_daily_events: boolean;
     analytics_daily_tool_outcomes: boolean;
     analytics_catalog_sync_jobs: boolean;
     analytics_catalog_generations?: boolean;
     analytics_launch_generations?: boolean;
+    analytics_launch_batches?: boolean;
+    analytics_quick_catalog_rows?: boolean;
+    analytics_catalog_renames?: boolean;
+    analytics_catalog_kept_names?: boolean;
+    analytics_catalog_video_replacements?: boolean;
     analytics_launch_cleanup?: boolean;
     analytics_launch_assignments?: boolean;
     analytics_launch_assignment_events?: boolean;
@@ -51,6 +63,7 @@ export interface AnalyticsSchema {
     analytics_catalog_video_r2_copies?: boolean;
     analytics_catalog_video_r2_purges?: boolean;
     analytics_catalog_video_r2_coverage?: boolean;
+    analytics_catalog_video_r2_verification?: boolean;
     analytics_catalog_text_schedule?: boolean;
     analytics_catalog_text_schedule_journal?: boolean;
     analytics_catalog_text_schedule_coverage?: boolean;
@@ -141,6 +154,9 @@ export interface CohortsData {
 export interface JourneyData {
   /** Period selects server receipt time; events remain ordered by occurrence. */
   window_basis: 'created_at';
+  global_images?: Awaited<
+    ReturnType<typeof import('./global-images.js').getOwnedGlobalImageEvidence>
+  >;
   catalog_images?: import('./catalog-images.js').CatalogImageDiagnosis;
   catalog_video_r2?: import('./catalog-video-r2.js').CatalogVideoR2Diagnosis;
   events: JourneyEvent[];
@@ -158,7 +174,15 @@ export const NO_AGENT_CONTEXT_NOTE =
 export type AuditStatus = 'covered' | 'partial' | 'uncovered' | 'declared_but_never_emitted';
 
 export interface AuditCapability {
-  current_lifecycle?: { retired_since_api_version: 6; historical_coverage: 'unknown' };
+  current_lifecycle?:
+    | { retired_since_api_version: 6; historical_coverage: 'unknown' }
+    | { retired_since_policy_epoch: string; historical_coverage: 'unknown' }
+    | {
+        retired_since_content_policy_version: 1;
+        basis: 'source_policy';
+        historical_coverage: 'unknown';
+      };
+  historical_observation?: { samples: number | null; missing: string[]; findings: string[] };
   id: string;
   tool: string;
   status: AuditStatus;
@@ -279,6 +303,13 @@ export interface InspectAgentIdentity {
 }
 
 export interface InspectFound {
+  catalog_generations?: import('./catalog-generations.js').CatalogGenerationEvidence;
+  durable_launch_batches?: import('./launch-batches.js').DurableLaunchBatchEvidence;
+  quick_catalogs?: import('./quick-catalogs.js').QuickCatalogEvidence;
+  catalog_renames?: import('./catalog-renames.js').CatalogRenameEvidence;
+  catalog_video_replacements?: import('./catalog-video-replacements.js').CatalogVideoReplacementEvidence;
+  global_images?: Awaited<ReturnType<typeof import('./global-images.js').getGlobalImageEvidence>>;
+  native_app_update?: import('./native-app-updates.js').NativeUpdateEvidence;
   catalog_growth_video_recipes?: import('./catalog-growth.js').CatalogGrowthEvidence;
   catalog_video_sets?: import('./catalog-video-sets.js').CatalogVideoSetEvidence;
   catalog_publications?: import('./catalog-publications.js').CatalogPublicationEvidence;
@@ -287,6 +318,7 @@ export interface InspectFound {
   catalog_stops?: import('./catalog-stops.js').CatalogStopEvidence;
   catalog_commands?: import('./catalog-commands.js').CatalogCommandEvidence;
   material_sharing?: import('./material-sharing.js').MaterialSharingEvidence;
+  hevc_compatibility?: import('./hevc-journal.js').HevcJournalEvidence;
   team_native?: import('./team-process-journal.js').TeamProcessJournalEvidence;
   /** Requested installer only; not evidence of an installed native package. */
   requested_installer_targets?: string[];
@@ -298,6 +330,16 @@ export interface InspectFound {
   recovery?: import('./tariff-recovery.js').RecoveryEvidenceResult;
   accounts?: import('./accounts.js').AccountDiagnostic[];
   launches?: import('./launches.js').LaunchEvidenceResult;
+  launch_batch?: {
+    scope: 'observed_admissions';
+    loading: 'loaded' | 'failed' | 'cancelled' | 'unknown' | null;
+    admissions: Array<{
+      flow_id: string;
+      launch_id: string | null;
+      state: 'accepted' | 'failed' | 'cancelled' | 'unknown';
+    }>;
+    blind_spots: string[];
+  };
   found: true;
   id: string;
   /** Which column or property carried the id. */
@@ -318,6 +360,11 @@ export interface InspectFound {
 }
 
 export interface InspectNotFound {
+  catalog_generations?: import('./catalog-generations.js').CatalogGenerationEvidence;
+  durable_launch_batches?: import('./launch-batches.js').DurableLaunchBatchEvidence;
+  quick_catalogs?: import('./quick-catalogs.js').QuickCatalogEvidence;
+  catalog_renames?: import('./catalog-renames.js').CatalogRenameEvidence;
+  catalog_video_replacements?: import('./catalog-video-replacements.js').CatalogVideoReplacementEvidence;
   catalog_growth_video_recipes?: import('./catalog-growth.js').CatalogGrowthEvidence;
   catalog_video_sets?: import('./catalog-video-sets.js').CatalogVideoSetEvidence;
   catalog_publications?: import('./catalog-publications.js').CatalogPublicationEvidence;
@@ -326,6 +373,7 @@ export interface InspectNotFound {
   catalog_stops?: import('./catalog-stops.js').CatalogStopEvidence;
   catalog_commands?: import('./catalog-commands.js').CatalogCommandEvidence;
   material_sharing?: import('./material-sharing.js').MaterialSharingEvidence;
+  hevc_compatibility?: import('./hevc-journal.js').HevcJournalEvidence;
   team_native?: import('./team-process-journal.js').TeamProcessJournalEvidence;
   transcription_original?: import('./transcription-journal.js').OriginalJournalEvidence;
   translation_retirement?: import('./library-retirement.js').TranslationRetirementEvidence;
@@ -337,7 +385,7 @@ export interface InspectNotFound {
 export type InspectData = InspectFound | InspectNotFound;
 
 export const INSPECT_AGENT_NOTE =
-  'agent_instance_id/agent_platforms come from the Agent (envelope v3) and are empty for events from web builds before 031; platforms/architectures come from the browser.';
+  'agent_instance_id and agent_platforms come from the Agent (envelope v3) and are empty for events from web builds before 031; platforms and architectures come from the browser.';
 
 export interface CommandEnvelope<T> {
   ok: true;
@@ -972,8 +1020,11 @@ export interface InvestigateFinding {
 }
 
 export interface InvestigateData {
+  hevc_compatibility?: import('./hevc-journal.js').HevcJournalEvidence;
+  native_app_updates?: import('./native-app-updates.js').NativeUpdateEvidence;
   catalog_publications?: import('./catalog-publications.js').CatalogPublicationEvidence;
   catalog_stops?: import('./catalog-stops.js').CatalogStopEvidence;
+  catalog_video_replacements?: import('./catalog-video-replacements.js').CatalogVideoReplacementEvidence;
   material_sharing?: Awaited<
     ReturnType<typeof import('./material-sharing.js').getOwnedMaterialSharingEvidence>
   >;
@@ -982,6 +1033,9 @@ export interface InvestigateData {
   >;
   catalog_generations?: import('./catalog-generations.js').CatalogGenerationEvidence;
   translation_retirement?: import('./library-retirement.js').TranslationRetirementEvidence;
+  global_images?: Awaited<
+    ReturnType<typeof import('./global-images.js').getOwnedGlobalImageEvidence>
+  >;
   catalog_images?: import('./catalog-images.js').CatalogImageDiagnosis;
   catalog_video_r2?: import('./catalog-video-r2.js').CatalogVideoR2Diagnosis;
   recovery_retirement?: import('./recovery-retirement.js').RecoveryRetirementEvidence;
@@ -990,6 +1044,7 @@ export interface InvestigateData {
   recovery?: import('./tariff-recovery.js').RecoveryEvidenceResult;
   workspace?: import('./workspace.js').WorkspaceEvidenceResult;
   launches?: import('./launches.js').LaunchEvidenceResult;
+
   subject: InvestigateSubject;
   environment: InvestigateEnvironment;
   sessions: { count: number; recent: InvestigateSession[] };
@@ -1025,8 +1080,8 @@ const CREDENTIAL = /bearer|oauth|token=|authorization/i;
 
 /**
  * 033 FR-011 — defense in depth for `investigate` and `journal`: no forbidden key anywhere, and
- * no string that is an address, a URL, a credential or a path. The only path allowed is a
- * repo-relative source file inside a `files` array.
+ * no string that is an address, a URL, a credential or a path. Repository source files,
+ * validated publication time zones and weak provider revisions have narrow typed exceptions.
  */
 export type InvestigatePrivacyFailure =
   'forbidden_key' | 'invalid_source_file' | 'address' | 'url' | 'path' | 'credential';
@@ -1054,12 +1109,23 @@ export function investigatePrivacyFailure(
   if (typeof value !== 'string') return null;
   if (key === 'files')
     return (REPO_FILE.test(value) ||
+      value === 'packaging/Launcher.swift' ||
+      value === 'packaging/NativeUpdates/Coordinator.swift' ||
       /^packaging\/windows\/SotyAgentHost\/[A-Za-z]+\.cs$/.test(value)) &&
       !value.includes('..')
       ? null
       : 'invalid_source_file';
   if (value.includes('@')) return 'address';
   if (value.includes('://')) return 'url';
+  // These public metadata values contain a slash but are not filesystem paths.
+  // Never exempt arbitrary fields or unvalidated provider strings.
+  if (key === 'job_time_zone' && isLaunchTimezone(value)) return null;
+  if (
+    key === 'job_provider_revision' &&
+    /^W\/"[A-Za-z0-9._:-]{1,1000}"$/u.test(value) &&
+    !CREDENTIAL.test(value)
+  )
+    return null;
   if (/[/\\]/.test(value)) return 'path';
   if (CREDENTIAL.test(value)) return 'credential';
   return null;

@@ -24,6 +24,11 @@ const TABLES = [
   'analytics_daily_events',
   'analytics_daily_tool_outcomes',
   'analytics_launch_generations',
+  'analytics_launch_batches',
+  'analytics_quick_catalog_rows',
+  'analytics_catalog_renames',
+  'analytics_catalog_kept_names',
+  'analytics_catalog_video_replacements',
   'analytics_catalog_generations',
   'analytics_launch_cleanup',
   'analytics_launch_assignments',
@@ -51,10 +56,16 @@ const TABLES = [
   'analytics_catalog_video_r2_copies',
   'analytics_catalog_video_r2_purges',
   'analytics_catalog_video_r2_coverage',
+  'analytics_catalog_video_r2_verification',
   'analytics_catalog_text_schedule',
   'analytics_catalog_text_schedule_journal',
   'analytics_catalog_text_schedule_coverage',
   'analytics_catalog_image_storage',
+  'analytics_catalog_global_coverage',
+  'analytics_catalog_global_images',
+  'analytics_catalog_global_policy',
+  'analytics_catalog_global_cleanup',
+  'analytics_catalog_global_journal',
   'analytics_catalog_image_optimization'
 ] as const;
 
@@ -81,6 +92,28 @@ async function probe(): Promise<AnalyticsSchema> {
       agent_platform: has('column', 'agent_platform')
     },
     tables: {
+      ...(has('table', 'analytics_quick_catalog_rows')
+        ? { analytics_quick_catalog_rows: true }
+        : {}),
+      ...(has('table', 'analytics_launch_batches') ? { analytics_launch_batches: true } : {}),
+      ...(has('table', 'analytics_catalog_video_replacements')
+        ? { analytics_catalog_video_replacements: true }
+        : {}),
+      ...(has('table', 'analytics_catalog_renames') ? { analytics_catalog_renames: true } : {}),
+      ...(has('table', 'analytics_catalog_kept_names')
+        ? { analytics_catalog_kept_names: true }
+        : {}),
+      ...Object.fromEntries(
+        [
+          'analytics_catalog_global_coverage',
+          'analytics_catalog_global_images',
+          'analytics_catalog_global_policy',
+          'analytics_catalog_global_cleanup',
+          'analytics_catalog_global_journal'
+        ]
+          .filter(name => has('table', name))
+          .map(name => [name, true])
+      ),
       ...(has('table', 'analytics_catalog_video_session_authorities')
         ? { analytics_catalog_video_session_authorities: true }
         : {}),
@@ -142,6 +175,9 @@ async function probe(): Promise<AnalyticsSchema> {
         : {}),
       ...(has('table', 'analytics_catalog_video_r2_purges')
         ? { analytics_catalog_video_r2_purges: true }
+        : {}),
+      ...(has('table', 'analytics_catalog_video_r2_verification')
+        ? { analytics_catalog_video_r2_verification: true }
         : {}),
       ...(has('table', 'analytics_catalog_video_r2_coverage')
         ? { analytics_catalog_video_r2_coverage: true }
@@ -227,11 +263,19 @@ export function missingObjects(schema: AnalyticsSchema): string[] {
         table !== 'analytics_catalog_video_r2_journal' &&
         table !== 'analytics_catalog_video_r2_copies' &&
         table !== 'analytics_catalog_video_r2_purges' &&
+        table !== 'analytics_launch_batches' &&
+        table !== 'analytics_quick_catalog_rows' &&
+        table !== 'analytics_catalog_renames' &&
+        // 079: the rename reader reports its own blind spot when absent.
+        table !== 'analytics_catalog_kept_names' &&
+        table !== 'analytics_catalog_video_replacements' &&
         table !== 'analytics_catalog_video_r2_coverage' &&
+        table !== 'analytics_catalog_video_r2_verification' &&
         table !== 'analytics_catalog_text_schedule' &&
         table !== 'analytics_catalog_text_schedule_journal' &&
         table !== 'analytics_catalog_text_schedule_coverage' &&
         table !== 'analytics_catalog_image_storage' &&
+        !table.startsWith('analytics_catalog_global_') &&
         table !== 'analytics_catalog_image_optimization' &&
         table !== 'analytics_process_output_cleanup' &&
         // 047 projections: their readers report their own blind spots when absent.

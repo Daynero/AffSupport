@@ -12,24 +12,33 @@ import {
 } from '../release-manifest';
 import {
   currentBrowserPlatform,
+  canInstallAgentHere,
   currentWindowsX64Supported,
   platformFromAgentCapabilities
 } from '../lib/platform';
 import { analytics } from '../analytics/service';
+import { markInstallStartedHere } from '../lib/install-handoff';
 import { InstallerDownload } from './InstallerDownload';
+import { openNativeAppUpdate } from '../updates/openNativeAppUpdate';
 import { Modal } from './Modal';
 import { ReconnectAction } from './ReconnectAction';
 import { SotyMark } from './SotyLogo';
-import { Button } from './ui';
+import { Button } from './ui/index';
 import { ErrorState } from './ui/index';
 
 export default function LocalAppDialog({
   tool,
   connection,
+  subject,
   onClose
 }: {
   tool: SotyToolId;
   connection: ConnectionState;
+  /**
+   * What the person asked for when this opened from a locked control (077): the dialog
+   * then starts by saying that Soty on a computer does it, before it says how to get Soty.
+   */
+  subject?: string;
   onClose?: () => void;
 }) {
   const { t } = useI18n();
@@ -43,21 +52,21 @@ export default function LocalAppDialog({
   // dropped connection cannot send anyone to download what they already have.
   const needsUpdate =
     toolAvailability(tool) === 'too_old' || connection === 'agent_update_required';
+  const nativeUpdate = capabilities.includes('native-app-updates-v1');
   const macDownloadUrl = macAppleSiliconDownloadUrl(releaseManifest.manifest);
   const intelDownload = downloadUrlForPlatform(releaseManifest.manifest, 'macos-x64');
   const windowsDownload = downloadUrlForPlatform(releaseManifest.manifest, 'windows-x64');
   // An installed agent knows the host it runs on; the browser only claims one.
   const browserPlatform = platformFromAgentCapabilities(capabilities) ?? currentBrowserPlatform();
   const windowsFirst = windowsDownload.available && browserPlatform === 'windows';
-  // Both builds ship unsigned, so every first launch meets an OS warning. The
-  // guidance has to be here, at the moment of download, rather than in a help
-  // page the user has not opened yet.
+  // Mac releases use Developer ID/notarization. Explain normal installation;
+  // Windows retains its independent signing policy.
   const installNotice = windowsFirst
     ? currentWindowsX64Supported()
       ? t('windowsUnsignedNotice')
       : t('windowsUnsupportedArchitecture')
     : browserPlatform === 'macos'
-      ? t('macUnsignedNotice')
+      ? t('macInstallNotice')
       : null;
   const toolIdentifier =
     tool === 'landingOptimizer'
@@ -87,20 +96,28 @@ export default function LocalAppDialog({
   // leads. The installers stay on screen either way, so guessing wrong here
   // never strands anyone.
   const installed = openingHelps && agentKnown();
+  // A phone can open a space and work in it; it cannot run Soty (077). Offering it three
+  // installers it cannot use reads as a broken page, so it is told where the act lives.
+  const installable = canInstallAgentHere();
+  // Asked from a space or from the site's bar, not from a tool's page: "this tool" names
+  // nothing there, so the answer says what the computer does and what works without it.
+  const inSpace = tool === 'teamWorkspace';
   const title = updatePending
     ? t('localAppBusyUpdateTitle')
     : needsUpdate
       ? t('localAppUpdateTitle')
       : installed
         ? t('localAppOpenTitle')
-        : t('localAppDialogTitle');
+        : inSpace
+          ? t('agentLockDialogTitle')
+          : t('localAppDialogTitle');
   const body = updatePending
     ? t('localAppBusyUpdateBody')
     : needsUpdate
-      ? t('localAppUpdateBody')
+      ? t(nativeUpdate ? 'appUpdateRequired' : 'localAppUpdateBody')
       : installed
-        ? t('localAppOpenBody')
-        : t('localAppDialogBody');
+        ? t(inSpace ? 'agentLockOpenBody' : 'localAppOpenBody')
+        : t(inSpace ? 'agentLockDialogBody' : 'localAppDialogBody');
 
   useEffect(() => {
     analytics.track('setup_prompt_shown', {
@@ -115,7 +132,11 @@ export default function LocalAppDialog({
   };
 
   const trackDownload = (installerTarget: DownloadPlatform) => {
-    if (!needsUpdate) markAgentInstallStarted();
+    if (!needsUpdate) {
+      markAgentInstallStarted();
+      // This tab follows the app into the space once it connects (070).
+      if (connection !== 'connected') markInstallStartedHere();
+    }
     analytics.track(needsUpdate ? 'update_started' : 'install_download_clicked', {
       tool_identifier: toolIdentifier,
       installer_target: installerTarget
@@ -140,8 +161,18 @@ export default function LocalAppDialog({
       {t('macIntel')}
     </a>
   ) : (
-    <Button disabled title={t('installerUnavailable')}>
-      {t('macIntel')}
+    /* Said, not only greyed (070 T069): beside the lavender choices a disabled outline read as one
+       more option. The word under the name is the reason; the hint says the rest. */
+    <Button
+      variant="outline"
+      color="neutral"
+      size="lg"
+      className="platform-download-unavailable"
+      disabled
+      title={t('installerUnavailable')}
+    >
+      <span className="platform-download-name">{t('macIntel')}</span>
+      <small className="platform-download-reason">{t('notAvailable')}</small>
     </Button>
   );
   const windowsAction = windowsDownload.available ? (
@@ -153,10 +184,12 @@ export default function LocalAppDialog({
       {t('windows')}
     </a>
   ) : (
-    <button
+    <Button
       ref={windowsButton}
-      className="ui-button ui-button--solid ui-button--lg ui-color-primary platform-download-button"
-      type="button"
+      color="primary"
+      variant="solid"
+      size="lg"
+      className="platform-download-button"
       onClick={() => {
         analytics.track('blocked_action_attempted', {
           tool_identifier: toolIdentifier,
@@ -167,7 +200,7 @@ export default function LocalAppDialog({
       }}
     >
       {t('windows')}
-    </button>
+    </Button>
   );
 
   return (
@@ -184,9 +217,10 @@ export default function LocalAppDialog({
         <div className="local-app-mark">
           <SotyMark size={54} />
         </div>
-        <h2 id={titleId}>{title}</h2>
-        <p>{body}</p>
-        {installed && (
+        <h2 id={titleId}>{installable ? title : t('agentLockMobileTitle')}</h2>
+        {subject && installable && <p>{t('agentLockSubject', { subject })}</p>}
+        <p>{installable ? body : t('agentLockMobileBody')}</p>
+        {installable && installed && (
           // Above the installers, not beside them: someone who already has Soty
           // and is being shown a download button reads the whole dialog as "it
           // did not work", and downloading it a second time does not help them.
@@ -200,8 +234,12 @@ export default function LocalAppDialog({
             {t('openSoty')}
           </a>
         )}
-        <div className="platform-download-actions">
-          {needsUpdate ? (
+        <div className="platform-download-actions" hidden={!installable}>
+          {needsUpdate && nativeUpdate ? (
+            <Button color="primary" onClick={openNativeAppUpdate}>
+              {t('appUpdateDetails')}
+            </Button>
+          ) : needsUpdate ? (
             <InstallerDownload intent="update" toolIdentifier={toolIdentifier}>
               {t('downloadLatest')}
             </InstallerDownload>
@@ -219,13 +257,13 @@ export default function LocalAppDialog({
             </>
           )}
         </div>
-        {installNotice && (
+        {installable && installNotice && !(needsUpdate && nativeUpdate) && (
           <p className="platform-install-notice">
             {installNotice}
             {windowsFirst && ` ${t('windowsRequirements')}`}
           </p>
         )}
-        <div className="inline-actions">
+        <div className="inline-actions" hidden={!installable}>
           {openingHelps && !installed && (
             <a
               className="ui-button ui-button--outline ui-button--md ui-color-neutral"

@@ -1,8 +1,8 @@
 import type { TeamContextSnapshot } from '../../api/team';
 import { FolderPlus } from 'lucide-react';
 import { ICON_STROKE } from '../../components/icons';
-import { Empty } from '../../components/ui/index';
-import { Button } from '../../components/ui';
+import { Empty, ErrorState } from '../../components/ui/index';
+import { Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { SpaceCard } from './SpaceCard';
 import { InvitationList, type InvitationListClient } from './InvitationList';
@@ -20,7 +20,7 @@ export function SpaceLobby({
   onEnter,
   onResume,
   onCreate,
-  onDeleteDraft,
+  onRemove,
   invitationClient
 }: {
   teams: TeamContextSnapshot[];
@@ -29,8 +29,8 @@ export function SpaceLobby({
   onEnter: (teamId: string) => void;
   onResume: (teamId: string) => void;
   onCreate: () => void;
-  /** Discards an abandoned, never-connected space (finding I3). */
-  onDeleteDraft?: (space: TeamContextSnapshot) => void;
+  /** Leaves a space, or deletes one its owner is alone in (2026-11-25). */
+  onRemove?: (space: TeamContextSnapshot) => void;
   /** Reads and answers invitations; falls back to the live API. */
   invitationClient?: InvitationListClient;
 }) {
@@ -68,11 +68,7 @@ export function SpaceLobby({
             </Button>
           }
         />
-        {error && (
-          <p className="team-inline-error" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <ErrorState message={error} />}
       </section>
     );
   }
@@ -89,20 +85,11 @@ export function SpaceLobby({
         </div>
       </header>
       <InvitationList headingId="team-lobby-invitations" client={invitationClient} hideWhenEmpty />
-      {error && (
-        <p className="team-inline-error" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <ErrorState message={error} />}
       <ul className="team-space-card-grid">
         {teams.map(space => (
           <li key={space.id}>
-            <SpaceCard
-              space={space}
-              onEnter={onEnter}
-              onResume={onResume}
-              onDeleteDraft={onDeleteDraft}
-            />
+            <SpaceCard space={space} onEnter={onEnter} onResume={onResume} onRemove={onRemove} />
           </li>
         ))}
       </ul>

@@ -2,22 +2,27 @@ import { LaunchCopyHistory } from './LaunchCopyHistory';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { LaunchNotesResult } from './LaunchNotes';
 import type { LaunchNote } from '@video-compressor/shared';
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   isLaunchUrl,
+  launchCreativeLabel,
   parseLaunchOverrides,
   launchValuesEqual,
   type LaunchRevision,
   type LaunchOverrides,
   type LaunchAnalyticsField
 } from '@video-compressor/shared';
-import { ArrowRight, CalendarDays, Info } from 'lucide-react';
-import { Button, Card } from '../../components/ui/index';
+import { ArrowRight, CalendarDays, Info, Pencil } from 'lucide-react';
+import { Button, Card, IconButton } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { CopyResultField } from './CopyResultField';
+import { LaunchResultCreatives } from './LaunchResultCreatives';
 import { launchAction } from './analytics';
 import { campaignCountLabel } from './campaignCountLabel';
+import { launchPixel } from './launchPixel';
+import { LazyCatalogRenameDialog } from '../product-catalog/LazyCatalogRenameDialog.js';
+import { catalogNameWhereKey, oldCatalogNames } from '../product-catalog/catalogNameUsage.js';
 
 const CatalogCreatedPublicationStatus = lazy(() =>
   import('../product-catalog/CatalogCreatedPublicationStatus').then(module => ({
@@ -27,6 +32,7 @@ const CatalogCreatedPublicationStatus = lazy(() =>
 
 export function LaunchResult({
   revision,
+  seedCopies,
   notes = revision.config.notes ?? [],
   overrides,
   onChange,
@@ -39,6 +45,7 @@ export function LaunchResult({
   teamId
 }: {
   revision: LaunchRevision;
+  seedCopies?: Record<string, string>;
   notes?: LaunchNote[];
   overrides: LaunchOverrides;
   onChange: (overrides: LaunchOverrides) => void;
@@ -53,6 +60,21 @@ export function LaunchResult({
   const { t, language } = useI18n();
   const auth = useOptionalAuth();
   const actorId = auth?.user?.id;
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renamed, setRenamed] = useState<{
+    materialId: string;
+    revision: LaunchRevision;
+    name: string;
+  } | null>(null);
+  const canonicalName = revision.catalog?.currentName ?? revision.catalog?.name ?? '';
+  const pixel = launchPixel(revision.config.originalUrl);
+  const catalogName =
+    renamed && renamed.materialId === revision.catalog?.materialId && renamed.revision === revision
+      ? renamed.name
+      : canonicalName;
+  const legacyCatalogName =
+    overrides.catalogName && overrides.catalogName !== catalogName ? overrides.catalogName : null;
+
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
   const copyScope =
     actorId &&
@@ -74,7 +96,7 @@ export function LaunchResult({
     ),
     ...(revision.catalog
       ? {
-          catalog_name: overrides.catalogName ?? revision.catalog.name,
+          catalog_name: catalogName,
           ...(revision.catalog.available === false
             ? {}
             : { catalog_url: overrides.catalogUrl ?? revision.catalog.url })
@@ -104,11 +126,7 @@ export function LaunchResult({
   }).format(launchDate);
   const copied = (field: LaunchAnalyticsField) => (outcome: 'success' | 'failure') =>
     launchAction({ launchId, revisionId: revision.id }, 'copy_field', outcome, undefined, field);
-  const update = (
-    key: 'advertisingUrl' | 'catalogName' | 'catalogUrl',
-    value: string,
-    baseline: string
-  ) => {
+  const update = (key: 'advertisingUrl' | 'catalogUrl', value: string, baseline: string) => {
     const next = { ...overrides };
     if (value === baseline) delete next[key];
     else next[key] = value;
@@ -132,6 +150,7 @@ export function LaunchResult({
       scope={copyScope}
       lineageId={revision.baselineRevisionId ?? revision.id}
       values={copyValues}
+      seedCopies={seedCopies}
     >
       <div className="flex flex-col gap-3">
         {settingsChanged && (
@@ -153,20 +172,34 @@ export function LaunchResult({
         <Card
           role="section"
           className="launch-result-card"
-          title={`${revision.sources.offer} / ${revision.sources.social}-${revision.sources.agentId.slice(-3)} / ${revision.config.creativeAlias}`}
+          title={`${revision.sources.offer} / ${revision.sources.social}-${revision.sources.agentId.slice(-3)} / ${launchCreativeLabel(revision.config)}`}
           aside={
             <span className="launch-result-date">
               <CalendarDays size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
               {dateLabel}
             </span>
           }
-          description={`${revision.config.gender}${revision.config.age}+ · ${revision.config.method === 'catalog' ? t('launchesCatalog') : t('launchesOther')} · ${revision.config.campaignCount} ${campaignCountLabel(language, revision.config.campaignCount)}`}
+          // The pixel the link names, when it names one (owner, 2026-12-04): the buyer checks
+          // which pixel a launch fires without reading the link.
+          description={[
+            `${revision.config.gender}${revision.config.age}+`,
+            revision.config.method === 'catalog' ? t('launchesCatalog') : t('launchesOther'),
+            `${revision.config.campaignCount} ${campaignCountLabel(language, revision.config.campaignCount)}`,
+            ...(pixel ? [t('launchesPixel', { pixel })] : [])
+          ].join(' · ')}
         >
           <div className="launch-result-content">
             <span className="launch-result-hint">
               <Info size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
               {t('launchesCopyHint')}
             </span>
+            {(revision.config.creatives?.length ?? 0) > 1 && (
+              <LaunchResultCreatives
+                teamId={teamId}
+                creatives={revision.config.creatives!}
+                kind={revision.config.creativeKind ?? revision.sources.materialType}
+              />
+            )}
             {revision.catalog && (
               <section className="launch-result-copy-section" aria-label={t('launchesCatalog')}>
                 <CopyResultField
@@ -174,12 +207,59 @@ export function LaunchResult({
                   copyKey="catalog_name"
                   onCopyOutcome={copied('catalog_name')}
                   label={t('launchesCatalogName')}
-                  baseline={revision.catalog.name}
-                  value={overrides.catalogName ?? revision.catalog.name}
-                  editable={editable}
+                  baseline={catalogName}
+                  value={catalogName}
                   disabled={disabled}
-                  onChange={value => update('catalogName', value, revision.catalog!.name)}
+                  onChange={() => {}}
+                  action={
+                    teamId && editable && revision.catalog.available !== false ? (
+                      <IconButton
+                        label={t('launchCatalogRenameTitle')}
+                        variant="ghost"
+                        size="sm"
+                        disabled={disabled}
+                        onClick={() => setRenameOpen(true)}
+                      >
+                        <Pencil size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      </IconButton>
+                    ) : undefined
+                  }
                 />
+                {/* Only a name still used somewhere stays visible (079 US4). */}
+                {oldCatalogNames(
+                  catalogName,
+                  revision.catalog.boundUsages,
+                  revision.catalog.boundNames
+                ).map(usage => (
+                  <p key={usage.name} className="launch-result-hint">
+                    {t('launchCatalogRenameOldName', {
+                      name: usage.name,
+                      where: t(catalogNameWhereKey(usage.places))
+                    })}
+                  </p>
+                ))}
+                {legacyCatalogName && (
+                  <p className="launch-result-hint">
+                    {t('launchCatalogRenameLegacyName', { name: legacyCatalogName })}
+                  </p>
+                )}
+                {teamId && (
+                  <LazyCatalogRenameDialog
+                    teamId={teamId}
+                    materialId={revision.catalog.materialId}
+                    currentName={catalogName}
+                    open={renameOpen}
+                    disabled={disabled || !editable}
+                    onClose={() => setRenameOpen(false)}
+                    onRenamed={name =>
+                      setRenamed({
+                        materialId: revision.catalog!.materialId,
+                        revision,
+                        name
+                      })
+                    }
+                  />
+                )}
                 {revision.catalog.available === false && (
                   <span className="launch-result-hint">{t('launchesCatalogDeleted')}</span>
                 )}
@@ -201,7 +281,15 @@ export function LaunchResult({
                 {teamId &&
                   revision.catalog.available !== false &&
                   revision.config.catalog?.catalogVideoProtocolVersion === 1 && (
-                    <Suspense fallback={null}>
+                    /* The line's room is kept while its code and its answer are on their
+                       way (058): it used to arrive under the link and push the rest down. */
+                    <Suspense
+                      fallback={
+                        <p className="catalog-publication-line is-pending" aria-busy="true">
+                          &nbsp;
+                        </p>
+                      }
+                    >
                       <CatalogCreatedPublicationStatus
                         teamId={teamId}
                         catalogId={revision.catalog.materialId}

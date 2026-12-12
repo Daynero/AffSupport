@@ -8,7 +8,9 @@ import {
   adoptLive,
   cancel,
   describeStatus,
+  hotfix,
   promote,
+  publishWeb,
   recordNextPublication,
   rollback,
   status
@@ -309,5 +311,69 @@ describe('release channel (051)', () => {
     await expect(
       status({ ...w.options, binding: { ...binding, previewSiteOrigin: undefined } })
     ).rejects.toThrow('CHANNEL_UNSUPPORTED_TARGET');
+  });
+});
+
+describe('one writer of web bytes (after 1.8.1)', () => {
+  itPosix(
+    'records a quick build on next in the archive and history, never as a candidate',
+    async () => {
+      const w = await world();
+      await w.publish('1.5.0', 'candidate');
+      const quick = await w.bundle('1.5.0', 'quick');
+      const result = await publishWeb(w.options, {
+        channel: 'next',
+        directory: quick,
+        sourceSha: 'c'.repeat(40),
+        commitHash: 'c'.repeat(40),
+        kind: 'next-quick'
+      });
+      expect(result).toMatchObject({ recorded: true, live: true });
+      const state = await readState(w.options.dir);
+      expect(state.next?.build.sourceSha).toBe('a'.repeat(40));
+      const history = await readHistory(w.options.dir);
+      expect(history.at(-1)).toMatchObject({ op: 'publish', channel: 'next', result: 'ok' });
+      // next now serves the quick build: promote stays closed, as next:quick promised.
+      await expect(promote(w.options)).rejects.toThrow('CHANNEL_NEXT_DRIFTED');
+    }
+  );
+
+  itPosix('makes an emergency production fix what the channel says production is', async () => {
+    const w = await world();
+    const live = await w.bundle('1.4.0', 'live');
+    await w.options.upload({ directory: live, branch: 'main' });
+    await adoptLive(w.options, { confirm: true, search: [live] });
+    const fix = await w.bundle('1.4.1', 'hotfix');
+
+    const dry = await hotfix(w.options, { directory: fix, sourceSha: 'd'.repeat(40) });
+    expect(dry.confirmed).toBe(false);
+    expect(w.uploads.filter(u => u.branch === 'main')).toHaveLength(1);
+
+    const done = await hotfix(w.options, {
+      confirm: true,
+      directory: fix,
+      sourceSha: 'd'.repeat(40)
+    });
+    expect(done).toMatchObject({ confirmed: true, live: true });
+    const state = await readState(w.options.dir);
+    expect(state.production).toMatchObject({ version: '1.4.1', kind: 'prod-hotfix' });
+    expect(state.previous[0]?.version).toBe('1.4.0');
+    expect((await status(w.options)).live.production).toBe(true);
+    expect(w.smokes).toContain('production');
+
+    await rollback(w.options, { confirm: true });
+    expect((await readState(w.options.dir)).production?.version).toBe('1.4.0');
+  });
+
+  it('refuses a kind sent to the other channel', async () => {
+    const w = await world();
+    const directory = await w.bundle('1.4.1', 'misrouted');
+    await expect(
+      publishWeb(w.options, { channel: 'production', directory, sourceSha: null, kind: 'full' })
+    ).rejects.toThrow('CHANNEL_PUBLISH_INVALID');
+    await expect(
+      publishWeb(w.options, { channel: 'next', directory, sourceSha: null, kind: 'prod-hotfix' })
+    ).rejects.toThrow('CHANNEL_PUBLISH_INVALID');
+    expect(w.uploads).toHaveLength(0);
   });
 });
