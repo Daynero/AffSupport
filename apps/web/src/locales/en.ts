@@ -5903,10 +5903,10 @@ export const en = {
   insertsChooseFolder: 'Choose a folder',
   insertsRemoveFolder: 'Remove {name}',
   insertsAddFolder: 'Add a folder',
-  insertsWish: 'Folder proportions',
+  insertsWish: 'Wish',
   insertsWishPlaceholder: 'For example: erotica 70, medical 30',
   insertsWishHelp:
-    "Name folders and a share in %. The AI keeps to it for inserts it didn't match to a phrase by meaning.",
+    "Say in your own words which clips you want more of. Name folders with a share in % and the AI keeps to it exactly for inserts it didn't match to a phrase by meaning.",
   insertsRhythm: 'Rhythm and zoom',
   insertsTimingHelp:
     'Evenly: an insert every N s of a set length. At random: gaps of 2–6 s, inserts of 2–4 s. Nearly non-stop: each insert runs until the next, the speaker shows for 1 s.',
