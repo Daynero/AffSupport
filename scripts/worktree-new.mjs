@@ -1,7 +1,19 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync
+} from 'node:fs';
 import path from 'node:path';
 import { assertOwnNodeModules, findNodeModulesProblems } from './lib/assert-own-node-modules.mjs';
 
@@ -10,7 +22,7 @@ import { assertOwnNodeModules, findNodeModulesProblems } from './lib/assert-own-
  *
  *   node scripts/worktree-new.mjs <path> <branch> [--from <ref>] [--dry-run]
  *   node scripts/worktree-new.mjs --relink <worktree> [--dry-run]   (rewrite workspace links only)
- *   node scripts/worktree-new.mjs --repair <worktree> [--dry-run]   (drop a symlinked node_modules, clone from a donor, relink)
+ *   node scripts/worktree-new.mjs --repair <worktree> [--dry-run]   (replace a symlinked node_modules, root or apps/*, with a clone, relink)
  *
  * Donor = a worktree with a byte-identical package-lock.json and a real
  * (non-symlink) node_modules whose .package-lock.json matches. Clone = APFS
@@ -50,7 +62,10 @@ export function workspacePackages(root) {
   }
   return found
     .filter(rel => existsSync(path.join(root, rel, 'package.json')))
-    .map(rel => ({ rel, name: JSON.parse(readFileSync(path.join(root, rel, 'package.json'), 'utf8')).name }));
+    .map(rel => ({
+      rel,
+      name: JSON.parse(readFileSync(path.join(root, rel, 'package.json'), 'utf8')).name
+    }));
 }
 
 /** Point every workspace link in node_modules at the package inside THIS tree. */
@@ -78,9 +93,12 @@ function findDonor(root, exclude) {
     .split('\n')
     .filter(line => line.startsWith('worktree '))
     .map(line => line.slice(9));
-  const own = existsSync(path.join(root, 'node_modules', '.package-lock.json')) ? sha(path.join(root, 'node_modules', '.package-lock.json')) : null;
+  const own = existsSync(path.join(root, 'node_modules', '.package-lock.json'))
+    ? sha(path.join(root, 'node_modules', '.package-lock.json'))
+    : null;
   for (const candidate of worktrees) {
-    if (realpathSync(candidate) === realpathSync(root) || exclude.includes(realpathSync(candidate))) continue;
+    if (realpathSync(candidate) === realpathSync(root) || exclude.includes(realpathSync(candidate)))
+      continue;
     const modules = path.join(candidate, 'node_modules');
     const hidden = path.join(modules, '.package-lock.json');
     const candidateLock = path.join(candidate, 'package-lock.json');
@@ -97,7 +115,9 @@ function cloneModules(donor, root, dryRun) {
   const from = path.join(donor, 'node_modules');
   const to = path.join(root, 'node_modules');
   if (statSync(from).dev !== statSync(root).dev) {
-    fail(`donor ${donor} is on another volume than ${root}; an APFS clone is impossible. Run npm ci in the new worktree (once the machine is free).`);
+    fail(
+      `donor ${donor} is on another volume than ${root}; an APFS clone is impossible. Run npm ci in the new worktree (once the machine is free).`
+    );
   }
   if (dryRun) {
     process.stdout.write(`[dry-run] cp -cR ${from} ${to}\n`);
@@ -106,7 +126,40 @@ function cloneModules(donor, root, dryRun) {
   const result = spawnSync('cp', ['-cR', from, to], { stdio: 'inherit' });
   if (result.status !== 0) {
     rmSync(to, { recursive: true, force: true });
-    fail('APFS clone failed (not APFS, or no clone support). Not copying gigabytes silently: run npm ci in the new worktree.');
+    fail(
+      'APFS clone failed (not APFS, or no clone support). Not copying gigabytes silently: run npm ci in the new worktree.'
+    );
+  }
+}
+
+/** apps/* and packages/* node_modules that are symlinks: replace each with a clone (donor's copy, else what the link leads to). */
+function replaceNestedSymlinks(root, donor, dryRun) {
+  for (const group of ['apps', 'packages']) {
+    let names;
+    try {
+      names = readdirSync(path.join(root, group));
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const dir = path.join(root, group, name, 'node_modules');
+      if (!lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) continue;
+      const donorDir = path.join(donor, group, name, 'node_modules');
+      const source = isRealDir(donorDir) ? donorDir : realpathSync(dir);
+      process.stdout.write(
+        `${dryRun ? '[dry-run] ' : ''}replace symlink ${dir} with a clone of ${source}\n`
+      );
+      if (dryRun) continue;
+      const staged = `${dir}.cloning`;
+      rmSync(staged, { recursive: true, force: true });
+      const result = spawnSync('cp', ['-cR', source, staged], { stdio: 'inherit' });
+      if (result.status !== 0) {
+        rmSync(staged, { recursive: true, force: true });
+        fail(`APFS clone of ${source} failed; the symlink at ${dir} is untouched.`);
+      }
+      unlinkSync(dir);
+      renameSync(staged, dir);
+    }
   }
 }
 
@@ -115,13 +168,25 @@ function verify(root, donor) {
   for (const { name } of workspacePackages(root)) {
     if (!name?.startsWith(`${SCOPE}/`)) continue;
     const resolved = realpathSync(path.join(root, 'node_modules', ...name.split('/')));
-    if (!resolved.startsWith(realpathSync(root) + path.sep)) problems.push(`${name} -> ${resolved}`);
+    if (!resolved.startsWith(realpathSync(root) + path.sep))
+      problems.push(`${name} -> ${resolved}`);
   }
   const wanted = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).engines?.node;
-  const nvmrc = existsSync(path.join(root, '.nvmrc')) ? readFileSync(path.join(root, '.nvmrc'), 'utf8').trim() : null;
-  process.stdout.write(`node ${process.version}; engines.node ${wanted ?? '-'}; .nvmrc ${nvmrc ?? '-'}\n`);
-  if (nvmrc && !process.version.replace(/^v/, '').startsWith(nvmrc.replace(/^v/, '').split('.')[0])) problems.push(`running node ${process.version} differs from .nvmrc ${nvmrc}`);
-  if (donor && existsSync(path.join(donor, '.nvmrc')) && nvmrc && readFileSync(path.join(donor, '.nvmrc'), 'utf8').trim() !== nvmrc) problems.push('donor .nvmrc differs');
+  const nvmrc = existsSync(path.join(root, '.nvmrc'))
+    ? readFileSync(path.join(root, '.nvmrc'), 'utf8').trim()
+    : null;
+  process.stdout.write(
+    `node ${process.version}; engines.node ${wanted ?? '-'}; .nvmrc ${nvmrc ?? '-'}\n`
+  );
+  if (nvmrc && !process.version.replace(/^v/, '').startsWith(nvmrc.replace(/^v/, '').split('.')[0]))
+    problems.push(`running node ${process.version} differs from .nvmrc ${nvmrc}`);
+  if (
+    donor &&
+    existsSync(path.join(donor, '.nvmrc')) &&
+    nvmrc &&
+    readFileSync(path.join(donor, '.nvmrc'), 'utf8').trim() !== nvmrc
+  )
+    problems.push('donor .nvmrc differs');
   if (problems.length) fail(`verification failed:\n  - ${problems.join('\n  - ')}`);
   assertOwnNodeModules(root, {});
   process.stdout.write('ok: every @video-compressor/* resolves inside the new worktree\n');
@@ -133,26 +198,41 @@ function main(argv) {
     const at = argv.indexOf(name);
     return at === -1 ? null : argv[at + 1];
   };
-  const mode = argv.includes('--relink') ? '--relink' : argv.includes('--repair') ? '--repair' : null;
+  const mode = argv.includes('--relink')
+    ? '--relink'
+    : argv.includes('--repair')
+      ? '--repair'
+      : null;
   if (mode) {
     const root = path.resolve(flagValue(mode) ?? fail(`${mode} needs a worktree path`));
     if (mode === '--repair') {
       const modules = path.join(root, 'node_modules');
-      const donor = findDonor(root, []) ?? fail('no donor worktree with an identical package-lock.json and a real node_modules; run npm ci in this worktree.');
+      const donor =
+        findDonor(root, []) ??
+        fail(
+          'no donor worktree with an identical package-lock.json and a real node_modules; run npm ci in this worktree.'
+        );
       process.stdout.write(`donor: ${donor}\n`);
       if (lstatSync(modules, { throwIfNoEntry: false })?.isSymbolicLink()) {
-        process.stdout.write(`${dryRun ? '[dry-run] would remove' : 'removing'} symlink ${modules}\n`);
+        process.stdout.write(
+          `${dryRun ? '[dry-run] would remove' : 'removing'} symlink ${modules}\n`
+        );
         if (!dryRun) unlinkSync(modules);
-      } else if (existsSync(modules)) fail('node_modules is a real directory; use --relink to fix only its workspace links.');
-      cloneModules(donor, root, dryRun);
+        cloneModules(donor, root, dryRun);
+      } else if (!existsSync(modules)) cloneModules(donor, root, dryRun);
+      replaceNestedSymlinks(root, donor, dryRun);
     }
-    relinkWorkspaces(root, { dryRun, log: line => process.stdout.write(`${dryRun ? '[dry-run] ' : ''}${line}\n`) });
+    relinkWorkspaces(root, {
+      dryRun,
+      log: line => process.stdout.write(`${dryRun ? '[dry-run] ' : ''}${line}\n`)
+    });
     if (!dryRun) verify(root, null);
     return;
   }
   const positional = argv.filter((arg, i) => !arg.startsWith('--') && argv[i - 1] !== '--from');
   const [target, branch] = positional;
-  if (!target || !branch) fail('usage: node scripts/worktree-new.mjs <path> <branch> [--from <ref>] [--dry-run]');
+  if (!target || !branch)
+    fail('usage: node scripts/worktree-new.mjs <path> <branch> [--from <ref>] [--dry-run]');
   const here = git(process.cwd(), 'rev-parse', '--show-toplevel');
   const root = path.resolve(target);
   const from = flagValue('--from');
@@ -162,10 +242,16 @@ function main(argv) {
     execFileSync('git', add, { cwd: here, stdio: 'inherit' });
   }
   const probe = dryRun ? here : root;
-  const donor = findDonor(probe, dryRun ? [] : [realpathSync(root)]) ?? fail('no donor worktree with an identical package-lock.json and a real node_modules. Run npm ci in the new worktree (once the machine is free).');
+  const donor =
+    findDonor(probe, dryRun ? [] : [realpathSync(root)]) ??
+    fail(
+      'no donor worktree with an identical package-lock.json and a real node_modules. Run npm ci in the new worktree (once the machine is free).'
+    );
   process.stdout.write(`donor: ${donor}\n`);
   if (dryRun) {
-    process.stdout.write(`[dry-run] cp -cR ${path.join(donor, 'node_modules')} ${path.join(root, 'node_modules')}\n[dry-run] then relink workspaces\n`);
+    process.stdout.write(
+      `[dry-run] cp -cR ${path.join(donor, 'node_modules')} ${path.join(root, 'node_modules')}\n[dry-run] then relink workspaces\n`
+    );
     return;
   }
   cloneModules(donor, root, false);

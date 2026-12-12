@@ -77,7 +77,8 @@ export function findNodeModulesProblems(root) {
     for (const entry of entries) {
       const resolvedEntry = real(path.join(scope, entry));
       if (resolvedEntry === null) problems.push(`${path.join(scope, entry)} is a dangling link`);
-      else if (!inside(base, resolvedEntry)) problems.push(`${path.join(scope, entry)} -> ${resolvedEntry} (outside ${base})`);
+      else if (!inside(base, resolvedEntry))
+        problems.push(`${path.join(scope, entry)} -> ${resolvedEntry} (outside ${base})`);
     }
   }
   return problems;
@@ -89,13 +90,21 @@ export const BYPASS_LOG = '/Volumes/LaCie/DevData/Soty/perf-team/nm-guard-bypass
  * True when the bypass is requested WITH a reason; then the use is logged.
  * A bypass without a reason is not honoured (the caller reports the refusal).
  */
-export function allowBypass(env = process.env, root = process.cwd(), command = process.argv.slice(1).join(' '), logFile = BYPASS_LOG) {
+export function allowBypass(
+  env = process.env,
+  root = process.cwd(),
+  command = process.argv.slice(1).join(' '),
+  logFile = BYPASS_LOG
+) {
   for (const name of ['SOTY_SKIP_NM_GUARD', 'HEAVY_SKIP_NM_GUARD']) {
     if (env[name] !== '1') continue;
     const reason = (env[`${name}_REASON`] ?? '').trim();
     if (!reason) continue;
     try {
-      appendFileSync(logFile, `${new Date().toISOString()}\t${root}\t${name}\t${reason}\t${command.slice(0, 200)}\n`);
+      appendFileSync(
+        logFile,
+        `${new Date().toISOString()}\t${root}\t${name}\t${reason}\t${command.slice(0, 200)}\n`
+      );
     } catch {
       // the log is a record, not a gate
     }
@@ -115,7 +124,11 @@ export function nodeModulesGuardMessage(root, problems) {
   ].join('\n');
 }
 
-export function assertOwnNodeModules(root = process.cwd(), env = process.env, logFile = BYPASS_LOG) {
+export function assertOwnNodeModules(
+  root = process.cwd(),
+  env = process.env,
+  logFile = BYPASS_LOG
+) {
   const problems = findNodeModulesProblems(root);
   if (problems.length === 0) return;
   if (allowBypass(env, root, process.argv.slice(1).join(' '), logFile)) return;
@@ -125,7 +138,9 @@ export function assertOwnNodeModules(root = process.cwd(), env = process.env, lo
 // CLI: node assert-own-node-modules.mjs [dir]  (used by heavy.sh); exit 1 on a problem.
 if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   try {
-    const dir = process.argv[2] ?? execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+    const dir =
+      process.argv[2] ??
+      execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
     assertOwnNodeModules(dir);
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
