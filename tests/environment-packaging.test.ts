@@ -4,7 +4,8 @@ import {
   BETA_PROFILE,
   DEV_PROFILE,
   ENVIRONMENT_PROFILES,
-  PRODUCTION_PROFILE
+  PRODUCTION_PROFILE,
+  parseAppEnvironment
 } from '../packages/shared/src/environment.js';
 
 /**
@@ -106,4 +107,25 @@ describe('environment profiles as the single source of truth', () => {
       }
     }
   }, 30_000);
+});
+
+describe('the environment the Mac launcher hands its agent', () => {
+  // The launcher is Swift and shared is TypeScript, so nothing but this ties the word one
+  // writes to the words the other accepts. Soty Dev was sent "dev" and never started.
+  const launcher = readFileSync('packaging/Launcher.swift', 'utf8');
+  const expression = /"SOTY_ENVIRONMENT":\s*(.+),\n/u.exec(launcher)?.[1] ?? '';
+  // A chain of `releaseChannel == "x" ? "y" : "z"` reads the same in Swift and JavaScript.
+  const environmentFor = new Function('releaseChannel', `return (${expression});`) as (
+    releaseChannel: string
+  ) => unknown;
+
+  it.each(ENVIRONMENT_PROFILES.map(profile => [profile.releaseChannel, profile] as const))(
+    'is one the agent accepts, on the %s channel',
+    (releaseChannel, profile) => {
+      expect(parseAppEnvironment(environmentFor(releaseChannel))).toEqual({
+        ok: true,
+        value: profile.environment
+      });
+    }
+  );
 });

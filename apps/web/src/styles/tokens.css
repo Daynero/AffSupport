@@ -31,6 +31,13 @@
   inherits: false;
   initial-value: 0;
 }
+/* The honey arc round a hexagon glyph (Finder widget), 0…100 of the rim: registered so the arc grows
+   on a curve between two readings of the agent instead of jumping. */
+@property --hex-arc {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
 
 /*
  * The five widths a layout may change at (070, FR-040).
@@ -998,4 +1005,31 @@
   --catalog-success-column: 128px;
   --catalog-actions-column: 108px;
   --duration-spinner: 900ms;
+}
+
+/* ---- Activity widget (Finder widget) ---------------------------------------------------
+   The widget's colours, both themes. Its geometry holds no colour, radius, type step or
+   duration, so it is declared by the sheets that use it (widget.css, hex-glyph.css): the whole
+   site downloads this file, and only the widget's page draws the widget. */
+:root {
+  --widget-weight-action: 500;
+  --widget-shadow: var(--shadow-menu), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --widget-track: var(--color-neutral-surface-muted);
+  --widget-sheen: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  );
+  /* The glyph: honey for work in flight (one step deeper than the bar's, so a 2px arc
+     holds on white), a quiet full rim for work that is done, the rim's track faint. */
+  --hex-honey: var(--honey-600);
+  --hex-done: var(--grey-400);
+}
+
+:root[data-theme='dark'] {
+  --widget-shadow: var(--shadow-menu), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --widget-track: #2e2639;
+  --hex-honey: var(--color-primary-solid);
+  --hex-done: var(--grey-600);
 }

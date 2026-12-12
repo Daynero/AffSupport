@@ -84,13 +84,37 @@ export function threadArgs(threads: number | null): string[] {
  */
 const JOINED_AUDIO = ['-c:a', 'aac', '-b:a', '96k', '-ar', '48000', '-ac', '2'] as const;
 
+/** The part of a source a plain encode reads: from `startSeconds`, for `durationSeconds`. */
+export interface SourceWindow {
+  startSeconds: number;
+  durationSeconds: number;
+}
+
+/**
+ * Input options that read only `window` of the source.
+ *
+ * Input-side, so FFmpeg seeks instead of decoding the cut edges; a re-encoded video stream is
+ * still cut on the exact frame because FFmpeg discards the frames before the seek point when
+ * it transcodes. No window — the case of every encode that is not a trim — adds nothing, so
+ * those command lines stay byte-identical to what they were.
+ */
+export function sourceWindowArgs(window: SourceWindow | null): string[] {
+  if (!window) return [];
+  return [
+    ...(window.startSeconds > 0 ? ['-ss', decimal(window.startSeconds)] : []),
+    '-t',
+    decimal(window.durationSeconds)
+  ];
+}
+
 export function buildFfmpegArgs(
   input: string,
   output: string,
   settings: EncodingSettings,
   forceAac = false,
   threads: number | null = null,
-  sourceFrameRate: number | null = null
+  sourceFrameRate: number | null = null,
+  window: SourceWindow | null = null
 ): string[] {
   const audio = forceAac ? ['-c:a', 'aac', '-b:a', '96k'] : ['-c:a', 'copy'];
   return [
@@ -98,6 +122,7 @@ export function buildFfmpegArgs(
     '-nostdin',
     '-n',
     ...threadArgs(threads),
+    ...sourceWindowArgs(window),
     '-i',
     input,
     ...videoArgs(settings, sourceFrameRate),

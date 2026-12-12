@@ -104,6 +104,14 @@ export class MediaActionQueue {
     };
   }
 
+  /**
+   * The jobs themselves, read-only and uncopied, for the native activity feed: the widget
+   * polls it twice a second, and `state()` copies every job on each read.
+   */
+  jobsView(): ReadonlyArray<Readonly<MediaActionJob>> {
+    return this.jobs;
+  }
+
   workActive() {
     return (
       this.additionsInFlight > 0 ||
