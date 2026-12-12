@@ -9,10 +9,17 @@ import {
 } from '../supabase/functions/vady/handler.ts';
 import {
   deliver,
+  type Card,
+  type CardAnswer,
   type DeliveryClaim,
   type OwnerDeps,
   type OwnerRpc
 } from '../supabase/functions/vady/owner.ts';
+import {
+  splitMessage,
+  TELEGRAM_LIMIT,
+  type ReportData
+} from '../supabase/functions/vady/report.ts';
 import {
   createFakeTelegram,
   createTelegramTransport,
@@ -62,6 +69,11 @@ function harness(
     admin?: boolean | 'anonymous';
     foreign?: boolean;
     telegram?: OwnerDeps['telegram'];
+    report?: Partial<ReportData>;
+    /** What the agent door answers. */
+    agent?: Record<string, unknown>;
+    card?: Partial<Card> | null;
+    stale?: Card[];
   } = {}
 ): Recorded {
   const calls: Recorded['calls'] = [];
@@ -97,12 +109,39 @@ function harness(
               reason: null
             } as const)
       ),
+    report: (chat, finding) =>
+      record(
+        'report',
+        { chat, finding },
+        options.foreign || chat !== CHAT
+          ? ({ ok: false, code: 'VADY_CHAT_FOREIGN' } as const)
+          : finding === MISSING
+            ? ({ ok: false, code: 'VADY_FINDING_NOT_FOUND' } as const)
+            : ({ ...reportData(options.report), ok: true } as const)
+      ),
+    card: finding =>
+      record(
+        'card',
+        finding,
+        options.card === null
+          ? ({ ok: false, code: 'VADY_NO_CARD' } as CardAnswer)
+          : ({
+              ...message({ status: 'in_progress', status_at: '2026-12-11T12:03:00Z' }),
+              ok: true,
+              chat_id: CHAT,
+              message_id: 77,
+              card_status: 'approved',
+              ...options.card
+            } as CardAnswer)
+      ),
+    cardsStale: limit => record('cardsStale', limit, { chat_id: CHAT, cards: options.stale ?? [] }),
+    cardDone: (finding, status) => record('cardDone', { finding, status }, undefined),
     agent: input =>
       record(
         'agent',
         input,
         input.tokenHash === sha(AGENT)
-          ? { ok: true, status: 'in_progress' }
+          ? { ok: true, status: 'in_progress', ...options.agent }
           : { ok: false, code: 'VADY_AGENT_UNAUTHORIZED' }
       )
   };
@@ -121,6 +160,39 @@ function harness(
   };
   return { calls, owner, fake };
 }
+
+const MISSING = '22222222-2222-4222-8222-222222222222';
+const reportData = (over: Partial<ReportData> = {}): ReportData => ({
+  finding_id: ID,
+  class: 'catalog.r2_reconciliation_stuck',
+  title: 'R2-каталоги не оновлюються',
+  status: 'approved',
+  status_at: '2026-12-11T12:03:00Z',
+  owner_line: 'Каталоги R2: 9 каталогів у 2 просторах не оновлюються з 09:12.',
+  open_subjects: 9,
+  teams: 2,
+  peak_subjects: 9,
+  first_seen_at: '2026-12-10T07:12:00Z',
+  last_seen_at: '2026-12-10T08:55:00Z',
+  cleared_at: null,
+  reopened_count: 0,
+  fix_sha: null,
+  report_model: 'claude-haiku-5-5',
+  report_at: '2026-12-10T07:20:00Z',
+  report_json: {
+    summary: 'Раунди застрягли.',
+    hypothesis: 'finalizeImageUses ловить lock timeout.',
+    confidence: 'high',
+    next_steps: ['Перевірити блокування', 'Лише на слово власника: розв’язати вручну']
+  },
+  catalogs: 9,
+  spaces: [
+    { name: 'Alpha', count: 5 },
+    { name: 'Beta', count: 4 }
+  ],
+  spaces_total: 2,
+  ...over
+});
 
 const CODE = 'c'.repeat(32);
 const AGENT = 'a'.repeat(64);
@@ -199,7 +271,10 @@ describe('the webhook', () => {
   it('a button changes the status, shows it and keeps the buttons', async () => {
     const r = harness();
     expect((await telegram(r, press(`v:a:${ID}`))).status).toBe(200);
-    expect(r.calls).toEqual([['ownerAction', { chat: CHAT, finding: ID, to: 'approved' }]]);
+    expect(r.calls).toEqual([
+      ['ownerAction', { chat: CHAT, finding: ID, to: 'approved' }],
+      ['cardDone', { finding: ID, status: 'approved' }]
+    ]);
     expect(r.fake.calls.map(c => c.method)).toEqual(['answerCallback', 'editMessage']);
     const edit = r.fake.calls[1]!.input;
     expect(edit.messageId).toBe(7);
@@ -209,7 +284,9 @@ describe('the webhook', () => {
     expect(edit.buttons).toEqual(keyboard(ID, SITE));
     await telegram(r, press(`v:l:${ID}`));
     await telegram(r, press(`v:i:${ID}`));
-    expect(r.calls.slice(1).map(c => (c[1] as { to: string }).to)).toEqual(['later', 'ignored']);
+    expect(
+      r.calls.filter(c => c[0] === 'ownerAction').map(c => (c[1] as { to: string }).to)
+    ).toEqual(['approved', 'later', 'ignored']);
   });
 
   it('a foreign chat gets no answer at all', async () => {
@@ -249,7 +326,10 @@ describe('the message', () => {
       expect(Buffer.byteLength((button as { callback_data: string }).callback_data)).toBeLessThan(
         65
       );
-    expect(rows[1]).toEqual([{ text: 'Звіт ↗', url: `${SITE}/admin?vady=${ID}` }]);
+    // The report is sent into the chat; only the test message still links to the admin.
+    expect(rows[1]).toEqual([{ text: 'Звіт', callback_data: `v:r:${ID}` }]);
+    expect(rows[0]!.map(b => b.text)).toEqual(['Фіксити', 'Пізніше', 'Ігнор']);
+    expect(keyboard('test', SITE)[1]).toEqual([{ text: 'Звіт ↗', url: `${SITE}/admin?vady` }]);
   });
 });
 
@@ -304,7 +384,10 @@ describe('sending', () => {
       (text, detail) => void logged.push(`${text} ${JSON.stringify(detail)}`)
     );
     expect(await runTick(deps)).toMatchObject({ sent: 0, sendFailed: 1 });
-    expect(r.calls.at(-1)).toEqual(['deliveryDone', { kind: 'finding', sent: false, finding: ID }]);
+    expect(r.calls.filter(c => c[0] === 'deliveryDone').at(-1)).toEqual([
+      'deliveryDone',
+      { kind: 'finding', sent: false, finding: ID }
+    ]);
 
     // The same transport behind the webhook and the connect route.
     await handleVadyRequest(
@@ -489,5 +572,300 @@ describe('the agent route', () => {
     ])
       expect((await agent(r, bad)).status, JSON.stringify(bad)).toBe(400);
     expect(r.calls).toHaveLength(1);
+  });
+});
+
+describe('the report button', () => {
+  const texts = (r: Recorded) =>
+    r.fake.calls.filter(c => c.method === 'sendMessage').map(c => c.input.text as string);
+
+  it('answers the press and sends the report: what, where, how many, since when, cause, advice', async () => {
+    const r = harness();
+    expect((await telegram(r, press(`v:r:${ID}`))).status).toBe(200);
+    expect(r.calls).toEqual([['report', { chat: CHAT, finding: ID }]]);
+    expect(r.fake.calls.map(c => c.method)).toEqual(['answerCallback', 'sendMessage']);
+    const [text] = texts(r);
+    expect(text).toContain('📋 Звіт: R2-каталоги не оновлюються');
+    expect(text).toContain('Де: простори: Alpha (5), Beta (4); каталогів: 9');
+    expect(text).toContain("Скільки: 9 об'єктів (пік 9), у 2 просторах");
+    expect(text).toContain('Відколи: 10.12, 09:12 (Київ), востаннє 10.12, 10:55');
+    expect(text).toContain('Ймовірна причина (впевненість висока): finalizeImageUses');
+    expect(text).toContain('1. Перевірити блокування');
+    expect(text).toContain('Стан: ✅ Фіксимо · 14:03');
+    // The admin link is the last line, and no button comes with the message.
+    expect(text!.split('\n').at(-1)).toBe(`Повний звіт: ${SITE}/admin?vady=${ID}`);
+    expect(r.fake.calls[1]!.input.buttons).toBeUndefined();
+  });
+
+  it('never changes the status, and pressing twice only sends it twice', async () => {
+    const r = harness();
+    await telegram(r, press(`v:r:${ID}`));
+    await telegram(r, press(`v:r:${ID}`));
+    expect(r.calls.map(c => c[0])).toEqual(['report', 'report']);
+    expect(r.fake.calls.filter(c => c.method === 'editMessage')).toEqual([]);
+    expect(texts(r)).toHaveLength(2);
+    expect(texts(r)[0]).toBe(texts(r)[1]);
+  });
+
+  it('is for the bound chat alone: a foreign chat or presser gets nothing', async () => {
+    const r = harness();
+    await telegram(r, press(`v:r:${ID}`, 999));
+    await telegram(r, press(`v:r:${ID}`, CHAT, 999));
+    await telegram(r, press('v:r:test'));
+    await telegram(r, press('v:r:not-a-uuid'));
+    expect(r.fake.calls).toEqual([]);
+    // Even when the chat id is right in Telegram's eyes, the database says no.
+    const foreign = harness({ foreign: true });
+    await telegram(foreign, press(`v:r:${ID}`));
+    expect(foreign.fake.calls).toEqual([]);
+  });
+
+  it('says so when the finding is gone', async () => {
+    const r = harness();
+    await telegram(r, press(`v:r:${MISSING}`));
+    expect(r.fake.calls).toEqual([
+      { method: 'answerCallback', input: { callbackId: 'cb1', text: 'Знахідку не знайдено' } }
+    ]);
+  });
+
+  it('a report that is only a template says so and still gives what is known', async () => {
+    const r = harness({
+      report: { report_model: 'template', report_json: { template: true, failed_attempts: 0 } }
+    });
+    await telegram(r, press(`v:r:${ID}`));
+    const [text] = texts(r);
+    expect(text).toContain('Звіт без моделі');
+    expect(text).toContain('причина поки невідома');
+    expect(text).toContain('Де: простори: Alpha (5), Beta (4)');
+    expect(text).not.toContain('Ймовірна причина');
+    const none = harness({ report: { report_model: null, report_json: null } });
+    await telegram(none, press(`v:r:${ID}`));
+    expect(texts(none)[0]).toContain('Звіт ще не написано');
+  });
+
+  it('keeps emails and control characters out, and writes plain text (no parse mode)', async () => {
+    const r = harness({
+      report: {
+        spaces: [{ name: 'Owner (boss@example.com) <b>x</b>', count: 1 }],
+        report_json: {
+          hypothesis: 'написав boss@example.com\u0007 _не_ *жирний*',
+          confidence: 'low',
+          next_steps: []
+        }
+      }
+    });
+    await telegram(r, press(`v:r:${ID}`));
+    const [text] = texts(r);
+    expect(text).not.toContain('boss@example.com');
+    expect(text).not.toContain('\u0007');
+    // Nothing is escaped, because Telegram is told nothing about markup.
+    expect(text).toContain('<b>x</b>');
+    expect(text).toContain('_не_ *жирний*');
+    expect(JSON.stringify(r.fake.calls)).not.toContain('parse_mode');
+  });
+
+  it('splits a long report into numbered messages, the link last', async () => {
+    const steps = Array.from({ length: 5 }, (_, i) => `${'крок '.repeat(200)}${i}`);
+    const r = harness({
+      report: {
+        report_json: {
+          hypothesis: 'слово '.repeat(900).trim(),
+          confidence: 'medium',
+          next_steps: steps
+        }
+      }
+    });
+    await telegram(r, press(`v:r:${ID}`));
+    const sent = texts(r);
+    expect(sent.length).toBeGreaterThan(1);
+    sent.forEach((text, i) => {
+      expect(text.length).toBeLessThanOrEqual(TELEGRAM_LIMIT);
+      expect(text.startsWith(`(${i + 1}/${sent.length})\n`)).toBe(true);
+    });
+    expect(sent.at(-1)!.split('\n').at(-1)).toBe(`Повний звіт: ${SITE}/admin?vady=${ID}`);
+    // Nothing is lost and no word is cut: the words come back in order.
+    const body = sent.map(t => t.replace(/^\(\d+\/\d+\)\n/u, '')).join(' ');
+    expect(body.match(/слово/gu)).toHaveLength(900);
+    expect(body.split(/\s+/u).filter(word => word === 'сло' || word === 'лово')).toEqual([]);
+  });
+
+  it('stops at the first message that cannot be sent', async () => {
+    const r = harness({
+      report: { report_json: { hypothesis: 'слово '.repeat(1800).trim(), next_steps: [] } }
+    });
+    let calls = 0;
+    r.fake.sendMessage = () => {
+      calls += 1;
+      return Promise.reject(new Error('x'));
+    };
+    expect((await telegram(r, press(`v:r:${ID}`))).status).toBe(200);
+    expect(calls).toBe(1);
+  });
+});
+
+describe('splitting a message', () => {
+  it('leaves what fits, up to exactly the limit', () => {
+    expect(splitMessage('a'.repeat(TELEGRAM_LIMIT))).toEqual(['a'.repeat(TELEGRAM_LIMIT)]);
+    expect(splitMessage('короткий')).toEqual(['короткий']);
+  });
+
+  it('one character over the limit is two messages, cut at a space', () => {
+    const words = `${'а'.repeat(2000)} ${'б'.repeat(2000)} ${'в'.repeat(95)}`;
+    expect(words.length).toBe(TELEGRAM_LIMIT + 1);
+    const parts = splitMessage(words);
+    expect(parts).toHaveLength(2);
+    for (const part of parts) expect(part.length).toBeLessThanOrEqual(TELEGRAM_LIMIT);
+    expect(parts.map(p => p.replace(/^\(\d\/\d\)\n/u, '')).join(' ')).toBe(words);
+  });
+
+  it('prefers a blank line, then a line, and keeps a link whole', () => {
+    const link = `https://soty.example/admin?vady=${ID}`;
+    const text = [`${'а'.repeat(3500)}`, `${'б'.repeat(1000)}\n${link}`].join('\n\n');
+    const parts = splitMessage(text);
+    expect(parts).toHaveLength(2);
+    expect(parts[0]).toBe(`(1/2)\n${'а'.repeat(3500)}`);
+    expect(parts[1]!.endsWith(link)).toBe(true);
+    const lines = Array.from({ length: 300 }, (_, i) => `рядок ${i} ${'ж'.repeat(20)}`).join('\n');
+    for (const part of splitMessage(lines)) {
+      expect(part.length).toBeLessThanOrEqual(TELEGRAM_LIMIT);
+      expect(
+        part
+          .split('\n')
+          .slice(1)
+          .every(l => l.startsWith('рядок'))
+      ).toBe(true);
+    }
+  });
+
+  it('cuts inside a single word longer than a message, never inside a character', () => {
+    const emoji = '😀'.repeat(2500);
+    const parts = splitMessage(emoji);
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts) {
+      expect(part.length).toBeLessThanOrEqual(TELEGRAM_LIMIT);
+      expect(part).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/u);
+    }
+    expect(parts.map(p => p.replace(/^\(\d+\/\d+\)\n/u, '')).join('')).toBe(emoji);
+  });
+});
+
+describe('the card follows the work', () => {
+  const agent = (r: Recorded, body: unknown) =>
+    handleVadyRequest(request('/agent', body, { 'x-vady-agent-token': AGENT }), depsOf(r.owner));
+  const edits = (r: Recorded) => r.fake.calls.filter(c => c.method === 'editMessage');
+
+  it('take edits the finding’s message to «У роботі» and keeps its buttons', async () => {
+    const r = harness({ agent: { changed: true, status: 'in_progress' } });
+    expect((await agent(r, { action: 'take', id: ID })).status).toBe(200);
+    expect(r.calls.map(c => c[0])).toEqual(['agent', 'card', 'cardDone']);
+    const [edit] = edits(r);
+    expect(edit!.input).toMatchObject({ chatId: CHAT, messageId: 77, buttons: keyboard(ID, SITE) });
+    expect(edit!.input.text).toBe(
+      '🔴 Каталоги R2: 9 каталогів не оновлюються з 09:12.\n🛠 У роботі · 14:03'
+    );
+    expect(r.calls.at(-1)).toEqual(['cardDone', { finding: ID, status: 'in_progress' }]);
+  });
+
+  it('fixed edits it to «Виправлено»', async () => {
+    const r = harness({
+      agent: { changed: true, status: 'fixed' },
+      card: { status: 'fixed', card_status: 'in_progress' }
+    });
+    await agent(r, { action: 'fixed', id: ID, sha: 'abc1234' });
+    expect(edits(r)[0]!.input.text).toContain('✔️ Виправлено');
+  });
+
+  it('a status that did not change, a check, or a card that is already right edit nothing', async () => {
+    const same = harness({ agent: { changed: false } });
+    await agent(same, { action: 'take', id: ID });
+    const check = harness({ agent: { changed: true } });
+    await agent(check, { action: 'check', id: ID });
+    const current = harness({
+      agent: { changed: true },
+      card: { status: 'in_progress', card_status: 'in_progress' }
+    });
+    await agent(current, { action: 'take', id: ID });
+    expect([same, check, current].flatMap(edits)).toEqual([]);
+  });
+
+  it('an unknown message id is skipped quietly', async () => {
+    const r = harness({ agent: { changed: true }, card: null });
+    expect((await agent(r, { action: 'take', id: ID })).status).toBe(200);
+    expect(edits(r)).toEqual([]);
+    expect(r.calls.map(c => c[0])).toEqual(['agent', 'card']);
+  });
+
+  it('a failing edit never fails the status change; the next tick tries again', async () => {
+    const logged: string[] = [];
+    const r = harness({ agent: { changed: true, status: 'in_progress' } });
+    r.fake.editMessage = () => Promise.reject(new Error('VADY_TELEGRAM_editMessageText 400'));
+    const deps = depsOf(r.owner, (m, d) => void logged.push(`${m} ${JSON.stringify(d)}`));
+    const response = await handleVadyRequest(
+      request('/agent', { action: 'take', id: ID }, { 'x-vady-agent-token': AGENT }),
+      deps
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, status: 'in_progress' });
+    // Not written down as shown, so it stays stale.
+    expect(r.calls.some(c => c[0] === 'cardDone')).toBe(false);
+    expect(logged.join('\n')).toContain('vady card edit failed');
+    // A database that does not answer is no better.
+    const broken = harness({ agent: { changed: true } });
+    broken.owner.rpc.card = () => Promise.reject(new Error('VADY_RPC_service_vady_card'));
+    expect((await agent(broken, { action: 'take', id: ID })).status).toBe(200);
+  });
+
+  it('an unchanged edit is not an error', async () => {
+    const transport = createTelegramTransport(BOT_TOKEN, () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            ok: false,
+            description: 'Bad Request: message is not modified: specified new message content …'
+          }),
+          { status: 400 }
+        )
+      )
+    );
+    await expect(
+      transport.editMessage({ chatId: 1, messageId: 2, text: 'x' })
+    ).resolves.toBeUndefined();
+    await expect(transport.sendMessage({ chatId: 1, text: 'x' })).rejects.toThrow(
+      /^VADY_TELEGRAM_sendMessage 400$/u
+    );
+  });
+
+  it('a tick edits the cards the admin page left stale, and writes down what they show', async () => {
+    const stale = [
+      {
+        ...message({ status: 'fixed', status_at: '2026-12-11T12:03:00Z', fix_sha: 'abc1234' }),
+        message_id: 31,
+        card_status: 'in_progress'
+      }
+    ] as Card[];
+    const r = harness({ stale });
+    await runTick(depsOf(r.owner));
+    expect(edits(r)).toHaveLength(1);
+    expect(edits(r)[0]!.input).toMatchObject({ chatId: CHAT, messageId: 31 });
+    expect(edits(r)[0]!.input.text).toContain('✔️ Виправлено');
+    expect(r.calls.at(-1)).toEqual(['cardDone', { finding: ID, status: 'fixed' }]);
+    // Edits that fail are left for the next tick and do not stop the others.
+    const failing = harness({ stale: [...stale, ...stale] });
+    let n = 0;
+    failing.fake.editMessage = () =>
+      ++n === 1 ? Promise.reject(new Error('x')) : Promise.resolve();
+    await runTick(depsOf(failing.owner));
+    expect(n).toBe(2);
+    expect(failing.calls.filter(c => c[0] === 'cardDone')).toHaveLength(1);
+  });
+
+  it('a card that is sent is marked as showing the status it was sent with', async () => {
+    const r = harness({
+      claim: { findings: [message({ status: 'approved' }) as DeliveryClaim['findings'][number]] }
+    });
+    await deliver(r.owner);
+    expect(r.calls.filter(c => c[0] === 'cardDone')).toEqual([
+      ['cardDone', { finding: ID, status: 'approved' }]
+    ]);
   });
 });

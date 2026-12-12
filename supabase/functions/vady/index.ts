@@ -76,6 +76,14 @@ function ownerRpcOf(client: () => RpcClient): OwnerRpc {
         p_finding: finding,
         p_to: to
       })) as never,
+    report: async (chatId, finding) =>
+      (await call('service_vady_report', { p_chat_id: chatId, p_finding: finding })) as never,
+    card: async finding => (await call('service_vady_card', { p_finding: finding })) as never,
+    cardsStale: async limit =>
+      (await call('service_vady_cards_stale', { p_limit: limit })) as never,
+    cardDone: async (finding, status) => {
+      await call('service_vady_card_done', { p_finding: finding, p_status: status });
+    },
     agent: async input =>
       (await call('service_vady_agent', {
         p_token_sha256: input.tokenHash,
