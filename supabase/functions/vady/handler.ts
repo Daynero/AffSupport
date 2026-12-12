@@ -21,6 +21,7 @@ import { agentRoute, connectRoute, deliver, telegramRoute, type OwnerDeps } from
 import {
   MODELS,
   parseReport,
+  personOf,
   REPORT_SCHEMA,
   renderReportMd,
   scrub,
@@ -143,6 +144,8 @@ export async function runTick(deps: VadyDeps): Promise<TickSummary> {
       const raw = await deps.rpc.packet(id);
       if (!raw) continue;
       const packet = scrub(raw);
+      // The names the evidence carries are for the owner's line alone; Claude never sees them.
+      const persons = raw.subjects.map(subject => personOf(subject.evidence));
       const f = packet.finding;
       const dossier = deps.dossier(f.class);
       let answer: Answer | null = null;
@@ -224,7 +227,7 @@ export async function runTick(deps: VadyDeps): Promise<TickSummary> {
       const saved = await deps.rpc.saveReport({
         finding: id,
         evidenceHash: f.evidence_hash,
-        ownerLine: report ? report.owner_line : templateLine(packet),
+        ownerLine: report ? report.owner_line : templateLine(packet, persons),
         reportMd: renderReportMd(packet, report, model, dossier),
         reportJson: report
           ? { ...report, model: answer!.model }
@@ -261,7 +264,7 @@ const ROUTES: Record<string, Route> = {
   '/telegram': async (request, deps) =>
     deps.owner ? telegramRoute(request, deps.owner, deps.log) : notAvailable(),
   '/agent': async (request, deps) =>
-    deps.owner ? agentRoute(request, deps.owner) : notAvailable(),
+    deps.owner ? agentRoute(request, deps.owner, deps.log) : notAvailable(),
   '/tick': async (request, deps) => {
     // An empty string, never undefined: the helper's default would read the environment itself.
     await requireNamedWorkerSecret(request, deps.secret ?? '', 'x-catalog-sync-secret');

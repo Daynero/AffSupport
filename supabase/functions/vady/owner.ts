@@ -13,6 +13,7 @@ import {
   mapUnknownError,
   TeamFunctionError
 } from '../_shared/errors.ts';
+import { reportMessages, type ReportData } from './report.ts';
 import {
   BOT_USERNAME,
   BUTTON_STATUS,
@@ -46,6 +47,14 @@ export type OwnerAnswer =
 
 export type AgentAction = 'check' | 'take' | 'fixed';
 
+/** A finding's Telegram message: where it is and what it shows now. */
+export type Card = VadyMessage & { message_id: number; card_status: string | null };
+export type CardAnswer = ({ ok: true; chat_id: number } & Card) | { ok: false; code: string };
+export interface StaleCards {
+  chat_id: number | null;
+  cards: Card[];
+}
+
 export interface OwnerRpc {
   connectBegin(codeHash: string): Promise<string>;
   connectRedeem(codeHash: string, chatId: number): Promise<boolean>;
@@ -64,6 +73,15 @@ export interface OwnerRpc {
     messageId?: number;
   }): Promise<void>;
   ownerAction(chatId: number, finding: string | null, to: string): Promise<OwnerAnswer>;
+  /** What «Звіт» sends; only for the bound chat. */
+  report(
+    chatId: number,
+    finding: string
+  ): Promise<({ ok: true } & ReportData) | { ok: false; code: string }>;
+  card(finding: string): Promise<CardAnswer>;
+  cardsStale(limit: number): Promise<StaleCards>;
+  /** The card now shows this status. */
+  cardDone(finding: string, status: string): Promise<void>;
   agent(input: {
     tokenHash: string;
     action: AgentAction;
@@ -89,6 +107,7 @@ export interface OwnerDeps {
 type Log = (message: string, detail: Record<string, string | number | boolean | null>) => void;
 
 export const DELIVERY_LIMIT = 10;
+const CARD_LIMIT = 10;
 /** A summary that went out but was not written down would go out again; so write it harder. */
 const DIGEST_MARK_TRIES = 3;
 export const AGENT_HEADER = 'x-vady-agent-token';
@@ -113,7 +132,8 @@ export async function deliver(
     kind: 'finding' | 'test' | 'budget',
     text: string,
     target: string | null,
-    finding?: string
+    finding?: string,
+    shown?: string
   ) => {
     let messageId: number;
     try {
@@ -133,6 +153,11 @@ export async function deliver(
     await owner.rpc
       .deliveryDone({ kind, sent: true, finding, messageId })
       .catch(error => log?.('vady mark failed', { kind, reason: nameOf(error) }));
+    // The card shows the status of the message sent; a later change finds it stale.
+    if (finding && shown)
+      await owner.rpc
+        .cardDone(finding, shown)
+        .catch(error => log?.('vady card mark failed', { reason: nameOf(error) }));
   };
 
   const digest = async (item: Digest) => {
@@ -169,9 +194,54 @@ export async function deliver(
   });
   for (const item of summaries?.digests ?? []) await digest(item);
   for (const item of claim.findings)
-    await one('finding', findingText(item), item.finding_id, item.finding_id);
+    await one('finding', findingText(item), item.finding_id, item.finding_id, item.status);
   if (claim.budget) await one('budget', budgetText(Number(claim.budget.cap_usd)), null);
+  await syncCards(owner, log);
   return result;
+}
+
+/**
+ * The card says what the finding's status is now. Best effort: a message that cannot be edited is
+ * logged and left, never a failure of whatever changed the status. An edit into the same text is
+ * not an error (the transport answers it as done).
+ */
+async function editCard(owner: OwnerDeps, chatId: number, card: Card, log?: Log): Promise<void> {
+  if (!owner.telegram) return;
+  try {
+    await owner.telegram.transport.editMessage({
+      chatId,
+      messageId: card.message_id,
+      text: findingText(card),
+      buttons: keyboard(card.finding_id, owner.siteUrl)
+    });
+    await owner.rpc.cardDone(card.finding_id, card.status);
+  } catch (error) {
+    log?.('vady card edit failed', { finding: card.finding_id, reason: nameOf(error) });
+  }
+}
+
+/** Cards that show another status than their finding has: the admin page's and the missed ones. */
+export async function syncCards(owner: OwnerDeps, log?: Log): Promise<void> {
+  if (!owner.telegram) return;
+  try {
+    const stale = await owner.rpc.cardsStale(CARD_LIMIT);
+    if (typeof stale.chat_id !== 'number') return;
+    for (const card of stale.cards) await editCard(owner, stale.chat_id, card, log);
+  } catch (error) {
+    log?.('vady card sync failed', { reason: nameOf(error) });
+  }
+}
+
+/** The card of one finding, now: the agent door's own. Skipped when the message is unknown. */
+export async function refreshCard(owner: OwnerDeps, finding: string, log?: Log): Promise<void> {
+  if (!owner.telegram) return;
+  try {
+    const card = await owner.rpc.card(finding);
+    if (!card.ok || card.card_status === card.status) return;
+    await editCard(owner, card.chat_id, card, log);
+  } catch (error) {
+    log?.('vady card refresh failed', { finding, reason: nameOf(error) });
+  }
 }
 
 const base64url = (bytes: Uint8Array): string =>
@@ -269,11 +339,42 @@ export async function telegramRoute(
   const messageId = shown.message_id;
   // A private chat: the one pressing is the chat itself.
   if (typeof chatId !== 'number' || object(callback.from).id !== chatId) return done();
-  const parsed = /^v:([ali]):(.+)$/u.exec(callback.data);
+  const parsed = /^v:([alir]):(.+)$/u.exec(callback.data);
   if (!parsed) return done();
-  const status = BUTTON_STATUS[parsed[1] as keyof typeof BUTTON_STATUS];
   const target = parsed[2]!;
   if (target !== 'test' && !UUID.test(target)) return done();
+
+  if (parsed[1] === 'r') {
+    // The test message has no report. The report is a read: the status never moves.
+    if (target === 'test') return done();
+    const report = await owner.rpc.report(chatId, target);
+    if (!report.ok) {
+      // A foreign chat is not answered at all.
+      if (report.code === 'VADY_FINDING_NOT_FOUND')
+        await quiet(
+          telegram.transport.answerCallback({
+            callbackId: callback.id,
+            text: 'Знахідку не знайдено'
+          })
+        );
+      return done();
+    }
+    await quiet(
+      telegram.transport.answerCallback({ callbackId: callback.id, text: 'Надсилаю звіт' })
+    );
+    for (const text of reportMessages(report, owner.siteUrl)) {
+      try {
+        await telegram.transport.sendMessage({ chatId, text });
+      } catch (error) {
+        // Parts out of order are worse than a short report: stop at the first that fails.
+        log?.('vady report send failed', { finding: target, reason: nameOf(error) });
+        break;
+      }
+    }
+    return done();
+  }
+
+  const status = BUTTON_STATUS[parsed[1] as keyof typeof BUTTON_STATUS];
 
   const answer = await owner.rpc.ownerAction(chatId, target === 'test' ? null : target, status);
   if (!answer.ok) {
@@ -298,21 +399,24 @@ export async function telegramRoute(
         : findingText(answer as unknown as VadyMessage);
     // The buttons stay: the owner may change his mind. Pressing the same one twice makes Telegram
     // refuse an unchanged edit, which is fine.
-    await quiet(
-      telegram.transport.editMessage({
+    try {
+      await telegram.transport.editMessage({
         chatId,
         messageId,
         text,
         buttons: keyboard(target, owner.siteUrl)
-      })
-    );
+      });
+      if (target !== 'test') await owner.rpc.cardDone(target, answer.status);
+    } catch (error) {
+      log?.('vady telegram call failed', { reason: nameOf(error) });
+    }
   }
   return done();
 }
 
 const AGENT_LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 
-export async function agentRoute(request: Request, owner: OwnerDeps): Promise<Response> {
+export async function agentRoute(request: Request, owner: OwnerDeps, log?: Log): Promise<Response> {
   const token = request.headers.get(AGENT_HEADER) ?? '';
   if (token.length < 32 || token.length > 256) return refusal(401, 'VADY_AGENT_UNAUTHORIZED');
   const body = await readJson(request);
@@ -339,7 +443,12 @@ export async function agentRoute(request: Request, owner: OwnerDeps): Promise<Re
     sha: commit,
     note
   });
-  if (answer.ok) return jsonResponse(200, answer);
+  if (answer.ok) {
+    // The card follows the work; a changed status only, and never at the cost of the answer.
+    if (answer.changed === true && (action === 'take' || action === 'fixed'))
+      await refreshCard(owner, id, log);
+    return jsonResponse(200, answer);
+  }
   const status =
     answer.code === 'VADY_AGENT_UNAUTHORIZED'
       ? 401

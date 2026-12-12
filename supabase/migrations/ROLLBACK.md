@@ -6171,6 +6171,26 @@ then `drop function private.drive_catalog_sync_off(uuid); drop function private.
 The production bodies as read are kept in `fleur/drive-sync-off/prod-defs/`. A quicker way to switch it back on
 without a migration is not offered on purpose: the setting `soty.drive_catalog_sync` exists for test databases.
 
+## 20261231996920 — Vady: a notification when a finding becomes approved
+
+Adds `private.vady_notify_approved()` and the trigger `vady_findings_notify_approved` on
+`public.vady_findings` (after an update of `status`, only when the new status is `approved` and the
+old one was another): it calls `pg_notify('vady_approved', <finding id>)`. It changes no row and no
+status. Undo: `drop trigger vady_findings_notify_approved on public.vady_findings; drop function
+private.vady_notify_approved();`. The local listener (`scripts/vady-listen.mjs`) then hears nothing
+and must be stopped (`launchctl bootout`, docs/ANALYTICS_CLI.md).
+
+## 20261231996930 — Vady: the report in Telegram, and a card that follows the work
+
+Adds the column `public.vady_findings.tg_card_status` (backfilled from `status` for findings that
+have a Telegram message), `private.vady_report_data`, `vady_report`, `vady_card`, `vady_cards_stale`,
+`vady_card_done` and their `public.service_vady_*` doors (service role only), and re-creates
+`private.vady_delivery_due` (as 20261231929400 plus «a stale card») and
+`public.admin_vady_set_status` (as 20261231929300 plus waking the function after a change). Undo:
+re-run those two bodies from 20261231929400 and 20261231929300 as `create or replace function`, then
+drop the four `service_vady_*` doors, the five private functions and the column. The edge function
+must be redeployed from before this change first: it calls the doors.
+
 ## 20261231996000 — Vady: a kept video is not a failure; R2 has no restitch job to blame
 
 Two helpers (`private.vady_neutral_kept_reasons`: RESTITCH_IN_PROGRESS, RESTITCH_UNCHANGED,

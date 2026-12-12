@@ -44,8 +44,19 @@ export function createTelegramTransport(
         signal: AbortSignal.timeout(10_000)
       });
       status = response.status;
-      const answer = (await response.json()) as { ok?: boolean; result?: unknown };
+      const answer = (await response.json()) as {
+        ok?: boolean;
+        result?: unknown;
+        description?: string;
+      };
       if (answer.ok === true) return answer.result;
+      // Pressing the same button twice edits a message into itself: Telegram refuses, and that is
+      // not a failure. Only the matched phrase is looked at; the description is not kept.
+      if (
+        method === 'editMessageText' &&
+        /message is not modified/iu.test(String(answer.description ?? ''))
+      )
+        return null;
     } catch {
       // The original error is dropped on purpose: it carries the URL.
     }
@@ -159,7 +170,7 @@ const STATES: Record<string, string> = {
   approved: '✅ Фіксимо',
   later: '⏸ Пізніше',
   ignored: '🚫 Ігнор',
-  in_progress: '🔧 У роботі',
+  in_progress: '🛠 У роботі',
   fixed: '✔️ Виправлено'
 };
 
@@ -303,6 +314,12 @@ export function keyboard(target: string, siteUrl: string): Button[][] {
       { text: 'Пізніше', callback_data: `v:l:${target}` },
       { text: 'Ігнор', callback_data: `v:i:${target}` }
     ],
-    [{ text: 'Звіт ↗', url: target === 'test' ? `${base}?vady` : `${base}?vady=${target}` }]
+    // The report is sent into the chat itself; the admin link is the last line of that message.
+    // The test message has no report, so its button still opens the admin page.
+    [
+      target === 'test'
+        ? { text: 'Звіт ↗', url: `${base}?vady` }
+        : { text: 'Звіт', callback_data: `v:r:${target}` }
+    ]
   ];
 }
