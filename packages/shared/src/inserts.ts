@@ -7,9 +7,9 @@
  *  1. where inserts go (`buildInsertSlots`): on a fixed or random rhythm, snapped to the
  *     nearest pause between words so the picture never changes in the middle of a word;
  *  2. which folder fills each slot (`allocateInsertFolders`): slots the user's wish places
- *     ("медичні на початку") and the AI's thematic picks are kept, and every slot the AI
+ *     ("Інтро на початку") and the AI's thematic picks are kept, and every slot the AI
  *     marked as plain filler is shared out between the wished folders in exactly the
- *     requested proportions ("еротика 70 / медичні 30");
+ *     requested proportions ("місто 70 / природа 30");
  *  3. which clip, and which piece of it (`pickInsertClips`): no clip twice in one video,
  *     unused clips first across variations, and a different piece of an already used clip
  *     before falling back to the least recently used one.
@@ -60,7 +60,7 @@ export const DEFAULT_INSERT_TIMING: InsertTimingSettings = {
  * `prepend` plays the hook clip, with its own sound, before the voiceover; `cover` lays its
  * picture over the first seconds of the voiceover and keeps the voiceover's sound. A hook
  * folder gives each variation a different hook, which is how hooks get tested against each
- * other. `text` is an optional line written over the hook ("Лікарі мовчать про це").
+ * other. `text` is an optional line written over the hook ("Ось що буде далі").
  */
 export interface InsertHookSettings {
   source: 'none' | 'file' | 'folder';
@@ -289,8 +289,8 @@ export interface InsertFolder {
 /** What Claude answers, validated by `parseInsertsAiPlan` before anything trusts it. */
 export interface InsertsAiPlan {
   /**
-   * `placed`: the wish itself says what goes in this slot, or what must not ("медичні на
-   * початку", "без еротики перші 5 с"); it wins over the phrase and over the shares.
+   * `placed`: the wish itself says what goes in this slot, or what must not ("Інтро на
+   * початку", "без теки Б перші 5 с"); it wins over the phrase and over the shares.
    */
   slots: { index: number; folder: string; kind: 'theme' | 'placed' | 'fill' }[];
   /** The user's free-text wish, read into folder shares; empty when there was none. */
@@ -714,7 +714,7 @@ export interface InsertsJobSettings {
   captionLayout: InsertCaptionLayout;
   hook: InsertHookSettings;
   music: InsertMusicSettings;
-  /** Free text, e.g. "еротика 70%, медичні 30%". */
+  /** Free text, e.g. "місто 70%, природа 30%". */
   wish: string;
   /** How many differently cut videos to make from one voiceover. */
   variations: number;
@@ -948,7 +948,7 @@ export interface InsertsPlanRequest {
   folders: InsertFolder[];
   /** `atSeconds`: where the slot starts in the voiceover, so the wish can say "first 5 s". */
   slots: { index: number; phrase: string; atSeconds?: number }[];
-  /** Free text, e.g. "еротика 70%, медичні 30%". */
+  /** Free text, e.g. "місто 70%, природа 30%". */
   wish: string;
   language?: string;
 }
@@ -998,18 +998,18 @@ and the editor's optional wish in their own words.
 
 For each slot:
 - If the wish says what should, or should not, be in this slot (by time, by order, by what is
-  being said: "медичні на початку", "без еротики перші 5 с", "в кінці лайфстайл"), answer the
+  being said: "Інтро на початку", "без теки Б перші 5 с", "в кінці тека Фінал"), answer the
   folder that follows the wish with kind "placed". The wish wins over the phrase.
-- Otherwise, if the phrase clearly talks about something one folder shows (money, medicine,
-  a doctor, a lab, women, men...), answer that folder with kind "theme", unless the wish rules
+- Otherwise, if the phrase clearly talks about something one folder shows (a place, an object,
+  people, an action...), answer that folder with kind "theme", unless the wish rules
   that folder out.
 - Otherwise answer kind "fill" and the folder you would use as a neutral filler, following any
   preference in the wish.
 Only use folder names from the list, spelled exactly as given. Judge meaning, not shared
 words, in any language. Never answer a folder the wish rules out for that slot.
 
-Also read the wish into shares of folders when it gives a mix, e.g. "еротика 70%, медичні 30%"
-becomes [{"folder":"еротика","share":0.7},{"folder":"медичні","share":0.3}]. Map loose wording
+Also read the wish into shares of folders when it gives a mix, e.g. "місто 70%, природа 30%"
+becomes [{"folder":"місто","share":0.7},{"folder":"природа","share":0.3}]. Map loose wording
 to the closest listed folder. With no wish, or a wish that gives no mix of listed folders,
 answer an empty list. Do not invent shares the editor did not ask for.`;
 

@@ -5899,14 +5899,14 @@ export const en = {
   insertsFoldersHelp:
     'The AI picks a folder for each phrase by its name and description. Notes on clips are read too: “after 6 s”, “hook”, “can repeat”.',
   insertsFolderDescription: 'Description of {name}',
-  insertsFolderDescriptionPlaceholder: "What's inside, e.g. pills, pharmacy, doctor",
+  insertsFolderDescriptionPlaceholder: 'What is inside, in a few words',
   insertsChooseFolder: 'Choose a folder',
   insertsRemoveFolder: 'Remove {name}',
   insertsAddFolder: 'Add a folder',
   insertsWish: 'Wish',
-  insertsWishPlaceholder: 'For example: erotica 70, medical 30, medical at the start',
+  insertsWishPlaceholder: 'What goes where, and which folders more',
   insertsWishHelp:
-    'Say it in your own words: what goes where or must not ("medical at the start", "no erotica in the first 5 s") and folder shares in %. The AI keeps the shares exactly for inserts it didn\'t match to a phrase by meaning.',
+    'Say in your own words where each folder must or must not go and in what shares, e.g. "Intro folder at the start", "folder B not before 10 s", "A 70, B 30". The AI keeps the shares exactly for inserts it didn\'t match to a phrase by meaning.',
   insertsRhythm: 'Rhythm and zoom',
   insertsTimingHelp:
     'Evenly: an insert every N s of a set length. At random: gaps of 2–6 s, inserts of 2–4 s. Nearly non-stop: each insert runs until the next, the speaker shows for 1 s.',
@@ -5941,7 +5941,7 @@ export const en = {
   insertsHookModeCover: 'Over the voiceover',
   insertsHookSeconds: 'Hook length',
   insertsHookText: 'Text over the hook',
-  insertsHookTextPlaceholder: "E.g. Doctors won't tell you this",
+  insertsHookTextPlaceholder: 'A short line for the first seconds',
   insertsMusic: 'Background music',
   insertsMusicOff: 'No music',
   insertsDestination: 'Save to',

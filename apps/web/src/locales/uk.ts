@@ -5867,14 +5867,14 @@ export const uk: Record<keyof typeof en, string> = {
   insertsFoldersHelp:
     'ШІ підбирає теку під кожну фразу за назвою й описом. Примітки на нарізках теж читаються: «після 6 сек», «хук», «можна декілька разів».',
   insertsFolderDescription: 'Опис теки {name}',
-  insertsFolderDescriptionPlaceholder: 'Що в теці, напр.: таблетки, аптека, лікар',
+  insertsFolderDescriptionPlaceholder: 'Що в теці, кількома словами',
   insertsChooseFolder: 'Обрати теку',
   insertsRemoveFolder: 'Прибрати {name}',
   insertsAddFolder: 'Додати теку',
   insertsWish: 'Побажання',
-  insertsWishPlaceholder: 'Наприклад: еротика 70, медичні 30, на початку медичні',
+  insertsWishPlaceholder: 'Що де ставити і яких тек більше',
   insertsWishHelp:
-    'Пиши своїми словами: що де ставити чи не ставити («медичні на початку», «без еротики перші 5 с») і частки тек у %. Частки ШІ дає точно для вставок, яким не знайшов теки за змістом фрази.',
+    'Пиши своїми словами, де яка тека має бути чи не бути і в яких частках, наприклад «на початку тека Інтро», «теку Б не раніше 10 с», «А 70, Б 30». Частки ШІ дає точно для вставок, яким не знайшов теки за змістом фрази.',
   insertsRhythm: 'Ритм і зум',
   insertsTimingHelp:
     'Рівномірно: вставка кожні N с заданої довжини. Випадково: паузи 2–6 с, вставки 2–4 с. Майже без пауз: кожна вставка до наступної, спікера видно 1 с.',
@@ -5908,7 +5908,7 @@ export const uk: Record<keyof typeof en, string> = {
   insertsHookModeCover: 'Поверх озвучки',
   insertsHookSeconds: 'Довжина хука',
   insertsHookText: 'Текст поверх хука',
-  insertsHookTextPlaceholder: 'Напр.: Лікарі мовчать про це',
+  insertsHookTextPlaceholder: 'Короткий текст на перші секунди',
   insertsMusic: 'Фонова музика',
   insertsMusicOff: 'Без музики',
   insertsDestination: 'Зберегти в',
