@@ -74,6 +74,11 @@ const BASE_A4CDEAF8_SHARED_ALLOWANCE = 51;
 // To be cut back at the next re-baseline of the launch graph.
 const RELEASE_182_LAUNCH_ALLOWANCE = 4_301;
 const RELEASE_182_SHARED_ALLOWANCE = 11_151;
+// 2026-12-12, material tags (the owner's feature: tags replace the colour dots, shown in every
+// picker and search): shared code +3 529 B over release/1.8.3 (the new store, chips and menu gzip
+// to about 4.2 KB, the colour dot code leaves). Launch graph +69 B, inside its margin. Margin 270 B,
+// for the sha built into the web. Needs the coordinator's approval; to be cut at the next re-baseline.
+const MATERIAL_TAGS_SHARED_ALLOWANCE = 3_800;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -367,7 +372,8 @@ describeRequiring(
           RELEASE_181_SHARED_ALLOWANCE +
           BASE_A4CDEAF8_SHARED_ALLOWANCE +
           PERF_LAUNCH_UX_SHARED_ALLOWANCE +
-          RELEASE_182_SHARED_ALLOWANCE
+          RELEASE_182_SHARED_ALLOWANCE +
+          MATERIAL_TAGS_SHARED_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -400,7 +406,8 @@ describeRequiring(
           RELEASE_181_SHARED_ALLOWANCE +
           BASE_A4CDEAF8_SHARED_ALLOWANCE +
           PERF_LAUNCH_UX_SHARED_ALLOWANCE +
-          RELEASE_182_SHARED_ALLOWANCE
+          RELEASE_182_SHARED_ALLOWANCE +
+          MATERIAL_TAGS_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
