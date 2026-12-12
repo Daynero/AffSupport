@@ -155,6 +155,12 @@ export async function createTeamTestDb(
      * asks for it; the join itself is covered by catalog-global-pilot-new-spaces.test.sql.
      */
     joinPicturePoolOnCreate?: boolean;
+    /**
+     * 20270101200000 stops reading Google spaces, so the claim, wake and resync functions do nothing
+     * for them. Suites that drive the sync machinery switch it back on for their own database;
+     * the suite of the stop itself passes false.
+     */
+    driveCatalogSync?: boolean;
   } = {}
 ): Promise<TeamTestDb> {
   const db = await PGlite.create(options.extensions ? { extensions: options.extensions } : {});
@@ -178,6 +184,8 @@ export async function createTeamTestDb(
   }
 
   if (!options.joinPicturePoolOnCreate) await db.exec(KEEP_OUT_OF_PICTURE_POOL);
+  if (options.driveCatalogSync !== false)
+    await db.exec("select set_config('soty.drive_catalog_sync', 'on', false)");
 
   const root = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => {
     const result = await db.query<T>(sql, params);

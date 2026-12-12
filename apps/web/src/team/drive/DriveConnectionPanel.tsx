@@ -1,3 +1,4 @@
+import { DRIVE_SYNC_ENABLED } from '../../api/space-storage';
 import { beginDriveAttempt, finishDriveAttempt } from './commercialDiagnostics';
 import { useEffect, useId, useState } from 'react';
 import { HardDrive } from 'lucide-react';
@@ -374,7 +375,7 @@ export function DriveConnectionPanel({
               {t('teamDriveReauth')}
             </Button>
           )}
-          {client.resyncDrive && (
+          {DRIVE_SYNC_ENABLED && client.resyncDrive && (
             <Button type="button" variant="secondary" loading={busy} onClick={() => void resync()}>
               {t('teamDriveResync')}
             </Button>
