@@ -719,7 +719,9 @@ export type SpaceMutationInput =
       name: string;
       ensure?: true;
     }
-  | { teamId: string; action: 'trash' | 'restore'; materialIds: string[] };
+  | { teamId: string; action: 'restore'; materialIds: string[] }
+  /** `permanent`: deleted for good at once, past the trash (20270101300000). */
+  | { teamId: string; action: 'trash'; materialIds: string[]; permanent?: true };
 
 const READ_GRANT_REFRESH_MARGIN_MS = 60_000;
 const grants = new Map<string, { promise: Promise<SpaceReadGrantResult>; freshUntil: number }>();

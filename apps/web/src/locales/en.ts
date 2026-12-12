@@ -4107,7 +4107,7 @@ export const en = {
   teamTrashSchedulePaused: 'Schedule paused',
   teamTrashLoadMore: 'Show older',
   teamTrashRetentionNoteR2:
-    'This space keeps trashed files for 30 days, then deletes them for good. Emptying the trash frees the space at once.',
+    'This space keeps trashed files for 7 days, then deletes them for good. Emptying the trash frees the space at once.',
   teamTrashDeleteForeverBody: 'Its space is freed at once. It cannot be undone.',
   teamTrashDeleteKept: '“{name}” is still used by a task or a catalog — it stays in the trash.',
   teamTrashEmptyBodyR2:
@@ -5766,9 +5766,16 @@ export const en = {
   spaceStorageOpen: 'Open',
   spaceStorageDelete: 'Move to trash',
   spaceStorageDeleteForever: 'Delete forever',
+  deleteForeverCheckbox: 'Delete forever, skip the trash',
+  deleteForeverDone: 'Deleted forever: {count}',
+  deleteItemsTitle: 'Delete “{name}”?',
+  deleteItemsManyTitle: 'Delete {count} selected?',
+  deleteItemsBody: 'It stays in the trash for 7 days.',
+  deleteItemsBodyForever: 'It cannot be restored.',
+  deleteItemsConfirm: 'Delete',
   spaceStorageDeleteTitle: 'Move “{name}” to the trash?',
   spaceStorageDeleteBody:
-    'Its {size} are freed once the trash is emptied, or on their own after 30 days.',
+    'Its {size} are freed once the trash is emptied, or on their own after 7 days.',
   spaceStorageDeleteForeverTitle: 'Delete “{name}” forever?',
   spaceStorageDeleteForeverBody: 'Frees {size} at once. The file cannot be brought back.',
   spaceStorageDeleted: 'Done: “{name}”',

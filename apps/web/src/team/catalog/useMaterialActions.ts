@@ -412,17 +412,24 @@ export function useMaterialActions(input: {
      * deletes it for good right after (20261227220000). There is nothing to undo, and the toast
      * said «У кошику» with an Undo that could only fail (click test, 2026-12-05).
      */
-    async (options?: { forever?: boolean }) => {
+    async (options?: { forever?: boolean; permanent?: boolean }) => {
       const owner = captureOwner();
       const code = await run(
         'trash',
-        () => trashMaterialWithTail({ teamId, material: tailMaterial, client, owner }),
+        () =>
+          trashMaterialWithTail({
+            teamId,
+            material: tailMaterial,
+            client,
+            owner,
+            ...(options?.permanent ? { permanent: true } : {})
+          }),
         null,
         owner
       );
       if (code) return code;
       if (!owner.current()) return 'PERMISSION_DENIED';
-      if (options?.forever)
+      if (options?.forever || options?.permanent)
         push({
           tone: 'success',
           text: t('productCatalogRemovedForever', { name: tailMaterial.name })

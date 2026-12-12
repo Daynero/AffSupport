@@ -17,6 +17,7 @@ import {
 import { useMaterialLink } from './useMaterialLink';
 import { useI18n } from '../../i18n';
 import { isR2Space } from '../../api/space-storage';
+import { DeleteItemsDialog } from '../DeleteItemsDialog';
 import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
 import { teamApi } from '../../api/team';
 import { useToasts } from '../../components/toast';
@@ -173,8 +174,9 @@ export function useMaterialActionHost({
   const [confirmR2Trash, setConfirmR2Trash] = useState(false);
   // In a space on Soty storage a catalog is deleted for good, whichever way it was found to be one.
   const spaceR2 = isR2Space(teamId);
-  const trashNow = (forever = false) =>
-    actions.trash({ forever }).then(code => {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const trashNow = (forever = false, permanent = false) =>
+    actions.trash({ forever, permanent }).then(code => {
       if (!code) onTrashed?.();
     });
   /**
@@ -198,6 +200,11 @@ export function useMaterialActionHost({
         setConfirmR2Trash(true);
         return;
       }
+    }
+    // An R2 space asks first: the question carries «Видалити назавжди».
+    if (spaceR2) {
+      setConfirmDelete(true);
+      return;
     }
     await trashNow();
   };
@@ -387,6 +394,18 @@ export function useMaterialActionHost({
             {t('materialLinkCheck')}
           </Button>
         </Modal>
+      )}
+      {confirmDelete && (
+        <DeleteItemsDialog
+          nested
+          teamId={teamId}
+          names={[material.name]}
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={permanent => {
+            setConfirmDelete(false);
+            void trashNow(false, permanent);
+          }}
+        />
       )}
       {confirmR2Trash && (
         <ConfirmDialog

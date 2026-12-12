@@ -5425,11 +5425,18 @@ export const teamApi = {
     idempotencyKey: string;
     expectedActorId?: string;
     receiptProtocol?: 2;
+    /** R2 spaces only: delete for good at once, without the trash. */
+    permanent?: boolean;
   }): Promise<TeamFileOperationResult> {
     // 057: the server takes the actor from the session; an R2 trash has no Drive receipt.
     if (isR2Space(input.teamId))
       return mutateR2(
-        { teamId: input.teamId, action: 'trash', materialIds: [input.materialId] },
+        {
+          teamId: input.teamId,
+          action: 'trash',
+          materialIds: [input.materialId],
+          ...(input.permanent ? { permanent: true as const } : {})
+        },
         input.idempotencyKey
       );
     const actor = catalogMutationActor(

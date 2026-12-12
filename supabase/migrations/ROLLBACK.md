@@ -1,5 +1,14 @@
 # Rollback notes
 
+## 20270101300000 — R2 trash keeps things seven days; deleting may skip the trash
+
+Replaces `30 days` by `7 days` in `public.service_expire_space_trash` and
+`private.space_storage_sweeper_has_work`, and adds `public.service_delete_space_materials_for_good`
+(service_role only; nothing calls it until the `space-storage` function sends `permanent`). What
+the first passes delete for good cannot be brought back. To go back to thirty days: re-run the two
+bodies from 20261226380000 as `create or replace function`. To switch the shortcut off: redeploy
+`space-storage` without `permanent`, then `drop function public.service_delete_space_materials_for_good(uuid, uuid, jsonb);`.
+
 ## 054 — Replace a catalog video
 
 Disable new Change video admission through a compatible forward release. Keep

@@ -80,6 +80,9 @@ import { ExplorerListArrangement, ExplorerListStrip, ExplorerNotices } from './E
 import { useExplorerTreePane } from './ExplorerTreePane';
 import { ExplorerProcessStack } from './ExplorerProcessStack';
 import { ExplorerDialogs } from './ExplorerDialogs';
+import { DeleteItemsDialog } from '../DeleteItemsDialog';
+import type { TrashableMaterial } from './useExplorerFileOps';
+import { isR2Space } from '../../api/space-storage';
 
 export type ExplorerShellClient = ExplorerClient &
   FolderResyncClient &
@@ -359,6 +362,7 @@ function ExplorerBody({
   const space = useOptionalSpaceAgentQueue();
   const addToTask = useOptionalAddToTask();
   const queue = space?.queue ?? localQueue;
+  const [pendingTrash, setPendingTrash] = useState<TrashableMaterial[] | null>(null);
 
   const { tailClient, dropMaterials, downloadOriginal, trashRows, tagging } = useExplorerFileOps({
     teamId,
@@ -375,6 +379,12 @@ function ExplorerBody({
     client,
     canTag
   });
+
+  /* In an R2 space a deletion asks first, and the question carries «Видалити назавжди». */
+  const askTrash = (rows: TrashableMaterial[]) => {
+    if (isR2Space(teamId) && permissions?.delete && !query.trash) setPendingTrash(rows);
+    else void trashRows(rows);
+  };
 
   const treePane = useExplorerTreePane({
     teamId,
@@ -460,7 +470,7 @@ function ExplorerBody({
     addToTask,
     onProcess,
     onDownloadRestitched: rows => void deliverRestitched(rows),
-    onTrash: rows => void trashRows(rows),
+    onTrash: askTrash,
     currentFolderId,
     currentFolder: currentFolderId ? explorer.nodeOf(currentFolderId) : null
   };
@@ -499,7 +509,7 @@ function ExplorerBody({
     onPreview,
     selectedRows,
     permissions,
-    trashRows,
+    trashRows: async rows => askTrash(rows),
     searching,
     inlineSearch: search.inline,
     openSearchBox,
@@ -743,7 +753,7 @@ function ExplorerBody({
           onCreateTask={onCreateTask}
           onDownload={row => void downloadOriginal(row)}
           onDeliverRestitched={rows => void deliverRestitched(rows)}
-          onTrash={rows => void trashRows(rows)}
+          onTrash={askTrash}
           onClose={() => select(null)}
         />
       )}
@@ -763,6 +773,18 @@ function ExplorerBody({
         delivering={deliveringMaterial}
         onCancelDelivery={materialId => restitch.cancel(materialId)}
       />
+      {pendingTrash && (
+        <DeleteItemsDialog
+          teamId={teamId}
+          names={pendingTrash.map(row => row.name)}
+          onCancel={() => setPendingTrash(null)}
+          onConfirm={permanent => {
+            const rows = pendingTrash;
+            setPendingTrash(null);
+            void trashRows(rows, { permanent });
+          }}
+        />
+      )}
       <ExplorerDialogs
         teamId={teamId}
         client={client}
