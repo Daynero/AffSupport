@@ -330,9 +330,13 @@ function CatalogStatusDetailsScope({
               Boolean(attempt.deliveryVerifiedAt) &&
               attempt.profileSnapshot?.restitch === true &&
               attempt.actualChanges?.videoReplaced === false;
-            // …unless the computer that makes it was silent: that the person has to know.
-            const computerSilent =
+            // …unless the computer that makes it was silent: that the person has to know — for a
+            // round the person started. A scheduled round (hourly, nobody watching) that finds the
+            // computer away only says so, calmly: the next slot tries again.
+            const computerAway =
               videoKept && attempt.actualChanges?.videoKeptReason === 'COMPUTER_SILENT';
+            const scheduledAway = computerAway && attempt.trigger === 'schedule';
+            const computerSilent = computerAway && !scheduledAway;
             const silentSince = attempt.actualChanges?.computerSeenAt;
             // The way on is said for the latest round only: an older one is history.
             const silentNote = computerSilent
@@ -347,13 +351,17 @@ function CatalogStatusDetailsScope({
               attempt.result === 'partial'
                 ? (silentNote ??
                   (videoKept
-                    ? attempt.actualChanges?.videoKeptReason === 'PUBLICATION_HELD'
-                      ? t('catalogUpdaterPartialVideoHeld')
-                      : attempt.actualChanges?.videoKeptReason === 'RESTITCH_UNCHANGED'
-                        ? t('catalogUpdaterVideoUnchanged')
-                        : attempt.actualChanges?.videoKeptReason === 'RESTITCH_INTERVAL'
-                          ? t('catalogUpdaterVideoRecent')
-                          : keptVideoNote(attempt, attempt === latest)
+                    ? scheduledAway
+                      ? t('catalogUpdaterVideoOffline')
+                      : attempt.actualChanges?.videoKeptReason === 'PUBLICATION_HELD'
+                        ? t('catalogUpdaterPartialVideoHeld')
+                        : attempt.actualChanges?.videoKeptReason === 'RESTITCH_UNCHANGED'
+                          ? t('catalogUpdaterVideoUnchanged')
+                          : attempt.actualChanges?.videoKeptReason === 'RESTITCH_INTERVAL'
+                            ? t('catalogUpdaterVideoRecent')
+                            : attempt.actualChanges?.videoKeptReason === 'RESTITCH_IN_PROGRESS'
+                              ? t('catalogUpdaterVideoInProgress')
+                              : keptVideoNote(attempt, attempt === latest)
                     : t('catalogUpdaterPartialUnknown')))
                 : attempt.result === 'unknown'
                   ? t(

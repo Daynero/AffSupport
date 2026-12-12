@@ -131,7 +131,11 @@ export interface CatalogUpdateAttempt {
     videoReplaced?: boolean;
     /** Why a round kept the previous video; absent when its new one is simply not ready yet. */
     videoKeptReason?:
-      'PUBLICATION_HELD' | 'COMPUTER_SILENT' | 'RESTITCH_UNCHANGED' | 'RESTITCH_INTERVAL';
+      | 'PUBLICATION_HELD'
+      | 'COMPUTER_SILENT'
+      | 'RESTITCH_UNCHANGED'
+      | 'RESTITCH_INTERVAL'
+      | 'RESTITCH_IN_PROGRESS';
     /** With `COMPUTER_SILENT`: when the computer was last seen; absent if it never was. */
     computerSeenAt?: string;
   } | null;

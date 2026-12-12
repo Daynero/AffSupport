@@ -3394,6 +3394,10 @@ export const en = {
     'The video stayed the previous one — the new one is still being prepared.',
   catalogUpdaterVideoUnchanged: 'The video is unchanged — there is nothing to re-stitch.',
   catalogUpdaterVideoRecent: 'The video was updated recently — the next re-stitch comes later.',
+  catalogUpdaterVideoInProgress:
+    'The table is updated. The previous re-stitch is still being made — a new one was not started.',
+  catalogUpdaterVideoOffline:
+    'The table is updated. The computer was offline — the video stays as it was, and the next scheduled round will try again.',
   catalogUpdaterPartialVideoHeld:
     'The video stayed the previous one — video publication is on hold.',
   catalogUpdaterPartialVideoComputerSince:

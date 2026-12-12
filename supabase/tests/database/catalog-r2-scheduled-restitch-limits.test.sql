@@ -13,7 +13,8 @@ insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) v
  ('05319770-0000-4000-8000-000000000001','authenticated','authenticated','sched-limit-owner@test.invalid','{}','{}');
 insert into public.storage_r2_pilots(user_id,max_space_bytes) values
  ('05319770-0000-4000-8000-000000000001',1000000);
-update private.catalog_video_r2_config set enabled=true, public_origin='https://videos.test', policy_confirmed_at=now();
+update private.catalog_video_r2_config set enabled=true, public_origin='https://videos.test', policy_confirmed_at=now(),
+  scheduled_restitch_interval=interval '24 hours'; -- 20270101100000 made zero the default; this file tests the interval itself
 
 create temporary table seen(label text, value jsonb);
 create function pg_temp.team() returns uuid language sql as $$ select (value->>'teamId')::uuid from seen where label='space' $$;
@@ -213,7 +214,9 @@ create function pg_temp.lifecycle(p_material uuid) returns text language sql as 
 -- Time passes for the rounds that ended: the catalog's last re-stitch is that much older.
 create function pg_temp.later(p_by interval) returns void language sql as $$
   update public.team_catalog_update_attempts set started_at=started_at-p_by, ended_at=ended_at-p_by
-  where catalog_material_id=pg_temp.catalog() and result<>'running' $$;
+  where catalog_material_id=pg_temp.catalog() and result<>'running';
+  update private.space_catalog_variant_sets set created_at=created_at-p_by
+  where round_catalog_id=pg_temp.catalog() and catalog_material_id is null and state='preparing' $$;
 -- The videos the catalog uses now: the outputs of its own sets.
 create function pg_temp.current_outputs() returns uuid[] language sql as $$
   select coalesce(array_agg(v.output_material_id order by v.output_material_id), '{}') from private.space_catalog_variant_sets s
