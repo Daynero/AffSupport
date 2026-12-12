@@ -454,7 +454,6 @@
     "apps/web/src/team/explorer/RowActions.tsx": 90.35,
     "apps/web/src/team/explorer/SortMenu.tsx": 100,
     "apps/web/src/team/explorer/SyncStatusPanel.tsx": 96.04,
-    "apps/web/src/team/explorer/TagDot.tsx": 89.83,
     "apps/web/src/team/explorer/TeamCompressorDialog.tsx": 18.43,
     "apps/web/src/team/explorer/UploadConflictDialog.tsx": 85,
     "apps/web/src/team/explorer/WorkspaceOperationsProvider.tsx": 94.15,
@@ -879,6 +878,11 @@
       "coverage": 5.35,
       "removed_in": "c71e03bb70eb010fce5a20545eba2e830f88a3e1",
       "reason": "Web parser of the Drive video-set snapshot whose only caller was the removed «Варіації відео» dialog; the edge routes stay. Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/team/explorer/TagDot.tsx": {
+      "coverage": 89.83,
+      "removed_in": "b0db1782039a0ba7fcf826bd29280416bd858c2d",
+      "reason": "The colour dot of the old material marks was replaced by the tag chips of material tags (feat/material-tags). Global and remaining numeric floors unchanged."
     }
   }
 }
