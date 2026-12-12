@@ -6,9 +6,10 @@
  *
  *  1. where inserts go (`buildInsertSlots`): on a fixed or random rhythm, snapped to the
  *     nearest pause between words so the picture never changes in the middle of a word;
- *  2. which folder fills each slot (`allocateInsertFolders`): the AI's thematic picks are
- *     kept, and every slot the AI marked as plain filler is shared out between the user's
- *     wished folders in exactly the requested proportions ("еротика 70 / медичні 30");
+ *  2. which folder fills each slot (`allocateInsertFolders`): slots the user's wish places
+ *     ("медичні на початку") and the AI's thematic picks are kept, and every slot the AI
+ *     marked as plain filler is shared out between the wished folders in exactly the
+ *     requested proportions ("еротика 70 / медичні 30");
  *  3. which clip, and which piece of it (`pickInsertClips`): no clip twice in one video,
  *     unused clips first across variations, and a different piece of an already used clip
  *     before falling back to the least recently used one.
@@ -287,7 +288,11 @@ export interface InsertFolder {
 
 /** What Claude answers, validated by `parseInsertsAiPlan` before anything trusts it. */
 export interface InsertsAiPlan {
-  slots: { index: number; folder: string; kind: 'theme' | 'fill' }[];
+  /**
+   * `placed`: the wish itself says what goes in this slot, or what must not ("медичні на
+   * початку", "без еротики перші 5 с"); it wins over the phrase and over the shares.
+   */
+  slots: { index: number; folder: string; kind: 'theme' | 'placed' | 'fill' }[];
   /** The user's free-text wish, read into folder shares; empty when there was none. */
   wish: { folder: string; share: number }[];
 }
@@ -329,7 +334,7 @@ export function parseInsertsAiPlan(
     const index = typeof item.index === 'number' ? Math.trunc(item.index) : -1;
     if (index < 0 || index >= slotCount || seen.has(index)) continue;
     const folder = resolveFolder(item.folder, folders);
-    const kind = item.kind === 'theme' && folder ? 'theme' : 'fill';
+    const kind = folder && (item.kind === 'theme' || item.kind === 'placed') ? item.kind : 'fill';
     seen.add(index);
     slots.push({ index, folder: folder ?? '', kind });
   }
@@ -394,7 +399,7 @@ export function interleave<T>(items: readonly { value: T; count: number }[]): T[
 /**
  * The folder for every slot.
  *
- * - A slot the AI tied to a theme keeps its folder.
+ * - A slot the wish placed, or the AI tied to a theme, keeps its folder.
  * - Every other slot is filler. With a wish, filler slots are shared between the wished
  *   folders in exactly the wished proportions, spread evenly through the video. Without
  *   one, the AI's own suggestion is used, and failing that the folders take turns.
@@ -409,8 +414,9 @@ export function allocateInsertFolders(
   const filler: number[] = [];
   for (const slot of slots) {
     const pick = byIndex.get(slot.index);
-    if (pick?.kind === 'theme' && pick.folder) {
-      assignments.push({ slotIndex: slot.index, folder: pick.folder, kind: 'theme' });
+    if (pick && pick.kind !== 'fill' && pick.folder) {
+      const kind = pick.kind === 'placed' ? 'wish' : 'theme';
+      assignments.push({ slotIndex: slot.index, folder: pick.folder, kind });
     } else {
       filler.push(slot.index);
     }
@@ -940,7 +946,8 @@ export function adjustInsertPlacement(
 /** What the web sends to the Edge Function; small, text only, no media. */
 export interface InsertsPlanRequest {
   folders: InsertFolder[];
-  slots: { index: number; phrase: string }[];
+  /** `atSeconds`: where the slot starts in the voiceover, so the wish can say "first 5 s". */
+  slots: { index: number; phrase: string; atSeconds?: number }[];
   /** Free text, e.g. "еротика 70%, медичні 30%". */
   wish: string;
   language?: string;
@@ -964,7 +971,7 @@ export const INSERTS_AI_PLAN_SCHEMA = {
         properties: {
           index: { type: 'integer' },
           folder: { type: 'string' },
-          kind: { type: 'string', enum: ['theme', 'fill'] }
+          kind: { type: 'string', enum: ['theme', 'placed', 'fill'] }
         }
       }
     },
@@ -985,20 +992,26 @@ export const INSERTS_AI_PLAN_SCHEMA = {
 
 export const INSERTS_SYSTEM_PROMPT = `You choose b-roll folders for a short advertising video.
 
-You get the list of clip folders (each a name, sometimes with a one-line description), the
-voiceover phrase heard around each insert slot, and the editor's optional wish about the mix.
+You get the list of clip folders (each a name, sometimes with a one-line description), each
+insert slot with the second of the voiceover where it starts and the phrase heard around it,
+and the editor's optional wish in their own words.
 
 For each slot:
-- If the phrase clearly talks about something one folder shows (money, medicine, a doctor, a
-  lab, women, men...), answer that folder with kind "theme".
-- Otherwise answer kind "fill" and the folder you would use as a neutral filler.
+- If the wish says what should, or should not, be in this slot (by time, by order, by what is
+  being said: "медичні на початку", "без еротики перші 5 с", "в кінці лайфстайл"), answer the
+  folder that follows the wish with kind "placed". The wish wins over the phrase.
+- Otherwise, if the phrase clearly talks about something one folder shows (money, medicine,
+  a doctor, a lab, women, men...), answer that folder with kind "theme", unless the wish rules
+  that folder out.
+- Otherwise answer kind "fill" and the folder you would use as a neutral filler, following any
+  preference in the wish.
 Only use folder names from the list, spelled exactly as given. Judge meaning, not shared
-words, in any language.
+words, in any language. Never answer a folder the wish rules out for that slot.
 
-Also read the editor's wish into shares of folders, e.g. "еротика 70%, медичні 30%" becomes
-[{"folder":"еротика","share":0.7},{"folder":"медичні","share":0.3}]. Map loose wording to the
-closest listed folder. With no wish, or a wish that names no listed folder, answer an empty
-list. Do not invent shares the editor did not ask for.`;
+Also read the wish into shares of folders when it gives a mix, e.g. "еротика 70%, медичні 30%"
+becomes [{"folder":"еротика","share":0.7},{"folder":"медичні","share":0.3}]. Map loose wording
+to the closest listed folder. With no wish, or a wish that gives no mix of listed folders,
+answer an empty list. Do not invent shares the editor did not ask for.`;
 
 /** The user message: data only, every field bounded. */
 export function insertsPlanUserMessage(request: InsertsPlanRequest): string {
@@ -1012,7 +1025,10 @@ export function insertsPlanUserMessage(request: InsertsPlanRequest): string {
     .join('\n');
   const slots = request.slots
     .slice(0, INSERTS_MAX_SLOTS)
-    .map(slot => `${slot.index}: ${slot.phrase.slice(0, INSERTS_PHRASE_MAX_CHARS)}`)
+    .map(slot => {
+      const at = typeof slot.atSeconds === 'number' ? ` (${slot.atSeconds} s)` : '';
+      return `${slot.index}${at}: ${slot.phrase.slice(0, INSERTS_PHRASE_MAX_CHARS)}`;
+    })
     .join('\n');
   const wish = request.wish.trim().slice(0, INSERTS_WISH_MAX_CHARS);
   return `<folders>\n${folders}\n</folders>\n\n<slots>\n${slots}\n</slots>\n\n<wish>${wish}</wish>`;

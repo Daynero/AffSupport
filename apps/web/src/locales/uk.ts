@@ -5844,7 +5844,7 @@ export const uk: Record<keyof typeof en, string> = {
   insertsReused: 'Уже була',
   insertsLoops: 'Повторюється по колу',
   insertsKindTheme: 'За темою',
-  insertsKindWish: 'З пропорцій',
+  insertsKindWish: 'З побажання',
   insertsKindFill: 'Заповнення',
   insertsPosition: '{now} з {total}',
   insertsSpan: '{span}, {length} с',
@@ -5872,9 +5872,9 @@ export const uk: Record<keyof typeof en, string> = {
   insertsRemoveFolder: 'Прибрати {name}',
   insertsAddFolder: 'Додати теку',
   insertsWish: 'Побажання',
-  insertsWishPlaceholder: 'Наприклад: еротика 70, медичні 30',
+  insertsWishPlaceholder: 'Наприклад: еротика 70, медичні 30, на початку медичні',
   insertsWishHelp:
-    'Напиши своїми словами, яких нарізок хочеш більше. Якщо назвеш теки з частками у %, ШІ дасть їх точно у вставках, яким не знайшов теки за змістом фрази.',
+    'Пиши своїми словами: що де ставити чи не ставити («медичні на початку», «без еротики перші 5 с») і частки тек у %. Частки ШІ дає точно для вставок, яким не знайшов теки за змістом фрази.',
   insertsRhythm: 'Ритм і зум',
   insertsTimingHelp:
     'Рівномірно: вставка кожні N с заданої довжини. Випадково: паузи 2–6 с, вставки 2–4 с. Майже без пауз: кожна вставка до наступної, спікера видно 1 с.',

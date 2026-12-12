@@ -88,7 +88,13 @@ export function parseInsertsPlanRequest(body: unknown): InsertsJobRequest {
     const index = record.index;
     if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) continue;
     if (slots.some(slot => slot.index === index)) continue;
-    slots.push({ index, phrase: text(record.phrase, INSERTS_PHRASE_MAX_CHARS) ?? '' });
+    const phrase = text(record.phrase, INSERTS_PHRASE_MAX_CHARS) ?? '';
+    const at = record.atSeconds;
+    slots.push(
+      typeof at === 'number' && Number.isFinite(at) && at >= 0 && at <= 24 * 3600
+        ? { index, phrase, atSeconds: Math.round(at * 10) / 10 }
+        : { index, phrase }
+    );
   }
   if (
     !folders.length ||

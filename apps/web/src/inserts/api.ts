@@ -18,7 +18,7 @@ import type { CaptionTrack } from './captionDraw';
 
 export interface InsertsPlanCall {
   folders: InsertFolder[];
-  slots: { index: number; phrase: string }[];
+  slots: { index: number; phrase: string; atSeconds?: number }[];
   wish: string;
   language?: string;
   jobKey: string;

@@ -406,7 +406,11 @@ export default function InsertsPage() {
       const answer = await planInserts(
         {
           folders,
-          slots: slots.map(slot => ({ index: slot.index, phrase: slot.phrase })),
+          slots: slots.map(slot => ({
+            index: slot.index,
+            phrase: slot.phrase,
+            atSeconds: Math.round(slot.startMs / 100) / 10
+          })),
           wish: setup.wish.trim(),
           ...(prepared.analysis.language ? { language: prepared.analysis.language } : {}),
           jobKey: prepared.jobKey,

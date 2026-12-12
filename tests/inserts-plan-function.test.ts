@@ -145,6 +145,22 @@ describe('inserts-plan request', () => {
     expect(parsed.jobKey).toBe('job-00000001');
   });
 
+  it('keeps a sane slot start and drops a bad one', () => {
+    const parsed = parseInsertsPlanRequest({
+      ...body,
+      slots: [
+        { index: 0, phrase: 'a', atSeconds: 4.26 },
+        { index: 1, phrase: 'b', atSeconds: -3 },
+        { index: 2, phrase: 'c', atSeconds: 'soon' }
+      ]
+    });
+    expect(parsed.plan.slots).toEqual([
+      { index: 0, phrase: 'a', atSeconds: 4.3 },
+      { index: 1, phrase: 'b' },
+      { index: 2, phrase: 'c' }
+    ]);
+  });
+
   it('refuses a request with no folders, no slots, no job key or an impossible job', () => {
     for (const bad of [
       { folders: [] },

@@ -109,6 +109,24 @@ describe('parseInsertsAiPlan', () => {
     ]);
   });
 
+  it('keeps a slot the wish placed, but only with a listed folder', () => {
+    const plan = parseInsertsAiPlan(
+      {
+        slots: [
+          { index: 0, folder: 'ліки', kind: 'placed' },
+          { index: 1, folder: 'Space cats', kind: 'placed' }
+        ],
+        wish: []
+      },
+      folders,
+      2
+    );
+    expect(plan.slots).toEqual([
+      { index: 0, folder: 'ліки', kind: 'placed' },
+      { index: 1, folder: '', kind: 'fill' }
+    ]);
+  });
+
   it('survives garbage', () => {
     expect(parseInsertsAiPlan('nope', folders, 3)).toEqual({ slots: [], wish: [] });
     expect(parseInsertsAiPlan(null, folders, 3)).toEqual({ slots: [], wish: [] });
@@ -123,6 +141,26 @@ describe('allocateInsertFolders', () => {
     phrase: '',
     fitToClip: false
   }));
+
+  it('keeps slots the wish placed and shares only the remaining filler', () => {
+    const assignments = allocateInsertFolders(
+      slots.slice(0, 4),
+      {
+        slots: [
+          { index: 0, folder: 'ліки', kind: 'placed' },
+          { index: 1, folder: 'Гроші', kind: 'theme' }
+        ],
+        wish: [{ folder: 'еротика', share: 1 }]
+      },
+      folders
+    );
+    expect(assignments).toEqual([
+      { slotIndex: 0, folder: 'ліки', kind: 'wish' },
+      { slotIndex: 1, folder: 'Гроші', kind: 'theme' },
+      { slotIndex: 2, folder: 'еротика', kind: 'wish' },
+      { slotIndex: 3, folder: 'еротика', kind: 'wish' }
+    ]);
+  });
 
   it('keeps themed slots and fills the rest in the exact wish proportions', () => {
     const assignments = allocateInsertFolders(
@@ -255,6 +293,19 @@ describe('insertsPlanUserMessage', () => {
     expect(message).toContain('гроші');
     expect(message).toContain('я заробив перші гроші');
     expect(message).toContain('еротика 70 / медичні 30');
+  });
+
+  it('tells the model where each slot starts, so a wish can name a time', () => {
+    const message = insertsPlanUserMessage({
+      folders: [{ name: 'ліки' }],
+      slots: [
+        { index: 0, phrase: 'на початку', atSeconds: 1.5 },
+        { index: 1, phrase: 'без часу' }
+      ],
+      wish: 'без еротики перші 5 с'
+    });
+    expect(message).toContain('0 (1.5 s): на початку');
+    expect(message).toContain('1: без часу');
   });
 });
 
