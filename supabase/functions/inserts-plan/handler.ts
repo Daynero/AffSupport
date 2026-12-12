@@ -13,7 +13,10 @@ import {
   type InsertsPlanRequest
 } from '../../../packages/shared/dist/inserts.js';
 // @deno-types="../../../packages/shared/dist/team/ai-credits.d.ts"
-import { AI_PRICE_VERSION, insertsJobPrice } from '../../../packages/shared/dist/team/ai-credits.js';
+import {
+  AI_PRICE_VERSION,
+  insertsJobPrice
+} from '../../../packages/shared/dist/team/ai-credits.js';
 import { recordModelUsage, type Rpc } from '../_shared/ai-allowance.ts';
 import { callUpperUsd, CreditRefusal, debitCredits, settleCredits } from '../_shared/ai-credits.ts';
 import { callStructured, type ClaudeClient, type ClaudeModel } from '../_shared/claude.ts';
@@ -262,7 +265,8 @@ export async function planInsertsJob(
       p_user: deps.userId,
       p_op_key: opKey
     });
-    if (refunded.error) console.error('inserts plan refund failed', refunded.error.code ?? 'unknown');
+    if (refunded.error)
+      console.error('inserts plan refund failed', refunded.error.code ?? 'unknown');
     throw failure;
   }
   const kept = await rpc('service_video_inserts_plan_finish', { p_op_key: opKey, p_plan: plan });

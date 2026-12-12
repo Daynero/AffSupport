@@ -65,8 +65,6 @@ export interface RunOptions {
   onLine?: (line: string) => void;
   /** Diagnostics label for the shared budget; the stitcher's own runs leave it unset. */
   toolId?: string;
-  /** Working directory of the child; lets a filter graph name a file without a path. */
-  cwd?: string;
   /** 072: already-scaled stall budget; `null` turns the check off. Test seam. */
   stallMs?: number | null;
   /** Test seams for the stall check: how often it looks, and how it reads CPU time. */

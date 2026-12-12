@@ -69,7 +69,11 @@ function ledger(options: { refuse?: string } = {}) {
       case 'service_video_inserts_plan_claim': {
         const row = jobs.get(key);
         if (!row) {
-          jobs.set(key, { user: String(args.p_user), state: 'running', price: Number(args.p_price) });
+          jobs.set(key, {
+            user: String(args.p_user),
+            state: 'running',
+            price: Number(args.p_price)
+          });
           return { data: { state: 'claimed' }, error: null };
         }
         if (row.user !== args.p_user) return { data: null, error: { message: 'KEY_REUSED' } };
@@ -206,9 +210,11 @@ describe('inserts-plan paid in чарунки', () => {
   it('keeps the key free when there are not enough credits', async () => {
     const money = ledger({ refuse: 'INSUFFICIENT_CREDITS' });
     const { client, calls } = model({});
-    const error = await planInsertsJob(job(), { userId: USER, serviceRpc: money.rpc, client }).catch(
-      (caught: unknown) => caught
-    );
+    const error = await planInsertsJob(job(), {
+      userId: USER,
+      serviceRpc: money.rpc,
+      client
+    }).catch((caught: unknown) => caught);
     expect(error).toMatchObject({ code: 'INSUFFICIENT_CREDITS', details: { price: 4, needed: 4 } });
     expect(calls).toHaveLength(0);
     expect(money.calls).toContain('service_video_inserts_plan_release');
@@ -240,9 +246,11 @@ describe('inserts-plan paid in чарунки', () => {
       p_price: 4
     });
     const { client } = model({});
-    const error = await planInsertsJob(job(), { userId: USER, serviceRpc: money.rpc, client }).catch(
-      (caught: unknown) => caught
-    );
+    const error = await planInsertsJob(job(), {
+      userId: USER,
+      serviceRpc: money.rpc,
+      client
+    }).catch((caught: unknown) => caught);
     expect(error).toMatchObject({ code: 'IDEMPOTENCY_CONFLICT', retryable: true });
   });
 });
