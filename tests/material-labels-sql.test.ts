@@ -8,7 +8,7 @@ import {
 } from './support/team-db';
 
 /**
- * 20261231998000 … 987400 — material tags: the third set of the tag dictionary, the links on
+ * 20261231999000 … 987400 — material tags: the third set of the tag dictionary, the links on
  * files and folders, the move of the colour dots and the old free text into tags, and every
  * read, search and copy path that has to carry them.
  */
@@ -17,7 +17,7 @@ const OWNER = '98100000-0000-4000-8000-000000000001';
 const EDITOR = '98100000-0000-4000-8000-000000000002';
 const VIEWER = '98100000-0000-4000-8000-000000000003';
 const STRANGER = '98100000-0000-4000-8000-000000000004';
-const BEFORE_MARKS = '20261231998000_material_labels.sql';
+const BEFORE_MARKS = '20261231999000_material_labels.sql';
 
 async function people(harness: TeamTestDb) {
   for (const [id, name] of [

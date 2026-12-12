@@ -5780,7 +5780,7 @@ rows and changes no other function. Undo:
 `drop function public.get_launch_draft_other_writers(uuid,uuid,text);`. A web build that calls it
 treats a missing function as «no one else» and keeps saving, without the one-line field note.
 
-## 20261231998000 — material tags: the dictionary's third set and the links
+## 20261231999000 — material tags: the dictionary's third set and the links
 
 Widens `team_labels_scope` to `('task','agent','material')`, adds
 `public.team_material_label_links` (policy, column grant, `task_cleanup_reference_fence`,
@@ -5795,7 +5795,7 @@ public.team_material_label_links;`; drop the table; `delete from public.team_lab
 loses the tags people hung; colour dots and the old free text are untouched in team_materials.
 Hiding the feature in the web is the better rollback: the tables cost nothing while unused.
 
-## 20261231998100 — colour dots and free-text tags become material tags (data)
+## 20261231999100 — colour dots and free-text tags become material tags (data)
 
 Adds `private.migrate_material_marks()` and runs it once: inserts material-set rows into
 `team_labels` and rows into `team_material_label_links`; `team_materials` is not written. It is
@@ -5805,7 +5805,7 @@ in the column because a space was at 60 tags). Undo: `delete from public.team_la
 tags cannot be told apart, so prefer leaving them. Then `drop function
 private.migrate_material_marks();`.
 
-## 20261231998200 — material tags in the folder page, tree and list functions
+## 20261231999200 — material tags in the folder page, tree and list functions
 
 Patches `list_team_folder_page` and `private.space_list_folder_page` (one `'labels'` key each,
 marked by `team_material_label_ids`), and drops and recreates `list_team_folder_tree`,
@@ -5815,14 +5815,14 @@ functions and run them as `create or replace`; drop the three recreated function
 previous definitions (20261226120000; the R2 tree from 20261226420000) with their grants. A web
 build treats a missing `labels` as no tags, so this undo is rarely needed.
 
-## 20261231998300 — material tags in search
+## 20261231999300 — material tags in search
 
 Replaces `public.search_materials` (the 20261226460000 body plus: a tag's name matches, the
 `label` filter, `labels` on each row, `labelFacets` beside `facets`). Undo: run section 1 of
 `20261226460000_space_storage_search.sql` as `create or replace`. A web build sending
 `filters.label` to the old body gets `INVALID_INPUT`, so remove the filter from the web first.
 
-## 20261231998400 — material tags follow copies and processing results
+## 20261231999400 — material tags follow copies and processing results
 
 Adds `private.copy_material_labels(uuid,uuid)`, `private.inherit_material_labels()` with the
 trigger `team_material_links_inherit_labels` (after insert on `team_material_links`, skipped
