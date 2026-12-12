@@ -327,7 +327,7 @@ export async function provisionWorktree({ cwd, directory, sources = null, onProv
     await mkdir(path.dirname(target), { recursive: true });
     // -c asks APFS for a clone; the copy costs a directory entry rather than
     // the closure's size, and falls back to a real copy on a volume without it.
-    await exec('cp', ['-Rc', source, target]);
+    await exec('cp', [process.platform === 'darwin' ? '-Rc' : '-R', source, target]);
     provisioned.push(`${relative} (copied from ${dependencyRoot})`);
     await onProvision({ path: relative, from: dependencyRoot, how: 'clone' });
   }
@@ -374,7 +374,7 @@ export async function provisionWorktree({ cwd, directory, sources = null, onProv
       }
       // Links inside (keys a person linked by hand) are followed: the worktree
       // owns real files, and a link out of it is refused downstream.
-      await exec('cp', ['-RcL', source, target]);
+      await exec('cp', [process.platform === 'darwin' ? '-RcL' : '-RL', source, target]);
       provisioned.push(`${relative} (copied from ${root})`);
       await onProvision({ path: relative, from: root, how: 'clone' });
     } else {

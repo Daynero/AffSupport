@@ -342,8 +342,7 @@ function ExplorerBody({
    * One queue for the work that runs on the local app: the card's Transcribe
    * enqueues, the folder batch enqueues, and everything runs one after another
    * while a corner panel shows the progress. It lives in its own file now
-   * (024, FR-095) — 250 lines of it were in here, between the upload zone and
-   * the keyboard handler.
+   * (024, FR-095): 250 lines of it were in here.
    */
   const localQueue = useAgentQueue({ teamId, actionsClient, onChanged: changed });
   // The space owns the queue (024, FR-077); a Files shell mounted on its own —
