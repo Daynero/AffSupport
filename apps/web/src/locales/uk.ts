@@ -3375,6 +3375,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterVideoUnknownStop:
     'Результат відео ще не підтверджено. Soty перевіряє його сам; щоб не чекати, зупиніть це оновлення.',
   catalogUpdaterPartialVideo: 'Відео лишилось попереднє — нове ще готується.',
+  catalogUpdaterVideoUnchanged: 'Відео без змін — перезашивати не потрібно.',
+  catalogUpdaterVideoRecent: 'Відео оновлювали нещодавно — наступна перезашивка пізніше.',
   catalogUpdaterPartialVideoHeld: 'Відео лишилось попереднє — публікацію відео призупинено.',
   catalogUpdaterPartialVideoComputerSince: 'Відео не оновлено — комп’ютер не відповідав з {date}.',
   catalogUpdaterPartialVideoComputer: 'Відео не оновлено — комп’ютер не відповідав.',

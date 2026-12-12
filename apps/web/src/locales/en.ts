@@ -3392,6 +3392,8 @@ export const en = {
     'The video result is not confirmed yet. Soty keeps checking; stop this update if you do not want to wait.',
   catalogUpdaterPartialVideo:
     'The video stayed the previous one — the new one is still being prepared.',
+  catalogUpdaterVideoUnchanged: 'The video is unchanged — there is nothing to re-stitch.',
+  catalogUpdaterVideoRecent: 'The video was updated recently — the next re-stitch comes later.',
   catalogUpdaterPartialVideoHeld:
     'The video stayed the previous one — video publication is on hold.',
   catalogUpdaterPartialVideoComputerSince:
