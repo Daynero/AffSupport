@@ -315,6 +315,27 @@ it('says an hourly round that found the re-stitch still being made, calmly', asy
   expect(screen.queryByText('Failed')).toBeNull();
 });
 
+it('says a round that kept the video because the storage is nearly full, calmly', async () => {
+  const load = vi.fn().mockResolvedValue([
+    {
+      ...attempt('partial', '2026-12-12T10:00:00Z'),
+      trigger: 'schedule',
+      deliveryVerifiedAt: '2026-12-12T10:01:00Z',
+      profileSnapshot: { ...profile, restitch: true },
+      actualChanges: {
+        productIds: true,
+        videoReplaced: false,
+        videoKeptReason: 'RESTITCH_STORAGE_FULL'
+      }
+    }
+  ]);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
+  const note = await screen.findByText(/storage is nearly full/);
+  expect(note.textContent).toContain('postponed');
+  expect(screen.queryByText('Video not updated')).toBeNull();
+  expect(screen.queryByText('Failed')).toBeNull();
+});
+
 it('says an hourly round that found the computer away without a warning', async () => {
   const load = vi.fn().mockResolvedValue([
     {

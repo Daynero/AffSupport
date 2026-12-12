@@ -3379,6 +3379,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterVideoRecent: 'Відео оновлювали нещодавно — наступна перезашивка пізніше.',
   catalogUpdaterVideoInProgress:
     'Таблицю оновлено. Попередня перезашивка ще готується — нову не починали.',
+  catalogUpdaterVideoStorage:
+    'Таблицю оновлено. У сховищі мало місця — нову перезашивку відкладено, відео лишилось попереднє.',
   catalogUpdaterVideoOffline:
     'Таблицю оновлено. Комп’ютер був не на зв’язку — відео лишилось попереднє, спробуємо за наступним розкладом.',
   catalogUpdaterPartialVideoHeld: 'Відео лишилось попереднє — публікацію відео призупинено.',

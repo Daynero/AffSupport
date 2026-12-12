@@ -3396,6 +3396,8 @@ export const en = {
   catalogUpdaterVideoRecent: 'The video was updated recently — the next re-stitch comes later.',
   catalogUpdaterVideoInProgress:
     'The table is updated. The previous re-stitch is still being made — a new one was not started.',
+  catalogUpdaterVideoStorage:
+    'The table is updated. The storage is nearly full — the new re-stitch is postponed and the video stays as it was.',
   catalogUpdaterVideoOffline:
     'The table is updated. The computer was offline — the video stays as it was, and the next scheduled round will try again.',
   catalogUpdaterPartialVideoHeld:

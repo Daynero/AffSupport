@@ -26,6 +26,10 @@
 --    takes them. Before this the round waited for them up to 45 minutes and ended
 --    `VIDEO_NOT_READY`.
 --
+-- 4. Storage: a scheduled round that would re-stitch while the space is over 85% full (the
+--    trash counts) keeps its video, `RESTITCH_STORAGE_FULL`. Nothing is deleted. Also the
+--    manager's row no longer asks for attention for a scheduled round's COMPUTER_SILENT.
+--
 -- What does not change: a person's round (never limited), the silent computer (COMPUTER_SILENT),
 -- a held publication (PUBLICATION_HELD), a failed variation (the variation's own code),
 -- the video deadline (VIDEO_NOT_READY): each already ends a scheduled round «partial», never
@@ -86,6 +90,10 @@ returns text language sql stable security definer set search_path = '' as $$
     when last.basis is not null and last.basis = p_basis
          and not (coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products, false)
                   and catalog.product_count < private.catalog_product_cap(attempt.team_id)) then 'RESTITCH_UNCHANGED'
+    -- A re-stitch would add videos to a space that is nearly full (trashed bytes count): not now.
+    when private.space_capacity_bytes(attempt.team_id) > 0
+         and private.space_used_bytes(attempt.team_id) * 100 > private.space_capacity_bytes(attempt.team_id) * 85
+      then 'RESTITCH_STORAGE_FULL'
   end
   from public.team_catalog_update_attempts as attempt
   join public.team_catalog_update_profiles as profile on profile.catalog_material_id = attempt.catalog_material_id
@@ -95,5 +103,33 @@ returns text language sql stable security definer set search_path = '' as $$
   where attempt.attempt_id = p_attempt and attempt.trigger_kind = 'schedule';
 $$;
 revoke all on function private.scheduled_restitch_stays(uuid, text) from public, anon, authenticated, service_role;
+
+-- 3. A scheduled round's silent computer is no call for attention ---------------------------------------
+-- The manager's row says «the computer does not answer» (needs attention) only for a round a person
+-- started; a round the schedule opened (hourly, nobody watching) leaves the row calm. The history
+-- of the attempt still says it. Same body as 20261231934500 + 20261231981000, one condition added.
+create or replace function private.catalog_video_kept_note(p_team uuid, p_catalog uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select case
+    when a.result = 'partial' and a.actual_changes ->> '_videoKeptReason' = 'PUBLICATION_HELD' then
+      jsonb_build_object('reason', 'PUBLICATION_HELD')
+    when a.result = 'partial' and a.actual_changes ->> '_videoKeptReason' = 'COMPUTER_SILENT'
+      and not (a.trigger_kind = 'schedule' and private.space_is_r2(p_team))
+      -- Only while the computer stays silent.
+      and not coalesce((
+        select private.catalog_executor_last_seen(p_team, n.actor_id, null) > a.ended_at
+        from private.catalog_variant_round_snapshots as n where n.attempt_id = a.attempt_id),
+        (select private.catalog_executor_last_seen(p_team, private.catalog_r2_round_actor(p_catalog), null) > a.ended_at
+          where private.space_is_r2(p_team)),
+        false) then
+      jsonb_strip_nulls(jsonb_build_object('reason', 'COMPUTER_SILENT',
+        'computerSeenAt', a.actual_changes ->> '_computerSeenAt'))
+  end
+  from (select x.attempt_id, x.result, x.actual_changes, x.ended_at, x.trigger_kind
+          from public.team_catalog_update_attempts as x
+         where x.catalog_material_id = p_catalog and x.team_id = p_team
+         order by x.started_at desc limit 1) as a
+$$;
+revoke all on function private.catalog_video_kept_note(uuid, uuid) from public, anon, authenticated, service_role;
 
 commit;

@@ -1,5 +1,5 @@
 begin;
-select plan(34);
+select plan(41);
 
 -- 20270101100000: a scheduled round re-stitches at every slot of the catalog's schedule when
 -- something changed, never over a re-stitch of the same catalog that is still being made, and
@@ -318,6 +318,18 @@ select is(pg_temp.end_plain(), 'partial:false', 'the table is written');
 select ok((pg_temp.attempt()).failure_code is null and (pg_temp.attempt()).result = 'partial', 'partial, not failed');
 select is((select count(*) from public.team_catalog_update_attempts where catalog_material_id = pg_temp.catalog()
            and result in ('failed', 'unknown')), 0::bigint, 'no round of the whole run failed');
+
+-- 7. A space nearly full: no new re-stitch, no alarm, nothing deleted ---------------------------------
+select ok(pg_temp.note() is null, 'the manager''s row stays calm after a silent computer');
+update public.storage_r2_pilots set max_space_bytes = 2000 where user_id = pg_temp.owner();
+select cmp_ok(private.space_used_bytes(pg_temp.team()) * 100, '>', private.space_capacity_bytes(pg_temp.team()) * 85, 'the space is over 85 percent full (fixture)');
+update public.team_product_catalogs set settings_snapshot = jsonb_set(settings_snapshot, '{_catalogCreatives,2,materialId}',
+  to_jsonb(pg_temp.v('creativeE')->>'id')) where material_id = pg_temp.catalog();
+select pg_temp.later(interval '1 hour');
+select is(pg_temp.open_round(), 'schedule/running', 'a change, an hour later');
+select is(pg_temp.reason(), 'RESTITCH_STORAGE_FULL', 'it keeps its video: the space is nearly full');
+select ok(pg_temp.live() = 0 and pg_temp.changes() ? '_videoDeferredAt', 'no set is asked for');
+select is(pg_temp.end_plain(), 'partial:false', 'the table is written; partial, not failed');
 
 select * from finish();
 rollback;

@@ -361,7 +361,9 @@ function CatalogStatusDetailsScope({
                             ? t('catalogUpdaterVideoRecent')
                             : attempt.actualChanges?.videoKeptReason === 'RESTITCH_IN_PROGRESS'
                               ? t('catalogUpdaterVideoInProgress')
-                              : keptVideoNote(attempt, attempt === latest)
+                              : attempt.actualChanges?.videoKeptReason === 'RESTITCH_STORAGE_FULL'
+                                ? t('catalogUpdaterVideoStorage')
+                                : keptVideoNote(attempt, attempt === latest)
                     : t('catalogUpdaterPartialUnknown')))
                 : attempt.result === 'unknown'
                   ? t(

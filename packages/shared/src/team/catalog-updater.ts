@@ -135,7 +135,8 @@ export interface CatalogUpdateAttempt {
       | 'COMPUTER_SILENT'
       | 'RESTITCH_UNCHANGED'
       | 'RESTITCH_INTERVAL'
-      | 'RESTITCH_IN_PROGRESS';
+      | 'RESTITCH_IN_PROGRESS'
+      | 'RESTITCH_STORAGE_FULL';
     /** With `COMPUTER_SILENT`: when the computer was last seen; absent if it never was. */
     computerSeenAt?: string;
   } | null;
