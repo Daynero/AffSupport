@@ -1,7 +1,8 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { removeTemporaryDirectory } from './support/temp-dir';
 import {
   AGENT_TOOL_CONTRACTS,
   INSERTS_TOOL_CONTRACT_VERSION,
@@ -175,7 +176,7 @@ describe('caption uploads', () => {
 describe('createInsertsDelegate', () => {
   const dirs: string[] = [];
   afterEach(async () => {
-    await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
+    await Promise.all(dirs.splice(0).map(dir => removeTemporaryDirectory(dir)));
   });
 
   async function setup() {
@@ -340,7 +341,7 @@ describe('InsertsAnalyzer', () => {
         parseInsertsAnalyzeRequest({ contentKey: 'x', transferUrl: 'y', grant: grant('finalize') })
       ).toBeNull();
     } finally {
-      await rm(workspace, { recursive: true, force: true });
+      await removeTemporaryDirectory(workspace);
     }
   });
 });

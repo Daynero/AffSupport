@@ -205,7 +205,8 @@ describe('inserts page job helpers', () => {
     const results = await mapLimited([5, 1, 3, 2], 2, async value => {
       running += 1;
       peak = Math.max(peak, running);
-      await new Promise(resolve => setTimeout(resolve, value));
+      // Yields instead of a timer: the jobs still overlap, and the suite waits on nothing.
+      for (let step = 0; step < value; step += 1) await Promise.resolve();
       running -= 1;
       return value * 10;
     });
