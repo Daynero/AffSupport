@@ -84,3 +84,46 @@ describe('assertOwnNodeModules', () => {
     expect(line).toContain(root);
   });
 });
+
+describe('nested node_modules presence', () => {
+  const lockWith = (root: string, ...keys: string[]) =>
+    writeFileSync(
+      path.join(root, 'package-lock.json'),
+      JSON.stringify({ packages: Object.fromEntries(keys.map(key => [key, {}])) })
+    );
+
+  it('reports NODE_MODULES_MISSING when the lockfile lists apps/web/node_modules and it is absent', () => {
+    const root = tree();
+    lockWith(root, 'apps/web/node_modules/x');
+    expect(findNodeModulesProblems(root).join('\n')).toMatch(
+      /NODE_MODULES_MISSING: .*apps\/web\/node_modules/
+    );
+    expect(() => assertOwnNodeModules(root, {})).toThrow(/^Fix: node scripts\/worktree-new\.mjs --repair/);
+  });
+
+  it('is quiet once the nested directory exists', () => {
+    const root = tree();
+    lockWith(root, 'apps/web/node_modules/x');
+    mkdirSync(path.join(root, 'apps/web/node_modules'), { recursive: true });
+    expect(findNodeModulesProblems(root)).toEqual([]);
+  });
+});
+
+describe('provisionWorktree clones nested node_modules', () => {
+  it('clones every nested node_modules the lockfile lists, not only the fixed set', async () => {
+    const { provisionWorktree } = await import('../scripts/lib/release/adapters/git-worktree.mjs');
+    const donor = tree();
+    const target = tree();
+    const lock = JSON.stringify({
+      packages: { 'apps/catalog-image-delivery/node_modules/y': {}, 'apps/web/node_modules/x': {} }
+    });
+    for (const dir of [donor, target]) writeFileSync(path.join(dir, 'package-lock.json'), lock);
+    const rels = ['node_modules', 'apps/web/node_modules', 'apps/catalog-image-delivery/node_modules'];
+    for (const rel of rels) {
+      mkdirSync(path.join(donor, rel), { recursive: true });
+      writeFileSync(path.join(donor, rel, 'marker'), rel);
+    }
+    await provisionWorktree({ cwd: donor, directory: target, sources: [] });
+    for (const rel of rels) expect(readFileSync(path.join(target, rel, 'marker'), 'utf8')).toBe(rel);
+  });
+});

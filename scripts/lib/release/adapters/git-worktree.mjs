@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { lockedNestedModules } from '../../assert-own-node-modules.mjs';
 const exec = promisify(execFile);
 
 const ALLOWED_ENV = Object.freeze(['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'CI', 'SOTY_RELEASE_GH']);
@@ -314,7 +315,10 @@ export async function provisionWorktree({ cwd, directory, sources = null, onProv
     )
   );
   const provisioned = [];
-  for (const relative of CLONED_PATHS) {
+  // Nested node_modules the lockfile lists beyond the fixed set (the incident:
+  // a clone without apps/*/node_modules failed its first preflight).
+  const clonedPaths = [...new Set([...CLONED_PATHS, ...lockedNestedModules(directory)])];
+  for (const relative of clonedPaths) {
     // The donor's tree as it really is: a symlinked node_modules would be
     // copied as the link, which npm then resolves back to another package.json.
     const source = realPath(path.join(dependencyRoot, relative));

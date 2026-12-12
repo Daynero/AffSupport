@@ -15,7 +15,11 @@ import {
   unlinkSync
 } from 'node:fs';
 import path from 'node:path';
-import { assertOwnNodeModules, findNodeModulesProblems } from './lib/assert-own-node-modules.mjs';
+import {
+  assertOwnNodeModules,
+  findNodeModulesProblems,
+  lockedNestedModules
+} from './lib/assert-own-node-modules.mjs';
 
 /**
  * New git worktree with its OWN node_modules, without npm ci.
@@ -167,6 +171,22 @@ function replaceNestedSymlinks(root, donor, dryRun) {
   }
 }
 
+/** Clone every nested node_modules the lockfile needs (and the donor has) that the new tree lacks. */
+function cloneNestedModules(donor, root, dryRun) {
+  for (const rel of lockedNestedModules(root)) {
+    const from = path.join(donor, rel);
+    const to = path.join(root, rel);
+    if (lstatSync(to, { throwIfNoEntry: false }) || !isRealDir(from)) continue;
+    process.stdout.write(`${dryRun ? '[dry-run] ' : ''}cp -cR ${from} ${to}\n`);
+    if (dryRun) continue;
+    const result = spawnSync('cp', ['-cR', from, to], { stdio: 'inherit' });
+    if (result.status !== 0) {
+      rmSync(to, { recursive: true, force: true });
+      fail(`APFS clone of ${from} failed; run npm ci in the new worktree.`);
+    }
+  }
+}
+
 function verify(root, donor) {
   const problems = findNodeModulesProblems(root);
   for (const { name } of workspacePackages(root)) {
@@ -225,6 +245,7 @@ function main(argv) {
         cloneModules(donor, root, dryRun);
       } else if (!existsSync(modules)) cloneModules(donor, root, dryRun);
       replaceNestedSymlinks(root, donor, dryRun);
+      cloneNestedModules(donor, root, dryRun);
     }
     relinkWorkspaces(root, {
       dryRun,
@@ -254,11 +275,12 @@ function main(argv) {
   process.stdout.write(`donor: ${donor}\n`);
   if (dryRun) {
     process.stdout.write(
-      `[dry-run] cp -cR ${path.join(donor, 'node_modules')} ${path.join(root, 'node_modules')}\n[dry-run] then relink workspaces\n`
+      `[dry-run] cp -cR ${path.join(donor, 'node_modules')} ${path.join(root, 'node_modules')}\n[dry-run] then clone nested apps/*, packages/* node_modules the lockfile lists, relink workspaces\n`
     );
     return;
   }
   cloneModules(donor, root, false);
+  cloneNestedModules(donor, root, false);
   relinkWorkspaces(root, { log: line => process.stdout.write(`${line}\n`) });
   verify(root, donor);
 }
