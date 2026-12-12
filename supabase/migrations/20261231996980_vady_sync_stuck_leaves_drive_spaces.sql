@@ -3,7 +3,7 @@
 -- Google-space sync is being switched off for the 1.8.5 package: the pending incremental tasks of
 -- every Drive space stop moving, so after 30 minutes this check would report `no_progress`,
 -- `lease_expired` or `no_progress_runs` for each of them for good. As with the other classes of
--- 20261231997000, a space with `storage_backend = 'drive'` is not reported (the test is
+-- 20261231996950, a space with `storage_backend = 'drive'` is not reported (the test is
 -- private.vady_drive_space, not the switch-off function of the sync migration, so nothing here
 -- depends on that migration's order). R2 spaces are read as before. Findings already open for
 -- Drive subjects clear on the next pass by the ordinary rule. The body is the last definition

@@ -1382,7 +1382,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
         await space(team);
         stale = await catalog(team, { lastUpdatedAt: ago('4 hours') });
         await attempt(stale, team, ago('20 minutes'), 'failed', { code: 'DRIVE_UNAVAILABLE' });
-        // 20261231998500: the person's own move and a silent computer are not ours to fix.
+        // 20261231996970: the person's own move and a silent computer are not ours to fix.
         const sourceChanged = await catalog(team, { lastUpdatedAt: ago('4 hours') });
         await attempt(sourceChanged, team, ago('20 minutes'), 'failed', { code: 'SOURCE_CHANGED' });
         const silent = await catalog(team, { lastUpdatedAt: ago('4 hours') });
@@ -1783,7 +1783,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
           state: 'preparing',
           updated_at: ago('1 hour')
         });
-        // 20261231997000: the same stuck sets in a Drive space, by its catalog and by the space.
+        // 20261231996950: the same stuck sets in a Drive space, by its catalog and by the space.
         await space(drive, { r2: false });
         for (const catalogId of [await catalog(drive), null])
           await insertRow('private.catalog_video_sets', {
@@ -1879,7 +1879,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
         cats.waiting = await catalog(alive);
         await job(cats.waiting, alive, ago('30 minutes'));
         await agent(alive, ago('1 minute'));
-        // 20261231997000: a Drive space with the same three troubles in its catalogs.
+        // 20261231996950: a Drive space with the same three troubles in its catalogs.
         await space(drive, { r2: false });
         cats.driveNone = await catalog(drive);
         await job(cats.driveNone, drive, ago('20 minutes'));
@@ -1929,7 +1929,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
     });
   });
 
-  describe('20261231998500 private.vady_agent_online', () => {
+  describe('20261231996970 private.vady_agent_online', () => {
     const team = id(7);
     const online = async (within?: string) =>
       (
@@ -2062,7 +2062,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
             error_code: code,
             updated_at: ago(at)
           });
-        // 20261231997000: a Drive space has the same stuck row and a stuck generation.
+        // 20261231996950: a Drive space has the same stuck row and a stuck generation.
         await space(drive, { r2: false });
         const driveAttempt = id(10);
         await insertRow('private.quick_catalog_attempts', {
@@ -2080,7 +2080,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
         await generation(drive, 'driveReserved', null, 'reserved', null, '2 hours');
         await space(r2Stuck);
         await generation(r2Stuck, 'r2Reserved', null, 'reserved', null, '2 hours');
-        // 20261231998500: the same generation in a space whose videos the computer is making.
+        // 20261231996970: the same generation in a space whose videos the computer is making.
         await space(waits);
         await generation(waits, 'waitsReserved', null, 'reserved', null, '2 hours');
         await insertRow('private.space_catalog_variant_sets', {
@@ -2090,9 +2090,9 @@ describe('20261231923000–927000 the watchdog classes', () => {
           settings_digest: 'c'.repeat(64),
           state: 'preparing'
         });
-        // The person's own move is not a failure of ours (20261231998500).
+        // The person's own move is not a failure of ours (20261231996970).
         await generation(trashedTeam, 'needsReauth', null, 'interrupted', 'NEEDS_REAUTH', '1 hour');
-        // 20261231998000: generations interrupted by NOT_FOUND, with the source video away or not.
+        // 20261231996960: generations interrupted by NOT_FOUND, with the source video away or not.
         await space(trashedTeam);
         const trashedVideo = await videoOf(
           await catalog(trashedTeam, { videoLifecycle: 'trashed' })
@@ -2217,7 +2217,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
         for (const [space_, at] of [
           [team, '40 minutes'],
           [calm, '20 minutes'],
-          // 20261231998600: Google-space sync is switched off, its stale task is not a finding.
+          // 20261231996980: Google-space sync is switched off, its stale task is not a finding.
           [drive, '40 minutes']
         ] as const) {
           await space(space_, { r2: space_ !== drive });
@@ -2260,7 +2260,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
     beforeAll(async () => {
       await replica(async () => {
         await space(team);
-        // 20261231997000: the same waiting cleanup in a Drive space.
+        // 20261231996950: the same waiting cleanup in a Drive space.
         await space(drive, { r2: false });
         await insertRow('private.task_attachment_cleanup', {
           team_id: drive,
@@ -2843,7 +2843,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
           names(cats, 'catalog', 'running', 'failed')
         );
         expect(await keys('vady_check_catalog_video_work_unfinished', teams.video)).toHaveLength(4);
-        // No agent online and no queued job: nothing the agent owes (20261231998500).
+        // No agent online and no queued job: nothing the agent owes (20261231996970).
         expect(await subjects('vady_check_catalog_agent_work_waiting', teams.agent)).toEqual([]);
       });
       it('C07 a stale job and C15 a trashed catalog are told at once, with nothing kept waiting', async () => {

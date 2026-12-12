@@ -6145,7 +6145,7 @@ cause `partial:no_video_replacement`. Undo: re-run the two function bodies from
 `create function` made). Findings open under either cause clear and reopen under the other on the
 next pass; nothing else needs undoing. After the undo drop `private.vady_round_kept_neutral(text, jsonb)` and `private.vady_neutral_kept_reasons()`.
 
-## 20261231997000 — Vady: Drive spaces are frozen, four classes stop reporting them
+## 20261231996950 — Vady: Drive spaces are frozen, four classes stop reporting them
 
 Adds `private.vady_drive_space(uuid)` and re-creates the checks of `catalog.creation_stuck`,
 `catalog.trash_operation_stuck` (bodies of 20261231925000), `catalog.video_work_unfinished` and
@@ -6154,7 +6154,7 @@ written or deleted. Undo: re-run those four bodies from their migrations as `cre
 function`, then `drop function private.vady_drive_space(uuid)`. Findings of Drive spaces then
 return on the next pass (as new).
 
-## 20261231998000 — Vady: a generation of a trashed video is not a failure
+## 20261231996960 — Vady: a generation of a trashed video is not a failure
 
 One `create or replace function` (`private.vady_check_catalog_creation_failed`), same signature.
 Undo: re-run the body from 20261231925000 as `create or replace function`. A `NOT_FOUND`
@@ -6186,7 +6186,7 @@ jobs back with `cron.unschedule` and `cron.schedule` (`'*/5 * * * *'`,
 `private.vady_heartbeat` from 20261231921000 as `create or replace function`, and set
 `SILENT_AFTER_MS` in `scripts/analytics/vady.ts` back to 20 minutes.
 
-## 20261231998500 — Vady: only what we can fix (a silent computer and the person's own move are not findings)
+## 20261231996970 — Vady: only what we can fix (a silent computer and the person's own move are not findings)
 
 Adds `private.vady_agent_online(uuid, interval)` (a delegation of the space, not revoked or
 expired, claimed or probed within 30 minutes) and `private.vady_user_failure_codes()` (SOURCE_CHANGED, NEEDS_REAUTH,
@@ -6196,12 +6196,12 @@ agent), C08 video_work_unfinished (the computer's own work only while it is onli
 creation_stuck (not while the computer is off and videos are being made) and creation_failed (not
 the person's codes). Findings already open for such subjects clear on the next pass by the
 ordinary rule; none is deleted. Undo: re-run the bodies of those six from 20261231996000 (the
-tails), 20261231929700 (C04), 20261231997000 (C09, C08, creation_stuck) and 20261231998000
+tails), 20261231929700 (C04), 20261231996950 (C09, C08, creation_stuck) and 20261231996960
 (creation_failed) as `create or replace function`, then drop the two new functions.
 Findings the filters had hidden then return as new on the next pass.
 
-## 20261231998600 — Vady: Drive spaces are left out of catalog.sync_stuck
+## 20261231996980 — Vady: Drive spaces are left out of catalog.sync_stuck
 
 One `create or replace function` (`private.vady_check_catalog_sync_stuck`), same signature, plus
-`and not private.vady_drive_space(team)` (20261231997000). Undo: re-run the body from
+`and not private.vady_drive_space(team)` (20261231996950). Undo: re-run the body from
 20261231925000 as `create or replace function`; the Drive findings return on the next pass.

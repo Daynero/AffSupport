@@ -1,6 +1,6 @@
 # catalog.consecutive_failures
 
-Рівень 2 · catalogs · WATCHDOG C05 · міграція 20261231923000, 996000, 998500
+Рівень 2 · catalogs · WATCHDOG C05 · міграція 20261231923000, 996000, 996970
 
 ## Що означає
 
@@ -13,7 +13,7 @@
 `RESTITCH_STORAGE_FULL`; список доповнює нова міграція) не невдача і не `partial`, а
 успіх — з нього рахується хвіст (996000). Без ключа або з іншою причиною — як раніше.
 Раунд з кодом, який виправляє людина (`SOURCE_CHANGED`, `NEEDS_REAUTH`, `PERMISSION_DENIED`), —
-не невдача і не успіх: хвіст його пропускає (998500, `private.vady_user_failure_codes`). Збій
+не невдача і не успіх: хвіст його пропускає (996970, `private.vady_user_failure_codes`). Збій
 перезашивки варіації (`actual_changes._restitchFailedAt` з кодом, напр. `RESTITCH_AUDIO_MISSING`)
 лишає раунд невдачею за будь-якої причини.
 

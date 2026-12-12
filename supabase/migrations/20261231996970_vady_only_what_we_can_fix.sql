@@ -38,7 +38,7 @@
 -- rule (a subject the check no longer returns is cleared): nothing is deleted.
 --
 -- Additive: three functions and six `create or replace function` with the same signatures, each
--- the last definition (20261231996000, 929700, 997000, 998000) plus the conditions above.
+-- the last definition (20261231996000, 929700, 996950, 996960) plus the conditions above.
 -- Rollback: ROLLBACK.md.
 begin;
 

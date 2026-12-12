@@ -1,6 +1,6 @@
 # catalog.no_recent_success
 
-Рівень 3 · catalogs · WATCHDOG C04 · міграція 20261231923000, 998500
+Рівень 3 · catalogs · WATCHDOG C04 · міграція 20261231923000, 996970
 
 ## Що означає
 
@@ -10,7 +10,7 @@
 спробою (`catalog.attempt_stuck`), на карантині звірки і простори, які зупинив тариф, не входять.
 
 Остання спроба `COMPUTER_SILENT` або з кодом, який виправляє людина (`SOURCE_CHANGED`,
-`NEEDS_REAUTH`, `PERMISSION_DENIED`), сюди не веде: це не наше виправляти (998500).
+`NEEDS_REAUTH`, `PERMISSION_DENIED`), сюди не веде: це не наше виправляти (996970).
 
 Із прибирачем раундів (931000) каталог, чия остання спроба ще `running`/`unknown`, сюди не
 потрапляє: його раунд або закриє прибирач, або покаже `catalog.attempt_stuck`.
@@ -18,7 +18,7 @@
 ## code_locations
 
 - `supabase/migrations/20261231929700_vady_thresholds_under_self_healing.sql` — вікно самолікування
-- `supabase/migrations/20261231998500_vady_only_what_we_can_fix.sql` — `private.vady_check_catalog_no_recent_success` (остання версія)
+- `supabase/migrations/20261231996970_vady_only_what_we_can_fix.sql` — `private.vady_check_catalog_no_recent_success` (остання версія)
 - `supabase/migrations/20261231923000_vady_checks_catalog_rounds.sql` — перше визначення
 - `supabase/functions/catalog-updater/worker.ts` — запис `last_updated_at` / `last_update_error`
 - `apps/web/src/team/catalog-updater/CatalogStatusDetails.tsx` — статус каталогу для користувача

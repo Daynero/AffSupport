@@ -1,18 +1,18 @@
 # catalog.sync_stuck
 
-Рівень 2 · storage · WATCHDOG C13 · міграція 20261231925000, 998600
+Рівень 2 · storage · WATCHDOG C13 · міграція 20261231925000, 996980
 
 ## Що означає
 
 Задача синхронізації сховища (Drive) не у фіналі й стоїть. Причина: `no_progress_runs` (≥ 5
 прогонів без прогресу), `lease_expired` (оренда прострочена 5 хв і повтор не заплановано),
 `no_progress` (30 хв без прогресу). Суб'єкт — простір.
-Простори Google Drive (`storage_backend = drive`) сюди не потрапляють (998600): синк Google вимикається
+Простори Google Drive (`storage_backend = drive`) сюди не потрапляють (996980): синк Google вимикається
 (1.8.5), його задачі стоять за задумом; знахідки, відкриті для них, самі закриваються на наступному проході.
 
 ## code_locations
 
-- `supabase/migrations/20261231998600_vady_sync_stuck_leaves_drive_spaces.sql` — `private.vady_check_catalog_sync_stuck` (остання версія)
+- `supabase/migrations/20261231996980_vady_sync_stuck_leaves_drive_spaces.sql` — `private.vady_check_catalog_sync_stuck` (остання версія)
 - `supabase/migrations/20261231925000_vady_checks_catalog_background_queues.sql` — перше визначення
 - `supabase/functions/catalog-sync/worker.ts` — виконання синку
 - `supabase/migrations/20261022100000_sync_replay_fencing.sql` — оренди, `no_progress_runs`
