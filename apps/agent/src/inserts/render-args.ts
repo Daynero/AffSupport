@@ -5,8 +5,9 @@
  * chosen piece (`-ss` before `-i` is a fast keyframe seek, then an exact decode). Every
  * insert is fitted to the frame of the main video (cover + centre crop), given its zoom,
  * shifted to its slot and laid over the main picture only for that slot. The voiceover's
- * sound runs unchanged. Captions, when present, are burned in last, then the whole thing is
- * encoded once with the compressor's own x264 settings.
+ * sound runs unchanged. Captions, when present, are laid over last as one stream of pictures
+ * (see `captionConcatScript`), then the whole thing is encoded once with the compressor's own
+ * x264 settings.
  */
 
 import type { InsertPlacement } from '@video-compressor/shared';
@@ -30,12 +31,12 @@ export interface InsertRenderOptions {
   hasAudio: boolean;
   inserts: readonly InsertRenderInput[];
   /**
-   * A subtitle file name to burn in, relative to the process's working directory.
+   * The ffconcat script of the caption pictures, relative to the process's working directory.
    *
-   * Relative on purpose: a Windows path (`C:\…`) inside a filter graph needs three layers of
-   * escaping to survive, and the run sets its cwd to the folder holding the file instead.
+   * Relative on purpose: the run sets its cwd to the folder holding the script and its
+   * pictures, so no Windows path (`C:\…`) has to survive the concat demuxer's quoting.
    */
-  subtitlesFile?: string | null;
+  captionsScript?: string | null;
   /** The hook clip, already chosen; see `InsertHookSettings`. */
   hook?: InsertRenderHook | null;
   /** Background music under the whole output, looped when shorter. */
@@ -116,6 +117,9 @@ const hookInput = (options: InsertRenderOptions) => options.inserts.length + 1;
 /** Input index of the music: after the hook, when there is one. */
 const musicInput = (options: InsertRenderOptions) =>
   options.inserts.length + 1 + (options.hook ? 1 : 0);
+/** Input index of the caption pictures: the last input. */
+const captionsInput = (options: InsertRenderOptions) =>
+  musicInput(options) + (options.music ? 1 : 0);
 const gain = (value: number | undefined, fallback: number) =>
   Number.isFinite(value) ? Math.min(2, Math.max(0, value as number)) : fallback;
 
@@ -211,8 +215,14 @@ export function buildInsertsFilterGraph(options: InsertRenderOptions): {
     }
   }
 
-  if (options.subtitlesFile) {
-    chains.push(`[${current}]ass=${options.subtitlesFile}[captioned]`);
+  if (options.captionsScript) {
+    // Each picture is one frame at its segment's start; the overlay holds it until the next.
+    // The stream is full-frame RGBA, so it is laid at 0:0, and its last (clear) picture is
+    // repeated to the end of the video.
+    chains.push(`[${captionsInput(options)}:v]scale=${width}:${height},format=rgba[caps]`);
+    chains.push(
+      `[${current}][caps]overlay=0:0:format=auto:eof_action=repeat,format=yuv420p[captioned]`
+    );
     current = 'captioned';
   }
   return { graph: chains.join(';'), videoLabel: current, audioLabel: audio };
@@ -236,6 +246,9 @@ export function buildInsertsFfmpegArgs(options: InsertRenderOptions): string[] {
     inputs.push('-stream_loop', '-1');
     if (options.music.offsetMs > 0) inputs.push('-ss', seconds(options.music.offsetMs));
     inputs.push('-vn', '-i', options.music.path);
+  }
+  if (options.captionsScript) {
+    inputs.push('-f', 'concat', '-i', options.captionsScript);
   }
   const { graph, videoLabel, audioLabel } = buildInsertsFilterGraph(options);
   return [

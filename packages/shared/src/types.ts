@@ -109,6 +109,7 @@ export * from './lifecycle.js';
 export * from './media-metadata.js';
 export * from './machine-load.js';
 export * from './inserts.js';
+export * from './inserts-captions.js';
 export * from './stitcher.js';
 export * from './totp.js';
 

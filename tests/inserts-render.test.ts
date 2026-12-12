@@ -4,19 +4,27 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { removeTemporaryDirectory } from './support/temp-dir';
 import {
+  CAPTION_FRAME_FILE,
   CAPTION_STYLES,
-  assTime,
-  buildAssSubtitles,
+  captionConcatScript,
+  captionCues,
   captionLines,
-  captionPlacement
-} from '../apps/agent/src/inserts/captions.js';
+  captionPlacement,
+  captionSegments,
+  cuesAt,
+  encodeQoi
+} from '@video-compressor/shared';
 import {
   INSERTS_JOURNAL_LIMIT,
   appendInsertsJournal,
   readInsertsJournal,
   scanClipFolders
 } from '../apps/agent/src/inserts/library.js';
-import { progressFraction } from '../apps/agent/src/inserts/render.js';
+import {
+  captionsProblem,
+  progressFraction,
+  writeCaptionStream
+} from '../apps/agent/src/inserts/render.js';
 import {
   buildInsertsFfmpegArgs,
   buildInsertsFilterGraph,
@@ -95,9 +103,25 @@ describe('inserts FFmpeg command', () => {
     expect(audioLabel).toBe('0:a:0');
   });
 
-  it('burns captions by bare file name when asked', () => {
-    const { graph } = buildInsertsFilterGraph({ ...base, subtitlesFile: 'subs.ass' });
-    expect(graph).toContain('ass=subs.ass');
+  it('lays the caption pictures over last, read from a relative concat script', () => {
+    const args = buildInsertsFfmpegArgs({ ...base, captionsScript: 'captions.ffconcat' });
+    const at = args.indexOf('captions.ffconcat');
+    expect(args.slice(at - 3, at)).toEqual(['-f', 'concat', '-i']);
+    const graph = args[args.indexOf('-filter_complex') + 1]!;
+    // Input 3: after the main video and two inserts.
+    expect(graph).toContain('[3:v]scale=1080:1920,format=rgba[caps]');
+    expect(graph).toMatch(/overlay=0:0:format=auto:eof_action=repeat,format=yuv420p\[captioned\]$/);
+    expect(args[args.indexOf('-map') + 1]).toBe('[captioned]');
+  });
+
+  it('counts the hook and the music before the caption input', () => {
+    const { graph } = buildInsertsFilterGraph({
+      ...base,
+      hook: { path: '/h/1.mp4', mode: 'cover', durationMs: 3000, offsetMs: 0, hasAudio: false },
+      music: { path: '/m/t.mp3', volume: 0.2, offsetMs: 0, outputMs: 20_000 },
+      captionsScript: 'captions.ffconcat'
+    });
+    expect(graph).toContain('[5:v]scale=1080:1920,format=rgba[caps]');
   });
 
   it('renders a silent voiceover without an audio map', () => {
@@ -152,56 +176,247 @@ describe('captions', () => {
     { text: 'перші', startMs: 650, endMs: 900 },
     { text: 'гроші', startMs: 950, endMs: 1300 },
     { text: 'вдома', startMs: 1350, endMs: 1700 },
-    { text: 'потім', startMs: 3000, endMs: 3300 }
+    { text: 'потім.', startMs: 3000, endMs: 3300 },
+    { text: 'кінець', startMs: 3350, endMs: 3600 }
   ];
 
-  it('breaks lines at four words and at long pauses', () => {
-    const lines = captionLines(words);
-    expect(lines.map(line => line.length)).toEqual([4, 1, 1]);
+  it('breaks lines at four words, at long pauses and after a full stop', () => {
+    expect(captionLines(words).map(line => line.length)).toEqual([4, 1, 1, 1]);
   });
 
-  it('formats ASS time as h:mm:ss.cc', () => {
-    expect(assTime(3_723_450)).toBe('1:02:03.45');
-    expect(assTime(-5)).toBe('0:00:00.00');
-  });
-
-  it('writes one event per word for karaoke, shifted past a prepended hook', () => {
-    const ass = buildAssSubtitles(words, 'karaoke', 1080, 1920, {
+  it('gives one cue per spoken word for karaoke, shifted past a prepended hook', () => {
+    const cues = captionCues(words, 'karaoke', {
       offsetMs: 3000,
-      hookText: 'Секрет {лікаря}',
+      hookText: '  секрет   лікаря ',
       hookDurationMs: 3000
     });
-    const events = ass.split('\n').filter(line => line.startsWith('Dialogue:'));
-    expect(events.filter(line => line.includes(',Caption,'))).toHaveLength(words.length);
-    expect(events[0]).toContain(',Hook,');
-    // Braces are stripped so the text cannot inject ASS override tags.
-    expect(events[0]).toContain('СЕКРЕТ ЛІКАРЯ');
-    expect(ass).toContain('0:00:03.00');
-    expect(ass).toContain('PlayResY: 1920');
+    expect(cues[0]).toEqual({
+      kind: 'hook',
+      startMs: 0,
+      endMs: 3000,
+      words: ['СЕКРЕТ ЛІКАРЯ'],
+      highlight: null
+    });
+    const captions = cues.filter(cue => cue.kind === 'caption');
+    expect(captions).toHaveLength(words.length);
+    expect(captions[1]).toMatchObject({
+      startMs: 3250,
+      endMs: 3650,
+      words: ['Я', 'ЗАРОБИВ', 'ПЕРШІ', 'ГРОШІ'],
+      highlight: 1
+    });
+    // The last word of a line holds a little, but never into the next line.
+    expect(captions[3]!.endMs).toBe(3000 + 1350);
+  });
+
+  it('gives one cue per line otherwise, and only the hook when captions are off', () => {
+    const classic = captionCues(words, 'classic');
+    expect(classic).toHaveLength(4);
+    expect(classic[0]).toMatchObject({
+      words: ['я', 'заробив', 'перші', 'гроші'],
+      highlight: null
+    });
+    expect(captionCues(words, 'none')).toEqual([]);
+    expect(captionCues(words, 'none', { hookText: 'хук' })).toEqual([
+      { kind: 'hook', startMs: 0, endMs: 3000, words: ['ХУК'], highlight: null }
+    ]);
+  });
+
+  it('cuts the output where the picture changes, merging gaps and stacking a hook on top', () => {
+    const cues = captionCues(words.slice(0, 2), 'classic', {
+      hookText: 'хук',
+      hookDurationMs: 100
+    });
+    const segments = captionSegments(cues, 5000);
+    expect(segments.map(segment => [segment.startMs, segment.endMs, segment.cues.length])).toEqual([
+      [0, 100, 2],
+      [100, 850, 1],
+      [850, 5000, 0]
+    ]);
+    expect(segments[0]!.cues[0]!.kind).toBe('hook');
+    expect(cuesAt(cues, 900)).toEqual([]);
+    expect(captionSegments([], 0)).toEqual([]);
   });
 
   it('moves and resizes captions as the timeline sets them', () => {
     const spec = CAPTION_STYLES.karaoke;
     expect(captionPlacement(spec, 1920, undefined)).toEqual({
       fontSize: Math.round(1920 * spec.size),
-      marginV: Math.round(1920 * spec.marginV)
+      bottom: Math.round(1920 * spec.bottom)
     });
-    // Near the top, half size.
     expect(captionPlacement(spec, 1920, { y: 0.2, scale: 0.5 })).toEqual({
       fontSize: Math.round(1920 * spec.size * 0.5),
-      marginV: Math.round(1920 * 0.8)
+      bottom: Math.round(1920 * 0.2)
     });
     // Off the frame or absurd sizes are pulled back.
     const clamped = captionPlacement(spec, 1920, { y: -3, scale: 40 });
     expect(clamped.fontSize).toBe(Math.round(1920 * spec.size * 2));
-    expect(clamped.marginV).toBeLessThan(1920 - clamped.fontSize);
-    const ass = buildAssSubtitles(words, 'classic', 1080, 1920, { layout: { y: 0.5, scale: 1 } });
-    expect(ass).toMatch(/^Style: Caption,.*,960,1$/m);
+    expect(clamped.bottom).toBeGreaterThan(clamped.fontSize);
   });
 
-  it('writes nothing to burn when captions are off and there is no hook text', () => {
-    const ass = buildAssSubtitles(words, 'none', 1080, 1920);
-    expect(ass.split('\n').filter(line => line.startsWith('Dialogue:'))).toHaveLength(0);
+  it('writes a concat script that fills gaps with a clear picture and ends on one', () => {
+    const script = captionConcatScript([
+      { startMs: 500, endMs: 1500, frame: 0 },
+      { startMs: 1500, endMs: 2000, frame: 1 },
+      { startMs: 3000, endMs: 3000, frame: 2 }
+    ]);
+    expect(script.split('\n')).toEqual([
+      'ffconcat version 1.0',
+      "file 'blank.qoi'",
+      'duration 0.500',
+      "file 'c00000.qoi'",
+      'duration 1.000',
+      "file 'c00001.qoi'",
+      'duration 0.500',
+      "file 'blank.qoi'",
+      'duration 0.040',
+      "file 'blank.qoi'",
+      ''
+    ]);
+    expect(CAPTION_FRAME_FILE(12)).toBe('c00012.qoi');
+  });
+});
+
+/** A QOI decoder, from the format's specification, to check the encoder round-trips. */
+function decodeQoi(bytes: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const width = view.getUint32(4);
+  const height = view.getUint32(8);
+  const rgba = new Uint8Array(width * height * 4);
+  const index = new Uint8Array(256);
+  let [r, g, b, a] = [0, 0, 0, 255];
+  let p = 14;
+  let run = 0;
+  for (let at = 0; at < rgba.length; at += 4) {
+    if (run > 0) {
+      run -= 1;
+    } else {
+      const op = bytes[p++]!;
+      if (op === 0xfe) {
+        [r, g, b] = [bytes[p++]!, bytes[p++]!, bytes[p++]!];
+      } else if (op === 0xff) {
+        [r, g, b, a] = [bytes[p++]!, bytes[p++]!, bytes[p++]!, bytes[p++]!];
+      } else if ((op & 0xc0) === 0x00) {
+        const slot = op * 4;
+        [r, g, b, a] = [index[slot]!, index[slot + 1]!, index[slot + 2]!, index[slot + 3]!];
+      } else if ((op & 0xc0) === 0x40) {
+        r = (r + ((op >> 4) & 3) - 2) & 0xff;
+        g = (g + ((op >> 2) & 3) - 2) & 0xff;
+        b = (b + (op & 3) - 2) & 0xff;
+      } else if ((op & 0xc0) === 0x80) {
+        const next = bytes[p++]!;
+        const dg = (op & 0x3f) - 32;
+        r = (r + dg - 8 + ((next >> 4) & 0x0f)) & 0xff;
+        g = (g + dg) & 0xff;
+        b = (b + dg - 8 + (next & 0x0f)) & 0xff;
+      } else {
+        run = op & 0x3f;
+      }
+      const slot = ((r * 3 + g * 5 + b * 7 + a * 11) % 64) * 4;
+      index.set([r, g, b, a], slot);
+    }
+    rgba.set([r, g, b, a], at);
+  }
+  return { width, height, rgba };
+}
+
+describe('caption pictures', () => {
+  it('encodes QOI that decodes back to the same pixels', () => {
+    const width = 97;
+    const height = 41;
+    const rgba = new Uint8Array(width * height * 4);
+    // Clear background, a soft-edged bar, a gradient and noise: every QOI op gets used.
+    let seed = 7;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const at = (y * width + x) * 4;
+        if (y > 10 && y < 30) {
+          seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+          const noisy = x > 60;
+          rgba.set(
+            [
+              noisy ? seed & 0xff : x * 2,
+              noisy ? (seed >> 8) & 0xff : x * 2 + 1,
+              noisy ? (seed >> 16) & 0xff : 255 - x,
+              y === 11 || y === 29 ? 120 : 255
+            ],
+            at
+          );
+        }
+      }
+    }
+    const qoi = encodeQoi(width, height, rgba);
+    expect(String.fromCharCode(...qoi.subarray(0, 4))).toBe('qoif');
+    expect([...qoi.subarray(-8)]).toEqual([0, 0, 0, 0, 0, 0, 0, 1]);
+    const decoded = decodeQoi(qoi);
+    expect([decoded.width, decoded.height]).toEqual([width, height]);
+    expect(Buffer.from(decoded.rgba).equals(Buffer.from(rgba))).toBe(true);
+    // Mostly clear pictures are tiny: one byte per 62 clear pixels.
+    expect(encodeQoi(1080, 1920, new Uint8Array(1080 * 1920 * 4)).length).toBeLessThan(40_000);
+  });
+
+  it('refuses pictures of the wrong size', () => {
+    expect(() => encodeQoi(0, 1, new Uint8Array(0))).toThrow('QOI_SIZE');
+    expect(() => encodeQoi(2, 2, new Uint8Array(3))).toThrow('QOI_LENGTH');
+  });
+
+  it('checks a caption track before writing it', () => {
+    const frame = encodeQoi(2, 2, new Uint8Array(16));
+    expect(
+      captionsProblem({ frames: [frame], segments: [{ startMs: 0, endMs: 10, frame: 0 }] })
+    ).toBeNull();
+    expect(captionsProblem({ frames: [new Uint8Array(20)], segments: [] })).toBe(
+      'CAPTIONS_NOT_QOI'
+    );
+    expect(
+      captionsProblem({ frames: [frame], segments: [{ startMs: 0, endMs: 10, frame: 1 }] })
+    ).toBe('CAPTIONS_SEGMENT_INVALID');
+    expect(captionsProblem({ frames: [], segments: [{ startMs: 5, endMs: 1, frame: null }] })).toBe(
+      'CAPTIONS_SEGMENT_INVALID'
+    );
+  });
+
+  let dir: string | null = null;
+  afterEach(async () => {
+    if (dir) await removeTemporaryDirectory(dir);
+    dir = null;
+  });
+
+  it('writes the pictures it uses, a clear one and the script, or nothing without captions', async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), 'inserts-captions-'));
+    const frame = encodeQoi(4, 4, new Uint8Array(64).fill(200));
+    expect(
+      await writeCaptionStream(
+        dir,
+        { frames: [frame], segments: [{ startMs: 0, endMs: 9, frame: null }] },
+        4,
+        4
+      )
+    ).toBeNull();
+    const name = await writeCaptionStream(
+      dir,
+      {
+        frames: [frame, frame],
+        segments: [
+          { startMs: 0, endMs: 500, frame: 1 },
+          { startMs: 500, endMs: 900, frame: 1 }
+        ]
+      },
+      4,
+      4
+    );
+    expect(name).toBe('captions.ffconcat');
+    expect(await readFile(path.join(dir, 'c00001.qoi'))).toEqual(Buffer.from(frame));
+    await expect(stat(path.join(dir, 'c00000.qoi'))).rejects.toThrow();
+    expect((await readFile(path.join(dir, 'blank.qoi'))).subarray(0, 4).toString()).toBe('qoif');
+    await expect(
+      writeCaptionStream(
+        dir,
+        { frames: [new Uint8Array(30)], segments: [{ startMs: 0, endMs: 9, frame: 0 }] },
+        4,
+        4
+      )
+    ).rejects.toThrow('CAPTIONS_NOT_QOI');
   });
 });
 

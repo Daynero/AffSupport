@@ -8,7 +8,9 @@
  *     [--hooks clips/хуки] [--music clips/музика] [--music-volume 0.2] [--voice-volume 1] \
  *     [--wish "гроші 70, ліки 30"] [--variations 2] [--captions karaoke] [--out out/]
  *
- * No transcript here, so captions show placeholder words spaced across the voiceover.
+ * No transcript and no browser here: captions are placeholder words spaced across the
+ * voiceover, drawn as plain boxes (the lit word brighter) where the text would be, so the
+ * caption overlay runs end to end. The real text is drawn by the web.
  */
 
 import { mkdir } from 'node:fs/promises';
@@ -18,8 +20,16 @@ import {
   DEFAULT_INSERTS_SETTINGS,
   allocateInsertFolders,
   buildInsertSlots,
+  CAPTION_STYLES,
+  HOOK_TEXT_STYLE,
+  captionCues,
+  captionPlacement,
+  captionSegments,
+  encodeQoi,
   hookOffsetMs,
   planInsertsVariations,
+  type CaptionFrameRef,
+  type CaptionSegment,
   type InsertCaptionStyle,
   type InsertWord,
   type InsertsJobSettings
@@ -158,23 +168,67 @@ async function main(): Promise<void> {
       voiceVolume: settings.music.voiceVolume,
       crf: settings.crf,
       preset: values.preset,
-      words,
-      captions: settings.captions,
-      captionOffsetMs: offsetMs,
+      captions: boxCaptions(
+        words,
+        settings.captions,
+        offsetMs,
+        info.width,
+        info.height,
+        durationMs + offsetMs
+      ),
       totalMs: durationMs + offsetMs,
       onProgress: fraction => process.stdout.write(`\r  ${Math.round(fraction * 100)}%   `)
     });
     process.stdout.write('\n');
     const used = variation.placements.map(p => `${(p.startMs / 1000).toFixed(1)}s ${p.clipKey}`);
     console.log(
-      `${outputPath}: ${render.ok ? 'ok' : 'FAILED'} in ${(render.elapsedMs / 1000).toFixed(1)}s` +
-        (render.captionsSkipped ? ' (captions skipped: this FFmpeg has no libass)' : '')
+      `${outputPath}: ${render.ok ? 'ok' : 'FAILED'} in ${(render.elapsedMs / 1000).toFixed(1)}s`
     );
     console.log(
       `  hook: ${variation.hook?.clipKey ?? 'none'}, music: ${variation.music?.clipKey ?? 'none'}\n  ${used.join('\n  ')}`
     );
     if (!render.ok) console.log(render.result.stderr);
   }
+}
+
+/** Placeholder captions: a dark box per line, the lit word's share of it white. */
+function boxCaptions(
+  words: InsertWord[],
+  style: InsertCaptionStyle,
+  offsetMs: number,
+  width: number,
+  height: number,
+  totalMs: number
+): { frames: Uint8Array[]; segments: CaptionFrameRef[] } {
+  const w = Math.max(2, Math.round(width / 2) * 2);
+  const h = Math.max(2, Math.round(height / 2) * 2);
+  const segments = captionSegments(captionCues(words, style, { offsetMs }), totalMs);
+  const frames: Uint8Array[] = [];
+  const refs: CaptionFrameRef[] = segments.map((segment: CaptionSegment) => {
+    if (!segment.cues.length)
+      return { startMs: segment.startMs, endMs: segment.endMs, frame: null };
+    const rgba = new Uint8Array(w * h * 4);
+    for (const cue of segment.cues) {
+      const spec =
+        cue.kind === 'hook' ? HOOK_TEXT_STYLE : CAPTION_STYLES[style === 'none' ? 'bold' : style];
+      const { fontSize, bottom } = captionPlacement(spec, h, undefined);
+      const boxW = Math.min(w - 20, Math.round(cue.words.join(' ').length * fontSize * 0.55));
+      const left = Math.round((w - boxW) / 2);
+      const top = Math.max(0, bottom - fontSize);
+      const share = boxW / Math.max(1, cue.words.length);
+      for (let y = top; y < bottom; y += 1) {
+        for (let x = left; x < left + boxW; x += 1) {
+          const lit = cue.highlight !== null && Math.floor((x - left) / share) === cue.highlight;
+          const at = (y * w + x) * 4;
+          rgba[at] = rgba[at + 1] = rgba[at + 2] = lit ? 255 : 20;
+          rgba[at + 3] = lit ? 255 : 170;
+        }
+      }
+    }
+    frames.push(encodeQoi(w, h, rgba));
+    return { startMs: segment.startMs, endMs: segment.endMs, frame: frames.length - 1 };
+  });
+  return { frames, segments: refs };
 }
 
 void main();
