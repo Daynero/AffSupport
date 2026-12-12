@@ -264,7 +264,9 @@ export function AiBudgetPanel({ onOpenTariffs }: { onOpenTariffs?: () => void })
                 {t(
                   feature.feature === 'launch_assistant'
                     ? 'creditsFeatureAssistant'
-                    : 'creditsFeatureTranslation'
+                    : feature.feature === 'video_inserts'
+                      ? 'creditsFeatureVideoInserts'
+                      : 'creditsFeatureTranslation'
                 )}
               </TableCell>
               <TableCell className="ai-budget-end numeric">

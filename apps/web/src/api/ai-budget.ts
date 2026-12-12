@@ -6,7 +6,7 @@ import { requireSupabaseClient, withFreshSession } from '../lib/supabase.js';
 import { TeamApiError, throwRpc } from './team.js';
 
 export interface AiBudgetFeature {
-  feature: 'transcript_translation' | 'launch_assistant';
+  feature: 'transcript_translation' | 'launch_assistant' | 'video_inserts';
   spentUsd: number;
   chargedCredits: number;
   coverage: number | null;
@@ -89,7 +89,10 @@ export function parseAiBudgetOverview(value: unknown): AiBudgetOverview | null {
     forecastUsd: v.forecastUsd === null || v.forecastUsd === undefined ? null : num(v.forecastUsd),
     fullGrantUseUsd: num(v.fullGrantUseUsd),
     byFeature: (v.byFeature as Array<Record<string, unknown>>).map(f => ({
-      feature: f.feature === 'launch_assistant' ? 'launch_assistant' : 'transcript_translation',
+      feature:
+        f.feature === 'launch_assistant' || f.feature === 'video_inserts'
+          ? f.feature
+          : 'transcript_translation',
       spentUsd: num(f.spentUsd),
       chargedCredits: num(f.chargedCredits),
       coverage: f.coverage === null || f.coverage === undefined ? null : num(f.coverage),

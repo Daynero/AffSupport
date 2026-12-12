@@ -5358,6 +5358,7 @@ export const uk: Record<keyof typeof en, string> = {
   creditsResets: 'Поновляться о {time} за Києвом',
   creditsFeatureTranslation: 'Переклад',
   creditsFeatureAssistant: 'Помічник',
+  creditsFeatureVideoInserts: 'Авто-вставки',
   creditsOpenAssistant: 'Відкрити помічника',
   creditsPickSpace: 'Відкрий простір, щоб скористатися помічником.',
   creditsMonthClosed: 'Загальний ліміт місяця вичерпано.',

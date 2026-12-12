@@ -5779,3 +5779,17 @@ the given version, by an actor other than the caller) and returns `{others: bool
 rows and changes no other function. Undo:
 `drop function public.get_launch_draft_other_writers(uuid,uuid,text);`. A web build that calls it
 treats a missing function as «no one else» and keeps saving, without the one-line field note.
+
+## 20261231990000 — auto-inserts are paid in чарунки
+
+Widens `private.ai_credit_ledger_feature_check` and the feature list of
+`public.service_ai_credit_debit` with `'video_inserts'` (the body is otherwise the one of
+`20261223170000`). Adds `private.video_inserts_plans` (one row per paid job key, RLS forced, no
+grants) and four functions executable by `service_role` only:
+`public.service_video_inserts_plan_claim(uuid,text,integer)`,
+`public.service_video_inserts_plan_finish(text,jsonb)`,
+`public.service_video_inserts_plan_fail(uuid,text)` and
+`public.service_video_inserts_plan_release(uuid,text)`. No existing row is written. Undo: drop the
+four functions and the table, then re-run the debit body of `20261223170000` as
+`create or replace`. Leave the widened ledger check in place while any `video_inserts` row exists;
+narrowing it would fail on those rows.

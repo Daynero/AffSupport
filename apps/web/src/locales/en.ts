@@ -5394,6 +5394,7 @@ export const en = {
   creditsResets: 'Renew at {time} Kyiv time',
   creditsFeatureTranslation: 'Translation',
   creditsFeatureAssistant: 'Assistant',
+  creditsFeatureVideoInserts: 'Auto inserts',
   creditsOpenAssistant: 'Open the assistant',
   creditsPickSpace: 'Open a space to use the assistant.',
   creditsMonthClosed: 'The monthly budget is used up.',

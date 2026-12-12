@@ -10,7 +10,7 @@ import type { ClaudeModel } from './claude.ts';
 import { modelPrice } from './claude.ts';
 import type { Rpc, RpcFailure } from './ai-allowance.ts';
 
-export type CreditFeature = 'transcript_translation' | 'launch_assistant';
+export type CreditFeature = 'transcript_translation' | 'launch_assistant' | 'video_inserts';
 
 export type CreditRefusalCode =
   'INSUFFICIENT_CREDITS' | 'AI_MONTH_EXHAUSTED' | 'PRICE_CHANGED' | 'KEY_REUSED';
