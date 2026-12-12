@@ -25,11 +25,19 @@ import {
   IconButton,
   Input,
   Modal,
+  SegmentedControl,
   Tabs
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
+import { catalogVariantAfterMarker, catalogVariantMisplaced } from './catalogNamePreview';
 import { LaunchNameTemplateText, literalBlocks } from './LaunchNameTemplateText';
+import {
+  catalogPreferenceKey,
+  readPersonalCatalogTemplate,
+  savePersonalCatalogTemplate,
+  type PersonalCatalogTemplate
+} from '../product-catalog/catalogPreferences';
 
 type Templates = NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>;
 type Draft = Pick<Templates, 'campaign' | 'catalog'> & { version: string | null };
@@ -108,6 +116,24 @@ const defaultCatalogBlocks: LaunchNameBlock<CatalogNameField>[] = [
   { kind: 'field', field: 'variant' },
   { kind: 'text', text: '_catalog' }
 ];
+
+/**
+ * Whether a number of the catalog template stands right against another value (production
+ * 2026-12-07): with the variation moved before its «_v», «+1» and «2» read «+12» and «_v» was
+ * left without a number. The names still render as the template says; the editor says so.
+ */
+export function catalogNumbersRunTogether(
+  blocks: readonly LaunchNameBlock<CatalogNameField>[]
+): boolean {
+  const numeric = (block: LaunchNameBlock<CatalogNameField> | undefined) =>
+    block?.kind === 'field' && (block.field === 'variant' || block.field === 'ordinal');
+  return blocks.some(
+    (block, index) =>
+      block.kind === 'field' &&
+      blocks[index + 1]?.kind === 'field' &&
+      (numeric(block) || numeric(blocks[index + 1]))
+  );
+}
 
 /*
  * Pointer only. dnd-kit's keyboard sensor starts a drag on Space/Enter and swallows the click,
@@ -230,7 +256,9 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   blocks: stored,
   editable,
   onChange,
-  fileName = false
+  fileName = false,
+  closeInspector = 0,
+  saved
 }: {
   /** A catalog's name is a file's: «/» reads «.» there (catalogFileName). */
   fileName?: boolean;
@@ -243,6 +271,10 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   blocks: LaunchNameBlock<Field>[] | null;
   editable: boolean;
   onChange: (blocks: LaunchNameBlock<Field>[] | null) => void;
+  /** Raised when the template is rewritten from outside, so an open block's menu closes. */
+  closeInspector?: number;
+  /** The template as last applied: back at it, there is no change left to undo. */
+  saved: LaunchNameBlock<Field>[] | null;
 }) {
   const { t } = useI18n();
   const blocks = stored ?? defaultBlocks;
@@ -261,6 +293,12 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   const [selected, select] = useState<string | null>(null);
   const [inspecting, inspect] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
+  // «Поставити номер після «_v»» moved the blocks under an open menu, which stayed over
+  // «Відновити типовий шаблон» (1.8.2 QA).
+  useEffect(() => {
+    inspect(false);
+    select(null);
+  }, [closeInspector]);
   const [mirror, setMirror] = useState<{ preview: boolean; from: number; to: number } | null>(null);
   const [history, setHistory] = useState<(typeof stored)[]>([]);
   const selectedIndex = blocks.findIndex(block => blockId(block) === selected);
@@ -391,8 +429,12 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
               index={preview ? visibleIndices.indexOf(index) : index}
               kind={block.kind}
               editable={editable}
-              active={selected === id}
-              highlighted={hover === id}
+              // Only the builder shows the chosen block: in the preview a one-letter value,
+              // tinted and underlined, read as a stray caret (1.8.2 QA).
+              active={!preview && selected === id}
+              // The preview follows the pointer only: a block whose menu is open keeps its
+              // focus, and with it the hover, while the pointer is in the menu (1.8.2 QA).
+              highlighted={hover === id && !(preview && inspecting && selected === id)}
               onHover={setHover}
               label={
                 preview
@@ -488,7 +530,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
       </div>
       {editable && (
         <div className="flex flex-wrap items-center gap-2">
-          {history.length > 0 && (
+          {history.length > 0 && JSON.stringify(stored) !== JSON.stringify(saved) && (
             <Button size="sm" variant="ghost" onClick={undo}>
               <Undo2 size={ICON_SIZE} strokeWidth={ICON_STROKE} />
               {t('launchNameUndo')}
@@ -672,6 +714,19 @@ export function LaunchNameSettings({
   /** What the last failure interrupted, so Retry repeats that and not something else. */
   const [failed, setFailed] = useState<'load' | 'save' | null>(null);
   const request = useRef<{ payload: string; key: string } | null>(null);
+  /*
+   * The catalog name has two templates (1.8.2 feedback: in a team everyone wanted their own):
+   * the space's, the shared standard its manager edits as before, and this person's own, kept
+   * in this browser and laid over it. «Моя» edits the own one; «Як у просторі» drops it.
+   */
+  const personalKey = catalogPreferenceKey('name', actorId, teamId);
+  const [personalSaved, setPersonalSaved] = useState(() =>
+    readPersonalCatalogTemplate(personalKey)
+  );
+  const [personal, setPersonal] = useState<PersonalCatalogTemplate | null>(personalSaved);
+  const [catalogScope, setCatalogScope] = useState<'mine' | 'space'>(() =>
+    personalKey && (!editable || personalSaved) ? 'mine' : 'space'
+  );
   useEffect(() => {
     let active = true;
     const observation = observeLaunchDefaults('read', 'workspace_names');
@@ -707,6 +762,19 @@ export function LaunchNameSettings({
   const dirty =
     JSON.stringify([campaign, catalog]) !==
     JSON.stringify([templates?.campaign ?? null, templates?.catalog ?? null]);
+  /** What «Моя» starts from while the person has none: the space's template as saved. */
+  const personalBase = templates?.catalog ?? defaultCatalogBlocks;
+  const personalValid = personal === null || isLaunchNameTemplate(personal, CATALOG_NAME_FIELDS);
+  const personalDirty = JSON.stringify(personal) !== JSON.stringify(personalSaved);
+  const mine = catalogScope === 'mine' && personalKey !== null;
+  /** One equal to the space's is no template of one's own: it would stop following the space. */
+  const changePersonal = (blocks: LaunchNameBlock<CatalogNameField>[] | null) =>
+    setPersonal(
+      JSON.stringify(blocks ?? defaultCatalogBlocks) === JSON.stringify(personalBase)
+        ? null
+        : (blocks ?? [...defaultCatalogBlocks])
+    );
+  const shownCatalog = mine ? (personal ?? personalBase) : (catalog ?? defaultCatalogBlocks);
 
   const versionConflict = failed === 'save' && teamErrorCodeOf(error) === 'LAUNCH_VERSION_CONFLICT';
   const conflict =
@@ -714,7 +782,8 @@ export function LaunchNameSettings({
     (restoredDraft !== null && restoredDraft.version !== (templates?.version ?? null) && dirty);
   const invalid = [
     { part: t('launchNameCampaign'), reason: invalidReason(campaign) },
-    { part: t('launchNameCatalog'), reason: invalidReason(catalog) }
+    { part: t('launchNameCatalog'), reason: invalidReason(catalog) },
+    { part: t('launchNameCatalog'), reason: invalidReason(personal) }
   ].find(entry => entry.reason !== null);
   const clearDraft = () => {
     try {
@@ -781,8 +850,23 @@ export function LaunchNameSettings({
     }
   };
 
+  const spaceBlocked = !dirty || !valid || conflict;
   const save = async () => {
-    if (busy || templates === undefined || !editable || !dirty || !valid || conflict) return;
+    if (busy || templates === undefined) return;
+    const spaceChanged = editable && !spaceBlocked;
+    if (personalDirty && personalValid) {
+      savePersonalCatalogTemplate(personalKey, personal);
+      setPersonalSaved(personal);
+      if (!spaceChanged) {
+        clearDraft();
+        // The launches and quick catalogs on screen read the names again; the space's campaign
+        // template is the saved one, unchanged.
+        onApplied?.(templates?.campaign ?? null);
+        onClose();
+        return;
+      }
+    }
+    if (!spaceChanged) return;
     const payload = JSON.stringify([templates?.version, campaign, catalog]);
     if (request.current?.payload !== payload)
       request.current = { payload, key: crypto.randomUUID() };
@@ -810,6 +894,7 @@ export function LaunchNameSettings({
   const panelPrefix = useId();
   const [dragging, setDragging] = useState(false);
   const [templateTab, setTemplateTab] = useState(initialTab);
+  const [variantFixed, setVariantFixed] = useState(0);
   return (
     <Modal
       title={t('launchNameSettings')}
@@ -818,17 +903,19 @@ export function LaunchNameSettings({
       size="lg"
       onClose={() => !busy && onClose()}
       footer={
-        editable && templates !== undefined ? (
+        (editable || personalKey) && templates !== undefined ? (
           <>
-            {dirty && invalid?.reason ? (
+            {(dirty || personalDirty) && invalid?.reason ? (
               <span role="status" className="mr-auto text-caption text-ink-muted">
                 {t(invalid.reason, { part: invalid.part })}
               </span>
             ) : (
+              // «Чернетку збережено» beside «Скасувати» read as the template being saved
+              // (1.8.2 QA); only a draft that could not be kept is worth a word.
               dirty &&
-              draftStored !== null && (
+              draftStored === false && (
                 <span role="status" className="mr-auto text-caption text-ink-muted">
-                  {t(draftStored ? 'launchNameDraftSaved' : 'launchNameDraftFailed')}
+                  {t('launchNameDraftFailed')}
                 </span>
               )
             )}
@@ -844,7 +931,12 @@ export function LaunchNameSettings({
             </Button>
             <Button
               variant="primary"
-              disabled={busy || !dirty || !valid || conflict}
+              disabled={
+                busy ||
+                (!personalDirty && !dirty) ||
+                (personalDirty && !personalValid) ||
+                (dirty && (!editable || !valid || conflict))
+              }
               onClick={() => void save()}
             >
               {t('launchNameApply')}
@@ -921,6 +1013,7 @@ export function LaunchNameSettings({
                 example={campaignExample}
                 defaultBlocks={defaultCampaignBlocks}
                 blocks={campaign}
+                saved={templates?.campaign ?? null}
                 editable={editable && !busy}
                 onChange={blocks => updateDraft(blocks, catalog)}
               />
@@ -931,7 +1024,32 @@ export function LaunchNameSettings({
               aria-label={t('launchNameCatalog')}
               hidden={templateTab !== 'catalog'}
             >
-              {!(catalog ?? defaultCatalogBlocks).some(
+              {personalKey && (
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <SegmentedControl
+                    size="sm"
+                    label={t('launchNameCatalog')}
+                    value={mine ? 'mine' : 'space'}
+                    disabled={busy}
+                    options={[
+                      { value: 'mine', label: t('launchNameCatalogMine') },
+                      { value: 'space', label: t('launchNameCatalogSpace') }
+                    ]}
+                    onChange={setCatalogScope}
+                  />
+                  {mine && personal && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => setPersonal(null)}
+                    >
+                      {t('launchNameCatalogAsSpace')}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {!shownCatalog.some(
                 block => block.kind === 'field' && block.field === 'creative'
               ) && (
                 // Names are free text, so nothing breaks — but every catalog would be called
@@ -940,7 +1058,42 @@ export function LaunchNameSettings({
                   {t('launchNameCatalogWithoutCreative')}
                 </Alert>
               )}
+              {catalogNumbersRunTogether(shownCatalog) && (
+                <Alert color="warning" live="status" className="mb-3">
+                  {t('launchNameCatalogNumbersRunTogether')}
+                </Alert>
+              )}
+              {catalogVariantMisplaced(shownCatalog) && (
+                <Alert
+                  color="warning"
+                  live="status"
+                  className="mb-3"
+                  action={
+                    (mine || editable) && !busy ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          if (mine) changePersonal(catalogVariantAfterMarker(shownCatalog));
+                          else updateDraft(campaign, catalogVariantAfterMarker(shownCatalog));
+                          setVariantFixed(count => count + 1);
+                        }}
+                      >
+                        {t('launchNameCatalogVariantFix')}
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  {t('launchNameCatalogVariantAfterMarker', {
+                    example: catalogFileName(
+                      renderLaunchName(shownCatalog, catalogExample, 512).name
+                    )
+                  })}
+                </Alert>
+              )}
               <TemplateEditor
+                // Each template keeps its own undo history and open block.
+                key={mine ? 'mine' : 'space'}
                 title={t('launchNameCatalog')}
                 fileName
                 onDragging={setDragging}
@@ -957,9 +1110,15 @@ export function LaunchNameSettings({
                     : catalogExample
                 }
                 defaultBlocks={defaultCatalogBlocks}
-                blocks={catalog}
-                editable={editable && !busy}
-                onChange={blocks => updateDraft(campaign, blocks)}
+                blocks={mine ? (personal ?? templates?.catalog ?? null) : catalog}
+                saved={
+                  mine
+                    ? (personalSaved ?? templates?.catalog ?? null)
+                    : (templates?.catalog ?? null)
+                }
+                editable={(mine || editable) && !busy}
+                closeInspector={variantFixed}
+                onChange={blocks => (mine ? changePersonal(blocks) : updateDraft(campaign, blocks))}
               />
             </div>
           </>

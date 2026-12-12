@@ -414,6 +414,41 @@ describe('createProductCatalog with several videos', () => {
   });
 });
 
+describe('createProductCatalog and the update profile’s re-stitching', () => {
+  const one = (overrides: Record<string, unknown> = {}) =>
+    request({
+      productCount: 2,
+      creatives: [{ materialId: M(1), alias: 'IN40', copies: 2 }],
+      ...overrides
+    });
+  const snapshotOf = async (body: Record<string, unknown>) => {
+    const { deps } = setup();
+    await createProductCatalog(deps, body, ACTOR);
+    return deps.link.mock.calls[0][0].record.settingsSnapshot;
+  };
+
+  it('tells the database a catalog made with re-stitching on wants it on updates too', async () => {
+    expect((await snapshotOf(one({ restitchEnabled: true }))).restitchRequested).toBe(true);
+  });
+
+  it('writes nothing when re-stitching was off, so the space’s default rules', async () => {
+    const snapshot = await snapshotOf(one({ restitchEnabled: false }));
+    expect('restitchRequested' in snapshot).toBe(false);
+  });
+
+  it('writes nothing for a request that does not know the setting (an older client)', async () => {
+    const snapshot = await snapshotOf({
+      teamId: TEAM,
+      videoMaterialId: M(1),
+      sourceLink: 'https://offer.example.test/',
+      productCount: 2,
+      replacesMaterialId: null,
+      idempotencyKey: 'catalog:0002-attempt'
+    });
+    expect('restitchRequested' in snapshot).toBe(false);
+  });
+});
+
 describe('createProductCatalog with images', () => {
   const images = (overrides: Record<string, unknown> = {}) =>
     request({

@@ -15,7 +15,7 @@ import type {
   StorageBackend
 } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
-import { Collapse, Input, RadioGroup, Switch } from '../../../components/ui/index';
+import { Collapse, Input, RadioGroup, Skeleton, Switch } from '../../../components/ui/index';
 import { parseMillisecondsInput } from '../../../components/ImageEmbeddingSection';
 import { useI18n } from '../../../i18n';
 import { RestitchSourcePool, type RestitchSourcePoolClient } from '../RestitchSourcePool';
@@ -32,7 +32,10 @@ export function RestitchSlotPanel({
   poolClient,
   onPoolChange,
   thumbnailFor,
-  storage
+  folderCoverFor,
+  storage,
+  allRefused = false,
+  loading = false
 }: {
   teamId: string;
   slot: RestitchSlot;
@@ -44,12 +47,38 @@ export function RestitchSlotPanel({
   poolClient?: RestitchSourcePoolClient;
   onPoolChange: (slot: RestitchSlot, items: RestitchSourceInput[]) => void;
   thumbnailFor?: (materialId: string) => string | null;
+  /** A folder's first picture (see `RestitchSourcePool`). */
+  folderCoverFor?: (folderMaterialId: string) => string | null | undefined;
   /** Where the space keeps its files; an R2 space's pool never speaks of Drive. */
   storage?: StorageBackend;
+  /** Every picture of the pool is one Soty on this computer could not read. */
+  allRefused?: boolean;
+  /**
+   * The settings are still being read (owner 2026-12-07): the card keeps its name and its place,
+   * and shimmers where its switch, its pictures and its length will be — no guess in between.
+   */
+  loading?: boolean;
 }) {
   const { t } = useI18n();
   const enabled = slot === 'start' ? form.startEnabled : form.endEnabled;
   const builtin = builtinSlot(enabled, pool);
+
+  if (loading)
+    return (
+      <section
+        className={`team-restitch-slot team-restitch-slot-${slot} is-loading`}
+        aria-labelledby={`team-restitch-slot-${slot}`}
+        aria-busy="true"
+      >
+        <div className="team-restitch-slot-head">
+          <h3 id={`team-restitch-slot-${slot}`}>
+            {t(slot === 'start' ? 'teamRestitchPartStart' : 'teamRestitchPartEnd')}
+          </h3>
+        </div>
+        <Skeleton className="team-restitch-slot-skeleton" shape="text" count={2} />
+        <Skeleton className="team-restitch-slot-skeleton" shape="tile" />
+      </section>
+    );
 
   return (
     <section
@@ -89,7 +118,9 @@ export function RestitchSlotPanel({
               client={poolClient}
               onChange={onPoolChange}
               thumbnailFor={thumbnailFor}
+              folderCoverFor={folderCoverFor}
               storage={storage}
+              allRefused={allRefused}
               builtin={
                 builtin
                   ? { picture: BUILTIN_PICTURES[slot], label: t('teamRestitchBuiltinName') }

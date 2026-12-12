@@ -120,8 +120,14 @@ describe('the step adapter runs the runbook', () => {
           sourceSha,
           cwd: root,
           // A release without a certificate says so; the default policy would stop
-          // macos_package at the 048 trust preflight (tested below).
-          env: { PATH: `${bin}:${process.env.PATH}`, SOTY_MACOS_TRUST_POLICY: 'adhoc-pre-048' },
+          // macos_package at the 048 trust preflight (tested below). The runbook's
+          // commands are the local build's; the hosted one is the default and has
+          // its own tests (release-runner-macos-cloud.test.ts).
+          env: {
+            PATH: `${bin}:${process.env.PATH}`,
+            SOTY_MACOS_TRUST_POLICY: 'adhoc-pre-048',
+            SOTY_RELEASE_MACOS_BUILD: 'local'
+          },
           binding,
           allowRemote: false
         });
@@ -389,7 +395,8 @@ itRequiring(
         sourceSha,
         cwd: root,
         // The default policy is developer-id, and nothing here names an identity.
-        env: { PATH: `${bin}:${process.env.PATH}` },
+        // It is looked for on this machine only when the packages are built here.
+        env: { PATH: `${bin}:${process.env.PATH}`, SOTY_RELEASE_MACOS_BUILD: 'local' },
         binding,
         allowRemote: false
       });

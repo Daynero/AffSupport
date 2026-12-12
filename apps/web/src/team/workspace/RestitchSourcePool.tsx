@@ -21,7 +21,7 @@ import type {
   StorageBackend
 } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
-import { Badge, Button, FadeImage, IconButton } from '../../components/ui/index';
+import { Alert, Badge, Button, FadeImage, IconButton } from '../../components/ui/index';
 import { ICON_STROKE } from '../../components/icons';
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
@@ -73,8 +73,10 @@ export function RestitchSourcePool({
   client,
   onChange,
   thumbnailFor,
+  folderCoverFor,
   builtin,
-  storage
+  storage,
+  allRefused = false
 }: {
   teamId: string;
   slot: RestitchSlot;
@@ -87,12 +89,23 @@ export function RestitchSourcePool({
   /** A file's thumbnail, when the explorer's thumbnail session is at hand (071). */
   thumbnailFor?: (materialId: string) => string | null;
   /**
+   * A folder's face (owner 2026-12-07): its first picture's thumbnail; null when it has none to
+   * show (the folder glyph stays); undefined while it is being read, when the tile stays a plain
+   * ground rather than show a glyph that would then flip to a picture.
+   */
+  folderCoverFor?: (folderMaterialId: string) => string | null | undefined;
+  /**
    * Soty's standard picture, when it stands in for this slot (071): shown as the slot's one
    * tile, so "nothing chosen" reads as "this is what will be used" rather than as a gap.
    */
   builtin?: { picture: string; label: string } | null;
   /** Where the space keeps its files (see the head of this file). */
   storage?: StorageBackend;
+  /**
+   * Every picture of the pool is one Soty on this computer could not read (20261231943000): no
+   * video can be made from it, so the pool says what to do.
+   */
+  allRefused?: boolean;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -121,6 +134,7 @@ export function RestitchSourcePool({
         {overlap && ` ${t('teamRestitchPoolOverlap')}`}
         {pool.overLimit && ` ${t('teamRestitchPoolOverLimit')}`}
       </p>
+      {allRefused && <Alert color="warning">{t('teamRestitchPoolAllRefused')}</Alert>}
       {(pool.sources.length > 0 || builtin) && (
         <ul className="team-restitch-tiles">
           {builtin && pool.sources.length === 0 && (
@@ -136,16 +150,21 @@ export function RestitchSourcePool({
             const reason = availabilityKey(source.availability, storage);
             const skippedHere =
               source.skipped.format + source.skipped.size + source.skipped.animated;
-            const thumbnail =
-              source.kind === 'file' && source.materialId && source.availability === 'available'
-                ? (thumbnailFor?.(source.materialId) ?? null)
+            const usable = Boolean(source.materialId) && source.availability === 'available';
+            const cover =
+              source.kind === 'folder' && usable && folderCoverFor
+                ? folderCoverFor(source.materialId as string)
                 : null;
+            const thumbnail =
+              source.kind === 'file' && usable
+                ? (thumbnailFor?.(source.materialId as string) ?? null)
+                : (cover ?? null);
             return (
               <li key={key} className="team-restitch-tile" data-availability={source.availability}>
                 <span className="team-restitch-tile-picture">
                   {thumbnail ? (
                     <FadeImage src={thumbnail} alt="" />
-                  ) : source.kind === 'folder' ? (
+                  ) : cover === undefined ? null : source.kind === 'folder' ? (
                     <Folder size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
                   ) : (
                     <Image size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />

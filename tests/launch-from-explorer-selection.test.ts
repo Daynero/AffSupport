@@ -7,9 +7,10 @@ import { afterEach, expect, it } from 'vitest';
 import {
   readLaunchSeed,
   stashLaunchSeed,
+  startLaunchWith,
   withSeedCreatives
 } from '../apps/web/src/team/launches/launchSeed';
-import { buildTeamRoute, parseTeamRoute } from '../apps/web/src/team/routes';
+import { buildTeamRoute, emptyTeamRouteQuery, parseTeamRoute } from '../apps/web/src/team/routes';
 import {
   builtinLaunchDraft,
   draftCreatives,
@@ -127,4 +128,66 @@ it('carries the key into a new launch or the quick form, never into a saved laun
       query: { launchId: 'saved-launch', launchSeed: 'seed-key-3' }
     })
   ).not.toContain('launchSeed');
+});
+
+/*
+ * 1.8.2: a quick launch started in Explorer goes back to that Explorer address, folder and all,
+ * when its form is closed unsent. A full launch, or one started elsewhere, keeps today's way.
+ */
+const seedStored = () => {
+  const keys = Object.keys(sessionStorage).filter(key => key.startsWith('soty.launch-seed.'));
+  expect(keys).toHaveLength(1);
+  return readLaunchSeed(TEAM, keys[0]!.slice('soty.launch-seed.'.length));
+};
+
+it('remembers the Explorer address a quick launch was started from', () => {
+  const route = buildTeamRoute({
+    spaceId: TEAM,
+    section: 'explorer',
+    query: { ...emptyTeamRouteQuery(), folderId: 'folder-7' }
+  });
+  window.history.replaceState(null, '', route);
+  startLaunchWith(TEAM, 'quick', 'video', files(2));
+  expect(seedStored()?.returnTo).toBe(route);
+  expect(route).toContain('folder-7');
+});
+
+it('remembers the task a quick launch was started from, attachment tile and all', () => {
+  const route = buildTeamRoute({
+    spaceId: TEAM,
+    section: 'tasks',
+    query: { ...emptyTeamRouteQuery(), taskId: 'task-9' }
+  });
+  window.history.replaceState(null, '', route);
+  startLaunchWith(TEAM, 'quick', 'video', files(1));
+  expect(seedStored()?.returnTo).toBe(route);
+  expect(route).toContain('task-9');
+});
+
+it('remembers nothing for a full launch or a launch started outside Explorer and Tasks', () => {
+  window.history.replaceState(null, '', buildTeamRoute({ spaceId: TEAM, section: 'explorer' }));
+  startLaunchWith(TEAM, 'full', 'video', files(1));
+  expect(seedStored()?.returnTo).toBeUndefined();
+  sessionStorage.clear();
+  window.history.replaceState(null, '', buildTeamRoute({ spaceId: TEAM, section: 'accounts' }));
+  startLaunchWith(TEAM, 'quick', 'video', files(1));
+  expect(seedStored()?.returnTo).toBeUndefined();
+});
+
+it('never follows a stored return address that is not this space’s Explorer', () => {
+  for (const returnTo of [
+    'https://evil.example/explorer',
+    '//evil.example',
+    '/\\evil',
+    buildTeamRoute({ spaceId: 'other-team', section: 'explorer' }),
+    buildTeamRoute({ spaceId: 'other-team', section: 'tasks' }),
+    buildTeamRoute({ spaceId: TEAM, section: 'launches' }),
+    42
+  ]) {
+    sessionStorage.setItem(
+      'soty.launch-seed.return-key',
+      JSON.stringify({ teamId: TEAM, mode: 'quick', kind: 'video', materials: files(1), returnTo })
+    );
+    expect(readLaunchSeed(TEAM, 'return-key')?.returnTo).toBeUndefined();
+  }
 });

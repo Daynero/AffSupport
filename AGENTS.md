@@ -247,6 +247,24 @@ how the CI jobs split the work.
 A gate that hangs fails rather than holding the command open, and each carries
 its own timeout.
 
+## Creating a worktree
+
+Never symlink `node_modules` to another worktree: `@video-compressor/*` then
+resolves into that other checkout, and tsc, vitest and the builds check its
+`packages/shared` instead of yours. Create worktrees with
+
+    node scripts/worktree-new.mjs <path> <branch> [--from <ref>] [--dry-run]
+
+It runs `git worktree add`, APFS-clones `node_modules` from a worktree with a
+byte-identical `package-lock.json` (no `npm ci`), and rewrites the workspace
+links to point inside the new tree. `--repair <worktree>` fixes an existing
+one. `scripts/lib/assert-own-node-modules.mjs` fails fast on a foreign
+`node_modules` in `verify`, `beta:up`, the release preflight and `heavy.sh`;
+bypass a false alarm only with `SOTY_SKIP_NM_GUARD=1` and a non-empty
+`SOTY_SKIP_NM_GUARD_REASON` (`HEAVY_SKIP_NM_GUARD[_REASON]` for `heavy.sh`);
+without a reason it is refused, and every use is logged to
+`perf-team/nm-guard-bypass.log`.
+
 ## Soty development builds
 
 When the user asks for a dev build, test build, or installable build without
@@ -385,12 +403,113 @@ artifacts. On failure, fix and repeat the affected gate only.
   contained in `beta` with a clean packaged beta verification; when `main` has
   moved on to work that is not shipping, cut a `release/X.Y.Z` branch and put
   `beta` on it. Heavy local commands run one at a time via `nice -n 15`.
-- The runner dispatches Windows twice on its own -- `publish=false` to validate,
-  then `publish=true` to attach the `.exe` -- and adopts a run already under way
-  rather than starting a second. Never use `gh run watch` or rapid log polling.
+- The runner dispatches Windows once, on its own, the moment the release starts
+  (`publish=false`), and watches that run beside the local steps; it adopts a run
+  already under way rather than starting a second. `publish` attaches the
+  installer that run built and smoke-tested, after checking its bytes against
+  the run's own evidence -- there is no second workflow. The old publishing run
+  (`publish=true`) remains only as the fallback when no tested build can be
+  found, and `SOTY_RELEASE_WINDOWS_PUBLISH=workflow` forces it. Never use
+  `gh run watch` or rapid log polling.
+- A release has two phases. Everything that has ever failed for a knowable
+  reason runs first -- environment, gates, the hosted suite and Windows build,
+  the signing inputs, the packaged beta -- and ends with `unattended_ready` in
+  the journal; before that any stop is `attention_needed`. What follows
+  (`macos_package` onward) retries its own network and busy-resource failures
+  (`step_retry`), a bounded number of times, and only for steps that change
+  nothing outside this machine.
 - A failed step is resumed by running `start` again with the same intent: the
   journal says what is done and the kept worktree still holds the artifacts. A
   new `sourceSha` needs a new `runId`.
+- A fix outside the product's code is a resume of the same `runId`, not a new
+  release. The runner takes the code of its steps from the checkout it is run
+  from, not from the release commit, so a repaired runner script, environment,
+  key or dependency needs no new commit: fix it and run `start` again. A new
+  commit -- and with it a new run, a new hosted suite and a new Mac package --
+  is for a change to what ships or to what the suite checks, and for nothing
+  else. The source revision is compiled into the Mac package, so a package is
+  never carried from one commit to another.
+- The Mac apps are built on GitHub (`release-macos.yml`, arm64 and x64 side by
+  side), started with the release like the Windows build, and GitHub is given no
+  secret: the hosted build signs ad-hoc and makes no disk image. `macos_package`
+  collects the apps, checks their bytes against the run's proof, and finishes
+  them on this machine, where the Developer ID and the notary profile already
+  are: it signs over them, has Apple notarize them and staples the tickets
+  (`scripts/finish-mac-package.sh`), makes the disk images
+  (`scripts/package-dmg.sh`) and asks Gatekeeper. Only then are they where
+  `publish` looks, and the journal names both the built bytes and the shipped
+  ones (`macos_packaged`). In such a run `unattended_ready` waits for the
+  hosted build as well as for Windows -- it is said once `windows_smoke` is
+  collected and the hosted build's sealed proof has been checked -- and the
+  signing follows it: a stop there is `attention_needed` with `phase: 2`, and a
+  failure of Apple's network (timestamp, notary upload) is retried like any
+  other transient one. Signing on GitHub instead (`trust=developer-id`) is an
+  optional path the runner never asks for and no run has proved; the GitHub
+  Environment `release` holds no secret, and if it ever does they are set up by
+  the owner with `scripts/release-cloud-secrets.sh` -- never by an agent. The
+  release manifest key and the updater seed stay on the release machine and are
+  never given to GitHub: do not add them to a workflow.
+- `SOTY_RELEASE_MACOS_BUILD=local` also builds the Mac apps on this machine:
+  once for both targets (`npm run package:mac:prepare` leaves a stamp
+  the packagers verify), starting the Intel target while Apple notarizes the
+  ARM one; `SOTY_RELEASE_MACOS_SERIAL=1` restores one target after the other.
+- The hosted Mac apps are worked on away from the release folder. A release
+  checkout lies on the external disk, which spins, and finishing an app goes
+  over its 3 500 files many times. `macos_package` therefore unpacks, signs
+  and stages each app in `/private/tmp/soty-mac-<run>-…` on the internal disk
+  (`scripts/lib/release/mac-scratch.mjs`) and writes only what ships --
+  archive, image, digests, `signing.json` -- to `release/`. A target takes its
+  place only while the internal disk has room for its app and its image
+  together (0.9 GB) and 3 GB to spare; otherwise it is finished in `release/`,
+  as before, and the journal says why (`macos_scratch` with `where: 'release'`).
+  The disk image is then made beside the app (`part: 'image'` in the same
+  event). The disk is asked once more when the image is about to be made, but
+  only for a floor: 0.25 GB for the image and 2 GB left alone, because room
+  that went elsewhere since the start -- the system's swap grows there a
+  gigabyte at a time -- is no reason to image on the slow disk. Under the floor
+  the image is made in `release/` and the journal says why; the release goes
+  on. A target that finds no room while the other one's app lies there waits
+  for that room (`macos_scratch_waiting`), six minutes at most: the other gives
+  its app back as soon as its image is made and with Apple -- from there on
+  only the image is read -- and only after the archive in `release/` is found
+  whole beside its digest again (`macos_scratch_app`, `released`). A target
+  that would wait longer is finished in `release/`, and says so.
+  `package-dmg.sh` brings an image made beside the app to `release/` whole:
+  copied under another name, held to the digest of the one that was made, then
+  renamed. The place is removed
+  when the step ends, however it ends, and a run removes one that a dead run
+  left behind (`macos_scratch_cleared`). So do not look for `release/Soty.app`
+  after such a step: the sealed archive holds the app. A resumed run does the
+  same. `SOTY_RELEASE_MAC_SCRATCH=off` keeps everything in `release/`.
+- A release that plans the native updater has it qualified beside itself.
+  When start froze `deferred` for the updater, the step adapter gives
+  `scripts/qualify/qualify-release.mjs run` twice and waits for neither
+  (`scripts/lib/release/qualification-lane.mjs`): after the preflight, when
+  only hosted Macs work, and when the last step has succeeded, with `--local`
+  and `--packages`. Both run detached, without the release's lease, from the
+  checkout the runner runs from -- the release's own worktree is removed when
+  the release succeeds, so the second walk is handed its own copy of the two
+  archives, the two images and the signed manifest. Its work lies beside the
+  release's checkout, in `soty-qualification/<sourceSha>/` -- on the volume a
+  release is given for its checkout, where the gigabytes fit and the copy of
+  the packages is a clone; only the record goes to the runner's
+  `native-update-qualification/`. The journal says `qualification_started`
+  (`run`, `root`, `stateFile`, `pid`, `log`), `qualification_finished` while
+  the worker still lives, and `qualification_skipped` with the reason; progress is
+  `<root>/state.json`, which the command keeps. Nothing in it can stop a
+  release: a walk that failed, or a record that was refused, is
+  `attention_needed` with `QUALIFICATION_FAILED`, the release goes on, and
+  promote refuses without the record as before.
+- The disk image is made without Finder. The window it opens with -- where the
+  app and Applications sit, the picture behind them -- is recorded once for
+  each volume name in `packaging/macos/dmg-window/` and copied into the image,
+  so `scripts/package-dmg.sh` attaches no image of its own and waits for no
+  AppleEvent. The layout has one source, `window.applescript`. After changing
+  it, run `zsh scripts/dmg-window.sh record` on a Mac with a screen: it asks
+  Finder about an image Finder laid out and about one made from the recording,
+  and keeps the recording only if Finder says the same of both. Until then
+  `tests/release-dmg-window.test.ts` is red and images are laid out by Finder,
+  as before. `SOTY_DMG_WINDOW=finder` asks for that way outright.
 - Keep the production entitlement private key out of CI. Sign `stable.json`
   from the exact published GitHub assets. A manifest-only commit needs fresh
   exact-SHA beta verification, never rebuilt binaries.

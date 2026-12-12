@@ -12,6 +12,7 @@ import type { TeamAuditClient } from './HistoryDialog';
 import { DriveConnectionPanel, type DrivePanelClient } from '../drive/DriveConnectionPanel';
 import { RestitchDefaultsSection, type RestitchDefaultsClient } from './RestitchDefaultsSection';
 import { readRestitchRow } from './restitch/restitch-row';
+import { prefetchRestitchSettings } from './restitch/restitch-settings-cache';
 import { TaskLabelsSection, type TaskLabelsSectionClient } from '../labels/TaskLabelsSection';
 import { TeamPreferencesSection, type TeamPreferencesClient } from './TeamPreferencesSection';
 import { SpaceNameSection, type SpaceNameClient } from './SpaceNameSection';
@@ -159,6 +160,12 @@ export function SpaceSettings({
       (!catalogDraft.dirty || window.confirm(t('catalogUpdaterDiscardDraft'))),
     [catalogDraft, t]
   );
+  // The re-stitch tab draws only what it has read (owner 2026-12-07); reading it as the settings
+  // open means the tab usually has it by the time it is picked.
+  const ownsSpace = activeTeam?.role === 'owner';
+  useEffect(() => {
+    if (activeTeam) prefetchRestitchSettings(client, teamId, ownsSpace, readRestitchRow);
+  }, [client, teamId, ownsSpace, activeTeam]);
   useEffect(() => {
     onBeforeCloseChange?.(allowLeave);
     return () => onBeforeCloseChange?.(() => true);

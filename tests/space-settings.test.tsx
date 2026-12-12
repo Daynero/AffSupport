@@ -7,6 +7,7 @@ import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { makeClient, makeTeam } from './team-space-fixtures';
+import './support/preload-workspace';
 
 const STORAGE_KEY = 'wishly.active-team.v1';
 

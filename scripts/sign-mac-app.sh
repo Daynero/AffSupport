@@ -189,6 +189,9 @@ if [[ "$skip_notarization" != 1 ]]; then
   ditto -c -k --keepParent "$app" "$archive"
   notary_args=(--keychain-profile "$notary_profile" --wait --timeout "${SOTY_NOTARY_TIMEOUT:-30m}")
   [[ -n "$keychain" ]] && notary_args+=(--keychain "$keychain")
+  # For whoever times the release (step-adapter.mjs `substep`): from here this Mac
+  # only waits for Apple. On stderr, because stdout is the signing summary.
+  print -u2 -- "SOTY_SUBSTEP notarize-app cloud low"
   if ! submission=$(xcrun notarytool submit "$archive" "${notary_args[@]}" 2>&1); then
     print -u2 -- "$submission"; rm -rf "$work"; fail NOTARIZE_FAILED "submission did not complete"
   fi
@@ -203,6 +206,7 @@ if [[ "$skip_notarization" != 1 ]]; then
     rm -rf "$work"; fail NOTARIZE_FAILED "status is not Accepted"
   fi
   rm -rf "$work"
+  print -u2 -- "SOTY_SUBSTEP seal-app mac medium"
   xcrun stapler staple "$app" >/dev/null 2>&1 || fail STAPLE_FAILED "$app"
   xcrun stapler validate "$app" >/dev/null 2>&1 || fail STAPLE_FAILED "validate $app"
   spctl --assess --type execute --verbose=2 "$app" 2>/dev/null || fail GATEKEEPER_REJECTED "$app"

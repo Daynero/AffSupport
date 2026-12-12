@@ -1,7 +1,7 @@
 {
   "name": "local-video-compressor",
   "private": true,
-  "version": "1.8.1",
+  "version": "1.8.3",
   "engines": {
     "node": ">=22.12 <25"
   },
@@ -33,6 +33,7 @@
     "release:watch": "node scripts/watch-github-run.mjs",
     "package:mac": "node scripts/package-macos.mjs production",
     "package:dmg": "node scripts/package-macos.mjs production-dmg",
+    "package:mac:prepare": "node scripts/package-macos.mjs production-prepare",
     "package:dev": "zsh scripts/package-dev-mac.sh",
     "package:dev:dmg": "node scripts/package-macos.mjs dev-dmg",
     "verify:dev": "zsh scripts/verify-dev-package.sh",

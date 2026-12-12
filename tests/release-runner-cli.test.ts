@@ -1,6 +1,6 @@
 import { itRequiring, requirePlatform } from './support/requires.js';
 const itPosix = itRequiring.bind(null, requirePlatform('darwin', 'linux'));
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
@@ -14,7 +14,13 @@ describe('release runner CLI', () => {
     const intentPath = path.join(directory, 'intent.json');
     await writeFile(intentPath, JSON.stringify(sandboxIntent));
     try {
-      const env = { ...process.env, SOTY_RELEASE_RUNNER_DIR: directory };
+      // Acceptance alone: the sandbox worker cannot build this fixture's commit
+      // and refuses a moment later, which the next case covers.
+      const env = {
+        ...process.env,
+        SOTY_RELEASE_RUNNER_DIR: directory,
+        SOTY_RELEASE_START_WATCH_MS: '0'
+      };
       const start = spawnSync(
         process.execPath,
         ['scripts/release-runner.mjs', 'start', '--intent', intentPath],
@@ -30,7 +36,11 @@ describe('release runner CLI', () => {
         ['scripts/release-runner.mjs', 'status', sandboxIntent.runId],
         { cwd: process.cwd(), env, encoding: 'utf8' }
       );
-      expect(JSON.parse(status.stdout)).toMatchObject({ ok: true, state: 'queued' });
+      const read = JSON.parse(status.stdout);
+      expect(read).toMatchObject({ ok: true });
+      // Queued until the worker refuses; blocked with its reason after.
+      expect(['queued', 'blocked']).toContain(read.state);
+      expect(read.data.worker).toMatchObject({ logFile: expect.stringContaining('worker.log') });
     } finally {
       await removeTemporaryDirectory(directory);
     }
@@ -50,10 +60,26 @@ describe('release runner CLI', () => {
           encoding: 'utf8'
         });
       try {
-        expect(run('start', '--intent', intentPath).status).toBe(0);
-
         // A queued run is active, not finished and not broken.
-        const report = run('report', sandboxIntent.runId, '--json');
+        const queuedId = '22222222-2222-4222-8222-222222222222';
+        await mkdir(path.join(directory, queuedId), { recursive: true });
+        await writeFile(
+          path.join(directory, queuedId, 'snapshot.json'),
+          JSON.stringify({
+            runId: queuedId,
+            sourceSha: sandboxIntent.sourceSha,
+            version: sandboxIntent.version,
+            targetId: sandboxIntent.targetId,
+            targetKind: 'sandbox',
+            state: 'queued',
+            currentStep: null,
+            completedSteps: [],
+            generation: 1,
+            publicationState: 'none',
+            updatedAt: new Date().toISOString()
+          })
+        );
+        const report = run('report', queuedId, '--json');
         expect(report.status).toBe(3);
         expect(JSON.parse(report.stdout)).toMatchObject({
           ok: true,
@@ -65,7 +91,28 @@ describe('release runner CLI', () => {
           }
         });
         // status only claims the snapshot is readable.
-        expect(run('status', sandboxIntent.runId).status).toBe(0);
+        expect(run('status', queuedId).status).toBe(0);
+
+        // A worker that cannot act blocks the run with its reason, at once:
+        // the fixture's commit does not exist, so the worker refuses.
+        const refused = run('start', '--intent', intentPath);
+        expect(refused.status).toBe(1);
+        expect(JSON.parse(refused.stdout)).toMatchObject({
+          ok: false,
+          state: 'blocked',
+          error: { code: 'WORKER_EXITED', subject: expect.stringContaining('cannot act') }
+        });
+        const blocked = run('report', sandboxIntent.runId);
+        expect(blocked.status).toBe(1);
+        expect(JSON.parse(blocked.stdout).data.lastError).toMatchObject({
+          code: 'WORKER_REFUSED'
+        });
+
+        // The same run id starts again: no heartbeat is no worker, not an
+        // invalid intent, so the retry resumes instead of needing a new run.
+        const again = run('start', '--intent', intentPath);
+        expect(JSON.parse(again.stdout).error?.code).not.toBe('INTENT_INVALID');
+        expect(JSON.parse(again.stdout)).toMatchObject({ error: { code: 'WORKER_EXITED' } });
 
         expect(run('cancel', sandboxIntent.runId).status).toBe(4);
         expect(run('report', sandboxIntent.runId).status).toBe(4);
@@ -77,7 +124,7 @@ describe('release runner CLI', () => {
         await removeTemporaryDirectory(directory);
       }
     },
-    30_000
+    60_000
   );
 
   it('reports installed prerequisites in preflight without doing heavy work', async () => {

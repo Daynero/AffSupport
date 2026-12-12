@@ -118,9 +118,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Каталог створено з порожніми відеополями; підготовка відео та публікація виконуються окремо.',
   catalogVideoGenerationCanceled: 'Створення відео скасовано. Створений каталог збережено.',
   catalogVideoResume: 'Продовжити створення каталогу',
-  catalogVideoCreateVariations: 'Створити варіації відео',
-  catalogVideoVariationsReady:
-    'Усі {total} відео готові. Для публікації в каталозі потрібне окреме підтверджене оновлення.',
   catalogVideoCancel: 'Скасувати створення відео',
   catalogVideoCountFuture:
     'Використовується, коли перезашивку ввімкнено. Поточний запуск зберігає свою кількість відео.',
@@ -218,6 +215,9 @@ export const uk: Record<keyof typeof en, string> = {
   catalogRowPublicationToday: 'Посилання о {time}',
   catalogRowPublicationOn: 'Посилання {date} о {time}',
   catalogRowPublicationWaiting: 'Посилання чекає на відео',
+  catalogRowPublicationHeld: 'Публікацію відео призупинено',
+  catalogPublicationHeld: 'Публікацію відео призупинено.',
+  catalogPublicationResume: 'Відновити публікацію',
   catalogPublicationVerify: 'Перевірити посилання',
 
   catalogPublicationSaved: 'Збережено.',
@@ -521,6 +521,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogVideoR2ErrorDisabled: 'Копіювання відео в R2 поки недоступне для цього простору.',
   catalogVideoR2ErrorSource:
     'Відео на Drive недоступне або змінилося; каталог лишається на посиланні Drive.',
+  catalogVideoR2ErrorFormatR2:
+    'Для каталогу потрібне відео MP4. Стисніть це відео в Soty — вийде MP4 — і зберіть каталог із нього.',
   catalogVideoR2ErrorFormat: 'Копіюються лише відео MP4; каталог лишається на посиланні Drive.',
   catalogVideoR2ErrorQuota:
     'Досягнуто ліміт відео в R2 для простору; каталог лишається на посиланні Drive. Звільніть місце або підвищте ліміт.',
@@ -606,6 +608,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Відео перевищує ліміт публікації каталогу. Замініть його меншим файлом і запустіть генерацію знову.',
   launchesProgressRecovering:
     'Виконання перервалося й продовжиться саме — зазвичай за хвилину-дві. Підтверджені етапи збережено.',
+  launchesProgressWaitingForImages: 'Чекаємо картинки…',
   launchesProgressReconciling: 'Оновлюємо стан генерації. Підтверджені етапи збережено.',
   launchesProgressCheckingResult:
     'Перевіряємо результат відео. Генерація продовжиться сама — підтверджені етапи збережено.',
@@ -633,10 +636,9 @@ export const uk: Record<keyof typeof en, string> = {
   launchesProgressUnconfirmedHint:
     'Операція може ще виконуватися. Перевірте стан, перш ніж продовжити.',
   launchesProgressLastConfirmed: 'Останній підтверджений етап: {stage}',
-  launchesProgressWaiting: 'Нових підтверджень поки немає. Операція може ще виконуватися.',
-  launchesProgressConnectionLost: 'Оновлення прогресу недоступні. Операція може ще виконуватися.',
-  launchesProgressRefreshFailed:
-    'Не вдалося підтвердити поточний стан. Перевірте з’єднання та спробуйте ще раз.',
+  launchesProgressServerSilent:
+    'Сервер не відповідає з {time}. Перевірте інтернет — прогрес оновиться сам.',
+  launchesProgressOffline: 'Немає інтернету з {time}. Прогрес оновиться сам, щойно він з’явиться.',
   launchesProgressVideoReady: 'Відео готове. Очікуємо підтвердження сервера.',
   launchesStageValidation: 'Перевіряємо значення',
   launchesStageDraftSaved: 'Конфігурацію збережено',
@@ -696,14 +698,21 @@ export const uk: Record<keyof typeof en, string> = {
   launchNameCampaign: 'Назва кампанії',
   launchNameCatalogWithoutCreative:
     'Без блоку «Креатив» каталоги з різних відео матимуть однакову назву.',
+  launchNameCatalogNumbersRunTogether:
+    'Номер стоїть упритул до іншого блоку, і числа злипаються: «+1» і «2» дають «+12». Поставте між ними текст, наприклад «_v».',
+  launchNameCatalogVariantFix: 'Поставити номер після «_v»',
+  launchNameCatalogVariantAfterMarker:
+    'Номер варіації стоїть не одразу після «_v», тому назва буде «{example}». Поставте блок «Варіант каталогу» після тексту «_v».',
   launchNameCatalog: 'Назва каталогу',
+  launchNameCatalogMine: 'Моя',
+  launchNameCatalogSpace: 'Простору',
+  launchNameCatalogAsSpace: 'Як у просторі',
   launchNameExample: 'Так виглядатиме назва',
   launchNameMarker: 'Позначка каталогу',
   launchNameSpace: 'Пробіл',
   launchNameAddBlock: 'Додати блок',
   launchNameSeparator: 'Роздільник',
   launchNameUndo: 'Скасувати зміну',
-  launchNameDraftSaved: 'Чернетку збережено',
   launchNameDraftFailed: 'Чернетка лише в пам’яті вкладки',
   launchNameApply: 'Застосувати',
   launchNameFields: 'Поля',
@@ -775,6 +784,7 @@ export const uk: Record<keyof typeof en, string> = {
   computerSilent:
     'Комп’ютер не відповідає понад 30 хвилин. Відкрийте на ньому Soty — зроблене не пропаде, продовжимо самі.',
   computerStoppedTitle: 'Зупинено: 7 днів без комп’ютера',
+  computerNoAnswer: 'Не вдалося — комп’ютер не відповідає.',
   computerWaitRow: 'Чекає ваш комп’ютер · відео {done} з {total}',
   quickCatalogPasteHint: 'Вставте кілька посилань одразу — на кожне буде свій каталог.',
   quickCatalogSplitHint: 'Кожен креатив — окремий каталог із тим самим посиланням',
@@ -800,7 +810,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Запуск зникне зі списку, а ще не створені каталоги створюватись не будуть. Уже створені каталоги лишаться в менеджері каталогів.',
   quickCatalogBatchDeleteBodyR2:
     'Запуск зникне зі списку разом з усіма каталогами, які він створив. Посилання на них перестануть працювати. Повернути не вийде.',
-  quickCatalogRemoveRow: 'Прибрати каталог {number}',
+  quickCatalogRemoveRow: 'Видалити каталог {number}',
   quickCatalogClose: 'Закрити',
   quickCatalogCopyAll: 'Копіювати всі посилання',
   quickCatalogCopyAllFailed: 'Не вдалося скопіювати',
@@ -808,6 +818,10 @@ export const uk: Record<keyof typeof en, string> = {
   quickCatalogRename: 'Перейменувати {name}',
   quickCatalogFailed: 'Не вдалося створити',
   quickCatalogCanceled: 'Скасовано',
+  quickCatalogDeleted: 'Каталог видалено',
+  quickCatalogBatchDeleted: 'каталог видалено',
+  quickCatalogBatchDeletedMany: 'каталоги видалено',
+  quickCatalogBatchFailed: 'не вдалося',
   quickCatalogNeedLink: 'Додайте посилання',
   quickCatalogNeedCreative: 'Додайте креатив',
   quickCatalogImagesNoRestitch: 'Картинки не перезашиваються',
@@ -972,6 +986,14 @@ export const uk: Record<keyof typeof en, string> = {
   launchesPreserve: 'Залишити оригінальний SUB',
   launchesInvalid: 'Перевірте значення',
   launchesInvalidFields: 'Перевірте поля: {fields}.',
+  launchesCreativesShareMismatch:
+    'Креативи ділять {shared} товарів, а в каталозі {products}. Розподіліть товари між креативами ще раз.',
+  launchesCreativesMoreThanProducts:
+    'Креативів {count}, а товарів {products}. Потрібен щонайменше один товар на креатив.',
+  launchesCreativesVariationsShort:
+    'Креативів {count}, а варіацій відео {variations}. Збільште варіації: щонайменше одна на креатив.',
+  launchesCreativesVariationsOver:
+    'Варіацій відео {variations}, а товарів {products}. Варіацій не може бути більше, ніж товарів.',
   launchesSourcesUnavailable:
     'Не вдалося отримати дані РК, офера, баєра чи креативу. Натисніть «Оновити джерела» й згенеруйте ще раз.',
   launchesCampaignCountInvalid: 'Введіть ціле число від 1 до 100.',
@@ -1041,17 +1063,13 @@ export const uk: Record<keyof typeof en, string> = {
   launchesDefaultsRetryShort: 'Повторити',
   launchesDefaultsOfferSaved: 'Налаштування офера збережено',
   launchesDefaultsGeneralSaved: 'Загальні налаштування збережено',
+  launchesDefaultsOfferSaveFailed: 'Налаштування для офера не збережено. Спробуйте ще раз.',
+  launchesDefaultsGeneralSaveFailed: 'Загальні налаштування не збережено. Спробуйте ще раз.',
   launchesDefaultsOfferConflict: 'Налаштування офера «{value}» змінилися',
   launchesDefaultsOfferMissing: 'Для цього офера немає збережених налаштувань.',
-  launchesConflictTitle: 'Запуск змінився в іншій сесії',
-  launchesVersionConflict:
-    'Запуск змінився з часу останнього збереження. Ваші значення збережено в цьому вікні — завантажте актуальну версію й повторіть.',
-  launchesConflictHelp:
-    'Ваші незбережені значення лишаються доступними. Завантажте актуальну версію й оберіть, як продовжити.',
-  launchesConflictKeep: 'Залишити мої зміни для цієї версії',
-  launchesConflictTake: 'Відкинути мої зміни й узяти цю версію',
-  launchesConflictBaselineChanged:
-    'Згенерована основа змінилася. Скопіюйте ручні значення перед відкиданням: їх не можна застосувати до іншого згенерованого результату.',
+  launchesVersionConflict: 'Запуск змінився під час збереження. Спробуйте ще раз.',
+  launchesFieldKeptOverOther: 'Інша людина теж це змінила. Збережено ваше значення.',
+  launchesFieldsKeptOverOther: '{fields}: інша людина теж це змінила. Збережено ваші значення.',
   launchesDefaultsConflict: 'Стандартні налаштування простору змінилися',
   launchesDefaultsReload: 'Переглянути актуальні стандартні налаштування',
   launchesDefaultsReviewHelp:
@@ -1104,7 +1122,12 @@ export const uk: Record<keyof typeof en, string> = {
   launchCreativesRemoveAll: 'Прибрати всі',
   launchCreativesRemovedAll: 'Прибрано креативів: {count}',
   launchDistributionCopiesFor: 'Копій для {name}',
-  launchDistributionVariationHint: 'Варіації роздаються відео по колу: {split}',
+  launchVariationsTotalLabel: 'Варіацій відео — усього',
+  launchVariationsSplitEven: 'Усього {total}: по {each} на кожен із {count} креативів',
+  launchVariationsSplitUneven: 'Усього {total}: {split} по креативах',
+  launchVariationsSplitPerVideo: 'Щоб мати по {each} на кожен — постав {total}.',
+  launchVariationsSplitRows:
+    'Число — усього на кожен каталог; діляться між його креативами по колу.',
   launchVariationsAtLeastCreatives: 'Варіацій має бути щонайменше {count} — по одній на відео',
   launchImagesScheduleHint: 'До публікації в каталозі білі картинки, у запланований час — ваші',
   launchOtherMethodOneCreative: 'Метод «Інше» приймає один креатив — залишено перший',
@@ -1601,6 +1624,17 @@ export const uk: Record<keyof typeof en, string> = {
   adminStorageR2PilotsBadLimit: 'Укажіть ліміт від 1 до {max} ГБ.',
   adminStorageR2PilotsError: 'Не вдалося зберегти. Спробуйте ще раз.',
   adminStorageR2PilotsLoadError: 'Не вдалося завантажити список пілоту. Оновіть сторінку.',
+  adminStorageR2PilotsUsed: 'Зайнято',
+  adminStorageR2PilotsFill: 'Заповнення',
+  adminStorageR2PilotsFillValue: '{used} з {limit} у найбільшому просторі',
+  adminStorageR2PilotsLargest: 'найбільший {size}',
+  adminStorageR2PilotsUsual: 'звичайний ліміт',
+  adminStorageR2PilotsEdit: 'Змінити',
+  adminStorageR2PilotsSave: 'Зберегти',
+  adminStorageR2PilotsCancel: 'Скасувати',
+  adminStorageR2PilotsGigabytes: 'ГБ',
+  adminStorageR2PilotsMonthly: '≈ на місяць',
+  adminStorageR2PilotsIfFull: 'Якщо заповнити все',
   openSoty: 'Відкрити Soty',
   checkAgain: 'Перевірити ще раз',
   linkReconnect: 'Перепідключити',
@@ -2657,13 +2691,15 @@ export const uk: Record<keyof typeof en, string> = {
   teamCompressBeside: 'Поруч з оригіналом',
   teamCompressToFolder: 'У папку',
   teamCompressLocal: 'Локально на компʼютері',
+  teamCompressKeptBesideCatalog:
+    '{name}: це відео використовує каталог. Оригінал не змінено, стиснена копія збережена поруч.',
   teamCompressLocalSaved: 'Збережено локально: {name}',
   teamCompressLocalAsk: 'Soty спитає папку один раз — на початку стиснення',
   teamCompressLocalChange: 'Вибрати іншу папку',
   teamCompressLocalTooOld: 'Потрібна новіша версія Soty на цьому компʼютері',
   teamCompressOverwrite: 'Перезаписати оригінал',
   teamCompressOverwriteR2:
-    'У сховищі Soty заміна поки недоступна — стиснена копія збережеться поруч.',
+    'Заміна лише після успішного стиснення. Завдання й транскрипції лишаються привʼязані. Стару версію не зберігаємо. Відео з каталогу не замінюємо: копія збережеться поруч.',
   teamCompressOverwriteHint:
     'Заміна лише після успішного стиснення; транскрипції лишаються привʼязані, дата зміни оновлюється.',
   teamCompressStart: 'Стиснути ({count})',
@@ -2841,6 +2877,9 @@ export const uk: Record<keyof typeof en, string> = {
   teamSettingsTabGeneral: 'Основне',
   teamSettingsTabRestitch: 'Перезашивка',
   teamRestitchSection: 'Перезашивка',
+  teamRestitchLoading: 'Читаємо налаштування перезашивки…',
+  teamRestitchLoadFailed: 'Не вдалося прочитати налаштування перезашивки.',
+  teamRestitchLoadRetry: 'Спробувати ще раз',
   teamRestitchUseOwner: 'Використовувати налаштування власника',
   teamRestitchNotConfigured: 'Ще не налаштовано',
   productCatalogRestitchLoadFailed: 'Не вдалося завантажити налаштування перезашивки.',
@@ -3203,7 +3242,11 @@ export const uk: Record<keyof typeof en, string> = {
   catalogDeliveryUncertainHint:
     'Запис таблиці ще не підтверджено. Автоматично перевіряємо, що збережено; повторний запуск заблокований, щоб не застосувати зміни двічі.',
   catalogRunPreparingVideo: 'Готуємо відео для заміни…',
+  catalogRestitchingVideos: 'Перезашиваємо відео',
+  catalogRestitchingVideosCount: 'Перезашиваємо відео · {ready} з {total}',
   catalogSpareVideoReady: 'Відео готове до наступного оновлення',
+  catalogRunVideoOnUpdate:
+    'Відео перешивається під час оновлення, приблизно 10 хв. Комп’ютер із Soty має не засинати',
   catalogRunVideoNotPrepared: 'Відео ще не підготовлене',
   catalogRunVideoWaiting: 'Очікуємо підготовку відео…',
   catalogBackgroundStalled:
@@ -3214,6 +3257,9 @@ export const uk: Record<keyof typeof en, string> = {
   catalogRunFailed: 'Помилка оновлення · відкрийте деталі',
   catalogRunPartial: 'Оновлено частково · деталі',
   catalogRunVideoKept: 'Відео попереднє · деталі',
+  catalogRunVideoNotUpdated: 'Відео не оновлено · деталі',
+  catalogVideoComputerSilentSince: 'Відео не оновлено — комп’ютер не відповідає з {date}.',
+  catalogVideoComputerSilent: 'Відео не оновлено — комп’ютер не відповідає.',
   catalogRunUnknown: 'Результат не підтверджено · деталі',
   catalogRunNextVideoFailed: 'Не вдалося підготувати наступне відео · деталі',
   catalogRestitchOffTitle: 'Перезашивку вимкнено',
@@ -3329,6 +3375,13 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterVideoUnknownStop:
     'Результат відео ще не підтверджено. Soty перевіряє його сам; щоб не чекати, зупиніть це оновлення.',
   catalogUpdaterPartialVideo: 'Відео лишилось попереднє — нове ще готується.',
+  catalogUpdaterPartialVideoHeld: 'Відео лишилось попереднє — публікацію відео призупинено.',
+  catalogUpdaterPartialVideoComputerSince: 'Відео не оновлено — комп’ютер не відповідав з {date}.',
+  catalogUpdaterPartialVideoComputer: 'Відео не оновлено — комп’ютер не відповідав.',
+  catalogUpdaterPartialVideoReady:
+    'Відео лишилось попереднє — нове вже готове, його візьме наступне оновлення.',
+  catalogUpdaterPartialVideoDropped: 'Відео лишилось попереднє — нове не зроблено.',
+  catalogUpdaterPartialVideoKept: 'Відео лишилось попереднє.',
   catalogUpdaterPartialUnknown:
     'Зафіксовано частковий результат, але доставлену частину не вдалося підтвердити. Перевірте таблицю перед повтором.',
   catalogUpdaterRestitchReadiness:
@@ -3427,6 +3480,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterResult_success: 'Оновлено',
   catalogUpdaterResult_partial: 'Оновлено частково',
   catalogUpdaterResult_videoKept: 'Таблицю оновлено',
+  catalogUpdaterResult_videoNotUpdated: 'Відео не оновлено',
   catalogUpdaterResult_failed: 'Помилка',
   catalogUpdaterResult_cancelled: 'Скасовано',
   catalogUpdaterResult_unknown: 'Результат невідомий',
@@ -3533,7 +3587,11 @@ export const uk: Record<keyof typeof en, string> = {
   teamRestitchScreenFetchFailed:
     'Не вдалося забрати обрану картинку з простору. Перевірте зʼєднання і вільне місце, потім спробуйте знову.',
   teamRestitchScreenUnsupported:
-    'Обрана картинка анімована або її не вдалося розкодувати, тому її пропущено.',
+    'Картинка для перезашивки анімована або пошкоджена. Замініть її в налаштуваннях простору.',
+  catalogRestitchScreenUnsupported:
+    'Картинка з пулу перезашивки анімована або пошкоджена, тому нове відео не зроблено. Замініть її в налаштуваннях простору.',
+  teamRestitchPoolAllRefused:
+    'Soty не може прочитати жодної картинки цього пулу. Замініть картинки.',
   teamRestitchSourceDisconnected: 'Простір не підключено до Google Drive.',
   teamRestitchSourceTrashed: 'У кошику',
   teamRestitchSourceUnavailable: 'Недоступно',
@@ -4009,6 +4067,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTrashLoadFailed: 'Не вдалося завантажити кошик. Спробуйте ще раз.',
   teamTrashEmpty: 'У кошику нічого немає.',
   teamTrashOrigin: 'Звідки',
+  teamTrashSchedulePaused: 'Розклад на паузі',
   teamTrashLoadMore: 'Показати давніші',
   teamTrashRetentionNoteR2:
     'Кошик простору: файли лежать тут 30 днів, потім видаляються назавжди. «Очистити кошик» звільняє місце одразу.',
@@ -4856,6 +4915,8 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageErrorShareExpired: 'Термін дії цього посилання минув.',
   spaceStorageErrorShareLimit: 'Посилання вичерпало ліміт скачувань.',
   spaceStorageErrorUnavailable: 'Сховище Soty зараз не відповідає. Спробуйте ще раз за хвилину.',
+  spaceStorageErrorUnreachable:
+    'Браузер не може дістатися сховища Soty. Вимкніть VPN чи блокувальник або запустіть Soty і спробуйте ще раз.',
   tariffContactAdmin: 'Написати адміністратору',
   tariffContactChoose: 'Куди написати',
   tariffContactTelegram: 'Telegram',
@@ -5623,6 +5684,9 @@ export const uk: Record<keyof typeof en, string> = {
   spaceHealthRealtimeOk: 'Надходять',
   spaceHealthRealtimeWaiting: 'Підключаємо…',
   spaceHealthWorkIdle: 'Нічого не виконується',
+  spaceHealthBackgroundSetup: 'Фон потребує налаштування',
+  spaceHealthAttention: 'Потрібна увага',
+  spaceHealthAttentionOpen: 'Відкрити стан простору',
   spaceHealthUpdaterIdle: 'Нічого за розкладом',
   spaceHealthAgentConnected: 'Підключено',
   spaceHealthStorageCurrent: 'Актуальне · {ago}',

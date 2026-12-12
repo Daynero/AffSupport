@@ -97,6 +97,11 @@ select public.service_admit_space_catalog_variants(pg_temp.team(), pg_temp.owner
        '05791830-0000-4000-8000-0000000000c3','05791830-0000-4000-8000-0000000000c4']::uuid[],
  public.service_space_catalog_variant_defaults(pg_temp.team(), pg_temp.owner()), repeat('d',64));
 
+-- A run silent because its computer slept is requeued on the same attempt, 24 times at most
+-- (20261230680000, tests/space-variant-sleep-sql.test.ts). This file proves the sweep's and the
+-- claim's own rule, which applies past that bound: every variation here has used its requeues.
+update private.space_catalog_variants set silent_requeues = 24 where set_id = pg_temp.set1();
+
 -- 1. A run whose answer was lost is handed out again as it is ----------------------------------
 insert into seen select 'claim0', pg_temp.claim(1);
 select is(pg_temp.v('claim0')->>'index'||':'||(pg_temp.v('claim0')->>'attempt'), '0:1', 'the first variation is leased for its first run');

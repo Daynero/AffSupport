@@ -20,6 +20,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { useSyncExternalStore } from 'react';
 import { Replace } from 'lucide-react';
 import type {
+  CatalogMaterialItem,
   RestitchSlot,
   RestitchSourceInput,
   RestitchSourcesListing,
@@ -42,6 +43,7 @@ import {
   Checkbox,
   PermissionState,
   RestitchTimeline,
+  Skeleton,
   spanText,
   type FinalDuration,
   type RestitchTimelineEnd
@@ -50,6 +52,7 @@ import { SaveStateWord, useSaveState } from './SaveStateWord';
 import type { RestitchSourcePoolClient } from './RestitchSourcePool';
 import { fetchCompressorState } from '../../stitcher/api';
 import { transferLegacyRestitchImages } from '../restitch/migrate-legacy';
+import { r2ResultPicture } from '../explorer/r2ResultPictures';
 import { useThumbnailSession, type ThumbnailSessionClient } from '../explorer/useThumbnailSession';
 import {
   BUILTIN_PICTURES,
@@ -64,9 +67,17 @@ import {
 import { RestitchSlotPanel } from './restitch/RestitchSlotPanel';
 import { RestitchFitPicker } from './restitch/RestitchFitPicker';
 import { RestitchPrepareCard } from './restitch/RestitchPrepareCard';
-import { useRestitchReadiness } from './restitch/useRestitchReadiness';
+import { useRestitchReadinessState } from './restitch/useRestitchReadiness';
+import {
+  cachedRestitchSettings,
+  loadRestitchSettings,
+  rememberRestitchSettings,
+  restitchSettingsKey
+} from './restitch/restitch-settings-cache';
+import { useRestitchFolderCovers } from './restitch/useRestitchFolderCovers';
+import { useRefusedPools, type RefusedPoolsClient } from './restitch/useRefusedPools';
 
-export interface RestitchDefaultsClient {
+export interface RestitchDefaultsClient extends RefusedPoolsClient {
   getRestitchDefaults: (teamId: string) => Promise<TeamRestitchDefaults | null>;
   setRestitchDefaults: (
     teamId: string,
@@ -104,6 +115,7 @@ export interface RestitchDefaultsClient {
 }
 
 const noop = () => () => {};
+const sameForm = (a: RestitchForm, b: RestitchForm) => JSON.stringify(a) === JSON.stringify(b);
 const zero = () => 0;
 const NO_THUMBNAILS: ThumbnailSessionClient = {
   mintThumbnailSession: () => Promise.reject(new Error('NO_THUMBNAILS')),
@@ -132,13 +144,26 @@ export function RestitchDefaultsSection({
   const isOwner = activeTeam?.role === 'owner';
   const editable = isOwner ? can('manage_metadata') : can('view');
 
-  const [defaults, setDefaults] = useState<TeamRestitchDefaults | null>(null);
-  const [listing, setListing] = useState<RestitchSourcesListing | null>(null);
-  const [form, setForm] = useState<RestitchForm>(FORM_DEFAULTS);
+  /*
+   * What was read for this space last, when this visit is not the first (owner 2026-12-07): the
+   * tab draws it at once and refreshes underneath. Without it the tab draws a skeleton, never
+   * Soty's out-of-the-box answer dressed as the space's (restitch-settings-cache.ts).
+   */
+  const cacheKey = restitchSettingsKey(teamId, isOwner);
+  const [cached] = useState(() => cachedRestitchSettings(client, cacheKey));
+  const [defaults, setDefaults] = useState<TeamRestitchDefaults | null>(cached?.found ?? null);
+  const [listing, setListing] = useState<RestitchSourcesListing | null>(cached?.pools ?? null);
+  const [form, setForm] = useState<RestitchForm>(() =>
+    cached?.found ? formOf(cached.found) : FORM_DEFAULTS
+  );
   const [saving, setSaving] = useState(false);
   const saveState = useSaveState();
-  const [loaded, setLoaded] = useState(false);
-  const [useOwner, setUseOwner] = useState(true);
+  const [loaded, setLoaded] = useState(Boolean(cached));
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [useOwner, setUseOwner] = useState(cached?.inherits ?? true);
+  /** The form as last read, so a refresh underneath never overwrites what the person changed. */
+  const formAsRead = useRef<RestitchForm>(form);
   const [switching, setSwitching] = useState(false);
   const preparation = useRestitchPreparation(teamId);
   const r2 = activeTeam?.storageBackend === 'r2';
@@ -149,7 +174,7 @@ export function RestitchDefaultsSection({
   const storageReady = r2 || activeTeam?.connectionState === 'connected';
   // How much of the space is ready now; read again whenever a run settles, and while the card is
   // open whenever the space reports a change — a re-stitch anywhere counts (071).
-  const readiness = useRestitchReadiness(
+  const { readiness, settled: readinessSettled } = useRestitchReadinessState(
     teamId,
     storageReady && editable && can('process'),
     preparation.state.phase === 'running'
@@ -159,6 +184,8 @@ export function RestitchDefaultsSection({
   );
   const scope: 'owner' | 'self' = isOwner || useOwner ? 'owner' : 'self';
   const poolsEditable = editable && (isOwner || !useOwner) && !saving;
+  // A pool whose every picture Soty on this computer refused gives no video (20261231943000).
+  const refusedPools = useRefusedPools(teamId, scope, listing, connected, client);
 
   /** What this person edits: the space's row when the space's answer is theirs, else their own. */
   const settingsFor = useCallback(
@@ -167,18 +194,10 @@ export function RestitchDefaultsSection({
     [client, readRow, teamId]
   );
 
-  const load = useCallback(async () => {
-    const preference =
-      !isOwner && client.getMemberRestitchPreference
-        ? await client.getMemberRestitchPreference(teamId)
-        : null;
-    const inherits = preference?.useOwner ?? true;
-    const found = await settingsFor(isOwner || inherits);
-    const pools = client.listRestitchSources
-      ? await client.listRestitchSources(teamId, isOwner || inherits ? 'owner' : 'self')
-      : null;
-    return { found, inherits, pools };
-  }, [client, teamId, isOwner, settingsFor]);
+  const load = useCallback(
+    () => loadRestitchSettings(client, teamId, isOwner, readRow),
+    [client, teamId, isOwner, readRow]
+  );
 
   /*
    * The pools change under the panel whenever the catalog does — a folder renamed, a picture
@@ -198,17 +217,34 @@ export function RestitchDefaultsSection({
         setDefaults(found);
         setUseOwner(inherits);
         setListing(pools);
-        if (found) setForm(formOf(found));
+        const next = formOf(found);
+        const previous = formAsRead.current;
+        formAsRead.current = next;
+        // A refresh under a form the person already changed keeps their change.
+        setForm(current => (sameForm(current, previous) ? next : current));
+        setLoadFailed(false);
+        setLoaded(true);
         reading.succeed();
       })
-      .catch(() => reading.fail())
-      .finally(() => {
-        if (active) setLoaded(true);
+      .catch(() => {
+        reading.fail();
+        // What is on screen from the last visit stays; a first visit says it could not read.
+        if (active) setLoadFailed(true);
       });
     return () => {
       active = false;
     };
-  }, [load, read]);
+  }, [load, read, attempt]);
+
+  // Whatever this tab now shows is what the next visit starts from.
+  useEffect(() => {
+    if (!loaded) return;
+    rememberRestitchSettings(client, cacheKey, {
+      found: defaults,
+      inherits: useOwner,
+      pools: listing
+    });
+  }, [client, cacheKey, loaded, defaults, useOwner, listing]);
 
   const refreshing = useRef(false);
   useEffect(() => {
@@ -336,24 +372,74 @@ export function RestitchDefaultsSection({
   });
   const thumbnailFor = useCallback(
     (materialId: string) =>
-      session && thumbnails ? thumbnails.thumbnailUrl(session, materialId) : null,
+      session && thumbnails
+        ? (thumbnails.thumbnailUrl(session, materialId) ??
+          // R2: a folder read knows the content, not whether the tile is made; ask by address.
+          r2ResultPicture(session, {
+            id: materialId,
+            kind: 'file',
+            category: 'image'
+          } as CatalogMaterialItem))
+        : null,
     [session, thumbnails]
   );
 
-  /** What a clip shows: the first of its own pictures that has a face, or Soty's. */
+  /*
+   * A folder's face is its first picture (owner 2026-12-07): the folder is listed the way the
+   * explorer lists it, and the picture shown is the explorer's thumbnail of it — never the file.
+   */
+  const folderCovers = useRestitchFolderCovers(
+    teamId,
+    listing,
+    thumbnails ? client.listMaterials : undefined,
+    client
+  );
+  /** A folder's first picture with a face; undefined while that is still being found out. */
+  const folderCoverFor = useCallback(
+    (folderId: string): string | null | undefined => {
+      const pictures = folderCovers?.get(folderId);
+      if (pictures === undefined) return folderCovers ? undefined : null;
+      if (pictures.length === 0) return null;
+      if (!session) return undefined;
+      for (const pictureId of pictures) {
+        const url = thumbnailFor(pictureId);
+        if (url) return url;
+      }
+      return null;
+    },
+    [folderCovers, session, thumbnailFor]
+  );
+
+  /**
+   * What a clip shows: the face of its first own source — a picture, or a folder's first
+   * picture — or Soty's when it has none; `pending` while that face is on its way.
+   */
   const clipOf = (slot: RestitchSlot) => {
     const enabled = slot === 'start' ? form.startEnabled : form.endEnabled;
     const pool = listing?.pools[slot] ?? null;
     const builtin = builtinSlot(enabled, pool);
-    const file = pool?.sources.find(
-      source => source.kind === 'file' && source.materialId && source.availability === 'available'
-    );
-    const image = builtin
-      ? BUILTIN_PICTURES[slot]
-      : file?.materialId
-        ? thumbnailFor(file.materialId)
-        : null;
-    return { enabled, image, count: pool?.eligibleCount ?? 0, builtin };
+    let image: string | null = builtin ? BUILTIN_PICTURES[slot] : null;
+    let pending = false;
+    if (!builtin && thumbnails) {
+      for (const source of pool?.sources ?? []) {
+        if (!source.materialId || source.availability !== 'available') continue;
+        const face =
+          source.kind === 'file'
+            ? session
+              ? thumbnailFor(source.materialId)
+              : undefined
+            : folderCoverFor(source.materialId);
+        if (face === undefined) {
+          pending = true;
+          break;
+        }
+        if (face) {
+          image = face;
+          break;
+        }
+      }
+    }
+    return { enabled, image, pending, count: pool?.eligibleCount ?? 0, builtin };
   };
   const startClip = clipOf('start');
   const endClip = clipOf('end');
@@ -441,8 +527,14 @@ export function RestitchDefaultsSection({
       ? defaults.operation
       : null;
   const changeDuration = (next: FinalDuration) => setForm(current => withDuration(current, next));
-  const fitPicture =
-    startClip.image ?? endClip.image ?? BUILTIN_PICTURES[startClip.enabled ? 'start' : 'end'];
+  // A face still on its way leaves the frames empty rather than show Soty's in its place.
+  const fitPicture = !loaded
+    ? null
+    : (startClip.image ??
+      endClip.image ??
+      (startClip.pending || endClip.pending
+        ? null
+        : BUILTIN_PICTURES[startClip.enabled ? 'start' : 'end']));
 
   return (
     <SettingsSection
@@ -453,7 +545,17 @@ export function RestitchDefaultsSection({
       className="team-restitch-defaults"
       aside={inherits ? undefined : <SaveStateWord state={saveState.state} />}
     >
-      {!isOwner && (
+      {/* A first visit that could not read the settings says so, and shows no guess at them. */}
+      {!loaded && loadFailed && (
+        <Alert className="team-inline-note" color="error" variant="soft" role="alert">
+          {t('teamRestitchLoadFailed')}
+          <Button type="button" variant="ghost" onClick={() => setAttempt(value => value + 1)}>
+            {t('teamRestitchLoadRetry')}
+          </Button>
+        </Alert>
+      )}
+
+      {!isOwner && loaded && (
         <Checkbox
           checked={useOwner}
           disabled={switching || !loaded}
@@ -530,7 +632,9 @@ export function RestitchDefaultsSection({
             )
           }
           disabled={!formEditable}
+          loading={!loaded}
           labels={{
+            loading: t('teamRestitchLoading'),
             start: t('teamRestitchPartStart'),
             startLength,
             video: t('teamRestitchPartVideo'),
@@ -564,10 +668,14 @@ export function RestitchDefaultsSection({
             unit: t('minutesUnit')
           }}
         />
-        <p className="team-restitch-summary" aria-live="polite">
-          {t('teamRestitchSummary', { parts: summary })}
-        </p>
-        {form.endEnabled && formEditable && (
+        {loaded ? (
+          <p className="team-restitch-summary" aria-live="polite">
+            {t('teamRestitchSummary', { parts: summary })}
+          </p>
+        ) : (
+          <Skeleton className="team-restitch-summary-pending" shape="text" />
+        )}
+        {loaded && form.endEnabled && formEditable && (
           <p className="team-restitch-hint">{t('teamRestitchSliderHint')}</p>
         )}
       </div>
@@ -588,15 +696,18 @@ export function RestitchDefaultsSection({
             poolClient={poolClient}
             onPoolChange={(changed, items) => void changePool(changed, items)}
             thumbnailFor={thumbnails ? thumbnailFor : undefined}
+            folderCoverFor={folderCovers ? folderCoverFor : undefined}
             storage={activeTeam?.storageBackend}
+            allRefused={refusedPools.has(slot)}
+            loading={!loaded}
           />
         ))}
       </div>
 
       <RestitchFitPicker
-        value={form.fitMode}
+        value={loaded ? form.fitMode : null}
         picture={fitPicture}
-        disabled={!formEditable}
+        disabled={!formEditable || !loaded}
         onChange={fitMode => setForm(current => ({ ...current, fitMode }))}
       />
 
@@ -621,6 +732,7 @@ export function RestitchDefaultsSection({
           connected={connected}
           storageReady={storageReady}
           off={off}
+          pending={!loaded || !readinessSettled}
           onStart={() => void preparation.prepare()}
           onPause={() => void preparation.cancel()}
         />

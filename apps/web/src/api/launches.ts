@@ -29,6 +29,7 @@ import {
   type CatalogCreatedVideoProgress
 } from './catalog-video-creation';
 import { privateCacheActor } from '../team/private-cache-scope';
+import { personalCatalogTemplateFor } from '../team/product-catalog/catalogPreferences';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import type { Json } from '../lib/database.types';
 import { TeamApiError, invokeTeamFunction, throwRpc } from './team';
@@ -558,7 +559,9 @@ export const launchApi = {
           : expectedExecutorId
             ? { expectedExecutorId }
             : {}),
-        ...(options?.spaceForeground ? { spaceForeground: true } : {})
+        ...(options?.spaceForeground ? { spaceForeground: true } : {}),
+        // The member's own catalog name template, when they keep one (1.8.2).
+        ...personalCatalogTemplateFor(privateCacheActor(), teamId)
       },
       (v: unknown): v is { id: string; state: string } =>
         isRecord(v) && typeof v.id === 'string' && typeof v.state === 'string'
@@ -681,6 +684,23 @@ export const launchApi = {
     );
     throwRpc(error);
     return mutation(data);
+  },
+  /**
+   * Whether anyone but this person saved the launch's settings after `afterVersion`; null when
+   * the server cannot say (an older backend). Only used to word a merge, never to block a save.
+   */
+  async draftOtherWriters(teamId: string, id: string, afterVersion: string) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('get_launch_draft_other_writers', {
+        p_team: teamId,
+        p_launch: id,
+        p_after_version: afterVersion
+      })
+    );
+    if (error) return null;
+    return typeof data === 'object' && data !== null && 'others' in data
+      ? (data as { others: unknown }).others === true
+      : null;
   },
   async copy(
     teamId: string,

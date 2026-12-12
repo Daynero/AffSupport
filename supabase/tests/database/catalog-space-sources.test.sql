@@ -95,17 +95,17 @@ insert into private.catalog_video_r2_parts(copy_id,part_number,size_bytes,sha256
  ('05741000-0000-4000-8000-000000000302',1,1000,repeat('c',64),'"e1"','readback');
 select lives_ok($$select public.service_catalog_video_r2_verification_open('05741000-0000-4000-8000-000000000301',
   'worker-057-sources',(select fence from private.catalog_video_r2_copies where id='05741000-0000-4000-8000-000000000301'),
-  '"staged"',private.catalog_video_r2_manifest('05741000-0000-4000-8000-000000000301'),repeat('b',32))$$,
- 'a space copy opens its proof with the MD5 of its ETag');
+  '"staged"',private.catalog_video_r2_manifest('05741000-0000-4000-8000-000000000301'),md5(decode(repeat('ab',16),'hex')))$$,
+ 'a space copy opens its proof with the MD5 of its ETag (MD5 over its part MD5s)');
 select throws_ok($$select public.service_catalog_video_r2_verification_advance('05741000-0000-4000-8000-000000000301',
   'worker-057-sources',(select fence from private.catalog_video_r2_copies where id='05741000-0000-4000-8000-000000000301'),
   '"staged"',private.catalog_video_r2_manifest('05741000-0000-4000-8000-000000000301'),0,
-  jsonb_build_object('version','space-1','bytes',1000,'digests',encode(decode(repeat('ab',15),'hex'),'base64')),repeat('b',32))$$,
+  jsonb_build_object('version','space-1','bytes',1000,'digests',encode(decode(repeat('ab',15),'hex'),'base64')),md5(decode(repeat('ab',16),'hex')))$$,
  'INVALID_INPUT','a part list of the wrong length is refused');
 select throws_ok($$select public.service_catalog_video_r2_verification_advance('05741000-0000-4000-8000-000000000301',
   'worker-057-sources',(select fence from private.catalog_video_r2_copies where id='05741000-0000-4000-8000-000000000301'),
   '"staged"',private.catalog_video_r2_manifest('05741000-0000-4000-8000-000000000301'),0,
-  jsonb_build_object('version','space-1','bytes',1000,'digests','***'),repeat('b',32))$$,
+  jsonb_build_object('version','space-1','bytes',1000,'digests','***'),md5(decode(repeat('ab',16),'hex')))$$,
  'INVALID_INPUT','so is one that is not base64');
 select throws_ok($$select public.service_catalog_video_r2_verification_advance('05741000-0000-4000-8000-000000000301',
   'worker-057-sources',(select fence from private.catalog_video_r2_copies where id='05741000-0000-4000-8000-000000000301'),
@@ -115,7 +115,7 @@ select throws_ok($$select public.service_catalog_video_r2_verification_advance('
 select lives_ok($$select public.service_catalog_video_r2_verification_advance('05741000-0000-4000-8000-000000000301',
   'worker-057-sources',(select fence from private.catalog_video_r2_copies where id='05741000-0000-4000-8000-000000000301'),
   '"staged"',private.catalog_video_r2_manifest('05741000-0000-4000-8000-000000000301'),0,
-  jsonb_build_object('version','space-1','bytes',1000,'digests',encode(decode(repeat('ab',16),'hex'),'base64')),repeat('b',32))$$,
+  jsonb_build_object('version','space-1','bytes',1000,'digests',encode(decode(repeat('ab',16),'hex'),'base64')),md5(decode(repeat('ab',16),'hex')))$$,
  'one part MD5 per part, ending in the ETag MD5, proves the copy');
 select lives_ok($$select public.service_catalog_video_r2_ready('05741000-0000-4000-8000-000000000301','worker-057-sources',
   (select fence from private.catalog_video_r2_copies where id='05741000-0000-4000-8000-000000000301'),true,1)$$,

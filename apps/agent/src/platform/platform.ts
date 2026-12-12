@@ -212,6 +212,21 @@ export function hostPlatform(): 'macos' | 'windows' | 'linux' | undefined {
   }
 }
 
+/**
+ * The operating system's own version, as the kernel reports it, for the boot record.
+ *
+ * Nothing said which macOS a computer runs, and the update descriptor refuses a Mac below
+ * the minimum the bundled tools were built for: whether that minimum shuts anyone out was a
+ * question with no data behind it. On macOS this is the Darwin release, whose major and
+ * minor follow the system's (24.5.0 is macOS 15.5; 23.x is 14.x; 22.x is 13.x).
+ *
+ * Only the leading dotted number is kept: a Linux release carries a distribution suffix,
+ * and one value the journal's fence refuses would cost the whole boot record.
+ */
+export function hostOsRelease(release = os.release()): string | undefined {
+  return /^\d{1,4}(?:\.\d{1,6}){1,3}/u.exec(release)?.[0];
+}
+
 export function runtimeArchitecture(arch = currentArch()): 'arm64' | 'x64' | 'unknown' {
   return arch === 'arm64' || arch === 'x64' ? arch : 'unknown';
 }

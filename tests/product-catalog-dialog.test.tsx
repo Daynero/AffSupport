@@ -1427,6 +1427,42 @@ describe('a creation still running behind the catalogs list (1.4.3)', () => {
     }
   );
 
+  it('says why the server stopped a creation, not only that it is canceled (catalog-flow 2.2)', async () => {
+    localStorage.setItem(
+      `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`,
+      pendingKey
+    );
+    const listClient = client({
+      readProductCatalogVideo: vi
+        .fn()
+        .mockResolvedValue({ ...pending, state: 'canceled', cancelCode: 'STITCH_AUDIO_MISMATCH' })
+    });
+    renderList(listClient);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show progress' }));
+    expect(
+      await screen.findByText(
+        /The videos were not made; their creation was stopped\. The parts of this video carry incompatible sound/u
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText('Catalog creation canceled.')).toBeNull();
+  });
+
+  it('shows a creation the person canceled as canceled, whatever else the answer carries', async () => {
+    localStorage.setItem(
+      `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`,
+      pendingKey
+    );
+    const listClient = client({
+      readProductCatalogVideo: vi
+        .fn()
+        .mockResolvedValue({ ...pending, state: 'canceled', cancelCode: 'not a code' })
+    });
+    renderList(listClient);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show progress' }));
+    expect(await screen.findByText('Catalog creation canceled.')).toBeTruthy();
+    expect(screen.queryByText(/their creation was stopped/u)).toBeNull();
+  });
+
   it('shows no running creation when this browser has none', async () => {
     renderList(client());
     expect(await screen.findByText(catalog.name)).toBeTruthy();
@@ -2375,5 +2411,98 @@ describe('catalog assembly once every video is ready (1.4.3)', () => {
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Continue catalog creation' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Cancel video generation' })).toBeTruthy();
+  });
+});
+
+// 1.8.2 feedback: in a team the catalog settings overwrote one another. The name template, the
+// count and the «add video later» time are each person's own in a space.
+describe('the person’s own catalog settings', () => {
+  const ownKey = (kind: string, user = preferenceUserId) =>
+    `soty.catalog-preference.v1:${kind}:${user}:${TEAM_ID}`;
+  const countField = () =>
+    screen.getByRole('textbox', { name: /^Products(?: · Required)?$/ }) as HTMLInputElement;
+
+  it('names the catalog by the own template over the space’s', async () => {
+    localStorage.setItem(
+      ownKey('name'),
+      JSON.stringify([
+        { kind: 'text', text: 'MY_' },
+        { kind: 'field', field: 'creative' },
+        { kind: 'text', text: '_v' },
+        { kind: 'field', field: 'variant' }
+      ])
+    );
+    const client = dialogClient({
+      nextProductCatalogVariant: vi.fn().mockResolvedValue(2),
+      readNameTemplates: vi.fn().mockResolvedValue({
+        catalog: [
+          { kind: 'field', field: 'creative' },
+          { kind: 'text', text: '_space_v' },
+          { kind: 'field', field: 'variant' }
+        ]
+      })
+    });
+    renderDialog(client);
+    expect(await screen.findByText('MY_clip_v2')).toBeTruthy();
+    expect(screen.queryByText('clip_space_v2')).toBeNull();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test/');
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    await user.click(confirm());
+    await waitFor(() => expect(client.createProductCatalog).toHaveBeenCalled());
+    expect(
+      vi.mocked(client.createProductCatalog).mock.calls[0]![0].nameTemplate?.catalog[0]
+    ).toEqual({ kind: 'text', text: 'MY_' });
+  });
+
+  it('starts from the count this person used last, and remembers what they type', async () => {
+    localStorage.setItem(ownKey('count'), '35');
+    renderDialog(dialogClient());
+    expect(countField().value).toBe('35');
+    fireEvent.change(countField(), { target: { value: '60' } });
+    expect(localStorage.getItem(ownKey('count'))).toBe('60');
+    // Another member of the space keeps their own.
+    expect(localStorage.getItem(ownKey('count', 'catalog-user-b'))).toBeNull();
+  });
+
+  it('a catalog made again keeps its own count over the remembered one', async () => {
+    localStorage.setItem(ownKey('count'), '35');
+    renderDialog(dialogClient(), { replaces: catalog });
+    expect(countField().value).toBe(String(catalog.productCount));
+  });
+
+  it('a new variation takes the video’s last count over the remembered one', async () => {
+    localStorage.setItem(ownKey('count'), '35');
+    render(
+      wrap(
+        <CreateProductCatalogDialog
+          teamId={TEAM_ID}
+          video={VIDEO}
+          initialCount={70}
+          client={dialogClient()}
+          onClose={vi.fn()}
+        />
+      )
+    );
+    expect(countField().value).toBe('70');
+  });
+
+  it('opens «later» at the time used last, today or tomorrow, and remembers a change', async () => {
+    localStorage.setItem(
+      ownKey('publication'),
+      JSON.stringify({ delayed: true, time: '23:59', zone: 'UTC' })
+    );
+    renderDialog(dialogClient({ createProductCatalogVideo: vi.fn() } as Partial<DialogClient>));
+    expect(
+      (screen.getByRole('switch', { name: 'Schedule the video link' }) as HTMLInputElement).checked
+    ).toBe(true);
+    expect((screen.getByLabelText('Time') as HTMLInputElement).value).toBe('23:59');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('switch', { name: 'Schedule the video link' }));
+    expect(JSON.parse(localStorage.getItem(ownKey('publication'))!)).toEqual({
+      delayed: false,
+      time: '23:59',
+      zone: 'UTC'
+    });
   });
 });

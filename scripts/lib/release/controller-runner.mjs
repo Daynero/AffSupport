@@ -16,7 +16,9 @@ export function createControllerRunner({ root, repositoryRoot, bindingsPath, env
   const command = async (args, environment = env) => {
     try {
       const { stdout } = await exec(process.execPath, [path.join(repositoryRoot, 'scripts/release-runner.mjs'), ...args],
-        { cwd: repositoryRoot, env: environment, timeout: 60000, maxBuffer: 65536, shell: false });
+        // `start` checks the machine (network-bound, up to about a minute and a
+        // half) and then watches the worker's first seconds; the rest answer fast.
+        { cwd: repositoryRoot, env: environment, timeout: args[0] === 'start' ? 180000 : 60000, maxBuffer: 65536, shell: false });
       return JSON.parse(stdout.trim());
     } catch (error) {
       let code = 'RUNNER_COMMAND_FAILED';
@@ -65,7 +67,12 @@ export function createControllerRunner({ root, repositoryRoot, bindingsPath, env
       if (intent.targetKind === 'sandbox') {
         environment.SOTY_RELEASE_BINDING = file;
       }
-      return command(['start', '--intent', await intentFile(intent)], environment);
+      // `start` watches the worker through provisioning; keep that watch well
+      // inside this command's own timeout.
+      return command(['start', '--intent', await intentFile(intent)], {
+        SOTY_RELEASE_START_WATCH_MS: '45000',
+        ...environment
+      });
     },
     async cancel(runId) { return command(['cancel', runId]); },
     async stopped(runId) {

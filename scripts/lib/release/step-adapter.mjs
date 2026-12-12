@@ -1,5 +1,12 @@
 import { inspectCatalogGlobalRelease } from './catalog-global-cutover.mjs';
-import { nativeUpdateInputsPreflight, nativeUpdatesDisabled } from '../native-update-inputs.mjs';
+import { preflightGateIds, runFastGates } from './fast-gates.mjs';
+import { mergePreflightChecks } from './preflight-env.mjs';
+import { runDirectory, runnerRoot } from './store.mjs';
+import {
+  nativeUpdateInputsPreflight,
+  nativeUpdatePolicy,
+  nativeUpdatesDisabled
+} from '../native-update-inputs.mjs';
 import { writePlatformBaseline } from './platform-baseline.mjs';
 import { macosTrustPreflight } from './macos-trust-preflight.mjs';
 import {
@@ -11,6 +18,13 @@ import {
 import { macosTrustPolicy } from '../../verify-macos-release-trust.mjs';
 import { releaseArtifactName } from '../../../packages/shared/dist/release.js';
 import { macosPaths } from '../macos-target.mjs';
+import { openMacScratch } from './mac-scratch.mjs';
+import {
+  harnessOnRef,
+  openQualificationLane,
+  qualificationBeside
+} from './qualification-lane.mjs';
+import { readFrozenNativeUpdates } from './native-updates-plan.mjs';
 import {
   assertMacosBetaEvidence,
   validateWindowsEvidence,
@@ -25,7 +39,7 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execute } from './execute.mjs';
-import { stepDefinition } from './steps.mjs';
+import { ATTENDED_UNTIL, STEP_IDS, stepDefinition } from './steps.mjs';
 import { applyBackendPlan } from './adapters/backend.mjs';
 import { rehearseBackendBeta } from './adapters/backend-beta.mjs';
 import { createSupabaseBackendAdapter } from './adapters/supabase-backend.mjs';
@@ -34,6 +48,18 @@ import { retryDelay } from './retry.mjs';
 import { readJournal } from './journal.mjs';
 import { releaseNotesForVersion } from './notes.mjs';
 import { withLegacyBackendWriter, legacyBackendWriterAdapter } from '../mini-db-writer-lock.mjs';
+import { failedWorkflowStep, watchWorkflow } from './github-watch.mjs';
+import { BUILD_STAMP_FILE, verifyBuildStamp } from '../build-stamp.mjs';
+import {
+  MACOS_CLOUD_BUILD_TRUST,
+  MACOS_CLOUD_EVIDENCE_ARTIFACT,
+  MACOS_CLOUD_NATIVE_UPDATE_POLICIES,
+  MACOS_CLOUD_TARGETS,
+  MACOS_CLOUD_WORKFLOW,
+  macosBuildMode,
+  macosCloudPackageArtifact,
+  validateMacosCloudEvidence
+} from './macos-cloud.mjs';
 
 const exec = promisify(execFile);
 
@@ -138,14 +164,19 @@ function codeOf(error) {
  * The step's own timeout comes from the resource profile rather than a number
  * invented here, so raising an estimate after a slow run lengthens the deadline
  * and the reservation together.
+ *
+ * @param {any} stepId
+ * @param {any} argv
+ * @param {{cwd: any, env?: any, admission?: any, onRaw?: ((text: string) => void) | null}} options
  */
-async function run(stepId, argv, { cwd, env = {}, admission = null }) {
+async function run(stepId, argv, { cwd, env = {}, admission = null, onRaw = null }) {
   const step = stepDefinition(stepId);
   const result = await execute(argv, {
     cwd,
     env,
     timeoutMs: step.timeoutMs,
-    admission
+    admission,
+    onRaw
   });
   if (result.ok) return { ok: true, output: result.output };
   if (result.code === 'RESOURCE_WAIT') return fail('RESOURCE_WAIT', 'the machine was not admitted');
@@ -225,7 +256,7 @@ async function listWorkflowRuns({ cwd, workflow }) {
           '--limit',
           '10',
           '--json',
-          'databaseId,headSha,createdAt,status,conclusion,displayTitle'
+          'databaseId,headSha,createdAt,status,conclusion,displayTitle,url'
         ],
         { cwd, shell: false }
       );
@@ -265,15 +296,15 @@ async function findWorkflowRun({ cwd, workflow, sourceSha, releaseId, publish, d
   return candidates[0] ?? null;
 }
 
-async function watchWindowsEvidence(stepId, id, options) {
-  const { cwd, env, admission, sourceSha } = options;
+/**
+ * Reads the proof a finished Windows run left behind, and checks whose it is.
+ *
+ * The proof is only worth anything bound to this source and to the run it came
+ * from: a file that names another commit, or another run, is somebody else's
+ * evidence however green it looks.
+ */
+async function readWindowsEvidence(stepId, id, { cwd, env, admission, sourceSha }) {
   if (!/^\d{1,32}$/u.test(String(id))) return fail('GATE_FAILED', 'Windows workflow id invalid');
-  const watched = await run(
-    stepId,
-    [process.execPath, 'scripts/watch-github-run.mjs', String(id)],
-    { cwd, env, admission }
-  );
-  if (!watched.ok) return watched;
   const directory = path.join('release/windows/evidence', String(id));
   if (!existsSync(path.join(cwd, directory, 'release-evidence.json'))) {
     const downloaded = await run(
@@ -300,19 +331,109 @@ async function watchWindowsEvidence(stepId, id, options) {
       sourceSha,
       installerSha256: proof.installerSha256
     });
-    return { ...watched, workflowRunId: String(id), windowsEvidence: normalized };
+    return { ok: true, workflowRunId: String(id), windowsEvidence: normalized };
   } catch (error) {
     return fail('GATE_FAILED', messageOf(error));
   }
 }
 
-/** @param {string} stepId @param {{cwd: any, env: any, admission: any, sourceSha: any, releaseId: any, publish: any, journal?: {append: (type: string, payload: unknown) => Promise<unknown>} | null}} options */
-async function dispatchAndWatch(
+/**
+ * Reads the proof a finished hosted Mac build left behind, and checks whose it is.
+ *
+ * Bound to more than the Windows proof is: to the commit and the run, and also
+ * to the trust and the updater policy this release asked for, and to the names
+ * its two images must have. A green run that built something else is not this
+ * release's Mac build.
+ *
+ * @param {string} stepId
+ * @param {string} id
+ * @param {{cwd: string, env: any, admission: any, sourceSha: string, trust: string, nativeUpdates: string, names: Record<string, string>}} options
+ */
+async function readMacosCloudEvidence(
   stepId,
-  { cwd, env, admission, sourceSha, releaseId, publish, journal = null }
+  id,
+  { cwd, env, admission, sourceSha, trust, nativeUpdates, names }
 ) {
-  const workflow = 'release-windows.yml';
+  if (!/^\d{1,32}$/u.test(String(id))) return fail('GATE_FAILED', 'macOS workflow id invalid');
+  const directory = path.join('release/macos/evidence', String(id));
+  if (!existsSync(path.join(cwd, directory, 'release-evidence.json'))) {
+    const downloaded = await run(
+      stepId,
+      [
+        'gh',
+        'run',
+        'download',
+        String(id),
+        '--name',
+        MACOS_CLOUD_EVIDENCE_ARTIFACT,
+        '--dir',
+        directory
+      ],
+      { cwd, env, admission }
+    );
+    if (!downloaded.ok) return downloaded;
+  }
+  try {
+    const proof = await readEvidenceJSON(path.join(cwd, directory, 'release-evidence.json'));
+    return {
+      ok: true,
+      workflowRunId: String(id),
+      macosEvidence: validateMacosCloudEvidence(proof, {
+        sourceSha,
+        workflowRunId: String(id),
+        trust,
+        nativeUpdates,
+        names
+      })
+    };
+  } catch (error) {
+    return fail('GATE_FAILED', messageOf(error));
+  }
+}
+
+async function watchWindowsEvidence(stepId, id, options) {
+  const { cwd, env, admission } = options;
+  if (!/^\d{1,32}$/u.test(String(id))) return fail('GATE_FAILED', 'Windows workflow id invalid');
+  const watched = await run(
+    stepId,
+    [process.execPath, 'scripts/watch-github-run.mjs', String(id)],
+    { cwd, env, admission }
+  );
+  if (!watched.ok) return watched;
+  const evidence = await readWindowsEvidence(stepId, id, options);
+  return evidence.ok ? { ...watched, ...evidence } : evidence;
+}
+
+/**
+ * Makes sure this release has a Windows run, and says which one it is.
+ *
+ * Finding or starting the run is separate from waiting for it, because the two
+ * happen at different times: the run is started as the release starts, and
+ * waited for only when the walk reaches the step that needs its answer.
+ *
+ * @param {string} stepId
+ * @param {{cwd: any, sourceSha: any, releaseId: any, publish: any, early?: boolean, journal?: {append: (type: string, payload: unknown) => Promise<unknown>} | null, workflow?: string, fields?: string[]}} options
+ * @returns {Promise<{ok: true, id: string, url: string | null, adopted: boolean} | {ok: false, error: {code: string, subject: string}}>}
+ */
+async function ensureWorkflowRun(
+  stepId,
+  {
+    cwd,
+    sourceSha,
+    releaseId,
+    publish,
+    early = false,
+    journal = null,
+    workflow = 'release-windows.yml',
+    // Further `-f name=value` inputs of the workflow, beyond the three every
+    // release workflow takes.
+    fields = []
+  }
+) {
   const dispatchedAt = Date.now();
+  /** `fail`, typed as the refusal this function promises. */
+  const refuse = (code, subject) =>
+    /** @type {{ok: false, error: {code: string, subject: string}}} */ (fail(code, subject));
 
   /**
    * A run already under way for this release is the one to watch.
@@ -336,7 +457,7 @@ async function dispatchAndWatch(
     dispatchedAt: 0
   });
   if (started === RUNS_UNKNOWN)
-    return fail(
+    return refuse(
       'ACCESS_UNAVAILABLE',
       `could not list ${workflow} runs; not dispatching a possible duplicate`
     );
@@ -345,9 +466,10 @@ async function dispatchAndWatch(
       stepId,
       runId: started.databaseId,
       url: started.url ?? null,
-      adopted: true
+      adopted: true,
+      ...(early ? { early: true } : {})
     });
-    return watchWindowsEvidence(stepId, started.databaseId, { cwd, env, admission, sourceSha });
+    return { ok: true, id: String(started.databaseId), url: started.url ?? null, adopted: true };
   }
 
   try {
@@ -359,17 +481,18 @@ async function dispatchAndWatch(
         workflow,
         '--ref',
         'main',
-        '-f',
-        `publish=${publish}`,
+        // The Mac workflow has no such input: it never publishes.
+        ...(workflow === 'release-windows.yml' ? ['-f', `publish=${publish}`] : []),
         '-f',
         `source_sha=${sourceSha}`,
         '-f',
-        `release_id=${releaseId}`
+        `release_id=${releaseId}`,
+        ...fields.flatMap(field => ['-f', field])
       ],
       { cwd, shell: false }
     );
   } catch (error) {
-    return fail('ACCESS_UNAVAILABLE', `gh workflow run failed: ${messageOf(error)}`);
+    return refuse('ACCESS_UNAVAILABLE', `gh workflow run failed: ${messageOf(error)}`);
   }
   /**
    * The run exists a moment after the dispatch returns, not at it.
@@ -403,15 +526,207 @@ async function dispatchAndWatch(
     found = lookup === RUNS_UNKNOWN ? null : lookup;
   }
   if (!found)
-    return fail('EFFECT_AMBIGUOUS', `dispatched ${workflow} for ${sourceSha} but no run was found`);
+    return refuse(
+      'EFFECT_AMBIGUOUS',
+      `dispatched ${workflow} for ${sourceSha} but no run was found`
+    );
   await journal?.append('remote_progress', {
     stepId,
     runId: found.databaseId,
     url: found.url ?? null,
-    adopted: false
+    adopted: false,
+    ...(early ? { early: true } : {})
   });
-  return watchWindowsEvidence(stepId, found.databaseId, { cwd, env, admission, sourceSha });
+  return { ok: true, id: String(found.databaseId), url: found.url ?? null, adopted: false };
 }
+
+/** @param {string} stepId @param {{cwd: any, env: any, admission: any, sourceSha: any, releaseId: any, publish: any, journal?: {append: (type: string, payload: unknown) => Promise<unknown>} | null}} options */
+async function dispatchAndWatch(
+  stepId,
+  { cwd, env, admission, sourceSha, releaseId, publish, journal = null }
+) {
+  const started = await ensureWorkflowRun(stepId, { cwd, sourceSha, releaseId, publish, journal });
+  if (!started.ok) return started;
+  return watchWindowsEvidence(stepId, started.id, { cwd, env, admission, sourceSha });
+}
+
+/**
+ * Steps of the Windows workflow that fail for the runner's reasons, not the
+ * source's: the machine was not handed over, the checkout or a download did not
+ * arrive. A run that stopped there has said nothing about the release, and is
+ * worth starting once more before anybody is told the build is red.
+ */
+const WORKFLOW_INFRASTRUCTURE_STEP =
+  /^(?:set up job|(?:run )?actions\/(?:checkout|setup-node|cache|download-artifact|upload-artifact)|install dependencies|install media test dependencies|restore the compiled ffmpeg|set up msys2|download the (?:windows build record|installer|records)|fetch and verify the approved runtime inputs|upload the (?:package|record)|complete job)/iu;
+
+/**
+ * Whether a run is red only because GitHub never found a machine for a job.
+ *
+ * A job that waits a quarter of an hour for a hosted runner is cancelled by
+ * GitHub, and the run is called a failure. Such a job has no steps: nothing of
+ * the release was ever run in it. (Hosted Mac run 47926674248: the Intel job
+ * was green in seven minutes, the ARM one was never taken; asked again, it was
+ * taken in three seconds.) That is the runner's reason, not the source's --
+ * unless some other job failed for real, in which case the unstarted one was
+ * only swept away with it.
+ *
+ * @param {{jobs?: Array<{conclusion?: string | null, steps?: unknown[]}>} | null | undefined} run
+ */
+export function neverGivenARunner(run) {
+  const unsuccessful = (run?.jobs ?? []).filter(
+    job => Boolean(job.conclusion) && !['success', 'skipped', 'neutral'].includes(String(job.conclusion))
+  );
+  return (
+    unsuccessful.length > 0 &&
+    unsuccessful.every(job => job.conclusion === 'cancelled' && !(job.steps ?? []).length)
+  );
+}
+
+/**
+ * Watches the Windows run from the moment the release starts.
+ *
+ * This is the early half of `windows_smoke`: it starts (or adopts) the
+ * build-only run and follows it in this process while the local steps run. It
+ * reports `{ok: false}` only for the one thing that is certain -- GitHub says
+ * the run finished and did not succeed. Everything short of that (the run could
+ * not be listed, the network dropped, the watch was told to stop) ends quietly,
+ * because none of it is news about the build; the step asks again, properly,
+ * when its turn comes.
+ *
+ * Polling here costs this machine one small `gh` call every half minute, which
+ * is why it does not go through resource admission.
+ *
+ * @param {{cwd: string, env: Record<string, string | undefined>, sourceSha: string, releaseId: string, journal?: {append: (type: string, payload: unknown) => Promise<unknown>} | null, signal?: AbortSignal | null, pollMs?: number, onEvidence?: (evidence: any) => void | Promise<void>, stepId?: string, substepId?: string, label?: string, workflow?: string, fields?: string[], readEvidence?: (stepId: string, id: string, options: any) => Promise<any>}} options
+ */
+async function watchEarlyRun({
+  cwd,
+  env,
+  sourceSha,
+  releaseId,
+  journal = null,
+  signal = null,
+  pollMs = 30_000,
+  onEvidence = () => {},
+  // Which hosted build this is. The defaults are the Windows one, which was the
+  // first; the Mac packages are watched by the same eyes.
+  stepId = 'windows_smoke',
+  substepId = 'windows-ci',
+  label = 'Windows',
+  workflow = 'release-windows.yml',
+  fields = [],
+  readEvidence = readWindowsEvidence
+}) {
+  const note = (workflowRunId, summary) =>
+    journal?.append('remote_state', { stepId, workflowRunId, summary }).catch(() => {});
+  // The cloud lane, for whoever draws where the work is: it runs beside the
+  // local steps and costs this Mac nothing.
+  const lane = { stepId, substepId, where: 'cloud', load: 'low' };
+  let laneOpenedAt = 0;
+  const openLane = () => {
+    laneOpenedAt = Date.now();
+    return journal?.append('substep_started', lane).catch(() => {});
+  };
+  const closeLane = ok =>
+    laneOpenedAt
+      ? journal
+          ?.append('substep_completed', { ...lane, durationMs: Date.now() - laneOpenedAt, ok })
+          .catch(() => {})
+      : undefined;
+  for (let dispatch = 1; ; dispatch += 1) {
+    if (signal?.aborted) return { ok: true, inconclusive: true };
+    const started = await ensureWorkflowRun(stepId, {
+      cwd,
+      sourceSha,
+      releaseId,
+      publish: false,
+      early: true,
+      journal,
+      workflow,
+      fields
+    });
+    if (!started.ok) {
+      await note(null, `not started: ${started.error.subject}`);
+      return { ok: true, inconclusive: true };
+    }
+    const startedAt = Date.now();
+    await openLane();
+    const watched = await watchWorkflow({
+      pollMs,
+      signal,
+      read: async () => {
+        try {
+          const { stdout } = await exec(
+            'gh',
+            ['run', 'view', started.id, '--json', 'status,conclusion,jobs,url'],
+            { cwd, shell: false, timeout: 60_000, ...(signal ? { signal } : {}) }
+          );
+          return JSON.parse(stdout);
+        } catch (error) {
+          const stderr = /** @type {{stderr?: unknown}} */ (error)?.stderr;
+          throw new Error(String(stderr ?? '').trim() || messageOf(error), { cause: error });
+        }
+      },
+      onState: ({ summary }) => void note(started.id, summary)
+    });
+    if (watched.ok) {
+      // The proof comes home now, so the step has nothing left to fetch.
+      const evidence = await readEvidence(stepId, started.id, {
+        cwd,
+        env,
+        admission: null,
+        sourceSha
+      });
+      if (!evidence.ok) {
+        await note(started.id, `evidence not read: ${evidence.error.subject}`);
+        await closeLane(false);
+        return { ok: true, inconclusive: true };
+      }
+      await onEvidence(evidence);
+      await closeLane(true);
+      await journal
+        ?.append('remote_completed', {
+          stepId,
+          workflowRunId: started.id,
+          durationMs: Date.now() - startedAt
+        })
+        .catch(() => {});
+      return { ok: true, workflowRunId: started.id };
+    }
+    // No verdict from GitHub: the watch ended, the run did not.
+    if (!watched.run) {
+      if (watched.error !== 'WORKFLOW_WATCH_ABORTED')
+        await note(started.id, `unwatched: ${watched.error}`);
+      await closeLane(false);
+      return { ok: true, inconclusive: true };
+    }
+    await closeLane(false);
+    const where = failedWorkflowStep(watched.run);
+    const url = watched.run.url ?? started.url ?? null;
+    const unstarted = neverGivenARunner(watched.run);
+    const subject =
+      `${label} workflow run ${started.id} ended ${watched.run.conclusion ?? 'without success'}` +
+      (where ? ` at ${where.job}${where.step ? ` › ${where.step}` : ''}` : '') +
+      (unstarted ? ' (GitHub cancelled it before any runner took it)' : '') +
+      (url ? ` — ${url}` : '');
+    const infrastructure =
+      watched.run.conclusion === 'cancelled' ||
+      unstarted ||
+      Boolean(where?.step && WORKFLOW_INFRASTRUCTURE_STEP.test(where.step));
+    if (dispatch === 1 && infrastructure) {
+      // Once, and said out loud. A failed run is not adopted, so asking again
+      // dispatches a fresh one.
+      await journal
+        ?.append('remote_retry', { stepId, workflowRunId: started.id, reason: subject })
+        .catch(() => {});
+      continue;
+    }
+    return {
+      ok: false,
+      error: { code: 'GATE_FAILED', subject, workflowRunId: started.id, url }
+    };
+  }
+}
+
 
 /**
  * Builds the executor the worker drives.
@@ -427,7 +742,9 @@ async function dispatchAndWatch(
  *   backendAdapter?: object | null,
  *   journal?: {journalPath?: string, append: (type: string, payload: unknown) => Promise<unknown>} | null,
  *   admission?: object | null,
- *   allowRemote?: boolean
+ *   allowRemote?: boolean,
+ *   remotePollMs?: number | null,
+ *   macScratchProbe?: import('./mac-scratch.mjs').MacScratchProbe | null
  * }} options
  */
 export async function createStepAdapter({
@@ -441,7 +758,13 @@ export async function createStepAdapter({
   backendAdapter = null,
   journal = null,
   admission = null,
-  allowRemote = true
+  allowRemote = true,
+  // How often the early watch asks GitHub. Null reads RELEASE_POLL_SECONDS, as
+  // the step's own watcher does; a number is for a caller that knows better.
+  remotePollMs = null,
+  // What the place the Mac apps are worked in is told about this machine
+  // (mac-scratch.mjs). Null asks the machine itself.
+  macScratchProbe = null
 }) {
   if (!version || !/^[a-f0-9]{40}$/u.test(sourceSha ?? ''))
     throw new Error('STEP_ADAPTER_IDENTITY_INVALID');
@@ -493,7 +816,53 @@ export async function createStepAdapter({
     [intelDmg, 'macos-x64']
   ];
   const macUpdateArtifacts = macArtifacts.map(([file, target]) => [file.replace(/\.dmg$/u, '.zip'), target]);
+
+  /**
+   * The qualification of the native updater rides beside a release that plans
+   * it, and is nothing to every other release (qualification-lane.mjs). The
+   * walks are started from `execute`, below; no step waits for one.
+   */
+  const qualification = openQualificationLane({
+    checkout: cwd,
+    env,
+    sourceSha,
+    version,
+    runnerRoot: runnerRoot(),
+    decision: readFrozenNativeUpdates(runDirectory(runId)),
+    allowRemote,
+    harnessOn: harnessOnRef,
+    journal
+  });
+  const besideQualification = qualificationBeside(qualification, {
+    preflight: STEP_IDS[0],
+    lastStep: STEP_IDS[STEP_IDS.length - 1],
+    // What the second walk is handed as its own copy: the release's checkout
+    // is removed when the release has succeeded. Laid out as `release/` is.
+    files: () => [
+      ...[...macArtifacts, ...macUpdateArtifacts].map(([file, target]) => ({
+        from: path.join(cwd, file),
+        as: target === 'macos-x64' ? path.join('x64', path.basename(file)) : path.basename(file)
+      })),
+      { from: path.join(cwd, MANIFEST_PATH), as: 'stable.json' }
+    ]
+  });
   let windowsPublishedEvidence;
+  /**
+   * The build-only run that passed for this release, and the proof it left.
+   * Publishing attaches the installer that run built and smoke-tested, so the
+   * run and its proof are carried from `windows_smoke` to `publish` -- in memory
+   * within one worker, through the journal across a resume.
+   * @type {{workflowRunId: string, windowsEvidence: any} | undefined}
+   */
+  let windowsSmoke;
+  /**
+   * The early watch of the build-only run, once it has been started. The step
+   * waits on this rather than beside it: two watchers that each decided, at the
+   * same moment, that no run existed would each dispatch one.
+   * @type {Promise<{ok: boolean, workflowRunId?: string, inconclusive?: boolean, error?: {code: string, subject: string}}> | null}
+   */
+  let earlyWindows = null;
+  const windowsAsset = releaseArtifactName('windows-x64', version);
   const exe = path.join(
     'release',
     'windows',
@@ -507,6 +876,860 @@ export async function createStepAdapter({
   const childEnv = { ...env, ...releaseEnvironment(cwd), SOTY_RELEASE_RUN_ID: runId };
   /** The same environment read as what it is: the release machine's variables (048). */
   const trustEnv = /** @type {NodeJS.ProcessEnv} */ (childEnv);
+
+  /**
+   * Where this release builds its Mac apps: on GitHub's Macs (the default) or
+   * here (`SOTY_RELEASE_MACOS_BUILD=local`). Either way they are signed,
+   * notarized and imaged here: the identity never leaves this machine. Read
+   * once -- a run does not change its mind halfway -- and a value that is
+   * neither is reported by the step rather than guessed at.
+   * @type {'github' | 'local'}
+   */
+  let macosBuild = 'local';
+  /** @type {string | null} */
+  let macosBuildInvalid = null;
+  try {
+    macosBuild = macosBuildMode(childEnv);
+  } catch {
+    macosBuildInvalid =
+      'MACOS_BUILD_MODE_INVALID: SOTY_RELEASE_MACOS_BUILD must be "github" or "local"';
+  }
+  /**
+   * The hosted Mac build that passed for this release, and the proof it left --
+   * in memory within one worker, through the journal across a resume.
+   * @type {{workflowRunId: string, macosEvidence: any} | undefined}
+   */
+  let macosCloud;
+  /**
+   * The early watch of the hosted Mac build, once started. As with Windows,
+   * the step waits on this rather than beside it.
+   * @type {Promise<{ok: boolean, workflowRunId?: string, inconclusive?: boolean, error?: {code: string, subject: string}}> | null}
+   */
+  let earlyMacos = null;
+
+  /** The newest journal payload of one type, or null: what an earlier worker of this run left. */
+  const lastJournaled = async type => {
+    if (!journal?.journalPath) return null;
+    try {
+      const events = await readJournal(journal.journalPath, runId);
+      for (let index = events.length - 1; index >= 0; index -= 1)
+        if (events[index].type === type && events[index].payload) return events[index].payload;
+    } catch {
+      /* An unreadable journal is reported where its evidence is required. */
+    }
+    return null;
+  };
+
+  /**
+   * Says which part of a step is running, where, and how hard it works this Mac.
+   *
+   * `macos_package` was twenty-two minutes of one journal entry: a build, four
+   * notarizations and two disk images, with nothing recording which of them the
+   * time went to. What cannot be seen cannot be shortened, an estimate of time
+   * remaining made from it is a guess, and somebody watching cannot tell a Mac
+   * that is compiling from one that is waiting for Apple.
+   *
+   * Parts of one step follow each other; they never overlap. A command may
+   * announce its own inner boundaries by writing a line
+   * `SOTY_SUBSTEP <name> <mac|cloud> <high|medium|low>` -- the signing chain does,
+   * around its wait for the notary -- and each such line ends the part before it
+   * and begins the next, at the moment it is written.
+   *
+   * These are notes beside the step, never a second verdict: the work's own
+   * result is returned as it is, and a journal that cannot be written does not
+   * fail the work.
+   *
+   * @template T
+   * @param {string} stepId
+   * @param {string} substepId
+   * @param {{where?: 'mac' | 'cloud', load?: 'high' | 'medium' | 'low', suffix?: string, onPart?: ((part: {substepId: string, where: string, load: string}) => void) | null}} placement
+   * @param {(onRaw: (text: string) => void) => Promise<T>} work
+   * @returns {Promise<T>}
+   */
+  const substep = async (
+    stepId,
+    substepId,
+    { where = 'mac', load = 'high', suffix = '', onPart = null },
+    work
+  ) => {
+    let current = { substepId, where, load, started: Date.now() };
+    const note = (type, payload) => journal?.append(type, payload).catch(() => {});
+    const open = part =>
+      note('substep_started', {
+        stepId,
+        substepId: part.substepId,
+        where: part.where,
+        load: part.load
+      });
+    const close = (part, ok) =>
+      note('substep_completed', {
+        stepId,
+        substepId: part.substepId,
+        where: part.where,
+        load: part.load,
+        durationMs: Date.now() - part.started,
+        ok
+      });
+    let pending = '';
+    const onRaw = text => {
+      pending += text;
+      const lines = pending.split(/\r?\n/u);
+      pending = lines.pop() ?? '';
+      // A line longer than any marker is not one; keep the buffer small.
+      if (pending.length > 256) pending = '';
+      for (const line of lines) {
+        const marker = /^SOTY_SUBSTEP ([a-z0-9-]{1,40}) (mac|cloud) (high|medium|low)$/u.exec(
+          line.trim()
+        );
+        if (!marker) continue;
+        void close(current, true);
+        current = {
+          substepId: `${marker[1]}${suffix}`,
+          where: /** @type {'mac' | 'cloud'} */ (marker[2]),
+          load: /** @type {'high' | 'medium' | 'low'} */ (marker[3]),
+          started: Date.now()
+        };
+        void open(current);
+        try {
+          onPart?.(current);
+        } catch {
+          /* Whoever listens for a part never fails the command that announced it. */
+        }
+      }
+    };
+    await open(current);
+    const result = await work(onRaw);
+    await close(current, Boolean(/** @type {{ok?: boolean}} */ (result)?.ok));
+    return result;
+  };
+
+  /**
+   * The inputs a signed release needs at its end, proven at its beginning.
+   *
+   * 048 T019 put this before the first production build "not discovered after
+   * forty minutes of packaging". It is asked earlier still now, in the attended
+   * phase, and again where it always was: the identity in the keychain, the
+   * certificate's team and expiry, the notary's answer, the updater key and its
+   * pin. Nothing is signed or submitted.
+   */
+  const trustInputs = async () => {
+    // A release the hosted build cannot package is told so here, at the first
+    // attended step, not twenty minutes later where the packages are collected.
+    if (macosBuildInvalid) return fail('INTENT_INVALID', macosBuildInvalid);
+    if (macosBuild === 'github') {
+      const request = hostedMacosRequest();
+      if (!request.ok) return request;
+    }
+    try {
+      // Wherever the app is built, it is signed here: the identity in this
+      // keychain and the notary's answer are asked for in both modes.
+      const inputs = await macosTrustPreflight(trustEnv);
+      // A deferred updater qualification is only acceptable where promote enforces it:
+      // a run that lands on the next address first (051).
+      const updaterInputs = await nativeUpdateInputsPreflight(cwd, sourceSha, trustEnv, {
+        publishesToNext: Boolean(/** @type {{previewBranch?: string}} */ (binding).previewBranch)
+      });
+      if (journal) await journal.append('native_update_preflight', updaterInputs);
+      if (journal) await journal.append('macos_trust_preflight', inputs);
+      return { ok: true };
+    } catch (error) {
+      return fail('GATE_FAILED', messageOf(error));
+    }
+  };
+
+  const windowsOptions = { cwd, env: childEnv, admission, sourceSha };
+
+  /**
+   * What the hosted Mac build is asked for, derived from this release's own
+   * policy -- so the proof can be held to the same words.
+   *
+   * The build is always asked for the app alone, signed ad-hoc: `trust` is what
+   * the hosted build does, `releaseTrust` is what this release ships under, and
+   * the difference between the two is made here, on this machine.
+   *
+   * An ad-hoc release has no updater to speak of, whatever the variable says.
+   * A release whose updater wants its qualification record at packaging time
+   * cannot be built away from the machine that holds the record.
+   */
+  const hostedMacosRequest = () => {
+    try {
+      const releaseTrust =
+        macosTrustPolicy(trustEnv.SOTY_MACOS_TRUST_POLICY) === 'developer-id'
+          ? 'developer-id'
+          : 'adhoc';
+      const nativeUpdates =
+        releaseTrust === 'developer-id' ? nativeUpdatePolicy(trustEnv) : 'disabled';
+      if (!MACOS_CLOUD_NATIVE_UPDATE_POLICIES.includes(nativeUpdates))
+        return fail(
+          'GATE_FAILED',
+          `MACOS_CLOUD_POLICY_UNSUPPORTED: the hosted build cannot package with the updater policy "${nativeUpdates}"; run this release with SOTY_RELEASE_MACOS_BUILD=local`
+        );
+      return {
+        ok: /** @type {const} */ (true),
+        trust: MACOS_CLOUD_BUILD_TRUST,
+        releaseTrust,
+        nativeUpdates,
+        fields: [`trust=${MACOS_CLOUD_BUILD_TRUST}`, `native_updates=${nativeUpdates}`],
+        names: { 'macos-arm64': path.basename(dmg), 'macos-x64': path.basename(intelDmg) }
+      };
+    } catch (error) {
+      return fail('GATE_FAILED', messageOf(error));
+    }
+  };
+
+  /** Remembers the hosted Mac build that passed, here and in the journal. */
+  const rememberMacosCloud = async evidence => {
+    if (macosCloud?.workflowRunId === evidence.workflowRunId) return;
+    macosCloud = { workflowRunId: evidence.workflowRunId, macosEvidence: evidence.macosEvidence };
+    await journal
+      ?.append('macos_evidence', {
+        stepId: 'macos_package',
+        workflowRunId: evidence.workflowRunId,
+        trust: evidence.macosEvidence.trust,
+        nativeUpdates: evidence.macosEvidence.nativeUpdates,
+        // What was built, not yet what ships: the app as the hosted build left it.
+        archives: Object.fromEntries(
+          Object.entries(evidence.macosEvidence.targets).map(([target, made]) => [
+            target,
+            made.archive.sha256
+          ])
+        )
+      })
+      .catch(() => {});
+  };
+
+  /** A file its maker finished: present, beside the digest written last. */
+  const sealedFile = async file => {
+    if (!existsSync(file) || !existsSync(`${file}.sha256`)) return false;
+    const recorded = readFileSync(`${file}.sha256`, 'utf8').trim().split(/\s+/u)[0];
+    return recorded === (await sha256File(file));
+  };
+
+  /**
+   * Starts the second target's work while Apple looks at the first.
+   *
+   * `work(target, onCloudWait)` calls `onCloudWait` when it reaches a wait for
+   * the notary. The second target starts then, so what it does on this Mac
+   * happens inside time that was already being spent; a first target that fails
+   * before that fails the step alone, and the second is never started.
+   *
+   * @template T
+   * @param {T} first
+   * @param {T} second
+   * @param {(target: T, onCloudWait?: () => void) => Promise<{ok: boolean, error?: unknown}>} work
+   */
+  const secondDuringFirstWait = async (first, second, work) => {
+    let reachedApple = () => {};
+    const waiting = new Promise(resolve => {
+      reachedApple = () => resolve(undefined);
+    });
+    // Held in an object: the checker does not follow an assignment made in a
+    // callback, and would read a plain variable as still unset below.
+    const outcome = {
+      first: /** @type {{ok: boolean, error?: unknown} | null} */ (null)
+    };
+    const leading = work(first, reachedApple)
+      .catch(error => fail('GATE_FAILED', messageOf(error)))
+      .then(result => {
+        outcome.first = result;
+        reachedApple();
+        return result;
+      });
+    await waiting;
+    if (outcome.first && !outcome.first.ok) return outcome.first;
+    const following = await work(second).catch(error => fail('GATE_FAILED', messageOf(error)));
+    const led = await leading;
+    if (!led.ok) return led;
+    return following.ok ? { ok: true } : following;
+  };
+
+  /**
+   * Brings home the apps the hosted build made, and makes them this release's.
+   *
+   * The hosted run was started with the release and has usually finished by
+   * now; this is where its answer is collected. For each target:
+   *
+   *   - the archive and the signing summary are downloaded beside their final
+   *     place and compared with the digests in the run's own proof;
+   *   - the app is signed over with the Developer ID, notarized and stapled,
+   *     and archived (`scripts/finish-mac-package.sh`) -- or, under the owner's
+   *     ad-hoc policy, kept as it was built;
+   *   - the disk image is made from that app, and signed and notarized too
+   *     (`scripts/package-dmg.sh`, the script a local build uses);
+   *   - the image passes the Gatekeeper gate `publish` applies -- here, where
+   *     it was made, rather than as the first surprise of the next step.
+   *
+   * What ships is what was signed here, and its digests are written here, last.
+   * The journal ties them to the bytes that were built (`macos_packaged`).
+   *
+   * Finished work is kept. An archive beside its digest is not signed again and
+   * an image beside its digest is not made again, so a resumed run downloads
+   * nothing twice and asks Apple nothing twice.
+   *
+   * The app itself is not finished work. It is unpacked, signed and staged on
+   * the internal disk while that has room (`mac-scratch.mjs`), because the
+   * release folder lies on a disk that spins. The disk image is made there too
+   * when there is room for it as well, and `package-dmg.sh` brings it to the
+   * release folder whole; everything else that ships is written straight to the
+   * release folder. Nothing is left on the internal disk when the step ends. A
+   * resumed run that needs the app again unpacks the archive it sealed.
+   */
+  const collectHostedMacos = async () => {
+    const request = hostedMacosRequest();
+    if (!request.ok) return request;
+    const trusted = await trustInputs();
+    if (!trusted.ok) return trusted;
+    const early = earlyMacos ? await earlyMacos : null;
+    if (early && early.ok === false) return { ok: false, error: early.error };
+    if (!(early?.workflowRunId && macosCloud?.workflowRunId === early.workflowRunId)) {
+      const watched = await substep(
+        'macos_package',
+        'macos-ci',
+        { where: 'cloud', load: 'low' },
+        async () => {
+          const started = await ensureWorkflowRun('macos_package', {
+            cwd,
+            sourceSha,
+            releaseId,
+            publish: false,
+            journal,
+            workflow: MACOS_CLOUD_WORKFLOW,
+            fields: request.fields
+          });
+          if (!started.ok) return started;
+          const seen = await run(
+            'macos_package',
+            [process.execPath, 'scripts/watch-github-run.mjs', started.id],
+            { cwd, env: childEnv, admission }
+          );
+          if (!seen.ok)
+            return fail(
+              seen.error.code,
+              `macOS workflow run ${started.id} ended without success${started.url ? ` — ${started.url}` : ''}: ${seen.error.subject}`
+            );
+          return readMacosCloudEvidence('macos_package', started.id, {
+            cwd,
+            env: childEnv,
+            admission,
+            sourceSha,
+            trust: request.trust,
+            nativeUpdates: request.nativeUpdates,
+            names: request.names
+          });
+        }
+      );
+      if (!watched.ok) return watched;
+      await rememberMacosCloud(watched);
+    }
+    const { workflowRunId, macosEvidence } = /** @type {NonNullable<typeof macosCloud>} */ (
+      macosCloud
+    );
+
+    const scratch = openMacScratch({
+      env: childEnv,
+      runId,
+      cwd,
+      journal,
+      ...(macScratchProbe ? { probe: macScratchProbe } : {})
+    });
+
+    /** @param {string} arch @param {() => void} [onCloudWait] */
+    const finishTarget = async (arch, onCloudWait) => {
+      const made = macosEvidence.targets[`macos-${arch}`];
+      const { root, app } = macosPaths(cwd, 'production', arch);
+      const archive = path.join(root, made.archive.name);
+      const image = archive.replace(/\.zip$/u, '.dmg');
+      const staging = path.join(root, `hosted-${workflowRunId}-${arch}`);
+      const packageEnv = targetEnv(arch);
+      /**
+       * Where this target's app lies while it is worked on, and the environment
+       * that tells the two scripts so. Asked for when the app is first needed:
+       * a target with nothing left to make takes no room.
+       * @type {{dir: string, app: string, env: NodeJS.ProcessEnv} | null}
+       */
+      let placed = null;
+      const place = async () => {
+        if (!placed) {
+          const dir = await scratch.forTarget(arch);
+          placed = dir
+            ? {
+                dir,
+                app: path.join(dir, path.basename(app)),
+                env: { ...packageEnv, SOTY_MAC_WORK_DIR: dir }
+              }
+            : { dir: root, app, env: packageEnv };
+        }
+        return placed;
+      };
+      const onPart = part => {
+        if (part.where === 'cloud') onCloudWait?.();
+      };
+      const discard = async (file, reason) => {
+        await rm(file, { force: true });
+        await rm(`${file}.sha256`, { force: true });
+        if (journal)
+          await journal.append('artifact_discarded', {
+            stepId: 'macos_package',
+            artifact: path.relative(cwd, file),
+            reason
+          });
+      };
+      let worked = false;
+      if (!(await sealedFile(archive))) {
+        const builtArchive = path.join(staging, made.archive.name);
+        const builtSummary = path.join(staging, made.summary.name);
+        const asRecorded = async (file, expected) =>
+          existsSync(file) && (await sha256File(file)) === expected.sha256;
+        if (
+          !(
+            (await asRecorded(builtArchive, made.archive)) &&
+            (await asRecorded(builtSummary, made.summary))
+          )
+        ) {
+          await rm(staging, { recursive: true, force: true });
+          const downloaded = await substep(
+            'macos_package',
+            `download-${arch}`,
+            { load: 'low' },
+            () =>
+              run(
+                'macos_package',
+                [
+                  'gh',
+                  'run',
+                  'download',
+                  workflowRunId,
+                  '--name',
+                  macosCloudPackageArtifact(arch),
+                  '--dir',
+                  staging
+                ],
+                { cwd, env: childEnv, admission }
+              )
+          );
+          if (!downloaded.ok) return downloaded;
+          // Compared before anything is unpacked, let alone signed.
+          for (const { file, expected } of [
+            { file: builtArchive, expected: made.archive },
+            { file: builtSummary, expected: made.summary }
+          ]) {
+            if (!existsSync(file))
+              return fail(
+                'GATE_FAILED',
+                `MACOS_CLOUD_PACKAGE_INCOMPLETE: run ${workflowRunId} left no ${expected.name} for macos-${arch}`
+              );
+            if (!(await asRecorded(file, expected)))
+              return fail(
+                'GATE_FAILED',
+                `MACOS_CLOUD_BYTES_MISMATCH: ${expected.name} is not the file run ${workflowRunId} recorded`
+              );
+          }
+          if (journal)
+            await journal.append('macos_collected', {
+              stepId: 'macos_package',
+              target: `macos-${arch}`,
+              workflowRunId,
+              archive: made.archive.name,
+              sha256: made.archive.sha256
+            });
+        }
+        // An archive without its digest is one an interrupted attempt did not
+        // finish. It was never published, and the finisher refuses to write
+        // over it, so it is set aside and made again from what was built.
+        if (existsSync(archive))
+          await discard(archive, 'unfinished archive from an interrupted attempt');
+        const signedAt = await place();
+        const finished = await substep(
+          'macos_package',
+          `sign-${arch}`,
+          { load: 'medium', suffix: `-${arch}`, onPart },
+          onRaw =>
+            run(
+              'macos_package',
+              ['zsh', 'scripts/finish-mac-package.sh', builtArchive, builtSummary, `--arch=${arch}`],
+              { cwd, env: signedAt.env, admission, onRaw }
+            )
+        );
+        if (!finished.ok) return finished;
+        if (!(await sealedFile(archive)))
+          return fail(
+            'GATE_FAILED',
+            `MACOS_PACKAGE_INCOMPLETE: ${path.relative(cwd, archive)} was not left whole beside its digest`
+          );
+        worked = true;
+      }
+      const descriptor = `${archive}.native-update.json`;
+      const undescribed =
+        request.releaseTrust === 'developer-id' &&
+        request.nativeUpdates !== 'disabled' &&
+        !existsSync(descriptor);
+      const imaged = await sealedFile(image);
+      // What is still to be made is made from the app. A run that sealed the
+      // archive and then stopped has none: the place it was signed in is gone.
+      // The sealed archive holds the app exactly as it ships -- signed and
+      // stapled -- so it is unpacked from that, never from the built one again.
+      if ((undescribed || !imaged) && !existsSync((await place()).app)) {
+        const unpacked = await run(
+          'macos_package',
+          ['ditto', '-x', '-k', archive, (await place()).dir],
+          { cwd, env: childEnv, admission }
+        );
+        if (!unpacked.ok) return unpacked;
+      }
+      // The updater seed never left this machine, so the descriptor is signed
+      // here, over the archive that ships and the app inside it.
+      if (undescribed) {
+        const describedApp = (await place()).app;
+        const described = await substep(
+          'macos_package',
+          `native-update-${arch}`,
+          { load: 'low' },
+          () =>
+            run(
+              'macos_package',
+              [
+                process.execPath,
+                'scripts/sign-native-update.mjs',
+                archive,
+                describedApp,
+                `macos-${arch}`,
+                'stable'
+              ],
+              { cwd, env: packageEnv, admission }
+            )
+        );
+        if (!described.ok) return described;
+      }
+      if (!imaged) {
+        // The digest is the last thing `package-dmg.sh` writes, after signing
+        // and stapling; an image without one was not finished.
+        if (existsSync(image))
+          await discard(image, 'unfinished disk image from an interrupted attempt');
+        const imagedFrom = await place();
+        // Beside the app, when the app lies on the internal disk and that has
+        // room for the image as well; in the release folder otherwise.
+        const imageDir = imagedFrom.dir === root ? null : await scratch.forImage(arch);
+        // From its wait for Apple on, `package-dmg.sh` reads only the image: it
+        // has made it from the app, signed it, and found the app's own ticket
+        // stapled. The app on the internal disk is given back then, to a target
+        // that may be waiting for its room -- once the archive that ships, the
+        // one copy of the app left, is found whole beside its digest again. If
+        // it is not, the app stays, and is given back when the target is done.
+        // Held in an object, as in `secondDuringFirstWait`: it is set in a callback.
+        const freeing = { done: /** @type {Promise<void> | null} */ (null) };
+        const freeApp = async () => {
+          try {
+            if (await sealedFile(archive)) await scratch.freeApp(arch, imagedFrom.app);
+            else
+              await scratch.keepApp(
+                arch,
+                `${path.relative(cwd, archive)} is not whole beside its digest`
+              );
+          } catch (error) {
+            await scratch.keepApp(arch, messageOf(error)).catch(() => {});
+          }
+        };
+        const onImagePart = part => {
+          onPart(part);
+          if (part.substepId === `notarize-dmg-${arch}` && imagedFrom.dir !== root)
+            freeing.done ??= freeApp();
+        };
+        const packaged = await substep(
+          'macos_package',
+          `package-dmg-${arch}`,
+          { load: 'medium', suffix: `-${arch}`, onPart: onImagePart },
+          onRaw =>
+            run('macos_package', ['zsh', 'scripts/package-dmg.sh', `--arch=${arch}`], {
+              cwd,
+              env: imageDir
+                ? { ...imagedFrom.env, SOTY_MAC_IMAGE_DIR: imageDir }
+                : imagedFrom.env,
+              admission,
+              onRaw
+            })
+        );
+        if (freeing.done) await freeing.done;
+        if (!packaged.ok) return packaged;
+        if (!(await sealedFile(image)))
+          return fail(
+            'GATE_FAILED',
+            `MACOS_PACKAGE_INCOMPLETE: ${path.relative(cwd, image)} was not left whole beside its digest`
+          );
+        worked = true;
+      }
+      // Nothing half-collected is left beside what ships, and nothing reads the
+      // app again: the gate below opens the image.
+      await rm(staging, { recursive: true, force: true });
+      await scratch.release(arch);
+      if (worked && journal)
+        await journal.append('macos_packaged', {
+          stepId: 'macos_package',
+          target: `macos-${arch}`,
+          trust: request.releaseTrust,
+          workflowRunId,
+          // The app as the hosted build left it, and what was made of it here.
+          builtSha256: made.archive.sha256,
+          archive: made.archive.name,
+          archiveSha256: await sha256File(archive),
+          image: path.basename(image),
+          imageSha256: await sha256File(image)
+        });
+      // The gate `publish` applies, asked now. /tmp for the reason given there.
+      return substep('macos_package', `verify-${arch}`, { load: 'low' }, () =>
+        run(
+          'macos_package',
+          [process.execPath, 'scripts/verify-macos-release-trust.mjs', image, `--arch=${arch}`],
+          { cwd, env: { ...childEnv, TMPDIR: '/tmp' }, admission }
+        )
+      );
+    };
+
+    const [first, second] = MACOS_CLOUD_TARGETS;
+    try {
+      return await secondDuringFirstWait(first, second, async (arch, onCloudWait) => {
+        try {
+          return await finishTarget(arch, onCloudWait);
+        } finally {
+          // However a target ended, it gives back no more room than it has: the
+          // other one, if it waits for that room, waits no longer.
+          scratch.settle(arch);
+        }
+      });
+    } finally {
+      // However the step ended, the internal disk gets its room back.
+      await scratch.close();
+    }
+  };
+
+  /** Remembers the build-only run that passed, here and in the journal. */
+  const rememberWindowsSmoke = async evidence => {
+    if (windowsSmoke?.workflowRunId === evidence.workflowRunId) return;
+    windowsSmoke = { workflowRunId: evidence.workflowRunId, windowsEvidence: evidence.windowsEvidence };
+    await journal
+      ?.append('windows_evidence', {
+        stepId: 'windows_smoke',
+        workflowRunId: evidence.workflowRunId,
+        installerSha256: evidence.windowsEvidence.installerSha256,
+        smokeInstallerSha256: evidence.windowsEvidence.smokeInstallerSha256
+      })
+      .catch(() => {});
+  };
+
+  /**
+   * The build-only run whose installer this release may publish.
+   *
+   * Null means there is none to be had -- not an error, the caller falls back to
+   * building one. A failure means the question could not be answered.
+   */
+  const smokedWindowsBuild = async () => {
+    if (windowsSmoke) return { ok: true, ...windowsSmoke };
+    const recorded = await lastJournaled('windows_evidence');
+    let id = typeof recorded?.workflowRunId === 'string' ? recorded.workflowRunId : null;
+    if (!id) {
+      const listed = await findWorkflowRun({
+        cwd,
+        workflow: 'release-windows.yml',
+        sourceSha,
+        releaseId,
+        publish: false,
+        dispatchedAt: 0
+      });
+      if (listed === RUNS_UNKNOWN)
+        return fail('ACCESS_UNAVAILABLE', 'could not list release-windows.yml runs');
+      if (!listed || listed.conclusion !== 'success') return null;
+      id = String(listed.databaseId);
+    }
+    const evidence = await readWindowsEvidence('publish', id, windowsOptions);
+    if (!evidence.ok) return evidence;
+    windowsSmoke = { workflowRunId: evidence.workflowRunId, windowsEvidence: evidence.windowsEvidence };
+    return { ok: true, ...windowsSmoke };
+  };
+
+  /** The second, complete Windows workflow: validate, build, smoke and attach. */
+  const publishThroughWorkflow = async reason => {
+    if (journal) await journal.append('windows_publish_fallback', { reason });
+    const published = await dispatchAndWatch('publish', {
+      cwd,
+      env: childEnv,
+      admission,
+      sourceSha,
+      releaseId,
+      publish: true,
+      journal
+    });
+    if (published.ok && journal)
+      await journal.append('windows_published', {
+        mode: 'workflow',
+        workflowRunId: published.workflowRunId,
+        installerSha256: published.windowsEvidence.installerSha256,
+        asset: windowsAsset
+      });
+    return published;
+  };
+
+  /**
+   * Puts the Windows installer on the release: the one already built and tested.
+   *
+   * The build-only run does everything the publishing run does except the last
+   * line. It compiles the installer with the smoke key, installs, uses and
+   * uninstalls it, rebuilds it with the production entitlement key, verifies
+   * that package and uploads it as an artifact beside the proof naming its
+   * digest. Publishing then dispatched the whole workflow again -- the full
+   * suite and a second build, fifty-five minutes at the median -- to produce a
+   * different file of the same source and attach that one instead.
+   *
+   * So the installer that passed is the one that ships. Its bytes are checked
+   * against the digest in the run's own proof before they are uploaded, and
+   * `manifest` checks them again after downloading the published asset, so what
+   * is signed is what was smoke-tested -- a stronger statement than before, when
+   * the published file was a rebuild the first run had never seen.
+   *
+   * What was true of the Mac assets stays true here: an asset already on the
+   * release is read back and compared, never replaced, and an upload whose
+   * outcome is unknown is ambiguous rather than repeated.
+   */
+  const attachWindowsInstaller = async () => {
+    if (trustEnv.SOTY_RELEASE_WINDOWS_PUBLISH === 'workflow')
+      return publishThroughWorkflow('SOTY_RELEASE_WINDOWS_PUBLISH=workflow');
+    const smoked = await smokedWindowsBuild();
+    if (smoked === null)
+      return publishThroughWorkflow('no successful build-only run of this release was found');
+    if (!smoked.ok) return smoked;
+    const { workflowRunId, windowsEvidence } =
+      /** @type {{workflowRunId: string, windowsEvidence: any}} */ (smoked);
+    const attached = async adopted => {
+      if (journal)
+        await journal.append('windows_published', {
+          mode: 'attached',
+          workflowRunId,
+          installerSha256: windowsEvidence.installerSha256,
+          asset: windowsAsset,
+          adopted
+        });
+      return { ok: true, workflowRunId, windowsEvidence };
+    };
+
+    const release = await exec('gh', ['release', 'view', `v${version}`, '--json', 'assets'], {
+      cwd,
+      shell: false
+    })
+      .then(({ stdout }) => JSON.parse(stdout))
+      .catch(() => null);
+    if (!release)
+      return fail(
+        'ACCESS_UNAVAILABLE',
+        'the release could not be read back before attaching the Windows installer'
+      );
+    if (release.assets?.some(asset => asset.name === windowsAsset)) {
+      const inspection = await mkdtemp(path.join(cwd, 'release', '.published-readback-'));
+      try {
+        const downloaded = await run(
+          'publish',
+          ['gh', 'release', 'download', `v${version}`, '--pattern', windowsAsset, '--dir', inspection],
+          { cwd, env: childEnv, admission }
+        );
+        if (!downloaded.ok)
+          return fail('EFFECT_AMBIGUOUS', 'Published Windows asset readback unavailable');
+        if ((await sha256File(path.join(inspection, windowsAsset))) === windowsEvidence.installerSha256)
+          return attached(true);
+      } finally {
+        await rm(inspection, { recursive: true, force: true });
+      }
+      // Published, and not the installer the build-only run produced: the only
+      // honest source left is a publishing run of this release, if there was one.
+      const existing = await findWorkflowRun({
+        cwd,
+        workflow: 'release-windows.yml',
+        sourceSha,
+        releaseId,
+        publish: true,
+        dispatchedAt: 0
+      });
+      if (existing === RUNS_UNKNOWN)
+        return fail('ACCESS_UNAVAILABLE', 'could not list release-windows.yml runs');
+      if (!existing || ['failure', 'cancelled', 'timed_out'].includes(existing.conclusion ?? ''))
+        return fail(
+          'EFFECT_AMBIGUOUS',
+          'A Windows asset is already published and matches no evidence of this release'
+        );
+      return publishThroughWorkflow('a Windows asset is already published by a publishing run');
+    }
+
+    const directory = path.join('release/windows/installer', workflowRunId);
+    const file = path.join(directory, windowsAsset);
+    const held = async () =>
+      existsSync(path.join(cwd, file)) &&
+      (await sha256File(path.join(cwd, file))) === windowsEvidence.installerSha256;
+    if (!(await held())) {
+      // `gh run download` refuses to write over what is there; a partial
+      // download from an interrupted attempt is not worth keeping.
+      await rm(path.join(cwd, directory), { recursive: true, force: true });
+      const downloaded = await run(
+        'publish',
+        ['gh', 'run', 'download', workflowRunId, '--name', 'windows-installer', '--dir', directory],
+        { cwd, env: childEnv, admission }
+      );
+      if (!downloaded.ok) {
+        if (/no (?:valid )?artifacts?\b|artifact[^\n]*(?:not found|expired)/iu.test(downloaded.error.subject))
+          return publishThroughWorkflow(
+            `build-only run ${workflowRunId} no longer carries its installer artifact`
+          );
+        return fail(
+          'ACCESS_UNAVAILABLE',
+          `the smoked Windows installer could not be downloaded: ${downloaded.error.subject}`
+        );
+      }
+      if (!existsSync(path.join(cwd, file)))
+        return fail(
+          'GATE_FAILED',
+          `WINDOWS_INSTALLER_ARTIFACT_INVALID: run ${workflowRunId} carries no ${windowsAsset}`
+        );
+      if (!(await held()))
+        return fail(
+          'GATE_FAILED',
+          `WINDOWS_INSTALLER_ARTIFACT_MISMATCH: ${windowsAsset} from run ${workflowRunId} is not the installer its evidence names`
+        );
+    }
+    const uploaded = await run('publish', ['gh', 'release', 'upload', `v${version}`, file], {
+      cwd,
+      env: childEnv,
+      admission
+    });
+    if (!uploaded.ok)
+      return fail('EFFECT_AMBIGUOUS', 'Windows installer upload outcome requires readback');
+    return attached(false);
+  };
+
+  /**
+   * The proof for the installer that is on the release.
+   *
+   * A resumed worker has no memory of what `publish` established, so it reads
+   * what `publish` wrote down; a release published before that record existed
+   * is found the way it always was, by its publishing run.
+   */
+  const publishedWindowsEvidence = async (stepId, missing) => {
+    if (windowsPublishedEvidence) return { ok: true, windowsEvidence: windowsPublishedEvidence };
+    const recorded = await lastJournaled('windows_published');
+    if (typeof recorded?.workflowRunId === 'string') {
+      const evidence = await readWindowsEvidence(stepId, recorded.workflowRunId, windowsOptions);
+      if (evidence.ok) windowsPublishedEvidence = evidence.windowsEvidence;
+      return evidence;
+    }
+    const existing = await findWorkflowRun({
+      cwd,
+      workflow: 'release-windows.yml',
+      sourceSha,
+      releaseId,
+      publish: true,
+      dispatchedAt: 0
+    });
+    if (existing === RUNS_UNKNOWN)
+      return fail('ACCESS_UNAVAILABLE', 'could not list release-windows.yml runs');
+    if (!existing) return fail('GATE_FAILED', missing);
+    const adopted = await watchWindowsEvidence(stepId, existing.databaseId, windowsOptions);
+    if (adopted.ok) windowsPublishedEvidence = adopted.windowsEvidence;
+    return adopted;
+  };
 
   /**
    * 048 T013: what publish found out about each Mac artifact's signature — the gate's
@@ -600,11 +1823,18 @@ export async function createStepAdapter({
     // static qualification under intel-user-feedback-v1 and never executes x64 code.
     // A non-ARM runner cannot produce the ARM proof, so the aggregate below fails closed.
     for (const arch of process.arch === 'arm64' ? ['arm64', 'x64'] : ['x64']) {
-      const verified = await run(step, [...betaVerification, `--arch=${arch}`], {
-        cwd,
-        env: { ...childEnv, TMPDIR: '/tmp' },
-        admission
-      });
+      // ARM launches the packaged app and drives it; Intel is inspected, never run.
+      const verified = await substep(
+        step,
+        `beta-verify-${arch}`,
+        { load: arch === 'arm64' ? 'medium' : 'low' },
+        () =>
+          run(step, [...betaVerification, `--arch=${arch}`], {
+            cwd,
+            env: { ...childEnv, TMPDIR: '/tmp' },
+            admission
+          })
+      );
       if (!verified.ok) return verified;
     }
     try {
@@ -635,6 +1865,37 @@ export async function createStepAdapter({
         admission: null
       });
       if (!webEnv.ok) return webEnv;
+      /**
+       * CI's fast gates, before anything is packaged (relspeed/preflight).
+       *
+       * Windows CI runs them too, an hour and a half later; a formatting slip
+       * found there cost 1.8.1 a full restart. Cached per commit, so a resume
+       * pays nothing. They run when `SOTY_RELEASE_FAST_GATES=1`, which the
+       * worker sets for a production target; a sandbox, a rehearsal (`=0`) or
+       * an adapter driven by a test does not run the repository's gates.
+       */
+      if (/** @type {NodeJS.ProcessEnv} */ (childEnv).SOTY_RELEASE_FAST_GATES === '1') {
+        const gates = await runFastGates({
+          cwd,
+          sourceSha,
+          gateIds: await preflightGateIds(),
+          cacheDirectory: path.join(runnerRoot(), 'preflight-cache'),
+          env: childEnv
+        });
+        await mergePreflightChecks(runDirectory(runId), {
+          runId,
+          sourceSha,
+          checks: gates.checks
+        }).catch(() => {});
+        if (journal)
+          await journal.append('preflight_gates', {
+            ok: gates.ok,
+            cached: gates.cached,
+            base: gates.base,
+            checks: gates.checks.map(check => ({ id: check.id, ok: check.ok, durationMs: check.durationMs }))
+          });
+        if (!gates.ok) return fail('GATE_FAILED', gates.summary ?? 'fast gates failed');
+      }
       // The live half is a remote read. A dry configuration walks the whole
       // sequence without touching anything outside this machine, so it stops
       // here rather than reaching for a project it was told not to contact.
@@ -657,12 +1918,16 @@ export async function createStepAdapter({
       );
     },
 
-    prepare: () =>
-      run('prepare', npm('build', '-w', '@video-compressor/shared'), {
+    prepare: async () => {
+      // Asked while somebody is still here to answer it (steps.mjs ATTENDED_UNTIL).
+      const trusted = await trustInputs();
+      if (!trusted.ok) return trusted;
+      return run('prepare', npm('build', '-w', '@video-compressor/shared'), {
         cwd,
         env: childEnv,
         admission
-      }),
+      });
+    },
 
     candidate_gate: () =>
       run('candidate_gate', npm('release:check'), { cwd, env: childEnv, admission }),
@@ -675,11 +1940,13 @@ export async function createStepAdapter({
         } catch {
           /* Build only the unsealed target; never overwrite a verified sibling. */
         }
-        const built = await run('beta_package', npm('beta:package', '--', `--arch=${arch}`), {
-          cwd,
-          env: targetEnv(arch),
-          admission
-        });
+        const built = await substep('beta_package', `beta-package-${arch}`, {}, () =>
+          run('beta_package', npm('beta:package', '--', `--arch=${arch}`), {
+            cwd,
+            env: targetEnv(arch),
+            admission
+          })
+        );
         if (!built.ok) return built;
       }
       return { ok: true };
@@ -723,61 +1990,223 @@ export async function createStepAdapter({
       }),
 
     macos_package: async () => {
+      if (macosBuildInvalid) return fail('INTENT_INVALID', macosBuildInvalid);
+      // Built on GitHub's Macs since the release began; what is left is to
+      // collect the apps, sign them and make their images. Everything below is
+      // the other way: built on this Mac as well.
+      if (macosBuild === 'github') return collectHostedMacos();
       // 048 T019: the trust inputs a developer-id release needs at publish are proven
       // before the first build, not discovered after forty minutes of packaging.
-      try {
-        const inputs = await macosTrustPreflight(trustEnv);
-        // A deferred updater qualification is only acceptable where promote enforces it:
-        // a run that lands on the next address first (051).
-        const updaterInputs = await nativeUpdateInputsPreflight(cwd, sourceSha, trustEnv, {
-          publishesToNext: Boolean(/** @type {{previewBranch?: string}} */ (binding).previewBranch)
-        });
-        if (journal) await journal.append('native_update_preflight', updaterInputs);
-        if (journal) await journal.append('macos_trust_preflight', inputs);
-      } catch (error) {
-        return fail('GATE_FAILED', messageOf(error));
-      }
+      // `prepare` asked the same question an hour ago; a keychain can lock since.
+      const trusted = await trustInputs();
+      if (!trusted.ok) return trusted;
       // A retry after a later failure finds the earlier target sealed in this
       // run's own worktree; its identities are immutable, so keep it rather
-      // than refuse the whole step. Sealed = zip and DMG beside matching digests.
-      const sealed = async arch => {
+      // than refuse the whole step. Sealed = the file beside a matching digest,
+      // which each packager writes last.
+      const sealed = sealedFile;
+      const targets = [];
+      for (const arch of ['arm64', 'x64']) {
         const image = path.join(cwd, arch === 'x64' ? intelDmg : dmg);
         const archive = image.replace(/\.dmg$/u, '.zip');
-        for (const file of [image, archive]) {
-          if (!existsSync(file) || !existsSync(`${file}.sha256`)) return false;
-          const recorded = readFileSync(`${file}.sha256`, 'utf8').trim().split(/\s+/u)[0];
-          if (recorded !== (await sha256File(file))) return false;
-        }
-        return true;
-      };
-      for (const arch of ['arm64', 'x64']) {
-        if (await sealed(arch)) continue;
-        const built = await run('macos_package', npm('package:mac', '--', `--arch=${arch}`), {
-          cwd,
-          env: targetEnv(arch),
-          admission
-        });
-        if (!built.ok) return built;
-        const image = await run('macos_package', npm('package:dmg', '--', `--arch=${arch}`), {
-          cwd,
-          env: targetEnv(arch),
-          admission
-        });
-        if (!image.ok) return image;
+        const archiveSealed = await sealed(archive);
+        if (archiveSealed && (await sealed(image))) continue;
+        targets.push({ arch, image, archive, archiveSealed });
       }
-      return { ok: true };
+      if (!targets.length) return { ok: true };
+
+      /**
+       * One build, checked once, for both targets.
+       *
+       * Each target's `package:mac` built the web, the shared package and the
+       * agent and ran the gates that read them -- the same bundle twice, the
+       * same questions four times. `package:mac:prepare` does that once and
+       * leaves a stamp naming the commit and a digest of what it built; the
+       * packagers are handed the stamp, prove it still describes the tree, and
+       * skip what it covers (scripts/lib/build-stamp.mjs).
+       *
+       * Only a stamp this attempt just wrote is used. One left by an earlier
+       * attempt may predate whatever was repaired in between.
+       *
+       * `SOTY_RELEASE_MACOS_SERIAL=1` is the way back to one target after the
+       * other, each building for itself.
+       */
+      const serial = trustEnv.SOTY_RELEASE_MACOS_SERIAL === '1';
+      let stampFile = null;
+      if (!serial && targets.some(target => !target.archiveSealed)) {
+        const prepared = await substep('macos_package', 'mac-build', {}, () =>
+          // The ARM environment, as the first build always had; nothing the
+          // build or its gates run reads the variables that differ per target.
+          run('macos_package', npm('package:mac:prepare'), {
+            cwd,
+            env: targetEnv('arm64'),
+            admission
+          })
+        );
+        if (!prepared.ok) return prepared;
+        const candidate = path.join(cwd, BUILD_STAMP_FILE);
+        // No stamp, or one that does not verify, is not a failure: the packagers
+        // then build for themselves, one after the other, exactly as before.
+        if (await verifyBuildStamp(cwd, candidate).then(
+          () => true,
+          () => false
+        ))
+          stampFile = candidate;
+      }
+
+      /** @param {{arch: string, image: string, archive: string, archiveSealed: boolean}} target @param {() => void} [onCloudWait] */
+      const packageTarget = async ({ arch, image, archive, archiveSealed }, onCloudWait) => {
+        /** @type {NodeJS.ProcessEnv} */
+        const packageEnv = {
+          ...targetEnv(arch),
+          ...(stampFile ? { SOTY_PACKAGE_BUILD_STAMP: stampFile } : {})
+        };
+        const onPart = part => {
+          if (part.where === 'cloud') onCloudWait?.();
+        };
+        /**
+         * The two halves are retried separately, because they fail separately.
+         *
+         * The archive and the image were one question -- "is this target done" --
+         * so an image that failed (a Soty volume left mounted, a notarization
+         * that timed out) sent the retry back to `package:mac`, which refuses to
+         * rebuild an archive that exists: "published build identities are
+         * immutable". The step could then neither go on nor go back, and the
+         * release was abandoned for a new one. Four releases ended that way.
+         *
+         * A sealed archive is finished work and is kept. Only what is missing is
+         * made.
+         */
+        if (!archiveSealed) {
+          const built = await substep(
+            'macos_package',
+            `package-mac-${arch}`,
+            { suffix: `-${arch}`, onPart },
+            onRaw =>
+              run('macos_package', npm('package:mac', '--', `--arch=${arch}`), {
+                cwd,
+                env: packageEnv,
+                admission,
+                onRaw
+              })
+          );
+          if (!built.ok) return built;
+        } else {
+          const app = macosPaths(cwd, 'production', arch).app;
+          if (!existsSync(app))
+            return fail(
+              'GATE_FAILED',
+              `MACOS_PACKAGE_INCOMPLETE: ${path.relative(cwd, archive)} is sealed but ${path.relative(cwd, app)} is gone, so its disk image cannot be made`
+            );
+          // The update descriptor is written after the archive is sealed; a
+          // package that stopped between the two is missing only that.
+          const descriptor = `${archive}.native-update.json`;
+          if (
+            (packageEnv.SOTY_SIGNING_IDENTITY ?? '-') !== '-' &&
+            !nativeUpdatesDisabled(packageEnv) &&
+            !existsSync(descriptor)
+          ) {
+            const described = await substep(
+              'macos_package',
+              `native-update-${arch}`,
+              { load: 'low' },
+              () =>
+                run(
+                  'macos_package',
+                  [
+                    process.execPath,
+                    'scripts/sign-native-update.mjs',
+                    archive,
+                    app,
+                    `macos-${arch}`,
+                    'stable'
+                  ],
+                  { cwd, env: packageEnv, admission }
+                )
+            );
+            if (!described.ok) return described;
+          }
+        }
+        // An image without its digest is one `package:dmg` did not finish: the
+        // digest is the last thing it writes, after signing and stapling. It was
+        // never published -- publishing follows this step -- and the packager
+        // refuses to write over it, so it is set aside and made again.
+        if (existsSync(image) && !(await sealed(image))) {
+          await rm(image, { force: true });
+          await rm(`${image}.sha256`, { force: true });
+          if (journal)
+            await journal.append('artifact_discarded', {
+              stepId: 'macos_package',
+              artifact: path.relative(cwd, image),
+              reason: 'unfinished disk image from an interrupted attempt'
+            });
+        }
+        return substep(
+          'macos_package',
+          `package-dmg-${arch}`,
+          { suffix: `-${arch}`, onPart },
+          onRaw =>
+            run('macos_package', npm('package:dmg', '--', `--arch=${arch}`), {
+              cwd,
+              env: packageEnv,
+              admission,
+              onRaw
+            })
+        );
+      };
+
+      /**
+       * The second target is built while Apple looks at the first.
+       *
+       * Eleven of the thirty-six minutes this step took were four waits for the
+       * notary, during which the Mac did nothing. The second target starts when
+       * the first reaches its first such wait, so its compiling and copying
+       * happen inside time that was already being spent.
+       *
+       * Only with the stamp: without it each target rebuilds the bundle the
+       * other is packaging from. And only once the first has got as far as
+       * Apple -- a target that fails before that fails the step alone, as it
+       * always did.
+       */
+      if (!stampFile || targets.length < 2) {
+        for (const target of targets) {
+          const packaged = await packageTarget(target);
+          if (!packaged.ok) return packaged;
+        }
+        return { ok: true };
+      }
+      const [first, second] = targets;
+      return secondDuringFirstWait(first, second, packageTarget);
     },
 
-    windows_smoke: () =>
-      dispatchAndWatch('windows_smoke', {
-        cwd,
-        env: childEnv,
-        admission,
-        sourceSha,
-        releaseId,
-        publish: false,
-        journal
-      }),
+    // Usually there is nothing left to wait for: the run was started when the
+    // release was (see `early` below), and this step is where its answer is
+    // collected. Only when that watch could not say -- or never ran, as on a
+    // resume by an adapter without one -- does the step find or start the run
+    // itself, exactly as it always did.
+    windows_smoke: async () => {
+      const early = earlyWindows ? await earlyWindows : null;
+      if (early && early.ok === false) return { ok: false, error: early.error };
+      if (early?.workflowRunId && windowsSmoke?.workflowRunId === early.workflowRunId)
+        return { ok: true, ...windowsSmoke };
+      const smoked = await substep(
+        'windows_smoke',
+        'windows-ci',
+        { where: 'cloud', load: 'low' },
+        () =>
+          dispatchAndWatch('windows_smoke', {
+            cwd,
+            env: childEnv,
+            admission,
+            sourceSha,
+            releaseId,
+            publish: false,
+            journal
+          })
+      );
+      if (smoked.ok) await rememberWindowsSmoke(smoked);
+      return smoked;
+    },
 
     publish: async () => {
       for (const [file] of macArtifacts)
@@ -939,16 +2368,14 @@ export async function createStepAdapter({
           shell: false
         }
       ).catch(() => {});
-      const published = await dispatchAndWatch('publish', {
-        cwd,
-        env: childEnv,
-        admission,
-        sourceSha,
-        releaseId,
-        publish: true,
-        journal
-      });
-      if (published.ok) windowsPublishedEvidence = published.windowsEvidence;
+      const published = await substep(
+        'publish',
+        'windows-installer',
+        { where: 'cloud', load: 'low' },
+        attachWindowsInstaller
+      );
+      if (published.ok)
+        windowsPublishedEvidence = /** @type {{windowsEvidence?: any}} */ (published).windowsEvidence;
       return published;
     },
 
@@ -971,27 +2398,11 @@ export async function createStepAdapter({
         if (!downloaded.ok) return downloaded;
       }
       try {
-        if (!windowsPublishedEvidence) {
-          const existing = await findWorkflowRun({
-            cwd,
-            workflow: 'release-windows.yml',
-            sourceSha,
-            releaseId,
-            publish: true,
-            dispatchedAt: 0
-          });
-          if (existing === RUNS_UNKNOWN)
-            return fail('ACCESS_UNAVAILABLE', 'could not list release-windows.yml runs');
-          if (!existing) return fail('GATE_FAILED', 'Windows publication evidence unavailable');
-          const adopted = await watchWindowsEvidence('manifest', existing.databaseId, {
-            cwd,
-            env: childEnv,
-            admission,
-            sourceSha
-          });
-          if (!adopted.ok) return adopted;
-          windowsPublishedEvidence = adopted.windowsEvidence;
-        }
+        const evidence = await publishedWindowsEvidence(
+          'manifest',
+          'Windows publication evidence unavailable'
+        );
+        if (!evidence.ok) return evidence;
         validateWindowsEvidence(windowsPublishedEvidence, {
           sourceSha,
           installerSha256: await sha256File(path.join(cwd, exe))
@@ -1012,7 +2423,14 @@ export async function createStepAdapter({
             file,
             '--platform',
             platform,
-            ...(platform.startsWith('macos-') && existsSync(path.join(cwd, `${file.replace(/\.dmg$/u, '.zip')}.native-update.json`)) ? ['--native-update', `${file.replace(/\.dmg$/u, '.zip')}.native-update.json`] : [])
+            // Never under a disabled policy, whatever is lying beside the archive:
+            // a descriptor signed into the manifest is an update offered to every
+            // installed app, and promotion then demands its qualification.
+            ...(platform.startsWith('macos-') &&
+            !nativeUpdatesDisabled(trustEnv) &&
+            existsSync(path.join(cwd, `${file.replace(/\.dmg$/u, '.zip')}.native-update.json`))
+              ? ['--native-update', `${file.replace(/\.dmg$/u, '.zip')}.native-update.json`]
+              : [])
           ],
           { cwd, env: childEnv, admission }
         );
@@ -1081,27 +2499,11 @@ export async function createStepAdapter({
       const verified = await verifyNativeAndAggregate('manifest_beta_verify');
       if (!verified.ok) return verified;
       try {
-        if (!windowsPublishedEvidence) {
-          const existing = await findWorkflowRun({
-            cwd,
-            workflow: 'release-windows.yml',
-            sourceSha,
-            releaseId,
-            publish: true,
-            dispatchedAt: 0
-          });
-          if (existing === RUNS_UNKNOWN)
-            return fail('ACCESS_UNAVAILABLE', 'could not list release-windows.yml runs');
-          if (!existing) return fail('GATE_FAILED', 'Windows baseline evidence unavailable');
-          const adopted = await watchWindowsEvidence('manifest_beta_verify', existing.databaseId, {
-            cwd,
-            env: childEnv,
-            admission,
-            sourceSha
-          });
-          if (!adopted.ok) return adopted;
-          windowsPublishedEvidence = adopted.windowsEvidence;
-        }
+        const evidence = await publishedWindowsEvidence(
+          'manifest_beta_verify',
+          'Windows baseline evidence unavailable'
+        );
+        if (!evidence.ok) return evidence;
         const head = (
           await exec('git', ['rev-parse', 'HEAD'], { cwd, shell: false })
         ).stdout.trim();
@@ -1222,18 +2624,117 @@ export async function createStepAdapter({
   };
 
   return {
-    async execute(stepId) {
+    execute: besideQualification(async stepId => {
       const step = steps[stepId];
       if (!step) return fail('INTENT_INVALID', `no adapter for release step ${stepId}`);
       // A dry configuration can walk the whole sequence without touching
       // anything outside this machine, which is how the ordering is exercised
       // before real credentials exist.
-      if (!allowRemote && REMOTE_STEPS.has(stepId))
+      if (
+        !allowRemote &&
+        (REMOTE_STEPS.has(stepId) || (stepId === 'macos_package' && macosBuild === 'github'))
+      )
         return fail(
           'ACCESS_UNAVAILABLE',
           `${stepId} needs remote access, which this run disallows`
         );
       return step();
+    }),
+
+    /** The qualification walk this worker started last, or null (qualification-lane.mjs). */
+    qualification: () => qualification.current(),
+
+    /**
+     * The remote half of a step that can start with the run (steps.mjs `early`).
+     *
+     * Resolves when that work is finished, `{ok: false}` only if it is known to
+     * have failed. A run that may not reach outside this machine has no remote
+     * half to start.
+     *
+     * @param {string} stepId
+     * @param {unknown} [_run]
+     * @param {{signal?: AbortSignal | null}} [options]
+     */
+    async early(stepId, _run, { signal = null } = {}) {
+      if (!allowRemote) return { ok: true, skipped: true };
+      const seconds = Number.parseInt(trustEnv.RELEASE_POLL_SECONDS ?? '30', 10);
+      const pollMs =
+        remotePollMs ?? (Number.isFinite(seconds) && seconds >= 15 ? seconds : 30) * 1000;
+      if (stepId === 'windows_smoke') {
+        earlyWindows ??= watchEarlyRun({
+          cwd,
+          env: childEnv,
+          sourceSha,
+          releaseId,
+          journal,
+          signal,
+          pollMs,
+          onEvidence: rememberWindowsSmoke
+          // A watcher that broke has learned nothing about the build.
+        }).catch(() => ({ ok: true, inconclusive: true }));
+        return earlyWindows;
+      }
+      if (stepId === 'macos_package' && macosBuild === 'github') {
+        // A request the hosted build cannot honour is the step's to report,
+        // with its reason; nothing is started for it.
+        const request = hostedMacosRequest();
+        if (!request.ok) return { ok: true, skipped: true };
+        earlyMacos ??= watchEarlyRun({
+          cwd,
+          env: childEnv,
+          sourceSha,
+          releaseId,
+          journal,
+          signal,
+          pollMs,
+          stepId: 'macos_package',
+          substepId: 'macos-ci',
+          label: 'macOS',
+          workflow: MACOS_CLOUD_WORKFLOW,
+          fields: request.fields,
+          readEvidence: (step, id, options) =>
+            readMacosCloudEvidence(step, id, {
+              ...options,
+              trust: request.trust,
+              nativeUpdates: request.nativeUpdates,
+              names: request.names
+            }),
+          onEvidence: rememberMacosCloud
+        }).catch(() => ({ ok: true, inconclusive: true }));
+        return earlyMacos;
+      }
+      return { ok: true, skipped: true };
+    },
+
+    /**
+     * The last step whose answer the verdict waits for.
+     *
+     * With the Mac apps built on GitHub, their build can fail for a reason only
+     * a person can fix -- a red job -- so the release may not be left before it
+     * has answered. It runs from the first minute, and its answer is the early
+     * half of `macos_package`: the flow gives the verdict once Windows is
+     * collected and that half has said yes, which it says only after the run's
+     * sealed proof was read and held to this release. The signing that follows
+     * is what a local build does after the verdict too; its inputs -- the
+     * identity, the notary's answer, a key that signs without a dialog -- were
+     * proven at the start. If the early half could not say, the verdict waits
+     * for the step itself.
+     */
+    attendedUntil() {
+      return macosBuild === 'github' ? 'macos_package' : ATTENDED_UNTIL;
+    },
+
+    /**
+     * Where a step's work happens in this run, when that differs from the registry.
+     *
+     * The compiling is GitHub's; what this Mac does in `macos_package` is sign,
+     * archive and image two apps between waits for Apple. Its parts say which
+     * is which as they go (`substep`).
+     */
+    placement(stepId) {
+      return stepId === 'macos_package' && macosBuild === 'github'
+        ? { where: 'mac', load: 'medium' }
+        : null;
     }
   };
 }

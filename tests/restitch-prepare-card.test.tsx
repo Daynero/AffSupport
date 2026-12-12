@@ -52,6 +52,17 @@ function renderCard(props: Partial<Parameters<typeof RestitchPrepareCard>[0]> = 
 }
 
 describe('the preparation card', () => {
+  it('offers nothing and counts nothing until it knows how ready the space is (owner 2026-12-07)', () => {
+    renderCard({ readiness: null, pending: true });
+    expect(screen.getByRole('heading', { name: 'Re-stitched videos in seconds' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Speed up the space/ })).toBeNull();
+    expect(screen.queryByText(/videos ready/)).toBeNull();
+    expect(screen.queryByText('This needs the Soty app running on this computer.')).toBeNull();
+    expect(document.querySelector('.team-restitch-boost-pending')?.getAttribute('aria-busy')).toBe(
+      'true'
+    );
+  });
+
   it('leads with what it gives and offers to speed the space up', () => {
     const { onStart } = renderCard();
     expect(screen.getByRole('heading', { name: 'Re-stitched videos in seconds' })).toBeTruthy();

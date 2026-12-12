@@ -287,6 +287,11 @@ export function TaskAttachmentTile({
       copyLink: onR2 ? undefined : () => void copyLink(),
       download: () => void download(),
       downloadRestitched: onDownloadRestitched,
+      // «Швидкий запуск» on the card and «Детальний запуск» in its menu, the explorer's own
+      // (bug 1.8.1: they were declared for a task's attachment and never handed over, so the
+      // registry dropped them and a task's videos could not be launched at all).
+      launchQuick: host.handlers.launchQuick,
+      launchFull: host.handlers.launchFull,
       transcribe: onTranscribe,
       process: onProcess,
       // The viewer is where a transcript is read, and it carries the editor.

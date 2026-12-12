@@ -48,6 +48,12 @@ import { LaunchBudgetPreview } from './LaunchBudgetPreview';
 import { LaunchDateField } from './LaunchDateField';
 import { launchPixel } from './launchPixel';
 import { newLaunchCatalogConfig } from './launchCatalogDefaults';
+import {
+  useDurationPreference,
+  withRememberedDuration
+} from '../product-catalog/useDurationPreference';
+import { useRememberedCatalog } from '../product-catalog/useRememberedCatalog';
+import { withRememberedCatalog } from '../product-catalog/catalogPreferences';
 import { useRestitchExecutor } from './useRestitchExecutor';
 import { CatalogVideoR2Toggle } from '../product-catalog/CatalogVideoR2Toggle';
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
@@ -82,7 +88,8 @@ export function LaunchEditor({
   onUploadBusyChange,
   sourceNotice,
   submitted = false,
-  submitAttempt = 0
+  submitAttempt = 0,
+  keptFields
 }: {
   templateReadError?: unknown;
   campaignTemplate?: Parameters<typeof launchNamingPreview>[2];
@@ -110,11 +117,17 @@ export function LaunchEditor({
   submitted?: boolean;
   /** Counts presses of «Згенерувати запуск», so every press, not only the first, finds the error. */
   submitAttempt?: number;
+  /** Fields another person also changed; the value on screen was kept and saved over theirs. */
+  keptFields?: ReadonlySet<string>;
 }) {
   const { t } = useI18n();
   // A Drive space's catalogs hold 400, an R2 space's 2 500 (owner, 2026-12-05): the field
   // never goes past it.
   const countMax = useProductCountMax(teamId);
+  /** The stitch duration the user chose last; a new catalog config starts from it. */
+  const rememberedDuration = useDurationPreference(teamId);
+  /** The product count and «later» time the user used last; a new catalog config starts there. */
+  const rememberedCatalog = useRememberedCatalog(teamId);
   const executor = useRestitchExecutor(
     teamId,
     config.method === 'catalog' && Boolean(config.catalog?.restitchEnabled) && !disabled
@@ -313,6 +326,7 @@ export function LaunchEditor({
         label={t(shortLabels[key] ?? label)}
         htmlFor={`${prefix}-${key}`}
         hint={help ? helpHint(t(help)) : undefined}
+        help={keptFields?.has(key) ? t('launchesFieldKeptOverOther') : undefined}
         required={false}
         error={
           showError
@@ -540,7 +554,15 @@ export function LaunchEditor({
                           }
                         : {}),
                       ...(method === 'catalog' && !config.catalog
-                        ? { catalog: newLaunchCatalogConfig() }
+                        ? {
+                            catalog: withRememberedCatalog(
+                              withRememberedDuration(
+                                { catalog: newLaunchCatalogConfig() },
+                                rememberedDuration.read()
+                              ),
+                              rememberedCatalog.read()
+                            ).catalog
+                          }
                         : {})
                     });
                   }
@@ -572,6 +594,8 @@ export function LaunchEditor({
                           // One creative takes every product: its share follows the count, or
                           // the launch is refused as «check the creative» with nothing to see
                           // (2026-12-03: 50 → 5 products left the creative at 50 copies).
+                          if (Number.isSafeInteger(typed) && typed >= 1)
+                            rememberedCatalog.saveCount(typed);
                           if (only?.length === 1 && Number.isSafeInteger(typed) && typed >= 1) {
                             changed(
                               creativesPatch(
@@ -597,7 +621,8 @@ export function LaunchEditor({
                         const typed = Number(entered);
                         const whole = entered !== '' && Number.isSafeInteger(typed);
                         setProductsBelowCreatives(whole && typed < creativeCount);
-                        if (whole && typed >= creativeCount && typed <= countMax.max)
+                        if (whole && typed >= creativeCount && typed <= countMax.max) {
+                          rememberedCatalog.saveCount(typed);
                           changed(
                             creativesPatch(
                               config,
@@ -606,6 +631,7 @@ export function LaunchEditor({
                               typed
                             )
                           );
+                        }
                       }}
                       onBlur={() => {
                         if (productText === null) return;
@@ -1035,8 +1061,17 @@ export function LaunchEditor({
                             part="publication"
                             media={creativeKind === 'image' ? 'image' : 'video'}
                             value={config.catalog!}
+                            remembered={rememberedCatalog.read().publication}
                             disabled={disabled}
-                            onChange={catalog => changed({ catalog })}
+                            onChange={catalog => {
+                              const before = config.catalog?.videoPublication ?? {
+                                mode: 'immediate'
+                              };
+                              const after = catalog.videoPublication ?? { mode: 'immediate' };
+                              if (JSON.stringify(before) !== JSON.stringify(after))
+                                rememberedCatalog.rememberPublication(after);
+                              changed({ catalog });
+                            }}
                           />
                         </Suspense>
                         {creativeKind === 'image' && scheduledPublication && (
@@ -1059,9 +1094,10 @@ export function LaunchEditor({
                               ? t('launchesDurationInvalid')
                               : undefined
                           }
-                          onChange={duration =>
-                            changed({ catalog: { ...config.catalog!, ...duration } })
-                          }
+                          onChange={duration => {
+                            rememberedDuration.save(duration);
+                            changed({ catalog: { ...config.catalog!, ...duration } });
+                          }}
                         />
                       </Collapse>
                     )}

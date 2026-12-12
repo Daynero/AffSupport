@@ -14,6 +14,7 @@ export function MaterialDetailDialog({
   material,
   folderName,
   picture,
+  notes,
   nested = false,
   onClose,
   actions
@@ -21,6 +22,8 @@ export function MaterialDetailDialog({
   material: DetailMaterial;
   folderName?: string | null;
   picture?: string | null;
+  /** Extra blocks under the facts: a catalog's address (feed) is one. */
+  notes?: ReactNode;
   /** Raised over another dialog (the updater is one). */
   nested?: boolean;
   onClose: () => void;
@@ -39,6 +42,7 @@ export function MaterialDetailDialog({
         material={material}
         folderName={folderName}
         picture={picture}
+        notes={notes}
         actions={actions}
       />
     </Modal>

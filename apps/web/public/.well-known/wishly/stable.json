@@ -1,27 +1,27 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.8.1",
-  "buildNumber": "110",
-  "buildId": "1.8.1+110",
+  "version": "1.8.3",
+  "buildNumber": "112",
+  "buildId": "1.8.3+112",
   "apiVersion": 6,
   "minimumSupportedVersion": "0.4.0",
-  "publishedAt": "2026-12-06T00:00:00.000Z",
+  "publishedAt": "2026-12-11T00:00:00.000Z",
   "summary": {
-    "uk": "Усі простори — у сховищі Soty: швидкі каталоги до 2 500 товарів із таймером, таблиця каталогу в Soty, ліміти місця, підказка оновити Soty.",
-    "en": "Every space on Soty storage: quick catalogs of up to 2 500 products with a timer, the catalog sheet in Soty, storage limits, and a prompt to update Soty."
+    "uk": "Власний шаблон назви каталогу, видимий хід перезашивки та надійніші оновлення каталогів і фонова робота.",
+    "en": "Your own catalog name template, visible re-stitch progress, and more reliable catalog updates and background work."
   },
   "artifacts": {
     "macos-arm64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.1/Soty-v1.8.1-macOS-arm64.dmg",
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.3/Soty-v1.8.3-macOS-arm64.dmg",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "macos-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.1/Soty-v1.8.1-macOS-x64.dmg",
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.3/Soty-v1.8.3-macOS-x64.dmg",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "windows-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.1/Soty-v1.8.1-Windows-x64.exe",
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.3/Soty-v1.8.3-Windows-x64.exe",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }
   },
@@ -48,5 +48,5 @@
     }
   },
   "platformSetVersion": 2,
-  "signature": "4cbsUepuwe1quvAH21g84bmPOxbWfU5of_cRLfU2Lpmt-p6r8TOiCmdAqbxbg1gpH_lSKLCQihMemgN5vFQDZg"
+  "signature": "s4dwQBj1nH1LU_gJS3QsLM1YqT4_4ub9y2tjWmg7gpKTqVkxT-SiN_aXrPa6Kl7vi6VJx1K9OXmdNhlc5pTYOQ"
 }

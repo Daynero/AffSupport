@@ -117,9 +117,6 @@ export const en = {
     'The catalog is created with empty video fields; video generation and publication are separate.',
   catalogVideoGenerationCanceled: 'Video generation canceled. The created catalog is preserved.',
   catalogVideoResume: 'Continue catalog creation',
-  catalogVideoCreateVariations: 'Create video variations',
-  catalogVideoVariationsReady:
-    'All {total} videos are ready. Catalog publication requires a separate verified update.',
   catalogVideoCancel: 'Cancel video generation',
   catalogVideoCountFuture:
     'Used when re-stitching is enabled. The current run keeps its video count.',
@@ -220,6 +217,9 @@ export const en = {
   catalogRowPublicationToday: 'Link at {time}',
   catalogRowPublicationOn: 'Link on {date} at {time}',
   catalogRowPublicationWaiting: 'Link waits for videos',
+  catalogRowPublicationHeld: 'Video publication paused',
+  catalogPublicationHeld: 'Video publication is paused.',
+  catalogPublicationResume: 'Resume publication',
   catalogPublicationVerify: 'Verify existing links',
 
   catalogPublicationSaved: 'Publication settings saved.',
@@ -524,6 +524,8 @@ export const en = {
   catalogVideoR2ErrorDisabled: 'Copying videos to R2 is not available for this space yet.',
   catalogVideoR2ErrorSource:
     'The video on Drive is unavailable or changed; the catalog keeps its Drive link.',
+  catalogVideoR2ErrorFormatR2:
+    'The catalog needs an MP4 video. Compress this video in Soty to get an MP4, then build the catalog from it.',
   catalogVideoR2ErrorFormat: 'Only MP4 videos can be copied; the catalog keeps its Drive link.',
   catalogVideoR2ErrorQuota:
     'The space’s R2 video limit is reached; the catalog keeps its Drive link. Free space or raise the limit.',
@@ -609,6 +611,7 @@ export const en = {
     'A video exceeds the catalog publication limit. Replace it with a smaller file and generate again.',
   launchesProgressRecovering:
     'The run was interrupted and continues on its own, usually within a minute or two. Confirmed stages are preserved.',
+  launchesProgressWaitingForImages: 'Waiting for pictures…',
   launchesProgressReconciling: 'Updating generation status. Confirmed stages are preserved.',
   launchesProgressCheckingResult:
     'Checking the video result. The generation continues on its own; confirmed stages are preserved.',
@@ -636,11 +639,10 @@ export const en = {
   launchesProgressUnconfirmedHint:
     'The operation may still be running. Check its status before continuing.',
   launchesProgressLastConfirmed: 'Last confirmed: {stage}',
-  launchesProgressWaiting: 'No new confirmation yet. The operation may still be running.',
-  launchesProgressConnectionLost:
-    'Live progress is unavailable. The operation may still be running.',
-  launchesProgressRefreshFailed:
-    'Could not confirm the current status. Check your connection and try again.',
+  launchesProgressServerSilent:
+    'The server has not answered since {time}. Check your internet — progress updates by itself.',
+  launchesProgressOffline:
+    'No internet since {time}. Progress updates by itself once you are back online.',
   launchesProgressVideoReady: 'Video is ready. Waiting for server confirmation.',
   launchesStageValidation: 'Checking values',
   launchesStageDraftSaved: 'Configuration saved',
@@ -700,14 +702,21 @@ export const en = {
   launchNameCampaign: 'Campaign name',
   launchNameCatalogWithoutCreative:
     'Without the «Creative» block, catalogs of different videos get the same name.',
+  launchNameCatalogNumbersRunTogether:
+    'A number stands right against another block, so the values run together: «+1» and «2» read «+12». Put text between them, such as «_v».',
+  launchNameCatalogVariantFix: 'Put the number after «_v»',
+  launchNameCatalogVariantAfterMarker:
+    'The variation number is not right after «_v», so the name reads «{example}». Put the «Catalog variant» block after the «_v» text.',
   launchNameCatalog: 'Catalog name',
+  launchNameCatalogMine: 'Mine',
+  launchNameCatalogSpace: 'Space',
+  launchNameCatalogAsSpace: 'Same as space',
   launchNameExample: 'Name preview',
   launchNameMarker: 'Catalog marker',
   launchNameSpace: 'Space',
   launchNameAddBlock: 'Add block',
   launchNameSeparator: 'Separator',
   launchNameUndo: 'Undo change',
-  launchNameDraftSaved: 'Draft saved',
   launchNameDraftFailed: 'Draft only in tab memory',
   launchNameApply: 'Apply',
   launchNameFields: 'Fields',
@@ -780,6 +789,7 @@ export const en = {
   computerSilent:
     'Your computer has not answered for over 30 minutes. Open Soty on it — nothing made is lost, and we carry on by ourselves.',
   computerStoppedTitle: 'Stopped: 7 days without your computer',
+  computerNoAnswer: 'Failed — your computer is not answering.',
   computerWaitRow: 'Waiting for your computer · video {done} of {total}',
   quickCatalogPasteHint: 'Paste several links at once: one catalog for each.',
   quickCatalogSplitHint: 'Each creative becomes its own catalog with the same link',
@@ -805,7 +815,7 @@ export const en = {
     'The batch leaves the list, and catalogs not made yet will not be made. Catalogs already made stay in the catalog manager.',
   quickCatalogBatchDeleteBodyR2:
     'The batch leaves the list together with every catalog it made. Their links stop working. This cannot be undone.',
-  quickCatalogRemoveRow: 'Remove catalog {number}',
+  quickCatalogRemoveRow: 'Delete catalog {number}',
   quickCatalogClose: 'Close',
   quickCatalogCopyAll: 'Copy all links',
   quickCatalogCopyAllFailed: 'Could not copy',
@@ -813,6 +823,10 @@ export const en = {
   quickCatalogRename: 'Rename {name}',
   quickCatalogFailed: 'Could not create',
   quickCatalogCanceled: 'Canceled',
+  quickCatalogDeleted: 'Catalog deleted',
+  quickCatalogBatchDeleted: 'catalog deleted',
+  quickCatalogBatchDeletedMany: 'catalogs deleted',
+  quickCatalogBatchFailed: 'failed',
   quickCatalogNeedLink: 'Add a link',
   quickCatalogNeedCreative: 'Add a creative',
   quickCatalogImagesNoRestitch: 'Images are not restitched',
@@ -977,6 +991,14 @@ export const en = {
   launchesPreserve: 'Keep original SUB',
   launchesInvalid: 'Check the value',
   launchesInvalidFields: 'Check these fields: {fields}.',
+  launchesCreativesShareMismatch:
+    'The creatives share {shared} products, but the catalog has {products}. Split the products between the creatives again.',
+  launchesCreativesMoreThanProducts:
+    'There are {count} creatives but {products} products. Each creative needs at least one product.',
+  launchesCreativesVariationsShort:
+    'There are {count} creatives but {variations} video variations. Raise the variations: at least one per creative.',
+  launchesCreativesVariationsOver:
+    'There are {variations} video variations but {products} products. Variations cannot exceed products.',
   launchesSourcesUnavailable:
     'The ad account, offer, buyer or creative could not be looked up. Choose «Refresh sources» and generate again.',
   launchesCampaignCountInvalid: 'Enter a whole number from 1 to 100.',
@@ -1045,17 +1067,13 @@ export const en = {
   launchesDefaultsRetryShort: 'Retry',
   launchesDefaultsOfferSaved: 'Offer settings saved',
   launchesDefaultsGeneralSaved: 'General settings saved',
+  launchesDefaultsOfferSaveFailed: 'The offer settings were not saved. Try again.',
+  launchesDefaultsGeneralSaveFailed: 'The general settings were not saved. Try again.',
   launchesDefaultsOfferConflict: 'Settings changed for offer “{value}”',
   launchesDefaultsOfferMissing: 'No settings are saved for this offer.',
-  launchesConflictTitle: 'This launch changed in another session',
-  launchesVersionConflict:
-    'The launch changed since it was last saved. Your values are kept in this window — load the current version and try again.',
-  launchesConflictHelp:
-    'Your unsaved values remain available. Read the current version and choose how to continue.',
-  launchesConflictKeep: 'Keep my changes against this version',
-  launchesConflictTake: 'Discard my changes and use this version',
-  launchesConflictBaselineChanged:
-    'The generated baseline changed. Copy your manual values before discarding them; they cannot be applied to a different generated result.',
+  launchesVersionConflict: 'This launch changed while saving. Try again.',
+  launchesFieldKeptOverOther: 'Someone else changed this too. Your value is saved.',
+  launchesFieldsKeptOverOther: '{fields}: someone else changed this too. Your values are saved.',
   launchesDefaultsConflict: 'Workspace defaults changed',
   launchesDefaultsReload: 'Review current defaults',
   launchesDefaultsReviewHelp:
@@ -1108,7 +1126,12 @@ export const en = {
   launchCreativesRemoveAll: 'Remove all',
   launchCreativesRemovedAll: 'Creatives removed: {count}',
   launchDistributionCopiesFor: 'Copies for {name}',
-  launchDistributionVariationHint: 'Variations go to videos in turn: {split}',
+  launchVariationsTotalLabel: 'Video variations — total',
+  launchVariationsSplitEven: 'Total {total}: {each} for each of the {count} creatives',
+  launchVariationsSplitUneven: 'Total {total}: {split} across the creatives',
+  launchVariationsSplitPerVideo: 'For {each} on each, enter {total}.',
+  launchVariationsSplitRows:
+    'The number is the total for each catalog, shared among its creatives in turn.',
   launchVariationsAtLeastCreatives: 'At least {count} variations — one per video',
   launchImagesScheduleHint:
     'White images stay in the catalog until publication, then yours replace them',
@@ -1616,6 +1639,17 @@ export const en = {
   adminStorageR2PilotsBadLimit: 'Set a limit from 1 to {max} GB.',
   adminStorageR2PilotsError: 'Could not save. Try again.',
   adminStorageR2PilotsLoadError: 'Could not load the pilot list. Reload the page.',
+  adminStorageR2PilotsUsed: 'Used',
+  adminStorageR2PilotsFill: 'Fill',
+  adminStorageR2PilotsFillValue: '{used} of {limit} in the largest space',
+  adminStorageR2PilotsLargest: 'largest {size}',
+  adminStorageR2PilotsUsual: 'usual limit',
+  adminStorageR2PilotsEdit: 'Change',
+  adminStorageR2PilotsSave: 'Save',
+  adminStorageR2PilotsCancel: 'Cancel',
+  adminStorageR2PilotsGigabytes: 'GB',
+  adminStorageR2PilotsMonthly: '≈ per month',
+  adminStorageR2PilotsIfFull: 'If everything is filled',
   openSoty: 'Open Soty',
   checkAgain: 'Check again',
   // 032 — the link between this page and the local app, and why it is not there.
@@ -2673,13 +2707,15 @@ export const en = {
   teamCompressBeside: 'Beside the original',
   teamCompressToFolder: 'Into a folder',
   teamCompressLocal: 'Locally on this computer',
+  teamCompressKeptBesideCatalog:
+    '{name}: a catalog uses this video. The original is unchanged; the compressed copy is saved beside it.',
   teamCompressLocalSaved: 'Saved locally: {name}',
   teamCompressLocalAsk: 'Soty asks for a folder once, as the compression starts',
   teamCompressLocalChange: 'Choose another folder',
   teamCompressLocalTooOld: 'Needs a newer Soty app on this computer',
   teamCompressOverwrite: 'Overwrite the original',
   teamCompressOverwriteR2:
-    'Soty storage cannot replace a file yet — the compressed copy is saved beside it.',
+    'Replaced only after a successful compression. Tasks and transcripts stay attached. The old version is not kept. A video used by a catalog is not replaced: the copy is saved beside it.',
   teamCompressOverwriteHint:
     'Replaced only after a successful compression; transcripts stay attached, the modified date updates.',
   teamCompressStart: 'Compress ({count})',
@@ -2856,6 +2892,9 @@ export const en = {
   teamSettingsTabGeneral: 'General',
   teamSettingsTabRestitch: 'Re-stitching',
   teamRestitchSection: 'Re-stitching',
+  teamRestitchLoading: 'Reading the re-stitching settings…',
+  teamRestitchLoadFailed: 'Could not read the re-stitching settings.',
+  teamRestitchLoadRetry: 'Try again',
   teamRestitchUseOwner: "Use owner's settings",
   teamRestitchNotConfigured: 'Not set up yet',
   productCatalogRestitchLoadFailed: 'Could not load re-stitch settings.',
@@ -3219,7 +3258,11 @@ export const en = {
   catalogDeliveryUncertainHint:
     'The sheet write is not confirmed yet. We are checking what was saved automatically; another update is blocked to avoid applying changes twice.',
   catalogRunPreparingVideo: 'Preparing replacement video…',
+  catalogRestitchingVideos: 'Re-stitching videos',
+  catalogRestitchingVideosCount: 'Re-stitching videos · {ready} of {total}',
   catalogSpareVideoReady: 'Video ready for the next update',
+  catalogRunVideoOnUpdate:
+    'The video is re-stitched during an update, about 10 min. The computer with Soty must stay awake',
   catalogRunVideoNotPrepared: 'No video prepared yet',
   catalogRunVideoWaiting: 'Waiting for video preparation…',
   catalogBackgroundStalled:
@@ -3230,6 +3273,10 @@ export const en = {
   catalogRunFailed: 'Update failed · open details',
   catalogRunPartial: 'Partially updated · details',
   catalogRunVideoKept: 'Previous video · details',
+  catalogRunVideoNotUpdated: 'Video not updated · details',
+  catalogVideoComputerSilentSince:
+    'The video was not updated — the computer has not answered since {date}.',
+  catalogVideoComputerSilent: 'The video was not updated — the computer does not answer.',
   catalogRunUnknown: 'Result unconfirmed · details',
   catalogRunNextVideoFailed: 'Next video preparation failed · details',
   catalogRestitchOffTitle: 'Re-stitching is off',
@@ -3345,6 +3392,16 @@ export const en = {
     'The video result is not confirmed yet. Soty keeps checking; stop this update if you do not want to wait.',
   catalogUpdaterPartialVideo:
     'The video stayed the previous one — the new one is still being prepared.',
+  catalogUpdaterPartialVideoHeld:
+    'The video stayed the previous one — video publication is on hold.',
+  catalogUpdaterPartialVideoComputerSince:
+    'The video was not updated — the computer had not answered since {date}.',
+  catalogUpdaterPartialVideoComputer: 'The video was not updated — the computer did not answer.',
+  catalogUpdaterPartialVideoReady:
+    'The video stayed the previous one — the new one is ready and the next update takes it.',
+  catalogUpdaterPartialVideoDropped:
+    'The video stayed the previous one — the new one was not made.',
+  catalogUpdaterPartialVideoKept: 'The video stayed the previous one.',
   catalogUpdaterPartialUnknown:
     'A partial result was recorded, but the delivered part cannot be verified. Check the sheet before retrying.',
   catalogUpdaterRestitchReadiness:
@@ -3446,6 +3503,7 @@ export const en = {
   catalogUpdaterResult_success: 'Updated',
   catalogUpdaterResult_partial: 'Partially updated',
   catalogUpdaterResult_videoKept: 'Sheet updated',
+  catalogUpdaterResult_videoNotUpdated: 'Video not updated',
   catalogUpdaterResult_failed: 'Failed',
   catalogUpdaterResult_cancelled: 'Cancelled',
   catalogUpdaterResult_unknown: 'Result unknown',
@@ -3553,7 +3611,10 @@ export const en = {
   teamRestitchScreenFetchFailed:
     'The chosen picture could not be fetched from the space. Check the connection and free space, then try again.',
   teamRestitchScreenUnsupported:
-    'The chosen picture is animated or cannot be decoded, so it was skipped.',
+    'The re-stitch picture is animated or damaged. Replace it in the space settings.',
+  catalogRestitchScreenUnsupported:
+    'A picture of the re-stitch pool is animated or damaged, so the new video was not made. Replace it in the space settings.',
+  teamRestitchPoolAllRefused: 'Soty cannot read any picture in this pool. Replace the pictures.',
   teamRestitchSourceDisconnected: 'The space is not connected to Google Drive.',
   teamRestitchSourceTrashed: 'In the bin',
   teamRestitchSourceUnavailable: 'Unavailable',
@@ -4035,6 +4096,7 @@ export const en = {
   teamTrashLoadFailed: 'Could not load the trash. Try again.',
   teamTrashEmpty: 'Nothing has been moved to trash.',
   teamTrashOrigin: 'Was in',
+  teamTrashSchedulePaused: 'Schedule paused',
   teamTrashLoadMore: 'Show older',
   teamTrashRetentionNoteR2:
     'This space keeps trashed files for 30 days, then deletes them for good. Emptying the trash frees the space at once.',
@@ -4885,6 +4947,8 @@ export const en = {
   spaceStorageErrorShareExpired: 'This link has expired.',
   spaceStorageErrorShareLimit: 'This link has reached its download limit.',
   spaceStorageErrorUnavailable: 'Soty storage is not answering right now. Try again in a minute.',
+  spaceStorageErrorUnreachable:
+    'The browser cannot reach Soty storage. Turn off the VPN or blocker, or start Soty, and try again.',
   tariffContactAdmin: 'Write to the administrator',
   tariffContactChoose: 'Where to write',
   tariffContactTelegram: 'Telegram',
@@ -5654,6 +5718,9 @@ export const en = {
   spaceHealthRealtimeOk: 'Arriving',
   spaceHealthRealtimeWaiting: 'Connecting…',
   spaceHealthWorkIdle: 'Nothing is running',
+  spaceHealthBackgroundSetup: 'Background work needs setup',
+  spaceHealthAttention: 'Needs attention',
+  spaceHealthAttentionOpen: 'Open the space status',
   spaceHealthUpdaterIdle: 'Nothing on a schedule',
   spaceHealthAgentConnected: 'Connected',
   spaceHealthStorageCurrent: 'Up to date · {ago}',

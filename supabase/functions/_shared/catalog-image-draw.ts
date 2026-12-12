@@ -28,9 +28,9 @@ export async function assertCatalogImageContract(
 }
 
 /**
- * How many pictures one draw asks the pool for. The pool's own bound: it hands them out row by
- * row inside one short statement (`service_catalog_global_allocate`, 750 ms once its turn comes),
- * and an attempt may draw only once. A catalog of more products shows the drawn pictures again
+ * How many pictures one draw asks the pool for. The pool's own bound: one recipe holds at most
+ * 400 pictures (`service_catalog_global_allocate`, matched to the rows in set statements since
+ * 20261231650000), and an attempt may draw only once. A catalog of more products shows the drawn pictures again
  * (`spreadCatalogImages`).
  */
 export const CATALOG_IMAGE_DRAW_MAX = 400;

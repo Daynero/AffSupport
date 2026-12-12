@@ -30,6 +30,8 @@ export function useLaunchProgressWatch(
   const [readFailed, setReadFailed] = useState(false);
   // A refusal or a malformed answer is not an outage: it must be shown at once.
   const [readFailedHard, setReadFailedHard] = useState(false);
+  // When the server last answered a read: an answer is contact even when nothing changed.
+  const [answeredAt, setAnsweredAt] = useState(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const failures = useRef(0);
   const refresh = useCallback(async () => {
@@ -56,6 +58,7 @@ export function useLaunchProgressWatch(
         failures.current = 0;
         setReadFailed(false);
         setReadFailedHard(false);
+        setAnsweredAt(Date.now());
       }
     } catch (error) {
       if (version === epoch.current) {
@@ -130,5 +133,5 @@ export function useLaunchProgressWatch(
       document.removeEventListener('visibilitychange', reconcile);
     };
   }, [active, observationKey, cancellationScope, readEarly, refresh]);
-  return { quiet, checking, readFailed, readFailedHard, refresh };
+  return { quiet, checking, readFailed, readFailedHard, answeredAt, refresh };
 }

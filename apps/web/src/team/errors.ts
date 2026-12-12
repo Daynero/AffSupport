@@ -244,6 +244,9 @@ const SYNC_COPY: Record<string, TranslationKey> = {
   CURSOR_PROVENANCE_RESET: 'teamErrorDriveUnavailable',
   SYNC_UNAVAILABLE: 'teamErrorDriveUnavailable',
   DRIVE_NOT_CONNECTED: 'teamErrorWrongState',
+  // catalog-flow 2.2 — a creation whose re-stitched video failed is closed with the video's own
+  // code; this is the one production met most, and it read «щось пішло не так».
+  STITCH_AUDIO_MISMATCH: 'stitcherFailedAudioMismatch',
   // 072 — codes that reached people as «щось пішло не так» because nothing translated them.
   RESTITCH_DEFAULTS_INVALID: 'teamRestitchDefaultsInvalid',
   CATALOG_VIDEO_PREPARING: 'catalogErrorVideoPreparing',
@@ -251,7 +254,9 @@ const SYNC_COPY: Record<string, TranslationKey> = {
   TRANSPORT_UNKNOWN: 'teamTransportUnavailable',
   DRIVE_FILE_MISSING: 'teamErrorDriveFileMissing',
   CONNECTION_DETACHED: 'teamSyncErrorDetached',
-  LEASE_LOST_EXHAUSTED: 'teamSyncErrorLeaseLost'
+  LEASE_LOST_EXHAUSTED: 'teamSyncErrorLeaseLost',
+  // The browser could not reach R2 at all (spaceUpload.ts): not «storage is not answering».
+  STORAGE_UNREACHABLE: 'spaceStorageErrorUnreachable'
 };
 
 function syncErrorCopy(code: string): TranslationKey | undefined {
@@ -267,7 +272,8 @@ function isTeamErrorCode(value: string): value is TeamErrorCode {
  * instead: such a space never mentions Drive, it has none (owner, 2026-12-04).
  */
 const R2_COPY: Partial<Record<TeamErrorCode, TranslationKey>> = {
-  RESTITCH_SOURCES_INVALID: 'teamRestitchSourcesInvalidR2'
+  RESTITCH_SOURCES_INVALID: 'teamRestitchSourcesInvalidR2',
+  VIDEO_R2_UNSUPPORTED_FORMAT: 'catalogVideoR2ErrorFormatR2'
 };
 
 /**

@@ -81,6 +81,8 @@ function world(
     bind?: unknown;
     start?: Error;
     draw?: Error;
+    /** One answer per draw, in order (an Error is thrown); past the last, the default. */
+    draws?: Array<Error | unknown[]>;
     prep?: unknown;
     updaterJob?: boolean;
     heartbeat?: unknown;
@@ -97,7 +99,10 @@ function world(
         return options.variant ?? null;
       case 'service_claim_space_restitch_job':
         return 'job' in options ? options.job : claimed();
-      case 'service_draw_restitch_screens':
+      case 'service_draw_restitch_screens': {
+        const next = options.draws?.shift();
+        if (next instanceof Error) throw next;
+        if (next) return { sourceMode: 'drive', screens: next };
         if (options.draw) throw options.draw;
         return {
           sourceMode: 'drive',
@@ -105,6 +110,7 @@ function world(
             { slot: 'end', materialId: PICTURE, checksum: 'c'.repeat(32), mimeType: 'image/png' }
           ]
         };
+      }
       case 'service_space_storage_context':
         return {
           member: true,
@@ -330,6 +336,35 @@ describe('the background agent makes an R2 catalog’s next video ahead of its r
       p_interval: '1 hour'
     });
     expect(f.names()).not.toContain('service_complete_restitch_job');
+    expect(f.names()).not.toContain('service_start_team_operation');
+  });
+
+  it('a pool whose every picture this computer refused fails the job with the reason (20261231943000)', async () => {
+    const f = world({
+      defaults: defaults({ automaticEndFrame: false }),
+      draws: [
+        [{ slot: 'end', materialId: PICTURE, checksum: 'c'.repeat(32), mimeType: 'image/png' }],
+        new Error('RESTITCH_POOL_EMPTY')
+      ]
+    });
+    await expect(
+      claimSpaceUpdaterSpareJob(f.deps, {
+        ...body,
+        screenRefusals: [
+          { settingsRevision: 'rev-1', slot: 'end', materialId: PICTURE, checksum: 'c'.repeat(32) }
+        ]
+      })
+    ).resolves.toEqual({ job: null });
+    expect(f.of('service_draw_restitch_screens').map(args => args.p_exclude)).toEqual([
+      [],
+      [PICTURE]
+    ]);
+    expect(f.of('service_complete_restitch_job')[0]).toMatchObject({
+      p_job: CATALOG,
+      p_outcome: 'failed',
+      p_error: 'RESTITCH_SCREEN_UNSUPPORTED'
+    });
+    expect(f.names()).not.toContain('service_defer_restitch_job');
     expect(f.names()).not.toContain('service_start_team_operation');
   });
 

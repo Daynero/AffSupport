@@ -1859,6 +1859,10 @@
    a column one word wide (the home's "browser blocks Soty" notice, 24.11). */
 .ui-alert-body {
   display: grid;
+  /* HeroUI's content slot is `height: 100%`. In a row that wraps, that percentage resolves
+     against the height of the first line only, and an action that wrapped to the second line
+     hung out under the alert's frame (the held-publication dialog, 10.12). */
+  height: auto;
   flex: 1 1 min(100%, 20rem);
   gap: var(--space-1);
   min-width: 0;
@@ -5832,6 +5836,12 @@
   .launch-name-block:is([data-highlighted], [aria-pressed='true'], [data-dragging]) {
   background-color: var(--color-secondary-softer);
   box-shadow: inset 0 -2px var(--color-secondary-solid);
+}
+/* In the preview a soft tint only: the underline on a one-letter value read as a caret (1.8.2 QA).
+   The tint spreads a little past the part's edges, so a «+» at the very edge reads as inside it. */
+.launch-name-preview
+  .launch-name-block:is([data-highlighted], [aria-pressed='true']):not([data-dragging]) {
+  box-shadow: 0 0 0 calc(var(--space-1) / 2) var(--color-secondary-softer);
 }
 .launch-name-editor .launch-name-block[data-dragging] {
   cursor: grabbing;

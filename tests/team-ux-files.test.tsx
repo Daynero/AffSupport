@@ -11,6 +11,7 @@ import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { CatalogSearchBar } from '../apps/web/src/team/catalog/CatalogSearchBar';
 import { makeClient, makeTeam } from './team-space-fixtures';
 import { adminAuthStub } from './support/auth-stub';
+import './support/preload-workspace';
 
 /**
  * US2 — file management lives where the files are.

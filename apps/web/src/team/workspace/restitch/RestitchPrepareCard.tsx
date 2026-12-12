@@ -19,7 +19,7 @@
 import { useEffect, useState } from 'react';
 import { CircleCheck, Clock, Zap } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
-import { Alert, Button, Progress } from '../../../components/ui/index';
+import { Alert, Button, Progress, Skeleton } from '../../../components/ui/index';
 import type { TeamRestitchPreparationPhase } from '../../../api/client';
 import { formatSize } from '../../../format';
 import { useI18n } from '../../../i18n';
@@ -51,6 +51,7 @@ export function RestitchPrepareCard({
   connected,
   storageReady,
   off,
+  pending = false,
   onStart,
   onPause
 }: {
@@ -65,6 +66,12 @@ export function RestitchPrepareCard({
   storageReady: boolean;
   /** Both screens off: there is nothing to prepare for. */
   off: boolean;
+  /**
+   * The space's settings or its count are still being read (owner 2026-12-07). Until they are,
+   * the card says neither how much is ready nor offers a run: an offer to speed up a space that
+   * is already ready is the one thing it must not show, even for a moment.
+   */
+  pending?: boolean;
   onStart: () => void;
   onPause: () => void;
 }) {
@@ -73,6 +80,8 @@ export function RestitchPrepareCard({
   const now = useNow(working);
 
   const fromRun = state.phase !== 'idle' && state.total > 0 && (!state.shared || !readiness);
+  // A run in this tab is its own truth; only an idle card waits for the count.
+  const waiting = pending && state.phase === 'idle';
   const total = fromRun ? state.total : (readiness?.total ?? 0);
   const ready = fromRun ? state.ready : (readiness?.ready ?? 0);
   const unsupported = fromRun ? state.unsupported : (readiness?.unsupported ?? 0);
@@ -125,6 +134,7 @@ export function RestitchPrepareCard({
 
   const blocked = !storageReady || off;
   const status = (() => {
+    if (waiting) return '';
     if (!storageReady) return t('teamRestitchPrepareNoDrive');
     if (off) return t('teamRestitchPrepareNeedsDefaults');
     if (state.phase === 'folder' || state.phase === 'listing')
@@ -158,7 +168,7 @@ export function RestitchPrepareCard({
   })();
 
   const action = (() => {
-    if (blocked) return null;
+    if (waiting || blocked) return null;
     if (working)
       return (
         <Button type="button" variant="secondary" onClick={onPause}>
@@ -208,7 +218,16 @@ export function RestitchPrepareCard({
         </span>
       </div>
 
-      {!blocked && known && total > 0 && (
+      {waiting && (
+        <Skeleton
+          className="team-restitch-boost-pending"
+          shape="text"
+          count={2}
+          label={t('teamRestitchBoostCounting')}
+        />
+      )}
+
+      {!waiting && !blocked && known && total > 0 && (
         <div className="team-restitch-boost-meter">
           <div className="team-restitch-boost-count">
             {complete ? (
@@ -238,7 +257,7 @@ export function RestitchPrepareCard({
         </div>
       )}
 
-      {!connected && !blocked && !working && !complete && (
+      {!waiting && !connected && !blocked && !working && !complete && (
         <Alert color="warning" variant="soft">
           {t('teamRestitchAgentMissing')}
         </Alert>

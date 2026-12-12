@@ -588,6 +588,8 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
       capability =>
         (capability !== 'native-app-updates-v1' || deps.nativeUpdates?.available() === true) &&
         (capability !== 'directory-intake' || modules.some(module => module.id === 'files')) &&
+        (capability !== 'space-part-relay' ||
+          modules.some(module => module.id === 'team-workspace')) &&
         (capability !== 'team-background-recovery-actor-bound' ||
           (entitlementGate.enforced &&
             deps.recoveryInstallationId !== undefined &&

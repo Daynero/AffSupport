@@ -53,6 +53,8 @@ describe('language selection and dictionaries', () => {
     }
   });
 
+  // Compiles the team UI's keys against the dictionaries: ~4 s on an idle machine, so the 5 s
+  // default fails it under load (next:quick, 2026-12-09 and 12-10).
   it('compile-checks and renders every translation key used by the team UI', async () => {
     const declaredTeamKeys = new Set<TranslationKey>(
       translationKeys.filter((key): key is TranslationKey => key.startsWith('team'))
@@ -75,7 +77,7 @@ describe('language selection and dictionaries', () => {
       expect(ukrainian.trim(), `empty Ukrainian copy: ${key}`).not.toBe('');
       expect(placeholders(ukrainian), `placeholder drift: ${key}`).toEqual(placeholders(english));
     }
-  });
+  }, 20_000);
 
   it('keeps every shared-landings and previewer-interop key in English/Ukrainian parity', () => {
     const keys = translationKeys.filter(

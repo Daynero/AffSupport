@@ -410,6 +410,221 @@ PID використовують `tests/support/power-governor.ts`: він із�
 локальну історію міграцій один раз на спробу й перевіряє кожну заплановану
 зміну; наступна спроба завжди читає історію заново.
 
+### 3а. Дві фази: «поки ви тут» і «без людини»
+
+Реліз іде у дві фази. Межа — подія журналу `unattended_ready`.
+
+**Фаза 1 — поки людина поруч.** Тут виконується все, що колись зупиняло реліз
+із передбачуваної причини:
+
+- `preflight`, `prepare` (разом із перевіркою сертифіката, нотаризації та ключа
+  автооновлення), `candidate_gate`;
+- `beta_package`, `beta_verify`, `backend_beta`, `readiness` — запакована бета
+  справді збирається й перевіряється;
+- `windows_smoke` — повний suite і Windows-збірка на GitHub. Раннер запускає цей
+  run **у першу секунду релізу** й стежить за ним паралельно з локальними
+  кроками. Крок `windows_smoke` лише забирає відповідь.
+
+Коли `windows_smoke` завершено, раннер пише `unattended_ready` з переліком
+пройдених перевірок. Якщо Mac-застосунки збирає GitHub (так за замовчуванням,
+див. нижче), вердикт чекає ще й хмарну збірку: раннер пише `unattended_ready`,
+коли `windows_smoke` завершено **і** запечатаний доказ хмарної збірки Mac
+перевірено (поле `early` події називає `macos_package`). Підпис, нотаризація й
+образи на цій машині йдуть уже після вердикту — як і в локальному режимі; їхні
+входи (сертифікат, відповідь Apple, підпис без діалогу Keychain) перевірено на
+старті. Якщо за хмарною збіркою простежити не вдалося, вердикт іде після
+`macos_package`. До вердикту будь-яка зупинка — подія `attention_needed`
+(`reason` і `action` — по одному реченню для людини). Червоний run на GitHub
+видно одразу (`remote_failed`), навіть якщо локальний крок ще працює; новий
+важкий крок після цього не стартує.
+
+**Фаза 2 — без людини.** `macos_package`, `publish`, `manifest`,
+`manifest_beta_verify`, `backend_apply`, `deploy`, `live_verify`. Збій мережі чи
+зайнятий ресурс (порт бети, змонтований том DMG) раннер повторює сам — подія
+`step_retry`, не більше чотирьох повторів, лише для кроків без зовнішнього
+ефекту. `publish`, `manifest`, `backend_apply`, `deploy` автоматично не
+повторюються ніколи.
+
+**Windows-інсталятор.** `publish` більше не запускає workflow вдруге. Він бере
+інсталятор із того самого run, що пройшов smoke (`gh run download … --name
+windows-installer`), звіряє sha256 з `release-evidence.json` цього run і
+прикріплює до релізу. Опубліковані байти — ті самі, що тестувалися. Якщо такого
+run немає або артефакт зник, раннер чесно пише `windows_publish_fallback` і
+запускає старий publish-run. Примусово старий шлях:
+`SOTY_RELEASE_WINDOWS_PUBLISH=workflow`.
+
+**Збірка для Mac: важке на GitHub, довіра на машині релізу (за замовчуванням).**
+Обидва Mac-застосунки збирає workflow `release-macos.yml` на раннерах GitHub:
+arm64 на `macos-15`, x64 на `macos-15-intel`, одночасно. Раннер запускає цей run
+**у першу секунду релізу**, разом із Windows. Ноутбук власника нічого не
+компілює. GitHub не отримує жодного секрету: хмарна збірка підписує застосунок
+ad-hoc і образ диска не робить.
+
+Усе, що потребує ключа, робить крок `macos_package` на машині релізу. Developer
+ID і профіль нотаризації вже там, і нікуди не їдуть:
+
+1. Забирає `macos-<arch>-package` (архів застосунку й `signing.json`) і звіряє
+   sha256 обох із доказом run'а (`macos-release-evidence`). Не ті байти —
+   `MACOS_CLOUD_BYTES_MISMATCH`, і нічого не підписується.
+2. `scripts/finish-mac-package.sh` розпаковує архів і звіряє кожен підписаний
+   файл із `signing.json` збірки. Далі підписує Developer ID
+   (`scripts/sign-mac-app.sh`, той самий ланцюжок, що в локальній збірці),
+   чекає нотаризацію Apple, ставить квиток і пакує фінальний zip.
+3. Підписує дескриптор оновлення над фінальним архівом (якщо автооновлення не
+   вимкнено).
+4. `scripts/package-dmg.sh` робить образ із підписаного застосунку: підпис,
+   нотаризація, квиток.
+5. Проганяє ту саму перевірку Gatekeeper, що й `publish`.
+
+Intel-застосунок раннер починає, щойно ARM дійшов до першого очікування Apple.
+
+- **Опубліковані байти = перевірені.** Журнал називає і зібране, і фінальне:
+  `macos_collected` (sha256 архіву з хмари) і `macos_packaged` (`builtSha256`,
+  `archiveSha256`, `imageSha256`). Фінальний `signing.json` веде кожен файл від
+  закріплених upstream-байтів до тих, що публікуються; розрив ланцюжка —
+  `SIGNING_CHAIN_BROKEN`.
+- Доказ прив'язаний до коміту, run'а, довіри й політики автооновлення. Раннер
+  просить у хмари лише `trust=adhoc`. Доказ, що називає образ або Developer ID,
+  не приймається.
+- Перевірка довіри на кроці `prepare` та сама, що для локальної збірки:
+  ідентичність у keychain, сертифікат, профіль нотаризації.
+- Прапорець автооновлення в `Info.plist` ставить хмарна збірка за політикою
+  релізу. `finish-mac-package.sh` читає його назад; не збігся —
+  `FINISH_UPDATER_MISMATCH`.
+- За політики власника `SOTY_MACOS_TRUST_POLICY=adhoc-pre-048` нічого не
+  підписується вдруге: архів із хмари лишається байт у байт, образ без підпису.
+- Після збою готовий zip (файл + збіг `.sha256`) вдруге не підписується, а образ
+  робиться із застосунку всередині цього архіву. Завантажене з хмари лежить у
+  `hosted-<run>-<arch>` поруч із пакетом, доки ціль не готова, і вдруге не
+  качається.
+- **Застосунок Mac обробляється на внутрішньому диску.** Тека релізу лежить на
+  зовнішньому диску, а він механічний: кожен прохід по 3 500 файлах застосунку
+  там повільний. Тому `macos_package` розпаковує, підписує і готує до образу
+  кожен застосунок у `/private/tmp/soty-mac-<run>-…`, а в `release/` пише лише
+  те, що публікується: архів, образ, їхні digest і `signing.json`. Ціль бере
+  внутрішній диск, лише коли на ньому є місце для застосунку й образу разом
+  (0,9 ГБ) і ще 3 ГБ запасу. Якщо місця немає — ціль обробляється в
+  `release/`, як раніше, а журнал називає причину (`macos_scratch`,
+  `where: 'release'`). Образ диска тоді робиться поруч із застосунком (та сама
+  подія з `part: 'image'`). Перед образом диск перевіряється ще раз, але лише
+  на нижню межу: 0,25 ГБ для образу і 2 ГБ запасу. Причина: місце, що зникло
+  після старту цілі, забрав хтось інший (swap системи росте на цьому диску по
+  1 ГБ), і це не привід робити образ на повільному диску. Нижче межі образ
+  робиться в `release/`, журнал називає причину, реліз іде далі. Якщо друга
+  ціль не знаходить місця, поки там лежить застосунок першої, вона чекає це
+  місце (`macos_scratch_waiting`), щонайбільше 6 хв. Перша віддає застосунок,
+  щойно її образ зроблено й передано Apple: далі читається лише образ.
+  Віддає лише після повторної звірки архіву в `release/` з його digest
+  (`macos_scratch_app`, `released`). Якщо чекати довелося б довше, друга ціль
+  обробляється в `release/`, і журнал це каже. Образ,
+  зроблений поруч із застосунком, `package-dmg.sh` переносить у `release/`
+  цілим: копія під іншою назвою, звірка digest з оригіналом, перейменування.
+  Тека
+  прибирається, коли крок закінчився, хоч би як він закінчився; залишок від
+  прогону, що загинув, прибирає наступний (`macos_scratch_cleared`). Після
+  такого кроку `release/Soty.app` немає: застосунок лежить у запечатаному
+  архіві, і резюм бере його звідти. `SOTY_RELEASE_MAC_SCRATCH=off` лишає все в
+  `release/`.
+- **Кваліфікація автооновлення йде поруч із релізом.** Якщо старт заморозив
+  для автооновлення `deferred`, адаптер кроків двічі запускає
+  `scripts/qualify/qualify-release.mjs run` і не чекає жодного запуску
+  (`scripts/lib/release/qualification-lane.mjs`). Перший — після preflight:
+  працюють лише Mac у хмарі. Другий — коли останній крок успішний, з
+  `--local --packages`: цей Mac підписує фікстури, проганяє сценарії,
+  перевіряє пакети релізу і пише запис у
+  `<runner>/native-update-qualification/`. Обидва запуски відчеплені, без
+  оренди релізу, і йдуть із checkout, з якого працює раннер: воркдерево
+  релізу видаляється після успіху. Тому другий запуск отримує власну копію
+  двох архівів, двох образів і підписаного маніфесту. Робоча тека
+  кваліфікації лежить поруч із воркдеревом релізу:
+  `soty-qualification/<sourceSha>/`. Це том, який релізу дали під збірку: там
+  вистачає місця на гігабайти фікстур, а копія пакетів — клон. У теку раннера
+  йде лише запис. Журнал: `qualification_started` (`run`, `root`, `stateFile`, `pid`,
+  `log`), `qualification_finished` (поки воркер живий),
+  `qualification_skipped` з причиною. Хід — у `<root>/state.json`. Реліз це
+  не зупиняє ніколи: збій або відмова в записі — це `attention_needed` з
+  кодом `QUALIFICATION_FAILED`, реліз іде далі, а promote без запису
+  відмовляє, як і раніше.
+- **Образ диска робиться без Finder.** Вікно образу (місця іконок, розмір,
+  фон) записано один раз на кожну назву тому в `packaging/macos/dmg-window/` і
+  копіюється в образ: `package-dmg.sh` сам нічого не монтує і не чекає на Finder.
+  Розкладка має одне джерело — `window.applescript`. Після її зміни запусти
+  `zsh scripts/dmg-window.sh record` на Mac з екраном: скрипт питає Finder про
+  образ, який розклав Finder, і про образ із запису, і замінює запис лише коли
+  відповіді однакові. Доки цього не зроблено, тест
+  `tests/release-dmg-window.test.ts` червоний, а образи розкладає Finder, як
+  раніше. `SOTY_DMG_WINDOW=finder` вмикає цей шлях примусово.
+- Workflow нічого не публікує (`permissions: contents: read`) і стартує лише
+  через `workflow_dispatch`.
+- **Ключ маніфесту і seed автооновлення в GitHub не йдуть.** Дескриптор
+  оновлення раннер підписує сам, на машині релізу.
+- Схвалені бінарники (Node, FFmpeg, whisper) workflow бере з асетів релізу
+  `macos-inputs-1` і звіряє з дайджестом вмісту в
+  `packaging/macos/cloud-inputs.json`. Оновлює їх власник:
+  `zsh scripts/release-cloud-secrets.sh --only=inputs` (секретів не торкається).
+- Політика автооновлення `enabled` (потрібен запис кваліфікації під час
+  пакування) у хмарі не підтримується — раннер каже про це на кроці `prepare`
+  (`MACOS_CLOUD_POLICY_UNSUPPORTED`). Такий реліз збирається локально.
+
+Час (оцінка за локальними релізами; у режимі з Developer ID ще не заміряно): Mac
+зайнятий помірно ≈ 8–10 хв, решта — очікування Apple; разом ≈ 12–14 хв після
+готовності хмарної збірки.
+
+**Підпис на GitHub (`trust=developer-id`) — необов'язковий шлях, зараз не
+використовується.** Workflow вміє підписати, нотаризувати й зробити образ у
+хмарі, якщо в GitHub Environment `release` лежать секрети підпису. Раннер цього
+не просить, і жоден run цього шляху не довів. Environment `release` існує, але
+секретів у ньому немає. Якщо власник колись вирішить тримати ключі в GitHub,
+налаштування робить він сам, у своєму Terminal:
+
+```sh
+zsh scripts/release-cloud-secrets.sh --dry-run     # показати план, нічого не міняти
+zsh scripts/release-cloud-secrets.sh               # Environment, секрети, входи
+zsh scripts/release-cloud-secrets.sh --only=inputs # лише входи (секретів не торкається)
+```
+
+Скрипт не друкує секретів і нічого не пише в репозиторій.
+
+Нотаризація в хмарі — ключем App Store Connect (так радить Apple для машин
+збірки). Його можна задати параметрами, тоді скрипт про нотаризацію не питає:
+
+```sh
+zsh scripts/release-cloud-secrets.sh --only=secrets \
+  --notary-key ~/шлях/AuthKey_XXXXXXXXXX.p8 --notary-key-id XXXXXXXXXX --notary-issuer <UUID>
+```
+
+- Збережений профіль `notarytool` (`soty-notary`) перенести не можна: його запис
+  у keychain має закритий формат. Локальна нотаризація й далі працює з профілю.
+- Перед експортом ключа Developer ID macOS сама питає пароль keychain. Це
+  питання системи, скрипт його не пропускає.
+- `--yes` прибирає лише питання «Продовжити?» і приймається, коли питати більше
+  нічого: з `--only=inputs`, з `--only=environment` або з трьома параметрами
+  ключа нотаризації.
+- Тестову гілку додає `--allow-branch НАЗВА`; після тесту її прибирають у
+  Settings → Environments → release.
+
+**Збірка для Mac локально: `SOTY_RELEASE_MACOS_BUILD=local`.** Запасний шлях,
+якщо GitHub недоступний або потрібна політика `enabled`: і збирає, і підписує ця
+машина. Усе нижче — про нього.
+`macos_package` спершу один раз виконує
+`npm run package:mac:prepare`: збірку web/shared/agent і три перевірки, що її
+читають. Результат — штамп `release/.package-build.json` (коміт + дайджест
+усіх файлів збірки). `package:mac` і `package:dmg` обох архітектур отримують
+штамп (`SOTY_PACKAGE_BUILD_STAMP`), перевіряють, що він досі описує дерево, і
+не збирають удруге. Штамп не збігся — пакувальник зупиняється
+(`PACKAGE_BUILD_STAMP_MISMATCH`), а не перезбирає мовчки. Intel-збірка стартує,
+коли ARM-збірка дійшла до першого очікування Apple, тож її компіляція йде в
+час, який і так витрачався на нотаризацію. Повернути старий порядок (по черзі,
+кожна архітектура збирає сама): `SOTY_RELEASE_MACOS_SERIAL=1`.
+
+**Збірка для Mac після збою.** Готовий zip (файл + збіг `.sha256`) зберігається.
+Незавершений dmg (без `.sha256`) прибирається (`artifact_discarded`) і робиться
+заново. Повтор більше не впирається в «already exists».
+
+Журнал також пише підкроки (`substep_started` / `substep_completed` з полями
+`where: mac|cloud` і `load`), щоб було видно, коли Mac зайнятий, а коли робота
+в хмарі чи чекає Apple.
+
 ### 4. Коли крок упав
 
 Полагодьте причину і **запустіть `start` з тим самим наміром**. Воркер прочитає
@@ -419,7 +634,10 @@ zip переживають перезапуск, Windows-збірка, яка в
 
 Очікування Windows у кроках `windows_smoke` і `publish` має той самий
 бюджет 210 хвилин, що й GitHub watcher, із хвилиною на завершення. Він покриває
-60 хвилин перевірки CI, 120 хвилин Windows-збірки й 30 хвилин очікування runner.
+суму лімітів job'ів workflow (15 хвилин статичних перевірок, 60 — шардів suite,
+120 — Windows-збірки, 10 — фінального `seal`) й очікування runner. Збірка йде
+паралельно з перевірками; `windows-release-evidence` і прикріплення до тегу
+з'являються лише в `seal`, тобто після зелених перевірок і збірки.
 Локальний
 30-хвилинний ліміт завантаження не обриває віддалену збірку; після перезапуску
 раннер підхоплює той самий run.
@@ -630,7 +848,8 @@ npm run release:watch -- <run-id>
 
 Не завантажуйте `.exe` вручну. Publish-run повторно збирає і smoke-тестує пакет,
 тому для manifest треба скачати саме опубліковані bytes, а не artifact з
-build-only run:
+build-only run. (Це ручний шлях. Раннер публікує інакше: прикріплює інсталятор
+build-only run після звірки sha256 з його evidence — див. розділ 3а.)
 
 ```bash
 mkdir -p release/windows/download-<version>
@@ -837,7 +1056,9 @@ upload parts straight to it on presigned URLs, and read through the `space-read`
 does not end in `-beta`, works only under `qualify/` and empties that prefix when it is done.
 The results are in `specs/057-r2-workspaces/evidence/qualification.md`.
 
-**Bucket, as code.** `config/space-storage/r2-cors.json` and `config/space-storage/r2-lifecycle.json`
+**Bucket, as code.** `config/space-storage/r2-cors.production.json` (bucket `soty-spaces-production`),
+`config/space-storage/r2-cors.json` (beta, bucket `soty-spaces-beta`: also the beta window `:43140` and
+Vite `:5173`) and `config/space-storage/r2-lifecycle.json`
 hold exactly what the bucket carries. They use the Cloudflare API format, which
 `wrangler r2 bucket {cors,lifecycle} set --file` also takes. Change the file first, then apply it
 as a whole and read it back:
@@ -848,10 +1069,20 @@ npx --yes wrangler@4.112.0 r2 bucket cors set soty-spaces-beta --file ../../conf
 npx --yes wrangler@4.112.0 r2 bucket lifecycle set soty-spaces-beta --file ../../config/space-storage/r2-lifecycle.json --force
 npx --yes wrangler@4.112.0 r2 bucket cors list soty-spaces-beta
 npx --yes wrangler@4.112.0 r2 bucket lifecycle list soty-spaces-beta
+# production: its own file, never the beta one
+npx --yes wrangler@4.112.0 r2 bucket cors set soty-spaces-production --file ../../config/space-storage/r2-cors.production.json --force
 ```
 
-- CORS covers the four web origins: `https://next.soty.pp.ua`, `https://soty.pp.ua` and the beta
-  web on `localhost`/`127.0.0.1:5173`. It allows `GET`/`HEAD`/`PUT` with `Content-MD5` among the
+The production rule (site, next, and the Soty window on `:43120`) was applied on 2026-12-07.
+
+- CORS covers the web origins: `https://next.soty.pp.ua`, `https://soty.pp.ua`, the beta web on
+  `localhost`/`127.0.0.1:5173`, and the Soty window — the web the installed agent serves on
+  `127.0.0.1`/`localhost` port `43120` (beta agent: `43140`). The window calls the Edge Functions
+  from that origin (`_shared/cors.ts`), so a bucket without it admits an upload and then refuses
+  every part: on 2026-12-07 a Windows user in the window saw «Сховище Soty зараз не відповідає»
+  for each video. The same set, per environment, is `SPACE_ALLOWED_ORIGINS` of the files host
+  (`apps/catalog-image-delivery/wrangler.toml`); `tests/space-storage-cors-origins.test.ts` keeps
+  the three in step. The same file is applied to `soty-spaces-production`. It allows `GET`/`HEAD`/`PUT` with `Content-MD5` among the
   allowed headers, and it exposes `ETag`, because the browser reads each part's ETag from the
   PUT response.
 - Lifecycle aborts incomplete multipart uploads after 1 day (`abort-incomplete-multipart`). The

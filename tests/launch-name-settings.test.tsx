@@ -2,9 +2,21 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TeamApiError } from '../apps/web/src/api/team';
-import { LaunchNameSettings } from '../apps/web/src/team/launches/LaunchNameSettings';
+import {
+  catalogFileName,
+  catalogNameValues,
+  renderLaunchName,
+  type CatalogNameField,
+  type LaunchNameBlock
+} from '@video-compressor/shared';
+import {
+  LaunchNameSettings,
+  catalogNumbersRunTogether
+} from '../apps/web/src/team/launches/LaunchNameSettings';
+import { catalogVariantAfterMarker } from '../apps/web/src/team/launches/catalogNamePreview';
 
 const api = vi.hoisted(() => ({
   nameTemplates: vi.fn(),
@@ -305,5 +317,277 @@ it('splits a pasted name in the builder where a variable goes over a selected pi
       ],
       catalog: null
     })
+  );
+});
+
+// Production 2026-12-07: with the variation before its «_v», «+1» and «2» read «+12».
+it('warns when a number of the catalog template runs into another value', () => {
+  expect(
+    catalogNumbersRunTogether([
+      { kind: 'field', field: 'creative' },
+      { kind: 'field', field: 'creativeCount' },
+      { kind: 'text', text: '_v' },
+      { kind: 'field', field: 'variant' },
+      { kind: 'text', text: '_catalog' }
+    ])
+  ).toBe(false);
+  expect(
+    catalogNumbersRunTogether([
+      { kind: 'field', field: 'creative' },
+      { kind: 'field', field: 'creativeCount' },
+      { kind: 'field', field: 'variant' },
+      { kind: 'text', text: '_v' },
+      { kind: 'text', text: '_catalog' }
+    ])
+  ).toBe(true);
+  expect(
+    catalogNumbersRunTogether([
+      { kind: 'field', field: 'creative' },
+      { kind: 'separator', text: ' ' },
+      { kind: 'field', field: 'ordinal' }
+    ])
+  ).toBe(false);
+});
+
+// Goor, 2026-12-09: the number before «_v» made «BD_9» + «1» read «BD_91_v_catalog». One press puts
+// the number after the marker; saving stays the user's own action.
+const numberBeforeMarker: LaunchNameBlock<CatalogNameField>[] = [
+  { kind: 'field', field: 'creative' },
+  { kind: 'field', field: 'creativeCount' },
+  { kind: 'field', field: 'variant' },
+  { kind: 'text', text: '_v' },
+  { kind: 'text', text: '_catalog' }
+];
+const render_ = (blocks: LaunchNameBlock<CatalogNameField>[]) =>
+  catalogFileName(
+    renderLaunchName(
+      blocks,
+      catalogNameValues({ fileName: 'BD_9.mp4', creativeCount: 1, variant: 1 }),
+      512
+    ).name
+  );
+
+it('puts the variation number after «_v» and reads BD_9_v1_catalog', () => {
+  expect(render_(numberBeforeMarker)).toBe('BD_91_v_catalog');
+  const fixed = catalogVariantAfterMarker(numberBeforeMarker);
+  expect(fixed.map(block => (block.kind === 'field' ? block.field : block.text))).toEqual([
+    'creative',
+    'creativeCount',
+    '_v',
+    'variant',
+    '_catalog'
+  ]);
+  expect(render_(fixed)).toBe('BD_9_v1_catalog');
+});
+
+it('offers the fix in the editor and the warning goes once it is pressed', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: numberBeforeMarker
+  });
+  render(<LaunchNameSettings teamId="team" initialTab="catalog" editable onClose={vi.fn()} />);
+  const fix = await screen.findByRole('button', { name: 'Put the number after «_v»' });
+  fireEvent.click(fix);
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Put the number after «_v»' })).toBeNull()
+  );
+  expect(api.setNameTemplates).not.toHaveBeenCalled();
+});
+
+// 1.8.2 QA on next: three marks of the variant fix.
+it('the fix closes an open block menu, so it no longer covers «Restore default»', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: numberBeforeMarker
+  });
+  render(<LaunchNameSettings teamId="team" initialTab="catalog" editable onClose={vi.fn()} />);
+  const catalog = within(await screen.findByRole('region', { name: 'Catalog name' }));
+  fireEvent.click(catalog.getByRole('button', { name: 'Catalog variant' }));
+  expect(await screen.findByRole('dialog', { name: 'Catalog variant' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Put the number after «_v»' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Catalog variant' })).toBeNull());
+});
+
+it('an edit does not say «Draft saved» beside Cancel, as if the template were saved', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: numberBeforeMarker
+  });
+  render(<LaunchNameSettings teamId="team" initialTab="catalog" editable onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Put the number after «_v»' }));
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Put the number after «_v»' })).toBeNull()
+  );
+  expect(sessionStorage.length).toBe(1);
+  expect(screen.queryByText('Draft saved')).toBeNull();
+});
+
+it('the preview does not mark the chosen block: a one-letter value read as a caret', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: numberBeforeMarker
+  });
+  render(<LaunchNameSettings teamId="team" initialTab="catalog" editable onClose={vi.fn()} />);
+  const catalog = within(await screen.findByRole('region', { name: 'Catalog name' }));
+  fireEvent.click(catalog.getByRole('button', { name: 'Catalog variant' }));
+  expect(catalog.getByRole('button', { name: 'Catalog variant', pressed: true })).toBeTruthy();
+  expect(
+    catalog.getByRole('button', { name: 'Preview · Catalog variant' }).getAttribute('aria-pressed')
+  ).toBe('false');
+});
+
+// 1.8.2 QA on next 4516afce: the preview still marked the block whose menu was open.
+it('the preview does not mark a block while its menu is open, only under the pointer', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: numberBeforeMarker
+  });
+  render(<LaunchNameSettings teamId="team" initialTab="catalog" editable onClose={vi.fn()} />);
+  const catalog = within(await screen.findByRole('region', { name: 'Catalog name' }));
+  await userEvent.click(catalog.getByRole('button', { name: 'Creative' }));
+  expect(await screen.findByRole('dialog', { name: 'Creative' })).toBeTruthy();
+  expect(
+    catalog.getByRole('button', { name: 'Preview · Creative' }).hasAttribute('data-highlighted')
+  ).toBe(false);
+});
+
+it('the preview tints a part without the underline that read as a caret', () => {
+  const css = readFileSync('apps/web/src/styles/components.css', 'utf8');
+  const rule =
+    /\.launch-name-preview\s+\.launch-name-block:is\(\[data-highlighted\][^{]*\{([^}]*)\}/u.exec(
+      css
+    );
+  // A tint, never the underline; spread past the edges, so a «+» at the very edge reads as
+  // inside the part (1.8.2 QA: «+2» looked tinted at «2» only).
+  expect(rule?.[1]).not.toMatch(/inset/u);
+  expect(rule?.[1]).toMatch(
+    /box-shadow:\s*0 0 0 calc\(var\(--space-1\) \/ 2\) var\(--color-secondary-softer\)/u
+  );
+});
+
+it('«Undo change» goes once the draft is back at the applied template', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: catalogVariantAfterMarker(numberBeforeMarker)
+  });
+  render(<LaunchNameSettings teamId="team" initialTab="catalog" editable onClose={vi.fn()} />);
+  const catalog = within(await screen.findByRole('region', { name: 'Catalog name' }));
+  fireEvent.click(catalog.getByRole('button', { name: 'Catalog variant' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Move block earlier' }));
+  expect(catalog.getByRole('button', { name: 'Undo change' })).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: 'Put the number after «_v»' }));
+  await waitFor(() => expect(catalog.queryByRole('button', { name: 'Undo change' })).toBeNull());
+});
+
+// 1.8.2 QA on next c055eeb0: the next build's badge stood over every dialog's footer.
+it('the next build badge goes under an open dialog, not over its buttons', () => {
+  const tokens = readFileSync('apps/web/src/styles/tokens.css', 'utf8');
+  const layer = (name: string) =>
+    Number(new RegExp(`--layer-${name}:\\s*(-?\\d+);`, 'u').exec(tokens)?.[1]);
+  const css = readFileSync('apps/web/src/styles.css', 'utf8');
+  const rule = /body:has\(\.ui-overlay\)\s+\.next-channel-badge\s*\{([^}]*)\}/u.exec(css);
+  const under = /z-index:\s*var\(--layer-([a-z-]+)\)/u.exec(rule?.[1] ?? '')?.[1];
+  expect(under).toBeTruthy();
+  expect(layer(under!)).toBeLessThan(layer('modal'));
+});
+
+// 1.8.2 feedback: in a team the catalog name template was one for all, and everyone wanted their
+// own. «Mine» keeps this person's in this browser; the space's stays the shared standard.
+const personalKey = (actor: string) => `soty.catalog-preference.v1:name:${actor}:team`;
+
+it('a member keeps an own catalog name without touching the space’s', async () => {
+  localStorage.clear();
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: numberBeforeMarker
+  });
+  const close = vi.fn();
+  render(
+    <LaunchNameSettings
+      teamId="team"
+      actorId="member"
+      initialTab="catalog"
+      editable={false}
+      onClose={close}
+    />
+  );
+  // Starts on the own template, which is the space's until it is changed.
+  expect((await screen.findByRole('radio', { name: 'Mine' })).getAttribute('aria-checked')).toBe(
+    'true'
+  );
+  expect(screen.queryByRole('button', { name: 'Same as space' })).toBeNull();
+  const apply = screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement;
+  expect(apply.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Put the number after «_v»' }));
+  expect(screen.getByRole('button', { name: 'Same as space' })).toBeTruthy();
+  fireEvent.click(apply);
+  expect(close).toHaveBeenCalledOnce();
+  expect(JSON.parse(localStorage.getItem(personalKey('member'))!)).toEqual(
+    catalogVariantAfterMarker(numberBeforeMarker)
+  );
+  expect(localStorage.getItem(personalKey('other'))).toBeNull();
+  expect(api.setNameTemplates).not.toHaveBeenCalled();
+});
+
+it('«Same as space» drops the own template; the manager still edits the space’s', async () => {
+  localStorage.clear();
+  const own = catalogVariantAfterMarker(numberBeforeMarker);
+  localStorage.setItem(personalKey('owner'), JSON.stringify(own));
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: numberBeforeMarker
+  });
+  api.setNameTemplates.mockResolvedValue({ version: '4' });
+  const close = vi.fn();
+  render(
+    <LaunchNameSettings
+      teamId="team"
+      actorId="owner"
+      initialTab="catalog"
+      editable
+      onClose={close}
+    />
+  );
+  // Opens on the own template while there is one: the warning is the space's, not shown here.
+  expect((await screen.findByRole('radio', { name: 'Mine' })).getAttribute('aria-checked')).toBe(
+    'true'
+  );
+  expect(screen.queryByRole('button', { name: 'Put the number after «_v»' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Same as space' }));
+  expect(screen.queryByRole('button', { name: 'Same as space' })).toBeNull();
+  // The space's template, as the manager left it, is one switch away and edited as before.
+  fireEvent.click(screen.getByRole('radio', { name: 'Space' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Put the number after «_v»' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(localStorage.getItem(personalKey('owner'))).toBeNull();
+  expect(api.setNameTemplates).toHaveBeenCalledWith('team', '3', expect.any(String), {
+    campaign: null,
+    catalog: own
+  });
+});
+
+it('a manager without an own template opens on the space’s, as before', async () => {
+  localStorage.clear();
+  api.nameTemplates.mockResolvedValue({ version: '3', campaign: null, catalog: null });
+  render(
+    <LaunchNameSettings
+      teamId="team"
+      actorId="owner"
+      initialTab="catalog"
+      editable
+      onClose={vi.fn()}
+    />
+  );
+  expect((await screen.findByRole('radio', { name: 'Space' })).getAttribute('aria-checked')).toBe(
+    'true'
   );
 });

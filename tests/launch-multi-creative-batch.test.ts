@@ -140,3 +140,54 @@ describe('a batch of a Launch with four creatives', () => {
     );
   });
 });
+
+// 1.8.2: a member's own catalog name template is kept with the batch's intent and frozen with
+// each copy's generation in place of the space's; a broken one is no template at all.
+describe('a batch with the member’s own catalog name template', () => {
+  const own = [
+    { kind: 'text', text: 'MY_' },
+    { kind: 'field', field: 'creative', extra: 'dropped' }
+  ];
+  const run = async (template: unknown) => {
+    const s = service();
+    await acceptLaunchBatch(
+      s,
+      id(20),
+      {
+        teamId: id(21),
+        expectedActorId: id(20),
+        requestKey: id(22),
+        items: [1, 2, 3].map(n => ({
+          launchId: id(n),
+          expectedVersion: '1',
+          childRequestKey: id(10 + n)
+        })),
+        catalogNameTemplate: template
+      },
+      {
+        readNameTemplates: vi.fn(async () => ({ version: '4', campaign: null, catalog: null }))
+      }
+    ).catch(() => undefined);
+    return s;
+  };
+
+  it('stores it with the intent and sends it with every copy', async () => {
+    const s = await run(own);
+    const accepted = s.accepted()!;
+    const clean = [
+      { kind: 'text', text: 'MY_' },
+      { kind: 'field', field: 'creative' }
+    ];
+    expect(accepted.p_intent.catalogNameTemplate).toEqual(clean);
+    for (const item of accepted.p_prepared as Array<Record<string, any>>)
+      expect(item.preview.catalogNameTemplate).toEqual(clean);
+  });
+
+  it('drops one that is not a catalog template', async () => {
+    const s = await run([{ kind: 'field', field: 'campaignOnly' }]);
+    const accepted = s.accepted()!;
+    expect(accepted.p_intent).not.toHaveProperty('catalogNameTemplate');
+    for (const item of accepted.p_prepared as Array<Record<string, any>>)
+      expect(item.preview).not.toHaveProperty('catalogNameTemplate');
+  });
+});

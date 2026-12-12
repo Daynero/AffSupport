@@ -24,7 +24,9 @@ CATALOG_GLOBAL_DELIVERY_CONFIRMATION = "production:https://catalog-images.soty.p
 # secrets (wrangler secret put); SUPABASE_URL comes with them. Without them the files host
 # answers 503 and the /g/* alias path keeps working.
 SPACE_FILES_HOST = "files.soty.pp.ua"
-SPACE_ALLOWED_ORIGINS = "https://soty.pp.ua,https://next.soty.pp.ua"
+# The Soty window is the web the installed agent serves on loopback; it reads the same files
+# (fix/1.8.2-bugs, 2026-12-07: the window could not use an R2 space at all).
+SPACE_ALLOWED_ORIGINS = "https://soty.pp.ua,https://next.soty.pp.ua,http://127.0.0.1:43120,http://localhost:43120"
 
 # soty-spaces-production exists since 2026-11-28; wrangler refuses a binding to a missing
 # bucket, and this Worker also serves the live catalog image aliases.
@@ -53,7 +55,7 @@ routes = [{ pattern = "files-beta.soty.pp.ua/*", zone_name = "soty.pp.ua" }]
 [env.beta.vars]
 CATALOG_IMAGES_ENVIRONMENT = "beta"
 SPACE_FILES_HOST = "files-beta.soty.pp.ua"
-SPACE_ALLOWED_ORIGINS = "https://next.soty.pp.ua,https://soty.pp.ua,http://localhost:5173,http://127.0.0.1:5173"
+SPACE_ALLOWED_ORIGINS = "https://next.soty.pp.ua,https://soty.pp.ua,http://localhost:5173,http://127.0.0.1:5173,http://127.0.0.1:43140,http://localhost:43140"
 
 [[env.beta.r2_buckets]]
 binding = "SPACE_BUCKET"

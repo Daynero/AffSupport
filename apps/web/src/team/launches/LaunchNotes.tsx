@@ -7,7 +7,7 @@ import {
   launchNoteLabel,
   type LaunchNote
 } from '@video-compressor/shared';
-import { Accordion, Button, IconButton, Input, Textarea } from '../../components/ui/index';
+import { Accordion, Badge, Button, IconButton, Input, Textarea } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { analytics } from '../../analytics/service';
@@ -34,7 +34,13 @@ export function LaunchNotesEditor({
       items={[
         {
           id: 'notes',
-          title: t('launchesNotes'),
+          // Closed by default: the count says notes are there (an offer's applied ones too).
+          title: (
+            <span className="inline-flex items-center gap-2">
+              {t('launchesNotes')}
+              {notes.length > 0 && <Badge aria-hidden="true">{notes.length}</Badge>}
+            </span>
+          ),
           content: (
             <div className="launch-notes-grid">
               {notes.map((note, index) => (

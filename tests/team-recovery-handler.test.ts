@@ -7,6 +7,11 @@ import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 import { authorizeCaller } from '../supabase/functions/_shared/auth';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  RECOVERY_PREUPLOAD_FAILURE_CODES,
+  RECOVERY_RUN_FAILURE_CODES,
+  STITCH_ERROR_CODES
+} from '@video-compressor/shared';
+import {
   handleRecovery,
   type RecoveryHandlerDeps
 } from '../supabase/functions/team-recovery/handler';
@@ -185,6 +190,85 @@ describe('native recovery protocol', () => {
       )
     ).rejects.toThrow('INVALID_INPUT');
     expect(d.drive).not.toHaveBeenCalled();
+  });
+  // Beta 2026-12-10: a run that failed on the computer for any reason but a picture was never
+  // said to the server, and the space's background work stopped for good (20261231948000).
+  it.each(['STITCH_AUDIO_MISMATCH', 'BODY_RECOVERY_VERIFICATION_FAILED', 'UNSUPPORTED_MEDIA'])(
+    'closes a run that failed before its upload with %s and returns the job with that code',
+    async failureCode => {
+      const d = deps();
+      vi.mocked(d.rpc).mockImplementation(async action => ({
+        operationState: action === 'authorize_execute' ? 'running' : 'failed'
+      }));
+      expect(
+        await handleRecovery(
+          request({
+            action: 'settle',
+            operationId: ID,
+            jobId: ID,
+            leaseToken: SECRET,
+            failureCode
+          }),
+          d
+        )
+      ).toEqual({ settled: true, state: 'failed' });
+      expect(d.rpc).toHaveBeenCalledWith('report_failure', expect.any(String), {
+        operationId: ID,
+        jobId: ID,
+        failureCode
+      });
+      expect(d.drive).toHaveBeenCalledWith('complete', SECRET, {
+        jobId: ID,
+        leaseToken: SECRET,
+        outcome: 'failed',
+        errorCode: failureCode
+      });
+    }
+  );
+  it.each([
+    'STORAGE_UNAVAILABLE',
+    'PROCESS_FAILED',
+    'PROCESS_CANCELED',
+    'STITCH_INTERRUPTED',
+    'PROCESS_RESULT_UNCERTAIN',
+    7
+  ])('does not take %s as a verdict on a run', async failureCode => {
+    const d = deps();
+    await expect(
+      handleRecovery(
+        request({ action: 'settle', operationId: ID, jobId: ID, leaseToken: SECRET, failureCode }),
+        d
+      )
+    ).rejects.toThrow('INVALID_INPUT');
+    expect(vi.mocked(d.rpc).mock.calls.map(([action]) => action)).toEqual(['authorize_execute']);
+    expect(d.drive).not.toHaveBeenCalled();
+  });
+  it('keeps the surroundings out of what a computer may report of a run', () => {
+    for (const code of [
+      ...RECOVERY_PREUPLOAD_FAILURE_CODES,
+      'STITCH_INTERRUPTED',
+      'PROCESS_FAILED',
+      'PROCESS_CANCELED',
+      'PROCESS_TIMEOUT',
+      'STORAGE_UNAVAILABLE',
+      'DRIVE_UNAVAILABLE',
+      'RATE_LIMITED',
+      'PERMISSION_DENIED'
+    ])
+      expect(RECOVERY_RUN_FAILURE_CODES).not.toContain(code);
+    expect(new Set(RECOVERY_RUN_FAILURE_CODES).size).toBe(RECOVERY_RUN_FAILURE_CODES.length);
+    // Every code of the stitcher is decided: a picture, a verdict on the run, or neither (an
+    // interrupted run says nothing of the video). A new one fails here until it is placed —
+    // and, placed among the verdicts, until the database takes it (20261231948000).
+    const undecided = STITCH_ERROR_CODES.filter(
+      code =>
+        code !== 'STITCH_INTERRUPTED' &&
+        !RECOVERY_PREUPLOAD_FAILURE_CODES.some(picture => picture === code) &&
+        !RECOVERY_RUN_FAILURE_CODES.includes(code)
+    );
+    expect(undecided).toEqual([]);
+    // The updater's job keeps the code as its last error, in this shape only.
+    expect(RECOVERY_RUN_FAILURE_CODES.filter(code => !/^[A-Z_]{2,64}$/u.test(code))).toEqual([]);
   });
   it.each(['redeem', 'claim', 'checkpoint'])(
     'rejects an older %s producer before consuming a credential',

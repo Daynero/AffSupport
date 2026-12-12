@@ -491,6 +491,11 @@ export function LaunchCreativePicker({
           }}
           onClick={event => {
             if (!compactDrop || unavailable || busy) return;
+            // React bubbles events of a portalled child through its parent: a click inside the
+            // creative picker dialog (opened from this zone) is not a press on the zone, and
+            // used to reopen the source menu over the dialog.
+            if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target))
+              return;
             if (event.target instanceof Element && event.target.closest('button, input, a')) return;
             // A press on the zone while the menu is up closes it, as the button does.
             if (!menuWasOpen.current) setMenuOpen(true);
@@ -559,6 +564,7 @@ export function LaunchCreativePicker({
                 : t('launchesSelectCreative')
             }
             single={!catalogMode}
+            hideRestitchOutputs
             // A video and a picture cannot share a Launch: once one kind is ticked the other
             // is shown unavailable, not accepted and then refused with the whole choice.
             unavailableWith={(material, chosen) => {

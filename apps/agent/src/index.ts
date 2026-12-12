@@ -69,7 +69,12 @@ import {
   DiagnosticsLog,
   setActiveDiagnosticsLog
 } from './server/diagnostics-log.js';
-import { currentPlatform, nativeUpdateHostConfiguration } from './platform/platform.js';
+import {
+  currentPlatform,
+  hostOsRelease,
+  nativeUpdateHostConfiguration,
+  runtimeArchitecture
+} from './platform/platform.js';
 import { resolveSessionToken } from './server/session-token.js';
 import { ChannelHub, EventChannel, type ShutdownReason } from './server/sse.js';
 import { createToolModules } from './server/tools.js';
@@ -130,6 +135,10 @@ diagnosticsLog.record('boot', 'started', {
   buildId: config.buildId,
   instanceId,
   platform: currentPlatform(),
+  // Which system and which processor: the two facts a refused update or a tool that will
+  // not start are decided by, and neither was written down anywhere.
+  osRelease: hostOsRelease() ?? 'unknown',
+  arch: runtimeArchitecture(),
   environment: config.environment,
   // Whether the port is the one every client assumes, or one somebody configured.
   portRole: process.env.AGENT_PORT ? 'configured' : 'default',

@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   cancel: vi.fn(),
   read: vi.fn(),
   cancelRow: vi.fn(),
+  retryRow: vi.fn(),
   list: vi.fn()
 }));
 vi.mock('../apps/web/src/api/quick-catalogs', () => ({ quickCatalogApi: api }));
@@ -54,6 +55,12 @@ vi.mock('../apps/web/src/team/launches/LaunchCreativePicker', () => ({
     </>
   )
 }));
+
+const USER = 'c0790000-0000-4000-8000-000000000009';
+vi.mock('../apps/web/src/auth/AuthContext', async importOriginal => {
+  const actual = await importOriginal<typeof import('../apps/web/src/auth/AuthContext')>();
+  return { ...actual, useOptionalAuth: () => ({ user: { id: USER } }) };
+});
 
 const runner = vi.hoisted(() => ({
   calls: [] as { active: boolean; sets: unknown[] }[],
@@ -105,6 +112,7 @@ beforeEach(() => {
   api.cancel.mockReset();
   api.read.mockReset();
   api.cancelRow.mockReset();
+  api.retryRow.mockReset();
   api.list.mockReset();
   names.nameTemplates.mockReset();
   names.nameTemplates.mockResolvedValue(null);
@@ -160,6 +168,33 @@ it('names each row the way the server will, and counts what it will make', async
   expect(screen.getByText('Catalog 2')).toBeTruthy();
   expect(screen.getByText('A_n2')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Generate 2 catalogs' })).toBeTruthy();
+});
+
+it('names the rows by the member’s own template and sends it with the batch (1.8.2)', async () => {
+  const { catalogPreferenceKey } =
+    await import('../apps/web/src/team/product-catalog/catalogPreferences');
+  const own = [
+    { kind: 'text', text: 'MY_' },
+    { kind: 'field', field: 'creative' }
+  ];
+  localStorage.setItem(catalogPreferenceKey('name', ACTOR, TEAM)!, JSON.stringify(own));
+  names.nameTemplates.mockResolvedValue({
+    version: '1',
+    campaign: null,
+    catalog: [{ kind: 'text', text: 'SPACE_' }]
+  });
+  api.submit.mockReturnValue(new Promise(() => undefined));
+  api.read.mockResolvedValue(null);
+  renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  expect(await screen.findByText('MY_A')).toBeTruthy();
+  expect(screen.queryByText('SPACE_')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
+  expect(api.submit.mock.calls[0]![4]).toEqual(own);
 });
 
 it('without a space template the row shows the standing catalog name', async () => {
@@ -255,14 +290,17 @@ it('removes one row at once, before the server answers (US2.6)', async () => {
   renderCatalogs();
   expect(await screen.findByText('A_v1_catalog')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Cancel all (ready: 1)' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Remove catalog 2' }));
+  const deleteButton = screen.getByRole('button', { name: 'Delete catalog 2' });
+  // Deleting, not dismissing: a trash can, never a cross.
+  expect(deleteButton.querySelector('svg.lucide-trash-2')).toBeTruthy();
+  fireEvent.click(deleteButton);
   expect(screen.getByText('Canceled')).toBeTruthy();
   expect(api.cancelRow).toHaveBeenCalledWith(TEAM, ACTOR, KEY, 2);
   // Every row is now settled: the batch is done and offers a new one, or just closing.
   expect(screen.getByRole('button', { name: 'New batch' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
   await act(async () => answer(twoRows('canceled')));
-  expect(screen.queryByRole('button', { name: 'Remove catalog 2' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Delete catalog 2' })).toBeNull();
   rememberSpaceBackend(TEAM, 'drive');
 });
 
@@ -427,6 +465,39 @@ it('says a row was stopped by a week of silence, not cancelled by the person', a
   expect(screen.getAllByText('Canceled')).toHaveLength(1);
 });
 
+it('a row stopped for a silent computer says so and is taken up again by Retry', async () => {
+  localStorage.setItem(storageKey, KEY);
+  const row = { catalogId: null, name: null, url: null };
+  const receipt = {
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      { ...row, ordinal: 1, state: 'failed', errorCode: 'AGENT_REQUIRED', retry: true },
+      { ...row, ordinal: 2, state: 'failed', errorCode: 'AGENT_REQUIRED' }
+    ]
+  };
+  const retried = {
+    ...receipt,
+    rows: [{ ...row, ordinal: 1, state: 'pending', errorCode: null }, receipt.rows[1]]
+  };
+  api.read.mockResolvedValue(receipt);
+  api.retryRow.mockResolvedValue(retried);
+  renderCatalogs();
+  expect(await screen.findByText('Failed — your computer is not answering.')).toBeTruthy();
+  // Only the row the server offers it for: the other failed for a reason Retry does not mend.
+  const retry = screen.getAllByRole('button', { name: 'Repeat' });
+  expect(retry).toHaveLength(1);
+  // The row is being made again, so the page reads the batch again.
+  api.read.mockResolvedValue(retried);
+  fireEvent.click(retry[0]!);
+  await waitFor(() => expect(api.retryRow).toHaveBeenCalledWith(TEAM, ACTOR, KEY, 1));
+  await waitFor(() =>
+    expect(screen.queryByText('Failed — your computer is not answering.')).toBeNull()
+  );
+  expect(screen.queryByRole('button', { name: 'Repeat' })).toBeNull();
+});
+
 it('a row says the stage the server names, and reads as before without one', () => {
   const sets = [{ setId: KEY, requestedCount: 3, registeredCount: 1 }];
   const say = (row: Parameters<typeof quickRowStatus>[0], state = 'running') =>
@@ -467,7 +538,7 @@ it('re-stitch shows at least one variation per video of a row (062 US3.3)', () =
   fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
   expect(
-    (screen.getByRole('spinbutton', { name: 'Video variations' }) as HTMLInputElement).value
+    (screen.getByRole('spinbutton', { name: /^Video variations/ }) as HTMLInputElement).value
   ).toBe('2');
 });
 
@@ -779,4 +850,223 @@ it('says a row waits for the computer when this page’s passes find no Soty, no
   expect(screen.queryByText(/Waiting for your computer/)).toBeNull();
   expect(screen.queryByText('Open Soty on your computer — we carry on by ourselves.')).toBeNull();
   rememberSpaceBackend(TEAM, 'drive');
+});
+
+it('says whether a closed quick form had sent anything, so Explorer can take the user back', async () => {
+  const onClose = vi.fn();
+  render(
+    <QuickCatalogs
+      teamId={TEAM}
+      actorId={ACTOR}
+      defaults={undefined}
+      canRename={false}
+      onClose={onClose}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(onClose).toHaveBeenCalledExactlyOnceWith({ unsent: true });
+  onClose.mockClear();
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue({ id: KEY, attemptKey: KEY, canceled: false, rows: [] });
+  cleanup();
+  render(
+    <QuickCatalogs
+      teamId={TEAM}
+      actorId={ACTOR}
+      defaults={undefined}
+      canRename={false}
+      onClose={onClose}
+    />
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+  expect(onClose).toHaveBeenCalledExactlyOnceWith({ unsent: false });
+});
+
+it('keeps the batch settings the moment they change: «Cancel» only closes (1.8.2 QA)', () => {
+  renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Products in catalog' }), {
+    target: { value: '40' }
+  });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  cleanup();
+  renderCatalogs();
+  expect(
+    (screen.getByRole('textbox', { name: 'Products in catalog' }) as HTMLInputElement).value
+  ).toBe('40');
+  expect((screen.getByRole('checkbox', { name: 'Restitch' }) as HTMLInputElement).checked).toBe(
+    true
+  );
+});
+
+it('«New batch» opens a clean form, the settings kept (1.8.2 QA)', async () => {
+  const finished = {
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      {
+        ordinal: 1,
+        catalogId: 'c0790000-0000-4000-8000-0000000000c1',
+        state: 'ready',
+        name: 'A_v1_catalog',
+        url: 'https://catalog.example.invalid/a.xlsx',
+        errorCode: null
+      }
+    ]
+  };
+  api.submit.mockResolvedValue(finished);
+  api.read.mockResolvedValue(finished);
+  renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Products in catalog' }), {
+    target: { value: '40' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'New batch' }));
+  expect((screen.getByRole('textbox', { name: 'Tracking link 1' }) as HTMLInputElement).value).toBe(
+    ''
+  );
+  expect(screen.getByRole('button', { name: 'Generate' })).toBeTruthy();
+  expect(
+    (screen.getByRole('textbox', { name: 'Products in catalog' }) as HTMLInputElement).value
+  ).toBe('40');
+});
+
+it('a ready row whose catalog was deleted for good says so, with no name, feed or rename', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue({
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      {
+        ordinal: 1,
+        catalogId: 'c0790000-0000-4000-8000-0000000000c1',
+        state: 'ready',
+        name: null,
+        url: null,
+        errorCode: null
+      }
+    ]
+  });
+  render(
+    <QuickCatalogs teamId={TEAM} actorId={ACTOR} defaults={undefined} canRename onClose={vi.fn()} />
+  );
+  expect(await screen.findByText('Catalog deleted')).toBeTruthy();
+  expect(screen.getByText('Catalog 1')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Rename/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+  rememberSpaceBackend(TEAM, 'drive');
+});
+
+it('a batch whose ready catalogs were all deleted says so in the list (1.8.2 QA)', async () => {
+  const batch = (id: string, names: string[], total: number, ready: number) => ({
+    id: `c0790000-0000-4000-8000-0000000000${id}`,
+    attemptKey: `c0790000-0000-4000-8000-0000000001${id}`,
+    createdAt: '2026-12-02T10:00:00Z',
+    total,
+    ready,
+    failed: total - ready,
+    active: 0,
+    names
+  });
+  api.list.mockResolvedValue({
+    items: [
+      batch('d1', [], 1, 1),
+      batch('d2', [], 3, 3),
+      batch('d3', [], 1, 0),
+      batch('d4', ['TR 84_v1_catalog'], 2, 2)
+    ],
+    next: null
+  });
+  render(<QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={0} onOpen={vi.fn()} />);
+  expect(await screen.findByText('Quick catalogs · 1 · catalog deleted')).toBeTruthy();
+  expect(screen.getByText('Quick catalogs · 3 · catalogs deleted')).toBeTruthy();
+  // Nothing was made, so nothing was deleted (it failed); a batch still holding one is named by it.
+  expect(screen.getByText('Quick catalogs · 1 · failed')).toBeTruthy();
+  expect(screen.getByText('TR 84_v1_catalog and 1 more')).toBeTruthy();
+});
+
+it('a batch whose catalogs were all deleted offers no «Copy all links»; a row still goes', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  localStorage.setItem(storageKey, KEY);
+  const gone = {
+    ordinal: 1,
+    catalogId: 'c0790000-0000-4000-8000-0000000000c1',
+    state: 'ready',
+    name: null,
+    url: null,
+    errorCode: null
+  };
+  api.read.mockResolvedValue({ id: KEY, attemptKey: KEY, canceled: false, rows: [gone] });
+  api.cancelRow.mockResolvedValue({
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [{ ...gone, state: 'canceled' }]
+  });
+  renderCatalogs();
+  expect(await screen.findByText('Catalog deleted')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Copy all links' })).toBeNull();
+  // The row's trash only takes the row out of the batch: the server marks it canceled.
+  fireEvent.click(screen.getByRole('button', { name: 'Delete catalog 1' }));
+  expect(await screen.findByText('Canceled')).toBeTruthy();
+  expect(api.cancelRow).toHaveBeenCalledWith(TEAM, ACTOR, KEY, 1);
+  rememberSpaceBackend(TEAM, 'drive');
+});
+
+it('a batch that failed says so in the list, next to its fallback title (1.8.2 QA)', async () => {
+  const batch = (id: string, ready: number, failed: number, active = 0) => ({
+    id: `c0790000-0000-4000-8000-0000000002${id}`,
+    attemptKey: `c0790000-0000-4000-8000-0000000003${id}`,
+    createdAt: '2026-12-02T10:00:00Z',
+    total: ready + failed + active,
+    ready,
+    failed,
+    active,
+    names: []
+  });
+  api.list.mockResolvedValue({
+    items: [batch('f1', 0, 1), batch('f2', 0, 1, 1)],
+    next: null
+  });
+  render(<QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={0} onOpen={vi.fn()} />);
+  expect(await screen.findByText('Quick catalogs · 1 · failed')).toBeTruthy();
+  // Still at work: not called failed before it has settled.
+  expect(screen.getByText('Quick catalogs · 2')).toBeTruthy();
+});
+
+const PUBLICATION_KEY = `soty.catalog-preference.v1:publication:${USER}:${TEAM}`;
+
+it('starts the «add video later» time from the one the person used last, as the launch editor does', async () => {
+  localStorage.setItem(
+    PUBLICATION_KEY,
+    JSON.stringify({ delayed: true, time: '23:30', zone: 'Europe/Kyiv' })
+  );
+  api.read.mockResolvedValue(null);
+  renderCatalogs();
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Schedule the video link' }));
+  const time = (await screen.findByLabelText('Time')) as HTMLInputElement;
+  expect(time.value).toBe('23:30');
+});
+
+it('remembers the time chosen in the quick catalogs for the next form', async () => {
+  api.read.mockResolvedValue(null);
+  renderCatalogs();
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Schedule the video link' }));
+  const time = (await screen.findByLabelText('Time')) as HTMLInputElement;
+  fireEvent.change(time, { target: { value: '22:15' } });
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.getItem(PUBLICATION_KEY) ?? 'null')).toMatchObject({
+      delayed: true,
+      time: '22:15'
+    })
+  );
 });

@@ -9,6 +9,10 @@
  *
  *   npm run next:quick              # what changed since the last next publication, what would happen
  *   npm run next:quick -- --confirm # check, apply the server part, publish the site on next
+ *   npm run next:quick -- --confirm --skip-related
+ *     # the same, without re-running the related tests: only when green gates for this very
+ *     # source and base are recorded (scripts/record-next-quick-gates.mjs); refused with
+ *     # exit 3 otherwise. Owner decision 2026-12-10.
  *
  * What it does with --confirm, in order, stopping at the first failure:
  *   1. refuses a dirty tree, and any change the installed app would have to carry
@@ -30,6 +34,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { NO_GREEN_GATES, NO_GREEN_GATES_EXIT, requireGreenGates } from './lib/next-quick-gates.mjs';
 import { activeBinding } from './lib/release/bindings.mjs';
 import { acquireWebReleaseLock, assertWebReleaseUnlocked } from './lib/web-only-lock.mjs';
 
@@ -43,10 +48,36 @@ const confirm = process.argv.includes('--confirm');
  * Owner-approved 2026-11-20.
  */
 const sharedServerOnly = process.argv.includes('--shared-server-only');
+/** Related tests already passed on this commit: see scripts/lib/next-quick-gates.mjs. */
+const skipRelated = process.argv.includes('--skip-related');
 const root = process.cwd();
 
 const git = (...args) =>
   execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { encoding: 'utf8' }).trim();
+
+/**
+ * Publishes the built site on next through the release channel, which archives
+ * the bundle and writes it to history -- never as a promotable candidate, so
+ * promote stays closed until a full release, as before.
+ */
+/** @param {string} title @param {{binding: any, directory: string, sourceSha: string, commitHash: string, cwd?: string}} build */
+async function publishOnNext(title, { binding, directory, sourceSha, commitHash, cwd }) {
+  process.stdout.write(`\n→ ${title}\n`);
+  const { publishWeb } = await import('./lib/release-channel/operations.mjs');
+  try {
+    const published = await publishWeb(
+      { root: cwd ?? process.cwd(), binding },
+      { channel: 'next', directory, sourceSha, commitHash, kind: 'next-quick', cwd }
+    );
+    if (published.warning) process.stderr.write(`  ${published.warning}\n`);
+  } catch (error) {
+    process.stderr.write(
+      `✗ ${title} failed; nothing further was published.\n${error instanceof Error ? error.message : String(error)}\n`
+    );
+    process.exitCode = 1;
+    throw new Error(`NEXT_QUICK_STEP_FAILED ${title}`, { cause: error });
+  }
+}
 
 function step(title, command, args, options = {}) {
   process.stdout.write(`\n→ ${title}\n`);
@@ -183,6 +214,20 @@ if (!web.length && !backend.length && !worker.length) {
   process.stdout.write('\nNothing for next.\n');
   process.exit(0);
 }
+/** @type {Record<string, unknown> | null} */
+let gates = null;
+if (skipRelated) {
+  try {
+    gates = requireGreenGates(root, { sourceSha: head, base });
+  } catch (error) {
+    if (/** @type {{code?: string}} */ (error).code !== NO_GREEN_GATES) throw error;
+    process.stderr.write(`\n${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(NO_GREEN_GATES_EXIT);
+  }
+  process.stdout.write(
+    `\nRelated tests skipped: green gates recorded ${gates.at} (${gates.log}).\n`
+  );
+}
 if (!confirm) {
   process.stdout.write('\nDry run. Publish with: npm run next:quick -- --confirm\n');
   process.exit(0);
@@ -215,7 +260,9 @@ try {
       !file.startsWith('supabase/migrations/') &&
       file !== 'packages/shared/src/release.ts'
   );
-  if (related.length)
+  if (related.length && gates)
+    process.stdout.write('\n→ tests related to the change: skipped, green gates recorded\n');
+  else if (related.length)
     step('tests related to the change', 'npx', [
       'vitest',
       'related',
@@ -281,24 +328,17 @@ try {
     } finally {
       writeFileSync(manifestPath, releaseManifest);
     }
-    step(`publish on ${binding.previewSiteOrigin}`, 'npx', [
-      '--yes',
-      WRANGLER,
-      'pages',
-      'deploy',
-      'apps/web/dist',
-      '--project-name',
-      binding.cloudflareProject,
-      '--branch',
-      binding.previewBranch,
-      '--commit-hash',
-      head
-    ]);
+    await publishOnNext(`publish on ${binding.previewSiteOrigin}`, {
+      binding,
+      directory: path.resolve(root, 'apps/web/dist'),
+      sourceSha: head,
+      commitHash: head
+    });
   }
 
   appendFileSync(
     LOG,
-    `${JSON.stringify({ sourceSha: head, base, web: web.length > 0, backend: backend.length > 0, worker: worker.length > 0, ...(sharedOnly.length ? { sharedServerOnly: sharedOnly } : {}), at: new Date().toISOString() })}\n`,
+    `${JSON.stringify({ sourceSha: head, base, web: web.length > 0, backend: backend.length > 0, worker: worker.length > 0, ...(sharedOnly.length ? { sharedServerOnly: sharedOnly } : {}), ...(gates ? { relatedSkipped: true, gates: { log: gates.log, logSha256: gates.logSha256, at: gates.at, files: gates.files, tests: gates.tests } } : {}), at: new Date().toISOString() })}\n`,
     { mode: 0o600 }
   );
   process.stdout.write(

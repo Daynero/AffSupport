@@ -1,25 +1,14 @@
 import { useEffect, useState, type ComponentProps } from 'react';
 import { ErrorState, LoadingState, Modal } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
+import { sessionModule } from './DeferredLaunchSession';
 import type { QuickCatalogs } from './QuickCatalogs';
 
 type Dialog = typeof QuickCatalogs;
 
-let loaded: Dialog | null = null;
-let loading: Promise<Dialog> | null = null;
-
-function load(): Promise<Dialog> {
-  // Kept in the launch editor's chunk, which is fetched in the background anyway: a chunk of
-  // its own split their shared code four ways and grew the app's first file.
-  loading ??= import('./LaunchSession').then(
-    module => (loaded = module.QuickCatalogs),
-    error => {
-      loading = null;
-      throw error;
-    }
-  );
-  return loading;
-}
+// Kept in the launch editor's chunk, which is fetched in the background anyway: a chunk of
+// its own split their shared code four ways and grew the app's first file.
+const load = (): Promise<Dialog> => sessionModule.load().then(module => module.QuickCatalogs);
 
 /** Taken from the launch editor's chunk ahead of time, so the menu opens the dialog at once. */
 export function preloadQuickCatalogs(): void {
@@ -28,7 +17,9 @@ export function preloadQuickCatalogs(): void {
 
 export function DeferredQuickCatalogs(props: ComponentProps<Dialog>) {
   const { t } = useI18n();
-  const [Dialog, setDialog] = useState<Dialog | null>(() => loaded);
+  const [Dialog, setDialog] = useState<Dialog | null>(
+    () => sessionModule.loaded()?.QuickCatalogs ?? null
+  );
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -45,7 +36,8 @@ export function DeferredQuickCatalogs(props: ComponentProps<Dialog>) {
   }, [Dialog, attempt]);
   if (Dialog) return <Dialog {...props} />;
   return (
-    <Modal title={t('quickCatalogs')} onClose={props.onClose}>
+    // Closed before the form arrived: nothing was sent.
+    <Modal title={t('quickCatalogs')} onClose={() => props.onClose({ unsent: true })}>
       {failed ? (
         <ErrorState
           title={t('quickCatalogs')}

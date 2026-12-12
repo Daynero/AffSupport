@@ -1,5 +1,5 @@
 begin;
-select plan(40);
+select plan(43);
 
 -- Owner, 2026-12-05: a catalog is not held to 400 products. 20261227600000 moves every guard of
 -- a catalog's row count to 2 500 and leaves the count of different videos and pictures at 400.
@@ -17,6 +17,15 @@ where c.conname in (
   'catalog_variant_round_snapshots_product_count_check', 'catalog_video_set_recipes_product_count_check',
   'catalog_video_sets_product_count_check', 'launch_catalog_video_segments_check',
   'launch_catalog_video_segments_row_count_check')
+order by c.conname;
+
+-- A segment of a long catalog starts past row 399 (20261231730000; production, 2026-12-07: the
+-- third creative of a 3 x 200 launch starts at row 400 and was refused).
+select ok(pg_get_constraintdef(c.oid) ~ '\m2499\M', c.conname || ' lets a segment start up to row 2 499')
+from pg_constraint c
+where c.conname in (
+  'catalog_publication_target_segments_row_start_check', 'catalog_updater_variant_segments_row_start_check',
+  'launch_catalog_video_segments_row_start_check')
 order by c.conname;
 
 -- 2. What stays at 400: how many different videos or pictures there are, and one pool draw.

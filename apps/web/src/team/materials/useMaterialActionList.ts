@@ -123,3 +123,21 @@ export function withoutAction(list: MaterialActionList, id: MaterialActionId): M
     count: groups.reduce((sum, group) => sum + group.actions.length, 0)
   };
 }
+
+/**
+ * The same list with one action worded differently. A catalog's «copy link» copies the catalog's
+ * address, and says so wherever the list is drawn — the menu, the inline icon and the details card.
+ */
+export function withActionLabel(
+  list: MaterialActionList,
+  id: MaterialActionId,
+  labelKey: MaterialAction['labelKey']
+): MaterialActionList {
+  const rename = (entry: ResolvedAction): ResolvedAction =>
+    entry.action.id === id ? { ...entry, action: { ...entry.action, labelKey } } : entry;
+  return {
+    inline: list.inline.map(rename),
+    groups: list.groups.map(group => ({ ...group, actions: group.actions.map(rename) })),
+    count: list.count
+  };
+}

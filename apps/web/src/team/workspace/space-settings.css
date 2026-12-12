@@ -267,6 +267,23 @@
   font-size: var(--text-label);
   font-weight: var(--weight-label);
 }
+/* Before the settings are read (owner 2026-12-07): shimmer in the shapes of what is coming —
+   the sum's one line, a card's hint and its first tile — never Soty's defaults as if chosen. */
+.team-space-settings .team-restitch-summary-pending .ui-skeleton {
+  width: 50%;
+  height: var(--text-label);
+}
+.team-space-settings .team-restitch-slot-skeleton .ui-skeleton--text:last-child {
+  width: 60%;
+}
+.team-space-settings .team-restitch-slot-skeleton .ui-skeleton--tile {
+  width: calc(var(--space-6) * 4);
+  aspect-ratio: 1;
+  border-radius: var(--radius-md);
+}
+.team-space-settings .team-restitch-boost-pending .ui-skeleton--text:first-child {
+  width: 40%;
+}
 .team-space-settings .team-restitch-slots {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

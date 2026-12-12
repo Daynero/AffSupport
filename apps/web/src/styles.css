@@ -13785,6 +13785,16 @@ input[type='number'] {
 .team-updater-detail > h2 {
   flex: 0 0 auto;
 }
+/* One catalog's settings (prod 2026-12-08): the legend takes as many columns as the window
+   holds and stacks on a narrow one, so its right column is never cut off. */
+.team-updater-detail .catalog-icon-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+.team-updater-detail .catalog-icon-legend p {
+  grid-column: 1 / -1;
+}
 .team-updater-profile {
   grid-column: 1 / -1;
   display: grid;
@@ -15837,6 +15847,14 @@ a.history-subject {
 .catalog-time-input input {
   font-variant-numeric: tabular-nums;
 }
+/* A held link's notice and its way back share one line while they fit, and the button drops
+   under the words, inside the frame, when they do not. */
+.catalog-publication-held {
+  align-items: center;
+}
+.catalog-publication-held .ui-alert-body {
+  flex: 1 1 24ch;
+}
 /* «Опублікувати посилання зараз?» and its two answers, in one quiet row. */
 .catalog-publication-confirm {
   display: flex;
@@ -15855,6 +15873,11 @@ a.history-subject {
   right: var(--space-4);
   bottom: var(--space-4);
   pointer-events: none;
+}
+/* Above every dialog it stood over their footers' buttons (1.8.2 QA). With one open it goes
+   under the dialog's veil: still read, dimmed, and never over the dialog. */
+body:has(.ui-overlay) .next-channel-badge {
+  z-index: var(--layer-overlay);
 }
 
 .release-tester-gate {
@@ -15877,6 +15900,57 @@ a.history-subject {
 
 .release-testers-form .ui-field {
   flex: 1 1 260px;
+}
+
+/* Soty storage limits: everyone's usage, changed in the row. The columns carry
+   a floor, so a narrow screen scrolls the table in its frame. */
+.storage-r2-pilots-totals {
+  margin-block: var(--space-3);
+}
+
+.storage-r2-pilots-totals dd small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: 400;
+}
+
+.storage-r2-pilots-table .ui-table-header,
+.storage-r2-pilots-table .ui-table-row {
+  min-width: 1040px;
+}
+
+.storage-r2-pilots-fill,
+.storage-r2-pilots-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.storage-r2-pilots-email {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.storage-r2-pilots-fill .ui-progress {
+  flex: 1 1 auto;
+  min-width: 48px;
+}
+
+.storage-r2-pilots-fill > span,
+.storage-r2-pilots-used {
+  font-variant-numeric: tabular-nums;
+}
+
+.storage-r2-pilots-used {
+  display: grid;
+}
+
+.storage-r2-pilots-used small {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
 }
 
 /* 052 pilot — the shared image pool on the admin page. */

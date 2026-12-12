@@ -15,11 +15,26 @@
 //   --fault-file=<file>       optional; the fault applies only while this file exists
 //   --log=<file>              optional; one JSON line per request (no secrets, no bodies)
 //   --stop-file=<file>        optional; the server exits once this file exists
+//
+// Where the manifest key is. A hosted Mac runs these scenarios too, and no private key
+// goes there -- the public repository's runners get signed files and nothing that signs:
+//   --emit-manifests=<dir>    on the machine that holds the key: write the signed manifest of
+//                             every descriptor (and of every --emit-fault=publisher=…|target=…
+//                             variant) and exit without serving
+//   --manifests=<dir>         serve those files instead of signing; the key is never read.
+//                             Each is checked against the pinned public key and its descriptor.
 import http from 'node:http';
-import { createReadStream, existsSync, readFileSync, appendFileSync } from 'node:fs';
+import {
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  appendFileSync,
+  writeFileSync
+} from 'node:fs';
 import { readFile, lstat } from 'node:fs/promises';
 import { Transform } from 'node:stream';
-import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { isNativeUpdateDescriptor } from '../packages/shared/dist/native-app-updates.js';
@@ -48,6 +63,23 @@ const faultMatch =
         fault
       );
 if (fault !== undefined && !faultMatch) throw new Error('NATIVE_FIXTURE_FAULT_INVALID');
+const manifestsDirectory = option('manifests');
+const emitDirectory = option('emit-manifests');
+/** The part of a fault that changes what the manifest says. */
+const servedFault = faultMatch
+  ? {
+      publisher: faultMatch[3],
+      target: faultMatch[4],
+      signature: faultMatch[1] === 'manifest-signature'
+    }
+  : null;
+const emitFaults = options('emit-fault').map(value => {
+  const match = /^publisher=([A-Z0-9]{10})$|^target=(macos-arm64|macos-x64)$/u.exec(value);
+  if (!match) throw new Error('NATIVE_FIXTURE_EMIT_FAULT_INVALID');
+  return { publisher: match[1], target: match[2], signature: false };
+});
+if ((manifestsDirectory && emitDirectory) || (emitFaults.length && !emitDirectory))
+  throw new Error('NATIVE_FIXTURE_ARGUMENTS');
 const faultFile = option('fault-file');
 const selectFile = option('select');
 const logFile = option('log');
@@ -103,24 +135,43 @@ const log = entry => {
   if (logFile) appendFileSync(logFile, JSON.stringify({ at: Date.now(), ...entry }) + '\n');
 };
 const pins = JSON.parse(await readFile('config/native-updates.json', 'utf8'));
-const keyFile = path.join(
-  os.homedir(),
-  'Library/Application Support/Soty/signing/updater-beta-manifest.private.pem'
-);
-const keyInfo = await lstat(keyFile);
-if (!keyInfo.isFile() || keyInfo.isSymbolicLink() || keyInfo.mode & 0o077)
-  throw new Error('NATIVE_FIXTURE_KEY_PERMISSIONS');
-const key = createPrivateKey(await readFile(keyFile));
-if (
-  createPublicKey(key).export({ format: 'der', type: 'spki' }).toString('base64') !==
-  pins.beta.manifestPublicKey
-)
-  throw new Error('NATIVE_FIXTURE_KEY_PIN_MISMATCH');
-const manifestBytes = (index, faulted) => {
+const pinnedManifestKey = createPublicKey({
+  key: Buffer.from(pins.beta.manifestPublicKey, 'base64'),
+  format: 'der',
+  type: 'spki'
+});
+let key = null;
+if (!manifestsDirectory) {
+  const keyFile = path.join(
+    os.homedir(),
+    'Library/Application Support/Soty/signing/updater-beta-manifest.private.pem'
+  );
+  const keyInfo = await lstat(keyFile);
+  if (!keyInfo.isFile() || keyInfo.isSymbolicLink() || keyInfo.mode & 0o077)
+    throw new Error('NATIVE_FIXTURE_KEY_PERMISSIONS');
+  key = createPrivateKey(await readFile(keyFile));
+  if (
+    createPublicKey(key).export({ format: 'der', type: 'spki' }).toString('base64') !==
+    pins.beta.manifestPublicKey
+  )
+    throw new Error('NATIVE_FIXTURE_KEY_PIN_MISMATCH');
+}
+/** What a fault makes the manifest say; a signature fault changes the signature only. */
+const variantOf = change =>
+  change?.publisher
+    ? `publisher-${change.publisher}`
+    : change?.target
+      ? `target-${change.target}`
+      : 'plain';
+const manifestFile = (directory, index, variant) =>
+  path.join(directory, `${path.basename(candidates[index].archive)}.${variant}.stable.json`);
+const signedManifest = (index, change) => {
+  // Only a machine that serves presigned files has no key, and it never signs.
+  if (!key) throw new Error('NATIVE_FIXTURE_KEY_NOT_LOADED');
   let candidate = candidates[index].candidate;
   let target = candidate.target;
-  if (faulted && faultMatch?.[3]) candidate = { ...candidate, publisherTeamId: faultMatch[3] };
-  if (faulted && faultMatch?.[4]) target = faultMatch[4];
+  if (change?.publisher) candidate = { ...candidate, publisherTeamId: change.publisher };
+  if (change?.target) target = change.target;
   const manifest = {
     schemaVersion: 1,
     channel: 'beta',
@@ -135,7 +186,53 @@ const manifestBytes = (index, faulted) => {
     key,
     dsaEncoding: 'ieee-p1363'
   }).toString('base64url');
-  if (faulted && faultMatch?.[1] === 'manifest-signature') {
+  return manifest;
+};
+/**
+ * A manifest signed elsewhere, read back. It must verify under the pinned key and offer this
+ * exact archive: a file for another build, or one edited on the way, is refused here and not
+ * left for the product to refuse -- the scenario would then pass for the wrong reason.
+ */
+const presignedManifest = (index, change) => {
+  const manifest = JSON.parse(
+    readFileSync(manifestFile(manifestsDirectory, index, variantOf(change)), 'utf8')
+  );
+  const offered = Object.values(manifest.nativeUpdates ?? {})[0];
+  const valid = verify(
+    'sha256',
+    Buffer.from(releaseManifestSigningPayload(manifest)),
+    { key: pinnedManifestKey, dsaEncoding: 'ieee-p1363' },
+    Buffer.from(String(manifest.signature), 'base64url')
+  );
+  if (
+    !valid ||
+    offered?.archive?.sha256 !== candidates[index].candidate.archive.sha256 ||
+    offered?.buildId !== candidates[index].candidate.buildId
+  )
+    throw new Error('NATIVE_FIXTURE_PRESIGNED_MANIFEST_INVALID');
+  return manifest;
+};
+if (emitDirectory) {
+  mkdirSync(emitDirectory, { recursive: true });
+  const written = [];
+  for (const index of candidates.keys())
+    for (const change of [null, ...emitFaults]) {
+      const file = manifestFile(emitDirectory, index, variantOf(change));
+      writeFileSync(file, JSON.stringify(signedManifest(index, change)));
+      written.push(path.basename(file));
+    }
+  process.stdout.write(
+    `Beta native fixture wrote ${written.length} signed manifests: ${written.join(', ')}\n`
+  );
+  process.exit(0);
+}
+if (manifestsDirectory) for (const index of candidates.keys()) presignedManifest(index, null);
+const manifestBytes = (index, faulted) => {
+  const change = faulted ? servedFault : null;
+  const manifest = manifestsDirectory
+    ? presignedManifest(index, change)
+    : signedManifest(index, change);
+  if (change?.signature) {
     // Same length and alphabet, one decoded byte changed: the signature no longer verifies.
     // (The final base64url character also carries padding bits a decoder ignores, so the
     // change is made to the decoded bytes, never to that character.)

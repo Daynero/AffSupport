@@ -1,5 +1,5 @@
-import { navigateTo } from '../../lib/navigation';
-import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
+import { currentRoute, navigateTo } from '../../lib/navigation';
+import { buildTeamRoute, emptyTeamRouteQuery, parseTeamRoute } from '../routes';
 import {
   CATALOG_VARIANT_COUNT_MAX,
   addCreatives,
@@ -29,6 +29,12 @@ export interface LaunchSeed {
   mode: LaunchSeedMode;
   kind: LaunchCreativeKind;
   materials: LaunchSeedMaterial[];
+  /**
+   * The address a quick launch was started from (this space's Explorer, or a task opened
+   * over Tasks); closing the form unsent returns there. Absent when it was started from
+   * anywhere else.
+   */
+  returnTo?: string;
 }
 /** What a new launch starts with: a selection, or the preview's one file of unknown kind. */
 export type LaunchSeedCreatives = Pick<LaunchSeed, 'materials'> & { kind?: LaunchCreativeKind };
@@ -43,7 +49,13 @@ export function stashLaunchSeed(teamId: string, seed: LaunchSeed): string | null
   try {
     sessionStorage.setItem(
       PREFIX + key,
-      JSON.stringify({ teamId, mode: seed.mode, kind: seed.kind, materials })
+      JSON.stringify({
+        teamId,
+        mode: seed.mode,
+        kind: seed.kind,
+        materials,
+        ...(seed.returnTo ? { returnTo: seed.returnTo } : {})
+      })
     );
   } catch {
     return null;
@@ -76,7 +88,24 @@ export function readLaunchSeed(teamId: string, key: string | null | undefined): 
     materials.push({ id, name });
     if (materials.length === CATALOG_VARIANT_COUNT_MAX) break;
   }
-  return materials.length ? { mode: stored.mode, kind: stored.kind, materials } : null;
+  if (!materials.length) return null;
+  const returnTo = launchReturnTarget(teamId, stored.returnTo);
+  return { mode: stored.mode, kind: stored.kind, materials, ...(returnTo ? { returnTo } : {}) };
+}
+
+/**
+ * An address of this space's Explorer or Tasks, where a quick launch may have been started
+ * (a file's action, or a task's attachment), or null: a stored address is never followed blindly.
+ */
+export function launchReturnTarget(teamId: string, value: unknown): string | null {
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return null;
+  if (value.includes('\\')) return null;
+  const parsed = parseTeamRoute(value);
+  return parsed?.kind === 'space' &&
+    parsed.spaceId === teamId &&
+    (parsed.section === 'explorer' || parsed.section === 'tasks')
+    ? value
+    : null;
 }
 
 /**
@@ -114,7 +143,15 @@ export function startLaunchWith(
   kind: LaunchCreativeKind,
   materials: readonly LaunchSeedMaterial[]
 ): void {
-  const key = stashLaunchSeed(teamId, { mode, kind, materials: [...materials] });
+  // A quick launch started in Explorer or from a task goes back there when closed unsent (1.8.2).
+  const returnTo =
+    mode === 'quick' ? (launchReturnTarget(teamId, currentRoute()) ?? undefined) : undefined;
+  const key = stashLaunchSeed(teamId, {
+    mode,
+    kind,
+    materials: [...materials],
+    ...(returnTo ? { returnTo } : {})
+  });
   navigateTo(
     buildTeamRoute({
       spaceId: teamId,

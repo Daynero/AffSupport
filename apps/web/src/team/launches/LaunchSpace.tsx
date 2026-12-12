@@ -72,6 +72,11 @@ import { LaunchListFilter } from './LaunchListFilter';
 
 import { DeferredLaunchSession, preloadLaunchSession } from './DeferredLaunchSession';
 import { prefetchCatalogVideoR2Availability } from '../product-catalog/useCatalogVideoR2Availability';
+import {
+  catalogPreferenceKey,
+  personalCatalogTemplateFor,
+  readPersonalCatalogTemplate
+} from '../product-catalog/catalogPreferences';
 import { searchWithLayoutFallback } from '../../lib/layoutFallback';
 
 function isOlderLaunchDetail(next: LaunchDetail, current: LaunchDetail | null): boolean {
@@ -269,11 +274,20 @@ function LaunchSpaceContent({
   );
   const [campaignTemplate, setCampaignTemplate] =
     useState<NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['campaign']>(null);
+  const [catalogTemplate, setCatalogTemplate] =
+    useState<NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['catalog']>(null);
   const nameRead = useRef(0);
+  // The member's own catalog template names their launches' catalogs (1.8.2); read again
+  // whenever the name settings were applied.
+  const personalCatalogTemplate = useMemo(
+    () => readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId)),
+    [actorId, teamId, nameTemplateRevision]
+  );
   const [templateReadError, setTemplateReadError] = useState<unknown>();
   useEffect(() => {
     const read = ++nameRead.current;
     setCampaignTemplate(null);
+    setCatalogTemplate(null);
     setTemplateReadError(undefined);
     if (!open) return;
     const observation = observeLaunchDefaults('read', 'workspace_names');
@@ -281,7 +295,10 @@ function LaunchSpaceContent({
       .nameTemplates(teamId)
       .then(value => {
         observation.finish('success');
-        if (read === nameRead.current) setCampaignTemplate(value?.campaign ?? null);
+        if (read === nameRead.current) {
+          setCampaignTemplate(value?.campaign ?? null);
+          setCatalogTemplate(value?.catalog ?? null);
+        }
       })
       .catch(cause => {
         observation.finish('failure', cause);
@@ -763,7 +780,7 @@ function LaunchSpaceContent({
         return;
       }
       setBatchComponent(() => module.LaunchBatch);
-      setBatch({
+      const command: LaunchBatchCommand = {
         teamId,
         expectedActorId: actorId,
         requestKey: id,
@@ -773,7 +790,9 @@ function LaunchSpaceContent({
           childRequestKey: crypto.randomUUID()
         })),
         ...(executorId ? { expectedExecutorId: executorId } : {})
-      });
+      };
+      // The member's own catalog name template, chosen once with the batch (1.8.2).
+      setBatch({ ...command, ...personalCatalogTemplateFor(actorId, teamId) });
       launchBatchLoading(id, 'loaded');
     } catch {
       launchBatchLoading(id, 'failed');
@@ -843,7 +862,13 @@ function LaunchSpaceContent({
             placeholder={t('launchesSearch')}
             clearLabel={t('teamSearchClear')}
             value={search}
-            onChange={next => changeFilters(() => setSearch(next))}
+            // Typed text lands at once, never inside a crossfade: the view transition runs its
+            // update a frame later, so a fast «qa-percy» was overwritten by a stale «qa»
+            // (1.8.2 click test). The list still answers the newest words only.
+            onChange={next => {
+              resetListCursor();
+              setSearch(next);
+            }}
           />
           <TaskDateFilterControl
             value={dates}
@@ -1344,10 +1369,15 @@ function LaunchSpaceContent({
           onNameTemplate={() => setShowNameSettings('catalog')}
           templateRevision={nameTemplateRevision}
           canRename={can('edit')}
-          onClose={() => {
+          onClose={({ unsent }) => {
+            // Opened by Explorer's «Швидкий запуск» and closed before sending: back where the
+            // user came from. A sent batch, or a form opened here, stays on the list.
+            const returnTo =
+              unsent && showQuickCatalogs === true ? quickSeed?.seed.returnTo : undefined;
             setShowQuickCatalogs(false);
             setQuickSeed(null);
             setQuickListEpoch(value => value + 1);
+            if (returnTo) navigateTo(returnTo);
           }}
         />
       )}
@@ -1399,6 +1429,7 @@ function LaunchSpaceContent({
             onClose={() => route(null)}
             templateReadError={templateReadError}
             campaignTemplate={campaignTemplate}
+            catalogTemplate={personalCatalogTemplate ?? catalogTemplate}
             onNameTemplate={() => setShowNameSettings('campaign')}
             closeRequestRef={closeRequestRef}
             onDictionaries={async () => {

@@ -51,7 +51,11 @@ const SPAWN_ALLOWLIST = [
   // watching this process on macOS, one resident PowerShell holding the execution state
   // on Windows. It does no work of its own, and suspending it under the limit would drop
   // the very request that keeps the limited work running.
-  'power/keep-awake.ts'
+  'power/keep-awake.ts',
+  // `ioreg -n IOPMrootDomain` under a two-second ceiling, read at most once in two seconds:
+  // whether a Mac is in a dark wake, asked before background work starts. Managing the
+  // reading would put the question behind the power limit it decides about.
+  'power/dark-wake.ts'
 ];
 
 /** Only the governor may stop or resume a managed child. */

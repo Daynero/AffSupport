@@ -1,4 +1,4 @@
-import { CalendarClock, CircleAlert } from 'lucide-react';
+import { CalendarClock, CircleAlert, CirclePause } from 'lucide-react';
 import type { CatalogRowPublication } from '../../api/team';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button } from '../../components/ui/index';
@@ -31,6 +31,20 @@ export function CatalogRowPublicationNote({
       <small className="catalog-row-publication is-stopped" role="status">
         <CircleAlert size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         {t(stopped ? 'catalogPublicationBlockedGeneric' : 'catalogPublicationVerifyingWrite')}
+        {onOpen && (
+          <Button size="xs" variant="link" color="warning" onClick={onOpen}>
+            {t('catalogUpdaterDetails')}
+          </Button>
+        )}
+      </small>
+    );
+  // A held link goes nowhere until someone resumes it (production 2026-12-10, ETH: ten days with
+  // nothing in the row). The window it opens says so and resumes it.
+  if (publication.jobState === 'held')
+    return (
+      <small className="catalog-row-publication is-stopped" role="status">
+        <CirclePause size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        {t('catalogRowPublicationHeld')}
         {onOpen && (
           <Button size="xs" variant="link" color="warning" onClick={onOpen}>
             {t('catalogUpdaterDetails')}

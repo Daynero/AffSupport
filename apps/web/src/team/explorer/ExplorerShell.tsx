@@ -710,6 +710,7 @@ function ExplorerBody({
             ) : (
               <ContentList
                 onDropMaterials={dropMaterials}
+                client={client}
                 page={page}
                 onPreview={onPreview}
                 actions={actions}

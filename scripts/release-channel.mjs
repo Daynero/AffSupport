@@ -11,6 +11,9 @@
  *   cancel   [--confirm]   show production again on next; the candidate is dropped
  *   adopt-live [--search=<dir>]… [--confirm]
  *                          record what production serves today (first-time setup)
+ *   hotfix   [--dir=<bundle>] [--confirm]
+ *                          emergency: publish a built site straight to production,
+ *                          recorded in the channel (default bundle apps/web/dist)
  *
  * Without --confirm nothing is written anywhere; the command says what it would do.
  * --json prints one machine-readable object instead of prose.
@@ -24,13 +27,14 @@ import {
   adoptLive,
   cancel,
   describeStatus,
+  hotfix,
   promote,
   rollback,
   status
 } from './lib/release-channel/operations.mjs';
 import { channelDirectory } from './lib/release-channel/state.mjs';
 
-const COMMANDS = ['status', 'promote', 'rollback', 'cancel', 'adopt-live'];
+const COMMANDS = ['status', 'promote', 'rollback', 'cancel', 'adopt-live', 'hotfix'];
 
 /**
  * Every place on this machine a deploy may have left the bytes production
@@ -74,6 +78,10 @@ const say = {
     r.confirmed
       ? `Готово: кандидата ${r.from.version} скасовано, next знову показує ${r.to.version}.`
       : `${r.summary}.\nНічого не змінено. Додайте --confirm, щоб скасувати.`,
+  hotfix: r =>
+    r.confirmed
+      ? `Готово: ${r.to.version} викладено на прод і записано в канал; rollback поверне ${r.from ? r.from.version : 'нікуди (раніше прод не записано)'}.${r.warning ? `\nУВАГА: ${r.warning}` : ''}${r.smoke?.ok === false ? '\nУВАГА: автоматична перевірка живого сайту не пройшла — подивіться вивід вище.' : ''}`
+      : `${r.summary}.\nЗараз на проді: ${r.from ? r.from.version : 'не записано'}.${r.to.sourceSha ? '' : '\nУВАГА: робоча копія не чиста — запис не матиме коміту.'}\nНічого не змінено. Додайте --confirm, щоб викласти.`,
   'adopt-live': r =>
     r.confirmed
       ? `Записано: прод зараз ${r.record.version} (бандл ${r.record.outputDigest.slice(0, 12)}); тепер відкат має куди повертатись.`
@@ -118,6 +126,19 @@ export async function main(argv = process.argv.slice(2), options = {}) {
     if (command === 'promote') result = await promote(base, { confirm });
     if (command === 'rollback') result = await rollback(base, { confirm });
     if (command === 'cancel') result = await cancel(base, { confirm });
+    if (command === 'hotfix') {
+      const dirs = rest.filter(arg => arg.startsWith('--dir=')).map(arg => arg.slice(6));
+      const clean =
+        execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim() ===
+        '';
+      result = await hotfix(base, {
+        confirm,
+        directory: path.resolve(root, dirs[0] ?? 'apps/web/dist'),
+        sourceSha: clean
+          ? execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+          : null
+      });
+    }
     if (command === 'adopt-live') {
       const dir = await channelDirectory(root);
       const explicit = rest.filter(arg => arg.startsWith('--search=')).map(arg => arg.slice(9));

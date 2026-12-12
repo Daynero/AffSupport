@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { pathToFileURL } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { getPriority, loadavg, setPriority } from 'node:os';
 import path from 'node:path';
 import { createJournal, recoverJournal } from './lib/release/journal.mjs';
 import { recoverState } from './lib/release/recovery.mjs';
@@ -12,9 +14,19 @@ import { startLeaseServer, leaseSocketPath } from './lib/release/lease-server.mj
 import { boundedDiagnostic, diagnosticFingerprint } from './lib/release/diagnostics.mjs';
 import { enqueueHandoff } from './lib/release/handoff.mjs';
 import { processIdentity } from './lib/release/target-ownership.mjs';
-import { loadSnapshot, runDirectory, saveSnapshot } from './lib/release/store.mjs';
+import { loadSnapshot, runDirectory, saveSnapshot, snapshotPath } from './lib/release/store.mjs';
 import { activeBinding } from './lib/release/bindings.mjs';
 import { createWorkerAdmission, installedProbeFrom } from './lib/release/worker-admission.mjs';
+import { currentSubstep, writeWorkerExit } from './lib/release/worker-health.mjs';
+import {
+  enterReleaseMode,
+  leaveReleaseMode,
+  readCurrentRelease,
+  settleCurrentRelease
+} from './lib/release/release-mode.mjs';
+import { keepAwake } from './lib/release/unattended.mjs';
+import { transientRetryPolicy } from './lib/release/transient.mjs';
+import { attentionFor } from './lib/release/attention.mjs';
 import {
   adoptWorktree,
   createOwnedWorktree,
@@ -43,6 +55,66 @@ export async function writeReady(readyFile, runId) {
   const temporary = `${readyFile}.${process.pid}.tmp`;
   await writeFile(temporary, JSON.stringify(workerReady(runId)), { mode: 0o600 });
   await rename(temporary, readyFile);
+}
+
+/**
+ * One line of `<runDir>/resources.ndjson` (format agreed with the monitor).
+ *
+ * @param {Record<string, any>} reading a probe sample as the gate took it
+ * @param {Record<string, any> | null} snapshot the run as it stands
+ * @param {{substepId: string} | null} [substep] from the journal's tail
+ */
+export function resourceSample(reading, snapshot, substep = null) {
+  return {
+    schemaVersion: 1,
+    sampledAt: reading.observedAt ?? new Date().toISOString(),
+    stepId: snapshot?.currentStep ?? null,
+    substepId: substep?.substepId ?? null,
+    state: snapshot?.state ?? null,
+    load1: Number(loadavg()[0].toFixed(2)),
+    cpuPercent: typeof reading.cpuPercent === 'number' ? Math.round(reading.cpuPercent) : null,
+    memoryPressure: reading.pressure ?? null,
+    availableRamBytes: reading.availableBytes ?? null,
+    swapGrowthBytes: reading.swapGrowthBytes ?? null,
+    diskFreeBytes: reading.diskFreeBytes ?? null,
+    thermal: reading.thermal ?? null
+  };
+}
+
+/**
+ * The worker's niceness, which every step's children inherit.
+ *
+ * The wrapper used to run the whole release at nice 15, so on a machine where
+ * anything else was busy the release got what was left -- the opposite of a
+ * night run that should have the machine. In exclusive mode (the default) the
+ * wrapper starts it unniced and the worker settles at a small niceness
+ * (`SOTY_RELEASE_NICE`, default 5): the release takes the machine, and a person
+ * still at it keeps a responsive desktop. Niceness can only go up without root,
+ * so a worker started nicer than that stays where it is.
+ *
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {{getPriority: () => number, setPriority: (value: number) => void}} [os]
+ * @returns {{from: number | null, to: number | null, exclusive: boolean}}
+ */
+export function settleReleasePriority(
+  env = process.env,
+  os = { getPriority: () => getPriority(), setPriority: value => setPriority(value) }
+) {
+  const exclusive = env.SOTY_RELEASE_EXCLUSIVE !== '0';
+  let from;
+  try {
+    from = os.getPriority();
+  } catch {
+    return { from: null, to: null, exclusive };
+  }
+  const target = exclusive ? Number(env.SOTY_RELEASE_NICE ?? 5) : from;
+  if (!Number.isInteger(target) || target <= from) return { from, to: from, exclusive };
+  try {
+    os.setPriority(target);
+    return { from, to: target, exclusive };
+  } catch {
+    return { from, to: from, exclusive };
+  }
 }
 
 export function workerReady(runId) {
@@ -86,7 +158,16 @@ async function performStep({ stepId, run, journal, adapter, snapshot }) {
   // to start the next one.
   if ((await loadSnapshot(run.runId).catch(() => null))?.state === 'cancelled')
     return { ok: false, error: { code: 'RELEASE_CANCELLED', subject: 'the run was cancelled' } };
-  await journal.append('step_started', { stepId, resourceClass: step.resourceClass });
+  // The registry says where a step's work happens; a run may know better (the
+  // Mac packages are built on GitHub unless the run was told to build here).
+  const placement = adapter.placement?.(stepId) ?? step;
+  await journal.append('step_started', {
+    stepId,
+    resourceClass: step.resourceClass,
+    // For whoever is watching: is this the Mac working, or the cloud.
+    where: placement.where,
+    load: placement.load
+  });
   const active = await persist(
     startStep({ ...snapshot.current, waitReason: null, nextCheckAt: null }, stepId)
   );
@@ -154,11 +235,17 @@ async function handOffFailure({ directory, runId, sourceSha, failedStep, error, 
 /**
  * @param {{
  *   runId: string,
- *   adapter: {execute: (stepId: string, run: unknown) => Promise<{ok: boolean, error?: unknown}>},
+ *   adapter: {
+ *     execute: (stepId: string, run: unknown) => Promise<{ok: boolean, error?: unknown}>,
+ *     early?: (stepId: string, run: unknown, options: {signal: AbortSignal}) => Promise<any>,
+ *     attendedUntil?: () => string,
+ *     placement?: (stepId: string) => {where: string, load: string} | null
+ *   },
  *   backendPlan?: {changes: readonly unknown[]} | null,
  *   admission?: {withAdmission: (stepId: string, run: () => Promise<any>) => Promise<any>, setWaitReporter?: (reporter: (event: any) => Promise<void>) => void} | null,
  *   directory?: string,
- *   journal?: {append: (type: string, payload: unknown) => Promise<unknown>, snapshot: (run: unknown) => Promise<unknown>, journalPath: string} | null
+ *   journal?: {append: (type: string, payload: unknown) => Promise<unknown>, snapshot: (run: unknown) => Promise<unknown>, journalPath: string} | null,
+ *   retry?: Parameters<typeof executeReleaseFlow>[0]['retry']
  * }} options
  */
 export async function runWorker({
@@ -167,7 +254,11 @@ export async function runWorker({
   backendPlan = null,
   admission = null,
   directory = runDirectory(runId),
-  journal: suppliedJournal = null
+  journal: suppliedJournal = null,
+  // A failure that is the network's or a neighbour's is tried again by the
+  // worker that is already running, a bounded number of times, instead of
+  // ending the run and waiting for somebody to type `start`.
+  retry = transientRetryPolicy()
 }) {
   const journal = suppliedJournal ?? (await createJournal(directory, runId));
   // Anything the previous worker left behind is reconciled before this one
@@ -228,16 +319,76 @@ export async function runWorker({
     snapshot.current = (await persist(waiting)).run;
   });
 
+  // Where this run's attended phase ends: the registry's boundary, or one step
+  // later when the Mac packages are built on GitHub and are waited for too.
+  const attendedUntil = adapter.attendedUntil?.();
+  // Once the verdict is said, a failure is one the person may have walked away
+  // from: attentionFor marks it phase 2. A resumed run reads it from its journal.
+  let verdictGiven = await verdictInJournal(journal.journalPath);
   try {
     const result = await executeReleaseFlow({
       run: { runId, sourceSha: recovered.sourceSha, targetKind: recovered.targetKind ?? 'sandbox' },
       backendPlan,
       admission,
       completed: recovered.completedSteps ?? [],
+      retry,
+      ...(attendedUntil ? { attendedUntil } : {}),
       adapter: {
-        execute: (stepId, run) => performStep({ stepId, run, journal, adapter, snapshot })
+        execute: (stepId, run) => performStep({ stepId, run, journal, adapter, snapshot }),
+        // Remote work that can start with the run (the hosted Windows build).
+        // An adapter without one -- a sandbox rehearsal -- simply has none.
+        ...(typeof adapter.early === 'function'
+          ? { early: async (stepId, run, options) => adapter.early?.(stepId, run, options) }
+          : {})
       },
       async onStep(event) {
+        if (event.phase === 'retry') {
+          // Between the `step_failed` the attempt wrote and the `step_started`
+          // of the next: a reader sees a failure that is being dealt with, not
+          // one that is waiting for somebody.
+          await journal.append('step_retry', {
+            stepId: event.stepId,
+            attempt: event.attempt,
+            maxAttempts: event.maxAttempts,
+            delayMs: event.delayMs,
+            reason: event.reason,
+            error: event.error ?? null
+          });
+          return;
+        }
+        if (event.phase === 'early_failed') {
+          // Written the moment the remote half fails, while a local step may
+          // still be running: the release is already known not to ship, and
+          // that should not wait for the walk to reach the step to be said.
+          const error = /** @type {Record<string, unknown>} */ (event.error ?? {});
+          await journal.append('remote_failed', {
+            stepId: event.stepId,
+            workflowRunId: error.workflowRunId ?? null,
+            url: error.url ?? null,
+            error: { code: error.code ?? 'GATE_FAILED', subject: error.subject ?? null }
+          });
+          await journal.append(
+            'attention_needed',
+            attentionFor({
+              stepId: event.stepId,
+              error: /** @type {any} */ (error),
+              attendedUntil,
+              verdictGiven
+            })
+          );
+          return;
+        }
+        if (event.phase === 'unattended_ready') {
+          // The verdict the attended phase exists to give: everything that has
+          // ever stopped a release for a knowable reason has now been run.
+          verdictGiven = true;
+          await journal.append('unattended_ready', {
+            checks: event.checks ?? [],
+            early: event.early ?? [],
+            afterStepId: event.stepId
+          });
+          return;
+        }
         // A backend step nobody declared still advances the run: it is a step
         // with no work, not a step left undone, and the journal says which.
         if (event.phase !== 'not_declared') return;
@@ -259,6 +410,18 @@ export async function runWorker({
       // Nobody is asked to repair a release somebody stopped on purpose.
       if (stored.cancelled) return { ok: false, state: 'cancelled', failedStep: result.failedStep };
       await journal.snapshot(blocked);
+      // Two sentences for the person, beside the precise record for the repair.
+      // A red hosted run was already said when it happened.
+      if (!('early' in result && result.early))
+        await journal.append(
+          'attention_needed',
+          attentionFor({
+            stepId: result.failedStep,
+            error: /** @type {any} */ (result.error),
+            attendedUntil,
+            verdictGiven
+          })
+        );
       await handOffFailure({
         directory,
         runId,
@@ -282,6 +445,21 @@ export async function runWorker({
 
 // `process.argv[1]` is absent when this module is imported by an evaluated
 // script or a test harness; asking for its URL there would crash on import.
+/**
+ * Whether this run's journal already says the verdict. A substring test, not a
+ * parse: the journal is validated elsewhere, and the line is the worker's own.
+ *
+ * @param {string | undefined} journalPath
+ */
+export async function verdictInJournal(journalPath) {
+  if (!journalPath) return false;
+  try {
+    return (await readFile(journalPath, 'utf8')).includes('"type":"unattended_ready"');
+  } catch {
+    return false;
+  }
+}
+
 const invokedDirectly =
   Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
 
@@ -296,6 +474,68 @@ if (invokedDirectly) {
     // Acknowledge durably first. The runner is waiting on this file, and a
     // release that cannot prove it was accepted must not start doing work.
     await writeReady(readyFile, runId);
+    const directory = runDirectory(runId);
+    /**
+     * The worker's last word, whatever ends it.
+     *
+     * Its streams go to `worker.log` now, but a log is read by a person; the
+     * monitor and `status` need one field that says why the driver stopped.
+     * Written synchronously from `exit`, so an uncaught error, a refusal and a
+     * clean finish all leave the same record behind.
+     */
+    let exitReason = null;
+    let exitCode = null;
+    const leaveRecord = code => {
+      writeWorkerExit(directory, { runId, exitCode: code, code: exitCode, reason: exitReason });
+      try {
+        leaveReleaseMode({ runId });
+      } catch {
+        // A missing /tmp record is already the state we want.
+      }
+      // The owner's FocusBar pointer goes with the driver, unless it finished.
+      let state = null;
+      try {
+        state = JSON.parse(readFileSync(snapshotPath(runId), 'utf8')).state ?? null;
+      } catch {
+        // No snapshot: not completed.
+      }
+      settleCurrentRelease({ runId, state });
+    };
+    // An earlier release's lingering card is gone by the time this one runs.
+    readCurrentRelease();
+    process.once('exit', leaveRecord);
+    const crash = error => {
+      exitReason = `worker crashed: ${messageOf(error)}`;
+      exitCode = 'WORKER_CRASHED';
+      process.stderr.write(`${exitReason}\n${error instanceof Error ? error.stack : ''}\n`);
+      process.exit(70);
+    };
+    process.once('uncaughtException', crash);
+    process.once('unhandledRejection', crash);
+    for (const signal of /** @type {const} */ (['SIGTERM', 'SIGINT', 'SIGHUP'])) {
+      process.once(signal, () => {
+        exitReason = `worker stopped by ${signal}`;
+        exitCode = 'WORKER_SIGNALLED';
+        process.exit(128 + (signal === 'SIGTERM' ? 15 : signal === 'SIGINT' ? 2 : 1));
+      });
+    }
+    // A night run must not sleep halfway; caffeinate ends with this process.
+    const awake = keepAwake(process.pid);
+    const priority = settleReleasePriority();
+    // Every other session's heavy work waits on this record while it exists.
+    try {
+      enterReleaseMode({ runId, phase: 'starting' });
+    } catch {
+      // /tmp unwritable is no reason to refuse a release.
+    }
+    const modeTimer = setInterval(() => {
+      loadSnapshot(runId)
+        .then(current =>
+          enterReleaseMode({ runId, phase: current.currentStep ?? current.state ?? null })
+        )
+        .catch(() => {});
+    }, 10_000);
+    modeTimer.unref();
     const snapshot = await loadSnapshot(runId);
     const backendPlan = process.env.SOTY_RELEASE_BACKEND_PLAN
       ? JSON.parse(await readFile(process.env.SOTY_RELEASE_BACKEND_PLAN, 'utf8'))
@@ -320,6 +560,38 @@ if (invokedDirectly) {
      * had already published both installers and moved the beta line.
      */
     const journal = await createJournal(runDirectory(runId), runId);
+    /**
+     * Readiness compares against the beta line as the remote has it.
+     *
+     * `verify-beta-promotion` defaults to a local `beta`, and on this machine
+     * the local `beta` belongs to whichever worktree checked it out last -- on
+     * 07.12 it was days stale and the release stopped at readiness until
+     * somebody exported this by hand in a wrapper. The runner fetches
+     * `origin/beta` itself before it compares, so that is the honest default.
+     */
+    process.env.BETA_BRANCH ||= 'origin/beta';
+    // CI's fast gates in the preflight step: on for a production release, off
+    // for a sandbox; an explicit SOTY_RELEASE_FAST_GATES=0 is a rehearsal.
+    process.env.SOTY_RELEASE_FAST_GATES ??= snapshot.targetKind === 'production' ? '1' : '0';
+    /**
+     * Whether the macOS updater ships, as start decided it (native-updates-plan.mjs):
+     * every step inherits the answer, so packaging, the manifest and promote agree.
+     */
+    {
+      const plan = await import('./lib/release/native-updates-plan.mjs');
+      const decision =
+        plan.readFrozenNativeUpdates(runDirectory(runId)) ??
+        // Only a run begun before start froze decisions gets here: keep its env's word.
+        plan.freezeNativeUpdates(runDirectory(runId), plan.legacyNativeUpdates(), {
+          sourceSha: snapshot.sourceSha
+        });
+      plan.applyNativeUpdates(process.env, decision);
+      await journal.append('native_updates', {
+        policy: decision.policy,
+        reason: decision.reason,
+        record: decision.record
+      });
+    }
     try {
       const identity = {
         journal,
@@ -375,8 +647,14 @@ if (invokedDirectly) {
       );
       const provisioning = await provisionWorktree({
         cwd: process.cwd(),
-        directory: worktree.directory
+        directory: worktree.directory,
+        // Every file borrowed from another checkout is named in the journal,
+        // with where it came from: a key copied in is a fact somebody may need.
+        onProvision: entry => journal.append('worktree_provisioned', entry).then(() => {})
       });
+      if (awake)
+        await journal.append('keep_awake', { caffeinatePid: awake.pid, watching: process.pid });
+      await journal.append('priority', priority);
       process.stdout.write(
         `release-worker ${'adopted' in worktree ? 'resuming in' : 'building in'} ${worktree.directory} ` +
           `at ${worktree.sourceSha.slice(0, 12)} ` +
@@ -387,9 +665,37 @@ if (invokedDirectly) {
       // A run whose frozen identity or destination cannot be resolved has
       // nothing it may legitimately do. Saying so is the honest outcome;
       // exiting zero would look exactly like a release that had run.
-      process.stderr.write(`release-worker cannot act on this run: ${messageOf(error)}\n`);
+      exitReason = `release-worker cannot act on this run: ${messageOf(error)}`;
+      exitCode = 'WORKER_REFUSED';
+      process.stderr.write(`${exitReason}\n`);
       process.exitCode = 2;
       adapter = null;
+      /**
+       * A refusal is a blocked run, not a queued one.
+       *
+       * The snapshot used to stay `queued` while the only process that could
+       * advance it had already exited -- `status` reported a release waiting
+       * its turn that would never come. Blocked is honest, carries the reason,
+       * and is exactly what `resume` accepts once the cause is fixed.
+       */
+      try {
+        const current = await loadSnapshot(runId);
+        if (current.state !== 'cancelled' && current.state !== 'completed') {
+          const blocked = transition(
+            ['queued', 'reconciling', 'running', 'waiting_resource'].includes(current.state)
+              ? current
+              : { ...current, state: 'queued' },
+            'blocked'
+          );
+          await saveSnapshot({
+            ...blocked,
+            lastError: { code: 'WORKER_REFUSED', subject: messageOf(error) }
+          });
+        }
+        await journal.append('worker_refused', { reason: messageOf(error) });
+      } catch {
+        // The exit record below still says why.
+      }
     }
     if (adapter) {
       const profile = JSON.parse(
@@ -400,11 +706,27 @@ if (invokedDirectly) {
         profile,
         probe: await installedProbeFrom(),
         volumePath: worktree?.directory ?? process.cwd(),
-        onWait: () => {}
+        onWait: () => {},
+        // The load timeline the monitor learns each step's real profile from.
+        // Its own file, beside the journal: a sample every thirty seconds would
+        // otherwise grow the journal's hash chain for no recovery purpose.
+        onSample: async reading => {
+          const current = await loadSnapshot(runId).catch(() => null);
+          const substep = currentSubstep(journal.journalPath);
+          await appendFile(
+            path.join(runDirectory(runId), 'resources.ndjson'),
+            `${JSON.stringify(resourceSample(reading, current, substep))}\n`,
+            { mode: 0o600 }
+          );
+        }
       });
       try {
         const result = await runWorker({ runId, backendPlan, adapter, admission, journal });
         process.exitCode = result.ok ? 0 : 1;
+        if (!result.ok) {
+          exitCode = 'RUN_BLOCKED';
+          exitReason = `run ${result.state} at ${result.failedStep ?? 'unknown step'}`;
+        }
       } finally {
         admission.stop();
         // Left in place when the run did not finish: a resumed release wants the
@@ -412,5 +734,6 @@ if (invokedDirectly) {
         if (worktree && process.exitCode === 0) await worktree.remove().catch(() => {});
       }
     }
+    clearInterval(modeTimer);
   }
 }

@@ -651,6 +651,25 @@ const rowsOf = (item: ClaimedCatalog, count: number): ProductCatalogRowValues[] 
 export const GROW_COUNT_MAX = PRODUCT_COUNT_MAX;
 
 /**
+ * The number `service_catalog_update_grow_count` answers: null (no number set) or 1–2 500, what
+ * the database allows (20261229200000) and the page offers (`CATALOG_GROW_COUNT_MAX`). The edge
+ * function refused anything past 50 and so failed every round of a catalog told to add more
+ * (catalog-flow plan 2.7в). Anything else is a broken answer: the round fails and is retried,
+ * rather than drawing a number the person did not ask for.
+ */
+export function parseGrowCount(value: unknown): number | null {
+  if (value === null) return null;
+  if (
+    typeof value !== 'number' ||
+    !Number.isSafeInteger(value) ||
+    value < 1 ||
+    value > GROW_COUNT_MAX
+  )
+    throw new TeamFunctionError('INVALID_RESPONSE');
+  return value;
+}
+
+/**
  * The most products a catalog may grow to in its space (20261229600000): a feed catalog lives in
  * an R2 space, any other in a Google Drive space, which holds 400.
  */
@@ -1055,8 +1074,12 @@ async function updateOne(
     // 050: an R2 copy of the in-use video replaces the stored Drive link in the cells only;
     // current_video_link and the spare's shared_link stay Drive identities.
     // 057 T098: a feed of re-stitched variations keeps its rows' variations (null otherwise).
-    const feedVideoCells =
-      feeds && !nonVideo
+    // Valerii, 2026-12-08: a feed whose every segment has its fresh re-stitches ready swaps them
+    // all in this round: the rows take the new copies and the swap is the swapped copy.
+    const slot = feeds && !nonVideo ? ((await feeds.slotCells?.(item, count)) ?? null) : null;
+    const feedVideoCells = slot
+      ? slot.cells
+      : feeds && !nonVideo
         ? ((await feeds.variantCells?.(item, count)) ??
           (await feeds.creativeCells?.(item, count)) ??
           null)
@@ -1083,13 +1106,31 @@ async function updateOne(
       if (!feedVideoCells)
         videoR2 = await deps.resolveVideoLink?.(item.catalogId, null).catch(() => null);
     }
-    const swappedCopy = nonVideo ? null : (spare?.materialId ?? null);
+    // 20261231500000: a feed has no Drive link to fall back to. While the copy of its video's
+    // new content is being made, the round keeps the video cells the feed has and confirms
+    // nothing, so the copy those cells link stays in use; the copy waits for the next round.
+    const keptVideoCells =
+      feeds && !nonVideo && !feedVideoCells && videoR2?.kind === 'drive'
+        ? ((await feeds.keptVideoCells?.(item, count)) ?? null)
+        : null;
+    if (keptVideoCells) videoR2 = null;
+    const swappedCopy = nonVideo ? null : slot ? slot.swapId : (spare?.materialId ?? null);
     await deps.progress(item.catalogId, 'building').catch(() => false);
     // Added rows belong to the last creative; growth is offered only to a single creative.
     if (layout && layout.creatives.length > 1 && count !== layout.rowCreatives.length)
       throw new TeamFunctionError('MULTI_CREATIVE_UNSUPPORTED', { retryable: false });
     const grownLayout: CatalogCreativeLayout | undefined = layout && {
       ...layout,
+      // Valerii: a slot swap moves each creative's own record to its first new copy.
+      ...(slot
+        ? {
+            creatives: layout.creatives.map((creative, k) => ({
+              ...creative,
+              link: slot.creativeLinks[k]!,
+              linkKind: 'r2' as const
+            }))
+          }
+        : {}),
       rowCreatives: Array.from(
         { length: count },
         (_, index) => layout.rowCreatives[index] ?? layout.creatives.length - 1
@@ -1112,7 +1153,9 @@ async function updateOne(
         ? { preservedVideoCells: nonVideo.videoCells }
         : feedVideoCells
           ? { preservedVideoCells: feedVideoCells }
-          : {}),
+          : keptVideoCells
+            ? { preservedVideoCells: keptVideoCells }
+            : {}),
       ...(nonVideo && grownLayout?.kind === 'image'
         ? { preservedImageCells: nonVideo.imageCells }
         : {}),

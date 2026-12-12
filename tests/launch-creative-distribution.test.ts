@@ -12,7 +12,7 @@ import {
   rescaleCopies,
   setCopies
 } from '../packages/shared/src/team/launches/creative-distribution';
-import type { LaunchCreative } from '../packages/shared/src/team/launches';
+import type { LaunchCreative, LaunchSubConfig } from '../packages/shared/src/team/launches';
 
 const id = (n: number) => `c0620000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const creatives = (copies: number[]): LaunchCreative[] =>
@@ -232,5 +232,103 @@ describe('profile settings fit the chosen creatives (R21)', () => {
       creatives: creatives([25, 25, 25, 25])
     });
     expect(fitted.catalog?.videoVariationCount).toBe(4);
+  });
+  it("re-shares the creatives to the profile's product count", () => {
+    // prod, Goor 2026-12-08: five creatives of 20 picked in the explorer, then the offer's
+    // profile with «Товарів 200» — the shares stayed at 100 and the launch was refused.
+    const fitted = fitCatalogToCreatives({
+      catalog: { ...catalog, productCount: 200, videoVariationCount: 4 },
+      creativeKind: 'video',
+      creatives: creatives([20, 20, 20, 20, 20])
+    });
+    expect(fitted.creatives?.map(c => c.copies)).toEqual([40, 40, 40, 40, 40]);
+    expect(fitted.catalog?.productCount).toBe(200);
+    expect(fitted.catalog?.videoVariationCount).toBe(5);
+  });
+  it('keeps an uneven split in proportion and a bigger variation count', () => {
+    const fitted = fitCatalogToCreatives({
+      catalog: { ...catalog, productCount: 50, videoVariationCount: 10 },
+      creativeKind: 'video',
+      creatives: creatives([80, 20])
+    });
+    expect(fitted.creatives?.map(c => c.copies)).toEqual([40, 10]);
+    expect(fitted.catalog?.videoVariationCount).toBe(10);
+  });
+  it('raises the product count to one per creative', () => {
+    const fitted = fitCatalogToCreatives({
+      catalog: { ...catalog, productCount: 3, videoVariationCount: 1 },
+      creativeKind: 'video',
+      creatives: creatives([2, 2, 2, 2, 2])
+    });
+    expect(fitted.catalog?.productCount).toBe(5);
+    expect(fitted.creatives?.map(c => c.copies)).toEqual([1, 1, 1, 1, 1]);
+    expect(fitted.catalog?.videoVariationCount).toBe(5);
+  });
+  it('returns the same draft when it already fits', () => {
+    const draft = {
+      catalog: { ...catalog, productCount: 100, videoVariationCount: 2 },
+      creativeKind: 'video' as const,
+      creatives: creatives([50, 50])
+    };
+    expect(fitCatalogToCreatives(draft)).toBe(draft);
+  });
+});
+
+import { applyLaunchDefaultValues } from '../packages/shared/src/team/launches/defaults';
+import { parseLaunchConfig } from '../packages/shared/src/team/launches/validation';
+describe('an offer profile applied to creatives picked in the explorer', () => {
+  const videoCatalog = (productCount: number, videoVariationCount: number) => ({
+    productCount,
+    restitchEnabled: true,
+    finalDurationMode: 'random-centered' as const,
+    customFinalDurationSeconds: 3120,
+    finalDurationRangeSeconds: [2820, 3420] as const,
+    catalogVideoProtocolVersion: 1 as const,
+    copyVideoToR2: true,
+    videoPublication: { mode: 'immediate' as const },
+    videoVariationCount
+  });
+  const picked = creatives([20, 20, 20, 20, 20]);
+  const subConfig: LaunchSubConfig = {
+    schemaVersion: 1,
+    sub1: ['buyer'],
+    sub2: ['creative'],
+    sub3: []
+  };
+  const draft = {
+    schemaVersion: 1 as const,
+    agentRowId: id(901),
+    offerId: id(902),
+    buyerId: id(903),
+    materialId: picked[0]!.materialId,
+    creativeAlias: picked[0]!.alias,
+    creativeKind: 'video' as const,
+    creatives: picked,
+    campaignCount: 3,
+    adsCount: 3,
+    minBudget: 15,
+    maxBudget: 25,
+    budgetMode: 'auto' as const,
+    budgets: null,
+    age: 45,
+    gender: 'M' as const,
+    method: 'catalog' as const,
+    advantagePlus: false,
+    launchDate: '2026-12-09',
+    timezone: 'Europe/Kyiv',
+    originalUrl: 'https://example.com/landing?sub_1=x',
+    subConfig,
+    catalog: videoCatalog(100, 5)
+  };
+  const profile = { ...draft, campaignCount: 5, catalog: videoCatalog(200, 4) };
+  it('is refused on «Креатив» without the fit (the prod report)', () => {
+    const parsed = parseLaunchConfig(applyLaunchDefaultValues(draft, profile));
+    expect(parsed.ok).toBe(false);
+    expect(!parsed.ok && parsed.errors.creatives).toBe('DISTRIBUTION_INVALID');
+  });
+  it('launches once the creatives are fitted to it', () => {
+    const fitted = fitCatalogToCreatives(applyLaunchDefaultValues(draft, profile));
+    expect(parseLaunchConfig(fitted)).toMatchObject({ ok: true });
+    expect(fitted.creatives?.map(c => c.copies)).toEqual([40, 40, 40, 40, 40]);
   });
 });
