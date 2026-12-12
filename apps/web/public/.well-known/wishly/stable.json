@@ -1,28 +1,28 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.8.3",
-  "buildNumber": "112",
-  "buildId": "1.8.3+112",
+  "version": "1.8.4",
+  "buildNumber": "113",
+  "buildId": "1.8.4+113",
   "apiVersion": 6,
   "minimumSupportedVersion": "0.4.0",
-  "publishedAt": "2026-12-11T00:00:00.000Z",
+  "publishedAt": "2026-12-12T00:00:00.000Z",
   "summary": {
-    "uk": "Власний шаблон назви каталогу, видимий хід перезашивки та надійніші оновлення каталогів і фонова робота.",
-    "en": "Your own catalog name template, visible re-stitch progress, and more reliable catalog updates and background work."
+    "uk": "У Finder з'явилось меню Soty: стиснути, обрізати, розшифрувати відео й аудіо, конвертувати зображення. Значок у рядку меню macOS показує, як іде робота.",
+    "en": "A Soty menu in Finder: compress, trim, transcribe video and audio, convert images. A menu-bar icon shows how the work is going."
   },
   "artifacts": {
     "macos-arm64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.3/Soty-v1.8.3-macOS-arm64.dmg",
-      "sha256": "ddaeea036b61ce825d1a6abc7872e1d4ef8ee3039eb37d183dd1db358f54f552"
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.4/Soty-v1.8.4-macOS-arm64.dmg",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "macos-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.3/Soty-v1.8.3-macOS-x64.dmg",
-      "sha256": "ab029157e6453b1fd0ba1f8caa5840871b00cb5c01d310a283e574c2d655ce7e"
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.4/Soty-v1.8.4-macOS-x64.dmg",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "windows-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.3/Soty-v1.8.3-Windows-x64.exe",
-      "sha256": "8bb4901a8148a90eb169ec06fe9d2b6cda043e0330b76e174e7aa390fb41ca9a"
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.4/Soty-v1.8.4-Windows-x64.exe",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }
   },
   "toolRequirements": {
@@ -48,41 +48,5 @@
     }
   },
   "platformSetVersion": 2,
-  "signature": "ng9zRt5TpF3VnLIL-87a6SLBza39MK7Aoc6p2mE_jYmi78_g1TCOn77cfEtovHqJSRFlWQIz4b3cpRp5_70iGQ",
-  "nativeUpdates": {
-    "macos-arm64": {
-      "schemaVersion": 1,
-      "channel": "stable",
-      "target": "macos-arm64",
-      "version": "1.8.3",
-      "buildNumber": "112",
-      "buildId": "1.8.3+112",
-      "sourceRevision": "e467c8b36efb8ec8e8f00bc59645ee8d54ef53c7",
-      "minimumSystemVersion": "13.5",
-      "publisherTeamId": "A3V2L73L2N",
-      "archive": {
-        "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.3/Soty-v1.8.3-macOS-arm64.zip",
-        "length": 180719512,
-        "sha256": "a3bc7913f5adee18ca8807ebd875f52ed89d78dfbcfaeba6c898833ec596b15a",
-        "edSignature": "9Z8OTixRp6WYtDI2L/qBHnLEfG5umuL4WGIV7wtApF2IzhQH41A346t/3lvm7qwx90PW4YZoFmOEHgugq/IGAQ=="
-      }
-    },
-    "macos-x64": {
-      "schemaVersion": 1,
-      "channel": "stable",
-      "target": "macos-x64",
-      "version": "1.8.3",
-      "buildNumber": "112",
-      "buildId": "1.8.3+112",
-      "sourceRevision": "e467c8b36efb8ec8e8f00bc59645ee8d54ef53c7",
-      "minimumSystemVersion": "13.0",
-      "publisherTeamId": "A3V2L73L2N",
-      "archive": {
-        "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.3/Soty-v1.8.3-macOS-x64.zip",
-        "length": 199914998,
-        "sha256": "bd30e04b34a23549370542ee32fb964bb4478b1f3f6bb4e7c6e5af1795f493d4",
-        "edSignature": "EN7TmNrqmDzEcMCotCsPlTCD9SpPcTm8iZSuWn+w3hj++1zgQ2lNVKpl9+A9q8fjFAm32E4fqLLxQ+T/qB2LCw=="
-      }
-    }
-  }
+  "signature": "_3WXUxWIYSlvvt-LjwEUjx5HsdxX0YEQUS-b0_BV2PNq1l0qGTC5e_3fwne7zMLgrQwUDzoPQ90W1MzZitl5_g"
 }
