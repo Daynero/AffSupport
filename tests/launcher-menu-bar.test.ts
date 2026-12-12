@@ -247,7 +247,14 @@ describe('menu-bar widget panel', () => {
 
   it('stays under the icon, inside the screen, and animates only without Reduce Motion', () => {
     const frame = between(widget, 'private func targetFrame', 'private func resize');
-    expect(frame).toContain('convertToScreen(button.convert(button.bounds, to: nil))');
+    // The icon's screen rectangle comes from the one shared helper (also used by the
+    // outside-click monitors), which converts the button's bounds to screen coordinates.
+    expect(frame).toContain('let buttonRect = iconRect()');
+    expect(between(widget, 'private func iconRect()', 'private func isOnIcon')).toContain(
+      'window.convertToScreen(button.convert(button.bounds, to: nil))'
+    );
+    expect(frame).toContain('buttonRect.map { $0.minY }');
+    expect(frame).toContain('buttonRect?.midX');
     expect(frame).toContain('visibleFrame');
     // Placed and clamped by the card; the window is the card grown by the gutter.
     expect(frame).toContain('size.width - 2 * Gutter.inline');
