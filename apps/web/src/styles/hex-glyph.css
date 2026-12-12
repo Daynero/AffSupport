@@ -1,0 +1,74 @@
+/* ============================================================
+   The «Обідок» hexagon glyph (Finder widget) — components/ui/HexGlyph.tsx
+
+   The ink is `currentColor`, so a glyph takes the colour of the text it
+   stands beside; the arc, the done rim and the alert dot are tokens.
+   ============================================================ */
+
+.hex-glyph {
+  /* How faint the rim's track and a cancelled glyph are. */
+  --hex-track-opacity: 0.34;
+  --hex-cancelled-opacity: 0.45;
+  display: block;
+  flex: none;
+  color: var(--color-neutral-text);
+  overflow: visible;
+}
+
+.hex-glyph-rim,
+.hex-glyph-arc,
+.hex-glyph-stroke {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The rim is the track: the glyph's own ink, faint. */
+.hex-glyph-rim {
+  stroke: currentColor;
+  stroke-opacity: var(--hex-track-opacity);
+}
+.hex-glyph-rim.is-solid {
+  stroke-opacity: 1;
+}
+
+.hex-glyph-arc {
+  stroke: var(--hex-honey);
+  stroke-dasharray: var(--hex-arc) 100;
+  transition: --hex-arc var(--motion-progress) var(--ease-out-curve);
+}
+
+.hex-glyph-stroke {
+  stroke: currentColor;
+}
+.hex-glyph-fill {
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-linejoin: round;
+}
+.hex-glyph-solid {
+  fill: currentColor;
+}
+
+.hex-glyph-dot {
+  fill: var(--color-error-solid);
+}
+
+/* Finished: the glyph steps back and the rim closes in a quiet colour. */
+.hex-glyph.is-done,
+.hex-glyph.is-quiet {
+  color: var(--color-neutral-text-muted);
+}
+.hex-glyph.is-done .hex-glyph-arc {
+  stroke: var(--hex-done);
+}
+
+.hex-glyph.is-faded {
+  opacity: var(--hex-cancelled-opacity);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hex-glyph-arc {
+    transition-duration: var(--motion-fast);
+  }
+}
