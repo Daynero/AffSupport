@@ -613,7 +613,7 @@ async function main() {
   try {
     assertOwnNodeModules(root);
   } catch (error) {
-    process.stderr.write(`${error.message}\n`);
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exit(1);
   }
   const args = parseArgs(process.argv.slice(2));
