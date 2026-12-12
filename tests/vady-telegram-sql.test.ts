@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
 
 /**
- * Vady, the owner's channel (20261231996900 and 996910): the notification a listener hears when a
+ * Vady, the owner's channel (20261231996920 and 996910): the notification a listener hears when a
  * finding becomes approved, what the «Звіт» button reads, and the card that follows the status.
  */
 let db: TeamTestDb;

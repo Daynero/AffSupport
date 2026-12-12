@@ -843,7 +843,7 @@ closed codes only.
 
 `scripts/vady-listen.mjs` is a small local daemon (macOS, launchd) that holds ONE connection to the
 database and waits. When the owner approves a finding (the «Фіксити» button, or the admin page), the
-trigger of `20261231996900_vady_notify_approved.sql` runs `pg_notify('vady_approved', <finding id>)`;
+trigger of `20261231996920_vady_notify_approved.sql` runs `pg_notify('vady_approved', <finding id>)`;
 the daemon reads that finding (one query) and sends the coordinator one line with `hc send`. It
 **only reads**: it never writes, never changes a status, and has no secret of its own.
 

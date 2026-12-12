@@ -6131,7 +6131,7 @@ Undo (not advised: the three views fail for the analytics CLI again):
 `revoke execute on function private.space_capacity_bytes(uuid) from wishly_analytics_ro;`
 `revoke execute on function private.catalog_video_r2_size_bucket(bigint) from wishly_analytics_ro;`
 
-## 20261231996900 — Vady: a notification when a finding becomes approved
+## 20261231996920 — Vady: a notification when a finding becomes approved
 
 Adds `private.vady_notify_approved()` and the trigger `vady_findings_notify_approved` on
 `public.vady_findings` (after an update of `status`, only when the new status is `approved` and the
@@ -6140,7 +6140,7 @@ status. Undo: `drop trigger vady_findings_notify_approved on public.vady_finding
 private.vady_notify_approved();`. The local listener (`scripts/vady-listen.mjs`) then hears nothing
 and must be stopped (`launchctl bootout`, docs/ANALYTICS_CLI.md).
 
-## 20261231996910 — Vady: the report in Telegram, and a card that follows the work
+## 20261231996930 — Vady: the report in Telegram, and a card that follows the work
 
 Adds the column `public.vady_findings.tg_card_status` (backfilled from `status` for findings that
 have a Telegram message), `private.vady_report_data`, `vady_report`, `vady_card`, `vady_cards_stale`,

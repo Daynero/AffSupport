@@ -18,7 +18,7 @@ import { pathToFileURL } from 'node:url';
  * `vady-listen` — tells the coordinator the moment the owner presses «Фіксити», without polling.
  *
  * One persistent connection to the database with `LISTEN vady_approved` (the trigger of migration
- * 20261231996900 sends the finding's id when a finding becomes `approved`). It READS only: it never
+ * 20261231996920 sends the finding's id when a finding becomes `approved`). It READS only: it never
  * writes and never changes a status. Taking and closing a finding stays `npm run vady`.
  *
  *  - On start and after EVERY reconnect: one read of the findings that are `approved` (not taken).
