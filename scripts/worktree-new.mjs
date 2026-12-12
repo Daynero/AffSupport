@@ -68,7 +68,11 @@ export function workspacePackages(root) {
     }));
 }
 
-/** Point every workspace link in node_modules at the package inside THIS tree. */
+/**
+ * Point every workspace link in node_modules at the package inside THIS tree.
+ * @param {string} root
+ * @param {{ dryRun?: boolean, log?: (line: string) => unknown }} [options]
+ */
 export function relinkWorkspaces(root, { dryRun = false, log = () => {} } = {}) {
   for (const { rel, name } of workspacePackages(root)) {
     if (!name) continue;
