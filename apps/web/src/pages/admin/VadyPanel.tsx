@@ -47,6 +47,21 @@ import { VadyReport } from './VadyReport';
 
 /** How often the screen asks whether the bot has been started, while its link is shown. */
 export const CONNECT_POLL_MS = 4_000;
+/**
+ * A page opened cold, straight on a link from Telegram, asks before its session is settled: the
+ * first read can be refused for that and nothing else. One more try after this long, as the admin
+ * page's own reads do, before the screen says it failed.
+ */
+export const READ_RETRY_MS = 1_500;
+
+async function readOnce<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch {
+    await new Promise(resolve => window.setTimeout(resolve, READ_RETRY_MS));
+    return read();
+  }
+}
 
 const ACTION_KEY: Record<(typeof VADY_OWNER_STATUSES)[number], TranslationKey> = {
   approved: 'vadyActionFix',
@@ -74,7 +89,9 @@ export function VadyPanel() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [problem, setProblem] = useState<TranslationKey | null>(null);
   const [filter, setFilter] = useState<VadyFilter>('open');
-  // A row whose status was just changed stays in sight, so the press can be taken back.
+  // A row whose status was just changed stays in sight, so the press can be taken back. It is not
+  // a different meaning of «open»: the next time the list is read (returning to the tab, «Retry»,
+  // another filter) the row goes where its status puts it.
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const [changing, setChanging] = useState<{ id: string; status: VadyStatus } | null>(null);
   const [selected, setSelected] = useState<string | null>(linkedId);
@@ -86,7 +103,9 @@ export function VadyPanel() {
 
   const load = useCallback(async () => {
     try {
-      const [nextFindings, nextState] = await Promise.all([vadyApi.findings(), vadyApi.state()]);
+      const [nextFindings, nextState] = await readOnce(() =>
+        Promise.all([vadyApi.findings(), vadyApi.state()])
+      );
       setFindings(nextFindings);
       setState(nextState);
       setLoadFailed(false);
@@ -97,7 +116,7 @@ export function VadyPanel() {
 
   const loadDetail = useCallback(async (id: string) => {
     try {
-      const next = await vadyApi.finding(id);
+      const next = await readOnce(() => vadyApi.finding(id));
       if (wanted.current !== id) return;
       setDetail(next);
       setDetailFailed(false);
@@ -116,6 +135,7 @@ export function VadyPanel() {
   useEffect(() => {
     void load();
     const again = () => {
+      setKept(new Set());
       void load();
       if (wanted.current) void loadDetail(wanted.current);
     };
@@ -199,7 +219,10 @@ export function VadyPanel() {
       <ErrorState
         message={t('vadyLoadError')}
         retryLabel={t('retry')}
-        onRetry={() => void load()}
+        onRetry={() => {
+          setKept(new Set());
+          void load();
+        }}
       />
     ) : (
       <LoadingState label={t('loading')} />
