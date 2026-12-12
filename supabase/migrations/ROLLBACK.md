@@ -6130,3 +6130,14 @@ Undo (not advised: the three views fail for the analytics CLI again):
 `alter function private.catalog_creative_diagnostics_v1(jsonb) security invoker;`
 `revoke execute on function private.space_capacity_bytes(uuid) from wishly_analytics_ro;`
 `revoke execute on function private.catalog_video_r2_size_bucket(bigint) from wishly_analytics_ro;`
+
+## 20270101100000 — a scheduled round may re-stitch at every slot, never two at once
+
+Sets `private.catalog_video_r2_config.scheduled_restitch_interval` to zero (default too, only where it
+was still the default 24 hours), redefines `private.catalog_scheduled_restitch_interval()` (fallback
+zero) and `private.scheduled_restitch_stays(uuid, text)` (adds `RESTITCH_IN_PROGRESS`; a failed
+re-stitch waits at least 90 minutes). Nothing is deleted. Undo: re-run the two function bodies of
+20261231994000 as `create or replace function`, then
+`alter table private.catalog_video_r2_config alter column scheduled_restitch_interval set default interval '24 hours';`
+`update private.catalog_video_r2_config set scheduled_restitch_interval = interval '24 hours' where singleton;`
+Attempts that ended with `_videoKeptReason = 'RESTITCH_IN_PROGRESS'` stay as history.

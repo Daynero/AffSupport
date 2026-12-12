@@ -3225,7 +3225,9 @@ export const teamApi = {
               changes._videoKeptReason === 'PUBLICATION_HELD' ||
               changes._videoKeptReason === 'COMPUTER_SILENT' ||
               changes._videoKeptReason === 'RESTITCH_UNCHANGED' ||
-              changes._videoKeptReason === 'RESTITCH_INTERVAL'
+              changes._videoKeptReason === 'RESTITCH_INTERVAL' ||
+              changes._videoKeptReason === 'RESTITCH_IN_PROGRESS' ||
+              changes._videoKeptReason === 'RESTITCH_STORAGE_FULL'
             )
               parsed.videoKeptReason = changes._videoKeptReason;
             if (
