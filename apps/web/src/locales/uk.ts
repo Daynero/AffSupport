@@ -4072,7 +4072,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTrashSchedulePaused: 'Розклад на паузі',
   teamTrashLoadMore: 'Показати давніші',
   teamTrashRetentionNoteR2:
-    'Кошик простору: файли лежать тут 30 днів, потім видаляються назавжди. «Очистити кошик» звільняє місце одразу.',
+    'Кошик простору: файли лежать тут 7 днів, потім видаляються назавжди. «Очистити кошик» звільняє місце одразу.',
   teamTrashDeleteForeverBody: 'Місце звільниться одразу. Повернути не вийде.',
   teamTrashDeleteKept: '«{name}» ще використовує завдання чи каталог — лишається в кошику.',
   teamTrashEmptyBodyR2:
@@ -5726,9 +5726,16 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageOpen: 'Відкрити',
   spaceStorageDelete: 'У кошик',
   spaceStorageDeleteForever: 'Видалити назавжди',
+  deleteForeverCheckbox: 'Видалити назавжди, без кошика',
+  deleteForeverDone: 'Видалено назавжди: {count}',
+  deleteItemsTitle: 'Видалити «{name}»?',
+  deleteItemsManyTitle: 'Видалити вибране: {count}?',
+  deleteItemsBody: 'Лежатиме в кошику 7 днів.',
+  deleteItemsBodyForever: 'Відновити буде неможливо.',
+  deleteItemsConfirm: 'Видалити',
   spaceStorageDeleteTitle: 'Перемістити «{name}» у кошик?',
   spaceStorageDeleteBody:
-    'Місце ({size}) звільниться, щойно кошик очистять, або само через 30 днів.',
+    'Місце ({size}) звільниться, щойно кошик очистять, або само через 7 днів.',
   spaceStorageDeleteForeverTitle: 'Видалити «{name}» назавжди?',
   spaceStorageDeleteForeverBody: 'Звільнить {size} одразу. Повернути файл не вийде.',
   spaceStorageDeleted: 'Готово: «{name}»',

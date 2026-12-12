@@ -209,9 +209,12 @@ export function useExplorerFileOps({
    */
   /** Rows going to the trash from the keyboard or the selection bar, with the way back. */
   const trashRows = useCallback(
-    async (rows: readonly TrashableMaterial[]) => {
+    async (rows: readonly TrashableMaterial[], options?: { permanent?: boolean }) => {
       if (!permissions?.delete) return;
-      if (workspaceOperations?.bulkTrash) {
+      const permanent = options?.permanent === true;
+      // Deleted for good is one atomic call per row, with nothing to undo: the durable trash
+      // group (receipts, retry) is for the trash.
+      if (workspaceOperations?.bulkTrash && !permanent) {
         await workspaceOperations.bulkTrash
           .start(rows, tailClient, () => {
             select(null);
@@ -240,7 +243,8 @@ export function useExplorerFileOps({
             owner,
             teamId,
             material: { id: row.id, name: row.name, category: row.category },
-            client: tailClient
+            client: tailClient,
+            ...(permanent ? { permanent: true } : {})
           });
           if (!owner.current()) return;
           trashed.push(row.id);
@@ -254,6 +258,10 @@ export function useExplorerFileOps({
       select(null);
       clearSelection();
       changed();
+      if (permanent) {
+        push({ tone: 'success', text: t('deleteForeverDone', { count: trashed.length }) });
+        return;
+      }
       const restore = createRestoreBatch({
         materialIds: trashed,
         current: owner.current,
