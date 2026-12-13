@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   INSERTS_FOLDER_NAME_MAX_CHARS,
   INSERTS_MAX_FOLDERS,
+  INSERTS_MAX_SLOTS,
   insertsJobPrice
 } from '@video-compressor/shared';
 import {
+  INSERTS_PLAN_MAX_TOKENS,
   INSERTS_PLAN_MODEL,
   insertsPlanCall,
   parseInsertsPlanRequest,
@@ -31,15 +33,16 @@ const body = {
   priceVersion: 'v1'
 };
 
+// Folders are answered by their number in the list the message gave: 0 гроші, 1 ліки.
 const answer = JSON.stringify({
   slots: [
-    { index: 0, folder: 'Гроші', kind: 'theme' },
-    { index: 1, folder: 'ліки', kind: 'theme' },
-    { index: 2, folder: 'фантазія', kind: 'theme' }
+    { index: 0, folder: 0, kind: 'theme' },
+    { index: 1, folder: 1, kind: 'theme' },
+    { index: 2, folder: 7, kind: 'theme' }
   ],
   wish: [
-    { folder: 'гроші', share: 70 },
-    { folder: 'ліки', share: 30 }
+    { folder: 0, share: 70 },
+    { folder: 1, share: 30 }
   ]
 });
 
@@ -221,8 +224,62 @@ describe('inserts-plan paid in чарунки', () => {
       { index: 1, folder: 'ліки', kind: 'theme' },
       { index: 2, folder: '', kind: 'fill' }
     ]);
-    expect(result.plan.wish).toHaveLength(2);
+    expect(result.plan.wish).toEqual([
+      { folder: 'гроші', share: 70 },
+      { folder: 'ліки', share: 30 }
+    ]);
     expect(money.calls).toContain('service_ai_credit_settle');
+    // What is kept for a replay names the folders, as the page reads them.
+    expect(money.jobs.get('video_inserts:job-00000001')?.plan).toEqual(result.plan);
+  });
+
+  it('reads a number for a parent the message listed as everything under it', async () => {
+    const answerParent = JSON.stringify({
+      slots: [
+        { index: 0, folder: 2, kind: 'placed' },
+        { index: 1, folder: 0, kind: 'theme' },
+        { index: 2, folder: -1, kind: 'fill' }
+      ],
+      wish: [{ folder: 3, share: 1 }]
+    });
+    const { client, calls } = model({ text: answerParent });
+    const money = ledger();
+    const result = await planInsertsJob(
+      job({
+        folders: [{ name: 'Вставки / Природа / Гори' }, { name: 'Вставки/Місто' }]
+      }),
+      { userId: USER, serviceRpc: money.rpc, client }
+    );
+    const sent = (calls[0] as { user: string }).user;
+    expect(sent).toContain('[0] Вставки / Природа / Гори');
+    expect(sent).toContain('[1] Вставки / Місто');
+    expect(sent).toContain('[2] Вставки (everything under it)');
+    expect(sent).toContain('[3] Вставки / Природа (everything under it)');
+    expect(result.plan.slots).toEqual([
+      { index: 0, folder: 'Вставки', kind: 'placed' },
+      { index: 1, folder: 'Вставки / Природа / Гори', kind: 'theme' },
+      { index: 2, folder: '', kind: 'fill' }
+    ]);
+    expect(result.plan.wish).toEqual([{ folder: 'Вставки / Природа', share: 1 }]);
+  });
+
+  it('keeps 400 slots of the longest paths well inside the output limit', () => {
+    const schema = insertsPlanCall(job().plan).schema as {
+      properties: Record<string, { items: { properties: { folder: { type: string } } } }>;
+    };
+    expect(schema.properties.slots!.items.properties.folder.type).toBe('integer');
+    expect(schema.properties.wish!.items.properties.folder.type).toBe('integer');
+    // The widest answer: every slot, a three-digit index, a two-digit folder, the longest kind.
+    const widest = JSON.stringify({
+      slots: Array.from({ length: INSERTS_MAX_SLOTS }, () => ({
+        index: 399,
+        folder: 99,
+        kind: 'placed'
+      })),
+      wish: Array.from({ length: INSERTS_MAX_FOLDERS }, () => ({ folder: 99, share: 0.33 }))
+    });
+    // A token is at least three characters of this JSON; half the limit is left for thinking.
+    expect(widest.length / 3).toBeLessThan(INSERTS_PLAN_MAX_TOKENS / 2);
   });
 
   it('gives the kept plan back for free on a replay of the same job key', async () => {
@@ -272,11 +329,34 @@ describe('inserts-plan paid in чарунки', () => {
       const money = ledger();
       const { client } = model(reply as Partial<ClaudeRawResult> | Error);
       const deps = { userId: USER, serviceRpc: money.rpc, client };
-      expect(await code(planInsertsJob(job(), deps))).toBe(expected);
+      const error = await planInsertsJob(job(), deps).catch((caught: unknown) => caught);
+      expect(error).toMatchObject({ code: expected, details: { refunded: true } });
       expect(money.balance()).toBe(100);
       // The refunded key cannot run again for free.
       expect(await code(planInsertsJob(job(), deps))).toBe('KEY_REUSED');
     }
+  });
+
+  it('does not say the money is back when the refund failed, or when nothing was charged', async () => {
+    const money = ledger();
+    const failing = async (name: string, args: Record<string, unknown>) =>
+      name === 'service_video_inserts_plan_fail'
+        ? { data: null, error: { code: '08006', message: 'down' } }
+        : money.rpc(name, args);
+    const { client } = model(new Error('network'));
+    const error = await planInsertsJob(job(), {
+      userId: USER,
+      serviceRpc: failing,
+      client
+    }).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'MODEL_UNAVAILABLE', details: { refunded: false } });
+    const before = await planInsertsJob(job(), {
+      userId: USER,
+      serviceRpc: ledger().rpc,
+      client: null
+    }).catch((caught: unknown) => caught);
+    expect(before).toMatchObject({ code: 'MODEL_UNAVAILABLE' });
+    expect((before as TeamFunctionError).details).toBeUndefined();
   });
 
   it('tells a second request for a running key to ask again', async () => {

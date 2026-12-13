@@ -995,7 +995,13 @@ export interface InsertsPlanRequest {
 export const INSERTS_WISH_MAX_CHARS = 400;
 export const INSERTS_PHRASE_MAX_CHARS = 400;
 
-/** JSON Schema for the model's answer (structured outputs). */
+/**
+ * JSON Schema for the model's answer (structured outputs).
+ *
+ * A folder is answered by its number in the list the message gives (`insertsPlanChoices`), not
+ * by its name: a name may be a 120-character path, and 400 slots of names would not fit the
+ * answer's token limit. `insertsAnswerFolderNames` turns the numbers back into names.
+ */
 export const INSERTS_AI_PLAN_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -1009,7 +1015,7 @@ export const INSERTS_AI_PLAN_SCHEMA = {
         required: ['index', 'folder', 'kind'],
         properties: {
           index: { type: 'integer' },
-          folder: { type: 'string' },
+          folder: { type: 'integer' },
           kind: { type: 'string', enum: ['theme', 'placed', 'fill'] }
         }
       }
@@ -1021,7 +1027,7 @@ export const INSERTS_AI_PLAN_SCHEMA = {
         additionalProperties: false,
         required: ['folder', 'share'],
         properties: {
-          folder: { type: 'string' },
+          folder: { type: 'integer' },
           share: { type: 'number' }
         }
       }
@@ -1031,9 +1037,11 @@ export const INSERTS_AI_PLAN_SCHEMA = {
 
 export const INSERTS_SYSTEM_PROMPT = `You choose b-roll folders for a short advertising video.
 
-You get the list of clip folders (each a name, sometimes with a one-line description), each
-insert slot with the second of the voiceover where it starts and the phrase heard around it,
-and the editor's optional wish in their own words.
+You get the numbered list of clip folders (each a number in brackets and a name, sometimes with a
+one-line description), each insert slot with the second of the voiceover where it starts and the
+phrase heard around it, and the editor's optional wish in their own words.
+
+Always answer a folder by its number from the list, never by its name.
 
 For each slot:
 - If the wish says what should, or should not, be in this slot (by time, by order, by what is
@@ -1044,26 +1052,96 @@ For each slot:
   that folder out.
 - Otherwise answer kind "fill" and the folder you would use as a neutral filler, following any
   preference in the wish.
-Only use folder names from the list, spelled exactly as given. A name may be a path of
-folders inside folders, joined by " / "; a part of a path names that folder with everything
-under it, so when the wish or the phrase fits a parent ("Місто" for "Місто / Ніч" and
-"Місто / День"), answer the parent. Judge meaning, not shared words, in any language. Never
-answer a folder the wish rules out for that slot.
+A name may be a path of folders inside folders, joined by " / "; a folder marked "(everything
+under it)" is a parent: it stands for all the listed folders under it as one pool. When the wish
+or the phrase fits a parent ("Місто" for "Місто / Ніч" and "Місто / День"), answer the parent.
+Judge meaning, not shared words, in any language. Never answer a folder the wish rules out for
+that slot.
 
 Also read the wish into shares of folders when it gives a mix, e.g. "місто 70%, природа 30%"
-becomes [{"folder":"місто","share":0.7},{"folder":"природа","share":0.3}]. Map loose wording
-to the closest listed folder. With no wish, or a wish that gives no mix of listed folders,
-answer an empty list. Do not invent shares the editor did not ask for.`;
+with місто as [2] and природа as [5] becomes [{"folder":2,"share":0.7},{"folder":5,"share":0.3}].
+Map loose wording to the closest listed folder. With no wish, or a wish that gives no mix of
+listed folders, answer an empty list. Do not invent shares the editor did not ask for.`;
+
+/** One folder name as the model reads it: its path parts joined by " / ". */
+const spelled = (name: string) => parts(name).join(' / ');
+
+/**
+ * The folders the model may answer, by number: every folder of the request in its order, then
+ * every parent of a path that is not itself a folder of the request ("Місто" for "Місто / Ніч"),
+ * so an answer that means "anything under it" still fits in one integer.
+ */
+export function insertsPlanChoices(
+  folders: readonly InsertFolder[]
+): { name: string; description?: string; parent: boolean }[] {
+  const listed = folders.slice(0, INSERTS_MAX_FOLDERS);
+  const seen = new Set<string>();
+  const choices: { name: string; description?: string; parent: boolean }[] = [];
+  for (const folder of listed) {
+    const key = segments(folder.name).join('/');
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const description = folder.description?.trim().slice(0, 160);
+    choices.push({
+      name: spelled(folder.name),
+      ...(description ? { description } : {}),
+      parent: false
+    });
+  }
+  for (const folder of listed) {
+    const path = parts(folder.name);
+    for (let depth = 1; depth < path.length; depth += 1) {
+      const name = path.slice(0, depth).join(' / ');
+      const key = segments(name).join('/');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      choices.push({ name, parent: true });
+    }
+  }
+  return choices;
+}
+
+/**
+ * The model's answer with each folder number turned back into its name, ready for
+ * `parseInsertsAiPlan`. A number outside the list becomes no folder (the slot is filler, the
+ * share is dropped); anything that is not an object is passed on for the parser to reject.
+ */
+export function insertsAnswerFolderNames(
+  value: unknown,
+  folders: readonly InsertFolder[]
+): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const choices = insertsPlanChoices(folders);
+  const name = (folder: unknown) =>
+    typeof folder === 'number' && Number.isInteger(folder) && folder >= 0 && folder < choices.length
+      ? choices[folder].name
+      : null;
+  const named = (list: unknown) =>
+    Array.isArray(list)
+      ? list.map(item =>
+          item && typeof item === 'object'
+            ? {
+                ...(item as Record<string, unknown>),
+                folder: name((item as { folder?: unknown }).folder)
+              }
+            : item
+        )
+      : list;
+  const record = value as Record<string, unknown>;
+  return { ...record, slots: named(record.slots), wish: named(record.wish) };
+}
 
 /** The user message: data only, every field bounded. */
 export function insertsPlanUserMessage(request: InsertsPlanRequest): string {
-  const folders = request.folders
-    .slice(0, INSERTS_MAX_FOLDERS)
-    .map(folder =>
-      folder.description?.trim()
-        ? `- ${folder.name.trim()}: ${folder.description.trim().slice(0, 160)}`
-        : `- ${folder.name.trim()}`
-    )
+  const folders = insertsPlanChoices(request.folders)
+    .map((choice, number) => {
+      const tail = choice.parent
+        ? ' (everything under it)'
+        : choice.description
+          ? `: ${choice.description}`
+          : '';
+      return `[${number}] ${choice.name}${tail}`;
+    })
     .join('\n');
   const slots = request.slots
     .slice(0, INSERTS_MAX_SLOTS)

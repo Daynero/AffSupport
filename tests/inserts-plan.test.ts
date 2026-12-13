@@ -13,6 +13,8 @@ import {
   INSERTS_SYSTEM_PROMPT,
   folderCovers,
   insertHookPool,
+  insertsAnswerFolderNames,
+  insertsPlanChoices,
   insertsPlanUserMessage,
   mergeClipHints,
   parseClipNote,
@@ -210,6 +212,62 @@ describe('folders inside folders', () => {
   it('tells the model that names are paths and a parent covers its subfolders', () => {
     expect(INSERTS_SYSTEM_PROMPT).toMatch(/" \/ "/u);
     expect(INSERTS_SYSTEM_PROMPT).toMatch(/answer the parent/u);
+  });
+
+  it('numbers every folder, then every parent that is not a folder itself', () => {
+    expect(
+      insertsPlanChoices([
+        ...tree,
+        { name: 'вставки/місто' },
+        { name: 'Вставки', description: ' ' }
+      ])
+    ).toEqual([
+      { name: 'Вставки / Природа / Гори', parent: false },
+      { name: 'Вставки / Природа / Море', parent: false },
+      { name: 'Вставки / Місто', parent: false },
+      // Its own videos make it a folder: it is listed as one, not again as a parent.
+      { name: 'Вставки', parent: false },
+      { name: 'Вставки / Природа', parent: true }
+    ]);
+  });
+
+  it('turns the numbers of an answer back into names, and drops a number not listed', () => {
+    const named = insertsAnswerFolderNames(
+      {
+        slots: [
+          { index: 0, folder: 3, kind: 'placed' },
+          { index: 1, folder: 1, kind: 'theme' },
+          { index: 2, folder: 9, kind: 'theme' },
+          { index: 3, folder: 'Вставки / Місто', kind: 'theme' }
+        ],
+        wish: [{ folder: 4, share: 1 }]
+      },
+      tree
+    );
+    expect(parseInsertsAiPlan(named, tree, 4)).toEqual({
+      slots: [
+        { index: 0, folder: 'Вставки', kind: 'placed' },
+        { index: 1, folder: 'Вставки / Природа / Море', kind: 'theme' },
+        { index: 2, folder: '', kind: 'fill' },
+        // Only numbers are read now: a name is no answer.
+        { index: 3, folder: '', kind: 'fill' }
+      ],
+      wish: [{ folder: 'Вставки / Природа', share: 1 }]
+    });
+    expect(insertsAnswerFolderNames('nope', tree)).toBe('nope');
+  });
+
+  it('shows the model each folder with its number, and each parent as a pool', () => {
+    const message = insertsPlanUserMessage({
+      folders: [{ name: 'Вставки / Природа / Гори', description: 'світанок' }, ...tree.slice(2)],
+      slots: [{ index: 0, phrase: 'гори' }],
+      wish: ''
+    });
+    expect(message).toContain(
+      '<folders>\n[0] Вставки / Природа / Гори: світанок\n[1] Вставки / Місто\n' +
+        '[2] Вставки (everything under it)\n[3] Вставки / Природа (everything under it)\n</folders>'
+    );
+    expect(INSERTS_SYSTEM_PROMPT).toMatch(/by its number/u);
   });
 });
 
