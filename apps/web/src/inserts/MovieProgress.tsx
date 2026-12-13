@@ -19,11 +19,13 @@ export type MovieOutcome =
 type Progress = { state: 'running'; stage: string; progress: number | null };
 
 export function MovieProgress({
+  onLabel,
   trace,
   job,
   teamId,
   finish
 }: {
+  onLabel: (text: string) => void;
   trace?: ReturnType<typeof studioAttempt> | null;
   job: MovieJob;
   teamId: string;
@@ -133,6 +135,8 @@ export function MovieProgress({
             : rendering
               ? 'studioRender'
               : 'studioPrepare';
+  const display = t(label) + (percent !== null && !disconnected ? ' · ' + percent + '%' : '');
+  useEffect(() => onLabel(display), [display, onLabel]);
   const cancel = async () => {
     setStopping(true);
     try {

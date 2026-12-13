@@ -38,6 +38,7 @@ import {
 } from '@video-compressor/shared';
 import { useAgentStatus } from '../AgentContext';
 import { AgentLockedState } from '../agent-lock/AgentLockedState';
+import { usePublishStudioActivity } from '../studio/activity';
 import { studioAttempt } from './diagnostics';
 import { MovieProgress, type MovieJob, type MovieOutcome } from './MovieProgress';
 import { Modal } from '../components/Modal';
@@ -267,6 +268,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   const [openParts, setOpenParts] = useState<ReadonlySet<string>>(new Set());
   // The voiceover's transcript in the space: undefined until known.
   const [transcript, setTranscript] = useState<SpaceTranscript | null | undefined>();
+  const [transcriptFailed, setTranscriptFailed] = useState(false);
   const [notSaved, setNotSaved] = useState(false);
   // A voiceover whose transcription went to the space from here is not sent there twice.
   const savedFor = useRef(new Set<string>());
@@ -303,12 +305,15 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   );
   const voiceId = setup.voice?.id;
   useEffect(() => {
+    setTranscriptFailed(false);
     setTranscript(undefined);
     if (!voiceId) return;
     let live = true;
     voiceTranscript(teamId, voiceId).then(
       found => live && setTranscript(found),
-      () => undefined
+      () => {
+        if (live) setTranscriptFailed(true);
+      }
     );
     return () => {
       live = false;
@@ -325,6 +330,18 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   const agentTooOld = connection === 'connected' && !insertsExportSupported(toolContracts);
   const agentReady = connection === 'connected' && !agentTooOld;
   const busy = Boolean(reading) || planning;
+  const [movieLabel, setMovieLabel] = useState('');
+  usePublishStudioActivity(
+    scope,
+    reading
+      ? t(STAGES[reading.stage])
+      : planning
+        ? t('insertsPlanning')
+        : exporting
+          ? movieLabel || t('studioPrepare')
+          : ''
+  );
+
   useEffect(() => {
     if (!busy) return;
     const start = Date.now();
@@ -621,7 +638,13 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
 
   const autoRestore = useRef(false);
   useEffect(() => {
-    if (!ready || !restore || transcript === undefined || autoRestore.current) return;
+    if (
+      !ready ||
+      !restore ||
+      (transcript === undefined && !transcriptFailed) ||
+      autoRestore.current
+    )
+      return;
     autoRestore.current = true;
     void read(restore);
   });
@@ -862,6 +885,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
     setExports(old => ({ ...old, [active.index]: status }));
     activeJob.current = null;
     setJob(null);
+    setMovieLabel('');
     launch.current = false;
     finishing.current = false;
   };
@@ -1009,19 +1033,6 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
     );
 
   const needsUpdate = connection === 'agent_update_required' || agentTooOld;
-  if (needsUpdate || (!connectedOnce && connection !== 'connected'))
-    return (
-      <div className="studio-tool">
-        <AgentLockedState
-          titleAs="h3"
-          title={t(needsUpdate ? 'agentUpdateRequired' : 'toolTileNeedsSoty')}
-          subject={t('insertsPageTitle')}
-          description={t(needsUpdate ? 'insertsAgentUpdate' : 'insertsAgentNeeded')}
-          secondary={!needsUpdate && <ReconnectAction surface="home" size="md" />}
-        />
-      </div>
-    );
-
   const tip = (key: TranslationKey) => <HelpTip label={t(key)}>{t(key)}</HelpTip>;
   const seconds = t('secondsUnit');
   const fromFolder = setup.hook.source === 'folder';
@@ -1045,16 +1056,26 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
 
   return (
     <div className="studio-tool">
-      {connection !== 'connected' && (
-        <Alert
-          color="neutral"
-          variant="subtle"
-          live="alert"
-          title={t('linkConnectSoty')}
-          action={<ReconnectAction surface="home" />}
-        >
-          {t('insertsAgentNeeded')}
-        </Alert>
+      {needsUpdate || (!connectedOnce && connection !== 'connected') ? (
+        <AgentLockedState
+          titleAs="h3"
+          title={t(needsUpdate ? 'agentUpdateRequired' : 'toolTileNeedsSoty')}
+          subject={t('insertsPageTitle')}
+          description={t(needsUpdate ? 'insertsAgentUpdate' : 'insertsAgentNeeded')}
+          secondary={!needsUpdate && <ReconnectAction surface="home" size="md" />}
+        />
+      ) : (
+        connection !== 'connected' && (
+          <Alert
+            color="neutral"
+            variant="subtle"
+            live="alert"
+            title={t('linkConnectSoty')}
+            action={<ReconnectAction surface="home" />}
+          >
+            {t('insertsAgentNeeded')}
+          </Alert>
+        )
       )}
 
       {((restore && !busy) || (plans && settingsOpen)) && (
@@ -1508,7 +1529,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
                 id={`${id}b`}
                 color="primary"
                 loading={planning}
-                disabled={planning || price === null || slots.length === 0}
+                disabled={!agentReady || planning || price === null || slots.length === 0}
                 onClick={() => void plan()}
               >
                 {planning
@@ -1576,8 +1597,8 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
             <Button
               variant="outline"
               color="neutral"
+              disabled={exporting}
               onClick={() => {
-                if (exporting) return;
                 focusTo.current = id + 'back';
                 setSettingsOpen(true);
               }}
@@ -1639,6 +1660,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
           </div>
           {job ? (
             <MovieProgress
+              onLabel={setMovieLabel}
               trace={movieTrace.current}
               key={job.id}
               teamId={teamId}
@@ -1671,7 +1693,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
                     active={shown && !settingsOpen}
                     exportStatus={status}
                     exporting={status.state === 'running'}
-                    blockExport={exporting && status.state !== 'running'}
+                    blockExport={!agentReady || (exporting && status.state !== 'running')}
                     onExport={result => setDialog({ index, result })}
                   />
                 </div>

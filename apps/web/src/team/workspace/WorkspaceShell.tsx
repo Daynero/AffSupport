@@ -61,6 +61,7 @@ import { explorerListAtRest } from '../explorer/listPart';
 import { WorkspaceOperationsProvider } from '../explorer/WorkspaceOperationsProvider';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { askToUnlock, isLocked, useFeatureLock } from '../../lib/feature-flags';
+import { useStudioActivity } from '../../studio/activity';
 import { STUDIO_TOOLS, studioToolById } from '../../studio/tools';
 import { privateCacheActorEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
 import { observeBackgroundSetup } from '../catalog-updater/backgroundSetupAnalytics.js';
@@ -365,6 +366,7 @@ export function WorkspaceShell({
    * like the explorer's folder, so the tab returns to it; while the studio is on screen the
    * address is the truth. A tool the studio does not have is none.
    */
+  const studioActivity = useStudioActivity(teamId);
   const studioLocked = useFeatureLock('studio');
   const addressedTool = studioToolById(query?.studioTool)?.id ?? null;
   const [studioTool, setStudioTool] = useState(addressedTool);
@@ -561,10 +563,10 @@ export function WorkspaceShell({
                   accountId: tasksQuery.accountId ?? null
                 }
               : target === 'studio'
-                ? { studioTool }
+                ? { studioTool: studioActivity ? 'inserts' : studioTool }
                 : undefined
       }),
-    [explorerQuery, studioTool, tasksQuery, teamId]
+    [explorerQuery, studioActivity, studioTool, tasksQuery, teamId]
   );
   // A tab pressed, or chosen from the keyboard. A locked studio asks first, over the app
   // (askToUnlock): going on opens it, «Не зараз» stays where the reader is.
@@ -1085,7 +1087,10 @@ export function WorkspaceShell({
                       }}
                       items={CONTENT_TABS.map(tab => ({
                         id: tab.section,
-                        label: t(tab.label),
+                        label:
+                          tab.section === 'studio' && studioActivity && section !== 'studio'
+                            ? t(tab.label) + ' · ' + studioActivity
+                            : t(tab.label),
                         href: sectionRoute(tab.section)
                       }))}
                     />
