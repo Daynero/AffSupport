@@ -426,9 +426,11 @@ describe('what a settings change undoes', () => {
 
   it('starts the inserts after the hook, which is laid over the voiceover', () => {
     const hook = { ...read.hook, source: 'folder' as const, durationSeconds: 4 };
-    expect(slotTiming({ timing: read.timing, hook }).leadInSeconds).toBe(4);
+    expect(slotTiming({ timing: read.timing, hook }).leadInSeconds).toBe(
+      4 + read.timing.leadInSeconds
+    );
     expect(slotTiming({ timing: { ...read.timing, leadInSeconds: 6 }, hook }).leadInSeconds).toBe(
-      6
+      10
     );
     expect(slotTiming({ timing: read.timing, hook: { ...hook, source: 'none' } })).toBe(
       read.timing

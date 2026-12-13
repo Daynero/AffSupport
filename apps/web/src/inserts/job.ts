@@ -161,13 +161,13 @@ export function missingToRead(setup: InsertsSetup) {
 }
 
 /**
- * The rhythm the slots are cut by. The hook covers the voiceover's first seconds, so no
- * insert starts under it.
+ * The rhythm the slots are cut by. The hook covers the voiceover's first seconds, so the
+ * first insert starts the lead-in after the hook's end, never under it.
  */
 export function slotTiming(setup: Pick<InsertsSetup, 'timing' | 'hook'>): InsertTimingSettings {
   const { timing, hook } = setup;
   return hook.source === 'folder'
-    ? { ...timing, leadInSeconds: Math.max(timing.leadInSeconds, hook.durationSeconds) }
+    ? { ...timing, leadInSeconds: hook.durationSeconds + timing.leadInSeconds }
     : timing;
 }
 

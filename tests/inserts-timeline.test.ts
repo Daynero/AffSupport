@@ -6,6 +6,8 @@ import {
   formatTimelineMs,
   grippedRange,
   hookRoomMs,
+  pushPlacementsPastHook,
+  swapPlacements,
   insertFrameAt,
   loopedMs,
   msAtShare,
@@ -166,16 +168,47 @@ describe('inserts timeline edits', () => {
     expect(stretched[0]).toMatchObject({ startMs: 1_000, endMs: 4_000 });
   });
 
-  it('lets the hook grow only as far as its clip, the cap, the voiceover and the first insert', () => {
+  it('trades places with a neighbour once the pointer is past its middle and there is room', () => {
+    const list = [placement(0, 1_000, 3_000), placement(1, 3_500, 5_500), placement(2, 8_000, 9_000)];
+    const ctx = { videoMs: 10_000 };
+    expect(swapPlacements(list, 0, { startMs: 1_500, endMs: 3_500 }, ctx)).toBeNull();
+    const forward = swapPlacements(list, 0, { startMs: 3_800, endMs: 5_800 }, ctx)!;
+    expect(forward.map(p => [p.slotIndex, p.startMs, p.endMs])).toEqual([
+      [0, 3_800, 5_800],
+      [1, 1_000, 3_000],
+      [2, 8_000, 9_000]
+    ]);
+    // No room behind the neighbour: the later one is in the way.
+    expect(swapPlacements(list, 1, { startMs: 7_700, endMs: 9_700 }, { videoMs: 6_000 })).toBeNull();
+    const back = swapPlacements(list, 1, { startMs: 800, endMs: 2_800 }, ctx)!;
+    expect(back.map(p => [p.slotIndex, p.startMs, p.endMs])).toEqual([
+      [0, 3_500, 5_500],
+      [1, 800, 2_800],
+      [2, 8_000, 9_000]
+    ]);
+  });
+
+  it('pushes inserts past the hook end plus the gap, in order', () => {
+    const list = [placement(0, 1_000, 3_000), placement(1, 3_500, 5_000), placement(2, 9_000, 10_000)];
+    const out = pushPlacementsPastHook(list, 2_000, 1_000, 60_000);
+    expect(out.map(p => [p.startMs, p.endMs])).toEqual([
+      [3_000, 5_000],
+      [5_000, 6_500],
+      [9_000, 10_000]
+    ]);
+    expect(pushPlacementsPastHook(list, 0, 500, 60_000)).toEqual(list);
+  });
+
+  it('lets the hook grow only as far as its clip, the cap, and the voiceover', () => {
     const hook = { durationMs: 2_000, offsetMs: 1_000 };
     const clip = { durationMs: 20_000 };
     expect(hookRoomMs(hook, [], { mainMs: 60_000 }, clip)).toBe(10_000);
     expect(hookRoomMs(hook, [], { mainMs: 60_000 }, { durationMs: 4_000 })).toBe(3_000);
     expect(hookRoomMs(hook, [], { mainMs: 2_500 }, clip)).toBe(2_500);
-    expect(hookRoomMs(hook, [placement(0, 4_000, 6_000)], { mainMs: 60_000 }, clip)).toBe(4_000);
+    expect(hookRoomMs(hook, [placement(0, 4_000, 6_000)], { mainMs: 60_000 }, clip)).toBe(10_000);
     expect(hookRoomMs(hook, [], { mainMs: 60_000 }, null)).toBe(10_000);
     // Never under the shortest hook, whatever is in the way.
-    expect(hookRoomMs(hook, [placement(0, 200, 900)], { mainMs: 60_000 }, clip)).toBe(500);
+    expect(hookRoomMs(hook, [], { mainMs: 60_000 }, { durationMs: 1_200 })).toBe(500);
   });
 
   it('moves only the hook’s end, between half a second and its room', () => {
@@ -216,13 +249,15 @@ describe('inserts preview state', () => {
       clipMs: 1_500,
       scale: 1 + (PREVIEW_ZOOM_MAX - 1) / 2
     });
-    expect(insertFrameAt({ ...zoomIn, zoom: 'out' }, 2_000, null).scale).toBe(PREVIEW_ZOOM_MAX);
+    expect(insertFrameAt({ ...zoomIn, zoom: 'out' }, 2_000, null)?.scale).toBe(PREVIEW_ZOOM_MAX);
     expect(insertFrameAt({ ...zoomIn, zoom: 'none' }, 4_000, null)).toEqual({
       clipMs: 2_500,
       scale: 1
     });
-    const looped = { ...zoomIn, loop: true, clipOffsetMs: 0, endMs: 9_000 };
-    expect(insertFrameAt(looped, 7_500, { durationMs: 2_000 }).clipMs).toBe(1_500);
+    // A clip shorter than the slot is not looped: the insert ends with the clip.
+    const short = { ...zoomIn, loop: false, clipOffsetMs: 0, endMs: 9_000 };
+    expect(insertFrameAt(short, 3_500, { durationMs: 2_000 })?.clipMs).toBe(1_500);
+    expect(insertFrameAt(short, 7_500, { durationMs: 2_000 })).toBeNull();
   });
 
   it('lays the hook over the voiceover, which plays on and is heard under it', () => {
