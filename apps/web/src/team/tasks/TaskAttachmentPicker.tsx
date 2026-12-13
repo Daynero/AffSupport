@@ -38,6 +38,7 @@ import { useThumbnailSession, type ThumbnailSessionClient } from '../explorer/us
 import { r2ResultPicture, useR2ResultFacts } from '../explorer/r2ResultPictures';
 import { oneOf, persistedViewKey, usePersistedState } from '../persistedView';
 import { searchWithLayoutFallback } from '../../lib/layoutFallback';
+import { formatSize } from '../../format';
 import { useI18n } from '../../i18n';
 import { useOptionalTeam } from '../TeamContext';
 import { MaterialTagChips } from '../labels/MaterialTagChips';
@@ -156,6 +157,7 @@ export function TaskAttachmentPicker({
   trigger,
   title,
   confirmLabel,
+  showVideoDetails = false,
   single = false,
   unavailableWith,
   hideRestitchOutputs = false
@@ -178,6 +180,7 @@ export function TaskAttachmentPicker({
   title?: string;
   confirmLabel?: (count: number) => string;
   /** Reuse the same media browser for a single Creative selection. */
+  showVideoDetails?: boolean;
   single?: boolean;
   /**
    * Why a file cannot join what is already ticked, or null. Such a file is shown unavailable
@@ -193,7 +196,16 @@ export function TaskAttachmentPicker({
    */
   hideRestitchOutputs?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const details = (m: TeamMaterialSummary) => showVideoDetails && m.category === 'video';
+  const displayName = (m: TeamMaterialSummary) => {
+    const chars = Array.from(m.name);
+    return details(m) && chars.length > 32
+      ? chars.slice(0, 8).join('') + '…' + chars.slice(-21).join('')
+      : m.name;
+  };
+  const sizeOf = (m: TeamMaterialSummary) =>
+    details(m) && m.sizeBytes != null ? ' · ' + formatSize(m.sizeBytes, language) : '';
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState<{ id: string; name: string }[]>([]);
   const [materials, setMaterials] = useState<TeamMaterialSummary[]>([]);
@@ -264,12 +276,12 @@ export function TaskAttachmentPicker({
   const session = useThumbnailSession({
     teamId,
     client: thumbnailClient ?? teamApi,
-    enabled: open && view === 'grid' && thumbnailClient !== null
+    enabled: open && (view === 'grid' || showVideoDetails) && thumbnailClient !== null
   });
   // An R2 space's search answer does not say which content a file is: read once, as the
   // explorer's results do.
   useR2ResultFacts(
-    open && view === 'grid' ? teamId : null,
+    open && (view === 'grid' || showVideoDetails) ? teamId : null,
     shown as unknown as CatalogMaterialItem[]
   );
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
@@ -637,14 +649,17 @@ export function TaskAttachmentPicker({
                         )}
                         <div className="team-explorer-tile-caption">
                           <span className="team-explorer-tile-name" title={material.name}>
-                            {material.name}
+                            {displayName(material)}
                           </span>
                           <MaterialTagChips
                             teamId={teamId}
                             materialId={material.id}
                             labels={material.labels}
                           />
-                          <span className="team-explorer-tile-facts">{note}</span>
+                          <span className="team-explorer-tile-facts">
+                            {note}
+                            {sizeOf(material)}
+                          </span>
                         </div>
                       </li>
                     );
@@ -657,6 +672,7 @@ export function TaskAttachmentPicker({
                     const isFolder = material.kind === 'folder';
                     const isAttached = attachedMaterialIds.has(material.id);
                     const selectedMaterial = selected.has(material.id);
+                    const thumbnail = details(material) ? pictureOf(material) : null;
                     const unavailable =
                       !isFolder && !selectedMaterial && unavailableWith
                         ? unavailableWith(material, [...selected.values()])
@@ -669,6 +685,10 @@ export function TaskAttachmentPicker({
                           className={`team-task-picker-row ${selectedMaterial ? 'is-selected' : ''} ${
                             isAttached ? 'is-attached' : ''
                           } ${isFolder ? 'is-folder' : ''}`.trim()}
+                          aria-label={
+                            details(material) ? material.name + sizeOf(material) : undefined
+                          }
+                          title={details(material) ? material.name : undefined}
                           aria-pressed={isFolder ? undefined : selectedMaterial}
                           disabled={isAttached || unavailable !== null}
                           onClick={() => press(material)}
@@ -676,12 +696,22 @@ export function TaskAttachmentPicker({
                           <span className="team-task-picker-item-type" aria-hidden="true">
                             {isFolder ? (
                               <Folder size={18} strokeWidth={ICON_STROKE} />
+                            ) : thumbnail ? (
+                              <FadeImage
+                                src={thumbnail}
+                                alt=""
+                                className="size-8 object-cover"
+                                loading="lazy"
+                                onError={() =>
+                                  setBroken(current => new Set(current).add(material.id))
+                                }
+                              />
                             ) : (
                               <MediaIcon category={material.category} />
                             )}
                           </span>
                           <span className="team-task-picker-item-copy">
-                            <strong>{material.name}</strong>
+                            <strong>{displayName(material)}</strong>
                             <small>
                               {isAttached
                                 ? t('teamTaskAttachmentAlreadyAdded')
@@ -692,6 +722,7 @@ export function TaskAttachmentPicker({
                                     : found && pathOf
                                       ? `${pathOf(material.parentFolderId)} · ${t(CATEGORY_LABEL[material.category ?? 'other'])}`
                                       : t(CATEGORY_LABEL[material.category ?? 'other'])}
+                              {sizeOf(material)}
                             </small>
                           </span>
                           <MaterialTagChips

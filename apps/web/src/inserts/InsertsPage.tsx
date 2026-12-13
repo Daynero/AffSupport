@@ -210,6 +210,63 @@ const RUN_ERROR_KEYS: Record<string, TranslationKey> = {
   AGENT_UPDATE_REQUIRED: 'insertsAgentUpdate'
 };
 
+type ScanResult = Awaited<ReturnType<typeof scanLibraryTree>>;
+function FolderSummary({
+  teamId,
+  root,
+  cache
+}: {
+  teamId: string;
+  root: { id: string; name: string };
+  cache: Map<string, ScanResult>;
+}) {
+  const { t } = useI18n();
+  const { id, name } = root;
+  const [result, setResult] = useState<ScanResult | null | undefined>(() => cache.get(id));
+  useEffect(() => {
+    if (cache.has(id)) return;
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () =>
+        void scanLibraryTree({
+          client: libraryClient,
+          teamId,
+          root: { id, name },
+          accept: isClipRow,
+          signal: controller.signal
+        }).then(
+          value => {
+            if (controller.signal.aborted) return;
+            cache.set(id, value);
+            setResult(value);
+          },
+          () => {
+            if (!controller.signal.aborted) setResult(null);
+          }
+        ),
+      250
+    );
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [teamId, id, name, cache]);
+  return (
+    <span role="status">
+      {t('studioNested')} ·{' '}
+      {result === undefined
+        ? t('studioScanning')
+        : result === null
+          ? t('studioScanFailed')
+          : t('insertsScanFound', {
+              folders: result.groups.length,
+              clips: result.groups.reduce((sum, g) => sum + g.clips, 0)
+            })}
+      {result?.capped ? ' · ' + t('insertsScanCapped') : null}
+    </span>
+  );
+}
+
 export default function InsertsPage({ teamId }: { teamId: string }) {
   const scope = JSON.stringify([privateCacheActor(), teamId]);
   return <StudioProject key={scope} teamId={teamId} scope={scope} />;
@@ -276,6 +333,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   const [pending, setPending] = useState<(() => void) | null>(null);
   const abort = useRef<AbortController | null>(null);
   // The searches of picked folders, by folder, and what each has found so far.
+  const previewScans = useRef(new Map<string, ScanResult>());
   const scans = useRef(new Map<string, AbortController>());
   const [found, setFound] = useState<Record<string, [number, number]>>({});
   const [dialog, setDialog] = useState<{ index: number; result: InsertsEditorExport } | null>(null);
@@ -1156,6 +1214,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
                 teamId={teamId}
                 attachedMaterialIds={new Set()}
                 single
+                showVideoDetails
                 accept={material => material.category === 'video'}
                 title={t('insertsVoiceover')}
                 confirmLabel={() => t('insertsPick')}
@@ -1876,6 +1935,18 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
         <FolderPicker
           teamId={teamId}
           client={teamApi}
+          describeFolder={
+            picking === 'folder'
+              ? root => (
+                  <FolderSummary
+                    key={root.id}
+                    teamId={teamId}
+                    root={root}
+                    cache={previewScans.current}
+                  />
+                )
+              : undefined
+          }
           allowRoot={picking === 'destination'}
           title={t(
             picking === 'destination'
@@ -1887,15 +1958,32 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
                   : 'insertsFolders'
           )}
           onClose={() => {
+            previewScans.current.clear();
             setPicking(null);
           }}
           onSelect={folder => {
             const chosen = { id: folder.id, name: folder.name };
+            const preview = previewScans.current.get(folder.id);
+            previewScans.current.clear();
             if (picking === 'folder') {
               if (!setup.folders.some(entry => entry.id === chosen.id))
                 update(
-                  { folders: [...setup.folders, { ...chosen, groups: null, capped: false }] },
-                  () => scan(chosen)
+                  {
+                    folders: [
+                      ...setup.folders,
+                      {
+                        ...chosen,
+                        groups:
+                          preview?.groups.map(group => ({
+                            ...group,
+                            description: '',
+                            off: false
+                          })) ?? null,
+                        capped: preview?.capped ?? false
+                      }
+                    ]
+                  },
+                  preview ? undefined : () => scan(chosen)
                 );
             } else if (picking === 'hook') update({ hook: { ...setup.hook, folder: chosen } });
             else if (picking === 'music') update({ music: chosen });
