@@ -382,14 +382,15 @@ describe('clip picking', () => {
     expect(b.some(key => a.has(key))).toBe(false);
   });
 
-  it('loops a clip shorter than its slot', () => {
+  it('ends an insert with a clip shorter than its slot', () => {
     const { placements } = pickInsertClips(
       slots.slice(0, 1),
       assignments.slice(0, 1),
       clipsOf('ліки', 1, 1000),
       { seed: 1, zoom: 'none', history: [], now: 1 }
     );
-    expect(placements[0]!.loop).toBe(true);
+    expect(placements[0]!.loop).toBe(false);
+    expect(placements[0]!.endMs - placements[0]!.startMs).toBe(1000);
     expect(placements[0]!.zoom).toBe('none');
   });
 });

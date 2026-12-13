@@ -30,7 +30,7 @@ export const INSERTS_SNAP_WINDOW_MS = 800;
 export const INSERTS_PHRASE_CONTEXT_MS = 1200;
 
 export type InsertTimingMode = 'fixed' | 'random' | 'full';
-export type InsertZoom = 'in' | 'out' | 'alternate' | 'none';
+export type InsertZoom = 'in' | 'out' | 'alternate' | 'combo' | 'none';
 export type InsertMemoryScope = 'off' | 'job' | 'global';
 export type InsertCaptionStyle = 'none' | 'classic' | 'bold' | 'karaoke';
 
@@ -598,12 +598,12 @@ export interface InsertPlacement {
   loop: boolean;
   /** This piece, or this clip, was already used before; shown to the buyer for review. */
   reused: boolean;
-  zoom: 'in' | 'out' | 'none';
+  zoom: 'in' | 'out' | 'combo' | 'none';
 }
 
 export interface PickClipsOptions {
   seed: number;
-  zoom: InsertZoom;
+  zoom: InsertZoom | 'combo';
   /** Earlier uses to avoid (a job's other variations, or the global journal). */
   history: readonly InsertClipUse[];
   /** Used as `usedAt` for this variation's own uses. */
@@ -668,7 +668,8 @@ export function pickInsertClips(
     const window = usableWindow(clip);
     const usable = window.endMs - window.startMs;
     let length = slot.endMs - slot.startMs;
-    if (slot.fitToClip) length = Math.max(INSERTS_MIN_SLOT_MS, Math.min(length, usable));
+    // A clip shorter than its slot ends the insert with the clip; it is never looped.
+    length = Math.max(INSERTS_MIN_SLOT_MS, Math.min(length, usable));
     const loop = usable < length;
     const room = Math.max(0, usable - length);
 
@@ -692,7 +693,7 @@ export function pickInsertClips(
     }
 
     let zoom: InsertPlacement['zoom'] = 'none';
-    if (options.zoom === 'in' || options.zoom === 'out') zoom = options.zoom;
+    if (options.zoom === 'in' || options.zoom === 'out' || options.zoom === 'combo') zoom = options.zoom;
     else if (options.zoom === 'alternate') zoom = zoomTurn++ % 2 === 0 ? 'in' : 'out';
 
     const use = { key: clip.key, startMs: offset, endMs: offset + length, usedAt: options.now };
@@ -772,7 +773,7 @@ export const INSERTS_MAX_VARIATIONS = 10;
 
 export const DEFAULT_INSERTS_SETTINGS: InsertsJobSettings = {
   timing: DEFAULT_INSERT_TIMING,
-  zoom: 'alternate',
+  zoom: 'combo',
   memory: 'job',
   captions: 'karaoke',
   captionLayout: DEFAULT_INSERT_CAPTION_LAYOUT,
