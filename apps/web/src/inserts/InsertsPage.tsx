@@ -38,10 +38,19 @@ import {
 } from '@video-compressor/shared';
 import { useAgentStatus } from '../AgentContext';
 import { AgentLockedState } from '../agent-lock/AgentLockedState';
-import { startTeamAgentProcess } from '../api/client';
+import { MovieProgress, type MovieJob, type MovieOutcome } from './MovieProgress';
+import { Modal } from '../components/Modal';
+import { internalLink } from '../lib/navigation';
+import type { MovieRecord } from './draft';
+import { requestBody, startTeamAgentProcess } from '../api/client';
 import { openDraft, type SaveState, type StudioDraft } from './draft';
 import { privateCacheActor } from '../team/private-cache-scope';
-import { spaceMaterialOf, spaceMaterialUrl, spaceRootOf } from '../api/space-storage';
+import {
+  spaceStorageApi,
+  spaceMaterialOf,
+  spaceMaterialUrl,
+  spaceRootOf
+} from '../api/space-storage';
 import { teamApi } from '../api/team';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { ReconnectAction } from '../components/ReconnectAction';
@@ -57,6 +66,7 @@ import {
   HelpTip,
   IconButton,
   Input,
+  Link,
   InputNumber,
   SegmentedControl,
   Separator,
@@ -206,7 +216,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   const { t, language } = useI18n();
   const { status: balance } = useCredits(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const { teams } = useTeam();
+  const { teams, notifyStateChanged } = useTeam();
   const { connection, connectedOnce, toolContracts } = useAgentStatus();
   const id = useId();
   // The space is the studio's. Inserts read and write it through Soty storage and run a tool,
@@ -265,8 +275,15 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   // The searches of picked folders, by folder, and what each has found so far.
   const scans = useRef(new Map<string, AbortController>());
   const [found, setFound] = useState<Record<string, [number, number]>>({});
-  // An export that found no folder to save to waits here while one is chosen.
-  const afterPick = useRef<((folder: InsertsSetup['destination']) => void) | null>(null);
+  const [dialog, setDialog] = useState<{ index: number; result: InsertsEditorExport } | null>(null);
+  const [target, setTarget] = useState<MovieJob['target']>('space');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [history, setHistory] = useState<MovieRecord[]>([]);
+  const [job, setJob] = useState<MovieJob | null>(null);
+  const exporting = Object.values(exports).some(entry => entry.state === 'running') || !!job;
+  const launch = useRef(false);
+  const activeJob = useRef<MovieJob | null>(null);
+  const finishing = useRef(false);
   // Where focus goes once the next render is on screen: the plan button, then the variations.
   const focusTo = useRef<string | null>(null);
 
@@ -291,7 +308,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
     };
   }, [teamId, voiceId]);
   useEffect(() => {
-    const node = focusTo.current && document.getElementById(focusTo.current);
+    const node = focusTo.current ? document.getElementById(focusTo.current) : null;
     focusTo.current = null;
     if (node?.id === id + 'back') node.scrollIntoView?.({ block: 'center' });
     if (node && node.id === id + 'w') node.scrollIntoView?.({ block: 'start' });
@@ -543,6 +560,13 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
         }
         draft.current = previous;
         setPlans(previous.plans);
+        setHistory(previous.history ?? []);
+        if (previous.job) {
+          activeJob.current = previous.job;
+          setJob(previous.job);
+          setExports({ [previous.job.index]: { state: 'running' } });
+        }
+
         setVariation(previous.variation);
         setReceipt({ price: 0, reused: true });
         setRestore(null);
@@ -675,6 +699,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
           ...prepared.hooks
         ])
       };
+      setHistory([]);
       persist();
       setPlans(built);
       setSettingsOpen(false);
@@ -755,28 +780,76 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
     };
   };
 
+  const linkFor = (entry: MovieRecord, open = true) => {
+    const itemId = entry.result.state === 'done' ? entry.result.materialId : null;
+    return itemId
+      ? buildTeamRoute({
+          spaceId: teamId,
+          section: 'explorer',
+          query: { folderId: entry.folderId, itemId, open }
+        })
+      : undefined;
+  };
+  const finish = async (active: MovieJob, result: MovieOutcome) => {
+    if (activeJob.current !== active || finishing.current) return;
+    finishing.current = true;
+    let final = result;
+    if (result.state === 'done' && result.materialId) {
+      try {
+        const [material] = await spaceStorageApi.readMaterials(teamId, [result.materialId]);
+        if (material?.id === result.materialId) final = { ...result, name: material.name };
+      } catch {
+        /* keep the exact result id for an explicit readback */
+      }
+      notifyStateChanged();
+    }
+    const record = { ...active, result: final };
+    const list = [record, ...(draft.current?.history ?? [])].slice(0, 10);
+    setHistory(list);
+    if (draft.current) {
+      delete draft.current.job;
+      draft.current.history = list;
+      persist();
+    }
+    const status: ExportState =
+      final.state === 'done'
+        ? { state: 'done', name: final.name || t('studioPending'), href: linkFor(record) }
+        : final.state === 'canceled'
+          ? IDLE
+          : {
+              state: 'failed',
+              message: t(final.code === 'exists' ? 'studioExists' : 'studioFailed')
+            };
+    setExports(old => ({ ...old, [active.index]: status }));
+    activeJob.current = null;
+    setJob(null);
+    launch.current = false;
+    finishing.current = false;
+  };
+  const remember = (active: MovieJob) => {
+    activeJob.current = active;
+    setJob(active);
+    if (draft.current) {
+      draft.current.job = active;
+      persist();
+    }
+  };
   const runExport = async (
     index: number,
     plan: InsertsVariationPlan,
-    result: InsertsEditorExport,
-    destination = setup.destination,
-    asked = false
+    result: InsertsEditorExport
   ) => {
-    if (!destination) {
-      // Asked for when it is needed: the export goes on once a folder is chosen.
-      afterPick.current = asked
-        ? null
-        : folder => void runExport(index, plan, result, folder, true);
-      if (!asked) setPicking('destination');
-      else
-        setExports(current => ({
-          ...current,
-          [index]: { state: 'failed', message: t('insertsDestinationMissing') }
-        }));
-      return;
-    }
-    afterPick.current = null;
-    if (!space || !setup.voice || !prepared) return;
+    if (launch.current || exporting || !space || !setup.voice || !prepared) return;
+    launch.current = true;
+    setDialog(null);
+    const destination = setup.destination ?? { id: 'root', name: t('studioRoot') };
+    const attempt = {
+      id: crypto.randomUUID(),
+      index,
+      target,
+      started: Date.now(),
+      folderId: destination.id === 'root' ? null : destination.id
+    };
     const teamIdNow = space.id;
     setExports(current => ({ ...current, [index]: { state: 'running' } }));
     try {
@@ -813,6 +886,20 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
         plans?.length ?? 1,
         t('insertsOutputLabel')
       );
+      if (target === 'local') {
+        const voice = await teamApi.requestDownload(teamIdNow, setup.voice.id, 'agent');
+        if (voice.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
+        await requestBody('/api/inserts/local/' + attempt.id, {
+          source: {
+            contentKey: setup.voice.id,
+            grant: voice.grant,
+            transferUrl: voice.transferUrl
+          },
+          options
+        });
+        remember(attempt);
+        return;
+      }
       // Several variations go to one folder; a name already there gets a number, never a refusal.
       // The picker names the space root 'root'; the server wants the root folder's real id.
       const destinationId = destination.id === 'root' ? spaceRootOf(teamIdNow) : destination.id;
@@ -825,10 +912,12 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
         destinationFolderId: destinationId,
         outputName,
         conflictMode: 'keep_both',
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: attempt.id,
         agentContractVersion: 1,
         toolContractVersion: toolContracts.inserts ?? 0
       });
+      const active = { ...attempt, id: started.operationId };
+      remember(active);
       const outcome = await startTeamAgentProcess({
         operationId: started.operationId,
         toolId: 'inserts',
@@ -836,21 +925,20 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
         sourceGrant: started.sourceGrant,
         finalizeGrant: started.finalizeGrant
       });
-      if (outcome.state !== 'succeeded') throw new Error('INSERTS_RENDER_FAILED');
+      if (outcome.state !== 'succeeded' || !outcome.materialId) {
+        await finish(active, { state: outcome.state === 'canceled' ? 'canceled' : 'failed' });
+        return;
+      }
       appendJournal(
         scope,
         exportUses({ placements: result.placements, hook, music, now: Date.now() })
       );
-      const folderId = destination.id === 'root' ? null : destination.id;
-      setExports(current => ({
-        ...current,
-        [index]: {
-          state: 'done',
-          name: outputName,
-          href: buildTeamRoute({ spaceId: teamIdNow, section: 'explorer', query: { folderId } })
-        }
-      }));
+      await finish(active, { state: 'done', name: '', materialId: outcome.materialId });
     } catch (caught) {
+      if (activeJob.current) {
+        return;
+      }
+      launch.current = false;
       const code = caught instanceof Error ? caught.message : '';
       const message = RUN_ERROR_KEYS[code]
         ? t(RUN_ERROR_KEYS[code])
@@ -1447,6 +1535,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
               variant="outline"
               color="neutral"
               onClick={() => {
+                if (exporting) return;
                 focusTo.current = id + 'back';
                 setSettingsOpen(true);
               }}
@@ -1499,8 +1588,23 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
                 }}
               />
             )}
+            {history.length > 0 && (
+              <Button variant="ghost" onClick={() => setHistoryOpen(true)}>
+                {t('studioResults')} · {history.length}
+              </Button>
+            )}
             <div className="ml-auto" ref={setExportHost} />{' '}
           </div>
+          {job ? (
+            <MovieProgress
+              key={job.id}
+              teamId={teamId}
+              job={job}
+              finish={result => void finish(job, result)}
+            />
+          ) : exporting ? (
+            <span role="status">{t('studioPrepare')}</span>
+          ) : null}
           {/* One editor per variation, kept mounted so a tab switch keeps its edits; only the
               one on screen plays. */}
           {plans.map((entry, index) => {
@@ -1524,7 +1628,8 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
                     active={shown && !settingsOpen}
                     exportStatus={status}
                     exporting={status.state === 'running'}
-                    onExport={result => void runExport(index, entry, result)}
+                    blockExport={exporting && status.state !== 'running'}
+                    onExport={result => setDialog({ index, result })}
                   />
                 </div>
               )
@@ -1533,6 +1638,100 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
         </Card>
       )}
 
+      {dialog && !picking && plans && setup.voice && (
+        <Modal
+          size="sm"
+          labelledBy={id + 'export'}
+          onClose={() => setDialog(null)}
+          closeLabel={t('cancel')}
+        >
+          <div className="grid gap-4">
+            <h2 id={id + 'export'}>
+              {t('insertsExport')} · {t('insertsVariationTab', { number: dialog.index + 1 })}
+            </h2>
+            <SegmentedControl
+              label={t('insertsDestination')}
+              value={target}
+              options={[
+                { value: 'space', label: t('studioSpace') },
+                { value: 'local', label: t('studioLocal') }
+              ]}
+              onChange={value => setTarget(value === 'local' ? 'local' : 'space')}
+            />
+            {target === 'space' ? (
+              <>
+                <span className="inserts-editor-chosen">
+                  {exportOutputName(
+                    setup.voice.name,
+                    dialog.index,
+                    plans.length,
+                    t('insertsOutputLabel')
+                  )}
+                </span>
+                {pickButton(setup.destination?.name ?? t('studioRoot'), 'destination')}
+              </>
+            ) : (
+              <span>MP4 · {t('studioLocal')}</span>
+            )}
+            <Button
+              color="primary"
+              onClick={() => void runExport(dialog.index, plans[dialog.index], dialog.result)}
+            >
+              {t('studioExport', { number: dialog.index + 1 })}
+            </Button>
+          </div>
+        </Modal>
+      )}
+      {historyOpen && (
+        <Modal
+          labelledBy={id + 'results'}
+          onClose={() => setHistoryOpen(false)}
+          closeLabel={t('cancel')}
+        >
+          <h2 id={id + 'results'}>{t('studioResults')}</h2>
+          {history.map(entry => {
+            const href = linkFor(entry),
+              folder = linkFor(entry, false);
+            return (
+              <div key={entry.id} className="grid gap-2">
+                <strong>
+                  {t('insertsVariationTab', { number: entry.index + 1 })} ·{' '}
+                  {t(entry.target === 'space' ? 'studioSpace' : 'studioLocal')} ·{' '}
+                  {new Date(entry.started).toLocaleString(language)}
+                </strong>
+                {entry.result.state === 'done' ? (
+                  href && folder ? (
+                    <>
+                      <Link
+                        href={href}
+                        onClick={event => {
+                          setHistoryOpen(false);
+                          internalLink(event, href);
+                        }}
+                      >
+                        {entry.result.name || t('studioPending')}
+                      </Link>
+                      <Link
+                        href={folder}
+                        onClick={event => {
+                          setHistoryOpen(false);
+                          internalLink(event, folder);
+                        }}
+                      >
+                        {t('studioFolder')}
+                      </Link>
+                    </>
+                  ) : (
+                    entry.result.name
+                  )
+                ) : (
+                  t(entry.result.state === 'canceled' ? 'studioCanceled' : 'studioFailed')
+                )}
+              </div>
+            );
+          })}
+        </Modal>
+      )}
       {pending && (
         <ConfirmDialog
           title={t('insertsDiscardTitle')}
@@ -1563,7 +1762,6 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
           )}
           onClose={() => {
             setPicking(null);
-            afterPick.current?.(null);
           }}
           onSelect={folder => {
             const chosen = { id: folder.id, name: folder.name };
@@ -1577,7 +1775,6 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
             else if (picking === 'music') update({ music: chosen });
             else {
               update({ destination: chosen });
-              afterPick.current?.(chosen);
             }
             setPicking(null);
           }}

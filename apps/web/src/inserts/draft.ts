@@ -1,9 +1,13 @@
+import type { MovieJob, MovieOutcome } from './MovieProgress';
+export type MovieRecord = MovieJob & { result: MovieOutcome };
 import type { InsertsVariationPlan } from '@video-compressor/shared';
 import type { InsertsSetup } from './job';
 import type { EditState } from './InsertsEditor';
 
 // Deliberately excludes Prepared (signed URLs, notes and transcript) and rendered captions.
 export interface StudioDraft {
+  job?: MovieJob;
+  history?: MovieRecord[];
   setup: InsertsSetup;
   versions: Record<string, string>;
   plans: InsertsVariationPlan[];

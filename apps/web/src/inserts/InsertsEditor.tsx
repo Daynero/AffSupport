@@ -116,6 +116,7 @@ export interface EditState extends InsertsEditorSettings {
   playhead: number;
 }
 export interface InsertsEditorProps {
+  blockExport?: boolean;
   exportHost?: HTMLElement | null;
   draft?: EditState;
   onEdit?: (state: EditState) => void;
@@ -171,6 +172,7 @@ const FIELD =
 
 export function InsertsEditor({
   source,
+  blockExport,
   exportHost,
   draft,
   onEdit,
@@ -518,7 +520,7 @@ export function InsertsEditor({
   );
 
   const exportButton = (
-    <Button color="primary" loading={busy} onClick={exportNow}>
+    <Button color="primary" disabled={blockExport} loading={busy} onClick={exportNow}>
       {t(done ? 'insertsExportAgain' : 'insertsExport')}
     </Button>
   );
@@ -587,6 +589,8 @@ export function InsertsEditor({
               ) : null}
             </section>
           ) : null}
+          {volume(t('insertsVoiceVolume'), voiceVolume, setVoiceVolume)}
+          {source.music ? volume(t('insertsMusicVolume'), musicVolume, setMusicVolume) : null}
           <FormField label={t('insertsCaptions')}>
             <SegmentedControl
               size="sm"
@@ -634,8 +638,6 @@ export function InsertsEditor({
               </Button>
             </>
           )}
-          {volume(t('insertsVoiceVolume'), voiceVolume, setVoiceVolume)}
-          {source.music ? volume(t('insertsMusicVolume'), musicVolume, setMusicVolume) : null}
         </aside>
       </div>
 
@@ -686,7 +688,7 @@ export function InsertsEditor({
             onChange={setZoom}
           />
         </span>
-        {busy ? (
+        {busy && !exportHost ? (
           <span className="inserts-editor-note">{t('insertsExporting')}</span>
         ) : done ? (
           <span className="inserts-editor-note">
