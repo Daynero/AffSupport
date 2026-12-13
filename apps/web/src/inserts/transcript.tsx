@@ -14,7 +14,7 @@
 
 import type { InsertWord } from '@video-compressor/shared';
 import { startTeamAgentProcess } from '../api/client';
-import { spaceMaterialUrl, spaceStorageApi } from '../api/space-storage';
+import { spaceMaterialUrl, spaceRootOf, spaceStorageApi } from '../api/space-storage';
 import { teamApi } from '../api/team';
 import { FormField, SegmentedControl } from '../components/ui/index';
 import { useI18n } from '../i18n';
@@ -113,12 +113,15 @@ export async function saveVoiceTranscript(
 ) {
   const [row] = await spaceStorageApi.readMaterials(teamId, [video.id]);
   const outputName = `${video.name.replace(/\.[^.]+$/u, '')}.txt`;
+  // A video at the space root has no parent row; the run still needs the root folder's id.
+  const destinationFolderId = row?.parentMaterialId ?? spaceRootOf(teamId);
+  if (!destinationFolderId) throw new Error('INVALID_INPUT');
   const run = await teamApi.startProcess({
     teamId,
     materialId: video.id,
     toolId: 'transcription',
     optionsSummary: {},
-    destinationFolderId: (row?.parentMaterialId ?? null) as unknown as string,
+    destinationFolderId,
     outputName,
     conflictMode: 'keep_both',
     idempotencyKey: crypto.randomUUID(),

@@ -158,8 +158,16 @@
   align-items: center;
 }
 
-.inserts-timeline-names > span:first-child {
+.inserts-timeline-names > span:nth-child(1) {
   grid-row: 2;
+}
+
+.inserts-timeline-names > span:nth-child(2) {
+  grid-row: 3;
+}
+
+.inserts-timeline-names > span:nth-child(3) {
+  grid-row: 4;
 }
 
 /* Room around the strip for the focus ring; it scrolls sideways once zoomed in. */

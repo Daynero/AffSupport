@@ -39,7 +39,7 @@ import {
 import { useAgentStatus } from '../AgentContext';
 import { AgentLockedState } from '../agent-lock/AgentLockedState';
 import { startTeamAgentProcess } from '../api/client';
-import { spaceMaterialUrl } from '../api/space-storage';
+import { spaceMaterialUrl, spaceRootOf } from '../api/space-storage';
 import { teamApi } from '../api/team';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { ReconnectAction } from '../components/ReconnectAction';
@@ -188,6 +188,7 @@ const RUN_ERROR_KEYS: Record<string, TranslationKey> = {
   INSERTS_HOOK_TOO_SHORT: 'insertsErrorHookShort',
   INSERTS_PLACEMENT_PAST_END: 'insertsErrorPastEnd',
   INSERTS_RENDER_FAILED: 'insertsErrorRender',
+  INSERTS_DESTINATION_MISSING: 'insertsDestinationMissing',
   AGENT_UPDATE_REQUIRED: 'insertsAgentUpdate'
 };
 
@@ -705,12 +706,15 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
         t('insertsOutputLabel')
       );
       // Several variations go to one folder; a name already there gets a number, never a refusal.
+      // The picker names the space root 'root'; the server wants the root folder's real id.
+      const destinationId = destination.id === 'root' ? spaceRootOf(teamIdNow) : destination.id;
+      if (!destinationId) throw new Error('INSERTS_DESTINATION_MISSING');
       const started = await teamApi.startProcess({
         teamId: teamIdNow,
         materialId: setup.voice.id,
         toolId: 'inserts',
         optionsSummary: { inserts: result.placements.length, variation: index + 1 },
-        destinationFolderId: destination.id,
+        destinationFolderId: destinationId,
         outputName,
         conflictMode: 'keep_both',
         idempotencyKey: crypto.randomUUID(),
