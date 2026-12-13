@@ -10,8 +10,12 @@
 `readback_never_settles`, `no_reconciliation_row`, `publication_job_unsettled`. Назва класу лишилась
 від першої версії; клас покриває обидва сховища.
 
+Google-простори (`storage_backend = drive`) жодна перевірка не обслуговує: рядки з їхнім `team_id` відсікає
+`private.vady_apply` (20261231996985), знахідки, відкриті для них, самі закриваються на наступному проході.
+
 ## code_locations
 
+- `supabase/migrations/20261231996985_vady_google_spaces_are_not_served.sql` — `private.vady_apply` (фільтр Google-просторів)
 - `supabase/migrations/20261231926000_vady_checks_catalog_schedule_leftovers.sql` — `private.vady_check_catalog_r2_reconciliation_stuck`
 - `supabase/functions/catalog-updater/worker.ts` — `finalizeImageUses`, «DRIVE_UNAVAILABLE after write»
 - `supabase/migrations/20261207169000_catalog_publication_jobs.sql` — `service_claim_catalog_reconciliations`

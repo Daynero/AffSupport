@@ -269,9 +269,9 @@ select is(pg_temp.live(), 0::bigint, 'no new set is asked for this round');
 select is(public.service_catalog_publication_allows_legacy_write(pg_temp.catalog()), false, 'the video column stays');
 select is(pg_temp.end_plain(), 'partial:false', 'the claim takes the round; it ends «partial»');
 select is(pg_temp.changes()->>'_videoKeptReason', 'COMPUTER_SILENT', 'the reason stays beside the summary');
-select is(pg_temp.note()->>'reason', 'COMPUTER_SILENT', 'the manager''s row is told why the video stayed');
-select is(private.catalog_manager_runtime(pg_temp.team(), pg_temp.catalog(), null)->'video_kept'->>'reason', 'COMPUTER_SILENT',
- 'the snapshot row carries it');
+select ok(pg_temp.note() is null, 'the manager''s row stays calm for a round the schedule opened (20270101100000)');
+select ok(private.catalog_manager_runtime(pg_temp.team(), pg_temp.catalog(), null)->'video_kept' is null,
+ 'and so does the snapshot row');
 select pg_temp.computer_seen(interval '0 seconds');
 select ok(pg_temp.note() is null, 'once the computer is back the row no longer says it is silent');
 
@@ -312,7 +312,7 @@ select is(pg_temp.changes()->>'_videoKeptReason', 'COMPUTER_SILENT', 'the attemp
 select ok((pg_temp.changes()->>'_computerSeenAt')::timestamptz
   between clock_timestamp() - interval '181 minutes' and clock_timestamp() - interval '179 minutes', 'and since when');
 select is(pg_temp.end_plain(), 'partial:false', 'the round goes at once and keeps its video');
-select is(pg_temp.note()->>'reason', 'COMPUTER_SILENT', 'the manager''s row is told why');
+select ok(pg_temp.note() is null, 'the manager''s row stays calm (20270101100000)');
 
 -- 6. A publication a person holds ------------------------------------------------------------------
 select pg_temp.computer_seen(interval '0 seconds');

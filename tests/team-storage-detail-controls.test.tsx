@@ -11,7 +11,7 @@ vi.mock('../apps/web/src/team/explorer/BackgroundRenderProvider', () => ({
   useOptionalBackgroundRender: () => renderState
 }));
 
-it('separates the primary storage action from settings and the local preview switch', async () => {
+it('shows settings and the local preview switch, and no Google re-read (sync off, 1.8.5)', async () => {
   const resyncDrive = vi.fn();
   render(
     <ToastProvider>
@@ -36,7 +36,7 @@ it('separates the primary storage action from settings and the local preview swi
   expect(dialog.getByRole('link', { name: 'Open storage settings' }).className).toContain(
     'ui-button--outline'
   );
-  expect(dialog.getByRole('button', { name: 'Check now' }).className).toContain('ui-color-primary');
+  expect(dialog.queryByRole('button', { name: 'Check now' })).toBeNull();
   const previews = dialog.getByRole('switch', { name: 'Previews on this computer' });
   expect((previews as HTMLInputElement).checked).toBe(true);
   await userEvent.click(previews);

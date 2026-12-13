@@ -10,8 +10,12 @@
 (`private.settle_catalog_schedule_holds`, міграція 933000), кажуть лише про розклад, що тримається
 понад 10 хв відтоді, як його побачили Вади.
 
+Google-простори (`storage_backend = drive`) жодна перевірка не обслуговує: рядки з їхнім `team_id` відсікає
+`private.vady_apply` (20261231996985), знахідки, відкриті для них, самі закриваються на наступному проході.
+
 ## code_locations
 
+- `supabase/migrations/20261231996985_vady_google_spaces_are_not_served.sql` — `private.vady_apply` (фільтр Google-просторів)
 - `supabase/migrations/20261231926000_vady_checks_catalog_schedule_leftovers.sql` — `private.vady_check_catalog_trashed_but_scheduled`
 - `supabase/migrations/20261231929700_vady_thresholds_under_self_healing.sql` — 10 хв на утримання (`private.vady_waiting`)
 - `supabase/migrations/20261204160000_catalog_calendar_schedule.sql` — `service_open_catalog_updater_rounds` (не перевіряє, чи каталог живий)

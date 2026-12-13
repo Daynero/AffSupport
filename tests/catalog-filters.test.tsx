@@ -5,6 +5,8 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { CatalogSearchFilters } from '@video-compressor/shared';
 import { CatalogFilters } from '../apps/web/src/team/catalog/CatalogFilters';
+import { teamApi } from '../apps/web/src/api/team';
+import { resetMaterialTagStore } from '../apps/web/src/team/labels/materialTagStore';
 
 /**
  * The search filter panel (020): what it offers, and in whose words.
@@ -17,6 +19,7 @@ import { CatalogFilters } from '../apps/web/src/team/catalog/CatalogFilters';
 
 afterEach(() => {
   cleanup();
+  resetMaterialTagStore();
   vi.restoreAllMocks();
 });
 
@@ -37,7 +40,6 @@ function renderPanel(
     vocabulary?: typeof VOCABULARY & {
       usedGeo?: string[];
       usedLanguages?: string[];
-      usedMarkers?: string[];
     };
     filters?: Partial<CatalogSearchFilters>;
     facets?: Record<string, { value: string; count: number }[]>;
@@ -49,6 +51,7 @@ function renderPanel(
   const onSet = handlers.onSet ?? vi.fn();
   render(
     <CatalogFilters
+      teamId="team-1"
       filters={{ ...EMPTY_FILTERS, ...overrides.filters }}
       vocabulary={overrides.vocabulary ?? VOCABULARY}
       facets={overrides.facets}
@@ -77,7 +80,7 @@ const FACET_KEY: Record<string, string> = {
   'Original type': 'originalType',
   Kind: 'kind',
   'Missing metadata': 'unfilled',
-  'Colour mark': 'marker'
+  Tags: 'label'
 };
 
 async function openFacet(name: string) {
@@ -104,20 +107,31 @@ async function optionTexts(name: string) {
 }
 
 describe('catalog filters', () => {
-  it('offers no filter that could find nothing, and a colour mark filter when files carry one (024)', async () => {
+  it('names a tag filter and its chip by the tag, not by its id', async () => {
+    vi.spyOn(teamApi, 'listTaskLabels').mockResolvedValue([
+      { id: 'tag-1', name: 'Alpha', color: 'red' },
+      { id: 'tag-2', name: 'Beta', color: 'blue' }
+    ] as never);
+    renderPanel({
+      filters: { label: ['tag-2'] },
+      facets: { label: [{ value: 'tag-1', count: 2 }] }
+    });
+    expect(await screen.findByRole('button', { name: 'Remove Tags: Beta filter' })).toBeTruthy();
+    expect(await optionTexts('Tags')).toEqual(expect.arrayContaining(['Alpha', 'Beta']));
+  });
+
+  it('offers no filter that could find nothing (024)', async () => {
     renderPanel({
       vocabulary: {
         ...VOCABULARY,
         offers: [],
         usedGeo: [],
-        usedLanguages: ['uk'],
-        usedMarkers: ['green']
+        usedLanguages: ['uk']
       }
     });
     expect(document.getElementById('catalog-facet-geo')).toBeNull();
     expect(document.getElementById('catalog-facet-offer')).toBeNull();
     expect(document.getElementById('catalog-facet-language')).toBeTruthy();
-    expect(await optionTexts('Colour mark')).toEqual(expect.arrayContaining(['Green']));
   });
 
   it('offers only the GEO and languages the files carry, by name (024)', async () => {

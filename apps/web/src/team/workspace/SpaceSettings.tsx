@@ -279,12 +279,18 @@ export function SpaceSettings({
           </>
         )}
 
-        {/* Two sets, one room: the tags a task carries and the tags an agent
-            carries are made the same way and read in different places. */}
+        {/* Three sets, one room: the tags a task, an agent and a file or folder carry are
+            made the same way and read in different places. */}
         {tab === 'tags' && (
           <>
             <TaskLabelsSection teamId={teamId} client={client} revision={revision} />
             <TaskLabelsSection teamId={teamId} client={client} revision={revision} scope="agent" />
+            <TaskLabelsSection
+              teamId={teamId}
+              client={client}
+              revision={revision}
+              scope="material"
+            />
           </>
         )}
 

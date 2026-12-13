@@ -18,20 +18,9 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * Raw on purpose, each with its reason. An entry names the file and how many
- * raw controls it may hold — a fourth `<button>` in `TagDot` still fails.
+ * raw controls it may hold — one more `<button>` than that still fails.
  */
 const ALLOWED: Record<string, { count: number; reason: string }> = {
-  // The colour tag is a press-drag-release gesture (like a macOS pop-up menu):
-  // `pointerdown` on the dot opens the swatches at once and drops `draggable`
-  // from the row, and releasing over a swatch picks it through
-  // `swatch.click()`/`swatch.disabled`. React Aria's press handling owns the
-  // pointer and stops `pointerdown`/`mousedown`, and `DropdownMenu` has neither
-  // a swatch grid nor pick-on-release; `tests/tag-dot-gestures` pins the
-  // gesture. Moving it to the inventory is its own task, checked on touch.
-  'apps/web/src/team/explorer/TagDot.tsx': {
-    count: 3,
-    reason: 'press-drag-release colour gesture (070 findings, phase 8b)'
-  },
   // The schedule picker's cadence tiles, its custom tile, the weekday keys and the time
   // field's clock, as the owner drew them: `SegmentedControl` drew the tiles as a cramped
   // strip, and the owner asked for the tiles back (070, phase 9д).

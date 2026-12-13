@@ -29,6 +29,7 @@ import { startPreviewAttempt } from './previewAnalytics';
 import { previewPoster } from './previewPoster';
 import { VideoStage } from './VideoStage';
 import { Modal } from '../../components/Modal';
+import { MaterialTagChips } from '../labels/MaterialTagChips';
 
 type AgentRequest = Extract<TeamPreviewResult, { kind: 'agent' }>;
 type AgentUnavailable = Extract<TeamAgentPreviewResult, { kind: 'unavailable' }>;
@@ -45,6 +46,7 @@ export interface PreviewableMaterial {
   name: string;
   category: CatalogMaterialItem['category'];
   fileExtension?: CatalogMaterialItem['fileExtension'];
+  labels?: readonly string[];
 }
 
 export interface MaterialPreviewClient {
@@ -309,6 +311,12 @@ export function MaterialPreview({
             {material.name}
           </h2>
           <small>{t(CATEGORY_LABEL[material.category ?? 'other'])}</small>
+          <MaterialTagChips
+            teamId={teamId}
+            materialId={material.id}
+            labels={material.labels}
+            limit={12}
+          />
         </div>
         <IconButton title="" label={t('teamPreviewClose')} variant="ghost" onClick={close}>
           <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />

@@ -219,6 +219,7 @@ const AT_MOST = [
   'team_creative_ranks',
   'team_creative_launch_events',
   'team_restitch_sources',
+  'team_material_label_links',
   'team_launch_generation_steps'
 ];
 

@@ -62,7 +62,7 @@ async function each(
 /** Labels by name, creating the missing ones (a new tag goes on at once, as asked). */
 async function labelIds(
   teamId: string,
-  scope: 'task' | 'agent',
+  scope: 'task' | 'agent' | 'material',
   wanted: Array<{ id: string | null; name: string }>
 ): Promise<Map<string, string>> {
   const ids = new Map<string, string>();
@@ -311,17 +311,34 @@ export async function runToolCard(
           client: teamApi
         })
       );
-    case 'edit_materials':
+    case 'edit_materials': {
+      // Cards made before material tags carry only `patch`.
+      type Tag = { id: string | null; name: string };
+      const tagsOf = (row: Row, key: 'add' | 'remove') => (row[key] as Tag[] | undefined) ?? [];
+      const ids = await labelIds(
+        teamId,
+        'material',
+        rows.flatMap(row => tagsOf(row, 'add'))
+      );
       return each(
         rows,
-        row =>
-          teamApi.updateMaterialMetadata(
-            teamId,
-            String(row.id),
-            row.patch as MaterialMetadataPatch
-          ),
+        async row => {
+          const patch = (row.patch ?? {}) as MaterialMetadataPatch;
+          if (Object.keys(patch).length)
+            await teamApi.updateMaterialMetadata(teamId, String(row.id), patch);
+          const add = tagsOf(row, 'add').map(tag => ids.get(tag.name.toLocaleLowerCase('uk'))!);
+          const remove = tagsOf(row, 'remove').map(tag => tag.id!);
+          if (add.length || remove.length)
+            await teamApi.setMaterialLabels({
+              teamId,
+              materialIds: [String(row.id)],
+              add,
+              remove
+            });
+        },
         3
       );
+    }
     case 'trash_materials':
       return each(
         rows,

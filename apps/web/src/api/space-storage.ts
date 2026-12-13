@@ -127,6 +127,12 @@ export function spaceBackendOf(teamId: string): StorageBackend {
   return backends.get(teamId) ?? 'drive';
 }
 
+/**
+ * 1.8.5: Google spaces are no longer read (the server returns nothing for their wake and resync).
+ * Every control that asks for a Google re-read stays out of the screen while this is false.
+ */
+export const DRIVE_SYNC_ENABLED = false;
+
 export function isR2Space(teamId: string): boolean {
   return spaceBackendOf(teamId) === 'r2';
 }
@@ -713,7 +719,9 @@ export type SpaceMutationInput =
       name: string;
       ensure?: true;
     }
-  | { teamId: string; action: 'trash' | 'restore'; materialIds: string[] };
+  | { teamId: string; action: 'restore'; materialIds: string[] }
+  /** `permanent`: deleted for good at once, past the trash (20270101300000). */
+  | { teamId: string; action: 'trash'; materialIds: string[]; permanent?: true };
 
 const READ_GRANT_REFRESH_MARGIN_MS = 60_000;
 const grants = new Map<string, { promise: Promise<SpaceReadGrantResult>; freshUntil: number }>();

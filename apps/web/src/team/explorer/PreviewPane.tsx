@@ -24,6 +24,7 @@ import { WorkStrip } from '../../translation/TranslationProgress';
 import type { AgentQueueFileState } from './useAgentQueue';
 import { useToasts } from '../../components/toast';
 import { MaterialDetail } from '../materials/MaterialDetail';
+import { MaterialTags } from '../labels/MaterialTags';
 import { useMaterialCompanions } from '../materials/useMaterialCompanions';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 import { EmptyState, FadeImage } from '../../components/ui/index';
@@ -228,6 +229,16 @@ export function PreviewPane({
           modifiedAt: row.modifiedAt
         }}
         companions={companions}
+        tags={
+          <MaterialTags
+            teamId={teamId}
+            material={row}
+            labels={row.labels}
+            canEdit={teams.find(team => team.id === teamId)?.permissions.edit === true}
+            limit={60}
+            className="team-material-detail-tags"
+          />
+        }
         rank={
           carriesRank(row) ? (
             <MaterialRank

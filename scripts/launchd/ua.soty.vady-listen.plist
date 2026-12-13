@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template. Replace the three placeholders when installing (docs/ANALYTICS_CLI.md, «vady-listen»):
+    __NODE__  the absolute path of node (`command -v node`)
+    __REPO__  a checkout that has scripts/vady-listen.mjs AND the .env with ANALYTICS_DATABASE_URL
+    __HOME__  the home directory
+  It sets the working directory and runs node. No secret is written here: the connection string is
+  read from __REPO__/.env, like `npm run vady` does.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>ua.soty.vady-listen</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__NODE__</string>
+    <string>scripts/vady-listen.mjs</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__REPO__</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <!-- Restarted when it dies; not when it stops on purpose (exit 0: no address, or the wrong pooler). -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/soty-vady-listen.stdout.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/soty-vady-listen.stderr.log</string>
+</dict>
+</plist>

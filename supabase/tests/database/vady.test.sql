@@ -48,7 +48,7 @@ select ok(exists (select 1 from information_schema.columns where table_schema = 
   'which keeps the agent token as its hash only');
 select is((select array_agg(schedule order by jobname) from cron.job
     where jobname in ('soty-vady-checks', 'soty-vady-heartbeat')),
-  array['*/5 * * * *', '*/15 * * * *'], 'the pass runs every five minutes, the heartbeat every fifteen');
+  array['*/10 * * * *', '*/30 * * * *'], 'the pass runs every ten minutes, the heartbeat every thirty');
 select ok((select bool_and(command ~ 'statement_timeout') from cron.job
     where jobname in ('soty-vady-checks', 'soty-vady-heartbeat')),
   'each under its own statement timeout');
@@ -305,8 +305,8 @@ select is(pg_temp.healed('tap.h'), 3, 'a day later it may be tried again');
 
 -- The heartbeat -------------------------------------------------------------------------------
 select is(private.vady_heartbeat() ->> 'stale', 'false', 'passes are recent: the heartbeat says nothing');
-update private.vady_runs set at = at - interval '25 minutes';
-select is(private.vady_heartbeat() ->> 'stale', 'true', 'twenty minutes without a pass');
+update private.vady_runs set at = at - interval '35 minutes';
+select is(private.vady_heartbeat() ->> 'stale', 'true', 'thirty minutes without a pass');
 select is((select row(cleared_at is null, open_subjects)::text from pg_temp.f('vady.detector_stale', 'no_recent_run')), '(t,1)',
   'is a finding of vady.detector_stale');
 select private.vady_run_checks();

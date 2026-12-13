@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../icons';
 import { Alert } from './Alert';
 import { Button } from './Button';
+import { Checkbox } from './Choice';
 import { HoldToConfirmButton, type HoldDuration } from './HoldToConfirmButton';
 import { Empty, Skeleton } from './Feedback';
 import { Modal } from './Overlay';
@@ -129,6 +130,11 @@ export interface ConfirmDialogProps {
   nested?: boolean;
   /** A dirty editor may put initial focus on keeping the draft. */
   initialFocus?: 'cancel';
+  /**
+   * «Delete forever, skip the trash» — a tick under the question. Ticked, the confirm button
+   * turns solid danger: what it does is no longer undoable.
+   */
+  forever?: { label: string; checked: boolean; onChange: (checked: boolean) => void };
 }
 
 export function ConfirmDialog({
@@ -146,7 +152,8 @@ export function ConfirmDialog({
   tone = 'destructive',
   busy = false,
   nested = false,
-  initialFocus
+  initialFocus,
+  forever
 }: ConfirmDialogProps) {
   const bodyId = useId();
   return (
@@ -209,7 +216,7 @@ export function ConfirmDialog({
             ) : (
               <Button
                 color={tone === 'destructive' ? 'error' : 'neutral'}
-                variant="soft"
+                variant={forever?.checked ? 'solid' : 'soft'}
                 loading={busy}
                 onClick={onConfirm}
               >
@@ -242,6 +249,14 @@ export function ConfirmDialog({
       <p className="prose" id={bodyId}>
         {body}
       </p>
+      {forever && (
+        <Checkbox
+          label={forever.label}
+          checked={forever.checked}
+          disabled={busy}
+          onChange={forever.onChange}
+        />
+      )}
     </Modal>
   );
 }

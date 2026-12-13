@@ -42,6 +42,13 @@ export interface TaskLabelsClient {
 
 const defaultClient: TaskLabelsClient = teamApi;
 
+/** Where each set's tags are hung: what the count beside a tag is counted from. */
+const LINK_TABLE: Record<TeamLabelScope, string> = {
+  task: 'team_task_label_links',
+  agent: 'team_agent_labels',
+  material: 'team_material_label_links'
+};
+
 /**
  * The tags of a space, kept live.
  *
@@ -158,7 +165,7 @@ export function useTaskLabels({
         {
           event: '*',
           schema: 'public',
-          table: scope === 'task' ? 'team_task_label_links' : 'team_agent_labels',
+          table: LINK_TABLE[scope],
           filter: `team_id=eq.${teamId}`
         },
         scheduleRefetch

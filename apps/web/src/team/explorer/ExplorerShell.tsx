@@ -2,7 +2,6 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   TeamAnalyticsStorage,
   TeamMaterialRow,
-  TeamMaterialTagColor,
   TeamPermissions
 } from '@video-compressor/shared';
 import type { DriveCatalogResyncResult, TeamMaterialSummary } from '../../api/team';
@@ -80,6 +79,9 @@ import { ExplorerListArrangement, ExplorerListStrip, ExplorerNotices } from './E
 import { useExplorerTreePane } from './ExplorerTreePane';
 import { ExplorerProcessStack } from './ExplorerProcessStack';
 import { ExplorerDialogs } from './ExplorerDialogs';
+import { DeleteItemsDialog } from '../DeleteItemsDialog';
+import type { TrashableMaterial } from './useExplorerFileOps';
+import { isR2Space } from '../../api/space-storage';
 
 export type ExplorerShellClient = ExplorerClient &
   FolderResyncClient &
@@ -93,12 +95,6 @@ export type ExplorerShellClient = ExplorerClient &
       teamId: string,
       options?: { signal?: AbortSignal }
     ) => Promise<DriveCatalogResyncResult>;
-    /** Only the space's owner may call this; the database is what enforces it. */
-    setMaterialTag?: (input: {
-      teamId: string;
-      materialId: string;
-      color: TeamMaterialTagColor | null;
-    }) => Promise<TeamMaterialTagColor | null>;
   };
 
 export type { ExplorerView };
@@ -241,12 +237,8 @@ function ExplorerBody({
     crossfadePart(mainRef.current);
     setSort(next);
   };
-  /*
-   * A tag is a shared judgement about a file, so it is the space owner's to
-   * make and everyone else's to read (011). The database refuses anyone else
-   * outright; this is what keeps the dot from looking pressable to them.
-   */
-  const canTag = !readOnly && activeTeam?.role === 'owner' && Boolean(client.setMaterialTag);
+  /* Tags are put on by whoever may edit (081); a read-only space has no permissions here. */
+  const canTag = Boolean(permissions?.edit);
   const search = useExplorerSearch({ query, onQueryChange, onSearched });
   const searching = search.searching;
   /* Where the results draw outside the list (070, US3): the strip above it and the pane. */
@@ -350,8 +342,7 @@ function ExplorerBody({
    * One queue for the work that runs on the local app: the card's Transcribe
    * enqueues, the folder batch enqueues, and everything runs one after another
    * while a corner panel shows the progress. It lives in its own file now
-   * (024, FR-095) — 250 lines of it were in here, between the upload zone and
-   * the keyboard handler.
+   * (024, FR-095): 250 lines of it were in here.
    */
   const localQueue = useAgentQueue({ teamId, actionsClient, onChanged: changed });
   // The space owns the queue (024, FR-077); a Files shell mounted on its own —
@@ -359,8 +350,9 @@ function ExplorerBody({
   const space = useOptionalSpaceAgentQueue();
   const addToTask = useOptionalAddToTask();
   const queue = space?.queue ?? localQueue;
+  const [pendingTrash, setPendingTrash] = useState<TrashableMaterial[] | null>(null);
 
-  const { tailClient, dropMaterials, downloadOriginal, trashRows, tagging } = useExplorerFileOps({
+  const { tailClient, dropMaterials, downloadOriginal, trashRows } = useExplorerFileOps({
     teamId,
     actionsClient,
     page,
@@ -371,10 +363,14 @@ function ExplorerBody({
     clearSelection,
     select,
     nodeOf,
-    pathTo,
-    client,
-    canTag
+    pathTo
   });
+
+  /* In an R2 space a deletion asks first, and the question carries «Видалити назавжди». */
+  const askTrash = (rows: TrashableMaterial[]) => {
+    if (isR2Space(teamId) && permissions?.delete && !query.trash) setPendingTrash(rows);
+    else void trashRows(rows);
+  };
 
   const treePane = useExplorerTreePane({
     teamId,
@@ -460,7 +456,7 @@ function ExplorerBody({
     addToTask,
     onProcess,
     onDownloadRestitched: rows => void deliverRestitched(rows),
-    onTrash: rows => void trashRows(rows),
+    onTrash: askTrash,
     currentFolderId,
     currentFolder: currentFolderId ? explorer.nodeOf(currentFolderId) : null
   };
@@ -499,7 +495,7 @@ function ExplorerBody({
     onPreview,
     selectedRows,
     permissions,
-    trashRows,
+    trashRows: async rows => askTrash(rows),
     searching,
     inlineSearch: search.inline,
     openSearchBox,
@@ -650,7 +646,7 @@ function ExplorerBody({
                 <ExplorerListArrangement
                   kinds={query.kinds}
                   onKinds={kinds => onQueryChange({ kinds })}
-                  sortMenu={view === 'grid' || sort.key === 'tag' || sort.key === 'rank'}
+                  sortMenu={view === 'grid' || sort.key === 'rank'}
                   sort={sort}
                   onSort={changeSort}
                 />
@@ -679,7 +675,6 @@ function ExplorerBody({
             onQueryChange={onQueryChange}
             pathFor={pathFor}
             canTag={canTag}
-            onPatchRow={page.patchRow}
             layout={view}
           />
         ) : (
@@ -702,7 +697,7 @@ function ExplorerBody({
                 rows={sortedRows}
                 companionRows={folded.children}
                 ranks={ranks}
-                tagging={tagging}
+                canTag={canTag}
                 emptyAction={emptyUploadAction}
                 emptyState={emptyState}
                 expectedCount={expectedCount}
@@ -719,7 +714,7 @@ function ExplorerBody({
                 openedCompanions={openedCompanions}
                 onToggleCompanions={toggleCompanions}
                 ranks={ranks}
-                tagging={tagging}
+                canTag={canTag}
                 emptyAction={emptyUploadAction}
                 emptyState={emptyState}
                 expectedCount={expectedCount}
@@ -743,7 +738,7 @@ function ExplorerBody({
           onCreateTask={onCreateTask}
           onDownload={row => void downloadOriginal(row)}
           onDeliverRestitched={rows => void deliverRestitched(rows)}
-          onTrash={rows => void trashRows(rows)}
+          onTrash={askTrash}
           onClose={() => select(null)}
         />
       )}
@@ -763,6 +758,18 @@ function ExplorerBody({
         delivering={deliveringMaterial}
         onCancelDelivery={materialId => restitch.cancel(materialId)}
       />
+      {pendingTrash && (
+        <DeleteItemsDialog
+          teamId={teamId}
+          names={pendingTrash.map(row => row.name)}
+          onCancel={() => setPendingTrash(null)}
+          onConfirm={permanent => {
+            const rows = pendingTrash;
+            setPendingTrash(null);
+            void trashRows(rows, { permanent });
+          }}
+        />
+      )}
       <ExplorerDialogs
         teamId={teamId}
         client={client}

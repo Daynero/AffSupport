@@ -1,10 +1,8 @@
 import { useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import type { CatalogMaterialItem, TeamMaterialTagColor } from '@video-compressor/shared';
-import { useToasts } from '../../components/toast';
+import type { CatalogMaterialItem } from '@video-compressor/shared';
 import { SegmentedControl } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { teamErrorMessageFor } from '../errors';
 import { useTeam } from '../TeamContext';
 import { SearchResultActions } from '../catalog/SearchResultActions';
 import { TeamCatalog, type EmbeddedCatalogView } from '../catalog/TeamCatalog';
@@ -17,7 +15,6 @@ import { useResultSelection } from './useResultSelection';
 import { useThumbnailSession } from './useThumbnailSession';
 import { r2ResultPicture, useR2ResultFacts } from './r2ResultPictures';
 import type { ExplorerSearch } from './useExplorerSearch';
-import type { useFolderPage } from './useFolderPage';
 
 /** Where the results put what they draw outside the list: the strip above it, the pane. */
 export interface ExplorerResultHosts {
@@ -49,7 +46,6 @@ export function ExplorerResults({
   onQueryChange,
   pathFor,
   canTag,
-  onPatchRow,
   layout = 'list'
 }: {
   teamId: string;
@@ -70,25 +66,9 @@ export function ExplorerResults({
   onQueryChange: (patch: Partial<TeamRouteQuery>) => void;
   pathFor: (item: CatalogMaterialItem) => string;
   canTag: boolean;
-  /** A tag painted on a result is painted on the folder's row too, if it is loaded. */
-  onPatchRow: ReturnType<typeof useFolderPage>['patchRow'];
   /** The explorer's list/grid choice; the results are drawn the same way. */
   layout?: 'list' | 'grid';
 }) {
-  const { t } = useI18n();
-  const { push } = useToasts();
-  const tagging =
-    canTag && client.setMaterialTag
-      ? {
-          canTag: true as const,
-          onSetTag: (material: CatalogMaterialItem, color: TeamMaterialTagColor | null) => {
-            onPatchRow(material.id, { tagColor: color });
-            void client
-              .setMaterialTag?.({ teamId, materialId: material.id, color })
-              .catch(cause => push({ tone: 'error', text: teamErrorMessageFor(cause, t) }));
-          }
-        }
-      : undefined;
   const reveal = (material: CatalogMaterialItem) => {
     search.rememberSearch();
     onReveal(material);
@@ -105,7 +85,7 @@ export function ExplorerResults({
     onScopeChange: (next: { scope: 'subtree' | 'space'; kinds?: TeamRouteQuery['kinds'] }) =>
       onQueryChange({ scope: next.scope, ...(next.kinds ? { kinds: next.kinds } : {}) }),
     pathFor,
-    tagging,
+    canTag,
     onCreateTask
   };
 
@@ -146,7 +126,7 @@ export function ExplorerResults({
             }}
             onCreateTask={onCreateTask}
             pathFor={pathFor}
-            tagging={tagging}
+            canTag={canTag}
             layout={layout}
           />
         )
@@ -170,7 +150,7 @@ function InlineResults({
   onOpenFolder,
   onCreateTask,
   pathFor,
-  tagging,
+  canTag,
   layout
 }: {
   view: EmbeddedCatalogView;
@@ -187,10 +167,7 @@ function InlineResults({
   onOpenFolder: (material: CatalogMaterialItem) => void;
   onCreateTask?: (asset: { id: string; name: string }) => void;
   pathFor: (item: CatalogMaterialItem) => string;
-  tagging?: {
-    canTag: true;
-    onSetTag: (material: CatalogMaterialItem, color: TeamMaterialTagColor | null) => void;
-  };
+  canTag: boolean;
   layout: 'list' | 'grid';
 }) {
   const { t } = useI18n();
@@ -293,7 +270,7 @@ function InlineResults({
         onRetry={view.refetch}
         pathFor={pathFor}
         thumbnailFor={thumbnailFor}
-        tagging={tagging}
+        canTag={canTag}
         view={layout}
         actionsFor={material => (
           <SearchResultActions
@@ -331,7 +308,6 @@ function InlineResults({
             onReveal={onReveal}
             onCreateTask={onCreateTask}
             onChanged={view.refetch}
-            tagging={tagging}
             revision={revision}
             onClose={() => selection.focus(null)}
           />,

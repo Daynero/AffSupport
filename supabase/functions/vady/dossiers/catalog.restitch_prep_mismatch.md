@@ -20,8 +20,12 @@
 
 Норма — 0.
 
+Google-простори (`storage_backend = drive`) жодна перевірка не обслуговує: рядки з їхнім `team_id` відсікає
+`private.vady_apply` (20261231996985), знахідки, відкриті для них, самі закриваються на наступному проході.
+
 ## code_locations
 
+- `supabase/migrations/20261231996985_vady_google_spaces_are_not_served.sql` — `private.vady_apply` (фільтр Google-просторів)
 - `supabase/migrations/20261231928500_vady_check_catalog_restitch_prep_mismatch.sql` — `private.vady_check_catalog_restitch_prep_mismatch`
 - `supabase/migrations/20260902150000_team_restitch_defaults.sql` — таблиця `team_material_restitch_prep`
 - `apps/agent/src/team-bridge/restitch.ts` — делегат перезашивки: читає запис підготовки (після 23e062c7 — звірка і `restitch_prep_rejected`)

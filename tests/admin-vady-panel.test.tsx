@@ -380,3 +380,58 @@ function admin() {
   const profile = { id: user.id, language: 'en', account_status: 'active' } as Profile;
   return adminAuthStub({ user, session, profile, isAdmin: true });
 }
+
+describe('opened cold, on the Telegram link', () => {
+  it('tries a first read that was refused once more before it says it failed', async () => {
+    history.replaceState(null, '', `/admin?vady=${R2}`);
+    const base = rpc.getMockImplementation()!;
+    let refused = 0;
+    rpc.mockImplementation(async (name: string, args: Record<string, string>) => {
+      if ((name === 'admin_vady_finding' || name === 'admin_vady_findings') && refused < 2) {
+        refused += 1;
+        return { data: null, error: { code: '42501', message: 'permission denied' } };
+      }
+      return base(name, args);
+    });
+    render(<VadyPanel />);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('first step', {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.queryByText('Could not load.')).toBeNull();
+    expect(calls('admin_vady_finding')).toHaveLength(2);
+  });
+
+  it('says it failed when the second read fails too, and «Repeat» reads again', async () => {
+    history.replaceState(null, '', `/admin?vady=${R2}`);
+    const base = rpc.getMockImplementation()!;
+    let down = true;
+    rpc.mockImplementation(async (name: string, args: Record<string, string>) =>
+      name === 'admin_vady_finding' && down
+        ? { data: null, error: { code: '42501', message: 'permission denied' } }
+        : base(name, args)
+    );
+    render(<VadyPanel />);
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(await dialog.findByRole('button', { name: 'Repeat' }, { timeout: 6000 }));
+    down = false;
+    expect(await dialog.findByText('first step', {}, { timeout: 8000 })).toBeTruthy();
+  }, 20_000);
+});
+
+describe('the «Open» filter', () => {
+  it('shows an ignored finding only until the list is read again', async () => {
+    render(<VadyPanel />);
+    await screen.findByRole('link', { name: 'R2 catalogs have stopped' });
+    fireEvent.click(button(rowOf('R2 catalogs have stopped'), 'Ignore'));
+    await waitFor(() =>
+      expect(button(rowOf('R2 catalogs have stopped'), 'Ignore').getAttribute('aria-pressed')).toBe(
+        'true'
+      )
+    );
+    // Not counted as open: it stays so that the press can be taken back, and goes at the next read.
+    fireEvent(window, new Event('focus'));
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'R2 catalogs have stopped' })).toBeNull()
+    );
+    expect(screen.getByRole('link', { name: 'The status lies' })).toBeTruthy();
+  });
+});

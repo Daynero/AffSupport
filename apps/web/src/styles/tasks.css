@@ -632,6 +632,94 @@ button.team-task-label-chip:hover:not(:disabled),
   font-size: var(--text-caption);
 }
 
+/* --- A file's or folder's tags (081) --------------------------------------- */
+
+/* One line wherever they stand, never a second: a long list keeps one row height, and the name
+   beside them keeps the room. */
+.team-material-tags-slot {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+}
+.team-task-label-chips.team-material-tags {
+  min-width: 0;
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  overflow: hidden;
+}
+.team-material-tags .team-task-label-chip {
+  min-width: 0;
+  max-width: 120px;
+  min-height: 20px;
+  flex: 0 1 auto;
+  gap: var(--space-1);
+  padding: 0 var(--space-2) 0 6px;
+}
+.team-material-tags .team-task-label-chip.is-more {
+  flex: 0 0 auto;
+}
+.team-material-tags-slot .team-material-tags-trigger.ui-button {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+}
+/* With no tag yet, the way to put one on shows with the row's own pointer or focus. */
+.team-material-tags-slot .team-material-tags-add.ui-icon-button {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  min-height: 20px;
+  opacity: 0;
+}
+:is(.team-explorer-row, .team-explorer-tile, .team-catalog-result-card):hover
+  .team-material-tags-add.ui-icon-button,
+.team-material-tags-slot .team-material-tags-add.ui-icon-button:focus-visible,
+.team-material-tags-slot .team-material-tags-add.ui-icon-button[aria-expanded='true'],
+.team-material-detail-tags .team-material-tags-add.ui-icon-button {
+  opacity: 1;
+}
+@media (hover: none) {
+  .team-material-tags-slot .team-material-tags-add.ui-icon-button {
+    opacity: 1;
+  }
+}
+
+/* The name first: beside it the tags take what is left, up to under half the cell. */
+:is(.team-explorer-row-name, .team-explorer-result-title, .team-catalog-material-name)
+  > .team-material-tags-slot {
+  max-width: 45%;
+  flex: 0 1 auto;
+}
+.team-task-picker-row > .team-material-tags-slot,
+.workspace-palette-option > .team-material-tags-slot {
+  max-width: 40%;
+  flex: 0 1 auto;
+}
+/* On a tile the tags have their own line above the facts; the empty way to add one sits at the
+   far end of the facts' line instead. */
+.team-explorer-tile-meta {
+  flex-wrap: wrap;
+}
+.team-explorer-tile-meta > .team-material-tags-slot:has(.team-material-tags) {
+  flex: 1 0 100%;
+  order: -1;
+}
+.team-explorer-tile-meta > .team-material-tags-slot:has(.team-material-tags-add) {
+  order: 1;
+  margin-inline-start: auto;
+}
+.launch-creative-share-row > .team-material-tags-slot {
+  max-width: 35%;
+  flex: 0 1 auto;
+}
+/* The card of one file has the room: every tag, on as many lines as they take. */
+.team-material-detail-tags .team-task-label-chips.team-material-tags {
+  flex-wrap: wrap;
+}
+
 /* --- The row in the editor ------------------------------------------------- */
 
 .team-task-labels-row-editor {

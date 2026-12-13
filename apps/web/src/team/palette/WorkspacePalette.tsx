@@ -21,6 +21,7 @@ import { KindIcon } from '../explorer/KindIcon';
 import { CATEGORY_LABEL } from '../explorer/rowKinds';
 import { formatSize } from '../../format';
 import { taskStatusLabel } from '../tasks/TaskStatusControl';
+import { MaterialTagChips } from '../labels/MaterialTagChips';
 
 /**
  * One way in, to anything (024, US6).
@@ -57,6 +58,8 @@ export interface PaletteResult {
    */
   fill?: string;
   name: string;
+  /** A file or folder's tags (081): read from here, or from the links when `labels` is absent. */
+  tagged?: { teamId: string; materialId: string; labels?: readonly string[] };
   /** Where it lives, or what it is about — one line, never two. */
   hint?: string;
   /**
@@ -314,6 +317,7 @@ export function WorkspacePalette({
                       <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                     )}
                     <span className="workspace-palette-name">{item.name}</span>
+                    {item.tagged && <MaterialTagChips {...item.tagged} />}
                     {(item.hint ?? hintOf(item, t, language)) && (
                       <small>{item.hint ?? hintOf(item, t, language)}</small>
                     )}
