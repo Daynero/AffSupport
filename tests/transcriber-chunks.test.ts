@@ -119,11 +119,7 @@ describeRequiring(ffmpegBinaries, 'bounded transcription pipeline', () => {
   }, 20_000);
 
   it('falls back to bounded windows when the single run leaves sound without words', async () => {
-    const texts = [
-      'The first spoken window.',
-      'The second spoken window.',
-      'And the third spoken window.'
-    ];
+    const texts = ['Alpha bravo charlie.', 'Delta echo foxtrot.', 'Golf hotel india.'];
     const { source, counter, transcribe } = await fixture({
       stderr: speechLog,
       whisperAttempts: [

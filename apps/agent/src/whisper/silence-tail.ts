@@ -213,7 +213,7 @@ export async function hasAudibleGap(
     const pcm = Buffer.alloc(data.bytes);
     await handle.read(pcm, 0, data.bytes, data.offset);
     const frames: number[] = [];
-    for (let start = 0; start + FRAME_SAMPLES * BYTES_PER_SAMPLE <= pcm.length; ) {
+    for (let start = 0; start + FRAME_SAMPLES * BYTES_PER_SAMPLE <= pcm.length;) {
       let sum = 0;
       for (let i = 0; i < FRAME_SAMPLES; i += 1, start += BYTES_PER_SAMPLE)
         sum += pcm.readInt16LE(start) ** 2;
