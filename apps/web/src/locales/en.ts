@@ -5879,7 +5879,7 @@ export const en = {
   insertsPosition: '{now} of {total}',
   insertsSpan: '{span}, {length} s',
   insertsRemoved: 'Removed the "{folder}" insert. Ctrl+Z brings it back.',
-  studioTitle: 'Video studio',
+  studioTitle: 'Studio',
   insertsPageTitle: 'Auto inserts',
   insertsPageLead:
     "One voiceover, clips from your space's folders laid over it, several different cuts. Everything renders on this computer.",

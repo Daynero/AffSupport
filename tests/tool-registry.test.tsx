@@ -192,7 +192,7 @@ describe('web tool registry', () => {
     expect(document.querySelectorAll('.ui-color-primary')).toHaveLength(0);
   });
 
-  it('has no tile for auto inserts: they are a tool of a space’s video studio', () => {
+  it('has no tile for auto inserts: they are a tool of a space’s studio', () => {
     renderHome();
     expect(screen.queryByRole('link', { name: translate('en', 'insertsPageTitle') })).toBeNull();
     expect(document.querySelector('a[href="/inserts"]')).toBeNull();

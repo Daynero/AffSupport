@@ -95,7 +95,7 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
 }
 
 function ProtectedApplication({ path, route }: { path: string; route: string }) {
-  const studioLocked = useFeatureLock('videoStudio');
+  const studioLocked = useFeatureLock('studio');
   const tool = toolByPath(path);
   if (tool) return <ToolRoute tool={tool} />;
   if (path === '/account') return <AccountPage />;
@@ -105,10 +105,10 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
   // The full route (not just the pathname) is parsed because the query half —
   // search, filters, open task, folder position — is part of the address.
   const teamRoute = parseTeamRoute(route);
-  // A space's video studio is still being finished: its tab is not shown until this browser
+  // A space's studio is still being finished: its tab is not shown until this browser
   // has said it knows (WorkspaceShell), and its address asks first, as a locked tool's does.
   if (teamRoute?.kind === 'space' && teamRoute.section === 'studio' && studioLocked)
-    return <FeatureLockScreen feature="videoStudio" />;
+    return <FeatureLockScreen feature="studio" />;
   if (teamRoute)
     return (
       <Suspense

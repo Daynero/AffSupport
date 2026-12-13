@@ -5847,7 +5847,7 @@ export const uk: Record<keyof typeof en, string> = {
   insertsPosition: '{now} з {total}',
   insertsSpan: '{span}, {length} с',
   insertsRemoved: 'Вставку «{folder}» прибрано. Ctrl+Z повертає.',
-  studioTitle: 'Відеостудія',
+  studioTitle: 'Студія',
   insertsPageTitle: 'Авто-вставки',
   insertsPageLead:
     'Одна озвучка, нарізки з тек простору поверх неї, кілька різних варіацій. Рендер іде на цьому комп’ютері.',

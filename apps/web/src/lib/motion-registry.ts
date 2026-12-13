@@ -110,7 +110,7 @@ const TEAM_SECTION_SCREENS: Record<string, ScreenKind> = {
   members: 'team_members',
   trash: 'team_trash',
   /*
-   * The video studio has no screen kind of its own yet: the screen is reported to analytics,
+   * The studio has no screen kind of its own yet: the screen is reported to analytics,
    * and the database guard of those events names a closed list of screens. Until a migration
    * adds one it is `other` — still another screen than its neighbours, so a tab press to it is
    * a section move, and the studio's list and its tools are one screen.

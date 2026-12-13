@@ -4,16 +4,20 @@ import type { TranslationKey } from '../i18n';
 import { recoverableLazy } from '../lib/recoverable-lazy';
 
 /**
- * The video studio's tools: a space's tab for making and editing video, which grows by one
- * entry here per tool. A tool works on the space it is opened in, and is loaded only when it is
- * opened; its id is its address (`/team/<space>/studio/<id>`).
+ * The studio's tools: a space's tab for making creatives, which grows by one entry here per
+ * tool. A tool works on the space it is opened in, and is loaded only when it is opened; its id
+ * is its address (`/team/<space>/studio/<id>`). `kind` says what it makes: video for now, images
+ * and text later.
  */
 export interface StudioToolProps {
   teamId: string;
 }
 
+export type StudioToolKind = 'video' | 'image' | 'text';
+
 export interface StudioTool {
   id: string;
+  kind: StudioToolKind;
   title: TranslationKey;
   description: TranslationKey;
   icon: LucideIcon;
@@ -28,6 +32,7 @@ const inserts = recoverableLazy<StudioToolProps>(() =>
 export const STUDIO_TOOLS: readonly StudioTool[] = [
   {
     id: 'inserts',
+    kind: 'video',
     title: 'insertsPageTitle',
     description: 'insertsPageLead',
     icon: Clapperboard,

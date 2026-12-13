@@ -1,5 +1,5 @@
 /*
- * The video studio, and its auto inserts: the inserts editor is a live preview, its settings,
+ * The studio, and its auto inserts: the inserts editor is a live preview, its settings,
  * and the timeline under them.
  *
  * Geometry on the timeline comes from the component as shares of the strip (`--inserts-left`,
@@ -374,7 +374,7 @@
   height: var(--space-3);
 }
 
-/* The video studio, a tab of a space: its tools as cards, or one tool under the way back. */
+/* The studio, a tab of a space: its tools as cards, or one tool under the way back. */
 .studio-tools {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--studio-tool-min)), 1fr));

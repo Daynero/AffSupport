@@ -98,7 +98,7 @@ const launchSection = recoverableLazy(() =>
 const explorerSection = recoverableLazy(() =>
   import('../explorer/ExplorerShell').then(module => module.ExplorerShell)
 );
-/* The video studio's list of tools. The list of what it has is here (studio/tools.ts); each
+/* The studio's list of tools. The list of what it has is here (studio/tools.ts); each
    tool is a chunk of its own, loaded when it is opened. */
 const studioSection = recoverableLazy(() =>
   import('../../studio/StudioSection').then(module => module.StudioSection)
@@ -359,12 +359,12 @@ export function WorkspaceShell({
   }, [section, query]);
 
   /*
-   * The video studio is still being finished (feature-flags.ts): until this browser has said it
+   * The studio is still being finished (feature-flags.ts): until this browser has said it
    * knows, the tab is not shown, and its address asks first (StudioLock in ProtectedSoty). The
    * tool open in it is remembered like the explorer's folder, so the tab returns to it; while
    * the studio is on screen the address is the truth. A tool the studio does not have is none.
    */
-  const studioLocked = useFeatureLock('videoStudio');
+  const studioLocked = useFeatureLock('studio');
   const addressedTool = studioToolById(query?.studioTool)?.id ?? null;
   const [studioTool, setStudioTool] = useState(addressedTool);
   useEffect(() => {

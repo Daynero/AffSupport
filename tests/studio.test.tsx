@@ -15,9 +15,10 @@ import '../apps/web/src/studio/StudioSection';
 import '../apps/web/src/inserts/InsertsPage';
 
 /*
- * The video studio (owner, 2026-12-13): auto inserts are no longer a page of their own but a
- * tool in a space's «Відеостудія» tab, working on that space. The tab is behind the same
- * acknowledgement the page was.
+ * The studio (owner, 2026-12-13): auto inserts are no longer a page of their own but a tool in
+ * a space's «Студія» tab, working on that space. Not a video studio: its tools say what they
+ * make (video now, images and text later). The tab is behind the same acknowledgement the page
+ * was.
  */
 
 const agentStatus = vi.hoisted(() => ({
@@ -31,7 +32,7 @@ vi.mock('../apps/web/src/AgentContext', async original => ({
   useAgentStatus: () => agentStatus
 }));
 
-const UNLOCK = 'wishly.feature-unlock.videoStudio';
+const UNLOCK = 'wishly.feature-unlock.studio';
 const SPACE = '20000000-0000-4000-8000-000000000001';
 
 beforeEach(() => {
@@ -104,7 +105,7 @@ describe('the studio address', () => {
   });
 
   it('has auto inserts as its one tool, and no tool for an unknown id', () => {
-    expect(STUDIO_TOOLS.map(tool => tool.id)).toEqual(['inserts']);
+    expect(STUDIO_TOOLS.map(tool => [tool.id, tool.kind])).toEqual([['inserts', 'video']]);
     expect(studioToolById('inserts')?.title).toBe('insertsPageTitle');
     expect(studioToolById('nope')).toBeNull();
     expect(studioToolById(null)).toBeNull();
@@ -116,29 +117,29 @@ describe('the studio tab', () => {
     enter(`/team/${SPACE}`);
     const nav = await sections();
     expect(within(nav).getByRole('link', { name: 'Launches' })).toBeTruthy();
-    expect(within(nav).queryByRole('link', { name: 'Video studio' })).toBeNull();
+    expect(within(nav).queryByRole('link', { name: 'Studio' })).toBeNull();
   }, 15_000);
 
   it('stands after Launches once acknowledged and leads to the studio', async () => {
     localStorage.setItem(UNLOCK, 'true');
     enter(`/team/${SPACE}`);
     const nav = await sections();
-    const tab = within(nav).getByRole('link', { name: 'Video studio' });
+    const tab = within(nav).getByRole('link', { name: 'Studio' });
     expect(tab.getAttribute('href')).toBe(`/team/${SPACE}/studio`);
     const names = within(nav)
       .getAllByRole('link')
       .map(link => link.textContent);
-    expect(names.indexOf('Video studio')).toBe(names.indexOf('Launches') + 1);
+    expect(names.indexOf('Studio')).toBe(names.indexOf('Launches') + 1);
   }, 15_000);
 
   it('stays shut on its address while locked, and opens once acknowledged', async () => {
     // The question itself is asked over the app (ProtectedSoty, page-transitions.test.tsx).
     enter(`/team/${SPACE}/studio`);
     await sections();
-    expect(screen.queryByRole('heading', { name: 'Video studio' })).toBeNull();
-    act(() => unlockFeature('videoStudio'));
-    expect(await screen.findByRole('heading', { name: 'Video studio' })).toBeTruthy();
-    expect(within(await sections()).getByRole('link', { name: 'Video studio' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Studio' })).toBeNull();
+    act(() => unlockFeature('studio'));
+    expect(await screen.findByRole('heading', { name: 'Studio' })).toBeTruthy();
+    expect(within(await sections()).getByRole('link', { name: 'Studio' })).toBeTruthy();
     expect(localStorage.getItem(UNLOCK)).toBe('true');
   }, 15_000);
 
@@ -146,7 +147,7 @@ describe('the studio tab', () => {
     localStorage.setItem(UNLOCK, 'true');
     const user = userEvent.setup();
     enter(`/team/${SPACE}/studio`);
-    expect(await screen.findByRole('heading', { name: 'Video studio' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Studio' })).toBeTruthy();
     const open = await screen.findByRole('link', { name: 'Auto inserts' });
     expect(open.getAttribute('href')).toBe(`/team/${SPACE}/studio/inserts`);
     await user.click(open);
@@ -154,7 +155,7 @@ describe('the studio tab', () => {
     // The tool, with the way back to the studio.
     expect(await screen.findByRole('heading', { name: 'Auto inserts' })).toBeTruthy();
     const panel = document.querySelector<HTMLElement>('[data-section-panel="studio"]')!;
-    const back = within(panel).getByRole('link', { name: 'Video studio' });
+    const back = within(panel).getByRole('link', { name: 'Studio' });
     expect(back.getAttribute('href')).toBe(`/team/${SPACE}/studio`);
     // Back to the list, the tool stays as it was, out of sight.
     await user.click(back);

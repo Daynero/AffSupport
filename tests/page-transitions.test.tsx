@@ -219,7 +219,7 @@ describe('route view transitions', () => {
   });
 });
 
-describe('the video studio, while still locked', () => {
+describe('the studio, while still locked', () => {
   it('asks first on its address, as a locked tool does, and goes home on a no', async () => {
     const route = '/team/20000000-0000-4000-8000-000000000001/studio/inserts';
     history.replaceState(null, '', route);

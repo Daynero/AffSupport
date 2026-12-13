@@ -64,7 +64,7 @@ describe('the explorer capability map', () => {
     expect(shell).toContain('MembersSection');
     expect(shell).toContain('SettingsDialog');
     const routes = read('apps/web/src/team/routes.ts');
-    // 017 added Accounts, 035 Launches and the owner the video studio (2026-12-13); the
+    // 017 added Accounts, 035 Launches and the owner the studio (2026-12-13); the
     // explorer stays canonical.
     const declared = /export const TEAM_SECTIONS = \[([^\]]*)\] as const;/u.exec(routes)?.[1];
     expect(declared?.split(',').map(entry => entry.trim().replace(/'/gu, ''))).toEqual([

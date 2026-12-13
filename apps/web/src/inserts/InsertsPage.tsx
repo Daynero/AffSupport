@@ -1,5 +1,5 @@
 /**
- * Auto inserts, a tool of the video studio (studio/tools.ts): one voiceover from the space the
+ * Auto inserts, a tool of the studio (studio/tools.ts): one voiceover from the space the
  * studio is open in, clips from its folders laid over it, a few differently cut variations,
  * rendered by the local app and saved back into the space.
  *

@@ -7,7 +7,7 @@ import { internalLink } from '../lib/navigation';
 import type { StudioTool } from './tools';
 
 /**
- * The video studio, a tab of a space: its tools as cards, or the one that is open with the way
+ * The studio, a tab of a space: its tools as cards, or the one that is open with the way
  * back to them. A tool once opened stays mounted while it is out of sight, like the space's
  * sections, so a trip to the list or to another tab keeps what was set up and paid for.
  *
