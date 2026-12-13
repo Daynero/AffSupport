@@ -3,7 +3,7 @@ import React from 'react';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { teamApi } from '../apps/web/src/api/team';
+import { TeamApiError, teamApi } from '../apps/web/src/api/team';
 import { spaceStorageApi } from '../apps/web/src/api/space-storage';
 import {
   saveVoiceTranscript,
@@ -34,7 +34,8 @@ const mocks = vi.hoisted(() => ({
   folder: vi.fn(),
   scan: vi.fn(),
   agentRun: vi.fn(),
-  materialUrl: vi.fn()
+  materialUrl: vi.fn(),
+  plan: vi.fn()
 }));
 
 vi.mock('../apps/web/src/AgentContext', async original => ({
@@ -69,7 +70,8 @@ vi.mock('../apps/web/src/team/catalog/FolderPicker', () => ({
 }));
 vi.mock('../apps/web/src/inserts/api', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/api')>()),
-  analyzeVoiceover: mocks.analyze
+  analyzeVoiceover: mocks.analyze,
+  planInserts: mocks.plan
 }));
 vi.mock('../apps/web/src/inserts/library', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/library')>()),
@@ -161,6 +163,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   mocks.analyze.mockReset();
   mocks.agentRun.mockReset();
+  mocks.plan.mockReset();
 });
 
 describe('a timed transcript', () => {
@@ -347,5 +350,72 @@ describe('the choice on the page', () => {
     expect(await screen.findByText('The transcript could not be saved to the space.')).toBeTruthy();
     expect(mocks.analyze).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('status').textContent).toMatch(/0:04/u);
+  });
+});
+
+describe('the plan’s job key', () => {
+  const PLAN = { plan: { slots: [], wish: [] }, price: 3, reused: false, credits: null };
+
+  async function readAndPlan() {
+    vi.spyOn(teamApi, 'getTranscriptCompanion').mockResolvedValue(companion('voice.srt'));
+    const user = userEvent.setup();
+    render(<InsertsPage teamId={SPACE} />);
+    await user.click(await screen.findByRole('button', { name: 'Choose a video' }));
+    await user.click(screen.getByRole('button', { name: 'Add a folder' }));
+    await user.click(screen.getByRole('button', { name: 'Take Clips' }));
+    await user.click(await screen.findByRole('button', { name: 'Read the voiceover and clips' }));
+    const pick = await screen.findByRole('button', { name: /Pick the inserts/u });
+    await user.click(pick);
+    return { user, pick };
+  }
+  const keys = () => mocks.plan.mock.calls.map(([call]) => (call as { jobKey: string }).jobKey);
+
+  it('tries once more on a new key when the server says the old one is spent', async () => {
+    mocks.plan
+      .mockRejectedValueOnce(new TeamApiError('KEY_REUSED', false))
+      .mockResolvedValueOnce(PLAN);
+    await readAndPlan();
+    await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(2));
+    const [first, second] = keys();
+    expect(second).not.toBe(first);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /Pick the inserts/u })).toBeNull()
+    );
+  });
+
+  it('keeps the key while the plan is still being made, and says so in its own words', async () => {
+    mocks.plan.mockRejectedValue(new TeamApiError('IDEMPOTENCY_CONFLICT', true));
+    const { user, pick } = await readAndPlan();
+    expect(
+      await screen.findByText('The plan is still being put together. Try again in a minute.')
+    ).toBeTruthy();
+    await user.click(pick);
+    await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(2));
+    const [first, second] = keys();
+    expect(second).toBe(first);
+  });
+
+  it('says the credits are back, and takes a new key, only when the server refunded them', async () => {
+    mocks.plan.mockRejectedValueOnce(
+      new TeamApiError('MODEL_UNAVAILABLE', true, { refunded: true })
+    );
+    const { user, pick } = await readAndPlan();
+    expect(
+      await screen.findByText(
+        "The AI isn't answering right now. Your credits are back, try again in a minute."
+      )
+    ).toBeTruthy();
+    mocks.plan.mockRejectedValueOnce(new TeamApiError('MODEL_UNAVAILABLE', true));
+    await user.click(pick);
+    expect(
+      await screen.findByText("The AI isn't answering right now. Try again in a minute.")
+    ).toBeTruthy();
+    mocks.plan.mockRejectedValueOnce(new TeamApiError('MODEL_UNAVAILABLE', true));
+    await user.click(pick);
+    await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(3));
+    const [first, second, third] = keys();
+    expect(second).not.toBe(first);
+    // Nothing was said to be refunded: the key stays, so the server can still settle it.
+    expect(third).toBe(second);
   });
 });

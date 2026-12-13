@@ -5967,6 +5967,8 @@ export const en = {
   insertsPlanUnavailable:
     "The AI isn't answering right now. Your credits are back, try again in a minute.",
   insertsPlanRejected: "The AI returned a plan that doesn't fit. Your credits are back, try again.",
+  insertsPlanUnavailableRetry: "The AI isn't answering right now. Try again in a minute.",
+  insertsPlanBusy: 'The plan is still being put together. Try again in a minute.',
   insertsDiscardTitle: 'Discard the plan and your timeline edits?',
   insertsDiscardBody: 'A new plan costs credits again.',
   insertsDiscard: 'Discard the plan',

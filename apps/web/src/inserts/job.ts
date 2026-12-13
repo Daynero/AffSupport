@@ -171,14 +171,44 @@ export function slotTiming(setup: Pick<InsertsSetup, 'timing' | 'hook'>): Insert
     : timing;
 }
 
+/** What the page says after a failed plan, when it is the inserts' own sentence. */
+export type InsertsPlanFailureCopy =
+  | 'insertsPlanUnavailable'
+  | 'insertsPlanRejected'
+  | 'insertsPlanUnavailableRetry'
+  | 'insertsPlanBusy';
+
 /**
- * Plan failures the server refunded and closed the key for: the next try needs a fresh key.
- * Not enough credits, or the same key still running, keep theirs.
+ * How the page reads a failed plan: its own sentence (null: the shared one for that code), and
+ * whether the next press needs a new job key.
+ *
+ * A key is renewed only when the server says it is spent: `KEY_REUSED`, or a model failure whose
+ * money came back (`refunded`). Any other failure keeps the key: nothing was charged under it,
+ * or a refund is still owed and the server gives it back when the same key asks again. Only a
+ * failure with `refunded` says so; the others do not claim the money came back.
  */
-export const PLAN_REFUNDED: Record<string, 'insertsPlanUnavailable' | 'insertsPlanRejected'> = {
-  MODEL_UNAVAILABLE: 'insertsPlanUnavailable',
-  MODEL_OUTPUT_REJECTED: 'insertsPlanRejected'
-};
+export function insertsPlanFailure(
+  code: string | null,
+  details?: Readonly<Record<string, unknown>> | null
+): { copy: InsertsPlanFailureCopy | null; freshKey: boolean } {
+  const refunded = details?.refunded === true;
+  switch (code) {
+    case 'MODEL_UNAVAILABLE':
+    case 'MODEL_OUTPUT_REJECTED':
+      return refunded
+        ? {
+            copy: code === 'MODEL_UNAVAILABLE' ? 'insertsPlanUnavailable' : 'insertsPlanRejected',
+            freshKey: true
+          }
+        : { copy: 'insertsPlanUnavailableRetry', freshKey: false };
+    case 'IDEMPOTENCY_CONFLICT':
+      return { copy: 'insertsPlanBusy', freshKey: false };
+    case 'KEY_REUSED':
+      return { copy: null, freshKey: true };
+    default:
+      return { copy: null, freshKey: false };
+  }
+}
 
 /** How many clips one folder may bring to a job; a library past this is sampled from its start. */
 export const INSERTS_FOLDER_CLIP_LIMIT = 120;

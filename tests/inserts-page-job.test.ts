@@ -9,7 +9,6 @@ import type {
 import {
   INITIAL_SETUP,
   INSERTS_JOURNAL_LIMIT,
-  PLAN_REFUNDED,
   activeGroups,
   appendJournal,
   clipBudgets,
@@ -21,6 +20,7 @@ import {
   exportUses,
   groupName,
   groupsOf,
+  insertsPlanFailure,
   isClipRow,
   isMusicRow,
   mapLimited,
@@ -425,13 +425,29 @@ describe('what a settings change undoes', () => {
     );
   });
 
-  it('renews the plan key only after a refunded failure the server closed the key for', () => {
-    expect(Object.keys(PLAN_REFUNDED).sort()).toEqual([
-      'MODEL_OUTPUT_REJECTED',
-      'MODEL_UNAVAILABLE'
-    ]);
-    expect(PLAN_REFUNDED.INSUFFICIENT_CREDITS).toBeUndefined();
-    expect(PLAN_REFUNDED.IDEMPOTENCY_CONFLICT).toBeUndefined();
+  it('renews the plan key only when the server says the old one is spent', () => {
+    expect(insertsPlanFailure('MODEL_UNAVAILABLE', { refunded: true })).toEqual({
+      copy: 'insertsPlanUnavailable',
+      freshKey: true
+    });
+    expect(insertsPlanFailure('MODEL_OUTPUT_REJECTED', { refunded: true })).toEqual({
+      copy: 'insertsPlanRejected',
+      freshKey: true
+    });
+    expect(insertsPlanFailure('KEY_REUSED')).toEqual({ copy: null, freshKey: true });
+    // Nothing said to be refunded: no word of a refund, and the key stays for the server to settle.
+    for (const code of ['MODEL_UNAVAILABLE', 'MODEL_OUTPUT_REJECTED'])
+      for (const details of [undefined, null, {}, { refunded: false }])
+        expect(insertsPlanFailure(code, details)).toEqual({
+          copy: 'insertsPlanUnavailableRetry',
+          freshKey: false
+        });
+    expect(insertsPlanFailure('IDEMPOTENCY_CONFLICT')).toEqual({
+      copy: 'insertsPlanBusy',
+      freshKey: false
+    });
+    expect(insertsPlanFailure('INSUFFICIENT_CREDITS')).toEqual({ copy: null, freshKey: false });
+    expect(insertsPlanFailure(null)).toEqual({ copy: null, freshKey: false });
   });
 });
 

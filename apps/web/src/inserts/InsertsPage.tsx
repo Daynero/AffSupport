@@ -74,6 +74,7 @@ import {
   planInserts,
   uploadCaptions,
   type AgentTransfer,
+  type InsertsPlanAnswer,
   type VoiceoverAnalysis
 } from './api';
 import { InsertsEditor, type InsertsEditorExport, type InsertsEditorSource } from './InsertsEditor';
@@ -92,12 +93,12 @@ import {
   INITIAL_SETUP,
   INSERTS_FOLDER_CLIP_LIMIT,
   INSERTS_JOB_CLIP_LIMIT,
+  insertsPlanFailure,
   isClipRow,
   isMusicRow,
   mapLimited,
   missingToRead,
   newJobKey,
-  PLAN_REFUNDED,
   readJournal,
   setupImpact,
   slotTiming,
@@ -502,24 +503,32 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
       const description = described.get(id);
       return description ? { name, description } : { name };
     });
+    const call = {
+      folders,
+      slots: slots.map(slot => ({
+        index: slot.index,
+        phrase: slot.phrase,
+        atSeconds: Math.round(slot.startMs / 100) / 10
+      })),
+      wish: setup.wish.trim(),
+      ...(prepared.analysis.language ? { language: prepared.analysis.language } : {}),
+      voiceoverMs: prepared.analysis.durationMs,
+      variations: setup.variations,
+      expectedPrice: price
+    };
     try {
-      const answer = await planInserts(
-        {
-          folders,
-          slots: slots.map(slot => ({
-            index: slot.index,
-            phrase: slot.phrase,
-            atSeconds: Math.round(slot.startMs / 100) / 10
-          })),
-          wish: setup.wish.trim(),
-          ...(prepared.analysis.language ? { language: prepared.analysis.language } : {}),
-          jobKey: prepared.jobKey,
-          voiceoverMs: prepared.analysis.durationMs,
-          variations: setup.variations,
-          expectedPrice: price
-        },
-        folders
-      );
+      let answer: InsertsPlanAnswer;
+      try {
+        answer = await planInserts({ ...call, jobKey: prepared.jobKey }, folders);
+      } catch (caught) {
+        if (teamErrorCodeOf(caught) !== 'KEY_REUSED') throw caught;
+        // The key is spent on the server (its run failed and was refunded, or died and was
+        // refunded just now): nothing was charged under it. One more try on a new key is the
+        // press the person made, charged once.
+        const jobKey = newJobKey();
+        setPrepared(current => current && { ...current, jobKey });
+        answer = await planInserts({ ...call, jobKey }, folders);
+      }
       void refreshCredits();
       const assignments = allocateInsertFolders(slots, answer.plan, folders);
       const journal = setup.rememberAcrossJobs && space ? readJournal(space.id) : [];
@@ -550,10 +559,12 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
       focusTo.current = `${id}w`;
     } catch (caught) {
       void refreshCredits();
-      // Refunded on the server, and its key is closed there: the next press needs a new one.
-      const refunded = PLAN_REFUNDED[teamErrorCodeOf(caught) ?? ''];
-      if (refunded) setPrepared(current => current && { ...current, jobKey: newJobKey() });
-      setError(refunded ? t(refunded) : teamErrorMessageFor(caught, t));
+      const failure = insertsPlanFailure(
+        teamErrorCodeOf(caught),
+        (caught as { details?: Record<string, unknown> } | null)?.details
+      );
+      if (failure.freshKey) setPrepared(current => current && { ...current, jobKey: newJobKey() });
+      setError(failure.copy ? t(failure.copy) : teamErrorMessageFor(caught, t));
     } finally {
       setPlanning(false);
     }

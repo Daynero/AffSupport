@@ -5932,6 +5932,8 @@ export const uk: Record<keyof typeof en, string> = {
   insertsPlanNote: 'Списується один раз за план. Правки й експорт безкоштовні.',
   insertsPlanUnavailable: 'ШІ зараз не відповідає. Чарунки повернуто, спробуй ще раз за хвилину.',
   insertsPlanRejected: 'ШІ повернув план, що не підходить. Чарунки повернуто, спробуй ще раз.',
+  insertsPlanUnavailableRetry: 'ШІ зараз не відповідає. Спробуй ще раз за хвилину.',
+  insertsPlanBusy: 'План ще складається, спробуй за хвилину.',
   insertsDiscardTitle: 'Скинути план і правки на таймлайні?',
   insertsDiscardBody: 'Новий план коштуватиме чарунки ще раз.',
   insertsDiscard: 'Скинути план',
