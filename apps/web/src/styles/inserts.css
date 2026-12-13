@@ -140,33 +140,33 @@
   min-width: 0;
 }
 
-.inserts-timeline-names,
+.inserts-timeline-heads,
 .inserts-timeline-lanes {
   display: grid;
   grid-template-rows: var(--space-5) repeat(3, var(--inserts-lane-height));
   row-gap: var(--space-1);
 }
 
-.inserts-timeline-names {
+.inserts-timeline-heads {
   padding-block: var(--space-1);
-  color: var(--color-neutral-text-muted);
-  font-size: var(--text-caption);
 }
 
-.inserts-timeline-names > span {
+/* One header per lane, in the lane's row. Room is left after the buttons for a volume control. */
+.inserts-timeline-head {
   display: flex;
   align-items: center;
+  gap: var(--space-1);
 }
 
-.inserts-timeline-names > span:nth-child(1) {
+.inserts-timeline-head:nth-child(1) {
   grid-row: 2;
 }
 
-.inserts-timeline-names > span:nth-child(2) {
+.inserts-timeline-head:nth-child(2) {
   grid-row: 3;
 }
 
-.inserts-timeline-names > span:nth-child(3) {
+.inserts-timeline-head:nth-child(3) {
   grid-row: 4;
 }
 
@@ -556,14 +556,3 @@
   object-fit: cover;
 }
 
-.studio-block-flags {
-  position: absolute;
-  right: 0;
-  top: 0;
-  display: flex;
-  max-width: 100%;
-  background: var(--color-warning-soft);
-  color: var(--color-warning-text);
-  pointer-events: none;
-  border-radius: var(--radius-sm);
-}

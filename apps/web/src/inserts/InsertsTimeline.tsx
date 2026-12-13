@@ -23,9 +23,10 @@ import {
   type KeyboardEvent,
   type PointerEvent
 } from 'react';
-import { Repeat, Copy } from 'lucide-react';
-import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import type { CaptionCue, InsertClip, InsertPlacement } from '@video-compressor/shared';
+import { Eye, EyeOff, Volume2, VolumeX } from 'lucide-react';
+import { ICON_SIZE, ICON_STROKE } from '../components/icons';
+import { IconButton } from '../components/ui';
 import { useI18n } from '../i18n';
 import {
   dragPlacement,
@@ -43,7 +44,17 @@ import {
   type TimelineTarget
 } from './timeline';
 
+/** What each lane's header holds: muted lanes, and the inserts lane hidden from the picture. */
+export interface TimelineTracks {
+  voiceMuted: boolean;
+  insertsMuted: boolean;
+  musicMuted: boolean;
+  insertsHidden: boolean;
+}
+
 export interface InsertsTimelineProps {
+  tracks: TimelineTracks;
+  onTracks: (change: Partial<TimelineTracks>) => void;
   clipName?: (key: string) => string | undefined;
   clipUrl?: (key: string) => string | null;
   frame: TimelineFrame;
@@ -183,6 +194,8 @@ function CueWords({ text }: { text: string }) {
   );
 }
 export function InsertsTimeline({
+  tracks,
+  onTracks,
   clipName,
   clipUrl,
   frame,
@@ -361,7 +374,6 @@ export function InsertsTimeline({
           title={[
             title,
             flags?.reused ? t('insertsReused') : null,
-            flags?.loop ? t('insertsLoops') : null
           ]
             .filter(Boolean)
             .join(' · ')}
@@ -383,17 +395,34 @@ export function InsertsTimeline({
           ) : (
             <span className="visually-hidden">{name}</span>
           )}
-          {(flags?.loop || flags?.reused) && (
-            <span className="studio-block-flags" aria-hidden="true">
-              {flags.reused && <Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
-              {flags.loop && <Repeat size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
-            </span>
-          )}
         </button>
         {isSelected && !disabled ? grips(target) : null}
       </div>
     );
   };
+
+  /** A clip shorter than its slot ends the block with the clip; it is not drawn looping. */
+  const shown = (placement: InsertPlacement) => {
+    const clip = clipFor(placement.clipKey);
+    const left = clip ? clip.durationMs - placement.clipOffsetMs : 0;
+    return left > 0 && placement.endMs - placement.startMs > left
+      ? { startMs: placement.startMs, endMs: placement.startMs + left }
+      : placement;
+  };
+
+  const muteButton = (
+    muted: boolean,
+    label: 'insertsMuteVoice' | 'insertsMuteInserts' | 'insertsMuteMusic',
+    toggle: () => void
+  ) => (
+    <IconButton size="sm" label={t(label)} pressed={muted} disabled={disabled} onClick={toggle}>
+      {muted ? (
+        <VolumeX size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+      ) : (
+        <Volume2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+      )}
+    </IconButton>
+  );
 
   const kinds = [
     ...(hook ? [['hook', 'insertsLaneHook'] as const] : []),
@@ -410,10 +439,35 @@ export function InsertsTimeline({
         {t('insertsTimelineKeys')}
       </p>
       <div className="inserts-timeline-body">
-        <div className="inserts-timeline-names" aria-hidden="true">
-          <span>{t('insertsLaneVoice')}</span>
-          <span>{t('insertsLaneInserts')}</span>
-          <span>{t('insertsLaneMusic')}</span>
+        <div className="inserts-timeline-heads">
+          <div className="inserts-timeline-head">
+            {muteButton(tracks.voiceMuted, 'insertsMuteVoice', () =>
+              onTracks({ voiceMuted: !tracks.voiceMuted })
+            )}
+          </div>
+          <div className="inserts-timeline-head">
+            {muteButton(tracks.insertsMuted, 'insertsMuteInserts', () =>
+              onTracks({ insertsMuted: !tracks.insertsMuted })
+            )}
+            <IconButton
+              size="sm"
+              label={t('insertsHideInserts')}
+              pressed={tracks.insertsHidden}
+              disabled={disabled}
+              onClick={() => onTracks({ insertsHidden: !tracks.insertsHidden })}
+            >
+              {tracks.insertsHidden ? (
+                <EyeOff size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              ) : (
+                <Eye size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              )}
+            </IconButton>
+          </div>
+          <div className="inserts-timeline-head">
+            {muteButton(tracks.musicMuted, 'insertsMuteMusic', () =>
+              onTracks({ musicMuted: !tracks.musicMuted })
+            )}
+          </div>
         </div>
         <div ref={scroller} className="inserts-timeline-scroll">
           <div
@@ -515,7 +569,7 @@ export function InsertsTimeline({
               {placements.map(placement =>
                 block(
                   placement.slotIndex,
-                  placement,
+                  shown(placement),
                   placement.kind,
                   placement.folder,
                   t('insertsInsertLabel', {

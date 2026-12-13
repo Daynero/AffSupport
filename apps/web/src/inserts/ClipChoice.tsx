@@ -39,7 +39,9 @@ export function ClipChoice({ current, placements, source, preview, close, onList
     clipKey: chosen.clip.key,
     folder: chosen.clip.folder,
     clipOffsetMs: chosen.window.startMs,
-    loop: chosen.window.endMs - chosen.window.startMs < current.endMs - current.startMs,
+    // A clip shorter than the slot ends the insert with the clip; it does not loop.
+    endMs: Math.min(current.endMs, current.startMs + (chosen.window.endMs - chosen.window.startMs)),
+    loop: false,
     reused: placements.some(item => item.clipKey === chosen.clip.key)
   };
   const stop = () => {
@@ -78,7 +80,6 @@ export function ClipChoice({ current, placements, source, preview, close, onList
               </Button>
               <strong className="break-all">{name(next.clipKey)}</strong>
               <span>{next.folder}</span>
-              {next.loop && <span role="status">{t('insertsLoops')}</span>}
               {next.reused && <span>{t('insertsReused')}</span>}
             </div>
             <div className="studio-choice-list">

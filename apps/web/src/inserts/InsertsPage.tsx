@@ -178,6 +178,7 @@ const TIMING: Record<InsertTimingMode, TranslationKey> = {
   full: 'insertsTimingFull'
 };
 const ZOOM: Record<InsertZoom, TranslationKey> = {
+  combo: 'insertsZoomCombo',
   alternate: 'insertsZoomAlternate',
   in: 'insertsZoomIn',
   out: 'insertsZoomOut',
@@ -884,6 +885,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       hook: hook && { ...hook, folder: setup.hook.folder?.name ?? '' },
       hooks: hookPool,
       hookText: setup.hook.text,
+      hookGapMs: Math.round(setup.timing.leadInSeconds * 1000),
       music:
         music && plan.music
           ? {

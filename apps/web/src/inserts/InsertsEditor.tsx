@@ -55,10 +55,11 @@ import { useI18n } from '../i18n';
 import { internalLink } from '../lib/navigation';
 import { buildCaptionTrack, type CaptionTrack } from './captionDraw';
 import { InsertsPreview } from './InsertsPreview';
-import { InsertsTimeline } from './InsertsTimeline';
+import { InsertsTimeline, type TimelineTracks } from './InsertsTimeline';
 import type { VariationHook } from './job';
 import {
   hookRoomMs,
+  pushPlacementsPastHook,
   samePlacements,
   timelineTotalMs,
   timelineWords,
@@ -84,6 +85,8 @@ export interface InsertsEditorSource {
   hooks: readonly InsertClip[];
   /** The line written over the hook, if any. */
   hookText: string;
+  /** The gap kept between the hook's end and the first insert, in ms. */
+  hookGapMs?: number;
   music: { url: string; name: string; offsetMs: number; durationMs: number } | null;
 }
 
@@ -113,7 +116,16 @@ export type InsertsExportStatus =
   | { state: 'done'; name: string; href?: string }
   | { state: 'failed'; message: string };
 
+/** Lanes muted or hidden in the timeline's headers; the voice and music mutes reach the render. */
+export const DEFAULT_TRACKS: TimelineTracks = {
+  voiceMuted: false,
+  insertsMuted: true,
+  musicMuted: false,
+  insertsHidden: false
+};
+
 export interface EditState extends InsertsEditorSettings {
+  tracks?: TimelineTracks;
   cut: Cut;
   zoom?: number;
   playhead: number;
@@ -238,6 +250,10 @@ export function InsertsEditor({
   const [layout, setLayout] = useState<InsertCaptionLayout>(initial.captionLayout);
   const [voiceVolume, setVoiceVolume] = useState(clampVolume(initial.voiceVolume, 1));
   const [musicVolume, setMusicVolume] = useState(clampVolume(initial.musicVolume, 0.2));
+  const [tracks, setTracks] = useState<TimelineTracks>(draft?.tracks ?? DEFAULT_TRACKS);
+  // A muted lane plays and renders at zero; the slider keeps its value for when it is unmuted.
+  const voiceGain = tracks.voiceMuted ? 0 : voiceVolume;
+  const musicGain = tracks.musicMuted ? 0 : musicVolume;
   const [preparing, setPreparing] = useState(false);
   const [prepareFailed, setPrepareFailed] = useState(false);
   const [exported, setExported] = useState<string | null>(null);
@@ -255,10 +271,11 @@ export function InsertsEditor({
         captionLayout: layout,
         voiceVolume,
         musicVolume,
+        tracks,
         playhead
       });
     lastSecond.current = Math.floor(playhead / 1000);
-  }, [zoom, doc.now, doc.anchor, captions, layout, voiceVolume, musicVolume, playhead, playing]);
+  }, [zoom, doc.now, doc.anchor, captions, layout, voiceVolume, musicVolume, tracks, playhead, playing]);
   const busy = exporting || preparing || exportStatus.state === 'running';
   const totalMs = timelineTotalMs(source.frame);
   const drawnStyle = captions === 'none' ? 'classic' : captions;
@@ -266,7 +283,7 @@ export function InsertsEditor({
     (selection === 'hook' && hook) || placements.some(p => p.slotIndex === selection)
       ? selection
       : null;
-  const snapshot = JSON.stringify([doc.now, captions, layout, voiceVolume, musicVolume]);
+  const snapshot = JSON.stringify([doc.now, captions, layout, voiceGain, musicGain]);
   const hookClip = hook && source.hooks.find(clip => clip.key === hook.clipKey);
   const hookUrl = hook && source.clipUrl(hook.clipKey);
   const previewHook = useMemo(
@@ -455,8 +472,8 @@ export function InsertsEditor({
           hook,
           captionStyle: captions,
           captionLayout: layout,
-          voiceVolume,
-          musicVolume,
+          voiceVolume: voiceGain,
+          musicVolume: musicGain,
           captionTrack: track
         });
       })
@@ -558,8 +575,8 @@ export function InsertsEditor({
     cues,
     captionStyle: drawnStyle,
     captionLayout: layout,
-    voiceVolume,
-    musicVolume,
+    voiceVolume: voiceGain,
+    musicVolume: musicGain,
     label: t('insertsPreview')
   } as const;
   const jumpButton = (kind: 'loop' | 'reused') => {
@@ -620,7 +637,8 @@ export function InsertsEditor({
       <div className="inserts-editor-stage">
         <InsertsPreview
           {...preview}
-          placements={placements}
+          hook={tracks.insertsHidden ? null : preview.hook}
+          placements={tracks.insertsHidden ? [] : placements}
           playheadMs={playhead}
           playing={playing && active}
           onTime={setPlayhead}
@@ -634,14 +652,13 @@ export function InsertsEditor({
               <p className="inserts-editor-chosen">
                 {pickedName} · {t('insertsSpan', { span: span(picked), length: length(picked) })}
               </p>
-              {chosen?.reused || chosen?.loop ? (
+              {chosen?.reused ? (
                 <span className="inserts-pick">
                   {chosen.reused ? (
                     <Badge size="xs" color="warning">
                       {t('insertsReused')}
                     </Badge>
                   ) : null}
-                  {chosen.loop ? <Badge size="xs">{t('insertsLoops')}</Badge> : null}
                 </span>
               ) : null}
               <span className="inserts-pick">
@@ -828,6 +845,8 @@ export function InsertsEditor({
       ) : null}
 
       <InsertsTimeline
+        tracks={tracks}
+        onTracks={change => setTracks(current => ({ ...current, ...change }))}
         clipName={source.clipName}
         clipUrl={source.clipUrl}
         frame={source.frame}
@@ -844,7 +863,20 @@ export function InsertsEditor({
         onSelect={select}
         onChange={(next, live) => edit({ placements: next }, live)}
         onHook={(durationMs, live) =>
-          edit({ hook: durationMs === null || !hook ? null : { ...hook, durationMs } }, live)
+          edit(
+            durationMs === null || !hook
+              ? { hook: null }
+              : {
+                  hook: { ...hook, durationMs },
+                  placements: pushPlacementsPastHook(
+                    placements,
+                    durationMs,
+                    source.hookGapMs ?? 0,
+                    source.frame.mainMs
+                  )
+                },
+            live
+          )
         }
         onSettle={settle}
         onReroll={reroll}
