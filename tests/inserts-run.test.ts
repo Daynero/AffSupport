@@ -1,4 +1,5 @@
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { LocalMovieExports } from '../apps/agent/src/inserts/local-export.js';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -227,6 +228,38 @@ describe('createInsertsDelegate', () => {
     });
     return { workspace, cleaned, downloadSource, render, progress, input };
   }
+
+  it('publishes only to the native selection, protects conflicts and skips cancelled downloads', async () => {
+    const { workspace, downloadSource } = await setup();
+    const dest = path.join(workspace, 'picked.mp4');
+    const pick = vi.fn(async (): Promise<string | null> => dest).mockResolvedValueOnce(null);
+    const local = new LocalMovieExports({
+      actor: () => 'actor',
+      pick,
+      transfer: { downloadSource },
+      render: async input => {
+        const file = path.join(input.workspace, 'inserts.mp4');
+        await writeFile(file, 'movie');
+        return { file, mimeType: 'video/mp4', sizeBytes: 5 };
+      }
+    });
+    const start = async (id: string) => {
+      local.start(id, {
+        source: { contentKey: 'voice', ...clip('a').transfer },
+        options: options(),
+        path: 'ignored'
+      });
+      await vi.waitFor(() => expect(local.busy()).toBe(false));
+      return local.status(id);
+    };
+    expect(await start('a'.repeat(36))).toEqual({ state: 'canceled' });
+    expect(downloadSource).not.toHaveBeenCalled();
+    expect(await start('b'.repeat(36))).toEqual({ state: 'done', name: 'picked.mp4' });
+    expect(await start('b'.repeat(36))).toEqual({ state: 'done', name: 'picked.mp4' });
+    expect(await start('c'.repeat(36))).toEqual({ state: 'failed', code: 'exists' });
+    expect(downloadSource).toHaveBeenCalledTimes(1);
+    expect(await readFile(dest, 'utf8')).toBe('movie');
+  });
 
   it('reads each clip once and renders the timeline with the hook over its start', async () => {
     const { cleaned, downloadSource, render, progress, input } = await setup();

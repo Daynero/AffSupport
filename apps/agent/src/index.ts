@@ -87,6 +87,8 @@ import { TeamDownloadBridge } from './team-bridge/download.js';
 import { TeamLandingRenderBridge } from './team-bridge/landing-gallery.js';
 import { createTeamProcessDelegates, TeamProcessBridge } from './team-bridge/process.js';
 import { createRestitchDelegate } from './team-bridge/restitch.js';
+import { LocalMovieExports } from './inserts/local-export.js';
+import { pickStudioMovie } from './files/picker.js';
 import { InsertsAnalyzer } from './inserts/analyze.js';
 import { InsertsCaptionsStore } from './inserts/captions-store.js';
 import { createInsertsDelegate } from './inserts/delegate.js';
@@ -668,6 +670,15 @@ const teamDelegates = {
     threads: () => activeThreadBudget()
   })
 };
+const localMovies = new LocalMovieExports({
+  pick: pickStudioMovie,
+  render: teamDelegates.inserts,
+  transfer: teamCachedTransfer,
+  actor: () => entitlementGate.currentActorId()
+});
+entitlementGate.onBeforeActorChange(async () => {
+  await localMovies.stop();
+});
 const teamProcessBridge = new TeamProcessBridge({
   transfer: teamCachedTransfer,
   delegates: teamDelegates,
@@ -1103,7 +1114,7 @@ const modules = createToolModules({
     library: creativeLibraryProcessBridge,
     restitch: teamRestitchPrepareBridge,
     trimUpload: restitchDelegate,
-    inserts: { analyzer: insertsAnalyzer, captions: insertsCaptions },
+    inserts: { local: localMovies, analyzer: insertsAnalyzer, captions: insertsCaptions },
     events: teamEvents
   }
 });

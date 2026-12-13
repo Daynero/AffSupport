@@ -165,6 +165,7 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
   });
   /** Everything the team bridge runs on this computer, except the background worker's asking. */
   const teamWorkActive = () =>
+    Boolean(teamWorkspace.inserts?.local?.busy()) ||
     teamWorkspace.preview.busy() ||
     teamWorkspace.process.busy() ||
     teamWorkspace.poster.busy() ||
@@ -319,9 +320,14 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
       working: () => teamWorkActive() || (teamWorkspace.recovery?.working() ?? false),
       // Cancellation belongs to whichever tool is doing the work; the bridge holds nothing
       // to stop. Reported as "no such run" rather than pretended away.
-      cancel: async id => teamWorkspace.nativeRestitch?.cancelOperation(id) ?? false,
-      cancelAll: async () => teamWorkspace.nativeRestitch?.cancelAll() ?? 0,
+      cancel: async id =>
+        teamWorkspace.inserts?.local?.cancel(id) ||
+        (teamWorkspace.nativeRestitch?.cancelOperation(id) ?? false),
+      cancelAll: async () =>
+        Number(teamWorkspace.inserts?.local?.cancel() ?? false) +
+        ((await teamWorkspace.nativeRestitch?.cancelAll()) ?? 0),
       shutdown: async () => {
+        await teamWorkspace.inserts?.local?.stop();
         await teamWorkspace.catalogForeground?.shutdown();
         await teamWorkspace.nativeRestitch?.shutdown();
         await teamWorkspace.recovery?.shutdown();

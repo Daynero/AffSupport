@@ -4,6 +4,8 @@
  * (`toolId: 'inserts'`, see `delegate.ts`).
  */
 
+import type { LocalMovieExports } from './local-export.js';
+import { hasCapability } from '../server/capabilities.js';
 import type { FastifyInstance } from 'fastify';
 import {
   INSERTS_CAPTIONS_MAX_BODY_BYTES,
@@ -13,12 +15,31 @@ import { parseInsertsAnalyzeRequest, type InsertsAnalyzer } from './analyze.js';
 import type { InsertsCaptionsStore } from './captions-store.js';
 
 export interface InsertsRoutesDeps {
+  local?: LocalMovieExports;
   analyzer: Pick<InsertsAnalyzer, 'start' | 'status' | 'cancel'>;
   captions: Pick<InsertsCaptionsStore, 'put'>;
   acceptingNewTasks: () => boolean;
 }
 
 export function registerInsertsRoutes(app: FastifyInstance, deps: InsertsRoutesDeps): void {
+  const local = deps.local;
+  if (local) {
+    app.post<{ Params: { id: string } }>('/api/inserts/local/:id', async (req, reply) => {
+      if (!hasCapability('native-file-picker'))
+        return reply.code(501).send({ error: 'NATIVE_PICKER_UNAVAILABLE' });
+      if (!deps.acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
+      const result = local.start(req.params.id, req.body);
+      return result ?? reply.code(409).send({ error: 'INVALID_INPUT' });
+    });
+    app.get<{ Params: { id: string } }>(
+      '/api/inserts/local/:id',
+      async (req, reply) =>
+        local.status(req.params.id) ?? reply.code(404).send({ error: 'NOT_FOUND' })
+    );
+    app.post<{ Params: { id: string } }>('/api/inserts/local/:id/cancel', async req => ({
+      canceled: local.cancel(req.params.id)
+    }));
+  }
   app.post<{ Body?: unknown }>('/api/inserts/analyze', async (request, reply) => {
     if (!deps.acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
     const input = parseInsertsAnalyzeRequest(request.body);
