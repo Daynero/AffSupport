@@ -114,6 +114,11 @@ class FakeTranscriptionQueue implements FinderTranscriptionQueue {
     this.set(id, { status: 'cancelled' });
     return true;
   }
+  /** Files whose side work (the language guess) was stopped without a run to cancel. */
+  stopped: string[] = [];
+  stopSideWork(id: string) {
+    this.stopped.push(id);
+  }
   async document(id: string) {
     return this.documents.get(id) ?? null;
   }

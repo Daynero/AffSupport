@@ -2547,6 +2547,10 @@ export class JobQueue {
       job.pausedTotalMs = 0;
       this.notify();
     }
+    // This run's own stop signal: by the time a later pass spawns, the slot may belong to
+    // the next job.
+    const activity = this.current;
+    const abort = activity.kind === 'encoding' ? activity.abort : null;
     const operation = encodeVideo(
       job.inputPath,
       job.outputPath,
@@ -2561,7 +2565,15 @@ export class JobQueue {
       this.power,
       // A held final image is built in three passes; a stop has to reach whichever is running.
       child => {
-        if (this.current.kind === 'encoding') this.setActivity({ ...this.current, child });
+        // A stop reaches only the pass that was running when it came. FFmpeg answers SIGTERM
+        // with an exit code, which reads as a failed pass, so the slow road would start a
+        // fresh encode for a file nobody wants any more.
+        if (abort?.signal.aborted) {
+          child.kill('SIGTERM');
+          return;
+        }
+        if (this.current.kind === 'encoding' && this.current.abort === abort)
+          this.setActivity({ ...this.current, child });
       },
       job.sourceFrameRate,
       window
