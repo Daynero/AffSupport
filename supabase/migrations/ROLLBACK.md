@@ -6348,3 +6348,10 @@ back in place of the `case` expression and run it as `create or replace`. No dat
 Replaces `private.vady_check_catalog_creation_failed()`: a code-less `interrupted` creation is
 counted only once it is over an hour old. Undo: run the function from 20261231996970 as
 `create or replace`. No data changes.
+
+## 20270103100000 — the derivative claim counts what is left
+
+Replaces the body of `public.service_claim_space_derivative_jobs`: the answer carries
+`remaining` beside `jobs`. Nothing is stored. Undo: run that function from
+`20261226350000_space_storage_derivatives.sql` as `create or replace`; the agent then shows
+previews without «N of M».

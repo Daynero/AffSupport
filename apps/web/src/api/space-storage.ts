@@ -334,6 +334,8 @@ export interface SpaceDerivativeJob {
   leaseToken: string;
   leaseUntil: string;
   source: TeamTransferGrant;
+  /** Jobs of the space still waiting after this one, for «Previews · N of M» on this computer. */
+  remaining?: number;
 }
 
 export function parseSpaceDerivativeJob(value: unknown): SpaceDerivativeJob | null {
@@ -377,7 +379,12 @@ export function parseSpaceDerivativeJob(value: unknown): SpaceDerivativeJob | nu
     needsMediaFacts: row.needsMediaFacts,
     leaseToken: row.leaseToken,
     leaseUntil: row.leaseUntil,
-    source
+    source,
+    ...(typeof row.remaining === 'number' &&
+    Number.isSafeInteger(row.remaining) &&
+    row.remaining >= 0
+      ? { remaining: row.remaining }
+      : {})
   };
 }
 
