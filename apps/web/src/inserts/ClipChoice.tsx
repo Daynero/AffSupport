@@ -66,7 +66,7 @@ export function ClipChoice({ current, placements, source, preview, close, onList
               />
               <Button
                 variant="soft"
-                onPress={() => {
+                onClick={() => {
                   if (playing) stop();
                   else {
                     onListen();
@@ -88,7 +88,7 @@ export function ClipChoice({ current, placements, source, preview, close, onList
                   block
                   variant={next.clipKey === clip.key ? 'soft' : 'ghost'}
                   aria-pressed={next.clipKey === clip.key}
-                  onPress={() => {
+                  onClick={() => {
                     stop();
                     setKey(clip.key);
                   }}
@@ -102,10 +102,10 @@ export function ClipChoice({ current, placements, source, preview, close, onList
             </div>
           </div>
           <div className="team-dialog-actions">
-            <Button variant="ghost" onPress={() => close()}>
+            <Button variant="ghost" onClick={() => close()}>
               {t('cancel')}
             </Button>
-            <Button color="primary" onPress={() => close(next)}>
+            <Button color="primary" onClick={() => close(next)}>
               {t('studioApplyClip')}
             </Button>
           </div>

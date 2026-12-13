@@ -575,6 +575,7 @@ export function InsertsEditor({
       <div className="inserts-editor-stage">
         <InsertsPreview
           {...preview}
+          placements={placements}
           playheadMs={playhead}
           playing={playing && active}
           onTime={setPlayhead}
@@ -604,7 +605,7 @@ export function InsertsEditor({
                     size="sm"
                     variant="soft"
                     disabled={busy}
-                    onPress={() => {
+                    onClick={() => {
                       setPlaying(false);
                       setChoosing(true);
                       if (flow) {
