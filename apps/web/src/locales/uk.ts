@@ -5859,6 +5859,8 @@ export const uk: Record<keyof typeof en, string> = {
   insertsSettings: 'Налаштування вставок',
   insertsVoiceover: 'Відео з озвучкою',
   insertsChooseVoiceover: 'Обрати відео',
+  insertsTranscriptReuse: 'Взяти готову транскрибацію',
+  insertsTranscriptNotSaved: 'Не вдалося зберегти транскрибацію в простір.',
   insertsPick: 'Обрати',
   insertsFolders: 'Теки з нарізками',
   insertsFoldersHelp:

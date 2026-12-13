@@ -5891,6 +5891,8 @@ export const en = {
   insertsSettings: 'Inserts settings',
   insertsVoiceover: 'Voiceover video',
   insertsChooseVoiceover: 'Choose a video',
+  insertsTranscriptReuse: 'Use the existing transcript',
+  insertsTranscriptNotSaved: 'The transcript could not be saved to the space.',
   insertsPick: 'Choose',
   insertsFolders: 'Clip folders',
   insertsFoldersHelp:

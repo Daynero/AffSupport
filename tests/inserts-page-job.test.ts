@@ -338,6 +338,8 @@ describe('what a settings change undoes', () => {
 
   it('reads again when what is read changes', () => {
     expect(after({ voice: { id: 'v2', name: 'other.mp4' } })).toBe('read');
+    // Listening again instead of taking the space's transcript is a new reading.
+    expect(after({ fresh: true })).toBe('read');
     expect(after({ folders: [] })).toBe('read');
     expect(after({ folders: [...read.folders, { id: 'f2', name: 'x', description: '' }] })).toBe(
       'read'

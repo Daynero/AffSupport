@@ -6,7 +6,9 @@
  * The page moves through four steps and keeps every earlier one on screen:
  * 1. settings: the voiceover, the clip folders, the rhythm, the hook, the music, where to save;
  * 2. reading: the local app reads the voiceover (length and every word), the browser reads the
- *    clips' lengths and notes from the space — nothing is downloaded yet, nothing is paid;
+ *    clips' lengths and notes from the space — nothing is downloaded yet, nothing is paid. A
+ *    timed transcript of the voiceover in the space stands in for listening unless the person
+ *    asks to listen again; one made here is saved to the space (transcript.tsx);
  * 3. the plan: one paid call (чарунки, price shown on the button) picks a folder per phrase,
  *    then the clips are chosen here, without repeats between variations;
  * 4. the timeline per variation, and Export: the app downloads only the clips that variation
@@ -96,6 +98,13 @@ import {
   variationHook,
   type InsertsSetup
 } from './job';
+import {
+  saveVoiceTranscript,
+  TranscriptChoice,
+  voiceAnalysis,
+  voiceTranscript,
+  type SpaceTranscript
+} from './transcript';
 import {
   browserMediaDuration,
   loadLibraryFolder,
@@ -192,6 +201,11 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
   const [variation, setVariation] = useState('0');
   const [exports, setExports] = useState<Record<number, ExportState>>({});
   const [rhythmOpen, setRhythmOpen] = useState(false);
+  // The voiceover's transcript in the space: undefined until known.
+  const [transcript, setTranscript] = useState<SpaceTranscript | null | undefined>();
+  const [notSaved, setNotSaved] = useState(false);
+  // A voiceover whose transcription went to the space from here is not sent there twice.
+  const savedFor = useRef(new Set<string>());
   // A change that would throw away a paid plan waits here for a yes.
   const [pending, setPending] = useState<(() => void) | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -199,6 +213,19 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
   const focusTo = useRef<string | null>(null);
 
   useEffect(() => () => abort.current?.abort(), []);
+  const voiceId = setup.voice?.id;
+  useEffect(() => {
+    setTranscript(undefined);
+    if (!voiceId) return;
+    let live = true;
+    voiceTranscript(teamId, voiceId).then(
+      found => live && setTranscript(found),
+      () => undefined
+    );
+    return () => {
+      live = false;
+    };
+  }, [teamId, voiceId]);
   useEffect(() => {
     const node = focusTo.current && document.getElementById(focusTo.current);
     focusTo.current = null;
@@ -246,6 +273,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
     setPrepared(null);
     setPlans(null);
     setExports({});
+    setNotSaved(false);
     setReading({ stage: 0, clips: 0 });
     const teamIdNow = space.id;
     let clipsRead = 0;
@@ -254,11 +282,22 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
       setReading(current => current && { ...current, clips: clipsRead });
     };
     try {
-      const voice = await spaceMaterialUrl({ teamId: teamIdNow, materialId: setup.voice.id });
-      const contentKey = voice.facts.contentId;
-      if (!contentKey) throw new Error('NOT_FOUND');
-      const grant = await teamApi.requestDownload(teamIdNow, setup.voice.id, 'agent');
-      if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
+      const picked = setup.voice;
+      const voice = await spaceMaterialUrl({ teamId: teamIdNow, materialId: picked.id });
+      const listen = async () => {
+        const contentKey = voice.facts.contentId;
+        if (!contentKey) throw new Error('NOT_FOUND');
+        const grant = await teamApi.requestDownload(teamIdNow, picked.id, 'agent');
+        if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
+        return analyzeVoiceover(
+          { contentKey, transfer: { transferUrl: grant.transferUrl, grant: grant.grant } },
+          progress =>
+            setReading(
+              current => current && { ...current, stage: progress.stage === 'listening' ? 1 : 0 }
+            ),
+          controller.signal
+        );
+      };
       const names = distinctFolderNames(setup.folders.map(folder => folder.name));
       const limit = Math.min(
         INSERTS_FOLDER_CLIP_LIMIT,
@@ -301,15 +340,15 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
             onClip
           })
         : null;
-      const [analysis, folders, hooks, music] = await Promise.all([
-        analyzeVoiceover(
-          { contentKey, transfer: { transferUrl: grant.transferUrl, grant: grant.grant } },
-          progress =>
-            setReading(
-              current => current && { ...current, stage: progress.stage === 'listening' ? 1 : 0 }
-            ),
-          controller.signal
-        ).then(done => {
+      const [{ analysis, save }, folders, hooks, music] = await Promise.all([
+        voiceAnalysis({
+          teamId: teamIdNow,
+          voiceUrl: voice.url,
+          transcript,
+          fresh: setup.fresh,
+          listen,
+          signal: controller.signal
+        }).then(done => {
           setReading(current => current && { ...current, stage: 2 });
           return done;
         }),
@@ -340,6 +379,13 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
         jobKey: newJobKey()
       });
       focusTo.current = `${id}b`;
+      // Into the space as its own Transcribe would put it; inserts go on either way.
+      if (save && !savedFor.current.has(picked.id)) {
+        savedFor.current.add(picked.id);
+        saveVoiceTranscript(teamIdNow, picked, toolContracts.transcription ?? 0).catch(() =>
+          setNotSaved(true)
+        );
+      }
     } catch (caught) {
       if (controller.signal.aborted) return;
       setError(readingError(caught));
@@ -662,7 +708,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
               title={t('insertsVoiceover')}
               confirmLabel={() => t('insertsPick')}
               onAdd={([chosen]) =>
-                chosen && update({ voice: { id: chosen.id, name: chosen.name } })
+                chosen && update({ voice: { id: chosen.id, name: chosen.name }, fresh: false })
               }
               trigger={open => (
                 <Button
@@ -678,6 +724,12 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
               )}
             />
           </FormField>
+
+          <TranscriptChoice
+            transcript={transcript}
+            fresh={setup.fresh}
+            onChange={fresh => update({ fresh })}
+          />
 
           <FormField label={t('insertsFolders')} hint={tip('insertsFoldersHelp')} required>
             <ul className="inserts-folders">
@@ -988,6 +1040,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
               {t('insertsUnreadable', { count: prepared.unreadable })}
             </p>
           )}
+          {notSaved && <p className="inserts-muted">{t('insertsTranscriptNotSaved')}</p>}
           {slots.length === 0 && (
             <Alert color="warning" variant="soft" live="status">
               {t('insertsNoRoom')}

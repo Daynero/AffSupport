@@ -27,6 +27,8 @@ type Picked = { id: string; name: string };
 /** The page's settings: what is read, how the plan is made, where the result goes. */
 export interface InsertsSetup {
   voice: Picked | null;
+  /** Listen to the voiceover again though its transcript in the space could stand in. */
+  fresh: boolean;
   folders: (Picked & { description: string })[];
   timing: InsertTimingSettings;
   zoom: InsertZoom;
@@ -40,6 +42,7 @@ export interface InsertsSetup {
 
 export const INITIAL_SETUP: InsertsSetup = {
   voice: null,
+  fresh: false,
   folders: [],
   timing: DEFAULT_INSERT_TIMING,
   zoom: DEFAULT_INSERTS_SETTINGS.zoom,
@@ -60,6 +63,7 @@ export function setupImpact(before: InsertsSetup, after: InsertsSetup): 'read' |
   const read = (setup: InsertsSetup) =>
     JSON.stringify([
       setup.voice?.id,
+      setup.fresh,
       setup.music?.id,
       setup.hook.source,
       setup.hook.folder?.id,
