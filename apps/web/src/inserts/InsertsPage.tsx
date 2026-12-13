@@ -101,6 +101,8 @@ import {
   mapLimited,
   missingToRead,
   newJobKey,
+  loadSetup,
+  saveSetup,
   stablePlanKey,
   readJournal,
   setupImpact,
@@ -206,7 +208,8 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
       entry => entry.id === teamId && entry.storageBackend === 'r2' && entry.permissions.process
     ) ?? null;
 
-  const [setup, setSetup] = useState<InsertsSetup>(INITIAL_SETUP);
+  const [setup, setSetup] = useState<InsertsSetup>(() => loadSetup(teamId));
+  useEffect(() => saveSetup(teamId, setup), [teamId, setup]);
   const [picking, setPicking] = useState<null | 'folder' | 'hook' | 'music' | 'destination'>(null);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [reading, setReading] = useState<{

@@ -258,6 +258,29 @@ export function newJobKey(random: () => string = () => crypto.randomUUID()): str
   return `ins_${random().replace(/[^A-Za-z0-9]/gu, '')}`.slice(0, 100);
 }
 
+const SETUP_KEY = 'soty.inserts.setup.';
+
+/** The form as it was left in this space; anything unreadable is the empty form. */
+export function loadSetup(teamId: string | null | undefined): InsertsSetup {
+  if (!teamId) return INITIAL_SETUP;
+  try {
+    const raw = JSON.parse(localStorage.getItem(SETUP_KEY + teamId) ?? 'null') as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return INITIAL_SETUP;
+    return { ...INITIAL_SETUP, ...(raw as Partial<InsertsSetup>) };
+  } catch {
+    return INITIAL_SETUP;
+  }
+}
+
+export function saveSetup(teamId: string | null | undefined, setup: InsertsSetup): void {
+  if (!teamId) return;
+  try {
+    localStorage.setItem(SETUP_KEY + teamId, JSON.stringify(setup));
+  } catch {
+    // Storage full or blocked: the form simply is not kept.
+  }
+}
+
 /**
  * The key of one paid plan, derived from what the plan is made of: the same inputs give the
  * same key, so a reload and a second press are answered from the server's kept plan and never
