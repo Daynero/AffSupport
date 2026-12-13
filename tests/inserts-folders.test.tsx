@@ -165,7 +165,7 @@ describe('a shared folder of clips', () => {
       screen.getByRole('textbox', { name: 'Description of Природа / Гори' }),
       'snowy peaks'
     );
-    await user.click(screen.getByRole('button', { name: 'Calculate the price' }));
+    await user.click(screen.getByRole('button', { name: 'Analyze for free' }));
     await screen.findByRole('button', { name: /^Create variations/u });
     expect(mocks.folder.mock.calls.map(([input]) => [input.folderId, input.folderName])).toEqual([
       ['root-1', 'Вставки'],
@@ -194,7 +194,7 @@ describe('a shared folder of clips', () => {
     const user = await pickSharedFolder();
     expect(await screen.findByText('Folders: 2 · clips: 5')).toBeTruthy();
     expect(
-      (screen.getByRole('button', { name: 'Calculate the price' }) as HTMLButtonElement).disabled
+      (screen.getByRole('button', { name: 'Analyze for free' }) as HTMLButtonElement).disabled
     ).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Remove Вставки' }));
     expect(signal?.aborted).toBe(true);

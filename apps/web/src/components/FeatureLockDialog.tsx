@@ -42,7 +42,9 @@ export default function FeatureLockDialog({
         <h2 id={titleId}>{t('featureLockTitle')}</h2>
         <p>{t('featureLockBody1')}</p>
         <p>{t('featureLockBody2')}</p>
-        <p className="lock-note">{t('featureLockLocal')}</p>
+        <p className="lock-note">
+          {t(feature === 'studio' ? 'studioProcessing' : 'featureLockLocal')}
+        </p>
       </header>
 
       <div className="lock-actions">

@@ -328,7 +328,7 @@ describe('the choice on the page', () => {
   it('reads a timed voiceover from its transcript, without listening', async () => {
     const user = await prepare(companion('voice.srt'));
     expect(await screen.findByText('Use the existing transcript')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Calculate the price' }));
+    await user.click(screen.getByRole('button', { name: 'Analyze for free' }));
     expect(await screen.findByRole('button', { name: /^Create variations/u })).toBeTruthy();
     expect(mocks.analyze).not.toHaveBeenCalled();
     expect(teamApi.startProcess).not.toHaveBeenCalled();
@@ -337,7 +337,7 @@ describe('the choice on the page', () => {
   it('listens again when asked, and sends that transcription to the space', async () => {
     const user = await prepare(companion('voice.srt'));
     await user.click(await screen.findByText('Transcribe again'));
-    await user.click(screen.getByRole('button', { name: 'Calculate the price' }));
+    await user.click(screen.getByRole('button', { name: 'Analyze for free' }));
     await waitFor(() => expect(teamApi.startProcess).toHaveBeenCalledTimes(1));
     expect(mocks.analyze).toHaveBeenCalledTimes(1);
   });
@@ -346,7 +346,7 @@ describe('the choice on the page', () => {
     mocks.agentRun.mockResolvedValue({ state: 'failed' });
     const user = await prepare(null);
     expect(screen.queryByText('Use the existing transcript')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Calculate the price' }));
+    await user.click(screen.getByRole('button', { name: 'Analyze for free' }));
     expect(await screen.findByText('The transcript could not be saved to the space.')).toBeTruthy();
     expect(mocks.analyze).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('status').textContent).toMatch(/0:04/u);
@@ -363,18 +363,21 @@ describe('the plan’s job key', () => {
     await user.click(await screen.findByRole('button', { name: 'Choose a video' }));
     await user.click(screen.getByRole('button', { name: 'Add a folder' }));
     await user.click(screen.getByRole('button', { name: 'Take Clips' }));
-    await user.click(await screen.findByRole('button', { name: 'Calculate the price' }));
+    await user.click(await screen.findByRole('button', { name: 'Analyze for free' }));
     const pick = await screen.findByRole('button', { name: /^Create variations/u });
     await user.click(pick);
     return { user, pick };
   }
   const keys = () => mocks.plan.mock.calls.map(([call]) => (call as { jobKey: string }).jobKey);
 
-  it('tries once more on a new key when the server says the old one is spent', async () => {
+  it('asks for consent on a new key when the server says the old one is spent', async () => {
     mocks.plan
       .mockRejectedValueOnce(new TeamApiError('KEY_REUSED', false))
       .mockResolvedValueOnce(PLAN);
-    await readAndPlan();
+    const { user, pick } = await readAndPlan();
+    expect(await screen.findByText('Previous attempt closed. Confirm a new plan.')).toBeTruthy();
+    expect(mocks.plan).toHaveBeenCalledTimes(1);
+    await user.click(pick);
     await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(2));
     const [first, second] = keys();
     expect(second).not.toBe(first);

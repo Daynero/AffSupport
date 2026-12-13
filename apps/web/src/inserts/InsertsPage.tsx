@@ -218,6 +218,8 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
     fraction?: number;
   } | null>(null);
   const [plans, setPlans] = useState<InsertsVariationPlan[] | null>(null);
+  const [receipt, setReceipt] = useState<{ price: number; reused: boolean } | null>(null);
+  const [elapsed, setElapsed] = useState(0);
   const [planning, setPlanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [variation, setVariation] = useState('0');
@@ -268,6 +270,12 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
   const agentTooOld = connection === 'connected' && !insertsExportSupported(toolContracts);
   const agentReady = connection === 'connected' && !agentTooOld;
   const busy = Boolean(reading) || planning;
+  useEffect(() => {
+    if (!busy) return;
+    const start = Date.now();
+    const timer = setInterval(() => setElapsed(Date.now() - start), 1000);
+    return () => clearInterval(timer);
+  }, [busy]);
 
   // What a change undoes depends on what it touches (job.ts `setupImpact`): the reading,
   // the plan, or nothing. A new plan needs a new key: the old one answers with the old plan.
@@ -356,6 +364,13 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
     });
   const groups = groupsOf(setup.folders);
   const active = activeGroups(setup.folders);
+  const clipTotal =
+    setup.music || setup.hook.source === 'folder'
+      ? null
+      : Math.min(
+          INSERTS_JOB_CLIP_LIMIT,
+          active.reduce((sum, g) => sum + Math.min(g.clips, INSERTS_FOLDER_CLIP_LIMIT), 0)
+        );
   const scanning = setup.folders.some(root => !root.groups);
   const tooMany = active.length > INSERTS_MAX_FOLDERS;
 
@@ -375,10 +390,12 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
     setPlans(null);
     setExports({});
     setNotSaved(false);
+    setElapsed(0);
     setReading({ stage: 0, clips: 0 });
     const teamIdNow = space.id;
     let clipsRead = 0;
     const onClip = () => {
+      if (controller.signal.aborted) return;
       clipsRead += 1;
       setReading(current => current && { ...current, clips: clipsRead });
     };
@@ -394,7 +411,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
           { contentKey, transfer: { transferUrl: grant.transferUrl, grant: grant.grant } },
           progress =>
             setReading(current => {
-              if (!current) return current;
+              if (!current || controller.signal.aborted) return current;
               // The agent counts one scale: the download is its first 30, listening the rest.
               return progress.stage === 'listening'
                 ? { ...current, stage: 1, fraction: (progress.progress - 30) / 70 }
@@ -454,13 +471,15 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
           listen,
           signal: controller.signal
         }).then(done => {
-          setReading(current => current && { ...current, stage: 2, fraction: undefined });
+          if (!controller.signal.aborted)
+            setReading(current => current && { ...current, stage: 2, fraction: undefined });
           return done;
         }),
         folderReads,
         hookRead,
         musicRead
       ]);
+      if (controller.signal.aborted) return;
       const clips = folders.flatMap(folder => folder.clips);
       if (clips.length === 0) throw new Error('INSERTS_NO_CLIPS');
       setPrepared({
@@ -520,6 +539,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
 
   const plan = async () => {
     if (!prepared || price === null || slots.length === 0) return;
+    setElapsed(0);
     setPlanning(true);
     setError(null);
     // Descriptions are read now: editing one asks for a new plan, not a new reading.
@@ -542,23 +562,12 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
       expectedPrice: price
     };
     try {
-      let answer: InsertsPlanAnswer;
-      try {
-        const jobKey = await stablePlanKey(
-          { team: space?.id, voice: setup.voice?.id, call },
-          prepared.jobKey
-        );
-        answer = await planInserts({ ...call, jobKey }, folders);
-      } catch (caught) {
-        if (teamErrorCodeOf(caught) !== 'KEY_REUSED') throw caught;
-        // The key is spent on the server (its run failed and was refunded, or died and was
-        // refunded just now): nothing was charged under it. One more try on a new key is the
-        // press the person made, charged once.
-        const salt = newJobKey();
-        setPrepared(current => current && { ...current, jobKey: salt });
-        const jobKey = await stablePlanKey({ team: space?.id, voice: setup.voice?.id, call }, salt);
-        answer = await planInserts({ ...call, jobKey }, folders);
-      }
+      const jobKey = await stablePlanKey(
+        { team: space?.id, voice: setup.voice?.id, call },
+        prepared.jobKey
+      );
+      const answer: InsertsPlanAnswer = await planInserts({ ...call, jobKey }, folders);
+      setReceipt({ price: answer.price, reused: answer.reused });
       void refreshCredits();
       const assignments = allocateInsertFolders(slots, answer.plan, folders);
       const journal = setup.rememberAcrossJobs && space ? readJournal(space.id) : [];
@@ -594,7 +603,13 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
         (caught as { details?: Record<string, unknown> } | null)?.details
       );
       if (failure.freshKey) setPrepared(current => current && { ...current, jobKey: newJobKey() });
-      setError(failure.copy ? t(failure.copy) : teamErrorMessageFor(caught, t));
+      setError(
+        teamErrorCodeOf(caught) === 'KEY_REUSED'
+          ? t('studioRefund')
+          : failure.copy
+            ? t(failure.copy)
+            : teamErrorMessageFor(caught, t)
+      );
     } finally {
       setPlanning(false);
     }
@@ -1009,9 +1024,6 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
                 }
               />
             </FormField>
-            <FormField label={t('insertsDestination')}>
-              {pickButton(setup.destination?.name, 'destination')}
-            </FormField>
           </div>
 
           <Accordion
@@ -1218,14 +1230,21 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
           </>
         )}
         <div className="inserts-pick">
-          <Button
-            color={prepared ? 'neutral' : 'primary'}
-            variant={prepared ? 'ghost' : 'solid'}
-            disabled={!ready}
-            onClick={() => confirmed(() => void read(), true)}
-          >
-            {t('insertsPrepare')}
-          </Button>
+          {!prepared && !reading && (
+            <Button color="primary" disabled={!ready} onClick={() => void read()}>
+              {t('insertsPrepare')}
+            </Button>
+          )}
+          {prepared && !plans && (
+            <span>
+              {t('insertsPrepareNote')} {tip('studioFields')}
+            </span>
+          )}
+          {planning && (
+            <span role="status">
+              {t('insertsPlanning')} · {formatLength(elapsed)}
+            </span>
+          )}
           {reading && (
             <Button
               variant="ghost"
@@ -1249,12 +1268,18 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
               {planning
                 ? t('insertsPlanning')
                 : t('insertsPlanButton', {
+                    count: setup.variations,
                     price: t(creditsCountKey(language, price ?? 0), { count: price ?? 0 })
                   })}
             </Button>
           )}
         </div>
-        {!prepared && !reading && <p className="inserts-muted">{t('insertsPrepareNote')}</p>}
+        {plans && receipt && (
+          <span role="status">
+            {t(receipt.reused ? 'studioReused' : 'studioPaid')} ·{' '}
+            {t(creditsCountKey(language, receipt.price), { count: receipt.price })}
+          </span>
+        )}
         {prepared && !plans && <p className="inserts-muted">{t('insertsPlanNote')}</p>}
         {missing.length > 0 && (
           <p className="inserts-muted">
@@ -1266,7 +1291,10 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
             label={t(STAGES[reading.stage])}
             detail={[
               reading.fraction !== undefined && `${Math.round(reading.fraction * 100)}%`,
-              t('insertsClipsRead', { count: reading.clips })
+              transcript?.timed && !setup.fresh && t('studioTranscript'),
+              t('insertsClipsRead', { count: reading.clips }) +
+                (clipTotal && reading.clips <= clipTotal ? '/' + clipTotal : ''),
+              formatLength(elapsed)
             ]
               .filter(Boolean)
               .join(' · ')}
