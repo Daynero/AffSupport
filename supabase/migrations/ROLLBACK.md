@@ -6337,3 +6337,9 @@ copied stay and are harmless. `scripts/lib/space-copy/plan.mjs` tolerates the mi
 Patches `private.close_catalog_creation`: a quick row that is already `failed` keeps its
 `updated_at`. Undo: in `pg_get_functiondef` of the function put `updated_at = clock_timestamp()`
 back in place of the `case` expression and run it as `create or replace`. No data changes.
+
+## 20270102110000 — a waiting creation is not a Vady failure
+
+Replaces `private.vady_check_catalog_creation_failed()`: a code-less `interrupted` creation is
+counted only once it is over an hour old. Undo: run the function from 20261231996970 as
+`create or replace`. No data changes.
