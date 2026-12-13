@@ -282,7 +282,7 @@
   align-items: center;
   width: 100%;
   height: 100%;
-  padding: 0 var(--space-1);
+  padding: 0;
   overflow: hidden;
   font: inherit;
   font-size: var(--text-caption);
@@ -518,4 +518,14 @@
 }
 .studio-cut .inserts-editor-note {
   overflow-wrap: anywhere;
+}
+
+.inserts-timeline-insert-body canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.inserts-timeline-insert.is-selected canvas {
+  opacity: 0.65;
 }

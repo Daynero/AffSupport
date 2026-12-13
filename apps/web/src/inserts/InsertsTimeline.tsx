@@ -42,6 +42,8 @@ import {
 } from './timeline';
 
 export interface InsertsTimelineProps {
+  clipName?: (key: string) => string | undefined;
+  clipUrl?: (key: string) => string | null;
   frame: TimelineFrame;
   placements: readonly InsertPlacement[];
   /** The music track's name, or null when the video has none. */
@@ -92,7 +94,95 @@ const KINDS = {
   fill: 'insertsKindFill'
 } as const;
 
+// Only decode frames in view. Keep at most two video readers alive and release
+// each source after painting, including on tab switches and failed seeks.
+const waiting = new Set<() => void>();
+let readers = 0;
+function pumpFrames() {
+  while (readers < 2 && waiting.size) {
+    const next = waiting.values().next().value;
+    if (!next) return;
+    waiting.delete(next);
+    next();
+  }
+}
+function ClipFrame({ url, ms }: { url: string; ms: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || typeof IntersectionObserver === 'undefined') return;
+    let close: (() => void) | undefined;
+    const start = () => {
+      readers++;
+      const video = document.createElement('video');
+      let released = false;
+      const finish = () => {
+        if (released) return;
+        released = true;
+        clearTimeout(timer);
+        video.onloadedmetadata = video.onseeked = video.onerror = null;
+        video.removeAttribute('src');
+        video.load();
+        readers--;
+        pumpFrames();
+      };
+      const timer = setTimeout(finish, 10000);
+      close = finish;
+      video.muted = true;
+      video.preload = 'auto';
+      video.onerror = finish;
+      video.onloadedmetadata = () => {
+        video.currentTime = Math.max(0, Math.min(video.duration / 1.01, ms / 1000 + 0.04));
+      };
+      video.onseeked = () => {
+        try {
+          canvas.width = 96;
+          canvas.height = Math.max(
+            1,
+            Math.min(192, Math.round((96 * video.videoHeight) / video.videoWidth))
+          );
+          canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+        } finally {
+          finish();
+        }
+      };
+      video.src = url;
+    };
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(e => e.isIntersecting)) return;
+      observer.disconnect();
+      waiting.add(start);
+      pumpFrames();
+    });
+    observer.observe(canvas);
+    return () => {
+      observer.disconnect();
+      waiting.delete(start);
+      close?.();
+    };
+  }, [url, ms]);
+  return <canvas ref={ref} aria-hidden="true" />;
+}
+function CueWords({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      el.style.visibility = el.scrollWidth > el.clientWidth ? 'hidden' : 'visible';
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text]);
+  return (
+    <span ref={ref} className="block overflow-hidden">
+      {text}
+    </span>
+  );
+}
 export function InsertsTimeline({
+  clipName,
+  clipUrl,
   frame,
   placements,
   music,
@@ -246,8 +336,12 @@ export function InsertsTimeline({
     range: { startMs: number; endMs: number },
     kind: string,
     name: string,
-    label: string
+    label: string,
+    clipKey?: string,
+    ms = 0
   ) => {
+    const url = clipKey ? clipUrl?.(clipKey) : null;
+    const title = clipKey ? (clipName?.(clipKey) ?? name) : name;
     const box = placementBox(range, frame);
     const isSelected = target === selected;
     return (
@@ -261,7 +355,8 @@ export function InsertsTimeline({
           type="button"
           className="inserts-timeline-insert-body"
           data-slot={target}
-          aria-label={label}
+          title={title}
+          aria-label={title === name ? label : title + ' · ' + label}
           aria-describedby={keysId}
           aria-pressed={isSelected}
           disabled={disabled}
@@ -274,7 +369,11 @@ export function InsertsTimeline({
             if (!disabled && selected !== target) onSelect(target);
           }}
         >
-          <span className="inserts-timeline-insert-name">{name}</span>
+          {url ? (
+            <ClipFrame key={url} url={url} ms={ms} />
+          ) : (
+            <span className="visually-hidden">{name}</span>
+          )}
         </button>
         {isSelected && !disabled ? grips(target) : null}
       </div>
@@ -373,7 +472,7 @@ export function InsertsTimeline({
                       { '--inserts-left': box.left, '--inserts-width': box.width } as CSSProperties
                     }
                   >
-                    {cue.words.join(' ')}
+                    <CueWords text={cue.words.join(' ')} />
                   </span>
                 );
               })}
@@ -409,7 +508,9 @@ export function InsertsTimeline({
                     kind: t(KINDS[placement.kind]),
                     start: at(placement.startMs),
                     length: length(placement)
-                  })
+                  }),
+                  placement.clipKey,
+                  placement.clipOffsetMs
                 )
               )}
             </div>
@@ -435,7 +536,7 @@ export function InsertsTimeline({
         </div>
       </div>
 
-      {kinds.length ? (
+      {kinds.length > 1 ? (
         <ul className="inserts-timeline-legend">
           {kinds.map(([kind, key]) => (
             <li key={kind}>

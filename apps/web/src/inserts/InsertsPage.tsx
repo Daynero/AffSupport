@@ -250,6 +250,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   const [elapsed, setElapsed] = useState(0);
   const [planning, setPlanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [exportHost, setExportHost] = useState<HTMLDivElement | null>(null);
   const [variation, setVariation] = useState('0');
   const [exports, setExports] = useState<Record<number, ExportState>>({});
   const [openParts, setOpenParts] = useState<ReadonlySet<string>>(new Set());
@@ -1468,7 +1469,6 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
                 {t(creditsCountKey(language, receipt.price), { count: receipt.price })}
               </span>
             )}
-
             {plans.length > 1 && (
               <Tabs
                 label={t('insertsVariations')}
@@ -1499,6 +1499,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
                 }}
               />
             )}
+            <div className="ml-auto" ref={setExportHost} />{' '}
           </div>
           {/* One editor per variation, kept mounted so a tab switch keeps its edits; only the
               one on screen plays. */}
@@ -1510,6 +1511,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
               source && (
                 <div key={index} hidden={!shown}>
                   <InsertsEditor
+                    exportHost={exportHost}
                     source={source}
                     initial={draft.current?.edits[index] ?? EDITOR_INITIAL}
                     draft={draft.current?.edits[index]}

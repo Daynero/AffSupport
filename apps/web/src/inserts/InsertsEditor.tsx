@@ -17,6 +17,7 @@
  * in, takes the export out and says how the export went.
  */
 
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dices, Pause, Play, Redo2, Trash2, Undo2 } from 'lucide-react';
 import {
@@ -42,7 +43,6 @@ import {
   Badge,
   Button,
   FormField,
-  HelpTip,
   IconButton,
   Link,
   SegmentedControl,
@@ -116,6 +116,7 @@ export interface EditState extends InsertsEditorSettings {
   playhead: number;
 }
 export interface InsertsEditorProps {
+  exportHost?: HTMLElement | null;
   draft?: EditState;
   onEdit?: (state: EditState) => void;
   source: InsertsEditorSource;
@@ -170,6 +171,7 @@ const FIELD =
 
 export function InsertsEditor({
   source,
+  exportHost,
   draft,
   onEdit,
   initial,
@@ -515,6 +517,11 @@ export function InsertsEditor({
     </Button>
   );
 
+  const exportButton = (
+    <Button color="primary" loading={busy} onClick={exportNow}>
+      {t(done ? 'insertsExportAgain' : 'insertsExport')}
+    </Button>
+  );
   return (
     <div ref={root} className="inserts-editor">
       <span className="visually-hidden" role="status">
@@ -617,6 +624,7 @@ export function InsertsEditor({
                 />
               </FormField>
               <Button
+                className="justify-self-end"
                 size="xs"
                 variant="ghost"
                 disabled={busy || (layout.y === null && layout.scale === 1)}
@@ -677,7 +685,6 @@ export function InsertsEditor({
             value={zoom}
             onChange={setZoom}
           />
-          <HelpTip label={t('insertsTimelineKeys')}>{t('insertsTimelineKeys')}</HelpTip>
         </span>
         {busy ? (
           <span className="inserts-editor-note">{t('insertsExporting')}</span>
@@ -698,9 +705,7 @@ export function InsertsEditor({
             ) : null}
           </span>
         ) : null}
-        <Button color="primary" loading={busy} onClick={exportNow}>
-          {t(done ? 'insertsExportAgain' : 'insertsExport')}
-        </Button>
+        {exportHost ? (active ? createPortal(exportButton, exportHost) : null) : exportButton}
       </Toolbar>
       {exportStatus.state === 'failed' ? (
         <Alert color="error" live="alert">
@@ -714,6 +719,8 @@ export function InsertsEditor({
       ) : null}
 
       <InsertsTimeline
+        clipName={source.clipName}
+        clipUrl={source.clipUrl}
         frame={source.frame}
         placements={placements}
         music={source.music?.name ?? null}
