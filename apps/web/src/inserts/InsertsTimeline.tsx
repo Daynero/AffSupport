@@ -23,6 +23,8 @@ import {
   type KeyboardEvent,
   type PointerEvent
 } from 'react';
+import { Repeat, Copy } from 'lucide-react';
+import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import type { CaptionCue, InsertClip, InsertPlacement } from '@video-compressor/shared';
 import { useI18n } from '../i18n';
 import {
@@ -338,7 +340,8 @@ export function InsertsTimeline({
     name: string,
     label: string,
     clipKey?: string,
-    ms = 0
+    ms = 0,
+    flags?: InsertPlacement
   ) => {
     const url = clipKey ? clipUrl?.(clipKey) : null;
     const title = clipKey ? (clipName?.(clipKey) ?? name) : name;
@@ -355,7 +358,13 @@ export function InsertsTimeline({
           type="button"
           className="inserts-timeline-insert-body"
           data-slot={target}
-          title={title}
+          title={[
+            title,
+            flags?.reused ? t('insertsReused') : null,
+            flags?.loop ? t('insertsLoops') : null
+          ]
+            .filter(Boolean)
+            .join(' · ')}
           aria-label={title === name ? label : title + ' · ' + label}
           aria-describedby={keysId}
           aria-pressed={isSelected}
@@ -373,6 +382,12 @@ export function InsertsTimeline({
             <ClipFrame key={url} url={url} ms={ms} />
           ) : (
             <span className="visually-hidden">{name}</span>
+          )}
+          {(flags?.loop || flags?.reused) && (
+            <span className="studio-block-flags" aria-hidden="true">
+              {flags.reused && <Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
+              {flags.loop && <Repeat size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
+            </span>
           )}
         </button>
         {isSelected && !disabled ? grips(target) : null}
@@ -510,7 +525,8 @@ export function InsertsTimeline({
                     length: length(placement)
                   }),
                   placement.clipKey,
-                  placement.clipOffsetMs
+                  placement.clipOffsetMs,
+                  placement
                 )
               )}
             </div>

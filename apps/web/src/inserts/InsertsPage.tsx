@@ -320,6 +320,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   const [planning, setPlanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exportHost, setExportHost] = useState<HTMLDivElement | null>(null);
+  const [comparison, setComparison] = useState<{ index: number; time: number }>();
   const [variation, setVariation] = useState('0');
   const [exports, setExports] = useState<Record<number, ExportState>>({});
   const [openParts, setOpenParts] = useState<ReadonlySet<string>>(new Set());
@@ -811,6 +812,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       setPlans(built);
       trace(answer.reused ? 'reused' : 'charged', 'success');
       setSettingsOpen(false);
+      setComparison(undefined);
       setVariation('0');
       setExports({});
       focusTo.current = `${id}w`;
@@ -1800,6 +1802,24 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
               source && (
                 <div key={index} hidden={!shown}>
                   <InsertsEditor
+                    compare={
+                      plans.length > 1
+                        ? {
+                            number: ((index + 1) % plans.length) + 1,
+                            jump: time => {
+                              const next = (index + 1) % plans.length;
+                              setComparison({ index: next, time });
+                              setVariation(String(next));
+                              if (draft.current) {
+                                draft.current.variation = String(next);
+                                persist();
+                              }
+                              studioAttempt('edit', flow)('compare', 'success');
+                            }
+                          }
+                        : undefined
+                    }
+                    seekRequest={comparison?.index === index ? comparison : undefined}
                     flow={flow}
                     exportHost={exportHost}
                     source={source}

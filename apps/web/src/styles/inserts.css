@@ -555,3 +555,15 @@
   height: calc(2 * var(--space-5));
   object-fit: cover;
 }
+
+.studio-block-flags {
+  position: absolute;
+  right: 0;
+  top: 0;
+  display: flex;
+  max-width: 100%;
+  background: var(--color-warning-soft);
+  color: var(--color-warning-text);
+  pointer-events: none;
+  border-radius: var(--radius-sm);
+}

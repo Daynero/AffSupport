@@ -137,7 +137,7 @@ describe('inserts editor', () => {
     expect(inserts()).toHaveLength(2);
     expect(label(0)).toBe('гроші, By topic, from 0:01.0, 2.0 s');
     for (const insert of inserts()) {
-      expect(insert.title).toBe('гроші');
+      expect(insert.title).toContain('гроші');
       expect(insert.querySelector('canvas[aria-hidden="true"]')).toBeTruthy();
       expect(insert.textContent).toBe('');
     }
@@ -299,6 +299,20 @@ describe('inserts editor', () => {
     // Selecting an insert while paused shows its first frame.
     fireEvent.focus(inserts()[1]!);
     expect(ruler.getAttribute('aria-valuenow')).toBe('5000');
+  });
+
+  it('cycles through reused clips and compares at the selected time on pause', () => {
+    const jump = vi.fn();
+    editor({
+      source: source({
+        placements: [placement(0, 1000, 3000), { ...placement(1, 5000, 7000), clipKey: 'a0' }]
+      }),
+      compare: { number: 2, jump }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reused · 1' }));
+    expect(inserts()[1].getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Compare with #2' }));
+    expect(jump).toHaveBeenCalledWith(5000);
   });
 
   it('previews only available clips and commits a choice in one undoable step', async () => {

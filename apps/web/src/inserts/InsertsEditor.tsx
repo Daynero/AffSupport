@@ -119,6 +119,8 @@ export interface EditState extends InsertsEditorSettings {
   playhead: number;
 }
 export interface InsertsEditorProps {
+  compare?: { number: number; jump: (time: number) => void };
+  seekRequest?: { time: number };
   flow?: string;
   blockExport?: boolean;
   exportHost?: HTMLElement | null;
@@ -177,6 +179,8 @@ const FIELD =
 export function InsertsEditor({
   source,
   flow,
+  compare,
+  seekRequest,
   blockExport,
   exportHost,
   draft,
@@ -207,13 +211,28 @@ export function InsertsEditor({
     future: [],
     anchor: null
   }));
-  const { placements, hook } = doc.now;
+  const { hook } = doc.now;
+  const placements = useMemo(() => {
+    const used = new Set<string>();
+    return doc.now.placements.map(item => {
+      const reused = used.has(item.clipKey);
+      used.add(item.clipKey);
+      return item.reused === reused ? item : { ...item, reused };
+    });
+  }, [doc.now.placements]);
   const [choosing, setChoosing] = useState(false);
   const choiceTrace = useRef<ReturnType<typeof studioAttempt> | null>(null);
   const [selection, setSelected] = useState<TimelineTarget | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [playhead, setPlayhead] = useState(draft?.playhead ?? 0);
   const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    if (!seekRequest) return;
+    setPlaying(false);
+    setSelected(null);
+    setPlayhead(seekRequest.time);
+    root.current?.querySelector<HTMLElement>('.studio-compare')?.focus({ preventScroll: true });
+  }, [seekRequest]);
   const [rerolls, setRerolls] = useState(0);
   const [captions, setCaptions] = useState<InsertCaptionStyle>(initial.captions);
   const [layout, setLayout] = useState<InsertCaptionLayout>(initial.captionLayout);
@@ -543,6 +562,32 @@ export function InsertsEditor({
     musicVolume,
     label: t('insertsPreview')
   } as const;
+  const jumpButton = (kind: 'loop' | 'reused') => {
+    const matches = placements.filter(item => item[kind]);
+    if (!matches.length) return null;
+    return (
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={busy}
+        onClick={() => {
+          const next =
+            chosen && chosen[kind]
+              ? matches[(matches.indexOf(chosen) + 1) % matches.length]
+              : (matches.find(item => item.startMs >= playhead) ?? matches[0]);
+          setPlaying(false);
+          select(next.slotIndex);
+          setPlayhead(next.startMs);
+          root.current
+            ?.querySelector<HTMLElement>(`[data-slot="${next.slotIndex}"]`)
+            ?.scrollIntoView({ block: 'nearest', inline: 'center' });
+          if (flow) studioAttempt('edit', flow)('repeat', 'success');
+        }}
+      >
+        {t(kind === 'loop' ? 'studioLoopNext' : 'studioRepeatNext', { count: matches.length })}
+      </Button>
+    );
+  };
   const exportButton = (
     <Button color="primary" disabled={blockExport} loading={busy} onClick={exportNow}>
       {t(done ? 'insertsExportAgain' : 'insertsExport')}
@@ -724,6 +769,21 @@ export function InsertsEditor({
         >
           <Redo2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </IconButton>
+        {jumpButton('reused')}
+        {jumpButton('loop')}
+        {compare && (
+          <Button
+            className="studio-compare"
+            size="sm"
+            variant="soft"
+            onClick={() => {
+              setPlaying(false);
+              compare.jump(playhead);
+            }}
+          >
+            {t('studioCompare', { number: compare.number })}
+          </Button>
+        )}
         <span className="inserts-editor-scale">
           {t('insertsZoomLevel')}
           <Slider
