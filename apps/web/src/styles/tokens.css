@@ -1011,6 +1011,8 @@
   --video-text-viewer-height: 720px;
   /* The inserts page: a clip folder's name beside its description. */
   --inserts-folder-name-width: 192px;
+  /* The video studio: the narrowest a tool's card gets before the row wraps. */
+  --studio-tool-min: 256px;
   --catalog-schedule-panel-scale: 0.825;
   --catalog-schedule-panel-height: 338.8px;
   --catalog-manager-height: 680px;

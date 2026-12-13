@@ -86,14 +86,14 @@ import { workspaceAnnouncementEnabled } from './lib/feature-flags';
  * single action, and an honest zero reads calmer than a dishonest seven.
  */
 import { useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
-import { ArrowRight, Clapperboard, LayoutDashboard, Lock, Plus } from 'lucide-react';
+import { ArrowRight, LayoutDashboard, Lock, Plus } from 'lucide-react';
 import { Onboarding } from './App';
 import { useAgent, type Availability } from './AgentContext';
 import { useI18n, type TranslationKey } from './i18n';
 import { analytics } from './analytics/service';
 import { agentKnown } from './api/pairing-token';
 import { teamApi, type TeamContextSnapshot } from './api/team';
-import { insertsExportSupported, type SpaceAccess } from '@video-compressor/shared';
+import type { SpaceAccess } from '@video-compressor/shared';
 import { formatTariffShortDay } from './team/tariffs/format';
 import { Alert, Badge, Button, Card, Skeleton } from './components/ui/index';
 import { ReconnectAction } from './components/ReconnectAction';
@@ -103,7 +103,6 @@ import { useAgentLock } from './agent-lock/AgentLockProvider';
 import { canInstallAgentHere } from './lib/platform';
 import type { ConnectionState } from './connection';
 import { isLocked } from './lib/feature-flags';
-import { INSERTS_PATH } from './inserts/path';
 import { usePageEntrance } from './lib/navigation';
 import {
   catalogueByGroup,
@@ -312,37 +311,16 @@ function Tile({
 
 export default function HomePage({ navigate }: { navigate: (path: string) => void }) {
   const { t, language } = useI18n();
-  const {
-    connection,
-    connectedOnce,
-    reconnect,
-    toolAvailable,
-    toolAvailability,
-    teamWorkspaceAvailability,
-    toolContracts
-  } = useAgent();
+  const { connection, connectedOnce, reconnect, toolAvailable, toolAvailability } = useAgent();
   const { teams, loading: teamsLoading } = useTeam();
   const entering = usePageEntrance();
   const spacesTitleId = useId();
   const [help, setHelp] = useState(false);
   const [lockedTool, setLockedTool] = useState<WebTool | null>(null);
-  // Video inserts are not a registry tool (they read spaces, not a tool contract of their own),
-  // so their tile and its acknowledgement are kept here, beside the video tools.
-  const [insertsLocked, setInsertsLocked] = useState(false);
   const agentLock = useAgentLock();
   /* The invitation to install, said once and put away for good when asked (077). */
   const [inviteDismissed, setInviteDismissed] = useState(agentInviteDismissed);
   const connected = connection === 'connected';
-  // The inserts tile says what the agent tiles say: reading the voiceover and rendering need
-  // Soty on the computer, and an agent without the inserts contract needs an update.
-  const insertsNote =
-    connection === 'checking'
-      ? undefined
-      : TILE_NOTE[
-          connected && !insertsExportSupported(toolContracts)
-            ? 'too_old'
-            : teamWorkspaceAvailability
-        ];
 
   useEffect(() => {
     document.title = 'Soty — Tools';
@@ -826,25 +804,6 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
                     />
                   );
                 })}
-                {group === 'video' && (
-                  <Tile
-                    note={insertsNote && t(insertsNote)}
-                    locked={insertsNote === 'toolTileNeedsSoty'}
-                    href={INSERTS_PATH}
-                    onFollow={() => {
-                      if (isLocked('videoInserts')) setInsertsLocked(true);
-                      else navigate(INSERTS_PATH);
-                    }}
-                    icon={<Clapperboard />}
-                    title={t('insertsPageTitle')}
-                    caption={t('insertsHomeCaption')}
-                    badge={
-                      <Badge color="warning" variant="soft" size="xs">
-                        {t('inDevelopment')}
-                      </Badge>
-                    }
-                  />
-                )}
               </ul>
             </section>
           ))}
@@ -852,16 +811,6 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
         {spacesKnown && !spacesFirst && spacesSection}
       </main>
 
-      {insertsLocked && (
-        <FeatureLockDialog
-          feature="videoInserts"
-          onClose={() => setInsertsLocked(false)}
-          onUnlocked={() => {
-            setInsertsLocked(false);
-            navigate(INSERTS_PATH);
-          }}
-        />
-      )}
       {lockedTool?.featureFlag && (
         <FeatureLockDialog
           feature={lockedTool.featureFlag}

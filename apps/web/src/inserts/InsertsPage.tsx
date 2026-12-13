@@ -1,6 +1,7 @@
 /**
- * Video inserts: one voiceover from a space, clips from the space's folders laid over it, a
- * few differently cut variations, rendered by the local app and saved back into the space.
+ * Auto inserts, a tool of the video studio (studio/tools.ts): one voiceover from the space the
+ * studio is open in, clips from its folders laid over it, a few differently cut variations,
+ * rendered by the local app and saved back into the space.
  *
  * The page moves through four steps and keeps every earlier one on screen:
  * 1. settings: the voiceover, the clip folders, the rhythm, the hook, the music, where to save;
@@ -37,7 +38,7 @@ import { useAgentStatus } from '../AgentContext';
 import { AgentLockedState } from '../agent-lock/AgentLockedState';
 import { startTeamAgentProcess } from '../api/client';
 import { spaceMaterialUrl } from '../api/space-storage';
-import { teamApi, type TeamContextSnapshot } from '../api/team';
+import { teamApi } from '../api/team';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { ReconnectAction } from '../components/ReconnectAction';
 import {
@@ -53,7 +54,6 @@ import {
   Input,
   InputNumber,
   SegmentedControl,
-  Select,
   Spinner,
   StageProgress,
   Switch,
@@ -62,7 +62,6 @@ import {
 } from '../components/ui/index';
 import { refreshCredits } from '../credits/store';
 import { creditsCountKey, useI18n, type TranslationKey } from '../i18n';
-import { navigateTo, usePageEntrance } from '../lib/navigation';
 import { FolderPicker } from '../team/catalog/FolderPicker';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../team/errors';
 import { TaskAttachmentPicker } from '../team/tasks/TaskAttachmentPicker';
@@ -171,23 +170,17 @@ const RUN_ERROR_KEYS: Record<string, TranslationKey> = {
   AGENT_UPDATE_REQUIRED: 'insertsAgentUpdate'
 };
 
-function usableSpaces(teams: readonly TeamContextSnapshot[]): TeamContextSnapshot[] {
-  return teams.filter(team => team.storageBackend === 'r2' && team.permissions.process);
-}
-
-export default function InsertsPage() {
+export default function InsertsPage({ teamId }: { teamId: string }) {
   const { t, language } = useI18n();
-  const { teams, activeTeamId } = useTeam();
+  const { teams } = useTeam();
   const { connection, connectedOnce, toolContracts } = useAgentStatus();
-  const entering = usePageEntrance();
   const id = useId();
-  const spaces = useMemo(() => usableSpaces(teams), [teams]);
-  const [teamId, setTeamId] = useState<string | null>(null);
+  // The space is the studio's. Inserts read and write it through Soty storage and run a tool,
+  // so a space on other storage, or one where this person may not run tools, has none.
   const space =
-    spaces.find(entry => entry.id === teamId) ??
-    spaces.find(entry => entry.id === activeTeamId) ??
-    spaces[0] ??
-    null;
+    teams.find(
+      entry => entry.id === teamId && entry.storageBackend === 'r2' && entry.permissions.process
+    ) ?? null;
 
   const [setup, setSetup] = useState<InsertsSetup>(INITIAL_SETUP);
   const [picking, setPicking] = useState<null | 'folder' | 'hook' | 'music' | 'destination'>(null);
@@ -237,20 +230,6 @@ export default function InsertsPage() {
     if (busy) return;
     const next = { ...setup, ...patch };
     confirmed(() => apply(next), setupImpact(setup, next));
-  };
-  const changeSpace = (next: string) => {
-    if (busy) return;
-    confirmed(() => {
-      setTeamId(next);
-      apply({
-        ...setup,
-        voice: null,
-        folders: [],
-        hook: { ...setup.hook, folder: null },
-        music: null,
-        destination: null
-      });
-    }, true);
   };
 
   const missing = missingToRead(setup);
@@ -601,30 +580,6 @@ export default function InsertsPage() {
 
   // ------------------------------------------------------------ the page
 
-  const enter = entering ? ' page-enter' : '';
-  // The first answer from Soty is not a warning: wait for it as the other tools do.
-  if (!connectedOnce && (connection === 'checking' || connection === 'connecting'))
-    return (
-      <main className={`workspace compact-state${enter}`}>
-        <Spinner size="md" />
-        <span>{t('connectingAgent')}</span>
-      </main>
-    );
-
-  const needsUpdate = connection === 'agent_update_required' || agentTooOld;
-  if (needsUpdate || (!connectedOnce && connection !== 'connected'))
-    return (
-      <main className={`workspace${enter}`}>
-        <AgentLockedState
-          titleAs="h2"
-          title={t('insertsPageTitle')}
-          subject={t('insertsPageTitle')}
-          description={t(needsUpdate ? 'insertsAgentUpdate' : 'insertsAgentNeeded')}
-          secondary={!needsUpdate && <ReconnectAction surface="home" size="md" />}
-        />
-      </main>
-    );
-
   const heading = (
     <header className="page-heading">
       <div>
@@ -634,20 +589,35 @@ export default function InsertsPage() {
     </header>
   );
 
-  if (spaces.length === 0)
+  if (!space)
     return (
-      <main className={`workspace inserts-page${enter}`}>
+      <div className="studio-tool">
         {heading}
-        <EmptyState
-          title={t('insertsNoSpaces')}
-          description={t('insertsNoSpacesHelp')}
-          action={
-            <Button color="primary" onClick={() => navigateTo('/team')}>
-              {t('teamWorkspace')}
-            </Button>
-          }
+        <EmptyState title={t('insertsUnavailable')} description={t('insertsUnavailableHelp')} />
+      </div>
+    );
+
+  // The first answer from Soty is not a warning: wait for it as the other tools do.
+  if (!connectedOnce && (connection === 'checking' || connection === 'connecting'))
+    return (
+      <div className="studio-tool compact-state">
+        <Spinner size="md" />
+        <span>{t('connectingAgent')}</span>
+      </div>
+    );
+
+  const needsUpdate = connection === 'agent_update_required' || agentTooOld;
+  if (needsUpdate || (!connectedOnce && connection !== 'connected'))
+    return (
+      <div className="studio-tool">
+        <AgentLockedState
+          titleAs="h2"
+          title={t('insertsPageTitle')}
+          subject={t('insertsPageTitle')}
+          description={t(needsUpdate ? 'insertsAgentUpdate' : 'insertsAgentNeeded')}
+          secondary={!needsUpdate && <ReconnectAction surface="home" size="md" />}
         />
-      </main>
+      </div>
     );
 
   const tip = (key: TranslationKey) => <HelpTip label={t(key)}>{t(key)}</HelpTip>;
@@ -666,7 +636,7 @@ export default function InsertsPage() {
   );
 
   return (
-    <main className={`workspace inserts-page${enter}`}>
+    <div className="studio-tool">
       {heading}
 
       {connection !== 'connected' && (
@@ -683,43 +653,30 @@ export default function InsertsPage() {
 
       <Card as="section" role="panel" title={t('insertsSettings')} titleId={`${id}s`}>
         <fieldset className="inserts-fieldset" disabled={busy}>
-          {spaces.length > 1 && (
-            <FormField label={t('insertsSpace')} htmlFor={`${id}sp`}>
-              <Select
-                id={`${id}sp`}
-                value={space?.id ?? ''}
-                options={spaces.map(entry => ({ value: entry.id, label: entry.name }))}
-                onChange={changeSpace}
-              />
-            </FormField>
-          )}
-
           <FormField label={t('insertsVoiceover')} required>
-            {space && (
-              <TaskAttachmentPicker
-                teamId={space.id}
-                attachedMaterialIds={new Set()}
-                single
-                accept={material => material.category === 'video'}
-                title={t('insertsVoiceover')}
-                confirmLabel={() => t('insertsPick')}
-                onAdd={([chosen]) =>
-                  chosen && update({ voice: { id: chosen.id, name: chosen.name } })
-                }
-                trigger={open => (
-                  <Button
-                    variant="outline"
-                    color="neutral"
-                    leading={
-                      <Clapperboard size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                    }
-                    onClick={open}
-                  >
-                    {setup.voice?.name ?? t('insertsChooseVoiceover')}
-                  </Button>
-                )}
-              />
-            )}
+            <TaskAttachmentPicker
+              teamId={teamId}
+              attachedMaterialIds={new Set()}
+              single
+              accept={material => material.category === 'video'}
+              title={t('insertsVoiceover')}
+              confirmLabel={() => t('insertsPick')}
+              onAdd={([chosen]) =>
+                chosen && update({ voice: { id: chosen.id, name: chosen.name } })
+              }
+              trigger={open => (
+                <Button
+                  variant="outline"
+                  color="neutral"
+                  leading={
+                    <Clapperboard size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  }
+                  onClick={open}
+                >
+                  {setup.voice?.name ?? t('insertsChooseVoiceover')}
+                </Button>
+              )}
+            />
           </FormField>
 
           <FormField label={t('insertsFolders')} hint={tip('insertsFoldersHelp')} required>
@@ -1125,9 +1082,9 @@ export default function InsertsPage() {
         />
       )}
 
-      {space && picking && (
+      {picking && (
         <FolderPicker
-          teamId={space.id}
+          teamId={teamId}
           client={teamApi}
           allowRoot={picking === 'destination'}
           title={t(
@@ -1152,7 +1109,7 @@ export default function InsertsPage() {
           }}
         />
       )}
-    </main>
+    </div>
   );
 }
 

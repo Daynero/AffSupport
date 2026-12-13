@@ -5879,17 +5879,16 @@ export const en = {
   insertsPosition: '{now} of {total}',
   insertsSpan: '{span}, {length} s',
   insertsRemoved: 'Removed the "{folder}" insert. Ctrl+Z brings it back.',
-  insertsPageTitle: 'Inserts',
+  studioTitle: 'Video studio',
+  insertsPageTitle: 'Auto inserts',
   insertsPageLead:
     "One voiceover, clips from your space's folders laid over it, several different cuts. Everything renders on this computer.",
-  insertsHomeCaption: 'Clips from your folders over one voiceover, in several cuts',
-  insertsNoSpaces: 'No space for inserts',
-  insertsNoSpacesHelp:
-    'Inserts work in spaces on Soty storage where you may run tools. Ask the owner for that permission or to move the space.',
+  insertsUnavailable: 'Auto inserts are not available here',
+  insertsUnavailableHelp:
+    'Auto inserts work in spaces on Soty storage where you may run tools. Ask the owner for that permission or to move the space.',
   insertsAgentNeeded: 'Open Soty on this computer: it reads the voiceover and renders the video.',
   insertsAgentUpdate: 'Update Soty on this computer to make inserts.',
   insertsSettings: 'Inserts settings',
-  insertsSpace: 'Space',
   insertsVoiceover: 'Voiceover video',
   insertsChooseVoiceover: 'Choose a video',
   insertsPick: 'Choose',

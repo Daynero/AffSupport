@@ -218,3 +218,21 @@ describe('route view transitions', () => {
     expect(screen.getByTestId('entrance').textContent).toBe('silent');
   });
 });
+
+describe('the video studio, while still locked', () => {
+  it('asks first on its address, as a locked tool does, and goes home on a no', async () => {
+    const route = '/team/20000000-0000-4000-8000-000000000001/studio/inserts';
+    history.replaceState(null, '', route);
+    render(
+      <ProtectedSoty
+        path="/team/20000000-0000-4000-8000-000000000001/studio/inserts"
+        route={route}
+      />
+    );
+    expect(await screen.findByRole('heading', { name: 'Still under construction' })).toBeTruthy();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Not now' }).click();
+    });
+    expect(location.pathname).toBe('/');
+  });
+});

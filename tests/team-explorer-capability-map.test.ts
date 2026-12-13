@@ -64,10 +64,17 @@ describe('the explorer capability map', () => {
     expect(shell).toContain('MembersSection');
     expect(shell).toContain('SettingsDialog');
     const routes = read('apps/web/src/team/routes.ts');
-    // 017 added Accounts and 035 added Launches; the explorer stays canonical.
-    expect(routes).toContain(
-      "export const TEAM_SECTIONS = ['explorer', 'tasks', 'launches', 'accounts', 'members'] as const;"
-    );
+    // 017 added Accounts, 035 Launches and the owner the video studio (2026-12-13); the
+    // explorer stays canonical.
+    const declared = /export const TEAM_SECTIONS = \[([^\]]*)\] as const;/u.exec(routes)?.[1];
+    expect(declared?.split(',').map(entry => entry.trim().replace(/'/gu, ''))).toEqual([
+      'explorer',
+      'tasks',
+      'launches',
+      'studio',
+      'accounts',
+      'members'
+    ]);
   });
 
   it('routes every former capability to a live explorer action', () => {

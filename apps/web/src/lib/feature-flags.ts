@@ -18,7 +18,7 @@ export type FeatureId =
   | 'teamWorkspace'
   | 'videoStitcher'
   | 'twoFactorNotebook'
-  | 'videoInserts';
+  | 'videoStudio';
 
 type FeatureFlag = { protected: boolean };
 
@@ -42,9 +42,10 @@ export const featureFlags: Record<FeatureId, FeatureFlag> = {
   // before a web deploy carries this. Without it every account opens the tool
   // and every account sees it fail on its first call.
   twoFactorNotebook: { protected: false },
-  // Still being finished: the page needs an agent with the `inserts` contract and the
-  // `inserts-plan` function with its migration, neither of which is in production yet.
-  videoInserts: { protected: true }
+  // The video studio, a tab of a space, is still being finished: its auto inserts need an agent
+  // with the `inserts` contract and the `inserts-plan` function with its migration, neither of
+  // which is in production yet. Locked, the tab is not shown; its address asks first.
+  videoStudio: { protected: true }
 };
 
 const STORAGE_PREFIX = 'wishly.feature-unlock.';

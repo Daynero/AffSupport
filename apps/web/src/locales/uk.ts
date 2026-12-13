@@ -5847,17 +5847,16 @@ export const uk: Record<keyof typeof en, string> = {
   insertsPosition: '{now} з {total}',
   insertsSpan: '{span}, {length} с',
   insertsRemoved: 'Вставку «{folder}» прибрано. Ctrl+Z повертає.',
-  insertsPageTitle: 'Вставки',
+  studioTitle: 'Відеостудія',
+  insertsPageTitle: 'Авто-вставки',
   insertsPageLead:
     'Одна озвучка, нарізки з тек простору поверх неї, кілька різних варіацій. Рендер іде на цьому комп’ютері.',
-  insertsHomeCaption: 'Нарізки з тек поверх озвучки, кілька варіацій',
-  insertsNoSpaces: 'Немає простору для вставок',
-  insertsNoSpacesHelp:
-    'Вставки працюють у просторах на сховищі Soty, де тобі дозволено запускати інструменти. Попроси власника дати це право або перенести простір.',
+  insertsUnavailable: 'Авто-вставки тут недоступні',
+  insertsUnavailableHelp:
+    'Авто-вставки працюють у просторах на сховищі Soty, де тобі дозволено запускати інструменти. Попроси власника дати це право або перенести простір.',
   insertsAgentNeeded: 'Відкрий Soty на цьому комп’ютері: він читає озвучку і рендерить відео.',
   insertsAgentUpdate: 'Онови Soty на цьому комп’ютері, щоб робити вставки.',
   insertsSettings: 'Налаштування вставок',
-  insertsSpace: 'Простір',
   insertsVoiceover: 'Відео з озвучкою',
   insertsChooseVoiceover: 'Обрати відео',
   insertsPick: 'Обрати',

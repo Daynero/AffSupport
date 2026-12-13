@@ -8,13 +8,20 @@ import {
 } from '@video-compressor/shared';
 
 /**
- * The destinations a space has (011, FR-029): the explorer, tasks, accounts
- * (017) and members. Everything the old Files, Landings, Creatives, Settings
+ * The destinations a space has (011, FR-029): the explorer, tasks, launches, the video
+ * studio, accounts (017) and members. Everything the old Files, Landings, Creatives, Settings
  * and Trash screens did is a view or a dialog of the explorer now; their old
  * addresses still resolve, as aliases, so a pasted link keeps meaning what it
  * meant.
  */
-export const TEAM_SECTIONS = ['explorer', 'tasks', 'launches', 'accounts', 'members'] as const;
+export const TEAM_SECTIONS = [
+  'explorer',
+  'tasks',
+  'launches',
+  'studio',
+  'accounts',
+  'members'
+] as const;
 
 /** The settings dialog's tabs, named in the address as they are in the dialog. */
 export const TEAM_SETTINGS_TABS = ['general', 'tags', 'restitch', 'product-catalog'] as const;
@@ -44,6 +51,12 @@ export interface TeamRouteQuery {
   launchSeed?: string | null;
   launchTab?: 'result' | 'settings' | null;
   revisionId?: string | null;
+  /**
+   * The studio's open tool, the path segment after `studio` (`/team/<id>/studio/inserts`);
+   * absent or null is the studio's list of tools. Which ids exist is the studio's business
+   * (studio/tools.ts): an unknown one opens the list.
+   */
+  studioTool?: string | null;
   /** Tasks tagged with one agent (017) — how the Accounts tab links into the list. */
   agentId: string | null;
   /** Tasks tagged with any agent of one account (017). */
@@ -294,6 +307,7 @@ export function parseTeamRoute(route: string): TeamRoute | null {
 
   const spaceId = decodeURIComponent(segments[1] ?? '');
   const rawSection = decodeURIComponent(segments[2] ?? '');
+  const rawTool = rawSection === 'studio' ? decodeURIComponent(segments[3] ?? '') : '';
   const rawView = params.get('view');
   const base: TeamRouteQuery = {
     q: params.get('q')?.trim() ?? '',
@@ -313,6 +327,7 @@ export function parseTeamRoute(route: string): TeamRoute | null {
         ? { launchTab: 'settings' as const }
         : {}),
     ...(params.has('revision') ? { revisionId: trimmedParam(params, 'revision') } : {}),
+    ...(rawTool ? { studioTool: rawTool } : {}),
     agentId: trimmedParam(params, 'agent'),
     accountId: trimmedParam(params, 'account'),
     folderId: trimmedParam(params, 'folder'),
@@ -392,10 +407,14 @@ export interface TeamRouteInput {
  */
 export function buildTeamRoute(input: TeamRouteInput): string {
   const section = input.section ?? DEFAULT_SECTION;
-  const path =
-    section === DEFAULT_SECTION ? `/team/${input.spaceId}` : `/team/${input.spaceId}/${section}`;
-  const params = new URLSearchParams();
   const query = input.query ?? {};
+  const tool =
+    section === 'studio' && query.studioTool ? `/${encodeURIComponent(query.studioTool)}` : '';
+  const path =
+    section === DEFAULT_SECTION
+      ? `/team/${input.spaceId}`
+      : `/team/${input.spaceId}/${section}${tool}`;
+  const params = new URLSearchParams();
 
   if (section === 'explorer') {
     const q = query.q?.trim();

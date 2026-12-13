@@ -192,6 +192,12 @@ describe('web tool registry', () => {
     expect(document.querySelectorAll('.ui-color-primary')).toHaveLength(0);
   });
 
+  it('has no tile for auto inserts: they are a tool of a space’s video studio', () => {
+    renderHome();
+    expect(screen.queryByRole('link', { name: translate('en', 'insertsPageTitle') })).toBeNull();
+    expect(document.querySelector('a[href="/inserts"]')).toBeNull();
+  });
+
   it('draws one row per group, in reading order', async () => {
     renderHome();
     // Spaces arrive with the answer to "may this reader have one", so the row order is read
