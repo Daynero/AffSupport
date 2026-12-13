@@ -1,5 +1,10 @@
 # Rollback notes
 
+## 20270101400000 — name matches come in name order
+
+Recreates `public.search_materials` with one more key in both `ORDER BY` lists. Undo: re-run the
+function body from `20261231999300_material_labels_search.sql`. No data or contract changes.
+
 ## 20270101300000 — R2 trash keeps things seven days; deleting may skip the trash
 
 Replaces `30 days` by `7 days` in `public.service_expire_space_trash` and

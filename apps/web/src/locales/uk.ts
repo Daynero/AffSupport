@@ -3829,6 +3829,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskFolderEmpty: 'У цій папці поки немає медіа.',
   teamTaskAttachmentSearch: 'Пошук за назвою у просторі',
   teamTaskSearchEmpty: 'Нічого не знайшлося за цією назвою.',
+  teamTaskSearchCut: 'Показано {count} з {total}. Уточніть назву.',
   teamTaskFolderOpen: 'Відкрити папку',
   teamTaskAttachmentAlreadyAdded: 'Вже додано',
   teamTaskSearchFailed: 'Не вдалося знайти доступні медіа.',

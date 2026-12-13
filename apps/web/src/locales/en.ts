@@ -3852,6 +3852,7 @@ export const en = {
   teamTaskFolderEmpty: 'This folder has no files yet.',
   teamTaskAttachmentSearch: 'Search the space by name',
   teamTaskSearchEmpty: 'Nothing here goes by that name.',
+  teamTaskSearchCut: 'Showing {count} of {total}. Type more of the name.',
   teamTaskFolderOpen: 'Open folder',
   teamTaskAttachmentAlreadyAdded: 'Already added',
   teamTaskSearchFailed: 'Could not search the available files.',
