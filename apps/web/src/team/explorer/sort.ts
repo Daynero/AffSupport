@@ -1,7 +1,7 @@
-import { teamMaterialTagRank, type TeamMaterialRow } from '@video-compressor/shared';
+import type { TeamMaterialRow } from '@video-compressor/shared';
 import type { CreativeRank } from '../ranks/creativeRanks';
 
-export type SortKey = 'name' | 'kind' | 'modified' | 'size' | 'tag' | 'rank';
+export type SortKey = 'name' | 'kind' | 'modified' | 'size' | 'rank';
 
 /** The order a column starts in when it is first chosen (070): dates and sizes newest and
  *  largest first, as Finder's do; names and kinds from A. */
@@ -63,7 +63,7 @@ export function sortRows(
     if (sort.key === 'kind' && a.kind !== b.kind) {
       return compareNames(kindName(a.kind), kindName(b.kind)) * factor;
     }
-    /* By size (070), like by tag: what has no size — a folder, a file Drive never measured —
+    /* By size (070): what has no size — a folder, a file Drive never measured —
        goes last whichever way, rather than reading as the smallest thing in the folder. */
     if (sort.key === 'size') {
       const as = a.kind === 'folder' ? null : (a.sizeBytes ?? null);
@@ -71,22 +71,9 @@ export function sortRows(
       if ((as === null) !== (bs === null)) return as === null ? 1 : -1;
       if (as !== null && bs !== null && as !== bs) return (as - bs) * factor;
     }
-    /* By tag, the untagged rows go last whichever way the direction points:
-       "no tag" is the absence of a value, not the far end of the scale, and a
-       descending sort that opened with fifty blank files answered nothing. */
-    if (sort.key === 'tag') {
-      const at = teamMaterialTagRank(a.tagColor);
-      const bt = teamMaterialTagRank(b.tagColor);
-      const untagged = teamMaterialTagRank(null);
-      if (at !== bt) {
-        if (at === untagged) return 1;
-        if (bt === untagged) return -1;
-        return (at - bt) * factor;
-      }
-    }
-    /* By rank (059), like by tag: never-launched creatives and everything that carries no rank
-       (folders, documents) go last either way — they have no rank to order by. Same league credit: the more recent
-       launch first in the descending order. */
+    /* By rank (059): never-launched creatives and everything that carries no rank (folders,
+       documents) go last either way — they have no rank to order by. Same league credit: the
+       more recent launch first in the descending order. */
     if (sort.key === 'rank') {
       const ar = ranks.get(a.id);
       const br = ranks.get(b.id);
@@ -113,7 +100,6 @@ export function readRememberedSort(): ExplorerSort {
         parsed.key === 'kind' ||
         parsed.key === 'modified' ||
         parsed.key === 'size' ||
-        parsed.key === 'tag' ||
         parsed.key === 'rank'
           ? parsed.key
           : 'name',

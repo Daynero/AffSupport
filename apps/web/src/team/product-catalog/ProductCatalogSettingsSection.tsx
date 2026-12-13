@@ -48,6 +48,7 @@ import {
   validatePrice,
   validateWebLink
 } from './limits';
+import { MaterialTagChips } from '../labels/MaterialTagChips';
 
 export type { ProductCatalogTextSchedule } from '../../api/team';
 
@@ -537,6 +538,7 @@ function LegacyCatalogImagesSection({
               <span className="product-catalog-source-name" title={source.name}>
                 {source.name}
               </span>
+              <MaterialTagChips teamId={teamId} materialId={source.materialId} />
               {source.kind === 'folder' && (
                 <small>{t('productCatalogImagesInFolder', { count: source.imageCount })}</small>
               )}

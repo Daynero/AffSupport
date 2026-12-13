@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
@@ -36,16 +36,7 @@ import {
 
 const SCOPE = '@video-compressor';
 const sha = file => createHash('sha256').update(readFileSync(file)).digest('hex');
-const HEAVY_SH = process.env.SOTY_HEAVY_SH || '/Volumes/LaCie/DevData/Soty/perf-team/heavy.sh';
-/** APFS clone through the shared heavy-run queue when it exists (heavy IO on a USB disk); otherwise warn and run directly. */
-const cloneCopy = (from, to) => {
-  if (existsSync(HEAVY_SH))
-    return spawnSync(HEAVY_SH, ['cp', '-cR', from, to], { stdio: 'inherit' });
-  process.stderr.write(
-    `worktree-new: ${HEAVY_SH} not found; cloning outside the heavy-run queue\n`
-  );
-  return spawnSync('cp', ['-cR', from, to], { stdio: 'inherit' });
-};
+import { cloneCopy } from './lib/clone-copy.mjs';
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 const fail = message => {
   process.stderr.write(`worktree-new: ${message}\n`);

@@ -14,6 +14,8 @@ const team = vi.hoisted(() => ({
   })),
   createTaskLabel: vi.fn(async (input: { name: string }) => ({ id: `new-${input.name}` })),
   listTaskLabels: vi.fn(async () => []),
+  updateMaterialMetadata: vi.fn(async () => ({})),
+  setMaterialLabels: vi.fn(async () => ({ materials: [], skipped: [] })),
   attachAgentLabel: vi.fn(async () => ({})),
   detachAgentLabel: vi.fn(async () => ({})),
   listMembers: vi.fn(async () => [{ userId: 'u1', permissionOverrides: { delete: true } }]),
@@ -65,6 +67,41 @@ beforeEach(() => {
 });
 
 describe('tool cards in the browser', () => {
+  it('hangs material tags through the tagging call and creates a missing one once', async () => {
+    const outcome = await runToolCard('team', 'card', {
+      tool: 'edit_materials',
+      items: [
+        {
+          id: 'm1',
+          label: 'one.mp4',
+          patch: {},
+          add: [{ id: null, name: 'нова' }],
+          remove: [{ id: 'ml-old', name: 'old' }]
+        },
+        {
+          id: 'm2',
+          label: 'two.mp4',
+          patch: { geo: 'TR' },
+          add: [{ id: null, name: 'нова' }],
+          remove: []
+        }
+      ]
+    });
+    expect(outcome).toEqual({ done: 2, failed: 0, code: null });
+    expect(team.createTaskLabel).toHaveBeenCalledTimes(1);
+    expect(team.createTaskLabel).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'нова', scope: 'material' })
+    );
+    expect(team.updateMaterialMetadata).toHaveBeenCalledTimes(1);
+    expect(team.updateMaterialMetadata).toHaveBeenCalledWith('team', 'm2', { geo: 'TR' });
+    expect(team.setMaterialLabels).toHaveBeenCalledWith({
+      teamId: 'team',
+      materialIds: ['m1'],
+      add: ['new-нова'],
+      remove: ['ml-old']
+    });
+  });
+
   it('records money with the version and placement the card saw, skipping unchanged cells', async () => {
     const outcome = await runToolCard('team', 'card', {
       tool: 'set_finance',

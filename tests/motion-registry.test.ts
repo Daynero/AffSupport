@@ -25,7 +25,9 @@ describe('transition registry (058, FR-001/FR-026)', () => {
     for (const tool of webTools) expect(screenOf(tool.path)).toBe('tool');
     for (const section of TEAM_SECTIONS) {
       const route = buildTeamRoute({ spaceId: 'space-1', section, query: emptyTeamRouteQuery() });
-      expect(screenOf(route)).toBe(`team_${section}`);
+      // The studio has no screen kind yet: the analytics guard in the database names a
+      // closed list, and a new one needs a migration. Until then it is `other`.
+      expect(screenOf(route)).toBe(section === 'studio' ? 'other' : `team_${section}`);
     }
     expect(screenOf('/')).toBe('tools_home');
     expect(screenOf('/account')).toBe('account');

@@ -1,10 +1,8 @@
 import type { ReactNode } from 'react';
 import { ClipboardList, FileText, FolderOpen } from 'lucide-react';
-import type { TeamMaterialTagColor } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { formatSize } from '../../format';
-import { TagDot } from '../explorer/TagDot';
 import type { MaterialCompanions } from './actions';
 
 /**
@@ -43,7 +41,7 @@ export function MaterialDetail({
   catalogFacts,
   rank,
   companions,
-  tag,
+  tags,
   actions,
   className
 }: {
@@ -62,12 +60,8 @@ export function MaterialDetail({
   /** The tasks the file is on, and the way onto one more (024). */
   inTasks?: ReactNode;
   companions?: MaterialCompanions;
-  /** The colour tag, where the reader is allowed to set one. */
-  tag?: {
-    color: TeamMaterialTagColor | null;
-    canTag: boolean;
-    onChange: (color: TeamMaterialTagColor | null) => void;
-  };
+  /** Its tags (081), and the way to put one on where the reader may. */
+  tags?: ReactNode;
   /** The material's action surface, from the one registry. */
   actions?: ReactNode;
   className?: string;
@@ -98,16 +92,9 @@ export function MaterialDetail({
     <div className={['team-material-detail', className].filter(Boolean).join(' ')}>
       <div className="team-material-detail-visual">{preview}</div>
       <h3 className="team-material-detail-name" title={name}>
-        {tag && (
-          <TagDot
-            color={tag.color}
-            name={name}
-            canTag={tag.canTag}
-            onChange={color => tag.onChange(color)}
-          />
-        )}
         {name}
       </h3>
+      {tags}
       <dl className="team-material-detail-facts">
         {rows.map(([key, value]) => (
           <div key={key}>

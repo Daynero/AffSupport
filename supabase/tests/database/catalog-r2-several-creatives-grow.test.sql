@@ -1,5 +1,5 @@
 begin;
-select plan(77);
+select plan(81);
 
 -- 20261231991000: an R2 catalog of several video creatives adds products in the round that
 -- re-stitches them. The profile accepts «add products» while re-stitching is on; the round asks
@@ -332,14 +332,21 @@ select ok(pg_temp.grows() = 'false' and pg_temp.products() = 5, 'nothing is adde
 select is(private.close_catalog_r2_round_sets(), 0, 'the round is over and its sets are kept for the next one');
 select is(pg_temp.live(), 3::bigint, 'still in the making');
 
--- The next round takes them and grows.
+-- 20270101100000: the next round finds them still being made and goes on without a video: it
+-- adds nothing, asks for nothing, and ends «partial» with a neutral reason.
 select is(pg_temp.open_round(), 'schedule/running', 'the next round opens');
+select is(pg_temp.changes()->>'_videoKeptReason', 'RESTITCH_IN_PROGRESS', 'the re-stitch is not over: it keeps its video');
 select is(to_jsonb(array(select id from private.space_catalog_variant_sets
   where round_catalog_id=pg_temp.catalog() and catalog_material_id is null and state='preparing' order by id)),
-  pg_temp.v('kept-sets'), 'it asks for no new set: the kept ones are its own');
+  pg_temp.v('kept-sets'), 'it asks for no new set: the kept ones are still the catalog''s');
+select is(pg_temp.end_plain(), 'partial:false', 'the table is written without adding products');
 insert into seen select 'made5', pg_temp.make_one(22);
 insert into seen select 'made6', pg_temp.make_one(23);
 update private.catalog_video_r2_copies set state = 'ready', ready_at = now() where source_material_id = any(pg_temp.outputs());
+
+-- The round after takes them and grows.
+select is(pg_temp.open_round(), 'schedule/running', 'the round after opens');
+select ok(not (pg_temp.changes() ? '_videoKeptReason'), 'they are all made: it keeps nothing');
 insert into seen select 'round2', pg_temp.claim_round();
 select is((pg_temp.v('round2')->>'grow_products')::boolean, true, 'every copy ready: the round is taken and told to add products');
 insert into seen select 'swap2', public.service_catalog_r2_slot_swap(pg_temp.catalog(), 'grow-creatives-worker');

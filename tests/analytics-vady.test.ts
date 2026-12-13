@@ -115,12 +115,12 @@ describe('analytics vady', () => {
   it('reports the detector next to the findings', async () => {
     const { data } = await command();
     expect(data.detector).toMatchObject({ silent: false, checks_failed: [] });
-    expect(data.detector!.minutes_since_last_run).toBeLessThan(20);
+    expect(data.detector!.minutes_since_last_run).toBeLessThan(30);
     expect(data.detector!.checks_ok).toBeGreaterThanOrEqual(2);
     const later = await getVady({}, new Date(Date.now() + 45 * 60_000).toISOString());
     expect(later.detector!.silent).toBe(true);
     expect(later.detector!.minutes_since_last_run).toBeGreaterThanOrEqual(45);
-    expect(later.blind_spots[0]).toMatch(/silent for more than 20 minutes/u);
+    expect(later.blind_spots[0]).toMatch(/silent for more than 30 minutes/u);
   });
 
   it('--approved is what the owner told agents to fix, and only that', async () => {

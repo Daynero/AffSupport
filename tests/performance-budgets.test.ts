@@ -74,6 +74,18 @@ const BASE_A4CDEAF8_SHARED_ALLOWANCE = 51;
 // To be cut back at the next re-baseline of the launch graph.
 const RELEASE_182_LAUNCH_ALLOWANCE = 4_301;
 const RELEASE_182_SHARED_ALLOWANCE = 11_151;
+// 2026-12-12, material tags (the owner's feature: tags replace the colour dots, shown in every
+// picker and search): shared code +2 999 B over release/1.8.3 (measured 273 635 against the
+// base's 270 636; the colour dot code already leaves). The budget counts every chunk, the
+// lazily loaded tag menu (741 B) included, so making code lazy cannot buy it back; what remains
+// is the tag store with its realtime reads, the chip display, the menu, the selection act, the
+// settings block and the contract's decoders. Launch graph +72 B, inside its margin. Margin
+// 256 B, for the sha built into the web. To be cut at the next re-baseline.
+const MATERIAL_TAGS_SHARED_ALLOWANCE = 2_790;
+// 2026-12-13, owner approved («Додати»): release 1.8.5's own excess. future/after-1.8 with 1.8.5
+// merged (486deaf7) measures 281 545 B against its 273 895 B ceiling, +7 650 B, before any
+// feature branch. Margin 50 B. To be cut at the next re-baseline.
+const RELEASE_185_SHARED_ALLOWANCE = 7_700;
 // 2026-12-12, owner approved («Підняти»): auto-inserts (PR #23), +29 000 B shared. Measured
 // 299 516-299 718 B against the 271 105 B ceiling: the /inserts page with its timeline editor
 // and caption drawing (a lazy chunk, loaded only when the page is opened), the planner from
@@ -82,7 +94,15 @@ const RELEASE_182_SHARED_ALLOWANCE = 11_151;
 // drag, redo and shortcuts, timeline zoom, cover hook on the timeline, confirm before a paid
 // plan is discarded, stage progress, agent states), +6 000 B. Measured 305 237 B against the
 // 300 105 B ceiling; still no new dependency.
-const FEATURE_INSERTS_SHARED_ALLOWANCE = 35_000;
+// 2026-12-13, owner approved a third time («Підняти»): inserts move into the space's «Студія»
+// tab (tool registry, studio list) and the voiceover's transcript is reused from and saved to
+// the space, +1 400 B. Measured 307 154-307 284 B against the 306 105 B ceiling; no new dependency.
+// 2026-12-13, owner approved a fourth time («Так, обидва»: merge 1.8.5 and raise to 38,5 КБ):
+// one root folder walked recursively into path-named groups, the plan answering folders by
+// number, accurate refund messages, the always-visible «Студія» tab with its lock question and
+// the studio's redesign (one settings card, one transport bar, the tool cards). Measured
+// 314 188 B against future/after-1.8's own 281 545 B: +32 643 B; no new dependency.
+const FEATURE_INSERTS_SHARED_ALLOWANCE = 38_500;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -377,6 +397,8 @@ describeRequiring(
           BASE_A4CDEAF8_SHARED_ALLOWANCE +
           PERF_LAUNCH_UX_SHARED_ALLOWANCE +
           RELEASE_182_SHARED_ALLOWANCE +
+          MATERIAL_TAGS_SHARED_ALLOWANCE +
+          RELEASE_185_SHARED_ALLOWANCE +
           FEATURE_INSERTS_SHARED_ALLOWANCE
       );
       if (
@@ -411,6 +433,8 @@ describeRequiring(
           BASE_A4CDEAF8_SHARED_ALLOWANCE +
           PERF_LAUNCH_UX_SHARED_ALLOWANCE +
           RELEASE_182_SHARED_ALLOWANCE +
+          MATERIAL_TAGS_SHARED_ALLOWANCE +
+          RELEASE_185_SHARED_ALLOWANCE +
           FEATURE_INSERTS_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,

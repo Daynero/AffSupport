@@ -63,6 +63,7 @@ export interface MaterialActionsClient {
     materialId: string;
     idempotencyKey: string;
     expectedActorId?: string;
+    permanent?: boolean;
   }): Promise<TeamFileOperationResult>;
   restoreMaterial(input: {
     teamId: string;

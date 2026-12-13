@@ -4,7 +4,7 @@ import { AgentLockProvider } from './agent-lock/AgentLockProvider';
 import { Header } from './App';
 import { ProfileOnboarding } from './auth/AuthScreens';
 import HomePage from './HomePage';
-import FeatureLockDialog from './components/FeatureLockDialog';
+import FeatureLockDialog, { FeatureLockQuestion } from './components/FeatureLockDialog';
 import { useFeatureLock, type FeatureId } from './lib/feature-flags';
 import { toolByPath, type WebTool } from './lib/tool-registry';
 import { useI18n } from './i18n';
@@ -23,12 +23,6 @@ import { PowerProvider } from './lib/power';
 import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
 import { useSpaceOffersReconnect } from './components/ReconnectAction';
-import { INSERTS_PATH } from './inserts/path';
-
-const insertsPage = recoverableLazy(() =>
-  import('./inserts/InsertsPage').then(module => module.default)
-);
-const InsertsPage = insertsPage.Component;
 
 const teamSpace = recoverableLazy(() => import('./team/TeamSpace').then(module => module.default));
 const TeamSpace = teamSpace.Component;
@@ -43,7 +37,6 @@ registerRoutePreparer(path => {
   const pathname = path.split(/[?#]/u, 1)[0] ?? path;
   const tool = toolByPath(pathname);
   if (tool) return tool.preload();
-  if (pathname === INSERTS_PATH) return insertsPage.preload();
   if (pathname !== '/team' && !pathname.startsWith('/team/')) return;
   const pending = [
     teamSpace.preload(),
@@ -97,14 +90,15 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
       <div className="page-viewport">
         <ProtectedApplication path={path} route={route} />
       </div>
+      <FeatureLockQuestion />
     </div>
   );
 }
 
 function ProtectedApplication({ path, route }: { path: string; route: string }) {
+  const studioLocked = useFeatureLock('studio');
   const tool = toolByPath(path);
   if (tool) return <ToolRoute tool={tool} />;
-  if (path === INSERTS_PATH) return <InsertsRoute />;
   if (path === '/account') return <AccountPage />;
   if (path === '/admin') return <AdminPage />;
   // Team mode owns everything under /team: the space id and section live in the
@@ -112,6 +106,10 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
   // The full route (not just the pathname) is parsed because the query half —
   // search, filters, open task, folder position — is part of the address.
   const teamRoute = parseTeamRoute(route);
+  // A space's studio is still being finished: its tab is not shown until this browser
+  // has said it knows (WorkspaceShell), and its address asks first, as a locked tool's does.
+  if (teamRoute?.kind === 'space' && teamRoute.section === 'studio' && studioLocked)
+    return <FeatureLockScreen feature="studio" />;
   if (teamRoute)
     return (
       <Suspense
@@ -161,28 +159,6 @@ function ToolRoute({ tool }: { tool: WebTool }) {
   // warning over a page of disabled controls, the landing tools an install panel, and the
   // gallery a spinner that never stopped — four answers to one question.
   return <ToolSetupGate tool={tool} connection={connection} />;
-}
-
-/**
- * Video inserts (b-roll over a voiceover). Not a registry tool: a registry tool is also an
- * analytics tool and a web-deploy requirement, and this page reads spaces rather than a
- * tool contract of its own. It keeps the acknowledgement gate while it is being finished;
- * whether the local app can read and render is the page's own business.
- */
-function InsertsRoute() {
-  const locked = useToolLock('videoInserts');
-  if (locked) return <FeatureLockScreen feature="videoInserts" />;
-  return (
-    <Suspense
-      fallback={
-        <main className="page-container">
-          <RouteSkeleton variant="tool" />
-        </main>
-      }
-    >
-      <InsertsPage />
-    </Suspense>
-  );
 }
 
 /**

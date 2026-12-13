@@ -1,3 +1,4 @@
+import { DRIVE_SYNC_ENABLED } from '../../api/space-storage';
 import { useId, useRef, useState } from 'react';
 import {
   CircleAlert,
@@ -457,6 +458,7 @@ export function StorageChip({
               {(health.kind === 'connected' ||
                 health.kind === 'preparing' ||
                 (health.kind === 'attention' && health.reason === 'sync_failed')) &&
+                DRIVE_SYNC_ENABLED &&
                 canManage &&
                 client.resyncDrive && (
                   <Button

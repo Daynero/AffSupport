@@ -2,11 +2,13 @@ import '../_shared/deno-type-dependencies.ts';
 // @deno-types="../../../packages/shared/dist/inserts.d.ts"
 import {
   INSERTS_AI_PLAN_SCHEMA,
+  INSERTS_FOLDER_NAME_MAX_CHARS,
   INSERTS_MAX_FOLDERS,
   INSERTS_MAX_SLOTS,
   INSERTS_PHRASE_MAX_CHARS,
   INSERTS_SYSTEM_PROMPT,
   INSERTS_WISH_MAX_CHARS,
+  insertsAnswerFolderNames,
   insertsPlanUserMessage,
   parseInsertsAiPlan,
   type InsertsAiPlan,
@@ -27,8 +29,10 @@ import { TeamFunctionError } from '../_shared/errors.ts';
  *
  * The agent cuts the voiceover into slots; this asks Claude, once per job, which folder fits
  * each slot's phrase and what the buyer's free-text wish means as folder shares. Only folder
- * names, short notes and phrases leave the machine; clips never do. The answer is checked
- * against the request, so a folder the model made up never reaches the renderer.
+ * names, short notes and phrases leave the machine; clips never do. The model answers each
+ * folder by its number in the list it was sent (a short integer instead of a path of up to 120
+ * characters, so 400 slots fit the output limit); the numbers become names here and the answer
+ * is checked against the request, so a folder the model made up never reaches the renderer.
  *
  * Money: the job's price (see insertsJobPrice) is the one the button showed or nothing runs.
  * A job key is claimed before the charge, so the same key returns the kept plan for free, a
@@ -41,7 +45,6 @@ export const INSERTS_PLAN_MAX_TOKENS = 16_000;
 /** Generous bound on the prompt: every slot's phrase and every folder at their limits. */
 export const INSERTS_PLAN_MAX_INPUT_TOKENS = 150_000;
 
-const MAX_FOLDER_NAME = 80;
 const MAX_DESCRIPTION = 160;
 const MAX_LANGUAGE = 16;
 const JOB_KEY = /^[A-Za-z0-9_-]{8,100}$/u;
@@ -77,7 +80,7 @@ export function parseInsertsPlanRequest(body: unknown): InsertsJobRequest {
   const folders: InsertsPlanRequest['folders'] = [];
   for (const entry of Array.isArray(raw.folders) ? raw.folders : []) {
     const record = (entry ?? {}) as Record<string, unknown>;
-    const name = text(record.name, MAX_FOLDER_NAME);
+    const name = text(record.name, INSERTS_FOLDER_NAME_MAX_CHARS);
     if (!name || folders.some(folder => folder.name === name)) continue;
     const description = text(record.description, MAX_DESCRIPTION);
     folders.push(description ? { name, description } : { name });
@@ -147,7 +150,7 @@ export function insertsPlanCall(request: InsertsPlanRequest) {
   };
 }
 
-/** The model's answer, checked against the folders and slots of the request. */
+/** A plan by folder names (the kept one), checked against the folders and slots of the request. */
 export function checkedPlan(value: unknown, request: InsertsPlanRequest): InsertsAiPlan {
   const slotIndexes = new Set(request.slots.map(slot => slot.index));
   const plan = parseInsertsAiPlan(value, request.folders, Math.max(...slotIndexes) + 1);
@@ -244,7 +247,7 @@ export async function planInsertsJob(
   }
 
   let plan: InsertsAiPlan | null = null;
-  let failure = new TeamFunctionError('MODEL_UNAVAILABLE', { retryable: true });
+  let failure: 'MODEL_UNAVAILABLE' | 'MODEL_OUTPUT_REJECTED' = 'MODEL_UNAVAILABLE';
   try {
     const outcome = await callStructured(client, insertsPlanCall(job.plan), {
       signal: deps.signal ?? new AbortController().signal,
@@ -258,22 +261,29 @@ export async function planInsertsJob(
           opKey
         })
     });
-    if (outcome.ok) plan = checkedPlan(outcome.value, job.plan);
-    else if (outcome.reason !== 'unavailable')
-      failure = new TeamFunctionError('MODEL_OUTPUT_REJECTED', { retryable: false });
+    // The model answers folders by number; the kept and returned plan names them.
+    if (outcome.ok)
+      plan = checkedPlan(insertsAnswerFolderNames(outcome.value, job.plan.folders), job.plan);
+    else if (outcome.reason !== 'unavailable') failure = 'MODEL_OUTPUT_REJECTED';
   } catch {
     // An answer that does not fit the request is the model's fault, not the person's.
-    failure = new TeamFunctionError('MODEL_OUTPUT_REJECTED', { retryable: false });
+    failure = 'MODEL_OUTPUT_REJECTED';
   }
 
   if (!plan) {
-    const refunded = await rpc('service_video_inserts_plan_fail', {
+    const refund = await rpc('service_video_inserts_plan_fail', {
       p_user: deps.userId,
       p_op_key: opKey
     });
-    if (refunded.error)
-      console.error('inserts plan refund failed', refunded.error.code ?? 'unknown');
-    throw failure;
+    if (refund.error) console.error('inserts plan refund failed', refund.error.code ?? 'unknown');
+    // `refunded` tells the page the money is back and this key is spent: only then does it take
+    // a new key. Without it (the refund failed, so the key still reads as running) the page
+    // keeps the key, and the claim gives the money back once the run is five minutes old.
+    // Every failure before the charge carries no `refunded`: nothing was taken.
+    throw new TeamFunctionError(failure, {
+      retryable: failure === 'MODEL_UNAVAILABLE',
+      details: { refunded: !refund.error }
+    });
   }
   const kept = await rpc('service_video_inserts_plan_finish', { p_op_key: opKey, p_plan: plan });
   if (kept.error) console.error('inserts plan keep failed', kept.error.code ?? 'unknown');

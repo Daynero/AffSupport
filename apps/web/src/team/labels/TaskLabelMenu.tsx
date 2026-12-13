@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Plus } from 'lucide-react';
+import { Check, Minus, Plus } from 'lucide-react';
 import { sortTeamTaskLabels, type TeamTaskLabelRef } from '@video-compressor/shared';
 import { ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
@@ -23,6 +23,8 @@ const SEARCH_FROM = 8;
 export function TaskLabelMenu({
   labels,
   selectedIds,
+  partialIds,
+  searchLabel,
   onToggle,
   ariaLabel,
   emptyText,
@@ -33,6 +35,10 @@ export function TaskLabelMenu({
 }: {
   labels: readonly TeamTaskLabelRef[];
   selectedIds: ReadonlySet<string>;
+  /** Carried by some of several: drawn with a dash, and a press puts it on all of them. */
+  partialIds?: ReadonlySet<string>;
+  /** The search field's own words, where the surface has them. */
+  searchLabel?: string;
   onToggle: (label: TeamTaskLabelRef, selected: boolean) => void;
   ariaLabel: string;
   /** What the popover says when the space has no tags at all. */
@@ -118,8 +124,12 @@ export function TaskLabelMenu({
           size="sm"
           className="team-task-label-menu-search"
           value={search}
-          aria-label={t(onCreate ? 'teamTaskTagSearchOrCreate' : 'teamTaskTagSearch')}
-          placeholder={t(onCreate ? 'teamTaskTagSearchOrCreate' : 'teamTaskTagSearch')}
+          aria-label={
+            searchLabel ?? t(onCreate ? 'teamTaskTagSearchOrCreate' : 'teamTaskTagSearch')
+          }
+          placeholder={
+            searchLabel ?? t(onCreate ? 'teamTaskTagSearchOrCreate' : 'teamTaskTagSearch')
+          }
           clearLabel={t('teamSearchClear')}
           onChange={setSearch}
         />
@@ -186,6 +196,14 @@ export function TaskLabelMenu({
           >
             <TaskLabelChip label={label} />
             {selected && <Check size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+            {partialIds?.has(label.id) && (
+              <Minus
+                size={14}
+                strokeWidth={ICON_STROKE}
+                role="img"
+                aria-label={t('materialTagPartial')}
+              />
+            )}
           </div>
         );
       })}

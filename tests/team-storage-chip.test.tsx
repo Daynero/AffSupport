@@ -83,17 +83,13 @@ describe('StorageChip', () => {
     ).toBeTruthy();
   });
 
-  it('asks before re-reading a healthy space, and says what the re-read costs', async () => {
-    // The owner pressed "Check now" by accident and set ten thousand files walking (024).
+  it('offers no re-read of a healthy Google space: its sync is off (1.8.5)', async () => {
     const resyncDrive = vi.fn().mockResolvedValue(undefined);
     show({ kind: 'preparing', ready: 5, pending: 7 }, { canManage: true, client: { resyncDrive } });
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /Preparing previews/ }));
-    await user.click(await screen.findByRole('button', { name: 'Check now' }));
+    expect(screen.queryByRole('button', { name: 'Check now' })).toBeNull();
     expect(resyncDrive).not.toHaveBeenCalled();
-    expect(screen.getByText(/reads the whole Drive again/)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Yes, read it all again' }));
-    expect(resyncDrive).toHaveBeenCalledWith('team-1');
   });
 
   it('lets the owner reconnect from the detail and tells a member who can', async () => {
@@ -122,7 +118,7 @@ describe('StorageChip', () => {
     expect(link.getAttribute('href')).toBe('https://accounts.google.test/auth');
   });
 
-  it('offers a new scan after a failed sync to anyone who manages the space', async () => {
+  it('offers no new scan after a failed sync: Google sync is off (1.8.5)', async () => {
     const user = userEvent.setup();
     const resyncDrive = vi.fn(async () => undefined);
     show(
@@ -130,9 +126,8 @@ describe('StorageChip', () => {
       { canManage: true, client: { resyncDrive } }
     );
     await user.click(screen.getByRole('button', { name: 'The last sync failed' }));
-    await user.click(screen.getByRole('button', { name: 'Check now' }));
-    expect(resyncDrive).toHaveBeenCalledWith('team-1');
-    expect(await screen.findByText('A full scan has been queued')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Check now' })).toBeNull();
+    expect(resyncDrive).not.toHaveBeenCalled();
   });
 
   it('explains a provider pause without offering a retry that cannot help', async () => {

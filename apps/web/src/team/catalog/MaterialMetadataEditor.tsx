@@ -24,7 +24,6 @@ export function MaterialMetadataEditor({
   const [geo, setGeo] = useState(material.geo ?? '');
   const [language, setLanguage] = useState(material.language ?? '');
   const [offer, setOffer] = useState(material.offer ?? '');
-  const [tags, setTags] = useState(material.tags.join(', '));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
 
@@ -36,11 +35,7 @@ export function MaterialMetadataEditor({
       await onSave({
         geo: geo || null,
         language: language || null,
-        offer: offer || null,
-        tags: tags
-          .split(',')
-          .map(tag => tag.trim())
-          .filter(Boolean)
+        offer: offer || null
       });
       onClose();
     } catch {
@@ -86,13 +81,6 @@ export function MaterialMetadataEditor({
             value={offer}
             maxLength={160}
             onChange={event => setOffer(event.target.value)}
-          />
-        </FormField>
-        <FormField label={t('teamCatalogMaterialTags')}>
-          <Input
-            aria-label={t('teamCatalogMaterialTags')}
-            value={tags}
-            onChange={event => setTags(event.target.value)}
           />
         </FormField>
         {error && (

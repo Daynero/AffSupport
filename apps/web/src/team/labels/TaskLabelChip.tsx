@@ -83,10 +83,12 @@ export function TaskLabelChip({
  */
 export function TaskLabelChips({
   labels,
-  limit
+  limit,
+  className
 }: {
   labels: readonly TeamTaskLabelRef[];
   limit?: number;
+  className?: string;
 }) {
   const { t } = useI18n();
   if (labels.length === 0) return null;
@@ -94,7 +96,11 @@ export function TaskLabelChips({
   const shown = limit !== undefined && sorted.length > limit ? sorted.slice(0, limit) : sorted;
   const rest = sorted.slice(shown.length);
   return (
-    <div className="team-task-label-chips" aria-label={t('teamTaskTagsLabel')}>
+    /* A span: the chips also stand inside a row's button and a name's line. */
+    <span
+      className={`team-task-label-chips${className ? ` ${className}` : ''}`}
+      aria-label={t('teamTaskTagsLabel')}
+    >
       {shown.map(label => (
         <TaskLabelChip key={label.id} label={label} />
       ))}
@@ -107,7 +113,7 @@ export function TaskLabelChips({
           +{rest.length}
         </span>
       )}
-    </div>
+    </span>
   );
 }
 

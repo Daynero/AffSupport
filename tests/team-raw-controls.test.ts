@@ -18,20 +18,9 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * Raw on purpose, each with its reason. An entry names the file and how many
- * raw controls it may hold — a fourth `<button>` in `TagDot` still fails.
+ * raw controls it may hold — one more `<button>` than that still fails.
  */
 const ALLOWED: Record<string, { count: number; reason: string }> = {
-  // The colour tag is a press-drag-release gesture (like a macOS pop-up menu):
-  // `pointerdown` on the dot opens the swatches at once and drops `draggable`
-  // from the row, and releasing over a swatch picks it through
-  // `swatch.click()`/`swatch.disabled`. React Aria's press handling owns the
-  // pointer and stops `pointerdown`/`mousedown`, and `DropdownMenu` has neither
-  // a swatch grid nor pick-on-release; `tests/tag-dot-gestures` pins the
-  // gesture. Moving it to the inventory is its own task, checked on touch.
-  'apps/web/src/team/explorer/TagDot.tsx': {
-    count: 3,
-    reason: 'press-drag-release colour gesture (070 findings, phase 8b)'
-  },
   // The schedule picker's cadence tiles, its custom tile, the weekday keys and the time
   // field's clock, as the owner drew them: `SegmentedControl` drew the tiles as a cramped
   // strip, and the owner asked for the tiles back (070, phase 9д).
@@ -50,6 +39,8 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEAM = path.join(ROOT, 'apps/web/src/team');
+/** A path from the repository root with `/`, as the allowlists spell it, on Windows too. */
+const fromRoot = (file: string) => path.relative(ROOT, file).split(path.sep).join('/');
 const RAW = /<(button|input|select|textarea)(?=[\s/>])/gu;
 
 /** Comments go first: prose that names `<button>` is not a button. */
@@ -106,7 +97,7 @@ describe('raw controls under team/', () => {
 
   it('has none outside the allowlist', () => {
     const found = sources(TEAM).flatMap(file =>
-      rawControls(readFileSync(file, 'utf8'), path.relative(ROOT, file))
+      rawControls(readFileSync(file, 'utf8'), fromRoot(file))
     );
     const byFile = new Map<string, RawControl[]>();
     for (const control of found) {
@@ -169,7 +160,7 @@ describe('raw controls outside team/ and the inventory', () => {
   it('has none outside the allowlist', () => {
     const unexpected = outside
       .map(file => ({
-        file: path.relative(ROOT, file),
+        file: fromRoot(file),
         controls: rawControls(readFileSync(file, 'utf8'))
       }))
       .filter(({ file, controls }) => controls.length > (OUTSIDE_TEAM_ALLOWED[file]?.count ?? 0))
@@ -196,7 +187,7 @@ describe('raw controls outside team/ and the inventory', () => {
 describe('the shim and data-tip under apps/web/src', () => {
   const WEB = path.join(ROOT, 'apps/web/src');
   const code = sources(WEB, /\.(ts|tsx)$/u).map(file => ({
-    file: path.relative(ROOT, file),
+    file: fromRoot(file),
     source: withoutComments(readFileSync(file, 'utf8'))
   }));
 

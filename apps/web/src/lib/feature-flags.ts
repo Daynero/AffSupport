@@ -18,7 +18,7 @@ export type FeatureId =
   | 'teamWorkspace'
   | 'videoStitcher'
   | 'twoFactorNotebook'
-  | 'videoInserts';
+  | 'studio';
 
 type FeatureFlag = { protected: boolean };
 
@@ -42,9 +42,10 @@ export const featureFlags: Record<FeatureId, FeatureFlag> = {
   // before a web deploy carries this. Without it every account opens the tool
   // and every account sees it fail on its first call.
   twoFactorNotebook: { protected: false },
-  // Still being finished: the page needs an agent with the `inserts` contract and the
-  // `inserts-plan` function with its migration, neither of which is in production yet.
-  videoInserts: { protected: true }
+  // The studio, a tab of a space, is still being finished: its auto inserts need an agent
+  // with the `inserts` contract and the `inserts-plan` function with its migration, neither of
+  // which is in production yet. Locked, the tab is not shown; its address asks first.
+  studio: { protected: true }
 };
 
 const STORAGE_PREFIX = 'wishly.feature-unlock.';
@@ -97,6 +98,36 @@ export function useFeatureLock(feature: FeatureId): boolean {
     };
   }, [feature]);
   return locked;
+}
+
+const ASK_EVENT = 'wishly-feature-ask';
+let asked: { feature: FeatureId; then: () => void } | null = null;
+
+/**
+ * Asks before a locked feature opens from inside a page (the studio's tab): the app shell shows
+ * the question (FeatureLockQuestion), and `then` runs once the reader goes on. An open feature
+ * runs `then` at once.
+ */
+export function askToUnlock(feature: FeatureId, then: () => void): void {
+  if (!isLocked(feature)) return then();
+  asked = { feature, then };
+  window.dispatchEvent(new Event(ASK_EVENT));
+}
+
+/** The question asked now, if any, and the way to put it away. */
+export function useUnlockQuestion(): [typeof asked, () => void] {
+  const [question, setQuestion] = useState(asked);
+  useEffect(() => {
+    const update = () => setQuestion(asked);
+    update();
+    window.addEventListener(ASK_EVENT, update);
+    return () => window.removeEventListener(ASK_EVENT, update);
+  }, []);
+  const close = () => {
+    asked = null;
+    window.dispatchEvent(new Event(ASK_EVENT));
+  };
+  return [question, close];
 }
 
 /** Temporary pre-announcement presentation switch; server access stays authoritative.

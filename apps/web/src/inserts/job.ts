@@ -10,6 +10,7 @@ import {
   DEFAULT_INSERTS_SETTINGS,
   INSERT_HOOK_MAX_SECONDS,
   INSERT_HOOK_MIN_MS,
+  INSERTS_FOLDER_NAME_MAX_CHARS,
   parseInsertsRunOptions,
   type InsertClip,
   type InsertClipUse,
@@ -24,10 +25,77 @@ import type { AgentTransfer } from './api';
 
 type Picked = { id: string; name: string };
 
+/** A folder with clips of its own, found under a picked one (library.ts `scanLibraryTree`). */
+export interface InsertsGroup {
+  id: string;
+  path: string[];
+  clips: number;
+  description: string;
+  /** Left out by the person. */
+  off: boolean;
+}
+
+/** A picked folder; `groups` is null while the folders under it are searched. */
+export interface InsertsRoot extends Picked {
+  groups: InsertsGroup[] | null;
+  /** The search stopped at a limit; what it found is still used. */
+  capped: boolean;
+}
+
+/** Every group of the picked folders once: one reached from two picks stays with the first. */
+export function groupsOf(roots: readonly InsertsRoot[]): InsertsGroup[] {
+  const seen = new Set<string>();
+  return roots.flatMap(root =>
+    (root.groups ?? []).filter(group => !seen.has(group.id) && Boolean(seen.add(group.id)))
+  );
+}
+
+/** The groups a job reads: found, and not left out. */
+export const activeGroups = (roots: readonly InsertsRoot[]) =>
+  groupsOf(roots).filter(group => !group.off);
+
+/**
+ * A group's name for the AI and the timeline: its path, "Природа / Гори / Світанок". A path
+ * too long loses its first folders; room is kept for `distinctFolderNames`' " (2)".
+ */
+export function groupName(path: readonly string[]): string {
+  const max = INSERTS_FOLDER_NAME_MAX_CHARS - 6;
+  const parts = path.map(part => part.replace(/\s+/gu, ' ').trim() || '—');
+  let name = parts.join(' / ');
+  while (name.length > max && parts.length > 1) {
+    parts.shift();
+    name = `… / ${parts.join(' / ')}`;
+  }
+  return name.slice(0, max);
+}
+
+/**
+ * How many clips each group may bring when they share `total`: a small group brings all of
+ * its own, the large ones split what is left evenly, none past `cap`.
+ */
+export function clipBudgets(counts: readonly number[], total: number, cap: number): number[] {
+  const budgets = counts.map(() => 0);
+  const room = (index: number) => Math.min(counts[index], cap) - budgets[index];
+  let left = total;
+  let open = counts.map((_, index) => index).filter(index => room(index) > 0);
+  while (left > 0 && open.length) {
+    const share = Math.max(1, Math.floor(left / open.length));
+    for (const index of open) {
+      const give = Math.min(share, room(index), left);
+      budgets[index] += give;
+      left -= give;
+    }
+    open = open.filter(index => room(index) > 0);
+  }
+  return budgets;
+}
+
 /** The page's settings: what is read, how the plan is made, where the result goes. */
 export interface InsertsSetup {
   voice: Picked | null;
-  folders: (Picked & { description: string })[];
+  /** Listen to the voiceover again though its transcript in the space could stand in. */
+  fresh: boolean;
+  folders: InsertsRoot[];
   timing: InsertTimingSettings;
   zoom: InsertZoom;
   wish: string;
@@ -40,6 +108,7 @@ export interface InsertsSetup {
 
 export const INITIAL_SETUP: InsertsSetup = {
   voice: null,
+  fresh: false,
   folders: [],
   timing: DEFAULT_INSERT_TIMING,
   zoom: DEFAULT_INSERTS_SETTINGS.zoom,
@@ -60,10 +129,11 @@ export function setupImpact(before: InsertsSetup, after: InsertsSetup): 'read' |
   const read = (setup: InsertsSetup) =>
     JSON.stringify([
       setup.voice?.id,
+      setup.fresh,
       setup.music?.id,
       setup.hook.source,
       setup.hook.folder?.id,
-      setup.folders.map(folder => folder.id)
+      setup.folders.map(root => [root.id, root.groups?.map(group => !group.off && group.id)])
     ]);
   if (read(before) !== read(after)) return 'read';
   const plan = (setup: InsertsSetup) =>
@@ -74,7 +144,7 @@ export function setupImpact(before: InsertsSetup, after: InsertsSetup): 'read' |
       setup.variations,
       setup.rememberAcrossJobs,
       setup.hook.durationSeconds,
-      setup.folders.map(folder => folder.description)
+      setup.folders.map(root => root.groups?.map(group => group.description))
     ]);
   return plan(before) === plan(after) ? null : 'plan';
 }
@@ -83,7 +153,9 @@ export function setupImpact(before: InsertsSetup, after: InsertsSetup): 'read' |
 export function missingToRead(setup: InsertsSetup) {
   return [
     !setup.voice && 'insertsMissingVoice',
-    setup.folders.length === 0 && 'insertsMissingFolders',
+    setup.folders.every(root => root.groups) &&
+      !activeGroups(setup.folders).length &&
+      'insertsMissingFolders',
     setup.hook.source === 'folder' && !setup.hook.folder && 'insertsMissingHook'
   ].filter(Boolean) as ('insertsMissingVoice' | 'insertsMissingFolders' | 'insertsMissingHook')[];
 }
@@ -99,14 +171,44 @@ export function slotTiming(setup: Pick<InsertsSetup, 'timing' | 'hook'>): Insert
     : timing;
 }
 
+/** What the page says after a failed plan, when it is the inserts' own sentence. */
+export type InsertsPlanFailureCopy =
+  | 'insertsPlanUnavailable'
+  | 'insertsPlanRejected'
+  | 'insertsPlanUnavailableRetry'
+  | 'insertsPlanBusy';
+
 /**
- * Plan failures the server refunded and closed the key for: the next try needs a fresh key.
- * Not enough credits, or the same key still running, keep theirs.
+ * How the page reads a failed plan: its own sentence (null: the shared one for that code), and
+ * whether the next press needs a new job key.
+ *
+ * A key is renewed only when the server says it is spent: `KEY_REUSED`, or a model failure whose
+ * money came back (`refunded`). Any other failure keeps the key: nothing was charged under it,
+ * or a refund is still owed and the server gives it back when the same key asks again. Only a
+ * failure with `refunded` says so; the others do not claim the money came back.
  */
-export const PLAN_REFUNDED: Record<string, 'insertsPlanUnavailable' | 'insertsPlanRejected'> = {
-  MODEL_UNAVAILABLE: 'insertsPlanUnavailable',
-  MODEL_OUTPUT_REJECTED: 'insertsPlanRejected'
-};
+export function insertsPlanFailure(
+  code: string | null,
+  details?: Readonly<Record<string, unknown>> | null
+): { copy: InsertsPlanFailureCopy | null; freshKey: boolean } {
+  const refunded = details?.refunded === true;
+  switch (code) {
+    case 'MODEL_UNAVAILABLE':
+    case 'MODEL_OUTPUT_REJECTED':
+      return refunded
+        ? {
+            copy: code === 'MODEL_UNAVAILABLE' ? 'insertsPlanUnavailable' : 'insertsPlanRejected',
+            freshKey: true
+          }
+        : { copy: 'insertsPlanUnavailableRetry', freshKey: false };
+    case 'IDEMPOTENCY_CONFLICT':
+      return { copy: 'insertsPlanBusy', freshKey: false };
+    case 'KEY_REUSED':
+      return { copy: null, freshKey: true };
+    default:
+      return { copy: null, freshKey: false };
+  }
+}
 
 /** How many clips one folder may bring to a job; a library past this is sampled from its start. */
 export const INSERTS_FOLDER_CLIP_LIMIT = 120;

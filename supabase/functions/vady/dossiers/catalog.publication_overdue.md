@@ -11,8 +11,12 @@
 `blocked:<blocked_reason>` (напр. `blocked:stale_job`), `waiting:scheduled`, `waiting:immediate`,
 `legacy_unverified`. Каталоги в кошику не входять.
 
+Google-простори (`storage_backend = drive`) жодна перевірка не обслуговує: рядки з їхнім `team_id` відсікає
+`private.vady_apply` (20261231996985), знахідки, відкриті для них, самі закриваються на наступному проході.
+
 ## code_locations
 
+- `supabase/migrations/20261231996985_vady_google_spaces_are_not_served.sql` — `private.vady_apply` (фільтр Google-просторів)
 - `supabase/migrations/20261231924000_vady_checks_catalog_video_and_agent.sql` — `private.vady_check_catalog_publication_overdue`
 - `supabase/migrations/20261231929700_vady_thresholds_under_self_healing.sql` — година на самоповтор (`private.vady_waiting`)
 - `supabase/migrations/20261207169000_catalog_publication_jobs.sql` — задачі і політики публікації

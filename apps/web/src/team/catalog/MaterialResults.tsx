@@ -4,14 +4,13 @@ import type {
   CatalogMaterialItem,
   CatalogSearchResponse,
   TeamAnalyticsStorage,
-  TeamMaterialTagColor,
   TeamPermissions
 } from '@video-compressor/shared';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { SearchResultActions } from './SearchResultActions';
 import type { FolderPickerClient } from './FolderPicker';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
-import { TagDot } from '../explorer/TagDot';
+import { MaterialTags } from '../labels/MaterialTags';
 import { useThumbnailSession, type ThumbnailSessionClient } from '../explorer/useThumbnailSession';
 import { Button, EmptyState, ErrorState, FadeImage } from '../../components/ui/index';
 import { Highlighted } from '../search/highlight';
@@ -65,7 +64,7 @@ export function MaterialResults({
   page,
   onPageChange,
   pathFor,
-  tagging,
+  canTag = false,
   thumbnails,
   query = '',
   activeIndex = -1,
@@ -115,20 +114,10 @@ export function MaterialResults({
   onPageChange: (page: number) => void;
   /** 011: the folder path of a result, when the caller can name it. */
   pathFor?: (material: CatalogMaterialItem) => string | null;
-  /** Present only for the space's owner: a tag is theirs alone to set (011). */
-  tagging?: {
-    canTag: true;
-    onSetTag: (material: CatalogMaterialItem, color: TeamMaterialTagColor | null) => void;
-  };
+  /** Whoever may edit may put tags on, from a result (081). */
+  canTag?: boolean;
 }) {
   const { t } = useI18n();
-  /*
-   * A search result is not a row this component owns — the page it belongs to
-   * is held by the search — so a tag it just set is remembered here until the
-   * next search answers with it. Without this the dot snapped back to its old
-   * colour the moment React re-rendered the list.
-   */
-  const [justTagged, setJustTagged] = useState<Record<string, TeamMaterialTagColor | null>>({});
   const listRef = useRef<HTMLUListElement | null>(null);
   useEffect(() => {
     if (activeIndex < 0) return;
@@ -253,21 +242,12 @@ export function MaterialResults({
                     <Highlighted text={material.name} query={query} />
                   </span>
                   <span className="team-explorer-tile-meta">
-                    {material.kind !== 'folder' && (material.tagColor || tagging) && (
-                      <TagDot
-                        color={
-                          material.id in justTagged
-                            ? justTagged[material.id]!
-                            : (material.tagColor ?? null)
-                        }
-                        name={material.name}
-                        canTag={Boolean(tagging)}
-                        onChange={color => {
-                          setJustTagged(current => ({ ...current, [material.id]: color }));
-                          tagging?.onSetTag(material, color);
-                        }}
-                      />
-                    )}
+                    <MaterialTags
+                      teamId={material.teamId}
+                      material={material}
+                      labels={material.labels}
+                      canEdit={canTag}
+                    />
                     <span className="team-explorer-tile-facts" title={pathFor?.(material) ?? ''}>
                       {facts}
                     </span>
@@ -282,9 +262,7 @@ export function MaterialResults({
           {result.items.map((material, index) => {
             const typeLabel = catalogMaterialTypeLabel(material, t);
             const categoryGlyph = catalogMaterialGlyph(material);
-            const hasMetadata = Boolean(
-              material.geo || material.language || material.offer || material.tags.length
-            );
+            const hasMetadata = Boolean(material.geo || material.language || material.offer);
             const matchedIn = material.matchedIn ? MATCHED_IN_COPY[material.matchedIn] : undefined;
             const snippet =
               material.snippet &&
@@ -320,20 +298,12 @@ export function MaterialResults({
                         <span title={material.name}>
                           <Highlighted text={material.name} query={query} />
                         </span>
-                        {/* Beside the name, as in the explorer (024): beside the size it
-                        read as part of the size and sat on its last letter. */}
-                        <TagDot
-                          color={
-                            material.id in justTagged
-                              ? justTagged[material.id]!
-                              : (material.tagColor ?? null)
-                          }
-                          name={material.name}
-                          canTag={Boolean(tagging)}
-                          onChange={color => {
-                            setJustTagged(current => ({ ...current, [material.id]: color }));
-                            tagging?.onSetTag(material, color);
-                          }}
+                        {/* Beside the name, as in the explorer (024). */}
+                        <MaterialTags
+                          teamId={material.teamId}
+                          material={material}
+                          labels={material.labels}
+                          canEdit={canTag}
                         />
                       </strong>
                       {matchedIn && (
@@ -370,9 +340,6 @@ export function MaterialResults({
                         {t('teamCatalogOffer')}: {material.offer}
                       </span>
                     )}
-                    {material.tags.map(tag => (
-                      <span key={tag}>#{tag}</span>
-                    ))}
                     {!hasMetadata && (
                       <span className="team-catalog-metadata-missing">
                         {t('teamCatalogMetadataIncomplete')}

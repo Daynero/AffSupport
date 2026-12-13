@@ -10,12 +10,15 @@
  * pictures, drawn here by the same code that draws them in the preview, so what was seen is
  * what gets rendered.
  *
+ * One transport bar runs the cut (play, time, undo and redo, the timeline's scale, export); the
+ * selected block's actions stand at the top of the settings beside the preview.
+ *
  * Where the media lives and where the render runs are the parent's business: it passes URLs
  * in, takes the export out and says how the export went.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pause, Play, Redo2, Undo2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Dices, Pause, Play, Redo2, Trash2, Undo2 } from 'lucide-react';
 import {
   CAPTION_STYLES,
   captionCues,
@@ -34,8 +37,20 @@ import {
   type InsertWord
 } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
-import { Alert, Button, FormField, IconButton, SegmentedControl, Slider } from '../components/ui';
+import {
+  Alert,
+  Badge,
+  Button,
+  FormField,
+  HelpTip,
+  IconButton,
+  Link,
+  SegmentedControl,
+  Slider,
+  Toolbar
+} from '../components/ui';
 import { useI18n } from '../i18n';
+import { internalLink } from '../lib/navigation';
 import { buildCaptionTrack, type CaptionTrack } from './captionDraw';
 import { InsertsPreview } from './InsertsPreview';
 import { InsertsTimeline } from './InsertsTimeline';
@@ -44,6 +59,7 @@ import {
   hookRoomMs,
   samePlacements,
   timelineTotalMs,
+  timelineWords,
   type TimelineFrame,
   type TimelineTarget
 } from './timeline';
@@ -91,7 +107,7 @@ export interface InsertsEditorExport {
 export type InsertsExportStatus =
   | { state: 'idle' }
   | { state: 'running' }
-  | { state: 'done'; name: string }
+  | { state: 'done'; name: string; href?: string }
   | { state: 'failed'; message: string };
 
 export interface InsertsEditorProps {
@@ -154,7 +170,12 @@ export function InsertsEditor({
   active = true,
   buildCaptions = buildCaptionTrack
 }: InsertsEditorProps) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const root = useRef<HTMLDivElement>(null);
+  // After a removal, the keys go on from the neighbour (or from the playhead).
+  const refocus = useRef<TimelineTarget | -1 | null>(null);
+  const [said, say] = useState('');
+  const [zoom, setZoom] = useState(1);
   const [doc, setDoc] = useState<History>(() => ({
     past: [],
     now: {
@@ -198,6 +219,15 @@ export function InsertsEditor({
         : null,
     [hook, hookUrl]
   );
+
+  // The voice lane shows what is said, whatever the captions look like.
+  const phrases = useMemo(() => captionCues(source.words, 'classic'), [source.words]);
+  const { at, length, span } = timelineWords(language);
+  const hookName = t('insertsLaneHook');
+  const chosen = placements.find(p => p.slotIndex === selected) ?? null;
+  const hookSpan = { startMs: 0, endMs: hook?.durationMs ?? 0 };
+  const picked = chosen ?? (selected === 'hook' ? hookSpan : null);
+  const pickedName = chosen?.folder ?? hookName;
 
   const cues = useMemo(
     () =>
@@ -261,7 +291,34 @@ export function InsertsEditor({
     setSelected(target);
     setNotice(null);
     showStart(target);
+    const placement = placements.find(p => p.slotIndex === target);
+    const range = placement ?? (target === 'hook' && hook ? hookSpan : null);
+    if (range) say(`${t('insertsSelected')}: ${placement?.folder ?? hookName}, ${span(range)}`);
   };
+
+  /** Takes a block out; the selection and the keys go on from its neighbour. */
+  const remove = (target: TimelineTarget) => {
+    const ordered = [...placements].sort((a, b) => a.startMs - b.startMs);
+    const placement = placements.find(p => p.slotIndex === target);
+    const neighbour = placement
+      ? (ordered[ordered.indexOf(placement) + 1] ?? ordered[ordered.indexOf(placement) - 1])
+      : ordered[0];
+    edit(placement ? { placements: placements.filter(p => p !== placement) } : { hook: null });
+    select(neighbour?.slotIndex ?? null);
+    refocus.current = neighbour?.slotIndex ?? -1;
+    say(t('insertsRemoved', { folder: placement?.folder ?? hookName }));
+  };
+
+  useEffect(() => {
+    const target = refocus.current;
+    if (target === null) return;
+    refocus.current = null;
+    root.current
+      ?.querySelector<HTMLElement>(
+        target === -1 ? '.inserts-timeline-ruler' : `[data-slot="${target}"]`
+      )
+      ?.focus();
+  });
 
   /** Another clip for the hook, from its pool: one no insert plays first, as long as it is. */
   const swapHook = (current: VariationHook) => {
@@ -410,9 +467,24 @@ export function InsertsEditor({
   );
 
   const done = exportStatus.state === 'done';
+  const button = (icon: ReactNode, label: string, onPress: () => void, color?: 'error') => (
+    <Button
+      size="sm"
+      variant={color ? 'ghost' : 'soft'}
+      color={color}
+      disabled={busy}
+      leading={icon}
+      onClick={onPress}
+    >
+      {label}
+    </Button>
+  );
 
   return (
-    <div className="inserts-editor">
+    <div ref={root} className="inserts-editor">
+      <span className="visually-hidden" role="status">
+        {said}
+      </span>
       <div className="inserts-editor-stage">
         <InsertsPreview
           frame={source.frame}
@@ -437,6 +509,42 @@ export function InsertsEditor({
         />
 
         <aside className="inserts-editor-settings">
+          {picked && selected !== null ? (
+            <section className="inserts-editor-selection">
+              <h3>{t('insertsSelected')}</h3>
+              <p className="inserts-editor-chosen">
+                {pickedName} · {t('insertsSpan', { span: span(picked), length: length(picked) })}
+              </p>
+              {chosen?.reused || chosen?.loop ? (
+                <span className="inserts-pick">
+                  {chosen.reused ? (
+                    <Badge size="xs" color="warning">
+                      {t('insertsReused')}
+                    </Badge>
+                  ) : null}
+                  {chosen.loop ? <Badge size="xs">{t('insertsLoops')}</Badge> : null}
+                </span>
+              ) : null}
+              <span className="inserts-pick">
+                {button(
+                  <Dices size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+                  t('insertsReroll'),
+                  () => reroll(selected)
+                )}
+                {button(
+                  <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+                  t('insertsRemove'),
+                  () => remove(selected),
+                  'error'
+                )}
+              </span>
+              {notice ? (
+                <p className="inserts-muted" role="status">
+                  {notice}
+                </p>
+              ) : null}
+            </section>
+          ) : null}
           <FormField label={t('insertsCaptions')}>
             <SegmentedControl
               size="sm"
@@ -488,9 +596,11 @@ export function InsertsEditor({
         </aside>
       </div>
 
-      <div className="inserts-editor-bar">
+      {/* One transport bar: play, where the playhead is, history, the scale, export. */}
+      <Toolbar label={t('insertsMontage')} className="inserts-editor-bar">
         <IconButton
           label={playing ? t('insertsPause') : t('insertsPlay')}
+          title=""
           variant="soft"
           disabled={busy}
           onClick={togglePlay}
@@ -501,8 +611,12 @@ export function InsertsEditor({
             <Play size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
           )}
         </IconButton>
+        <span className="inserts-editor-time">
+          {at(playhead)} / {at(totalMs)}
+        </span>
         <IconButton
           label={t('insertsUndo')}
+          title=""
           variant="ghost"
           disabled={busy || doc.past.length === 0}
           onClick={() => travel(true)}
@@ -511,37 +625,58 @@ export function InsertsEditor({
         </IconButton>
         <IconButton
           label={t('insertsRedo')}
+          title=""
           variant="ghost"
           disabled={busy || doc.future.length === 0}
           onClick={() => travel(false)}
         >
           <Redo2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </IconButton>
-        <span className="inserts-editor-count">
-          {t('insertsCount', { count: placements.length })}
+        <span className="inserts-editor-scale">
+          {t('insertsZoomLevel')}
+          <Slider
+            aria-label={t('insertsZoomLevel')}
+            min={1}
+            max={20}
+            step={1}
+            value={zoom}
+            onChange={setZoom}
+          />
+          <HelpTip label={t('insertsTimelineKeys')}>{t('insertsTimelineKeys')}</HelpTip>
         </span>
-        {done ? (
+        {busy ? (
+          <span className="inserts-editor-note">{t('insertsExporting')}</span>
+        ) : done ? (
           <span className="inserts-editor-note">
-            {t('insertsSaved', { name: exportStatus.name })}
+            {exportStatus.href ? (
+              <Link
+                href={exportStatus.href}
+                onClick={event => internalLink(event, exportStatus.href!)}
+              >
+                {t('insertsSaved', { name: exportStatus.name })}
+              </Link>
+            ) : (
+              t('insertsSaved', { name: exportStatus.name })
+            )}
             {exported !== null && exported !== snapshot ? (
-              <span className="inserts-editor-changed"> · {t('insertsChangedSinceExport')}</span>
+              <span className="inserts-muted"> · {t('insertsChangedSinceExport')}</span>
             ) : null}
           </span>
         ) : null}
         <Button color="primary" loading={busy} onClick={exportNow}>
           {t(done ? 'insertsExportAgain' : 'insertsExport')}
         </Button>
-        {exportStatus.state === 'failed' ? (
-          <Alert color="error" live="alert">
-            {exportStatus.message}
-          </Alert>
-        ) : null}
-        {prepareFailed ? (
-          <Alert color="error" live="alert">
-            {t('insertsCaptionsFailed')}
-          </Alert>
-        ) : null}
-      </div>
+      </Toolbar>
+      {exportStatus.state === 'failed' ? (
+        <Alert color="error" live="alert">
+          {exportStatus.message}
+        </Alert>
+      ) : null}
+      {prepareFailed ? (
+        <Alert color="error" live="alert">
+          {t('insertsCaptionsFailed')}
+        </Alert>
+      ) : null}
 
       <InsertsTimeline
         frame={source.frame}
@@ -562,7 +697,10 @@ export function InsertsEditor({
         }
         onSettle={settle}
         onReroll={reroll}
-        notice={notice}
+        onRemove={remove}
+        onSay={say}
+        zoom={zoom}
+        phrases={phrases}
         playheadMs={playhead}
         onSeek={setPlayhead}
         follow={playing}

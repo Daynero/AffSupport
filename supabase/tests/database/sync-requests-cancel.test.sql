@@ -1,4 +1,6 @@
 begin;
+-- 20270101200000 stops reading Google spaces; this suite drives the sync machinery itself.
+set local soty.drive_catalog_sync = 'on';
 select plan(12);
 
 -- 028, release B: requests, cancel and counters. The state machine is covered

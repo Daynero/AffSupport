@@ -33,7 +33,8 @@ vi.mock('../apps/web/src/analytics/service.js', () => ({
 }));
 vi.mock('../apps/web/src/lib/supabase', () => ({
   withFreshSession: <T,>(run: () => PromiseLike<T>) => run(),
-  requireSupabaseClient: () => ({ rpc: vi.fn() })
+  requireSupabaseClient: () => ({ rpc: vi.fn() }),
+  getSupabaseClient: () => null
 }));
 // The stitcher page's library and transport: not what this file is about.
 vi.mock('../apps/web/src/stitcher/api', () => ({

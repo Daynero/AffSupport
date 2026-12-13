@@ -584,7 +584,10 @@ interface Material {
   kind: string;
   category: string | null;
   parentFolderId: string | null;
+  /** The old free-text field: read only, for what never became a tag. */
   tags: string[];
+  /** Ids of the file's tags (the space's material set). */
+  labels: string[];
   offer: string | null;
   geo: string | null;
 }
@@ -615,6 +618,9 @@ function material(item: unknown): Material | null {
     parentFolderId: typeof item.parentFolderId === 'string' ? item.parentFolderId : null,
     tags: Array.isArray(item.tags)
       ? item.tags.filter((t): t is string => typeof t === 'string')
+      : [],
+    labels: Array.isArray(item.labels)
+      ? item.labels.filter((id): id is string => typeof id === 'string')
       : [],
     offer: typeof item.offer === 'string' ? item.offer : null,
     geo: typeof item.geo === 'string' ? item.geo : null
@@ -684,6 +690,11 @@ async function folders(deps: ToolDeps): Promise<Folder[]> {
   return rows;
 }
 
+/** The names of a file's tags, in the order its row lists them. */
+function tagNames(item: Material, known: Array<{ id: string; name: string }>): string[] {
+  return item.labels.flatMap(id => known.find(label => label.id === id)?.name ?? []);
+}
+
 const ROOT_WORDS = ['root', 'корінь', 'корінь простору', '/', 'мій диск', 'диск'];
 
 /** A folder by its name or its path («Креативи / TR»); several with that name → refused. */
@@ -750,14 +761,21 @@ async function pickMaterials(
     const filters: Record<string, string[]> = {};
     if (offer) filters.offer = [offer];
     if (geo) filters.geo = [geo.toUpperCase()];
-    const { items, total } = await search(deps, query || (tag ?? ''), {
+    // «з тегом X»: the space's tag of that name. A word that is no tag is looked for in the old
+    // free text, which still holds what did not fit into the tags.
+    const marked = tag
+      ? (await labels(deps, 'material')).find(label => fold(label.name) === fold(tag))
+      : undefined;
+    if (marked) filters.label = [marked.id];
+    const { items, total } = await search(deps, query || (marked ? '' : (tag ?? '')), {
       kinds: kinds.length ? kinds : undefined,
       folder,
       filters,
       pages: 2
     });
     for (const item of items) {
-      if (tag && !item.tags.some(t => fold(t) === fold(tag))) continue;
+      if (marked && !item.labels.includes(marked.id)) continue;
+      if (tag && !marked && !item.tags.some(t => fold(t) === fold(tag))) continue;
       if (folder && item.id === folder.id) continue;
       if (rootOnly && item.parentFolderId !== null && rootOnly.has(item.parentFolderId)) continue;
       picked.set(item.id, item);
@@ -849,6 +867,7 @@ async function findMaterials(args: Args, deps: ToolDeps): Promise<ToolCard> {
     : hasFilter
       ? await pickMaterials(deps, args, tree)
       : { items: [], missing: [], truncated: false };
+  const known = picked.items.some(item => item.labels.length) ? await labels(deps, 'material') : [];
   return {
     kind: 'table',
     payload: {
@@ -858,7 +877,7 @@ async function findMaterials(args: Args, deps: ToolDeps): Promise<ToolCard> {
         item.name,
         item.kind === 'folder' ? 'folder' : (item.category ?? item.kind),
         [item.offer, item.geo].filter(Boolean).join(' · ') || null,
-        item.tags.join(', ') || null
+        tagNames(item, known).join(', ') || null
       ]),
       total: null,
       count: picked.items.length,
@@ -1122,34 +1141,42 @@ async function renameMaterials(args: Args, deps: ToolDeps): Promise<ToolCard> {
 /** «повісь тег test на тр16 і тр23», «прибери тег old з усіх відео в TR», offer/geo too. */
 async function editMaterials(args: Args, deps: ToolDeps): Promise<ToolCard> {
   const addTags = list(args, 'add_tags');
-  const removeTags = list(args, 'remove_tags').map(fold);
+  const removeTags = list(args, 'remove_tags');
   const offer = text(args, 'set_offer');
   const geo = text(args, 'set_geo');
   if (!addTags.length && !removeTags.length && offer === null && geo === null)
     throw new ToolRefusal('INVALID_INPUT', 'change');
-  if (addTags.some(tag => tag.length > 64)) throw new ToolRefusal('INVALID_NAME', 'tag');
-  const picked = await pickMaterials(deps, args, null);
+  const [picked, known] = await Promise.all([
+    pickMaterials(deps, args, null),
+    labels(deps, 'material')
+  ]);
+  // Tags are the space's material tags; the old free-text field is never written.
+  const add = labelRefs(known, addTags);
+  const remove = labelRefs(known, removeTags).filter(tag => tag.id !== null);
   if (!picked.items.length)
     throw new ToolRefusal('NOT_FOUND', picked.missing.join(', ') || selectionText(args));
   const items = picked.items.flatMap(item => {
-    const tags = [...item.tags.filter(tag => !removeTags.includes(fold(tag)))];
-    for (const tag of addTags) if (!tags.some(t => fold(t) === fold(tag))) tags.push(tag);
+    const has = tagNames(item, known);
+    const adding = add.filter(tag => tag.id === null || !item.labels.includes(tag.id));
+    const removing = remove.filter(tag => item.labels.includes(tag.id!));
     const patch: Record<string, unknown> = {};
-    if (tags.join('\n') !== item.tags.join('\n')) patch.tags = tags.slice(0, 50);
     if (offer !== null && offer !== item.offer) patch.offer = offer;
     if (geo !== null && geo.toUpperCase() !== item.geo) patch.geo = geo.toUpperCase();
-    if (!Object.keys(patch).length) return [];
+    if (!Object.keys(patch).length && !adding.length && !removing.length) return [];
+    const kept = has.filter(name => !removing.some(tag => fold(tag.name) === fold(name)));
     return [
       fileItem(item, {
-        from: [item.offer, item.geo, item.tags.join(', ')].filter(Boolean).join(' · ') || null,
+        from: [item.offer, item.geo, has.join(', ')].filter(Boolean).join(' · ') || null,
         to: [
           patch.offer ?? item.offer,
           patch.geo ?? item.geo,
-          ((patch.tags as string[]) ?? item.tags).join(', ')
+          [...kept, ...adding.map(tag => tag.name)].join(', ')
         ]
           .filter(Boolean)
           .join(' · '),
-        patch
+        patch,
+        add: adding,
+        remove: removing
       })
     ];
   });
@@ -1160,6 +1187,7 @@ async function editMaterials(args: Args, deps: ToolDeps): Promise<ToolCard> {
       purpose: 'tool',
       tool: 'edit_materials',
       items,
+      created: add.filter(tag => tag.id === null).map(tag => tag.name),
       missing: picked.missing,
       truncated: picked.truncated
     }
@@ -1458,7 +1486,7 @@ async function changeMembers(args: Args, deps: ToolDeps): Promise<ToolCard> {
 
 // ───────────────────────── tasks and tags ─────────────────────────
 
-async function labels(deps: ToolDeps, scope: 'task' | 'agent') {
+async function labels(deps: ToolDeps, scope: 'task' | 'agent' | 'material') {
   const data = await call(deps, 'list_team_labels', { p_scope: scope });
   return (Array.isArray(data) ? data : []).flatMap(row =>
     isRecord(row) && typeof row.id === 'string' && typeof row.name === 'string'

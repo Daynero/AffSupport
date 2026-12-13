@@ -215,17 +215,6 @@
      that stays readable under the row's own text in both themes. */
   --color-highlight: color-mix(in srgb, var(--color-primary-solid) 40%, transparent);
 
-  /* ---- Team tag palette (012) ---------------------------------------------
-     Seven hues a person picks by hand. Like the task tags, they are labels,
-     not states. */
-  --team-tag-red: #ff5f56;
-  --team-tag-orange: #ffa023;
-  --team-tag-yellow: #ffe14d;
-  --team-tag-green: #4cd964;
-  --team-tag-blue: #2f9bff;
-  --team-tag-purple: #cc6bff;
-  --team-tag-grey: #b6b6bd;
-
   /* Absolute white and black. Not roles — the two ends every wash, scrim and
      shadow is mixed from. Named here so that no other stylesheet has to spell
      a colour of its own to say "a quarter of white over this". */
@@ -1011,6 +1000,8 @@
   --video-text-viewer-height: 720px;
   /* The inserts page: a clip folder's name beside its description. */
   --inserts-folder-name-width: 192px;
+  /* The studio: the narrowest a tool's card gets before the row wraps. */
+  --studio-tool-min: 256px;
   --catalog-schedule-panel-scale: 0.825;
   --catalog-schedule-panel-height: 338.8px;
   --catalog-manager-height: 680px;

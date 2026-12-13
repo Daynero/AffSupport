@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent } from 'react';
+import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import {
   LAUNCH_CREATIVE_LABEL_MAX,
@@ -73,8 +73,11 @@ export function LaunchCreativeShareRow({
   onPreview,
   onDrag,
   onType,
-  onRemove
+  onRemove,
+  tags
 }: {
+  /** The file's tags (081), so a creative made for something else is seen before the start. */
+  tags?: ReactNode;
   alias: string;
   kind: LaunchCreativeKind | null;
   thumbnailUrl: string | null;
@@ -122,6 +125,7 @@ export function LaunchCreativeShareRow({
           </span>
         </Tooltip>
       </div>
+      {tags}
       {shared && (
         <>
           <div className="launch-creative-share-slider w-32 shrink-0">
@@ -178,8 +182,10 @@ export function LaunchCreativeRow({
   disabled,
   invalid,
   onPreview,
-  onRename
+  onRename,
+  tags
 }: {
+  tags?: ReactNode;
   inputId: string;
   alias: string;
   kind: LaunchCreativeKind | null;
@@ -218,6 +224,7 @@ export function LaunchCreativeRow({
             {t('launchesSubInvalid')}
           </p>
         )}
+        {tags}
       </div>
     </div>
   );

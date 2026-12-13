@@ -60,6 +60,8 @@ import { BackgroundRenderProvider } from '../explorer/BackgroundRenderProvider';
 import { explorerListAtRest } from '../explorer/listPart';
 import { WorkspaceOperationsProvider } from '../explorer/WorkspaceOperationsProvider';
 import { useOptionalAuth } from '../../auth/AuthContext';
+import { askToUnlock, isLocked, useFeatureLock } from '../../lib/feature-flags';
+import { STUDIO_TOOLS, studioToolById } from '../../studio/tools';
 import { privateCacheActorEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
 import { observeBackgroundSetup } from '../catalog-updater/backgroundSetupAnalytics.js';
 import { BackgroundRecoveryNotice } from '../catalog-updater/BackgroundRecoveryNotice.js';
@@ -96,15 +98,22 @@ const launchSection = recoverableLazy(() =>
 const explorerSection = recoverableLazy(() =>
   import('../explorer/ExplorerShell').then(module => module.ExplorerShell)
 );
+/* The studio's list of tools. The list of what it has is here (studio/tools.ts); each
+   tool is a chunk of its own, loaded when it is opened. */
+const studioSection = recoverableLazy(() =>
+  import('../../studio/StudioSection').then(module => module.StudioSection)
+);
 const TaskSpace = taskSection.Component;
 const AccountSpace = accountSection.Component;
 const LaunchSpace = launchSection.Component;
 const ExplorerShell = explorerSection.Component;
+const StudioSection = studioSection.Component;
 
 const SECTION_PRELOAD: Partial<Record<TeamSection, () => Promise<unknown> | void>> = {
   explorer: explorerSection.preload,
   tasks: taskSection.preload,
   launches: launchSection.preload,
+  studio: studioSection.preload,
   accounts: accountSection.preload
 };
 
@@ -181,6 +190,7 @@ const CONTENT_TABS: { section: TeamSection; label: TranslationKey }[] = [
   { section: 'explorer', label: 'teamSectionExplorer' },
   { section: 'tasks', label: 'teamSectionTasks' },
   { section: 'launches', label: 'launchesTitle' },
+  { section: 'studio', label: 'studioTitle' },
   { section: 'accounts', label: 'teamSectionAccounts' },
   { section: 'members', label: 'teamSectionMembers' }
 ];
@@ -348,6 +358,21 @@ export function WorkspaceShell({
     if (section === 'tasks' && query) setTasksQuery(query);
   }, [section, query]);
 
+  /*
+   * The studio is still being finished (feature-flags.ts): until this browser has said it
+   * knows, its tab asks first, as a locked tool's card does, and so does its address
+   * (ProtectedSoty); its code is not fetched before that. The tool open in it is remembered
+   * like the explorer's folder, so the tab returns to it; while the studio is on screen the
+   * address is the truth. A tool the studio does not have is none.
+   */
+  const studioLocked = useFeatureLock('studio');
+  const addressedTool = studioToolById(query?.studioTool)?.id ?? null;
+  const [studioTool, setStudioTool] = useState(addressedTool);
+  useEffect(() => {
+    if (section === 'studio') setStudioTool(addressedTool);
+  }, [section, addressedTool]);
+  const shownTool = section === 'studio' ? addressedTool : studioTool;
+
   /**
    * Which sections have been opened at least once.
    *
@@ -455,7 +480,8 @@ export function WorkspaceShell({
   // a chunk with nothing on screen.
   useEffect(() => {
     const idle = window.setTimeout(() => {
-      Object.values(SECTION_PRELOAD).forEach(preload => void preload?.());
+      for (const [target, preload] of Object.entries(SECTION_PRELOAD))
+        if (target !== 'studio' || !isLocked('studio')) void preload?.();
     }, SECTION_PRELOAD_DELAY_MS);
     return () => window.clearTimeout(idle);
   }, []);
@@ -476,7 +502,8 @@ export function WorkspaceShell({
     if (connection?.saveData) return;
     let cancelled = false;
     let timer: number | null = null;
-    const queue = CONTENT_TABS.map(tab => tab.section);
+    // Not the studio: it is opened on purpose, and its tools load when they are opened.
+    const queue = CONTENT_TABS.map(tab => tab.section).filter(target => target !== 'studio');
     const next = () => {
       if (cancelled) return;
       const target = queue.shift();
@@ -533,9 +560,23 @@ export function WorkspaceShell({
                   agentId: tasksQuery.agentId ?? null,
                   accountId: tasksQuery.accountId ?? null
                 }
-              : undefined
+              : target === 'studio'
+                ? { studioTool }
+                : undefined
       }),
-    [explorerQuery, tasksQuery, teamId]
+    [explorerQuery, studioTool, tasksQuery, teamId]
+  );
+  // A tab pressed, or chosen from the keyboard. A locked studio asks first, over the app
+  // (askToUnlock): going on opens it, «Не зараз» stays where the reader is.
+  const goToSection = (next: TeamSection) => {
+    const open = () => openSection(next, sectionRoute(next));
+    if (next === 'studio' && studioLocked) askToUnlock('studio', open);
+    else open();
+  };
+  const studioRoute = useCallback(
+    (tool: string | null) =>
+      buildTeamRoute({ spaceId: teamId, section: 'studio', query: { studioTool: tool } }),
+    [teamId]
   );
 
   /** Back to a clean explorer: root, nothing selected, no search or filter. */
@@ -612,6 +653,7 @@ export function WorkspaceShell({
           taskId: query?.taskId ?? null,
           agentId: query?.agentId ?? null,
           accountId: query?.accountId ?? null,
+          studioTool: query?.studioTool ?? null,
           ...patch
         }
       }),
@@ -620,6 +662,7 @@ export function WorkspaceShell({
       query?.agentId,
       query?.folderId,
       query?.kinds,
+      query?.studioTool,
       query?.taskId,
       query?.view,
       section,
@@ -1025,7 +1068,7 @@ export function WorkspaceShell({
                      and only the body crossfades. The whole-page fade of 024 let the
                      honeycomb flash through, so sections had no motion at all; the
                      body crossfade is complementary and short. */
-                      onChange={next => openSection(next, sectionRoute(next))}
+                      onChange={goToSection}
                       onNavigate={(event, tab) => {
                         // A modified click is the browser's: a new tab, a copied link.
                         if (
@@ -1038,7 +1081,7 @@ export function WorkspaceShell({
                         )
                           return;
                         event.preventDefault();
-                        openSection(tab.id, sectionRoute(tab.id));
+                        goToSection(tab.id);
                       }}
                       items={CONTENT_TABS.map(tab => ({
                         id: tab.section,
@@ -1134,6 +1177,21 @@ export function WorkspaceShell({
                                   ? (query ?? emptyTeamRouteQuery())
                                   : emptyTeamRouteQuery()
                               }
+                            />
+                          </Keep>
+                        </Suspense>
+                      </div>
+                    )}
+                    {visited.has('studio') && !studioLocked && (
+                      <div hidden={section !== 'studio' || trashOver} data-section-panel="studio">
+                        <Suspense fallback={<RouteSkeleton variant="tiles" label={t('loading')} />}>
+                          <Keep deps={[teamId, shownTool, studioRoute]}>
+                            <StudioSection
+                              key={`studio:${teamId}`}
+                              teamId={teamId}
+                              tools={STUDIO_TOOLS}
+                              tool={shownTool}
+                              routeFor={studioRoute}
                             />
                           </Keep>
                         </Suspense>

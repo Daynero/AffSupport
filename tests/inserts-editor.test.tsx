@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InsertClip, InsertPlacement } from '@video-compressor/shared';
 import {
@@ -136,8 +136,32 @@ describe('inserts editor', () => {
     expect(screen.getByText('No music')).toBeTruthy();
     expect(inserts()).toHaveLength(2);
     expect(label(0)).toBe('гроші, By topic, from 0:01.0, 2.0 s');
-    expect(screen.getByText('Inserts: 2')).toBeTruthy();
     expect(screen.getByText('By topic')).toBeTruthy();
+    // The voice lane reads what is said; nothing on it can be pressed.
+    const voice = screen.getByRole('group', { name: 'Voice' });
+    expect(voice.textContent).toBe('Лікарі мовчать');
+    expect(voice.querySelector('button')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Music' }).textContent).toBe('No music');
+  });
+
+  it('runs the cut from one transport bar, and shows the selected insert beside the preview', () => {
+    editor();
+    const bar = screen.getByRole('toolbar', { name: 'Editing' });
+    for (const name of ['Play', 'Undo', 'Redo', 'Export'])
+      expect(within(bar).getByRole('button', { name })).toBeTruthy();
+    expect(within(bar).getByRole('slider', { name: 'Timeline scale' })).toBeTruthy();
+    expect(within(bar).getByText('0:00.0 / 0:10.0')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Selected insert' })).toBeNull();
+    fireEvent.focus(inserts()[1]!);
+    const inspector = screen
+      .getByRole('heading', { name: 'Selected insert' })
+      .closest('aside') as HTMLElement;
+    expect(within(inspector).getByText('гроші · 0:05.0–0:07.0, 2.0 s')).toBeTruthy();
+    expect(within(inspector).getByText('Loops')).toBeTruthy();
+    expect(within(inspector).getByRole('button', { name: 'Another clip' })).toBeTruthy();
+    expect(within(inspector).getByRole('button', { name: 'Remove' })).toBeTruthy();
+    // The choice is said aloud too.
+    expect(screen.getByText('Selected insert: гроші, 0:05.0–0:07.0')).toBeTruthy();
   });
 
   it('moves, removes and undoes from the keyboard', () => {
@@ -151,7 +175,6 @@ describe('inserts editor', () => {
 
     fireEvent.keyDown(inserts()[0], { key: 'Delete' });
     expect(inserts()).toHaveLength(1);
-    expect(screen.getByText('Inserts: 1')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(inserts()).toHaveLength(2);
@@ -257,7 +280,9 @@ describe('inserts editor', () => {
     expect(inserts()).toHaveLength(1);
     expect(document.activeElement).toBe(inserts()[0]);
     expect(inserts()[0]!.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByText('Removed the "гроші" insert. Ctrl+Z brings it back.')).toBeTruthy();
+    expect(
+      screen.getByText('Removed the "гроші" insert. Ctrl+Z (⌘Z) brings it back.')
+    ).toBeTruthy();
   });
 
   it('moves the playhead with its own keys', () => {
@@ -283,7 +308,7 @@ describe('inserts editor', () => {
       />
     );
     fireEvent.focus(inserts()[0]!);
-    fireEvent.click(screen.getByRole('button', { name: 'Swap clip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Another clip' }));
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     await waitFor(() => expect(exported).toHaveBeenCalled());
     const result = exported.mock.calls[0]![0];
@@ -340,7 +365,7 @@ describe('inserts editor', () => {
   it('says so when a folder has no other clip to swap in', () => {
     editor({ source: source({ clips: [{ key: 'a0', folder: 'гроші', durationMs: 20_000 }] }) });
     fireEvent.focus(inserts()[0]!);
-    fireEvent.click(screen.getByRole('button', { name: 'Swap clip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Another clip' }));
     expect(screen.getByText('No other clip in "гроші"')).toBeTruthy();
   });
 
@@ -353,7 +378,7 @@ describe('inserts editor', () => {
     const block = hookBlock();
     expect(block.closest('.inserts-timeline-lane.is-inserts')).toBeTruthy();
     expect(block.closest('.is-hook')).toBeTruthy();
-    expect(document.querySelector('.inserts-timeline-lane.is-voice')!.textContent).toBe('');
+    expect(screen.getByRole('group', { name: 'Voice' }).querySelector('button')).toBeNull();
     expect(screen.getByText('lofi.mp3')).toBeTruthy();
     // The hook moves nothing: the inserts keep the voiceover's own time.
     expect(label(0)).toBe('гроші, By topic, from 0:03.0, 1.0 s');
@@ -409,7 +434,7 @@ describe('inserts editor', () => {
     const exported = vi.fn<(result: InsertsEditorExport) => void>();
     editor({ source: hooked(), onExport: exported });
     fireEvent.focus(hookBlock());
-    fireEvent.click(screen.getByRole('button', { name: 'Swap clip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Another clip' }));
     expect(screen.queryByText(/No other clip/u)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     await waitFor(() => expect(exported).toHaveBeenCalled());
@@ -425,7 +450,7 @@ describe('inserts editor', () => {
     cleanup();
     editor({ source: hooked({ hooks: [hookClips[0]!] }) });
     fireEvent.focus(hookBlock());
-    fireEvent.click(screen.getByRole('button', { name: 'Swap clip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Another clip' }));
     expect(screen.getByText('No other clip in "хуки"')).toBeTruthy();
   });
 
@@ -441,7 +466,7 @@ describe('inserts editor', () => {
     fireEvent.focus(hookBlock());
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(screen.queryByRole('button', { name: /^хуки, /u })).toBeNull();
-    expect(screen.getByText('Removed the "Hook" insert. Ctrl+Z brings it back.')).toBeTruthy();
+    expect(screen.getByText('Removed the "Hook" insert. Ctrl+Z (⌘Z) brings it back.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     await waitFor(() => expect(exported).toHaveBeenCalledTimes(1));
     expect(exported.mock.calls[0]![0]).toMatchObject({ hook: null, captionTrack: null });
@@ -475,12 +500,24 @@ describe('inserts editor', () => {
     };
     rerender(<InsertsEditor {...props} exportStatus={{ state: 'running' }} />);
     expect(screen.getByRole('button', { name: /Export/u }).getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByText('Rendering on this computer and saving to the space…')).toBeTruthy();
     rerender(<InsertsEditor {...props} exportStatus={{ state: 'done', name: 'cut-1.mp4' }} />);
     expect(screen.getByText('Saved: cut-1.mp4')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Saved: cut-1.mp4' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Export again' })).toBeTruthy();
     expect(screen.queryByText(/Changed since the export/u)).toBeNull();
     fireEvent.keyDown(inserts()[0]!, { key: 'ArrowRight' });
     expect(screen.getByText(/Changed since the export/u)).toBeTruthy();
+    // Where it was saved, one press away.
+    rerender(
+      <InsertsEditor
+        {...props}
+        exportStatus={{ state: 'done', name: 'cut-1.mp4', href: '/team/s/explorer?folder=f' }}
+      />
+    );
+    expect(screen.getByRole('link', { name: 'Saved: cut-1.mp4' }).getAttribute('href')).toBe(
+      '/team/s/explorer?folder=f'
+    );
     rerender(
       <InsertsEditor {...props} exportStatus={{ state: 'failed', message: 'Render failed.' }} />
     );

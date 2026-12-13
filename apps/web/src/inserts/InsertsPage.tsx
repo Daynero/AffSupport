@@ -1,11 +1,14 @@
 /**
- * Video inserts: one voiceover from a space, clips from the space's folders laid over it, a
- * few differently cut variations, rendered by the local app and saved back into the space.
+ * Auto inserts, a tool of the studio (studio/tools.ts): one voiceover from the space the
+ * studio is open in, clips from its folders laid over it, a few differently cut variations,
+ * rendered by the local app and saved back into the space.
  *
  * The page moves through four steps and keeps every earlier one on screen:
  * 1. settings: the voiceover, the clip folders, the rhythm, the hook, the music, where to save;
  * 2. reading: the local app reads the voiceover (length and every word), the browser reads the
- *    clips' lengths and notes from the space — nothing is downloaded yet, nothing is paid;
+ *    clips' lengths and notes from the space — nothing is downloaded yet, nothing is paid. A
+ *    timed transcript of the voiceover in the space stands in for listening unless the person
+ *    asks to listen again; one made here is saved to the space (transcript.tsx);
  * 3. the plan: one paid call (чарунки, price shown on the button) picks a folder per phrase,
  *    then the clips are chosen here, without repeats between variations;
  * 4. the timeline per variation, and Export: the app downloads only the clips that variation
@@ -37,7 +40,7 @@ import { useAgentStatus } from '../AgentContext';
 import { AgentLockedState } from '../agent-lock/AgentLockedState';
 import { startTeamAgentProcess } from '../api/client';
 import { spaceMaterialUrl } from '../api/space-storage';
-import { teamApi, type TeamContextSnapshot } from '../api/team';
+import { teamApi } from '../api/team';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { ReconnectAction } from '../components/ReconnectAction';
 import {
@@ -45,6 +48,7 @@ import {
   Alert,
   Button,
   Card,
+  Checkbox,
   ConfirmDialog,
   EmptyState,
   FormField,
@@ -53,7 +57,7 @@ import {
   Input,
   InputNumber,
   SegmentedControl,
-  Select,
+  Separator,
   Spinner,
   StageProgress,
   Switch,
@@ -62,44 +66,60 @@ import {
 } from '../components/ui/index';
 import { refreshCredits } from '../credits/store';
 import { creditsCountKey, useI18n, type TranslationKey } from '../i18n';
-import { navigateTo, usePageEntrance } from '../lib/navigation';
 import { FolderPicker } from '../team/catalog/FolderPicker';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../team/errors';
 import { TaskAttachmentPicker } from '../team/tasks/TaskAttachmentPicker';
+import { buildTeamRoute } from '../team/routes';
 import { useTeam } from '../team/TeamContext';
 import {
   analyzeVoiceover,
   planInserts,
   uploadCaptions,
   type AgentTransfer,
+  type InsertsPlanAnswer,
   type VoiceoverAnalysis
 } from './api';
 import { InsertsEditor, type InsertsEditorExport, type InsertsEditorSource } from './InsertsEditor';
 import {
+  activeGroups,
   appendJournal,
+  clipBudgets,
   clipsOfExport,
   distinctFolderNames,
   evenSide,
   exportOutputName,
   exportRunOptions,
   exportUses,
+  groupName,
+  groupsOf,
   INITIAL_SETUP,
   INSERTS_FOLDER_CLIP_LIMIT,
   INSERTS_JOB_CLIP_LIMIT,
+  insertsPlanFailure,
   isClipRow,
   isMusicRow,
+  mapLimited,
   missingToRead,
   newJobKey,
-  PLAN_REFUNDED,
   readJournal,
   setupImpact,
   slotTiming,
   variationHook,
+  type InsertsGroup,
   type InsertsSetup
 } from './job';
 import {
+  saveVoiceTranscript,
+  TranscriptChoice,
+  voiceAnalysis,
+  voiceTranscript,
+  type SpaceTranscript
+} from './transcript';
+import {
   browserMediaDuration,
   loadLibraryFolder,
+  loadLibraryTree,
+  scanLibraryTree,
   type LibraryClient,
   type LibraryClip
 } from './library';
@@ -108,13 +128,13 @@ import {
 interface Prepared {
   analysis: VoiceoverAnalysis;
   voiceUrl: string;
-  /** The folders' names as the AI knows them; their descriptions are read at planning. */
-  folders: InsertFolder[];
+  /** The groups' names as the AI knows them; their descriptions are read at planning. */
+  folders: (InsertFolder & { id: string })[];
   clips: LibraryClip[];
   hooks: LibraryClip[];
   music: LibraryClip[];
-  /** How many files a folder gave when it held more; 0 when none did. */
-  truncated: number;
+  /** A folder held more clips than it could bring. */
+  truncated: boolean;
   unreadable: number;
   jobKey: string;
 }
@@ -122,7 +142,7 @@ interface Prepared {
 type ExportState =
   | { state: 'idle' }
   | { state: 'running' }
-  | { state: 'done'; name: string }
+  | { state: 'done'; name: string; href?: string }
   | { state: 'failed'; message: string };
 
 const IDLE: ExportState = { state: 'idle' };
@@ -171,23 +191,17 @@ const RUN_ERROR_KEYS: Record<string, TranslationKey> = {
   AGENT_UPDATE_REQUIRED: 'insertsAgentUpdate'
 };
 
-function usableSpaces(teams: readonly TeamContextSnapshot[]): TeamContextSnapshot[] {
-  return teams.filter(team => team.storageBackend === 'r2' && team.permissions.process);
-}
-
-export default function InsertsPage() {
+export default function InsertsPage({ teamId }: { teamId: string }) {
   const { t, language } = useI18n();
-  const { teams, activeTeamId } = useTeam();
+  const { teams } = useTeam();
   const { connection, connectedOnce, toolContracts } = useAgentStatus();
-  const entering = usePageEntrance();
   const id = useId();
-  const spaces = useMemo(() => usableSpaces(teams), [teams]);
-  const [teamId, setTeamId] = useState<string | null>(null);
+  // The space is the studio's. Inserts read and write it through Soty storage and run a tool,
+  // so a space on other storage, or one where this person may not run tools, has none.
   const space =
-    spaces.find(entry => entry.id === teamId) ??
-    spaces.find(entry => entry.id === activeTeamId) ??
-    spaces[0] ??
-    null;
+    teams.find(
+      entry => entry.id === teamId && entry.storageBackend === 'r2' && entry.permissions.process
+    ) ?? null;
 
   const [setup, setSetup] = useState<InsertsSetup>(INITIAL_SETUP);
   const [picking, setPicking] = useState<null | 'folder' | 'hook' | 'music' | 'destination'>(null);
@@ -203,14 +217,43 @@ export default function InsertsPage() {
   const [error, setError] = useState<string | null>(null);
   const [variation, setVariation] = useState('0');
   const [exports, setExports] = useState<Record<number, ExportState>>({});
-  const [rhythmOpen, setRhythmOpen] = useState(false);
+  const [openParts, setOpenParts] = useState<ReadonlySet<string>>(new Set());
+  // The voiceover's transcript in the space: undefined until known.
+  const [transcript, setTranscript] = useState<SpaceTranscript | null | undefined>();
+  const [notSaved, setNotSaved] = useState(false);
+  // A voiceover whose transcription went to the space from here is not sent there twice.
+  const savedFor = useRef(new Set<string>());
   // A change that would throw away a paid plan waits here for a yes.
   const [pending, setPending] = useState<(() => void) | null>(null);
   const abort = useRef<AbortController | null>(null);
+  // The searches of picked folders, by folder, and what each has found so far.
+  const scans = useRef(new Map<string, AbortController>());
+  const [found, setFound] = useState<Record<string, [number, number]>>({});
+  // An export that found no folder to save to waits here while one is chosen.
+  const afterPick = useRef<((folder: InsertsSetup['destination']) => void) | null>(null);
   // Where focus goes once the next render is on screen: the plan button, then the variations.
   const focusTo = useRef<string | null>(null);
 
-  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(
+    () => () => {
+      abort.current?.abort();
+      for (const controller of scans.current.values()) controller.abort();
+    },
+    []
+  );
+  const voiceId = setup.voice?.id;
+  useEffect(() => {
+    setTranscript(undefined);
+    if (!voiceId) return;
+    let live = true;
+    voiceTranscript(teamId, voiceId).then(
+      found => live && setTranscript(found),
+      () => undefined
+    );
+    return () => {
+      live = false;
+    };
+  }, [teamId, voiceId]);
   useEffect(() => {
     const node = focusTo.current && document.getElementById(focusTo.current);
     focusTo.current = null;
@@ -238,28 +281,84 @@ export default function InsertsPage() {
     if (plans && impact) setPending(() => run);
     else run();
   };
-  const update = (patch: Partial<InsertsSetup>) => {
+  const update = (patch: Partial<InsertsSetup>, then?: () => void) => {
     if (busy) return;
     const next = { ...setup, ...patch };
-    confirmed(() => apply(next), setupImpact(setup, next));
-  };
-  const changeSpace = (next: string) => {
-    if (busy) return;
-    confirmed(() => {
-      setTeamId(next);
-      apply({
-        ...setup,
-        voice: null,
-        folders: [],
-        hook: { ...setup.hook, folder: null },
-        music: null,
-        destination: null
-      });
-    }, true);
+    confirmed(
+      () => {
+        apply(next);
+        then?.();
+      },
+      setupImpact(setup, next)
+    );
   };
 
+  // ------------------------------------------------------------ 1. the folders
+
+  // A picked folder is searched at once, every folder under it, so its groups can be shown.
+  const scan = (root: { id: string; name: string }) => {
+    const controller = new AbortController();
+    scans.current.set(root.id, controller);
+    const settle = (groups: InsertsGroup[] | null, capped = false) =>
+      setSetup(current => ({
+        ...current,
+        folders: groups
+          ? current.folders.map(entry =>
+              entry.id === root.id ? { ...entry, groups, capped } : entry
+            )
+          : current.folders.filter(entry => entry.id !== root.id)
+      }));
+    scanLibraryTree({
+      client: libraryClient,
+      teamId: space?.id ?? teamId,
+      root,
+      accept: isClipRow,
+      signal: controller.signal,
+      onProgress: (groups, clips) =>
+        setFound(current => ({ ...current, [root.id]: [groups, clips] }))
+    }).then(
+      result =>
+        settle(
+          result.groups.map(group => ({ ...group, description: '', off: false })),
+          result.capped
+        ),
+      caught => {
+        if (controller.signal.aborted) return;
+        settle(null);
+        setError(teamErrorMessageFor(caught, t));
+      }
+    );
+  };
+  const setGroup = (rootId: string, groupId: string, patch: Partial<InsertsGroup>) =>
+    update({
+      folders: setup.folders.map(root =>
+        root.id === rootId && root.groups
+          ? {
+              ...root,
+              groups: root.groups.map(group =>
+                group.id === groupId ? { ...group, ...patch } : group
+              )
+            }
+          : root
+      )
+    });
+  /** Every group of a picked folder on or off at once. */
+  const setRoot = (rootId: string, off: boolean) =>
+    update({
+      folders: setup.folders.map(root =>
+        root.id === rootId && root.groups
+          ? { ...root, groups: root.groups.map(group => ({ ...group, off })) }
+          : root
+      )
+    });
+  const groups = groupsOf(setup.folders);
+  const active = activeGroups(setup.folders);
+  const scanning = setup.folders.some(root => !root.groups);
+  const tooMany = active.length > INSERTS_MAX_FOLDERS;
+
   const missing = missingToRead(setup);
-  const ready = Boolean(space) && missing.length === 0 && agentReady && !busy;
+  const ready =
+    Boolean(space) && missing.length === 0 && agentReady && !busy && !scanning && !tooMany;
 
   // ------------------------------------------------------------ 2. reading
 
@@ -272,6 +371,7 @@ export default function InsertsPage() {
     setPrepared(null);
     setPlans(null);
     setExports({});
+    setNotSaved(false);
     setReading({ stage: 0, clips: 0 });
     const teamIdNow = space.id;
     let clipsRead = 0;
@@ -280,55 +380,14 @@ export default function InsertsPage() {
       setReading(current => current && { ...current, clips: clipsRead });
     };
     try {
-      const voice = await spaceMaterialUrl({ teamId: teamIdNow, materialId: setup.voice.id });
-      const contentKey = voice.facts.contentId;
-      if (!contentKey) throw new Error('NOT_FOUND');
-      const grant = await teamApi.requestDownload(teamIdNow, setup.voice.id, 'agent');
-      if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
-      const names = distinctFolderNames(setup.folders.map(folder => folder.name));
-      const limit = Math.min(
-        INSERTS_FOLDER_CLIP_LIMIT,
-        Math.max(10, Math.floor(INSERTS_JOB_CLIP_LIMIT / Math.max(1, setup.folders.length)))
-      );
-      const folderReads = setup.folders.map((folder, index) =>
-        loadLibraryFolder({
-          client: libraryClient,
-          teamId: teamIdNow,
-          folderId: folder.id,
-          folderName: names[index],
-          accept: isClipRow,
-          limit,
-          signal: controller.signal,
-          onClip
-        })
-      );
-      const hookRead =
-        setup.hook.source === 'folder' && setup.hook.folder
-          ? loadLibraryFolder({
-              client: libraryClient,
-              teamId: teamIdNow,
-              folderId: setup.hook.folder.id,
-              folderName: '__hooks',
-              accept: isClipRow,
-              limit: 60,
-              signal: controller.signal,
-              onClip
-            })
-          : null;
-      const musicRead = setup.music
-        ? loadLibraryFolder({
-            client: libraryClient,
-            teamId: teamIdNow,
-            folderId: setup.music.id,
-            folderName: '__music',
-            accept: (row: TeamMaterialRow) => isMusicRow(row),
-            limit: 40,
-            signal: controller.signal,
-            onClip
-          })
-        : null;
-      const [analysis, folders, hooks, music] = await Promise.all([
-        analyzeVoiceover(
+      const picked = setup.voice;
+      const voice = await spaceMaterialUrl({ teamId: teamIdNow, materialId: picked.id });
+      const listen = async () => {
+        const contentKey = voice.facts.contentId;
+        if (!contentKey) throw new Error('NOT_FOUND');
+        const grant = await teamApi.requestDownload(teamIdNow, picked.id, 'agent');
+        if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
+        return analyzeVoiceover(
           { contentKey, transfer: { transferUrl: grant.transferUrl, grant: grant.grant } },
           progress =>
             setReading(current => {
@@ -339,11 +398,63 @@ export default function InsertsPage() {
                 : { ...current, stage: 0, fraction: progress.progress / 30 };
             }),
           controller.signal
-        ).then(done => {
+        );
+      };
+      const names = distinctFolderNames(active.map(group => groupName(group.path)));
+      // The job's clips are shared out between the groups: small ones bring all of theirs.
+      const budgets = clipBudgets(
+        active.map(group => group.clips),
+        INSERTS_JOB_CLIP_LIMIT,
+        INSERTS_FOLDER_CLIP_LIMIT
+      );
+      const common = {
+        client: libraryClient,
+        teamId: teamIdNow,
+        signal: controller.signal,
+        onClip
+      };
+      const folderReads = mapLimited(active, 4, (group, index) =>
+        loadLibraryFolder({
+          ...common,
+          folderId: group.id,
+          folderName: names[index],
+          accept: isClipRow,
+          limit: budgets[index]
+        })
+      );
+      // Hooks and music are pools: every clip under the picked folder, subfolders included.
+      const hookRead =
+        setup.hook.source === 'folder' && setup.hook.folder
+          ? loadLibraryTree({
+              ...common,
+              root: setup.hook.folder,
+              folderName: '__hooks',
+              accept: isClipRow,
+              limit: 60
+            })
+          : null;
+      const musicRead = setup.music
+        ? loadLibraryTree({
+            ...common,
+            root: setup.music,
+            folderName: '__music',
+            accept: (row: TeamMaterialRow) => isMusicRow(row),
+            limit: 40
+          })
+        : null;
+      const [{ analysis, save }, folders, hooks, music] = await Promise.all([
+        voiceAnalysis({
+          teamId: teamIdNow,
+          voiceUrl: voice.url,
+          transcript,
+          fresh: setup.fresh,
+          listen,
+          signal: controller.signal
+        }).then(done => {
           setReading(current => current && { ...current, stage: 2, fraction: undefined });
           return done;
         }),
-        Promise.all(folderReads),
+        folderReads,
         hookRead,
         musicRead
       ]);
@@ -352,17 +463,11 @@ export default function InsertsPage() {
       setPrepared({
         analysis,
         voiceUrl: voice.url,
-        folders: names.map(name => ({ name })),
+        folders: names.map((name, index) => ({ name, id: active[index].id })),
         clips,
         hooks: hooks?.clips ?? [],
         music: music?.clips ?? [],
-        truncated: folders.some(folder => folder.truncated)
-          ? limit
-          : hooks?.truncated
-            ? 60
-            : music?.truncated
-              ? 40
-              : 0,
+        truncated: [...folders, hooks, music].some(folder => folder?.truncated),
         unreadable: [...folders, hooks, music].reduce(
           (sum, folder) => sum + (folder?.unreadable ?? 0),
           0
@@ -370,6 +475,13 @@ export default function InsertsPage() {
         jobKey: newJobKey()
       });
       focusTo.current = `${id}b`;
+      // Into the space as its own Transcribe would put it; inserts go on either way.
+      if (save && !savedFor.current.has(picked.id)) {
+        savedFor.current.add(picked.id);
+        saveVoiceTranscript(teamIdNow, picked, toolContracts.transcription ?? 0).catch(() =>
+          setNotSaved(true)
+        );
+      }
     } catch (caught) {
       if (controller.signal.aborted) return;
       setError(readingError(caught));
@@ -408,28 +520,37 @@ export default function InsertsPage() {
     setPlanning(true);
     setError(null);
     // Descriptions are read now: editing one asks for a new plan, not a new reading.
-    const folders: InsertFolder[] = prepared.folders.map(({ name }, index) => {
-      const description = setup.folders[index]?.description.trim();
+    const described = new Map(groups.map(group => [group.id, group.description.trim()]));
+    const folders: InsertFolder[] = prepared.folders.map(({ name, id }) => {
+      const description = described.get(id);
       return description ? { name, description } : { name };
     });
+    const call = {
+      folders,
+      slots: slots.map(slot => ({
+        index: slot.index,
+        phrase: slot.phrase,
+        atSeconds: Math.round(slot.startMs / 100) / 10
+      })),
+      wish: setup.wish.trim(),
+      ...(prepared.analysis.language ? { language: prepared.analysis.language } : {}),
+      voiceoverMs: prepared.analysis.durationMs,
+      variations: setup.variations,
+      expectedPrice: price
+    };
     try {
-      const answer = await planInserts(
-        {
-          folders,
-          slots: slots.map(slot => ({
-            index: slot.index,
-            phrase: slot.phrase,
-            atSeconds: Math.round(slot.startMs / 100) / 10
-          })),
-          wish: setup.wish.trim(),
-          ...(prepared.analysis.language ? { language: prepared.analysis.language } : {}),
-          jobKey: prepared.jobKey,
-          voiceoverMs: prepared.analysis.durationMs,
-          variations: setup.variations,
-          expectedPrice: price
-        },
-        folders
-      );
+      let answer: InsertsPlanAnswer;
+      try {
+        answer = await planInserts({ ...call, jobKey: prepared.jobKey }, folders);
+      } catch (caught) {
+        if (teamErrorCodeOf(caught) !== 'KEY_REUSED') throw caught;
+        // The key is spent on the server (its run failed and was refunded, or died and was
+        // refunded just now): nothing was charged under it. One more try on a new key is the
+        // press the person made, charged once.
+        const jobKey = newJobKey();
+        setPrepared(current => current && { ...current, jobKey });
+        answer = await planInserts({ ...call, jobKey }, folders);
+      }
       void refreshCredits();
       const assignments = allocateInsertFolders(slots, answer.plan, folders);
       const journal = setup.rememberAcrossJobs && space ? readJournal(space.id) : [];
@@ -460,10 +581,12 @@ export default function InsertsPage() {
       focusTo.current = `${id}w`;
     } catch (caught) {
       void refreshCredits();
-      // Refunded on the server, and its key is closed there: the next press needs a new one.
-      const refunded = PLAN_REFUNDED[teamErrorCodeOf(caught) ?? ''];
-      if (refunded) setPrepared(current => current && { ...current, jobKey: newJobKey() });
-      setError(refunded ? t(refunded) : teamErrorMessageFor(caught, t));
+      const failure = insertsPlanFailure(
+        teamErrorCodeOf(caught),
+        (caught as { details?: Record<string, unknown> } | null)?.details
+      );
+      if (failure.freshKey) setPrepared(current => current && { ...current, jobKey: newJobKey() });
+      setError(failure.copy ? t(failure.copy) : teamErrorMessageFor(caught, t));
     } finally {
       setPlanning(false);
     }
@@ -526,16 +649,24 @@ export default function InsertsPage() {
   const runExport = async (
     index: number,
     plan: InsertsVariationPlan,
-    result: InsertsEditorExport
+    result: InsertsEditorExport,
+    destination = setup.destination,
+    asked = false
   ) => {
-    const destination = setup.destination;
     if (!destination) {
-      setExports(current => ({
-        ...current,
-        [index]: { state: 'failed', message: t('insertsDestinationMissing') }
-      }));
+      // Asked for when it is needed: the export goes on once a folder is chosen.
+      afterPick.current = asked
+        ? null
+        : folder => void runExport(index, plan, result, folder, true);
+      if (!asked) setPicking('destination');
+      else
+        setExports(current => ({
+          ...current,
+          [index]: { state: 'failed', message: t('insertsDestinationMissing') }
+        }));
       return;
     }
+    afterPick.current = null;
     if (!space || !setup.voice || !prepared) return;
     const teamIdNow = space.id;
     setExports(current => ({ ...current, [index]: { state: 'running' } }));
@@ -598,7 +729,15 @@ export default function InsertsPage() {
         teamIdNow,
         exportUses({ placements: result.placements, hook, music, now: Date.now() })
       );
-      setExports(current => ({ ...current, [index]: { state: 'done', name: outputName } }));
+      const folderId = destination.id === 'root' ? null : destination.id;
+      setExports(current => ({
+        ...current,
+        [index]: {
+          state: 'done',
+          name: outputName,
+          href: buildTeamRoute({ spaceId: teamIdNow, section: 'explorer', query: { folderId } })
+        }
+      }));
     } catch (caught) {
       const code = caught instanceof Error ? caught.message : '';
       const message = RUN_ERROR_KEYS[code]
@@ -610,53 +749,38 @@ export default function InsertsPage() {
 
   // ------------------------------------------------------------ the page
 
-  const enter = entering ? ' page-enter' : '';
+  // The page's heading is the studio's trail (StudioSection); the lead says what the tool does.
+  const lead = <p className="prose">{t('insertsPageLead')}</p>;
+
+  if (!space)
+    return (
+      <div className="studio-tool">
+        {lead}
+        <EmptyState title={t('insertsUnavailable')} description={t('insertsUnavailableHelp')} />
+      </div>
+    );
+
   // The first answer from Soty is not a warning: wait for it as the other tools do.
   if (!connectedOnce && (connection === 'checking' || connection === 'connecting'))
     return (
-      <main className={`workspace compact-state${enter}`}>
+      <div className="studio-tool compact-state">
         <Spinner size="md" />
         <span>{t('connectingAgent')}</span>
-      </main>
+      </div>
     );
 
   const needsUpdate = connection === 'agent_update_required' || agentTooOld;
   if (needsUpdate || (!connectedOnce && connection !== 'connected'))
     return (
-      <main className={`workspace${enter}`}>
+      <div className="studio-tool">
         <AgentLockedState
-          titleAs="h2"
-          title={t('insertsPageTitle')}
+          titleAs="h3"
+          title={t(needsUpdate ? 'agentUpdateRequired' : 'toolTileNeedsSoty')}
           subject={t('insertsPageTitle')}
           description={t(needsUpdate ? 'insertsAgentUpdate' : 'insertsAgentNeeded')}
           secondary={!needsUpdate && <ReconnectAction surface="home" size="md" />}
         />
-      </main>
-    );
-
-  const heading = (
-    <header className="page-heading">
-      <div>
-        <h2>{t('insertsPageTitle')}</h2>
-        <p className="prose">{t('insertsPageLead')}</p>
       </div>
-    </header>
-  );
-
-  if (spaces.length === 0)
-    return (
-      <main className={`workspace inserts-page${enter}`}>
-        {heading}
-        <EmptyState
-          title={t('insertsNoSpaces')}
-          description={t('insertsNoSpacesHelp')}
-          action={
-            <Button color="primary" onClick={() => navigateTo('/team')}>
-              {t('teamWorkspace')}
-            </Button>
-          }
-        />
-      </main>
     );
 
   const tip = (key: TranslationKey) => <HelpTip label={t(key)}>{t(key)}</HelpTip>;
@@ -673,10 +797,16 @@ export default function InsertsPage() {
       {name ?? t('insertsChooseFolder')}
     </Button>
   );
+  const accordionOpen = (key: string) =>
+    setOpenParts(current => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
 
   return (
-    <main className={`workspace inserts-page${enter}`}>
-      {heading}
+    <div className="studio-tool">
+      {lead}
 
       {connection !== 'connected' && (
         <Alert
@@ -692,75 +822,139 @@ export default function InsertsPage() {
 
       <Card as="section" role="panel" title={t('insertsSettings')} titleId={`${id}s`}>
         <fieldset className="inserts-fieldset" disabled={busy}>
-          {spaces.length > 1 && (
-            <FormField label={t('insertsSpace')} htmlFor={`${id}sp`}>
-              <Select
-                id={`${id}sp`}
-                value={space?.id ?? ''}
-                options={spaces.map(entry => ({ value: entry.id, label: entry.name }))}
-                onChange={changeSpace}
-              />
-            </FormField>
-          )}
-
-          <FormField label={t('insertsVoiceover')} required>
-            {space && (
-              <TaskAttachmentPicker
-                teamId={space.id}
-                attachedMaterialIds={new Set()}
-                single
-                accept={material => material.category === 'video'}
-                title={t('insertsVoiceover')}
-                confirmLabel={() => t('insertsPick')}
-                onAdd={([chosen]) =>
-                  chosen && update({ voice: { id: chosen.id, name: chosen.name } })
-                }
-                trigger={open => (
-                  <Button
-                    variant="outline"
-                    color="neutral"
-                    leading={
-                      <Clapperboard size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                    }
-                    onClick={open}
-                  >
-                    {setup.voice?.name ?? t('insertsChooseVoiceover')}
-                  </Button>
-                )}
-              />
-            )}
+          <FormField label={t('insertsVoiceover')} hint={tip('insertsVoiceoverHint')} required>
+            <TaskAttachmentPicker
+              teamId={teamId}
+              attachedMaterialIds={new Set()}
+              single
+              accept={material => material.category === 'video'}
+              title={t('insertsVoiceover')}
+              confirmLabel={() => t('insertsPick')}
+              onAdd={([chosen]) =>
+                chosen && update({ voice: { id: chosen.id, name: chosen.name }, fresh: false })
+              }
+              trigger={open => (
+                <Button
+                  variant="outline"
+                  color="neutral"
+                  leading={
+                    <Clapperboard size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  }
+                  onClick={open}
+                >
+                  {setup.voice?.name ?? t('insertsChooseVoiceover')}
+                </Button>
+              )}
+            />
           </FormField>
 
-          <FormField label={t('insertsFolders')} hint={tip('insertsFoldersHelp')} required>
+          <TranscriptChoice
+            transcript={transcript}
+            fresh={setup.fresh}
+            onChange={fresh => update({ fresh })}
+          />
+
+          <Separator />
+
+          <FormField
+            label={t('insertsFolders')}
+            hint={tip('insertsFoldersHelp')}
+            error={
+              tooMany
+                ? t('insertsTooManyFolders', { count: active.length, max: INSERTS_MAX_FOLDERS })
+                : undefined
+            }
+            required
+          >
             <ul className="inserts-folders">
-              {setup.folders.map((folder, index) => (
-                <li key={folder.id} className="inserts-folder">
-                  <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  <span className="inserts-folder-name">{folder.name}</span>
-                  <Input
-                    size="sm"
-                    value={folder.description}
-                    maxLength={160}
-                    aria-label={t('insertsFolderDescription', { name: folder.name })}
-                    placeholder={t('insertsFolderDescriptionPlaceholder')}
-                    onChange={event =>
-                      update({
-                        folders: setup.folders.map((entry, at) =>
-                          at === index ? { ...entry, description: event.target.value } : entry
-                        )
-                      })
-                    }
-                  />
-                  <IconButton
-                    label={t('insertsRemoveFolder', { name: folder.name })}
-                    onClick={() =>
-                      update({ folders: setup.folders.filter((_, at) => at !== index) })
-                    }
-                  >
-                    <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  </IconButton>
-                </li>
-              ))}
+              {setup.folders.map(root => {
+                const own = groups.filter(group => root.groups?.includes(group));
+                const [foundGroups, foundClips] = found[root.id] ?? [0, 0];
+                const on = own.filter(group => !group.off).length;
+                return (
+                  <li key={root.id}>
+                    <div className="inserts-folder is-root">
+                      <span className="inserts-pick">
+                        <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        <span className="inserts-folder-name" title={root.name}>
+                          {root.name}
+                        </span>
+                        {!root.groups && <Spinner />}
+                      </span>
+                      <span className="inserts-muted" aria-live="polite">
+                        {root.groups && !own.length
+                          ? t('insertsScanEmpty')
+                          : t('insertsScanFound', {
+                              folders: root.groups ? own.length : foundGroups,
+                              clips: root.groups
+                                ? own.reduce((sum, group) => sum + group.clips, 0)
+                                : foundClips
+                            })}
+                      </span>
+                      <span className="inserts-pick">
+                        {own.length > 0 && (
+                          <Checkbox
+                            aria-label={t('insertsAllFolders', { name: root.name })}
+                            checked={on > 0}
+                            indeterminate={on > 0 && on < own.length}
+                            onChange={next => setRoot(root.id, !next)}
+                          />
+                        )}
+                        <IconButton
+                          label={t('insertsRemoveFolder', { name: root.name })}
+                          title=""
+                          onClick={() =>
+                            update({ folders: setup.folders.filter(entry => entry !== root) }, () =>
+                              scans.current.get(root.id)?.abort()
+                            )
+                          }
+                        >
+                          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        </IconButton>
+                      </span>
+                    </div>
+                    {root.capped && <p className="inserts-muted">{t('insertsScanCapped')}</p>}
+                    {own.length > 0 && (
+                      <ul className="inserts-folders inserts-groups">
+                        {own.map(group => {
+                          const path = group.path.slice(1);
+                          const label = path.join(' / ') || root.name;
+                          const parent = path.slice(0, -1).join(' / ');
+                          return (
+                            <li key={group.id} className="inserts-folder">
+                              <Checkbox
+                                checked={!group.off}
+                                label={
+                                  <span className="inserts-folder-name" title={label}>
+                                    {parent && <span className="inserts-muted">{parent} /</span>}{' '}
+                                    {path.at(-1) ?? root.name}
+                                  </span>
+                                }
+                                onChange={next => setGroup(root.id, group.id, { off: !next })}
+                              />
+                              {!group.off && (
+                                <Input
+                                  size="sm"
+                                  value={group.description}
+                                  maxLength={160}
+                                  aria-label={t('insertsFolderDescription', { name: label })}
+                                  placeholder={t('insertsFolderDescriptionPlaceholder')}
+                                  onChange={event =>
+                                    setGroup(root.id, group.id, {
+                                      description: event.target.value
+                                    })
+                                  }
+                                />
+                              )}
+                              <span className="inserts-muted">{group.clips}</span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
             {setup.folders.length < INSERTS_MAX_FOLDERS && (
               <Button
@@ -786,6 +980,8 @@ export default function InsertsPage() {
             />
           </FormField>
 
+          <Separator />
+
           <div className="inserts-row">
             <FormField label={t('insertsVariations')} htmlFor={`${id}v`}>
               <InputNumber
@@ -807,16 +1003,14 @@ export default function InsertsPage() {
                 }
               />
             </FormField>
-            <Switch
-              label={t('insertsMemory')}
-              checked={setup.rememberAcrossJobs}
-              onChange={rememberAcrossJobs => update({ rememberAcrossJobs })}
-            />
+            <FormField label={t('insertsDestination')}>
+              {pickButton(setup.destination?.name, 'destination')}
+            </FormField>
           </div>
 
           <Accordion
-            openIds={new Set(rhythmOpen ? ['inserts-rhythm'] : [])}
-            onToggle={() => setRhythmOpen(open => !open)}
+            openIds={openParts}
+            onToggle={accordionOpen}
             items={[
               {
                 id: 'inserts-rhythm',
@@ -906,78 +1100,121 @@ export default function InsertsPage() {
                         onChange={zoom => update({ zoom })}
                       />
                     </FormField>
+                    <div className="inserts-pick">
+                      <Switch
+                        label={t('insertsMemory')}
+                        checked={setup.rememberAcrossJobs}
+                        onChange={rememberAcrossJobs => update({ rememberAcrossJobs })}
+                      />
+                      {tip('insertsMemoryHint')}
+                    </div>
+                  </div>
+                )
+              },
+              {
+                id: 'inserts-hook',
+                title: t('insertsHookMusic'),
+                aside: `${fromFolder ? (setup.hook.folder?.name ?? t('insertsHook')) : t('insertsHookNone')} · ${setup.music?.name ?? t('insertsNoMusic')}`,
+                content: (
+                  <div className="inserts-fieldset">
+                    <FormField label={t('insertsHook')} hint={tip('insertsHookNotes')}>
+                      <SegmentedControl<'none' | 'folder'>
+                        label={t('insertsHook')}
+                        value={fromFolder ? 'folder' : 'none'}
+                        options={[
+                          { value: 'none', label: t('insertsHookNone') },
+                          { value: 'folder', label: t('insertsHookFolder') }
+                        ]}
+                        onChange={source => update({ hook: { ...setup.hook, source } })}
+                      />
+                    </FormField>
+                    {fromFolder && (
+                      <div className="inserts-row">
+                        <FormField label={t('insertsHookFolderLabel')} required>
+                          {pickButton(setup.hook.folder?.name, 'hook')}
+                        </FormField>
+                        <FormField
+                          label={t('insertsHookSeconds')}
+                          hint={tip('insertsHookFirst')}
+                          htmlFor={`${id}h`}
+                        >
+                          <InputNumber
+                            id={`${id}h`}
+                            suffix={seconds}
+                            value={setup.hook.durationSeconds}
+                            min={0.5}
+                            max={INSERT_HOOK_MAX_SECONDS}
+                            step={0.5}
+                            onChange={value =>
+                              update({ hook: { ...setup.hook, durationSeconds: value || 3 } })
+                            }
+                          />
+                        </FormField>
+                        <FormField label={t('insertsHookText')} htmlFor={`${id}t`}>
+                          <Input
+                            id={`${id}t`}
+                            value={setup.hook.text}
+                            maxLength={120}
+                            placeholder={t('insertsHookTextPlaceholder')}
+                            onChange={event =>
+                              update({ hook: { ...setup.hook, text: event.target.value } })
+                            }
+                          />
+                        </FormField>
+                      </div>
+                    )}
+                    <FormField label={t('insertsMusic')}>
+                      <div className="inserts-pick">
+                        {pickButton(setup.music?.name, 'music')}
+                        {setup.music && (
+                          <IconButton
+                            label={t('insertsMusicOff')}
+                            title=""
+                            onClick={() => update({ music: null })}
+                          >
+                            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                          </IconButton>
+                        )}
+                      </div>
+                    </FormField>
                   </div>
                 )
               }
             ]}
           />
-
-          <FormField label={t('insertsHook')} help={fromFolder ? t('insertsHookNotes') : undefined}>
-            <SegmentedControl<'none' | 'folder'>
-              label={t('insertsHook')}
-              value={fromFolder ? 'folder' : 'none'}
-              options={[
-                { value: 'none', label: t('insertsHookNone') },
-                { value: 'folder', label: t('insertsHookFolder') }
-              ]}
-              onChange={source => update({ hook: { ...setup.hook, source } })}
-            />
-          </FormField>
-          {fromFolder && (
-            <div className="inserts-row">
-              <FormField label={t('insertsHookFolderLabel')} required>
-                {pickButton(setup.hook.folder?.name, 'hook')}
-              </FormField>
-              <FormField
-                label={t('insertsHookSeconds')}
-                htmlFor={`${id}h`}
-                help={t('insertsHookFirst')}
-              >
-                <InputNumber
-                  id={`${id}h`}
-                  suffix={seconds}
-                  value={setup.hook.durationSeconds}
-                  min={0.5}
-                  max={INSERT_HOOK_MAX_SECONDS}
-                  step={0.5}
-                  onChange={value =>
-                    update({ hook: { ...setup.hook, durationSeconds: value || 3 } })
-                  }
-                />
-              </FormField>
-              <FormField label={t('insertsHookText')} htmlFor={`${id}t`}>
-                <Input
-                  id={`${id}t`}
-                  value={setup.hook.text}
-                  maxLength={120}
-                  placeholder={t('insertsHookTextPlaceholder')}
-                  onChange={event => update({ hook: { ...setup.hook, text: event.target.value } })}
-                />
-              </FormField>
-            </div>
-          )}
-
-          <div className="inserts-row">
-            <FormField label={t('insertsMusic')}>
-              <div className="inserts-pick">
-                {pickButton(setup.music?.name, 'music')}
-                {setup.music && (
-                  <IconButton label={t('insertsMusicOff')} onClick={() => update({ music: null })}>
-                    <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  </IconButton>
-                )}
-              </div>
-            </FormField>
-            <FormField label={t('insertsDestination')}>
-              {pickButton(setup.destination?.name, 'destination')}
-            </FormField>
-          </div>
         </fieldset>
 
+        <Separator />
+
+        {/* The one action of the page, at the end of the settings: what it costs, then the plan. */}
+        {prepared && (
+          <>
+            <p role="status">
+              {t('insertsReady', {
+                length: formatLength(prepared.analysis.durationMs),
+                words: prepared.analysis.words.length,
+                clips: prepared.clips.length,
+                slots: slots.length
+              })}
+            </p>
+            {prepared.truncated && <p className="inserts-muted">{t('insertsTruncated')}</p>}
+            {prepared.unreadable > 0 && (
+              <p className="inserts-muted">
+                {t('insertsUnreadable', { count: prepared.unreadable })}
+              </p>
+            )}
+            {notSaved && <p className="inserts-muted">{t('insertsTranscriptNotSaved')}</p>}
+            {slots.length === 0 && (
+              <Alert color="warning" variant="soft" live="status">
+                {t('insertsNoRoom')}
+              </Alert>
+            )}
+          </>
+        )}
         <div className="inserts-pick">
           <Button
             color={prepared ? 'neutral' : 'primary'}
-            variant={prepared ? 'outline' : 'solid'}
+            variant={prepared ? 'ghost' : 'solid'}
             disabled={!ready}
             onClick={() => confirmed(() => void read(), true)}
           >
@@ -995,7 +1232,24 @@ export default function InsertsPage() {
               {t('cancel')}
             </Button>
           )}
+          {prepared && !plans && (
+            <Button
+              id={`${id}b`}
+              color="primary"
+              loading={planning}
+              disabled={planning || price === null || slots.length === 0}
+              onClick={() => void plan()}
+            >
+              {planning
+                ? t('insertsPlanning')
+                : t('insertsPlanButton', {
+                    price: t(creditsCountKey(language, price ?? 0), { count: price ?? 0 })
+                  })}
+            </Button>
+          )}
         </div>
+        {!prepared && !reading && <p className="inserts-muted">{t('insertsPrepareNote')}</p>}
+        {prepared && !plans && <p className="inserts-muted">{t('insertsPlanNote')}</p>}
         {missing.length > 0 && (
           <p className="inserts-muted">
             {t('insertsMissing', { missing: missing.map(key => t(key)).join(', ') })}
@@ -1020,66 +1274,19 @@ export default function InsertsPage() {
             }))}
           />
         )}
+        {error && (
+          <Alert color="error" variant="soft" live="alert">
+            {error}
+          </Alert>
+        )}
       </Card>
-
-      {error && (
-        <Alert color="error" variant="soft" live="alert">
-          {error}
-        </Alert>
-      )}
-
-      {prepared && (
-        <Card as="section" title={t('insertsPlanSection')} titleId={`${id}p`}>
-          <p role="status">
-            {t('insertsReady', {
-              length: formatLength(prepared.analysis.durationMs),
-              words: prepared.analysis.words.length,
-              clips: prepared.clips.length,
-              slots: slots.length
-            })}
-          </p>
-          {prepared.truncated > 0 && (
-            <p className="inserts-muted">{t('insertsTruncated', { limit: prepared.truncated })}</p>
-          )}
-          {prepared.unreadable > 0 && (
-            <p className="inserts-muted">
-              {t('insertsUnreadable', { count: prepared.unreadable })}
-            </p>
-          )}
-          {slots.length === 0 && (
-            <Alert color="warning" variant="soft" live="status">
-              {t('insertsNoRoom')}
-            </Alert>
-          )}
-          {!plans && (
-            <>
-              <div className="inserts-pick">
-                <Button
-                  id={`${id}b`}
-                  color="primary"
-                  loading={planning}
-                  disabled={planning || price === null || slots.length === 0}
-                  onClick={() => void plan()}
-                >
-                  {planning
-                    ? t('insertsPlanning')
-                    : t('insertsPlanButton', {
-                        price: t(creditsCountKey(language, price ?? 0), { count: price ?? 0 })
-                      })}
-                </Button>
-              </div>
-              <p className="inserts-muted">{t('insertsPlanNote')}</p>
-            </>
-          )}
-        </Card>
-      )}
 
       {plans && plans.length > 0 && (
         <Card
           as="section"
           id={`${id}w`}
           tabIndex={-1}
-          title={t('insertsVariations')}
+          title={t('insertsMontage')}
           titleId={`${id}x`}
         >
           {plans.length > 1 && (
@@ -1140,9 +1347,9 @@ export default function InsertsPage() {
         />
       )}
 
-      {space && picking && (
+      {picking && (
         <FolderPicker
-          teamId={space.id}
+          teamId={teamId}
           client={teamApi}
           allowRoot={picking === 'destination'}
           title={t(
@@ -1154,20 +1361,29 @@ export default function InsertsPage() {
                   ? 'insertsHookFolderLabel'
                   : 'insertsFolders'
           )}
-          onClose={() => setPicking(null)}
+          onClose={() => {
+            setPicking(null);
+            afterPick.current?.(null);
+          }}
           onSelect={folder => {
             const chosen = { id: folder.id, name: folder.name };
             if (picking === 'folder') {
               if (!setup.folders.some(entry => entry.id === chosen.id))
-                update({ folders: [...setup.folders, { ...chosen, description: '' }] });
+                update(
+                  { folders: [...setup.folders, { ...chosen, groups: null, capped: false }] },
+                  () => scan(chosen)
+                );
             } else if (picking === 'hook') update({ hook: { ...setup.hook, folder: chosen } });
             else if (picking === 'music') update({ music: chosen });
-            else update({ destination: chosen });
+            else {
+              update({ destination: chosen });
+              afterPick.current?.(chosen);
+            }
             setPicking(null);
           }}
         />
       )}
-    </main>
+    </div>
   );
 }
 

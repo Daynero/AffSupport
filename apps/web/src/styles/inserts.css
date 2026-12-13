@@ -1,5 +1,6 @@
 /*
- * The inserts editor: a live preview, its settings, and the timeline under them.
+ * The studio, and its auto inserts: the inserts editor is a live preview, its settings with
+ * the selected block's actions on top, one transport bar, and the timeline under them.
  *
  * Geometry on the timeline comes from the component as shares of the strip (`--inserts-left`,
  * `--inserts-width`, `--inserts-at`, all 0–1) and its zoom (`--inserts-zoom`), so the strip
@@ -49,23 +50,44 @@
   min-width: 0;
 }
 
-.inserts-editor-bar > .ui-alert {
-  flex-basis: 100%;
+/* The scale stands after a gap, so the bar reads play and history, then view, then export. */
+.inserts-editor-scale {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
 }
 
-.inserts-editor-count {
-  flex: 1;
-  color: var(--color-neutral-text-muted);
-  font-size: var(--text-caption);
+.inserts-editor-scale > .ui-slider {
+  width: var(--inserts-zoom-width);
 }
 
+.inserts-editor-time,
+.inserts-editor-scale,
 .inserts-editor-note {
-  color: var(--color-success-text);
+  color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
 }
 
-.inserts-editor-changed {
-  color: var(--color-neutral-text-muted);
+.inserts-editor-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.inserts-editor-selection {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-neutral-border);
+}
+
+.inserts-editor-selection > h3 {
+  font-size: var(--text-label);
+}
+
+.inserts-editor-chosen {
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
 }
 
 /* The preview: every layer the same box, the finished picture's shape, at most 70% of the
@@ -109,51 +131,6 @@
 
 .inserts-timeline.is-dragging {
   cursor: grabbing;
-}
-
-.inserts-timeline-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-  min-height: var(--space-6);
-}
-
-.inserts-timeline-time,
-.inserts-timeline-zoom,
-.inserts-timeline-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.inserts-timeline-time,
-.inserts-timeline-zoom,
-.inserts-timeline-notice,
-.inserts-timeline-legend {
-  color: var(--color-neutral-text-muted);
-  font-size: var(--text-caption);
-}
-
-.inserts-timeline-time {
-  font-variant-numeric: tabular-nums;
-}
-
-.inserts-timeline-zoom > .ui-slider {
-  width: var(--inserts-zoom-width);
-}
-
-.inserts-timeline-actions {
-  flex-wrap: wrap;
-}
-
-.inserts-timeline-chosen {
-  overflow: hidden;
-  color: var(--color-neutral-text);
-  font-size: var(--text-label);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .inserts-timeline-body {
@@ -311,6 +288,18 @@
   box-shadow: inset 0 0 0 1px var(--inserts-track);
 }
 
+/* What is said, as text on the voice lane: nothing to press, so it lets the strip have it. */
+.inserts-timeline-cue {
+  overflow: hidden;
+  padding-inline: var(--space-1);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-micro);
+  line-height: var(--inserts-lane-height);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .inserts-timeline-insert-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -359,6 +348,8 @@
   gap: var(--space-3);
   margin: 0;
   padding: 0;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
   list-style: none;
 }
 
@@ -371,6 +362,42 @@
 .inserts-timeline-swatch {
   width: var(--space-3);
   height: var(--space-3);
+}
+
+/* The studio, a tab of a space: its tools as cards, or one tool under the trail back. */
+.studio-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--studio-tool-min)), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A card's title is a home tile's link (home.css), stretched over the card, so the whole card
+   opens the tool; the ring goes on the card it names. */
+.studio-card {
+  position: relative;
+}
+
+.studio-card:has(.home-tile-link:focus-visible) {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* The trail back to the studio: one line, the tool's name as the page's heading. */
+.studio-trail {
+  font-size: var(--text-section);
+}
+
+.studio-trail h2 {
+  font: inherit;
+}
+
+.studio-tool {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
 }
 
 /* The inserts page: the settings, then the plan, then the variations' editors. */
@@ -399,26 +426,44 @@
   list-style: none;
 }
 
+.inserts-groups {
+  padding-inline-start: var(--space-6);
+}
+
+/* One folder found under a picked one: whether it is used, its description, its clips. The
+   picked folder itself: its name, what was found in it, all of it on or off, and away. */
 .inserts-folder {
   display: grid;
-  grid-template-columns: auto minmax(0, var(--inserts-folder-name-width)) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, var(--inserts-folder-name-width)) minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-2);
 }
 
+.inserts-folder > :last-child {
+  grid-column: 3;
+}
+
+.inserts-folder.is-root > .inserts-muted {
+  justify-self: end;
+}
+
 @media (max-width: 640px) {
   .inserts-folder {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  /* The description takes a row of its own under the name. */
-  .inserts-folder > :nth-child(3) {
+  .inserts-folder > :last-child {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .inserts-folder > .ui-input {
     grid-column: 1 / -1;
-    grid-row: 2;
   }
 }
 
 .inserts-folder-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -435,4 +480,9 @@
   margin: 0;
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
+}
+
+/* A found folder's parents, quieter than its own name. */
+.inserts-folder-name > .inserts-muted {
+  font-size: inherit;
 }

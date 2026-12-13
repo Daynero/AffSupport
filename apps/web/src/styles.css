@@ -10672,175 +10672,6 @@ body {
   border-color: var(--color-accent);
 }
 
-/* --- File tags (011) --------------------------------------------------------
- *
- * Finder's dot, in Finder's colours, next to the size. The palette is fixed
- * rather than themed: these seven are read as "the tag colours" by anyone who
- * has used a Mac, and a tag that changed hue with the theme would stop being a
- * shared reference between two people looking at the same folder.
- */
-.team-tag {
-  position: relative;
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-}
-.team-tag-dot {
-  display: inline-block;
-  /* Was eleven pixels, which beside a file size was a speck — the thing it is
-     for is being seen without being looked for. Twice that read as a button,
-     so it sits a notch under: still found at a glance, still a mark rather
-     than a control. */
-  width: 19px;
-  height: 19px;
-  min-width: 19px;
-  min-height: 19px;
-  flex: 0 0 auto;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--team-tag-color, transparent);
-}
-.team-tag-dot.is-red,
-.team-tag-swatch.is-red {
-  --team-tag-color: var(--team-tag-red);
-}
-.team-tag-dot.is-orange,
-.team-tag-swatch.is-orange {
-  --team-tag-color: var(--team-tag-orange);
-}
-.team-tag-dot.is-yellow,
-.team-tag-swatch.is-yellow {
-  --team-tag-color: var(--team-tag-yellow);
-}
-.team-tag-dot.is-green,
-.team-tag-swatch.is-green {
-  --team-tag-color: var(--team-tag-green);
-}
-.team-tag-dot.is-blue,
-.team-tag-swatch.is-blue {
-  --team-tag-color: var(--team-tag-blue);
-}
-.team-tag-dot.is-purple,
-.team-tag-swatch.is-purple {
-  --team-tag-color: var(--team-tag-purple);
-}
-.team-tag-dot.is-grey,
-.team-tag-swatch.is-grey {
-  --team-tag-color: var(--team-tag-grey);
-}
-.team-tag-dot.is-button {
-  cursor: pointer;
-  /* The press that opens the colours is held and slid: a finger must not scroll the page. */
-  touch-action: none;
-}
-/* Untagged, for the one person who can tag: a ring, so there is something to
-   aim at. It stays invisible until the row is hovered or focused — a column of
-   empty rings down an untagged folder is louder than anything in it. */
-.team-tag-dot.is-button.is-none {
-  border: 1.5px solid var(--color-border-strong);
-  background: none;
-  opacity: 0;
-  transition: opacity var(--dur-control) var(--ease-standard);
-}
-.team-explorer-row:hover .team-tag-dot.is-none,
-.team-explorer-tile:hover .team-tag-dot.is-none,
-.team-tag-dot.is-none:focus-visible,
-.team-tag-dot.is-none[aria-expanded='true'] {
-  opacity: 1;
-}
-
-/* Placed by the component (021): a row clips what spills past its edge, so the
-   swatches open on the body beside the dot that summoned them. */
-.team-tag-menu {
-  z-index: var(--layer-popover);
-  display: grid;
-  gap: 6px;
-  padding: 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-md);
-}
-/* The menu's own element inside the surface; it takes no space of its own. */
-.team-tag-menu-items {
-  display: contents;
-}
-.team-tag-swatches {
-  display: flex;
-  align-items: center;
-  /* Room for the chosen one's ring, which stands outside its circle. */
-  gap: var(--space-3);
-  padding: var(--space-1);
-  /* Held and slid over with a finger (024): without this the page scrolled under the gesture
-     and the browser cancelled it halfway to a colour. */
-  touch-action: none;
-}
-.team-tag-swatch {
-  width: 24px;
-  height: 24px;
-  /* A 44px minimum from the app's own button floor was making every swatch a
-     tall pill whose lower half hung over the file list behind the menu, so a
-     press landed on a folder instead of on a colour. */
-  min-width: 24px;
-  min-height: 24px;
-  /* A circle, not a column: inside a grid-shaped menu the button stretched to
-     the row's height and its lower half hung over the file list behind it,
-     where a press landed on a folder instead of on a colour. */
-  flex: 0 0 auto;
-  padding: 0;
-  border: 2px solid transparent;
-  border-radius: 50%;
-  background: var(--team-tag-color, transparent);
-  background-clip: padding-box;
-  cursor: pointer;
-}
-/* The chosen colour wears a ring of its own colour with a gap between — the swatch picker the
-   component library draws (the owner, 024) — instead of a white border that read as a different
-   swatch. The gap is the menu's own surface showing through. */
-.team-tag-swatch.is-active {
-  box-shadow:
-    0 0 0 2px var(--color-surface-raised),
-    0 0 0 4px var(--team-tag-color, var(--color-text-muted));
-}
-/* Under the finger or pointer while the dot is held: the colour that letting go will choose. */
-.team-tag-swatch.is-aimed,
-.team-tag-swatch:hover:not(:disabled) {
-  transform: scale(1.15);
-  box-shadow:
-    0 0 0 2px var(--color-surface-raised),
-    0 0 0 4px color-mix(in srgb, var(--team-tag-color, var(--color-text-muted)) 55%, transparent);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .team-tag-swatch {
-    transition: transform var(--motion-fast) ease;
-  }
-}
-.team-tag-swatch.is-clear {
-  position: relative;
-  margin-inline-start: 4px;
-  border-color: var(--color-text-muted);
-  background: none;
-}
-/* The strike: corner to corner, inside the ring. */
-.team-tag-swatch.is-clear::after {
-  content: '';
-  position: absolute;
-  inset: 50% -1px auto;
-  height: 2px;
-  background: var(--color-text-muted);
-  transform: translateY(-50%) rotate(-45deg);
-}
-.team-tag-swatch.is-clear:hover:not(:disabled) {
-  border-color: var(--color-text);
-}
-.team-tag-swatch.is-clear:hover:not(:disabled)::after {
-  background: var(--color-text);
-}
-.team-tag-swatch.is-clear:disabled {
-  cursor: default;
-  opacity: 0.35;
-}
 /* Kind goes before the size does, and earlier than it used to: at 546px — the
    width the content column actually gets with the tree and the pane out — the
    name had its room back but "Транскрипт" and "17.2 MB" were both cut to
@@ -11022,9 +10853,6 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.team-catalog-material-name .team-tag {
-  flex: 0 0 auto;
 }
 .team-catalog-material-note {
   /* As wide as its words: a short note on a full-width plate was mostly empty plate. */
@@ -15677,16 +15505,6 @@ a.history-subject {
 .team-member-permission-row .ui-checkbox-content {
   min-height: var(--control-height-md);
   width: 100%;
-}
-.team-member-owner-note {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
-}
-.team-member-owner-note svg {
-  flex-shrink: 0;
 }
 .team-member-scope {
   color: var(--color-text-muted);

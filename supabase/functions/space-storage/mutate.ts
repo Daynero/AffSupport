@@ -47,6 +47,8 @@ export interface MutateCommand {
   targetFolderId?: string | null;
   parentMaterialId?: string | null;
   ensure?: boolean;
+  /** 'trash' only: delete for good at once, past the trash (20270101300000). */
+  permanent?: boolean;
 }
 
 /** The role each action needs (the same mapping as the Drive routes of drive-ops). */
@@ -96,6 +98,11 @@ export function parseMutateCommand(body: unknown): MutateCommand {
     const name = normalizeSpaceName(body.name);
     if (!name) return refuse('INVALID_INPUT');
     command.name = name;
+  }
+  if (body.permanent !== undefined) {
+    if (typeof body.permanent !== 'boolean' || (body.permanent && action !== 'trash'))
+      return refuse('INVALID_INPUT');
+    if (body.permanent) command.permanent = true;
   }
   if (action === 'move' || action === 'copy') {
     // Null: the root of the space.
@@ -186,20 +193,31 @@ export async function mutateMaterials(
       actorId: deps.actorId,
       permission: SPACE_MUTATION_PERMISSION[command.action]
     });
-    const value = await call(deps.rpc, 'service_mutate_space_materials', {
-      p_actor: deps.actorId,
-      p_team: command.teamId,
-      p_input: {
-        action: command.action,
-        materialIds: command.materialIds,
-        expectedRevisions: command.expectedRevisions,
-        ...(command.name === undefined ? {} : { name: command.name }),
-        ...(command.targetFolderId === undefined ? {} : { targetFolderId: command.targetFolderId }),
-        ...(command.action === 'create_folder'
-          ? { parentMaterialId: command.parentMaterialId ?? null, ensure: command.ensure === true }
-          : {})
+    const value = await call(
+      deps.rpc,
+      command.permanent
+        ? 'service_delete_space_materials_for_good'
+        : 'service_mutate_space_materials',
+      {
+        p_actor: deps.actorId,
+        p_team: command.teamId,
+        p_input: {
+          action: command.action,
+          materialIds: command.materialIds,
+          expectedRevisions: command.expectedRevisions,
+          ...(command.name === undefined ? {} : { name: command.name }),
+          ...(command.targetFolderId === undefined
+            ? {}
+            : { targetFolderId: command.targetFolderId }),
+          ...(command.action === 'create_folder'
+            ? {
+                parentMaterialId: command.parentMaterialId ?? null,
+                ensure: command.ensure === true
+              }
+            : {})
+        }
       }
-    });
+    );
     if (isRecord(value) && value.kind === 'conflict') {
       const current = parseByteCount(value.currentRevision);
       if (current === null || !isSpaceUuid(value.materialId)) return refuse('INVALID_RESPONSE');
@@ -211,7 +229,7 @@ export async function mutateMaterials(
     if (!isRecord(value) || value.kind !== 'ok') return refuse('INVALID_RESPONSE');
     const parsed = parseSpaceMutationResult(value);
     if (!parsed.ok) return refuse('INVALID_RESPONSE');
-    if (command.action === 'trash') await purgeTrashedCatalogs(command, deps);
+    if (command.action === 'trash' && !command.permanent) await purgeTrashedCatalogs(command, deps);
     return parsed.value;
   });
 }

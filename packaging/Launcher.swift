@@ -33,7 +33,10 @@ private let effectiveSupportDirectoryName: String = {
 private let sourceRevision = "__SOURCE_REVISION__"
 private let nativeToken = [UUID(), UUID()].map(\.uuidString).joined()
 private let finderActionPasteboardType = NSPasteboard.PasteboardType("com.wishly.finder-action")
-private let finderIntegrationOfferKey = "didOfferFinderImageConversionV1"
+/// Holds the build (version+build number) the Finder hint was last shown for. The 1.8.4
+/// key, `didOfferFinderImageConversionV1`, was a bare flag; it is left unread, so everyone
+/// who saw that offer is asked once more by the first build that carries this check.
+private let finderIntegrationOfferKey = "didOfferFinderExtensionBuildV2"
 private let launcherLogger = Logger(
   subsystem: Bundle.main.bundleIdentifier ?? "SotyAgent",
   category: "finder-actions"
@@ -298,6 +301,33 @@ private func subscriptionRequiredMessage(preferredLanguages: [String] = Locale.p
     : "Soty subscription required"
 }
 
+/// The hint about the Finder menu is shown only when macOS says the extension is turned
+/// off (`enabled == false`), and once per build: the stored build is the one the person
+/// was last asked about, so a closed hint stays closed until the next update. Unknown
+/// (`nil`) never shows it.
+private func shouldOfferFinderExtension(
+  enabled: Bool?, offeredBuild: String?, currentBuild: String
+) -> Bool {
+  guard enabled == false else { return false }
+  return offeredBuild != currentBuild
+}
+
+/// Version and build of this app, so that every update asks again (never empty).
+private func finderOfferBuildIdentifier(info: [String: Any]) -> String {
+  let version = info["CFBundleShortVersionString"] as? String ?? "0"
+  let build = info["CFBundleVersion"] as? String ?? "0"
+  return "\(version)+\(build)"
+}
+
+/// The hint's words, in the person's language, like `subscriptionRequiredMessage`.
+private func finderExtensionHint(
+  preferredLanguages: [String] = Locale.preferredLanguages
+) -> (message: String, open: String, later: String) {
+  preferredLanguages.first?.lowercased().hasPrefix("uk") == true
+    ? ("Меню Finder не ввімкнене.", "Відкрити налаштування", "Не зараз")
+    : ("The Finder menu is turned off.", "Open Settings", "Not now")
+}
+
 // Native startup evidence: closed fields only; no exception text or user paths.
 private enum NativeStartupCode: String, Codable {
   case begin = "STARTUP_BEGIN", nodeMissing = "STARTUP_NODE_MISSING", runtimeMissing = "STARTUP_RUNTIME_MISSING"
@@ -454,6 +484,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// top of the page the person came for and took its focus (070 T069). On that start it
   /// waits: the offer is not marked as made, so the next start of Soty makes it.
   private var finderOfferDeferred = false
+  private var finderEnableWatchTimer: Timer?
   private var pendingFinderJobIDs = Set<String>()
   private var finderPollScheduled = false
   private var finderPollInFlight = false
@@ -1847,6 +1878,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   @objc private func manageFinderIntegration() {
     FIFinderSyncController.showExtensionManagementInterface()
+    watchFinderExtensionEnabled()
+  }
+
+  /// After the Settings pane is opened: look every 2 s, for 2 minutes, whether the person
+  /// turned the extension on, and say so in the menu item as soon as they did.
+  private func watchFinderExtensionEnabled() {
+    finderEnableWatchTimer?.invalidate()
+    var checks = 0
+    finderEnableWatchTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) {
+      [weak self] timer in
+      checks += 1
+      self?.updateFinderIntegrationItem()
+      if FIFinderSyncController.isExtensionEnabled || checks >= 60 || self?.isTerminating != false {
+        timer.invalidate()
+        self?.finderEnableWatchTimer = nil
+      }
+    }
   }
 
   /// Never for a fixture profile, a verification run (`NO_OPEN`), or the relaunch that
@@ -1878,15 +1926,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func scheduleFinderIntegrationOffer() {
+    let build = finderOfferBuildIdentifier(info: Bundle.main.infoDictionary ?? [:])
     guard
       // A fixture relaunch must not change the owner's Finder preference or open setup.
       effectiveSupportDirectoryName == supportDirectoryName,
       ProcessInfo.processInfo.environment["NO_OPEN"] != "1",
       !finderOfferDeferred,
-      !FIFinderSyncController.isExtensionEnabled,
-      !UserDefaults.standard.bool(forKey: finderIntegrationOfferKey)
+      shouldOfferFinderExtension(
+        enabled: FIFinderSyncController.isExtensionEnabled,
+        offeredBuild: UserDefaults.standard.string(forKey: finderIntegrationOfferKey),
+        currentBuild: build)
     else { return }
-    UserDefaults.standard.set(true, forKey: finderIntegrationOfferKey)
+    UserDefaults.standard.set(build, forKey: finderIntegrationOfferKey)
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
       guard
         let self,
@@ -1894,16 +1945,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         !FIFinderSyncController.isExtensionEnabled
       else { return }
       NSApp.activate(ignoringOtherApps: true)
+      let hint = finderExtensionHint()
       let alert = NSAlert()
       alert.alertStyle = .informational
-      alert.messageText = "Enable Soty in Finder?"
-      alert.informativeText = """
-        Soty can add its menu to Finder: compress and trim videos, convert images to PNG, JPEG, or WebP, and transcribe video or audio.
-
-        macOS requires you to enable the Soty Finder extension once in System Settings.
-        """
-      alert.addButton(withTitle: "Open Settings")
-      alert.addButton(withTitle: "Later")
+      alert.messageText = hint.message
+      alert.addButton(withTitle: hint.open)
+      alert.addButton(withTitle: hint.later)
       if alert.runModal() == .alertFirstButtonReturn {
         self.manageFinderIntegration()
       }

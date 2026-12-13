@@ -778,8 +778,17 @@ describe('private.vady_heartbeat', () => {
     ).toBe(0);
   });
 
-  it('twenty minutes without a pass is a finding; the next pass clears it', async () => {
+  it('thirty minutes without a pass is a finding, twenty-five (a pass missed) is not; the next pass clears it', async () => {
     await db.root(`update private.vady_runs set at = at - interval '25 minutes'`);
+    expect(await beat()).toMatchObject({ stale: false });
+    expect(
+      (
+        await one<{ n: number }>(
+          `select count(*)::int as n from public.vady_findings where class = 'vady.detector_stale'`
+        )
+      ).n
+    ).toBe(0);
+    await db.root(`update private.vady_runs set at = at - interval '10 minutes'`);
     expect(await beat()).toMatchObject({ stale: true });
     const f = await finding('vady.detector_stale', 'no_recent_run');
     expect(f).toMatchObject({ status: 'new', open_subjects: 1 });
@@ -833,7 +842,7 @@ describe('private.vady_heartbeat', () => {
   it('still reports a silent detector when the history of pg_cron cannot be read', async () => {
     await db.root('alter table cron.job_run_details rename column status to status_was');
     try {
-      await db.root(`update private.vady_runs set at = at - interval '25 minutes'`);
+      await db.root(`update private.vady_runs set at = at - interval '35 minutes'`);
       expect(await beat()).toMatchObject({ stale: true, runs_failing: false });
       expect(
         (await finding('vady.detector_stale', 'no_recent_run')).cleared_at,
@@ -1145,6 +1154,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
       stage?: string;
       code?: string;
       roundDueAt?: Raw;
+      changes?: Record<string, unknown>;
     } = {}
   ) {
     const attemptId = id(96);
@@ -1163,6 +1173,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
             : raw(`(${started.raw}) + interval '2 minutes'`),
       result,
       failure_code: options.code ?? null,
+      actual_changes: options.changes ?? null,
       stage_history: options.stage
         ? raw(`jsonb_build_array(jsonb_build_object('stage', '${options.stage}', 'at', now()))`)
         : raw(`'[]'::jsonb`)
@@ -1175,6 +1186,20 @@ describe('20261231923000–927000 the watchdog classes', () => {
        order by cause_key, subject_key`,
       [team]
     );
+  /** A computer of the space that claimed this long ago (inside `replica`). */
+  async function agentOnline(
+    team: string,
+    lastClaim = '1 minute',
+    extra: Record<string, unknown> = {}
+  ) {
+    await insertRow('private.team_recovery_delegations', {
+      team_id: team,
+      actor_id: OWNER,
+      expires_at: raw("now() + interval '20 days'"),
+      last_claim_at: ago(lastClaim),
+      ...extra
+    });
+  }
   const replica = async (work: () => Promise<void>) => {
     await db.root('set session_replication_role = replica');
     try {
@@ -1356,7 +1381,14 @@ describe('20261231923000–927000 the watchdog classes', () => {
       await replica(async () => {
         await space(team);
         stale = await catalog(team, { lastUpdatedAt: ago('4 hours') });
-        await attempt(stale, team, ago('20 minutes'), 'failed', { code: 'SOURCE_CHANGED' });
+        await attempt(stale, team, ago('20 minutes'), 'failed', { code: 'DRIVE_UNAVAILABLE' });
+        // 20261231996970: the person's own move and a silent computer are not ours to fix.
+        const sourceChanged = await catalog(team, { lastUpdatedAt: ago('4 hours') });
+        await attempt(sourceChanged, team, ago('20 minutes'), 'failed', { code: 'SOURCE_CHANGED' });
+        const silent = await catalog(team, { lastUpdatedAt: ago('4 hours') });
+        await attempt(silent, team, ago('20 minutes'), 'partial', {
+          changes: { _videoKeptReason: 'COMPUTER_SILENT' }
+        });
         await catalog(team, { lastUpdatedAt: ago('150 minutes') });
         const hanging = await catalog(team, { lastUpdatedAt: ago('5 hours') });
         await attempt(hanging, team, ago('3 hours'), 'running');
@@ -1367,7 +1399,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
         (await rowsOf('vady_check_catalog_no_recent_success', team)).map(
           row => `${row.cause_key} ${row.subject_key}`
         )
-      ).toEqual([`latest_failed:source_changed catalog:${stale}`]);
+      ).toEqual([`latest_failed:drive_unavailable catalog:${stale}`]);
     });
   });
 
@@ -1406,7 +1438,258 @@ describe('20261231923000–927000 the watchdog classes', () => {
         (await rowsOf('vady_check_catalog_video_not_refreshed', team)).map(
           row => `${row.cause_key} ${row.subject_key}`
         )
-      ).toEqual([`partial:no_restitch_job catalog:${videoStale}`]);
+      ).toEqual([`partial:no_video_replacement catalog:${videoStale}`]); // R2: no restitch job by design
+    });
+  });
+
+  describe('20261231996000 C05/C17: a round that kept the video on purpose, and R2 versus Drive', () => {
+    const r2 = id(5);
+    const drive = id(5);
+    const kept = (reason: string) => ({ changes: { _videoKeptReason: reason } });
+    const cats: Record<string, string> = {};
+    /** A restitching catalog: a success 30 hours ago, then these partial rounds. */
+    async function partials(
+      team: string,
+      name: string,
+      rounds: [string, Record<string, unknown>?][]
+    ) {
+      cats[name] = await catalog(team, { restitch: true });
+      await attempt(cats[name], team, ago('30 hours'), 'success');
+      for (const [at, changes] of rounds)
+        await attempt(cats[name], team, ago(at), 'partial', changes ? { changes } : {});
+    }
+    beforeAll(async () => {
+      await replica(async () => {
+        await space(r2);
+        await space(drive, { r2: false });
+        const interval = { _videoKeptReason: 'RESTITCH_INTERVAL' };
+        const unchanged = { _videoKeptReason: 'RESTITCH_UNCHANGED' };
+        const silent = { _videoKeptReason: 'COMPUTER_SILENT' };
+        const inProgress = { _videoKeptReason: 'RESTITCH_IN_PROGRESS' };
+        // A reason the list does not know (the flow may invent one before Vady is told) is a failure.
+        const unknownReason = { _videoKeptReason: 'RESTITCH_TIMED_OUT' };
+        await partials(r2, 'inprogress', [
+          ['20 hours', inProgress],
+          ['10 hours', inProgress],
+          ['1 hour', inProgress]
+        ]);
+        await partials(r2, 'unknown', [
+          ['20 hours', unknownReason],
+          ['10 hours', unknownReason],
+          ['1 hour', unknownReason]
+        ]);
+        await partials(r2, 'interval', [
+          ['20 hours', interval],
+          ['10 hours', interval],
+          ['1 hour', interval]
+        ]);
+        await partials(r2, 'unchanged', [
+          ['20 hours', unchanged],
+          ['10 hours', unchanged],
+          ['1 hour', unchanged]
+        ]);
+        await partials(r2, 'nokey', [['20 hours'], ['10 hours'], ['1 hour']]);
+        // The computer was silent: a neutral reason, so nothing is reported.
+        await partials(r2, 'silent', [
+          ['20 hours', silent],
+          ['10 hours', silent],
+          ['1 hour', silent]
+        ]);
+        // Three failures that are the person's own move are not ours to fix.
+        cats.sourceChanged = await catalog(r2);
+        await attempt(cats.sourceChanged, r2, ago('30 hours'), 'success');
+        for (const at of ['3 hours', '2 hours', '1 hour'])
+          await attempt(cats.sourceChanged, r2, ago(at), 'failed', { code: 'SOURCE_CHANGED' });
+        // Only the failures that are ours count, and the codes tell only those.
+        cats.mixedCodes = await catalog(r2);
+        await attempt(cats.mixedCodes, r2, ago('30 hours'), 'success');
+        for (const [at, code] of [
+          ['6 hours', 'SOURCE_CHANGED'],
+          ['5 hours', 'SOURCE_CHANGED'],
+          ['4 hours', 'DRIVE_UNAVAILABLE'],
+          ['3 hours', 'DRIVE_UNAVAILABLE'],
+          ['2 hours', 'DRIVE_UNAVAILABLE']
+        ] as const)
+          await attempt(cats.mixedCodes, r2, ago(at), 'failed', { code });
+        // Two real partials, then the video kept on purpose: the kept round is the last success.
+        await partials(r2, 'keptlast', [['20 hours'], ['10 hours'], ['1 hour', interval]]);
+        // Kept rounds amid real ones: only the real ones after the last kept one count.
+        await partials(r2, 'keptmid', [
+          ['20 hours'],
+          ['10 hours', unchanged],
+          ['5 hours'],
+          ['1 hour']
+        ]);
+        // A failure streak that a kept round cuts in two: 2 + 1 failures, not 3.
+        cats.cut = await catalog(r2);
+        await attempt(cats.cut, r2, ago('30 hours'), 'success');
+        for (const at of ['10 hours', '9 hours'])
+          await attempt(cats.cut, r2, ago(at), 'failed', { code: 'DRIVE_UNAVAILABLE' });
+        await attempt(cats.cut, r2, ago('8 hours'), 'partial', kept('RESTITCH_UNCHANGED'));
+        await attempt(cats.cut, r2, ago('1 hour'), 'failed', { code: 'DRIVE_UNAVAILABLE' });
+        // The same streak with a kept round of a reason the list does not know is still three failures.
+        cats.notCut = await catalog(r2);
+        await attempt(cats.notCut, r2, ago('30 hours'), 'success');
+        for (const at of ['10 hours', '9 hours'])
+          await attempt(cats.notCut, r2, ago(at), 'failed', { code: 'DRIVE_UNAVAILABLE' });
+        await attempt(cats.notCut, r2, ago('8 hours'), 'partial', kept('RESTITCH_TIMED_OUT'));
+        await attempt(cats.notCut, r2, ago('1 hour'), 'failed', { code: 'DRIVE_UNAVAILABLE' });
+        // Failures after a kept round are failures: three of them are reported, from the kept one.
+        cats.after = await catalog(r2);
+        await attempt(cats.after, r2, ago('30 hours'), 'success');
+        await attempt(cats.after, r2, ago('10 hours'), 'partial', kept('RESTITCH_INTERVAL'));
+        for (const at of ['3 hours', '2 hours', '1 hour'])
+          await attempt(cats.after, r2, ago(at), 'failed', { code: 'DRIVE_UNAVAILABLE' });
+        // An R2 catalog that has a job anyway is still R2.
+        await partials(r2, 'withjob', [['20 hours'], ['10 hours'], ['1 hour']]);
+        await insertRow('private.catalog_restitch_jobs', {
+          catalog_material_id: cats.withjob,
+          team_id: r2,
+          state: 'queued',
+          next_attempt_at: ago('2 hours')
+        });
+        // Drive: its keys are unchanged, and a kept round is not a failure there either.
+        await partials(drive, 'drivenojob', [['20 hours'], ['10 hours'], ['1 hour']]);
+        await partials(drive, 'drivequeued', [['20 hours'], ['10 hours'], ['1 hour']]);
+        await insertRow('private.catalog_restitch_jobs', {
+          catalog_material_id: cats.drivequeued,
+          team_id: drive,
+          state: 'queued',
+          next_attempt_at: ago('2 hours')
+        });
+        await partials(drive, 'drivekept', [
+          ['20 hours', unchanged],
+          ['10 hours', unchanged],
+          ['1 hour', unchanged]
+        ]);
+      });
+    });
+    const labels = async (fn: string, team: string) =>
+      (await rowsOf(fn, team)).map(row => `${row.cause_key} ${row.subject_key}`);
+
+    it('C17: a kept video is not stale; a partial without the key, or with another reason, is', async () => {
+      // keptmid: a kept round ten hours ago is the last success, so the day has not run out yet.
+      expect(await labels('vady_check_catalog_video_not_refreshed', r2)).toEqual(
+        [
+          `partial:no_video_replacement catalog:${cats.nokey}`,
+          `partial:no_video_replacement catalog:${cats.unknown}`,
+          `partial:no_video_replacement catalog:${cats.withjob}`
+        ].sort()
+      );
+    });
+    it('C17: R2 names no job; Drive keeps partial:no_restitch_job and partial:queued', async () => {
+      const r2Rows = await rowsOf('vady_check_catalog_video_not_refreshed', r2);
+      expect(r2Rows.every(row => row.cause_key === 'partial:no_video_replacement')).toBe(true);
+      expect(await labels('vady_check_catalog_video_not_refreshed', drive)).toEqual(
+        [
+          `partial:no_restitch_job catalog:${cats.drivenojob}`,
+          `partial:queued catalog:${cats.drivequeued}`
+        ].sort()
+      );
+    });
+    it('C05: the partial-only shape stays with C17; a kept round resets the tail and counts as the last success', async () => {
+      const rows = await rowsOf('vady_check_catalog_consecutive_failures', r2);
+      expect(rows.map(row => `${row.cause_key} ${row.subject_key}`)).toEqual(
+        [
+          `failed:drive_unavailable catalog:${cats.after}`,
+          `failed:drive_unavailable catalog:${cats.mixedCodes}`,
+          `failed:drive_unavailable catalog:${cats.notCut}`
+        ].sort()
+      );
+      // Failures after the kept round, counted from it: three, its codes only.
+      expect(rows.find(row => row.subject_key === `catalog:${cats.after}`)!.evidence).toMatchObject(
+        {
+          band: '3+',
+          codes: ['DRIVE_UNAVAILABLE']
+        }
+      );
+      // Drive: a kept round is no more a failure there; the partial tail is C17's.
+      expect(await labels('vady_check_catalog_consecutive_failures', drive)).toEqual([]);
+    });
+    it('each of the seven neutral reasons is no failure; a re-stitch failure under any of them is; an unknown reason is', async () => {
+      const own = id(5);
+      const names = [
+        'RESTITCH_IN_PROGRESS',
+        'RESTITCH_UNCHANGED',
+        'RESTITCH_INTERVAL',
+        'COMPUTER_SILENT',
+        'VIDEO_NOT_READY',
+        'PUBLICATION_HELD',
+        'RESTITCH_STORAGE_FULL'
+      ];
+      const sheets: Record<string, string> = {};
+      await replica(async () => {
+        await space(own);
+        for (const reason of [...names, 'RESTITCH_SOMETHING_NEW']) {
+          sheets[reason] = await catalog(own, { restitch: true });
+          await attempt(sheets[reason], own, ago('30 hours'), 'success');
+          for (const at of ['20 hours', '10 hours', '1 hour'])
+            await attempt(sheets[reason], own, ago(at), 'partial', {
+              changes: { _videoKeptReason: reason }
+            });
+        }
+        // A neutral reason, but a variation's re-stitch failed with a code: that is a failure.
+        sheets.failed = await catalog(own, { restitch: true });
+        await attempt(sheets.failed, own, ago('30 hours'), 'success');
+        for (const at of ['20 hours', '10 hours', '1 hour'])
+          await attempt(sheets.failed, own, ago(at), 'partial', {
+            changes: {
+              _videoKeptReason: 'RESTITCH_UNCHANGED',
+              _restitchFailedAt: '2026-12-12T10:00:00Z',
+              _restitchFailureCode: 'RESTITCH_AUDIO_MISSING'
+            }
+          });
+      });
+      expect(await labels('vady_check_catalog_video_not_refreshed', own)).toEqual(
+        [sheets.RESTITCH_SOMETHING_NEW, sheets.failed]
+          .map(sheet => `partial:no_video_replacement catalog:${sheet}`)
+          .sort()
+      );
+      const tails = await db.root<{ catalog_material_id: string; fails: string }>(
+        'select catalog_material_id, fails::text from private.vady_catalog_failure_tails() where team_id = $1',
+        [own]
+      );
+      expect(tails.map(row => row.catalog_material_id).sort()).toEqual(
+        [sheets.RESTITCH_SOMETHING_NEW!, sheets.failed!].sort()
+      );
+      for (const name of names)
+        expect(tails.some(row => row.catalog_material_id === sheets[name])).toBe(false);
+    });
+    it('the neutral reasons are one list a later migration replaces', async () => {
+      expect(
+        (await one<{ r: string[] }>('select private.vady_neutral_kept_reasons() as r')).r
+      ).toEqual([
+        'RESTITCH_IN_PROGRESS',
+        'RESTITCH_UNCHANGED',
+        'RESTITCH_INTERVAL',
+        'COMPUTER_SILENT',
+        'VIDEO_NOT_READY',
+        'PUBLICATION_HELD',
+        'RESTITCH_STORAGE_FULL'
+      ]);
+    });
+    it('without the key every rule is the old one: the partial rounds are failures and only success is a success', async () => {
+      const tails = await db.root<{
+        catalog_material_id: string;
+        fails: string;
+        partial_24h: string;
+        codes: string[];
+      }>(
+        `select catalog_material_id, fails::text, partial_24h::text, codes from private.vady_catalog_failure_tails()
+         where team_id = $1`,
+        [r2]
+      );
+      const by = new Map(tails.map(row => [row.catalog_material_id, row]));
+      expect(by.get(cats.nokey!)).toMatchObject({ fails: '3', partial_24h: '3' });
+      expect(by.has(cats.silent!), 'a silent computer is not a failure').toBe(false);
+      expect(by.has(cats.sourceChanged!), 'nor is the person changing the source').toBe(false);
+      expect(by.get(cats.mixedCodes!)).toMatchObject({ fails: '3', codes: ['DRIVE_UNAVAILABLE'] });
+      expect(by.get(cats.unknown!)).toMatchObject({ fails: '3', partial_24h: '3' });
+      expect(by.has(cats.inprogress!)).toBe(false);
+      expect(by.get(cats.keptmid!)).toMatchObject({ fails: '2', partial_24h: '2' });
+      expect(by.has(cats.interval!)).toBe(false);
+      expect(by.has(cats.unchanged!)).toBe(false);
+      expect(by.has(cats.keptlast!)).toBe(false);
     });
   });
 
@@ -1454,6 +1737,8 @@ describe('20261231923000–927000 the watchdog classes', () => {
 
   describe('C08 catalog.video_work_unfinished', () => {
     const team = id(8);
+    const drive = id(8);
+    const off = id(8);
     let slow = '';
     let orphan = '';
     const hex = 'a'.repeat(64);
@@ -1473,6 +1758,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
     beforeAll(async () => {
       await replica(async () => {
         await space(team);
+        await agentOnline(team);
         slow = await catalog(team);
         orphan = id(8);
         await insertRow('private.catalog_video_sets', {
@@ -1497,7 +1783,53 @@ describe('20261231923000–927000 the watchdog classes', () => {
           state: 'preparing',
           updated_at: ago('1 hour')
         });
+        // 20261231996950: the same stuck sets in a Drive space, by its catalog and by the space.
+        await space(drive, { r2: false });
+        for (const catalogId of [await catalog(drive), null])
+          await insertRow('private.catalog_video_sets', {
+            ...VIDEO_SET,
+            team_id: drive,
+            catalog_material_id: catalogId,
+            state: 'preparing',
+            updated_at: ago('3 hours')
+          });
       });
+    });
+    it('while the computer is off or asleep a set it is making is not reported; the server own R2 copy is', async () => {
+      // A computer asleep: its last claim is older than the half hour.
+      await replica(async () => {
+        await space(off);
+        await agentOnline(off, '2 hours');
+        const sheet = await catalog(off);
+        await insertRow('private.catalog_video_sets', {
+          ...VIDEO_SET,
+          team_id: off,
+          catalog_material_id: sheet,
+          state: 'preparing',
+          updated_at: ago('3 hours')
+        });
+        await insertRow('private.catalog_video_r2_copies', {
+          team_id: off,
+          source_material_id: id(8),
+          requested_by_catalog: sheet,
+          source_version: 'v1',
+          state: 'failed',
+          size_bytes: 1000,
+          part_bytes: 5242880,
+          created_at: ago('1 hour')
+        });
+      });
+      const waiting = async () =>
+        (await rowsOf('vady_check_catalog_video_work_unfinished', off)).map(row => row.cause_key);
+      expect(await waiting()).toEqual(['r2_copy_failed']);
+      await replica(async () => {
+        await agentOnline(off, '29 minutes');
+      });
+      expect(await waiting()).toEqual(['r2_copy_failed', 'video_set_preparing']);
+    });
+    it('a Drive space is frozen: its stuck sets are not reported, those of R2 are', async () => {
+      expect(await rowsOf('vady_check_catalog_video_work_unfinished', drive)).toEqual([]);
+      expect(await rowsOf('vady_check_catalog_video_work_unfinished', team)).toHaveLength(2);
     });
     it('a set without movement for two hours, by its catalog or its space; not one at an hour', async () => {
       const rows = await rowsOf('vady_check_catalog_video_work_unfinished', team);
@@ -1513,6 +1845,10 @@ describe('20261231923000–927000 the watchdog classes', () => {
     const offline = id(9);
     const none = id(9);
     const alive = id(9);
+    const drive = id(9);
+    const r2Long = id(9);
+    const edge = id(9);
+    const asleep = id(9);
     const cats: Record<string, string> = {};
     async function job(catalogId: string, team: string, due: Raw) {
       await insertRow('private.catalog_restitch_jobs', {
@@ -1543,21 +1879,92 @@ describe('20261231923000–927000 the watchdog classes', () => {
         cats.waiting = await catalog(alive);
         await job(cats.waiting, alive, ago('30 minutes'));
         await agent(alive, ago('1 minute'));
+        // 20261231996950: a Drive space with the same three troubles in its catalogs.
+        await space(drive, { r2: false });
+        cats.driveNone = await catalog(drive);
+        await job(cats.driveNone, drive, ago('20 minutes'));
+        cats.driveBlocked = await catalog(drive);
+        await job(cats.driveBlocked, drive, ago('90 minutes'));
+        await agent(drive, ago('1 minute'));
+        cats.driveRunning = await catalog(drive);
+        await attempt(cats.driveRunning, drive, ago('50 minutes'), 'running');
+        // The same long round in an R2 space is work waiting for the agent.
+        await space(r2Long);
+        cats.r2Running = await catalog(r2Long);
+        await attempt(cats.r2Running, r2Long, ago('50 minutes'), 'running');
+        // An agent that claimed 25 minutes ago is online; one that claimed 40 minutes ago is not.
+        await space(edge);
+        cats.edge = await catalog(edge);
+        await job(cats.edge, edge, ago('90 minutes'));
+        await agent(edge, ago('25 minutes'));
+        await space(asleep);
+        cats.asleep = await catalog(asleep);
+        await job(cats.asleep, asleep, ago('90 minutes'));
+        await agent(asleep, ago('40 minutes'));
       });
     });
-    it('no agent, an agent off line, a blocked queue past an hour; not a queue at half an hour', async () => {
+    it('a Drive space is frozen: no agent, a blocked queue and a long round are not reported there', async () => {
+      expect(await rowsOf('vady_check_catalog_agent_work_waiting', drive)).toEqual([]);
       expect(
-        (await rowsOf('vady_check_catalog_agent_work_waiting', offline)).map(row => row.cause_key)
-      ).toEqual(['agent_offline']);
+        (await rowsOf('vady_check_catalog_agent_work_waiting', r2Long)).map(
+          row => `${row.cause_key} ${row.subject_key}`
+        )
+      ).toEqual([]);
+    });
+    it('only an agent that is online and does not take the work is told; a sleeping one is not', async () => {
       expect(
-        (await rowsOf('vady_check_catalog_agent_work_waiting', none)).map(row => row.cause_key)
-      ).toEqual(['no_agent']);
+        (await rowsOf('vady_check_catalog_agent_work_waiting', edge)).map(row => row.cause_key)
+      ).toEqual(['queue_blocked']);
+      expect(await rowsOf('vady_check_catalog_agent_work_waiting', asleep)).toEqual([]);
+    });
+    it('no agent and an agent off line are not findings; a blocked queue past an hour is; not a queue at half an hour', async () => {
+      expect(await rowsOf('vady_check_catalog_agent_work_waiting', offline)).toEqual([]);
+      expect(await rowsOf('vady_check_catalog_agent_work_waiting', none)).toEqual([]);
       const blocked = await rowsOf('vady_check_catalog_agent_work_waiting', alive);
       expect(blocked.map(row => `${row.cause_key} ${row.subject_key}`)).toEqual([
         `queue_blocked catalog:${cats.blocked}`
       ]);
       expect(Array.isArray(blocked[0]!.evidence.blockers)).toBe(true);
       expect(blocked[0]!.evidence.last_claim_at).toBeNull();
+    });
+  });
+
+  describe('20261231996970 private.vady_agent_online', () => {
+    const team = id(7);
+    const online = async (within?: string) =>
+      (
+        await one<{ ok: boolean }>(
+          within === undefined
+            ? 'select private.vady_agent_online($1) as ok'
+            : 'select private.vady_agent_online($1, $2::interval) as ok',
+          within === undefined ? [team] : [team, within]
+        )
+      ).ok;
+    it('a claim or a probe within the half hour; not older, not revoked, not expired, not another space', async () => {
+      await replica(async () => {
+        await space(team);
+      });
+      expect(await online()).toBe(false);
+      await replica(async () => {
+        await agentOnline(team, '31 minutes');
+        await agentOnline(team, '1 minute', { revoked_at: raw('now()') });
+        await agentOnline(team, '1 minute', { expires_at: raw("now() - interval '1 day'") });
+      });
+      expect(await online()).toBe(false);
+      await replica(async () => {
+        await agentOnline(team, '29 minutes');
+      });
+      expect(await online()).toBe(true);
+      expect(await online('10 minutes')).toBe(false);
+      await replica(async () => {
+        await insertRow('private.team_recovery_delegations', {
+          team_id: team,
+          actor_id: OWNER,
+          expires_at: raw("now() + interval '20 days'"),
+          last_probe_at: ago('1 minute')
+        });
+      });
+      expect(await online('10 minutes'), 'a probe is a heartbeat too').toBe(true);
     });
   });
 
@@ -1595,6 +2002,42 @@ describe('20261231923000–927000 the watchdog classes', () => {
 
   describe('C10 catalog.creation_stuck and catalog.creation_failed', () => {
     const team = id(10);
+    const drive = id(10);
+    const trashedTeam = id(10);
+    const r2Stuck = id(10);
+    const waits = id(10);
+    let variants = 0;
+    const intents: Record<string, string> = {};
+    /** A generation of a catalog video; the intent's own columns are what the analytics view reads. */
+    async function generation(
+      teamId: string,
+      name: string,
+      video: string | null,
+      state: string,
+      code: string | null,
+      updated: string
+    ) {
+      intents[name] = id(10);
+      await insertRow('private.catalog_generation_intents', {
+        id: intents[name],
+        team_id: teamId,
+        video_material_id: video ?? raw('gen_random_uuid()'),
+        actor_id: OWNER,
+        request_key: `vady-${name}`,
+        variant: ++variants,
+        state,
+        safe_error_code: code,
+        next_attempt_at: raw("'infinity'::timestamptz"),
+        updated_at: ago(updated)
+      });
+    }
+    const videoOf = async (sheet: string) =>
+      (
+        await one<{ companion_of: string }>(
+          'select companion_of from public.team_materials where id = $1',
+          [sheet]
+        )
+      ).companion_of;
     beforeAll(async () => {
       await replica(async () => {
         await space(team);
@@ -1619,7 +2062,94 @@ describe('20261231923000–927000 the watchdog classes', () => {
             error_code: code,
             updated_at: ago(at)
           });
+        // 20261231996950: a Drive space has the same stuck row and a stuck generation.
+        await space(drive, { r2: false });
+        const driveAttempt = id(10);
+        await insertRow('private.quick_catalog_attempts', {
+          id: driveAttempt,
+          team_id: drive,
+          actor_id: OWNER
+        });
+        await insertRow('private.quick_catalog_rows', {
+          attempt_id: driveAttempt,
+          team_id: drive,
+          ordinal: 1,
+          state: 'pending',
+          updated_at: ago('20 minutes')
+        });
+        await generation(drive, 'driveReserved', null, 'reserved', null, '2 hours');
+        await space(r2Stuck);
+        await generation(r2Stuck, 'r2Reserved', null, 'reserved', null, '2 hours');
+        // 20261231996970: the same generation in a space whose videos the computer is making.
+        await space(waits);
+        await generation(waits, 'waitsReserved', null, 'reserved', null, '2 hours');
+        await insertRow('private.space_catalog_variant_sets', {
+          team_id: waits,
+          actor_id: OWNER,
+          source_content_id: 'c'.repeat(64),
+          settings_digest: 'c'.repeat(64),
+          state: 'preparing'
+        });
+        // The person's own move is not a failure of ours (20261231996970).
+        await generation(trashedTeam, 'needsReauth', null, 'interrupted', 'NEEDS_REAUTH', '1 hour');
+        // 20261231996960: generations interrupted by NOT_FOUND, with the source video away or not.
+        await space(trashedTeam);
+        const trashedVideo = await videoOf(
+          await catalog(trashedTeam, { videoLifecycle: 'trashed' })
+        );
+        const activeVideo = await videoOf(await catalog(trashedTeam));
+        await generation(
+          trashedTeam,
+          'notFoundTrashed',
+          trashedVideo,
+          'interrupted',
+          'NOT_FOUND',
+          '1 hour'
+        );
+        await generation(
+          trashedTeam,
+          'notFoundActive',
+          activeVideo,
+          'interrupted',
+          'NOT_FOUND',
+          '1 hour'
+        );
+        await generation(
+          trashedTeam,
+          'otherTrashed',
+          trashedVideo,
+          'interrupted',
+          'RATE_LIMITED',
+          '1 hour'
+        );
+        await generation(trashedTeam, 'notFoundOld', null, 'interrupted', 'NOT_FOUND', '25 hours');
       });
+    });
+    it('a Drive space is frozen: its stuck row and generation are not reported, those of R2 are', async () => {
+      expect(await rowsOf('vady_check_catalog_creation_stuck', drive)).toEqual([]);
+      expect(
+        (await rowsOf('vady_check_catalog_creation_stuck', r2Stuck)).map(row => row.cause_key)
+      ).toEqual(['generation_reserved']);
+    });
+    it('a creation waiting for videos the computer is making is stuck only while the computer is online', async () => {
+      expect(await rowsOf('vady_check_catalog_creation_stuck', waits)).toEqual([]);
+      await replica(async () => {
+        await agentOnline(waits);
+      });
+      expect(
+        (await rowsOf('vady_check_catalog_creation_stuck', waits)).map(row => row.cause_key)
+      ).toEqual(['generation_reserved']);
+    });
+    it('a generation interrupted by NOT_FOUND over a video the person trashed is not a failure', async () => {
+      const rows = await rowsOf('vady_check_catalog_creation_failed', trashedTeam);
+      expect(rows.map(row => `${row.cause_key} ${row.subject_key}`)).toEqual([
+        `generation_interrupted:not_found space:${trashedTeam}`,
+        `generation_interrupted:rate_limited space:${trashedTeam}`
+      ]);
+      // NOT_FOUND with the video in place is reported; the same code over a trashed video is not;
+      // another code over a trashed video is; NOT_FOUND of a day and an hour ago is out of the window.
+      expect(rows[0]!.evidence.ids).toEqual([intents.notFoundActive]);
+      expect(rows[1]!.evidence.ids).toEqual([intents.otherTrashed]);
     });
     it('a row pending past fifteen minutes; not one at ten', async () => {
       const rows = await rowsOf('vady_check_catalog_creation_stuck', team);
@@ -1680,14 +2210,17 @@ describe('20261231923000–927000 the watchdog classes', () => {
   describe('C13 catalog.sync_stuck', () => {
     const team = id(13);
     const calm = id(13);
+    const drive = id(13);
     beforeAll(async () => {
       await replica(async () => {
         // One active connection per space: the job at twenty minutes is another space's.
         for (const [space_, at] of [
           [team, '40 minutes'],
-          [calm, '20 minutes']
+          [calm, '20 minutes'],
+          // 20261231996980: Google-space sync is switched off, its stale task is not a finding.
+          [drive, '40 minutes']
         ] as const) {
-          await space(space_, { r2: false });
+          await space(space_, { r2: space_ !== drive });
           const connection = id(13);
           await insertRow('public.team_drive_connections', {
             id: connection,
@@ -1716,14 +2249,26 @@ describe('20261231923000–927000 the watchdog classes', () => {
       ]);
       expect((rows[0]!.evidence.ids as string[]).length).toBe(1);
       expect(await rowsOf('vady_check_catalog_sync_stuck', calm)).toEqual([]);
+      // The same stale task in a Drive space: sync is switched off there, no finding.
+      expect(await rowsOf('vady_check_catalog_sync_stuck', drive)).toEqual([]);
     });
   });
 
   describe('C14 catalog.trash_operation_stuck', () => {
     const team = id(14);
+    const drive = id(14);
     beforeAll(async () => {
       await replica(async () => {
         await space(team);
+        // 20261231996950: the same waiting cleanup in a Drive space.
+        await space(drive, { r2: false });
+        await insertRow('private.task_attachment_cleanup', {
+          team_id: drive,
+          actor_id: OWNER,
+          state: 'waiting',
+          updated_at: ago('2 hours'),
+          detached_at: ago('2 hours')
+        });
         for (const at of ['2 hours', '10 minutes'])
           await insertRow('private.task_attachment_cleanup', {
             team_id: team,
@@ -1733,6 +2278,10 @@ describe('20261231923000–927000 the watchdog classes', () => {
             detached_at: ago(at)
           });
       });
+    });
+    it('a Drive space is frozen: its waiting cleanup is not reported', async () => {
+      expect(await rowsOf('vady_check_catalog_trash_operation_stuck', drive)).toEqual([]);
+      expect(await rowsOf('vady_check_catalog_trash_operation_stuck', team)).toHaveLength(1);
     });
     it('a cleanup waiting for more than thirty minutes; not one at ten', async () => {
       const rows = await rowsOf('vady_check_catalog_trash_operation_stuck', team);
@@ -2181,6 +2730,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
     beforeAll(async () => {
       await replica(async () => {
         for (const team of Object.values(teams)) await space(team);
+        await agentOnline(teams.video);
 
         await round('quiet55', teams.rounds, '110 minutes', '55 minutes');
         await round('quiet65', teams.rounds, '110 minutes', '65 minutes');
@@ -2293,9 +2843,8 @@ describe('20261231923000–927000 the watchdog classes', () => {
           names(cats, 'catalog', 'running', 'failed')
         );
         expect(await keys('vady_check_catalog_video_work_unfinished', teams.video)).toHaveLength(4);
-        expect(await subjects('vady_check_catalog_agent_work_waiting', teams.agent)).toEqual(
-          names(cats, 'catalog', 'waitingInWindow', 'waitingLate')
-        );
+        // No agent online and no queued job: nothing the agent owes (20261231996970).
+        expect(await subjects('vady_check_catalog_agent_work_waiting', teams.agent)).toEqual([]);
       });
       it('C07 a stale job and C15 a trashed catalog are told at once, with nothing kept waiting', async () => {
         expect(await subjects('vady_check_catalog_publication_overdue', teams.links)).toEqual(
@@ -2342,9 +2891,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
         expect(await subjects('vady_check_catalog_video_work_unfinished', teams.video)).toEqual(
           names(cats, 'catalog', 'videoLate', 'videoLate')
         );
-        expect(await subjects('vady_check_catalog_agent_work_waiting', teams.agent)).toEqual(
-          names(cats, 'catalog', 'waitingLate')
-        );
+        expect(await subjects('vady_check_catalog_agent_work_waiting', teams.agent)).toEqual([]);
       });
 
       it('C07 a stale job after an hour of being seen, or with its retries spent', async () => {
@@ -2538,6 +3085,379 @@ describe('20261231923000–927000 the watchdog classes', () => {
         ).toBe(4);
       });
     });
+  });
+});
+
+describe('20261231996800 private.vady_retention', () => {
+  let seq = 0;
+  const KEPT = 'kept';
+  const GONE = 'gone';
+  const outcome = new Map<string, string>();
+  /** A finding of the heartbeat's class, cleared this long ago (null: open), with a subject and an event. */
+  async function made(
+    name: string,
+    status: string,
+    cleared: string | null,
+    expected: string,
+    laterUntil: string | null = null
+  ) {
+    const row = await one<{ id: string }>(
+      `insert into public.vady_findings(fingerprint, class, cause_key, status, first_seen_at, last_seen_at,
+         cleared_at, later_until)
+       values ($1, 'vady.detector_stale', $2, $3, now() - interval '60 days', now() - interval '40 days',
+         case when $4::text is null then null else now() - $4::interval end,
+         case when $5::text is null then null else now() + $5::interval end)
+       returning id`,
+      [`retention-${name}-${++seq}`, `ret_${name.toLowerCase()}`, status, cleared, laterUntil]
+    );
+    await db.root(
+      `insert into public.vady_finding_subjects(finding_id, subject_key, first_seen_at, last_seen_at, cleared_at)
+       values ($1, 'ret:subject', now() - interval '60 days', now() - interval '40 days', null)`,
+      [row.id]
+    );
+    await db.root(
+      `insert into private.vady_events(finding_id, kind, at) values ($1, 'opened', now() - interval '40 days')`,
+      [row.id]
+    );
+    outcome.set(row.id, expected);
+    return row.id;
+  }
+  const exists = async (table: string, id: string) =>
+    (await one<{ n: number }>(`select count(*)::int as n from ${table} where id = $1`, [id])).n ===
+    1;
+
+  it('removes what is cleared for more than 14 days and keeps the rest, whatever the status', async () => {
+    await made('open', 'new', null, KEPT);
+    await made('openlater', 'later', null, KEPT, '1 day');
+    await made('new15', 'new', '15 days', GONE);
+    await made('fixed15', 'fixed', '15 days', GONE);
+    await made('ignored15', 'ignored', '15 days', GONE);
+    await made('fixed13', 'fixed', '13 days', KEPT);
+    await made('laterRunning', 'later', '20 days', KEPT, '1 day');
+    await made('laterNoEnd', 'later', '20 days', KEPT);
+    await made('laterOver', 'later', '20 days', GONE, '-1 day');
+    await made('approved', 'approved', '20 days', KEPT);
+    await made('inProgress', 'in_progress', '20 days', KEPT);
+    const answer = await one<{ r: Record<string, unknown> }>(
+      'select private.vady_retention() as r'
+    );
+    expect(answer.r).toMatchObject({ skipped: false, findings: 4, problems: [] });
+    for (const [id, expected] of outcome)
+      expect(await exists('public.vady_findings', id), `${expected} ${id}`).toBe(expected === KEPT);
+  });
+
+  it('takes the subjects of a removed finding with it and its journal on the same run or the next', async () => {
+    const [gone] = [...outcome].filter(([, v]) => v === GONE).map(([id]) => id);
+    expect(
+      (
+        await one<{ n: number }>(
+          'select count(*)::int as n from public.vady_finding_subjects where finding_id = $1',
+          [gone]
+        )
+      ).n
+    ).toBe(0);
+    // The foreign key set the journal line free in the first run; the line is 40 days old and goes in the same run.
+    expect(
+      (
+        await one<{ n: number }>(
+          'select count(*)::int as n from private.vady_events where finding_id = $1',
+          [gone]
+        )
+      ).n
+    ).toBe(0);
+    const kept = [...outcome].find(([, v]) => v === KEPT)![0];
+    expect(
+      (
+        await one<{ n: number }>(
+          'select count(*)::int as n from private.vady_events where finding_id = $1',
+          [kept]
+        )
+      ).n,
+      'the journal of a finding that stays stays'
+    ).toBe(1);
+  });
+
+  it('keeps the journal the product still reads, and removes the rest after 14 days', async () => {
+    const ids = await db.root<{ kind: string; id: string }>(
+      `insert into private.vady_events(finding_id, kind, at, cost_usd) values
+         (null, 'ret_plain_old', now() - interval '20 days', null),
+         (null, 'ret_plain_new', now() - interval '5 days', null),
+         (null, 'report_attempt', now() - interval '20 days', 0.01),
+         (null, 'report_attempt', now() - interval '200 days', 0.01),
+         (null, 'budget_exhausted', now() - interval '20 days', null),
+         (null, 'installed', now() - interval '200 days', null)
+       returning kind, id::text`
+    );
+    const at = (kind: string, i = 0) => ids.filter(row => row.kind === kind)[i]!.id;
+    await one('select private.vady_retention() as r');
+    const there = async (id: string) =>
+      (
+        await one<{ n: number }>(
+          'select count(*)::int as n from private.vady_events where id = $1',
+          [id]
+        )
+      ).n;
+    expect(await there(at('ret_plain_old'))).toBe(0);
+    expect(await there(at('ret_plain_new'))).toBe(1);
+    expect(await there(at('report_attempt', 0)), 'the month spend is summed from these').toBe(1);
+    expect(await there(at('report_attempt', 1)), 'but not those of two months ago').toBe(0);
+    expect(await there(at('budget_exhausted'))).toBe(1);
+    expect(await there(at('installed')), 'the heartbeat counts from the installation').toBe(1);
+    await db.root(`delete from private.vady_events where id = $1`, [at('installed')]);
+  });
+
+  it('removes pass records and digests older than 14 days, not younger ones', async () => {
+    await db.root(
+      `insert into private.vady_runs(at, duration_ms, checks_ok) values
+         (now() - interval '20 days', 5, 1), (now() - interval '13 days', 5, 1)`
+    );
+    await db.root(
+      `insert into private.vady_digests(kind, period, opened_at) values
+         ('daily', ((now() at time zone 'Europe/Kyiv')::date - 20), now() - interval '20 days'),
+         ('daily', ((now() at time zone 'Europe/Kyiv')::date - 10), now() - interval '10 days')`
+    );
+    const answer = (
+      await one<{ r: Record<string, number> }>('select private.vady_retention() as r')
+    ).r;
+    expect(answer).toMatchObject({ runs: 1, digests: 1 });
+    expect(
+      (
+        await one<{ n: number }>(
+          `select count(*)::int as n from private.vady_runs where at < now() - interval '14 days'`
+        )
+      ).n
+    ).toBe(0);
+    expect(
+      (
+        await one<{ n: number }>(
+          `select count(*)::int as n from private.vady_runs where at < now() - interval '12 days'`
+        )
+      ).n
+    ).toBeGreaterThanOrEqual(1);
+    await db.root(`delete from private.vady_digests`);
+  });
+
+  it('works in bounded batches: at most batch × batches rows a run, the rest the next time', async () => {
+    await db.root(
+      `insert into private.vady_runs(at, duration_ms, checks_ok)
+         select now() - interval '30 days' - n * interval '1 minute', 5, 1 from generate_series(1, 45) as n`
+    );
+    const first = (
+      await one<{ r: Record<string, number> }>('select private.vady_retention(10, 2) as r')
+    ).r;
+    expect(first.runs).toBe(20);
+    const second = (
+      await one<{ r: Record<string, number> }>('select private.vady_retention(10, 5) as r')
+    ).r;
+    expect(second.runs).toBe(25);
+    const third = (await one<{ r: Record<string, number> }>('select private.vady_retention() as r'))
+      .r;
+    expect(third.runs).toBe(0);
+  });
+
+  it('writes one journal line per run with the counts, which the retention itself removes after 14 days', async () => {
+    const line = await one<{ detail: Record<string, unknown> }>(
+      `select detail from private.vady_events where kind = 'retention' order by id desc limit 1`
+    );
+    expect(line.detail).toMatchObject({
+      runs: 0,
+      findings: 0,
+      events: 0,
+      digests: 0,
+      problems: []
+    });
+    const later = (
+      await one<{ r: Record<string, number> }>(
+        `select private.vady_retention(1000, 50, now() + interval '15 days') as r`
+      )
+    ).r;
+    expect(later.events).toBeGreaterThanOrEqual(1);
+    expect(
+      (
+        await one<{ n: number }>(
+          `select count(*)::int as n from private.vady_events where kind = 'retention' and at < now()`
+        )
+      ).n
+    ).toBe(0);
+  });
+
+  it('never removes an open finding, however old, and is closed to every role of the product', async () => {
+    const open = [...outcome].filter(([, v]) => v === KEPT).map(([id]) => id)[0]!;
+    await db.root(
+      `update public.vady_findings set last_seen_at = now() - interval '300 days' where id = $1`,
+      [open]
+    );
+    await one(`select private.vady_retention(1000, 50, now() + interval '400 days') as r`);
+    expect(await exists('public.vady_findings', open)).toBe(true);
+    for (const role of ['anon', 'authenticated', 'service_role'])
+      expect(
+        (
+          await one<{ ok: boolean }>(
+            `select has_function_privilege($1, 'private.vady_retention(integer, integer, timestamptz)', 'execute') as ok`,
+            [role]
+          )
+        ).ok,
+        role
+      ).toBe(false);
+  });
+});
+
+describe('20261231996900 the cadence of the detector', () => {
+  it('schedules the pass every ten minutes, the heartbeat every thirty and the retention daily', () => {
+    const cadence = readFileSync(
+      'supabase/migrations/20261231996900_vady_detector_every_ten_minutes.sql',
+      'utf8'
+    );
+    expect(cadence).toContain(`'soty-vady-checks', '*/10 * * * *'`);
+    expect(cadence).toContain(`'soty-vady-heartbeat', '*/30 * * * *'`);
+    expect(cadence).toContain(`silent_after constant interval := interval '30 minutes'`);
+    const retention = readFileSync('supabase/migrations/20261231996800_vady_retention.sql', 'utf8');
+    expect(retention).toContain(`'soty-vady-retention', '17 3 * * *'`);
+  });
+});
+
+describe('20261231996985 Google (Drive) spaces are not served by any check', () => {
+  const OWNER = '09698500-0000-4000-8000-000000000001';
+  const R2 = '09698500-0000-4000-8000-000000000011';
+  const DRIVE = '09698500-0000-4000-8000-000000000012';
+  const NO_SPACE = '09698500-0000-4000-8000-000000000013';
+  // No space in their subjects: a user, and the updater tick itself.
+  const SPACELESS = [
+    'catalog.new_error_fingerprint',
+    'catalog.updater_tick_degraded',
+    'catalog.updater_tick_drive_down'
+  ];
+  const row = (cause: string, subject: string, team: string | null) => ({
+    cause_key: cause,
+    subject_key: subject,
+    team_id: team,
+    evidence: { code: 'X' },
+    since: new Date('2026-12-01T00:00:00Z').toISOString()
+  });
+  const apply = (klass: string, rows: unknown[]) =>
+    db.root('select private.vady_apply($1, $2::jsonb, now())', [klass, JSON.stringify(rows)]);
+  const open = (klass: string, cause: string) =>
+    db.root<{ subject_key: string; team_id: string | null }>(
+      `select s.subject_key, s.team_id from public.vady_finding_subjects s
+       join public.vady_findings f on f.id = s.finding_id
+       where f.class = $1 and f.cause_key = $2 and s.cleared_at is null order by s.subject_key`,
+      [klass, cause]
+    );
+  const classes = async () =>
+    (
+      await db.root<{ class: string }>(
+        `select class from private.vady_classes where check_fn is not null and class like 'catalog.%'
+           or class like 'space.%' order by class`
+      )
+    ).map(entry => entry.class);
+
+  beforeAll(async () => {
+    await db.root('set session_replication_role = replica');
+    try {
+      await db.root(
+        `insert into public.teams(id, name, owner_id, storage_backend) values
+           ($1, 'Google R2', $3, 'r2'), ($2, 'Google Drive', $3, 'drive')`,
+        [R2, DRIVE, OWNER]
+      );
+    } finally {
+      await db.root('set session_replication_role = origin');
+    }
+  });
+  afterAll(async () => {
+    await db.root(`delete from public.vady_findings where cause_key like 'google\\_%'`);
+    await db.root('delete from public.teams where id in ($1, $2)', [R2, DRIVE]);
+  });
+
+  it('covers every class that has a check and a space', async () => {
+    const all = await classes();
+    expect(all.length).toBeGreaterThanOrEqual(19);
+    expect(all).toEqual(expect.arrayContaining(SPACELESS));
+  });
+
+  it('drops the rows of a Drive space in every class, and keeps the R2 ones', async () => {
+    for (const klass of (await classes()).filter(name => !SPACELESS.includes(name))) {
+      await apply(klass, [
+        row('google_one', `catalog:${DRIVE}`, DRIVE),
+        row('google_one', `catalog:${R2}`, R2),
+        row('google_two', `space:${DRIVE}`, DRIVE),
+        row('google_three', `space:${NO_SPACE}`, NO_SPACE)
+      ]);
+      expect(await open(klass, 'google_one'), klass).toEqual([
+        { subject_key: `catalog:${R2}`, team_id: R2 }
+      ]);
+      // A cause that only a Drive space reported is not a finding at all.
+      expect(await open(klass, 'google_two'), klass).toEqual([]);
+      expect(
+        await db.root(
+          `select 1 from public.vady_findings where class = $1 and cause_key = 'google_two'`,
+          [klass]
+        ),
+        klass
+      ).toEqual([]);
+      // A team_id that is not a space is not Drive: it stays.
+      expect(await open(klass, 'google_three'), klass).toEqual([
+        { subject_key: `space:${NO_SPACE}`, team_id: NO_SPACE }
+      ]);
+    }
+  });
+
+  it('keeps rows that have no space at all, for the classes whose subject is not a space', async () => {
+    for (const klass of SPACELESS) {
+      await apply(klass, [row('google_none', 'user:someone', null)]);
+      expect(await open(klass, 'google_none'), klass).toEqual([
+        { subject_key: 'user:someone', team_id: null }
+      ]);
+    }
+  });
+
+  it('clears a finding on the next pass when its space turns out to be Google', async () => {
+    const swing = '09698500-0000-4000-8000-000000000014';
+    await db.root('set session_replication_role = replica');
+    try {
+      await db.root(
+        `insert into public.teams(id, name, owner_id, storage_backend) values ($1, 'Swing', $2, 'r2')`,
+        [swing, OWNER]
+      );
+    } finally {
+      await db.root('set session_replication_role = origin');
+    }
+    const klass = 'catalog.attempt_stuck';
+    const rows = [row('google_swing', `catalog:${swing}`, swing)];
+    await apply(klass, rows);
+    expect(await open(klass, 'google_swing')).toHaveLength(1);
+    // The product forbids switching a space's storage; the fixture does it behind the guard.
+    await db.root('set session_replication_role = replica');
+    try {
+      await db.root(`update public.teams set storage_backend = 'drive' where id = $1`, [swing]);
+    } finally {
+      await db.root('set session_replication_role = origin');
+    }
+    await apply(klass, rows);
+    expect(await open(klass, 'google_swing')).toEqual([]);
+    const gone = await one<{ cleared_at: string | null; open_subjects: number }>(
+      `select cleared_at, open_subjects from public.vady_findings
+       where class = $1 and cause_key = 'google_swing'`,
+      [klass]
+    );
+    expect(gone.cleared_at).not.toBeNull();
+    expect(gone.open_subjects).toBe(0);
+    await db.root('delete from public.teams where id = $1', [swing]);
+  });
+
+  it('still refuses a malformed answer before it filters anything', async () => {
+    await expect(apply('catalog.attempt_stuck', [row('Bad Cause', 'x', DRIVE)])).rejects.toThrow(
+      /VADY_CHECK_CONTRACT/u
+    );
+  });
+
+  it('is the one place: a whole pass goes through private.vady_apply', async () => {
+    const def = (
+      await one<{ d: string }>(
+        `select pg_get_functiondef('private.vady_run_checks()'::regprocedure) as d`
+      )
+    ).d;
+    expect(def).toContain('private.vady_apply(k.class, answer, started)');
+    expect(def).not.toMatch(/insert into public\.vady_findings/u);
   });
 });
 

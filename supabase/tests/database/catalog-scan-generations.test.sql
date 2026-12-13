@@ -1,4 +1,6 @@
 begin;
+-- 20270101200000 stops reading Google spaces; this suite drives the sync machinery itself.
+set local soty.drive_catalog_sync = 'on';
 select plan(14);
 insert into auth.users(id, aud, role, email, raw_app_meta_data, raw_user_meta_data)
 values ('fc270000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'generations@example.test', '{}', '{}');
