@@ -26,6 +26,7 @@ import {
   mapLimited,
   missingToRead,
   newJobKey,
+  stablePlanKey,
   readJournal,
   setupImpact,
   slotTiming,
@@ -103,6 +104,15 @@ describe('inserts page job helpers', () => {
     expect(key).toBe('ins_1234abcdEF');
     expect(key).toMatch(/^[A-Za-z0-9_-]{8,100}$/);
     expect(newJobKey()).toMatch(/^ins_[A-Za-z0-9]{8,96}$/);
+  });
+
+  it('derives the same plan key from the same inputs, a new one from a salt', async () => {
+    const inputs = { team: 't', call: { wish: 'a', variations: 2 } };
+    const key = await stablePlanKey(inputs);
+    expect(key).toMatch(/^[A-Za-z0-9_-]{8,100}$/);
+    expect(await stablePlanKey({ ...inputs })).toBe(key);
+    expect(await stablePlanKey({ ...inputs, call: { wish: 'b', variations: 2 } })).not.toBe(key);
+    expect(await stablePlanKey(inputs, 'salt')).not.toBe(key);
   });
 
   it('cuts a hook to what the clip and the voiceover have', () => {

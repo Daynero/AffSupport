@@ -101,6 +101,7 @@ import {
   mapLimited,
   missingToRead,
   newJobKey,
+  stablePlanKey,
   readJournal,
   setupImpact,
   slotTiming,
@@ -136,6 +137,7 @@ interface Prepared {
   /** A folder held more clips than it could bring. */
   truncated: boolean;
   unreadable: number;
+  /** Salt of the plan key: empty until a key is spent on the server. */
   jobKey: string;
 }
 
@@ -274,9 +276,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
     if (!impact) return;
     setPlans(null);
     setExports({});
-    setPrepared(current =>
-      impact === 'read' || !current ? null : { ...current, jobKey: newJobKey() }
-    );
+    setPrepared(current => (impact === 'read' || !current ? null : current));
   };
   const confirmed = (run: () => void, impact: unknown) => {
     if (plans && impact) setPending(() => run);
@@ -473,7 +473,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
           (sum, folder) => sum + (folder?.unreadable ?? 0),
           0
         ),
-        jobKey: newJobKey()
+        jobKey: ''
       });
       focusTo.current = `${id}b`;
       // Into the space as its own Transcribe would put it; inserts go on either way.
@@ -542,14 +542,19 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
     try {
       let answer: InsertsPlanAnswer;
       try {
-        answer = await planInserts({ ...call, jobKey: prepared.jobKey }, folders);
+        const jobKey = await stablePlanKey(
+          { team: space?.id, voice: setup.voice?.id, call },
+          prepared.jobKey
+        );
+        answer = await planInserts({ ...call, jobKey }, folders);
       } catch (caught) {
         if (teamErrorCodeOf(caught) !== 'KEY_REUSED') throw caught;
         // The key is spent on the server (its run failed and was refunded, or died and was
         // refunded just now): nothing was charged under it. One more try on a new key is the
         // press the person made, charged once.
-        const jobKey = newJobKey();
-        setPrepared(current => current && { ...current, jobKey });
+        const salt = newJobKey();
+        setPrepared(current => current && { ...current, jobKey: salt });
+        const jobKey = await stablePlanKey({ team: space?.id, voice: setup.voice?.id, call }, salt);
         answer = await planInserts({ ...call, jobKey }, folders);
       }
       void refreshCredits();

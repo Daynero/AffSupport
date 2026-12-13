@@ -258,6 +258,19 @@ export function newJobKey(random: () => string = () => crypto.randomUUID()): str
   return `ins_${random().replace(/[^A-Za-z0-9]/gu, '')}`.slice(0, 100);
 }
 
+/**
+ * The key of one paid plan, derived from what the plan is made of: the same inputs give the
+ * same key, so a reload and a second press are answered from the server's kept plan and never
+ * charged twice. `salt` is empty until the server says the key is spent (a failed, refunded
+ * run); then a fresh salt gives the next try a new key.
+ */
+export async function stablePlanKey(inputs: unknown, salt = ''): Promise<string> {
+  const bytes = new TextEncoder().encode(`${salt}|${JSON.stringify(inputs)}`);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+  return `insh_${hex.slice(0, 40)}`;
+}
+
 /** The hook of one variation, laid over the voiceover's first `durationMs`. */
 export interface VariationHook {
   clipKey: string;
