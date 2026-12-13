@@ -82,6 +82,10 @@ const RELEASE_182_SHARED_ALLOWANCE = 11_151;
 // settings block and the contract's decoders. Launch graph +72 B, inside its margin. Margin
 // 256 B, for the sha built into the web. To be cut at the next re-baseline.
 const MATERIAL_TAGS_SHARED_ALLOWANCE = 2_790;
+// 2026-12-13, owner approved («Додати»): release 1.8.5's own excess. future/after-1.8 with 1.8.5
+// merged (486deaf7) measures 281 545 B against its 273 895 B ceiling, +7 650 B, before any
+// feature branch. Margin 50 B. To be cut at the next re-baseline.
+const RELEASE_185_SHARED_ALLOWANCE = 7_700;
 // 2026-12-12, owner approved («Підняти»): auto-inserts (PR #23), +29 000 B shared. Measured
 // 299 516-299 718 B against the 271 105 B ceiling: the /inserts page with its timeline editor
 // and caption drawing (a lazy chunk, loaded only when the page is opened), the planner from
@@ -95,10 +99,9 @@ const MATERIAL_TAGS_SHARED_ALLOWANCE = 2_790;
 // the space, +1 400 B. Measured 307 154-307 284 B against the 306 105 B ceiling; no new dependency.
 // 2026-12-13, owner approved a fourth time («Так, обидва»: merge 1.8.5 and raise to 38,5 КБ):
 // one root folder walked recursively into path-named groups, the plan answering folders by
-// number, accurate refund messages and the always-visible «Студія» tab with its lock question,
-// and the studio's redesign (one settings card, one transport bar, the tool cards), +3 893 B
-// measured over the 36 400 B allowance, where +2 100 B was approved. Measured 314 188 B against
-// the 312 395 B ceiling (313 140 B before the redesign); no new dependency.
+// number, accurate refund messages, the always-visible «Студія» tab with its lock question and
+// the studio's redesign (one settings card, one transport bar, the tool cards). Measured
+// 314 188 B against future/after-1.8's own 281 545 B: +32 643 B; no new dependency.
 const FEATURE_INSERTS_SHARED_ALLOWANCE = 38_500;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
@@ -395,6 +398,7 @@ describeRequiring(
           PERF_LAUNCH_UX_SHARED_ALLOWANCE +
           RELEASE_182_SHARED_ALLOWANCE +
           MATERIAL_TAGS_SHARED_ALLOWANCE +
+          RELEASE_185_SHARED_ALLOWANCE +
           FEATURE_INSERTS_SHARED_ALLOWANCE
       );
       if (
@@ -430,6 +434,7 @@ describeRequiring(
           PERF_LAUNCH_UX_SHARED_ALLOWANCE +
           RELEASE_182_SHARED_ALLOWANCE +
           MATERIAL_TAGS_SHARED_ALLOWANCE +
+          RELEASE_185_SHARED_ALLOWANCE +
           FEATURE_INSERTS_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
