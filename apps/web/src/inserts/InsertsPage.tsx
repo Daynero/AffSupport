@@ -39,7 +39,9 @@ import {
 import { useAgentStatus } from '../AgentContext';
 import { AgentLockedState } from '../agent-lock/AgentLockedState';
 import { startTeamAgentProcess } from '../api/client';
-import { spaceMaterialUrl, spaceRootOf } from '../api/space-storage';
+import { openDraft, type SaveState, type StudioDraft } from './draft';
+import { privateCacheActor } from '../team/private-cache-scope';
+import { spaceMaterialOf, spaceMaterialUrl, spaceRootOf } from '../api/space-storage';
 import { teamApi } from '../api/team';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { ReconnectAction } from '../components/ReconnectAction';
@@ -100,6 +102,7 @@ import {
   mapLimited,
   missingToRead,
   newJobKey,
+  INITIAL_SETUP,
   loadSetup,
   saveSetup,
   stablePlanKey,
@@ -196,6 +199,10 @@ const RUN_ERROR_KEYS: Record<string, TranslationKey> = {
 };
 
 export default function InsertsPage({ teamId }: { teamId: string }) {
+  const scope = JSON.stringify([privateCacheActor(), teamId]);
+  return <StudioProject key={scope} teamId={teamId} scope={scope} />;
+}
+function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   const { t, language } = useI18n();
   const { status: balance } = useCredits(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -209,8 +216,27 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
       entry => entry.id === teamId && entry.storageBackend === 'r2' && entry.permissions.process
     ) ?? null;
 
-  const [setup, setSetup] = useState<InsertsSetup>(() => loadSetup(teamId));
-  useEffect(() => saveSetup(teamId, setup), [teamId, setup]);
+  const [store] = useState(() => openDraft(scope));
+  const [restore, setRestore] = useState(store.initial);
+  const [setup, setSetup] = useState<InsertsSetup>(() => store.initial?.setup ?? loadSetup(scope));
+  useEffect(() => {
+    if (!setup.folders.some(f => !f.groups)) saveSetup(scope, setup);
+  }, [scope, setup]);
+  const [saved, setSaved] = useState<SaveState>('saved');
+  const draft = useRef<StudioDraft | null>(null);
+  const persist = () => {
+    if (draft.current) setSaved(store.save(draft.current));
+  };
+  useEffect(() => {
+    if (saved === 'saved') return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [saved]);
+
   const [picking, setPicking] = useState<null | 'folder' | 'hook' | 'music' | 'destination'>(null);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [reading, setReading] = useState<{
@@ -266,6 +292,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
   useEffect(() => {
     const node = focusTo.current && document.getElementById(focusTo.current);
     focusTo.current = null;
+    if (node?.id === id + 'back') node.scrollIntoView?.({ block: 'center' });
     if (node && node.id === id + 'w') node.scrollIntoView?.({ block: 'start' });
     if (node) (node.querySelector<HTMLElement>('[aria-selected="true"]') ?? node).focus();
   });
@@ -284,9 +311,16 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
   // the plan, or nothing. A new plan needs a new key: the old one answers with the old plan.
   const apply = (next: InsertsSetup) => {
     const impact = setupImpact(setup, next);
+    setRestore(null);
     setSetup(next);
     setError(null);
-    if (!impact) return;
+    if (!impact) {
+      if (draft.current && plans) {
+        draft.current.setup = next;
+        persist();
+      }
+      return;
+    }
     setPlans(null);
     setExports({});
     setPrepared(current => (impact === 'read' || !current ? null : current));
@@ -383,7 +417,14 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
 
   // ------------------------------------------------------------ 2. reading
 
-  const read = async () => {
+  const versionsOf = (voice: string, entries: LibraryClip[]) =>
+    Object.fromEntries(
+      [voice, ...entries.map(e => e.clip.key)].map(key => [
+        key,
+        spaceMaterialOf(teamId, key)?.contentId ?? ''
+      ])
+    );
+  const read = async (previous?: StudioDraft) => {
     if (!space || !setup.voice) return;
     abort.current?.abort();
     const controller = new AbortController();
@@ -485,6 +526,26 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
       if (controller.signal.aborted) return;
       const clips = folders.flatMap(folder => folder.clips);
       if (clips.length === 0) throw new Error('INSERTS_NO_CLIPS');
+      if (previous) {
+        const versions = versionsOf(picked.id, [
+          ...clips,
+          ...(hooks?.clips ?? []),
+          ...(music?.clips ?? [])
+        ]);
+        if (
+          Object.entries(previous.versions).some(
+            ([key, value]) => !value || versions[key] !== value
+          )
+        ) {
+          setError(t('studioMissing'));
+          return;
+        }
+        draft.current = previous;
+        setPlans(previous.plans);
+        setVariation(previous.variation);
+        setReceipt({ price: 0, reused: true });
+        setRestore(null);
+      }
       setPrepared({
         analysis,
         voiceUrl: voice.url,
@@ -499,9 +560,9 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
         ),
         jobKey: ''
       });
-      focusTo.current = `${id}b`;
+      focusTo.current = previous ? id + 'w' : id + 'b';
       // Into the space as its own Transcribe would put it; inserts go on either way.
-      if (save && !savedFor.current.has(picked.id)) {
+      if (!previous && save && !savedFor.current.has(picked.id)) {
         savedFor.current.add(picked.id);
         saveVoiceTranscript(teamIdNow, picked, toolContracts.transcription ?? 0).catch(() =>
           setNotSaved(true)
@@ -515,6 +576,12 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
     }
   };
 
+  const autoRestore = useRef(false);
+  useEffect(() => {
+    if (!ready || !restore || transcript === undefined || autoRestore.current) return;
+    autoRestore.current = true;
+    void read(restore);
+  });
   const readingError = (caught: unknown) => {
     const code = caught instanceof Error ? caught.message : '';
     if (code === 'INSERTS_NO_CLIPS') return t('insertsNoClips');
@@ -573,29 +640,42 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
       setReceipt({ price: answer.price, reused: answer.reused });
       void refreshCredits();
       const assignments = allocateInsertFolders(slots, answer.plan, folders);
-      const journal = setup.rememberAcrossJobs && space ? readJournal(space.id) : [];
-      setPlans(
-        planInsertsVariations({
-          slots,
-          assignments,
-          clips: prepared.clips.map(entry => entry.clip),
-          hooks: prepared.hooks.map(entry => entry.clip),
-          music: prepared.music.map(entry => entry.clip),
-          settings: {
-            ...DEFAULT_INSERTS_SETTINGS,
-            timing,
-            zoom: setup.zoom,
-            memory: setup.rememberAcrossJobs ? 'global' : 'job',
-            hook: setup.hook,
-            music: { ...DEFAULT_INSERT_MUSIC, enabled: prepared.music.length > 0 },
-            wish: setup.wish,
-            variations: setup.variations,
-            seed: Date.now() % 1_000_000
-          },
-          journal,
-          now: Date.now()
-        })
-      );
+      const journal = setup.rememberAcrossJobs && space ? readJournal(scope) : [];
+      const built = planInsertsVariations({
+        slots,
+        assignments,
+        clips: prepared.clips.map(entry => entry.clip),
+        hooks: prepared.hooks.map(entry => entry.clip),
+        music: prepared.music.map(entry => entry.clip),
+        settings: {
+          ...DEFAULT_INSERTS_SETTINGS,
+          timing,
+          zoom: setup.zoom,
+          memory: setup.rememberAcrossJobs ? 'global' : 'job',
+          hook: setup.hook,
+          music: { ...DEFAULT_INSERT_MUSIC, enabled: prepared.music.length > 0 },
+          wish: setup.wish,
+          variations: setup.variations,
+          seed: Date.now() % 1_000_000
+        },
+        journal,
+        now: Date.now()
+      });
+      if (!setup.voice) return;
+      draft.current = {
+        plans: built,
+        planKey: jobKey,
+        setup,
+        edits: {},
+        variation: '0',
+        versions: versionsOf(setup.voice.id, [
+          ...prepared.clips,
+          ...prepared.music,
+          ...prepared.hooks
+        ])
+      };
+      persist();
+      setPlans(built);
       setSettingsOpen(false);
       setVariation('0');
       setExports({});
@@ -657,6 +737,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
       words: analysis.words as InsertWord[],
       placements: plan.placements,
       clips: prepared.clips.map(entry => entry.clip),
+      clipName: key => everyClip.get(key)?.name,
       clipUrl: key => everyClip.get(key)?.url ?? null,
       hook: hook && { ...hook, folder: setup.hook.folder?.name ?? '' },
       hooks: hookPool,
@@ -756,7 +837,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
       });
       if (outcome.state !== 'succeeded') throw new Error('INSERTS_RENDER_FAILED');
       appendJournal(
-        teamIdNow,
+        scope,
         exportUses({ placements: result.placements, hook, music, now: Date.now() })
       );
       const folderId = destination.id === 'root' ? null : destination.id;
@@ -845,8 +926,21 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
         </Alert>
       )}
 
+      {((restore && !busy) || (plans && settingsOpen)) && (
+        <Button
+          variant="ghost"
+          onClick={() => {
+            setSettingsOpen(false);
+            setRestore(null);
+            apply(INITIAL_SETUP);
+          }}
+        >
+          {t('studioNew')}
+        </Button>
+      )}
       {plans && settingsOpen && (
         <Button
+          id={id + 'back'}
           variant="outline"
           onClick={() => {
             focusTo.current = id + 'w';
@@ -1248,8 +1342,12 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
           )}
           <div className="inserts-pick">
             {!prepared && !reading && (
-              <Button color="primary" disabled={!ready} onClick={() => void read()}>
-                {t('insertsPrepare')}
+              <Button
+                color="primary"
+                disabled={!ready}
+                onClick={() => void read(restore ?? undefined)}
+              >
+                {t(restore ? 'studioRecover' : 'insertsPrepare')}
               </Button>
             )}
             {prepared && !plans && (
@@ -1312,7 +1410,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
               ]
                 .filter(Boolean)
                 .join(' · ')}
-              stepsLabel={t('insertsPrepare')}
+              stepsLabel={t(restore ? 'studioRecover' : 'insertsPrepare')}
               stages={STAGES.map((key, index) => ({
                 id: key,
                 label: t(key),
@@ -1344,9 +1442,26 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
           aria-label={t('insertsMontage')}
         >
           <div className="inserts-pick">
-            <Button variant="outline" color="neutral" onClick={() => setSettingsOpen(true)}>
+            <Button
+              variant="outline"
+              color="neutral"
+              onClick={() => {
+                focusTo.current = id + 'back';
+                setSettingsOpen(true);
+              }}
+            >
               {t('insertsSettings')}
             </Button>
+            {saved === 'saved' ? (
+              <span className="inserts-muted">{t('studioSaved')}</span>
+            ) : (
+              <Button
+                variant="outline"
+                onClick={() => (saved === 'stale' ? window.location.reload() : persist())}
+              >
+                {t(saved === 'stale' ? 'studioStale' : 'studioUnsaved')}
+              </Button>
+            )}
             {plans && receipt && (
               <span role="status">
                 {t(receipt.reused ? 'studioReused' : 'studioPaid')} ·{' '}
@@ -1375,7 +1490,13 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
                       ) : undefined
                   };
                 })}
-                onChange={setVariation}
+                onChange={value => {
+                  setVariation(value);
+                  if (draft.current) {
+                    draft.current.variation = value;
+                    persist();
+                  }
+                }}
               />
             )}
           </div>
@@ -1390,7 +1511,14 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
                 <div key={index} hidden={!shown}>
                   <InsertsEditor
                     source={source}
-                    initial={EDITOR_INITIAL}
+                    initial={draft.current?.edits[index] ?? EDITOR_INITIAL}
+                    draft={draft.current?.edits[index]}
+                    onEdit={edit => {
+                      if (draft.current) {
+                        draft.current.edits[index] = edit;
+                        persist();
+                      }
+                    }}
                     active={shown && !settingsOpen}
                     exportStatus={status}
                     exporting={status.state === 'running'}

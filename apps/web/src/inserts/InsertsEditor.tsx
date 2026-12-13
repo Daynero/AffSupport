@@ -74,6 +74,7 @@ export interface InsertsEditorSource {
   placements: readonly InsertPlacement[];
   /** Every clip the job may draw from, for a swap and for stretch limits. */
   clips: readonly InsertClip[];
+  clipName?: (key: string) => string | undefined;
   clipUrl: (clipKey: string) => string | null;
   /** The hook over the voiceover's first seconds, and the name of the folder it came from. */
   hook: (VariationHook & { folder: string }) | null;
@@ -110,7 +111,13 @@ export type InsertsExportStatus =
   | { state: 'done'; name: string; href?: string }
   | { state: 'failed'; message: string };
 
+export interface EditState extends InsertsEditorSettings {
+  cut: Cut;
+  playhead: number;
+}
 export interface InsertsEditorProps {
+  draft?: EditState;
+  onEdit?: (state: EditState) => void;
   source: InsertsEditorSource;
   initial: InsertsEditorSettings;
   onExport: (result: InsertsEditorExport) => void;
@@ -163,6 +170,8 @@ const FIELD =
 
 export function InsertsEditor({
   source,
+  draft,
+  onEdit,
   initial,
   onExport,
   exporting = false,
@@ -178,7 +187,7 @@ export function InsertsEditor({
   const [zoom, setZoom] = useState(1);
   const [doc, setDoc] = useState<History>(() => ({
     past: [],
-    now: {
+    now: draft?.cut ?? {
       placements: [...source.placements],
       hook: source.hook && {
         clipKey: source.hook.clipKey,
@@ -192,7 +201,7 @@ export function InsertsEditor({
   const { placements, hook } = doc.now;
   const [selection, setSelected] = useState<TimelineTarget | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [playhead, setPlayhead] = useState(0);
+  const [playhead, setPlayhead] = useState(draft?.playhead ?? 0);
   const [playing, setPlaying] = useState(false);
   const [rerolls, setRerolls] = useState(0);
   const [captions, setCaptions] = useState<InsertCaptionStyle>(initial.captions);
@@ -202,6 +211,23 @@ export function InsertsEditor({
   const [preparing, setPreparing] = useState(false);
   const [prepareFailed, setPrepareFailed] = useState(false);
   const [exported, setExported] = useState<string | null>(null);
+  const lastSecond = useRef(-1);
+  const notifyEdit = useRef(onEdit);
+  useEffect(() => {
+    notifyEdit.current = onEdit;
+  });
+  useEffect(() => {
+    if (!doc.anchor && (!playing || Math.floor(playhead / 1000) !== lastSecond.current))
+      notifyEdit.current?.({
+        cut: doc.now,
+        captions,
+        captionLayout: layout,
+        voiceVolume,
+        musicVolume,
+        playhead
+      });
+    lastSecond.current = Math.floor(playhead / 1000);
+  }, [doc.now, doc.anchor, captions, layout, voiceVolume, musicVolume, playhead, playing]);
   const busy = exporting || preparing || exportStatus.state === 'running';
   const totalMs = timelineTotalMs(source.frame);
   const drawnStyle = captions === 'none' ? 'classic' : captions;
@@ -227,7 +253,7 @@ export function InsertsEditor({
   const chosen = placements.find(p => p.slotIndex === selected) ?? null;
   const hookSpan = { startMs: 0, endMs: hook?.durationMs ?? 0 };
   const picked = chosen ?? (selected === 'hook' ? hookSpan : null);
-  const pickedName = chosen?.folder ?? hookName;
+  const pickedName = chosen ? (source.clipName?.(chosen.clipKey) ?? chosen.folder) : hookName;
 
   const cues = useMemo(
     () =>
@@ -416,6 +442,7 @@ export function InsertsEditor({
     const target = event.target instanceof Element ? event.target : null;
     if (
       !active ||
+      root.current?.closest('[hidden]') ||
       busy ||
       event.defaultPrevented ||
       event.altKey ||
@@ -428,6 +455,14 @@ export function InsertsEditor({
       if (target?.closest('button,a,[role=button]') && !target.closest('.inserts-timeline-lanes'))
         return;
       togglePlay();
+    } else if (
+      !mod &&
+      selected !== null &&
+      (event.code === 'KeyR' || event.key === 'Delete' || event.key === 'Backspace')
+    ) {
+      if (event.repeat) return;
+      if (event.code === 'KeyR') reroll(selected);
+      else remove(selected);
     } else if (mod && event.code === 'KeyZ') travel(!event.shiftKey);
     else if (mod && event.code === 'KeyY') travel(false);
     else return;
