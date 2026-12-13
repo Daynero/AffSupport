@@ -60,7 +60,8 @@ import { BackgroundRenderProvider } from '../explorer/BackgroundRenderProvider';
 import { explorerListAtRest } from '../explorer/listPart';
 import { WorkspaceOperationsProvider } from '../explorer/WorkspaceOperationsProvider';
 import { useOptionalAuth } from '../../auth/AuthContext';
-import { useFeatureLock } from '../../lib/feature-flags';
+import FeatureLockDialog from '../../components/FeatureLockDialog';
+import { isLocked, useFeatureLock } from '../../lib/feature-flags';
 import { STUDIO_TOOLS, studioToolById } from '../../studio/tools';
 import { privateCacheActorEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
 import { observeBackgroundSetup } from '../catalog-updater/backgroundSetupAnalytics.js';
@@ -360,17 +361,18 @@ export function WorkspaceShell({
 
   /*
    * The studio is still being finished (feature-flags.ts): until this browser has said it
-   * knows, the tab is not shown, and its address asks first (StudioLock in ProtectedSoty). The
-   * tool open in it is remembered like the explorer's folder, so the tab returns to it; while
-   * the studio is on screen the address is the truth. A tool the studio does not have is none.
+   * knows, its tab asks first, as a locked tool's card does, and so does its address
+   * (ProtectedSoty); its code is not fetched before that. The tool open in it is remembered
+   * like the explorer's folder, so the tab returns to it; while the studio is on screen the
+   * address is the truth. A tool the studio does not have is none.
    */
   const studioLocked = useFeatureLock('studio');
+  const [studioAsk, setStudioAsk] = useState(false);
   const addressedTool = studioToolById(query?.studioTool)?.id ?? null;
   const [studioTool, setStudioTool] = useState(addressedTool);
   useEffect(() => {
     if (section === 'studio') setStudioTool(addressedTool);
   }, [section, addressedTool]);
-  const tabs = studioLocked ? CONTENT_TABS.filter(tab => tab.section !== 'studio') : CONTENT_TABS;
   const shownTool = section === 'studio' ? addressedTool : studioTool;
 
   /**
@@ -480,7 +482,8 @@ export function WorkspaceShell({
   // a chunk with nothing on screen.
   useEffect(() => {
     const idle = window.setTimeout(() => {
-      Object.values(SECTION_PRELOAD).forEach(preload => void preload?.());
+      for (const [target, preload] of Object.entries(SECTION_PRELOAD))
+        if (target !== 'studio' || !isLocked('studio')) void preload?.();
     }, SECTION_PRELOAD_DELAY_MS);
     return () => window.clearTimeout(idle);
   }, []);
@@ -565,6 +568,11 @@ export function WorkspaceShell({
       }),
     [explorerQuery, studioTool, tasksQuery, teamId]
   );
+  // A tab pressed, or chosen from the keyboard; a locked studio asks before it opens.
+  const goToSection = (next: TeamSection) => {
+    if (next === 'studio' && studioLocked) setStudioAsk(true);
+    else openSection(next, sectionRoute(next));
+  };
   const studioRoute = useCallback(
     (tool: string | null) =>
       buildTeamRoute({ spaceId: teamId, section: 'studio', query: { studioTool: tool } }),
@@ -1060,7 +1068,7 @@ export function WorkspaceShell({
                      and only the body crossfades. The whole-page fade of 024 let the
                      honeycomb flash through, so sections had no motion at all; the
                      body crossfade is complementary and short. */
-                      onChange={next => openSection(next, sectionRoute(next))}
+                      onChange={goToSection}
                       onNavigate={(event, tab) => {
                         // A modified click is the browser's: a new tab, a copied link.
                         if (
@@ -1073,9 +1081,9 @@ export function WorkspaceShell({
                         )
                           return;
                         event.preventDefault();
-                        openSection(tab.id, sectionRoute(tab.id));
+                        goToSection(tab.id);
                       }}
-                      items={tabs.map(tab => ({
+                      items={CONTENT_TABS.map(tab => ({
                         id: tab.section,
                         label: t(tab.label),
                         href: sectionRoute(tab.section)
@@ -1099,6 +1107,16 @@ export function WorkspaceShell({
                       <ChevronRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                     </IconButton>
                   </div>
+                  {studioAsk && (
+                    <FeatureLockDialog
+                      feature="studio"
+                      onClose={() => setStudioAsk(false)}
+                      onUnlocked={() => {
+                        setStudioAsk(false);
+                        openSection('studio', sectionRoute('studio'));
+                      }}
+                    />
+                  )}
                 </div>
 
                 <Suspense

@@ -18,7 +18,7 @@ import '../apps/web/src/inserts/InsertsPage';
  * The studio (owner, 2026-12-13): auto inserts are no longer a page of their own but a tool in
  * a space's «Студія» tab, working on that space. Not a video studio: its tools say what they
  * make (video now, images and text later). The tab is behind the same acknowledgement the page
- * was.
+ * was: it is always there, and asks before it opens while this browser has not said it knows.
  */
 
 const agentStatus = vi.hoisted(() => ({
@@ -113,11 +113,34 @@ describe('the studio address', () => {
 });
 
 describe('the studio tab', () => {
-  it('is not shown until this browser has acknowledged the studio', async () => {
+  it('is shown while locked, and asks first: not now stays where it was', async () => {
+    const user = userEvent.setup();
     enter(`/team/${SPACE}`);
     const nav = await sections();
-    expect(within(nav).getByRole('link', { name: 'Launches' })).toBeTruthy();
-    expect(within(nav).queryByRole('link', { name: 'Studio' })).toBeNull();
+    const tab = within(nav).getByRole('link', { name: 'Studio' });
+    expect(tab.getAttribute('href')).toBe(`/team/${SPACE}/studio`);
+    const before = window.location.pathname;
+    await user.click(tab);
+    expect(await screen.findByRole('heading', { name: 'Still under construction' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Not now' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Still under construction' })).toBeNull()
+    );
+    expect(window.location.pathname).toBe(before);
+    expect(screen.queryByRole('heading', { name: 'Studio' })).toBeNull();
+    expect(document.querySelector('[data-section-panel="studio"]')).toBeNull();
+    expect(localStorage.getItem(UNLOCK)).toBeNull();
+  }, 15_000);
+
+  it('opens once the question is answered from the tab', async () => {
+    const user = userEvent.setup();
+    enter(`/team/${SPACE}`);
+    await user.click(within(await sections()).getByRole('link', { name: 'Studio' }));
+    await user.click(await screen.findByRole('button', { name: 'Got it, open the tool' }));
+    await waitFor(() => expect(window.location.pathname).toBe(`/team/${SPACE}/studio`));
+    expect(await screen.findByRole('heading', { name: 'Studio' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Still under construction' })).toBeNull();
+    expect(localStorage.getItem(UNLOCK)).toBe('true');
   }, 15_000);
 
   it('stands after Launches once acknowledged and leads to the studio', async () => {
