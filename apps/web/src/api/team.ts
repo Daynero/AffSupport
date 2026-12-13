@@ -5428,6 +5428,11 @@ export const teamApi = {
     return parseTeamFileOperationResult(value) as TeamFileOperationResult;
   },
 
+  /** R2 spaces only: several files to the trash in one request and one transaction. */
+  async trashMaterials(teamId: string, materialIds: string[]): Promise<void> {
+    await spaceStorageApi.mutate({ teamId, action: 'trash', materialIds });
+  },
+
   async restoreMaterial(input: {
     teamId: string;
     materialId: string;
