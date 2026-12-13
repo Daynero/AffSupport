@@ -50,6 +50,8 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEAM = path.join(ROOT, 'apps/web/src/team');
+/** A path from the repository root with `/`, as the allowlists spell it, on Windows too. */
+const fromRoot = (file: string) => path.relative(ROOT, file).split(path.sep).join('/');
 const RAW = /<(button|input|select|textarea)(?=[\s/>])/gu;
 
 /** Comments go first: prose that names `<button>` is not a button. */
@@ -106,7 +108,7 @@ describe('raw controls under team/', () => {
 
   it('has none outside the allowlist', () => {
     const found = sources(TEAM).flatMap(file =>
-      rawControls(readFileSync(file, 'utf8'), path.relative(ROOT, file))
+      rawControls(readFileSync(file, 'utf8'), fromRoot(file))
     );
     const byFile = new Map<string, RawControl[]>();
     for (const control of found) {
@@ -169,7 +171,7 @@ describe('raw controls outside team/ and the inventory', () => {
   it('has none outside the allowlist', () => {
     const unexpected = outside
       .map(file => ({
-        file: path.relative(ROOT, file),
+        file: fromRoot(file),
         controls: rawControls(readFileSync(file, 'utf8'))
       }))
       .filter(({ file, controls }) => controls.length > (OUTSIDE_TEAM_ALLOWED[file]?.count ?? 0))
@@ -196,7 +198,7 @@ describe('raw controls outside team/ and the inventory', () => {
 describe('the shim and data-tip under apps/web/src', () => {
   const WEB = path.join(ROOT, 'apps/web/src');
   const code = sources(WEB, /\.(ts|tsx)$/u).map(file => ({
-    file: path.relative(ROOT, file),
+    file: fromRoot(file),
     source: withoutComments(readFileSync(file, 'utf8'))
   }));
 
