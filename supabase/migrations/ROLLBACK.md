@@ -6331,3 +6331,9 @@ Undo: `drop trigger team_material_links_inherit_labels on public.team_material_l
 the added `copy_material_labels` lines and the finalize/count blocks from the four functions
 (`pg_get_functiondef`, run as `create or replace`), then drop the two helpers. Links already
 copied stay and are harmless. `scripts/lib/space-copy/plan.mjs` tolerates the missing count.
+
+## 20270102100000 — closing a creation keeps a failed row's time
+
+Patches `private.close_catalog_creation`: a quick row that is already `failed` keeps its
+`updated_at`. Undo: in `pg_get_functiondef` of the function put `updated_at = clock_timestamp()`
+back in place of the `case` expression and run it as `create or replace`. No data changes.
