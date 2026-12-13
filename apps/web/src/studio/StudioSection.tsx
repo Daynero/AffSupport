@@ -8,9 +8,10 @@ import { internalLink, navigateTo } from '../lib/navigation';
 import type { StudioTool } from './tools';
 
 /**
- * The studio, a tab of a space: its tools as cards, or the one that is open under a trail back
- * to them. A tool once opened stays mounted while it is out of sight, like the space's
- * sections, so a trip to the list or to another tab keeps what was set up and paid for.
+ * The studio, a tab of a space, on the same surface as the other tabs: its tools as cards, or
+ * the one that is open under a trail back to them. A tool once opened stays mounted while it is
+ * out of sight, like the space's sections, so a trip to the list or to another tab keeps what
+ * was set up and paid for.
  *
  * The tools come from the shell (studio/tools.ts, read there), so the list of what the studio
  * has, and the code that loads each tool, are not a chunk of their own.
@@ -38,7 +39,7 @@ export function StudioSection({
   }, [open]);
 
   return (
-    <div className="workspace">
+    <section className="team-panel flex min-w-0 flex-col gap-4" aria-label={t('studioTitle')}>
       {open ? (
         // One trail, as the explorer's: the studio a press away, the tool as the page's name.
         <Breadcrumb
@@ -55,10 +56,9 @@ export function StudioSection({
         />
       ) : (
         <>
-          <header className="page-heading">
+          <div className="team-panel-heading">
             <h2>{t('studioTitle')}</h2>
-            <p className="prose">{t('studioLead')}</p>
-          </header>
+          </div>
           <ul className="studio-tools">
             {tools.map(entry => (
               // The whole card opens the tool, as a tile of the home page does.
@@ -79,7 +79,6 @@ export function StudioSection({
                     {t(entry.title)}
                   </Link>
                 }
-                description={t(entry.description)}
               >
                 {connection !== 'connected' && (
                   <p className="home-tile-note is-locked">
@@ -101,6 +100,6 @@ export function StudioSection({
             </Suspense>
           </div>
         ))}
-    </div>
+    </section>
   );
 }

@@ -388,6 +388,11 @@
   position: relative;
 }
 
+/* A card is its tool's name, at a tile's size rather than a section's. */
+.studio-card .ui-card-title {
+  font-size: var(--text-body);
+}
+
 .studio-card:has(.home-tile-link:focus-visible) {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;

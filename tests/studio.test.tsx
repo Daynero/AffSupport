@@ -174,14 +174,9 @@ describe('the studio tab', () => {
     const user = userEvent.setup();
     enter(`/team/${SPACE}/studio`);
     expect(await screen.findByRole('heading', { name: 'Studio' })).toBeTruthy();
-    expect(
-      screen.getByText(
-        "Tools that make new files from this space's materials. The results are saved here too."
-      )
-    ).toBeTruthy();
     const open = await screen.findByRole('link', { name: 'Auto inserts' });
     expect(open.getAttribute('href')).toBe(`/team/${SPACE}/studio/inserts`);
-    // A card says what the tool does, and that it needs Soty here, as a home tile does.
+    // A card is the tool's name, and that it needs Soty here, as a home tile says it.
     const card = open.closest('li')!;
     expect(card.className).toContain('is-interactive');
     expect(card.hasAttribute('data-glow')).toBe(true);

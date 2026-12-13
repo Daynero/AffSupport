@@ -19,7 +19,6 @@ export interface StudioTool {
   id: string;
   kind: StudioToolKind;
   title: TranslationKey;
-  description: TranslationKey;
   icon: LucideIcon;
   Component: ComponentType<StudioToolProps>;
   preload: () => Promise<unknown> | void;
@@ -34,7 +33,6 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     id: 'inserts',
     kind: 'video',
     title: 'insertsPageTitle',
-    description: 'insertsToolLead',
     icon: Clapperboard,
     Component: inserts.Component,
     preload: inserts.preload
