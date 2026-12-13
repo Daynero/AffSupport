@@ -66,7 +66,11 @@ export function MovieProgress({
           setProgress(value);
           setLost(false);
         } else await cloud.refetch();
-      } catch {
+      } catch (error) {
+        if (!closed && local && (error as { status?: number })?.status === 404) {
+          done.current({ state: 'failed', code: 'unknown' });
+          return;
+        }
         if (!closed) setLost(true);
       }
       if (!closed) timer = setTimeout(() => void read(), local ? 1000 : 6000);
@@ -84,6 +88,15 @@ export function MovieProgress({
       done.current({ state: 'done', name: '', materialId: op.resultMaterialId });
     else if (op.state === 'failed' || op.state === 'canceled') done.current({ state: op.state });
   }, [op]);
+  useEffect(() => {
+    if (
+      !local &&
+      (cloud.localState === 'failed' || cloud.localState === 'canceled') &&
+      op?.state !== 'succeeded'
+    ) {
+      done.current({ state: cloud.localState });
+    }
+  }, [local, cloud.localState, op?.state]);
   const current = local ? progress : (cloud.localProgress ?? op);
   const stage = current?.stage;
   useEffect(() => {
@@ -134,7 +147,9 @@ export function MovieProgress({
             ? 'studioVerify'
             : rendering
               ? 'studioRender'
-              : 'studioPrepare';
+              : stage === 'processing'
+                ? 'studioRead'
+                : 'studioPrepare';
   const display = t(label) + (percent !== null && !disconnected ? ' · ' + percent + '%' : '');
   useEffect(() => onLabel(display), [display, onLabel]);
   const cancel = async () => {
@@ -163,6 +178,11 @@ export function MovieProgress({
           ? ' · ' + t('studioLeft', { count: Math.ceil((estimate - now) / 1000) })
           : null}
       </span>
+      {!local && (cloud.error || stale) && (
+        <Button variant="ghost" onClick={() => void cloud.refetch()}>
+          {t('studioCheck')}
+        </Button>
+      )}
       {!stopping && stage !== 'finalizing' && stage !== 'completed' && (
         <Button variant="ghost" onClick={() => void cancel()}>
           {t('cancel')}

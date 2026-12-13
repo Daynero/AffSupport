@@ -286,6 +286,12 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   const exporting = Object.values(exports).some(entry => entry.state === 'running') || !!job;
   const [flow] = useState(() => crypto.randomUUID());
   const movieTrace = useRef<ReturnType<typeof studioAttempt> | null>(null);
+  const [preparing, setPreparing] = useState<{
+    controller: AbortController;
+    count: number;
+    total: number;
+  } | null>(null);
+  const prepareController = useRef<AbortController | null>(null);
   const launch = useRef(false);
   useEffect(() => {
     if (saved !== 'saved') studioAttempt('draft', flow)(saved, 'failed');
@@ -298,6 +304,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
 
   useEffect(
     () => () => {
+      prepareController.current?.abort();
       abort.current?.abort();
       for (const controller of scans.current.values()) controller.abort();
     },
@@ -880,7 +887,15 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
           ? IDLE
           : {
               state: 'failed',
-              message: t(final.code === 'exists' ? 'studioExists' : 'studioFailed')
+              message: t(
+                final.code === 'unknown'
+                  ? 'studioUnknown'
+                  : final.code === 'destination'
+                    ? 'studioCannotSave'
+                    : final.code === 'exists'
+                      ? 'studioExists'
+                      : 'studioFailed'
+              )
             };
     setExports(old => ({ ...old, [active.index]: status }));
     activeJob.current = null;
@@ -914,6 +929,8 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       started: Date.now(),
       folderId: destination.id === 'root' ? null : destination.id
     };
+    const controller = new AbortController();
+    prepareController.current = controller;
     movieTrace.current = studioAttempt(target, flow, attempt.id);
     const teamIdNow = space.id;
     setExports(current => ({ ...current, [index]: { state: 'running' } }));
@@ -924,11 +941,17 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
         : null;
       const keys = clipsOfExport({ placements: result.placements, hook, music });
       const transfers = new Map<string, AgentTransfer>();
-      for (const key of keys) {
+      setPreparing({ controller, count: 0, total: keys.length });
+      await mapLimited(keys, 3, async key => {
+        controller.signal.throwIfAborted();
         const grant = await teamApi.requestDownload(teamIdNow, key, 'agent');
         if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
         transfers.set(key, { transferUrl: grant.transferUrl, grant: grant.grant });
-      }
+        setPreparing(current =>
+          current?.controller === controller ? { ...current, count: transfers.size } : current
+        );
+      });
+      controller.signal.throwIfAborted();
       const captionsId = result.captionTrack
         ? await uploadCaptions(
             result.captionTrack,
@@ -936,6 +959,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
             evenSide(prepared.analysis.height)
           )
         : null;
+      controller.signal.throwIfAborted();
       const options = exportRunOptions({
         placements: result.placements,
         hook,
@@ -954,6 +978,9 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       if (target === 'local') {
         const voice = await teamApi.requestDownload(teamIdNow, setup.voice.id, 'agent');
         if (voice.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
+        controller.signal.throwIfAborted();
+        setPreparing(null);
+        prepareController.current = null;
         await requestBody('/api/inserts/local/' + attempt.id, {
           source: {
             contentKey: setup.voice.id,
@@ -969,6 +996,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       // The picker names the space root 'root'; the server wants the root folder's real id.
       const destinationId = destination.id === 'root' ? spaceRootOf(teamIdNow) : destination.id;
       if (!destinationId) throw new Error('INSERTS_DESTINATION_MISSING');
+      setPreparing(null);
       const started = await teamApi.startProcess({
         teamId: teamIdNow,
         materialId: setup.voice.id,
@@ -1000,7 +1028,25 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       );
       await finish(active, { state: 'done', name: '', materialId: outcome.materialId });
     } catch (caught) {
+      setPreparing(null);
       if (activeJob.current) {
+        // Once accepted, the observer, not a lost HTTP reply, owns the terminal result.
+        movieTrace.current?.('uncertain');
+        return;
+      }
+      if (controller.signal.aborted) {
+        activeJob.current = attempt;
+        await finish(attempt, { state: 'canceled' });
+        return;
+      }
+      controller.abort();
+      if (
+        target === 'local' &&
+        caught instanceof Error &&
+        caught.message === 'CONNECTION_FAILED' &&
+        !prepareController.current
+      ) {
+        remember(attempt);
         return;
       }
       movieTrace.current?.('failed', 'failed');
@@ -1509,7 +1555,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
             )}
             {planning && (
               <span role="status">
-                {t('insertsPlanning')} · {formatLength(elapsed)}
+                {t(elapsed >= 15000 ? 'studioWait' : 'insertsPlanning')} · {formatLength(elapsed)}
               </span>
             )}
             {reading && (
@@ -1668,7 +1714,17 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
               finish={result => void finish(job, result)}
             />
           ) : exporting ? (
-            <span role="status">{t('studioPrepare')}</span>
+            <div className="inserts-pick">
+              <span role="status">
+                {t('studioPrepare')}{' '}
+                {preparing && preparing.total > 0 ? preparing.count + '/' + preparing.total : null}
+              </span>
+              {preparing && (
+                <Button variant="ghost" onClick={() => preparing.controller.abort()}>
+                  {t('cancel')}
+                </Button>
+              )}
+            </div>
           ) : null}
           {/* One editor per variation, kept mounted so a tab switch keeps its edits; only the
               one on screen plays. */}
