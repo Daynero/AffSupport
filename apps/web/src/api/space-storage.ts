@@ -127,15 +127,15 @@ export function spaceBackendOf(teamId: string): StorageBackend {
   return backends.get(teamId) ?? 'drive';
 }
 
-/**
- * 1.8.5: Google spaces are no longer read (the server returns nothing for their wake and resync).
- * Every control that asks for a Google re-read stays out of the screen while this is false.
- */
 /** The backend only when it was explicitly remembered; `undefined` while unknown. */
 export function knownSpaceBackend(teamId: string): StorageBackend | undefined {
   return backends.get(teamId);
 }
 
+/**
+ * 1.8.5: Google spaces are no longer read (the server returns nothing for their wake and resync).
+ * Every control that asks for a Google re-read stays out of the screen while this is false.
+ */
 export const DRIVE_SYNC_ENABLED = false;
 
 export function isR2Space(teamId: string): boolean {
