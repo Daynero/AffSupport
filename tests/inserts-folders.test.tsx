@@ -207,6 +207,9 @@ describe('a shared folder of clips', () => {
     await pickSharedFolder();
     expect(await screen.findByText(/Too many folders/u)).toBeTruthy();
     cleanup();
+    // The page keeps its form per space; start the second look from an empty one.
+    localStorage.clear();
+    localStorage.setItem('language', 'en');
     mocks.scan.mockResolvedValueOnce({ groups: [], capped: false });
     await pickSharedFolder();
     expect(await screen.findByText('No videos here')).toBeTruthy();
