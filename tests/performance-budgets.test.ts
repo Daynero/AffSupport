@@ -82,6 +82,13 @@ const RELEASE_182_SHARED_ALLOWANCE = 11_151;
 // settings block and the contract's decoders. Launch graph +72 B, inside its margin. Margin
 // 256 B, for the sha built into the web. To be cut at the next re-baseline.
 const MATERIAL_TAGS_SHARED_ALLOWANCE = 2_790;
+// 1.8.6 (2026-12-13), owner approved raising the shared limit: the candidate measures 285 261 B
+// over the 053 base against 273 895. Most of it shipped before: release/1.8.5 already measured
+// 282 225–282 301 B (this check needs a built site, so only CI on main and pull requests ran it).
+// The rest is 1.8.6 itself, mainly the automatic page reload (+1 816 B). No new dependency.
+// The measured excess (11 366 B) plus 384 B for the sha built into the web. To be cut at the
+// next re-baseline.
+const RELEASE_186_SHARED_ALLOWANCE = 11_750;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -376,7 +383,8 @@ describeRequiring(
           BASE_A4CDEAF8_SHARED_ALLOWANCE +
           PERF_LAUNCH_UX_SHARED_ALLOWANCE +
           RELEASE_182_SHARED_ALLOWANCE +
-          MATERIAL_TAGS_SHARED_ALLOWANCE
+          MATERIAL_TAGS_SHARED_ALLOWANCE +
+          RELEASE_186_SHARED_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -410,7 +418,8 @@ describeRequiring(
           BASE_A4CDEAF8_SHARED_ALLOWANCE +
           PERF_LAUNCH_UX_SHARED_ALLOWANCE +
           RELEASE_182_SHARED_ALLOWANCE +
-          MATERIAL_TAGS_SHARED_ALLOWANCE
+          MATERIAL_TAGS_SHARED_ALLOWANCE +
+          RELEASE_186_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
