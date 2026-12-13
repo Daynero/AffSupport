@@ -141,7 +141,7 @@ describe('the studio tab', () => {
     await user.click(within(await sections()).getByRole('link', { name: 'Studio' }));
     await user.click(await screen.findByRole('button', { name: 'Got it, open the tool' }));
     await waitFor(() => expect(window.location.pathname).toBe(`/team/${SPACE}/studio`));
-    expect(await screen.findByRole('heading', { name: 'Studio' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Auto inserts' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Still under construction' })).toBeNull();
     expect(localStorage.getItem(UNLOCK)).toBe('true');
   }, 15_000);
@@ -164,40 +164,18 @@ describe('the studio tab', () => {
     await sections();
     expect(screen.queryByRole('heading', { name: 'Studio' })).toBeNull();
     act(() => unlockFeature('studio'));
-    expect(await screen.findByRole('heading', { name: 'Studio' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Auto inserts' })).toBeTruthy();
     expect(within(await sections()).getByRole('link', { name: 'Studio' })).toBeTruthy();
     expect(localStorage.getItem(UNLOCK)).toBe('true');
   }, 15_000);
 
-  it('lists its tools as cards that open inside the tab', async () => {
+  it('opens its only tool directly without an intermediate card or a self-link', async () => {
     localStorage.setItem(UNLOCK, 'true');
-    const user = userEvent.setup();
     enter(`/team/${SPACE}/studio`);
-    expect(await screen.findByRole('heading', { name: 'Studio' })).toBeTruthy();
-    const open = await screen.findByRole('link', { name: 'Auto inserts' });
-    expect(open.getAttribute('href')).toBe(`/team/${SPACE}/studio/inserts`);
-    // A card is the tool's name, and that it needs Soty here, as a home tile says it.
-    const card = open.closest('li')!;
-    expect(card.className).toContain('is-interactive');
-    expect(card.hasAttribute('data-glow')).toBe(true);
-    expect(within(card).getByText('Needs Soty on a computer')).toBeTruthy();
-    await user.click(open);
-    await waitFor(() => expect(window.location.pathname).toBe(`/team/${SPACE}/studio/inserts`));
-    // The tool, under one trail back to the studio: the tool's name is the page's heading.
-    const panel = document.querySelector<HTMLElement>('[data-section-panel="studio"]')!;
-    const trail = await within(panel).findByRole('list', { name: 'Studio' });
-    expect(within(trail).getByRole('heading', { name: 'Auto inserts' })).toBeTruthy();
-    expect(within(panel).getAllByRole('heading', { name: 'Auto inserts' })).toHaveLength(1);
-    // Back to the list, the tool stays as it was, out of sight.
-    await user.click(within(trail).getByRole('link', { name: 'Studio' }));
-    await waitFor(() => expect(window.location.pathname).toBe(`/team/${SPACE}/studio`));
-    expect(await screen.findByRole('link', { name: 'Auto inserts' })).toBeTruthy();
-    expect(within(panel).queryByRole('list', { name: 'Studio' })).toBeNull();
-    const kept = within(panel).getAllByRole('heading', {
-      name: 'Needs Soty on a computer',
-      hidden: true
-    });
-    expect(kept.filter(heading => heading.closest('[hidden]'))).toHaveLength(1);
+    expect(await screen.findByRole('heading', { name: 'Auto inserts' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Needs Soty on a computer' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Auto inserts' })).toBeNull();
+    expect(window.location.pathname).toBe(`/team/${SPACE}/studio`);
   }, 15_000);
 });
 

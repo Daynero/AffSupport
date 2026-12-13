@@ -31,7 +31,8 @@ export function StudioSection({
 }) {
   const { t } = useI18n();
   const { connection } = useAgentStatus();
-  const open = tools.find(entry => entry.id === tool) ?? null;
+  const single = tools.length === 1;
+  const open = single ? tools[0] : (tools.find(entry => entry.id === tool) ?? null);
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(open ? [open.id] : []));
   useEffect(() => {
     if (open)
@@ -40,7 +41,9 @@ export function StudioSection({
 
   return (
     <section className="team-panel flex min-w-0 flex-col gap-4" aria-label={t('studioTitle')}>
-      {open ? (
+      {open && single ? (
+        <h2 className="studio-trail">{t(open.title)}</h2>
+      ) : open ? (
         // One trail, as the explorer's: the studio a press away, the tool as the page's name.
         <Breadcrumb
           className="studio-trail"
