@@ -82,7 +82,10 @@ const RELEASE_182_SHARED_ALLOWANCE = 11_151;
 // drag, redo and shortcuts, timeline zoom, cover hook on the timeline, confirm before a paid
 // plan is discarded, stage progress, agent states), +6 000 B. Measured 305 237 B against the
 // 300 105 B ceiling; still no new dependency.
-const FEATURE_INSERTS_SHARED_ALLOWANCE = 35_000;
+// 2026-12-13, owner approved a third time («Підняти»): inserts move into the space's «Студія»
+// tab (tool registry, studio list) and the voiceover's transcript is reused from and saved to
+// the space, +1 400 B. Measured 307 154-307 284 B against the 306 105 B ceiling; no new dependency.
+const FEATURE_INSERTS_SHARED_ALLOWANCE = 36_400;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
