@@ -9,12 +9,24 @@ import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { makeClient, makeTeam } from './team-space-fixtures';
 import './support/preload-workspace';
 
+// Drive sync is switched off in the product (DRIVE_SYNC_ENABLED=false); the resync logic is kept,
+// so these suites turn the switch on to keep covering it, and one test pins the switched-off view.
+const driveSync = vi.hoisted(() => ({ on: true }));
+vi.mock('../apps/web/src/api/space-storage', async importOriginal => {
+  const actual = await importOriginal<typeof import('../apps/web/src/api/space-storage')>();
+  return Object.defineProperty({ ...actual }, 'DRIVE_SYNC_ENABLED', {
+    get: () => driveSync.on,
+    enumerable: true
+  });
+});
+
 const STORAGE_KEY = 'wishly.active-team.v1';
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.restoreAllMocks();
+  driveSync.on = true;
 });
 
 function renderEnteredSpace(

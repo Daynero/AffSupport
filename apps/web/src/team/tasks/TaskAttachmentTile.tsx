@@ -52,6 +52,7 @@ import { X } from 'lucide-react';
 import { IconButton } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { FadeImage } from '../../components/ui/index';
+import { MaterialTagChips } from '../labels/MaterialTagChips';
 
 /* A member the space has not told us about may read and nothing more. */
 const NO_PERMISSIONS = DEFAULT_ROLE_PERMISSIONS.viewer;
@@ -283,6 +284,7 @@ export function TaskAttachmentTile({
       detail: isDraft ? undefined : () => setDetailOpen(true),
       showInFolder: onReveal,
       note: host.handlers.note,
+      tags: host.handlers.tags,
       // Drive's link, which an R2 space does not have; Soty links arrive with T069 (057).
       copyLink: onR2 ? undefined : () => void copyLink(),
       download: () => void download(),
@@ -562,6 +564,7 @@ export function TaskAttachmentTile({
         <div className="team-task-attachment-caption-heading">
           <div>
             <strong title={attachment.name}>{attachment.name}</strong>
+            {!isDraft && <MaterialTagChips teamId={teamId} materialId={attachment.materialId} />}
             <small>
               {attachment.kind === 'folder'
                 ? t('teamTaskAttachmentFolder')

@@ -16,6 +16,7 @@ import {
   type MaterialKind
 } from './material-category.js';
 import { isTeamMaterialTagColor, type TeamMaterialTagColor } from './transport.js';
+import { isMaterialLabelIds } from './task-labels.js';
 
 export const CATALOG_FILTER_KEYS = [
   'geo',
@@ -25,7 +26,8 @@ export const CATALOG_FILTER_KEYS = [
   'originalType',
   'kind',
   'unfilled',
-  'marker'
+  'marker',
+  'label'
 ] as const;
 export type CatalogFilterKey = (typeof CATALOG_FILTER_KEYS)[number];
 export type CatalogUnfilledField = 'geo' | 'offer' | 'language';
@@ -41,6 +43,8 @@ export interface CatalogSearchFilters {
   /** A file's colour mark (024). Optional: a server without it refuses the key, so an empty one
    * is left out of the request rather than sent. */
   marker?: TeamMaterialTagColor[];
+  /** Material tag ids; a file carrying any of them. Left out when empty, as `marker` is. */
+  label?: string[];
 }
 
 export interface CatalogSearchRequest {
@@ -94,6 +98,8 @@ export interface CatalogMaterialItem {
   /** Present where the server sends it (the metadata write); the folder list does not. */
   note?: string | null;
   tags: string[];
+  /** Ids of the file's tags (material set); absent from older servers. */
+  labels?: string[];
   transcriptIngestState: TranscriptIngestState;
   transcriptTruncated: boolean;
   previewState: string;
@@ -213,6 +219,13 @@ function normalizeLanguage(value: unknown): string | null {
   return LANGUAGE_BY_LOWER.get(value.trim().toLocaleLowerCase('en-US')) ?? null;
 }
 
+const LABEL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+function normalizeLabelId(value: unknown): string | null {
+  const id = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return LABEL_ID.test(id) ? id : null;
+}
+
 function normalizeOriginalType(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const raw = value.trim();
@@ -274,9 +287,11 @@ export function normalizeCatalogSearchRequest(input: unknown): CatalogSearchRequ
   const marker = normalizedArray(rawFilters.marker, value =>
     isTeamMaterialTagColor(value) ? value : null
   );
+  const label = normalizedArray(rawFilters.label, normalizeLabelId);
   if (!geo || !language || !offer || !category || !originalType || !kind || !unfilled || !marker) {
     return null;
   }
+  if (!label) return null;
   return {
     query,
     filters: {
@@ -287,7 +302,8 @@ export function normalizeCatalogSearchRequest(input: unknown): CatalogSearchRequ
       originalType,
       kind,
       unfilled,
-      ...(marker.length > 0 ? { marker } : {})
+      ...(marker.length > 0 ? { marker } : {}),
+      ...(label.length > 0 ? { label } : {})
     },
     page,
     pageSize
@@ -381,6 +397,7 @@ export function decodeCatalogMaterial(
     !(value.note === undefined || optionalString(value.note)) ||
     !Array.isArray(value.tags) ||
     !value.tags.every(tag => typeof tag === 'string') ||
+    !(value.labels === undefined || isMaterialLabelIds(value.labels)) ||
     !(TRANSCRIPT_INGEST_STATES as readonly unknown[]).includes(value.transcriptIngestState) ||
     typeof value.transcriptTruncated !== 'boolean' ||
     typeof value.previewState !== 'string' ||
@@ -451,6 +468,11 @@ export function decodeCatalogSearchResponse(
   if (!isRecord(input) || !Array.isArray(input.items)) return null;
   const items = input.items.map(item => decodeCatalogMaterial(item, expectedTeamId));
   const facets = decodeFacetMap(input.facets);
+  /* The tag counts travel beside `facets` (an older build refuses a facet it does not know). */
+  const labelFacets =
+    input.labelFacets === undefined ? null : decodeFacetMap({ category: input.labelFacets });
+  if (input.labelFacets !== undefined && !labelFacets) return null;
+  if (facets && labelFacets) facets.label = labelFacets.category!;
   const freshness = isRecord(input.catalogFreshness) ? input.catalogFreshness : null;
   if (
     items.some(item => item === null) ||

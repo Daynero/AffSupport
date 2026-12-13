@@ -52,6 +52,7 @@ export interface TailClient {
     idempotencyKey: string;
     expectedActorId?: string;
     receiptProtocol?: 2;
+    permanent?: boolean;
   }) => Promise<unknown>;
 }
 
@@ -396,15 +397,19 @@ export async function trashMaterialWithTail(input: {
   client: TrashTailClient;
   idempotencyKey?: string;
   owner?: { options(): { expectedActorId: string } };
+  /** R2 spaces: deleted for good at once, the companions with it. */
+  permanent?: boolean;
 }): Promise<void> {
   const { teamId, material, client } = input;
+  const permanent = input.permanent ? { permanent: true } : {};
   const tail = await tailOf(teamId, material);
   requireCompletedFileOperation(
     await client.trashMaterial({
       teamId,
       materialId: material.id,
       idempotencyKey: input.idempotencyKey ?? key(),
-      ...input.owner?.options()
+      ...input.owner?.options(),
+      ...permanent
     })
   );
   for (const companion of [tail.transcript, ...tail.catalogs]) {
@@ -415,7 +420,8 @@ export async function trashMaterialWithTail(input: {
         teamId,
         materialId: companion.id,
         idempotencyKey: input.idempotencyKey ? `${input.idempotencyKey}:${companion.id}` : key(),
-        ...options
+        ...options,
+        ...permanent
       })
       .catch(() => undefined);
   }

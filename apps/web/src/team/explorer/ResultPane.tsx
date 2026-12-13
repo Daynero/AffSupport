@@ -1,7 +1,6 @@
 import type {
   CatalogMaterialItem,
   TeamAnalyticsStorage,
-  TeamMaterialTagColor,
   TeamPermissions
 } from '@video-compressor/shared';
 import { useToasts } from '../../components/toast';
@@ -35,7 +34,6 @@ export function ResultPane({
   onReveal,
   onCreateTask,
   onChanged,
-  tagging,
   revision,
   onClose
 }: {
@@ -50,10 +48,6 @@ export function ResultPane({
   onReveal: (material: CatalogMaterialItem) => void;
   onCreateTask?: (material: CatalogMaterialItem) => void;
   onChanged: () => void;
-  tagging?: {
-    canTag: true;
-    onSetTag: (material: CatalogMaterialItem, color: TeamMaterialTagColor | null) => void;
-  };
   revision: number;
   onClose: () => void;
 }) {
@@ -62,8 +56,7 @@ export function ResultPane({
   const facts = [
     material.geo ? `GEO: ${material.geo}` : null,
     material.language ? `${t('teamCatalogLanguage')}: ${material.language}` : null,
-    material.offer ? `${t('teamCatalogOffer')}: ${material.offer}` : null,
-    ...material.tags.map(tag => `#${tag}`)
+    material.offer ? `${t('teamCatalogOffer')}: ${material.offer}` : null
   ].filter((fact): fact is string => fact !== null);
 
   return (
@@ -76,11 +69,6 @@ export function ResultPane({
         folderName={folderName}
         picture={picture}
         revision={revision}
-        tag={
-          tagging
-            ? { canTag: true, onChange: color => tagging.onSetTag(material, color) }
-            : undefined
-        }
         notes={
           /* What the catalog knows about it — the facets this search narrows by. */
           facts.length > 0 ? (

@@ -20,6 +20,7 @@ import {
   SegmentedControl
 } from '../../components/ui/index';
 import { teamErrorMessageFor } from '../errors';
+import { useDeleteForever } from '../deleteForeverPreference';
 import { STORAGE_CATEGORY_LABEL, useStorageWords } from './useSpaceStorage';
 
 /** What the list reads and changes; the tests hand in a fake. */
@@ -94,6 +95,10 @@ export function StorageItemsList({
   const [loadingMore, setLoadingMore] = useState(false);
   const [asked, setAsked] = useState(0);
   const [confirming, setConfirming] = useState<SpaceStorageItem | 'trash' | null>(null);
+  const forever = useDeleteForever(teamId);
+  /** The tick is for what is not yet in the trash and is not a catalog (a catalog never waits there). */
+  const offerForever = (item: SpaceStorageItem) =>
+    forever.available && !item.trashed && item.kind !== 'catalog';
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const latest = useRef(0);
@@ -148,7 +153,7 @@ export function StorageItemsList({
     }
   };
 
-  const remove = async (item: SpaceStorageItem) => {
+  const remove = async (item: SpaceStorageItem, permanent = false) => {
     if (!item.id) return;
     setBusy(true);
     // Whether anything moved: a catalog that reached the trash but not its end is re-read too.
@@ -156,7 +161,12 @@ export function StorageItemsList({
     try {
       if (item.trashed) await client.emptyTrash(teamId, [item.id]);
       else {
-        await client.mutate({ teamId, action: 'trash', materialIds: [item.id] });
+        await client.mutate({
+          teamId,
+          action: 'trash',
+          materialIds: [item.id],
+          ...(permanent ? { permanent: true as const } : {})
+        });
         changed = true;
         // The server deletes a trashed catalog for good by itself (20261227220000); asking again
         // costs nothing and covers a server that does not yet.
@@ -216,7 +226,7 @@ export function StorageItemsList({
           .filter(Boolean)
           .join(' ')
       };
-    return item.trashed
+    return item.trashed || forever.checked
       ? {
           title: t('spaceStorageDeleteForeverTitle', { name }),
           body: t('spaceStorageDeleteForeverBody', { size })
@@ -403,12 +413,23 @@ export function StorageItemsList({
         <ConfirmDialog
           busy={busy}
           onCancel={() => setConfirming(null)}
-          onConfirm={() => void remove(confirming)}
+          onConfirm={() => void remove(confirming, offerForever(confirming) && forever.checked)}
           {...confirmText(confirming)}
           confirmLabel={
-            confirming.kind === 'catalog' ? t('spaceStorageDeleteForever') : deleteLabel(confirming)
+            confirming.kind === 'catalog' || (offerForever(confirming) && forever.checked)
+              ? t('spaceStorageDeleteForever')
+              : deleteLabel(confirming)
           }
           cancelLabel={t('cancel')}
+          forever={
+            offerForever(confirming)
+              ? {
+                  label: t('deleteForeverCheckbox'),
+                  checked: forever.checked,
+                  onChange: forever.setChecked
+                }
+              : undefined
+          }
         />
       ) : null}
     </section>

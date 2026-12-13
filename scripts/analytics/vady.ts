@@ -25,8 +25,8 @@ const LIMIT = 100;
 const SUBJECTS_LISTED = 30;
 const SUBJECTS_DETAILED = 500;
 const EVENTS_DETAILED = 50;
-/** The detector runs every five minutes; the heartbeat calls it silent after twenty. */
-const SILENT_AFTER_MS = 20 * 60_000;
+/** The detector runs every ten minutes; the heartbeat calls it silent after thirty (three missed passes). */
+const SILENT_AFTER_MS = 30 * 60_000;
 
 export interface VadyOptions {
   /** Only what the owner told agents to fix. */
@@ -116,7 +116,7 @@ export interface VadyData {
 const BLIND_SPOTS = [
   'A finding exists only for a class that has a check: background work no class watches yet fails unseen (see public.analytics_vady_classes).',
   'The detector sees the database, not the screen: that a user saw the failure, or the fix, is not observable here.',
-  'A check reports what is wrong now; a subject that was wrong and mended itself between two passes (five minutes) leaves no trace.'
+  'A check reports what is wrong now; a subject that was wrong and mended itself between two passes (ten minutes) leaves no trace.'
 ];
 
 const time = (value: unknown): string | null => {
@@ -315,7 +315,7 @@ export async function getVady(
         ? [
             lastRunAt === null
               ? 'The detector has not recorded a pass yet: an empty list is not «nothing wrong».'
-              : 'The detector has been silent for more than 20 minutes: the list is as of its last pass, not now.'
+              : 'The detector has been silent for more than 30 minutes: the list is as of its last pass, not now.'
           ]
         : []),
       ...(rows.length > LIMIT

@@ -21,6 +21,17 @@ import {
   type WorkspaceOperationsValue
 } from '../apps/web/src/team/explorer/WorkspaceOperationsProvider';
 
+// Drive sync is switched off in the product (DRIVE_SYNC_ENABLED=false); the resync logic is kept,
+// so these suites turn the switch on to keep covering it, and one test pins the switched-off view.
+const driveSync = vi.hoisted(() => ({ on: true }));
+vi.mock('../apps/web/src/api/space-storage', async importOriginal => {
+  const actual = await importOriginal<typeof import('../apps/web/src/api/space-storage')>();
+  return Object.defineProperty({ ...actual }, 'DRIVE_SYNC_ENABLED', {
+    get: () => driveSync.on,
+    enumerable: true
+  });
+});
+
 vi.mock('../apps/web/src/team/catalog/material-actions-client', async importOriginal => {
   const actual =
     await importOriginal<typeof import('../apps/web/src/team/catalog/material-actions-client')>();
@@ -135,6 +146,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.clearAllMocks();
+  driveSync.on = true;
 });
 
 describe('folder intake in Explorer', () => {
@@ -152,6 +164,16 @@ describe('folder intake in Explorer', () => {
     await waitFor(() => expect(testClient.listFolderPage).toHaveBeenCalledTimes(2));
     expect(status).toHaveBeenLastCalledWith(team.id, 'full-job', expect.anything());
     expect((await moreItem(/^Sync with Drive/)).getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('offers no Drive sync item while Drive sync is switched off', async () => {
+    driveSync.on = false;
+    testClient = client();
+    render(shell(null));
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+    await screen.findAllByRole('menuitem');
+    expect(screen.queryByRole('menuitem', { name: /Sync with Drive/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Sync this folder with Drive/ })).toBeNull();
   });
 
   it.each(['list', 'grid'] as const)(

@@ -293,6 +293,72 @@ it('says a video was not updated because the computer did not answer, with the d
   expect(screen.queryByText(/still being prepared/)).toBeNull();
 });
 
+it('says an hourly round that found the re-stitch still being made, calmly', async () => {
+  const load = vi.fn().mockResolvedValue([
+    {
+      ...attempt('partial', '2026-12-12T10:00:00Z'),
+      trigger: 'schedule',
+      deliveryVerifiedAt: '2026-12-12T10:01:00Z',
+      profileSnapshot: { ...profile, restitch: true },
+      actualChanges: {
+        productIds: true,
+        videoReplaced: false,
+        videoKeptReason: 'RESTITCH_IN_PROGRESS'
+      }
+    }
+  ]);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
+  const note = await screen.findByText(/previous re-stitch is still being made/);
+  expect(note.textContent).toContain('a new one was not started');
+  expect(screen.queryByText(/still being prepared/)).toBeNull();
+  expect(screen.queryByText('Video not updated')).toBeNull();
+  expect(screen.queryByText('Failed')).toBeNull();
+});
+
+it('says a round that kept the video because the storage is nearly full, calmly', async () => {
+  const load = vi.fn().mockResolvedValue([
+    {
+      ...attempt('partial', '2026-12-12T10:00:00Z'),
+      trigger: 'schedule',
+      deliveryVerifiedAt: '2026-12-12T10:01:00Z',
+      profileSnapshot: { ...profile, restitch: true },
+      actualChanges: {
+        productIds: true,
+        videoReplaced: false,
+        videoKeptReason: 'RESTITCH_STORAGE_FULL'
+      }
+    }
+  ]);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
+  const note = await screen.findByText(/storage is nearly full/);
+  expect(note.textContent).toContain('postponed');
+  expect(screen.queryByText('Video not updated')).toBeNull();
+  expect(screen.queryByText('Failed')).toBeNull();
+});
+
+it('says an hourly round that found the computer away without a warning', async () => {
+  const load = vi.fn().mockResolvedValue([
+    {
+      ...attempt('partial', '2026-12-12T10:00:00Z'),
+      trigger: 'schedule',
+      deliveryVerifiedAt: '2026-12-12T10:01:00Z',
+      profileSnapshot: { ...profile, restitch: true },
+      actualChanges: {
+        productIds: true,
+        videoReplaced: false,
+        videoKeptReason: 'COMPUTER_SILENT',
+        computerSeenAt: '2026-12-12T08:00:00Z'
+      }
+    }
+  ]);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
+  const note = await screen.findByText(/The computer was offline/);
+  expect(note.textContent).toContain('next scheduled round will try again');
+  expect(note.textContent).not.toContain('Open Soty');
+  expect(screen.queryByText('Video not updated')).toBeNull();
+  expect(screen.queryByText('Failed')).toBeNull();
+});
+
 describe('a round that kept the previous video says what became of the new one (beta 2026-12-10)', () => {
   const kept = (startedAt: string, failureCode: string | null = null): CatalogUpdateAttempt => ({
     ...attempt('partial', startedAt),

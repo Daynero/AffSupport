@@ -40,6 +40,7 @@ import { oneOf, persistedViewKey, usePersistedState } from '../persistedView';
 import { searchWithLayoutFallback } from '../../lib/layoutFallback';
 import { useI18n } from '../../i18n';
 import { useOptionalTeam } from '../TeamContext';
+import { MaterialTagChips } from '../labels/MaterialTagChips';
 
 export interface TaskAttachmentCandidate {
   id: string;
@@ -47,6 +48,8 @@ export interface TaskAttachmentCandidate {
   category: MaterialCategory | null;
   previewState?: string;
   sizeBytes?: number | null;
+  /** Tag ids, shown wherever a file is picked (081): the one made for something else says so. */
+  labels?: readonly string[];
 }
 
 export interface TaskAttachmentPickerClient {
@@ -136,7 +139,8 @@ function toCandidate(material: TeamMaterialSummary): TaskAttachmentCandidate {
     name: material.name,
     category: material.category,
     previewState: material.previewState,
-    sizeBytes: material.sizeBytes
+    sizeBytes: material.sizeBytes,
+    labels: material.labels
   };
 }
 
@@ -635,6 +639,11 @@ export function TaskAttachmentPicker({
                           <span className="team-explorer-tile-name" title={material.name}>
                             {material.name}
                           </span>
+                          <MaterialTagChips
+                            teamId={teamId}
+                            materialId={material.id}
+                            labels={material.labels}
+                          />
                           <span className="team-explorer-tile-facts">{note}</span>
                         </div>
                       </li>
@@ -685,6 +694,11 @@ export function TaskAttachmentPicker({
                                       : t(CATEGORY_LABEL[material.category ?? 'other'])}
                             </small>
                           </span>
+                          <MaterialTagChips
+                            teamId={teamId}
+                            materialId={material.id}
+                            labels={material.labels}
+                          />
                           <span className="team-task-picker-check" aria-hidden="true">
                             {isFolder ? (
                               <ChevronRight size={14} strokeWidth={ICON_STROKE} />

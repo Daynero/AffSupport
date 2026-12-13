@@ -4,6 +4,7 @@ import { CATALOG_IMAGE_ERROR_CODES } from './catalog-images.js';
 import { CATALOG_VIDEO_R2_ERROR_CODES } from './catalog-video-r2.js';
 import { RESTITCH_RECOVERY_ERROR_CODES } from './restitch-recovery-errors.js';
 import { SPACE_LIMIT_ERROR_CODES, SPACE_STORAGE_ERROR_CODES } from './space-storage.js';
+import { isMaterialLabelIds } from './task-labels.js';
 import {
   LANGUAGE_CODES,
   TEAM_OPERATION_KINDS,
@@ -819,6 +820,8 @@ export interface TeamMaterialProvenanceEntry {
 }
 
 export interface TeamMaterialSummary {
+  /** Ids of the file's tags (material set); absent from older servers. */
+  labels?: string[];
   id: string;
   teamId: string;
   name: string;
@@ -1327,6 +1330,8 @@ export interface TeamFolderNode {
   childFolderCount: number;
   childFileCount: number;
   thumbnailReadyCount: number;
+  /** Ids of the folder's tags (material set); absent from older servers. */
+  labels?: string[];
 }
 
 export const TEAM_PREVIEW_STATES = ['pending', 'ready', 'unavailable', 'not_applicable'] as const;
@@ -1361,16 +1366,6 @@ export function isTeamMaterialTagColor(value: unknown): value is TeamMaterialTag
   return (
     typeof value === 'string' && (TEAM_MATERIAL_TAG_COLORS as readonly string[]).includes(value)
   );
-}
-
-/**
- * Where a colour sorts. The order is the one the swatches are drawn in — the
- * spectrum, then grey — so a sorted list and the picker agree; untagged rows
- * take the end, where a row with nothing to say belongs.
- */
-export function teamMaterialTagRank(color: TeamMaterialTagColor | null | undefined): number {
-  if (!color) return TEAM_MATERIAL_TAG_COLORS.length;
-  return TEAM_MATERIAL_TAG_COLORS.indexOf(color);
 }
 
 export interface TeamMaterialRow extends TeamMaterialSummary {
@@ -1467,7 +1462,8 @@ export function isTeamFolderNode(value: unknown): value is TeamFolderNode {
     optionalString(value.indexedAt) &&
     count(value.childFolderCount) &&
     count(value.childFileCount) &&
-    count(value.thumbnailReadyCount)
+    count(value.thumbnailReadyCount) &&
+    (value.labels === undefined || isMaterialLabelIds(value.labels))
   );
 }
 
@@ -1495,6 +1491,7 @@ export function isTeamMaterialRow(value: unknown): value is TeamMaterialRow {
     return false;
   }
   if (value.previewReason !== undefined && typeof value.previewReason !== 'string') return false;
+  if (value.labels !== undefined && !isMaterialLabelIds(value.labels)) return false;
   // The column is constrained to these seven in the database, so a value that
   // is not one of them means the payload is not what this build understands —
   // the same standing this guard gives every other field.

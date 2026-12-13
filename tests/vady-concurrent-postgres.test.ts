@@ -4,7 +4,7 @@ import { assertDisposablePostgresContainer } from './support/disposable-postgres
 
 /**
  * 20261231920000: two passes of the detector never run at once. pg_cron starts a pass every
- * five minutes whether or not the last one has ended; a second one beside it would count every
+ * ten minutes whether or not the last one has ended; a second one beside it would count every
  * repeat twice and could clear what the first has just reported. A pass takes one advisory lock
  * for its transaction and the one that finds it taken leaves — it does not queue behind it.
  * That needs two sessions, which the single transaction of pgTAP and the single backend of

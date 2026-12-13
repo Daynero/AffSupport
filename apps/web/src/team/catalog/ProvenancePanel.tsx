@@ -35,12 +35,7 @@ export function ProvenancePanel({
       {inheritedMetadata && (
         <p className="team-provenance-inherited">
           <strong>{t('teamProvenanceInherited')}:</strong>{' '}
-          {[
-            inheritedMetadata.geo,
-            inheritedMetadata.language,
-            inheritedMetadata.offer,
-            ...inheritedMetadata.tags
-          ]
+          {[inheritedMetadata.geo, inheritedMetadata.language, inheritedMetadata.offer]
             .filter(Boolean)
             .join(' · ') || t('teamCatalogUnfilled')}
         </p>

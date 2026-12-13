@@ -110,7 +110,7 @@ means no client emits that event today — treat it as unknown, never as zero.
 
 ### Vady — the detector of silent failures
 
-`npm run analytics -- vady --json` shows what the detector in the database found (a pass every 5 minutes, `private.vady_run_checks`): each finding is a class and a cause with its subjects (`catalog:<id>` …), counts, status and `notify_reason` (who is still to be told). `data.detector` is the last pass — when `silent` is true the list is stale, not clean; `status: "unsupported"` means the database has no detector, never «nothing wrong». `--approved` is what the owner told agents to fix, `--status <s>` one status (cleared findings included), `--id <uuid>` one finding with every subject and its journal. The command only reads; a status changes through `private.vady_set_status` (the owner from any to any; an agent only approved → in_progress → fixed with a commit, and `VADY_STATUS_CHANGED` when the owner changed his mind). A new check is one SQL function `private.vady_check_<name>()` and one row in `private.vady_classes` — the contract is at the top of `supabase/migrations/20261231920000_vady_foundation.sql`.
+`npm run analytics -- vady --json` shows what the detector in the database found (a pass every 10 minutes, `private.vady_run_checks`; findings the detector no longer sees are removed 14 days after they cleared, and one that returns after that is a new finding): each finding is a class and a cause with its subjects (`catalog:<id>` …), counts, status and `notify_reason` (who is still to be told). `data.detector` is the last pass — when `silent` is true the list is stale, not clean; `status: "unsupported"` means the database has no detector, never «nothing wrong». `--approved` is what the owner told agents to fix, `--status <s>` one status (cleared findings included), `--id <uuid>` one finding with every subject and its journal. The command only reads; a status changes through `private.vady_set_status` (the owner from any to any; an agent only approved → in_progress → fixed with a commit, and `VADY_STATUS_CHANGED` when the owner changed his mind). A new check is one SQL function `private.vady_check_<name>()` and one row in `private.vady_classes` — the contract is at the top of `supabase/migrations/20261231920000_vady_foundation.sql`.
 
 ### Global white-image pool
 
@@ -196,6 +196,17 @@ says «**фіксимо вади**», any session may take the work; what he has
 
 Taking and fixing a finding is not leave to release: next and production only on
 the owner's word, by the release rules below.
+
+The owner's Telegram card follows these steps by itself: «✅ Фіксимо» when he
+presses the button, «🛠 У роботі» after `take`, «✔️ Виправлено» after `fixed`
+(also when the status is changed in the admin page). The card's «Звіт» button
+sends the report into the chat. Nothing in the flow above depends on it, and a
+failed edit never fails `take` or `fixed`.
+
+The coordinator is told the moment «Фіксити» is pressed by the local daemon
+`scripts/vady-listen.mjs` (launchd; `LISTEN`, no polling; install notes in
+`docs/ANALYTICS_CLI.md`, «vady-listen»). It only reads and announces; a session
+that is told «фіксимо вади» still starts from step 1, and does not wait for it.
 
 The agent's token is made once per computer with `npm run vady -- token`; it
 prints only the sha256, which goes into `private.vady_settings`. The token file

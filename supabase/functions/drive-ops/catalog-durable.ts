@@ -589,10 +589,14 @@ export async function createDurableProductCatalog(
         const failedOrdinal = error.result.failedOrdinal;
         if (failedOrdinal !== undefined && creativeDiagnostics)
           creativeDiagnostics = { ...creativeDiagnostics, failedOrdinal };
+        // A set with a variation out of its three runs will never be made: the creation ends
+        // failed (the database parks it, see 20261231997000) instead of being polled for ever.
+        const variantsFailed = error.result.variantsFailed === true;
         if (intent.state !== 'canceled')
           await store.checkpoint(intent, owner, 'interrupted', {
-            videoPreparationPending: true,
-            safeErrorCode: null,
+            videoPreparationPending: !variantsFailed,
+            safeErrorCode: variantsFailed ? 'PROCESS_FAILED' : null,
+            ...(variantsFailed ? { variantsFailed: true } : {}),
             ...(creativeDiagnostics ? { creativeDiagnostics } : {})
           });
         return error.result;

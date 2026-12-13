@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useRef, useState, type ReactNode } from 'react';
 import { startLaunchWith } from '../launches/launchSeed';
 import { recordOriginalResultDelivery } from '../library/original-result-analytics';
 import type { TeamAnalyticsStorage, TeamPermissions } from '@video-compressor/shared';
@@ -17,6 +17,7 @@ import {
 import { useMaterialLink } from './useMaterialLink';
 import { useI18n } from '../../i18n';
 import { isR2Space } from '../../api/space-storage';
+import { DeleteItemsDialog } from '../DeleteItemsDialog';
 import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
 import { teamApi } from '../../api/team';
 import { useToasts } from '../../components/toast';
@@ -26,6 +27,10 @@ import { useMaterialActions, type MaterialActionsClient } from '../catalog/useMa
 import type { ActionHandlers } from './useMaterialActionList';
 import type { MaterialRef } from './actions';
 import { MaterialNoteDialog } from './MaterialNote';
+
+const MaterialTagMenu = lazy(() =>
+  import('../labels/MaterialTagMenu').then(module => ({ default: module.MaterialTagMenu }))
+);
 
 /**
  * The surfaces an action opens, mounted beside the caller rather than inside it.
@@ -95,7 +100,7 @@ export function useMaterialActionHost({
 }: MaterialActionHostInput): MaterialActionHostResult {
   const { t } = useI18n();
   const { push } = useToasts();
-  const [prompt, setPrompt] = useState<'rename' | 'move' | 'note' | null>(null);
+  const [prompt, setPrompt] = useState<'rename' | 'move' | 'note' | 'tags' | null>(null);
   const [newName, setNewName] = useState(material.name);
   const uploadInput = useRef<FileTriggerHandle>(null);
   const link = useMaterialLink({
@@ -173,8 +178,9 @@ export function useMaterialActionHost({
   const [confirmR2Trash, setConfirmR2Trash] = useState(false);
   // In a space on Soty storage a catalog is deleted for good, whichever way it was found to be one.
   const spaceR2 = isR2Space(teamId);
-  const trashNow = (forever = false) =>
-    actions.trash({ forever }).then(code => {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const trashNow = (forever = false, permanent = false) =>
+    actions.trash({ forever, permanent }).then(code => {
       if (!code) onTrashed?.();
     });
   /**
@@ -198,6 +204,11 @@ export function useMaterialActionHost({
         setConfirmR2Trash(true);
         return;
       }
+    }
+    // An R2 space asks first: the question carries «Видалити назавжди».
+    if (spaceR2) {
+      setConfirmDelete(true);
+      return;
     }
     await trashNow();
   };
@@ -254,6 +265,7 @@ export function useMaterialActionHost({
     },
     move: () => setPrompt('move'),
     note: () => setPrompt('note'),
+    tags: () => setPrompt('tags'),
     uploadInto: () => uploadInput.current?.open(),
     trash: () => void trashWithR2Warning(),
     restore: () => void actions.restore(),
@@ -388,6 +400,18 @@ export function useMaterialActionHost({
           </Button>
         </Modal>
       )}
+      {confirmDelete && (
+        <DeleteItemsDialog
+          nested
+          teamId={teamId}
+          names={[material.name]}
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={permanent => {
+            setConfirmDelete(false);
+            void trashNow(false, permanent);
+          }}
+        />
+      )}
       {confirmR2Trash && (
         <ConfirmDialog
           nested
@@ -449,6 +473,18 @@ export function useMaterialActionHost({
           canEdit={permissions.manage_metadata === true}
           onClose={() => setPrompt(null)}
         />
+      )}
+      {prompt === 'tags' && (
+        <Modal
+          nested
+          size="sm"
+          title={t('materialTagsOf', { name: material.name })}
+          onClose={() => setPrompt(null)}
+        >
+          <Suspense fallback={<LoadingState label={t('loading')} />}>
+            <MaterialTagMenu teamId={teamId} targets={[{ id: material.id }]} />
+          </Suspense>
+        </Modal>
       )}
       {prompt === 'move' && (
         <FolderPicker

@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Info, LockKeyhole } from 'lucide-react';
+import { Info } from 'lucide-react';
 import {
   ROLE_PERMISSIONS,
   TEAM_BASE_ROLES,
@@ -193,10 +193,6 @@ export function MemberPermissionsDialog({
                 </div>
               ))}
             </fieldset>
-            <p className="team-member-owner-note">
-              <LockKeyhole size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-              {t('teamTagOwnerOnly')}
-            </p>
             <p className="team-member-scope">
               {t('teamMemberScope')} {t('teamMemberDependencies')}
             </p>

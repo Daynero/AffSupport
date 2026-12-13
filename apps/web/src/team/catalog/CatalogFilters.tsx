@@ -5,11 +5,10 @@ import {
   type CatalogSearchFilters,
   type CatalogSearchResponse,
   type CatalogVocabulary,
-  type MaterialCategory,
-  type TeamMaterialTagColor
+  type MaterialCategory
 } from '@video-compressor/shared';
 import { CATEGORY_LABEL } from '../explorer/rowKinds';
-import { COLOR_LABEL } from '../explorer/TagDot';
+import { useMaterialTagDictionary } from '../labels/materialTagStore';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { Button, Select } from '../../components/ui/index';
 
@@ -21,7 +20,9 @@ const LABEL_KEYS: Record<Exclude<keyof CatalogSearchFilters, 'geo'>, Translation
   originalType: 'teamCatalogOriginalType',
   kind: 'teamCatalogKind',
   unfilled: 'teamCatalogMissingMetadata',
-  marker: 'teamCatalogMarker'
+  /* Gone from the screen (081); the request's key is still the contract's. */
+  marker: 'teamTaskTagsLabel',
+  label: 'teamTaskTagsLabel'
 };
 
 const KIND_KEYS: Record<string, TranslationKey> = {
@@ -50,6 +51,7 @@ function originalTypeLabel(value: string): string {
 }
 
 export function CatalogFilters({
+  teamId,
   filters,
   vocabulary,
   facets,
@@ -59,6 +61,8 @@ export function CatalogFilters({
   onRemove,
   onClear
 }: {
+  /** Whose tags the tag filter is named from. */
+  teamId: string;
   filters: CatalogSearchFilters;
   vocabulary: CatalogVocabulary;
   /**
@@ -76,12 +80,12 @@ export function CatalogFilters({
   onClear: () => void;
 }) {
   const { t, language } = useI18n();
+  const tags = useMaterialTagDictionary(teamId);
   const visible = new Set<keyof CatalogSearchFilters>(visibleKeys ?? CATALOG_FILTER_KEYS);
   const selections = (Object.keys(filters) as Array<keyof CatalogSearchFilters>).flatMap(key =>
-    visible.has(key) ? (filters[key] as readonly string[]).map(value => ({ key, value })) : []
+    visible.has(key) ? (filters[key] ?? []).map(value => ({ key, value })) : []
   );
   const usedGeo = (vocabulary as TeamVocabulary).usedGeo ?? vocabulary.geo;
-  const usedMarkers = (vocabulary as TeamVocabulary).usedMarkers ?? [];
   const usedLanguages = (vocabulary as TeamVocabulary).usedLanguages ?? vocabulary.languages;
   const hasFacets = usedGeo.length > 0 || usedLanguages.length > 0 || vocabulary.offers.length > 0;
   // No junk filters for an empty space: show nothing to filter unless there is
@@ -114,7 +118,8 @@ export function CatalogFilters({
     if (key === 'unfilled')
       return value === 'geo' ? 'GEO' : t(UNFILLED_KEYS[value] ?? 'teamCatalogAny');
     if (key === 'originalType') return originalTypeLabel(value);
-    if (key === 'marker') return t(COLOR_LABEL[value as TeamMaterialTagColor] ?? 'teamCatalogAny');
+    // A tag's name, never its id; one that has since been deleted has none to say.
+    if (key === 'label') return tags.find(tag => tag.id === value)?.name ?? '—';
     // Names, not codes (024): "DE" and "de" said nothing to a person picking one.
     if (key === 'geo') return displayName('region', value.toUpperCase(), language) ?? value;
     if (key === 'language') return displayName('language', value, language) ?? value;
@@ -137,7 +142,7 @@ export function CatalogFilters({
         options={options.map(option => ({
           value: option,
           label: valueLabel(key, option),
-          title: option
+          title: key === 'label' ? valueLabel(key, option) : option
         }))}
         onChange={next => onSet(key, next || null)}
       />
@@ -153,6 +158,16 @@ export function CatalogFilters({
   const originalTypeOptions = [
     ...new Set([...(facets?.originalType ?? []).map(facet => facet.value), ...filters.originalType])
   ].sort((left, right) => originalTypeLabel(left).localeCompare(originalTypeLabel(right)));
+
+  /* Only tags the results carry, in the dictionary's own order; all of them where the answer
+     does not count them. */
+  const counted = facets?.label && new Set(facets.label.map(facet => facet.value));
+  const tagOptions = [
+    ...new Set([
+      ...tags.filter(tag => !counted || counted.has(tag.id)).map(tag => tag.id),
+      ...(filters.label ?? [])
+    ])
+  ];
 
   /*
    * Seven selects, all reading "Будь-яке", stood between the search box and the
@@ -187,7 +202,7 @@ export function CatalogFilters({
         {offered('geo', inUse(usedGeo, filters.geo))}
         {offered('language', inUse(usedLanguages, filters.language))}
         {offered('offer', inUse(vocabulary.offers, filters.offer))}
-        {offered('marker', inUse(usedMarkers, filters.marker ?? []))}
+        {offered('label', tagOptions)}
         {visible.has('category') && select('category', MATERIAL_CATEGORIES)}
         {offered('originalType', originalTypeOptions)}
         {visible.has('kind') && select('kind', ['file', 'folder', 'shortcut'])}
@@ -222,7 +237,6 @@ export function CatalogFilters({
 type TeamVocabulary = CatalogVocabulary & {
   usedGeo?: string[];
   usedLanguages?: string[];
-  usedMarkers?: string[];
 };
 
 function inUse(used: readonly string[], chosen: readonly string[]): string[] {

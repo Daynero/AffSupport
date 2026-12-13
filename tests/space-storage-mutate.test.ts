@@ -247,7 +247,10 @@ describe('a trashed catalog does not wait in the trash (20261227220000)', () => 
           contentRevision: '4',
           rootMaterialId: ROOT
         };
-      if (name === 'service_mutate_space_materials')
+      if (
+        name === 'service_mutate_space_materials' ||
+        name === 'service_delete_space_materials_for_good'
+      )
         return { kind: 'ok', materials: [trashed], contentRevision: '5' };
       if (name === 'service_purge_trashed_space_catalogs') return purge();
       throw new Error(`unexpected rpc ${name}`);
@@ -276,6 +279,30 @@ describe('a trashed catalog does not wait in the trash (20261227220000)', () => 
       throw new Error('deadlock detected');
     });
     await expect(trash(db.rpc)).resolves.toEqual({ materials: [trashed], contentRevision: '5' });
+  });
+
+  it('permanent goes to the one database call that skips the trash, and nothing else', async () => {
+    const db = world(() => ({ deleted: 0, kept: 0 }));
+    await mutateMaterials(
+      parseMutateCommand({ teamId: TEAM, action: 'trash', materialIds: [FILE], permanent: true }),
+      deps(db.rpc)
+    );
+    expect(db.calls.map(([name]) => name)).toEqual([
+      'service_space_storage_context',
+      'service_delete_space_materials_for_good'
+    ]);
+  });
+
+  it('permanent is refused for any other action and for a non-boolean', () => {
+    expect(() =>
+      parseMutateCommand({ teamId: TEAM, action: 'restore', materialIds: [FILE], permanent: true })
+    ).toThrow();
+    expect(() =>
+      parseMutateCommand({ teamId: TEAM, action: 'trash', materialIds: [FILE], permanent: 'yes' })
+    ).toThrow();
+    expect(
+      parseMutateCommand({ teamId: TEAM, action: 'trash', materialIds: [FILE], permanent: false })
+    ).not.toHaveProperty('permanent');
   });
 
   it('no other action asks for it', async () => {

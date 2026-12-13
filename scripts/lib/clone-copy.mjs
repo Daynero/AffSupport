@@ -14,7 +14,7 @@ export function cloneCopy(
   { env = process.env, spawn = spawnSync, exists = existsSync, stderr = process.stderr } = {}
 ) {
   const heavySh = env.SOTY_HEAVY_SH || DEFAULT_HEAVY_SH;
-  const opts = { stdio: 'inherit' };
+  const opts = /** @type {const} */ ({ stdio: 'inherit' });
   if (env.HEAVY_SH_HELD === '1') return spawn('cp', ['-cR', from, to], opts);
   if (exists(heavySh)) return spawn(heavySh, ['cp', '-cR', from, to], opts);
   stderr.write(`worktree-new: ${heavySh} not found; cloning outside the heavy-run queue\n`);

@@ -1,5 +1,14 @@
 # Rollback notes
 
+## 20270101300000 — R2 trash keeps things seven days; deleting may skip the trash
+
+Replaces `30 days` by `7 days` in `public.service_expire_space_trash` and
+`private.space_storage_sweeper_has_work`, and adds `public.service_delete_space_materials_for_good`
+(service_role only; nothing calls it until the `space-storage` function sends `permanent`). What
+the first passes delete for good cannot be brought back. To go back to thirty days: re-run the two
+bodies from 20261226380000 as `create or replace function`. To switch the shortcut off: redeploy
+`space-storage` without `permanent`, then `drop function public.service_delete_space_materials_for_good(uuid, uuid, jsonb);`.
+
 ## 054 — Replace a catalog video
 
 Disable new Change video admission through a compatible forward release. Keep
@@ -6130,3 +6139,195 @@ Undo (not advised: the three views fail for the analytics CLI again):
 `alter function private.catalog_creative_diagnostics_v1(jsonb) security invoker;`
 `revoke execute on function private.space_capacity_bytes(uuid) from wishly_analytics_ro;`
 `revoke execute on function private.catalog_video_r2_size_bucket(bigint) from wishly_analytics_ro;`
+
+## 20270101100000 — a scheduled round may re-stitch at every slot, never two at once
+
+Sets `private.catalog_video_r2_config.scheduled_restitch_interval` to zero (default too, only where it
+was still the default 24 hours), redefines `private.catalog_scheduled_restitch_interval()` (fallback
+zero) and `private.scheduled_restitch_stays(uuid, text)` (adds `RESTITCH_IN_PROGRESS`; a failed
+re-stitch waits at least 90 minutes). Nothing is deleted. Undo: re-run the two function bodies of
+20261231994000 as `create or replace function`, then
+`alter table private.catalog_video_r2_config alter column scheduled_restitch_interval set default interval '24 hours';`
+`update private.catalog_video_r2_config set scheduled_restitch_interval = interval '24 hours' where singleton;`
+Attempts that ended with `_videoKeptReason = 'RESTITCH_IN_PROGRESS'` stay as history.
+
+## 20270101200000 — Google-space synchronisation off (1.8.5)
+
+Adds `private.drive_catalog_sync_off()` and `private.drive_catalog_sync_off(uuid)` and re-creates four
+functions from their production bodies of 2026-12-12 with marked lines: `public.service_claim_catalog_sync_work`
+(returns nothing before it calls `private.claim_catalog_sync_jobs`, so nothing is leased and no queue row
+is changed), `public.wake_team_catalog_sync` (false for a space on `storage_backend = 'drive'`),
+`public.request_team_catalog_resync(uuid,text)` and `public.request_team_folder_resync(uuid,text,text)`
+(one neutral row, nothing queued), `public.get_team_folder_resync_status` ('succeeded' for such a space) and
+`private.invoke_catalog_sync_worker` (the line `and not private.drive_catalog_sync_off(connection.team_id)` in its first probe). Nothing is deleted; the cron `wishly-catalog-sync` and `private.invoke_catalog_sync_worker`
+are not touched. Jobs in `private.catalog_sync_jobs` keep their state and resume when the claim works again;
+their old `next_attempt_at` is in the past, so every pending incremental job is taken at once and the first
+read of each space is a full catch-up from its stored cursor.
+Undo (a space on Google then syncs again at the next tick): in `wake_team_catalog_sync`, the two resync
+functions, the status function and the invoker delete the lines marked `20270101200000` and run the body as `create or replace`; put the claim
+function back as
+`create or replace function public.service_claim_catalog_sync_work(p_worker text, p_limit integer default 1, p_lease_seconds integer default 180) returns table(job_id uuid, connection_id uuid, phase text, cursor jsonb, folder_queue jsonb, attempts integer, team_id uuid, credential_id uuid, root_folder_id text, root_resource_key text, drive_id text, drive_kind text, job_kind text, lease_epoch bigint, bootstrap_required boolean) language sql security definer set search_path = '' as $$ select j.id, j.connection_id, j.phase, j.cursor, j.folder_queue, j.attempts, c.team_id, c.credential_id, c.root_folder_id, c.root_resource_key, c.drive_id, c.drive_kind, j.job_kind, j.lease_epoch, a.bootstrap_required from private.claim_catalog_sync_jobs(p_worker, p_limit, p_lease_seconds) j join public.team_drive_connections c on c.id = j.connection_id join private.catalog_sync_authority a on a.connection_id = j.connection_id; $$;`
+then `drop function private.drive_catalog_sync_off(uuid); drop function private.drive_catalog_sync_off();`.
+The production bodies as read are kept in `fleur/drive-sync-off/prod-defs/`. A quicker way to switch it back on
+without a migration is not offered on purpose: the setting `soty.drive_catalog_sync` exists for test databases.
+
+## 20261231996920 — Vady: a notification when a finding becomes approved
+
+Adds `private.vady_notify_approved()` and the trigger `vady_findings_notify_approved` on
+`public.vady_findings` (after an update of `status`, only when the new status is `approved` and the
+old one was another): it calls `pg_notify('vady_approved', <finding id>)`. It changes no row and no
+status. Undo: `drop trigger vady_findings_notify_approved on public.vady_findings; drop function
+private.vady_notify_approved();`. The local listener (`scripts/vady-listen.mjs`) then hears nothing
+and must be stopped (`launchctl bootout`, docs/ANALYTICS_CLI.md).
+
+## 20261231996930 — Vady: the report in Telegram, and a card that follows the work
+
+Adds the column `public.vady_findings.tg_card_status` (backfilled from `status` for findings that
+have a Telegram message), `private.vady_report_data`, `vady_report`, `vady_card`, `vady_cards_stale`,
+`vady_card_done` and their `public.service_vady_*` doors (service role only), and re-creates
+`private.vady_delivery_due` (as 20261231929400 plus «a stale card») and
+`public.admin_vady_set_status` (as 20261231929300 plus waking the function after a change). Undo:
+re-run those two bodies from 20261231929400 and 20261231929300 as `create or replace function`, then
+drop the four `service_vady_*` doors, the five private functions and the column. The edge function
+must be redeployed from before this change first: it calls the doors.
+
+## 20261231996000 — Vady: a kept video is not a failure; R2 has no restitch job to blame
+
+Two helpers (`private.vady_neutral_kept_reasons`: RESTITCH_IN_PROGRESS, RESTITCH_UNCHANGED,
+RESTITCH_INTERVAL, COMPUTER_SILENT, VIDEO_NOT_READY, PUBLICATION_HELD, RESTITCH_STORAGE_FULL;
+`private.vady_round_kept_neutral(result, actual_changes)`, which also requires no
+`_restitchFailedAt`) and two `create or replace function` (`private.vady_catalog_failure_tails`,
+`private.vady_check_catalog_video_not_refreshed`), same signatures, no table touched. The tail of
+attempts no longer counts a `partial` round with `actual_changes._videoKeptReason` in that list,
+and counts it as the last success; C17 names the R2
+cause `partial:no_video_replacement`. Undo: re-run the two function bodies from
+20261231923000 as `create or replace function` (without the `or replace` they are the ones
+`create function` made). Findings open under either cause clear and reopen under the other on the
+next pass; nothing else needs undoing. After the undo drop `private.vady_round_kept_neutral(text, jsonb)` and `private.vady_neutral_kept_reasons()`.
+
+## 20261231996950 — Vady: Drive spaces are frozen, four classes stop reporting them
+
+Adds `private.vady_drive_space(uuid)` and re-creates the checks of `catalog.creation_stuck`,
+`catalog.trash_operation_stuck` (bodies of 20261231925000), `catalog.video_work_unfinished` and
+`catalog.agent_work_waiting` (bodies of 20261231929700) with one added condition each. Nothing is
+written or deleted. Undo: re-run those four bodies from their migrations as `create or replace
+function`, then `drop function private.vady_drive_space(uuid)`. Findings of Drive spaces then
+return on the next pass (as new).
+
+## 20261231996960 — Vady: a generation of a trashed video is not a failure
+
+One `create or replace function` (`private.vady_check_catalog_creation_failed`), same signature.
+Undo: re-run the body from 20261231925000 as `create or replace function`. A `NOT_FOUND`
+generation of a trashed video is then reported again within 24 hours of its last update.
+
+## 20261231996800 — Vady: 14-day retention of its own data
+
+Adds `private.vady_retention(integer, integer, timestamptz)` and the cron job
+`soty-vady-retention` (daily, 03:17 UTC). It deletes pass records older than 14 days, findings
+cleared for more than 14 days (never open ones, never `approved`, `in_progress` or a running
+`later`; their subjects cascade), journal lines without a finding older than 14 days (cost and
+budget lines kept until the month before the current one begins; 'installed' and
+'telegram_connected' for good) and digests of periods older than 14 days, in batches of 1 000 with
+`for update skip locked`, at most 50 batches per table per run. One journal line of kind
+`retention` per run holds the counts. A finding that comes back after 14 days opens a NEW finding
+(`new`, no `reopened_count`, no memory of `fixed` or `ignored`).
+Stop: `select cron.unschedule('soty-vady-retention');`. Undo: that, then
+`drop function private.vady_retention(integer, integer, timestamptz);`. Rows already removed are
+not restored; they were history only.
+
+## 20261231996900 — Vady: the detector every 10 minutes, the heartbeat every 30
+
+Reschedules `soty-vady-checks` (`*/5` to `*/10`) and `soty-vady-heartbeat` (`*/15` to `*/30`) with
+their commands unchanged, and re-creates `private.vady_heartbeat` with `silent_after` 30 minutes
+(it was 20). The CLI (`scripts/analytics/vady.ts`) reads the same 30 minutes. Undo: schedule the two
+jobs back with `cron.unschedule` and `cron.schedule` (`'*/5 * * * *'`,
+`set statement_timeout = '30s'; select private.vady_run_pass()`; `'*/15 * * * *'`,
+`set statement_timeout = '15s'; select private.vady_heartbeat_pass()`), re-run the body of
+`private.vady_heartbeat` from 20261231921000 as `create or replace function`, and set
+`SILENT_AFTER_MS` in `scripts/analytics/vady.ts` back to 20 minutes.
+
+## 20261231996970 — Vady: only what we can fix (a silent computer and the person's own move are not findings)
+
+Adds `private.vady_agent_online(uuid, interval)` (a delegation of the space, not revoked or
+expired, claimed or probed within 30 minutes) and `private.vady_user_failure_codes()` (SOURCE_CHANGED, NEEDS_REAUTH,
+PERMISSION_DENIED), and re-creates six checks with the same signatures: the failure tails of
+C05/C17, C04 no_recent_success, C09 agent_work_waiting (only `queue_blocked`, only with an online
+agent), C08 video_work_unfinished (the computer's own work only while it is online), C10
+creation_stuck (not while the computer is off and videos are being made) and creation_failed (not
+the person's codes). Findings already open for such subjects clear on the next pass by the
+ordinary rule; none is deleted. Undo: re-run the bodies of those six from 20261231996000 (the
+tails), 20261231929700 (C04), 20261231996950 (C09, C08, creation_stuck) and 20261231996960
+(creation_failed) as `create or replace function`, then drop the two new functions.
+Findings the filters had hidden then return as new on the next pass.
+
+## 20261231996980 — Vady: Drive spaces are left out of catalog.sync_stuck
+
+One `create or replace function` (`private.vady_check_catalog_sync_stuck`), same signature, plus
+`and not private.vady_drive_space(team)` (20261231996950). Undo: re-run the body from
+20261231925000 as `create or replace function`; the Drive findings return on the next pass.
+
+## 20261231996985 — Vady: Google (Drive) spaces are not served by any check
+
+One `create or replace function` (`private.vady_apply`), same signature: the body of
+20261231920000 plus a filter that drops the rows of a check whose `team_id` is a space with
+`storage_backend = 'drive'` (rows without team_id are kept). Undo: re-run the body from
+20261231920000 as `create or replace function`. Findings the filter cleared return as new (or
+reopen, if the gap was an hour or more) on the next pass if their Drive rows are still reported.
+No data is deleted by this migration.
+
+## 20261231996990_vady_updater_tick_drive_down_off
+
+`update private.vady_classes set enabled = true where class = 'catalog.updater_tick_drive_down';` — the class, its check and its dossier are untouched. A finding of this class that was open stays as the pass left it (no pass runs a disabled class).
+
+## 20261231999000 — material tags: the dictionary's third set and the links
+
+Widens `team_labels_scope` to `('task','agent','material')`, adds
+`public.team_material_label_links` (policy, column grant, `task_cleanup_reference_fence`,
+realtime publication), `private.team_material_label_ids(uuid)` and
+`public.set_team_material_labels(uuid,uuid[],uuid[],uuid[])`, and replaces
+`list_team_labels` and `create_team_label` (the 20260906220000 bodies plus the third set).
+Undo, after the web no longer calls it and after the undos of 982000-985000 below: run those two
+functions' 20260906220000 bodies as `create or replace`; drop `set_team_material_labels` and
+`team_material_label_ids`; `alter publication supabase_realtime drop table
+public.team_material_label_links;`; drop the table; `delete from public.team_labels where scope =
+'material';`; drop the constraint and add it back as `check (scope in ('task','agent'))`. This
+loses the tags people hung; colour dots and the old free text are untouched in team_materials.
+Hiding the feature in the web is the better rollback: the tables cost nothing while unused.
+
+## 20261231999100 — colour dots and free-text tags become material tags (data)
+
+Adds `private.migrate_material_marks()` and runs it once: inserts material-set rows into
+`team_labels` and rows into `team_material_label_links`; `team_materials` is not written. It is
+idempotent (a second run adds nothing and returns `textTagsLeft`/`marksLeft`, what stayed only
+in the column because a space was at 60 tags). Undo: `delete from public.team_labels where scope
+= 'material' and ...` removes them with their links; once people tag by hand, migrated and hand
+tags cannot be told apart, so prefer leaving them. Then `drop function
+private.migrate_material_marks();`.
+
+## 20261231999200 — material tags in the folder page, tree and list functions
+
+Patches `list_team_folder_page` and `private.space_list_folder_page` (one `'labels'` key each,
+marked by `team_material_label_ids`), and drops and recreates `list_team_folder_tree`,
+`private.space_list_folder_tree` and `list_team_materials` with a `labels uuid[]` column. Undo:
+remove the added `'labels', private.team_material_label_ids(page.id),` line from the two page
+functions and run them as `create or replace`; drop the three recreated functions and run their
+previous definitions (20261226120000; the R2 tree from 20261226420000) with their grants. A web
+build treats a missing `labels` as no tags, so this undo is rarely needed.
+
+## 20261231999300 — material tags in search
+
+Replaces `public.search_materials` (the 20261226460000 body plus: a tag's name matches, the
+`label` filter, `labels` on each row, `labelFacets` beside `facets`). Undo: run section 1 of
+`20261226460000_space_storage_search.sql` as `create or replace`. A web build sending
+`filters.label` to the old body gets `INVALID_INPUT`, so remove the filter from the web first.
+
+## 20261231999400 — material tags follow copies and processing results
+
+Adds `private.copy_material_labels(uuid,uuid)`, `private.inherit_material_labels()` with the
+trigger `team_material_links_inherit_labels` (after insert on `team_material_links`, skipped
+during a space copy), and patches `service_mutate_space_materials` (copy branch),
+`service_clone_material_extras`, `private.space_copy_finalize` and `private.space_copy_counts`.
+Undo: `drop trigger team_material_links_inherit_labels on public.team_material_links;`, remove
+the added `copy_material_labels` lines and the finalize/count blocks from the four functions
+(`pg_get_functiondef`, run as `create or replace`), then drop the two helpers. Links already
+copied stay and are harmless. `scripts/lib/space-copy/plan.mjs` tolerates the missing count.

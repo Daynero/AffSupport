@@ -82,7 +82,7 @@ export const MATERIAL_ACTION_IDS = [
   // organise
   'rename',
   'move',
-  'colourTag',
+  'tags',
   'editMetadata',
   'note',
   'uploadInto',
@@ -573,15 +573,15 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     available: (material, context) => all(ready(material), may(context, 'edit'))
   },
   {
-    id: 'colourTag',
+    /* Files and folders alike (081); a selection has its own «Теги» in the bar. */
+    id: 'tags',
     group: 'organise',
     order: 2,
-    labelKey: 'materialActionColourTag',
+    labelKey: 'materialActionTags',
     icon: Tags,
     inlinePriority: null,
-    applies: isFile,
-    available: (material, context) =>
-      all(ready(material), context.isOwner ? OK : no('NO_PERMISSION'))
+    applies: (_material, context) => context.host !== 'selection',
+    available: (material, context) => all(ready(material), may(context, 'edit'))
   },
   {
     // Filing the work around a file, rather than making something from it:

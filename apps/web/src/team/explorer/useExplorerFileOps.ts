@@ -1,11 +1,7 @@
 import { useOptionalAgent } from '../../AgentContext';
 import { cleanDeliverySupported } from '@video-compressor/shared';
 import { useCallback, useMemo } from 'react';
-import type {
-  TeamMaterialRow,
-  TeamMaterialTagColor,
-  TeamPermissions
-} from '@video-compressor/shared';
+import type { TeamMaterialRow, TeamPermissions } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
 import { downloadTeamFileWithAgent } from '../../api/client';
 import { useI18n } from '../../i18n';
@@ -20,7 +16,6 @@ import { moveWorkspaceMaterials } from './moveCoordinator';
 import type { useOptionalWorkspaceOperations } from './WorkspaceOperationsProvider';
 import type { useExplorer } from './ExplorerProvider';
 import type { useFolderPage } from './useFolderPage';
-import type { ExplorerShellClient } from './ExplorerShell';
 
 /**
  * What the bin needs of a thing: a folder row or a search result (070, T024). A folder's provider
@@ -48,9 +43,7 @@ export function useExplorerFileOps({
   clearSelection,
   select,
   nodeOf,
-  pathTo,
-  client,
-  canTag
+  pathTo
 }: {
   teamId: string;
   actionsClient: MaterialActionsClient;
@@ -63,9 +56,6 @@ export function useExplorerFileOps({
   select: ReturnType<typeof useExplorer>['select'];
   nodeOf: ReturnType<typeof useExplorer>['nodeOf'];
   pathTo: ReturnType<typeof useExplorer>['pathTo'];
-  client: ExplorerShellClient;
-  /** The space's owner, and storage that takes writes (011). */
-  canTag: boolean;
 }) {
   const agent = useOptionalAgent();
   const { t } = useI18n();
@@ -209,9 +199,12 @@ export function useExplorerFileOps({
    */
   /** Rows going to the trash from the keyboard or the selection bar, with the way back. */
   const trashRows = useCallback(
-    async (rows: readonly TrashableMaterial[]) => {
+    async (rows: readonly TrashableMaterial[], options?: { permanent?: boolean }) => {
       if (!permissions?.delete) return;
-      if (workspaceOperations?.bulkTrash) {
+      const permanent = options?.permanent === true;
+      // Deleted for good is one atomic call per row, with nothing to undo: the durable trash
+      // group (receipts, retry) is for the trash.
+      if (workspaceOperations?.bulkTrash && !permanent) {
         await workspaceOperations.bulkTrash
           .start(rows, tailClient, () => {
             select(null);
@@ -240,7 +233,8 @@ export function useExplorerFileOps({
             owner,
             teamId,
             material: { id: row.id, name: row.name, category: row.category },
-            client: tailClient
+            client: tailClient,
+            ...(permanent ? { permanent: true } : {})
           });
           if (!owner.current()) return;
           trashed.push(row.id);
@@ -254,6 +248,10 @@ export function useExplorerFileOps({
       select(null);
       clearSelection();
       changed();
+      if (permanent) {
+        push({ tone: 'success', text: t('deleteForeverDone', { count: trashed.length }) });
+        return;
+      }
       const restore = createRestoreBatch({
         materialIds: trashed,
         current: owner.current,
@@ -292,26 +290,5 @@ export function useExplorerFileOps({
     ]
   );
 
-  /**
-   * Painted first, written after: a dot that waits for a round trip before it
-   * changes reads as a press that did not land, and this is the cheapest write
-   * on the screen. A refusal puts the old colour back and says so.
-   */
-  const setTag = useCallback(
-    async (row: TeamMaterialRow, color: TeamMaterialTagColor | null) => {
-      if (!client.setMaterialTag) return;
-      const previous = row.tagColor ?? null;
-      page.patchRow(row.id, { tagColor: color });
-      try {
-        await client.setMaterialTag({ teamId, materialId: row.id, color });
-      } catch (cause) {
-        page.patchRow(row.id, { tagColor: previous });
-        push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
-      }
-    },
-    [client, page, push, t, teamId]
-  );
-  const tagging = canTag ? { canTag: true as const, onSetTag: setTag } : undefined;
-
-  return { tailClient, dropMaterials, downloadOriginal, trashRows, tagging };
+  return { tailClient, dropMaterials, downloadOriginal, trashRows };
 }

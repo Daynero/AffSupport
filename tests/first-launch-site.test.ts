@@ -56,7 +56,7 @@ describe('first launch opens the site (wiring)', () => {
     const offer = between(
       launcher,
       'private func scheduleFinderIntegrationOffer()',
-      'UserDefaults.standard.set(true, forKey: finderIntegrationOfferKey)'
+      'UserDefaults.standard.set(build, forKey: finderIntegrationOfferKey)'
     );
     expect(offer).toContain('!finderOfferDeferred,');
     // A second start while Soty runs is not a first launch either.

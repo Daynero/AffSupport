@@ -4,8 +4,7 @@ import {
   type CatalogMatchField,
   type CatalogMaterialItem,
   type CatalogSearchResponse,
-  type TeamMaterialRowKind,
-  type TeamMaterialTagColor
+  type TeamMaterialRowKind
 } from '@video-compressor/shared';
 import {
   Button,
@@ -24,7 +23,7 @@ import { displayedSize, formatDate } from '../../format';
 import { Highlighted } from '../search/highlight';
 import { KIND_LABEL } from './rowKinds';
 import { KindIcon } from './KindIcon';
-import { TagDot } from './TagDot';
+import { MaterialTags } from '../labels/MaterialTags';
 import { suppressShiftTextSelection } from './useSelectionGestures';
 import type { ResultSelection } from './useResultSelection';
 
@@ -73,7 +72,7 @@ export function ResultList({
   onRetry,
   pathFor,
   thumbnailFor,
-  tagging,
+  canTag = false,
   actionsFor,
   view = 'list'
 }: {
@@ -91,10 +90,8 @@ export function ResultList({
   onRetry: () => void;
   pathFor: (material: CatalogMaterialItem) => string | null;
   thumbnailFor: (material: CatalogMaterialItem) => string | null;
-  tagging?: {
-    canTag: true;
-    onSetTag: (material: CatalogMaterialItem, color: TeamMaterialTagColor | null) => void;
-  };
+  /** Whoever may edit may put tags on, from the result itself (081). */
+  canTag?: boolean;
   /** The row's "…", from the one registry. */
   actionsFor: (material: CatalogMaterialItem) => ReactNode;
   /**
@@ -105,9 +102,6 @@ export function ResultList({
 }) {
   const { t, language } = useI18n();
   const listRef = useRef<HTMLDivElement | null>(null);
-  /* A tag set on a result is held here until the next answer carries it, or the dot would
-     snap back to its old colour on the next render. */
-  const [justTagged, setJustTagged] = useState<Record<string, TeamMaterialTagColor | null>>({});
   /* A picture that did not come is the kind's glyph, as on a folder row — not an empty square. */
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
   const items = result?.items ?? [];
@@ -280,21 +274,12 @@ export function ResultList({
                       <Highlighted text={material.name} query={query} />
                     </span>
                     <span className="team-explorer-tile-meta">
-                      {material.kind !== 'folder' && (material.tagColor || tagging) && (
-                        <TagDot
-                          color={
-                            material.id in justTagged
-                              ? justTagged[material.id]!
-                              : (material.tagColor ?? null)
-                          }
-                          name={material.name}
-                          canTag={Boolean(tagging)}
-                          onChange={color => {
-                            setJustTagged(current => ({ ...current, [material.id]: color }));
-                            tagging?.onSetTag(material, color);
-                          }}
-                        />
-                      )}
+                      <MaterialTags
+                        teamId={material.teamId}
+                        material={material}
+                        labels={material.labels}
+                        canEdit={canTag}
+                      />
                       <span className="team-explorer-tile-facts" title={pathFor(material) ?? ''}>
                         {facts}
                       </span>
@@ -387,18 +372,11 @@ export function ResultList({
                         <span className="team-explorer-result-label" title={material.name}>
                           <Highlighted text={material.name} query={query} />
                         </span>
-                        <TagDot
-                          color={
-                            material.id in justTagged
-                              ? justTagged[material.id]!
-                              : (material.tagColor ?? null)
-                          }
-                          name={material.name}
-                          canTag={Boolean(tagging)}
-                          onChange={color => {
-                            setJustTagged(current => ({ ...current, [material.id]: color }));
-                            tagging?.onSetTag(material, color);
-                          }}
+                        <MaterialTags
+                          teamId={material.teamId}
+                          material={material}
+                          labels={material.labels}
+                          canEdit={canTag}
                         />
                       </span>
                       <span className="team-explorer-result-where">
@@ -406,6 +384,9 @@ export function ResultList({
                           <>
                             <span className="team-explorer-result-matched">{t(matchedIn)}</span>
                             {snippet && <Highlighted text={snippet} query={query} />}
+                            {/* A tag found it: the chip beside the name says which, so the line
+                                still says where the file lives. */}
+                            {material.matchedIn === 'tags' && pathFor(material)}
                           </>
                         ) : (
                           pathFor(material)

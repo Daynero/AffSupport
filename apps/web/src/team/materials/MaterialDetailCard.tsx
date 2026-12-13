@@ -1,14 +1,11 @@
 import { useState, type ReactNode } from 'react';
-import type {
-  MaterialCategory,
-  TeamMaterialRowKind,
-  TeamMaterialTagColor
-} from '@video-compressor/shared';
+import type { MaterialCategory, TeamMaterialRowKind } from '@video-compressor/shared';
 import { FadeImage } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { displayedSize } from '../../format';
 import { useTeam } from '../TeamContext';
 import { KindIcon } from '../explorer/KindIcon';
+import { MaterialTags } from '../labels/MaterialTags';
 import { KIND_LABEL } from '../explorer/rowKinds';
 import { MaterialRank } from '../ranks/MaterialRank';
 import { carriesRank } from '../ranks/creativeRanks';
@@ -18,6 +15,9 @@ import { MaterialDetail } from './MaterialDetail';
 import { MaterialNoteBlock } from './MaterialNote';
 import { MaterialTasks } from './MaterialTasks';
 import { useMaterialCompanions } from './useMaterialCompanions';
+
+/** The card has the room the lists do not: every tag, on as many lines as they take. */
+const DETAIL_TAGS = 60;
 
 /**
  * What any surface knows about a file it did not get from a folder listing (070, US3): a
@@ -34,7 +34,8 @@ export interface DetailMaterial {
   mimeType?: string | null;
   sizeBytes?: number | null;
   modifiedAt?: string | null;
-  tagColor?: TeamMaterialTagColor | null;
+  /** Tag ids, where the surface was told them; read from the links where it was not. */
+  labels?: readonly string[];
 }
 
 /**
@@ -53,7 +54,6 @@ export function MaterialDetailCard({
   folderName,
   picture,
   notes,
-  tag,
   revision = 0,
   className,
   actions
@@ -64,10 +64,6 @@ export function MaterialDetailCard({
   /** A picture the host could fetch; the card falls back to the glyph when it fails. */
   picture?: string | null;
   notes?: ReactNode;
-  tag?: {
-    canTag: boolean;
-    onChange: (color: TeamMaterialTagColor | null) => void;
-  };
   revision?: number;
   className?: string;
   actions?: (companions: MaterialCompanions | undefined, refresh: () => void) => ReactNode;
@@ -106,10 +102,15 @@ export function MaterialDetailCard({
         folderName: folderName ?? null
       }}
       companions={companions}
-      tag={
-        tag
-          ? { color: material.tagColor ?? null, canTag: tag.canTag, onChange: tag.onChange }
-          : undefined
+      tags={
+        <MaterialTags
+          teamId={material.teamId}
+          material={{ id: material.id, name: material.name }}
+          labels={material.labels}
+          canEdit={space?.permissions.edit === true}
+          limit={DETAIL_TAGS}
+          className="team-material-detail-tags"
+        />
       }
       rank={
         carriesRank(material) ? (

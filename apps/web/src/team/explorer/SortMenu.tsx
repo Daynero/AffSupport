@@ -34,13 +34,11 @@ export function SortMenu({
           ? t('teamExplorerSortModified')
           : key === 'size'
             ? t('teamExplorerPaneSize')
-            : key === 'tag'
-              ? t('teamExplorerSortTag')
-              : t('teamExplorerSortRank');
+            : t('teamExplorerSortRank');
 
   const items: MenuEntry[] = [
     { heading: t('teamExplorerSortBy') },
-    ...(['name', 'kind', 'modified', 'size', 'tag', 'rank'] as SortKey[]).map(key => ({
+    ...(['name', 'kind', 'modified', 'size', 'rank'] as SortKey[]).map(key => ({
       id: `key-${key}`,
       label: keyLabel(key),
       checked: sort.key === key,
