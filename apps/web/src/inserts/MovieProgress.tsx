@@ -141,15 +141,17 @@ export function MovieProgress({
       ? 'studioReconnect'
       : stage === 'picker'
         ? 'studioChoose'
-        : stage === 'uploading'
-          ? 'studioUpload'
-          : stage === 'finalizing' || stage === 'completed'
-            ? 'studioVerify'
-            : rendering
-              ? 'studioRender'
-              : stage === 'processing'
-                ? 'studioRead'
-                : 'studioPrepare';
+        : stage === 'downloading'
+          ? 'studioDownload'
+          : stage === 'uploading'
+            ? 'studioUpload'
+            : stage === 'finalizing' || stage === 'completed'
+              ? 'studioVerify'
+              : rendering
+                ? 'studioRender'
+                : stage === 'processing'
+                  ? 'studioRead'
+                  : 'studioPrepare';
   const display = t(label) + (percent !== null && !disconnected ? ' · ' + percent + '%' : '');
   useEffect(() => onLabel(display), [display, onLabel]);
   const cancel = async () => {

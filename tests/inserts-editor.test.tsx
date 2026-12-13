@@ -136,7 +136,11 @@ describe('inserts editor', () => {
     expect(screen.getByText('No music')).toBeTruthy();
     expect(inserts()).toHaveLength(2);
     expect(label(0)).toBe('гроші, By topic, from 0:01.0, 2.0 s');
-    expect(screen.getByText('By topic')).toBeTruthy();
+    for (const insert of inserts()) {
+      expect(insert.title).toBe('гроші');
+      expect(insert.querySelector('canvas[aria-hidden="true"]')).toBeTruthy();
+      expect(insert.textContent).toBe('');
+    }
     // The voice lane reads what is said; nothing on it can be pressed.
     const voice = screen.getByRole('group', { name: 'Voice' });
     expect(voice.textContent).toBe('Лікарі мовчать');
