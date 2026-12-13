@@ -887,3 +887,23 @@ describe('a compression acknowledged before its probe', () => {
     expect(statuses()).toEqual([['cancelled', null]]);
   });
 });
+
+describe('the background previews in the feed', () => {
+  it('ride beside the files without moving their summary', () => {
+    const time = clock();
+    let previews: { done: number; total: number | null } | null = { done: 2, total: 9 };
+    const activity = new NativeActivity(
+      {
+        mediaActions: new FakeMediaActions(),
+        compressor: new FakeCompressor(),
+        transcriptions: new FinderTranscriptions(new FakeTranscriptionQueue(), time.now),
+        previews: () => previews
+      },
+      time.now
+    );
+    expect(activity.snapshot().previews).toEqual({ done: 2, total: 9 });
+    expect(activity.snapshot().summary).toMatchObject({ total: 0, state: 'idle' });
+    previews = null;
+    expect(activity.snapshot()).not.toHaveProperty('previews');
+  });
+});

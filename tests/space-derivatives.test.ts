@@ -25,6 +25,7 @@ import {
   spaceMd5Hex
 } from '@video-compressor/shared';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors';
+import { parseSpaceDerivativeJob } from '../apps/web/src/api/space-storage';
 import {
   claimDerivativeJob,
   finishAgentDerivative,
@@ -776,6 +777,7 @@ describe('an agent backfills under a lease', () => {
         };
       if (name === 'service_claim_space_derivative_jobs')
         return {
+          remaining: 4,
           jobs: [
             {
               objectId: OBJECT,
@@ -817,8 +819,11 @@ describe('an agent backfills under a lease', () => {
     expect(job).toMatchObject({
       objectId: OBJECT,
       leaseToken: lease,
-      source: { purpose: 'download_range' }
+      source: { purpose: 'download_range' },
+      remaining: 4
     });
+    // The page hands this computer the job as it parsed it: the count has to survive that.
+    expect(parseSpaceDerivativeJob(job)).toMatchObject({ remaining: 4 });
     expect(seen.service_claim_space_derivative_jobs!.p_lease_hash).toBe(await leaseHash(lease));
     expect(JSON.stringify(seen)).not.toContain(lease);
   });

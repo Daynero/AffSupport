@@ -6331,3 +6331,10 @@ Undo: `drop trigger team_material_links_inherit_labels on public.team_material_l
 the added `copy_material_labels` lines and the finalize/count blocks from the four functions
 (`pg_get_functiondef`, run as `create or replace`), then drop the two helpers. Links already
 copied stay and are harmless. `scripts/lib/space-copy/plan.mjs` tolerates the missing count.
+
+## 20270103100000 — the derivative claim counts what is left
+
+Replaces the body of `public.service_claim_space_derivative_jobs`: the answer carries
+`remaining` beside `jobs`. Nothing is stored. Undo: run that function from
+`20261226350000_space_storage_derivatives.sql` as `create or replace`; the agent then shows
+previews without «N of M».

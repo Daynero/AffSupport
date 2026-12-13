@@ -158,7 +158,8 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
   const nativeActivity = new NativeActivity({
     mediaActions,
     compressor: compressor.queue,
-    transcriptions: finderTranscriptions
+    transcriptions: finderTranscriptions,
+    previews: () => teamWorkspace.spaceDerivatives?.progress() ?? null
   });
   /** Everything the team bridge runs on this computer, except the background worker's asking. */
   const teamWorkActive = () =>

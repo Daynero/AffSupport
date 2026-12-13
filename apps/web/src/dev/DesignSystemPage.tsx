@@ -66,7 +66,7 @@ import {
 import { useI18n } from '../i18n';
 import { ActivityWidget } from '../widget/ActivityWidget';
 import { widgetTranslator } from '../widget/widget-i18n';
-import { WIDGET_DONE, WIDGET_FINISHING, WIDGET_LIST } from '../widget/fixtures';
+import { WIDGET_DONE, WIDGET_FINISHING, WIDGET_LIST, WIDGET_PREVIEWS } from '../widget/fixtures';
 /* The widget's sheets are loaded by its own page (widget/widget-entry.css), not by the
    application's cascade, which every reader downloads; this dev-only page brings them along. */
 import '../styles/hex-glyph.css';
@@ -850,7 +850,8 @@ function ActivityWidgetDemo() {
     { title: 'list', snapshot: WIDGET_LIST, mode: 'list' as const },
     { title: 'finishing', snapshot: WIDGET_FINISHING, mode: 'list' as const },
     { title: 'pill', snapshot: WIDGET_LIST, mode: 'pill' as const },
-    { title: 'done', snapshot: WIDGET_DONE, mode: 'list' as const }
+    { title: 'done', snapshot: WIDGET_DONE, mode: 'list' as const },
+    { title: 'previews', snapshot: WIDGET_PREVIEWS, mode: 'list' as const }
   ];
   return (
     <div className="flex flex-wrap items-start gap-6">
