@@ -7,7 +7,8 @@ import { DRIVE_SYNC_ENABLED, knownSpaceBackend } from '../../api/space-storage';
 
 /* A Google space is no longer synced, so "sync delayed" and "partial" never end there. */
 export function withoutStuckDriveSync(health: StorageHealth, teamId: string): StorageHealth {
-  if (DRIVE_SYNC_ENABLED || knownSpaceBackend(teamId) !== 'drive' || health.kind !== 'connected') return health;
+  if (DRIVE_SYNC_ENABLED || knownSpaceBackend(teamId) !== 'drive' || health.kind !== 'connected')
+    return health;
   const { syncHealth: _sync, ...rest } = health;
   return rest.coverage === 'partial' ? { ...rest, coverage: 'complete' } : rest;
 }
@@ -76,7 +77,10 @@ export function useStorageHealth(input: {
     revision,
     intervalMs: previous.current?.kind === 'indexing' ? 5_000 : 60_000,
     load: async signal => {
-      const next = withoutStuckDriveSync(await client.getStorageHealth!(teamId, { signal }), teamId);
+      const next = withoutStuckDriveSync(
+        await client.getStorageHealth!(teamId, { signal }),
+        teamId
+      );
       if (!signal.aborted) observe(next);
       return next;
     }
