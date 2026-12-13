@@ -529,3 +529,29 @@
 .inserts-timeline-insert.is-selected canvas {
   opacity: 0.65;
 }
+
+.studio-choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.studio-choices .inserts-preview {
+  width: min(100%, calc(36vh * var(--inserts-ratio)));
+}
+.studio-choice-list {
+  max-height: 52vh;
+  overflow: auto;
+  min-width: 0;
+}
+.studio-choice-list .ui-button {
+  justify-content: flex-start;
+  height: auto;
+  min-height: calc(2 * var(--space-6));
+  text-align: start;
+}
+.studio-choice-list canvas {
+  flex: none;
+  width: calc(2 * var(--space-5));
+  height: calc(2 * var(--space-5));
+  object-fit: cover;
+}

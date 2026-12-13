@@ -301,6 +301,28 @@ describe('inserts editor', () => {
     expect(ruler.getAttribute('aria-valuenow')).toBe('5000');
   });
 
+  it('previews only available clips and commits a choice in one undoable step', async () => {
+    const edited = vi.fn();
+    editor({
+      source: source({
+        clipUrl: k => (k === 'a1' ? null : 'blob:' + k),
+        clipName: k => k + '.mp4'
+      }),
+      onEdit: edited
+    });
+    const first = screen.getByRole('button', { name: /^a0.mp4/ });
+    fireEvent.focus(first);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose clip' }));
+    const modal = within(await screen.findByRole('dialog'));
+    expect(modal.queryByText('a1.mp4')).toBeNull();
+    fireEvent.click(modal.getByRole('button', { name: 'Preview segment' }));
+    fireEvent.click(modal.getByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(edited.mock.lastCall?.[0].cut.placements[0].clipKey).toBe('b0'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(edited.mock.lastCall?.[0].cut.placements[0].clipKey).toBe('a0'));
+  });
+
   it('swaps the selected insert for another clip of its folder', async () => {
     const exported = vi.fn<(result: InsertsEditorExport) => void>();
     render(

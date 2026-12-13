@@ -17,6 +17,8 @@
  * in, takes the export out and says how the export went.
  */
 
+import { ClipChoice } from './ClipChoice';
+import { studioAttempt } from './diagnostics';
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dices, Pause, Play, Redo2, Trash2, Undo2 } from 'lucide-react';
@@ -117,6 +119,7 @@ export interface EditState extends InsertsEditorSettings {
   playhead: number;
 }
 export interface InsertsEditorProps {
+  flow?: string;
   blockExport?: boolean;
   exportHost?: HTMLElement | null;
   draft?: EditState;
@@ -173,6 +176,7 @@ const FIELD =
 
 export function InsertsEditor({
   source,
+  flow,
   blockExport,
   exportHost,
   draft,
@@ -204,6 +208,8 @@ export function InsertsEditor({
     anchor: null
   }));
   const { placements, hook } = doc.now;
+  const [choosing, setChoosing] = useState(false);
+  const choiceTrace = useRef<ReturnType<typeof studioAttempt> | null>(null);
   const [selection, setSelected] = useState<TimelineTarget | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [playhead, setPlayhead] = useState(draft?.playhead ?? 0);
@@ -521,6 +527,22 @@ export function InsertsEditor({
     </Button>
   );
 
+  const preview = {
+    frame: source.frame,
+    width: source.width,
+    height: source.height,
+    mainUrl: source.mainUrl,
+    hook: previewHook,
+    music: source.music,
+    clipUrl: source.clipUrl,
+    clipFor,
+    cues,
+    captionStyle: drawnStyle,
+    captionLayout: layout,
+    voiceVolume,
+    musicVolume,
+    label: t('insertsPreview')
+  } as const;
   const exportButton = (
     <Button color="primary" disabled={blockExport} loading={busy} onClick={exportNow}>
       {t(done ? 'insertsExportAgain' : 'insertsExport')}
@@ -531,27 +553,32 @@ export function InsertsEditor({
       <span className="visually-hidden" role="status">
         {said}
       </span>
+      {choosing && chosen && active && (
+        <ClipChoice
+          current={chosen}
+          source={source}
+          preview={preview}
+          placements={placements}
+          onListen={() => choiceTrace.current?.('listen')}
+          close={next => {
+            if (next) {
+              edit({ placements: placements.map(item => (item === chosen ? next : item)) });
+              setPlayhead(next.startMs);
+              setNotice(null);
+            }
+            choiceTrace.current?.(next ? 'replace' : 'cancelled', next ? 'success' : 'cancelled');
+            choiceTrace.current = null;
+            setChoosing(false);
+          }}
+        />
+      )}
       <div className="inserts-editor-stage">
         <InsertsPreview
-          frame={source.frame}
-          width={source.width}
-          height={source.height}
-          placements={placements}
-          mainUrl={source.mainUrl}
-          hook={previewHook}
-          music={source.music}
-          clipUrl={source.clipUrl}
-          clipFor={clipFor}
-          cues={cues}
-          captionStyle={drawnStyle}
-          captionLayout={layout}
-          voiceVolume={voiceVolume}
-          musicVolume={musicVolume}
+          {...preview}
           playheadMs={playhead}
           playing={playing && active}
           onTime={setPlayhead}
           onEnded={() => setPlaying(false)}
-          label={t('insertsPreview')}
         />
 
         <aside className="inserts-editor-settings">
@@ -572,6 +599,23 @@ export function InsertsEditor({
                 </span>
               ) : null}
               <span className="inserts-pick">
+                {chosen && (
+                  <Button
+                    size="sm"
+                    variant="soft"
+                    disabled={busy}
+                    onPress={() => {
+                      setPlaying(false);
+                      setChoosing(true);
+                      if (flow) {
+                        choiceTrace.current = studioAttempt('edit', flow);
+                        choiceTrace.current('choose');
+                      }
+                    }}
+                  >
+                    {t('studioReplace')}
+                  </Button>
+                )}
                 {button(
                   <Dices size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
                   t('insertsReroll'),

@@ -1800,6 +1800,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
               source && (
                 <div key={index} hidden={!shown}>
                   <InsertsEditor
+                    flow={flow}
                     exportHost={exportHost}
                     source={source}
                     initial={draft.current?.edits[index] ?? EDITOR_INITIAL}

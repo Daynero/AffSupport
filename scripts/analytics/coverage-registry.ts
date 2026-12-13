@@ -63,7 +63,7 @@ export interface CapabilitySignal {
   /** Closed discriminator for a capability sharing generic 031 operation events. */
   flowStep?:
     | `workspace_${'task_copy' | 'task_detach' | 'task_cleanup' | 'bulk_trash' | 'restore'}`
-    | `studio_${'analysis' | 'plan' | 'restore' | 'space' | 'local' | 'draft'}`
+    | `studio_${'analysis' | 'plan' | 'restore' | 'space' | 'local' | 'draft' | 'edit'}`
     | 'theme'
     | 'catalog_image_prompt'
     | 'catalog_image_pool'
@@ -464,7 +464,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       note: 'Typed workspace operation flows contain only opaque IDs, bounded counts and closed stage/reason values. investigate joins the restricted analytics_workspace_operations projection, including card duplication and native clipboard paste through the same task_copy lifecycle and idempotency receipt, copy replay, cleanup provenance/refusal/worker recovery and per-item trash receipts. Fresh bulk trash preflight denial is recorded through a service-only pending-operation fence before any provider write. The same operation row lock prevents late denial from failing a replay that advanced to running; existing lifecycle intents remain reconciling. A current projection cannot reconstruct state after as-of; that limitation and absent views stay explicit. New references are fenced while a cleanup provider result is unknown. All discovered consumer tables, including Launch offer defaults, must retain an enabled reference guard. Missing coverage remains cleanup_unverified; an existing reference remains cleanup_referenced. These receipts prove retention, not provider deletion. Neither a toast nor an emitted event substitutes for provider readback.'
     })
   ),
-  ...(['analysis', 'plan', 'restore', 'space', 'local', 'draft'] as const).map(action => ({
+  ...(['analysis', 'plan', 'restore', 'space', 'local', 'draft', 'edit'] as const).map(action => ({
     id: `team.studio_${action}`,
     tool: 'team' as const,
     title: `Studio · ${action}`,

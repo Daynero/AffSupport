@@ -1,7 +1,13 @@
 import { analytics } from '../analytics/service';
 import { captureAnalyticsActor } from '../analytics/actorScope';
-type Action = 'analysis' | 'restore' | 'plan' | 'space' | 'local' | 'draft';
+type Action = 'analysis' | 'restore' | 'plan' | 'space' | 'local' | 'draft' | 'edit';
 type Step =
+  | 'choose'
+  | 'listen'
+  | 'replace'
+  | 'repeat'
+  | 'compare'
+  | 'results'
   | 'requested'
   | 'clips'
   | 'transcript'

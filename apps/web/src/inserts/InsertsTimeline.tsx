@@ -106,7 +106,7 @@ function pumpFrames() {
     next();
   }
 }
-function ClipFrame({ url, ms }: { url: string; ms: number }) {
+export function ClipFrame({ url, ms }: { url: string; ms: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
