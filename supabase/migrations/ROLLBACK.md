@@ -6332,7 +6332,7 @@ the added `copy_material_labels` lines and the finalize/count blocks from the fo
 (`pg_get_functiondef`, run as `create or replace`), then drop the two helpers. Links already
 copied stay and are harmless. `scripts/lib/space-copy/plan.mjs` tolerates the missing count.
 
-## 20270101400000 — auto-inserts are paid in чарунки
+## 20270104100000 — auto-inserts are paid in чарунки
 
 Widens `private.ai_credit_ledger_feature_check` and the feature list of
 `public.service_ai_credit_debit` with `'video_inserts'` (the body is otherwise the one of
