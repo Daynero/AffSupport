@@ -9,7 +9,8 @@ import { DRIVE_SYNC_ENABLED, knownSpaceBackend } from '../../api/space-storage';
 export function withoutStuckDriveSync(health: StorageHealth, teamId: string): StorageHealth {
   if (DRIVE_SYNC_ENABLED || knownSpaceBackend(teamId) !== 'drive' || health.kind !== 'connected')
     return health;
-  const { syncHealth: _sync, ...rest } = health;
+  const rest = { ...health };
+  delete rest.syncHealth;
   return rest.coverage === 'partial' ? { ...rest, coverage: 'complete' } : rest;
 }
 
