@@ -6131,7 +6131,7 @@ Undo (not advised: the three views fail for the analytics CLI again):
 `revoke execute on function private.space_capacity_bytes(uuid) from wishly_analytics_ro;`
 `revoke execute on function private.catalog_video_r2_size_bucket(bigint) from wishly_analytics_ro;`
 
-## 20261231996000 — auto-inserts are paid in чарунки
+## 20270101400000 — auto-inserts are paid in чарунки
 
 Widens `private.ai_credit_ledger_feature_check` and the feature list of
 `public.service_ai_credit_debit` with `'video_inserts'` (the body is otherwise the one of
