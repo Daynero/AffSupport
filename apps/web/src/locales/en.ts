@@ -5887,8 +5887,6 @@ export const en = {
   insertsRemoved: 'Removed the "{folder}" insert. Ctrl+Z (⌘Z) brings it back.',
   studioTitle: 'Studio',
   insertsPageTitle: 'Auto inserts',
-  insertsPageLead:
-    "Lays clips from the space's folders over a video with a voice and makes several different variations. Rendering runs on this computer.",
   insertsUnavailable: 'Auto inserts are not available here',
   insertsUnavailableHelp:
     'Auto inserts work in spaces on Soty storage where you may run tools. Ask the owner for that permission or to move the space.',

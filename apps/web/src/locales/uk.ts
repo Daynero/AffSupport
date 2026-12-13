@@ -5855,8 +5855,6 @@ export const uk: Record<keyof typeof en, string> = {
   insertsRemoved: 'Вставку «{folder}» прибрано. Ctrl+Z (⌘Z) повертає.',
   studioTitle: 'Студія',
   insertsPageTitle: 'Авто-вставки',
-  insertsPageLead:
-    'Накладає кліпи з тек простору на відео з голосом і робить кілька різних варіацій. Рендер іде на цьому комп’ютері.',
   insertsUnavailable: 'Авто-вставки тут недоступні',
   insertsUnavailableHelp:
     'Авто-вставки працюють у просторах на сховищі Soty, де вам дозволено запускати інструменти. Попросіть власника дати це право або перенести простір.',

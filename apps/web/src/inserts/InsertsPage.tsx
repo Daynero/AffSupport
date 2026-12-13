@@ -760,13 +760,10 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
 
   // ------------------------------------------------------------ the page
 
-  // The page's heading is the studio's trail (StudioSection); the lead says what the tool does.
-  const lead = <p className="prose">{t('insertsPageLead')}</p>;
-
+  // The page's heading is the studio's trail (StudioSection).
   if (!space)
     return (
       <div className="studio-tool">
-        {lead}
         <EmptyState title={t('insertsUnavailable')} description={t('insertsUnavailableHelp')} />
       </div>
     );
@@ -817,8 +814,6 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
 
   return (
     <div className="studio-tool">
-      {lead}
-
       {connection !== 'connected' && (
         <Alert
           color="neutral"
