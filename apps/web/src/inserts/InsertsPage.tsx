@@ -1315,6 +1315,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
             <div className="inserts-row">
               <FormField label={t('insertsVariations')} htmlFor={`${id}v`}>
                 <InputNumber
+                  aria-label={t('insertsVariations')}
                   id={`${id}v`}
                   value={setup.variations}
                   min={1}
@@ -1366,6 +1367,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
                         {setup.timing.mode !== 'random' && (
                           <FormField label={t('insertsEvery')} htmlFor={`${id}e`}>
                             <InputNumber
+                              aria-label={t('insertsEvery')}
                               id={`${id}e`}
                               suffix={seconds}
                               value={setup.timing.everySeconds}
@@ -1385,6 +1387,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
                             error={tooLong ? t('insertsDurationTooLong') : undefined}
                           >
                             <InputNumber
+                              aria-label={t('insertsDuration')}
                               id={`${id}d`}
                               suffix={seconds}
                               invalid={tooLong}
@@ -1404,6 +1407,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
                           htmlFor={`${id}l`}
                         >
                           <InputNumber
+                            aria-label={t('insertsLeadIn')}
                             id={`${id}l`}
                             suffix={seconds}
                             value={setup.timing.leadInSeconds}
@@ -1466,6 +1470,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
                             htmlFor={`${id}h`}
                           >
                             <InputNumber
+                              aria-label={t('insertsHookSeconds')}
                               id={`${id}h`}
                               suffix={seconds}
                               value={setup.hook.durationSeconds}
