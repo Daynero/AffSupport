@@ -20,6 +20,7 @@ import { NextChannelBadge } from './components/NextChannelBadge';
 import { ReleaseTesterGate } from './components/ReleaseTesterGate';
 import { teamApi } from './api/team';
 import { PowerProvider } from './lib/power';
+import { AutoReload } from './updates/AutoReload';
 import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
 import { useSpaceOffersReconnect } from './components/ReconnectAction';
@@ -48,6 +49,7 @@ registerRoutePreparer(path => {
 export default function ProtectedSoty({ path, route = path }: { path: string; route?: string }) {
   return (
     <AgentProvider>
+      <AutoReload />
       <PowerProvider>
         <ReleaseTesterGate>
           <AgentLockProvider>
