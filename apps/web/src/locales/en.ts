@@ -5960,6 +5960,8 @@ export const en = {
   studioPaid: 'Charged',
   studioTranscript: 'Transcript restored',
   studioRefund: 'Previous attempt closed. Confirm a new plan.',
+  studioShort: 'Short by · {count}',
+  studioBack: 'Back to edit',
   insertsPrepare: 'Analyze for free',
   insertsPrepareNote: 'Claude · plan',
   insertsMissing: 'To start, choose: {missing}',

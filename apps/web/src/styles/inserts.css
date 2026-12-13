@@ -499,3 +499,23 @@
 .inserts-folder-name > .inserts-muted {
   font-size: inherit;
 }
+
+/* Keep transport and tracks in the same viewport as the picture. */
+.studio-cut[hidden] {
+  display: none;
+}
+.studio-cut .inserts-editor {
+  gap: var(--space-2);
+}
+.studio-cut .inserts-preview {
+  width: min(100%, calc(36dvh * var(--inserts-ratio)));
+}
+.studio-cut .inserts-editor-settings {
+  max-height: 36dvh;
+  overflow: auto;
+  padding: var(--space-1);
+  scrollbar-gutter: stable;
+}
+.studio-cut .inserts-editor-note {
+  overflow-wrap: anywhere;
+}

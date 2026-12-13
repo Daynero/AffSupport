@@ -5926,6 +5926,8 @@ export const uk: Record<keyof typeof en, string> = {
   studioPaid: 'Списано',
   studioTranscript: 'Текст відновлено',
   studioRefund: 'Попередню спробу завершено. Підтвердьте новий план.',
+  studioShort: 'Бракує · {count}',
+  studioBack: 'До монтажу',
   insertsPrepare: 'Проаналізувати безкоштовно',
   insertsPrepareNote: 'Claude · план',
   insertsMissing: 'Щоб почати, оберіть: {missing}',
