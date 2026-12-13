@@ -118,13 +118,35 @@ describeRequiring(ffmpegBinaries, 'bounded transcription pipeline', () => {
     expect(await readFile(counter, 'utf8')).toBe('1');
   }, 20_000);
 
+  // The windows overlap by two seconds. Words kept out of that overlap leave each seam to one
+  // window, so the merge has nothing to reconcile and no window is decoded again.
+  const midWindowJson = (text: string) => {
+    const words = text.split(' ');
+    const step = 5000 / words.length;
+    return {
+      transcription: [
+        {
+          text,
+          offsets: { from: 0, to: 8000 },
+          tokens: words.map((word, index) => ({
+            text: ` ${word}`,
+            offsets: {
+              from: Math.round(2500 + index * step),
+              to: Math.round(2500 + (index + 1) * step)
+            }
+          }))
+        }
+      ]
+    };
+  };
+
   it('falls back to bounded windows when the single run leaves sound without words', async () => {
     const texts = ['Alpha bravo charlie.', 'Delta echo foxtrot.', 'Golf hotel india.'];
     const { source, counter, transcribe } = await fixture({
       stderr: speechLog,
       whisperAttempts: [
         { text: 'Only the start', json: speechJson('Only the start') },
-        ...texts.map(text => ({ text, json: speechJson(text) }))
+        ...texts.map(text => ({ text, json: midWindowJson(text) }))
       ]
     });
     const result = await transcribe({
