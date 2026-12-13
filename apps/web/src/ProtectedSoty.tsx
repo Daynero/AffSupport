@@ -4,7 +4,7 @@ import { AgentLockProvider } from './agent-lock/AgentLockProvider';
 import { Header } from './App';
 import { ProfileOnboarding } from './auth/AuthScreens';
 import HomePage from './HomePage';
-import FeatureLockDialog from './components/FeatureLockDialog';
+import FeatureLockDialog, { FeatureLockQuestion } from './components/FeatureLockDialog';
 import { useFeatureLock, type FeatureId } from './lib/feature-flags';
 import { toolByPath, type WebTool } from './lib/tool-registry';
 import { useI18n } from './i18n';
@@ -90,6 +90,7 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
       <div className="page-viewport">
         <ProtectedApplication path={path} route={route} />
       </div>
+      <FeatureLockQuestion />
     </div>
   );
 }

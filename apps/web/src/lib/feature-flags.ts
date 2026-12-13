@@ -100,6 +100,36 @@ export function useFeatureLock(feature: FeatureId): boolean {
   return locked;
 }
 
+const ASK_EVENT = 'wishly-feature-ask';
+let asked: { feature: FeatureId; then: () => void } | null = null;
+
+/**
+ * Asks before a locked feature opens from inside a page (the studio's tab): the app shell shows
+ * the question (FeatureLockQuestion), and `then` runs once the reader goes on. An open feature
+ * runs `then` at once.
+ */
+export function askToUnlock(feature: FeatureId, then: () => void): void {
+  if (!isLocked(feature)) return then();
+  asked = { feature, then };
+  window.dispatchEvent(new Event(ASK_EVENT));
+}
+
+/** The question asked now, if any, and the way to put it away. */
+export function useUnlockQuestion(): [typeof asked, () => void] {
+  const [question, setQuestion] = useState(asked);
+  useEffect(() => {
+    const update = () => setQuestion(asked);
+    update();
+    window.addEventListener(ASK_EVENT, update);
+    return () => window.removeEventListener(ASK_EVENT, update);
+  }, []);
+  const close = () => {
+    asked = null;
+    window.dispatchEvent(new Event(ASK_EVENT));
+  };
+  return [question, close];
+}
+
 /** Temporary pre-announcement presentation switch; server access stays authoritative.
  * Enable with the workspace announcement to restore the retained plans/contact page. */
 export const workspaceAnnouncementEnabled = true;

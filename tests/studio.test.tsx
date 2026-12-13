@@ -9,6 +9,7 @@ import { buildTeamRoute, parseTeamRoute } from '../apps/web/src/team/routes';
 import { screenOf, motionBetween } from '../apps/web/src/lib/motion-registry';
 import { STUDIO_TOOLS, studioToolById } from '../apps/web/src/studio/tools';
 import { unlockFeature } from '../apps/web/src/lib/feature-flags';
+import { FeatureLockQuestion } from '../apps/web/src/components/FeatureLockDialog';
 import { makeClient, makeTeam } from './team-space-fixtures';
 import '../apps/web/src/team/workspace/WorkspaceShell';
 import '../apps/web/src/studio/StudioSection';
@@ -56,6 +57,8 @@ function enter(route: string, team = makeTeam({ storageBackend: 'r2' })) {
   return render(
     <TeamProvider realtime={false}>
       <TeamSpace client={client} directAddMode="disabled" />
+      {/* The app shell's: the question a locked tab asks (ProtectedSoty). */}
+      <FeatureLockQuestion />
     </TeamProvider>
   );
 }

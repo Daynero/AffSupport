@@ -60,8 +60,7 @@ import { BackgroundRenderProvider } from '../explorer/BackgroundRenderProvider';
 import { explorerListAtRest } from '../explorer/listPart';
 import { WorkspaceOperationsProvider } from '../explorer/WorkspaceOperationsProvider';
 import { useOptionalAuth } from '../../auth/AuthContext';
-import FeatureLockDialog from '../../components/FeatureLockDialog';
-import { isLocked, useFeatureLock } from '../../lib/feature-flags';
+import { askToUnlock, isLocked, useFeatureLock } from '../../lib/feature-flags';
 import { STUDIO_TOOLS, studioToolById } from '../../studio/tools';
 import { privateCacheActorEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
 import { observeBackgroundSetup } from '../catalog-updater/backgroundSetupAnalytics.js';
@@ -367,7 +366,6 @@ export function WorkspaceShell({
    * address is the truth. A tool the studio does not have is none.
    */
   const studioLocked = useFeatureLock('studio');
-  const [studioAsk, setStudioAsk] = useState(false);
   const addressedTool = studioToolById(query?.studioTool)?.id ?? null;
   const [studioTool, setStudioTool] = useState(addressedTool);
   useEffect(() => {
@@ -568,10 +566,12 @@ export function WorkspaceShell({
       }),
     [explorerQuery, studioTool, tasksQuery, teamId]
   );
-  // A tab pressed, or chosen from the keyboard; a locked studio asks before it opens.
+  // A tab pressed, or chosen from the keyboard. A locked studio asks first, over the app
+  // (askToUnlock): going on opens it, «Не зараз» stays where the reader is.
   const goToSection = (next: TeamSection) => {
-    if (next === 'studio' && studioLocked) setStudioAsk(true);
-    else openSection(next, sectionRoute(next));
+    const open = () => openSection(next, sectionRoute(next));
+    if (next === 'studio' && studioLocked) askToUnlock('studio', open);
+    else open();
   };
   const studioRoute = useCallback(
     (tool: string | null) =>
@@ -1107,16 +1107,6 @@ export function WorkspaceShell({
                       <ChevronRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                     </IconButton>
                   </div>
-                  {studioAsk && (
-                    <FeatureLockDialog
-                      feature="studio"
-                      onClose={() => setStudioAsk(false)}
-                      onUnlocked={() => {
-                        setStudioAsk(false);
-                        openSection('studio', sectionRoute('studio'));
-                      }}
-                    />
-                  )}
                 </div>
 
                 <Suspense
