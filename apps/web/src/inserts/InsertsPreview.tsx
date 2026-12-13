@@ -5,8 +5,8 @@
  * moment in a second one laid over it (seeked into its clip, zoomed the way the render will
  * zoom it), the hook in a third (silent: the voiceover is heard under it, as in the render),
  * the music in an `<audio>`, and the captions are drawn on a
- * canvas on top with the very code the export uses. One clock drives them all, so the
- * players only get sought when they drift, and a long video previews as cheaply as a short
+ * canvas on top with the very code the export uses. The voiceover plays by itself and is the clock
+ * the others follow, so the players only get sought when they drift, and a long video previews as cheaply as a short
  * one: the browser streams whatever the URLs point at (space files from R2, or the agent's
  * own media).
  *
@@ -69,6 +69,9 @@ function sync(media: HTMLMediaElement | null, ms: number, play: boolean): void {
   if (!play && !media.paused) media.pause();
 }
 
+/** How often the playing clock is reported to the parent (it redraws its timeline from it). */
+const PREVIEW_REPORT_MS = 66;
+
 const audible = (volume: number) => Math.min(1, Math.max(0, volume));
 
 export function InsertsPreview(props: InsertsPreviewProps) {
@@ -80,7 +83,6 @@ export function InsertsPreview(props: InsertsPreviewProps) {
   const drawn = useRef<string | null>(null);
   const latest = useRef(props);
   latest.current = props;
-  const clock = useRef<{ startedAt: number; fromMs: number } | null>(null);
   /** Where the clock last put the players. */
   const at = useRef(0);
 
@@ -146,73 +148,52 @@ export function InsertsPreview(props: InsertsPreviewProps) {
     }
   }, []);
 
-  // Play: one clock, one frame loop. While a player waits for data the clock holds, so a
-  // slow stream pauses the preview instead of being sought again on every frame.
+  // Play: the voiceover plays by itself and is the clock. Every frame reads where it is and
+  // lines the other players up to it; none of them is ever the reason it stops, and it is
+  // only sought when the user moves the playhead. A stalled stream stalls the clock with it.
   useEffect(() => {
     if (!props.playing) {
-      clock.current = null;
       apply(latest.current.playheadMs, false);
       return;
     }
     at.current = latest.current.playheadMs;
-    const restart = () => {
-      clock.current = { startedAt: performance.now(), fromMs: at.current };
-    };
-    restart();
-    let held = false;
     let frameId = 0;
-    const wait = () => {
-      if (held) return;
-      held = true;
-      apply(at.current, false);
-    };
-    const resume = () => {
-      if (!held) return;
-      held = false;
-      restart();
-    };
-    const media = [main.current, insert.current, hookVideo.current, musicAudio.current];
-    for (const player of media) {
-      player?.addEventListener('waiting', wait);
-      player?.addEventListener('canplay', resume);
-      player?.addEventListener('playing', resume);
-    }
-    const tick = () => {
-      const started = clock.current;
-      if (!started) return;
-      if (!held) {
-        const total = timelineTotalMs(latest.current.frame);
-        const now = started.fromMs + (performance.now() - started.startedAt);
-        if (now >= total) {
-          apply(total, false);
-          latest.current.onTime(total);
-          latest.current.onEnded();
-          return;
-        }
-        at.current = now;
-        apply(now, true);
+    let lastReport = 0;
+    const tick = (frameAt: number) => {
+      const voice = main.current;
+      const total = timelineTotalMs(latest.current.frame);
+      const now = voice ? voice.currentTime * 1000 : at.current;
+      if (now >= total || (voice?.ended ?? false)) {
+        const end = Math.min(now, total);
+        apply(end, false);
+        latest.current.onTime(end);
+        latest.current.onEnded();
+        return;
+      }
+      at.current = now;
+      apply(now, true);
+      // The parent redraws its timeline from this; a few times a second is enough for it.
+      if (frameAt - lastReport >= PREVIEW_REPORT_MS) {
+        lastReport = frameAt;
         latest.current.onTime(now);
       }
       frameId = requestAnimationFrame(tick);
     };
+    apply(at.current, true);
     frameId = requestAnimationFrame(tick);
+    const players = [main.current, insert.current, hookVideo.current, musicAudio.current];
     return () => {
       cancelAnimationFrame(frameId);
-      for (const player of media) {
-        player?.removeEventListener('waiting', wait);
-        player?.removeEventListener('canplay', resume);
-        player?.removeEventListener('playing', resume);
-        player?.pause();
-      }
+      for (const player of players) player?.pause();
     };
   }, [props.playing, apply]);
 
-  // Playing, a seek from outside moves the clock; its own ticks come back as they went.
+  // Playing, a seek from outside moves the players once; the clock's own reports come back as
+  // they went and are not seeks.
   useEffect(() => {
     if (props.playing && Math.abs(props.playheadMs - at.current) > PREVIEW_DRIFT_MS) {
       at.current = props.playheadMs;
-      clock.current = { startedAt: performance.now(), fromMs: props.playheadMs };
-      apply(props.playheadMs, false);
+      apply(props.playheadMs, true);
     }
   }, [props.playing, props.playheadMs, apply]);
 
