@@ -5,11 +5,13 @@
  * first, from 0), and the music under it. An insert is a block: press it to select, drag it to
  * move, drag an edge to lengthen or shorten it, and the selected one can be swapped for another
  * clip or taken out. The hook is one too, pinned to the start: only its end moves, and the
- * inserts stay after it. A press anywhere else on the strip moves the
- * playhead there, and holding it scrubs. Long voiceovers zoom in. Every edit only moves
- * numbers; nothing renders until Export.
+ * inserts stay after it. The voice lane carries the caption lines as plain text, so a block
+ * can be placed against what is said. A press anywhere else on the strip moves the playhead
+ * there, and holding it scrubs. Long videos are seen closer through the scale. Every edit only
+ * moves numbers; nothing renders until Export.
  *
- * Presentation and input only. The caller owns the list, the playhead and the history.
+ * Presentation and input only. The caller owns the list, the playhead, the scale, the history,
+ * the selected block's actions and the live region the timeline speaks through.
  */
 
 import {
@@ -21,13 +23,9 @@ import {
   type KeyboardEvent,
   type PointerEvent
 } from 'react';
-import { Dices, Trash2 } from 'lucide-react';
-import type { InsertClip, InsertPlacement } from '@video-compressor/shared';
-import { ICON_SIZE, ICON_STROKE } from '../components/icons';
-import { Badge, Button, HelpTip, Slider } from '../components/ui';
+import type { CaptionCue, InsertClip, InsertPlacement } from '@video-compressor/shared';
 import { useI18n } from '../i18n';
 import {
-  decimalMark,
   dragPlacement,
   formatTimelineMs,
   msAtShare,
@@ -37,6 +35,7 @@ import {
   shareAt,
   timelineKeyAction,
   timelineTotalMs,
+  timelineWords,
   type TimelineFrame,
   type TimelineGrip,
   type TimelineTarget
@@ -58,8 +57,13 @@ export interface InsertsTimelineProps {
   /** A drag let go: what it changed is one step to undo. */
   onSettle: () => void;
   onReroll: (target: TimelineTarget) => void;
-  /** A short note beside the selected insert, such as a swap that found nothing. */
-  notice?: string | null;
+  onRemove: (target: TimelineTarget) => void;
+  /** Says a change in the caller's live region. */
+  onSay: (words: string) => void;
+  /** How many times wider than its box the strip is drawn. */
+  zoom: number;
+  /** The caption lines, drawn as text on the voice lane. */
+  phrases: readonly CaptionCue[];
   /** The finished video's time under the playhead. */
   playheadMs: number;
   onSeek: (outputMs: number) => void;
@@ -99,7 +103,10 @@ export function InsertsTimeline({
   onHook,
   onSettle,
   onReroll,
-  notice,
+  onRemove,
+  onSay: say,
+  zoom,
+  phrases,
   playheadMs,
   onSeek,
   follow = false,
@@ -108,40 +115,15 @@ export function InsertsTimeline({
 }: InsertsTimelineProps) {
   const { t, language } = useI18n();
   const keysId = useId();
-  const root = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const lanes = useRef<HTMLDivElement>(null);
   const hold = useRef<Hold | null>(null);
   const scrub = useRef<number | null>(null);
-  const refocus = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const [said, say] = useState('');
   const totalMs = timelineTotalMs(frame);
-  const chosen = placements.find(placement => placement.slotIndex === selected) ?? null;
-  const hookChosen = hook && selected === 'hook';
   const hookName = t('insertsLaneHook');
-  const mark = decimalMark(language);
-  const at = (ms: number) => formatTimelineMs(ms, true, mark);
-  const length = (p: { startMs: number; endMs: number }) =>
-    ((p.endMs - p.startMs) / 1000).toLocaleString(language, {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1
-    });
-  const span = (p: { startMs: number; endMs: number }) => `${at(p.startMs)}–${at(p.endMs)}`;
+  const { at, length, span } = timelineWords(language);
   const hookSpan = { startMs: 0, endMs: hook?.durationMs ?? 0 };
-
-  // After a removal, the keys go on from the neighbour (or from the playhead).
-  useEffect(() => {
-    const target = refocus.current;
-    if (target === null) return;
-    refocus.current = null;
-    root.current
-      ?.querySelector<HTMLElement>(
-        target < 0 ? '.inserts-timeline-ruler' : `[data-slot="${target}"]`
-      )
-      ?.focus();
-  });
 
   // Zoomed in and playing: keep the playhead in sight.
   useEffect(() => {
@@ -182,18 +164,6 @@ export function InsertsTimeline({
     const next = resizeHook(fromMs, deltaMs, hook.roomMs);
     onHook(next, live);
     return next;
-  };
-
-  const remove = (target: TimelineTarget) => {
-    const ordered = [...placements].sort((a, b) => a.startMs - b.startMs);
-    const placement = placements.find(p => p.slotIndex === target);
-    const index = placement ? ordered.indexOf(placement) : -1;
-    const neighbour = ordered[index + 1] ?? ordered[index - 1];
-    if (placement) onChange(placements.filter(p => p !== placement));
-    else onHook(null);
-    onSelect(neighbour?.slotIndex ?? null);
-    refocus.current = neighbour?.slotIndex ?? -1;
-    say(t('insertsRemoved', { folder: placement?.folder ?? hookName }));
   };
 
   const grab = (event: PointerEvent<HTMLElement>, target: TimelineTarget, grip: TimelineGrip) => {
@@ -252,7 +222,7 @@ export function InsertsTimeline({
       }
       const moved = step(placements, target, action.grip, action.deltaMs);
       if (moved) say(`${moved.folder}: ${span(moved)}`);
-    } else if (action.kind === 'remove') remove(target);
+    } else if (action.kind === 'remove') onRemove(target);
     else if (action.kind === 'reroll') onReroll(target);
     else onSelect(null);
   };
@@ -320,74 +290,11 @@ export function InsertsTimeline({
 
   return (
     <div
-      ref={root}
       className={`inserts-timeline${dragging ? ' is-dragging' : ''}${disabled ? ' is-disabled' : ''}`}
     >
       <p id={keysId} className="visually-hidden">
         {t('insertsTimelineKeys')}
       </p>
-      <span className="visually-hidden" role="status">
-        {said}
-      </span>
-      <div className="inserts-timeline-tools">
-        <span className="inserts-timeline-time">
-          {at(playheadMs)} / {at(totalMs)}
-          <HelpTip label={t('insertsTimelineKeys')}>{t('insertsTimelineKeys')}</HelpTip>
-        </span>
-        <span className="inserts-timeline-zoom">
-          {t('insertsZoomLevel')}
-          <Slider
-            aria-label={t('insertsZoomLevel')}
-            min={1}
-            max={20}
-            step={1}
-            value={zoom}
-            onChange={setZoom}
-          />
-        </span>
-        {chosen || hookChosen ? (
-          <span className="inserts-timeline-actions">
-            <span className="inserts-timeline-chosen">
-              {chosen?.folder ?? hookName} ·{' '}
-              {t('insertsSpan', {
-                span: span(chosen ?? hookSpan),
-                length: length(chosen ?? hookSpan)
-              })}
-            </span>
-            {chosen?.reused ? (
-              <Badge size="xs" color="warning">
-                {t('insertsReused')}
-              </Badge>
-            ) : null}
-            {chosen?.loop ? <Badge size="xs">{t('insertsLoops')}</Badge> : null}
-            <Button
-              size="sm"
-              variant="soft"
-              disabled={disabled}
-              leading={<Dices size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-              onClick={() => onReroll(chosen?.slotIndex ?? 'hook')}
-            >
-              {t('insertsReroll')}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              color="error"
-              disabled={disabled}
-              leading={<Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-              onClick={() => remove(chosen?.slotIndex ?? 'hook')}
-            >
-              {t('insertsRemove')}
-            </Button>
-            {notice ? (
-              <span className="inserts-timeline-notice" role="status">
-                {notice}
-              </span>
-            ) : null}
-          </span>
-        ) : null}
-      </div>
-
       <div className="inserts-timeline-body">
         <div className="inserts-timeline-names" aria-hidden="true">
           <span>{t('insertsLaneVoice')}</span>
@@ -450,8 +357,26 @@ export function InsertsTimeline({
               })}
             </div>
 
-            <div className="inserts-timeline-lane is-voice">
+            <div
+              className="inserts-timeline-lane is-voice"
+              role="group"
+              aria-label={t('insertsLaneVoice')}
+            >
               <span className="inserts-timeline-voice" />
+              {phrases.map(cue => {
+                const box = placementBox(cue, frame);
+                return (
+                  <span
+                    key={cue.startMs}
+                    className="inserts-timeline-insert inserts-timeline-cue"
+                    style={
+                      { '--inserts-left': box.left, '--inserts-width': box.width } as CSSProperties
+                    }
+                  >
+                    {cue.words.join(' ')}
+                  </span>
+                );
+              })}
             </div>
 
             <div
@@ -489,7 +414,11 @@ export function InsertsTimeline({
               )}
             </div>
 
-            <div className="inserts-timeline-lane is-music">
+            <div
+              className="inserts-timeline-lane is-music"
+              role="group"
+              aria-label={t('insertsLaneMusic')}
+            >
               {music ? (
                 <span className="inserts-timeline-music">{music}</span>
               ) : (

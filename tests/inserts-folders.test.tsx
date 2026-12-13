@@ -142,26 +142,37 @@ async function pickSharedFolder() {
 describe('a shared folder of clips', () => {
   it('shows the folders with videos found inside it, by path, and reads only those kept', async () => {
     const user = await pickSharedFolder();
-    expect(await screen.findByText('Folders with videos: 3, clips: 9')).toBeTruthy();
+    expect(await screen.findByText('Folders: 3 · clips: 9')).toBeTruthy();
     expect(mocks.scan).toHaveBeenCalledWith(
       expect.objectContaining({ root: { id: 'root-1', name: 'Вставки' } })
     );
-    expect(screen.getByRole('checkbox', { name: 'Вставки (2)' })).toBeTruthy();
-    expect(screen.getByRole('checkbox', { name: 'Природа / Гори (3)' })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Вставки' })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Природа / Гори' })).toBeTruthy();
+    // The parents read quieter than the folder's own name; the count stands apart.
+    expect(screen.getByText('Природа /').className).toBe('inserts-muted');
+    expect(screen.getByTitle('Природа / Гори')).toBeTruthy();
+    const all = screen.getByRole('checkbox', {
+      name: 'All folders in "Вставки"'
+    }) as HTMLInputElement;
+    expect(all.checked).toBe(true);
+    expect(all.indeterminate).toBe(false);
 
-    await user.click(screen.getByRole('checkbox', { name: 'Місто (4)' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Місто' }));
+    // A folder left out has nothing to describe; the picked folder is now partly on.
+    expect(screen.queryByRole('textbox', { name: 'Description of Місто' })).toBeNull();
+    expect(all.indeterminate).toBe(true);
     await user.type(
       screen.getByRole('textbox', { name: 'Description of Природа / Гори' }),
       'snowy peaks'
     );
-    await user.click(screen.getByRole('button', { name: 'Read the voiceover and clips' }));
-    await screen.findByRole('heading', { name: /plan/i });
+    await user.click(screen.getByRole('button', { name: 'Calculate the price' }));
+    await screen.findByRole('button', { name: /^Create variations/u });
     expect(mocks.folder.mock.calls.map(([input]) => [input.folderId, input.folderName])).toEqual([
       ['root-1', 'Вставки'],
       ['mountains', 'Вставки / Природа / Гори']
     ]);
 
-    await user.click(screen.getByRole('button', { name: /^Pick the inserts/u }));
+    await user.click(screen.getByRole('button', { name: /^Create variations/u }));
     await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(1));
     expect(mocks.plan.mock.calls[0][0].folders).toEqual([
       { name: 'Вставки' },
@@ -181,10 +192,9 @@ describe('a shared folder of clips', () => {
       }
     );
     const user = await pickSharedFolder();
-    expect(await screen.findByText('Folders with videos: 2, clips: 5')).toBeTruthy();
+    expect(await screen.findByText('Folders: 2 · clips: 5')).toBeTruthy();
     expect(
-      (screen.getByRole('button', { name: 'Read the voiceover and clips' }) as HTMLButtonElement)
-        .disabled
+      (screen.getByRole('button', { name: 'Calculate the price' }) as HTMLButtonElement).disabled
     ).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Remove Вставки' }));
     expect(signal?.aborted).toBe(true);

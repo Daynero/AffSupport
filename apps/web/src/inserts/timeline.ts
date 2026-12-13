@@ -170,6 +170,21 @@ export function formatTimelineMs(ms: number, tenths = false, decimal = '.'): str
 /** The language's decimal mark, as Intl writes it: "," in Ukrainian. */
 export const decimalMark = (language: string): string => (0.5).toLocaleString(language)[1] ?? '.';
 
+/** A time, a length in seconds and a span, as the timeline writes them in a language. */
+export function timelineWords(language: string) {
+  const mark = decimalMark(language);
+  const at = (ms: number) => formatTimelineMs(ms, true, mark);
+  return {
+    at,
+    length: (p: { startMs: number; endMs: number }) =>
+      ((p.endMs - p.startMs) / 1000).toLocaleString(language, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1
+      }),
+    span: (p: { startMs: number; endMs: number }) => `${at(p.startMs)}–${at(p.endMs)}`
+  };
+}
+
 /** Two lists that place the same clips at the same times; an edit that changes nothing. */
 export function samePlacements(
   a: readonly InsertPlacement[],

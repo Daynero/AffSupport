@@ -1,14 +1,15 @@
-import { ChevronLeft } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
+import { useAgentStatus } from '../AgentContext';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
-import { Card, Link, RouteSkeleton } from '../components/ui/index';
+import { Breadcrumb, Card, Link, RouteSkeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
-import { internalLink } from '../lib/navigation';
+import { internalLink, navigateTo } from '../lib/navigation';
 import type { StudioTool } from './tools';
 
 /**
- * The studio, a tab of a space: its tools as cards, or the one that is open with the way
- * back to them. A tool once opened stays mounted while it is out of sight, like the space's
+ * The studio, a tab of a space: its tools as cards, or the one that is open under a trail back
+ * to them. A tool once opened stays mounted while it is out of sight, like the space's
  * sections, so a trip to the list or to another tab keeps what was set up and paid for.
  *
  * The tools come from the shell (studio/tools.ts, read there), so the list of what the studio
@@ -28,6 +29,7 @@ export function StudioSection({
   routeFor: (tool: string | null) => string;
 }) {
   const { t } = useI18n();
+  const { connection } = useAgentStatus();
   const open = tools.find(entry => entry.id === tool) ?? null;
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(open ? [open.id] : []));
   useEffect(() => {
@@ -38,29 +40,39 @@ export function StudioSection({
   return (
     <div className="workspace">
       {open ? (
-        <Link
-          variant="standalone"
-          className="studio-back"
-          href={routeFor(null)}
-          onClick={event => internalLink(event, routeFor(null))}
-          leading={<ChevronLeft size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
-        >
-          {t('studioTitle')}
-        </Link>
+        // One trail, as the explorer's: the studio a press away, the tool as the page's name.
+        <Breadcrumb
+          className="studio-trail"
+          label={t('studioTitle')}
+          items={[
+            {
+              id: 'studio-trail',
+              label: t('studioTitle'),
+              onSelect: () => navigateTo(routeFor(null))
+            },
+            { id: `studio-trail-${open.id}`, label: <h2>{t(open.title)}</h2> }
+          ]}
+        />
       ) : (
         <>
           <header className="page-heading">
             <h2>{t('studioTitle')}</h2>
+            <p className="prose">{t('studioLead')}</p>
           </header>
           <ul className="studio-tools">
             {tools.map(entry => (
+              // The whole card opens the tool, as a tile of the home page does.
               <Card
                 key={entry.id}
                 as="li"
                 role="panel"
+                interactive
+                data-glow
+                className="studio-card"
                 icon={<entry.icon size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
                 title={
                   <Link
+                    className="home-tile-link"
                     href={routeFor(entry.id)}
                     onClick={event => internalLink(event, routeFor(entry.id))}
                   >
@@ -68,7 +80,14 @@ export function StudioSection({
                   </Link>
                 }
                 description={t(entry.description)}
-              />
+              >
+                {connection !== 'connected' && (
+                  <p className="home-tile-note is-locked">
+                    <Lock strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    {t('toolTileNeedsSoty')}
+                  </p>
+                )}
+              </Card>
             ))}
           </ul>
         </>

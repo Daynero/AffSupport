@@ -174,21 +174,35 @@ describe('the studio tab', () => {
     const user = userEvent.setup();
     enter(`/team/${SPACE}/studio`);
     expect(await screen.findByRole('heading', { name: 'Studio' })).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Tools that make new files from this space's materials. The results are saved here too."
+      )
+    ).toBeTruthy();
     const open = await screen.findByRole('link', { name: 'Auto inserts' });
     expect(open.getAttribute('href')).toBe(`/team/${SPACE}/studio/inserts`);
+    // A card says what the tool does, and that it needs Soty here, as a home tile does.
+    const card = open.closest('li')!;
+    expect(card.className).toContain('is-interactive');
+    expect(card.hasAttribute('data-glow')).toBe(true);
+    expect(within(card).getByText('Needs Soty on a computer')).toBeTruthy();
     await user.click(open);
     await waitFor(() => expect(window.location.pathname).toBe(`/team/${SPACE}/studio/inserts`));
-    // The tool, with the way back to the studio.
-    expect(await screen.findByRole('heading', { name: 'Auto inserts' })).toBeTruthy();
+    // The tool, under one trail back to the studio: the tool's name is the page's heading.
     const panel = document.querySelector<HTMLElement>('[data-section-panel="studio"]')!;
-    const back = within(panel).getByRole('link', { name: 'Studio' });
-    expect(back.getAttribute('href')).toBe(`/team/${SPACE}/studio`);
+    const trail = await within(panel).findByRole('list', { name: 'Studio' });
+    expect(within(trail).getByRole('heading', { name: 'Auto inserts' })).toBeTruthy();
+    expect(within(panel).getAllByRole('heading', { name: 'Auto inserts' })).toHaveLength(1);
     // Back to the list, the tool stays as it was, out of sight.
-    await user.click(back);
+    await user.click(within(trail).getByRole('link', { name: 'Studio' }));
     await waitFor(() => expect(window.location.pathname).toBe(`/team/${SPACE}/studio`));
     expect(await screen.findByRole('link', { name: 'Auto inserts' })).toBeTruthy();
-    const headings = within(panel).getAllByRole('heading', { name: 'Auto inserts', hidden: true });
-    expect(headings.filter(heading => heading.closest('[hidden]'))).toHaveLength(1);
+    expect(within(panel).queryByRole('list', { name: 'Studio' })).toBeNull();
+    const kept = within(panel).getAllByRole('heading', {
+      name: 'Needs Soty on a computer',
+      hidden: true
+    });
+    expect(kept.filter(heading => heading.closest('[hidden]'))).toHaveLength(1);
   }, 15_000);
 });
 
@@ -199,7 +213,7 @@ describe('auto inserts inside the studio', () => {
     // Soty is not on this computer: the tool says what it needs, as the home tile did.
     expect(
       await screen.findByText(
-        'Open Soty on this computer: it reads the voiceover and renders the video.'
+        'Open Soty on this computer: it reads the video and renders the result.'
       )
     ).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'Space' })).toBeNull();

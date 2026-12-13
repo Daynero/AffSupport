@@ -34,7 +34,7 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     id: 'inserts',
     kind: 'video',
     title: 'insertsPageTitle',
-    description: 'insertsPageLead',
+    description: 'insertsToolLead',
     icon: Clapperboard,
     Component: inserts.Component,
     preload: inserts.preload

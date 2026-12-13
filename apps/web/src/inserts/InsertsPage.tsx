@@ -57,6 +57,7 @@ import {
   Input,
   InputNumber,
   SegmentedControl,
+  Separator,
   Spinner,
   StageProgress,
   Switch,
@@ -68,6 +69,7 @@ import { creditsCountKey, useI18n, type TranslationKey } from '../i18n';
 import { FolderPicker } from '../team/catalog/FolderPicker';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../team/errors';
 import { TaskAttachmentPicker } from '../team/tasks/TaskAttachmentPicker';
+import { buildTeamRoute } from '../team/routes';
 import { useTeam } from '../team/TeamContext';
 import {
   analyzeVoiceover,
@@ -140,7 +142,7 @@ interface Prepared {
 type ExportState =
   | { state: 'idle' }
   | { state: 'running' }
-  | { state: 'done'; name: string }
+  | { state: 'done'; name: string; href?: string }
   | { state: 'failed'; message: string };
 
 const IDLE: ExportState = { state: 'idle' };
@@ -210,7 +212,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [variation, setVariation] = useState('0');
   const [exports, setExports] = useState<Record<number, ExportState>>({});
-  const [rhythmOpen, setRhythmOpen] = useState(false);
+  const [openParts, setOpenParts] = useState<ReadonlySet<string>>(new Set());
   // The voiceover's transcript in the space: undefined until known.
   const [transcript, setTranscript] = useState<SpaceTranscript | null | undefined>();
   const [notSaved, setNotSaved] = useState(false);
@@ -222,6 +224,8 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
   // The searches of picked folders, by folder, and what each has found so far.
   const scans = useRef(new Map<string, AbortController>());
   const [found, setFound] = useState<Record<string, [number, number]>>({});
+  // An export that found no folder to save to waits here while one is chosen.
+  const afterPick = useRef<((folder: InsertsSetup['destination']) => void) | null>(null);
   // Where focus goes once the next render is on screen: the plan button, then the variations.
   const focusTo = useRef<string | null>(null);
 
@@ -330,6 +334,15 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
                 group.id === groupId ? { ...group, ...patch } : group
               )
             }
+          : root
+      )
+    });
+  /** Every group of a picked folder on or off at once. */
+  const setRoot = (rootId: string, off: boolean) =>
+    update({
+      folders: setup.folders.map(root =>
+        root.id === rootId && root.groups
+          ? { ...root, groups: root.groups.map(group => ({ ...group, off })) }
           : root
       )
     });
@@ -627,16 +640,24 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
   const runExport = async (
     index: number,
     plan: InsertsVariationPlan,
-    result: InsertsEditorExport
+    result: InsertsEditorExport,
+    destination = setup.destination,
+    asked = false
   ) => {
-    const destination = setup.destination;
     if (!destination) {
-      setExports(current => ({
-        ...current,
-        [index]: { state: 'failed', message: t('insertsDestinationMissing') }
-      }));
+      // Asked for when it is needed: the export goes on once a folder is chosen.
+      afterPick.current = asked
+        ? null
+        : folder => void runExport(index, plan, result, folder, true);
+      if (!asked) setPicking('destination');
+      else
+        setExports(current => ({
+          ...current,
+          [index]: { state: 'failed', message: t('insertsDestinationMissing') }
+        }));
       return;
     }
+    afterPick.current = null;
     if (!space || !setup.voice || !prepared) return;
     const teamIdNow = space.id;
     setExports(current => ({ ...current, [index]: { state: 'running' } }));
@@ -699,7 +720,15 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
         teamIdNow,
         exportUses({ placements: result.placements, hook, music, now: Date.now() })
       );
-      setExports(current => ({ ...current, [index]: { state: 'done', name: outputName } }));
+      const folderId = destination.id === 'root' ? null : destination.id;
+      setExports(current => ({
+        ...current,
+        [index]: {
+          state: 'done',
+          name: outputName,
+          href: buildTeamRoute({ spaceId: teamIdNow, section: 'explorer', query: { folderId } })
+        }
+      }));
     } catch (caught) {
       const code = caught instanceof Error ? caught.message : '';
       const message = RUN_ERROR_KEYS[code]
@@ -711,19 +740,13 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
 
   // ------------------------------------------------------------ the page
 
-  const heading = (
-    <header className="page-heading">
-      <div>
-        <h2>{t('insertsPageTitle')}</h2>
-        <p className="prose">{t('insertsPageLead')}</p>
-      </div>
-    </header>
-  );
+  // The page's heading is the studio's trail (StudioSection); the lead says what the tool does.
+  const lead = <p className="prose">{t('insertsPageLead')}</p>;
 
   if (!space)
     return (
       <div className="studio-tool">
-        {heading}
+        {lead}
         <EmptyState title={t('insertsUnavailable')} description={t('insertsUnavailableHelp')} />
       </div>
     );
@@ -742,8 +765,8 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
     return (
       <div className="studio-tool">
         <AgentLockedState
-          titleAs="h2"
-          title={t('insertsPageTitle')}
+          titleAs="h3"
+          title={t(needsUpdate ? 'agentUpdateRequired' : 'toolTileNeedsSoty')}
           subject={t('insertsPageTitle')}
           description={t(needsUpdate ? 'insertsAgentUpdate' : 'insertsAgentNeeded')}
           secondary={!needsUpdate && <ReconnectAction surface="home" size="md" />}
@@ -765,10 +788,16 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
       {name ?? t('insertsChooseFolder')}
     </Button>
   );
+  const accordionOpen = (key: string) =>
+    setOpenParts(current => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
 
   return (
     <div className="studio-tool">
-      {heading}
+      {lead}
 
       {connection !== 'connected' && (
         <Alert
@@ -784,7 +813,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
 
       <Card as="section" role="panel" title={t('insertsSettings')} titleId={`${id}s`}>
         <fieldset className="inserts-fieldset" disabled={busy}>
-          <FormField label={t('insertsVoiceover')} required>
+          <FormField label={t('insertsVoiceover')} hint={tip('insertsVoiceoverHint')} required>
             <TaskAttachmentPicker
               teamId={teamId}
               attachedMaterialIds={new Set()}
@@ -816,6 +845,8 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
             onChange={fresh => update({ fresh })}
           />
 
+          <Separator />
+
           <FormField
             label={t('insertsFolders')}
             hint={tip('insertsFoldersHelp')}
@@ -830,12 +861,17 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
               {setup.folders.map(root => {
                 const own = groups.filter(group => root.groups?.includes(group));
                 const [foundGroups, foundClips] = found[root.id] ?? [0, 0];
+                const on = own.filter(group => !group.off).length;
                 return (
-                  <li key={root.id} className="inserts-folders">
-                    <div className="inserts-pick">
-                      <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                      <span className="inserts-folder-name">{root.name}</span>
-                      {!root.groups && <Spinner />}
+                  <li key={root.id}>
+                    <div className="inserts-folder is-root">
+                      <span className="inserts-pick">
+                        <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        <span className="inserts-folder-name" title={root.name}>
+                          {root.name}
+                        </span>
+                        {!root.groups && <Spinner />}
+                      </span>
                       <span className="inserts-muted" aria-live="polite">
                         {root.groups && !own.length
                           ? t('insertsScanEmpty')
@@ -846,40 +882,62 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
                                 : foundClips
                             })}
                       </span>
-                      <IconButton
-                        label={t('insertsRemoveFolder', { name: root.name })}
-                        onClick={() =>
-                          update({ folders: setup.folders.filter(entry => entry !== root) }, () =>
-                            scans.current.get(root.id)?.abort()
-                          )
-                        }
-                      >
-                        <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                      </IconButton>
+                      <span className="inserts-pick">
+                        {own.length > 0 && (
+                          <Checkbox
+                            aria-label={t('insertsAllFolders', { name: root.name })}
+                            checked={on > 0}
+                            indeterminate={on > 0 && on < own.length}
+                            onChange={next => setRoot(root.id, !next)}
+                          />
+                        )}
+                        <IconButton
+                          label={t('insertsRemoveFolder', { name: root.name })}
+                          title=""
+                          onClick={() =>
+                            update({ folders: setup.folders.filter(entry => entry !== root) }, () =>
+                              scans.current.get(root.id)?.abort()
+                            )
+                          }
+                        >
+                          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        </IconButton>
+                      </span>
                     </div>
                     {root.capped && <p className="inserts-muted">{t('insertsScanCapped')}</p>}
                     {own.length > 0 && (
                       <ul className="inserts-folders inserts-groups">
                         {own.map(group => {
-                          const label = group.path.slice(1).join(' / ') || root.name;
+                          const path = group.path.slice(1);
+                          const label = path.join(' / ') || root.name;
+                          const parent = path.slice(0, -1).join(' / ');
                           return (
                             <li key={group.id} className="inserts-folder">
                               <Checkbox
                                 checked={!group.off}
-                                label={`${label} (${group.clips})`}
-                                onChange={on => setGroup(root.id, group.id, { off: !on })}
-                              />
-                              <Input
-                                size="sm"
-                                value={group.description}
-                                maxLength={160}
-                                disabled={group.off}
-                                aria-label={t('insertsFolderDescription', { name: label })}
-                                placeholder={t('insertsFolderDescriptionPlaceholder')}
-                                onChange={event =>
-                                  setGroup(root.id, group.id, { description: event.target.value })
+                                label={
+                                  <span className="inserts-folder-name" title={label}>
+                                    {parent && <span className="inserts-muted">{parent} /</span>}{' '}
+                                    {path.at(-1) ?? root.name}
+                                  </span>
                                 }
+                                onChange={next => setGroup(root.id, group.id, { off: !next })}
                               />
+                              {!group.off && (
+                                <Input
+                                  size="sm"
+                                  value={group.description}
+                                  maxLength={160}
+                                  aria-label={t('insertsFolderDescription', { name: label })}
+                                  placeholder={t('insertsFolderDescriptionPlaceholder')}
+                                  onChange={event =>
+                                    setGroup(root.id, group.id, {
+                                      description: event.target.value
+                                    })
+                                  }
+                                />
+                              )}
+                              <span className="inserts-muted">{group.clips}</span>
                             </li>
                           );
                         })}
@@ -913,6 +971,8 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
             />
           </FormField>
 
+          <Separator />
+
           <div className="inserts-row">
             <FormField label={t('insertsVariations')} htmlFor={`${id}v`}>
               <InputNumber
@@ -934,16 +994,14 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
                 }
               />
             </FormField>
-            <Switch
-              label={t('insertsMemory')}
-              checked={setup.rememberAcrossJobs}
-              onChange={rememberAcrossJobs => update({ rememberAcrossJobs })}
-            />
+            <FormField label={t('insertsDestination')}>
+              {pickButton(setup.destination?.name, 'destination')}
+            </FormField>
           </div>
 
           <Accordion
-            openIds={new Set(rhythmOpen ? ['inserts-rhythm'] : [])}
-            onToggle={() => setRhythmOpen(open => !open)}
+            openIds={openParts}
+            onToggle={accordionOpen}
             items={[
               {
                 id: 'inserts-rhythm',
@@ -1033,78 +1091,121 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
                         onChange={zoom => update({ zoom })}
                       />
                     </FormField>
+                    <div className="inserts-pick">
+                      <Switch
+                        label={t('insertsMemory')}
+                        checked={setup.rememberAcrossJobs}
+                        onChange={rememberAcrossJobs => update({ rememberAcrossJobs })}
+                      />
+                      {tip('insertsMemoryHint')}
+                    </div>
+                  </div>
+                )
+              },
+              {
+                id: 'inserts-hook',
+                title: t('insertsHookMusic'),
+                aside: `${fromFolder ? (setup.hook.folder?.name ?? t('insertsHook')) : t('insertsHookNone')} · ${setup.music?.name ?? t('insertsNoMusic')}`,
+                content: (
+                  <div className="inserts-fieldset">
+                    <FormField label={t('insertsHook')} hint={tip('insertsHookNotes')}>
+                      <SegmentedControl<'none' | 'folder'>
+                        label={t('insertsHook')}
+                        value={fromFolder ? 'folder' : 'none'}
+                        options={[
+                          { value: 'none', label: t('insertsHookNone') },
+                          { value: 'folder', label: t('insertsHookFolder') }
+                        ]}
+                        onChange={source => update({ hook: { ...setup.hook, source } })}
+                      />
+                    </FormField>
+                    {fromFolder && (
+                      <div className="inserts-row">
+                        <FormField label={t('insertsHookFolderLabel')} required>
+                          {pickButton(setup.hook.folder?.name, 'hook')}
+                        </FormField>
+                        <FormField
+                          label={t('insertsHookSeconds')}
+                          hint={tip('insertsHookFirst')}
+                          htmlFor={`${id}h`}
+                        >
+                          <InputNumber
+                            id={`${id}h`}
+                            suffix={seconds}
+                            value={setup.hook.durationSeconds}
+                            min={0.5}
+                            max={INSERT_HOOK_MAX_SECONDS}
+                            step={0.5}
+                            onChange={value =>
+                              update({ hook: { ...setup.hook, durationSeconds: value || 3 } })
+                            }
+                          />
+                        </FormField>
+                        <FormField label={t('insertsHookText')} htmlFor={`${id}t`}>
+                          <Input
+                            id={`${id}t`}
+                            value={setup.hook.text}
+                            maxLength={120}
+                            placeholder={t('insertsHookTextPlaceholder')}
+                            onChange={event =>
+                              update({ hook: { ...setup.hook, text: event.target.value } })
+                            }
+                          />
+                        </FormField>
+                      </div>
+                    )}
+                    <FormField label={t('insertsMusic')}>
+                      <div className="inserts-pick">
+                        {pickButton(setup.music?.name, 'music')}
+                        {setup.music && (
+                          <IconButton
+                            label={t('insertsMusicOff')}
+                            title=""
+                            onClick={() => update({ music: null })}
+                          >
+                            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                          </IconButton>
+                        )}
+                      </div>
+                    </FormField>
                   </div>
                 )
               }
             ]}
           />
-
-          <FormField label={t('insertsHook')} help={fromFolder ? t('insertsHookNotes') : undefined}>
-            <SegmentedControl<'none' | 'folder'>
-              label={t('insertsHook')}
-              value={fromFolder ? 'folder' : 'none'}
-              options={[
-                { value: 'none', label: t('insertsHookNone') },
-                { value: 'folder', label: t('insertsHookFolder') }
-              ]}
-              onChange={source => update({ hook: { ...setup.hook, source } })}
-            />
-          </FormField>
-          {fromFolder && (
-            <div className="inserts-row">
-              <FormField label={t('insertsHookFolderLabel')} required>
-                {pickButton(setup.hook.folder?.name, 'hook')}
-              </FormField>
-              <FormField
-                label={t('insertsHookSeconds')}
-                htmlFor={`${id}h`}
-                help={t('insertsHookFirst')}
-              >
-                <InputNumber
-                  id={`${id}h`}
-                  suffix={seconds}
-                  value={setup.hook.durationSeconds}
-                  min={0.5}
-                  max={INSERT_HOOK_MAX_SECONDS}
-                  step={0.5}
-                  onChange={value =>
-                    update({ hook: { ...setup.hook, durationSeconds: value || 3 } })
-                  }
-                />
-              </FormField>
-              <FormField label={t('insertsHookText')} htmlFor={`${id}t`}>
-                <Input
-                  id={`${id}t`}
-                  value={setup.hook.text}
-                  maxLength={120}
-                  placeholder={t('insertsHookTextPlaceholder')}
-                  onChange={event => update({ hook: { ...setup.hook, text: event.target.value } })}
-                />
-              </FormField>
-            </div>
-          )}
-
-          <div className="inserts-row">
-            <FormField label={t('insertsMusic')}>
-              <div className="inserts-pick">
-                {pickButton(setup.music?.name, 'music')}
-                {setup.music && (
-                  <IconButton label={t('insertsMusicOff')} onClick={() => update({ music: null })}>
-                    <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  </IconButton>
-                )}
-              </div>
-            </FormField>
-            <FormField label={t('insertsDestination')}>
-              {pickButton(setup.destination?.name, 'destination')}
-            </FormField>
-          </div>
         </fieldset>
 
+        <Separator />
+
+        {/* The one action of the page, at the end of the settings: what it costs, then the plan. */}
+        {prepared && (
+          <>
+            <p role="status">
+              {t('insertsReady', {
+                length: formatLength(prepared.analysis.durationMs),
+                words: prepared.analysis.words.length,
+                clips: prepared.clips.length,
+                slots: slots.length
+              })}
+            </p>
+            {prepared.truncated && <p className="inserts-muted">{t('insertsTruncated')}</p>}
+            {prepared.unreadable > 0 && (
+              <p className="inserts-muted">
+                {t('insertsUnreadable', { count: prepared.unreadable })}
+              </p>
+            )}
+            {notSaved && <p className="inserts-muted">{t('insertsTranscriptNotSaved')}</p>}
+            {slots.length === 0 && (
+              <Alert color="warning" variant="soft" live="status">
+                {t('insertsNoRoom')}
+              </Alert>
+            )}
+          </>
+        )}
         <div className="inserts-pick">
           <Button
             color={prepared ? 'neutral' : 'primary'}
-            variant={prepared ? 'outline' : 'solid'}
+            variant={prepared ? 'ghost' : 'solid'}
             disabled={!ready}
             onClick={() => confirmed(() => void read(), true)}
           >
@@ -1122,7 +1223,24 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
               {t('cancel')}
             </Button>
           )}
+          {prepared && !plans && (
+            <Button
+              id={`${id}b`}
+              color="primary"
+              loading={planning}
+              disabled={planning || price === null || slots.length === 0}
+              onClick={() => void plan()}
+            >
+              {planning
+                ? t('insertsPlanning')
+                : t('insertsPlanButton', {
+                    price: t(creditsCountKey(language, price ?? 0), { count: price ?? 0 })
+                  })}
+            </Button>
+          )}
         </div>
+        {!prepared && !reading && <p className="inserts-muted">{t('insertsPrepareNote')}</p>}
+        {prepared && !plans && <p className="inserts-muted">{t('insertsPlanNote')}</p>}
         {missing.length > 0 && (
           <p className="inserts-muted">
             {t('insertsMissing', { missing: missing.map(key => t(key)).join(', ') })}
@@ -1141,65 +1259,19 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
             }))}
           />
         )}
+        {error && (
+          <Alert color="error" variant="soft" live="alert">
+            {error}
+          </Alert>
+        )}
       </Card>
-
-      {error && (
-        <Alert color="error" variant="soft" live="alert">
-          {error}
-        </Alert>
-      )}
-
-      {prepared && (
-        <Card as="section" title={t('insertsPlanSection')} titleId={`${id}p`}>
-          <p role="status">
-            {t('insertsReady', {
-              length: formatLength(prepared.analysis.durationMs),
-              words: prepared.analysis.words.length,
-              clips: prepared.clips.length,
-              slots: slots.length
-            })}
-          </p>
-          {prepared.truncated && <p className="inserts-muted">{t('insertsTruncated')}</p>}
-          {prepared.unreadable > 0 && (
-            <p className="inserts-muted">
-              {t('insertsUnreadable', { count: prepared.unreadable })}
-            </p>
-          )}
-          {notSaved && <p className="inserts-muted">{t('insertsTranscriptNotSaved')}</p>}
-          {slots.length === 0 && (
-            <Alert color="warning" variant="soft" live="status">
-              {t('insertsNoRoom')}
-            </Alert>
-          )}
-          {!plans && (
-            <>
-              <div className="inserts-pick">
-                <Button
-                  id={`${id}b`}
-                  color="primary"
-                  loading={planning}
-                  disabled={planning || price === null || slots.length === 0}
-                  onClick={() => void plan()}
-                >
-                  {planning
-                    ? t('insertsPlanning')
-                    : t('insertsPlanButton', {
-                        price: t(creditsCountKey(language, price ?? 0), { count: price ?? 0 })
-                      })}
-                </Button>
-              </div>
-              <p className="inserts-muted">{t('insertsPlanNote')}</p>
-            </>
-          )}
-        </Card>
-      )}
 
       {plans && plans.length > 0 && (
         <Card
           as="section"
           id={`${id}w`}
           tabIndex={-1}
-          title={t('insertsVariations')}
+          title={t('insertsMontage')}
           titleId={`${id}x`}
         >
           {plans.length > 1 && (
@@ -1274,7 +1346,10 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
                   ? 'insertsHookFolderLabel'
                   : 'insertsFolders'
           )}
-          onClose={() => setPicking(null)}
+          onClose={() => {
+            setPicking(null);
+            afterPick.current?.(null);
+          }}
           onSelect={folder => {
             const chosen = { id: folder.id, name: folder.name };
             if (picking === 'folder') {
@@ -1285,7 +1360,10 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
                 );
             } else if (picking === 'hook') update({ hook: { ...setup.hook, folder: chosen } });
             else if (picking === 'music') update({ music: chosen });
-            else update({ destination: chosen });
+            else {
+              update({ destination: chosen });
+              afterPick.current?.(chosen);
+            }
             setPicking(null);
           }}
         />

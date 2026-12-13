@@ -96,7 +96,9 @@ const MATERIAL_TAGS_SHARED_ALLOWANCE = 2_790;
 // 2026-12-13, owner approved a fourth time («Так, обидва»: merge 1.8.5 and raise to 38,5 КБ):
 // one root folder walked recursively into path-named groups, the plan answering folders by
 // number, accurate refund messages and the always-visible «Студія» tab with its lock question,
-// +2 100 B. Measured MEASURED_TBD B; no new dependency.
+// and the studio's redesign (one settings card, one transport bar, the tool cards), +3 893 B
+// measured over the 36 400 B allowance, where +2 100 B was approved. Measured 314 188 B against
+// the 312 395 B ceiling (313 140 B before the redesign); no new dependency.
 const FEATURE_INSERTS_SHARED_ALLOWANCE = 38_500;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.

@@ -328,8 +328,8 @@ describe('the choice on the page', () => {
   it('reads a timed voiceover from its transcript, without listening', async () => {
     const user = await prepare(companion('voice.srt'));
     expect(await screen.findByText('Use the existing transcript')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Read the voiceover and clips' }));
-    expect(await screen.findByRole('heading', { name: /plan/i })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Calculate the price' }));
+    expect(await screen.findByRole('button', { name: /^Create variations/u })).toBeTruthy();
     expect(mocks.analyze).not.toHaveBeenCalled();
     expect(teamApi.startProcess).not.toHaveBeenCalled();
   });
@@ -337,7 +337,7 @@ describe('the choice on the page', () => {
   it('listens again when asked, and sends that transcription to the space', async () => {
     const user = await prepare(companion('voice.srt'));
     await user.click(await screen.findByText('Transcribe again'));
-    await user.click(screen.getByRole('button', { name: 'Read the voiceover and clips' }));
+    await user.click(screen.getByRole('button', { name: 'Calculate the price' }));
     await waitFor(() => expect(teamApi.startProcess).toHaveBeenCalledTimes(1));
     expect(mocks.analyze).toHaveBeenCalledTimes(1);
   });
@@ -346,7 +346,7 @@ describe('the choice on the page', () => {
     mocks.agentRun.mockResolvedValue({ state: 'failed' });
     const user = await prepare(null);
     expect(screen.queryByText('Use the existing transcript')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Read the voiceover and clips' }));
+    await user.click(screen.getByRole('button', { name: 'Calculate the price' }));
     expect(await screen.findByText('The transcript could not be saved to the space.')).toBeTruthy();
     expect(mocks.analyze).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('status').textContent).toMatch(/0:04/u);
@@ -363,8 +363,8 @@ describe('the plan’s job key', () => {
     await user.click(await screen.findByRole('button', { name: 'Choose a video' }));
     await user.click(screen.getByRole('button', { name: 'Add a folder' }));
     await user.click(screen.getByRole('button', { name: 'Take Clips' }));
-    await user.click(await screen.findByRole('button', { name: 'Read the voiceover and clips' }));
-    const pick = await screen.findByRole('button', { name: /Pick the inserts/u });
+    await user.click(await screen.findByRole('button', { name: 'Calculate the price' }));
+    const pick = await screen.findByRole('button', { name: /^Create variations/u });
     await user.click(pick);
     return { user, pick };
   }
@@ -379,7 +379,7 @@ describe('the plan’s job key', () => {
     const [first, second] = keys();
     expect(second).not.toBe(first);
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: /Pick the inserts/u })).toBeNull()
+      expect(screen.queryByRole('button', { name: /^Create variations/u })).toBeNull()
     );
   });
 
