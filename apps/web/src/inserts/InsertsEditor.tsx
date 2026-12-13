@@ -113,6 +113,7 @@ export type InsertsExportStatus =
 
 export interface EditState extends InsertsEditorSettings {
   cut: Cut;
+  zoom?: number;
   playhead: number;
 }
 export interface InsertsEditorProps {
@@ -188,7 +189,7 @@ export function InsertsEditor({
   // After a removal, the keys go on from the neighbour (or from the playhead).
   const refocus = useRef<TimelineTarget | -1 | null>(null);
   const [said, say] = useState('');
-  const [zoom, setZoom] = useState(1);
+  const [zoom, setZoom] = useState(draft?.zoom ?? 1);
   const [doc, setDoc] = useState<History>(() => ({
     past: [],
     now: draft?.cut ?? {
@@ -223,6 +224,7 @@ export function InsertsEditor({
   useEffect(() => {
     if (!doc.anchor && (!playing || Math.floor(playhead / 1000) !== lastSecond.current))
       notifyEdit.current?.({
+        zoom,
         cut: doc.now,
         captions,
         captionLayout: layout,
@@ -231,7 +233,7 @@ export function InsertsEditor({
         playhead
       });
     lastSecond.current = Math.floor(playhead / 1000);
-  }, [doc.now, doc.anchor, captions, layout, voiceVolume, musicVolume, playhead, playing]);
+  }, [zoom, doc.now, doc.anchor, captions, layout, voiceVolume, musicVolume, playhead, playing]);
   const busy = exporting || preparing || exportStatus.state === 'running';
   const totalMs = timelineTotalMs(source.frame);
   const drawnStyle = captions === 'none' ? 'classic' : captions;

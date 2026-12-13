@@ -1,3 +1,4 @@
+import type { studioAttempt } from './diagnostics';
 import { useState, useEffect, useRef } from 'react';
 import { useTeamOperation } from '../team/processing/useTeamOperation';
 import { request, requestBody } from '../api/client';
@@ -18,10 +19,12 @@ export type MovieOutcome =
 type Progress = { state: 'running'; stage: string; progress: number | null };
 
 export function MovieProgress({
+  trace,
   job,
   teamId,
   finish
 }: {
+  trace?: ReturnType<typeof studioAttempt> | null;
   job: MovieJob;
   teamId: string;
   finish: (result: MovieOutcome) => void;
@@ -81,6 +84,16 @@ export function MovieProgress({
   }, [op]);
   const current = local ? progress : (cloud.localProgress ?? op);
   const stage = current?.stage;
+  useEffect(() => {
+    if (
+      stage === 'picker' ||
+      stage === 'processing' ||
+      stage === 'uploading' ||
+      stage === 'downloading' ||
+      stage === 'finalizing'
+    )
+      trace?.(stage, undefined, job.id);
+  }, [stage, job.id, trace]);
   const amount = current?.progress;
   // The space bridge maps processing to 20..70. The first 30% of the delegate reads clips.
   const raw = amount == null ? null : local ? amount : (amount - 20) * 2;

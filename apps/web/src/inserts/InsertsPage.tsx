@@ -38,6 +38,7 @@ import {
 } from '@video-compressor/shared';
 import { useAgentStatus } from '../AgentContext';
 import { AgentLockedState } from '../agent-lock/AgentLockedState';
+import { studioAttempt } from './diagnostics';
 import { MovieProgress, type MovieJob, type MovieOutcome } from './MovieProgress';
 import { Modal } from '../components/Modal';
 import { internalLink } from '../lib/navigation';
@@ -281,7 +282,13 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   const [history, setHistory] = useState<MovieRecord[]>([]);
   const [job, setJob] = useState<MovieJob | null>(null);
   const exporting = Object.values(exports).some(entry => entry.state === 'running') || !!job;
+  const [flow] = useState(() => crypto.randomUUID());
+  const movieTrace = useRef<ReturnType<typeof studioAttempt> | null>(null);
   const launch = useRef(false);
+  useEffect(() => {
+    if (saved !== 'saved') studioAttempt('draft', flow)(saved, 'failed');
+  }, [saved, flow]);
+
   const activeJob = useRef<MovieJob | null>(null);
   const finishing = useRef(false);
   // Where focus goes once the next render is on screen: the plan button, then the variations.
@@ -444,9 +451,13 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
     );
   const read = async (previous?: StudioDraft) => {
     if (!space || !setup.voice) return;
+    const trace = studioAttempt(previous ? 'restore' : 'analysis', flow);
     abort.current?.abort();
     const controller = new AbortController();
     abort.current = controller;
+    controller.signal.addEventListener('abort', () => trace('cancelled', 'cancelled'), {
+      once: true
+    });
     setError(null);
     setPrepared(null);
     setPlans(null);
@@ -458,6 +469,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
     let clipsRead = 0;
     const onClip = () => {
       if (controller.signal.aborted) return;
+      trace('clips');
       clipsRead += 1;
       setReading(current => current && { ...current, clips: clipsRead });
     };
@@ -533,6 +545,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
           listen,
           signal: controller.signal
         }).then(done => {
+          trace('transcript');
           if (!controller.signal.aborted)
             setReading(current => current && { ...current, stage: 2, fraction: undefined });
           return done;
@@ -555,6 +568,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
             ([key, value]) => !value || versions[key] !== value
           )
         ) {
+          trace('source_changed', 'failed');
           setError(t('studioMissing'));
           return;
         }
@@ -562,6 +576,8 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
         setPlans(previous.plans);
         setHistory(previous.history ?? []);
         if (previous.job) {
+          movieTrace.current = studioAttempt(previous.job.target, flow);
+          movieTrace.current('restored', undefined, previous.job.id);
           activeJob.current = previous.job;
           setJob(previous.job);
           setExports({ [previous.job.index]: { state: 'running' } });
@@ -585,6 +601,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
         ),
         jobKey: ''
       });
+      trace(previous ? 'restored' : 'analysis_ready', 'success');
       focusTo.current = previous ? id + 'w' : id + 'b';
       // Into the space as its own Transcribe would put it; inserts go on either way.
       if (!previous && save && !savedFor.current.has(picked.id)) {
@@ -595,6 +612,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       }
     } catch (caught) {
       if (controller.signal.aborted) return;
+      trace('failed', 'failed');
       setError(readingError(caught));
     } finally {
       if (abort.current === controller) setReading(null);
@@ -635,6 +653,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   const plan = async () => {
     if (!prepared || price === null || slots.length === 0) return;
     setElapsed(0);
+    const trace = studioAttempt('plan', flow);
     setPlanning(true);
     setError(null);
     // Descriptions are read now: editing one asks for a new plan, not a new reading.
@@ -702,6 +721,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       setHistory([]);
       persist();
       setPlans(built);
+      trace(answer.reused ? 'reused' : 'charged', 'success');
       setSettingsOpen(false);
       setVariation('0');
       setExports({});
@@ -711,6 +731,12 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       const failure = insertsPlanFailure(
         teamErrorCodeOf(caught),
         (caught as { details?: Record<string, unknown> } | null)?.details
+      );
+      trace(
+        (caught as { details?: { refunded?: boolean } })?.details?.refunded
+          ? 'refunded'
+          : 'uncertain',
+        'failed'
       );
       if (failure.freshKey) setPrepared(current => current && { ...current, jobKey: newJobKey() });
       setError(
@@ -803,6 +829,19 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       }
       notifyStateChanged();
     }
+    movieTrace.current?.(
+      final.state === 'done'
+        ? 'saved'
+        : final.state === 'canceled'
+          ? 'cancelled'
+          : final.code === 'exists'
+            ? 'exists'
+            : final.code === 'destination'
+              ? 'destination'
+              : 'failed',
+      final.state === 'done' ? 'success' : final.state === 'canceled' ? 'cancelled' : 'failed',
+      active.id
+    );
     const record = { ...active, result: final };
     const list = [record, ...(draft.current?.history ?? [])].slice(0, 10);
     setHistory(list);
@@ -827,6 +866,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
     finishing.current = false;
   };
   const remember = (active: MovieJob) => {
+    movieTrace.current?.('accepted', undefined, active.id);
     activeJob.current = active;
     setJob(active);
     if (draft.current) {
@@ -850,6 +890,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       started: Date.now(),
       folderId: destination.id === 'root' ? null : destination.id
     };
+    movieTrace.current = studioAttempt(target, flow, attempt.id);
     const teamIdNow = space.id;
     setExports(current => ({ ...current, [index]: { state: 'running' } }));
     try {
@@ -938,6 +979,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       if (activeJob.current) {
         return;
       }
+      movieTrace.current?.('failed', 'failed');
       launch.current = false;
       const code = caught instanceof Error ? caught.message : '';
       const message = RUN_ERROR_KEYS[code]
@@ -1597,6 +1639,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
           </div>
           {job ? (
             <MovieProgress
+              trace={movieTrace.current}
               key={job.id}
               teamId={teamId}
               job={job}
