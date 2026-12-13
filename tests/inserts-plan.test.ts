@@ -10,6 +10,8 @@ import {
   allocateInsertFolders,
   apportion,
   buildInsertSlots,
+  INSERTS_SYSTEM_PROMPT,
+  folderCovers,
   insertHookPool,
   insertsPlanUserMessage,
   mergeClipHints,
@@ -130,6 +132,84 @@ describe('parseInsertsAiPlan', () => {
   it('survives garbage', () => {
     expect(parseInsertsAiPlan('nope', folders, 3)).toEqual({ slots: [], wish: [] });
     expect(parseInsertsAiPlan(null, folders, 3)).toEqual({ slots: [], wish: [] });
+  });
+});
+
+describe('folders inside folders', () => {
+  const tree: InsertFolder[] = [
+    { name: 'Вставки / Природа / Гори' },
+    { name: 'Вставки / Природа / Море' },
+    { name: 'Вставки / Місто' }
+  ];
+
+  it('reads an answer naming a parent as all the folders under it', () => {
+    const plan = parseInsertsAiPlan(
+      {
+        slots: [
+          { index: 0, folder: 'природа', kind: 'placed' },
+          { index: 1, folder: 'Вставки/Природа / гори', kind: 'theme' },
+          { index: 2, folder: 'Природа / Ліс', kind: 'theme' }
+        ],
+        wish: [
+          { folder: 'Вставки / Природа', share: 0.6 },
+          { folder: 'Місто', share: 0.4 }
+        ]
+      },
+      tree,
+      3
+    );
+    expect(plan.slots).toEqual([
+      { index: 0, folder: 'Природа', kind: 'placed' },
+      { index: 1, folder: 'Вставки / Природа / Гори', kind: 'theme' },
+      // Not a folder of this job: no pick, the slot is filler.
+      { index: 2, folder: '', kind: 'fill' }
+    ]);
+    expect(plan.wish).toEqual([
+      { folder: 'Вставки / Природа', share: 0.6 },
+      { folder: 'Місто', share: 0.4 }
+    ]);
+    expect(folderCovers('Природа', 'Вставки / Природа / Море')).toBe(true);
+    expect(folderCovers('Природа / Море', 'Вставки / Природа / Гори')).toBe(false);
+    expect(folderCovers('Вставки / Місто', 'Вставки')).toBe(false);
+  });
+
+  it('draws a parent’s inserts from every folder under it, as one pool', () => {
+    const slots: InsertSlot[] = Array.from({ length: 4 }, (_, index) => ({
+      index,
+      startMs: index * 5000,
+      endMs: index * 5000 + 3000,
+      phrase: '',
+      fitToClip: false
+    }));
+    const plan = parseInsertsAiPlan(
+      { slots: [], wish: [{ folder: 'Природа', share: 1 }] },
+      tree,
+      slots.length
+    );
+    const assignments = allocateInsertFolders(slots, plan, tree);
+    expect(assignments.every(entry => entry.folder === 'Природа')).toBe(true);
+    const clips = [
+      ...clipsOf('Вставки / Природа / Гори', 2),
+      ...clipsOf('Вставки / Природа / Море', 2),
+      ...clipsOf('Вставки / Місто', 4)
+    ];
+    const { placements } = pickInsertClips(slots, assignments, clips, {
+      seed: 5,
+      zoom: 'none',
+      history: [],
+      now: 1
+    });
+    expect(placements).toHaveLength(4);
+    expect(new Set(placements.map(entry => entry.clipKey)).size).toBe(4);
+    expect(placements.every(entry => entry.clipKey.includes('Природа'))).toBe(true);
+    // Another clip for one of them comes from the same pool too.
+    const rerolled = rerollInsertPlacement(placements, 0, clips, { seed: 9, now: 2 });
+    expect(rerolled[0].clipKey).toMatch(/Природа/u);
+  });
+
+  it('tells the model that names are paths and a parent covers its subfolders', () => {
+    expect(INSERTS_SYSTEM_PROMPT).toMatch(/" \/ "/u);
+    expect(INSERTS_SYSTEM_PROMPT).toMatch(/answer the parent/u);
   });
 });
 

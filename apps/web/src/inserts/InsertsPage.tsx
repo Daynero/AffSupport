@@ -48,6 +48,7 @@ import {
   Alert,
   Button,
   Card,
+  Checkbox,
   ConfirmDialog,
   EmptyState,
   FormField,
@@ -77,18 +78,23 @@ import {
 } from './api';
 import { InsertsEditor, type InsertsEditorExport, type InsertsEditorSource } from './InsertsEditor';
 import {
+  activeGroups,
   appendJournal,
+  clipBudgets,
   clipsOfExport,
   distinctFolderNames,
   evenSide,
   exportOutputName,
   exportRunOptions,
   exportUses,
+  groupName,
+  groupsOf,
   INITIAL_SETUP,
   INSERTS_FOLDER_CLIP_LIMIT,
   INSERTS_JOB_CLIP_LIMIT,
   isClipRow,
   isMusicRow,
+  mapLimited,
   missingToRead,
   newJobKey,
   PLAN_REFUNDED,
@@ -96,6 +102,7 @@ import {
   setupImpact,
   slotTiming,
   variationHook,
+  type InsertsGroup,
   type InsertsSetup
 } from './job';
 import {
@@ -108,6 +115,8 @@ import {
 import {
   browserMediaDuration,
   loadLibraryFolder,
+  loadLibraryTree,
+  scanLibraryTree,
   type LibraryClient,
   type LibraryClip
 } from './library';
@@ -116,13 +125,13 @@ import {
 interface Prepared {
   analysis: VoiceoverAnalysis;
   voiceUrl: string;
-  /** The folders' names as the AI knows them; their descriptions are read at planning. */
-  folders: InsertFolder[];
+  /** The groups' names as the AI knows them; their descriptions are read at planning. */
+  folders: (InsertFolder & { id: string })[];
   clips: LibraryClip[];
   hooks: LibraryClip[];
   music: LibraryClip[];
-  /** How many files a folder gave when it held more; 0 when none did. */
-  truncated: number;
+  /** A folder held more clips than it could bring. */
+  truncated: boolean;
   unreadable: number;
   jobKey: string;
 }
@@ -209,10 +218,19 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
   // A change that would throw away a paid plan waits here for a yes.
   const [pending, setPending] = useState<(() => void) | null>(null);
   const abort = useRef<AbortController | null>(null);
+  // The searches of picked folders, by folder, and what each has found so far.
+  const scans = useRef(new Map<string, AbortController>());
+  const [found, setFound] = useState<Record<string, [number, number]>>({});
   // Where focus goes once the next render is on screen: the plan button, then the variations.
   const focusTo = useRef<string | null>(null);
 
-  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(
+    () => () => {
+      abort.current?.abort();
+      for (const controller of scans.current.values()) controller.abort();
+    },
+    []
+  );
   const voiceId = setup.voice?.id;
   useEffect(() => {
     setTranscript(undefined);
@@ -253,14 +271,75 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
     if (plans && impact) setPending(() => run);
     else run();
   };
-  const update = (patch: Partial<InsertsSetup>) => {
+  const update = (patch: Partial<InsertsSetup>, then?: () => void) => {
     if (busy) return;
     const next = { ...setup, ...patch };
-    confirmed(() => apply(next), setupImpact(setup, next));
+    confirmed(
+      () => {
+        apply(next);
+        then?.();
+      },
+      setupImpact(setup, next)
+    );
   };
 
+  // ------------------------------------------------------------ 1. the folders
+
+  // A picked folder is searched at once, every folder under it, so its groups can be shown.
+  const scan = (root: { id: string; name: string }) => {
+    const controller = new AbortController();
+    scans.current.set(root.id, controller);
+    const settle = (groups: InsertsGroup[] | null, capped = false) =>
+      setSetup(current => ({
+        ...current,
+        folders: groups
+          ? current.folders.map(entry =>
+              entry.id === root.id ? { ...entry, groups, capped } : entry
+            )
+          : current.folders.filter(entry => entry.id !== root.id)
+      }));
+    scanLibraryTree({
+      client: libraryClient,
+      teamId: space?.id ?? teamId,
+      root,
+      accept: isClipRow,
+      signal: controller.signal,
+      onProgress: (groups, clips) =>
+        setFound(current => ({ ...current, [root.id]: [groups, clips] }))
+    }).then(
+      result =>
+        settle(
+          result.groups.map(group => ({ ...group, description: '', off: false })),
+          result.capped
+        ),
+      caught => {
+        if (controller.signal.aborted) return;
+        settle(null);
+        setError(teamErrorMessageFor(caught, t));
+      }
+    );
+  };
+  const setGroup = (rootId: string, groupId: string, patch: Partial<InsertsGroup>) =>
+    update({
+      folders: setup.folders.map(root =>
+        root.id === rootId && root.groups
+          ? {
+              ...root,
+              groups: root.groups.map(group =>
+                group.id === groupId ? { ...group, ...patch } : group
+              )
+            }
+          : root
+      )
+    });
+  const groups = groupsOf(setup.folders);
+  const active = activeGroups(setup.folders);
+  const scanning = setup.folders.some(root => !root.groups);
+  const tooMany = active.length > INSERTS_MAX_FOLDERS;
+
   const missing = missingToRead(setup);
-  const ready = Boolean(space) && missing.length === 0 && agentReady && !busy;
+  const ready =
+    Boolean(space) && missing.length === 0 && agentReady && !busy && !scanning && !tooMany;
 
   // ------------------------------------------------------------ 2. reading
 
@@ -298,46 +377,46 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
           controller.signal
         );
       };
-      const names = distinctFolderNames(setup.folders.map(folder => folder.name));
-      const limit = Math.min(
-        INSERTS_FOLDER_CLIP_LIMIT,
-        Math.max(10, Math.floor(INSERTS_JOB_CLIP_LIMIT / Math.max(1, setup.folders.length)))
+      const names = distinctFolderNames(active.map(group => groupName(group.path)));
+      // The job's clips are shared out between the groups: small ones bring all of theirs.
+      const budgets = clipBudgets(
+        active.map(group => group.clips),
+        INSERTS_JOB_CLIP_LIMIT,
+        INSERTS_FOLDER_CLIP_LIMIT
       );
-      const folderReads = setup.folders.map((folder, index) =>
+      const common = {
+        client: libraryClient,
+        teamId: teamIdNow,
+        signal: controller.signal,
+        onClip
+      };
+      const folderReads = mapLimited(active, 4, (group, index) =>
         loadLibraryFolder({
-          client: libraryClient,
-          teamId: teamIdNow,
-          folderId: folder.id,
+          ...common,
+          folderId: group.id,
           folderName: names[index],
           accept: isClipRow,
-          limit,
-          signal: controller.signal,
-          onClip
+          limit: budgets[index]
         })
       );
+      // Hooks and music are pools: every clip under the picked folder, subfolders included.
       const hookRead =
         setup.hook.source === 'folder' && setup.hook.folder
-          ? loadLibraryFolder({
-              client: libraryClient,
-              teamId: teamIdNow,
-              folderId: setup.hook.folder.id,
+          ? loadLibraryTree({
+              ...common,
+              root: setup.hook.folder,
               folderName: '__hooks',
               accept: isClipRow,
-              limit: 60,
-              signal: controller.signal,
-              onClip
+              limit: 60
             })
           : null;
       const musicRead = setup.music
-        ? loadLibraryFolder({
-            client: libraryClient,
-            teamId: teamIdNow,
-            folderId: setup.music.id,
+        ? loadLibraryTree({
+            ...common,
+            root: setup.music,
             folderName: '__music',
             accept: (row: TeamMaterialRow) => isMusicRow(row),
-            limit: 40,
-            signal: controller.signal,
-            onClip
+            limit: 40
           })
         : null;
       const [{ analysis, save }, folders, hooks, music] = await Promise.all([
@@ -352,7 +431,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
           setReading(current => current && { ...current, stage: 2 });
           return done;
         }),
-        Promise.all(folderReads),
+        folderReads,
         hookRead,
         musicRead
       ]);
@@ -361,17 +440,11 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
       setPrepared({
         analysis,
         voiceUrl: voice.url,
-        folders: names.map(name => ({ name })),
+        folders: names.map((name, index) => ({ name, id: active[index].id })),
         clips,
         hooks: hooks?.clips ?? [],
         music: music?.clips ?? [],
-        truncated: folders.some(folder => folder.truncated)
-          ? limit
-          : hooks?.truncated
-            ? 60
-            : music?.truncated
-              ? 40
-              : 0,
+        truncated: [...folders, hooks, music].some(folder => folder?.truncated),
         unreadable: [...folders, hooks, music].reduce(
           (sum, folder) => sum + (folder?.unreadable ?? 0),
           0
@@ -424,8 +497,9 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
     setPlanning(true);
     setError(null);
     // Descriptions are read now: editing one asks for a new plan, not a new reading.
-    const folders: InsertFolder[] = prepared.folders.map(({ name }, index) => {
-      const description = setup.folders[index]?.description.trim();
+    const described = new Map(groups.map(group => [group.id, group.description.trim()]));
+    const folders: InsertFolder[] = prepared.folders.map(({ name, id }) => {
+      const description = described.get(id);
       return description ? { name, description } : { name };
     });
     try {
@@ -731,36 +805,78 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
             onChange={fresh => update({ fresh })}
           />
 
-          <FormField label={t('insertsFolders')} hint={tip('insertsFoldersHelp')} required>
+          <FormField
+            label={t('insertsFolders')}
+            hint={tip('insertsFoldersHelp')}
+            error={
+              tooMany
+                ? t('insertsTooManyFolders', { count: active.length, max: INSERTS_MAX_FOLDERS })
+                : undefined
+            }
+            required
+          >
             <ul className="inserts-folders">
-              {setup.folders.map((folder, index) => (
-                <li key={folder.id} className="inserts-folder">
-                  <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  <span className="inserts-folder-name">{folder.name}</span>
-                  <Input
-                    size="sm"
-                    value={folder.description}
-                    maxLength={160}
-                    aria-label={t('insertsFolderDescription', { name: folder.name })}
-                    placeholder={t('insertsFolderDescriptionPlaceholder')}
-                    onChange={event =>
-                      update({
-                        folders: setup.folders.map((entry, at) =>
-                          at === index ? { ...entry, description: event.target.value } : entry
-                        )
-                      })
-                    }
-                  />
-                  <IconButton
-                    label={t('insertsRemoveFolder', { name: folder.name })}
-                    onClick={() =>
-                      update({ folders: setup.folders.filter((_, at) => at !== index) })
-                    }
-                  >
-                    <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  </IconButton>
-                </li>
-              ))}
+              {setup.folders.map(root => {
+                const own = groups.filter(group => root.groups?.includes(group));
+                const [foundGroups, foundClips] = found[root.id] ?? [0, 0];
+                return (
+                  <li key={root.id} className="inserts-folders">
+                    <div className="inserts-pick">
+                      <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      <span className="inserts-folder-name">{root.name}</span>
+                      {!root.groups && <Spinner />}
+                      <span className="inserts-muted" aria-live="polite">
+                        {root.groups && !own.length
+                          ? t('insertsScanEmpty')
+                          : t('insertsScanFound', {
+                              folders: root.groups ? own.length : foundGroups,
+                              clips: root.groups
+                                ? own.reduce((sum, group) => sum + group.clips, 0)
+                                : foundClips
+                            })}
+                      </span>
+                      <IconButton
+                        label={t('insertsRemoveFolder', { name: root.name })}
+                        onClick={() =>
+                          update({ folders: setup.folders.filter(entry => entry !== root) }, () =>
+                            scans.current.get(root.id)?.abort()
+                          )
+                        }
+                      >
+                        <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      </IconButton>
+                    </div>
+                    {root.capped && <p className="inserts-muted">{t('insertsScanCapped')}</p>}
+                    {own.length > 0 && (
+                      <ul className="inserts-folders inserts-groups">
+                        {own.map(group => {
+                          const label = group.path.slice(1).join(' / ') || root.name;
+                          return (
+                            <li key={group.id} className="inserts-folder">
+                              <Checkbox
+                                checked={!group.off}
+                                label={`${label} (${group.clips})`}
+                                onChange={on => setGroup(root.id, group.id, { off: !on })}
+                              />
+                              <Input
+                                size="sm"
+                                value={group.description}
+                                maxLength={160}
+                                disabled={group.off}
+                                aria-label={t('insertsFolderDescription', { name: label })}
+                                placeholder={t('insertsFolderDescriptionPlaceholder')}
+                                onChange={event =>
+                                  setGroup(root.id, group.id, { description: event.target.value })
+                                }
+                              />
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
             {setup.folders.length < INSERTS_MAX_FOLDERS && (
               <Button
@@ -1032,9 +1148,7 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
               slots: slots.length
             })}
           </p>
-          {prepared.truncated > 0 && (
-            <p className="inserts-muted">{t('insertsTruncated', { limit: prepared.truncated })}</p>
-          )}
+          {prepared.truncated && <p className="inserts-muted">{t('insertsTruncated')}</p>}
           {prepared.unreadable > 0 && (
             <p className="inserts-muted">
               {t('insertsUnreadable', { count: prepared.unreadable })}
@@ -1154,7 +1268,10 @@ export default function InsertsPage({ teamId }: { teamId: string }) {
             const chosen = { id: folder.id, name: folder.name };
             if (picking === 'folder') {
               if (!setup.folders.some(entry => entry.id === chosen.id))
-                update({ folders: [...setup.folders, { ...chosen, description: '' }] });
+                update(
+                  { folders: [...setup.folders, { ...chosen, groups: null, capped: false }] },
+                  () => scan(chosen)
+                );
             } else if (picking === 'hook') update({ hook: { ...setup.hook, folder: chosen } });
             else if (picking === 'music') update({ music: chosen });
             else update({ destination: chosen });

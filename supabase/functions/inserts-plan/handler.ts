@@ -2,6 +2,7 @@ import '../_shared/deno-type-dependencies.ts';
 // @deno-types="../../../packages/shared/dist/inserts.d.ts"
 import {
   INSERTS_AI_PLAN_SCHEMA,
+  INSERTS_FOLDER_NAME_MAX_CHARS,
   INSERTS_MAX_FOLDERS,
   INSERTS_MAX_SLOTS,
   INSERTS_PHRASE_MAX_CHARS,
@@ -41,7 +42,6 @@ export const INSERTS_PLAN_MAX_TOKENS = 16_000;
 /** Generous bound on the prompt: every slot's phrase and every folder at their limits. */
 export const INSERTS_PLAN_MAX_INPUT_TOKENS = 150_000;
 
-const MAX_FOLDER_NAME = 80;
 const MAX_DESCRIPTION = 160;
 const MAX_LANGUAGE = 16;
 const JOB_KEY = /^[A-Za-z0-9_-]{8,100}$/u;
@@ -77,7 +77,7 @@ export function parseInsertsPlanRequest(body: unknown): InsertsJobRequest {
   const folders: InsertsPlanRequest['folders'] = [];
   for (const entry of Array.isArray(raw.folders) ? raw.folders : []) {
     const record = (entry ?? {}) as Record<string, unknown>;
-    const name = text(record.name, MAX_FOLDER_NAME);
+    const name = text(record.name, INSERTS_FOLDER_NAME_MAX_CHARS);
     if (!name || folders.some(folder => folder.name === name)) continue;
     const description = text(record.description, MAX_DESCRIPTION);
     folders.push(description ? { name, description } : { name });

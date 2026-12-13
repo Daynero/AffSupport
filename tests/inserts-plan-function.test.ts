@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { insertsJobPrice } from '@video-compressor/shared';
+import {
+  INSERTS_FOLDER_NAME_MAX_CHARS,
+  INSERTS_MAX_FOLDERS,
+  insertsJobPrice
+} from '@video-compressor/shared';
 import {
   INSERTS_PLAN_MODEL,
   insertsPlanCall,
@@ -143,6 +147,27 @@ describe('inserts-plan request', () => {
     expect(parsed.plan.slots[0]!.phrase.length).toBeLessThanOrEqual(400);
     expect(parsed.plan.wish).toBe('еротика 70');
     expect(parsed.jobKey).toBe('job-00000001');
+  });
+
+  it('takes every folder a picked folder brings, named by its path, and no more', () => {
+    const paths = Array.from(
+      { length: INSERTS_MAX_FOLDERS },
+      (_, index) => `Вставки / Природа / Гори / ${'Світанок над морем '.repeat(4)}${index}`
+    );
+    const parsed = parseInsertsPlanRequest({ ...body, folders: paths.map(name => ({ name })) });
+    expect(INSERTS_MAX_FOLDERS).toBe(60);
+    expect(INSERTS_FOLDER_NAME_MAX_CHARS).toBe(120);
+    expect(parsed.plan.folders.map(folder => folder.name)).toEqual(
+      paths.map(name => name.replace(/\s+/gu, ' ').trim())
+    );
+    expect(() =>
+      parseInsertsPlanRequest({
+        ...body,
+        folders: [...paths, 'one more'].map(name => ({ name }))
+      })
+    ).toThrow(TeamFunctionError);
+    const long = parseInsertsPlanRequest({ ...body, folders: [{ name: 'x'.repeat(300) }] });
+    expect(long.plan.folders[0]!.name).toHaveLength(INSERTS_FOLDER_NAME_MAX_CHARS);
   });
 
   it('keeps a sane slot start and drops a bad one', () => {

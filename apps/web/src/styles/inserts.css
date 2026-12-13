@@ -420,22 +420,21 @@
   list-style: none;
 }
 
+.inserts-groups {
+  padding-inline-start: var(--space-6);
+}
+
+/* One folder found under a picked one: whether it is used, then its description. */
 .inserts-folder {
   display: grid;
-  grid-template-columns: auto minmax(0, var(--inserts-folder-name-width)) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, var(--inserts-folder-name-width)) minmax(0, 1fr);
   align-items: center;
   gap: var(--space-2);
 }
 
 @media (max-width: 640px) {
   .inserts-folder {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-
-  /* The description takes a row of its own under the name. */
-  .inserts-folder > :nth-child(3) {
-    grid-column: 1 / -1;
-    grid-row: 2;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

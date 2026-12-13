@@ -6,9 +6,9 @@
  * files themselves are fetched once, by the local app, and only those an export uses.
  */
 
-import { parseClipNote, type InsertClip } from '@video-compressor/shared';
+import { INSERTS_MAX_FOLDERS, parseClipNote, type InsertClip } from '@video-compressor/shared';
 import type { FolderPage, TeamMaterialRow } from '@video-compressor/shared';
-import { INSERTS_FOLDER_CLIP_LIMIT, mapLimited } from './job';
+import { clipBudgets, INSERTS_FOLDER_CLIP_LIMIT, mapLimited } from './job';
 
 export interface LibraryClient {
   listFolderPage: (
@@ -114,6 +114,104 @@ export async function loadLibraryFolder(input: {
     clips: read.filter((entry): entry is LibraryClip => entry !== null),
     truncated,
     unreadable
+  };
+}
+
+/** A folder under a picked one that holds clips itself: one group the AI can name. */
+export interface LibraryGroup {
+  id: string;
+  /** From the picked folder down: ["Природа", "Гори"]. */
+  path: string[];
+  /** Its own clips, not counting subfolders'. */
+  clips: number;
+}
+
+/** How deep under a picked folder the search goes, and how many folders it opens. */
+export const INSERTS_SCAN_DEPTH = 8;
+export const INSERTS_SCAN_FOLDERS = 300;
+
+/**
+ * Walks a picked folder and every folder under it, level by level, and returns each folder
+ * that holds clips of its own, the picked one included, in path order. Empty folders are
+ * passed over. `capped`: a limit (depth, folders opened, `maxGroups`) cut the search short.
+ */
+export async function scanLibraryTree(input: {
+  client: LibraryClient;
+  teamId: string;
+  root: { id: string; name: string };
+  accept: (row: TeamMaterialRow) => boolean;
+  maxGroups?: number;
+  signal?: AbortSignal;
+  onProgress?: (groups: number, clips: number) => void;
+}): Promise<{ groups: LibraryGroup[]; capped: boolean }> {
+  const maxGroups = input.maxGroups ?? INSERTS_MAX_FOLDERS;
+  const groups: LibraryGroup[] = [];
+  const seen = new Set([input.root.id]);
+  let level = [{ id: input.root.id, path: [input.root.name] }];
+  let clips = 0;
+  let capped = false;
+  for (let depth = 0; level.length; depth += 1) {
+    const next: typeof level = [];
+    await mapLimited(level, 4, async folder => {
+      if (groups.length >= maxGroups) return void (capped = true);
+      let count = 0;
+      let after: FolderPage['next'] = null;
+      do {
+        input.signal?.throwIfAborted();
+        const page = await input.client.listFolderPage(input.teamId, {
+          parentFolderId: folder.id,
+          after,
+          limit: 100,
+          signal: input.signal
+        });
+        for (const row of page.rows) {
+          if (row.kind === 'folder') {
+            const id = row.driveFileId || row.id;
+            if (seen.has(id)) continue;
+            if (depth + 1 >= INSERTS_SCAN_DEPTH || seen.size >= INSERTS_SCAN_FOLDERS) capped = true;
+            else next.push({ id, path: [...folder.path, row.name] });
+            seen.add(id);
+          } else if (input.accept(row)) count += 1;
+        }
+        after = page.next;
+      } while (after);
+      if (!count) return;
+      if (groups.length >= maxGroups) return void (capped = true);
+      groups.push({ ...folder, clips: count });
+      clips += count;
+      input.onProgress?.(groups.length, clips);
+    });
+    level = next;
+  }
+  groups.sort((a, b) =>
+    a.path.join(' / ').localeCompare(b.path.join(' / '), undefined, { numeric: true })
+  );
+  return { groups, capped };
+}
+
+/**
+ * Every clip under a picked folder, as one pool under `folderName` (the hooks, the music):
+ * the folder and its subfolders, at most `limit` clips shared out between them.
+ */
+export async function loadLibraryTree(
+  input: Omit<Parameters<typeof loadLibraryFolder>[0], 'folderId'> & {
+    root: { id: string; name: string };
+    limit: number;
+  }
+): Promise<LibraryFolder> {
+  const { groups } = await scanLibraryTree(input);
+  const budgets = clipBudgets(
+    groups.map(group => group.clips),
+    input.limit,
+    input.limit
+  );
+  const read = await mapLimited(groups, 2, (group, index) =>
+    loadLibraryFolder({ ...input, folderId: group.id, limit: budgets[index] })
+  );
+  return {
+    clips: read.flatMap(folder => folder.clips),
+    truncated: read.some(folder => folder.truncated),
+    unreadable: read.reduce((sum, folder) => sum + folder.unreadable, 0)
   };
 }
 

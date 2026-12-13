@@ -18,7 +18,10 @@
  * import from here, so the contract between them is one file.
  */
 
-export const INSERTS_MAX_FOLDERS = 30;
+/** Folders one plan may name; a picked folder brings every subfolder that holds clips. */
+export const INSERTS_MAX_FOLDERS = 60;
+/** A folder's name in the plan: its path from the picked folder, "Природа / Гори". */
+export const INSERTS_FOLDER_NAME_MAX_CHARS = 120;
 export const INSERTS_MAX_SLOTS = 400;
 export const INSERTS_MIN_SLOT_MS = 600;
 /** How far a slot edge may move to land in a pause between words. */
@@ -298,13 +301,51 @@ export interface InsertAssignment {
   kind: InsertAssignmentKind;
 }
 
-const sameFolder = (left: string, right: string) =>
-  left.normalize('NFKC').trim().toLocaleLowerCase() ===
-  right.normalize('NFKC').trim().toLocaleLowerCase();
+/** A folder name as its path: "Природа / Гори" is ["Природа", "Гори"]. */
+const parts = (name: string) =>
+  name
+    .normalize('NFKC')
+    .split('/')
+    .map(part => part.trim())
+    .filter(Boolean);
+// Read for every clip of every slot, so each name is split once.
+const split = new Map<string, string[]>();
+const segments = (name: string) => {
+  let found = split.get(name);
+  if (!found) split.set(name, (found = parts(name.toLocaleLowerCase())));
+  return found;
+};
+
+/**
+ * Where `name` sits inside the path `folder`, or -1. A name means that folder and everything
+ * under it, so "Природа" (or "Природа / Гори") covers "Природа / Гори / Світанок": a wish or
+ * an AI answer that names a parent draws from all its subfolders as one pool.
+ */
+function pathRun(folder: string, name: string): number {
+  const outer = segments(folder);
+  const inner = segments(name);
+  if (!inner.length) return -1;
+  for (let at = 0; at + inner.length <= outer.length; at += 1)
+    if (inner.every((part, index) => part === outer[at + index])) return at;
+  return -1;
+}
+
+export const folderCovers = (name: string, folder: string) => pathRun(folder, name) >= 0;
 
 function resolveFolder(name: unknown, folders: readonly InsertFolder[]): string | null {
   if (typeof name !== 'string') return null;
-  return folders.find(folder => sameFolder(folder.name, name))?.name ?? null;
+  const key = segments(name).join('/');
+  const exact = folders.find(folder => segments(folder.name).join('/') === key);
+  if (exact) return exact.name;
+  // A parent: spelled as the first folder under it spells it.
+  for (const folder of folders) {
+    const at = pathRun(folder.name, name);
+    if (at >= 0)
+      return parts(folder.name)
+        .slice(at, at + segments(name).length)
+        .join(' / ');
+  }
+  return null;
 }
 
 /**
@@ -596,7 +637,7 @@ export function pickInsertClips(
   for (const assignment of assignments) {
     const slot = slotByIndex.get(assignment.slotIndex);
     if (!slot) continue;
-    const inFolder = clips.filter(clip => sameFolder(clip.folder, assignment.folder));
+    const inFolder = clips.filter(clip => folderCovers(assignment.folder, clip.folder));
     const preferred = inFolder.filter(clip => !clip.hints?.avoid);
     const pool = preferred.length ? preferred : inFolder;
     if (!pool.length) continue;
@@ -865,7 +906,7 @@ export function rerollInsertPlacement(
 ): InsertPlacement[] {
   const current = placements.find(placement => placement.slotIndex === slotIndex);
   if (!current) return [...placements];
-  const inFolder = clips.filter(clip => sameFolder(clip.folder, current.folder));
+  const inFolder = clips.filter(clip => folderCovers(current.folder, clip.folder));
   const others = inFolder.filter(clip => clip.key !== current.clipKey);
   const pool = others.some(clip => !clip.hints?.avoid) ? others : inFolder;
   const length = current.endMs - current.startMs;
@@ -1003,8 +1044,11 @@ For each slot:
   that folder out.
 - Otherwise answer kind "fill" and the folder you would use as a neutral filler, following any
   preference in the wish.
-Only use folder names from the list, spelled exactly as given. Judge meaning, not shared
-words, in any language. Never answer a folder the wish rules out for that slot.
+Only use folder names from the list, spelled exactly as given. A name may be a path of
+folders inside folders, joined by " / "; a part of a path names that folder with everything
+under it, so when the wish or the phrase fits a parent ("Місто" for "Місто / Ніч" and
+"Місто / День"), answer the parent. Judge meaning, not shared words, in any language. Never
+answer a folder the wish rules out for that slot.
 
 Also read the wish into shares of folders when it gives a mix, e.g. "місто 70%, природа 30%"
 becomes [{"folder":"місто","share":0.7},{"folder":"природа","share":0.3}]. Map loose wording

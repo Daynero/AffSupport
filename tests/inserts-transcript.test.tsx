@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   analyze: vi.fn(),
   facts: vi.fn(),
   folder: vi.fn(),
+  scan: vi.fn(),
   agentRun: vi.fn(),
   materialUrl: vi.fn()
 }));
@@ -73,7 +74,8 @@ vi.mock('../apps/web/src/inserts/api', async original => ({
 vi.mock('../apps/web/src/inserts/library', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/library')>()),
   browserVideoFacts: mocks.facts,
-  loadLibraryFolder: mocks.folder
+  loadLibraryFolder: mocks.folder,
+  scanLibraryTree: mocks.scan
 }));
 vi.mock('../apps/web/src/api/client', async original => ({
   ...(await original<typeof import('../apps/web/src/api/client')>()),
@@ -117,6 +119,10 @@ beforeEach(() => {
   localStorage.setItem('language', 'en');
   mocks.analyze.mockResolvedValue(LISTENED);
   mocks.facts.mockResolvedValue({ durationMs: 4000.4, width: 1080, height: 1920 });
+  mocks.scan.mockResolvedValue({
+    groups: [{ id: FOLDER, path: ['Clips'], clips: 1 }],
+    capped: false
+  });
   mocks.folder.mockResolvedValue({
     clips: [{ clip: { key: 'a.mp4', folder: 'Clips', durationMs: 5000 }, name: 'a.mp4', url: 'u' }],
     truncated: false,

@@ -5896,12 +5896,17 @@ export const en = {
   insertsPick: 'Choose',
   insertsFolders: 'Clip folders',
   insertsFoldersHelp:
-    'The AI picks a folder for each phrase by its name and description. Notes on clips are read too: “after 6 s”, “hook”, “can repeat”.',
+    'You can pick one shared folder: videos are looked for in every folder inside it. The AI picks a folder for each phrase by its path and description. Notes on clips are read too: “after 6 s”, “hook”, “can repeat”.',
   insertsFolderDescription: 'Description of {name}',
   insertsFolderDescriptionPlaceholder: 'What is inside, in a few words',
   insertsChooseFolder: 'Choose a folder',
   insertsRemoveFolder: 'Remove {name}',
   insertsAddFolder: 'Add a folder',
+  insertsScanFound: 'Folders with videos: {folders}, clips: {clips}',
+  insertsScanEmpty: 'No videos here',
+  insertsScanCapped:
+    'Too many folders, part was taken. For the rest, choose a folder further down.',
+  insertsTooManyFolders: 'Folders turned on: {count}, up to {max} allowed. Turn some off.',
   insertsWish: 'Wish',
   insertsWishPlaceholder: 'What goes where, and which folders more',
   insertsWishHelp:
@@ -5952,7 +5957,7 @@ export const en = {
   insertsClipsRead: 'clips read: {count}',
   insertsPlanSection: 'Plan',
   insertsReady: 'Voiceover {length}, {words} words, {clips} clips, {slots} places for inserts.',
-  insertsTruncated: 'Some folders hold too many files; the first {limit} were taken.',
+  insertsTruncated: 'Some folders hold too many clips; part of them was taken.',
   insertsUnreadable: 'Files left out because they would not play: {count}.',
   insertsNoClips: 'The chosen folders have no video that plays.',
   insertsNoRoom: 'No room for inserts: lower “First insert after” or the interval.',

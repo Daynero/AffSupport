@@ -10,13 +10,17 @@ import {
   INITIAL_SETUP,
   INSERTS_JOURNAL_LIMIT,
   PLAN_REFUNDED,
+  activeGroups,
   appendJournal,
+  clipBudgets,
   clipsOfExport,
   distinctFolderNames,
   evenSide,
   exportOutputName,
   exportRunOptions,
   exportUses,
+  groupName,
+  groupsOf,
   isClipRow,
   isMusicRow,
   mapLimited,
@@ -26,9 +30,17 @@ import {
   setupImpact,
   slotTiming,
   variationHook,
+  type InsertsGroup,
+  type InsertsRoot,
   type InsertsSetup
 } from '../apps/web/src/inserts/job';
-import { loadLibraryFolder, type LibraryClient } from '../apps/web/src/inserts/library';
+import {
+  INSERTS_SCAN_DEPTH,
+  loadLibraryFolder,
+  loadLibraryTree,
+  scanLibraryTree,
+  type LibraryClient
+} from '../apps/web/src/inserts/library';
 
 const grant: TeamTransferGrant = {
   ticket: 't'.repeat(32),
@@ -327,13 +339,34 @@ describe('inserts library folders', () => {
   });
 });
 
+const group = (id: string, path: string[], patch: Partial<InsertsGroup> = {}): InsertsGroup => ({
+  id,
+  path,
+  clips: 3,
+  description: '',
+  off: false,
+  ...patch
+});
+const root = (id: string, groups: InsertsGroup[] | null): InsertsRoot => ({
+  id,
+  name: id,
+  groups,
+  capped: false
+});
+
 describe('what a settings change undoes', () => {
   const read: InsertsSetup = {
     ...INITIAL_SETUP,
     voice: { id: 'v', name: 'voice.mp4' },
-    folders: [{ id: 'f1', name: 'pills', description: '' }],
+    folders: [root('f1', [group('f1', ['pills']), group('g2', ['pills', 'blue'])])],
     destination: { id: 'd', name: 'out' }
   };
+  const withGroup = (patch: Partial<InsertsGroup>) => [
+    {
+      ...read.folders[0],
+      groups: [{ ...read.folders[0].groups![0], ...patch }, read.folders[0].groups![1]]
+    }
+  ];
   const after = (patch: Partial<InsertsSetup>) => setupImpact(read, { ...read, ...patch });
 
   it('reads again when what is read changes', () => {
@@ -341,16 +374,16 @@ describe('what a settings change undoes', () => {
     // Listening again instead of taking the space's transcript is a new reading.
     expect(after({ fresh: true })).toBe('read');
     expect(after({ folders: [] })).toBe('read');
-    expect(after({ folders: [...read.folders, { id: 'f2', name: 'x', description: '' }] })).toBe(
-      'read'
-    );
+    expect(after({ folders: [...read.folders, root('f2', null)] })).toBe('read');
+    // A folder left out is not read; taking it back in is a reading again.
+    expect(after({ folders: withGroup({ off: true }) })).toBe('read');
     expect(after({ music: { id: 'm', name: 'music' } })).toBe('read');
     expect(after({ hook: { ...read.hook, source: 'folder' } })).toBe('read');
     expect(after({ hook: { ...read.hook, folder: { id: 'h', name: 'hooks' } } })).toBe('read');
   });
 
   it('keeps the reading and asks for a new plan when only the plan changes', () => {
-    expect(after({ folders: [{ ...read.folders[0], description: 'pharmacy' }] })).toBe('plan');
+    expect(after({ folders: withGroup({ description: 'pharmacy' }) })).toBe('plan');
     expect(after({ wish: 'pills 70' })).toBe('plan');
     expect(after({ timing: { ...read.timing, everySeconds: 7 } })).toBe('plan');
     expect(after({ variations: 3 })).toBe('plan');
@@ -371,6 +404,14 @@ describe('what a settings change undoes', () => {
     expect(missingToRead({ ...read, hook: { ...read.hook, source: 'folder' } })).toEqual([
       'insertsMissingHook'
     ]);
+    // Still being searched: not missing yet. Searched and empty, or all left out: missing.
+    expect(missingToRead({ ...read, folders: [root('f1', null)] })).toEqual([]);
+    expect(missingToRead({ ...read, folders: [root('f1', [])] })).toEqual([
+      'insertsMissingFolders'
+    ]);
+    expect(
+      missingToRead({ ...read, folders: [root('f1', [group('f1', ['pills'], { off: true })])] })
+    ).toEqual(['insertsMissingFolders']);
   });
 
   it('starts the inserts after the hook, which is laid over the voiceover', () => {
@@ -391,5 +432,192 @@ describe('what a settings change undoes', () => {
     ]);
     expect(PLAN_REFUNDED.INSUFFICIENT_CREDITS).toBeUndefined();
     expect(PLAN_REFUNDED.IDEMPOTENCY_CONFLICT).toBeUndefined();
+  });
+});
+
+describe('folders under a picked folder', () => {
+  it('lists a group once when two picks reach it, with the first pick', () => {
+    const nature = root('nature', [group('n', ['Nature']), group('m', ['Nature', 'Mountains'])]);
+    const mountains = root('m', [group('m', ['Mountains']), group('s', ['Mountains', 'Snow'])]);
+    expect(groupsOf([nature, mountains]).map(entry => entry.path.join(' / '))).toEqual([
+      'Nature',
+      'Nature / Mountains',
+      'Mountains / Snow'
+    ]);
+    expect(groupsOf([nature, root('later', null)])).toHaveLength(2);
+    const off = root('nature', [
+      group('n', ['Nature'], { off: true }),
+      group('m', ['Nature', 'M'])
+    ]);
+    expect(activeGroups([off]).map(entry => entry.id)).toEqual(['m']);
+  });
+
+  it('names a group by its path, tidily, and shortens a long one from the start', () => {
+    expect(groupName(['Природа', ' Гори ', 'Світанок  над   морем'])).toBe(
+      'Природа / Гори / Світанок над морем'
+    );
+    expect(groupName(['Clips'])).toBe('Clips');
+    expect(groupName(['', 'x'])).toBe('— / x');
+    const long = groupName(['a'.repeat(60), 'b'.repeat(40), 'c'.repeat(40)]);
+    expect(long).toBe(`… / ${'b'.repeat(40)} / ${'c'.repeat(40)}`);
+    // Room for " (2)" stays, so the plan function never cuts a name the page knows.
+    expect(groupName(['x'.repeat(500)]).length).toBe(114);
+    expect(
+      distinctFolderNames([groupName(['x'.repeat(500)]), groupName(['x'.repeat(500)])])[1].length
+    ).toBeLessThanOrEqual(120);
+  });
+
+  it('shares the clip budget out: small groups bring all, large ones split the rest', () => {
+    expect(clipBudgets([3, 200, 200], 100, 120)).toEqual([3, 49, 48]);
+    expect(clipBudgets([3, 5], 400, 120)).toEqual([3, 5]);
+    expect(clipBudgets([500], 400, 120)).toEqual([120]);
+    expect(clipBudgets([], 400, 120)).toEqual([]);
+    const many = clipBudgets(
+      Array.from({ length: 60 }, () => 50),
+      400,
+      120
+    );
+    expect(many.reduce((sum, count) => sum + count, 0)).toBe(400);
+    expect(Math.min(...many)).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe('searching a picked folder', () => {
+  const video = (id: string) => ({ id, name: `${id}.mp4`, kind: 'video' }) as TeamMaterialRow;
+  const folder = (id: string, name = id) =>
+    ({ id: `row-${id}`, driveFileId: id, name, kind: 'folder' }) as TeamMaterialRow;
+
+  /** A space as folder id → its pages of rows. */
+  const tree = (folders: Record<string, TeamMaterialRow[][]>) => {
+    const listFolderPage = vi.fn(
+      async (
+        _team: string,
+        input: { parentFolderId: string | null; after?: FolderPage['next']; signal?: AbortSignal }
+      ): Promise<FolderPage> => {
+        input.signal?.throwIfAborted();
+        const pages = folders[input.parentFolderId ?? ''] ?? [[]];
+        const index = input.after ? Number(input.after.id) : 0;
+        return {
+          rows: pages[index] ?? [],
+          total: pages.flat().length,
+          next: index + 1 < pages.length ? { sortKey: '', id: String(index + 1) } : null
+        };
+      }
+    );
+    const client: LibraryClient = {
+      listFolderPage,
+      getMaterialNote: vi.fn(async () => null),
+      materialUrl: vi.fn(async (_team: string, id: string) => `https://cdn.test/${id}`),
+      mediaDuration: vi.fn(async () => 4000)
+    };
+    return { client, listFolderPage };
+  };
+
+  it('finds every folder with clips at any depth, over pages, and passes empty ones by', async () => {
+    const { client } = tree({
+      root: [
+        [video('r1'), folder('nature', 'Природа')],
+        [folder('empty'), folder('city', 'Місто')]
+      ],
+      nature: [[folder('mountains', 'Гори'), { id: 'pic', kind: 'image' } as TeamMaterialRow]],
+      mountains: [[video('m1')], [video('m2'), folder('dawn', 'Світанок')]],
+      dawn: [[video('d1')]],
+      empty: [[folder('deeper')]],
+      city: [[video('c1'), video('c2')]]
+    });
+    const progress = vi.fn();
+    const result = await scanLibraryTree({
+      client,
+      teamId: 'team',
+      root: { id: 'root', name: 'Вставки' },
+      accept: isClipRow,
+      onProgress: progress
+    });
+    expect(result.capped).toBe(false);
+    expect(result.groups.map(entry => [entry.path.join(' / '), entry.clips])).toEqual([
+      ['Вставки', 1],
+      ['Вставки / Місто', 2],
+      ['Вставки / Природа / Гори', 2],
+      ['Вставки / Природа / Гори / Світанок', 1]
+    ]);
+    expect(result.groups[2].id).toBe('mountains');
+    expect(progress).toHaveBeenLastCalledWith(4, 6);
+  });
+
+  it('opens a folder reached twice once', async () => {
+    const { client, listFolderPage } = tree({
+      root: [[folder('a'), folder('a')]],
+      a: [[video('x'), folder('root')]]
+    });
+    const result = await scanLibraryTree({
+      client,
+      teamId: 'team',
+      root: { id: 'root', name: 'R' },
+      accept: isClipRow
+    });
+    expect(result.groups.map(entry => entry.id)).toEqual(['a']);
+    expect(listFolderPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops at the depth and group limits and says so', async () => {
+    const chain: Record<string, TeamMaterialRow[][]> = {};
+    for (let depth = 0; depth <= INSERTS_SCAN_DEPTH + 2; depth += 1)
+      chain[`d${depth}`] = [[video(`v${depth}`), folder(`d${depth + 1}`)]];
+    const deep = await scanLibraryTree({
+      client: tree(chain).client,
+      teamId: 'team',
+      root: { id: 'd0', name: 'd0' },
+      accept: isClipRow
+    });
+    expect(deep.groups).toHaveLength(INSERTS_SCAN_DEPTH);
+    expect(deep.capped).toBe(true);
+
+    const wide = await scanLibraryTree({
+      client: tree({
+        root: [Array.from({ length: 5 }, (_, index) => folder(`f${index}`))],
+        ...Object.fromEntries(
+          Array.from({ length: 5 }, (_, index) => [`f${index}`, [[video(`v${index}`)]]])
+        )
+      }).client,
+      teamId: 'team',
+      root: { id: 'root', name: 'root' },
+      accept: isClipRow,
+      maxGroups: 3
+    });
+    expect(wide.groups).toHaveLength(3);
+    expect(wide.capped).toBe(true);
+  });
+
+  it('stops when cancelled', async () => {
+    const controller = new AbortController();
+    const { client } = tree({ root: [[folder('a')]], a: [[video('x')]] });
+    const listing = scanLibraryTree({
+      client,
+      teamId: 'team',
+      root: { id: 'root', name: 'R' },
+      accept: isClipRow,
+      signal: controller.signal,
+      onProgress: () => undefined
+    });
+    controller.abort();
+    await expect(listing).rejects.toThrow();
+  });
+
+  it('reads hooks or music from a folder and all under it, as one pool within the limit', async () => {
+    const { client } = tree({
+      hooks: [[video('h1'), folder('more')]],
+      more: [[video('h2'), video('h3'), video('h4')]]
+    });
+    const pool = await loadLibraryTree({
+      client,
+      teamId: 'team',
+      root: { id: 'hooks', name: 'Hooks' },
+      folderName: '__hooks',
+      accept: isClipRow,
+      limit: 3
+    });
+    expect(pool.clips.map(entry => entry.clip.key).sort()).toEqual(['h1', 'h2', 'h3']);
+    expect(pool.clips.every(entry => entry.clip.folder === '__hooks')).toBe(true);
+    expect(pool.truncated).toBe(true);
   });
 });

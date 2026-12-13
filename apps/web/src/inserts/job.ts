@@ -10,6 +10,7 @@ import {
   DEFAULT_INSERTS_SETTINGS,
   INSERT_HOOK_MAX_SECONDS,
   INSERT_HOOK_MIN_MS,
+  INSERTS_FOLDER_NAME_MAX_CHARS,
   parseInsertsRunOptions,
   type InsertClip,
   type InsertClipUse,
@@ -24,12 +25,77 @@ import type { AgentTransfer } from './api';
 
 type Picked = { id: string; name: string };
 
+/** A folder with clips of its own, found under a picked one (library.ts `scanLibraryTree`). */
+export interface InsertsGroup {
+  id: string;
+  path: string[];
+  clips: number;
+  description: string;
+  /** Left out by the person. */
+  off: boolean;
+}
+
+/** A picked folder; `groups` is null while the folders under it are searched. */
+export interface InsertsRoot extends Picked {
+  groups: InsertsGroup[] | null;
+  /** The search stopped at a limit; what it found is still used. */
+  capped: boolean;
+}
+
+/** Every group of the picked folders once: one reached from two picks stays with the first. */
+export function groupsOf(roots: readonly InsertsRoot[]): InsertsGroup[] {
+  const seen = new Set<string>();
+  return roots.flatMap(root =>
+    (root.groups ?? []).filter(group => !seen.has(group.id) && Boolean(seen.add(group.id)))
+  );
+}
+
+/** The groups a job reads: found, and not left out. */
+export const activeGroups = (roots: readonly InsertsRoot[]) =>
+  groupsOf(roots).filter(group => !group.off);
+
+/**
+ * A group's name for the AI and the timeline: its path, "Природа / Гори / Світанок". A path
+ * too long loses its first folders; room is kept for `distinctFolderNames`' " (2)".
+ */
+export function groupName(path: readonly string[]): string {
+  const max = INSERTS_FOLDER_NAME_MAX_CHARS - 6;
+  const parts = path.map(part => part.replace(/\s+/gu, ' ').trim() || '—');
+  let name = parts.join(' / ');
+  while (name.length > max && parts.length > 1) {
+    parts.shift();
+    name = `… / ${parts.join(' / ')}`;
+  }
+  return name.slice(0, max);
+}
+
+/**
+ * How many clips each group may bring when they share `total`: a small group brings all of
+ * its own, the large ones split what is left evenly, none past `cap`.
+ */
+export function clipBudgets(counts: readonly number[], total: number, cap: number): number[] {
+  const budgets = counts.map(() => 0);
+  const room = (index: number) => Math.min(counts[index], cap) - budgets[index];
+  let left = total;
+  let open = counts.map((_, index) => index).filter(index => room(index) > 0);
+  while (left > 0 && open.length) {
+    const share = Math.max(1, Math.floor(left / open.length));
+    for (const index of open) {
+      const give = Math.min(share, room(index), left);
+      budgets[index] += give;
+      left -= give;
+    }
+    open = open.filter(index => room(index) > 0);
+  }
+  return budgets;
+}
+
 /** The page's settings: what is read, how the plan is made, where the result goes. */
 export interface InsertsSetup {
   voice: Picked | null;
   /** Listen to the voiceover again though its transcript in the space could stand in. */
   fresh: boolean;
-  folders: (Picked & { description: string })[];
+  folders: InsertsRoot[];
   timing: InsertTimingSettings;
   zoom: InsertZoom;
   wish: string;
@@ -67,7 +133,7 @@ export function setupImpact(before: InsertsSetup, after: InsertsSetup): 'read' |
       setup.music?.id,
       setup.hook.source,
       setup.hook.folder?.id,
-      setup.folders.map(folder => folder.id)
+      setup.folders.map(root => [root.id, root.groups?.map(group => !group.off && group.id)])
     ]);
   if (read(before) !== read(after)) return 'read';
   const plan = (setup: InsertsSetup) =>
@@ -78,7 +144,7 @@ export function setupImpact(before: InsertsSetup, after: InsertsSetup): 'read' |
       setup.variations,
       setup.rememberAcrossJobs,
       setup.hook.durationSeconds,
-      setup.folders.map(folder => folder.description)
+      setup.folders.map(root => root.groups?.map(group => group.description))
     ]);
   return plan(before) === plan(after) ? null : 'plan';
 }
@@ -87,7 +153,9 @@ export function setupImpact(before: InsertsSetup, after: InsertsSetup): 'read' |
 export function missingToRead(setup: InsertsSetup) {
   return [
     !setup.voice && 'insertsMissingVoice',
-    setup.folders.length === 0 && 'insertsMissingFolders',
+    setup.folders.every(root => root.groups) &&
+      !activeGroups(setup.folders).length &&
+      'insertsMissingFolders',
     setup.hook.source === 'folder' && !setup.hook.folder && 'insertsMissingHook'
   ].filter(Boolean) as ('insertsMissingVoice' | 'insertsMissingFolders' | 'insertsMissingHook')[];
 }
