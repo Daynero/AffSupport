@@ -192,7 +192,12 @@ export default function InsertsPage() {
   const [setup, setSetup] = useState<InsertsSetup>(INITIAL_SETUP);
   const [picking, setPicking] = useState<null | 'folder' | 'hook' | 'music' | 'destination'>(null);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
-  const [reading, setReading] = useState<{ stage: number; clips: number } | null>(null);
+  const [reading, setReading] = useState<{
+    stage: number;
+    clips: number;
+    /** How far the current download or listening is, 0–1. */
+    fraction?: number;
+  } | null>(null);
   const [plans, setPlans] = useState<InsertsVariationPlan[] | null>(null);
   const [planning, setPlanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -326,12 +331,16 @@ export default function InsertsPage() {
         analyzeVoiceover(
           { contentKey, transfer: { transferUrl: grant.transferUrl, grant: grant.grant } },
           progress =>
-            setReading(
-              current => current && { ...current, stage: progress.stage === 'listening' ? 1 : 0 }
-            ),
+            setReading(current => {
+              if (!current) return current;
+              // The agent counts one scale: the download is its first 30, listening the rest.
+              return progress.stage === 'listening'
+                ? { ...current, stage: 1, fraction: (progress.progress - 30) / 70 }
+                : { ...current, stage: 0, fraction: progress.progress / 30 };
+            }),
           controller.signal
         ).then(done => {
-          setReading(current => current && { ...current, stage: 2 });
+          setReading(current => current && { ...current, stage: 2, fraction: undefined });
           return done;
         }),
         Promise.all(folderReads),
@@ -995,13 +1004,19 @@ export default function InsertsPage() {
         {reading && (
           <StageProgress
             label={t(STAGES[reading.stage])}
-            detail={t('insertsClipsRead', { count: reading.clips })}
+            detail={[
+              reading.fraction !== undefined && `${Math.round(reading.fraction * 100)}%`,
+              t('insertsClipsRead', { count: reading.clips })
+            ]
+              .filter(Boolean)
+              .join(' · ')}
             stepsLabel={t('insertsPrepare')}
             stages={STAGES.map((key, index) => ({
               id: key,
               label: t(key),
               state:
-                index < reading.stage ? 'complete' : index === reading.stage ? 'active' : 'pending'
+                index < reading.stage ? 'complete' : index === reading.stage ? 'active' : 'pending',
+              fraction: index === reading.stage ? reading.fraction : undefined
             }))}
           />
         )}

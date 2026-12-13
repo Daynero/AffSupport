@@ -336,6 +336,8 @@ describe('InsertsAnalyzer', () => {
       expect(request).not.toBeNull();
       const { id } = analyzer.start(request!);
       await vi.waitFor(() => expect(analyzer.status(id)?.state).toBe('done'));
+      // One model load for the whole voiceover: the page is waiting for this.
+      expect(listen).toHaveBeenCalledWith(expect.objectContaining({ windows: 'whole' }));
       expect(analyzer.status(id)).toEqual({
         state: 'done',
         analysis: {

@@ -16,6 +16,7 @@ import {
 } from '@video-compressor/shared';
 import { probeMedia, type MediaInfo } from '../ffmpeg/tools.js';
 import type { TeamProcessTransfer } from '../team-bridge/process.js';
+import { defaultQualityForInstalledModels } from '../whisper/tools.js';
 import { transcribe, type TranscribeOptions } from '../whisper/transcriber.js';
 
 export const INSERTS_ANALYSIS_CACHE = 20;
@@ -154,12 +155,16 @@ export class InsertsAnalyzer {
           inputPath: downloaded.file,
           language: request.language,
           durationSeconds: media.duration,
+          // Only the word times are needed, and someone is waiting on the page: the turbo
+          // model (when installed), loaded once for the whole voiceover.
+          quality: defaultQualityForInstalledModels(),
+          windows: 'whole',
           onProgress: value => {
             if (value !== null)
               job.state = {
                 state: 'running',
                 stage: 'listening',
-                progress: 30 + Math.round(Math.min(1, Math.max(0, value)) * 70)
+                progress: 30 + Math.round(Math.min(100, Math.max(0, value)) * 0.7)
               };
           }
         });
