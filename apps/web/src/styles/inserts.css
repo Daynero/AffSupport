@@ -547,8 +547,24 @@
   transform-origin: bottom;
 }
 
-.inserts-wave.is-muted canvas {
-  opacity: 0.35;
+.inserts-wave.is-muted canvas,
+.inserts-wave.is-muted /* Over a thumbnail the bars take the ink colour and a scrim, so they read on any picture. */
+.inserts-timeline-insert .inserts-wave {
+  color: var(--color-neutral-text);
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--color-neutral-surface) 80%, transparent),
+    transparent 75%
+  );
+}
+
+/* On an insert the strip is short: a thinner grip leaves the rest of the block to press and drag. */
+.inserts-timeline-insert .inserts-wave-line {
+  height: var(--space-2);
+}
+
+.inserts-wave-line::before {
+  opacity: 0.55;
 }
 
 .inserts-wave-line {

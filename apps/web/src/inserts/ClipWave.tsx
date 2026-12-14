@@ -58,13 +58,14 @@ export function ClipWave({
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ id: number; y: number; from: number } | null>(null);
-  const [peaks, setPeaks] = useState<Peaks | null>(null);
+  // undefined: still being read; null: the file has no sound, so no wave and no line.
+  const [peaks, setPeaks] = useState<Peaks | null | undefined>(undefined);
   const [width, setWidth] = useState(0);
   const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     let current = true;
-    setPeaks(null);
+    setPeaks(undefined);
     if (url) void peaksOf(url).then(found => current && setPeaks(found));
     return () => {
       current = false;
@@ -131,6 +132,7 @@ export function ClipWave({
   };
 
   const percent = Math.round(volume * 100);
+  if (peaks === null) return null;
   return (
     <div
       ref={box}
