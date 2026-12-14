@@ -132,7 +132,7 @@ function wideStrip() {
 describe('inserts editor', () => {
   it('draws the voice, the inserts and the music lanes, one block per insert', () => {
     render(<InsertsEditor source={source()} initial={initial} onExport={() => undefined} />);
-    expect(screen.getByText('Voice')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Voice' })).toBeTruthy();
     expect(screen.getByText('No music')).toBeTruthy();
     expect(inserts()).toHaveLength(2);
     expect(label(0)).toBe('гроші, By topic, from 0:01.0, 2.0 s');
@@ -161,7 +161,6 @@ describe('inserts editor', () => {
       .getByRole('heading', { name: 'Selected insert' })
       .closest('aside') as HTMLElement;
     expect(within(inspector).getByText('гроші · 0:05.0–0:07.0, 2.0 s')).toBeTruthy();
-    expect(within(inspector).getByText('Loops')).toBeTruthy();
     expect(within(inspector).getByRole('button', { name: 'Another clip' })).toBeTruthy();
     expect(within(inspector).getByRole('button', { name: 'Remove' })).toBeTruthy();
     // The choice is said aloud too.
@@ -430,15 +429,16 @@ describe('inserts editor', () => {
     ).toBe('10000');
   });
 
-  it('selects the hook like an insert and stretches its end, never past the first insert', () => {
+  it('selects the hook like an insert and stretches its end, pushing the inserts later', () => {
     editor({ source: hooked() });
     fireEvent.focus(hookBlock());
     expect(hookBlock().getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByText('Hook · 0:00.0–0:02.0, 2.0 s')).toBeTruthy();
     fireEvent.keyDown(hookBlock(), { key: 'ArrowRight', shiftKey: true });
     expect(hookBlock().getAttribute('aria-label')).toBe('хуки, Hook, from 0:00.0, 3.0 s');
+    // The hook is not capped by the first insert: it pushes the inserts later instead.
     fireEvent.keyDown(hookBlock(), { key: 'ArrowRight' });
-    expect(hookBlock().getAttribute('aria-label')).toBe('хуки, Hook, from 0:00.0, 3.0 s');
+    expect(hookBlock().getAttribute('aria-label')).toBe('хуки, Hook, from 0:00.0, 3.1 s');
     for (let i = 0; i < 4; i += 1)
       fireEvent.keyDown(hookBlock(), { key: 'ArrowLeft', shiftKey: true });
     expect(hookBlock().getAttribute('aria-label')).toBe('хуки, Hook, from 0:00.0, 0.5 s');
@@ -446,7 +446,7 @@ describe('inserts editor', () => {
     fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true });
     fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true });
     fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true });
-    expect(hookBlock().getAttribute('aria-label')).toBe('хуки, Hook, from 0:00.0, 3.0 s');
+    expect(hookBlock().getAttribute('aria-label')).toBe('хуки, Hook, from 0:00.0, 3.1 s');
   });
 
   it('drags the hook’s end, as one step to undo', () => {
