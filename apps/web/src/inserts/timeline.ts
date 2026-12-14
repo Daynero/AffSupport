@@ -349,7 +349,11 @@ export function pushPlacementsPastHook(
     const startMs = Math.max(placement.startMs, cursor);
     const endMs = Math.min(videoMs, placement.endMs + (startMs - placement.startMs));
     if (endMs - startMs < INSERTS_MIN_SLOT_MS) continue;
-    out.push(startMs === placement.startMs && endMs === placement.endMs ? placement : { ...placement, startMs, endMs });
+    out.push(
+      startMs === placement.startMs && endMs === placement.endMs
+        ? placement
+        : { ...placement, startMs, endMs }
+    );
     cursor = endMs;
   }
   return out;

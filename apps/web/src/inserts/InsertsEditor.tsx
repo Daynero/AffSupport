@@ -275,7 +275,18 @@ export function InsertsEditor({
         playhead
       });
     lastSecond.current = Math.floor(playhead / 1000);
-  }, [zoom, doc.now, doc.anchor, captions, layout, voiceVolume, musicVolume, tracks, playhead, playing]);
+  }, [
+    zoom,
+    doc.now,
+    doc.anchor,
+    captions,
+    layout,
+    voiceVolume,
+    musicVolume,
+    tracks,
+    playhead,
+    playing
+  ]);
   const busy = exporting || preparing || exportStatus.state === 'running';
   const totalMs = timelineTotalMs(source.frame);
   const drawnStyle = captions === 'none' ? 'classic' : captions;

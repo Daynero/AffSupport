@@ -693,7 +693,8 @@ export function pickInsertClips(
     }
 
     let zoom: InsertPlacement['zoom'] = 'none';
-    if (options.zoom === 'in' || options.zoom === 'out' || options.zoom === 'combo') zoom = options.zoom;
+    if (options.zoom === 'in' || options.zoom === 'out' || options.zoom === 'combo')
+      zoom = options.zoom;
     else if (options.zoom === 'alternate') zoom = zoomTurn++ % 2 === 0 ? 'in' : 'out';
 
     const use = { key: clip.key, startMs: offset, endMs: offset + length, usedAt: options.now };

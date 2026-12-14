@@ -371,12 +371,7 @@ export function InsertsTimeline({
           type="button"
           className="inserts-timeline-insert-body"
           data-slot={target}
-          title={[
-            title,
-            flags?.reused ? t('insertsReused') : null,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
+          title={[title, flags?.reused ? t('insertsReused') : null].filter(Boolean).join(' · ')}
           aria-label={title === name ? label : title + ' · ' + label}
           aria-describedby={keysId}
           aria-pressed={isSelected}
