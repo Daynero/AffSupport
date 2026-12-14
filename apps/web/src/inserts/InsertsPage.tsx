@@ -326,7 +326,6 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   const [openParts, setOpenParts] = useState<ReadonlySet<string>>(new Set());
   // The voiceover's transcript in the space: undefined until known.
   const [transcript, setTranscript] = useState<SpaceTranscript | null | undefined>();
-  const [transcriptFailed, setTranscriptFailed] = useState(false);
   const [notSaved, setNotSaved] = useState(false);
   // A voiceover whose transcription went to the space from here is not sent there twice.
   const savedFor = useRef(new Set<string>());
@@ -376,15 +375,13 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   );
   const voiceId = setup.voice?.id;
   useEffect(() => {
-    setTranscriptFailed(false);
     setTranscript(undefined);
     if (!voiceId) return;
     let live = true;
     voiceTranscript(teamId, voiceId).then(
       found => live && setTranscript(found),
-      () => {
-        if (live) setTranscriptFailed(true);
-      }
+      // No transcript to reuse: the page transcribes the voice itself.
+      () => undefined
     );
     return () => {
       live = false;
