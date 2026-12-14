@@ -12,6 +12,7 @@
  */
 
 import type { InsertPlacement } from '@video-compressor/shared';
+import { comboZoomExpression } from '@video-compressor/shared';
 import { threadArgs } from '../ffmpeg/presets.js';
 
 /** How much bigger the picture gets at the far end of a zoom. Subtle reads as motion. */
@@ -91,11 +92,13 @@ export function zoomFilter(
   const duration = Math.max(0.1, durationMs / 1000).toFixed(3);
   const progress = `min(t/${duration},1)`;
   const factor =
-    zoom === 'in'
-      ? `(1+${INSERT_ZOOM_AMOUNT}*${progress})`
-      : `(1+${INSERT_ZOOM_AMOUNT}*(1-${progress}))`;
+    zoom === 'combo'
+      ? comboZoomExpression(progress)
+      : zoom === 'in'
+        ? `(1+${INSERT_ZOOM_AMOUNT}*${progress})`
+        : `(1+${INSERT_ZOOM_AMOUNT}*(1-${progress}))`;
   return [
-    `scale=w='trunc(${width}*${factor}/2)*2':h='trunc(${height}*${factor}/2)*2':eval=frame`,
+    `scale=w='trunc(${width}*${factor}/2)*2':h='trunc(${height}*${factor}/2)*2':eval=frame:flags=bicubic`,
     `crop=${width}:${height}:x='(iw-ow)/2':y='(ih-oh)/2'`
   ].join(',');
 }
@@ -213,8 +216,8 @@ export function buildInsertsFfmpegArgs(options: InsertRenderOptions): string[] {
   const inputs: string[] = ['-i', options.mainPath];
   for (const insert of options.inserts) {
     const length = insert.endMs - insert.startMs;
-    if (insert.loop) inputs.push('-stream_loop', '-1');
-    else if (insert.clipOffsetMs > 0) inputs.push('-ss', seconds(insert.clipOffsetMs));
+    // Never looped: a clip shorter than its slot just ends (the run shortens the slot first).
+    if (insert.clipOffsetMs > 0) inputs.push('-ss', seconds(insert.clipOffsetMs));
     // A little past the slot so the last frame is never missing; trim cuts it exactly.
     inputs.push('-t', seconds(length + 500), '-an', '-i', insert.clipPath);
   }

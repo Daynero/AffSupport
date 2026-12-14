@@ -73,7 +73,7 @@ describe('inserts FFmpeg command', () => {
   it('overlays each insert only over its own window, keeping the voiceover audio', () => {
     const args = buildInsertsFfmpegArgs(base);
     expect(args.filter(arg => arg === '-i')).toHaveLength(3);
-    expect(args).toContain('-stream_loop');
+    expect(args).not.toContain('-stream_loop');
     const graph = args[args.indexOf('-filter_complex') + 1]!;
     expect(graph).toContain("enable='between(t,1.000,4.000)'");
     expect(graph).toContain("enable='between(t,6.000,9.000)'");

@@ -122,6 +122,30 @@ async function downloadClip(
   );
 }
 
+/**
+ * A clip is never looped: an insert whose clip is shorter than its slot ends with the clip
+ * (its zoom is then run over that shorter length), and the voiceover's picture shows again.
+ */
+async function clipFittedInserts(
+  placements: InsertsRunOptions['placements'],
+  fileOf: (key: string) => string,
+  probe: (file: string) => Promise<MediaInfo>
+): Promise<RenderVariationRequest['inserts']> {
+  const inserts: Array<RenderVariationRequest['inserts'][number]> = [];
+  for (const placement of placements) {
+    const clipPath = fileOf(placement.clipKey);
+    const media = await probe(clipPath);
+    const clipMs = media.duration ? Math.round(media.duration * 1000) : Infinity;
+    const endMs = Math.min(
+      placement.endMs,
+      placement.startMs + Math.max(0, clipMs - placement.clipOffsetMs)
+    );
+    if (endMs - placement.startMs < 100) continue;
+    inserts.push({ ...placement, endMs, loop: false, clipPath });
+  }
+  return inserts;
+}
+
 const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
 
 /** What FFmpeg is asked to do, read from the options and from the files themselves. */
@@ -163,10 +187,7 @@ export async function renderRequest(
     height: main.height!,
     frameRate: Math.round(main.frameRate || 30),
     hasAudio: main.hasAudio,
-    inserts: options.placements.map(placement => ({
-      ...placement,
-      clipPath: fileOf(placement.clipKey)
-    })),
+    inserts: await clipFittedInserts(options.placements, fileOf, probe),
     hook,
     music: options.music
       ? {

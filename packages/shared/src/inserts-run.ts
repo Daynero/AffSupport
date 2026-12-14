@@ -101,7 +101,7 @@ function placementOf(value: unknown): InsertPlacement | null {
     !KEY.test(row.clipKey) ||
     typeof row.loop !== 'boolean' ||
     typeof row.reused !== 'boolean' ||
-    (row.zoom !== 'in' && row.zoom !== 'out' && row.zoom !== 'none')
+    (row.zoom !== 'in' && row.zoom !== 'out' && row.zoom !== 'combo' && row.zoom !== 'none')
   )
     return null;
   return {
