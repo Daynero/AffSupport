@@ -707,18 +707,8 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
     }
   };
 
-  const autoRestore = useRef(false);
-  useEffect(() => {
-    if (
-      !ready ||
-      !restore ||
-      (transcript === undefined && !transcriptFailed) ||
-      autoRestore.current
-    )
-      return;
-    autoRestore.current = true;
-    void read(restore);
-  });
+  // A saved edit is restored by the person's click on «studioRecover», never on mount: reading
+  // listens to the voiceover and picks the edit's job back up.
   const readingError = (caught: unknown) => {
     const code = caught instanceof Error ? caught.message : '';
     if (code === 'INSERTS_NO_CLIPS') return t('insertsNoClips');

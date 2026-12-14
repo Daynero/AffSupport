@@ -14,6 +14,9 @@ import { makeClient, makeTeam } from './team-space-fixtures';
 import '../apps/web/src/team/workspace/WorkspaceShell';
 import '../apps/web/src/studio/StudioSection';
 import '../apps/web/src/inserts/InsertsPage';
+import { privateCacheActor } from '../apps/web/src/team/private-cache-scope';
+import { INITIAL_SETUP } from '../apps/web/src/inserts/job';
+import { AGENT_TOOL_CONTRACTS } from '@video-compressor/shared';
 
 /*
  * The studio (owner, 2026-12-13): auto inserts are no longer a page of their own but a tool in
@@ -205,5 +208,40 @@ describe('auto inserts inside the studio', () => {
     enter(`/team/${SPACE}/studio/inserts`, makeTeam({ storageBackend: 'drive' }));
     expect(await screen.findByText('Auto inserts are not available here')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Choose a video/ })).toBeNull();
+  }, 15_000);
+
+  it('keep a saved edit waiting for the click: opening the studio starts no work', async () => {
+    localStorage.setItem(UNLOCK, 'true');
+    agentStatus.connection = 'connected';
+    agentStatus.connectedOnce = true;
+    agentStatus.toolContracts = { ...AGENT_TOOL_CONTRACTS };
+    localStorage.setItem(
+      'soty.studio.v1.' + JSON.stringify([privateCacheActor(), SPACE]),
+      JSON.stringify({
+        setup: {
+          ...INITIAL_SETUP,
+          voice: { id: 'voice', name: 'voice.mp4' },
+          folders: [
+            {
+              id: 'f',
+              name: 'Clips',
+              capped: false,
+              groups: [{ id: 'g', path: ['Clips'], clips: 3, description: '', off: false }]
+            }
+          ]
+        },
+        versions: {},
+        plans: [{ placements: [] }],
+        edits: {},
+        variation: '0',
+        planKey: ''
+      })
+    );
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    enter(`/team/${SPACE}/studio/inserts`);
+    const restore = await screen.findByRole('button', { name: 'Restore edit' });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(fetchSpy.mock.calls.filter(([url]) => String(url).includes('/api/inserts'))).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Restore edit' })).toBe(restore);
   }, 15_000);
 });
