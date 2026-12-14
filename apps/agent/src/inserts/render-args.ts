@@ -7,8 +7,7 @@
  * shifted to its slot and laid over the main picture only for that slot. The hook is one more
  * picture laid over the first seconds, on top of everything. The voiceover's sound runs
  * unchanged, from the first frame to the last. Captions, when present, are laid over last as one stream of pictures
- * (see `captionConcatScript`), then the whole thing is encoded once with the compressor's own
- * x264 settings.
+ * (see `captionConcatScript`), then the whole thing is encoded once.
  */
 
 import type { InsertPlacement } from '@video-compressor/shared';
@@ -114,20 +113,25 @@ export function zoomFilter(
         ? `(1+${INSERT_ZOOM_AMOUNT}*${progress})`
         : `(1+${INSERT_ZOOM_AMOUNT}*(1-${progress}))`;
   return [
-    `scale=w='trunc(${width}*${factor}/2)*2':h='trunc(${height}*${factor}/2)*2':eval=frame:flags=bicubic`,
+    `scale=w='trunc(${width}*${factor}/2)*2':h='trunc(${height}*${factor}/2)*2':eval=frame:force_original_aspect_ratio=increase:force_divisible_by=2:flags=bicubic`,
     `crop=${width}:${height}:x='(iw-ow)/2':y='(ih-oh)/2'`
   ].join(',');
 }
 
 /** Keep the extra input for fps rounding, then discard it before scaling or zooming. */
-function fitChain(width: number, height: number, fps: number, durationMs: number): string[] {
-  return [
-    `fps=${fps}`,
-    `trim=duration=${seconds(durationMs)}`,
-    `scale=${width}:${height}:force_original_aspect_ratio=increase`,
-    `crop=${width}:${height}`,
-    'setsar=1'
-  ];
+function fitChain(
+  width: number,
+  height: number,
+  fps: number,
+  durationMs: number,
+  zoom: InsertPlacement['zoom'] = 'none'
+): string[] {
+  // Scale the original directly to the zoomed cover size. The centre crop is fixed,
+  // so the rest of the graph always receives the output dimensions.
+  const fit =
+    zoomFilter(zoom, width, height, durationMs) ??
+    `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`;
+  return [`fps=${fps}`, `trim=duration=${seconds(durationMs)}`, fit, 'setsar=1'];
 }
 
 /** Input index of the hook clip: after the main video and every insert. */
@@ -163,11 +167,10 @@ export function buildInsertsFilterGraph(options: InsertRenderOptions): {
   options.inserts.forEach((insert, index) => {
     const length = insert.endMs - insert.startMs;
     const steps = [
-      ...fitChain(width, height, fps, length),
-      zoomFilter(insert.zoom, width, height, length),
+      ...fitChain(width, height, fps, length, insert.zoom),
       'format=yuv420p',
       `setpts=PTS-STARTPTS+${seconds(insert.startMs)}/TB`
-    ].filter(Boolean);
+    ];
     chains.push(`[${index + 1}:v]${steps.join(',')}[i${index}]`);
     overlay(`i${index}`, insert.startMs, insert.endMs);
   });

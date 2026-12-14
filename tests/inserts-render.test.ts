@@ -84,6 +84,27 @@ describe('inserts FFmpeg command', () => {
     expect(args.at(-1)).toBe('/v/out.mp4');
   });
 
+  it.each(['none', 'in', 'out', 'combo'] as const)('fits %s with one scale and crop', zoom => {
+    const { graph } = buildInsertsFilterGraph({
+      ...base,
+      inserts: base.inserts.map(insert => ({ ...insert, zoom })),
+      hook: { path: '/hook.mp4', durationMs: 2000, offsetMs: 0 }
+    });
+    const video = graph.split(';').filter(chain => /^\[[123]:v\]/u.test(chain));
+    expect(video).toHaveLength(3);
+    for (const chain of video) {
+      expect(chain.match(/scale=/gu)).toHaveLength(1);
+      expect(chain.match(/crop=1080:1920/gu)).toHaveLength(1);
+      expect(chain).toContain('force_original_aspect_ratio=increase');
+      expect(chain).toContain('setsar=1');
+      expect(chain).not.toContain('zoompan');
+      const moving = zoom !== 'none' && !chain.startsWith('[3:v]');
+      expect(chain.includes('eval=frame')).toBe(moving);
+      expect(chain.includes('force_divisible_by=2')).toBe(moving);
+      expect(chain.includes('exp(')).toBe(moving && zoom === 'combo');
+    }
+  });
+
   it('trims on the output frame grid before scaling inserts and the hook', () => {
     const args = buildInsertsFfmpegArgs({
       ...base,
