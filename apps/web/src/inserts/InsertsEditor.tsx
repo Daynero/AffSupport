@@ -26,10 +26,10 @@ import {
   CAPTION_STYLES,
   captionCues,
   clampVolume,
+  clipVolume,
   DEFAULT_INSERT_CAPTION_LAYOUT,
   INSERT_CAPTION_SCALE_RANGE,
   INSERT_HOOK_MIN_MS,
-  INSERT_VOLUME_MAX,
   pickHookClip,
   rerollInsertPlacement,
   usableWindow,
@@ -55,7 +55,7 @@ import { useI18n } from '../i18n';
 import { internalLink } from '../lib/navigation';
 import { buildCaptionTrack, type CaptionTrack } from './captionDraw';
 import { InsertsPreview } from './InsertsPreview';
-import { InsertsTimeline, type TimelineTracks } from './InsertsTimeline';
+import { InsertsTimeline, type TimelineTracks, type VolumeTarget } from './InsertsTimeline';
 import type { VariationHook } from './job';
 import {
   hookRoomMs,
@@ -151,10 +151,12 @@ export interface InsertsEditorProps {
   buildCaptions?: typeof buildCaptionTrack;
 }
 
-/** What the timeline edits: the inserts and the hook. */
+/** What the timeline edits: the inserts and the hook, and the volume lines of the voice and music. */
 interface Cut {
   placements: InsertPlacement[];
   hook: VariationHook | null;
+  voiceVolume: number;
+  musicVolume: number;
 }
 
 interface History {
@@ -171,9 +173,13 @@ const sameHook = (a: VariationHook | null, b: VariationHook | null) =>
     !!b &&
     a.clipKey === b.clipKey &&
     a.durationMs === b.durationMs &&
-    a.offsetMs === b.offsetMs);
+    a.offsetMs === b.offsetMs &&
+    clipVolume(a.volume) === clipVolume(b.volume));
 const sameCut = (a: Cut, b: Cut) =>
-  samePlacements(a.placements, b.placements) && sameHook(a.hook, b.hook);
+  samePlacements(a.placements, b.placements) &&
+  sameHook(a.hook, b.hook) &&
+  a.voiceVolume === b.voiceVolume &&
+  a.musicVolume === b.musicVolume;
 
 const STYLES: readonly InsertCaptionStyle[] = ['none', 'classic', 'bold', 'karaoke'];
 const STYLE_KEYS = {
@@ -212,13 +218,16 @@ export function InsertsEditor({
   const [zoom, setZoom] = useState(draft?.zoom ?? 1);
   const [doc, setDoc] = useState<History>(() => ({
     past: [],
-    now: draft?.cut ?? {
+    now: {
       placements: [...source.placements],
       hook: source.hook && {
         clipKey: source.hook.clipKey,
         durationMs: source.hook.durationMs,
         offsetMs: source.hook.offsetMs
-      }
+      },
+      voiceVolume: clampVolume(draft?.voiceVolume ?? initial.voiceVolume, 1),
+      musicVolume: clampVolume(draft?.musicVolume ?? initial.musicVolume, 0.2),
+      ...draft?.cut
     },
     future: [],
     anchor: null
@@ -248,10 +257,9 @@ export function InsertsEditor({
   const [rerolls, setRerolls] = useState(0);
   const [captions, setCaptions] = useState<InsertCaptionStyle>(initial.captions);
   const [layout, setLayout] = useState<InsertCaptionLayout>(initial.captionLayout);
-  const [voiceVolume, setVoiceVolume] = useState(clampVolume(initial.voiceVolume, 1));
-  const [musicVolume, setMusicVolume] = useState(clampVolume(initial.musicVolume, 0.2));
+  const { voiceVolume, musicVolume } = doc.now;
   const [tracks, setTracks] = useState<TimelineTracks>(draft?.tracks ?? DEFAULT_TRACKS);
-  // A muted lane plays and renders at zero; the slider keeps its value for when it is unmuted.
+  // A muted lane plays and renders at zero; its line keeps its value for when it is unmuted.
   const voiceGain = tracks.voiceMuted ? 0 : voiceVolume;
   const musicGain = tracks.musicMuted ? 0 : musicVolume;
   const [preparing, setPreparing] = useState(false);
@@ -294,13 +302,25 @@ export function InsertsEditor({
     (selection === 'hook' && hook) || placements.some(p => p.slotIndex === selection)
       ? selection
       : null;
-  const snapshot = JSON.stringify([doc.now, captions, layout, voiceGain, musicGain]);
+  const snapshot = JSON.stringify([
+    doc.now,
+    captions,
+    layout,
+    voiceGain,
+    musicGain,
+    tracks.insertsMuted
+  ]);
   const hookClip = hook && source.hooks.find(clip => clip.key === hook.clipKey);
   const hookUrl = hook && source.clipUrl(hook.clipKey);
   const previewHook = useMemo(
     () =>
       hook && hookUrl
-        ? { durationMs: hook.durationMs, offsetMs: hook.offsetMs, url: hookUrl }
+        ? {
+            durationMs: hook.durationMs,
+            offsetMs: hook.offsetMs,
+            volume: hook.volume,
+            url: hookUrl
+          }
         : null,
     [hook, hookUrl]
   );
@@ -449,6 +469,18 @@ export function InsertsEditor({
     [source.clips]
   );
 
+  /** A volume line was moved: one step of history per drag, since `settle` closes the live ones. */
+  const changeVolume = (target: VolumeTarget, volume: number, live: boolean) => {
+    if (target === 'voice') edit({ voiceVolume: volume }, live);
+    else if (target === 'music') edit({ musicVolume: volume }, live);
+    else if (target === 'hook') edit(hook ? { hook: { ...hook, volume } } : {}, live);
+    else
+      edit(
+        { placements: placements.map(p => (p.slotIndex === target ? { ...p, volume } : p)) },
+        live
+      );
+  };
+
   const togglePlay = () => {
     if (!playing && playhead >= totalMs) setPlayhead(0);
     setPlaying(!playing);
@@ -478,9 +510,11 @@ export function InsertsEditor({
         }
         setPreparing(false);
         setExported(snapshot);
+        // A muted lane renders at zero; the clips keep their own lines for when it is unmuted.
+        const lane = tracks.insertsMuted ? 0 : 1;
         onExport({
-          placements,
-          hook,
+          placements: placements.map(item => ({ ...item, volume: lane * clipVolume(item.volume) })),
+          hook: hook && { ...hook, volume: lane * clipVolume(hook.volume) },
           captionStyle: captions,
           captionLayout: layout,
           voiceVolume: voiceGain,
@@ -542,24 +576,6 @@ export function InsertsEditor({
     Math.max(2, Math.round((1 - (layout.y ?? style.bottom)) * 100))
   );
 
-  const volume = (label: string, value: number, set: (value: number) => void) => (
-    <FormField
-      label={`${label} · ${Math.round(value * 100)}%`}
-      help={value > 1 ? t('insertsLouderInExport') : undefined}
-    >
-      <Slider
-        aria-label={label}
-        min={0}
-        max={INSERT_VOLUME_MAX * 100}
-        step={5}
-        value={Math.round(value * 100)}
-        disabled={busy}
-        formatOptions={PERCENT}
-        onChange={next => set(next / 100)}
-      />
-    </FormField>
-  );
-
   const done = exportStatus.state === 'done';
   const button = (icon: ReactNode, label: string, onPress: () => void, color?: 'error') => (
     <Button
@@ -588,6 +604,7 @@ export function InsertsEditor({
     captionLayout: layout,
     voiceVolume: voiceGain,
     musicVolume: musicGain,
+    insertsMuted: tracks.insertsMuted,
     label: t('insertsPreview')
   } as const;
   const jumpButton = (kind: 'loop' | 'reused') => {
@@ -709,8 +726,6 @@ export function InsertsEditor({
               ) : null}
             </section>
           ) : null}
-          {volume(t('insertsVoiceVolume'), voiceVolume, setVoiceVolume)}
-          {source.music ? volume(t('insertsMusicVolume'), musicVolume, setMusicVolume) : null}
           <FormField label={t('insertsCaptions')}>
             <SegmentedControl
               size="sm"
@@ -863,8 +878,15 @@ export function InsertsEditor({
         frame={source.frame}
         placements={placements}
         music={source.music?.name ?? null}
+        musicWave={source.music}
+        voiceUrl={source.mainUrl}
+        volumes={{ voice: voiceVolume, music: musicVolume }}
+        onVolume={changeVolume}
         hook={
           hook && {
+            clipKey: hook.clipKey,
+            offsetMs: hook.offsetMs,
+            volume: hook.volume,
             durationMs: hook.durationMs,
             roomMs: hookRoomMs(hook, placements, source.frame, hookClip ?? null),
             folder: source.hook?.folder ?? ''

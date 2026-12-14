@@ -300,6 +300,8 @@ export interface VariationHook {
   durationMs: number;
   /** Where in its clip it starts. */
   offsetMs: number;
+  /** The hook clip's own sound as plain gain; 1 when absent. */
+  volume?: number;
 }
 
 /**

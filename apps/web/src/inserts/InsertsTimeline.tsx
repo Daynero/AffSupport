@@ -23,9 +23,15 @@ import {
   type KeyboardEvent,
   type PointerEvent
 } from 'react';
-import type { CaptionCue, InsertClip, InsertPlacement } from '@video-compressor/shared';
+import {
+  clipVolume,
+  type CaptionCue,
+  type InsertClip,
+  type InsertPlacement
+} from '@video-compressor/shared';
 import { Eye, EyeOff, Volume2, VolumeX } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
+import { ClipWave } from './ClipWave';
 import { IconButton } from '../components/ui';
 import { useI18n } from '../i18n';
 import {
@@ -52,6 +58,9 @@ export interface TimelineTracks {
   insertsHidden: boolean;
 }
 
+/** What a volume line belongs to: the voiceover, the music, the hook or an insert's slot. */
+export type VolumeTarget = 'voice' | 'music' | TimelineTarget;
+
 export interface InsertsTimelineProps {
   tracks: TimelineTracks;
   onTracks: (change: Partial<TimelineTracks>) => void;
@@ -61,8 +70,22 @@ export interface InsertsTimelineProps {
   placements: readonly InsertPlacement[];
   /** The music track's name, or null when the video has none. */
   music: string | null;
+  /** The music file and the voiceover file, whose sound is drawn on their clips. */
+  musicWave: { url: string; offsetMs: number; durationMs: number } | null;
+  voiceUrl: string | null;
+  /** Each clip's volume: the voiceover's and the music's (the inserts carry their own). */
+  volumes: { voice: number; music: number };
+  /** A clip's new volume; `live` while its line is being dragged, settled by `onSettle`. */
+  onVolume: (target: VolumeTarget, volume: number, live: boolean) => void;
   /** The hook over the start: its length, how long it may grow, and its folder's name. */
-  hook: { durationMs: number; roomMs: number; folder: string } | null;
+  hook: {
+    durationMs: number;
+    roomMs: number;
+    folder: string;
+    clipKey: string;
+    offsetMs: number;
+    volume?: number;
+  } | null;
   selected: TimelineTarget | null;
   onSelect: (target: TimelineTarget | null) => void;
   /** A new list after a move, a stretch or a removal; `live` while a drag is still going. */
@@ -201,6 +224,10 @@ export function InsertsTimeline({
   frame,
   placements,
   music,
+  musicWave,
+  voiceUrl,
+  volumes,
+  onVolume,
   hook,
   selected,
   onSelect,
@@ -354,7 +381,9 @@ export function InsertsTimeline({
     label: string,
     clipKey?: string,
     ms = 0,
-    flags?: InsertPlacement
+    flags?: InsertPlacement,
+    volume?: number,
+    soundKey = clipKey
   ) => {
     const url = clipKey ? clipUrl?.(clipKey) : null;
     const title = clipKey ? (clipName?.(clipKey) ?? name) : name;
@@ -391,6 +420,17 @@ export function InsertsTimeline({
             <span className="visually-hidden">{name}</span>
           )}
         </button>
+        <ClipWave
+          url={(soundKey && clipUrl?.(soundKey)) || null}
+          startMs={ms}
+          lengthMs={range.endMs - range.startMs}
+          volume={clipVolume(volume)}
+          muted={tracks.insertsMuted}
+          label={t('insertsClipVolume')}
+          disabled={disabled}
+          onChange={(next, live) => onVolume(target, next, live)}
+          onSettle={onSettle}
+        />
         {isSelected && !disabled ? grips(target) : null}
       </div>
     );
@@ -526,6 +566,17 @@ export function InsertsTimeline({
               aria-label={t('insertsLaneVoice')}
             >
               <span className="inserts-timeline-voice" />
+              <ClipWave
+                url={voiceUrl}
+                startMs={0}
+                lengthMs={frame.mainMs}
+                volume={volumes.voice}
+                muted={tracks.voiceMuted}
+                label={t('insertsClipVolume')}
+                disabled={disabled}
+                onChange={(next, live) => onVolume('voice', next, live)}
+                onSettle={onSettle}
+              />
               {phrases.map(cue => {
                 const box = placementBox(cue, frame);
                 return (
@@ -558,7 +609,12 @@ export function InsertsTimeline({
                       kind: hookName,
                       start: at(0),
                       length: length(hookSpan)
-                    })
+                    }),
+                    undefined,
+                    hook.offsetMs,
+                    undefined,
+                    hook.volume,
+                    hook.clipKey
                   )
                 : null}
               {placements.map(placement =>
@@ -575,7 +631,8 @@ export function InsertsTimeline({
                   }),
                   placement.clipKey,
                   placement.clipOffsetMs,
-                  placement
+                  placement,
+                  placement.volume
                 )
               )}
             </div>
@@ -586,7 +643,21 @@ export function InsertsTimeline({
               aria-label={t('insertsLaneMusic')}
             >
               {music ? (
-                <span className="inserts-timeline-music">{music}</span>
+                <>
+                  <span className="inserts-timeline-music">{music}</span>
+                  <ClipWave
+                    url={musicWave?.url ?? null}
+                    startMs={musicWave?.offsetMs ?? 0}
+                    lengthMs={totalMs}
+                    wrapMs={musicWave?.durationMs}
+                    volume={volumes.music}
+                    muted={tracks.musicMuted}
+                    label={t('insertsClipVolume')}
+                    disabled={disabled}
+                    onChange={(next, live) => onVolume('music', next, live)}
+                    onSettle={onSettle}
+                  />
+                </>
               ) : (
                 <span className="inserts-timeline-empty">{t('insertsNoMusic')}</span>
               )}

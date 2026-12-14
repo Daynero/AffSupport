@@ -3,7 +3,8 @@
  *
  * Nothing is cut or copied for it. The voiceover plays in one `<video>`, the insert of the
  * moment in a second one laid over it (seeked into its clip, zoomed the way the render will
- * zoom it), the hook in a third (silent: the voiceover is heard under it, as in the render),
+ * zoom it), the hook in a third (the voiceover is heard under it; its own sound only when the
+ * inserts lane is not muted and the hook has a volume, as in the render),
  * the music in an `<audio>`, and the captions are drawn on a
  * canvas on top with the very code the export uses. The voiceover plays by itself and is the clock
  * the others follow, so the players only get sought when they drift, and a long video previews as cheaply as a short
@@ -16,6 +17,7 @@
 
 import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
 import {
+  clipVolume,
   cuesAt,
   type CaptionCue,
   type DrawnCaptionStyle,
@@ -51,6 +53,8 @@ export interface InsertsPreviewProps {
   captionLayout: InsertCaptionLayout;
   voiceVolume: number;
   musicVolume: number;
+  /** The inserts lane is muted: the inserts and the hook play without their own sound. */
+  insertsMuted: boolean;
   playheadMs: number;
   playing: boolean;
   /** The clock moved on while playing; the parent mirrors it in the timeline. */
@@ -104,6 +108,9 @@ export function InsertsPreview(props: InsertsPreviewProps) {
 
     const hook = hookVideo.current;
     if (hook) {
+      const gain = p.insertsMuted ? 0 : clipVolume(p.hook?.volume);
+      hook.muted = gain === 0;
+      hook.volume = audible(gain);
       hook.style.visibility = state.hook ? 'visible' : 'hidden';
       if (state.hook) sync(hook, state.hook.ms, play);
       else if (!hook.paused) hook.pause();
@@ -117,6 +124,9 @@ export function InsertsPreview(props: InsertsPreviewProps) {
           over.dataset.src = url;
           over.src = url;
         }
+        const gain = p.insertsMuted ? 0 : clipVolume(state.insert.placement.volume);
+        over.muted = gain === 0;
+        over.volume = audible(gain);
         over.style.visibility = 'visible';
         over.style.setProperty('--inserts-scale', String(state.insert.scale));
         sync(over, state.insert.ms, play);
@@ -210,6 +220,7 @@ export function InsertsPreview(props: InsertsPreviewProps) {
     props.captionLayout,
     props.voiceVolume,
     props.musicVolume,
+    props.insertsMuted,
     apply
   ]);
 
@@ -227,19 +238,12 @@ export function InsertsPreview(props: InsertsPreviewProps) {
         playsInline
         preload="auto"
       />
-      <video
-        ref={insert}
-        className="inserts-preview-layer is-insert"
-        muted
-        playsInline
-        preload="auto"
-      />
+      <video ref={insert} className="inserts-preview-layer is-insert" playsInline preload="auto" />
       {props.hook ? (
         <video
           ref={hookVideo}
           className="inserts-preview-layer"
           src={props.hook.url}
-          muted
           playsInline
           preload="auto"
         />
