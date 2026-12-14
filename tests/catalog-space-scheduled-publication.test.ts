@@ -507,6 +507,60 @@ describe('the publication lane of R2 catalogs', () => {
     expect(bucket.store.putFeed).not.toHaveBeenCalled();
   });
 
+  it('keeps the links a round wrote and gives the rows without one a variation', async () => {
+    const f = service({
+      context: {
+        state: 'ready',
+        feedId: FEED,
+        productCount: 4,
+        keepLinked: true,
+        sources: [1, 2].map(index => ({
+          materialId: output(index),
+          url: url(index),
+          sourceVersion: CONTENT,
+          ready: true
+        }))
+      }
+    });
+    const rows = feedRows(4);
+    rows[2]![VIDEO_COLUMN] = url(2);
+    rows[3]![VIDEO_COLUMN] = url(1);
+    const bucket = memoryStore({ rows, marker: 'round' });
+    const result = await runSpaceCatalogPublications({
+      service: f.service,
+      workerId: WORKER,
+      store: bucket.store
+    });
+    expect(result).toMatchObject({ claimed: 1, verified: 1 });
+    expect(
+      bucket
+        .rows()
+        .slice(2)
+        .map(row => row[VIDEO_COLUMN])
+    ).toEqual([url(2), url(1), url(1), url(2)]);
+  });
+
+  it('keeps them block by block in a catalog of several creatives', () => {
+    const segment = (ordinal: number, rowStart: number, urls: string[]) => ({
+      ordinal,
+      kind: 'video' as const,
+      rowStart,
+      rowCount: 2,
+      keepLinked: true,
+      sources: urls.map(address => ({ materialId: output(ordinal), url: address }))
+    });
+    expect(
+      spacePublicationRowLinks(
+        {
+          productCount: 4,
+          sources: [],
+          segments: [segment(0, 0, [url(1)]), segment(1, 2, [url(2), url(3)])]
+        },
+        ['', url(1), url(3), '']
+      )
+    ).toEqual([url(1), url(1), url(3), url(3)]);
+  });
+
   it('gives every row its variation by the plan’s assignment', () => {
     const recipeRowIds = [0, 1, 2, 3].map(n => `05791011-0000-4000-8000-0000000002${n}0`);
     const seed = 'e'.repeat(64);

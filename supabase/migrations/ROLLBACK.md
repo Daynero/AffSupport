@@ -6355,3 +6355,14 @@ Replaces the body of `public.service_claim_space_derivative_jobs`: the answer ca
 `remaining` beside `jobs`. Nothing is stored. Undo: run that function from
 `20261226350000_space_storage_derivatives.sql` as `create or replace`; the agent then shows
 previews without «N of M».
+
+## 20270103110000 — a publication after a round's re-stitch is no longer blocked
+
+Patches `public.service_space_catalog_publication_context` and
+`private.space_catalog_creatives_publication_context` for sets a round made, adds
+`private.space_round_set_sources`, and sets the R2 publication jobs that were blocked with no
+reason back to `waiting`. Deploy `catalog-updater` BEFORE this migration: the new writer keeps the
+rows' links when the context says `keepLinked`; the old one would refuse a context of several
+variations without a plan. Undo: run both functions from
+`20261226330000_space_storage_catalog_scheduled_creatives.sql` as `create or replace`, then drop
+`private.space_round_set_sources`; the requeued jobs block again on their next claim.
