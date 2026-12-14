@@ -9,14 +9,7 @@
  * stylesheet.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type PointerEvent
-} from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { INSERT_VOLUME_MAX } from '@video-compressor/shared';
 import { barPeaks, peaksOf, type Peaks } from './waveform';
 
