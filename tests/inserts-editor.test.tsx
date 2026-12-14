@@ -482,7 +482,8 @@ describe('inserts editor', () => {
     expect(exported.mock.calls[0]![0].hook).toEqual({
       clipKey: 'h1',
       durationMs: 1_500,
-      offsetMs: 1_000
+      offsetMs: 1_000,
+      volume: 0
     });
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(hookBlock().getAttribute('aria-label')).toBe('хуки, Hook, from 0:00.0, 2.0 s');
@@ -518,7 +519,8 @@ describe('inserts editor', () => {
     expect(exported.mock.calls[1]![0].hook).toEqual({
       clipKey: 'h0',
       durationMs: 2_000,
-      offsetMs: 0
+      offsetMs: 0,
+      volume: 0
     });
     // The hook's line shows over the hook's own seconds.
     const [cues] = buildCaptions.mock.calls[0] as unknown as [
@@ -584,11 +586,21 @@ describe('inserts editor', () => {
     expect(label(0)).toBe('гроші, За темою, з 0:01,0, 2,0 с');
   });
 
-  it('shows the volume, says what is heard only in the export, and hides what does not apply', () => {
+  it('has no volume slider: the volumes are lines on the clips, and what does not apply is hidden', () => {
     editor({ initial: { ...initial, captions: 'none', voiceVolume: 1.5 } });
-    expect(screen.getByText('Voice volume · 150%')).toBeTruthy();
-    expect(screen.getByText('Above 100% is heard only in the export')).toBeTruthy();
-    expect(screen.queryByText(/Music volume/u)).toBeNull();
+    expect(screen.queryByText(/Voice volume/u)).toBeNull();
+    const lines = screen.getAllByRole('slider', { name: 'Clip volume' });
+    expect(lines.some(line => line.getAttribute('aria-valuenow') === '150')).toBe(true);
     expect(screen.queryByText('Caption size')).toBeNull();
+  });
+
+  it('moves a volume line by keys and puts it back to 100% on a double click', () => {
+    editor();
+    const line = screen.getAllByRole('slider', { name: 'Clip volume' })[0]!;
+    expect(line.getAttribute('aria-valuenow')).toBe('100');
+    fireEvent.keyDown(line, { key: 'ArrowUp' });
+    expect(line.getAttribute('aria-valuenow')).toBe('105');
+    fireEvent.doubleClick(line);
+    expect(line.getAttribute('aria-valuenow')).toBe('100');
   });
 });

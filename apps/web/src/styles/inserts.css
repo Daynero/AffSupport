@@ -530,6 +530,66 @@
   opacity: 0.65;
 }
 
+/* A clip's sound: bars on the bottom edge, the volume line across them (ClipWave). */
+.inserts-wave {
+  position: absolute;
+  inset: 0;
+  color: var(--inserts-track);
+  pointer-events: none;
+}
+
+.inserts-wave canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: scaleY(var(--inserts-volume));
+  transform-origin: bottom;
+}
+
+.inserts-wave.is-muted canvas {
+  opacity: 0.35;
+}
+
+.inserts-wave-line {
+  position: absolute;
+  right: 0;
+  bottom: calc(var(--inserts-volume) * 100%);
+  left: 0;
+  height: var(--space-3);
+  transform: translateY(50%);
+  cursor: ns-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.inserts-wave-line::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  border-top: 1px dashed var(--color-secondary-solid);
+}
+
+.inserts-wave-line:focus-visible {
+  outline: 2px solid var(--color-secondary-solid);
+}
+
+.inserts-wave-value {
+  position: absolute;
+  top: 50%;
+  left: var(--space-1);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-neutral-solid);
+  color: var(--color-neutral-on-solid);
+  font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--space-4);
+  transform: translateY(-50%);
+}
+
 .studio-choices {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

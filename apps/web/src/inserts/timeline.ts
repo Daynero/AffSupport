@@ -8,6 +8,7 @@
 
 import {
   adjustInsertPlacement,
+  clipVolume,
   comboZoomScale,
   INSERT_HOOK_MAX_SECONDS,
   INSERT_HOOK_MIN_MS,
@@ -254,7 +255,8 @@ export function samePlacements(
         p.startMs === b[i].startMs &&
         p.endMs === b[i].endMs &&
         p.clipKey === b[i].clipKey &&
-        p.clipOffsetMs === b[i].clipOffsetMs
+        p.clipOffsetMs === b[i].clipOffsetMs &&
+        clipVolume(p.volume) === clipVolume(b[i].volume)
     )
   );
 }
@@ -310,6 +312,8 @@ export interface PreviewHook {
   durationMs: number;
   /** Where in its clip to start. */
   offsetMs: number;
+  /** The hook clip's own sound as plain gain; 1 when absent. */
+  volume?: number;
 }
 
 /**
