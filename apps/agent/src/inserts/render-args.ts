@@ -119,10 +119,11 @@ export function zoomFilter(
   ].join(',');
 }
 
-/** The chain that fits any clip to the frame: cover, centre crop, square pixels. */
-function fitChain(width: number, height: number, fps: number): string[] {
+/** Keep the extra input for fps rounding, then discard it before scaling or zooming. */
+function fitChain(width: number, height: number, fps: number, durationMs: number): string[] {
   return [
     `fps=${fps}`,
+    `trim=duration=${seconds(durationMs)}`,
     `scale=${width}:${height}:force_original_aspect_ratio=increase`,
     `crop=${width}:${height}`,
     'setsar=1'
@@ -162,9 +163,8 @@ export function buildInsertsFilterGraph(options: InsertRenderOptions): {
   options.inserts.forEach((insert, index) => {
     const length = insert.endMs - insert.startMs;
     const steps = [
-      ...fitChain(width, height, fps),
+      ...fitChain(width, height, fps, length),
       zoomFilter(insert.zoom, width, height, length),
-      `trim=duration=${seconds(length)}`,
       'format=yuv420p',
       `setpts=PTS-STARTPTS+${seconds(insert.startMs)}/TB`
     ].filter(Boolean);
@@ -175,8 +175,7 @@ export function buildInsertsFilterGraph(options: InsertRenderOptions): {
   const hook = options.hook;
   if (hook) {
     const hookSteps = [
-      ...fitChain(width, height, fps),
-      `trim=duration=${seconds(hook.durationMs)}`,
+      ...fitChain(width, height, fps, hook.durationMs),
       'format=yuv420p',
       'setpts=PTS-STARTPTS'
     ];

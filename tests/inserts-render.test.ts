@@ -84,6 +84,19 @@ describe('inserts FFmpeg command', () => {
     expect(args.at(-1)).toBe('/v/out.mp4');
   });
 
+  it('trims on the output frame grid before scaling inserts and the hook', () => {
+    const args = buildInsertsFfmpegArgs({
+      ...base,
+      hook: { path: '/h/1.mp4', durationMs: 1750, offsetMs: 0 }
+    });
+    const graph = args[args.indexOf('-filter_complex') + 1]!;
+    expect(graph).toContain('[1:v]fps=30,trim=duration=3.000,scale=');
+    expect(graph).toContain('[3:v]fps=30,trim=duration=1.750,scale=');
+    // The fps filter can still look ahead beyond the cut.
+    expect(args).toContain('3.500');
+    expect(args).toContain('2.250');
+  });
+
   it('lays the hook over the opening, on top of the inserts, without moving the voiceover', () => {
     const options = { ...base, hook: { path: '/h/1.mp4', durationMs: 3000, offsetMs: 1500 } };
     const { graph, videoLabel, audioLabel } = buildInsertsFilterGraph(options);
