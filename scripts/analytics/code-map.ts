@@ -1287,6 +1287,11 @@ function build(): Record<string, CodeLocation> {
     check:
       'Read the closed transfer, checksum or cache-write reason. Historical missing reasons remain unknown; verify the native failure receipt and catalog retry before claiming recovery.'
   };
+  map['journal:team:inserts_encode'] = {
+    files: ['apps/agent/src/inserts/render.ts', 'apps/agent/src/inserts/delegate.ts'],
+    check:
+      'One started and one terminal record per encoder attempt, correlated by operationId and attempt. Stage fallback means the VideoToolbox pass failed with encoder_unavailable or ffmpeg_exit and libx264 ran next as attempt 2; failed carries the closed reason (spawn_failed, stalled, interrupted, file_error, encoder_unavailable, ffmpeg_exit). A started record with no terminal after it is an unknown outcome, not a failure.'
+  };
   map['team:process:LEASE_EXPIRED'] = {
     files: [
       'supabase/migrations/20261206146000_catalog_expired_browser_handoff.sql',
