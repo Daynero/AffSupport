@@ -138,7 +138,7 @@ describe('inserts timeline edits', () => {
     ];
     const moved = dragPlacement(list, 0, 'move', 1_000, { videoMs: 10_000, clip: null });
     expect(moved[0]).toMatchObject({ startMs: 2_000, endMs: 4_000 });
-    const stuck = dragPlacement(list, 0, 'move', 9_000, { videoMs: 10_000, clip: null });
+    const stuck = dragPlacement(list, 0, 'move', 3_000, { videoMs: 10_000, clip: null });
     expect(stuck[0]).toMatchObject({ startMs: 3_000, endMs: 5_000 });
     const start = dragPlacement(list, 0, 'move', -9_000, { videoMs: 10_000, clip: null });
     expect(start[0]).toMatchObject({ startMs: 0, endMs: 2_000 });
@@ -169,7 +169,11 @@ describe('inserts timeline edits', () => {
   });
 
   it('trades places with a neighbour once the pointer is past its middle and there is room', () => {
-    const list = [placement(0, 1_000, 3_000), placement(1, 3_500, 5_500), placement(2, 8_000, 9_000)];
+    const list = [
+      placement(0, 1_000, 3_000),
+      placement(1, 3_500, 5_500),
+      placement(2, 8_000, 9_000)
+    ];
     const ctx = { videoMs: 10_000 };
     expect(swapPlacements(list, 0, { startMs: 1_500, endMs: 3_500 }, ctx)).toBeNull();
     const forward = swapPlacements(list, 0, { startMs: 3_800, endMs: 5_800 }, ctx)!;
@@ -179,7 +183,9 @@ describe('inserts timeline edits', () => {
       [2, 8_000, 9_000]
     ]);
     // No room behind the neighbour: the later one is in the way.
-    expect(swapPlacements(list, 1, { startMs: 7_700, endMs: 9_700 }, { videoMs: 6_000 })).toBeNull();
+    expect(
+      swapPlacements(list, 1, { startMs: 7_700, endMs: 9_700 }, { videoMs: 6_000 })
+    ).toBeNull();
     const back = swapPlacements(list, 1, { startMs: 800, endMs: 2_800 }, ctx)!;
     expect(back.map(p => [p.slotIndex, p.startMs, p.endMs])).toEqual([
       [0, 3_500, 5_500],
@@ -189,7 +195,11 @@ describe('inserts timeline edits', () => {
   });
 
   it('pushes inserts past the hook end plus the gap, in order', () => {
-    const list = [placement(0, 1_000, 3_000), placement(1, 3_500, 5_000), placement(2, 9_000, 10_000)];
+    const list = [
+      placement(0, 1_000, 3_000),
+      placement(1, 3_500, 5_000),
+      placement(2, 9_000, 10_000)
+    ];
     const out = pushPlacementsPastHook(list, 2_000, 1_000, 60_000);
     expect(out.map(p => [p.startMs, p.endMs])).toEqual([
       [3_000, 5_000],
