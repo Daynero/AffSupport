@@ -6366,3 +6366,10 @@ rows' links when the context says `keepLinked`; the old one would refuse a conte
 variations without a plan. Undo: run both functions from
 `20261226330000_space_storage_catalog_scheduled_creatives.sql` as `create or replace`, then drop
 `private.space_round_set_sources`; the requeued jobs block again on their next claim.
+
+## 20270103120000 — a blocked publication keeps its reason
+
+Adds `public.service_note_catalog_publication_block`, which the publication lane of
+`catalog-updater` calls after it blocks a job. Either deploy order works: without the function the
+call fails and is ignored. Undo: `drop function public.service_note_catalog_publication_block`;
+new blocks then have no reason, as before.

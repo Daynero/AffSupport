@@ -146,3 +146,24 @@ it('answers a round’s variations and lets the blocked job wait again', async (
   expect(answer.sources).toHaveLength(2);
   expect(answer).not.toHaveProperty('recipeRowIds');
 }, 240_000);
+
+it('keeps the reason of a blocked job, and only of a blocked one', async () => {
+  const note = async () =>
+    (
+      await db.root<{ v: boolean }>(
+        "select public.service_note_catalog_publication_block($1,'target_unavailable') v",
+        [job]
+      )
+    )[0]!.v;
+  expect(await note()).toBe(false);
+  await db.root(
+    "update private.catalog_video_publication_jobs set state='blocked',worker_id=null,lease_until=null where id=$1",
+    [job]
+  );
+  expect(await note()).toBe(true);
+  expect(
+    await db.root('select blocked_reason from private.catalog_video_publication_jobs where id=$1', [
+      job
+    ])
+  ).toEqual([{ blocked_reason: 'target_unavailable' }]);
+});
