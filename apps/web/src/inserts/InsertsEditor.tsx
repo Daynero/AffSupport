@@ -625,7 +625,7 @@ export function InsertsEditor({
           setPlayhead(next.startMs);
           root.current
             ?.querySelector<HTMLElement>(`[data-slot="${next.slotIndex}"]`)
-            ?.scrollIntoView({ block: 'nearest', inline: 'center' });
+            ?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
           if (flow) studioAttempt('edit', flow)('repeat', 'success');
         }}
       >
