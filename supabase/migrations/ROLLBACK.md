@@ -6373,3 +6373,9 @@ Adds `public.service_note_catalog_publication_block`, which the publication lane
 `catalog-updater` calls after it blocks a job. Either deploy order works: without the function the
 call fails and is ignored. Undo: `drop function public.service_note_catalog_publication_block`;
 new blocks then have no reason, as before.
+
+## 20270103130000 — «no successful update» counts from the schedule
+
+Replaces `private.vady_check_catalog_no_recent_success`: a catalog is overdue only that long after
+its schedule was last turned on or changed. No data changes. Undo: run the function from
+`20261231996970_vady_only_what_we_can_fix.sql` as `create or replace`.
