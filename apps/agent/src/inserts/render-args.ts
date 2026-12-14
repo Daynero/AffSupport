@@ -21,6 +21,19 @@ export const INSERT_ZOOM_AMOUNT = 0.12;
 export interface InsertRenderInput extends InsertPlacement {
   /** Absolute path of the clip on disk. */
   clipPath: string;
+  /** The clip has a sound track; without one there is nothing to mix whatever its volume. */
+  hasAudio?: boolean;
+}
+
+/**
+ * Whether a clip's own sound is part of the output: it has one and was given a volume above
+ * zero. A clip with no volume stays silent, as inserts always were; the web sends the gain it
+ * wants (the lane's mute already folded in).
+ */
+export const clipIsAudible = (clip: { volume?: number; hasAudio?: boolean }): boolean =>
+  clip.hasAudio === true && gainOf(clip.volume, 0) > 0;
+function gainOf(value: number | undefined, fallback: number) {
+  return Number.isFinite(value) ? Math.min(2, Math.max(0, value as number)) : fallback;
 }
 
 export interface InsertRenderOptions {
@@ -51,9 +64,12 @@ export interface InsertRenderOptions {
   threads?: number | null;
 }
 
-/** The hook clip's picture over the voiceover's first `durationMs`; its own sound is not used. */
+/** The hook clip's picture over the voiceover's first `durationMs`; its sound only with a volume. */
 export interface InsertRenderHook {
   path: string;
+  /** Gain on the hook clip's own sound; absent or 0 keeps it silent. */
+  volume?: number;
+  hasAudio?: boolean;
   durationMs: number;
   /** Where in the hook clip to start; hooks usually start at 0. */
   offsetMs: number;
@@ -121,8 +137,7 @@ const musicInput = (options: InsertRenderOptions) =>
 /** Input index of the caption pictures: the last input. */
 const captionsInput = (options: InsertRenderOptions) =>
   musicInput(options) + (options.music ? 1 : 0);
-const gain = (value: number | undefined, fallback: number) =>
-  Number.isFinite(value) ? Math.min(2, Math.max(0, value as number)) : fallback;
+const gain = gainOf;
 
 export function buildInsertsFilterGraph(options: InsertRenderOptions): {
   graph: string;
@@ -199,6 +214,44 @@ export function buildInsertsFilterGraph(options: InsertRenderOptions): {
     }
   }
 
+  // The clips' own sound: each insert's, delayed to its slot, and the hook's. Only clips with a
+  // sound track and a volume above zero get here; their inputs were opened without `-an`.
+  const extras: string[] = [];
+  options.inserts.forEach((insert, index) => {
+    if (!clipIsAudible(insert)) return;
+    const length = insert.endMs - insert.startMs;
+    const delay = Math.round(insert.startMs);
+    chains.push(
+      `[${index + 1}:a:0]atrim=duration=${seconds(length)},asetpts=PTS-STARTPTS,` +
+        `aresample=48000,aformat=channel_layouts=stereo,volume=${gain(insert.volume, 0).toFixed(3)},` +
+        `adelay=${delay}|${delay}[ia${index}]`
+    );
+    extras.push(`[ia${index}]`);
+  });
+  if (hook && clipIsAudible(hook)) {
+    chains.push(
+      `[${hookInput(options)}:a:0]atrim=duration=${seconds(hook.durationMs)},asetpts=PTS-STARTPTS,` +
+        `aresample=48000,aformat=channel_layouts=stereo,volume=${gain(hook.volume, 0).toFixed(3)}[hooka]`
+    );
+    extras.push('[hooka]');
+  }
+  if (extras.length) {
+    if (audio) {
+      chains.push(
+        `[${audio.replace(/^\[|\]$/g, '')}]aresample=48000,aformat=channel_layouts=stereo[basemix];` +
+          `[basemix]${extras.join('')}amix=inputs=${extras.length + 1}:duration=first:dropout_transition=0:normalize=0[clipmix]`
+      );
+      audio = '[clipmix]';
+    } else if (extras.length === 1) {
+      audio = extras[0]!;
+    } else {
+      chains.push(
+        `${extras.join('')}amix=inputs=${extras.length}:duration=longest:dropout_transition=0:normalize=0[clipmix]`
+      );
+      audio = '[clipmix]';
+    }
+  }
+
   if (options.captionsScript) {
     // Each picture is one frame at its segment's start; the overlay holds it until the next.
     // The stream is full-frame RGBA, so it is laid at 0:0, and its last (clear) picture is
@@ -219,11 +272,18 @@ export function buildInsertsFfmpegArgs(options: InsertRenderOptions): string[] {
     // Never looped: a clip shorter than its slot just ends (the run shortens the slot first).
     if (insert.clipOffsetMs > 0) inputs.push('-ss', seconds(insert.clipOffsetMs));
     // A little past the slot so the last frame is never missing; trim cuts it exactly.
-    inputs.push('-t', seconds(length + 500), '-an', '-i', insert.clipPath);
+    inputs.push('-t', seconds(length + 500), ...(clipIsAudible(insert) ? [] : ['-an']), '-i');
+    inputs.push(insert.clipPath);
   }
   if (options.hook) {
     if (options.hook.offsetMs > 0) inputs.push('-ss', seconds(options.hook.offsetMs));
-    inputs.push('-t', seconds(options.hook.durationMs + 500), '-an', '-i', options.hook.path);
+    inputs.push(
+      '-t',
+      seconds(options.hook.durationMs + 500),
+      ...(clipIsAudible(options.hook) ? [] : ['-an']),
+      '-i',
+      options.hook.path
+    );
   }
   if (options.music) {
     // Looped from the start: a short track simply goes round again ("одразу по колу").

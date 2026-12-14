@@ -295,7 +295,7 @@ describe('createInsertsDelegate', () => {
     };
     // The hook clip is 2 s long, so a 3 s hook is cut to what it has; it moves nothing, so
     // the video is as long as the voiceover.
-    expect(request.hook).toEqual({ path: expect.any(String), durationMs: 2000, offsetMs: 0 });
+    expect(request.hook).toMatchObject({ path: expect.any(String), durationMs: 2000, offsetMs: 0 });
     expect(request.totalMs).toBe(10_000);
     expect(request.music).toMatchObject({ outputMs: 10_000, volume: 0.2 });
     expect(request.inserts).toHaveLength(2);
