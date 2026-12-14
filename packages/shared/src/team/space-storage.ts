@@ -539,6 +539,24 @@ export interface SpaceReadGrantResult {
   filesOrigin: string;
 }
 
+/** `/share-link`: the public address of one file (`<files origin>/s/<token>`). */
+export interface SpaceShareLinkCommand {
+  teamId: string;
+  materialId: string;
+}
+export interface SpaceShareLinkResult {
+  url: string;
+}
+
+export function parseSpaceShareLinkResult(
+  value: unknown,
+  options: { allowLocalRoute?: boolean } = {}
+): SpaceParsed<SpaceShareLinkResult> {
+  if (!isRecord(value) || typeof value.url !== 'string' || value.url.length > 400) return fail;
+  const match = /^(.*)\/s\/[A-Za-z0-9_-]{43}$/u.exec(value.url);
+  return match && isSpaceFilesBase(match[1], options) ? okValue({ url: value.url }) : fail;
+}
+
 /**
  * The read route of `space-storage` for beta and dev, where the Supabase API listens only on
  * loopback and the `space-read` Worker cannot reach it. The server hands it out in place of

@@ -47,6 +47,7 @@ export const SPACE_STORAGE_ROUTES = [
   '/materials/read',
   '/trash/empty',
   '/read-grant',
+  '/share-link',
   '/process/start',
   '/catalog-variants/run',
   '/updater/claim',

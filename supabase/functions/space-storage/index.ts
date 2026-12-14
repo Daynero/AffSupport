@@ -34,6 +34,7 @@ import {
 import { createSpace } from './create.ts';
 import {
   localEpochReader,
+  localShareResolver,
   localSpaceReadPrefix,
   parseEpoch,
   readLocalSpaceReadConfig,
@@ -70,7 +71,12 @@ import {
   startSpaceProcess,
   type ProcessDeps
 } from './process.ts';
-import { issueReadGrant, readSpaceReadGrantConfig, type SpaceReadGrantConfig } from './read.ts';
+import {
+  issueReadGrant,
+  issueShareLink,
+  readSpaceReadGrantConfig,
+  type SpaceReadGrantConfig
+} from './read.ts';
 import {
   abortUpload,
   admitUpload,
@@ -79,6 +85,7 @@ import {
   parseAdmitCommand,
   parseCompleteCommand,
   parsePartsCommand,
+  parseShareLinkCommand,
   parseTeamCommand,
   signUploadParts
 } from './uploads.ts';
@@ -130,6 +137,7 @@ function spaceBucket(): SpaceR2 | null {
 
 let grantConfig: Promise<SpaceReadGrantConfig | null> | null = null;
 let localReadConfig: Promise<LocalSpaceReadConfig | null> | null = null;
+let localShare: ReturnType<typeof localShareResolver> | null = null;
 let localEpoch: ((teamId: string) => Promise<bigint | null>) | null = null;
 
 /** The beta read route (`files.ts`). Its answers are the Worker's, CORS included. */
@@ -145,7 +153,16 @@ async function localSpaceRead(request: Request, prefix: string): Promise<Respons
     if (error) throw new Error('Epoch lookup failed');
     return parseEpoch(data);
   });
+  localShare ??= localShareResolver(async token => {
+    const { data, error } = await (serviceClient() as unknown as RpcCapable).rpc(
+      'service_space_share_resolve',
+      { p_token: token }
+    );
+    if (error) throw new Error('Share lookup failed');
+    return data;
+  });
   return serveLocalSpaceRead(request, prefix, {
+    shareResolve: localShare,
     config,
     bucket: r2 ? spaceReadBucket(r2, request.signal) : null,
     epoch: localEpoch,
@@ -232,7 +249,7 @@ Deno.serve(async request => {
       return successResponse(await acknowledgeProcessQuiesced(body.value, agent), cors);
     }
 
-    const { userId } = await authorizeCaller(request, service);
+    const { jwt, userId } = await authorizeCaller(request, service);
 
     if (route === '/spaces/create') {
       const created = await createSpace(parseCreateSpaceCommand(body.value), {
@@ -304,6 +321,29 @@ Deno.serve(async request => {
         await issueAgentDownloadGrant(body.value, { ...base, bucket: null, readGrant: null }),
         cors
       );
+    if (route === '/share-link') {
+      // Called AS THE USER: the database decides who may share which file.
+      const url = Deno.env.get('SUPABASE_URL');
+      const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+      if (!url || !anonKey) throw new TeamFunctionError('STORAGE_UNAVAILABLE');
+      const asUser = createClient(url, anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: { headers: { authorization: `Bearer ${jwt}` } }
+      });
+      const userRpc = async (name: string, args: Record<string, unknown>) => {
+        const { data, error } = await (asUser as unknown as RpcCapable).rpc(name, args);
+        if (error) throw spaceRpcError(error);
+        return data;
+      };
+      return successResponse(
+        await issueShareLink(parseShareLinkCommand(body.value), {
+          ...base,
+          userRpc,
+          config: await readGrantConfig()
+        }),
+        cors
+      );
+    }
     if (route === '/read-grant') {
       const config = await readGrantConfig();
       return successResponse(
