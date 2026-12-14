@@ -274,13 +274,12 @@ function encoderArgs(options: InsertRenderOptions, encoder: InsertEncoder): stri
     return ['-c:v', encoder, '-preset', options.preset ?? 'medium', '-crf', String(options.crf)];
   }
 
-  // VideoToolbox has no x264 CRF. Start at 0.14 bits/pixel/frame for the Studio
-  // default (23), and preserve the direction of quality changes for other presets.
-  const fps = Number.isFinite(options.frameRate) && options.frameRate > 0 ? options.frameRate : 30;
-  const pixels = even(options.width) * even(options.height);
-  const target = pixels * fps * 0.14 * 2 ** ((23 - options.crf) / 6);
-  const bitrate = Math.max(500_000, Math.min(80_000_000, Math.round(target)));
-  return ['-c:v', encoder, '-allow_sw', '0', '-b:v', String(bitrate)];
+  // VideoToolbox has no x264 CRF. Its constant-quality scale is matched to the Studio
+  // default: q 62 looks like x264 CRF 23 at about the same size, ~2 steps per CRF step.
+  const quality = Math.max(35, Math.min(90, Math.round(62 + (23 - options.crf) * 2)));
+  // Without -g FFmpeg asks for a key frame every 12 frames and VideoToolbox obeys:
+  // the file grew more than threefold. libx264 keeps its own, far longer, interval.
+  return ['-c:v', encoder, '-allow_sw', '0', '-q:v', String(quality), '-g', '240'];
 }
 
 export function buildInsertsFfmpegArgs(

@@ -86,6 +86,14 @@ describe('inserts encoder selection', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps the direction of the quality setting on the hardware scale', () => {
+    const quality = (crf: number) => {
+      const args = buildInsertsFfmpegArgs({ ...base, crf }, 'h264_videotoolbox');
+      return Number(args[args.indexOf('-q:v') + 1]);
+    };
+    expect([quality(14), quality(18), quality(28), quality(40)]).toEqual([80, 72, 52, 35]);
+  });
+
   it('requests hardware H.264 only on eligible hosts and keeps the original software settings', async () => {
     for (const capable of [true, false]) {
       const run = vi.fn<typeof runTool>().mockResolvedValue(ok);
@@ -98,7 +106,9 @@ describe('inserts encoder selection', () => {
       if (capable) {
         expect(args[args.indexOf('-c:v') + 1]).toBe('h264_videotoolbox');
         expect(args[args.indexOf('-allow_sw') + 1]).toBe('0');
-        expect(args[args.indexOf('-b:v') + 1]).toBe('8709120');
+        expect(args[args.indexOf('-q:v') + 1]).toBe('62');
+        expect(args[args.indexOf('-g') + 1]).toBe('240');
+        expect(args).not.toContain('-b:v');
         expect(args).not.toContain('-preset');
         expect(args).not.toContain('-crf');
       } else {

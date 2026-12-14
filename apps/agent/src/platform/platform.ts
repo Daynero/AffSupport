@@ -60,7 +60,9 @@ export function capabilities(): PlatformCapabilities {
   switch (process.platform) {
     case 'darwin':
       return {
-        videoToolbox: true,
+        // Constant-quality VideoToolbox (-q:v) exists on Apple Silicon only; an Intel
+        // process (also under Rosetta) keeps libx264.
+        videoToolbox: process.arch === 'arm64',
         nativeAppUpdates:
           process.env.PACKAGED_APP === '1' && process.env.AGENT_NATIVE_UPDATES === '1',
         recoveryCredentials: true,
