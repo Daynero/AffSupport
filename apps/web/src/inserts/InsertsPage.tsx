@@ -42,10 +42,10 @@ import { usePublishStudioActivity } from '../studio/activity';
 import { studioAttempt } from './diagnostics';
 import { MovieProgress, type MovieJob, type MovieOutcome } from './MovieProgress';
 import { Modal } from '../components/Modal';
-import { internalLink } from '../lib/navigation';
+import { StudioResults } from './StudioResults';
 import type { MovieRecord } from './draft';
 import { requestBody, startTeamAgentProcess } from '../api/client';
-import { openDraft, type SaveState, type StudioDraft } from './draft';
+import { openDraft, resultHistory, type SaveState, type StudioDraft } from './draft';
 import { privateCacheActor } from '../team/private-cache-scope';
 import {
   spaceStorageApi,
@@ -68,7 +68,6 @@ import {
   HelpTip,
   IconButton,
   Input,
-  Link,
   InputNumber,
   SegmentedControl,
   Separator,
@@ -341,7 +340,12 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   const [dialog, setDialog] = useState<{ index: number; result: InsertsEditorExport } | null>(null);
   const [target, setTarget] = useState<MovieJob['target']>('space');
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [history, setHistory] = useState<MovieRecord[]>([]);
+  const [history, setHistory] = useState<MovieRecord[]>(() => resultHistory(store.initial));
+  const resultsButton = history.length > 0 && (
+    <Button variant="ghost" onClick={() => setHistoryOpen(true)}>
+      {t('studioResults')} · {history.length}
+    </Button>
+  );
   const [job, setJob] = useState<MovieJob | null>(null);
   const exporting = Object.values(exports).some(entry => entry.state === 'running') || !!job;
   const [flow] = useState(() => crypto.randomUUID());
@@ -658,7 +662,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
         }
         draft.current = previous;
         setPlans(previous.plans);
-        setHistory(previous.history ?? []);
+        setHistory(resultHistory(previous));
         if (previous.job) {
           movieTrace.current = studioAttempt(previous.job.target, flow);
           movieTrace.current('restored', undefined, previous.job.id);
@@ -797,6 +801,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       });
       if (!setup.voice) return;
       draft.current = {
+        previousResults: resultHistory(draft.current ?? store.initial),
         plans: built,
         planKey: jobKey,
         setup,
@@ -808,7 +813,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
           ...prepared.hooks
         ])
       };
-      setHistory([]);
+      setHistory(resultHistory(draft.current));
       persist();
       setPlans(built);
       trace(answer.reused ? 'reused' : 'charged', 'success');
@@ -934,14 +939,14 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       final.state === 'done' ? 'success' : final.state === 'canceled' ? 'cancelled' : 'failed',
       active.id
     );
-    const record = { ...active, result: final };
+    const record = { ...active, result: final, sourceName: draft.current?.setup.voice?.name };
     const list = [record, ...(draft.current?.history ?? [])].slice(0, 10);
-    setHistory(list);
     if (draft.current) {
       delete draft.current.job;
       draft.current.history = list;
       persist();
     }
+    setHistory(draft.current ? resultHistory(draft.current) : list);
     const status: ExportState =
       final.state === 'done'
         ? { state: 'done', name: final.name || t('studioPending'), href: linkFor(record) }
@@ -1186,6 +1191,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
         )
       )}
 
+      {(!plans || settingsOpen) && resultsButton}
       {((restore && !busy) || (plans && settingsOpen)) && (
         <Button
           variant="ghost"
@@ -1765,11 +1771,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
                 }}
               />
             )}
-            {history.length > 0 && (
-              <Button variant="ghost" onClick={() => setHistoryOpen(true)}>
-                {t('studioResults')} · {history.length}
-              </Button>
-            )}
+            {!settingsOpen && resultsButton}
             <div className="ml-auto" ref={setExportHost} />{' '}
           </div>
           {job ? (
@@ -1891,54 +1893,12 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
         </Modal>
       )}
       {historyOpen && (
-        <Modal
-          labelledBy={id + 'results'}
-          onClose={() => setHistoryOpen(false)}
-          closeLabel={t('cancel')}
-        >
-          <h2 id={id + 'results'}>{t('studioResults')}</h2>
-          {history.map(entry => {
-            const href = linkFor(entry),
-              folder = linkFor(entry, false);
-            return (
-              <div key={entry.id} className="grid gap-2">
-                <strong>
-                  {t('insertsVariationTab', { number: entry.index + 1 })} ·{' '}
-                  {t(entry.target === 'space' ? 'studioSpace' : 'studioLocal')} ·{' '}
-                  {new Date(entry.started).toLocaleString(language)}
-                </strong>
-                {entry.result.state === 'done' ? (
-                  href && folder ? (
-                    <>
-                      <Link
-                        href={href}
-                        onClick={event => {
-                          setHistoryOpen(false);
-                          internalLink(event, href);
-                        }}
-                      >
-                        {entry.result.name || t('studioPending')}
-                      </Link>
-                      <Link
-                        href={folder}
-                        onClick={event => {
-                          setHistoryOpen(false);
-                          internalLink(event, folder);
-                        }}
-                      >
-                        {t('studioFolder')}
-                      </Link>
-                    </>
-                  ) : (
-                    entry.result.name
-                  )
-                ) : (
-                  t(entry.result.state === 'canceled' ? 'studioCanceled' : 'studioFailed')
-                )}
-              </div>
-            );
-          })}
-        </Modal>
+        <StudioResults
+          entries={history}
+          flow={flow}
+          linkFor={linkFor}
+          close={() => setHistoryOpen(false)}
+        />
       )}
       {pending && (
         <ConfirmDialog

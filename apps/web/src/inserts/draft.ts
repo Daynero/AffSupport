@@ -1,5 +1,5 @@
 import type { MovieJob, MovieOutcome } from './MovieProgress';
-export type MovieRecord = MovieJob & { result: MovieOutcome };
+export type MovieRecord = MovieJob & { result: MovieOutcome; sourceName?: string };
 import type { InsertsVariationPlan } from '@video-compressor/shared';
 import type { InsertsSetup } from './job';
 import type { EditState } from './InsertsEditor';
@@ -8,6 +8,7 @@ import type { EditState } from './InsertsEditor';
 export interface StudioDraft {
   job?: MovieJob;
   history?: MovieRecord[];
+  previousResults?: MovieRecord[];
   setup: InsertsSetup;
   versions: Record<string, string>;
   plans: InsertsVariationPlan[];
@@ -15,6 +16,40 @@ export interface StudioDraft {
   variation: string;
   planKey: string;
 }
+// Keep only result receipts from previous projects, never their source grants or edit state.
+export function resultHistory(draft: StudioDraft | null): MovieRecord[] {
+  if (!draft) return [];
+  const current = (draft.history ?? []).map(record => ({
+    ...record,
+    sourceName: record.sourceName ?? draft.setup.voice?.name
+  }));
+  const ids = new Set<string>();
+  return [...current, ...(draft.previousResults ?? [])]
+    .filter(record => {
+      if (ids.has(record.id)) return false;
+      ids.add(record.id);
+      return true;
+    })
+    .slice(0, 50);
+}
+
+export type ResultFilter = 'all' | MovieOutcome['state'] | 'unknown';
+export function resultStatus(record: MovieRecord) {
+  const { result } = record;
+  return result.state === 'failed' && result.code === 'unknown' ? 'unknown' : result.state;
+}
+export function filterResults(records: readonly MovieRecord[], term: string, filter: ResultFilter) {
+  const normalize = (text: string) => text.normalize('NFC').toLowerCase();
+  const query = normalize(term.trim());
+  return records.filter(
+    record =>
+      (filter === 'all' || resultStatus(record) === filter) &&
+      (!query ||
+        normalize(record.sourceName ?? '').includes(query) ||
+        (record.result.state === 'done' && normalize(record.result.name).includes(query)))
+  );
+}
+
 export type SaveState = 'saved' | 'failed' | 'stale';
 export function openDraft(scope: string) {
   const key = 'soty.studio.v1.' + scope;
