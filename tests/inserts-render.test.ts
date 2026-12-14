@@ -123,6 +123,43 @@ describe('inserts FFmpeg command', () => {
     expect(graph).toContain('[5:v]scale=1080:1920,format=rgba[caps]');
   });
 
+  it('mixes the sound of audible inserts at their volume and leaves the rest silent', () => {
+    const inserts = base.inserts.map((insert, index) => ({
+      ...insert,
+      hasAudio: true,
+      volume: index === 0 ? 0.5 : 0
+    }));
+    const args = buildInsertsFfmpegArgs({ ...base, inserts });
+    const graph = args[args.indexOf('-filter_complex') + 1]!;
+    expect(graph).toContain('[1:a:0]atrim=duration=3.000');
+    expect(graph).toContain('volume=0.500,adelay=1000|1000[ia0]');
+    expect(graph).not.toContain('[2:a:0]');
+    expect(graph).toContain('amix=inputs=2:duration=first');
+    const first = args.indexOf('/c/гроші/a.mp4');
+    expect(args.slice(first - 3, first)).toEqual(['-t', '3.500', '-i']);
+    // The silent insert still opens with -an.
+    expect(
+      args.slice(args.indexOf(inserts[1]!.clipPath) - 3, args.indexOf(inserts[1]!.clipPath))
+    ).toContain('-an');
+  });
+
+  it('keeps an insert without a sound track or without a volume out of the mix', () => {
+    const noTrack = base.inserts.map(insert => ({ ...insert, hasAudio: false, volume: 1 }));
+    const noVolume = base.inserts.map(insert => ({ ...insert, hasAudio: true }));
+    for (const inserts of [noTrack, noVolume]) {
+      const { graph, audioLabel } = buildInsertsFilterGraph({ ...base, inserts });
+      expect(graph).not.toContain(':a:0]atrim');
+      expect(audioLabel).toBe('0:a:0');
+    }
+  });
+
+  it('plays the inserts alone under a silent voiceover', () => {
+    const inserts = base.inserts.map(insert => ({ ...insert, hasAudio: true, volume: 1 }));
+    const { graph, audioLabel } = buildInsertsFilterGraph({ ...base, hasAudio: false, inserts });
+    expect(graph).toContain('amix=inputs=2:duration=longest');
+    expect(audioLabel).toBe('[clipmix]');
+  });
+
   it('renders a silent voiceover without an audio map', () => {
     const args = buildInsertsFfmpegArgs({ ...base, hasAudio: false });
     expect(args).not.toContain('aac');

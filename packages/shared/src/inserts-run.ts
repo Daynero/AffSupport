@@ -54,7 +54,7 @@ export interface InsertsRunOptions {
   placements: InsertPlacement[];
   clips: InsertsRunClip[];
   /** Laid over the first `durationMs` of the voiceover, from `offsetMs` into its clip. */
-  hook: { clipKey: string; durationMs: number; offsetMs: number } | null;
+  hook: { clipKey: string; durationMs: number; offsetMs: number; volume?: number } | null;
   music: { clipKey: string; offsetMs: number } | null;
   voiceVolume: number;
   musicVolume: number;
@@ -104,6 +104,8 @@ function placementOf(value: unknown): InsertPlacement | null {
     (row.zoom !== 'in' && row.zoom !== 'out' && row.zoom !== 'combo' && row.zoom !== 'none')
   )
     return null;
+  const gain = row.volume === undefined ? undefined : volume(row.volume);
+  if (gain === null) return null;
   return {
     slotIndex,
     startMs,
@@ -114,7 +116,8 @@ function placementOf(value: unknown): InsertPlacement | null {
     clipOffsetMs,
     loop: row.loop,
     reused: row.reused,
-    zoom: row.zoom
+    zoom: row.zoom,
+    ...(gain === undefined ? {} : { volume: gain })
   };
 }
 
@@ -183,7 +186,14 @@ export function parseInsertsRunOptions(value: unknown): InsertsRunOptions | null
       offsetMs === null
     )
       return null;
-    hook = { clipKey: h.clipKey, durationMs, offsetMs };
+    const hookGain = h.volume === undefined ? undefined : volume(h.volume);
+    if (hookGain === null) return null;
+    hook = {
+      clipKey: h.clipKey,
+      durationMs,
+      offsetMs,
+      ...(hookGain === undefined ? {} : { volume: hookGain })
+    };
   }
   let music: InsertsRunOptions['music'] = null;
   if (row.music !== null && row.music !== undefined) {

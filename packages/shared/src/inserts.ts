@@ -102,6 +102,14 @@ export interface InsertMusicSettings {
 
 export const INSERT_VOLUME_MAX = 2;
 
+/** The gain a clip plays at when its volume was never set. */
+export const DEFAULT_CLIP_VOLUME = 1;
+
+/** A clip's gain with the missing and the damaged read as unchanged. */
+export function clipVolume(volume: number | undefined): number {
+  return clampVolume(volume ?? DEFAULT_CLIP_VOLUME, DEFAULT_CLIP_VOLUME);
+}
+
 export const DEFAULT_INSERT_MUSIC: InsertMusicSettings = {
   enabled: false,
   path: null,
@@ -599,6 +607,8 @@ export interface InsertPlacement {
   /** This piece, or this clip, was already used before; shown to the buyer for review. */
   reused: boolean;
   zoom: 'in' | 'out' | 'combo' | 'none';
+  /** The clip's own sound, as plain gain (1 when absent); the inserts lane's mute multiplies it. */
+  volume?: number;
 }
 
 export interface PickClipsOptions {

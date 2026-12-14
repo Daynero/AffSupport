@@ -141,7 +141,7 @@ async function clipFittedInserts(
       placement.startMs + Math.max(0, clipMs - placement.clipOffsetMs)
     );
     if (endMs - placement.startMs < 100) continue;
-    inserts.push({ ...placement, endMs, loop: false, clipPath });
+    inserts.push({ ...placement, endMs, loop: false, clipPath, hasAudio: media.hasAudio });
   }
   return inserts;
 }
@@ -174,7 +174,13 @@ export async function renderRequest(
       mainMs
     );
     if (durationMs < INSERT_HOOK_MIN_MS) throw new InsertsRunError('INSERTS_HOOK_TOO_SHORT');
-    hook = { path: file, durationMs, offsetMs: options.hook.offsetMs };
+    hook = {
+      path: file,
+      durationMs,
+      offsetMs: options.hook.offsetMs,
+      hasAudio: media.hasAudio,
+      ...(options.hook.volume === undefined ? {} : { volume: options.hook.volume })
+    };
   }
   // The hook covers the voiceover's start and moves nothing: the output is the voiceover long.
   const totalMs = mainMs;
