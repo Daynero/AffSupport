@@ -22,6 +22,8 @@ import { WindowsSuspendHelper } from './windows-suspend.js';
 
 /** Feature switches for behavior that only some platforms can offer. */
 export interface PlatformCapabilities {
+  /** Host candidate only: the installed FFmpeg and hardware can still reject a session. */
+  videoToolbox?: boolean;
   nativeAppUpdates?: boolean;
   recoveryCredentials?: boolean;
   /** Native OS file/folder pickers (osascript on macOS). */
@@ -58,6 +60,7 @@ export function capabilities(): PlatformCapabilities {
   switch (process.platform) {
     case 'darwin':
       return {
+        videoToolbox: true,
         nativeAppUpdates:
           process.env.PACKAGED_APP === '1' && process.env.AGENT_NATIVE_UPDATES === '1',
         recoveryCredentials: true,

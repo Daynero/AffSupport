@@ -16,10 +16,12 @@ import {
   encodeQoi,
   type CaptionFrameRef
 } from '@video-compressor/shared';
+import { capabilities } from '../platform/platform.js';
+import { diagnostics, durationBucket } from '../server/diagnostics-log.js';
 import { ffmpegPath } from '../ffmpeg/tools.js';
 import { runTool, toolSucceeded, type ToolResult } from '../stitcher/run.js';
 import { removeWorkDirectory } from './work-dir.js';
-import { buildInsertsFfmpegArgs, type InsertRenderOptions } from './render-args.js';
+import { buildInsertsFfmpegArgs, type InsertEncoder, type InsertRenderOptions } from './render-args.js';
 
 const CAPTIONS_SCRIPT = 'captions.ffconcat';
 /** More pictures than this is not a caption track: a 3-hour karaoke video stays well under. */
@@ -41,6 +43,7 @@ export interface RenderVariationRequest extends Omit<InsertRenderOptions, 'capti
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
   command?: string;
+  operationId?: string;
 }
 
 export interface RenderVariationResult {
@@ -106,11 +109,75 @@ export async function writeCaptionStream(
 
 const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
 
+// Only completed, unsuccessful encoder processes are eligible for a software retry.
+// Do not include raw FFmpeg output in the journal.
+function encodeFailure(result: ToolResult) {
+  if (result.spawnErrorCode) return 'spawn_failed';
+  if (result.stalled) return 'stalled';
+  if (result.code === null) return 'interrupted';
+  if (result.code === 0) return undefined;
+  if (/no space left on device|permission denied|read-only file system|no such file or directory|input\/output error/iu.test(result.stderr)) {
+    return 'file_error';
+  }
+  if (/unknown encoder|encoder .* not found/iu.test(result.stderr)) return 'encoder_unavailable';
+  return 'ffmpeg_exit';
+}
+
+export async function encodeInserts(
+  options: InsertRenderOptions,
+  request: Pick<RenderVariationRequest, 'signal' | 'onProgress' | 'totalMs' | 'operationId' | 'command'>,
+  cwd: string,
+  videoToolbox = capabilities().videoToolbox === true,
+  run = runTool
+): Promise<ToolResult> {
+  let progress = 0;
+  const attempt = async (encoder: InsertEncoder, number: number) => {
+    request.signal?.throwIfAborted();
+    const started = Date.now();
+    const props = { operationId: request.operationId, encoder, attempt: number };
+    diagnostics.record('team', 'inserts_encode', { ...props, stage: 'started' });
+    const result = await run(request.command ?? ffmpegPath, buildInsertsFfmpegArgs(options, encoder), {
+      toolId: 'inserts',
+      cwd,
+      captureStdout: false,
+      ...(request.signal ? { signal: request.signal } : {}),
+      onLine: line => {
+        const fraction = progressFraction(line, request.totalMs);
+        // A failed hardware pass can already have reached the final timestamp.
+        const next = Math.min(fraction ?? 0, 0.99);
+        if (next <= progress) return;
+        progress = next;
+        request.onProgress?.(progress);
+      }
+    });
+    const cancelled = result.cancelled || request.signal?.aborted;
+    const reason = cancelled ? 'cancelled' : encodeFailure(result);
+    const retry = encoder === 'h264_videotoolbox' &&
+      (reason === 'encoder_unavailable' || reason === 'ffmpeg_exit');
+    const stage = cancelled ? 'cancelled' : !reason ? 'done' : retry ? 'fallback' : 'failed';
+    diagnostics.record('team', 'inserts_encode', {
+      ...props,
+      stage,
+      reason,
+      duration: durationBucket(Date.now() - started)
+    });
+    if (stage === 'done') request.onProgress?.(1);
+    return { result: cancelled ? { ...result, cancelled: true } : result, retry };
+  };
+
+  // Both attempts target the same private workspace file (-y); the delegate only
+  // publishes the successful attempt after the first process has closed.
+  if (videoToolbox) {
+    const first = await attempt('h264_videotoolbox', 1);
+    if (!first.retry) return first.result;
+  }
+  return (await attempt('libx264', videoToolbox ? 2 : 1)).result;
+}
+
 export async function renderInsertsVariation(
   request: RenderVariationRequest
 ): Promise<RenderVariationResult> {
   const started = Date.now();
-  const command = request.command ?? ffmpegPath;
   const workDir = await mkdtemp(path.join(os.tmpdir(), 'soty-inserts-'));
   try {
     const captionsScript = request.captions
@@ -123,7 +190,7 @@ export async function renderInsertsVariation(
       : null;
     const hook = request.hook ?? null;
     // FFmpeg runs inside the temp folder, so every media path must stand on its own.
-    const args = buildInsertsFfmpegArgs({
+    const options: InsertRenderOptions = {
       ...request,
       mainPath: path.resolve(request.mainPath),
       outputPath: path.resolve(request.outputPath),
@@ -134,16 +201,8 @@ export async function renderInsertsVariation(
       hook: hook ? { ...hook, path: path.resolve(hook.path) } : null,
       music: request.music ? { ...request.music, path: path.resolve(request.music.path) } : null,
       captionsScript
-    });
-    const result = await runTool(command, args, {
-      toolId: 'inserts',
-      cwd: workDir,
-      ...(request.signal ? { signal: request.signal } : {}),
-      onLine: line => {
-        const fraction = progressFraction(line, request.totalMs);
-        if (fraction !== null) request.onProgress?.(fraction);
-      }
-    });
+    };
+    const result = await encodeInserts(options, request, workDir);
     return { ok: toolSucceeded(result), result, elapsedMs: Date.now() - started };
   } finally {
     await removeWorkDirectory(workDir);

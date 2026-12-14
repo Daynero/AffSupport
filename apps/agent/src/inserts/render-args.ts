@@ -267,7 +267,26 @@ export function buildInsertsFilterGraph(options: InsertRenderOptions): {
   return { graph: chains.join(';'), videoLabel: current, audioLabel: audio };
 }
 
-export function buildInsertsFfmpegArgs(options: InsertRenderOptions): string[] {
+export type InsertEncoder = 'libx264' | 'h264_videotoolbox';
+
+function encoderArgs(options: InsertRenderOptions, encoder: InsertEncoder): string[] {
+  if (encoder === 'libx264') {
+    return ['-c:v', encoder, '-preset', options.preset ?? 'medium', '-crf', String(options.crf)];
+  }
+
+  // VideoToolbox has no x264 CRF. Start at 0.14 bits/pixel/frame for the Studio
+  // default (23), and preserve the direction of quality changes for other presets.
+  const fps = Number.isFinite(options.frameRate) && options.frameRate > 0 ? options.frameRate : 30;
+  const pixels = even(options.width) * even(options.height);
+  const target = pixels * fps * 0.14 * 2 ** ((23 - options.crf) / 6);
+  const bitrate = Math.max(500_000, Math.min(80_000_000, Math.round(target)));
+  return ['-c:v', encoder, '-allow_sw', '0', '-b:v', String(bitrate)];
+}
+
+export function buildInsertsFfmpegArgs(
+  options: InsertRenderOptions,
+  encoder: InsertEncoder = 'libx264'
+): string[] {
   const inputs: string[] = ['-i', options.mainPath];
   for (const insert of options.inserts) {
     const length = insert.endMs - insert.startMs;
@@ -308,12 +327,7 @@ export function buildInsertsFfmpegArgs(options: InsertRenderOptions): string[] {
     '-map',
     `[${videoLabel}]`,
     ...(audioLabel ? ['-map', audioLabel, '-c:a', 'aac', '-b:a', '128k'] : []),
-    '-c:v',
-    'libx264',
-    '-preset',
-    options.preset ?? 'medium',
-    '-crf',
-    String(options.crf),
+    ...encoderArgs(options, encoder),
     '-pix_fmt',
     'yuv420p',
     '-map_metadata',

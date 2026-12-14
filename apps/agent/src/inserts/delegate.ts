@@ -79,6 +79,7 @@ export function createInsertsDelegate(deps: InsertsDelegateDependencies): TeamPr
       const request = await renderRequest(options, files, main, input, probe);
       const result = await render({
         ...request,
+        operationId: input.operationId,
         captions: captions ? { frames: captions.frames, segments: captions.segments } : null,
         threads: deps.threads?.() ?? null,
         signal: input.signal,

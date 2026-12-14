@@ -1,7 +1,9 @@
 import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { diagnostics } from '../apps/agent/src/server/diagnostics-log.js';
+import type { runTool, ToolResult } from '../apps/agent/src/stitcher/run.js';
 import { removeTemporaryDirectory } from './support/temp-dir';
 import {
   CAPTION_FRAME_FILE,
@@ -22,6 +24,7 @@ import {
 } from '../apps/agent/src/inserts/library.js';
 import {
   captionsProblem,
+  encodeInserts,
   progressFraction,
   writeCaptionStream
 } from '../apps/agent/src/inserts/render.js';
@@ -68,6 +71,103 @@ const base: InsertRenderOptions = {
     }
   ]
 };
+
+describe('inserts encoder selection', () => {
+  const ok: ToolResult = { code: 0, cancelled: false, spawnErrorCode: null, stdout: '', stderr: '' };
+  const failed = { ...ok, code: 1, stderr: 'Unknown encoder h264_videotoolbox' };
+  const job = { totalMs: 10_000, operationId: 'run-1' };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('requests hardware H.264 only on eligible hosts and keeps the original software settings', async () => {
+    for (const capable of [true, false]) {
+      const run = vi.fn<typeof runTool>().mockResolvedValue(ok);
+      await encodeInserts(base, job, '/work', capable, run);
+      expect(run).toHaveBeenCalledTimes(1);
+      const args = run.mock.calls[0]![1];
+      expect(args.filter(arg => arg === '-c:v')).toHaveLength(1);
+      expect(args.filter(arg => arg === '-filter_complex')).toHaveLength(1);
+      expect(args).not.toContain('-threads');
+      if (capable) {
+        expect(args[args.indexOf('-c:v') + 1]).toBe('h264_videotoolbox');
+        expect(args[args.indexOf('-allow_sw') + 1]).toBe('0');
+        expect(args[args.indexOf('-b:v') + 1]).toBe('8709120');
+        expect(args).not.toContain('-preset');
+        expect(args).not.toContain('-crf');
+      } else {
+        expect(args).toEqual(buildInsertsFfmpegArgs(base));
+        expect(args).not.toContain('-allow_sw');
+      }
+    }
+  });
+
+  it('retries once in place, reuses the graph, and records no paths or stderr', async () => {
+    const record = vi.spyOn(diagnostics, 'record').mockReturnValue(true);
+    const onProgress = vi.fn();
+    const run = vi.fn<typeof runTool>()
+      .mockImplementationOnce(async (_, __, hooks) => {
+        hooks?.onLine?.('out_time_us=9000000');
+        return failed;
+      })
+      .mockImplementationOnce(async (_, __, hooks) => {
+        hooks?.onLine?.('out_time_us=500000');
+        return ok;
+      });
+    const options = { ...base, captionsScript: 'captions.ffconcat', threads: 2 };
+    const result = await encodeInserts(options, { ...job, onProgress }, '/work', true, run);
+    expect(result).toBe(ok);
+    expect(run).toHaveBeenCalledTimes(2);
+    const [first, second] = run.mock.calls;
+    expect(second![1]).toEqual(buildInsertsFfmpegArgs(options));
+    for (const call of [first!, second!]) {
+      expect(call[2]?.cwd).toBe('/work');
+      expect(call[1].at(-1)).toBe(base.outputPath);
+      expect(call[1]).toContain('-y');
+      expect(call[1][call[1].indexOf('-threads') + 1]).toBe('2');
+      expect(call[1][call[1].indexOf('-filter_complex') + 1]).toBe(buildInsertsFilterGraph(options).graph);
+    }
+    expect(onProgress.mock.calls.flat()).toEqual([0.9, 1]);
+    expect(record.mock.calls.map(([, code, props]) => [code, props?.operationId, props?.encoder, props?.stage])).toEqual([
+      ['inserts_encode', 'run-1', 'h264_videotoolbox', 'started'],
+      ['inserts_encode', 'run-1', 'h264_videotoolbox', 'fallback'],
+      ['inserts_encode', 'run-1', 'libx264', 'started'],
+      ['inserts_encode', 'run-1', 'libx264', 'done']
+    ]);
+    expect(record.mock.calls[1]![2]?.reason).toBe('encoder_unavailable');
+    expect(JSON.stringify(record.mock.calls)).not.toContain(failed.stderr);
+    expect(JSON.stringify(record.mock.calls)).not.toContain(base.outputPath);
+  });
+
+  it.each([
+    { cancelled: true },
+    { stalled: true },
+    { spawnErrorCode: 'ENOENT' },
+    { code: null },
+    { stderr: 'No space left on device' },
+    { stderr: 'Permission denied' }
+  ])('does not retry terminal failures %o', async patch => {
+    const run = vi.fn<typeof runTool>().mockResolvedValue({ ...failed, ...patch });
+    await encodeInserts(base, job, '/work', true, run);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops if the user aborts between encoder attempts', async () => {
+    const controller = new AbortController();
+    const run = vi.fn<typeof runTool>().mockImplementation(async () => {
+      controller.abort();
+      return failed;
+    });
+    const result = await encodeInserts(base, { ...job, signal: controller.signal }, '/work', true, run);
+    expect(result.cancelled).toBe(true);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the software failure and never starts a third encode', async () => {
+    const last = { ...failed, code: 2 };
+    const run = vi.fn<typeof runTool>().mockResolvedValueOnce(failed).mockResolvedValueOnce(last);
+    expect(await encodeInserts(base, job, '/work', true, run)).toBe(last);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe('inserts FFmpeg command', () => {
   it('overlays each insert only over its own window, keeping the voiceover audio', () => {

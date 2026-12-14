@@ -99,6 +99,7 @@ describe('capabilities', () => {
     setPlatform('darwin');
     vi.stubEnv('PACKAGED_APP', '0');
     expect(capabilities()).toEqual({
+      videoToolbox: true,
       nativeAppUpdates: false,
       recoveryCredentials: true,
       nativeFilePicker: true,
