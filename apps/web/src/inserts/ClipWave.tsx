@@ -134,7 +134,7 @@ export function ClipWave({
   return (
     <div
       ref={box}
-      className={`inserts-wave${muted ? ' is-muted' : ''}${dragging ? ' is-dragging' : ''}`}
+      className={`inserts-wave${muted ? ' is-muted' : ''}${dragging ? ' is-dragging' : ''}${volume > 1.5 ? ' is-high' : ''}`}
       style={{ '--inserts-volume': volume / INSERT_VOLUME_MAX } as CSSProperties}
     >
       <canvas ref={canvas} aria-hidden="true" />

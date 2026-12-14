@@ -540,9 +540,9 @@
 
 .inserts-wave canvas {
   position: absolute;
-  inset: 0;
+  inset: var(--space-1) 0 0;
   width: 100%;
-  height: 100%;
+  height: calc(100% - var(--space-1));
   transform: scaleY(var(--inserts-volume));
   transform-origin: bottom;
 }
@@ -554,9 +554,9 @@
 .inserts-wave-line {
   position: absolute;
   right: 0;
-  bottom: calc(var(--inserts-volume) * 100%);
+  bottom: calc(var(--inserts-volume) * (100% - var(--space-1)));
   left: 0;
-  height: var(--space-3);
+  height: var(--space-4);
   transform: translateY(50%);
   cursor: ns-resize;
   pointer-events: auto;
@@ -588,6 +588,12 @@
   font-variant-numeric: tabular-nums;
   line-height: var(--space-4);
   transform: translateY(-50%);
+}
+
+/* Near the top the number sits under the line, so the clip's edge never cuts it. */
+.inserts-wave.is-high .inserts-wave-value {
+  top: 100%;
+  transform: none;
 }
 
 .studio-choices {
