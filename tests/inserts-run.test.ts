@@ -261,6 +261,36 @@ describe('createInsertsDelegate', () => {
     expect(await readFile(dest, 'utf8')).toBe('movie');
   });
 
+  it('probes a reused clip once per export while keeping each slot and gain independent', async () => {
+    const { downloadSource, render, input } = await setup();
+    const probe = vi.fn(async (file: string) => video(file.endsWith('voice.mp4') ? 10 : 2));
+    const delegate = createInsertsDelegate({
+      transfer: { downloadSource } as never,
+      captions: new InsertsCaptionsStore(),
+      probe,
+      render: render as never
+    });
+    const plan = options({
+      hook: { clipKey: 'a', durationMs: 1500, offsetMs: 0 },
+      placements: [
+        { ...placement(0, 2000, 3500, 'a'), volume: 0.5 },
+        { ...placement(1, 4000, 6000, 'a'), clipOffsetMs: 500, volume: 1, reused: true }
+      ],
+      clips: [clip('a')]
+    });
+    for (let run = 1; run <= 2; run++) {
+      const result = await delegate(input(plan));
+      await result.cleanup?.();
+      expect(probe).toHaveBeenCalledTimes(run * 2); // Main and one clip, including the hook.
+      expect(render.mock.calls[run - 1]![0]).toMatchObject({
+        inserts: [
+          { startMs: 2000, endMs: 3500, volume: 0.5, hasAudio: true },
+          { startMs: 4000, endMs: 5500, volume: 1, hasAudio: true }
+        ]
+      });
+    }
+  });
+
   it('reads each clip once and renders the timeline with the hook over its start', async () => {
     const { cleaned, downloadSource, render, progress, input } = await setup();
     const probe = vi.fn(async (file: string) =>

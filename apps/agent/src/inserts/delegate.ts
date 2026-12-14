@@ -162,10 +162,19 @@ export async function renderRequest(
     return file;
   };
   const mainMs = Math.round(main.duration! * 1000);
+  // The downloaded files are immutable for this export. Share metadata, never slot settings.
+  const mediaByFile = new Map<string, MediaInfo>();
+  const clipMedia = async (file: string) => {
+    const known = mediaByFile.get(file);
+    if (known) return known;
+    const media = await probe(file);
+    mediaByFile.set(file, media);
+    return media;
+  };
   let hook: RenderVariationRequest['hook'] = null;
   if (options.hook) {
     const file = fileOf(options.hook.clipKey);
-    const media = await probe(file);
+    const media = await clipMedia(file);
     const clipMs = media.duration ? Math.round(media.duration * 1000) : Infinity;
     // Laid over the voiceover: never past what is left of its clip, nor past the voiceover.
     const durationMs = Math.min(
@@ -193,7 +202,7 @@ export async function renderRequest(
     height: main.height!,
     frameRate: Math.round(main.frameRate || 30),
     hasAudio: main.hasAudio,
-    inserts: await clipFittedInserts(options.placements, fileOf, probe),
+    inserts: await clipFittedInserts(options.placements, fileOf, clipMedia),
     hook,
     music: options.music
       ? {
