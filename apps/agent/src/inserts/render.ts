@@ -21,7 +21,11 @@ import { diagnostics, durationBucket } from '../server/diagnostics-log.js';
 import { ffmpegPath } from '../ffmpeg/tools.js';
 import { runTool, toolSucceeded, type ToolResult } from '../stitcher/run.js';
 import { removeWorkDirectory } from './work-dir.js';
-import { buildInsertsFfmpegArgs, type InsertEncoder, type InsertRenderOptions } from './render-args.js';
+import {
+  buildInsertsFfmpegArgs,
+  type InsertEncoder,
+  type InsertRenderOptions
+} from './render-args.js';
 
 const CAPTIONS_SCRIPT = 'captions.ffconcat';
 /** More pictures than this is not a caption track: a 3-hour karaoke video stays well under. */
@@ -116,7 +120,11 @@ function encodeFailure(result: ToolResult) {
   if (result.stalled) return 'stalled';
   if (result.code === null) return 'interrupted';
   if (result.code === 0) return undefined;
-  if (/no space left on device|permission denied|read-only file system|no such file or directory|input\/output error/iu.test(result.stderr)) {
+  if (
+    /no space left on device|permission denied|read-only file system|no such file or directory|input\/output error/iu.test(
+      result.stderr
+    )
+  ) {
     return 'file_error';
   }
   if (/unknown encoder|encoder .* not found/iu.test(result.stderr)) return 'encoder_unavailable';
@@ -125,7 +133,10 @@ function encodeFailure(result: ToolResult) {
 
 export async function encodeInserts(
   options: InsertRenderOptions,
-  request: Pick<RenderVariationRequest, 'signal' | 'onProgress' | 'totalMs' | 'operationId' | 'command'>,
+  request: Pick<
+    RenderVariationRequest,
+    'signal' | 'onProgress' | 'totalMs' | 'operationId' | 'command'
+  >,
   cwd: string,
   videoToolbox = capabilities().videoToolbox === true,
   run = runTool
@@ -134,31 +145,40 @@ export async function encodeInserts(
   const attempt = async (encoder: InsertEncoder, number: number) => {
     request.signal?.throwIfAborted();
     const started = Date.now();
-    const props = { operationId: request.operationId, encoder, attempt: number };
+    const props = {
+      ...(request.operationId ? { operationId: request.operationId } : {}),
+      encoder,
+      attempt: number
+    };
     diagnostics.record('team', 'inserts_encode', { ...props, stage: 'started' });
-    const result = await run(request.command ?? ffmpegPath, buildInsertsFfmpegArgs(options, encoder), {
-      toolId: 'inserts',
-      cwd,
-      captureStdout: false,
-      ...(request.signal ? { signal: request.signal } : {}),
-      onLine: line => {
-        const fraction = progressFraction(line, request.totalMs);
-        // A failed hardware pass can already have reached the final timestamp.
-        const next = Math.min(fraction ?? 0, 0.99);
-        if (next <= progress) return;
-        progress = next;
-        request.onProgress?.(progress);
+    const result = await run(
+      request.command ?? ffmpegPath,
+      buildInsertsFfmpegArgs(options, encoder),
+      {
+        toolId: 'inserts',
+        cwd,
+        captureStdout: false,
+        ...(request.signal ? { signal: request.signal } : {}),
+        onLine: line => {
+          const fraction = progressFraction(line, request.totalMs);
+          // A failed hardware pass can already have reached the final timestamp.
+          const next = Math.min(fraction ?? 0, 0.99);
+          if (next <= progress) return;
+          progress = next;
+          request.onProgress?.(progress);
+        }
       }
-    });
+    );
     const cancelled = result.cancelled || request.signal?.aborted;
     const reason = cancelled ? 'cancelled' : encodeFailure(result);
-    const retry = encoder === 'h264_videotoolbox' &&
+    const retry =
+      encoder === 'h264_videotoolbox' &&
       (reason === 'encoder_unavailable' || reason === 'ffmpeg_exit');
     const stage = cancelled ? 'cancelled' : !reason ? 'done' : retry ? 'fallback' : 'failed';
     diagnostics.record('team', 'inserts_encode', {
       ...props,
       stage,
-      reason,
+      ...(reason ? { reason } : {}),
       duration: durationBucket(Date.now() - started)
     });
     if (stage === 'done') request.onProgress?.(1);

@@ -73,10 +73,18 @@ const base: InsertRenderOptions = {
 };
 
 describe('inserts encoder selection', () => {
-  const ok: ToolResult = { code: 0, cancelled: false, spawnErrorCode: null, stdout: '', stderr: '' };
+  const ok: ToolResult = {
+    code: 0,
+    cancelled: false,
+    spawnErrorCode: null,
+    stdout: '',
+    stderr: ''
+  };
   const failed = { ...ok, code: 1, stderr: 'Unknown encoder h264_videotoolbox' };
   const job = { totalMs: 10_000, operationId: 'run-1' };
-  afterEach(() => { vi.restoreAllMocks(); });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   it('requests hardware H.264 only on eligible hosts and keeps the original software settings', async () => {
     for (const capable of [true, false]) {
@@ -103,7 +111,8 @@ describe('inserts encoder selection', () => {
   it('retries once in place, reuses the graph, and records no paths or stderr', async () => {
     const record = vi.spyOn(diagnostics, 'record').mockReturnValue(true);
     const onProgress = vi.fn();
-    const run = vi.fn<typeof runTool>()
+    const run = vi
+      .fn<typeof runTool>()
       .mockImplementationOnce(async (_, __, hooks) => {
         hooks?.onLine?.('out_time_us=9000000');
         return failed;
@@ -123,10 +132,19 @@ describe('inserts encoder selection', () => {
       expect(call[1].at(-1)).toBe(base.outputPath);
       expect(call[1]).toContain('-y');
       expect(call[1][call[1].indexOf('-threads') + 1]).toBe('2');
-      expect(call[1][call[1].indexOf('-filter_complex') + 1]).toBe(buildInsertsFilterGraph(options).graph);
+      expect(call[1][call[1].indexOf('-filter_complex') + 1]).toBe(
+        buildInsertsFilterGraph(options).graph
+      );
     }
     expect(onProgress.mock.calls.flat()).toEqual([0.9, 1]);
-    expect(record.mock.calls.map(([, code, props]) => [code, props?.operationId, props?.encoder, props?.stage])).toEqual([
+    expect(
+      record.mock.calls.map(([, code, props]) => [
+        code,
+        props?.operationId,
+        props?.encoder,
+        props?.stage
+      ])
+    ).toEqual([
       ['inserts_encode', 'run-1', 'h264_videotoolbox', 'started'],
       ['inserts_encode', 'run-1', 'h264_videotoolbox', 'fallback'],
       ['inserts_encode', 'run-1', 'libx264', 'started'],
@@ -156,7 +174,13 @@ describe('inserts encoder selection', () => {
       controller.abort();
       return failed;
     });
-    const result = await encodeInserts(base, { ...job, signal: controller.signal }, '/work', true, run);
+    const result = await encodeInserts(
+      base,
+      { ...job, signal: controller.signal },
+      '/work',
+      true,
+      run
+    );
     expect(result.cancelled).toBe(true);
     expect(run).toHaveBeenCalledTimes(1);
   });
