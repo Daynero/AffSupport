@@ -158,6 +158,18 @@ export interface ImageAsset {
   extension: '.png' | '.jpg' | '.webp';
 }
 
+/** A video the compressor may cut its tail from (086). Kept by the agent, like an image. */
+export interface VideoAsset {
+  id: string;
+  fileName: string;
+  size: number;
+  /** Measured when the file was added; null when the agent could not read it then. */
+  durationSeconds: number | null;
+  width: number;
+  height: number;
+  extension: '.mp4' | '.mov' | '.m4v' | '.webm' | '.mkv';
+}
+
 export interface ImageEmbeddingSettings {
   enabled: boolean;
   /** Per-slot switches: the start/final image can be disabled separately. */
@@ -176,6 +188,13 @@ export interface ImageEmbeddingSettings {
   startDurationMode: StartImageDurationMode;
   customStartDurationMs: number;
   fitMode: ImageFitMode;
+  /**
+   * 086: what follows the video — the final picture (absent, the default) or a video. Its
+   * length is the final picture's length; `disabledImageIds` switches videos off too.
+   */
+  endKind?: 'image' | 'video';
+  /** 086: the videos `endKind: 'video'` draws from; absent is none. */
+  endVideos?: VideoAsset[];
 }
 
 export interface JobImageEmbedding {
@@ -196,6 +215,12 @@ export interface JobImageEmbedding {
   /** Seconds removed from the source edges before the new images are embedded. */
   sourceTrimStartSeconds: number;
   sourceTrimEndSeconds: number;
+  /**
+   * 086: the tail is a video. `endVideo` is the drawn own video, or null when the job takes
+   * Soty's shared pool (no own video was usable). Absent on every job frozen before 086.
+   */
+  endKind?: 'video';
+  endVideo?: VideoAsset | null;
 }
 
 export interface EstimateBreakdown {
@@ -235,7 +260,7 @@ export interface AgentSettings {
  * they can only be changed through the managed image upload/delete endpoints.
  */
 export type ImageEmbeddingSettingsPatch = Partial<
-  Omit<ImageEmbeddingSettings, 'startImages' | 'endImages'>
+  Omit<ImageEmbeddingSettings, 'startImages' | 'endImages' | 'endVideos'>
 >;
 export type AgentSettingsPatch = Omit<Partial<AgentSettings>, 'imageEmbedding'> & {
   imageEmbedding?: ImageEmbeddingSettingsPatch;

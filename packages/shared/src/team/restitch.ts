@@ -68,8 +68,23 @@ export interface TeamRestitchDefaults {
    * See {@link RESTITCH_BUILTIN_SCREENS} and migration 20261224170000 for the whole contract.
    */
   builtin?: RestitchBuiltinSlots;
+  /**
+   * What follows the video (086): a picture, as always, or a video from the space's own pool or
+   * Soty's shared pool. Only `'video'` is ever present — absent means a picture, so every row and
+   * every frozen set saved before 086 reads, and digests, exactly as it did.
+   */
+  endKind?: 'video';
   updatedAt: string;
   updatedBy: string | null;
+}
+
+/** What follows the video (086). */
+export const RESTITCH_END_KINDS = ['image', 'video'] as const;
+export type RestitchEndKind = (typeof RESTITCH_END_KINDS)[number];
+
+/** The end kind a set of settings asks for; anything but `'video'` is the picture. */
+export function restitchEndKind(defaults: { endKind?: unknown } | null | undefined): RestitchEndKind {
+  return defaults?.endKind === 'video' ? 'video' : 'image';
 }
 
 /**
@@ -271,6 +286,7 @@ export function parseTeamRestitchDefaults(value: unknown): RestitchParse<TeamRes
       sourceMode,
       ...(value.automaticEndFrame === true ? { automaticEndFrame: true } : {}),
       ...(parseBuiltinSlots(value.builtin) ? { builtin: parseBuiltinSlots(value.builtin)! } : {}),
+      ...(value.endKind === 'video' ? { endKind: 'video' as const } : {}),
       fitMode: oneOf(value.fitMode, RESTITCH_FIT_MODES, 'cover'),
       finalDurationMode: oneOf(value.finalDurationMode, RESTITCH_DURATION_MODES, 'random-40-50'),
       customFinalDurationSeconds: clampStitchEndDuration(
@@ -686,6 +702,74 @@ export function parseRestitchScreens(value: unknown): RestitchParse<RestitchScre
     });
   }
   return { ok: true, value: screens };
+}
+
+/**
+ * The agent's word that it can make a video tail (086), sent with a claim. A server only hands
+ * tail candidates to an agent that said it; an older agent makes the picture tail as before.
+ */
+export const RESTITCH_TAIL_VIDEO_CAPABILITY = 1;
+
+/** Most candidates one job carries: the space's own first, then Soty's shared pool. */
+export const RESTITCH_TAIL_VIDEO_MAX_CANDIDATES = 9;
+
+/** Video files a space's end pool and the compressor take as a tail (086). */
+export const RESTITCH_TAIL_VIDEO_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm', '.mkv'] as const;
+
+/**
+ * One video the tail may be cut from, and how the agent reads it (086).
+ *
+ * `space`: a file of the space's end pool, read through `/agent/source` like a screen.
+ * `global`: a video of Soty's shared pool, read through `/agent/tail`.
+ * `contentId` names the bytes; the agent's caches and its refusal list key on it.
+ */
+export interface RestitchTailVideo {
+  source: 'space' | 'global';
+  /** The material (space) or the pool video (global). */
+  id: string;
+  contentId: string;
+  sizeBytes: number;
+  /** Known for the shared pool; the agent measures a space's own file. */
+  durationSeconds: number | null;
+  transfer: { transferUrl: string; grant: RestitchTransferGrant };
+}
+
+/**
+ * The tail candidates a job carries, off the wire. Lenient per entry: an unreadable candidate is
+ * left out (the next one, or the picture, makes the tail), never the whole job refused.
+ * `undefined`/`null` both mean none were sent — an older server, or a picture tail.
+ */
+export function parseRestitchTailVideos(value: unknown): RestitchTailVideo[] {
+  if (!Array.isArray(value)) return [];
+  const videos: RestitchTailVideo[] = [];
+  for (const entry of value) {
+    if (videos.length >= RESTITCH_TAIL_VIDEO_MAX_CANDIDATES) break;
+    if (!isRecord(entry)) continue;
+    const source = entry.source === 'space' || entry.source === 'global' ? entry.source : null;
+    const sizeBytes = finite(entry.sizeBytes);
+    const duration = finite(entry.durationSeconds);
+    const transfer = parseTransfer(entry.transfer);
+    if (
+      !source ||
+      typeof entry.id !== 'string' ||
+      !entry.id ||
+      typeof entry.contentId !== 'string' ||
+      !/^[A-Za-z0-9_-]{8,128}$/u.test(entry.contentId) ||
+      sizeBytes === null ||
+      sizeBytes <= 0 ||
+      !transfer
+    )
+      continue;
+    videos.push({
+      source,
+      id: entry.id,
+      contentId: entry.contentId,
+      sizeBytes: Math.trunc(sizeBytes),
+      durationSeconds: duration !== null && duration > 0 ? duration : null,
+      transfer
+    });
+  }
+  return videos;
 }
 
 /** Bounded image recovery and version-scoped refusal memory shared by web and agent. */
