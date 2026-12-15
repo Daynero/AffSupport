@@ -149,6 +149,40 @@ describe('every team dialog behaves like a dialog', () => {
     expect(labelledBy).toBeTruthy();
     expect(document.getElementById(labelledBy!)?.textContent).toBe('Move to…');
   });
+
+  it('lets its caller describe the folder that is open, and only once one is', async () => {
+    const folder = {
+      id: 'row-1',
+      providerId: 'drive-1',
+      name: 'Clips',
+      kind: 'folder',
+      teamId: TEAM_ID
+    };
+    render(
+      <ToastProvider>
+        <FolderPicker
+          teamId={TEAM_ID}
+          client={{
+            listMaterials: vi
+              .fn()
+              .mockImplementation(async (_team: string, parent: string | null) =>
+                parent === null ? [folder] : []
+              )
+          }}
+          title="Choose a folder"
+          selectionId="material"
+          describeFolder={open => <p>{`About ${open.name} (${open.id})`}</p>}
+          onSelect={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </ToastProvider>
+    );
+    const row = await screen.findByRole('button', { name: 'Clips' });
+    expect(row.getAttribute('title')).toBe('Open folder');
+    expect(screen.queryByText(/^About /u)).toBeNull();
+    await userEvent.click(row);
+    expect(await screen.findByText('About Clips (row-1)')).toBeTruthy();
+  });
 });
 
 describe('the layer ladder', () => {
