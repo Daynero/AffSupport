@@ -50,6 +50,43 @@ export function groupsOf(roots: readonly InsertsRoot[]): InsertsGroup[] {
   );
 }
 
+/**
+ * A picked folder searched again: the folders found now replace the ones kept. A folder that is
+ * still there keeps what the person set (left out, described); a new one comes in on, with no
+ * description; one that is gone is gone. The same `folders` comes back when nothing changed.
+ */
+export function refreshedFolders(
+  folders: readonly InsertsRoot[],
+  rootId: string,
+  found: { groups: readonly { id: string; path: string[]; clips: number }[]; capped: boolean }
+): readonly InsertsRoot[] {
+  const root = folders.find(entry => entry.id === rootId);
+  const kept = root?.groups;
+  if (!root || !kept) return folders;
+  const before = new Map(kept.map(group => [group.id, group]));
+  const groups = found.groups.map(group => {
+    const old = before.get(group.id);
+    return old
+      ? { ...old, path: group.path, clips: group.clips }
+      : { id: group.id, path: group.path, clips: group.clips, description: '', off: false };
+  });
+  const same =
+    root.capped === found.capped &&
+    groups.length === kept.length &&
+    groups.every((group, index) => {
+      const old = kept[index];
+      return (
+        old.id === group.id &&
+        old.clips === group.clips &&
+        old.path.join('\u0000') === group.path.join('\u0000')
+      );
+    });
+  if (same) return folders;
+  return folders.map(entry =>
+    entry === root ? { ...entry, groups, capped: found.capped } : entry
+  );
+}
+
 /** The groups a job reads: found, and not left out. */
 export const activeGroups = (roots: readonly InsertsRoot[]) =>
   groupsOf(roots).filter(group => !group.off);

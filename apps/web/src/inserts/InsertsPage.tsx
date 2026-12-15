@@ -118,6 +118,7 @@ import {
   saveSetup,
   stablePlanKey,
   readJournal,
+  refreshedFolders,
   setupImpact,
   slotTiming,
   variationHook,
@@ -275,7 +276,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
   const { t, language } = useI18n();
   const { status: balance } = useCredits(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const { teams, notifyStateChanged } = useTeam();
+  const { teams, notifyStateChanged, revision } = useTeam();
   const { connection, connectedOnce, toolContracts } = useAgentStatus();
   const id = useId();
   // The space is the studio's. Inserts read and write it through Soty storage and run a tool,
@@ -487,6 +488,53 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       }
     );
   };
+  // A picked folder searched again, quietly: what is shown stays until the answer is in, then
+  // new folders come in, gone ones go, and what the person set on the rest is kept. Asked for
+  // by the person (picking it again) it goes through `update`, which asks before a paid plan
+  // is thrown away; on its own it only touches a form that has no plan yet.
+  const latest = useRef({ update, setup });
+  latest.current = { update, setup };
+  const refresh = (root: { id: string; name: string }, asked = false) => {
+    scans.current.get(root.id)?.abort();
+    const controller = new AbortController();
+    scans.current.set(root.id, controller);
+    scanLibraryTree({
+      client: libraryClient,
+      teamId: space?.id ?? teamId,
+      root,
+      accept: isClipRow,
+      signal: controller.signal
+    }).then(
+      result => {
+        if (controller.signal.aborted) return;
+        const { setup: now, update: change } = latest.current;
+        const folders = refreshedFolders(now.folders, root.id, result);
+        if (folders === now.folders) return;
+        if (asked) change({ folders: [...folders] });
+        else
+          setSetup(current => ({
+            ...current,
+            folders: [...refreshedFolders(current.folders, root.id, result)]
+          }));
+      },
+      // The folders already shown stay; a failed look is not a reason to take them away.
+      () => undefined
+    );
+  };
+  // The form opens on folders found earlier, possibly days ago: every picked folder is
+  // searched again as the form shows, and again when the space reports a change.
+  const formShown = !plans;
+  const folderIds = useRef('');
+  folderIds.current = setup.folders.map(root => root.id).join(',');
+  useEffect(() => {
+    if (!formShown || !space || folderIds.current === '') return;
+    const timer = setTimeout(() => {
+      for (const root of latest.current.setup.folders)
+        if (root.groups) refresh({ id: root.id, name: root.name });
+    }, 400);
+    return () => clearTimeout(timer);
+    // `refresh` is rebuilt every render; what it reads is kept in refs.
+  }, [formShown, space?.id, revision]);
   const setGroup = (rootId: string, groupId: string, patch: Partial<InsertsGroup>) =>
     update({
       folders: setup.folders.map(root =>
@@ -1936,7 +1984,10 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
             const preview = previewScans.current.get(folder.id);
             previewScans.current.clear();
             if (picking === 'folder') {
-              if (!setup.folders.some(entry => entry.id === chosen.id))
+              const present = setup.folders.find(entry => entry.id === chosen.id);
+              if (present) {
+                if (present.groups) refresh(chosen, true);
+              } else
                 update(
                   {
                     folders: [

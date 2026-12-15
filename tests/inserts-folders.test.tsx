@@ -21,7 +21,8 @@ const mocks = vi.hoisted(() => ({
   folder: vi.fn(),
   scan: vi.fn(),
   plan: vi.fn(),
-  materialUrl: vi.fn()
+  materialUrl: vi.fn(),
+  team: { revision: 0 }
 }));
 
 vi.mock('../apps/web/src/AgentContext', async original => ({
@@ -35,7 +36,8 @@ vi.mock('../apps/web/src/AgentContext', async original => ({
 vi.mock('../apps/web/src/team/TeamContext', async original => ({
   ...(await original<typeof import('../apps/web/src/team/TeamContext')>()),
   useTeam: () => ({
-    teams: [{ id: SPACE, storageBackend: 'r2', permissions: { process: true } }]
+    teams: [{ id: SPACE, storageBackend: 'r2', permissions: { process: true } }],
+    revision: mocks.team.revision
   })
 }));
 vi.mock('../apps/web/src/team/tasks/TaskAttachmentPicker', () => ({
@@ -127,7 +129,8 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.restoreAllMocks();
-  for (const mock of Object.values(mocks)) mock.mockReset();
+  mocks.team.revision = 0;
+  for (const mock of Object.values(mocks)) if (typeof mock === 'function') mock.mockReset();
 });
 
 async function pickSharedFolder() {
@@ -214,5 +217,76 @@ describe('a shared folder of clips', () => {
     await pickSharedFolder();
     expect(await screen.findByText('No videos here')).toBeTruthy();
     expect(screen.getByText(/at least one clip folder/u)).toBeTruthy();
+  });
+
+  /*
+   * The folders under a picked one are looked up once, when it is picked, and were then kept as
+   * they were found. Subfolders the owner added later never showed up (2026-12-15).
+   */
+  describe('folders under a picked one that change afterwards', () => {
+    const LATER = {
+      groups: [
+        { id: 'root-1', path: ['Вставки'], clips: 2 },
+        { id: 'mountains', path: ['Вставки', 'Природа', 'Гори'], clips: 3 },
+        { id: 'sea', path: ['Вставки', 'Море'], clips: 5 }
+      ],
+      capped: false
+    };
+
+    it('shows a new folder when the form is opened again, and drops one that is gone', async () => {
+      await pickSharedFolder();
+      expect(await screen.findByRole('checkbox', { name: 'Місто' })).toBeTruthy();
+      cleanup();
+      mocks.scan.mockResolvedValue(LATER);
+      render(<InsertsPage teamId={SPACE} />);
+      expect(await screen.findByRole('checkbox', { name: 'Море' })).toBeTruthy();
+      await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Місто' })).toBeNull());
+      expect(screen.getByText('Folders: 3 · clips: 10')).toBeTruthy();
+    });
+
+    it('keeps what the person set on a folder that is still there', async () => {
+      const user = await pickSharedFolder();
+      await user.type(
+        await screen.findByRole('textbox', { name: 'Description of Природа / Гори' }),
+        'snowy peaks'
+      );
+      await user.click(screen.getByRole('checkbox', { name: 'Вставки' }));
+      cleanup();
+      mocks.scan.mockResolvedValue(LATER);
+      render(<InsertsPage teamId={SPACE} />);
+      expect(await screen.findByRole('checkbox', { name: 'Море' })).toBeTruthy();
+      expect((screen.getByRole('checkbox', { name: 'Вставки' }) as HTMLInputElement).checked).toBe(
+        false
+      );
+      expect(
+        (screen.getByRole('textbox', { name: 'Description of Природа / Гори' }) as HTMLInputElement)
+          .value
+      ).toBe('snowy peaks');
+      // A folder that came in is on, and has nothing written yet.
+      expect((screen.getByRole('checkbox', { name: 'Море' }) as HTMLInputElement).checked).toBe(
+        true
+      );
+    });
+
+    it('searches again when the same folder is picked again', async () => {
+      const user = await pickSharedFolder();
+      expect(await screen.findByRole('checkbox', { name: 'Місто' })).toBeTruthy();
+      mocks.scan.mockResolvedValue(LATER);
+      await user.click(screen.getByRole('button', { name: 'Add a folder' }));
+      await user.click(screen.getByRole('button', { name: 'Take the shared folder' }));
+      expect(await screen.findByRole('checkbox', { name: 'Море' })).toBeTruthy();
+      expect(screen.getAllByRole('checkbox', { name: 'Вставки' })).toHaveLength(1);
+    });
+
+    it('searches again when the space reports a change', async () => {
+      await pickSharedFolder();
+      expect(await screen.findByRole('checkbox', { name: 'Місто' })).toBeTruthy();
+      mocks.scan.mockResolvedValue(LATER);
+      mocks.team.revision = 1;
+      // Any render of the page carries the new revision, as the space's own change does.
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('checkbox', { name: 'Місто' }));
+      expect(await screen.findByRole('checkbox', { name: 'Море' })).toBeTruthy();
+    });
   });
 });
