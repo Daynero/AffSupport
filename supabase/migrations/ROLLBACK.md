@@ -6380,7 +6380,7 @@ Replaces `private.vady_check_catalog_no_recent_success`: a catalog is overdue on
 its schedule was last turned on or changed. No data changes. Undo: run the function from
 `20261231996970_vady_only_what_we_can_fix.sql` as `create or replace`.
 
-## 20270104100000 — a retry takes over the same person's stalled run of the same file
+## 20270105200000 — a retry takes over the same person's stalled run of the same file
 
 Adds `public.service_release_own_process_reservation(uuid, uuid, uuid, uuid, text)` (service
 role only), called by `drive-ops/process/start` when its output name is held: a manual run
