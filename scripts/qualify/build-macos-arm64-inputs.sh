@@ -526,8 +526,9 @@ build() {
       fail "the rebuilt $name does not start"
     [[ "$found" == "$name version $PIN_FFMPEG_VERSION "* ]] || fail "$name answers: $found"
     # The current configure line, with --enable-libdav1d and nothing else added.
-    [[ "$(ffmpeg_configuration "$new_set/bin/$name")" == "$(ffmpeg_configuration "$base/bin/$name") --enable-libdav1d" ]] ||
-      fail "$name was not configured as the current $name was: $(ffmpeg_configuration "$new_set/bin/$name")"
+    found=$(ffmpeg_configuration "$new_set/bin/$name")
+    [[ "${found/ --enable-libdav1d/}" != "$found" && "${found/ --enable-libdav1d/}" == "$(ffmpeg_configuration "$base/bin/$name")" ]] ||
+      fail "$name was not configured as the current $name was, plus libdav1d: $found"
   done
   # The same switches on another deployment target could still be another
   # FFmpeg. Both are asked what they can do, and the answers have to match,
@@ -774,10 +775,9 @@ smoke() {
   LC_ALL=C /usr/bin/grep -aq 'x264 - core' "$clip" || fail 'the clip was not written by x264'
   noted "ffmpeg encodes with libx264 and ffprobe reads it back: $video, $frames frames, $audio"
 
-  # The AV1 decoder this build exists for: it must be listed, and a clip must
-  # go through it. The clip is made by a stream this script can write without
-  # an AV1 encoder only if one is present, so decoding is checked with the
-  # decoder's presence and, when SOTY_SMOKE_AV1 names a clip, a real decode.
+  # The AV1 decoder this build exists for: it must be listed and, when
+  # SOTY_SMOKE_AV1 names an AV1 clip (there is no AV1 encoder in this build to
+  # make one), it must decode it.
   found=$("$bin/ffmpeg" -hide_banner -decoders 2>&1) || fail "ffmpeg -decoders fails: $found"
   [[ "$found" == *libdav1d* ]] || fail 'ffmpeg does not list the libdav1d decoder'
   noted 'ffmpeg lists the libdav1d decoder'

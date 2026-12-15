@@ -19,8 +19,8 @@ The application bundles arm64 `ffmpeg` and `ffprobe`, built locally from the off
 
 Build artifact SHA-256 values:
 
-- `ffmpeg`: `2a1ea219bd952fabaf858a070f231f31f7bacfd06c5215a62bd416c3eaf56178`
-- `ffprobe`: `82c5020f737a87410c0888623ebd1235cb3afc08dcdb2bbe100a27aa4e5c151e`
+- `ffmpeg`: `32c277ca809e384d25069494e0bf06bb099fff8ff9da311e3363da360f4629aa`
+- `ffprobe`: `3c827b15001f36f44907ed40a2ceea53f265ef44cdd79d37eb7fa9ac597440a8`
 - FFmpeg source: `733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1`
 - x264 source: `be32b1e787ca8e905c10b956d2a5be0b99847deea2ff53be0cd93e488cd90323`
 - dav1d source: `ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e`

@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "release": "macos-inputs-2",
+  "release": "macos-inputs-3",
   "targets": {
     "arm64": {
       "asset": "soty-macos-arm64-inputs.tar.gz",
-      "source": "release/inputs-2",
-      "contentSha256": "05fa00591da237570cf21fd245f47bb133aff3b083f1501f3467f07446330f22",
-      "files": 8,
-      "bytes": 154382135,
+      "source": "release/inputs-3",
+      "contentSha256": "e06325926ba1b77ae9d97f20d98cb662b5cb9399827124c41091d2370b5894bd",
+      "files": 9,
+      "bytes": 156993464,
       "env": {
         "NODE_BINARY": "bin/node",
         "FFMPEG_BINARY": "bin/ffmpeg",
@@ -22,9 +22,9 @@
     "x64": {
       "asset": "soty-macos-x64-inputs.tar.gz",
       "source": "release/inputs/x64",
-      "contentSha256": "4a0474ffe20dd999e7253a4a3e800f789bee5fc79d535ba8a15c98007c5d4b79",
-      "files": 15,
-      "bytes": 195507743,
+      "contentSha256": "f76032f90b4678b047b217be5e150f9b2a865473687e46fb29489475e51290d5",
+      "files": 17,
+      "bytes": 199897566,
       "root": "MACOS_RUNTIME_INPUT_ROOT",
       "env": {
         "NODE_BINARY": "Contents/Resources/runtime/node",
