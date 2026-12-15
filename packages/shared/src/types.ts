@@ -909,7 +909,13 @@ export const AGENT_CAPABILITIES = [
    * costs nothing but the switch (2026-12-07).
    */
   'space-part-relay',
-  'transcription'
+  'transcription',
+  /**
+   * The compressor's final frame can be a video (086): the agent takes `/api/end-videos` and the
+   * pool session the page hands it. The page shows the picture/video switch only where this is
+   * advertised.
+   */
+  'compressor-end-video-v1'
 ] as const;
 export type AgentCapability = (typeof AGENT_CAPABILITIES)[number];
 

@@ -23,6 +23,7 @@ import {
   uploadEndVideo as uploadEndVideoAsset,
   uploadFile
 } from './api/client';
+import { useEndVideoPoolSession } from './lib/end-video-pool-session';
 import { InstallerDownload } from './components/InstallerDownload';
 import { type ConnectionState } from './connection';
 import { formatSize } from './format';
@@ -104,6 +105,8 @@ export default function CompressorPage() {
   const { state, setState, connection, connectedOnce, reconnect, capabilities, toolContracts } =
     useAgent();
   const entering = usePageEntrance();
+  const endVideoCapable = capabilities.includes('compressor-end-video-v1');
+  useEndVideoPoolSession(endVideoCapable);
   const [selected, setSelected] = useState<Set<string>>(storedCompressorSelection);
   const [lastSelectedIndex, setLastSelectedIndex] = useState<number | null>(null);
   const [importing, setImporting] = useState(false);
@@ -675,8 +678,8 @@ export default function CompressorPage() {
           chooseOutputFolder={() => void action('/api/output/select')}
           uploadImages={setImages}
           removeImage={removeImage}
-          uploadEndVideos={setEndVideos}
-          removeEndVideo={removeEndVideo}
+          uploadEndVideos={endVideoCapable ? setEndVideos : undefined}
+          removeEndVideo={endVideoCapable ? removeEndVideo : undefined}
           onEmbeddingValidityChange={setEmbeddingFormValid}
           t={t}
         />

@@ -456,6 +456,9 @@ function ResultPanel({
             {t('largerActual', { value: Math.abs(saving) })}
           </span>
         )}
+        {job.warningCode === 'TAIL_VIDEO_UNAVAILABLE' && (
+          <span className="warning-text ui-color-warning">{t('tailVideoUnavailable')}</span>
+        )}
       </div>
       <MediaGrid
         items={[

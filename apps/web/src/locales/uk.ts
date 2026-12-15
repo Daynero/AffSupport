@@ -1882,6 +1882,7 @@ export const uk: Record<keyof typeof en, string> = {
   staleEstimate: 'Налаштування змінено. Перераховуємо…',
   estimatedSaving: '≈ на {value}% менше',
   actualSaving: 'На {value}% менше',
+  tailVideoUnavailable: 'Відео в кінці недоступне, тому використано зображення.',
   largerEstimate: 'Готовий файл може бути більшим за оригінал.',
   largerActual: 'На {value}% більше за оригінал',
   fileSize: 'Розмір',

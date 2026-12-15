@@ -1895,6 +1895,7 @@ export const en = {
   staleEstimate: 'Settings changed. Recalculating…',
   estimatedSaving: '≈{value}% smaller',
   actualSaving: '{value}% smaller',
+  tailVideoUnavailable: 'The video ending was not available, so the image was used.',
   largerEstimate: 'The output may be larger than the original.',
   largerActual: '{value}% larger than the original',
   fileSize: 'Size',
