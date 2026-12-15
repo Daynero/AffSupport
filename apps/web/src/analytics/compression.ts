@@ -111,6 +111,7 @@ export function compressionErrorCode(job: Pick<CompressionJob, 'errorCode'>): st
 
 const COMPRESSION_CODE_STAGES: Readonly<Record<string, ToolErrorStage<'compressor'>>> = {
   UNSUPPORTED_MEDIA: 'input',
+  UNSUPPORTED_CODEC: 'input',
   SOURCE_NOT_FOUND: 'input',
   DISK_FULL: 'output',
   DESTINATION_NOT_WRITABLE: 'output',
