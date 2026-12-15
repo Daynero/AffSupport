@@ -125,7 +125,7 @@
     {
       "id": "dav1d-source",
       "status": "pinned",
-      "mirrorUrl": null,
+      "mirrorUrl": "https://github.com/Daynero/AffSupport/releases/download/windows-inputs-2/dav1d-1.5.5.tar.xz",
       "upstreamUrl": "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz",
       "sha256": "ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e",
       "sizeBytes": 1051484,
