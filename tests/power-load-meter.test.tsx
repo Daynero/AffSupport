@@ -80,7 +80,10 @@ function powerValue(limitPercent = POWER_LIMIT_MAX): PowerContextValue {
     setLimit: vi.fn(),
     watch: vi.fn(() => () => {}),
     error: null,
-    limitApplied: true
+    limitApplied: true,
+    keepAwake: null,
+    setKeepAwake: vi.fn(),
+    keepAwakeFailed: false
   };
 }
 
