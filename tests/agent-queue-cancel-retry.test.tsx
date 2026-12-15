@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { cancelUntilHeard } from '../apps/web/src/team/explorer/useAgentQueue';
+import { cancelUntilHeard } from '../apps/web/src/team/explorer/cancel-until-heard';
 import { TeamApiError } from '../apps/web/src/api/team';
 
 describe('telling the space a failed run is over (production 2026-11-26)', () => {
