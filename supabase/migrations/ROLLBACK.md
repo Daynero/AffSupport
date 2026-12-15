@@ -6428,3 +6428,9 @@ private.restitch_global_videos`; run the two replaced functions' previous bodies
 (`effective_restitch_defaults_json` as `20270108100000` leaves it, `draw_restitch_screens_for` from
 `20261029100000_restitch_sources.sql` with its later patches) as `create or replace`. The shared pool's bytes stay in the
 bucket until the operator deletes `tail/v1/`.
+
+## 20270108120000 — analytics projection of the tail video pool (086)
+
+Adds the view `public.analytics_restitch_global_videos` only. Undo: `drop view if exists
+public.analytics_restitch_global_videos`. The `tail-videos` command then reports the pool as
+unsupported; nothing else reads the view.

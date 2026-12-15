@@ -107,6 +107,7 @@ means no client emits that event today — treat it as unknown, never as zero.
 | Що не так у user@x? / What is wrong for this user?        | `investigate <email> --json` → `data.findings` (fact / hypothesis / insufficient, `code_locations`) |
 | Що записав агент на комп'ютері користувача?               | `journal <email\|installation_id\|agent_instance_id> --json` → `data.records`                       |
 | Які вади знайшов детектор? Що сказано фіксити?            | `vady --json` → `data.findings`, `data.detector`; `vady --approved --json`; `vady --id <uuid>`      |
+| Пул відео для хвоста перескладання і чим зроблено хвіст  | `tail-videos --json` → `data.pool.summary`, `data.runs.summary`, `data.blind_spots`                  |
 
 ### Vady — the detector of silent failures
 
