@@ -6390,3 +6390,41 @@ table or column. Undo with `drop function public.service_release_own_process_res
 uuid, uuid, uuid, text)` after the edge function stops calling it (an older edge function never
 does): a retry within 30 minutes of a run lost on the network is refused with NAME_CONFLICT
 again.
+
+## 20270108100000 — the end of a re-stitched video may be a video (086)
+
+Adds `end_kind text not null default 'image' check (end_kind in ('image','video'))` to
+`team_restitch_defaults` and `team_member_restitch_preferences`; replaces `set_restitch_defaults`,
+`set_member_restitch_defaults` (read and store `endKind`), `private.effective_restitch_defaults_json`
+(adds `'endKind','video'` only for a video end in an R2 space; a picture end leaves the settings and
+their digest as they were) and `private.replace_restitch_sources` (a video file may be a source of the
+`end` slot of an R2 space) by anchored replacements; adds the helper `private.restitch_patch_once`.
+Every existing row reads `image`, so nothing changes until a person picks the video. Undo: first set
+every `end_kind` back (`update … set end_kind = 'image'`) and remove video files from `end` sources;
+then run the bodies from before this migration as `create or replace`
+(`set_restitch_defaults`, `set_member_restitch_defaults` and `effective_restitch_defaults_json` from
+`20261224271000_restitch_defaults_duration_range.sql` and `20261224170000_restitch_builtin_defaults.sql`;
+`replace_restitch_sources` from `20261029100000_restitch_sources.sql` with the R2 patch of
+`20261226950000_r2_restitch_pool_and_prepare.sql`); then
+`alter table … drop constraint …_end_kind_check, drop column end_kind` on both tables and
+`drop function private.restitch_patch_once(text, text, text)`. An older web or agent never writes
+`endKind`; undoing without resetting the rows would leave video ends the old functions cannot read
+(the old `effective_restitch_defaults_json` simply ignores the column).
+
+## 20270108110000 — the pool of videos a re-stitched video may end with (086)
+
+Adds `private.restitch_global_videos` (Soty's shared pool, bytes under `tail/v1/<id>` in the space
+bucket), `private.restitch_tail_tickets`, `private.restitch_video_ok`,
+`private.restitch_pool_videos_r2(team, user)`, `public.restitch_pool_videos(team, scope)`,
+`public.service_draw_restitch_tail_videos`, `public.service_draw_global_restitch_tail_video`,
+`public.service_issue_restitch_tail_ticket`, `public.service_take_restitch_tail_ticket`,
+`public.admin_restitch_global_videos` (service role only), and two anchored replacements:
+`private.effective_restitch_defaults_json` counts a pool that holds videos as the end's own pool for
+a video end, and `private.draw_restitch_screens_for` does not refuse a draw with no picture when the
+end is a video. Deploy `space-storage` and `team-recovery` AFTER this migration (they call the new
+functions only for a video end). Undo: redeploy the functions without the tail code, then
+`drop function` the nine functions above and `drop table private.restitch_tail_tickets,
+private.restitch_global_videos`; run the two replaced functions' previous bodies
+(`effective_restitch_defaults_json` as `20270108100000` leaves it, `draw_restitch_screens_for` from
+`20261029100000_restitch_sources.sql` with its later patches) as `create or replace`. The shared pool's bytes stay in the
+bucket until the operator deletes `tail/v1/`.
