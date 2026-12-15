@@ -778,15 +778,16 @@ export function concatListContents(
  *
  * The recipe is the screen's own — H.264 at the body's size, rate, pixel format and timescale —
  * with the one change a moving picture needs: a rate cap instead of a held picture's quality
- * ask. About 300 kbit/s keeps fifty minutes near 110 MB, which is what a shared tail may cost
- * a space. The constants live here, in one place, because the cache key and the arguments must
+ * ask. 280 kbit/s keeps fifty minutes near 105 MB even for a moving picture (measured 16.12:
+ * a 300 kbit/s cap gave 302 kbit/s, 113 MB for fifty minutes, over the ~110 MB a tail may cost
+ * a space). The constants live here, in one place, because the cache key and the arguments must
  * never disagree about them.
  */
 export const TAIL_VIDEO_CRF = 32;
-export const TAIL_VIDEO_MAXRATE_KBPS = 300;
-export const TAIL_VIDEO_BUFSIZE_KBPS = 600;
+export const TAIL_VIDEO_MAXRATE_KBPS = 280;
+export const TAIL_VIDEO_BUFSIZE_KBPS = 560;
 /** Bumped whenever the arguments below change what a fitted file contains. */
-export const TAIL_FIT_VERSION = 1;
+export const TAIL_FIT_VERSION = 2;
 /** A fitted file covers whole chunks of this many seconds, so 41 and 44 minutes share one. */
 export const TAIL_COVER_CHUNK_SECONDS = 300;
 

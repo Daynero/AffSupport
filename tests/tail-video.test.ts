@@ -234,7 +234,7 @@ describeRequiring(ffmpegBinaries, 'a video tail on real media', () => {
       // The body's own silence, whole AAC frames: sound and picture end together.
       expect(facts.audioSeconds).not.toBeNull();
       expect(Math.abs((facts.audioSeconds ?? 0) - facts.videoSeconds)).toBeLessThan(0.05);
-      // The size stays near the rate cap: a few seconds of 300 kbit/s, plus the container.
+      // The size stays near the rate cap: a few seconds of 280 kbit/s, plus the container.
       const bytes = (await stat(path.join(path.dirname(result.path), 'outro-v.mp4'))).size;
       expect(bytes).toBeLessThan(((TAIL_VIDEO_MAXRATE_KBPS * 1000) / 8) * seconds * 2 + 40_000);
     },
