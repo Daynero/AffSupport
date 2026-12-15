@@ -6355,3 +6355,27 @@ Replaces the body of `public.service_claim_space_derivative_jobs`: the answer ca
 `remaining` beside `jobs`. Nothing is stored. Undo: run that function from
 `20261226350000_space_storage_derivatives.sql` as `create or replace`; the agent then shows
 previews without «N of M».
+
+## 20270103110000 — a publication after a round's re-stitch is no longer blocked
+
+Patches `public.service_space_catalog_publication_context` and
+`private.space_catalog_creatives_publication_context` for sets a round made, adds
+`private.space_round_set_sources`, and sets the R2 publication jobs that were blocked with no
+reason back to `waiting`. Deploy `catalog-updater` BEFORE this migration: the new writer keeps the
+rows' links when the context says `keepLinked`; the old one would refuse a context of several
+variations without a plan. Undo: run both functions from
+`20261226330000_space_storage_catalog_scheduled_creatives.sql` as `create or replace`, then drop
+`private.space_round_set_sources`; the requeued jobs block again on their next claim.
+
+## 20270103120000 — a blocked publication keeps its reason
+
+Adds `public.service_note_catalog_publication_block`, which the publication lane of
+`catalog-updater` calls after it blocks a job. Either deploy order works: without the function the
+call fails and is ignored. Undo: `drop function public.service_note_catalog_publication_block`;
+new blocks then have no reason, as before.
+
+## 20270103130000 — «no successful update» counts from the schedule
+
+Replaces `private.vady_check_catalog_no_recent_success`: a catalog is overdue only that long after
+its schedule was last turned on or changed. No data changes. Undo: run the function from
+`20261231996970_vady_only_what_we_can_fix.sql` as `create or replace`.

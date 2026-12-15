@@ -34,9 +34,9 @@ export function PowerThrottle() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const panelId = useId();
-  // The busier of Soty's processor share and the graphics; the tooltip and the panel name
-  // both, so the number on the button is always one the panel says.
-  const load = useSotyLoad();
+  // One reading for the button and for the panel's line, so they cannot disagree.
+  const sotyLoad = useSotyLoad();
+  const load = sotyLoad.load;
   const meter = useLoadMeter(load);
 
   const limited = limitPercent < POWER_LIMIT_MAX;
@@ -88,17 +88,16 @@ export function PowerThrottle() {
         data-meter={meter.showing ? 'on' : undefined}
         label={t('powerControl')}
         title={
-          load
-            ? load.graphicsPercent !== null && load.graphicsPercent > load.sharePercent
-              ? t('powerLoadTitleGraphics', {
-                  percent: load.sharePercent.toFixed(1),
-                  graphics: load.graphicsPercent,
-                  limit: limitPercent
-                })
-              : t('powerLoadTitle', {
-                  percent: load.sharePercent.toFixed(1),
-                  limit: limitPercent
-                })
+          load?.availability === 'ok' && meter.showing
+            ? t('powerLoadTitle', {
+                usage: [
+                  t('powerLoadCpu', { percent: load.cpuPercent }),
+                  ...(load.gpuPercent === null
+                    ? []
+                    : [t('powerLoadGpu', { percent: load.gpuPercent })])
+                ].join(' · '),
+                limit: limitPercent
+              })
             : t('powerLimitAt', { percent: limitPercent })
         }
         aria-expanded={open}
@@ -134,7 +133,7 @@ export function PowerThrottle() {
               analytics.track('power_limit_changed', { limit_percent: percent });
             }}
           />
-          <PowerReadout />
+          <PowerReadout sotyLoad={sotyLoad.supported ? { load, showing: meter.showing } : null} />
           <PowerThrottleNotice />
           {!limitApplied && !error ? (
             <p className="power-panel__pending">{t('powerLimitNotApplied')}</p>

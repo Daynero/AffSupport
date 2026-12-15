@@ -100,3 +100,20 @@ it('does not apply when the original dispatch reply is missing', async () => {
   ).toMatchObject({ uncertain: 1 });
   expect(a.io.apply).not.toHaveBeenCalled();
 });
+it('notes why it blocked a job, and goes on when the database cannot take the note', async () => {
+  const a = fixture();
+  a.io.availability = vi.fn(async () => 'blocked' as const);
+  const answer = a.rpc.getMockImplementation()!;
+  a.rpc.mockImplementation(async (name: string) =>
+    name === 'service_note_catalog_publication_block'
+      ? { error: { code: 'PGRST202' }, data: null }
+      : answer(name)
+  );
+  expect(
+    await runCatalogPublicationScheduler({ service: a, workerId: id(7), io: a.io })
+  ).toMatchObject({ claimed: 1, blocked: 1, uncertain: 0 });
+  expect(a.rpc).toHaveBeenLastCalledWith('service_note_catalog_publication_block', {
+    p_job: id(4),
+    p_reason: 'target_unavailable'
+  });
+});

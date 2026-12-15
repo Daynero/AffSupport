@@ -12,6 +12,7 @@ release_require_admission
 : "${FFPROBE_BINARY:?Set FFPROBE_BINARY to its matching FFprobe binary}"
 : "${FFMPEG_SOURCE_ARCHIVE:?Set FFMPEG_SOURCE_ARCHIVE to the matching FFmpeg source archive}"
 : "${X264_SOURCE_ARCHIVE:?Set X264_SOURCE_ARCHIVE to the matching x264 source archive}"
+: "${DAV1D_SOURCE_ARCHIVE:?Set DAV1D_SOURCE_ARCHIVE to the matching dav1d source archive}"
 : "${WHISPER_BINARY:?Set WHISPER_BINARY to an approved portable (statically linked) target-compatible whisper-cli}"
 # WHISPER_MODEL is OPTIONAL: leave it unset to ship a small installer and let the
 # app download large-v3 on first use (into Application Support). Set it to a local
@@ -28,7 +29,7 @@ if [[ -n "${MACOS_RUNTIME_INPUT_ROOT:-}" ]]; then
   NODE_BINARY="$node_binary" node scripts/stage-macos-inputs.mjs --verify="$MACOS_RUNTIME_INPUT_ROOT" --arch="$arch" --bind-env
 fi
 output_app="$target_root/Soty.app"
-for input in "$node_binary" "$FFMPEG_BINARY" "$FFPROBE_BINARY" "$FFMPEG_SOURCE_ARCHIVE" "$X264_SOURCE_ARCHIVE" "$WHISPER_BINARY" "$WHISPER_VAD_MODEL" ${WHISPER_MODEL:+"$WHISPER_MODEL"}; do
+for input in "$node_binary" "$FFMPEG_BINARY" "$FFPROBE_BINARY" "$FFMPEG_SOURCE_ARCHIVE" "$X264_SOURCE_ARCHIVE" "$DAV1D_SOURCE_ARCHIVE" "$WHISPER_BINARY" "$WHISPER_VAD_MODEL" ${WHISPER_MODEL:+"$WHISPER_MODEL"}; do
   case "${input:A}" in
     "${output_app:A}"/*) print -u2 "Package input must not be inside the output app: $input"; exit 1 ;;
   esac
@@ -82,7 +83,7 @@ cp "$WHISPER_BINARY" "$app/Contents/Resources/runtime/bin/whisper-cli"; chmod +x
 [[ -n "$WHISPER_MODEL" ]] && cp "$WHISPER_MODEL" "$app/Contents/Resources/runtime/models/ggml-large-v3.bin" || print "WHISPER_MODEL not set — large-v3 will be downloaded on first use"
 node scripts/stage-agent-runtime.mjs "$app/Contents/Resources/agent" --arch="$arch"
 mkdir -p "$app/Contents/Resources/web" "$app/Contents/Resources/licenses/sources"; cp -R apps/web/dist "$app/Contents/Resources/web/dist"
-cp "$FFMPEG_SOURCE_ARCHIVE" "$app/Contents/Resources/licenses/sources/"; cp "$X264_SOURCE_ARCHIVE" "$app/Contents/Resources/licenses/sources/"
+cp "$FFMPEG_SOURCE_ARCHIVE" "$app/Contents/Resources/licenses/sources/"; cp "$X264_SOURCE_ARCHIVE" "$app/Contents/Resources/licenses/sources/"; cp "$DAV1D_SOURCE_ARCHIVE" "$app/Contents/Resources/licenses/sources/"
 cp packaging/Info.plist "$app/Contents/Info.plist"; cp THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
 node scripts/configure-native-updates.mjs "$app" production
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $bundle_version" "$app/Contents/Info.plist"

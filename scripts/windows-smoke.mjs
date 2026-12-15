@@ -589,6 +589,7 @@ try {
     for (const flag of [
       '--enable-gpl',
       '--enable-libx264',
+      '--enable-libdav1d',
       '--enable-static',
       '--disable-shared'
     ]) {

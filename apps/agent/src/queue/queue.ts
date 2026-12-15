@@ -34,6 +34,7 @@ import {
 } from '@video-compressor/shared';
 import { encodeVideo, isAudioCopyFailure, type EncodeEmbeddingOptions } from '../ffmpeg/encoder.js';
 import { heldFinalImageSeconds, type SourceWindow } from '../ffmpeg/presets.js';
+import { decoderUnavailable } from '../ffmpeg/decoder-support.js';
 import {
   isMediaToolUnavailableError,
   MediaToolUnavailableError,
@@ -2629,6 +2630,7 @@ function resetEstimate(job: CompressionJob) {
 
 /** The code behind `friendlyError`'s sentence (031 FR-052): same branches, same order. */
 export function friendlyErrorCode(stderr: string): CompressionErrorCode {
+  if (decoderUnavailable(stderr)) return 'UNSUPPORTED_CODEC';
   if (/no space left on device/i.test(stderr)) return 'DISK_FULL';
   if (/permission denied|read-only file system/i.test(stderr)) return 'DESTINATION_NOT_WRITABLE';
   if (/invalid data found|could not find codec parameters/i.test(stderr)) {
@@ -2648,6 +2650,7 @@ export function friendlyErrorCode(stderr: string): CompressionErrorCode {
 }
 
 function friendlyError(stderr: string) {
+  if (decoderUnavailable(stderr)) return 'This video format is not supported yet.';
   if (/no space left on device/i.test(stderr)) return 'There is not enough free disk space.';
   if (/permission denied|read-only file system/i.test(stderr)) {
     return 'The destination folder is not writable.';
