@@ -33,7 +33,7 @@ import { useTeam } from '../TeamContext';
 import { teamErrorMessageFor } from '../errors';
 import { useOptionalAgent } from '../../AgentContext';
 import { analytics } from '../../analytics/service';
-import type { RestitchDefaultsInput } from '../../api/team';
+import type { RestitchDefaultsInput, RestitchPoolVideos } from '../../api/team';
 import { useRestitchPreparation } from '../restitch/useRestitchPreparation';
 import { CatalogFreshnessContext, useCatalogRead } from '../catalog/CatalogFreshness';
 import { SettingsSection } from './SettingsSection';
@@ -96,6 +96,8 @@ export interface RestitchDefaultsClient extends RefusedPoolsClient {
     teamId: string,
     scope: 'owner' | 'self'
   ) => Promise<RestitchSourcesListing>;
+  /** Videos the pools hold (086); absent or failing, no video count is drawn. */
+  restitchPoolVideos?: (teamId: string, scope: 'owner' | 'self') => Promise<RestitchPoolVideos>;
   setRestitchSources?: (
     teamId: string,
     slot: RestitchSlot,
@@ -183,6 +185,19 @@ export function RestitchDefaultsSection({
     spaceRevision
   );
   const scope: 'owner' | 'self' = isOwner || useOwner ? 'owner' : 'self';
+  // What the end's pool holds in videos. Read quietly: a backend without the call just draws no count.
+  const [videos, setVideos] = useState<RestitchPoolVideos | null>(null);
+  useEffect(() => {
+    if (!loaded || !listing || !client.restitchPoolVideos) return;
+    let live = true;
+    client
+      .restitchPoolVideos(teamId, scope)
+      .then(found => live && setVideos(found))
+      .catch(() => live && setVideos(null));
+    return () => {
+      live = false;
+    };
+  }, [loaded, listing, client, teamId, scope]);
   const poolsEditable = editable && (isOwner || !useOwner) && !saving;
   // A pool whose every picture Soty on this computer refused gives no video (20261231943000).
   const refusedPools = useRefusedPools(teamId, scope, listing, connected, client);
@@ -699,6 +714,7 @@ export function RestitchDefaultsSection({
             folderCoverFor={folderCovers ? folderCoverFor : undefined}
             storage={activeTeam?.storageBackend}
             allRefused={refusedPools.has(slot)}
+            videos={slot === 'end' ? videos : null}
             loading={!loaded}
           />
         ))}

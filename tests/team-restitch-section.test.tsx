@@ -293,11 +293,10 @@ describe('a space’s re-stitching settings', () => {
     const value = client();
     renderSection(value);
     const user = userEvent.setup();
-    // One end from the strip, the other from its card: the same switch either way.
+    // The end is switched on the strip only (086); its card chooses what follows the video.
     await user.click(await screen.findByRole('switch', { name: 'Final' }));
-    expect(screen.getByRole('switch', { name: 'Picture after the video' })).toHaveProperty(
-      'checked',
-      false
+    expect(screen.getByRole('switch', { name: 'Final' }).getAttribute('aria-checked')).toBe(
+      'false'
     );
     await user.click(screen.getByRole('switch', { name: 'Picture at the start' }));
     expect(await screen.findByText(/Re-stitching is off/)).toBeTruthy();

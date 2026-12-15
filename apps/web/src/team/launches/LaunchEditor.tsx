@@ -43,6 +43,7 @@ import { creativesPatch, draftCreatives, withVariationCount } from './launchCrea
 import { teamErrorMessageFor } from '../errors';
 import { LaunchRestitchDurationField } from './LaunchRestitchDurationField.js';
 import { SubBuilder } from './SubBuilder';
+import { RestitchModeControl, restitchModeOf, withRestitchMode } from './RestitchModeControl';
 import { LaunchPreview } from './LaunchPreview';
 import { LaunchBudgetPreview } from './LaunchBudgetPreview';
 import { LaunchDateField } from './LaunchDateField';
@@ -981,32 +982,38 @@ export function LaunchEditor({
                       {creativeKind !== 'image' && (
                         <div className="launch-editor-catalog-row">
                           <div className="launch-editor-restitch">
-                            <Switch
-                              label={t('launchesRestitch')}
-                              checked={config.catalog.restitchEnabled}
-                              disabled={disabled}
-                              onChange={restitchEnabled => {
-                                const current = config.catalog!;
-                                // Turning restitch on with several videos starts at one variation per
-                                // video, the least the launch accepts — not at an error the user did
-                                // not make. Turning it off returns a v1 catalog to its one original.
-                                const next = { ...current, restitchEnabled };
-                                changed({
-                                  catalog:
-                                    restitchEnabled &&
-                                    creativeCount > 1 &&
-                                    (current.videoVariationCount ?? 1) < creativeCount
-                                      ? withVariationCount(
-                                          next,
-                                          Math.min(creativeCount, current.productCount)
-                                        )
-                                      : !restitchEnabled &&
-                                          current.catalogVideoProtocolVersion === 1
-                                        ? { ...next, videoVariationCount: 1 }
-                                        : next
-                                });
-                              }}
-                            />
+                            <FormField label={t('launchesRestitch')}>
+                              <RestitchModeControl
+                                teamId={teamId}
+                                value={restitchModeOf(config.catalog)}
+                                disabled={disabled}
+                                onChange={mode => {
+                                  const current = config.catalog!;
+                                  const restitchEnabled = mode !== 'off';
+                                  // Turning restitch on with several videos starts at one variation per
+                                  // video, the least the launch accepts — not at an error the user did
+                                  // not make. Turning it off returns a v1 catalog to its one original.
+                                  // Moving between picture and video changes only the tail.
+                                  const wasOn = current.restitchEnabled;
+                                  const next = withRestitchMode(current, mode);
+                                  changed({
+                                    catalog:
+                                      restitchEnabled &&
+                                      !wasOn &&
+                                      creativeCount > 1 &&
+                                      (current.videoVariationCount ?? 1) < creativeCount
+                                        ? withVariationCount(
+                                            next,
+                                            Math.min(creativeCount, current.productCount)
+                                          )
+                                        : !restitchEnabled &&
+                                            current.catalogVideoProtocolVersion === 1
+                                          ? { ...next, videoVariationCount: 1 }
+                                          : next
+                                  });
+                                }}
+                              />
+                            </FormField>
                           </div>
                           {config.catalog.restitchEnabled && (
                             <div className="launch-editor-variations launch-editor-appear">

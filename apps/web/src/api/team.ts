@@ -2478,6 +2478,12 @@ function mapProvenance(value: unknown): TeamMaterialProvenanceEntry | null {
   };
 }
 
+/** The videos of a re-stitch pool: the total, and how many each chosen source gives (086). */
+export interface RestitchPoolVideos {
+  count: number;
+  sources: Record<string, number>;
+}
+
 /** What the settings panel saves: the stitcher's own controls plus where the pictures come from. */
 export type RestitchDefaultsInput = Pick<
   TeamRestitchDefaults,
@@ -2493,7 +2499,11 @@ export type RestitchDefaultsInput = Pick<
       TeamRestitchDefaults,
       'startEnabled' | 'endEnabled' | 'startDurationMode' | 'customStartDurationMs' | 'sourceMode'
     >
-  >;
+  > &
+  Partial<{
+    /** 086: sent as 'image' or 'video'; the server stores the video and treats the rest as the picture. */
+    endKind: 'image' | 'video';
+  }>;
 
 export const teamApi = {
   catalogImages: catalogImageClient,
@@ -7270,6 +7280,24 @@ export const teamApi = {
   },
 
   /**
+   * The videos a space's pools hold (086): how many in all, and per source. A backend that
+   * predates the call answers with an error, which the caller treats as "no count to draw".
+   */
+  async restitchPoolVideos(teamId: string, scope: 'owner' | 'self'): Promise<RestitchPoolVideos> {
+    const data = single(
+      await untypedTeamRpc('restitch_pool_videos', { p_team: teamId, p_scope: scope })
+    );
+    const row = asRecord(data);
+    const sources = asRecord(row?.sources);
+    if (!row || typeof row.count !== 'number' || !Number.isFinite(row.count))
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    const counts: Record<string, number> = {};
+    for (const [id, n] of Object.entries(sources ?? {}))
+      if (typeof n === 'number' && Number.isFinite(n) && n > 0) counts[id] = n;
+    return { count: row.count, sources: counts };
+  },
+
+  /**
    * How many pictures one slot's pool has, and how many of them a computer refused (its
    * re-stitch refusals: material id and checksum) — the settings warn when it is all of them
    * (20261231943000).
@@ -7574,6 +7602,7 @@ function mapRestitchRow(value: unknown): unknown {
     fitMode: row.fit_mode,
     finalDurationMode: row.final_duration_mode,
     customFinalDurationSeconds: row.custom_final_duration_seconds,
+    endKind: row.end_kind ?? undefined,
     configured: row.configured,
     updatedAt: row.updated_at,
     updatedBy: row.updated_by
