@@ -91,6 +91,8 @@ export interface TeamProcessDelegateResult {
    * carries it — it does not look inside, and it does not write it anywhere.
    */
   discovered?: unknown;
+  /** 086: what the tail of a re-stitched video turned out to be (kind, source, failures). */
+  tail?: unknown;
   /**
    * The language the run worked in, when the run is one that knows. The bridge
    * passes it to the caller with the result; it writes nothing itself.
