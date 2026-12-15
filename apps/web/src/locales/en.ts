@@ -1248,7 +1248,6 @@ export const en = {
   teamRestitchPhaseChecking: 'Checking settings…',
   teamRestitchPhaseChoosing: 'Waiting for you to choose a folder…',
   powerUsageHolding: 'held to {limit}%',
-  powerUsageGraphics: 'the computer’s graphics: {graphics}%',
   powerUsageIdle: 'Soty is idle — {percent}%',
   powerUsageMeasuring: 'Measuring…',
   powerUsageUnavailable: 'Usage unavailable right now',

@@ -12,9 +12,6 @@ import { Alert } from './ui/index';
  * when the first is true would quietly mislead — the user would read a stalled
  * agent as an idle one.
  */
-/** Below this the graphics are effectively idle and the extra number is only noise. */
-const GRAPHICS_WORTH_SAYING = 5;
-
 /**
  * The header's own reading, handed down by the button that shows it.
  *
@@ -64,7 +61,6 @@ export function PowerReadout({ sotyLoad = null }: { sotyLoad?: PowerReadoutLoad 
     }
 
     const percent = state.sample.systemSharePercent.toFixed(1);
-    const graphics = state.sample.graphicsSharePercent;
     const parts = [
       state.sample.activity === 'active'
         ? t('powerUsageActive', { percent })
@@ -82,18 +78,8 @@ export function PowerReadout({ sotyLoad = null }: { sotyLoad?: PowerReadoutLoad 
     if (state.holdingToLimit) {
       parts.push(t('powerUsageHolding', { limit: String(state.limitPercent) }));
     }
-    /*
-     * And the graphics, named as the computer's.
-     *
-     * macOS publishes no per-process graphics usage without elevated privileges, so this is
-     * the whole device — a browser or a video call is in it too. Shown because a processor
-     * share of 0.3% during a transcription that has the machine on its knees is a truth that
-     * misleads on its own; labelled carefully because claiming it as Soty's would be a
-     * different untruth.
-     */
-    if (graphics !== null && graphics >= GRAPHICS_WORTH_SAYING) {
-      parts.push(t('powerUsageGraphics', { graphics: String(graphics) }));
-    }
+    // No graphics here: without Soty's own reading (an older agent) the only graphics figure
+    // is the whole device's, and the panel says nothing about what is not Soty's.
     return parts.join(' · ');
   }
 

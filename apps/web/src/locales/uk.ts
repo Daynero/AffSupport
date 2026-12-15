@@ -1242,7 +1242,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamRestitchPhaseChecking: 'Перевіряємо налаштування…',
   teamRestitchPhaseChoosing: 'Чекаємо, поки ви оберете папку…',
   powerUsageHolding: 'обмежено до {limit}%',
-  powerUsageGraphics: 'відеоядро компʼютера: {graphics}%',
   powerUsageIdle: 'Soty не працює — {percent}%',
   powerUsageMeasuring: 'Вимірюю…',
   powerUsageUnavailable: 'Зараз показник недоступний',
