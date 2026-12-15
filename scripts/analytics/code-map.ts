@@ -110,6 +110,12 @@ export const COMPRESSOR_CODES: Readonly<Record<string, CodeSpec>> = {
     check:
       'Which container or codec the probe refused and whether the input filter should accept it.'
   },
+  UNSUPPORTED_CODEC: {
+    stage: 'input',
+    agent: [AGENT_QUEUE, 'apps/agent/src/ffmpeg/decoder-support.ts'],
+    check:
+      'Which codec the source has (sourceCodec) and whether the bundled FFmpeg carries a software decoder for it (AV1 needs libdav1d).'
+  },
   SOURCE_NOT_FOUND: {
     stage: 'input',
     agent: [AGENT_QUEUE],
@@ -194,6 +200,12 @@ export const ESTIMATE_CODES: Readonly<Record<string, CodeSpec>> = {
     stage: 'estimate',
     agent: [AGENT_ESTIMATE],
     check: 'Why fewer than half of the sample encodes produced output.'
+  },
+  UNSUPPORTED_CODEC: {
+    stage: 'estimate',
+    agent: [AGENT_ESTIMATE, 'apps/agent/src/ffmpeg/decoder-support.ts'],
+    check:
+      'Which codec the source has (sourceCodec) and whether the bundled FFmpeg carries a software decoder for it (AV1 needs libdav1d).'
   },
   ESTIMATE_IMAGE_DIMENSIONS_UNAVAILABLE: {
     stage: 'estimate',
@@ -1278,6 +1290,14 @@ function build(): Record<string, CodeLocation> {
     files: ['apps/agent/src/team-bridge/screen-cache.ts', 'apps/web/src/team/restitch/screens.ts'],
     check:
       'A confirmed file-specific image failure was persisted for the next random draw. Correlate the operation and material; network and disk failures do not blacklist candidates. Repaired versions and changed settings can be checked again.'
+  };
+  map['journal:team:space_derivative'] = {
+    files: [
+      'apps/agent/src/team-bridge/r2-derivatives.ts',
+      'apps/web/src/widget/ActivityWidget.tsx'
+    ],
+    check:
+      'One background preview or sprite of a space finished; outcome is ready, unsupported, failed or error, remaining is what the space still has to make. A long run of failed with the same remaining is a preview that never gets made.'
   };
   map['journal:team:screen_fetch_failed'] = {
     files: [

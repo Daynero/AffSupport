@@ -1887,6 +1887,8 @@ export const en = {
   waitingEstimate: 'Waiting for estimate',
   estimatePaused: 'Estimate paused',
   estimateUnavailable: 'Estimate unavailable',
+  codecUnsupported: 'The {codec} format is not supported yet',
+  codecUnsupportedUnnamed: 'This video format is not supported yet',
   estimateTooltip: 'The actual size may vary depending on the video content.',
   staleEstimate: 'Settings changed. Recalculating…',
   estimatedSaving: '≈{value}% smaller',

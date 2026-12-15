@@ -1874,6 +1874,8 @@ export const uk: Record<keyof typeof en, string> = {
   waitingEstimate: 'Очікує оцінювання',
   estimatePaused: 'Оцінювання призупинено',
   estimateUnavailable: 'Оцінка недоступна',
+  codecUnsupported: 'Формат {codec} поки не підтримується',
+  codecUnsupportedUnnamed: 'Цей формат відео поки не підтримується',
   estimateTooltip: 'Фактичний розмір може відрізнятися залежно від вмісту відео.',
   staleEstimate: 'Налаштування змінено. Перераховуємо…',
   estimatedSaving: '≈ на {value}% менше',
