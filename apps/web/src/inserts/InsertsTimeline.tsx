@@ -144,9 +144,11 @@ function pumpFrames() {
 }
 export function ClipFrame({ url, ms }: { url: string; ms: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  /** The moment the canvas shows; a renewed address (grant.ts) does not draw it again. */
+  const drawn = useRef<number | null>(null);
   useEffect(() => {
     const canvas = ref.current;
-    if (!canvas || typeof IntersectionObserver === 'undefined') return;
+    if (!canvas || typeof IntersectionObserver === 'undefined' || drawn.current === ms) return;
     let close: (() => void) | undefined;
     const start = () => {
       readers++;
@@ -178,6 +180,7 @@ export function ClipFrame({ url, ms }: { url: string; ms: number }) {
             Math.min(192, Math.round((96 * video.videoHeight) / video.videoWidth))
           );
           canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+          drawn.current = ms;
         } finally {
           finish();
         }
@@ -415,7 +418,7 @@ export function InsertsTimeline({
           }}
         >
           {url ? (
-            <ClipFrame key={url} url={url} ms={ms} />
+            <ClipFrame key={clipKey} url={url} ms={ms} />
           ) : (
             <span className="visually-hidden">{name}</span>
           )}

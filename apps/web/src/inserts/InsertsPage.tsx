@@ -40,6 +40,8 @@ import { useAgentStatus } from '../AgentContext';
 import { AgentLockedState } from '../agent-lock/AgentLockedState';
 import { usePublishStudioActivity } from '../studio/activity';
 import { studioAttempt } from './diagnostics';
+import { grantOf, withGrant } from './grant';
+import { useRenewedGrant } from './useRenewedGrant';
 import { MovieProgress, type MovieJob, type MovieOutcome } from './MovieProgress';
 import { Modal } from '../components/Modal';
 import { StudioResults } from './StudioResults';
@@ -145,6 +147,8 @@ import {
 interface Prepared {
   analysis: VoiceoverAnalysis;
   voiceUrl: string;
+  /** When the read grant in the addresses runs out (grant.ts). */
+  grantExpiresAt: string;
   /** The groups' names as the AI knows them; their descriptions are read at planning. */
   folders: (InsertFolder & { id: string })[];
   clips: LibraryClip[];
@@ -723,6 +727,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       setPrepared({
         analysis,
         voiceUrl: voice.url,
+        grantExpiresAt: voice.expiresAt,
         folders: names.map((name, index) => ({ name, id: active[index].id })),
         clips,
         hooks: hooks?.clips ?? [],
@@ -907,6 +912,22 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
     [prepared]
   );
 
+  // The addresses were read with a grant of ten minutes; the montage stays open longer.
+  const grant = useRenewedGrant({
+    reading: prepared,
+    expiresAt: prepared?.grantExpiresAt ?? null,
+    renew: async () => {
+      const fresh = await spaceMaterialUrl({
+        teamId: space?.id ?? teamId,
+        materialId: setup.voice?.id ?? '',
+        freshGrant: true
+      });
+      const renewed = grantOf(fresh.url);
+      if (!renewed) throw new Error('GRANT_MISSING');
+      return { grant: renewed, expiresAt: fresh.expiresAt };
+    }
+  });
+
   const sourceFor = (plan: InsertsVariationPlan): InsertsEditorSource | null => {
     if (!prepared) return null;
     const { analysis } = prepared;
@@ -916,12 +937,15 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       frame: { mainMs: analysis.durationMs },
       width: evenSide(analysis.width),
       height: evenSide(analysis.height),
-      mainUrl: prepared.voiceUrl,
+      mainUrl: withGrant(prepared.voiceUrl, grant),
       words: analysis.words as InsertWord[],
       placements: plan.placements,
       clips: prepared.clips.map(entry => entry.clip),
       clipName: key => everyClip.get(key)?.name,
-      clipUrl: key => everyClip.get(key)?.url ?? null,
+      clipUrl: key => {
+        const url = everyClip.get(key)?.url;
+        return url ? withGrant(url, grant) : null;
+      },
       hook: hook && { ...hook, folder: setup.hook.folder?.name ?? '' },
       hooks: hookPool,
       hookText: setup.hook.text,
@@ -929,7 +953,7 @@ function StudioProject({ teamId, scope }: { teamId: string; scope: string }) {
       music:
         music && plan.music
           ? {
-              url: music.url,
+              url: withGrant(music.url, grant),
               name: music.name,
               offsetMs: plan.music.offsetMs,
               durationMs: music.clip.durationMs

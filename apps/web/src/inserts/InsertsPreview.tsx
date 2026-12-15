@@ -172,7 +172,9 @@ export function InsertsPreview(props: InsertsPreviewProps) {
     const tick = (frameAt: number) => {
       const voice = main.current;
       const total = timelineTotalMs(latest.current.frame);
-      const now = voice ? voice.currentTime * 1000 : at.current;
+      // A voiceover whose address was just renewed reloads from the start: until it is loaded
+      // again the clock stays where it was, and is not read as a rewind to 0.
+      const now = voice && voice.readyState >= 1 ? voice.currentTime * 1000 : at.current;
       if (now >= total || (voice?.ended ?? false)) {
         const end = Math.min(now, total);
         apply(end, false);
@@ -221,6 +223,8 @@ export function InsertsPreview(props: InsertsPreviewProps) {
     props.voiceVolume,
     props.musicVolume,
     props.insertsMuted,
+    // A renewed address reloads the voiceover: put it back where the playhead is.
+    props.mainUrl,
     apply
   ]);
 
