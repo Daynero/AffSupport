@@ -366,10 +366,7 @@ describe('freezing a job with a video tail', () => {
   });
 
   it('holds a random length the same way a picture does', () => {
-    const frozen = freezeImageEmbedding(
-      settings({ finalDurationMode: 'random-30-40' }),
-      () => 0
-    );
+    const frozen = freezeImageEmbedding(settings({ finalDurationMode: 'random-30-40' }), () => 0);
     expect(frozen?.finalDurationSeconds).toBe(30 * 60);
   });
 
@@ -571,7 +568,9 @@ describe('where the tail comes from', () => {
     const { factory, build, registered, released } = setup({ pool: pooled() });
     const outcome = await factory(null).build(request());
     expect(outcome).toMatchObject({ ok: true, source: 'global' });
-    expect(build.mock.calls[0]![0]).toMatchObject({ input: { url: expect.stringContaining('127.0.0.1') } });
+    expect(build.mock.calls[0]![0]).toMatchObject({
+      input: { url: expect.stringContaining('127.0.0.1') }
+    });
     expect(registered).toEqual(['pool-video-0001']);
     expect(released).toEqual(['pool-video-0001']);
   });

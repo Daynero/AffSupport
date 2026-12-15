@@ -122,7 +122,7 @@ export interface RestitchDelegateDeps {
 
 let sharedTailVideos: NonNullable<RestitchDelegateDeps['tailVideos']> | null = null;
 /** One reader and one list for the whole agent: the caches they keep are the agent's. */
-function defaultTailVideos(): NonNullable<RestitchDelegateDeps['tailVideos']> {
+export function defaultTailVideos(): NonNullable<RestitchDelegateDeps['tailVideos']> {
   sharedTailVideos ??= { reader: new TailVideoReader(), refusals: new TailVideoRefusals() };
   return sharedTailVideos;
 }

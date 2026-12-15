@@ -384,7 +384,9 @@ export function imageEmbeddingKey(settings: JobImageEmbedding | null): string {
     settings.fitMode,
     settings.replaceExisting,
     settings.sourceTrimStartSeconds,
-    settings.sourceTrimEndSeconds
+    settings.sourceTrimEndSeconds,
+    // Only a video tail adds a member, so the key of every picture job is the one it always was.
+    ...(settings.endKind === 'video' ? ['video'] : [])
   ]);
 }
 
@@ -423,7 +425,10 @@ export function imageEmbeddingSelectionError(
 export function draftImageEmbedding(settings: ImageEmbeddingSettings): JobImageEmbedding | null {
   const startImage = activeEmbeddingImages(settings, 'start')[0] ?? null;
   const endImage = activeEmbeddingImages(settings, 'end')[0] ?? null;
-  if (!settings.enabled || (!startImage && !endImage)) return null;
+  // 086: a video tail needs no picture at all; the pictures, if any, are what it falls back to.
+  const videoTail = settings.endKind === 'video' && settings.endEnabled !== false;
+  if (!settings.enabled || (!startImage && !endImage && !videoTail)) return null;
+  const hasEnd = Boolean(endImage) || videoTail;
   return {
     startImageSelection: settings.selectedStartImageId ? 'explicit' : 'random',
     endImageSelection: settings.selectedEndImageId ? 'explicit' : 'random',
@@ -433,17 +438,18 @@ export function draftImageEmbedding(settings: ImageEmbeddingSettings): JobImageE
     customStartDurationMs: settings.customStartDurationMs,
     finalDurationMode: settings.finalDurationMode,
     finalDurationSeconds:
-      endImage && settings.finalDurationMode === 'custom'
+      hasEnd && settings.finalDurationMode === 'custom'
         ? settings.customFinalDurationSeconds
         : null,
     finalDurationCenterSeconds:
-      endImage && settings.finalDurationMode === 'random-centered'
+      hasEnd && settings.finalDurationMode === 'random-centered'
         ? settings.customFinalDurationSeconds
         : null,
     fitMode: settings.fitMode,
     replaceExisting: settings.replaceExisting,
     sourceTrimStartSeconds: 0,
-    sourceTrimEndSeconds: 0
+    sourceTrimEndSeconds: 0,
+    ...(videoTail ? { endKind: 'video' as const } : {})
   };
 }
 
@@ -474,7 +480,8 @@ export function randomFinalImageDurationSeconds(
 }
 
 export function estimatedFinalImageDurationSeconds(settings: JobImageEmbedding | null): number {
-  if (!settings?.endImage) return 0;
+  if (!settings) return 0;
+  if (!settings.endImage && settings.endKind !== 'video') return 0;
   if (settings.finalDurationSeconds !== null) return settings.finalDurationSeconds;
   if (settings.finalDurationMode === 'custom') return 0;
   const [minimum, maximum] = finalImageDurationRange(
@@ -698,6 +705,12 @@ export interface CompressionJob {
    */
   errorCode?: CompressionErrorCode | null;
   errorDetails: string | null;
+  /**
+   * 086: a finished job that is not what was asked for. `TAIL_VIDEO_UNAVAILABLE`: the tail was
+   * to be a video, none could be read and there was no picture to fall back to, so the file ends
+   * with the video. Absent otherwise.
+   */
+  warningCode?: 'TAIL_VIDEO_UNAVAILABLE' | null;
   encoding: EncodingSettings;
   imageEmbedding: JobImageEmbedding | null;
   batchId: string | null;

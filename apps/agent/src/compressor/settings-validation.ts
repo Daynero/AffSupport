@@ -124,6 +124,9 @@ export function parseSettingsPatch(
     ) {
       return { ok: false, error: 'Image assets must be selected through the image API.' };
     }
+    if ('endVideos' in body.imageEmbedding) {
+      return { ok: false, error: 'Videos must be added through the end video API.' };
+    }
     const imageEmbedding = { ...currentImageEmbedding };
     for (const key of ['selectedStartImageId', 'selectedEndImageId'] as const) {
       const id = body.imageEmbedding[key];
@@ -217,6 +220,14 @@ export function parseSettingsPatch(
         return { ok: false, error: 'Invalid image fit mode.' };
       }
       imageEmbedding.fitMode = body.imageEmbedding.fitMode;
+    }
+    if (body.imageEmbedding.endKind !== undefined) {
+      if (body.imageEmbedding.endKind !== 'image' && body.imageEmbedding.endKind !== 'video') {
+        return { ok: false, error: 'Invalid end kind.' };
+      }
+      // The key exists only for a video: a picture tail is a settings object as it always was.
+      if (body.imageEmbedding.endKind === 'video') imageEmbedding.endKind = 'video';
+      else delete imageEmbedding.endKind;
     }
     allowed.imageEmbedding = imageEmbedding;
   }

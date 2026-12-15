@@ -3,13 +3,10 @@ import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { planStitch, type StitchScreens } from '../packages/shared/src/stitcher.js';
 import { PreparedBodyCache } from '../apps/agent/src/stitcher/body-cache.js';
-import {
-  runStitchPipeline,
-  type TailVideoProvider
-} from '../apps/agent/src/stitcher/pipeline.js';
+import { runStitchPipeline, type TailVideoProvider } from '../apps/agent/src/stitcher/pipeline.js';
 import { detectStitching } from '../apps/agent/src/stitcher/plan.js';
 import { probeSource } from '../apps/agent/src/stitcher/probe.js';
 import { buildTailVideoSegment } from '../apps/agent/src/stitcher/tail-video.js';
@@ -124,9 +121,7 @@ describeRequiring(ffmpegBinaries, 're-stitching with a video as the tail', () =>
       'lavfi',
       '-i',
       `testsrc2=size=${size}:rate=${rate}:duration=6`,
-      ...(audio
-        ? ['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=6']
-        : []),
+      ...(audio ? ['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=6'] : []),
       '-f',
       'lavfi',
       '-i',
@@ -248,9 +243,7 @@ describeRequiring(ffmpegBinaries, 're-stitching with a video as the tail', () =>
     expect(out.average).toBeCloseTo(profile.frameRate, 2);
     expect(out.width).toBe(1080);
     expect(out.height).toBe(1920);
-    expect(
-      Math.abs(out.frames - Math.round(expected * profile.frameRate))
-    ).toBeLessThanOrEqual(1);
+    expect(Math.abs(out.frames - Math.round(expected * profile.frameRate))).toBeLessThanOrEqual(1);
     // The sound runs the whole length: the body's tone first, silence under the tail.
     expect(out.audioSeconds).not.toBeNull();
     expect(Math.abs((out.audioSeconds ?? 0) - out.videoSeconds)).toBeLessThan(0.1);

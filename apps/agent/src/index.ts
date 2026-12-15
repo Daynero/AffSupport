@@ -39,6 +39,9 @@ import {
   probeMediaTool
 } from './ffmpeg/tools.js';
 import { ImageAssetStore } from './images/store.js';
+import { VideoAssetStore } from './images/video-store.js';
+import { createEndVideoTailFactory } from './compressor/end-video-tail.js';
+import { TailPoolSession, createTailPoolDraw } from './compressor/tail-pool.js';
 import { sweepWorkspaces } from './landing/workspace.js';
 import { LandingOptimizer } from './landing/optimizer.js';
 import { LandingPreviewCatalog } from './landing-preview/catalog.js';
@@ -86,7 +89,7 @@ import { RestitchPrepareBridge } from './team-bridge/restitch-prepare.js';
 import { TeamDownloadBridge } from './team-bridge/download.js';
 import { TeamLandingRenderBridge } from './team-bridge/landing-gallery.js';
 import { createTeamProcessDelegates, TeamProcessBridge } from './team-bridge/process.js';
-import { createRestitchDelegate } from './team-bridge/restitch.js';
+import { createRestitchDelegate, defaultTailVideos } from './team-bridge/restitch.js';
 import { TeamScreenCache } from './team-bridge/screen-cache.js';
 import { TeamPosterBridge } from './team-bridge/poster.js';
 import { SpaceDerivativeBridge } from './team-bridge/r2-derivatives.js';
@@ -171,6 +174,8 @@ diagnosticsLog.record('boot', 'tools_probed', {
   whisper: transcriptionTools.whisper
 });
 const imageStore = new ImageAssetStore();
+const videoStore = new VideoAssetStore();
+const tailPoolSession = new TailPoolSession();
 const mediaActions = new MediaActionQueue(() => broadcast());
 const teamPreviewBridge = new TeamPreviewBridge();
 await teamPreviewBridge.init();
@@ -531,7 +536,20 @@ const queue = new JobQueue(
   restored.jobs,
   restored.settings,
   restored.batch,
-  imageStore
+  imageStore,
+  undefined,
+  undefined,
+  videoStore,
+  // 086: the compressor's video tail. The reader and the refusal list are the agent's one pair,
+  // the same the re-stitch uses, so a broken video is learned once and a read block is kept once.
+  createEndVideoTailFactory({
+    videoStore,
+    ...defaultTailVideos(),
+    drawPool: createTailPoolDraw({
+      backendOrigin: config.backendOrigin,
+      session: tailPoolSession
+    })
+  })
 );
 queue.attachPowerGovernor(powerGovernor);
 // Files can be removed outside Soty while the app is closed. They are not an
@@ -1066,7 +1084,15 @@ const teamLandingRenderBridge = new TeamLandingRenderBridge({
 
 const modules = createToolModules({
   finderWorkEntitled: () => entitlementGate.status().entitled,
-  compressor: { queue, estimator, imageStore, events: agentEvents, tools },
+  compressor: {
+    queue,
+    estimator,
+    imageStore,
+    videoStore,
+    tailPool: tailPoolSession,
+    events: agentEvents,
+    tools
+  },
   mediaActions,
   landing: { optimizer: landingOptimizer, events: landingEvents },
   landingPreview: { catalog: landingPreviewCatalog, events: landingPreviewEvents },
