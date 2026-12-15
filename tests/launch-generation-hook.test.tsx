@@ -575,6 +575,7 @@ it('turns Repeat after a lost acceptance reply into retry of the failed generati
     key,
     undefined,
     undefined,
+    undefined,
     expect.any(AbortSignal)
   );
   expect(api.save).toHaveBeenCalledOnce();
@@ -711,6 +712,7 @@ it('resumes interrupted catalog work with the same reservation rather than a new
     'launch',
     '1',
     'original-generation-key',
+    undefined,
     undefined,
     undefined,
     expect.any(AbortSignal)
@@ -1395,6 +1397,7 @@ it('freezes paired-session enrollment with the original Launch request across lo
     expect.any(String),
     undefined,
     proof,
+    undefined,
     expect.any(AbortSignal)
   ]);
   expect(foreground.prepare).toHaveBeenLastCalledWith(
@@ -1634,7 +1637,11 @@ it.each([
     expect(foreground.prepare).not.toHaveBeenCalled();
     const call = api.generate.mock.calls[0]!;
     expect(call.slice(0, 2)).toEqual(['r2-team', 'r2-launch']);
-    if (handsOver) expect(call.slice(4)).toEqual([undefined, undefined, { spaceForeground: true }]);
-    else expect(call).toHaveLength(4);
+    expect(call.slice(4)).toEqual([
+      undefined,
+      undefined,
+      handsOver ? { spaceForeground: true } : undefined,
+      expect.any(AbortSignal)
+    ]);
   }
 );

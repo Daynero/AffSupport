@@ -102,7 +102,16 @@ describe('Launch generation session recovery', () => {
       return { data: { session: { ...ownerSession, access_token: 'new' } }, error: null };
     });
     await expect(
-      launchApi.generate('team', 'launch', '1', 'key', undefined, undefined, controller.signal)
+      launchApi.generate(
+        'team',
+        'launch',
+        '1',
+        'key',
+        undefined,
+        undefined,
+        undefined,
+        controller.signal
+      )
     ).rejects.toMatchObject({ code: 'AUTH_REQUIRED' });
     expect(invoke).toHaveBeenCalledOnce();
   });
