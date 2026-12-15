@@ -468,7 +468,11 @@ export function RestitchDefaultsSection({
   const summary = [
     form.startEnabled ? t('teamRestitchSumPicture', { length: startLength }) : null,
     t('teamRestitchSumVideo'),
-    form.endEnabled ? t('teamRestitchSumPicture', { length: lengthOf(duration) }) : null
+    form.endEnabled
+      ? t(form.endKind === 'video' ? 'teamRestitchSumTailVideo' : 'teamRestitchSumPicture', {
+          length: lengthOf(duration)
+        })
+      : null
   ]
     .filter(Boolean)
     .join(' + ');

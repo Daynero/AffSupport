@@ -78,7 +78,8 @@ export function RestitchSourcePool({
   builtin,
   storage,
   allRefused = false,
-  videos = null
+  videos = null,
+  videoMode = false
 }: {
   teamId: string;
   slot: RestitchSlot;
@@ -110,6 +111,8 @@ export function RestitchSourcePool({
   allRefused?: boolean;
   /** Videos in this pool, in all and per source; null when there is no count to draw. */
   videos?: RestitchPoolVideos | null;
+  /** The end is a video (086): the pool is counted in videos, not pictures. */
+  videoMode?: boolean;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -140,11 +143,13 @@ export function RestitchSourcePool({
   return (
     <div className={`team-restitch-pool team-restitch-pool-${slot}`} data-state={pool.state}>
       <p className="team-inline-note" role="status">
-        {pool.state === 'empty'
-          ? pool.sources.length === 0
-            ? t('teamRestitchPoolNone')
-            : t('teamRestitchPoolEmpty')
-          : t('teamRestitchPoolEligible', { count: pool.eligibleCount })}
+        {videoMode
+          ? t('teamRestitchPoolVideos', { count: videos?.count ?? 0 })
+          : pool.state === 'empty'
+            ? pool.sources.length === 0
+              ? t('teamRestitchPoolNone')
+              : t('teamRestitchPoolEmpty')
+            : t('teamRestitchPoolEligible', { count: pool.eligibleCount })}
         {pool.state === 'partial' && ` ${t('teamRestitchPoolPartial', { count: unavailable })}`}
         {skipped > 0 && ` ${t('teamRestitchPoolSkipped', { count: skipped })}`}
         {overlap && ` ${t('teamRestitchPoolOverlap')}`}
@@ -261,7 +266,7 @@ export function RestitchSourcePool({
             accept={(material: TeamMaterialSummary) =>
               material.category === 'image' || (slot === 'end' && material.category === 'video')
             }
-            title={t('teamRestitchPickTitle')}
+            title={t(slot === 'end' ? 'teamRestitchPickMediaTitle' : 'teamRestitchPickTitle')}
             confirmLabel={count => t('productCatalogImagesPickConfirm', { count })}
             trigger={open => (
               <Button type="button" variant="secondary" onClick={open}>

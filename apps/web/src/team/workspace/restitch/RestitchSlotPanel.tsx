@@ -146,6 +146,7 @@ export function RestitchSlotPanel({
               folderCoverFor={folderCoverFor}
               storage={storage}
               videos={videos}
+              videoMode={videoEnd}
               allRefused={allRefused}
               builtin={
                 builtin
