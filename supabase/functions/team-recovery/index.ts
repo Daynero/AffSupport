@@ -83,6 +83,7 @@ Deno.serve(async request => {
       client: { kind: 'server', version: BUILD_ID },
       signal: request.signal,
       sourceUrl: publicFunctionEndpoint(request, 'space-storage/agent/source'),
+      tailUrl: publicFunctionEndpoint(request, 'space-storage/agent/tail'),
       randomToken
     });
     const result = await handleRecovery(request, {
@@ -152,7 +153,11 @@ Deno.serve(async request => {
             teamId: String(body.teamId),
             restitchContractVersion: Number(body.restitchContractVersion),
             claimStoreVersion: Number(body.claimStoreVersion) || 1,
-            screenRefusals: body.screenRefusals
+            screenRefusals: body.screenRefusals,
+            // 086: the agent's word that it can end a video with a clip.
+            ...(Number.isSafeInteger(body.tailVideo) && Number(body.tailVideo) >= 1
+              ? { tailVideo: Math.min(Number(body.tailVideo), 1000) }
+              : {})
           }),
         heartbeat: (actorId, body) => heartbeatSpaceRecoveryJob(spaceDeps(actorId), body),
         complete: (actorId, body) => completeSpaceRecoveryJob(spaceDeps(actorId), body),

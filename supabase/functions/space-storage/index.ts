@@ -70,6 +70,7 @@ import {
   startSpaceProcess,
   type ProcessDeps
 } from './process.ts';
+import { agentTail, drawGlobalTailVideo, readTailRange, tailRangeResponse } from './tail.ts';
 import { issueReadGrant, readSpaceReadGrantConfig, type SpaceReadGrantConfig } from './read.ts';
 import {
   abortUpload,
@@ -154,6 +155,53 @@ async function localSpaceRead(request: Request, prefix: string): Promise<Respons
   });
 }
 
+/**
+ * `/agent/tail` (086): the shared tail pool's `/agent/source`. `POST` trades the ticket for the
+ * address (this route); `GET ?ticket=` with a `Range` reads the bytes for the agent, because no
+ * member's read grant opens a `tail/v1/` key. A ticket that ran out is a 401 on the read, which
+ * is what sends the agent back to trade (as the files host's 401 does for a space's file).
+ */
+async function serveAgentTail(request: Request, cors: Record<string, string>): Promise<Response> {
+  const service = serviceClient();
+  const rpc = async (name: string, args: Record<string, unknown>) => {
+    const { data, error } = await (service as unknown as RpcCapable).rpc(name, args);
+    if (error) throw spaceRpcError(error);
+    return data;
+  };
+  if (request.method === 'GET') {
+    try {
+      const bucket = spaceBucket();
+      if (!bucket) throw new TeamFunctionError('STORAGE_UNAVAILABLE');
+      const read = await readTailRange(
+        {
+          ticket: new URL(request.url).searchParams.get('ticket'),
+          range: request.headers.get('range')
+        },
+        { rpc, bucket, signal: request.signal }
+      );
+      return tailRangeResponse(read, cors);
+    } catch (error) {
+      if (error instanceof TeamFunctionError && error.code === 'EXPIRED') {
+        const answer = errorResponse(error, cors);
+        return new Response(answer.body, { status: 401, headers: answer.headers });
+      }
+      throw error;
+    }
+  }
+  if (request.method !== 'POST') throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
+  requireSpaceStorageClient(request.headers);
+  const body = await parseJsonBody(request);
+  if (!body.ok) throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
+  return successResponse(
+    await agentTail(
+      body.value,
+      { rpc },
+      publicFunctionEndpoint(request, 'space-storage/agent/tail')
+    ),
+    cors
+  );
+}
+
 Deno.serve(async request => {
   const preflight = corsPreflight(request);
   if (preflight) return preflight;
@@ -166,6 +214,8 @@ Deno.serve(async request => {
   const cors = browserCors ?? {};
 
   try {
+    if (spaceStorageRoutePath(new URL(request.url)) === '/agent/tail')
+      return await serveAgentTail(request, cors);
     if (request.method !== 'POST')
       throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
     const { route, uploadId } = spaceStorageRouteMatch(spaceStorageRoutePath(new URL(request.url)));
@@ -299,6 +349,15 @@ Deno.serve(async request => {
         cors
       );
     }
+    if (route === '/agent/tail-global')
+      return successResponse(
+        await drawGlobalTailVideo({
+          rpc,
+          actorId: userId,
+          tailUrl: publicFunctionEndpoint(request, 'space-storage/agent/tail')
+        }),
+        cors
+      );
     if (route === '/materials/agent-grant')
       return successResponse(
         await issueAgentDownloadGrant(body.value, { ...base, bucket: null, readGrant: null }),

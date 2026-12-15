@@ -200,6 +200,7 @@ export function spaceCatalogRequest(
     delete space.videoVariationCount;
     delete space.videoPublication;
     delete space.restitchDuration;
+    delete space.restitchTail;
   }
   return space;
 }

@@ -18,6 +18,7 @@ import {
   type CatalogCreativeKind
 } from './catalog-video-generation.ts';
 import { catalogVideoSettingsDigest } from './catalog-video-set-admission.ts';
+import { withRestitchTail } from './catalog-space-variants.ts';
 /** Trusted generation admission only. Settings, executor authority, clock and
  * all random identifiers are captured before the atomic SQL acceptance. */
 export async function prepareLaunchCatalogVideoAdmission(
@@ -101,6 +102,12 @@ export async function prepareLaunchCatalogVideoAdmission(
     ...(config.catalog.restitchEnabled
       ? { restitchDuration: duration, expectedExecutorId: executorId! }
       : {}),
+    // 086: the Launch's video end, replayed by the catalog step as the dialog's request is.
+    ...(input.spaceStorage &&
+    config.catalog.restitchEnabled &&
+    config.catalog.restitchTail === 'video'
+      ? { restitchTail: 'video' as const }
+      : {}),
     // The accepted request payload is these preferences over the base fields, frozen in SQL
     // and replayed verbatim by the catalog step: an option left out here never reaches it.
     ...(config.catalog.copyVideoToR2 === true ? { copyVideoToR2: true as const } : {}),
@@ -147,6 +154,9 @@ export async function prepareLaunchCatalogVideoAdmission(
           }),
       ...duration
     };
+    // 086: a Launch that chose a video end freezes `endKind` into an R2 space's sets, as the
+    // dialog's request does (Drive ignores it). Absent is the space's own setting.
+    if (input.spaceStorage) settings = withRestitchTail(settings, config.catalog.restitchTail);
   }
   const settingsDigest = settings ? await catalogVideoSettingsDigest(settings) : null;
   let acceptedExecutor = executorId;

@@ -70,6 +70,8 @@ interface ClaimBody {
   /** How the agent keeps a held job (TEAM_RECOVERY_CLAIM_STORE_VERSION); 1 when it said nothing. */
   claimStoreVersion?: number;
   screenRefusals?: unknown;
+  /** The agent can end a video with a clip (086): `tailVideo` of its claim. */
+  tailVideo?: number;
 }
 
 type Claimed = { job: null } | { job: Record<string, unknown> };
