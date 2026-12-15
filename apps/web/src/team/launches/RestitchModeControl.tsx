@@ -57,6 +57,22 @@ function spaceEndKind(teamId: string): Promise<'image' | 'video'> {
   return known;
 }
 
+/**
+ * A NEW draft whose re-stitch came on by default (FR-003): the tail follows the space's own end,
+ * so a space set to a video starts its catalogs on a video. Resolves to the same object when
+ * nothing applies; a saved draft is never passed here, and a tail already written is kept.
+ */
+export async function withSpaceEndKind<T extends { catalog?: LaunchCatalogConfig | null }>(
+  teamId: string,
+  draft: T
+): Promise<T> {
+  const catalog = draft.catalog;
+  if (!catalog?.restitchEnabled || catalog.restitchTail || !isR2Space(teamId)) return draft;
+  return (await spaceEndKind(teamId)) === 'video'
+    ? { ...draft, catalog: { ...catalog, restitchTail: 'video' as const } }
+    : draft;
+}
+
 /** What a new re-stitch starts as: the video when the space's end is a video, else the picture. */
 export function useDefaultRestitchMode(teamId: string): 'image' | 'video' {
   const [kind, setKind] = useState<'image' | 'video'>('image');

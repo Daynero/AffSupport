@@ -1767,6 +1767,8 @@ export const en = {
   chooseStartImage: 'Choose opening-frame image',
   chooseEndImage: 'Choose final image',
   deleteImage: 'Delete',
+  endKindImage: 'Image',
+  endKindVideo: 'Video',
   unsupportedImageFormat: 'Choose a PNG, JPG/JPEG or WebP image.',
   damagedImage: 'The image is damaged or cannot be decoded.',
   imageTooLarge: 'The image is too large. Choose a file up to 50 MB.',

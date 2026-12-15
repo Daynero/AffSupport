@@ -474,6 +474,25 @@ export async function uploadImage(slot: ImageSlot, file: File): Promise<QueueSta
   return assertOk(response) as Promise<QueueState>;
 }
 
+/** 086: one video for the final frame; the agent answers with the whole queue state, like a picture. */
+export async function uploadEndVideo(file: File): Promise<QueueState> {
+  const body = new FormData();
+  body.append('file', file, file.name);
+  let response: Response;
+  try {
+    response = await fetch(`${agentUrl}/api/end-videos`, {
+      method: 'POST',
+      headers: { 'x-session-token': pairingToken() },
+      body,
+      ...privateNetworkInit
+    });
+  } catch (error) {
+    reportRequestFailure('connection_failed');
+    throw new Error('CONNECTION_FAILED', { cause: error });
+  }
+  return assertOk(response) as Promise<QueueState>;
+}
+
 export async function importTeamRestitchImage(
   slot: ImageSlot,
   id: string,

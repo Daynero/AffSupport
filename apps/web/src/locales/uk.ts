@@ -1752,6 +1752,8 @@ export const uk: Record<keyof typeof en, string> = {
   chooseStartImage: 'Вибрати зображення початкового кадру',
   chooseEndImage: 'Вибрати фінальне зображення',
   deleteImage: 'Видалити',
+  endKindImage: 'Зображення',
+  endKindVideo: 'Відео',
   unsupportedImageFormat: 'Виберіть зображення PNG, JPG/JPEG або WebP.',
   damagedImage: 'Зображення пошкоджене або не декодується.',
   imageTooLarge: 'Зображення завелике. Виберіть файл до 50 МБ.',

@@ -1178,6 +1178,26 @@ a {
   object-fit: cover;
 }
 
+.selected-image-tile .selected-video-body {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  color: var(--color-on-accent);
+}
+
+.selected-image-tile .selected-video-body strong {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--text-md);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .selected-image-tile > span {
   position: absolute;
   right: 4px;

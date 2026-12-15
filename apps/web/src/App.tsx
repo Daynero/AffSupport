@@ -20,6 +20,7 @@ import {
   requestBody,
   addLocalFiles,
   uploadImage as uploadImageAsset,
+  uploadEndVideo as uploadEndVideoAsset,
   uploadFile
 } from './api/client';
 import { InstallerDownload } from './components/InstallerDownload';
@@ -520,6 +521,26 @@ export default function CompressorPage() {
     }
   };
 
+  const setEndVideos = async (files: File[]) => {
+    for (const file of files) {
+      try {
+        setState(await uploadEndVideoAsset(file));
+      } catch (error) {
+        handleError(error);
+        throw error;
+      }
+    }
+  };
+
+  const removeEndVideo = async (id: string) => {
+    try {
+      setState(await request<QueueState>(`/api/end-videos/${encodeURIComponent(id)}`, 'DELETE'));
+    } catch (error) {
+      handleError(error);
+      throw error;
+    }
+  };
+
   const removeSelected = async () => {
     const removable = removableSelectedIds(state.jobs, selected);
     if (!removable.length) return;
@@ -654,6 +675,8 @@ export default function CompressorPage() {
           chooseOutputFolder={() => void action('/api/output/select')}
           uploadImages={setImages}
           removeImage={removeImage}
+          uploadEndVideos={setEndVideos}
+          removeEndVideo={removeEndVideo}
           onEmbeddingValidityChange={setEmbeddingFormValid}
           t={t}
         />
