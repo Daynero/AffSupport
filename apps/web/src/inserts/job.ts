@@ -135,6 +135,12 @@ export interface InsertsSetup {
   folders: InsertsRoot[];
   timing: InsertTimingSettings;
   zoom: InsertZoom;
+  /**
+   * Which default the saved `zoom` was made under. A setup saved before combo zoom became the
+   * default (127527ad) carries «alternate», the old default, that the person never chose: see
+   * `withComboZoomDefault`.
+   */
+  zoomSchema?: number;
   wish: string;
   variations: number;
   rememberAcrossJobs: boolean;
@@ -143,12 +149,32 @@ export interface InsertsSetup {
   destination: Picked | null;
 }
 
+/** The zoom default a setup is saved under: 2 = combo zoom (1 and unmarked = «alternate»). */
+export const ZOOM_SCHEMA = 2;
+
+/**
+ * A setup saved under the old default zoom, «alternate» (a 12% push in or pull out, hardly
+ * seen, in turn), is brought to the current one, combo zoom. «alternate» chosen since is kept:
+ * it carries the current schema.
+ */
+export function withComboZoomDefault<T extends { zoom?: InsertZoom; zoomSchema?: number }>(
+  setup: T
+): T {
+  if (setup.zoomSchema === ZOOM_SCHEMA) return setup;
+  return {
+    ...setup,
+    zoomSchema: ZOOM_SCHEMA,
+    ...(setup.zoom === 'alternate' ? { zoom: 'combo' as const } : {})
+  };
+}
+
 export const INITIAL_SETUP: InsertsSetup = {
   voice: null,
   fresh: false,
   folders: [],
   timing: DEFAULT_INSERT_TIMING,
   zoom: DEFAULT_INSERTS_SETTINGS.zoom,
+  zoomSchema: ZOOM_SCHEMA,
   wish: '',
   variations: 2,
   rememberAcrossJobs: true,
@@ -303,7 +329,7 @@ export function loadSetup(teamId: string | null | undefined): InsertsSetup {
   try {
     const raw = JSON.parse(localStorage.getItem(SETUP_KEY + teamId) ?? 'null') as unknown;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return INITIAL_SETUP;
-    return { ...INITIAL_SETUP, ...(raw as Partial<InsertsSetup>) };
+    return { ...INITIAL_SETUP, ...withComboZoomDefault(raw as Partial<InsertsSetup>) };
   } catch {
     return INITIAL_SETUP;
   }
