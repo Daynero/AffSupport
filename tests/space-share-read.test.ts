@@ -17,14 +17,15 @@ const TOKEN = 'A'.repeat(43);
 const BYTES = Uint8Array.from({ length: 100 }, (_, n) => n);
 
 function setup(
-  target: SpaceShareTarget | null = { teamId: TEAM, key: KEY, fileName: 'Відео "1".mp4' }
+  target: SpaceShareTarget | null = { teamId: TEAM, key: KEY, fileName: 'Відео "1".mp4' },
+  storedType = 'video/mp4'
 ) {
   const reads: string[] = [];
   const bucket: SpaceReadBucket = {
     async head(key) {
       reads.push(`head ${key}`);
       return key === KEY
-        ? { size: BYTES.length, httpEtag: '"e1"', httpMetadata: { contentType: 'video/mp4' } }
+        ? { size: BYTES.length, httpEtag: '"e1"', httpMetadata: { contentType: storedType } }
         : null;
     },
     async get(key, options) {
@@ -35,7 +36,7 @@ function setup(
       return {
         size: BYTES.length,
         httpEtag: '"e1"',
-        httpMetadata: { contentType: 'video/mp4' },
+        httpMetadata: { contentType: storedType },
         body: new Response(slice).body!
       };
     }
@@ -61,6 +62,16 @@ describe('handleSpaceShareRead', () => {
     expect(reads).toEqual([]);
   });
 
+  it('never renders a non-media file: it downloads, sandboxed', async () => {
+    for (const type of ['text/html', 'image/svg+xml', 'application/pdf']) {
+      const { call } = setup({ teamId: TEAM, key: KEY, fileName: 'page.html' }, type);
+      const response = await call(`/s/${TOKEN}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-disposition')).toMatch(/^attachment;/u);
+      expect(response.headers.get('content-security-policy')).toContain('sandbox');
+    }
+  });
+
   it('answers 404 for an unknown token', async () => {
     const { call } = setup();
     expect((await call(`/s/${'B'.repeat(43)}`)).status).toBe(404);
@@ -72,6 +83,9 @@ describe('handleSpaceShareRead', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('video/mp4');
     expect(response.headers.get('content-disposition')).toBe('inline');
+    // Opened as a page of its own: a sandboxed (opaque) origin would block the page's own video.
+    expect(response.headers.get('content-security-policy')).not.toContain('sandbox');
+    expect(response.headers.get('content-security-policy')).toContain("default-src 'none'");
     expect(response.headers.get('accept-ranges')).toBe('bytes');
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     expect(response.headers.get('cache-control')).not.toContain('immutable');

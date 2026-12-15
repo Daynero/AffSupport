@@ -34,6 +34,19 @@ export interface SpaceShareReadDeps {
 export const SPACE_SHARE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 const CACHE_CONTROL = 'private, no-store';
 
+/**
+ * A shared link is opened as a page of its own. `sandbox` would give that page an opaque origin,
+ * and Chrome then refuses the page's own video as a cross-origin load — so media opened inline
+ * gets the same CSP without `sandbox` (no script can run: `default-src 'none'`). Every other type
+ * is only ever downloaded, never rendered.
+ */
+export const SPACE_SHARE_INLINE_CSP =
+  "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'";
+const INLINE_TYPE = /^(?:video|audio|image)\/[a-z0-9.+-]+$/u;
+const isInlineType = (type: string): boolean =>
+  INLINE_TYPE.test(type.split(';')[0]!.trim().toLowerCase()) &&
+  !type.toLowerCase().startsWith('image/svg');
+
 function respond(request: Request, status: number, code: string, extra?: HeadersInit): Response {
   const headers = new Headers({
     'cache-control': 'no-store',
@@ -102,14 +115,15 @@ export async function handleSpaceShareRead(
         ? stored
         : declared;
     const etag = etagOf(object.httpEtag);
+    const inline = !download && isInlineType(contentType);
     const headers = new Headers({
       'cache-control': CACHE_CONTROL,
       'accept-ranges': 'bytes',
       'content-type': contentType,
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
-      'content-security-policy': SPACE_READ_CSP,
-      'content-disposition': download ? safeDownloadDisposition(target.fileName) : 'inline'
+      'content-security-policy': inline ? SPACE_SHARE_INLINE_CSP : SPACE_READ_CSP,
+      'content-disposition': inline ? 'inline' : safeDownloadDisposition(target.fileName)
     });
     if (etag !== null) headers.set('etag', etag);
     if (range.kind === 'none') {
