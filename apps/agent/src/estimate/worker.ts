@@ -1,5 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { spawnTracked } from '../power/spawn.js';
+import { scaled, spawnTracked } from '../power/spawn.js';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,6 +28,9 @@ import { ImageAssetError, ImageAssetStore } from '../images/store.js';
 import { detectStaticEdgeTrims } from '../images/static-edges.js';
 import { EstimateCache, estimateCacheKey } from './cache.js';
 import { createSamplePlan, estimateBreakdownFromSamples } from './sampler.js';
+
+/** The longest one sample may run before it counts as failed. */
+const SAMPLE_DEADLINE_MS = 5 * 60_000;
 
 type EstimatePatch = Partial<
   Pick<
@@ -530,11 +533,31 @@ export class EstimationWorker {
     return new Promise<number | null>(resolve => {
       const child = spawnTracked(ffmpegPath, args, { toolId: 'estimate' });
       this.child = child;
+      /*
+       * Both pipes are read to the end, and nothing is kept: the sample's size is the
+       * answer, not what FFmpeg said. An unread pipe holds 64 KB. A source FFmpeg cannot
+       * decode (AV1 on a Mac without AV1 hardware) logs three lines for every packet of the
+       * whole file, the pipe fills, FFmpeg blocks writing its next line and never exits,
+       * and the estimate queue waits on it until the agent restarts. Measured on 1.8.5: one
+       * such sample sat for thirteen hours with 65 495 bytes unread; SIGTERM alone does not
+       * end it.
+       */
+      child.stdout.resume();
+      child.stderr.resume();
+      // A sample is a few seconds of video. One that is still running after this has
+      // stopped making progress (a source volume that went away), and a failed sample is
+      // already an outcome the estimate handles.
+      const deadline = setTimeout(() => child.kill('SIGKILL'), scaled(SAMPLE_DEADLINE_MS));
+      deadline.unref();
       child.on('error', () => {
+        clearTimeout(deadline);
         this.spawnFailed = true;
         resolve(null);
       });
-      child.on('close', resolve);
+      child.on('close', code => {
+        clearTimeout(deadline);
+        resolve(code);
+      });
     });
   }
 }
