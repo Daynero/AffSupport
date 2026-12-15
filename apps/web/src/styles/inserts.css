@@ -475,6 +475,25 @@
   }
 }
 
+/* A long path gives way inside its column (the full name is the title) and never reaches the
+   description beside it: the checkbox and its content may be narrower than their caption. */
+.inserts-folder > .ui-checkbox,
+.inserts-folder > .ui-checkbox .ui-checkbox-content {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.inserts-folder > .ui-checkbox .ui-checkbox-mark {
+  flex: none;
+}
+
+.inserts-folder > .ui-checkbox .ui-checkbox-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .inserts-folder-name {
   min-width: 0;
   overflow: hidden;
