@@ -36,10 +36,25 @@ const TAIL_KEY = /^tail\/v1\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 const PART_BYTES = 64 * 1024 * 1024;
 /** The mezzanine: small enough to read quickly, good enough to be re-encoded once more. */
 const MEZZANINE_ARGS = [
-  '-map', '0:v:0', '-an', '-sn', '-dn',
-  '-vf', "scale='if(gte(iw,ih),min(1080,iw),-2)':'if(gte(iw,ih),-2,min(1080,ih))',fps='min(source_fps,60)',format=yuv420p",
-  '-c:v', 'libx264', '-preset', 'medium', '-profile:v', 'high', '-crf', '28',
-  '-g', '120', '-movflags', '+faststart'
+  '-map',
+  '0:v:0',
+  '-an',
+  '-sn',
+  '-dn',
+  '-vf',
+  "scale='if(gte(iw,ih),min(1080,iw),-2)':'if(gte(iw,ih),-2,min(1080,ih))',fps='min(source_fps,60)',format=yuv420p",
+  '-c:v',
+  'libx264',
+  '-preset',
+  'medium',
+  '-profile:v',
+  'high',
+  '-crf',
+  '28',
+  '-g',
+  '120',
+  '-movflags',
+  '+faststart'
 ];
 
 const { values, positionals } = parseArgs({
@@ -61,18 +76,30 @@ function run(command, args) {
     child.stderr.on('data', chunk => (stderr = (stderr + chunk).slice(-4000)));
     child.on('error', reject);
     child.on('close', code =>
-      code === 0 ? resolve(stdout) : reject(new Error(`${command} exited ${code}: ${stderr.slice(-600)}`))
+      code === 0
+        ? resolve(stdout)
+        : reject(new Error(`${command} exited ${code}: ${stderr.slice(-600)}`))
     );
   });
 }
 
 async function probe(file) {
   const out = JSON.parse(
-    await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file])
+    await run('ffprobe', [
+      '-v',
+      'error',
+      '-print_format',
+      'json',
+      '-show_format',
+      '-show_streams',
+      file
+    ])
   );
   const video = (out.streams ?? []).find(stream => stream.codec_type === 'video');
   if (!video) throw new Error('NO_VIDEO_STREAM');
-  const [num, den] = String(video.avg_frame_rate || video.r_frame_rate || '0/1').split('/').map(Number);
+  const [num, den] = String(video.avg_frame_rate || video.r_frame_rate || '0/1')
+    .split('/')
+    .map(Number);
   const duration = Number(out.format?.duration ?? video.duration);
   if (!(duration > 0)) throw new Error('NO_DURATION');
   return {
@@ -106,6 +133,10 @@ function tailBucket(config) {
   const host = `${config.accountId}.r2.cloudflarestorage.com`;
   const pathOf = key => `/${config.bucket}/${key.split('/').map(rfc3986).join('/')}`;
   const sha = data => createHash('sha256').update(data).digest('hex');
+  /**
+   * @param {string} operation @param {string} method @param {string} key
+   * @param {{ query?: Record<string, string>, headers?: Record<string, string>, body?: Buffer }} [options]
+   */
   async function send(operation, method, key, { query = {}, headers = {}, body } = {}) {
     if (!TAIL_KEY.test(key)) throw new Error('Refusing a key outside tail/v1/{id}');
     const signed = signRequest({
@@ -121,18 +152,25 @@ function tailBucket(config) {
     });
     let response;
     try {
-      response = await fetch(`https://${host}${pathOf(key)}${signed.query ? `?${signed.query}` : ''}`, {
-        method,
-        headers: signed.headers,
-        body,
-        signal: AbortSignal.timeout(300_000)
-      });
+      response = await fetch(
+        `https://${host}${pathOf(key)}${signed.query ? `?${signed.query}` : ''}`,
+        {
+          method,
+          headers: signed.headers,
+          body: body ? new Uint8Array(body) : undefined,
+          signal: AbortSignal.timeout(300_000)
+        }
+      );
     } catch {
       throw new R2Error(operation, 0, 'NETWORK');
     }
     const text = await response.text();
     if (!response.ok)
-      throw new R2Error(operation, response.status, /<Code>([^<]{1,80})<\/Code>/u.exec(text)?.[1] ?? null);
+      throw new R2Error(
+        operation,
+        response.status,
+        /<Code>([^<]{1,80})<\/Code>/u.exec(text)?.[1] ?? null
+      );
     return { text, headers: response.headers };
   }
   return {
@@ -171,7 +209,9 @@ function tailBucket(config) {
         await handle.close();
       }
       const xml = `<CompleteMultipartUpload>${etags
-        .map((etag, index) => `<Part><PartNumber>${index + 1}</PartNumber><ETag>${etag}</ETag></Part>`)
+        .map(
+          (etag, index) => `<Part><PartNumber>${index + 1}</PartNumber><ETag>${etag}</ETag></Part>`
+        )
         .join('')}</CompleteMultipartUpload>`;
       await send('complete', 'POST', key, {
         query: { uploadId },
@@ -215,17 +255,27 @@ async function main() {
     for (const source of rest) {
       const name = path.basename(source);
       const before = await probe(source);
-      console.log(`${name}: ${before.durationSeconds}s ${before.width}x${before.height} @${before.frameRate}`);
+      console.log(
+        `${name}: ${before.durationSeconds}s ${before.width}x${before.height} @${before.frameRate}`
+      );
       const id = randomUUID();
       const prepared = path.join(scratch, `${id}.mp4`);
-      await run('ffmpeg', ['-hide_banner', '-nostdin', '-y', '-i', source, ...MEZZANINE_ARGS, prepared]);
+      await run('ffmpeg', [
+        '-hide_banner',
+        '-nostdin',
+        '-y',
+        '-i',
+        source,
+        ...MEZZANINE_ARGS,
+        prepared
+      ]);
       const after = await probe(prepared);
       const sizeBytes = (await stat(prepared)).size;
       const checksum = await sha256File(prepared);
       console.log(
         `  prepared: ${after.durationSeconds}s ${after.width}x${after.height} @${after.frameRate}, ${Math.round(sizeBytes / 1048576)} MiB`
       );
-      if (values['dry-run']) continue;
+      if (!bucket) continue;
       const objectKey = `tail/v1/${id}`;
       await bucket.upload(objectKey, prepared, sizeBytes);
       const added = await admin('add', {
