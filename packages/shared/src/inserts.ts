@@ -373,6 +373,8 @@ export interface PickClipsOptions {
   history: readonly InsertClipUse[];
   /** Used as `usedAt` for this variation's own uses. */
   now: number;
+  /** The piece the video opens with (its hook): shown in it already. */
+  opening?: { key: string; startMs: number; endMs: number } | null;
 }
 
 const overlaps = (a: { startMs: number; endMs: number }, b: { startMs: number; endMs: number }) =>
@@ -411,6 +413,10 @@ export function pickInsertClips(
   /** The uses in this video, and the turn each clip was last shown at. */
   const here = new Map<string, InsertClipUse[]>();
   const turns = new Map<string, number>();
+  if (options.opening) {
+    keep(here, { ...options.opening, usedAt: options.now });
+    turns.set(options.opening.key, 0);
+  }
   const offers = new Map<string, InsertClip[]>();
   const uses: InsertClipUse[] = [];
   const placements: InsertPlacement[] = [];

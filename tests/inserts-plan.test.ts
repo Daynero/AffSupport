@@ -354,11 +354,20 @@ describe('the variations', () => {
     expect(second.filter(insert => used.has(insert.clipKey)).length).toBeLessThan(first.length / 2);
   });
 
-  it('begin after their hook, whose clip is not shown again', () => {
-    const hook = { clipKey: 'Гроші/1.mp4', durationMs: 4500 };
-    const [inserts] = cut({ clips: [...clipsOf('Гроші', 3), ...clipsOf('Ліки')] }, [hook]);
+  it('begin after their hook, whose clip comes back only when there is nothing else to show', () => {
+    const hook = { clipKey: 'Гроші/1.mp4', offsetMs: 0, durationMs: 4500 };
+    const money = (count: number) =>
+      cut({ clips: [...clipsOf('Гроші', count), ...clipsOf('Ліки')] }, [hook])[0]
+        .filter(insert => insert.folder === 'Гроші')
+        .map(insert => insert.clipKey);
+    const [inserts] = cut({}, [hook]);
     expect(inserts[0].startMs).toBeGreaterThanOrEqual(7500);
-    expect(inserts.some(insert => insert.clipKey === hook.clipKey)).toBe(false);
+    expect(money(8)).not.toContain(hook.clipKey);
+    // Of two clips the one that opened the video is seen again sooner than one twice in a row.
+    const shown = money(2);
+    expect(shown.length).toBeGreaterThan(1);
+    expect(shown[0]).not.toBe(hook.clipKey);
+    for (const [at, key] of shown.entries()) if (at > 0) expect(key).not.toBe(shown[at - 1]);
   });
 });
 
@@ -402,7 +411,8 @@ describe('nothing on the picture blinks', () => {
           durationMs: Math.round(800 + random() * 12_000)
         }))
       );
-      const hooks = [null, { clipKey: 'А/0', durationMs: Math.min(total, 500 + random() * 8000) }];
+      const opens = Math.min(total, 500 + random() * 8000);
+      const hooks = [null, { clipKey: 'А/0', offsetMs: 0, durationMs: opens }];
       const made = cutInserts(
         {
           answer,

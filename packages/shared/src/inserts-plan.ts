@@ -710,18 +710,12 @@ export const insertsByRhythm = (
  */
 export function cutInserts(
   { answer, words, durationMs, clips, timing, zoom, at, ...cut }: InsertsCut,
-  hooks: readonly (Pick<InsertHook, 'clipKey' | 'durationMs'> | null)[]
+  hooks: readonly (InsertHook | null)[]
 ): InsertPlacement[][] {
   let { history } = cut;
+  const library = libraryOf(clips, answer);
   return hooks.map((hook, variation) => {
     const seed = seedOf(at, variation);
-    // The clip that opens the video is not also shown inside it.
-    const offered = hook
-      ? clips.map(clip =>
-          clip.key === hook.clipKey ? { ...clip, hints: { ...clip.hints, avoid: true } } : clip
-        )
-      : clips;
-    const library = libraryOf(offered, answer);
     const laid = layInserts({
       openMs: hook?.durationMs ?? 0,
       durationMs,
@@ -732,11 +726,16 @@ export function cutInserts(
       longestFillMs: library.longestFillMs,
       seed
     });
-    const { placements, uses } = pickInsertClips(placesOf(laid, answer, library), offered, {
+    const { placements, uses } = pickInsertClips(placesOf(laid, answer, library), clips, {
       seed,
       zoom,
       history,
-      now: at + variation
+      now: at + variation,
+      opening: hook && {
+        key: hook.clipKey,
+        startMs: hook.offsetMs,
+        endMs: hook.offsetMs + hook.durationMs
+      }
     });
     history = [...history, ...uses];
     return placements;
