@@ -5,7 +5,7 @@
  * what the preview, the lane and the exported file say.
  *
  * Only the line under the playhead follows the clock, through a selector that answers a number,
- * so nothing is drawn again on a frame. A long list stays light with `content-visibility`.
+ * so nothing is drawn again on a frame.
  */
 
 import {

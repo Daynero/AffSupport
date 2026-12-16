@@ -1330,9 +1330,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  /* A line far from the window is not laid out: five hundred of them stay light. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto var(--montage-caption-row-intrinsic);
   border-radius: var(--radius-sm);
 }
 
