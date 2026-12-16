@@ -65,7 +65,7 @@ function model(reply: Partial<ClaudeRawResult> | Error) {
 
 /** The four service functions and the debit, as the migration behaves; enough to follow the money. */
 function ledger(options: { refuse?: string } = {}) {
-  const jobs = new Map<string, { user: string; state: string; plan?: unknown; price: number }>();
+  const jobs = new Map<string, { user: string; state: string; result?: unknown; price: number }>();
   const debits = new Map<string, number>();
   const calls: string[] = [];
   let balance = 100;
@@ -73,7 +73,7 @@ function ledger(options: { refuse?: string } = {}) {
     calls.push(name);
     const key = String(args.p_op_key);
     switch (name) {
-      case 'service_video_inserts_plan_claim': {
+      case 'service_ai_job_claim': {
         const row = jobs.get(key);
         if (!row) {
           jobs.set(key, {
@@ -84,7 +84,8 @@ function ledger(options: { refuse?: string } = {}) {
           return { data: { state: 'claimed' }, error: null };
         }
         if (row.user !== args.p_user) return { data: null, error: { message: 'KEY_REUSED' } };
-        if (row.state === 'done') return { data: { state: 'done', plan: row.plan }, error: null };
+        if (row.state === 'done')
+          return { data: { state: 'done', result: row.result }, error: null };
         return { data: { state: row.state === 'running' ? 'running' : 'spent' }, error: null };
       }
       case 'service_ai_credit_debit': {
@@ -98,14 +99,14 @@ function ledger(options: { refuse?: string } = {}) {
         balance -= Number(args.p_amount);
         return { data: { replayed: false, credits: { available: balance } }, error: null };
       }
-      case 'service_video_inserts_plan_finish':
-        jobs.set(key, { ...jobs.get(key)!, state: 'done', plan: args.p_plan });
+      case 'service_ai_job_finish':
+        jobs.set(key, { ...jobs.get(key)!, state: 'done', result: args.p_result });
         return { data: null, error: null };
-      case 'service_video_inserts_plan_fail':
+      case 'service_ai_job_fail':
         jobs.set(key, { ...jobs.get(key)!, state: 'failed' });
         balance += debits.get(key) ?? 0;
         return { data: { available: balance }, error: null };
-      case 'service_video_inserts_plan_release':
+      case 'service_ai_job_release':
         if (!debits.has(key)) jobs.delete(key);
         return { data: null, error: null };
       default:
@@ -230,7 +231,7 @@ describe('inserts-plan paid in чарунки', () => {
     ]);
     expect(money.calls).toContain('service_ai_credit_settle');
     // What is kept for a replay names the folders, as the page reads them.
-    expect(money.jobs.get('video_inserts:job-00000001')?.plan).toEqual(result.plan);
+    expect(money.jobs.get('video_inserts:job-00000001')?.result).toEqual(result.plan);
   });
 
   it('reads a number for a parent the message listed as everything under it', async () => {
@@ -315,7 +316,7 @@ describe('inserts-plan paid in чарунки', () => {
     }).catch((caught: unknown) => caught);
     expect(error).toMatchObject({ code: 'INSUFFICIENT_CREDITS', details: { price: 4, needed: 4 } });
     expect(calls).toHaveLength(0);
-    expect(money.calls).toContain('service_video_inserts_plan_release');
+    expect(money.calls).toContain('service_ai_job_release');
     expect(money.jobs.size).toBe(0);
   });
 
@@ -340,7 +341,7 @@ describe('inserts-plan paid in чарунки', () => {
   it('does not say the money is back when the refund failed, or when nothing was charged', async () => {
     const money = ledger();
     const failing = async (name: string, args: Record<string, unknown>) =>
-      name === 'service_video_inserts_plan_fail'
+      name === 'service_ai_job_fail'
         ? { data: null, error: { code: '08006', message: 'down' } }
         : money.rpc(name, args);
     const { client } = model(new Error('network'));
@@ -361,8 +362,9 @@ describe('inserts-plan paid in чарунки', () => {
 
   it('tells a second request for a running key to ask again', async () => {
     const money = ledger();
-    await money.rpc('service_video_inserts_plan_claim', {
+    await money.rpc('service_ai_job_claim', {
       p_user: USER,
+      p_feature: 'video_inserts',
       p_op_key: 'video_inserts:job-00000001',
       p_price: 4
     });

@@ -127,7 +127,7 @@ export function parseAiCreditsStatus(value: unknown): AiCreditsStatus | null {
   for (const row of recent.slice(0, 10)) {
     if (
       !isRecord(row) ||
-      !(AI_CREDIT_FEATURES as readonly unknown[]).includes(row.feature) ||
+      typeof row.feature !== 'string' ||
       (row.kind !== 'debit' && row.kind !== 'refund') ||
       !nonNegativeInteger(row.amount) ||
       typeof row.at !== 'string' ||
@@ -135,6 +135,8 @@ export function parseAiCreditsStatus(value: unknown): AiCreditsStatus | null {
     ) {
       return null;
     }
+    // A feature newer than this page is not a reason to lose the balance with it.
+    if (!(AI_CREDIT_FEATURES as readonly string[]).includes(row.feature)) continue;
     entries.push({
       feature: row.feature as AiCreditFeature,
       kind: row.kind,

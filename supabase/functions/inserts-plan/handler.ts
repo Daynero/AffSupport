@@ -15,14 +15,10 @@ import {
   type InsertsPlanRequest
 } from '../../../packages/shared/dist/inserts.js';
 // @deno-types="../../../packages/shared/dist/team/ai-credits.d.ts"
-import {
-  AI_PRICE_VERSION,
-  insertsJobPrice
-} from '../../../packages/shared/dist/team/ai-credits.js';
-import { recordModelUsage, type Rpc } from '../_shared/ai-allowance.ts';
-import { callUpperUsd, CreditRefusal, debitCredits, settleCredits } from '../_shared/ai-credits.ts';
-import { callStructured, type ClaudeClient, type ClaudeModel } from '../_shared/claude.ts';
+import { insertsJobPrice } from '../../../packages/shared/dist/team/ai-credits.js';
+import type { ClaudeModel } from '../_shared/claude.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
+import { runPaidStep, type PaidStepDeps } from '../_shared/paid-step.ts';
 
 /**
  * Auto-inserts: which clip folder suits each phrase of a voiceover, paid in чарунки (064).
@@ -34,12 +30,11 @@ import { TeamFunctionError } from '../_shared/errors.ts';
  * characters, so 400 slots fit the output limit); the numbers become names here and the answer
  * is checked against the request, so a folder the model made up never reaches the renderer.
  *
- * Money: the job's price (see insertsJobPrice) is the one the button showed or nothing runs.
- * A job key is claimed before the charge, so the same key returns the kept plan for free, a
- * key whose call failed is refunded and spent, and a key nothing was charged for stays free.
+ * The money, the key of the job and the replay of a lost answer are the shared paid step's
+ * (_shared/paid-step.ts); the price is insertsJobPrice.
  */
 
-export const INSERTS_FEATURE = 'video_inserts';
+export const INSERTS_FEATURE = 'video_inserts' as const;
 export const INSERTS_PLAN_MODEL: ClaudeModel = 'claude-haiku-5-5';
 export const INSERTS_PLAN_MAX_TOKENS = 16_000;
 /** Generous bound on the prompt: every slot's phrase and every folder at their limits. */
@@ -61,10 +56,6 @@ export interface InsertsJobRequest {
 
 function invalid(): never {
   throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
-}
-
-function unavailable(): never {
-  throw new TeamFunctionError('MODEL_UNAVAILABLE', { retryable: true });
 }
 
 function text(value: unknown, max: number): string | null {
@@ -157,14 +148,6 @@ export function checkedPlan(value: unknown, request: InsertsPlanRequest): Insert
   return { ...plan, slots: plan.slots.filter(slot => slotIndexes.has(slot.index)) };
 }
 
-export interface InsertsPlanDeps {
-  userId: string;
-  serviceRpc: Rpc;
-  client: ClaudeClient | null;
-  signal?: AbortSignal;
-  now?: () => number;
-}
-
 export interface InsertsPlanResult {
   plan: InsertsAiPlan;
   /** What this request charged: the price, or 0 when the key's plan was already paid for. */
@@ -173,120 +156,26 @@ export interface InsertsPlanResult {
   credits: unknown;
 }
 
-function refusalError(refusal: CreditRefusal, price: number): TeamFunctionError {
-  const details: Record<string, string | number | boolean | null> = { price };
-  for (const [key, value] of Object.entries(refusal.details))
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
-      details[key] = value;
-  return new TeamFunctionError(refusal.code, { retryable: false, details });
-}
-
 export async function planInsertsJob(
   job: InsertsJobRequest,
-  deps: InsertsPlanDeps
+  deps: PaidStepDeps
 ): Promise<InsertsPlanResult> {
-  // Checked before anything is charged: without a model there is nothing to pay for.
-  const client = deps.client;
-  if (!client) unavailable();
   const price = insertsJobPrice(job.voiceoverMs, job.variations);
   if (price === null) invalid();
-  if (job.expectedPrice === null)
-    throw new TeamFunctionError('CLIENT_UPGRADE', { retryable: false });
-  if (job.expectedPrice !== price || job.priceVersion !== AI_PRICE_VERSION) {
-    throw new TeamFunctionError('PRICE_CHANGED', {
-      retryable: false,
-      details: { price, priceVersion: AI_PRICE_VERSION }
-    });
-  }
-  const opKey = `${INSERTS_FEATURE}:${job.jobKey}`;
-  const rpc = deps.serviceRpc;
-
-  const claimed = await rpc('service_video_inserts_plan_claim', {
-    p_user: deps.userId,
-    p_op_key: opKey,
-    p_price: price
-  });
-  if (claimed.error) {
-    if ((claimed.error.message ?? '').includes('KEY_REUSED'))
-      throw new TeamFunctionError('KEY_REUSED', { retryable: false });
-    unavailable();
-  }
-  const claim = (claimed.data ?? {}) as { state?: unknown; plan?: unknown };
-  if (claim.state === 'done') {
-    return { plan: checkedPlan(claim.plan, job.plan), price: 0, reused: true, credits: null };
-  }
-  // The same key is being answered by another request right now: ask again in a moment.
-  if (claim.state === 'running')
-    throw new TeamFunctionError('IDEMPOTENCY_CONFLICT', { retryable: true });
-  // A failed key had its money back; running it again would be free. A new job needs a new key.
-  if (claim.state !== 'claimed') throw new TeamFunctionError('KEY_REUSED', { retryable: false });
-
-  let credits: unknown = null;
-  try {
-    const debit = await debitCredits(rpc, {
-      userId: deps.userId,
-      opKey,
+  const { result, ...receipt } = await runPaidStep<InsertsAiPlan>(
+    {
       feature: INSERTS_FEATURE,
-      amount: price,
-      priceVersion: AI_PRICE_VERSION,
-      subjectId: null,
-      usdUpper: callUpperUsd(
-        INSERTS_PLAN_MODEL,
-        INSERTS_PLAN_MAX_INPUT_TOKENS,
-        INSERTS_PLAN_MAX_TOKENS
-      )
-    });
-    if (debit.replayed) throw new TeamFunctionError('KEY_REUSED', { retryable: false });
-    credits = debit.credits;
-  } catch (error) {
-    // Nothing was charged: the key stays free for a try once there is money.
-    await rpc('service_video_inserts_plan_release', { p_user: deps.userId, p_op_key: opKey });
-    if (error instanceof CreditRefusal) throw refusalError(error, price);
-    if (error instanceof TeamFunctionError) throw error;
-    unavailable();
-  }
-
-  let plan: InsertsAiPlan | null = null;
-  let failure: 'MODEL_UNAVAILABLE' | 'MODEL_OUTPUT_REJECTED' = 'MODEL_UNAVAILABLE';
-  try {
-    const outcome = await callStructured(client, insertsPlanCall(job.plan), {
-      signal: deps.signal ?? new AbortController().signal,
-      ...(deps.now ? { now: deps.now } : {}),
-      record: entry =>
-        recordModelUsage(rpc, {
-          feature: INSERTS_FEATURE,
-          userId: deps.userId,
-          subjectId: null,
-          entry,
-          opKey
-        })
-    });
-    // The model answers folders by number; the kept and returned plan names them.
-    if (outcome.ok)
-      plan = checkedPlan(insertsAnswerFolderNames(outcome.value, job.plan.folders), job.plan);
-    else if (outcome.reason !== 'unavailable') failure = 'MODEL_OUTPUT_REJECTED';
-  } catch {
-    // An answer that does not fit the request is the model's fault, not the person's.
-    failure = 'MODEL_OUTPUT_REJECTED';
-  }
-
-  if (!plan) {
-    const refund = await rpc('service_video_inserts_plan_fail', {
-      p_user: deps.userId,
-      p_op_key: opKey
-    });
-    if (refund.error) console.error('inserts plan refund failed', refund.error.code ?? 'unknown');
-    // `refunded` tells the page the money is back and this key is spent: only then does it take
-    // a new key. Without it (the refund failed, so the key still reads as running) the page
-    // keeps the key, and the claim gives the money back once the run is five minutes old.
-    // Every failure before the charge carries no `refunded`: nothing was taken.
-    throw new TeamFunctionError(failure, {
-      retryable: failure === 'MODEL_UNAVAILABLE',
-      details: { refunded: !refund.error }
-    });
-  }
-  const kept = await rpc('service_video_inserts_plan_finish', { p_op_key: opKey, p_plan: plan });
-  if (kept.error) console.error('inserts plan keep failed', kept.error.code ?? 'unknown');
-  await settleCredits(rpc, opKey);
-  return { plan, price, reused: false, credits };
+      jobKey: job.jobKey,
+      price,
+      expectedPrice: job.expectedPrice,
+      priceVersion: job.priceVersion,
+      request: insertsPlanCall(job.plan),
+      maxInputTokens: INSERTS_PLAN_MAX_INPUT_TOKENS,
+      // The model answers folders by number; the kept and returned plan names them.
+      read: answer => checkedPlan(insertsAnswerFolderNames(answer, job.plan.folders), job.plan),
+      revive: kept => checkedPlan(kept, job.plan)
+    },
+    deps
+  );
+  return { plan: result, ...receipt };
 }
