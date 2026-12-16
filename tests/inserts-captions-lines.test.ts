@@ -60,6 +60,17 @@ describe('the lines of captions', () => {
     expect(linesOf(said('Так! Це правда.', 60))).toEqual(['Так Це правда']);
   });
 
+  it('count letters rather than words', () => {
+    expect(linesOf(said('і за рік я маю дім, а ти ні.'))).toEqual([
+      'і за рік я маю дім',
+      'а ти ні'
+    ]);
+    expect(linesOf(said('найвідповідальніші користувачі застосунку'))).toEqual([
+      'найвідповідальніші',
+      'користувачі застосунку'
+    ]);
+  });
+
   it('hold a few words, for a moment, and all that is said', () => {
     const words = said('слово '.repeat(400).trim() + '.');
     const lines = captionLines(words);

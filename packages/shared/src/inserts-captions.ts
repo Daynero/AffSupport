@@ -20,7 +20,8 @@ import {
   type InsertWord
 } from './inserts.js';
 
-export const CAPTION_MAX_WORDS = 4;
+/** Never more words than this in a line; how many of them fit is a matter of letters. */
+export const CAPTION_MAX_WORDS = 6;
 /** No line of several words is said for longer than this. */
 export const CAPTION_MAX_MS = 2500;
 /** A pause this long ends a caption line even if it has room for more words. */

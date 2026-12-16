@@ -476,19 +476,18 @@ describe('captions', () => {
     expect(captions[1]).toMatchObject({
       startMs: 250,
       endMs: 650,
-      words: ['Я', 'ЗАРОБИВ', 'ПЕРШІ'],
+      words: ['Я', 'ЗАРОБИВ', 'ПЕРШІ', 'ГРОШІ', 'ВДОМА'],
       highlight: 1
     });
-    // The last word of a line stays until the next line comes, or a little when none does soon.
-    expect(captions[2]!.endMs).toBe(950);
+    // The last word of a line stays a little when no line comes soon.
     expect(captions[4]!.endMs).toBe(1950);
   });
 
   it('gives one cue per line otherwise, and only the hook when captions are off', () => {
     const classic = captionCues(words, 'classic');
-    expect(classic).toHaveLength(3);
+    expect(classic).toHaveLength(2);
     expect(classic[0]).toMatchObject({
-      words: ['я', 'заробив', 'перші'],
+      words: ['я', 'заробив', 'перші', 'гроші', 'вдома'],
       highlight: null
     });
     expect(captionCues(words, 'none')).toEqual([]);
