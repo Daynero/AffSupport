@@ -5963,7 +5963,6 @@ export const en = {
   studioFailed: 'Export failed',
   studioPending: 'File saved · check again',
   studioFolder: 'Show in folder',
-  studioUnknown: 'Status unknown · check the destination',
   studioCannotSave: 'Cannot save · choose another folder',
   studioRead: 'Reading clips',
   studioScanning: 'Counting clips…',

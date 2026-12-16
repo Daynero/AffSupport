@@ -47,7 +47,9 @@ export function registerInsertsRoutes(app: FastifyInstance, deps: InsertsRoutesD
     app.get<{ Params: { id: string } }>(
       '/api/inserts/local/:id',
       async (req, reply) =>
-        local.status(req.params.id) ?? reply.code(404).send({ error: 'NOT_FOUND' })
+        local.status(req.params.id) ??
+        (await local.made(req.params.id)) ??
+        reply.code(404).send({ error: 'NOT_FOUND' })
     );
     app.post<{ Params: { id: string } }>('/api/inserts/local/:id/cancel', async req => ({
       canceled: local.cancel(req.params.id)

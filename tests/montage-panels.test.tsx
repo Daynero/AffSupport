@@ -728,13 +728,10 @@ describe('useExportNotice', () => {
   it('uses a sentence of its own when the failure came with no words', () => {
     const { push, rerender } = watch(quietModel({ running: run }));
     rerender({
-      model: quietModel({ results: [result('u', 'unknown', { text: '' })] }),
+      model: quietModel({ results: [result('u', 'failed', { text: '' })] }),
       looking: false
     });
-    expect(push).toHaveBeenCalledWith({
-      tone: 'error',
-      text: 'Status unknown · check the destination'
-    });
+    expect(push).toHaveBeenCalledWith({ tone: 'error', text: 'Export failed' });
   });
 
   it('does not tell the same result twice when the screen is drawn again', () => {

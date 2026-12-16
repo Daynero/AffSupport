@@ -262,13 +262,7 @@ function ResultRow({
 }) {
   const { t } = useI18n();
   const failed = result.state === 'failed';
-  const title =
-    result.text ||
-    (result.state === 'canceled'
-      ? t('studioCanceled')
-      : result.state === 'unknown'
-        ? t('studioUnknown')
-        : t('studioFailed'));
+  const title = result.text || t(result.state === 'canceled' ? 'studioCanceled' : 'studioFailed');
   return (
     <div className={`montage-export-row${failed ? ' is-failed' : ''}`}>
       <Thumb library={library} file={result.materialId ?? cover} />

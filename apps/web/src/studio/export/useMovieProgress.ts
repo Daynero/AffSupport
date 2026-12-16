@@ -3,8 +3,8 @@
  * the operation in the space for one that goes there. It draws nothing; it answers what to
  * say, how far it is on the export's one scale (progress.ts), and tells `finish` how it ended.
  *
- * It is the one place that decides a job is over, so a job lost with the agent's restart
- * (404) and one the space says failed end the same way, once.
+ * It is the one place that decides a job is over, so a job cut short by the agent's restart and
+ * one the space says failed end the same way, once.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -111,8 +111,9 @@ export function useMovieProgress(
           setLost(false);
         } else await cloud.refetch();
       } catch (error) {
+        // The agent remembers every video it made here, over its restarts too: this is not one.
         if (!closed && local && (error as { status?: number })?.status === 404) {
-          handlersRef.current.finish({ state: 'failed', code: 'unknown' });
+          handlersRef.current.finish({ state: 'failed' });
           return;
         }
         if (!closed) setLost(true);

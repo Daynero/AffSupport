@@ -5931,7 +5931,6 @@ export const uk: Record<keyof typeof en, string> = {
   studioFailed: 'Експорт не вдався',
   studioPending: 'Файл збережено · перевірити',
   studioFolder: 'Показати в теці',
-  studioUnknown: 'Статус невідомий · перевірте теку',
   studioCannotSave: 'Не вдалося зберегти · виберіть іншу теку',
   studioRead: 'Читання кліпів',
   studioScanning: 'Рахуємо кліпи…',

@@ -20,7 +20,7 @@ import { spaceStorageApi } from '../api/space-storage';
 import { teamApi } from '../api/team';
 import { mapLimited } from '../lib/map-limited';
 import { useToasts } from '../components/toast';
-import { useI18n, type TranslationKey } from '../i18n';
+import { useI18n } from '../i18n';
 import type {
   ExportModel,
   ExportResult,
@@ -105,11 +105,6 @@ interface Preparing {
   count: number;
   total: number;
   stopping: boolean;
-}
-
-export function resultState(record: MovieRecord): ExportResult['state'] {
-  const { result } = record;
-  return result.state === 'failed' && result.code === 'unknown' ? 'unknown' : result.state;
 }
 
 export function useMovieExport(options: MovieExportOptions): ExportModel {
@@ -373,8 +368,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
             name: outputName
           });
         } catch (caught) {
-          // The agent may have it though the answer was lost on the way: the observer finds out
-          // (and a job it does not know is «unknown», not a failure made up here).
+          // The agent may have it though the answer was lost on the way: the observer finds out.
           if (!(caught instanceof Error && caught.message === 'CONNECTION_FAILED')) throw caught;
         }
         uses.current.set(attempt.id, used);
@@ -514,22 +508,18 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     () =>
       ledger.results.map(record => {
         const { result } = record;
-        const known: Record<string, TranslationKey> = {
-          unknown: 'studioUnknown',
-          destination: 'studioCannotSave'
-        };
         const text =
           result.state === 'done'
             ? result.name || t('studioPending')
             : result.state === 'canceled'
               ? t('studioCanceled')
               : (result.message ??
-                t((result.code && known[result.code]) || ('studioFailed' as TranslationKey)));
+                t(result.code === 'destination' ? 'studioCannotSave' : 'studioFailed'));
         return {
           id: record.id,
           variation: record.index,
           target: record.target,
-          state: resultState(record),
+          state: result.state,
           text,
           at: record.finishedAt ?? record.started,
           materialId: result.state === 'done' ? (result.materialId ?? null) : null,

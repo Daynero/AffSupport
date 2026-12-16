@@ -59,6 +59,11 @@ export class LocalMovieExports {
     const job = this.jobs.get(id);
     return job && job.actor === this.deps.actor() ? job.status : null;
   }
+  /** How it ended, of one that an earlier run of this app made: null when it made no video. */
+  async made(id: string): Promise<State | null> {
+    const file = await this.deps.saved.file(id);
+    return file ? { state: 'done', name: path.basename(file) } : null;
+  }
   cancel(id?: string) {
     if (!this.current || (id && (this.current.id !== id || !this.status(id)))) return false;
     this.current.controller.abort();

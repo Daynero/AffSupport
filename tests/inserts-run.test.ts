@@ -263,19 +263,21 @@ describe('createInsertsDelegate', () => {
     await Promise.all([own, chosen].map(dir => mkdir(dir)));
     const memory = path.join(workspace, 'support', 'studio-movies.json');
     const saved = new SavedMovies(memory);
-    const local = new LocalMovieExports({
-      actor: () => 'actor',
-      saved,
-      ownFolder: async () => own,
-      transfer: { downloadSource },
-      render: async input => {
-        // It is made next to where it will be, under a name nobody sees.
-        expect(path.basename(input.workspace)).toMatch(/^\.soty-/u);
-        const file = path.join(input.workspace, 'inserts.mp4');
-        await writeFile(file, 'movie');
-        return { file, mimeType: 'video/mp4', sizeBytes: 5 };
-      }
-    });
+    const exportsOf = (saved: SavedMovies) =>
+      new LocalMovieExports({
+        actor: () => 'actor',
+        saved,
+        ownFolder: async () => own,
+        transfer: { downloadSource },
+        render: async input => {
+          // It is made next to where it will be, under a name nobody sees.
+          expect(path.basename(input.workspace)).toMatch(/^\.soty-/u);
+          const file = path.join(input.workspace, 'inserts.mp4');
+          await writeFile(file, 'movie');
+          return { file, mimeType: 'video/mp4', sizeBytes: 5 };
+        }
+      });
+    const local = exportsOf(saved);
     const name = 'Відео — вставки 1.mp4';
     const body = (over: object = {}) => ({
       source: { contentKey: 'voice', ...clip('a').transfer },
@@ -312,7 +314,10 @@ describe('createInsertsDelegate', () => {
     expect(await later.folder()).toBe(path.join(workspace, 'gone'));
     expect(await later.file('a'.repeat(36))).toBe(path.join(own, name));
     expect(await later.file('d'.repeat(36))).toBe(path.join(await realpath(chosen), name));
-    expect(await later.file('e'.repeat(36))).toBeNull();
+    // And the page that asks how an export of yesterday ended is told.
+    const again = exportsOf(later);
+    expect(await again.made('b'.repeat(36))).toMatchObject({ state: 'done' });
+    expect(await again.made('e'.repeat(36))).toBeNull();
   });
 
   it('removes what a run that was killed left, and nothing it did not make', async () => {

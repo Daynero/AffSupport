@@ -37,11 +37,7 @@ export function useExportNotice(model: ExportModel, looking: boolean): void {
         ...(run ? { action: { label: t('studioFolder'), run } } : {})
       });
     }
-    const failed = fresh.find(result => result.state === 'failed' || result.state === 'unknown');
-    if (failed)
-      push({
-        tone: 'error',
-        text: failed.text || t(failed.state === 'unknown' ? 'studioUnknown' : 'studioFailed')
-      });
+    const failed = fresh.find(result => result.state === 'failed');
+    if (failed) push({ tone: 'error', text: failed.text || t('studioFailed') });
   }, [busy, results, looking, push, t]);
 }

@@ -22,7 +22,7 @@ export interface ExportResult {
   id: string;
   variation: number;
   target: 'space' | 'local';
-  state: 'done' | 'failed' | 'canceled' | 'unknown';
+  state: 'done' | 'failed' | 'canceled';
   /** The file's name, or what went wrong. */
   text: string;
   at: number;
