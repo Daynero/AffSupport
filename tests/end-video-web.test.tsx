@@ -219,4 +219,40 @@ describe('the end’s pool', () => {
     // are unavailable» (beta, 2026-12-16).
     expect(screen.queryByText(/sources are unavailable/)).toBeNull();
   });
+
+  it('gives a video of the end its poster, as a picture gets its tile (086-04)', () => {
+    const videoPool = pool({
+      state: 'partial',
+      eligibleCount: 0,
+      sources: [
+        source({
+          materialId: 'm-video',
+          kind: 'file',
+          name: 'tail.mp4',
+          availability: 'unsupported',
+          imageCount: 0,
+          skipped: { format: 1, size: 0, animated: 0 }
+        })
+      ]
+    });
+    const thumbnailFor = vi.fn((id: string) => `https://files.test/${id}/tile`);
+    const view = render(
+      <ToastProvider>
+        <RestitchSourcePool
+          teamId={R2_TEAM}
+          slot="end"
+          pool={videoPool}
+          editable
+          client={{ listMaterials: vi.fn().mockResolvedValue([]) }}
+          onChange={vi.fn()}
+          videos={{ count: 1, sources: { 'm-video': 1 } }}
+          thumbnailFor={thumbnailFor}
+        />
+      </ToastProvider>
+    );
+    expect(thumbnailFor).toHaveBeenCalledWith('m-video');
+    expect(
+      view.container.querySelector('.team-restitch-tile-picture img')?.getAttribute('src')
+    ).toBe('https://files.test/m-video/tile');
+  });
 });

@@ -180,7 +180,9 @@ export function RestitchSourcePool({
                 : availabilityKey(source.availability, storage);
             const skippedHere =
               formatSkipped(source) + source.skipped.size + source.skipped.animated;
-            const usable = Boolean(source.materialId) && source.availability === 'available';
+            const usable =
+              Boolean(source.materialId) &&
+              (source.availability === 'available' || asVideo(source));
             const cover =
               source.kind === 'folder' && usable && folderCoverFor
                 ? folderCoverFor(source.materialId as string)
@@ -196,6 +198,8 @@ export function RestitchSourcePool({
                     <FadeImage src={thumbnail} alt="" />
                   ) : cover === undefined ? null : source.kind === 'folder' ? (
                     <Folder size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  ) : asVideo(source) ? (
+                    <Video size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
                   ) : (
                     <Image size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
                   )}
