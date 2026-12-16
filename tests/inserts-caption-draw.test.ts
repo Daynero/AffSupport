@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { CAPTION_STYLES, captionCues, type CaptionCue } from '@video-compressor/shared';
 import {
   CAPTION_MAX_LINE_WIDTH,
+  CAPTION_ROW_HEIGHT,
   buildCaptionTrack,
+  captionRows,
   cuesKey,
   drawCaptionCues,
   type CaptionContext,
@@ -76,21 +78,44 @@ describe('caption drawing', () => {
       CAPTION_STYLES.karaoke.fill,
       CAPTION_STYLES.karaoke.highlight
     ]);
-    // 106 px font: "Я" 53, space 53, "ЗАРОБИВ" 371 → 477 wide, centred in 1080.
-    expect(fills[0]!.x).toBeCloseTo((1080 - 477) / 2, 0);
-    expect(fills[1]!.x).toBeCloseTo((1080 - 477) / 2 + 53 + 53, 0);
-    expect(fills[0]!.font).toMatch(/^800 106px /);
-    expect(context.lineWidth).toBeCloseTo(106 * 0.1 * 2, 5);
+    // 80 px font: "Я" 40, space 40, "ЗАРОБИВ" 280 → 360 wide, centred in 1080.
+    expect(fills[0]!.x).toBeCloseTo((1080 - 360) / 2, 0);
+    expect(fills[1]!.x).toBeCloseTo((1080 - 360) / 2 + 40 + 40, 0);
+    expect(fills[0]!.font).toMatch(/^800 80px /);
+    expect(context.lineWidth).toBeCloseTo(80 * 0.1 * 2, 5);
   });
 
-  it('shrinks a line that is too wide instead of wrapping it', () => {
+  it('puts a long line into rows, in letters as big as those of a short one', () => {
     const context = fakeContext();
-    const long = ['НАЙКРАЩИЙ', 'СПОСІБ', 'ЗАРОБИТИ', 'ВДОМА', 'БЕЗ', 'ВКЛАДЕНЬ'];
-    drawCaptionCues(context, [cue(long, null)], options);
+    const long = ['НАЙКРАЩИЙ', 'СПОСІБ', 'ЗАРОБИТИ', 'ВДОМА'];
+    drawCaptionCues(context, [cue(long, 1)], options);
     const fills = context.drawn.filter(entry => entry.op === 'fill');
-    const size = Number(/ (\d+)px /.exec(fills[0]!.font)![1]);
-    expect(size).toBeLessThan(106);
-    expect(fills[0]!.x).toBeGreaterThanOrEqual(((1 - CAPTION_MAX_LINE_WIDTH) * 1080) / 2 - 1);
+    expect(new Set(fills.map(entry => entry.font)).size).toBe(1);
+    expect(fills[0]!.font).toMatch(/^800 80px /);
+    // Two rows of two words, the lower one where a line of one row stands.
+    const [upper, lower] = [fills[0]!.y, fills[3]!.y];
+    expect(fills.map(entry => entry.y)).toEqual([upper, upper, lower, lower]);
+    expect(lower - upper).toBeCloseTo(80 * CAPTION_ROW_HEIGHT, 5);
+    const short = fakeContext();
+    drawCaptionCues(short, [cue(['ВДОМА'], null)], options);
+    expect(short.drawn.at(-1)!.y).toBe(lower);
+    expect(fills[0]!.x).toBeGreaterThanOrEqual(((1 - CAPTION_MAX_LINE_WIDTH) * 1080) / 2);
+    expect(fills[1]!.colour).toBe(CAPTION_STYLES.karaoke.highlight);
+  });
+
+  it('makes a line smaller only when three rows do not hold it, and keeps the rows on the frame', () => {
+    expect(captionRows([40, 40], 10, 100)).toEqual({ rows: [2], fit: 1 });
+    // A little too wide is a little smaller, not one more row.
+    expect(captionRows([50, 45], 10, 100)).toEqual({ rows: [2], fit: 100 / 105 });
+    expect(captionRows([60, 50, 30], 10, 100)).toEqual({ rows: [1, 3], fit: 1 });
+    expect(captionRows([60, 60, 60], 10, 100)).toEqual({ rows: [1, 2, 3], fit: 1 });
+    expect(captionRows([200, 10], 10, 100)).toEqual({ rows: [1, 2], fit: 0.5 });
+    const context = fakeContext();
+    const rows = ['НАЙКРАЩИЙ', 'СПОСІБ', 'ЗАРОБИТИ', 'ВДОМА'];
+    drawCaptionCues(context, [cue(rows, null)], { ...options, layout: { y: 0.01, scale: 2 } });
+    const top = context.drawn.filter(entry => entry.op === 'fill')[0]!;
+    const size = Number(/ (\d+)px /.exec(top.font)![1]);
+    expect(top.y - size * 0.8).toBeGreaterThan(0);
   });
 
   it('draws a hook line in the middle, under the captions, at its own size', () => {

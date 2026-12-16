@@ -17,7 +17,6 @@ import {
   type ReactNode
 } from 'react';
 import {
-  CAPTION_HOLD_MS,
   captionCues,
   captionTexts,
   fixedWords,
@@ -52,14 +51,6 @@ import type { MontageHandle } from './useMontage';
 const USUAL_RATIO = 9 / 16;
 
 const NO_WORDS: readonly InsertWord[] = [];
-
-/** What was recognised on a line: writing it back is taking the person's line away. */
-function recognisedOf(words: readonly InsertWord[], startMs: number, endMs: number): string {
-  return (
-    captionTexts(words, undefined).find(line => line.startMs === startMs && line.endMs === endMs)
-      ?.text ?? ''
-  );
-}
 
 /** The video the montage is made over. */
 export interface MainVideo {
@@ -251,13 +242,7 @@ export function MontageEditor({
   const writeCaption = useCallback(
     (startMs: number, endMs: number, text: string | null) => {
       editAll(current => {
-        const fixes = withCaptionFix(
-          words,
-          current.captionFixes,
-          startMs,
-          endMs,
-          text ?? recognisedOf(words, startMs, endMs)
-        );
+        const fixes = withCaptionFix(words, current.captionFixes, startMs, endMs, text);
         return fixes === current.captionFixes ? current : { ...current, captionFixes: fixes };
       });
     },
@@ -276,12 +261,12 @@ export function MontageEditor({
       editing.select(target);
       if (target !== 'captions' || !player) return;
       const now = player.now();
-      const line = captionTexts(words, undefined)
-        .filter(entry => entry.startMs <= now)
-        .at(-1);
-      if (line && now < line.endMs + CAPTION_HOLD_MS) setCaptionFocus({ startMs: line.startMs });
+      const line = captionTexts(words, doc.captionFixes).find(
+        entry => entry.startMs <= now && now < entry.untilMs
+      );
+      if (line) setCaptionFocus({ startMs: line.startMs });
     },
-    [editing, player, words]
+    [editing, player, words, doc.captionFixes]
   );
   const [tab, setTab] = useState<'tool' | 'clips'>('tool');
   const [clipDrag] = useState(createClipDrag);

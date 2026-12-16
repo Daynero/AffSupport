@@ -21,8 +21,13 @@ import {
 export const CAPTION_FONT_FAMILY =
   '"Montserrat", "Arial Black", "Helvetica Neue", "Segoe UI", Arial, sans-serif';
 
-/** A line is shrunk to fit inside this share of the frame's width. */
+/** A row of a line takes up to this share of the frame's width. */
 export const CAPTION_MAX_LINE_WIDTH = 0.88;
+/** How far apart the rows stand, in heights of the letters. */
+export const CAPTION_ROW_HEIGHT = 1.16;
+/** A line takes one more row before it gets smaller than this; three rows are the most. */
+const CAPTION_LEAST_FIT = 0.9;
+const CAPTION_MAX_ROWS = 3;
 
 /** What the drawing needs of a 2D context; a canvas's own context and the tests' fake both fit. */
 export interface CaptionContext {
@@ -50,46 +55,84 @@ function fontFor(spec: CaptionStyleSpec, size: number): string {
   return `${spec.bold ? 800 : 600} ${Math.max(1, Math.round(size))}px ${CAPTION_FONT_FAMILY}`;
 }
 
+/**
+ * The words of a line in rows, and what is left of its size (1 is all of it). The letters are
+ * as big in one line as in the next: a long one goes on in another row, and gets smaller only
+ * when three rows do not hold it.
+ */
+export function captionRows(
+  widths: readonly number[],
+  space: number,
+  room: number
+): { rows: number[]; fit: number } {
+  const wide = (from: number, to: number) =>
+    widths.slice(from, to).reduce((sum, width) => sum + width, space * (to - from - 1));
+  /** Where each row ends, so that the widest of `count` rows is as narrow as it can be. */
+  const cut = (from: number, count: number): { rows: number[]; widest: number } => {
+    if (count === 1) return { rows: [widths.length], widest: wide(from, widths.length) };
+    let best: { rows: number[]; widest: number } | null = null;
+    for (let to = from + 1; to <= widths.length - count + 1; to += 1) {
+      const rest = cut(to, count - 1);
+      const widest = Math.max(wide(from, to), rest.widest);
+      if (!best || widest < best.widest) best = { rows: [to, ...rest.rows], widest };
+    }
+    return best!;
+  };
+  let chosen = { rows: [widths.length], fit: 0 };
+  for (let count = 1; count <= Math.min(CAPTION_MAX_ROWS, widths.length); count += 1) {
+    const { rows, widest } = cut(0, count);
+    const fit = widest > room ? room / widest : 1;
+    if (fit > chosen.fit) chosen = { rows, fit };
+    if (fit >= CAPTION_LEAST_FIT) break;
+  }
+  return chosen;
+}
+
 /** Draws one cue's line, centred, its bottom edge where the style and layout put it. */
 function drawCue(context: CaptionContext, cue: CaptionCue, options: CaptionDrawOptions): void {
   const spec = cue.kind === 'hook' ? HOOK_TEXT_STYLE : CAPTION_STYLES[options.style];
   const placement = captionPlacement(
     spec,
+    options.width,
     options.height,
     cue.kind === 'hook' ? undefined : options.layout
   );
-  let size = placement.fontSize;
+  const measure = (text: string) => context.measureText(text).width;
+  context.font = fontFor(spec, placement.fontSize);
+  const { rows, fit } = captionRows(
+    cue.words.map(measure),
+    measure(' '),
+    options.width * CAPTION_MAX_LINE_WIDTH
+  );
+  const size = placement.fontSize * fit;
   context.font = fontFor(spec, size);
-  const space = context.measureText(' ').width;
-  let widths = cue.words.map(word => context.measureText(word).width);
-  let total = widths.reduce((sum, width) => sum + width, 0) + space * (cue.words.length - 1);
-  const room = options.width * CAPTION_MAX_LINE_WIDTH;
-  if (total > room) {
-    // One line, always: a long line gets smaller rather than wrapping over the picture.
-    size *= room / total;
-    context.font = fontFor(spec, size);
-    widths = cue.words.map(word => context.measureText(word).width);
-    total = room;
-  }
-  const gap = context.measureText(' ').width;
+  const widths = cue.words.map(measure);
+  const gap = measure(' ');
   context.textBaseline = 'alphabetic';
   context.textAlign = 'left';
   context.lineJoin = 'round';
   // The stroke is centred on the glyph's edge, so twice the outline shows it outside.
   context.lineWidth = Math.max(1, size * spec.outline * 2);
   context.strokeStyle = spec.stroke;
-  // The baseline sits a little above the line's bottom edge, leaving room for descenders.
-  const baseline = placement.bottom - size * 0.22;
-  let x = (options.width - total) / 2;
-  const positions = widths.map(width => {
-    const at = x;
-    x += width + gap;
-    return at;
+  // The rows grow upwards from the line's bottom edge, and all of them stay on the frame.
+  const tall = size * CAPTION_ROW_HEIGHT;
+  const bottom = Math.max(placement.bottom, rows.length * tall + options.height * 0.02);
+  const places: { x: number; y: number }[] = [];
+  rows.forEach((end, row) => {
+    const start = places.length;
+    const total = widths.slice(start, end).reduce((sum, width) => sum + width, 0);
+    let x = (options.width - total - gap * (end - start - 1)) / 2;
+    // The baseline sits a little above the row's bottom edge, leaving room for descenders.
+    const y = bottom - (rows.length - 1 - row) * tall - size * 0.22;
+    for (let at = start; at < end; at += 1) {
+      places.push({ x, y });
+      x += widths[at]! + gap;
+    }
   });
-  cue.words.forEach((word, index) => context.strokeText(word, positions[index]!, baseline));
-  cue.words.forEach((word, index) => {
-    context.fillStyle = index === cue.highlight ? spec.highlight : spec.fill;
-    context.fillText(word, positions[index]!, baseline);
+  cue.words.forEach((word, at) => context.strokeText(word, places[at]!.x, places[at]!.y));
+  cue.words.forEach((word, at) => {
+    context.fillStyle = at === cue.highlight ? spec.highlight : spec.fill;
+    context.fillText(word, places[at]!.x, places[at]!.y);
   });
 }
 

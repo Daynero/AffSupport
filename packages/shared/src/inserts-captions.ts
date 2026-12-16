@@ -21,16 +21,19 @@ import {
 } from './inserts.js';
 
 export const CAPTION_MAX_WORDS = 4;
-export const CAPTION_MAX_MS = 1800;
+/** No line of several words is said for longer than this. */
+export const CAPTION_MAX_MS = 2500;
 /** A pause this long ends a caption line even if it has room for more words. */
 export const CAPTION_BREAK_GAP_MS = 450;
-/** How long a line stays after its last word, unless the next line starts sooner. */
+/** How long a line stays after its last word when nothing is said soon after. */
 export const CAPTION_HOLD_MS = 250;
+/** A pause this short is not seen: the line stays until the next one, or the screen would blink. */
+export const CAPTION_BRIDGE_MS = 600;
 /** How long a hook's text stays when the hook gives no length. */
 export const CAPTION_HOOK_DEFAULT_MS = 3000;
 
 export interface CaptionStyleSpec {
-  /** Font size as a share of the frame height. */
+  /** Font size as a share of the frame height (see `captionPlacement` for a tall frame). */
   size: number;
   bold: boolean;
   upper: boolean;
@@ -94,32 +97,105 @@ export const HOOK_TEXT_STYLE: CaptionStyleSpec = {
   bottom: 0.55
 };
 
-/** Groups words into short caption lines. */
-export function captionLines(words: readonly InsertWord[]): InsertWord[][] {
-  const lines: InsertWord[][] = [];
-  let line: InsertWord[] = [];
-  for (const word of words) {
-    if (!word.text.trim()) continue;
-    const first = line[0];
-    const previous = line.at(-1);
-    // A line the person wrote is one line, whatever its length; it is also never joined to a
-    // line that was recognised or to another written one.
-    const written = word.line !== undefined || previous?.line !== undefined;
-    const full = written
-      ? word.line !== previous?.line
-      : line.length >= CAPTION_MAX_WORDS ||
-        (first !== undefined && word.endMs - first.startMs > CAPTION_MAX_MS) ||
-        (previous !== undefined && word.startMs - previous.endMs > CAPTION_BREAK_GAP_MS) ||
-        // A sentence of one word waits for the next one: alone it would only blink.
-        (line.length > 1 && /[.!?…。！？]/u.test(previous?.after ?? ''));
-    if (full && line.length) {
-      lines.push(line);
-      line = [];
+const ENDS_SENTENCE = /[.!?…。！？]/u;
+const ENDS_CLAUSE = /[,;:—–]/u;
+
+/**
+ * What a line of these words costs; the cheapest way to cut the speech is the one that reads
+ * best. `before` and `next` are the words around the line, when they are said without a pause.
+ */
+function lineCost(
+  line: readonly InsertWord[],
+  before: InsertWord | undefined,
+  next: InsertWord | undefined
+): number {
+  const last = line[line.length - 1];
+  const inside = line.slice(0, -1);
+  const startMs = line[0].startMs;
+  const ends = (word: InsertWord | undefined, mark: RegExp) => mark.test(word?.after ?? '');
+  const whole = (!before || ends(before, ENDS_SENTENCE)) && (!next || ends(last, ENDS_SENTENCE));
+  // Some twenty letters are read at a glance.
+  const wide = (line.reduce((sum, word) => sum + word.text.length + 1, -1) - 20) / 10;
+  const shownMs = (next ? next.startMs : last.endMs + CAPTION_HOLD_MS) - startMs;
+  let cost = 0.45 + wide * wide * (wide > 0 ? 1 : 0.5);
+  cost += Math.max(0, (last.endMs - startMs - 1800) / 1200);
+  // Gone before it is read.
+  cost += Math.max(0, 3 * (1 - shownMs / 800));
+  // Sentences do not share a line, and clauses would rather not.
+  cost += 2.5 * inside.filter(word => ends(word, ENDS_SENTENCE)).length;
+  cost += 0.7 * inside.filter(word => ends(word, ENDS_CLAUSE)).length;
+  // A word left over on its own.
+  if (line.length === 1 && !whole) cost += 1;
+  if (next) {
+    // The longer the pause, the better the place to cut.
+    cost -= Math.min(300, Math.max(0, next.startMs - last.endMs)) / 600;
+    if (!last.after) {
+      // «в», «a», «ve» and a number belong to the word after them.
+      if (last.text.length <= 3) cost += last.text.length <= 2 ? 0.5 : 0.25;
+      if (/\p{N}$/u.test(last.text)) cost += 0.8;
     }
-    line.push(word);
   }
-  if (line.length) lines.push(line);
+  return cost;
+}
+
+/**
+ * Groups words into short caption lines: whole sentences and clauses where they fit, lines of a
+ * like length where they do not. A line the person wrote is one line, whatever its length, and
+ * so are the words of a line they have corrected (`fixes`), however the rest is cut.
+ */
+export function captionLines(
+  words: readonly InsertWord[],
+  fixes?: readonly CaptionFix[]
+): InsertWord[][] {
+  const said = words.filter(word => word.text.trim());
+  const given = said.map(
+    word => word.line ?? fixes?.find(fix => word.startMs >= fix.startMs && word.endMs <= fix.endMs)
+  );
+  /** Is the word at `at` said after a pause? So are the first one and the end. */
+  const paused = (at: number) =>
+    at <= 0 || at >= said.length || said[at].startMs - said[at - 1].endMs > CAPTION_BREAK_GAP_MS;
+  /** Nothing joins the word at `at` to the one before it. */
+  const parted = (at: number) =>
+    given[at] !== given[at - 1] || (given[at] === undefined && paused(at));
+  const cost: number[] = [];
+  const end: number[] = [];
+  cost[said.length] = 0;
+  for (let at = said.length - 1; at >= 0; at -= 1) {
+    cost[at] = Infinity;
+    for (let to = at + 1; to <= said.length; to += 1) {
+      if (to - at > 1 && parted(to - 1)) break;
+      if (given[at] !== undefined) {
+        if (!parted(to)) continue;
+      } else if (
+        to - at > CAPTION_MAX_WORDS ||
+        (to - at > 1 && said[to - 1].endMs - said[at].startMs > CAPTION_MAX_MS)
+      )
+        break;
+      const all =
+        cost[to] +
+        lineCost(
+          said.slice(at, to),
+          // The words around it, corrected or not: so a line keeps its place when the one
+          // beside it is written over.
+          paused(at) ? undefined : said[at - 1],
+          paused(to) ? undefined : said[to]
+        );
+      if (all < cost[at]) {
+        cost[at] = all;
+        end[at] = to;
+      }
+    }
+  }
+  const lines: InsertWord[][] = [];
+  for (let at = 0; at < said.length; at = end[at]) lines.push(said.slice(at, end[at]));
   return lines;
+}
+
+/** When a line leaves the screen: a little after its last word, or when the next one comes. */
+function lineLeavesMs(endMs: number, nextMs: number | undefined): number {
+  return nextMs !== undefined && nextMs - endMs <= CAPTION_BRIDGE_MS
+    ? nextMs
+    : endMs + CAPTION_HOLD_MS;
 }
 
 /** A caption line the person wrote over the recognised one. */
@@ -148,7 +224,7 @@ export function fixedWords(
   const byStart = new Map(fixes.map(fix => [`${fix.startMs}:${fix.endMs}`, fix] as const));
   const out: InsertWord[] = [];
   let number = 0;
-  const lines = captionLines(words);
+  const lines = captionLines(words, fixes);
   // Words without text are never in a line; they stay out of the result as well.
   for (const line of lines) {
     const startMs = line[0].startMs;
@@ -179,20 +255,34 @@ export function fixedWords(
   return out;
 }
 
-/** The lines as the person edits them: the words in their own case. */
+/** A line as the person edits it: the words in their own case. */
+export interface CaptionText {
+  startMs: number;
+  endMs: number;
+  /** When it leaves the screen. */
+  untilMs: number;
+  text: string;
+  /** What was heard there. */
+  recognised: string;
+  fixed: boolean;
+}
+
 export function captionTexts(
   words: readonly InsertWord[],
   fixes: readonly CaptionFix[] | undefined
-): { startMs: number; endMs: number; text: string; fixed: boolean }[] {
+): CaptionText[] {
   const byStart = new Map((fixes ?? []).map(fix => [`${fix.startMs}:${fix.endMs}`, fix] as const));
-  return captionLines(words).map(line => {
+  return captionLines(words, fixes).map((line, at, lines) => {
     const startMs = line[0].startMs;
     const endMs = line.at(-1)!.endMs;
     const fix = byStart.get(`${startMs}:${endMs}`);
+    const recognised = squeeze(line.map(word => word.text).join(' '));
     return {
       startMs,
       endMs,
-      text: fix ? squeeze(fix.text) : squeeze(line.map(word => word.text).join(' ')),
+      untilMs: lineLeavesMs(endMs, lines[at + 1]?.[0].startMs),
+      text: fix ? squeeze(fix.text) : recognised,
+      recognised,
       fixed: fix !== undefined
     };
   });
@@ -200,22 +290,22 @@ export function captionTexts(
 
 /**
  * The fixes after the person wrote `text` for the recognised line `startMs`..`endMs`. A text
- * equal to what was recognised takes the fix away; none is left as `undefined`.
+ * equal to what was recognised, or `null`, takes the fix away; none is left as `undefined`.
  */
 export function withCaptionFix(
   words: readonly InsertWord[],
   fixes: readonly CaptionFix[] | undefined,
   startMs: number,
   endMs: number,
-  text: string
+  text: string | null
 ): readonly CaptionFix[] | undefined {
-  const line = captionLines(words).find(
-    entry => entry[0].startMs === startMs && entry.at(-1)!.endMs === endMs
+  const line = captionTexts(words, fixes).find(
+    entry => entry.startMs === startMs && entry.endMs === endMs
   );
   if (!line) return fixes;
-  const clean = squeeze(text);
+  const clean = squeeze(text ?? line.recognised);
   const rest = (fixes ?? []).filter(fix => !(fix.startMs === startMs && fix.endMs === endMs));
-  const same = clean === squeeze(line.map(word => word.text).join(' '));
+  const same = clean === line.recognised;
   const next = same
     ? rest
     : [...rest, { startMs, endMs, text: clean }].sort((a, b) => a.startMs - b.startMs);
@@ -274,14 +364,14 @@ export function captionCues(
   const hookText = options.hookText ? captionText(options.hookText, true, locale) : '';
   const hookMs = options.hookDurationMs ?? CAPTION_HOOK_DEFAULT_MS;
   if (hookText && hookMs > 0) {
-    cues.push({ kind: 'hook', startMs: 0, endMs: hookMs, words: [hookText], highlight: null });
+    const said = hookText.split(' ');
+    cues.push({ kind: 'hook', startMs: 0, endMs: hookMs, words: said, highlight: null });
   }
   if (style === 'none') return cues;
   const spec = CAPTION_STYLES[style];
   const lines = captionLines(words);
   lines.forEach((line, lineIndex) => {
-    const nextStart = lines[lineIndex + 1]?.[0]?.startMs ?? Infinity;
-    const end = Math.min(line.at(-1)!.endMs + CAPTION_HOLD_MS, nextStart);
+    const end = lineLeavesMs(line.at(-1)!.endMs, lines[lineIndex + 1]?.[0].startMs);
     const text = line.map(word => captionText(word.text, spec.upper, locale));
     if (style !== 'karaoke') {
       if (end > line[0].startMs) {
@@ -355,9 +445,14 @@ export function captionSegments(cues: readonly CaptionCue[], totalMs: number): C
   return segments;
 }
 
-/** Where a line sits and how big it is, in pixels of a frame of `height`. */
+/**
+ * Where a line sits and how big it is, in pixels of the frame. The size goes by the height, but
+ * a frame for a phone counts as one a third taller than wide: by its full height, a few words
+ * would not fit across it.
+ */
 export function captionPlacement(
   spec: CaptionStyleSpec,
+  width: number,
   height: number,
   layout: InsertCaptionLayout | undefined
 ): { fontSize: number; bottom: number } {
@@ -365,7 +460,7 @@ export function captionPlacement(
   const scale = Number.isFinite(layout?.scale)
     ? Math.min(maxScale, Math.max(minScale, layout!.scale))
     : 1;
-  const fontSize = Math.round(height * spec.size * scale);
+  const fontSize = Math.round(Math.min(height, width * 1.35) * spec.size * scale);
   const y = layout?.y;
   // y is the line's bottom edge from the top; keep the whole line on the frame.
   const share =

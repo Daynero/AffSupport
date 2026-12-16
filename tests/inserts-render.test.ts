@@ -11,7 +11,6 @@ import {
   CAPTION_STYLES,
   captionConcatScript,
   captionCues,
-  captionLines,
   captionPlacement,
   captionSegments,
   cuesAt,
@@ -460,10 +459,6 @@ describe('captions', () => {
     { text: 'кінець', startMs: 3650, endMs: 3900 }
   ];
 
-  it('breaks lines at four words, at long pauses and after a sentence of more than one word', () => {
-    expect(captionLines(words).map(line => line.length)).toEqual([4, 1, 2, 2]);
-  });
-
   it('gives one cue per spoken word for karaoke, at the voiceover’s own time under the hook', () => {
     const cues = captionCues(words, 'karaoke', {
       hookText: '  секрет   лікаря ',
@@ -473,7 +468,7 @@ describe('captions', () => {
       kind: 'hook',
       startMs: 0,
       endMs: 3000,
-      words: ['СЕКРЕТ ЛІКАРЯ'],
+      words: ['СЕКРЕТ', 'ЛІКАРЯ'],
       highlight: null
     });
     const captions = cues.filter(cue => cue.kind === 'caption');
@@ -481,18 +476,19 @@ describe('captions', () => {
     expect(captions[1]).toMatchObject({
       startMs: 250,
       endMs: 650,
-      words: ['Я', 'ЗАРОБИВ', 'ПЕРШІ', 'ГРОШІ'],
+      words: ['Я', 'ЗАРОБИВ', 'ПЕРШІ'],
       highlight: 1
     });
-    // The last word of a line holds a little, but never into the next line.
-    expect(captions[3]!.endMs).toBe(1350);
+    // The last word of a line stays until the next line comes, or a little when none does soon.
+    expect(captions[2]!.endMs).toBe(950);
+    expect(captions[4]!.endMs).toBe(1950);
   });
 
   it('gives one cue per line otherwise, and only the hook when captions are off', () => {
     const classic = captionCues(words, 'classic');
-    expect(classic).toHaveLength(4);
+    expect(classic).toHaveLength(3);
     expect(classic[0]).toMatchObject({
-      words: ['я', 'заробив', 'перші', 'гроші'],
+      words: ['я', 'заробив', 'перші'],
       highlight: null
     });
     expect(captionCues(words, 'none')).toEqual([]);
@@ -519,17 +515,18 @@ describe('captions', () => {
 
   it('moves and resizes captions as the timeline sets them', () => {
     const spec = CAPTION_STYLES.karaoke;
-    expect(captionPlacement(spec, 1920, undefined)).toEqual({
-      fontSize: Math.round(1920 * spec.size),
-      bottom: Math.round(1920 * spec.bottom)
+    expect(captionPlacement(spec, 1080, 1080, undefined)).toEqual({
+      fontSize: Math.round(1080 * spec.size),
+      bottom: Math.round(1080 * spec.bottom)
     });
-    expect(captionPlacement(spec, 1920, { y: 0.2, scale: 0.5 })).toEqual({
-      fontSize: Math.round(1920 * spec.size * 0.5),
+    // In a frame for a phone the letters go by its width: a few words have to fit across it.
+    expect(captionPlacement(spec, 1080, 1920, { y: 0.2, scale: 0.5 })).toEqual({
+      fontSize: Math.round(1080 * 1.35 * spec.size * 0.5),
       bottom: Math.round(1920 * 0.2)
     });
     // Off the frame or absurd sizes are pulled back.
-    const clamped = captionPlacement(spec, 1920, { y: -3, scale: 40 });
-    expect(clamped.fontSize).toBe(Math.round(1920 * spec.size * 2));
+    const clamped = captionPlacement(spec, 1920, 1080, { y: -3, scale: 40 });
+    expect(clamped.fontSize).toBe(Math.round(1080 * spec.size * 2));
     expect(clamped.bottom).toBeGreaterThan(clamped.fontSize);
   });
 

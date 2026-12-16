@@ -17,12 +17,7 @@ import {
   useState,
   type KeyboardEvent
 } from 'react';
-import {
-  CAPTION_HOLD_MS,
-  captionTexts,
-  type CaptionFix,
-  type InsertWord
-} from '@video-compressor/shared';
+import { captionTexts, type CaptionFix, type InsertWord } from '@video-compressor/shared';
 import { RotateCcw } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { IconButton, Textarea } from '../../components/ui/index';
@@ -173,14 +168,8 @@ function LineEditor({
 
 export function CaptionList({ words, fixes, clock, focus, onText, onRevert }: CaptionListProps) {
   const lines = useMemo(() => captionTexts(words, fixes), [words, fixes]);
-  const recognised = useMemo(() => captionTexts(words, undefined), [words]);
-  // A line stays up to a moment after its last word, as the captions do.
   const spans = useMemo(
-    () =>
-      lines.map((line, at) => ({
-        startMs: line.startMs,
-        endMs: Math.min(line.endMs + CAPTION_HOLD_MS, lines[at + 1]?.startMs ?? Infinity)
-      })),
+    () => lines.map(line => ({ startMs: line.startMs, endMs: line.untilMs })),
     [lines]
   );
   const read = useCallback((source: MontageClock) => phraseIndexAt(spans, source.now()), [spans]);
@@ -275,7 +264,7 @@ export function CaptionList({ words, fixes, clock, focus, onText, onRevert }: Ca
           endMs={line.endMs}
           time={formatTimelineMs(line.startMs, true, mark)}
           text={line.text}
-          recognised={recognised[at]?.text ?? ''}
+          recognised={line.recognised}
           fixed={line.fixed}
           now={at === current}
           picked={at === picked}
