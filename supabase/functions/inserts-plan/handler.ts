@@ -50,6 +50,11 @@ export const INSERTS_PLAN_MAX_INPUT_TOKENS = 150_000;
 const MAX_DESCRIPTION = 160;
 const MAX_LANGUAGE = 16;
 const MAX_SECONDS = 24 * 3600;
+/**
+ * More letters than a minute of any speech holds. The price is for the minutes the caller names,
+ * and the words are all there is here to check them by.
+ */
+const MAX_CHARS_PER_MINUTE = 5_000;
 const JOB_KEY = /^[A-Za-z0-9_-]{8,100}$/u;
 
 export interface InsertsJobRequest {
@@ -119,6 +124,8 @@ export function parseInsertsPlanRequest(body: unknown): InsertsJobRequest {
   ) {
     invalid();
   }
+  const said = phrases.reduce((sum, phrase) => sum + phrase.text.length, 0);
+  if (said > MAX_CHARS_PER_MINUTE * Math.ceil(voiceoverMs / 60_000)) invalid();
   const expectedPrice =
     typeof raw.expectedPrice === 'number' && Number.isInteger(raw.expectedPrice)
       ? raw.expectedPrice

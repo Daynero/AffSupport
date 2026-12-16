@@ -209,6 +209,19 @@ describe('inserts-plan request', () => {
     expect(() => parseInsertsPlanRequest(null)).toThrow(TeamFunctionError);
   });
 
+  it('does not take an hour of words at the price of a minute', () => {
+    const hour = Array.from({ length: 360 }, (_, index) => ({
+      text: 'сто сорок знаків за десять секунд, як говорить людина, що поспішає. '.repeat(2),
+      atSeconds: index * 10
+    }));
+    expect(() => parseInsertsPlanRequest({ ...body, phrases: hour, voiceoverMs: 40_000 })).toThrow(
+      TeamFunctionError
+    );
+    expect(
+      parseInsertsPlanRequest({ ...body, phrases: hour, voiceoverMs: 3_600_000 }).plan.phrases
+    ).toHaveLength(360);
+  });
+
   it('asks the shared Haiku client for strict JSON, with the effort to judge', () => {
     const call = insertsPlanCall(job().plan);
     expect(call.model).toBe(INSERTS_PLAN_MODEL);

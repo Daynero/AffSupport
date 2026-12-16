@@ -6481,3 +6481,11 @@ No existing object or row is touched. Undo: drop the five functions, the table a
 web build that finds the functions missing (PGRST202) keeps the projects in the browser alone, as
 before. Every browser keeps its own copy, so dropping the table loses only what a person has not
 opened on the computer they are at.
+
+## 20270112100000 — a paid AI job whose run died is refunded by itself
+
+Adds `private.refund_stale_ai_jobs(integer,interval)`, the index `private.ai_jobs_running` and the
+cron job `soty-ai-jobs-stale-refund` (every five minutes). No existing object or row is changed.
+Undo: `select cron.unschedule('soty-ai-jobs-stale-refund');`, drop the function and the index. What
+was refunded stays refunded; a job that dies afterwards is refunded only when its key is claimed
+again, as before.

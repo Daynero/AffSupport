@@ -18,8 +18,9 @@ import { TeamFunctionError } from './errors.ts';
  *
  * Money: the price is the one the button showed or nothing runs. The job key is claimed before
  * the charge, so the same key returns the kept result for free, a key whose call failed is
- * refunded and spent, and a key nothing was charged for stays free. (Database side:
- * 20270110100000_ai_jobs.sql; a new feature adds its name to `private.ai_features` there.)
+ * refunded and spent, and a key nothing was charged for stays free. A run that dies in between
+ * is refunded by the database, ten minutes later. (Database side: 20270110100000_ai_jobs.sql and
+ * 20270112100000_ai_jobs_stale_refund.sql; a new feature adds its name to `private.ai_features`.)
  */
 export interface PaidStep<Result extends object> {
   feature: CreditFeature;
@@ -148,7 +149,7 @@ export async function runPaidStep<Result extends object>(
     if (refund.error) console.error(`${feature} refund failed`, refund.error.code ?? 'unknown');
     // `refunded` tells the page the money is back and this key is spent: only then does it take
     // a new key. Without it (the refund failed, so the key still reads as running) the page
-    // keeps the key, and the claim gives the money back once the run is five minutes old.
+    // keeps the key, and the database gives the money back once the run is ten minutes old.
     // Every failure before the charge carries no `refunded`: nothing was taken.
     throw new TeamFunctionError(failure, {
       retryable: failure === 'MODEL_UNAVAILABLE',

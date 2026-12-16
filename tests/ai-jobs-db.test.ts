@@ -4,8 +4,8 @@ import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db
 /**
  * Paid AI jobs of any feature, on the real migration chain (20270110100000): one charge per job
  * key, the kept result comes back free, a refunded key never runs again, a key nothing was
- * charged for can try again, a feature is one row of the register, and the cleanup fence still
- * covers the new table.
+ * charged for can try again, a run that died is refunded by itself (20270112100000), a feature is
+ * one row of the register, and the cleanup fence still covers the new table.
  */
 
 const A = '06900000-0000-4000-8000-00000000b001';
@@ -86,6 +86,29 @@ describe('paid AI jobs', () => {
     );
     expect(await claim(A, key, 2)).toEqual({ state: 'spent' });
     expect(await daily(A)).toBe(96);
+  });
+
+  it('gives the money back for a run that died, though nobody asks with its key again', async () => {
+    const [dead, alive, done] = ['04', '05', '06'].map(n => `video_inserts:job-000000${n}`);
+    const before = await daily(B);
+    for (const key of [dead!, alive!, done!]) {
+      await claim(B, key, 3);
+      await debit(B, key, 3);
+    }
+    await db.root(`select public.service_ai_job_finish($1, '{"slots": []}'::jsonb)`, [done]);
+    await db.root(
+      `update private.ai_jobs set updated_at = now() - interval '11 minutes'
+       where op_key = any($1::text[])`,
+      [[dead, done]]
+    );
+    const sweep = () => db.root('select private.refund_stale_ai_jobs() as refunded');
+    expect(await sweep()).toEqual([{ refunded: 1 }]);
+    expect(await daily(B)).toBe(before - 6);
+    expect(await sweep()).toEqual([{ refunded: 0 }]);
+    // The key is spent, so the next press takes a new one; the others are as they were.
+    expect(await claim(B, dead!, 3)).toEqual({ state: 'spent' });
+    expect(await claim(B, alive!, 3)).toEqual({ state: 'running' });
+    expect(await claim(B, done!, 3)).toMatchObject({ state: 'done' });
   });
 
   it('takes a new feature as one row of the register, and refuses a name it does not have', async () => {
