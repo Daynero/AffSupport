@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMontagePlayer, loopedMs } from '../apps/web/src/studio/preview/player';
 import type {
+  ClipSprite,
   MediaLibrary,
   MontagePlayer,
   PreviewOverlay,
@@ -111,6 +112,7 @@ function makeLibrary() {
     ready: true,
     renews: 0,
     copies: new Set<string>(),
+    sprites: new Map<string, ClipSprite>(),
     asked: [] as string[]
   };
   const library: MediaLibrary = {
@@ -118,7 +120,7 @@ function makeLibrary() {
     url: key =>
       state.copies.has(key) ? `blob:${key}` : state.ready ? `/v/${key}.mp4?g=${state.grant}` : null,
     tile: () => null,
-    sprite: () => null,
+    sprite: key => state.sprites.get(key) ?? null,
     peaks: async () => null,
     hold: files => {
       state.asked = files.map(file => (file.later ? `${file.key} later` : file.key));
@@ -135,6 +137,14 @@ function makeLibrary() {
   return { library, state, emit: () => listeners.forEach(listener => listener()) };
 }
 
+const spriteOf = (key: string): ClipSprite => ({
+  url: `/s/${key}.jpg`,
+  columns: 5,
+  rows: 2,
+  frames: 10,
+  aspect: 1,
+  durationMs: 10_000
+});
 const overlay = (id: number, startMs: number, endMs: number): PreviewOverlay => ({
   id: String(id),
   key: `clip${id}`,
@@ -219,6 +229,19 @@ describe('montage player', () => {
     const second = holding('clip1')!;
     expect(second.parentElement!.style.visibility).toBe('visible');
     expect(videos().map(el => el.getAttribute('src'))).toEqual(before);
+  });
+
+  it('keeps the still of a clip under its video, before the joint and after it', () => {
+    const still = (key: string) => holding(key)!.parentElement!.querySelector('i')!.style;
+    for (const key of ['clip0', 'clip1']) setup.state.sprites.set(key, spriteOf(key));
+    start([overlay(0, 4000, 8000), overlay(1, 8000, 12000), overlay(2, 12000, 16000)]);
+    // The browser may draw a video that says it is ready a moment later: the still is there.
+    expect(still('clip1').backgroundImage).toContain('clip1');
+    expect(still('clip1').visibility).toBe('inherit');
+    player.seek(8100);
+    expect(still('clip1').visibility).toBe('inherit');
+    // A clip without one shows none: not the still of the clip its player had before.
+    expect(still('clip2').visibility).toBe('hidden');
   });
 
   it('takes a clip off the picture when its time has passed, and keeps the next one out of sight', () => {

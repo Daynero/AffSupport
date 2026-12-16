@@ -275,15 +275,20 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     apply();
   };
 
-  /** The frame of the sprite for a moment of a file; kept while the player has no picture. */
-  function paintFrame(layer: Layer, key: string | null, atMs: number, visible: boolean): void {
-    const sprite: ClipSprite | null = key && visible ? library.sprite(key) : null;
+  /**
+   * The frame of the sprite for a moment of a file, under the video: what is seen while the
+   * player has no picture. Once it has one (`ready`) the frame stays as it was: the browser may
+   * draw that picture a moment later, and whatever is under the layer would show through.
+   */
+  function paintFrame(layer: Layer, key: string | null, atMs: number, ready: boolean): void {
+    const sprite: ClipSprite | null = key ? library.sprite(key) : null;
     if (!sprite) {
       write(layer, 'frame', 'none', () => {
         layer.frame.style.visibility = 'hidden';
       });
       return;
     }
+    if (ready && layer.wrote.frame.startsWith(`${sprite.url}#`)) return;
     const frame = spriteFrameAt(sprite, atMs);
     const signature = `${sprite.url}#${frame}`;
     write(layer, 'frame', signature, () => {
@@ -439,6 +444,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
           performance.now() - layer.seekedAt > STOOD_MS
         )
           seekLayer(layer, item.offsetMs);
+        if (item) paintFrame(layer, item.key, item.offsetMs, false);
         continue;
       }
       const { clipMs, scale } = overlayFrameAt(item, ms);
@@ -457,7 +463,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       });
       setVolume(layer, item.volume);
       showVideo(layer, ready && !dead.has(item.key));
-      paintFrame(layer, item.key, clipMs, !ready);
+      paintFrame(layer, item.key, clipMs, ready);
       if (playing && video.paused && video.readyState >= 1 && !dead.has(item.key))
         void video.play().catch(() => undefined);
       else if (!playing && !video.paused) video.pause();
@@ -557,7 +563,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     setVolume(main, source.voiceVolume);
     const ready = source.main !== null && hasPicture(main) && !dead.has(source.main);
     showVideo(main, ready);
-    paintFrame(main, source.main, ms, !ready);
+    paintFrame(main, source.main, ms, ready);
     updateOverlays(ms, playing, jumped);
     updateMusic(ms, playing);
     updateCaptions(ms);
