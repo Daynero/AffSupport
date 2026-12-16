@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, open, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -11,6 +11,7 @@ import { detectStitching } from '../apps/agent/src/stitcher/plan.js';
 import { probeSource } from '../apps/agent/src/stitcher/probe.js';
 import { buildTailVideoSegment } from '../apps/agent/src/stitcher/tail-video.js';
 import { describeRequiring } from './support/requires.js';
+import { removeTemporaryDirectory } from './support/temp-dir.js';
 import { ffmpegBinaries } from './support/toolchain.js';
 
 /**
@@ -181,7 +182,7 @@ describeRequiring(ffmpegBinaries, 're-stitching with a video as the tail', () =>
     );
   }, 240_000);
   afterAll(async () => {
-    if (directory) await rm(directory, { recursive: true, force: true });
+    if (directory) await removeTemporaryDirectory(directory);
   });
 
   async function stitchWithTail(source: string) {
