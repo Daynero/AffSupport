@@ -387,6 +387,35 @@
   --inserts-settings-max: 312px;
   --inserts-zoom-width: 120px;
 
+  /* ---- Montage (087) --------------------------------------------------------
+     The Studio's editor fills the window, so its geometry is its own: the bar,
+     the three columns and the timeline, sized so that at 1440×800 (a MacBook
+     Air) the picture gets the height that is left, about 400px of it. A lane is
+     a strip of frames with the sound under it; the wave is the part the volume
+     line owns, the frames are the part a press selects and drags. */
+  --montage-bar-height: 52px;
+  --montage-panel-width: 320px;
+  --montage-inspector-width: 280px;
+  --montage-timeline-height: 268px;
+  --montage-timeline-min: 200px;
+  --montage-timeline-max: 420px;
+  --montage-toolbar-height: 42px;
+  --montage-transport-height: 46px;
+  --montage-heads-width: 76px;
+  --montage-ruler-height: 22px;
+  --montage-lane-captions: 24px;
+  --montage-lane-inserts: 58px;
+  --montage-lane-main: 62px;
+  --montage-lane-music: 30px;
+  --montage-wave: 22px;
+  --montage-grip: 7px;
+  --montage-row-height: 32px;
+  --montage-row-label: 84px;
+  --montage-thumb: 40px;
+  --montage-stepper-width: 116px;
+  --montage-export-width: 360px;
+  --montage-tile-min: 84px;
+
   /* ---- Ink tints ----------------------------------------------------------
      Three steps of the page's own ink, for washes that must stay readable over
      whatever surface they land on. */

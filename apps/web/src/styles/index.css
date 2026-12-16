@@ -159,6 +159,7 @@
 @import './restitch-timeline.css' layer(soty);
 /* The studio and its auto inserts: preview, settings and timeline. */
 @import './inserts.css' layer(soty);
+@import './montage.css' layer(soty);
 /* The storage scale of an R2 space and its memory panel (057, US9). */
 @import './storage-meter.css' layer(soty);
 /* The task editor, refined over the legacy sheet and the board's (070, 9и). */

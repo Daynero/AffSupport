@@ -2639,12 +2639,17 @@
 .ui-slider--gradient .ui-slider-fill {
   background: var(--gradient-progress);
 }
+/* The library draws its own knob inside the thumb, in the ink of its accent — a brown pill over
+   this product's round white one. The thumb here is the knob. */
+.ui-slider-thumb::after {
+  content: none;
+}
 .ui-slider-thumb {
   top: 50%;
   width: 16px;
   height: 16px;
   border-radius: var(--radius-full);
-  background: var(--color-neutral-surface);
+  background: var(--color-white);
   border: 1px solid var(--color-secondary-solid);
   box-shadow: var(--shadow-sm);
 }

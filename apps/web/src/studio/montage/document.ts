@@ -1,0 +1,534 @@
+/**
+ * The montage document's arithmetic, apart from React so it can be tested alone: its history,
+ * and every operation the timeline, the panels and the keys perform on it. An operation takes a
+ * document and gives back another, or the same one when it changes nothing.
+ */
+
+import {
+  captionCues,
+  clipVolume,
+  comboZoomScale,
+  INSERT_HOOK_MIN_MS,
+  INSERT_VOLUME_MAX,
+  INSERTS_MIN_SLOT_MS,
+  pickHookClip,
+  rerollInsertPlacement,
+  usableWindow,
+  type InsertClip,
+  type InsertPlacement,
+  type InsertWord,
+  type InsertZoom
+} from '@video-compressor/shared';
+import {
+  dragPlacement,
+  hookRoomMs,
+  PREVIEW_ZOOM_MAX,
+  pushPlacementsPastHook,
+  resizeHook,
+  type TimelineGrip
+} from '../../inserts/timeline';
+import type {
+  ClipFacts,
+  MontageDoc,
+  MontageHook,
+  MontageSelection,
+  MontageVolumeTarget,
+  PreviewOverlay,
+  PreviewSource
+} from './types';
+
+// ---------------------------------------------------------------- history
+
+export const UNDO_DEPTH = 50;
+
+export interface MontageHistory {
+  past: readonly MontageDoc[];
+  now: MontageDoc;
+  future: readonly MontageDoc[];
+  /** Where a drag began; it becomes one step when the drag settles. */
+  anchor: MontageDoc | null;
+}
+
+export const historyOf = (now: MontageDoc): MontageHistory => ({
+  past: [],
+  now,
+  future: [],
+  anchor: null
+});
+
+/** Two documents an undo step would not be worth between. */
+export function sameDoc(a: MontageDoc, b: MontageDoc): boolean {
+  if (a === b) return true;
+  const keys = Object.keys(a) as (keyof MontageDoc)[];
+  return keys.every(key => a[key] === b[key] || JSON.stringify(a[key]) === JSON.stringify(b[key]));
+}
+
+const pushed = (past: readonly MontageDoc[], step: MontageDoc) => [
+  ...past.slice(1 - UNDO_DEPTH),
+  step
+];
+
+/** One edit: a step to undo, or, `live`, a place a drag passes through. */
+export function edited(
+  history: MontageHistory,
+  change: (doc: MontageDoc) => MontageDoc,
+  live = false
+): MontageHistory {
+  const now = change(history.now);
+  if (now === history.now || sameDoc(now, history.now)) return history;
+  if (live) return { ...history, now, anchor: history.anchor ?? history.now };
+  return {
+    past: pushed(history.past, history.anchor ?? history.now),
+    now,
+    future: [],
+    anchor: null
+  };
+}
+
+/** A drag let go: the document it started from becomes the one step to undo. */
+export function settled(history: MontageHistory): MontageHistory {
+  const { anchor } = history;
+  if (!anchor) return history;
+  if (sameDoc(anchor, history.now)) return { ...history, now: anchor, anchor: null };
+  return { past: pushed(history.past, anchor), now: history.now, future: [], anchor: null };
+}
+
+export function undone(history: MontageHistory): MontageHistory {
+  const step = history.past.at(-1);
+  if (!step) return history;
+  return {
+    past: history.past.slice(0, -1),
+    now: step,
+    future: [...history.future, history.now],
+    anchor: null
+  };
+}
+
+export function redone(history: MontageHistory): MontageHistory {
+  const step = history.future.at(-1);
+  if (!step) return history;
+  return {
+    past: [...history.past, history.now],
+    now: step,
+    future: history.future.slice(0, -1),
+    anchor: null
+  };
+}
+
+// ---------------------------------------------------------------- the inserts
+
+/** What an operation has to know about the job around the document. */
+export interface MontageContext {
+  /** The main video's length, which is the finished one's. */
+  totalMs: number;
+  facts: (key: string) => ClipFacts | null;
+  /** Every clip an insert may be swapped for, and every one the hook may be. */
+  clips: readonly InsertClip[];
+  hooks: readonly InsertClip[];
+  /** The gap kept between the hook's end and the first insert. */
+  hookGapMs: number;
+}
+
+export const insertClipOf = (facts: ClipFacts): InsertClip => ({
+  key: facts.key,
+  folder: facts.folder,
+  durationMs: facts.durationMs,
+  ...(facts.hints ? { hints: facts.hints } : {})
+});
+
+const clipOf = (context: MontageContext, key: string): InsertClip | null => {
+  const facts = context.facts(key);
+  return facts ? insertClipOf(facts) : null;
+};
+
+/** The second and later showings of one clip are marked as repeats, in time order. */
+function withPlacements(doc: MontageDoc, placements: readonly InsertPlacement[]): MontageDoc {
+  if (placements === doc.placements) return doc;
+  const seen = new Set<string>();
+  const repeats = new Map<number, boolean>();
+  for (const item of [...placements].sort((a, b) => a.startMs - b.startMs)) {
+    repeats.set(item.slotIndex, seen.has(item.clipKey));
+    seen.add(item.clipKey);
+  }
+  return {
+    ...doc,
+    placements: placements.map(item =>
+      item.reused === repeats.get(item.slotIndex)
+        ? item
+        : { ...item, reused: Boolean(repeats.get(item.slotIndex)) }
+    )
+  };
+}
+
+/** When an insert is really over: its slot's end, or its clip's when that comes first. */
+export function shownEndMs(placement: InsertPlacement, clipMs: number | undefined): number {
+  const left = clipMs ? clipMs - placement.clipOffsetMs : 0;
+  return left > 0 ? Math.min(placement.endMs, placement.startMs + left) : placement.endMs;
+}
+
+/**
+ * An insert dragged by `deltaMs` from where it stood in `origin` (the document the drag began
+ * with, so a drag that ran into a neighbour and came back lands where the pointer is).
+ *
+ * `move` keeps its length and trades places with a neighbour it has passed. `end` lengthens it
+ * as far as its clip goes. `start` trims from the left: the clip's own start moves with the
+ * edge, so the frame that was under the edge stays under it.
+ */
+export function dragInsert(
+  origin: MontageDoc,
+  slot: number,
+  grip: TimelineGrip,
+  deltaMs: number,
+  context: MontageContext
+): MontageDoc {
+  const current = origin.placements.find(item => item.slotIndex === slot);
+  if (!current) return origin;
+  const clip = clipOf(context, current.clipKey);
+  const floorMs = origin.hook?.durationMs ?? 0;
+  if (grip !== 'start' || current.loop)
+    return withPlacements(
+      origin,
+      dragPlacement(origin.placements, slot, grip, deltaMs, {
+        videoMs: context.totalMs,
+        clip,
+        floorMs
+      })
+    );
+  const before = Math.max(
+    floorMs,
+    ...origin.placements
+      .filter(item => item.slotIndex !== slot && item.startMs < current.startMs)
+      .map(item => item.endMs)
+  );
+  const first = clip ? usableWindow(clip).startMs : 0;
+  const least = Math.max(
+    before - current.startMs,
+    Math.min(0, first - current.clipOffsetMs),
+    -current.clipOffsetMs
+  );
+  const most = current.endMs - INSERTS_MIN_SLOT_MS - current.startMs;
+  const delta = Math.round(Math.min(most, Math.max(least, Number.isFinite(deltaMs) ? deltaMs : 0)));
+  if (delta === 0 || most < 0) return origin;
+  return withPlacements(
+    origin,
+    origin.placements.map(item =>
+      item === current
+        ? {
+            ...item,
+            startMs: item.startMs + delta,
+            clipOffsetMs: item.clipOffsetMs + delta
+          }
+        : item
+    )
+  );
+}
+
+/** Another clip in an insert's place, from its usable start; a shorter one ends it sooner. */
+export function replaceClip(doc: MontageDoc, slot: number, clip: InsertClip): MontageDoc {
+  const window = usableWindow(clip);
+  return withPlacements(
+    doc,
+    doc.placements.map(item =>
+      item.slotIndex !== slot
+        ? item
+        : {
+            ...item,
+            clipKey: clip.key,
+            folder: clip.folder,
+            clipOffsetMs: window.startMs,
+            endMs: Math.min(item.endMs, item.startMs + (window.endMs - window.startMs)),
+            loop: false
+          }
+    )
+  );
+}
+
+/** How long an insert put in by hand is when there is no other to take the length from. */
+const USUAL_INSERT_MS = 3_000;
+
+/**
+ * A clip put where the playhead stands: in place of the insert under it, or into the free room
+ * around it, as long as the other inserts usually are. Null when there is no room for one.
+ */
+export function putClip(
+  doc: MontageDoc,
+  clip: InsertClip,
+  atMs: number,
+  context: MontageContext
+): { doc: MontageDoc; slot: number } | null {
+  const ordered = [...doc.placements].sort((a, b) => a.startMs - b.startMs);
+  const under = ordered.find(item => atMs >= item.startMs && atMs < item.endMs);
+  if (under) return { doc: replaceClip(doc, under.slotIndex, clip), slot: under.slotIndex };
+  const before = ordered.filter(item => item.endMs <= atMs).at(-1);
+  const after = ordered.find(item => item.startMs > atMs);
+  const floor = Math.max(doc.hook?.durationMs ?? 0, before?.endMs ?? 0);
+  const ceiling = Math.min(context.totalMs, after?.startMs ?? Infinity);
+  const window = usableWindow(clip);
+  const lengths = ordered.map(item => item.endMs - item.startMs).sort((a, b) => a - b);
+  const length = Math.min(
+    ceiling - floor,
+    window.endMs - window.startMs,
+    lengths[Math.floor(lengths.length / 2)] ?? USUAL_INSERT_MS
+  );
+  if (length < INSERTS_MIN_SLOT_MS) return null;
+  const startMs = Math.round(Math.min(Math.max(atMs, floor), ceiling - length));
+  const slot = Math.max(-1, ...ordered.map(item => item.slotIndex)) + 1;
+  return {
+    slot,
+    doc: withPlacements(doc, [
+      ...doc.placements,
+      {
+        slotIndex: slot,
+        startMs,
+        endMs: startMs + Math.round(length),
+        folder: clip.folder,
+        kind: 'fill',
+        clipKey: clip.key,
+        clipOffsetMs: window.startMs,
+        loop: false,
+        reused: false,
+        zoom: (before ?? after)?.zoom ?? 'combo'
+      }
+    ])
+  };
+}
+
+/** The folder's least seen other clip in an insert's place; the same document when none is left. */
+export function rerollInsert(
+  doc: MontageDoc,
+  slot: number,
+  context: MontageContext,
+  seed: number
+): MontageDoc {
+  const before = doc.placements.find(item => item.slotIndex === slot);
+  const next = rerollInsertPlacement(doc.placements, slot, context.clips, { seed, now: seed });
+  const after = next.find(item => item.slotIndex === slot);
+  if (!before || !after || after.clipKey === before.clipKey) return doc;
+  return withPlacements(
+    doc,
+    next.map(item =>
+      item === after && before.volume !== undefined ? { ...item, volume: before.volume } : item
+    )
+  );
+}
+
+/** How every insert moves, or one of them. «По черзі» alternates in the video's order. */
+export function withZoom(doc: MontageDoc, zoom: InsertZoom, slot?: number): MontageDoc {
+  const order = [...doc.placements].sort((a, b) => a.startMs - b.startMs);
+  const turn = new Map(order.map((item, index) => [item.slotIndex, index % 2 ? 'out' : 'in']));
+  return {
+    ...doc,
+    placements: doc.placements.map(item => {
+      if (slot !== undefined && item.slotIndex !== slot) return item;
+      const next = zoom === 'alternate' ? (turn.get(item.slotIndex) as 'in' | 'out') : zoom;
+      return item.zoom === next ? item : { ...item, zoom: next };
+    })
+  };
+}
+
+// ---------------------------------------------------------------- the hook and the music
+
+/** The hook as long as asked, as far as it may go; the inserts after it make room. */
+export function withHookLength(
+  doc: MontageDoc,
+  durationMs: number,
+  context: MontageContext
+): MontageDoc {
+  const { hook } = doc;
+  if (!hook) return doc;
+  const room = hookRoomMs(
+    hook,
+    doc.placements,
+    { mainMs: context.totalMs },
+    clipOf(context, hook.clipKey)
+  );
+  return withHook(
+    doc,
+    { ...hook, durationMs: resizeHook(hook.durationMs, durationMs - hook.durationMs, room) },
+    context
+  );
+}
+
+/** A hook put in, changed or (null) taken out; the inserts it would cover move past it. */
+export function withHook(
+  doc: MontageDoc,
+  hook: MontageHook | null,
+  context: Pick<MontageContext, 'totalMs' | 'hookGapMs'>
+): MontageDoc {
+  if (!hook) return { ...doc, hook: null };
+  return withPlacements(
+    { ...doc, hook },
+    pushPlacementsPastHook(doc.placements, hook.durationMs, context.hookGapMs, context.totalMs)
+  );
+}
+
+/** Another clip for the hook, one no insert plays first; the same document when none is left. */
+export function rerollHook(doc: MontageDoc, context: MontageContext, seed: number): MontageDoc {
+  const { hook } = doc;
+  if (!hook) return doc;
+  const used = new Set(doc.placements.map(item => item.clipKey));
+  const others = context.hooks.filter(
+    clip =>
+      clip.key !== hook.clipKey &&
+      clip.durationMs - usableWindow(clip).startMs >= INSERT_HOOK_MIN_MS
+  );
+  const fresh = others.filter(clip => !used.has(clip.key));
+  const pick = pickHookClip(fresh.length ? fresh : others, [], seed);
+  if (!pick) return doc;
+  const offsetMs = usableWindow(pick.clip).startMs;
+  const room = hookRoomMs(
+    { ...hook, offsetMs },
+    doc.placements,
+    { mainMs: context.totalMs },
+    pick.clip
+  );
+  return {
+    ...doc,
+    hook: { clipKey: pick.clip.key, offsetMs, durationMs: Math.min(hook.durationMs, room) }
+  };
+}
+
+/** The selected thing taken out; nothing else is touched. */
+export function without(doc: MontageDoc, target: MontageSelection): MontageDoc {
+  if (target === 'hook') return doc.hook ? { ...doc, hook: null } : doc;
+  if (target === 'music') return doc.music ? { ...doc, music: null } : doc;
+  if (typeof target !== 'number') return doc;
+  const placements = doc.placements.filter(item => item.slotIndex !== target);
+  return placements.length === doc.placements.length ? doc : withPlacements(doc, placements);
+}
+
+/** What to select once `target` is gone: the insert after it, else the one before. */
+export function neighbourOf(doc: MontageDoc, target: MontageSelection): MontageSelection {
+  const ordered = [...doc.placements].sort((a, b) => a.startMs - b.startMs);
+  if (target === 'hook') return ordered[0]?.slotIndex ?? null;
+  const index = ordered.findIndex(item => item.slotIndex === target);
+  return index < 0 ? null : ((ordered[index + 1] ?? ordered[index - 1])?.slotIndex ?? null);
+}
+
+const gain = (value: number) =>
+  Math.min(INSERT_VOLUME_MAX, Math.max(0, Number.isFinite(value) ? value : 1));
+
+export function withVolume(
+  doc: MontageDoc,
+  target: MontageVolumeTarget,
+  volume: number
+): MontageDoc {
+  const value = gain(volume);
+  if (target === 'voice') return { ...doc, voiceVolume: value };
+  if (target === 'music') return { ...doc, musicVolume: value };
+  if (target === 'hook') return doc.hook ? { ...doc, hook: { ...doc.hook, volume: value } } : doc;
+  return {
+    ...doc,
+    placements: doc.placements.map(item =>
+      item.slotIndex === target ? { ...item, volume: value } : item
+    )
+  };
+}
+
+/** Where the selected thing starts and ends, as drawn. */
+export function spanOf(
+  doc: MontageDoc,
+  target: MontageSelection,
+  facts: (key: string) => ClipFacts | null
+): { startMs: number; endMs: number } | null {
+  if (target === 'hook') return doc.hook ? { startMs: 0, endMs: doc.hook.durationMs } : null;
+  const item = doc.placements.find(entry => entry.slotIndex === target);
+  return item
+    ? { startMs: item.startMs, endMs: shownEndMs(item, facts(item.clipKey)?.durationMs) }
+    : null;
+}
+
+// ---------------------------------------------------------------- what the preview plays
+
+/** The document as the preview plays it and the export will render it. */
+export function previewSourceOf(
+  doc: MontageDoc,
+  input: {
+    main: string | null;
+    totalMs: number;
+    width: number;
+    height: number;
+    words: readonly InsertWord[];
+    facts: (key: string) => ClipFacts | null;
+  }
+): PreviewSource {
+  const { tracks, hook, music } = doc;
+  const lane = tracks.insertsMuted ? 0 : 1;
+  const overlays: PreviewOverlay[] = [];
+  if (!tracks.insertsHidden) {
+    if (hook)
+      overlays.push({
+        id: 'hook',
+        key: hook.clipKey,
+        startMs: 0,
+        endMs: hook.durationMs,
+        offsetMs: hook.offsetMs,
+        zoom: 'none',
+        volume: lane * clipVolume(hook.volume)
+      });
+    for (const item of [...doc.placements].sort((a, b) => a.startMs - b.startMs))
+      overlays.push({
+        id: String(item.slotIndex),
+        key: item.clipKey,
+        startMs: item.startMs,
+        endMs: shownEndMs(item, input.facts(item.clipKey)?.durationMs),
+        offsetMs: item.clipOffsetMs,
+        zoom: item.zoom,
+        volume: lane * clipVolume(item.volume)
+      });
+  }
+  const cues = captionCues(input.words, doc.captions, {
+    hookText: hook ? doc.hookText : '',
+    hookDurationMs: hook?.durationMs
+  });
+  const track = music ? input.facts(music.clipKey) : null;
+  return {
+    totalMs: input.totalMs,
+    main: input.main,
+    overlays,
+    music:
+      music && track
+        ? {
+            key: music.clipKey,
+            offsetMs: music.offsetMs,
+            durationMs: track.durationMs,
+            volume: tracks.musicMuted ? 0 : doc.musicVolume
+          }
+        : null,
+    voiceVolume: tracks.voiceMuted ? 0 : doc.voiceVolume,
+    captions: cues.length
+      ? {
+          cues,
+          style: doc.captions === 'none' ? 'classic' : doc.captions,
+          layout: doc.captionLayout,
+          width: input.width,
+          height: input.height
+        }
+      : null
+  };
+}
+
+/** The overlay on screen at a moment, if any. */
+export function overlayAt(overlays: readonly PreviewOverlay[], ms: number): PreviewOverlay | null {
+  return overlays.find(item => ms >= item.startMs && ms < item.endMs) ?? null;
+}
+
+/** Where an overlay's clip is at a moment, and how far its zoom has gone; as the render does it. */
+export function overlayFrameAt(
+  overlay: PreviewOverlay,
+  ms: number
+): { clipMs: number; scale: number } {
+  const length = Math.max(1, overlay.endMs - overlay.startMs);
+  const into = Math.min(length, Math.max(0, ms - overlay.startMs));
+  const progress = into / length;
+  const reach = PREVIEW_ZOOM_MAX - 1;
+  const scale =
+    overlay.zoom === 'combo'
+      ? comboZoomScale(progress)
+      : overlay.zoom === 'in'
+        ? 1 + reach * progress
+        : overlay.zoom === 'out'
+          ? PREVIEW_ZOOM_MAX - reach * progress
+          : 1;
+  return { clipMs: overlay.offsetMs + into, scale };
+}
