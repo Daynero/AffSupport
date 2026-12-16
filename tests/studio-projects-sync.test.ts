@@ -14,6 +14,7 @@ import {
   SyncedProjects,
   type ProjectSyncOptions
 } from '../apps/web/src/studio/project/sync';
+import { keptProjects } from '../apps/web/src/studio/project/store';
 import { ProjectUnreachable } from '../apps/web/src/studio/project/types';
 import { ProjectSession, type ProjectBlueprint } from '../apps/web/src/studio/project/useProject';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
@@ -266,6 +267,22 @@ describe('a person’s projects on two computers', () => {
     expect(cloud.saves).toBe(written);
   });
 
+  it('keeps a version once, though two computers put it beside at the same moment', async () => {
+    const all = ['a', 'b', 'c'].map(name => computer(name));
+    const [a, b, c] = all.map(({ store }) => store) as [SyncedProjects, ...SyncedProjects[]];
+    await a.save(project('p', 'first', { name: 'Clip' }));
+    await a.sync();
+    await Promise.all([b!.sync(true), c!.sync(true)]);
+    for (const { store } of all)
+      await edit(store, 'p', { text: `of ${all.findIndex(x => x.store === store)}` });
+    await a.sync();
+    // Both find the first one's version there, and neither knows of the other.
+    await Promise.all([b!.sync(), c!.sync()]);
+    for (let round = 0; round < 2; round += 1) for (const { store } of all) await store.sync(true);
+    for (const { store } of all)
+      expect(Object.values(await texts(store)).sort()).toEqual(['of 0', 'of 1', 'of 2']);
+  });
+
   it('goes on from its own save whose answer was lost, without a second version', async () => {
     const a = computer('a');
     cloud.loses = true;
@@ -452,6 +469,41 @@ describe('a project that is open while another computer changes it', () => {
     await a.store.sync();
     expect(textOf(session)).toBe('dropped');
     expect(await texts(a.store)).toEqual({ p: 'dropped', 'p (2)': 'of b' });
+  });
+
+  it('is kept beside when another tab of this browser had taken the new version in', async () => {
+    const { a, b, session } = await both();
+    await edit(b.store, 'p', { text: 'of b' });
+    await b.store.sync();
+    // That tab does not know what goes on here, and what it keeps is this one's too.
+    await keptProjects('a').change('p', found => {
+      const revision = found!.revision + 1;
+      return { ...found!, data: { text: 'of b', seen: 0 }, revision, base: 2, sent: revision };
+    });
+    session.update({ data: { text: 'of a' } });
+    session.flush();
+    await vi.waitFor(() => expect(session.atRest).toBe(true));
+    expect(textOf(session)).toBe('of a');
+    expect(a.beside).toEqual(['p (2)']);
+    await a.store.sync();
+    await b.store.sync(true);
+    for (const { store } of [a, b])
+      expect(await texts(store)).toEqual({ p: 'of a', 'p (2)': 'of b' });
+  });
+
+  it('goes when what went on in it here is over, if it was removed there meanwhile', async () => {
+    const { a, b, session } = await both();
+    session.update({ data: { text: 'dragging' } }, true);
+    await b.store.remove('p');
+    await b.store.sync();
+    await a.store.sync(true);
+    expect(await a.store.list()).toHaveLength(1);
+    session.dispose();
+    const heard = vi.fn();
+    a.store.subscribe(heard);
+    await vi.advanceTimersByTimeAsync(SEND_EVERY_MS);
+    expect(await a.store.list()).toEqual([]);
+    expect(heard).toHaveBeenCalledWith('p');
   });
 
   it('is made again by the next change when it was removed there', async () => {

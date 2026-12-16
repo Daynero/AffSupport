@@ -29,8 +29,8 @@ import { studioAttempt } from '../diagnostics';
 import {
   keptProjects,
   projectStore,
+  putBeside,
   summaryOf,
-  uniqueProjectName,
   type KeptProject,
   type KeptProjects
 } from './store';
@@ -73,7 +73,7 @@ export interface ProjectSyncOptions {
     ours: unknown,
     theirs: unknown
   ): Promise<{ side: 'ours' | 'theirs'; data: unknown } | null>;
-  /** Another computer's version of a project was put beside it: this one. */
+  /** Another version of a project, of another computer or tab, was put beside it: this one. */
   onBeside?(project: StudioProjectSummary): void;
 }
 
@@ -112,16 +112,6 @@ function bothReady(a: readonly ReadyVideo[], b: readonly ReadyVideo[]): ReadyVid
     .sort((x, y) => y.at - x.at)
     .filter(video => !seen.has(video.id) && seen.add(video.id))
     .slice(0, READY_LIMIT);
-}
-
-/** The id of the version put beside `id`: the same however often it is made. */
-async function besideId(id: string, revision: number): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(`${id}/${revision}`)
-  );
-  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0'));
-  return `beside-${hex.join('').slice(0, 24)}`;
 }
 
 /** The server's version as a record here. */
@@ -217,6 +207,10 @@ export class SyncedProjects implements ProjectStore {
       this.#touch(project.id, leaving ? 0 : Math.max(SEND_DELAY_MS, SEND_EVERY_MS - since));
     }
     return result;
+  }
+
+  async beside(version: StudioProject) {
+    return this.#besideNow(await this.#here.beside(version));
   }
 
   async remove(id: string) {
@@ -396,9 +390,10 @@ export class SyncedProjects implements ProjectStore {
       if (found && device === this.#options.device) return { ...found, base: revision };
       // Changed here too: settled when it is sent.
       if (found && unsent(found)) return undefined;
-      if (removed) {
+      if (found && removed) {
         gone = atRest(id);
-        return gone ? null : undefined;
+        // What goes on in it here ends first: then it is asked for, and is not there (`#read`).
+        return gone ? null : { ...found, newer: revision };
       }
       news = true;
       return {
@@ -416,9 +411,12 @@ export class SyncedProjects implements ProjectStore {
     const theirs = await this.#options.server.open(id);
     let arrived = false;
     await this.#kept.change(id, found => {
-      // Removed since the list was read: nothing is known of it but its name.
-      if (!theirs) return found && found.data === undefined ? null : undefined;
       if (found && (found.removed || unsent(found) || !atRest(id))) return undefined;
+      if (!theirs) {
+        // Removed there since it was heard of.
+        arrived = found?.newer !== undefined;
+        return arrived ? null : undefined;
+      }
       if (found?.data !== undefined && theirs.revision <= (found.base ?? 0))
         return { ...found, newer: undefined };
       arrived = true;
@@ -465,12 +463,18 @@ export class SyncedProjects implements ProjectStore {
     if (!theirs) return true;
     const version = versionOf(theirs);
     const { base } = version;
-    const merged =
-      was && this.#options.merge
+    // One version that two computers put beside at once is the same there and here.
+    const same = JSON.stringify(ours.data) === JSON.stringify(theirs.data);
+    const merged = same
+      ? { side: 'ours' as const, data: ours.data }
+      : was && this.#options.merge
         ? await this.#options.merge(ours.tool, was.data, ours.data, theirs.data)
         : null;
     const name = merged && ours.name === was?.name ? version.name : ours.name;
-    if (!merged) await this.#beside(id, version);
+    if (!merged)
+      this.#besideNow(
+        await putBeside(this.#kept, `${id}/${base}`, { ...version, base: undefined })
+      );
     if (!merged || (merged.data === ours.data && name === ours.name)) {
       // What is here goes on as it is, made from their revision now.
       await this.#kept.change(id, found => found && { ...found, base });
@@ -505,24 +509,15 @@ export class SyncedProjects implements ProjectStore {
     return !busy;
   }
 
-  /** Puts another computer's version of a project beside it, as a project of its own. */
-  async #beside(of: string, version: KeptProject): Promise<void> {
-    const id = await besideId(of, version.base ?? 0);
-    const name = uniqueProjectName(
-      version.name,
-      (await this.#here.list()).map(project => project.name)
-    );
-    const copy: KeptProject = { ...version, id, name, base: undefined };
-    let made = false;
-    await this.#kept.change(id, found => {
-      made = !found;
-      return found ? undefined : copy;
-    });
-    if (!made) return;
-    // It is new to the server: a round of its own follows this one.
-    this.#touched.add(id);
-    this.#again = true;
-    this.#kept.announce();
-    this.#options.onBeside?.(summaryOf(copy));
+  /** A version was put beside its project: it is new to the server, and the person is told. */
+  #besideNow(made: StudioProjectSummary | null): StudioProjectSummary | null {
+    if (!made) return null;
+    if (this.#running) {
+      // A round of its own follows this one.
+      this.#touched.add(made.id);
+      this.#again = true;
+    } else this.#touch(made.id, 0);
+    this.#options.onBeside?.(made);
+    return made;
   }
 }

@@ -38,8 +38,8 @@ export interface StudioProject<Data = unknown> {
 
 export type StudioProjectSummary = Omit<StudioProject, 'data'>;
 
-/** `stale`: the project was saved elsewhere since it was opened here; nothing was written. */
-export type ProjectSaveState = 'saved' | 'failed' | 'stale';
+/** Whether what is on the screen is kept. */
+export type ProjectSaveState = 'saved' | 'failed';
 
 /** Only the server has the project, and it does not answer now. */
 export class ProjectUnreachable extends Error {}
@@ -50,10 +50,18 @@ export interface ProjectStore {
   list(): Promise<StudioProjectSummary[]>;
   /** Null when there is no such project. Rejects with `ProjectUnreachable`, or when the browser's storage does. */
   open<Data>(id: string): Promise<StudioProject<Data> | null>;
-  /** `project.revision` is the one it was opened or last saved with; 0 for a new one. */
+  /**
+   * `project.revision` is the one it was opened or last saved with; 0 for a new one. `stale`:
+   * the project was saved elsewhere since, and nothing was written.
+   */
   save<Data>(
     project: Omit<StudioProject<Data>, 'updatedAt'>
-  ): Promise<{ state: ProjectSaveState; revision: number }>;
+  ): Promise<{ state: ProjectSaveState | 'stale'; revision: number }>;
+  /**
+   * Keeps another version of a project beside it, as a project of its own. Null when that very
+   * version is there already.
+   */
+  beside(version: StudioProject): Promise<StudioProjectSummary | null>;
   remove(id: string): Promise<void>;
   /** The id of a project that is about to be made: nobody is asked for it when it is opened. */
   begin(): string;

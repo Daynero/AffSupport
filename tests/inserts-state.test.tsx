@@ -264,7 +264,7 @@ describe('useProject', () => {
     expect((await store().open<Data>('p'))?.data.n).toBe(1);
   });
 
-  it('writes nothing from a tab that was left behind, and reads the newer one on retry', async () => {
+  it('puts beside what another tab saved meanwhile, and never writes over it', async () => {
     const { result } = renderHook(() => useProject(store(), 'p', blueprint));
     await waitFor(() => expect(result.current.state).toBe('ready'));
     act(() => result.current.update({ data: { video: { name: 'a.mp4' }, n: 1 } }));
@@ -275,11 +275,13 @@ describe('useProject', () => {
     await store().save({ ...mine!, data: { video: { name: 'a.mp4' }, n: 9 } });
     act(() => result.current.update({ data: { n: 2 } }));
     await act(() => sleep(450));
-    expect(result.current.saved).toBe('stale');
-    expect((await store().open<Data>('p'))?.data.n).toBe(9);
-    act(() => result.current.retry());
-    await waitFor(() => expect(result.current.saved).toBe('saved'));
-    expect(result.current.project?.data.n).toBe(9);
+    expect(result.current).toMatchObject({ saved: 'saved', project: { data: { n: 2 } } });
+    const all = await store().list();
+    const kept = await Promise.all(all.map(({ id }) => store().open<Data>(id)));
+    expect(Object.fromEntries(kept.map(project => [project!.name, project!.data.n]))).toEqual({
+      a: 2,
+      'a (2)': 9
+    });
   });
 
   it('is called after its video, with a number when the name is taken, until the person names it', async () => {

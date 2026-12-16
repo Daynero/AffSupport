@@ -20,9 +20,9 @@ export interface MontageBarProps {
   variations: number;
   index: number;
   onVariation(index: number): void;
-  /** A save that failed, or a change made in another tab; nothing is shown otherwise. */
-  trouble: 'failed' | 'stale' | null;
-  onTrouble(): void;
+  /** A save that failed; nothing is shown otherwise. */
+  unsaved: boolean;
+  onSave(): void;
   exportSlot: ReactNode;
 }
 
@@ -33,8 +33,8 @@ export function MontageBar({
   variations,
   index,
   onVariation,
-  trouble,
-  onTrouble,
+  unsaved,
+  onSave,
   exportSlot
 }: MontageBarProps) {
   const { t } = useI18n();
@@ -65,14 +65,9 @@ export function MontageBar({
         <span />
       )}
       <div className="montage-bar-side is-end">
-        {trouble && (
-          <Button
-            size="sm"
-            variant="soft"
-            color={trouble === 'failed' ? 'error' : 'warning'}
-            onClick={onTrouble}
-          >
-            {t(trouble === 'failed' ? 'studioUnsaved' : 'studioStale')}
+        {unsaved && (
+          <Button size="sm" variant="soft" color="error" onClick={onSave}>
+            {t('studioUnsaved')}
           </Button>
         )}
         <CreditsButton compact />

@@ -341,8 +341,8 @@ export function MontageEditor({
             editing.select(null);
             montage.show(next);
           }}
-          trouble={saved === 'saved' ? null : saved}
-          onTrouble={onRetry}
+          unsaved={saved === 'failed'}
+          onSave={onRetry}
           exportSlot={exporting}
         />
       }

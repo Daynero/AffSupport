@@ -36,7 +36,7 @@ const wish = (text: string) => (data: InsertsProjectData) => ({
 async function change(session: Tab, data: (data: InsertsProjectData) => InsertsProjectData) {
   session.update({ data });
   session.flush();
-  await vi.waitFor(() => expect(session.get().saved === 'stale' || session.atRest).toBe(true));
+  await vi.waitFor(() => expect(session.atRest).toBe(true));
 }
 /** The browser's word to the other tabs, which jsdom keeps to itself. */
 const tell = () =>
@@ -121,7 +121,7 @@ it('what is being made goes on while the other tab works, and nothing of the two
   expect(dataOf(a).results).toHaveLength(1);
 });
 
-it('asks only when both tabs changed the work, and a change made meanwhile is no conflict', async () => {
+it('keeps both versions when both tabs changed the work, and a change made meanwhile is no conflict', async () => {
   const [a, b] = [await tab(), await tab()];
   await change(a, data => ({ ...data, results: [ended('7')] }));
   b.update({ data: wish('fast') });
@@ -131,9 +131,20 @@ it('asks only when both tabs changed the work, and a change made meanwhile is no
   expect(b.get().saved).toBe('saved');
   expect(dataOf(b)).toMatchObject({ recipe: { wish: 'faster' }, results: [{ id: '7' }] });
 
+  // What is worked on goes on, and the other tab's is a project of its own.
   await change(a, wish('slower'));
-  expect(a.get().saved).toBe('stale');
-  a.retry();
-  await vi.waitFor(() => expect(wishOf(a)).toBe('faster'));
-  expect(a.get().saved).toBe('saved');
+  expect(a.get()).toMatchObject({ saved: 'saved', epoch: 0 });
+  const wishes = async () => {
+    const store = projectStore('s');
+    const open = async ({ id, name }: { id: string; name: string }) =>
+      [name, (await store.open<InsertsProjectData>(id))?.data.recipe.wish] as const;
+    return Object.fromEntries(await Promise.all((await store.list()).map(open)));
+  };
+  expect(await wishes()).toEqual({ Clip: 'slower', 'Clip (2)': 'faster' });
+  tell();
+  await vi.waitFor(() => expect(wishOf(b)).toBe('slower'));
+  // One that was taken away there is made again by the next change here.
+  await projectStore('s').remove('p');
+  await change(a, wish('still here'));
+  expect(await wishes()).toEqual({ Clip: 'still here', 'Clip (2)': 'faster' });
 });

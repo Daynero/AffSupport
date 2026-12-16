@@ -11,13 +11,7 @@
  */
 
 import { studioDatabase } from '../store/db';
-import type {
-  ProjectSaveState,
-  ProjectStore,
-  ReadyVideo,
-  StudioProject,
-  StudioProjectSummary
-} from './types';
+import type { ProjectStore, ReadyVideo, StudioProject, StudioProjectSummary } from './types';
 
 const STORE = 'projects';
 
@@ -178,6 +172,30 @@ export async function freeProjectName(store: ProjectStore, name: string, id: str
   }
 }
 
+/**
+ * Puts another version of a project beside it, as a project of its own. `mark` tells one version
+ * from another: however often it is put there, it is one project, and null the second time.
+ */
+export async function putBeside(
+  kept: KeptProjects,
+  mark: string,
+  version: KeptProject
+): Promise<StudioProjectSummary | null> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(mark));
+  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0'));
+  const id = `beside-${hex.join('').slice(0, 24)}`;
+  const taken = (await kept.all()).flatMap(({ name, removed }) => (removed ? [] : name));
+  const copy = { ...version, id, name: uniqueProjectName(version.name, taken) };
+  let made = false;
+  await kept.change(id, found => {
+    made = !found;
+    return found ? undefined : copy;
+  });
+  if (!made) return null;
+  kept.announce();
+  return summaryOf(copy);
+}
+
 /** A finished video with the project that made it. */
 export interface ReadyEntry extends ReadyVideo {
   project: StudioProjectSummary;
@@ -214,7 +232,7 @@ export function projectStore(scope: string, kept = keptProjects(scope)): Project
     },
 
     async save<Data>(project: Omit<StudioProject<Data>, 'updatedAt'>) {
-      let state = 'saved' as ProjectSaveState;
+      let state = 'saved' as 'saved' | 'stale';
       const revision = project.revision + 1;
       try {
         await kept.change(project.id, found => {
@@ -241,6 +259,9 @@ export function projectStore(scope: string, kept = keptProjects(scope)): Project
       kept.changed(project.id);
       return { state, revision };
     },
+
+    beside: version =>
+      putBeside(kept, `${version.id}/${JSON.stringify(version.data)}`, { ...version, revision: 1 }),
 
     async remove(id: string) {
       await kept.change(id, () => null);
