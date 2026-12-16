@@ -33,7 +33,7 @@ import { useTeam } from '../TeamContext';
 import { teamErrorMessageFor } from '../errors';
 import { useOptionalAgent } from '../../AgentContext';
 import { analytics } from '../../analytics/service';
-import type { RestitchDefaultsInput } from '../../api/team';
+import type { RestitchDefaultsInput, RestitchPoolVideos } from '../../api/team';
 import { useRestitchPreparation } from '../restitch/useRestitchPreparation';
 import { CatalogFreshnessContext, useCatalogRead } from '../catalog/CatalogFreshness';
 import { SettingsSection } from './SettingsSection';
@@ -52,7 +52,7 @@ import { SaveStateWord, useSaveState } from './SaveStateWord';
 import type { RestitchSourcePoolClient } from './RestitchSourcePool';
 import { fetchCompressorState } from '../../stitcher/api';
 import { transferLegacyRestitchImages } from '../restitch/migrate-legacy';
-import { r2ResultPicture } from '../explorer/r2ResultPictures';
+import { r2ResultPicture, useR2ResultFacts } from '../explorer/r2ResultPictures';
 import { useThumbnailSession, type ThumbnailSessionClient } from '../explorer/useThumbnailSession';
 import {
   BUILTIN_PICTURES,
@@ -96,6 +96,8 @@ export interface RestitchDefaultsClient extends RefusedPoolsClient {
     teamId: string,
     scope: 'owner' | 'self'
   ) => Promise<RestitchSourcesListing>;
+  /** Videos the pools hold (086); absent or failing, no video count is drawn. */
+  restitchPoolVideos?: (teamId: string, scope: 'owner' | 'self') => Promise<RestitchPoolVideos>;
   setRestitchSources?: (
     teamId: string,
     slot: RestitchSlot,
@@ -183,6 +185,19 @@ export function RestitchDefaultsSection({
     spaceRevision
   );
   const scope: 'owner' | 'self' = isOwner || useOwner ? 'owner' : 'self';
+  // What the end's pool holds in videos. Read quietly: a backend without the call just draws no count.
+  const [videos, setVideos] = useState<RestitchPoolVideos | null>(null);
+  useEffect(() => {
+    if (!loaded || !listing || !client.restitchPoolVideos) return;
+    let live = true;
+    client
+      .restitchPoolVideos(teamId, scope)
+      .then(found => live && setVideos(found))
+      .catch(() => live && setVideos(null));
+    return () => {
+      live = false;
+    };
+  }, [loaded, listing, client, teamId, scope]);
   const poolsEditable = editable && (isOwner || !useOwner) && !saving;
   // A pool whose every picture Soty on this computer refused gives no video (20261231943000).
   const refusedPools = useRefusedPools(teamId, scope, listing, connected, client);
@@ -370,6 +385,40 @@ export function RestitchDefaultsSection({
     client: thumbnails ?? NO_THUMBNAILS,
     enabled: Boolean(thumbnails && listing)
   });
+  /*
+   * A folder's face is its first picture (owner 2026-12-07): the folder is listed the way the
+   * explorer lists it, and the picture shown is the explorer's thumbnail of it — never the file.
+   */
+  const folderCovers = useRestitchFolderCovers(
+    teamId,
+    listing,
+    thumbnails ? client.listMaterials : undefined,
+    client
+  );
+  // An R2 file's tile is asked for by its content, which a settings page opened cold does not
+  // know yet: read it once for the pools' files, as the explorer's search does (086 — a video
+  // of the end showed an empty tile until the explorer had been visited).
+  const poolFileIds = [
+    ...new Set([
+      ...(['start', 'end'] as const).flatMap(slot =>
+        (listing?.pools[slot].sources ?? []).flatMap(source =>
+          source.kind === 'file' && source.materialId ? [source.materialId] : []
+        )
+      ),
+      // A folder's face is its first picture: that picture needs its content too.
+      ...[...(folderCovers?.values() ?? [])].flatMap(pictures => pictures?.slice(0, 3) ?? [])
+    ])
+  ].join(',');
+  const poolFiles = useMemo(
+    () =>
+      poolFileIds
+        ? poolFileIds
+            .split(',')
+            .map(id => ({ id, kind: 'file', category: 'image' }) as CatalogMaterialItem)
+        : [],
+    [poolFileIds]
+  );
+  const factsRead = useR2ResultFacts(session ? teamId : null, poolFiles);
   const thumbnailFor = useCallback(
     (materialId: string) =>
       session && thumbnails
@@ -381,19 +430,10 @@ export function RestitchDefaultsSection({
             category: 'image'
           } as CatalogMaterialItem))
         : null,
-    [session, thumbnails]
+    // `factsRead` changes once content is known, so the tiles are asked for again.
+    [session, thumbnails, factsRead]
   );
 
-  /*
-   * A folder's face is its first picture (owner 2026-12-07): the folder is listed the way the
-   * explorer lists it, and the picture shown is the explorer's thumbnail of it — never the file.
-   */
-  const folderCovers = useRestitchFolderCovers(
-    teamId,
-    listing,
-    thumbnails ? client.listMaterials : undefined,
-    client
-  );
   /** A folder's first picture with a face; undefined while that is still being found out. */
   const folderCoverFor = useCallback(
     (folderId: string): string | null | undefined => {
@@ -421,8 +461,13 @@ export function RestitchDefaultsSection({
     let image: string | null = builtin ? BUILTIN_PICTURES[slot] : null;
     let pending = false;
     if (!builtin && thumbnails) {
+      const videoEnd = slot === 'end' && form.endKind === 'video';
       for (const source of pool?.sources ?? []) {
-        if (!source.materialId || source.availability !== 'available') continue;
+        if (!source.materialId) continue;
+        // A video end shows one of its videos (086); a picture slot, one of its pictures.
+        if (videoEnd) {
+          if (source.kind !== 'file' || !videos?.sources[source.materialId]) continue;
+        } else if (source.availability !== 'available') continue;
         const face =
           source.kind === 'file'
             ? session
@@ -439,7 +484,12 @@ export function RestitchDefaultsSection({
         }
       }
     }
-    return { enabled, image, pending, count: pool?.eligibleCount ?? 0, builtin };
+    // A video end counts its videos, as the pool below it does (086).
+    const count =
+      slot === 'end' && form.endKind === 'video'
+        ? (videos?.count ?? 0)
+        : (pool?.eligibleCount ?? 0);
+    return { enabled, image, pending, count, builtin };
   };
   const startClip = clipOf('start');
   const endClip = clipOf('end');
@@ -453,7 +503,11 @@ export function RestitchDefaultsSection({
   const summary = [
     form.startEnabled ? t('teamRestitchSumPicture', { length: startLength }) : null,
     t('teamRestitchSumVideo'),
-    form.endEnabled ? t('teamRestitchSumPicture', { length: lengthOf(duration) }) : null
+    form.endEnabled
+      ? t(form.endKind === 'video' ? 'teamRestitchSumTailVideo' : 'teamRestitchSumPicture', {
+          length: lengthOf(duration)
+        })
+      : null
   ]
     .filter(Boolean)
     .join(' + ');
@@ -541,7 +595,7 @@ export function RestitchDefaultsSection({
       icon={Replace}
       titleId="team-restitch-settings-title"
       title={t('teamRestitchSection')}
-      description={t('teamRestitchLead')}
+      description={t(form.endKind === 'video' ? 'teamRestitchLeadVideo' : 'teamRestitchLead')}
       className="team-restitch-defaults"
       aside={inherits ? undefined : <SaveStateWord state={saveState.state} />}
     >
@@ -699,6 +753,7 @@ export function RestitchDefaultsSection({
             folderCoverFor={folderCovers ? folderCoverFor : undefined}
             storage={activeTeam?.storageBackend}
             allRefused={refusedPools.has(slot)}
+            videos={slot === 'end' ? videos : null}
             loading={!loaded}
           />
         ))}

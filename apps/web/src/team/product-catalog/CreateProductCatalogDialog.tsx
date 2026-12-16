@@ -46,7 +46,6 @@ import { CatalogBackgroundStalledNote } from '../catalog-updater/CatalogBackgrou
 import { Modal } from '../../components/Modal';
 import {
   Button,
-  Checkbox,
   FormField,
   IconButton,
   Input,
@@ -88,6 +87,7 @@ import {
 } from './catalogPreferences';
 import { ProductCatalogProgress } from './ProductCatalogProgress';
 import { CatalogRestitchProgress } from './CatalogRestitchProgress';
+import { RestitchModeControl, useDefaultRestitchMode } from '../launches/RestitchModeControl';
 import { SPACE_VARIANTS_UNREACHABLE, useSpaceCatalogVariantRunner } from './spaceCatalogVariants';
 import { ensureRestitchImages } from '../restitch/images';
 import { prepareRestitchScreens } from '../restitch/screens';
@@ -205,6 +205,8 @@ interface PendingCreationForm {
   link: string;
   count: string;
   restitch: boolean;
+  /** Present only as 'video' (086). */
+  tail?: 'video';
   copyVideoToR2: boolean;
   videoDraft: CatalogCreationVideoDraft;
   duration?: RestitchDurationValue;
@@ -234,6 +236,7 @@ function readPendingCreationForm(storageKey: string, key: string): PendingCreati
       link: value.link,
       count: value.count,
       restitch: value.restitch,
+      ...(value.tail === 'video' ? { tail: 'video' as const } : {}),
       copyVideoToR2: value.copyVideoToR2 === true,
       videoDraft: value.videoDraft,
       ...(typeof value.duration?.finalDurationMode === 'string'
@@ -390,6 +393,10 @@ export function CreateProductCatalogDialog({
   );
   const [touched, setTouched] = useState({ link: false, count: false });
   const [restitch, setRestitch] = useState(false);
+  // 086: what follows the video once re-stitch is on. A Drive space has no video pool.
+  const spaceTail = useDefaultRestitchMode(teamId);
+  const [tailChoice, setTailChoice] = useState<'image' | 'video' | null>(null);
+  const tail: 'image' | 'video' = isR2Space(teamId) ? (tailChoice ?? spaceTail) : 'image';
   /* 057: an R2 space's catalog is its feed, published at once, its video always the R2 copy:
      a later publication and the copy option have no path there yet. Re-stitched variations do
      (T100): the member's own agent makes them, handed over from this page. */
@@ -775,6 +782,7 @@ export function CreateProductCatalogDialog({
           idempotencyKey: `product-catalog:${crypto.randomUUID()}`,
           catalogVideoProtocolVersion: 1,
           restitchEnabled: restitch,
+          ...(restitch && tail === 'video' ? { restitchTail: 'video' as const } : {}),
           ...(copyVideoToR2 ? { copyVideoToR2: true } : {}),
           ...(nameSnapshot ? { nameTemplate: nameSnapshot } : {}),
           ...(restitch ? { expectedExecutorId: recoveryInstallation() ?? undefined } : {}),
@@ -802,6 +810,7 @@ export function CreateProductCatalogDialog({
             link,
             count,
             restitch,
+            ...(restitch && tail === 'video' ? { tail: 'video' as const } : {}),
             copyVideoToR2,
             videoDraft,
             ...(restitch ? { duration } : {}),
@@ -1175,6 +1184,7 @@ export function CreateProductCatalogDialog({
             if (form.duration)
               durationPreference.current = { key: preferenceKey, value: form.duration };
             setRestitch(true);
+            if (form.tail === 'video') setTailChoice('video');
             setRestitchRequested(true);
           }
         }
@@ -1535,15 +1545,19 @@ export function CreateProductCatalogDialog({
           )}
           {(!feedSpace || videoProtocol) && (
             <div className="product-catalog-restitch">
-              <Checkbox
-                checked={restitch}
+              <RestitchModeControl
+                teamId={teamId}
+                label={t('productCatalogRestitch')}
+                value={restitch ? tail : 'off'}
                 disabled={busy}
-                onChange={checked => {
-                  setRestitch(checked);
-                  if (checked) setRestitchRequested(true);
+                onChange={mode => {
+                  setRestitch(mode !== 'off');
+                  if (mode !== 'off') {
+                    setTailChoice(mode);
+                    setRestitchRequested(true);
+                  }
                   setProcessed(null);
                 }}
-                label={t('productCatalogRestitch')}
               />
               {restitch && restitchDefaults === undefined && !restitchLoadError && (
                 <Skeleton

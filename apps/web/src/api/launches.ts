@@ -250,7 +250,12 @@ export const launchApi = {
           buyerId: draft.buyerId,
           materialId: draft.materialId,
           method: draft.method,
-          catalog: { restitchEnabled: draft.catalog?.restitchEnabled ?? false },
+          catalog: {
+            restitchEnabled: draft.catalog?.restitchEnabled ?? false,
+            ...(draft.catalog?.restitchEnabled && draft.catalog.restitchTail === 'video'
+              ? { restitchTail: 'video' as const }
+              : {})
+          },
           // 062: every creative is a source, resolved in list order.
           ...(draft.method === 'catalog' && draft.creatives?.length
             ? {
@@ -277,7 +282,12 @@ export const launchApi = {
           buyerId: draft.buyerId,
           materialId: draft.materialId,
           method: draft.method,
-          catalog: { restitchEnabled: draft.catalog?.restitchEnabled ?? false },
+          catalog: {
+            restitchEnabled: draft.catalog?.restitchEnabled ?? false,
+            ...(draft.catalog?.restitchEnabled && draft.catalog.restitchTail === 'video'
+              ? { restitchTail: 'video' as const }
+              : {})
+          },
           // 062: every creative is a source, resolved in list order.
           ...(draft.method === 'catalog' && draft.creatives?.length
             ? {

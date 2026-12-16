@@ -225,6 +225,23 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: '052 global-images reads narrowly granted policy/image/cleanup projections in one SQL snapshot. Immutable flow/attempt journal and exact pair receipts are independent of client telemetry. Legacy private settings become retired at the global policy epoch; absence after activation is expected. External originals and permissions are never deleted.'
   },
   {
+    id: 'team.restitch_tail_video',
+    tool: 'team',
+    title: 'Restitch · tail video pool and what the tail was made from',
+    stages: ['pool_state', 'tail_recorded'],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    producerStatus: 'emitted',
+    source: 'authoritative_table',
+    unobservable: [
+      'Only a space or catalog that chose a video tail writes a record: image tails are not counted, and an agent whose journal never reached the database is absent, so run counts are a lower bound.',
+      'issued_count is candidates handed out, not tails cut. The pool is current state; --as-of does not reconstruct it.'
+    ],
+    note: '086 tail-videos reads public.analytics_restitch_global_videos (state, duration, size, issued_count; no object key or checksum) and the agent journal record stitcher/restitch_tail (tailKind, tailSource, tailFailures, tailPrepareMs, tailFitCacheHit), unsupported (not zero) when either source is absent. The server-side draw (options.tailDraw) is not projected.'
+  },
+  {
     id: 'team.restitch_selection',
     tool: 'team',
     title: 'Restitch · bounded selection storage',

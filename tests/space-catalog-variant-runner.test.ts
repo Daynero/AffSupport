@@ -1003,3 +1003,32 @@ describe('the page’s runner of passes', () => {
     expect(agent.held.size).toBe(3);
   });
 });
+
+describe('086: the video tail on the page own run', () => {
+  it('asks for candidates only of an agent that can cut a tail, and hands them on', async () => {
+    const video = {
+      source: 'global' as const,
+      id: 'v1',
+      contentId: 'c'.repeat(43),
+      sizeBytes: 1000,
+      durationSeconds: 30,
+      transfer: { transferUrl: 'https://x.test/tail', grant: grant('tail_range') }
+    };
+    for (const tailVideo of [true, false]) {
+      const { deps: d } = deps({
+        agent: vi.fn(async () => ({ restitch: 'yes' as const, together: false, tailVideo })),
+        run: vi.fn(async ({ index }) => ({
+          ...runAnswer(index),
+          tailVideos: tailVideo ? [video] : []
+        })) as never
+      });
+      await runSpaceCatalogVariants({ ...input(), count: 1 }, d);
+      const asked = (d.run as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+      if (tailVideo) expect(asked.tailVideo).toBe(1);
+      else expect(asked).not.toHaveProperty('tailVideo');
+      const options = (d.process as ReturnType<typeof vi.fn>).mock.calls[0]![0].options;
+      if (tailVideo) expect(options.tailVideos).toEqual([video]);
+      else expect(options).not.toHaveProperty('tailVideos');
+    }
+  });
+});

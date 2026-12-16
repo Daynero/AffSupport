@@ -95,6 +95,8 @@ export interface SpaceListedObject {
 
 const MAX_RANGE_BYTES = 16 * 1024 * 1024;
 const LIST_PAGE = 1000;
+const TAIL_KEY =
+  /^tail\/v1\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const PREFIX =
   /^t\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/(?:[uod]\/)?$/u;
 
@@ -528,7 +530,36 @@ export class SpaceR2 {
     end: number,
     signal: AbortSignal
   ): Promise<Uint8Array> {
-    const url = this.endpoint(key);
+    return this.readRange(this.endpoint(key), start, end, signal);
+  }
+
+  /**
+   * The same read for a video of Soty's shared tail pool (086): `tail/v1/<uuid>`, a key outside
+   * every space's `t/<team>/` prefix, so no space's sweeper, quota or grant ever sees it.
+   */
+  async rangeGetTail(
+    key: string,
+    start: number,
+    end: number,
+    signal: AbortSignal
+  ): Promise<Uint8Array> {
+    if (!TAIL_KEY.test(key)) invalidInput();
+    return this.readRange(
+      new URL(
+        `https://${this.config.accountId}.r2.cloudflarestorage.com/${this.config.bucket}/${key}`
+      ),
+      start,
+      end,
+      signal
+    );
+  }
+
+  private async readRange(
+    url: URL,
+    start: number,
+    end: number,
+    signal: AbortSignal
+  ): Promise<Uint8Array> {
     if (
       !Number.isSafeInteger(start) ||
       !Number.isSafeInteger(end) ||

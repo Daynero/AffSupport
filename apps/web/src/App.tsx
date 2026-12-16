@@ -20,8 +20,10 @@ import {
   requestBody,
   addLocalFiles,
   uploadImage as uploadImageAsset,
+  uploadEndVideo as uploadEndVideoAsset,
   uploadFile
 } from './api/client';
+import { useEndVideoPoolSession } from './lib/end-video-pool-session';
 import { InstallerDownload } from './components/InstallerDownload';
 import { type ConnectionState } from './connection';
 import { formatSize } from './format';
@@ -103,6 +105,8 @@ export default function CompressorPage() {
   const { state, setState, connection, connectedOnce, reconnect, capabilities, toolContracts } =
     useAgent();
   const entering = usePageEntrance();
+  const endVideoCapable = capabilities.includes('compressor-end-video-v1');
+  useEndVideoPoolSession(endVideoCapable);
   const [selected, setSelected] = useState<Set<string>>(storedCompressorSelection);
   const [lastSelectedIndex, setLastSelectedIndex] = useState<number | null>(null);
   const [importing, setImporting] = useState(false);
@@ -520,6 +524,26 @@ export default function CompressorPage() {
     }
   };
 
+  const setEndVideos = async (files: File[]) => {
+    for (const file of files) {
+      try {
+        setState(await uploadEndVideoAsset(file));
+      } catch (error) {
+        handleError(error);
+        throw error;
+      }
+    }
+  };
+
+  const removeEndVideo = async (id: string) => {
+    try {
+      setState(await request<QueueState>(`/api/end-videos/${encodeURIComponent(id)}`, 'DELETE'));
+    } catch (error) {
+      handleError(error);
+      throw error;
+    }
+  };
+
   const removeSelected = async () => {
     const removable = removableSelectedIds(state.jobs, selected);
     if (!removable.length) return;
@@ -654,6 +678,8 @@ export default function CompressorPage() {
           chooseOutputFolder={() => void action('/api/output/select')}
           uploadImages={setImages}
           removeImage={removeImage}
+          uploadEndVideos={endVideoCapable ? setEndVideos : undefined}
+          removeEndVideo={endVideoCapable ? removeEndVideo : undefined}
           onEmbeddingValidityChange={setEmbeddingFormValid}
           t={t}
         />

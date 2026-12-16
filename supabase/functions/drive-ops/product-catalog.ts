@@ -76,6 +76,7 @@ const BODY_KEYS = new Set([
   'catalogImageContractVersion',
   'catalogVideoProtocolVersion',
   'restitchEnabled',
+  'restitchTail',
   'videoVariationCount',
   'videoPublication',
   'restitchDuration',
@@ -338,6 +339,12 @@ export interface CatalogRequestCreative {
 export interface CatalogCreationVideoPreferences {
   catalogVideoProtocolVersion: 1;
   restitchEnabled: boolean;
+  /**
+   * 086: what ends the re-stitched videos of an R2 space's catalog. `video` freezes `endKind` into
+   * the set's settings; `image` takes it out (over a space whose own settings say video); absent
+   * is the space's own setting. A Drive space ignores it.
+   */
+  restitchTail?: 'image' | 'video';
   expectedExecutorId?: string;
   foregroundExecutor?: CatalogVideoForegroundExecutor;
   videoVariationCount: number;
@@ -539,6 +546,7 @@ export function parseCatalogCreationVideoPreferences(
 ): Partial<CatalogCreationVideoPreferences> {
   const keys = [
     'restitchEnabled',
+    'restitchTail',
     'videoVariationCount',
     'videoPublication',
     'restitchDuration',
@@ -569,6 +577,14 @@ export function parseCatalogCreationVideoPreferences(
     (!foregroundExecutor || body.expectedExecutorId !== undefined || body.restitchEnabled !== true)
   )
     invalid();
+  // 086: only with re-stitching, and only the two kinds there are.
+  if (
+    body.restitchTail !== undefined &&
+    ((body.restitchTail !== 'image' && body.restitchTail !== 'video') ||
+      body.restitchEnabled !== true)
+  )
+    invalid();
+  const restitchTail = body.restitchTail as 'image' | 'video' | undefined;
   const n = body.videoVariationCount;
   if (
     typeof n !== 'number' ||
@@ -626,6 +642,7 @@ export function parseCatalogCreationVideoPreferences(
       catalogVideoProtocolVersion: 1,
       ...(foregroundExecutor ? { foregroundExecutor } : {}),
       ...(restitchDuration ? { restitchDuration } : {}),
+      ...(restitchTail ? { restitchTail } : {}),
       ...(typeof body.expectedExecutorId === 'string'
         ? { expectedExecutorId: body.expectedExecutorId }
         : {}),
@@ -649,6 +666,7 @@ export function parseCatalogCreationVideoPreferences(
     catalogVideoProtocolVersion: 1,
     ...(foregroundExecutor ? { foregroundExecutor } : {}),
     ...(restitchDuration ? { restitchDuration } : {}),
+    ...(restitchTail ? { restitchTail } : {}),
     ...(typeof body.expectedExecutorId === 'string'
       ? { expectedExecutorId: body.expectedExecutorId }
       : {}),

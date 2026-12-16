@@ -418,7 +418,7 @@ it('re-stitch shows the way to the space re-stitch settings (US1.5)', async () =
   window.history.replaceState(null, '', `/team/${TEAM}/launches`);
   renderCatalogs();
   expect(screen.queryByRole('button', { name: 'Re-stitching settings' })).toBeNull();
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Re-stitching settings' }));
   const query = new URLSearchParams(window.location.search);
   expect(window.location.pathname).toBe(`/team/${TEAM}/launches`);
@@ -525,7 +525,7 @@ it('in an R2 space a row of several videos is re-stitched, a variation each at l
     target: { value: 'https://example.invalid/offer' }
   });
   fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
   fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   const rows = JSON.stringify(api.submit.mock.calls[0]);
@@ -536,7 +536,7 @@ it('in an R2 space a row of several videos is re-stitched, a variation each at l
 it('re-stitch shows at least one variation per video of a row (062 US3.3)', () => {
   renderCatalogs();
   fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
   expect(
     (screen.getByRole('spinbutton', { name: /^Video variations/ }) as HTMLInputElement).value
   ).toBe('2');
@@ -887,16 +887,16 @@ it('keeps the batch settings the moment they change: «Cancel» only closes (1.8
   fireEvent.change(screen.getByRole('textbox', { name: 'Products in catalog' }), {
     target: { value: '40' }
   });
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   cleanup();
   renderCatalogs();
   expect(
     (screen.getByRole('textbox', { name: 'Products in catalog' }) as HTMLInputElement).value
   ).toBe('40');
-  expect((screen.getByRole('checkbox', { name: 'Restitch' }) as HTMLInputElement).checked).toBe(
-    true
-  );
+  expect(
+    screen.getByRole('radio', { name: 'Re-stitch with a picture' }).getAttribute('aria-checked')
+  ).toBe('true');
 });
 
 it('«New batch» opens a clean form, the settings kept (1.8.2 QA)', async () => {
@@ -1069,4 +1069,32 @@ it('remembers the time chosen in the quick catalogs for the next form', async ()
       time: '22:15'
     })
   );
+});
+
+it('a Drive space offers no video tail, an R2 space does (086)', () => {
+  rememberSpaceBackend(TEAM, 'drive');
+  renderCatalogs();
+  expect(screen.getByRole('radio', { name: 'No re-stitch' })).toBeTruthy();
+  expect(screen.getByRole('radio', { name: 'Re-stitch with a picture' })).toBeTruthy();
+  expect(screen.queryByRole('radio', { name: 'Re-stitch with a video' })).toBeNull();
+  cleanup();
+  rememberSpaceBackend(TEAM, 'r2');
+  renderCatalogs();
+  expect(screen.getByRole('radio', { name: 'Re-stitch with a video' })).toBeTruthy();
+});
+
+it('a video tail goes to the server beside restitchEnabled; a picture sends none (086)', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  api.submit.mockReturnValue(new Promise(() => undefined));
+  renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a video' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
+  const rows = JSON.stringify(api.submit.mock.calls[0]);
+  expect(rows).toContain('"restitchEnabled":true');
+  expect(rows).toContain('"restitchTail":"video"');
 });

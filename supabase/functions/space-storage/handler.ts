@@ -55,6 +55,11 @@ export const SPACE_STORAGE_ROUTES = [
   '/updater/complete',
   '/materials/agent-grant',
   '/agent/source',
+  // 086: the shared tail pool. `/agent/tail` is `/agent/source`'s protocol for a video outside
+  // every space (ticket trade by POST, ranges by GET); `/agent/tail-global` draws one for the
+  // compressor, which has no space and no claim.
+  '/agent/tail',
+  '/agent/tail-global',
   '/process/output/start',
   '/process/output/parts',
   '/process/output/copy',

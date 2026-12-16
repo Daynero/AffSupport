@@ -163,6 +163,18 @@ export interface ImageAsset {
   extension: '.png' | '.jpg' | '.webp';
 }
 
+/** A video the compressor may cut its tail from (086). Kept by the agent, like an image. */
+export interface VideoAsset {
+  id: string;
+  fileName: string;
+  size: number;
+  /** Measured when the file was added; null when the agent could not read it then. */
+  durationSeconds: number | null;
+  width: number;
+  height: number;
+  extension: '.mp4' | '.mov' | '.m4v' | '.webm' | '.mkv';
+}
+
 export interface ImageEmbeddingSettings {
   enabled: boolean;
   /** Per-slot switches: the start/final image can be disabled separately. */
@@ -181,6 +193,13 @@ export interface ImageEmbeddingSettings {
   startDurationMode: StartImageDurationMode;
   customStartDurationMs: number;
   fitMode: ImageFitMode;
+  /**
+   * 086: what follows the video — the final picture (absent, the default) or a video. Its
+   * length is the final picture's length; `disabledImageIds` switches videos off too.
+   */
+  endKind?: 'image' | 'video';
+  /** 086: the videos `endKind: 'video'` draws from; absent is none. */
+  endVideos?: VideoAsset[];
 }
 
 export interface JobImageEmbedding {
@@ -201,6 +220,12 @@ export interface JobImageEmbedding {
   /** Seconds removed from the source edges before the new images are embedded. */
   sourceTrimStartSeconds: number;
   sourceTrimEndSeconds: number;
+  /**
+   * 086: the tail is a video. `endVideo` is the drawn own video, or null when the job takes
+   * Soty's shared pool (no own video was usable). Absent on every job frozen before 086.
+   */
+  endKind?: 'video';
+  endVideo?: VideoAsset | null;
 }
 
 export interface EstimateBreakdown {
@@ -240,7 +265,7 @@ export interface AgentSettings {
  * they can only be changed through the managed image upload/delete endpoints.
  */
 export type ImageEmbeddingSettingsPatch = Partial<
-  Omit<ImageEmbeddingSettings, 'startImages' | 'endImages'>
+  Omit<ImageEmbeddingSettings, 'startImages' | 'endImages' | 'endVideos'>
 >;
 export type AgentSettingsPatch = Omit<Partial<AgentSettings>, 'imageEmbedding'> & {
   imageEmbedding?: ImageEmbeddingSettingsPatch;
@@ -364,7 +389,9 @@ export function imageEmbeddingKey(settings: JobImageEmbedding | null): string {
     settings.fitMode,
     settings.replaceExisting,
     settings.sourceTrimStartSeconds,
-    settings.sourceTrimEndSeconds
+    settings.sourceTrimEndSeconds,
+    // Only a video tail adds a member, so the key of every picture job is the one it always was.
+    ...(settings.endKind === 'video' ? ['video'] : [])
   ]);
 }
 
@@ -403,7 +430,10 @@ export function imageEmbeddingSelectionError(
 export function draftImageEmbedding(settings: ImageEmbeddingSettings): JobImageEmbedding | null {
   const startImage = activeEmbeddingImages(settings, 'start')[0] ?? null;
   const endImage = activeEmbeddingImages(settings, 'end')[0] ?? null;
-  if (!settings.enabled || (!startImage && !endImage)) return null;
+  // 086: a video tail needs no picture at all; the pictures, if any, are what it falls back to.
+  const videoTail = settings.endKind === 'video' && settings.endEnabled !== false;
+  if (!settings.enabled || (!startImage && !endImage && !videoTail)) return null;
+  const hasEnd = Boolean(endImage) || videoTail;
   return {
     startImageSelection: settings.selectedStartImageId ? 'explicit' : 'random',
     endImageSelection: settings.selectedEndImageId ? 'explicit' : 'random',
@@ -413,17 +443,18 @@ export function draftImageEmbedding(settings: ImageEmbeddingSettings): JobImageE
     customStartDurationMs: settings.customStartDurationMs,
     finalDurationMode: settings.finalDurationMode,
     finalDurationSeconds:
-      endImage && settings.finalDurationMode === 'custom'
+      hasEnd && settings.finalDurationMode === 'custom'
         ? settings.customFinalDurationSeconds
         : null,
     finalDurationCenterSeconds:
-      endImage && settings.finalDurationMode === 'random-centered'
+      hasEnd && settings.finalDurationMode === 'random-centered'
         ? settings.customFinalDurationSeconds
         : null,
     fitMode: settings.fitMode,
     replaceExisting: settings.replaceExisting,
     sourceTrimStartSeconds: 0,
-    sourceTrimEndSeconds: 0
+    sourceTrimEndSeconds: 0,
+    ...(videoTail ? { endKind: 'video' as const } : {})
   };
 }
 
@@ -454,7 +485,8 @@ export function randomFinalImageDurationSeconds(
 }
 
 export function estimatedFinalImageDurationSeconds(settings: JobImageEmbedding | null): number {
-  if (!settings?.endImage) return 0;
+  if (!settings) return 0;
+  if (!settings.endImage && settings.endKind !== 'video') return 0;
   if (settings.finalDurationSeconds !== null) return settings.finalDurationSeconds;
   if (settings.finalDurationMode === 'custom') return 0;
   const [minimum, maximum] = finalImageDurationRange(
@@ -678,6 +710,12 @@ export interface CompressionJob {
    */
   errorCode?: CompressionErrorCode | null;
   errorDetails: string | null;
+  /**
+   * 086: a finished job that is not what was asked for. `TAIL_VIDEO_UNAVAILABLE`: the tail was
+   * to be a video, none could be read and there was no picture to fall back to, so the file ends
+   * with the video. Absent otherwise.
+   */
+  warningCode?: 'TAIL_VIDEO_UNAVAILABLE' | null;
   encoding: EncodingSettings;
   imageEmbedding: JobImageEmbedding | null;
   batchId: string | null;
@@ -876,7 +914,19 @@ export const AGENT_CAPABILITIES = [
    * costs nothing but the switch (2026-12-07).
    */
   'space-part-relay',
-  'transcription'
+  'transcription',
+  /**
+   * The compressor's final frame can be a video (086): the agent takes `/api/end-videos` and the
+   * pool session the page hands it. The page shows the picture/video switch only where this is
+   * advertised.
+   */
+  'compressor-end-video-v1',
+  /**
+   * A re-stitched video may end with a clip cut from a video (086): the agent takes
+   * `options.tailVideos` on `/api/team/process` and in its background claims. The page sends
+   * `tailVideo` with a variation request only where this is advertised.
+   */
+  'restitch-tail-video-v1'
 ] as const;
 export type AgentCapability = (typeof AGENT_CAPABILITIES)[number];
 

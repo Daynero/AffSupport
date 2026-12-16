@@ -677,6 +677,15 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     check:
       'The screens and the body disagreed about their sound before the join; disagreed names the fields (presence, codec, profile, rate, channels). applied=true: they were given one shape (sampleRate, channels) — body kept means only the screens had their silence cut again (screens counts them), encoded that the body sound was rebuilt as AAC-LC, silence that a body with no sound was given silence. applied=false with reason is the run that ends in STITCH_AUDIO_MISMATCH. Absent on a run whose parts agreed.'
   },
+  'stitcher:restitch_tail': {
+    files: [
+      'apps/agent/src/team-bridge/restitch.ts',
+      'apps/agent/src/team-bridge/restitch-tail.ts',
+      'apps/agent/src/stitcher/tail-video.ts'
+    ],
+    check:
+      'Only for a space or catalog that chose a video tail. tailKind video: the tail is cut from a video (tailSource space or global; tailPrepareMs the time to fit it, tailFitCacheHit true when an earlier variation had already fitted it). tailKind image with tailSource fallback: no candidate worked and the picture was made; tailFailures lists the closed codes in order (TAIL_VIDEO_UNDECODABLE is remembered on this computer and skipped afterwards, TAIL_VIDEO_REFUSED is a skip of such a file, the rest are network or grant failures).'
+  },
   'stitcher:result_body_first': {
     files: [AGENT_STITCH_PIPELINE],
     check:
