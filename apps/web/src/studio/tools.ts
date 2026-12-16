@@ -2,6 +2,8 @@ import { Clapperboard, type LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { TranslationKey } from '../i18n';
 import { recoverableLazy } from '../lib/recoverable-lazy';
+import type { SpaceMedia } from './montage/types';
+import type { ProjectStore } from './project/types';
 
 /**
  * The studio's tools: a space's tab for making creatives, which grows by one entry here per
@@ -11,6 +13,14 @@ import { recoverableLazy } from '../lib/recoverable-lazy';
  */
 export interface StudioToolProps {
   teamId: string;
+  projectId: string;
+  /** False while the project is not on screen: nothing plays, no key is listened to. */
+  shown: boolean;
+  store: ProjectStore;
+  media: SpaceMedia;
+  /** Opens another project of this tool: the address `/studio/<tool>/<projectId>`. */
+  open(projectId: string): void;
+  close(): void;
 }
 
 export type StudioToolKind = 'video' | 'image' | 'text';
@@ -22,6 +32,10 @@ export interface StudioTool {
   icon: LucideIcon;
   Component: ComponentType<StudioToolProps>;
   preload: () => Promise<unknown> | void;
+  /** A project's data as a copy starts with: what the original made and is making stays its own. */
+  copy?: (data: unknown) => Promise<unknown>;
+  /** Work saved before projects existed is moved into them, once. */
+  adopt?: (store: ProjectStore, scope: string) => Promise<void>;
 }
 
 const inserts = recoverableLazy<StudioToolProps>(() =>
@@ -35,7 +49,9 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     title: 'insertsPageTitle',
     icon: Clapperboard,
     Component: inserts.Component,
-    preload: inserts.preload
+    preload: inserts.preload,
+    copy: data => import('../inserts/project').then(m => m.copyProjectData(data)),
+    adopt: (store, scope) => import('../inserts/adopt').then(m => m.adoptOldDraft(store, scope))
   }
 ];
 

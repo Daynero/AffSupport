@@ -14,7 +14,7 @@
 export const PEAKS_PER_SECOND = 40;
 /** Larger files are not decoded for a picture. */
 export const PEAKS_MAX_BYTES = 400 * 1024 * 1024;
-const DECODE_RATE = 8000;
+export const DECODE_RATE = 8000;
 
 export interface Peaks {
   /** Loudest sample of each slice, 0-255 of full scale. */
@@ -66,7 +66,7 @@ export function reducePeaks(channels: readonly Float32Array[], step: number): Ui
 }
 
 /** Peaks are shown against the loudest of the file, so a quiet recording is not a flat line. */
-function normalised(values: Uint8Array): Uint8Array {
+export function normalised(values: Uint8Array): Uint8Array {
   let top = 0;
   for (const value of values) top = Math.max(top, value);
   if (top === 0 || top >= 200) return values;

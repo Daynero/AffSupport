@@ -96,14 +96,14 @@ describe('inserts timeline scale', () => {
 
   it('writes times as minutes and seconds', () => {
     expect(formatTimelineMs(65_400)).toBe('1:05');
-    expect(formatTimelineMs(3_450, true)).toBe('0:03.4');
+    expect(formatTimelineMs(3_450, true)).toBe('0:03.5');
     expect(formatTimelineMs(-1)).toBe('0:00');
   });
 
   it('writes tenths after the decimal mark of the language', () => {
     expect(decimalMark('uk')).toBe(',');
     expect(decimalMark('en')).toBe('.');
-    expect(formatTimelineMs(29_950, true, decimalMark('uk'))).toBe('0:29,9');
+    expect(formatTimelineMs(29_870, true, decimalMark('uk'))).toBe('0:29,9');
   });
 });
 

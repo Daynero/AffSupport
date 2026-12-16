@@ -46,3 +46,25 @@ export interface ExportModel {
   /** Newest first. */
   results: readonly ExportResult[];
 }
+
+/** One export of one variation, as the project remembers it while it runs. */
+export interface MovieJob {
+  id: string;
+  target: 'space' | 'local';
+  /** The variation, from 0. */
+  index: number;
+  started: number;
+  folderId: string | null;
+}
+
+export type MovieOutcome =
+  | { state: 'done'; name: string; materialId?: string }
+  | { state: 'failed'; code?: string; message?: string }
+  | { state: 'canceled' };
+
+export type MovieRecord = MovieJob & {
+  result: MovieOutcome;
+  sourceName?: string;
+  /** Absent in records that came from an old draft: their `started` stands in. */
+  finishedAt?: number;
+};

@@ -1,6 +1,6 @@
 import { analytics } from '../analytics/service';
 import { captureAnalyticsActor } from '../analytics/actorScope';
-type Action = 'analysis' | 'restore' | 'plan' | 'space' | 'local' | 'draft' | 'edit';
+type Action = 'analysis' | 'restore' | 'plan' | 'space' | 'local' | 'draft' | 'edit' | 'project';
 type Step =
   | 'choose'
   | 'listen'
@@ -32,7 +32,11 @@ type Step =
   | 'interrupted'
   | 'exists'
   | 'destination'
-  | 'render';
+  | 'render'
+  | 'created'
+  | 'duplicated'
+  | 'deleted'
+  | 'applied';
 export function studioAttempt(action: Action, parent: string, id = crypto.randomUUID() as string) {
   const owns = captureAnalyticsActor(analytics);
   const start = Date.now();

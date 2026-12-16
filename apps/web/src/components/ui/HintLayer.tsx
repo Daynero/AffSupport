@@ -140,6 +140,11 @@ export function HintLayer() {
       setHint(null);
     };
     const onOver = (event: MouseEvent) => {
+      // A held button is a drag: what passes under it is not being asked about.
+      if (event.buttons !== 0) {
+        clear();
+        return;
+      }
       // The pointer is usually on the icon inside a button, which is an SVG
       // element, not an HTML one. Taking only HTML targets — as `InstantTips`
       // did — meant an icon button's hint came up only over its padding.

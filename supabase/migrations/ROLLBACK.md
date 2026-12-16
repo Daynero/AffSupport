@@ -6345,3 +6345,24 @@ grants) and four functions executable by `service_role` only:
 four functions and the table, then re-run the debit body of `20261223170000` as
 `create or replace`. Leave the widened ledger check in place while any `video_inserts` row exists;
 narrowing it would fail on those rows.
+
+## 20270109100000 — clip facts for the Studio in one call
+
+Adds `public.space_clip_facts(uuid, uuid[])` (length, frame size, content id, name and note of up
+to 500 live files). No existing object or row is touched. Undo: `drop function
+public.space_clip_facts(uuid, uuid[]);`. A web build that finds the function missing
+(PGRST202) remembers it for the session and reads each clip as before, so dropping it is safe.
+
+## 20270110100000 — one register of paid AI features, one journal of their jobs
+
+Adds `private.ai_features` (names; the ledger's `feature` check became a foreign key to it) and
+`private.ai_jobs` (one row per paid job key, RLS forced, no grants) with four functions executable
+by `service_role` only: `public.service_ai_job_claim(uuid,text,text,integer)`,
+`public.service_ai_job_finish(text,jsonb)`, `public.service_ai_job_fail(uuid,text)` and
+`public.service_ai_job_release(uuid,text)`. `public.service_ai_credit_debit` asks the register
+instead of a list in its body. Rows of `private.video_inserts_plans` are copied; that table and
+its functions stay, so the edge function deployed before this one keeps working. Undo: deploy the
+previous `inserts-plan`, drop the four functions and `private.ai_jobs`, put the ledger's check
+back (`feature in ('transcript_translation', 'launch_assistant', 'video_inserts')`), re-run the
+debit body of `20270104100000`, then drop `private.ai_features`. With rows of a later feature in
+the ledger, keep the register and its foreign key.

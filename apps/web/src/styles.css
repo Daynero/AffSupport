@@ -10505,10 +10505,12 @@ body {
   border-left-color: var(--color-accent);
 }
 
-/* Text and, while something is running, the line that shows how far. */
+/* Text and, while something is running, the line that shows how far. One line stands level with
+   the buttons beside it; a taller text keeps them at its top. */
 .ui-toast-body {
   display: grid;
   flex: 1 1 auto;
+  align-self: center;
   gap: 6px;
   min-width: 0;
 }

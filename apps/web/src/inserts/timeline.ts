@@ -214,10 +214,13 @@ export function timelineKeyAction(key: {
   }
 }
 
-/** "1:05", "0:03.4" — minutes and seconds, tenths when asked, after the locale's mark. */
+/**
+ * "1:05", "0:03.5" — minutes and whole seconds that have passed; tenths when asked, to the
+ * nearest one, as the fields beside the strip write them, after the locale's mark.
+ */
 export function formatTimelineMs(ms: number, tenths = false, decimal = '.'): string {
   const safe = Math.max(0, Number.isFinite(ms) ? ms : 0);
-  const totalTenths = Math.floor(safe / 100);
+  const totalTenths = tenths ? Math.round(safe / 100) : Math.floor(safe / 100);
   const minutes = Math.floor(totalTenths / 600);
   const seconds = Math.floor((totalTenths % 600) / 10);
   const base = `${minutes}:${String(seconds).padStart(2, '0')}`;

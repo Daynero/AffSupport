@@ -4705,6 +4705,16 @@ export const teamApi = {
     };
   },
 
+  /**
+   * The root folder's id, asked for when nothing read so far has named it: a page opened straight
+   * into the Studio has listed no folder. Null when the space does not say.
+   */
+  async spaceRoot(teamId: string): Promise<string | null> {
+    if (!spaceRootOf(teamId))
+      await teamApi.listFolderPage(teamId, { parentFolderId: null, limit: 1 });
+    return spaceRootOf(teamId);
+  },
+
   async listFolderPage(
     teamId: string,
     input: {
@@ -7606,6 +7616,32 @@ async function tariffRpc(name: string, args: Record<string, unknown> = {}): Prom
 /** The same untyped seam for other RPCs a migration adds ahead of the generated types (062). */
 export function untypedTeamRpc(name: string, args: Record<string, unknown> = {}): Promise<unknown> {
   return tariffRpc(name, args);
+}
+
+/**
+ * The same seam for an RPC a newer database adds: a database without it (PostgREST's PGRST202,
+ * or Postgres' undefined function) answers `present: false` instead of a failure, so the caller
+ * can remember that and go the old way.
+ */
+export async function untypedTeamRpcIfPresent(
+  name: string,
+  args: Record<string, unknown>,
+  options: { signal?: AbortSignal } = {}
+): Promise<{ present: true; data: unknown } | { present: false }> {
+  type Builder = PromiseLike<{
+    data: unknown;
+    error: { message: string; code?: string } | null;
+  }> & {
+    abortSignal?: (signal: AbortSignal) => Builder;
+  };
+  const client = requireSupabaseClient() as unknown as { rpc: (...call: unknown[]) => Builder };
+  const { data, error } = await withFreshSession(() => {
+    const builder = client.rpc(name, args);
+    return options.signal && builder.abortSignal ? builder.abortSignal(options.signal) : builder;
+  });
+  if (error?.code === 'PGRST202' || error?.code === '42883') return { present: false };
+  throwRpc(error);
+  return { present: true, data };
 }
 
 function parsedOrThrow<T>(value: T | null): T {

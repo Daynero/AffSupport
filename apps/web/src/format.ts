@@ -92,6 +92,14 @@ export function formatDate(value: string | null | undefined, locale = 'en'): str
   }).format(date);
 }
 
+/** When something was done, the way a drive listing says it: the time for today, else the date. */
+export function formatMoment(at: number, locale = 'en'): string {
+  const date = new Date(at);
+  return date.toDateString() === new Date().toDateString()
+    ? new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(date)
+    : formatDate(date.toISOString(), locale);
+}
+
 /**
  * A calendar day (`YYYY-MM-DD`, no time zone) as a list shows it: "12 лист.",
  * with the year only when it is not the current one. Read at local noon so no

@@ -125,6 +125,8 @@ export interface MontageContext {
   /** Every clip an insert may be swapped for, and every one the hook may be. */
   clips: readonly InsertClip[];
   hooks: readonly InsertClip[];
+  /** The tracks the music may be changed for. */
+  music?: readonly InsertClip[];
   /** The gap kept between the hook's end and the first insert. */
   hookGapMs: number;
 }
@@ -362,6 +364,34 @@ export function withHook(
   );
 }
 
+/** This clip for the hook, from its usable start; the hook keeps its length where the clip allows. */
+export function withHookClip(
+  doc: MontageDoc,
+  clip: InsertClip,
+  context: MontageContext
+): MontageDoc {
+  const { hook } = doc;
+  if (!hook || hook.clipKey === clip.key) return doc;
+  const offsetMs = usableWindow(clip).startMs;
+  const next = { ...hook, clipKey: clip.key, offsetMs };
+  const room = hookRoomMs(next, doc.placements, { mainMs: context.totalMs }, clip);
+  return { ...doc, hook: { ...next, durationMs: Math.min(hook.durationMs, room) } };
+}
+
+/**
+ * The next track of the folder, round and round, so pressing again and again plays every one.
+ * The same document when there is no other.
+ */
+export function rerollMusic(doc: MontageDoc, context: MontageContext): MontageDoc {
+  const { music } = doc;
+  const pool = context.music ?? [];
+  if (!music || pool.length === 0) return doc;
+  const next = pool[(pool.findIndex(clip => clip.key === music.clipKey) + 1) % pool.length];
+  return next.key === music.clipKey
+    ? doc
+    : { ...doc, music: { clipKey: next.key, offsetMs: usableWindow(next).startMs } };
+}
+
 /** Another clip for the hook, one no insert plays first; the same document when none is left. */
 export function rerollHook(doc: MontageDoc, context: MontageContext, seed: number): MontageDoc {
   const { hook } = doc;
@@ -449,6 +479,8 @@ export function previewSourceOf(
     width: number;
     height: number;
     words: readonly InsertWord[];
+    /** The language that is spoken, when it is known: the captions' capitals are its own. */
+    language?: string | null;
     facts: (key: string) => ClipFacts | null;
   }
 ): PreviewSource {
@@ -478,6 +510,7 @@ export function previewSourceOf(
       });
   }
   const cues = captionCues(input.words, doc.captions, {
+    language: input.language,
     hookText: hook ? doc.hookText : '',
     hookDurationMs: hook?.durationMs
   });

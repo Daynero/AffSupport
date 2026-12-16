@@ -824,20 +824,47 @@ export function planInsertsVariations(input: {
   /** The persisted journal; ignored unless memory is `global`. */
   journal: readonly InsertClipUse[];
   now: number;
+  /**
+   * What opens each variation and plays under it already, by variation. It was chosen on the
+   * timeline, so it stays while its folder still has it, and the inserts are planned around it.
+   */
+  standing?: readonly {
+    hook: { clipKey: string; offsetMs: number } | null;
+    music: { clipKey: string; offsetMs: number } | null;
+  }[];
 }): InsertsVariationPlan[] {
   const { settings } = input;
   const count = Math.min(INSERTS_MAX_VARIATIONS, Math.max(1, Math.trunc(settings.variations)));
   let history: InsertClipUse[] = settings.memory === 'global' ? [...input.journal] : [];
+  /** The one that stands when the pool has it, else the least used. */
+  const opening = (
+    pool: readonly InsertClip[],
+    stands: { clipKey: string; offsetMs: number } | null | undefined,
+    seed: number
+  ) => {
+    const kept = stands && pool.find(clip => clip.key === stands.clipKey);
+    const pick = kept
+      ? { clip: kept, reused: history.some(use => use.key === kept.key) }
+      : pickHookClip(pool, history, seed);
+    return (
+      pick && {
+        clipKey: pick.clip.key,
+        reused: pick.reused,
+        offsetMs: kept ? stands.offsetMs : usableWindow(pick.clip).startMs
+      }
+    );
+  };
   const plans: InsertsVariationPlan[] = [];
   for (let variation = 0; variation < count; variation += 1) {
     const seed = settings.seed + variation * 7919;
     // The hook first; the one chosen opens this video instead of also appearing inside it.
+    const stands = input.standing?.[variation];
     const hookPool = insertHookPool(input.hooks, input.clips);
-    const hookPick =
-      settings.hook.source === 'folder' ? pickHookClip(hookPool, history, seed) : null;
-    const clips = hookPick
+    const hook =
+      settings.hook.source === 'folder' ? opening(hookPool, stands?.hook, seed) : null;
+    const clips = hook
       ? input.clips.map(clip =>
-          clip.key === hookPick.clip.key ? { ...clip, hints: { ...clip.hints, avoid: true } } : clip
+          clip.key === hook.clipKey ? { ...clip, hints: { ...clip.hints, avoid: true } } : clip
         )
       : input.clips;
     const { placements, uses } = pickInsertClips(input.slots, input.assignments, clips, {
@@ -846,41 +873,15 @@ export function planInsertsVariations(input: {
       history,
       now: input.now + variation
     });
-    const hookUse: InsertClipUse[] = hookPick
-      ? [{ key: hookPick.clip.key, startMs: 0, endMs: 1, usedAt: input.now + variation }]
-      : [];
     // Music rotates like hooks: each variation gets the least used track.
-    const musicPick =
+    const music =
       settings.music?.enabled && input.music?.length
-        ? pickHookClip(input.music, history, seed ^ 0x2545f491)
+        ? opening(input.music, stands?.music, seed ^ 0x2545f491)
         : null;
-    if (musicPick) {
-      hookUse.push({
-        key: musicPick.clip.key,
-        startMs: 0,
-        endMs: 1,
-        usedAt: input.now + variation
-      });
-    }
-    plans.push({
-      variation,
-      placements,
-      hook: hookPick
-        ? {
-            clipKey: hookPick.clip.key,
-            reused: hookPick.reused,
-            offsetMs: usableWindow(hookPick.clip).startMs
-          }
-        : null,
-      music: musicPick
-        ? {
-            clipKey: musicPick.clip.key,
-            reused: musicPick.reused,
-            offsetMs: usableWindow(musicPick.clip).startMs
-          }
-        : null,
-      uses: [...uses, ...hookUse]
-    });
+    const hookUse: InsertClipUse[] = [hook, music].flatMap(pick =>
+      pick ? [{ key: pick.clipKey, startMs: 0, endMs: 1, usedAt: input.now + variation }] : []
+    );
+    plans.push({ variation, placements, hook, music, uses: [...uses, ...hookUse] });
     // `off` still avoids repeats inside each video; it just forgets between them.
     if (settings.memory !== 'off') history = [...history, ...uses, ...hookUse];
   }

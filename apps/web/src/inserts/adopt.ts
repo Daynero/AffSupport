@@ -1,0 +1,122 @@
+/**
+ * The one draft per space that came before projects (`soty.studio.v1.<scope>` in this browser)
+ * becomes the first project of the space. It is the owner's work, so:
+ * - nothing is deleted: after the project is saved and read back, the old key is renamed to
+ *   `soty.studio.v1.adopted.<scope>`, which nothing reads, and stays there;
+ * - the project's id is made from the scope, so two tabs doing it at once, or a run that was
+ *   cut short after saving, find the project there and only finish the renaming;
+ * - a draft this version cannot read is left exactly where it is.
+ */
+
+import type { MontageDoc } from '../studio/montage/types';
+import type { ProjectStore } from '../studio/project/types';
+import { openDraft, resultHistory, type StudioDraft } from './draft';
+import { variationHook } from './job';
+import { blankDoc } from './plan';
+import { composeKey, PROJECT_TOOL, type InsertsProjectData } from './project';
+
+const KEY = 'soty.studio.v1.';
+
+async function projectIdOf(scope: string): Promise<string> {
+  const bytes = new TextEncoder().encode(scope);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+  return `draft-${hex.slice(0, 24)}`;
+}
+
+/** One variation of an old draft as a document: the plan, with the person's edits over it. */
+function docOf(draft: StudioDraft, index: number): MontageDoc {
+  const plan = draft.plans[index];
+  const edit = draft.edits[index];
+  const cut = edit?.cut;
+  const base = blankDoc();
+  const hook =
+    cut?.hook ??
+    // Nothing is known of the clip's length here, so its own end does not limit the hook.
+    (cut
+      ? null
+      : variationHook(
+          plan,
+          draft.setup.hook,
+          new Map(
+            plan.hook
+              ? [[plan.hook.clipKey, { key: plan.hook.clipKey, folder: '', durationMs: Infinity }]]
+              : []
+          ),
+          Infinity
+        ));
+  return {
+    ...base,
+    placements: cut?.placements ?? plan.placements,
+    hook: hook && { clipKey: hook.clipKey, durationMs: hook.durationMs, offsetMs: hook.offsetMs },
+    hookText: hook ? draft.setup.hook.text : '',
+    music: plan.music ? { clipKey: plan.music.clipKey, offsetMs: plan.music.offsetMs } : null,
+    voiceVolume: cut?.voiceVolume ?? edit?.voiceVolume ?? base.voiceVolume,
+    musicVolume: cut?.musicVolume ?? edit?.musicVolume ?? base.musicVolume,
+    captions: edit?.captions ?? base.captions,
+    captionLayout: edit?.captionLayout ?? base.captionLayout,
+    tracks: edit?.tracks ?? base.tracks
+  };
+}
+
+/** What an old draft is as a project's data. The video is heard again by the screen. */
+export function dataOfDraft(draft: StudioDraft): InsertsProjectData {
+  const docs = draft.plans.map((_, index) => docOf(draft, index));
+  const variation = Number(draft.variation);
+  return {
+    version: 2,
+    recipe: draft.setup,
+    composed: composeKey(draft.setup),
+    voice: null,
+    facts: [],
+    docs,
+    variation:
+      Number.isInteger(variation) && variation >= 0 && variation < docs.length ? variation : 0,
+    at: Date.now(),
+    job: draft.job ?? null,
+    results: resultHistory(draft)
+  };
+}
+
+export async function adoptOldDraft(store: ProjectStore, scope: string): Promise<void> {
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(KEY + scope);
+  } catch {
+    return;
+  }
+  if (raw === null) return;
+  // The same reading the old screen did, so what it would not open is not made a project.
+  const draft = openDraft(scope).initial;
+  if (!draft) return;
+
+  const id = await projectIdOf(scope);
+  try {
+    if (!(await store.open(id))) {
+      const data = dataOfDraft(draft);
+      const now = Date.now();
+      const { state } = await store.save<InsertsProjectData>({
+        id,
+        tool: PROJECT_TOOL,
+        name: (draft.setup.voice?.name ?? '').replace(/\.[A-Za-z0-9]{1,5}$/u, '').trim(),
+        cover: draft.setup.voice?.id ?? null,
+        variations: data.docs.length,
+        durationMs: null,
+        createdAt: now,
+        revision: 0,
+        data
+      });
+      if (state === 'failed') return;
+    }
+    // Saved, here or by another tab: read back before the old key is let go of.
+    if (!(await store.open(id))) return;
+  } catch {
+    return;
+  }
+  try {
+    localStorage.setItem('soty.studio.v1.adopted.' + scope, raw);
+    localStorage.removeItem(KEY + scope);
+  } catch {
+    // Storage full: the draft stays where it is, and the project exists; the next run only renames.
+  }
+}

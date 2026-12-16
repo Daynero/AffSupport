@@ -42,6 +42,7 @@ import {
   scanLibraryTree,
   type LibraryClient
 } from '../apps/web/src/inserts/library';
+import type { SpaceClipFacts } from '../apps/web/src/api/space-storage';
 
 const grant: TeamTransferGrant = {
   ticket: 't'.repeat(32),
@@ -304,13 +305,101 @@ describe('inserts library folders', () => {
     expect(folder.truncated).toBe(false);
     expect(folder.unreadable).toBe(1);
     expect(onClip).toHaveBeenCalledTimes(3);
-    expect(folder.clips.map(entry => entry.clip.key)).toEqual(['a', 'b']);
+    expect(folder.clips.map(entry => entry.key)).toEqual(['a', 'b']);
     expect(folder.clips[0]).toMatchObject({
       name: 'a.mp4',
-      url: 'https://cdn.test/a',
-      clip: { folder: 'гроші', durationMs: 12_000, hints: { startMs: 6000, hook: true } }
+      folder: 'гроші',
+      durationMs: 12_000,
+      hints: { startMs: 6000, hook: true }
     });
-    expect(folder.clips[1].clip.hints).toBeUndefined();
+    expect(folder.clips[1].hints).toBeUndefined();
+  });
+
+  describe('with the facts call', () => {
+    const facts = (id: string, patch: Partial<SpaceClipFacts> = {}): SpaceClipFacts => ({
+      id,
+      contentId: id.padEnd(64, '0'),
+      name: `${id}.mp4`,
+      durationMs: 5000,
+      width: 1080,
+      height: 1920,
+      note: null,
+      ...patch
+    });
+
+    it('asks once for the whole folder and reads no file in the browser', async () => {
+      const { value } = client([[row('a'), row('b')], [row('c')]], {});
+      value.clipFacts = vi.fn(async (_team: string, ids: readonly string[]) =>
+        ids.map(id => facts(id, id === 'a' ? { note: 'брати після 6 сек' } : {}))
+      );
+      const folder = await loadLibraryFolder({
+        client: value,
+        teamId: 'team',
+        folderId: 'f1',
+        folderName: 'x',
+        accept: isClipRow
+      });
+      expect(value.clipFacts).toHaveBeenCalledTimes(1);
+      expect(value.materialUrl).not.toHaveBeenCalled();
+      expect(value.mediaDuration).not.toHaveBeenCalled();
+      expect(value.getMaterialNote).not.toHaveBeenCalled();
+      expect(folder.clips).toHaveLength(3);
+      expect(folder.clips[0]).toMatchObject({
+        key: 'a',
+        width: 1080,
+        height: 1920,
+        hints: { startMs: 6000 }
+      });
+    });
+
+    it('measures in the browser only the files with no recorded length', async () => {
+      const { value } = client([[row('a'), row('b')]], { b: 7000 });
+      value.clipFacts = vi.fn(async (_team: string, ids: readonly string[]) =>
+        ids.map(id => facts(id, id === 'b' ? { durationMs: null, note: 'note' } : {}))
+      );
+      const folder = await loadLibraryFolder({
+        client: value,
+        teamId: 'team',
+        folderId: 'f1',
+        folderName: 'x',
+        accept: isClipRow
+      });
+      expect(value.mediaDuration).toHaveBeenCalledTimes(1);
+      // The note came with the facts: it is not asked for again.
+      expect(value.getMaterialNote).not.toHaveBeenCalled();
+      expect(folder.clips.map(entry => [entry.key, entry.durationMs])).toEqual([
+        ['a', 5000],
+        ['b', 7000]
+      ]);
+    });
+
+    it('reads every file the old way when the server has no such call', async () => {
+      const { value } = client([[row('a'), row('b')]], { a: 4000, b: 6000 });
+      value.clipFacts = vi.fn(async () => null);
+      const folder = await loadLibraryFolder({
+        client: value,
+        teamId: 'team',
+        folderId: 'f1',
+        folderName: 'x',
+        accept: isClipRow
+      });
+      expect(folder.clips.map(entry => entry.durationMs)).toEqual([4000, 6000]);
+      expect(value.getMaterialNote).toHaveBeenCalledTimes(2);
+    });
+
+    it('counts a file the server no longer has as unreadable', async () => {
+      const { value } = client([[row('a'), row('b')]], {});
+      value.clipFacts = vi.fn(async () => [facts('a')]);
+      const folder = await loadLibraryFolder({
+        client: value,
+        teamId: 'team',
+        folderId: 'f1',
+        folderName: 'x',
+        accept: isClipRow
+      });
+      expect(folder.clips.map(entry => entry.key)).toEqual(['a']);
+      expect(folder.unreadable).toBe(1);
+    });
   });
 
   it('stops at the limit and says the folder had more', async () => {
@@ -644,8 +733,37 @@ describe('searching a picked folder', () => {
       accept: isClipRow,
       limit: 3
     });
-    expect(pool.clips.map(entry => entry.clip.key).sort()).toEqual(['h1', 'h2', 'h3']);
-    expect(pool.clips.every(entry => entry.clip.folder === '__hooks')).toBe(true);
+    expect(pool.clips.map(entry => entry.key).sort()).toEqual(['h1', 'h2', 'h3']);
+    expect(pool.clips.every(entry => entry.folder === '__hooks')).toBe(true);
     expect(pool.truncated).toBe(true);
+  });
+
+  it('asks for the facts of the whole pool in one call, not one per folder', async () => {
+    const { client } = tree({
+      hooks: [[video('h1'), folder('more'), folder('other')]],
+      more: [[video('h2'), video('h3')]],
+      other: [[video('h4')]]
+    });
+    client.clipFacts = vi.fn(async (_team: string, ids: readonly string[]) =>
+      ids.map(id => ({
+        id,
+        contentId: null,
+        name: id,
+        durationMs: 3000,
+        width: null,
+        height: null,
+        note: null
+      }))
+    );
+    const pool = await loadLibraryTree({
+      client,
+      teamId: 'team',
+      root: { id: 'hooks', name: 'Hooks' },
+      folderName: '__hooks',
+      accept: isClipRow,
+      limit: 10
+    });
+    expect(client.clipFacts).toHaveBeenCalledTimes(1);
+    expect(pool.clips).toHaveLength(4);
   });
 });

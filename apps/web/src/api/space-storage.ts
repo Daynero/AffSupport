@@ -54,6 +54,7 @@ import {
   invokeTeamFunction,
   TeamApiError,
   untypedTeamRpc,
+  untypedTeamRpcIfPresent,
   type TeamProcessStartInput
 } from './team';
 
@@ -376,6 +377,55 @@ export function parseSpaceDerivativeJob(value: unknown): SpaceDerivativeJob | nu
   };
 }
 
+/** What `space_clip_facts` says about one live file (Studio, 087). */
+export interface SpaceClipFacts {
+  id: string;
+  contentId: string | null;
+  name: string;
+  /** Null when no length was recorded: the browser measures such a file itself. */
+  durationMs: number | null;
+  width: number | null;
+  height: number | null;
+  note: string | null;
+}
+
+/** The function takes this many files a call; more is refused as INVALID_INPUT. */
+export const SPACE_CLIP_FACTS_MAX = 500;
+
+const wholeNumber = (value: unknown): number | null => {
+  const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof number === 'number' && Number.isSafeInteger(number) && number >= 0 ? number : null;
+};
+
+/** One row of `space_clip_facts`, or null for anything this client does not understand. */
+export function parseSpaceClipFacts(value: unknown): SpaceClipFacts | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  if (!isSpaceUuid(row.id) || typeof row.name !== 'string') return null;
+  const optional = (field: unknown, valid: (value: unknown) => boolean) =>
+    field === null || field === undefined || valid(field);
+  if (
+    !optional(row.content_id, isSpaceContentId) ||
+    !optional(row.duration_ms, v => wholeNumber(v) !== null) ||
+    !optional(row.width, v => wholeNumber(v) !== null) ||
+    !optional(row.height, v => wholeNumber(v) !== null) ||
+    !optional(row.note, v => typeof v === 'string')
+  )
+    return null;
+  return {
+    id: row.id,
+    contentId: typeof row.content_id === 'string' ? row.content_id : null,
+    name: row.name,
+    durationMs: wholeNumber(row.duration_ms),
+    width: wholeNumber(row.width),
+    height: wholeNumber(row.height),
+    note: typeof row.note === 'string' ? row.note : null
+  };
+}
+
+/** A server without `space_clip_facts` is asked once per page load, not once per folder. */
+let clipFactsMissing = false;
+
 export const spaceStorageApi = {
   /** 057 T053: the scale — capacity, used, reserved and the six segments (US9.1). */
   storageSummary(teamId: string): Promise<SpaceStorageSummary> {
@@ -662,6 +712,51 @@ export const spaceStorageApi = {
     return materials;
   },
 
+  /**
+   * The length, frame size, content id, name and note of many files in one call (Studio, 087),
+   * in chunks of `SPACE_CLIP_FACTS_MAX`. Files the space no longer has are simply absent.
+   * Null: the server has no such function (an older one); that is remembered for the session
+   * and the caller reads each file the old way. Rows are remembered for file reads.
+   */
+  async clipFacts(
+    teamId: string,
+    materialIds: readonly string[],
+    signal?: AbortSignal
+  ): Promise<SpaceClipFacts[] | null> {
+    if (clipFactsMissing) return null;
+    const unique = [...new Set(materialIds)];
+    const chunks: string[][] = [];
+    for (let at = 0; at < unique.length; at += SPACE_CLIP_FACTS_MAX)
+      chunks.push(unique.slice(at, at + SPACE_CLIP_FACTS_MAX));
+    const answers = await Promise.all(
+      chunks.map(chunk =>
+        untypedTeamRpcIfPresent(
+          'space_clip_facts',
+          { p_team: teamId, p_materials: chunk },
+          signal ? { signal } : {}
+        )
+      )
+    );
+    const facts: SpaceClipFacts[] = [];
+    for (const answer of answers) {
+      if (!answer.present) {
+        clipFactsMissing = true;
+        return null;
+      }
+      if (!Array.isArray(answer.data)) throw new TeamApiError('INVALID_RESPONSE', false);
+      for (const item of answer.data) {
+        const row = parseSpaceClipFacts(item);
+        if (!row) throw new TeamApiError('INVALID_RESPONSE', false);
+        facts.push(row);
+      }
+    }
+    rememberSpaceMaterials(
+      teamId,
+      facts.map(({ id, contentId, name }) => ({ id, contentId, name }))
+    );
+    return facts;
+  },
+
   emptyTrash(teamId: string, materialIds?: readonly string[]): Promise<SpaceTrashEmptied> {
     return callSpaceStorage(
       'trash/empty',
@@ -728,6 +823,7 @@ const grants = new Map<string, { promise: Promise<SpaceReadGrantResult>; freshUn
 
 /** Everything this module remembers (tests, and a full reset). */
 export function clearSpaceStorageCaches(): void {
+  clipFactsMissing = false;
   grants.clear();
   backends.clear();
   roots.clear();

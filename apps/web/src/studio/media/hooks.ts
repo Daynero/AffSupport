@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Peaks } from '../../inserts/waveform';
 import type { ClipFacts, ClipSprite, MediaLibrary } from '../montage/types';
 
@@ -9,6 +9,23 @@ import type { ClipFacts, ClipSprite, MediaLibrary } from '../montage/types';
 
 export function useFacts(library: MediaLibrary, key: string | null): ClipFacts | null {
   const read = useCallback(() => (key ? library.facts(key) : null), [library, key]);
+  return useSyncExternalStore(library.subscribe, read, read);
+}
+
+/**
+ * What is known of several files: the same array until one of these very files changed, so it
+ * can stand in a dependency list. `keys` is kept by the caller between renders.
+ */
+export function useFactsOf(library: MediaLibrary, keys: readonly string[]): readonly ClipFacts[] {
+  const last = useRef<readonly ClipFacts[]>([]);
+  const read = useCallback(() => {
+    const before = last.current;
+    const next = keys.flatMap(key => library.facts(key) ?? []);
+    if (next.length === before.length && next.every((facts, at) => facts === before[at]))
+      return before;
+    last.current = next;
+    return next;
+  }, [library, keys]);
   return useSyncExternalStore(library.subscribe, read, read);
 }
 

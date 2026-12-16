@@ -1,0 +1,677 @@
+// @vitest-environment jsdom
+import { useState } from 'react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { InsertPlacement } from '@video-compressor/shared';
+import { INITIAL_SETUP, readJournal, type InsertsSetup } from '../apps/web/src/inserts/job';
+import type { VoiceoverAnalysis } from '../apps/web/src/inserts/api';
+import { blankDoc } from '../apps/web/src/inserts/plan';
+import { composeKey } from '../apps/web/src/inserts/project';
+import { useFreeChanges, TYPING_SETTLE_MS } from '../apps/web/src/inserts/useFreeChanges';
+import { useMovieExport, type Ledger } from '../apps/web/src/inserts/useMovieExport';
+import { usePlan } from '../apps/web/src/inserts/usePlan';
+import { useReading, type ReadingHandle } from '../apps/web/src/inserts/useReading';
+import type { MovieJob, MovieRecord } from '../apps/web/src/studio/export/types';
+import { useMontage } from '../apps/web/src/studio/montage/useMontage';
+import type { ClipFacts, MontageDoc, SpaceMedia } from '../apps/web/src/studio/montage/types';
+import { projectStore } from '../apps/web/src/studio/project/store';
+import { useProject, type ProjectBlueprint } from '../apps/web/src/studio/project/useProject';
+import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
+
+const mocks = vi.hoisted(() => {
+  const content = new Map<string, string>();
+  return {
+    content,
+    analyze: vi.fn(),
+    plan: vi.fn(),
+    folder: vi.fn(),
+    tree: vi.fn(),
+    download: vi.fn(),
+    startProcess: vi.fn(),
+    agentProcess: vi.fn(),
+    local: vi.fn(),
+    finishers: [] as ((outcome: unknown) => void)[]
+  };
+});
+
+vi.mock('../apps/web/src/i18n', () => {
+  const t = (key: string) => key;
+  return { useI18n: () => ({ t, language: 'uk' }), creditsCountKey: () => 'x' };
+});
+vi.mock('../apps/web/src/inserts/diagnostics', () => ({ studioAttempt: () => vi.fn() }));
+vi.mock('../apps/web/src/credits/store', () => ({
+  useCredits: () => ({ status: { available: 100 } }),
+  refreshCredits: vi.fn(async () => undefined)
+}));
+vi.mock('../apps/web/src/api/space-storage', () => ({
+  spaceMaterialOf: (_team: string, id: string) =>
+    mocks.content.has(id) ? { contentId: mocks.content.get(id) } : null,
+  spaceMaterialUrl: async (input: { materialId: string }) => {
+    mocks.content.set(input.materialId, 'c1');
+    return { url: 'https://files/x', expiresAt: '', facts: { contentId: 'c1' } };
+  },
+  spaceRootOf: () => 'root-id',
+  spaceStorageApi: { readMaterials: async () => [], clipFacts: async () => null }
+}));
+vi.mock('../apps/web/src/api/team', () => ({
+  teamApi: {
+    requestDownload: (...args: unknown[]) => mocks.download(...args),
+    startProcess: (...args: unknown[]) => mocks.startProcess(...args),
+    listFolderPage: vi.fn(),
+    getMaterialNote: vi.fn()
+  }
+}));
+vi.mock('../apps/web/src/api/client', () => ({
+  requestBody: (...args: unknown[]) => mocks.local(...args),
+  request: vi.fn(),
+  startTeamAgentProcess: (...args: unknown[]) => mocks.agentProcess(...args)
+}));
+vi.mock('../apps/web/src/inserts/api', () => ({
+  analyzeVoiceover: (...args: unknown[]) => mocks.analyze(...args),
+  planInserts: (...args: unknown[]) => mocks.plan(...args),
+  uploadCaptions: async () => 'captions-1'
+}));
+vi.mock('../apps/web/src/inserts/transcript', () => ({
+  voiceTranscript: async () => null,
+  voiceAnalysis: async (input: { listen: () => Promise<unknown> }) => ({
+    analysis: await input.listen(),
+    save: false
+  }),
+  saveVoiceTranscript: vi.fn(async () => undefined)
+}));
+vi.mock('../apps/web/src/inserts/library', async original => ({
+  ...(await original<typeof import('../apps/web/src/inserts/library')>()),
+  loadLibraryFolder: (...args: unknown[]) => mocks.folder(...args),
+  loadLibraryTree: (...args: unknown[]) => mocks.tree(...args),
+  scanLibraryTree: vi.fn(async () => ({ groups: [], capped: false }))
+}));
+vi.mock('../apps/web/src/inserts/captionDraw', () => ({
+  buildCaptionTrack: () => ({ frames: [], segments: [] })
+}));
+vi.mock('../apps/web/src/inserts/job', async original => ({
+  ...(await original<typeof import('../apps/web/src/inserts/job')>()),
+  exportRunOptions: (input: { placements: unknown[] }) => ({ placements: input.placements })
+}));
+vi.mock('../apps/web/src/studio/export/useMovieProgress', () => ({
+  useMovieProgress: (
+    _job: unknown,
+    _team: string,
+    handlers: { finish: (outcome: unknown) => void }
+  ) => {
+    mocks.finishers.push(handlers.finish);
+    return { label: 'x', percent: null, leftSeconds: null, stopping: false, cancel: null };
+  }
+}));
+
+let restore = () => {};
+beforeEach(() => {
+  restore = replaceStudioDatabase(new MemoryStudioDatabase());
+  localStorage.clear();
+  mocks.content.clear();
+  mocks.finishers.length = 0;
+  for (const mock of [
+    mocks.analyze,
+    mocks.plan,
+    mocks.folder,
+    mocks.tree,
+    mocks.download,
+    mocks.startProcess,
+    mocks.agentProcess,
+    mocks.local
+  ])
+    mock.mockReset();
+});
+afterEach(() => {
+  cleanup();
+  restore();
+  vi.useRealTimers();
+});
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+const placement = (slot: number): InsertPlacement => ({
+  slotIndex: slot,
+  startMs: 2000 + slot * 5000,
+  endMs: 5000 + slot * 5000,
+  folder: 'A',
+  kind: 'theme',
+  clipKey: `clip-${slot}`,
+  clipOffsetMs: 0,
+  loop: false,
+  reused: false,
+  zoom: 'combo'
+});
+const fact = (key: string, folder = 'A', durationMs = 9000): ClipFacts => ({
+  key,
+  contentId: null,
+  name: key,
+  folder,
+  durationMs,
+  width: 1080,
+  height: 1920
+});
+const analysis: VoiceoverAnalysis = {
+  durationMs: 40_000,
+  width: 1080,
+  height: 1920,
+  frameRate: 30,
+  hasAudio: true,
+  language: 'uk',
+  words: Array.from({ length: 40 }, (_, index) => ({
+    text: `w${index}`,
+    startMs: index * 1000,
+    endMs: index * 1000 + 800
+  }))
+};
+const group = (id: string) => ({
+  id,
+  path: [id.toUpperCase()],
+  clips: 6,
+  description: '',
+  off: false
+});
+const withFolders = (...ids: string[]): InsertsSetup => ({
+  ...INITIAL_SETUP,
+  voice: { id: 'voice-1', name: 'Місто.mp4' },
+  folders: [
+    {
+      id: 'root',
+      name: 'Root',
+      capped: false,
+      groups: ids.map(group)
+    }
+  ]
+});
+const media = (): SpaceMedia =>
+  ({
+    remember: vi.fn(),
+    facts: () => null,
+    subscribe: () => () => undefined,
+    refresh: async () => undefined
+  }) as unknown as SpaceMedia;
+
+// ---------------------------------------------------------------- the project
+
+type Data = { video: { name: string } | null; n: number };
+const blueprint: ProjectBlueprint<Data> = {
+  tool: 'inserts',
+  blank: () => ({ video: null, n: 0 }),
+  parse: raw =>
+    raw && typeof raw === 'object' && 'n' in raw && typeof raw.n === 'number'
+      ? (raw as Data)
+      : null,
+  video: data => data.video,
+  summary: () => ({ cover: null, variations: 1, durationMs: null })
+};
+
+describe('useProject', () => {
+  // One store for the screen, as the page has: a new one at every draw would reopen the project.
+  const kept = projectStore('scope');
+  const store = () => kept;
+
+  it('keeps nothing until the project has a video, then saves after the last change', async () => {
+    const { result } = renderHook(() => useProject(store(), 'p', blueprint));
+    await waitFor(() => expect(result.current.state).toBe('ready'));
+    act(() => result.current.update({ data: { n: 1 } }));
+    await act(() => sleep(450));
+    expect(await store().list()).toEqual([]);
+    act(() => result.current.update({ data: { video: { name: 'Місто.mp4' } } }));
+    act(() => result.current.update({ data: { n: 2 } }));
+    await act(() => sleep(150));
+    expect(await store().list()).toEqual([]);
+    await act(() => sleep(300));
+    const saved = await store().open<Data>('p');
+    expect(saved?.data.n).toBe(2);
+    expect(saved?.name).toBe('Місто');
+  });
+
+  it('does not show or keep a drag until it is settled', async () => {
+    const { result } = renderHook(() => useProject(store(), 'p', blueprint));
+    await waitFor(() => expect(result.current.state).toBe('ready'));
+    act(() => result.current.update({ data: { video: { name: 'a.mp4' }, n: 1 } }));
+    act(() => result.current.update({ data: { n: 5 } }, true));
+    expect(result.current.project?.data.n).toBe(5);
+    await act(() => sleep(450));
+    expect((await store().open<Data>('p'))?.data.n).toBe(1);
+  });
+
+  it('writes nothing from a tab that was left behind, and reads the newer one on retry', async () => {
+    const { result } = renderHook(() => useProject(store(), 'p', blueprint));
+    await waitFor(() => expect(result.current.state).toBe('ready'));
+    act(() => result.current.update({ data: { video: { name: 'a.mp4' }, n: 1 } }));
+    await act(() => sleep(450));
+    expect(result.current.saved).toBe('saved');
+    // Another tab saves a newer one.
+    const mine = await store().open<Data>('p');
+    await store().save({ ...mine!, data: { video: { name: 'a.mp4' }, n: 9 } });
+    act(() => result.current.update({ data: { n: 2 } }));
+    await act(() => sleep(450));
+    expect(result.current.saved).toBe('stale');
+    expect((await store().open<Data>('p'))?.data.n).toBe(9);
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.saved).toBe('saved'));
+    expect(result.current.project?.data.n).toBe(9);
+  });
+
+  it('never writes over a project it cannot read', async () => {
+    await store().save({
+      id: 'p',
+      tool: 'inserts',
+      name: 'x',
+      cover: null,
+      variations: 1,
+      durationMs: null,
+      createdAt: 1,
+      revision: 0,
+      data: { version: 'from the future' }
+    });
+    const { result } = renderHook(() => useProject(store(), 'p', blueprint));
+    await waitFor(() => expect(result.current.state).toBe('unreadable'));
+    act(() => result.current.update({ data: { n: 3, video: { name: 'a.mp4' } } }));
+    await act(() => sleep(450));
+    expect((await store().open<unknown>('p'))?.data).toEqual({ version: 'from the future' });
+  });
+});
+
+// ---------------------------------------------------------------- the montage
+
+describe('useMontage', () => {
+  const docs = (): MontageDoc[] => [blankDoc(), blankDoc()];
+
+  it('opens on the variation it was left on', () => {
+    const { result } = renderHook(() => useMontage({ docs: docs(), blank: blankDoc(), index: 1 }));
+    expect(result.current.index).toBe(1);
+    const far = renderHook(() => useMontage({ docs: docs(), blank: blankDoc(), index: 9 }));
+    expect(far.result.current.index).toBe(1);
+  });
+
+  it('makes a new montage a step of every variation, and drops the extra ones', () => {
+    const { result } = renderHook(() => useMontage({ docs: docs(), blank: blankDoc() }));
+    const made = { ...blankDoc(), placements: [placement(0)] };
+    act(() => result.current.replace([made]));
+    expect(result.current.docs).toHaveLength(1);
+    expect(result.current.made).toBe(true);
+    act(() => result.current.undo());
+    expect(result.current.doc.placements).toEqual([]);
+  });
+
+  it('applies one change to every variation as a step in each', () => {
+    const { result } = renderHook(() => useMontage({ docs: docs(), blank: blankDoc() }));
+    act(() => result.current.editAll((doc, index) => ({ ...doc, hookText: `h${index}` })));
+    expect(result.current.docs.map(doc => doc.hookText)).toEqual(['h0', 'h1']);
+    act(() => result.current.show(1));
+    expect(result.current.canUndo).toBe(true);
+    act(() => result.current.undo());
+    expect(result.current.doc.hookText).toBe('');
+  });
+
+  it('settles a live change in every variation, and keeps what is on screen in the snapshot', () => {
+    const { result } = renderHook(() => useMontage({ docs: docs(), blank: blankDoc() }));
+    act(() => result.current.editAll(doc => ({ ...doc, hookText: 'ab' }), true));
+    expect(result.current.snapshot().map(doc => doc.hookText)).toEqual(['ab', 'ab']);
+    expect(result.current.canUndo).toBe(false);
+    act(() => result.current.settle());
+    act(() => result.current.show(1));
+    expect(result.current.canUndo).toBe(true);
+    act(() => result.current.undo());
+    expect(result.current.docs.map(doc => doc.hookText)).toEqual(['ab', '']);
+  });
+});
+
+// ---------------------------------------------------------------- the free changes
+
+describe('useFreeChanges', () => {
+  const harness = (docs: MontageDoc[]) =>
+    renderHook(() => {
+      const montage = useMontage({ docs, blank: blankDoc() });
+      return { montage, free: useFreeChanges(montage) };
+    });
+  const context = (over: Record<string, unknown> = {}) => ({
+    totalMs: 40_000,
+    facts: () => null,
+    clips: [fact('clip-0')],
+    hooks: { folderId: null, clips: [] as ClipFacts[] },
+    music: { folderId: null, clips: [] as ClipFacts[] },
+    ...over
+  });
+  const hooked = (text: string): InsertsSetup => ({
+    ...INITIAL_SETUP,
+    hook: { ...INITIAL_SETUP.hook, source: 'folder', folder: { id: 'H', name: 'Hooks' }, text }
+  });
+
+  it('makes the hook line typed letter by letter one step, after the typing stops', () => {
+    vi.useFakeTimers();
+    const { result } = harness([blankDoc(), blankDoc()]);
+    act(() => result.current.montage.replace([blankDoc(), blankDoc()]));
+    result.current.free.context.current = context();
+    let before = hooked('');
+    for (const text of ['A', 'AB', 'ABC']) {
+      const after = hooked(text);
+      act(() => result.current.free.recipeEdited(before, after));
+      before = after;
+    }
+    expect(result.current.montage.docs.map(doc => doc.hookText)).toEqual(['ABC', 'ABC']);
+    expect(result.current.montage.canUndo).toBe(false);
+    act(() => void vi.advanceTimersByTime(TYPING_SETTLE_MS));
+    act(() => result.current.montage.undo());
+    expect(result.current.montage.doc.hookText).toBe('');
+  });
+
+  it('puts the line with a hook that comes after the montage was made without one', () => {
+    const { result } = harness([blankDoc()]);
+    act(() => result.current.montage.replace([blankDoc()]));
+    result.current.free.context.current = context({
+      hooks: { folderId: 'H', clips: [fact('hook-1', '__hooks')] }
+    });
+    act(() =>
+      result.current.free.recipeEdited(
+        { ...INITIAL_SETUP, hook: { ...INITIAL_SETUP.hook, source: 'none' } },
+        hooked('Дивись')
+      )
+    );
+    expect(result.current.montage.doc.hook?.clipKey).toBe('hook-1');
+    expect(result.current.montage.doc.hookText).toBe('Дивись');
+  });
+
+  it('lays the music on once, when the pool the person asked for is read, never on a plain read', () => {
+    const { result } = harness([blankDoc(), blankDoc()]);
+    act(() => result.current.montage.replace([blankDoc(), blankDoc()]));
+    result.current.free.context.current = context();
+    const song = [fact('song-1', '__music'), fact('song-2', '__music')];
+    // A pool read when nobody asked (the screen was opened) changes nothing.
+    act(() => result.current.free.poolRead('music', 'M', song));
+    expect(result.current.montage.doc.music).toBeNull();
+    act(() =>
+      result.current.free.recipeEdited(INITIAL_SETUP, {
+        ...INITIAL_SETUP,
+        music: { id: 'M', name: 'Music' }
+      })
+    );
+    expect(result.current.montage.doc.music).toBeNull();
+    act(() => result.current.free.poolRead('music', 'M', song));
+    const first = result.current.montage.docs.map(doc => doc.music?.clipKey);
+    expect(first.every(Boolean)).toBe(true);
+    expect(new Set(first).size).toBe(2);
+    act(() => result.current.free.poolRead('music', 'M', [fact('song-9', '__music')]));
+    expect(result.current.montage.docs.map(doc => doc.music?.clipKey)).toEqual(first);
+  });
+
+  it('takes nothing before the montage is made', () => {
+    const { result } = harness([blankDoc()]);
+    result.current.free.context.current = context();
+    act(() => result.current.free.recipeEdited(INITIAL_SETUP, { ...INITIAL_SETUP, zoom: 'none' }));
+    expect(result.current.montage.canUndo).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------- the reading
+
+describe('useReading', () => {
+  const agentOn = { ready: true, transcription: 1 };
+  const loaded = (clips: ClipFacts[]) => ({ clips, truncated: false, unreadable: 0 });
+  const render = (initial: { setup: InsertsSetup; agent?: typeof agentOn }) =>
+    renderHook(
+      (props: { setup: InsertsSetup; agent: typeof agentOn }) =>
+        useReading({
+          teamId: 'space',
+          setup: props.setup,
+          stored: null,
+          media: media(),
+          agent: props.agent
+        }),
+      { initialProps: { agent: agentOn, ...initial } }
+    );
+
+  it('listens exactly once to a video chosen with no facts in the cache', async () => {
+    mocks.analyze.mockResolvedValue(analysis);
+    mocks.folder.mockResolvedValue(loaded([fact('c1')]));
+    mocks.download.mockResolvedValue({ kind: 'agent', transferUrl: 'u', grant: 'g' });
+    const { result, rerender } = render({ setup: withFolders('a') });
+    await waitFor(() => expect(result.current.voice).toBe('ready'), { timeout: 3000 });
+    // Its content became known during the read: that does not read it again.
+    rerender({ setup: withFolders('a'), agent: agentOn });
+    await act(() => sleep(450));
+    expect(mocks.analyze).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not listen again when the folders change', async () => {
+    mocks.analyze.mockResolvedValue(analysis);
+    mocks.folder.mockResolvedValue(loaded([fact('c1')]));
+    mocks.download.mockResolvedValue({ kind: 'agent', transferUrl: 'u', grant: 'g' });
+    const { result, rerender } = render({ setup: withFolders('a') });
+    await waitFor(() => expect(result.current.clips).toBe('ready'), { timeout: 3000 });
+    rerender({ setup: withFolders('a', 'b'), agent: agentOn });
+    await waitFor(() => expect(mocks.folder).toHaveBeenCalledTimes(3), { timeout: 3000 });
+    expect(mocks.analyze).toHaveBeenCalledTimes(1);
+    expect(result.current.analysis).not.toBeNull();
+  });
+
+  it('keeps the newer result when an older read finishes late', async () => {
+    mocks.analyze.mockResolvedValue(analysis);
+    mocks.download.mockResolvedValue({ kind: 'agent', transferUrl: 'u', grant: 'g' });
+    let slow: (value: unknown) => void = () => undefined;
+    mocks.folder.mockImplementation(async (input: { folderId: string; folderName: string }) =>
+      input.folderId === 'a'
+        ? new Promise(resolve => {
+            slow = resolve;
+          })
+        : loaded([fact('from-b', input.folderName)])
+    );
+    const { result, rerender } = render({ setup: withFolders('a') });
+    await waitFor(() => expect(mocks.folder).toHaveBeenCalled(), { timeout: 3000 });
+    rerender({ setup: withFolders('b'), agent: agentOn });
+    await waitFor(() => expect(result.current.library.clips.map(c => c.key)).toEqual(['from-b']), {
+      timeout: 3000
+    });
+    await act(async () => {
+      slow(loaded([fact('from-a')]));
+      await sleep(20);
+    });
+    expect(result.current.library.clips.map(c => c.key)).toEqual(['from-b']);
+  });
+
+  it('waits for the agent, and goes by itself when it comes', async () => {
+    mocks.analyze.mockResolvedValue(analysis);
+    mocks.folder.mockResolvedValue(loaded([fact('c1')]));
+    mocks.download.mockResolvedValue({ kind: 'agent', transferUrl: 'u', grant: 'g' });
+    const { result, rerender } = render({
+      setup: withFolders('a'),
+      agent: { ready: false, transcription: 1 }
+    });
+    await waitFor(() => expect(result.current.needsAgent).toBe(true), { timeout: 3000 });
+    expect(mocks.analyze).not.toHaveBeenCalled();
+    rerender({ setup: withFolders('a'), agent: agentOn });
+    await waitFor(() => expect(result.current.voice).toBe('ready'), { timeout: 3000 });
+    expect(mocks.analyze).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a stopped first reading as stopped, and goes on with retry', async () => {
+    mocks.folder.mockImplementation(() => new Promise(() => undefined));
+    const { result } = render({ setup: { ...withFolders('a'), voice: null } });
+    await waitFor(() => expect(result.current.clips).toBe('running'), { timeout: 3000 });
+    act(() => result.current.cancel());
+    expect(result.current.stopped).toBe(true);
+    expect(result.current.clips).toBe('idle');
+    mocks.folder.mockResolvedValue(loaded([fact('c1')]));
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.clips).toBe('ready'), { timeout: 3000 });
+    expect(result.current.stopped).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------- composing
+
+describe('usePlan', () => {
+  const reading = (): ReadingHandle =>
+    ({
+      voice: 'ready',
+      clips: 'ready',
+      step: null,
+      fraction: null,
+      analysis,
+      library: {
+        clips: ['0', '1', '2', '3', '4', '5'].map(key => fact(`clip-${key}`, 'A')),
+        hooks: [],
+        music: [],
+        truncated: false,
+        unreadable: 0
+      },
+      folders: [{ id: 'a', name: 'A' }],
+      fromTranscript: false,
+      needsAgent: false,
+      stopped: false,
+      error: null,
+      notSaved: false,
+      saveTranscript: vi.fn(),
+      cancel: vi.fn(),
+      retry: vi.fn(),
+      listenAgain: vi.fn()
+    }) as unknown as ReadingHandle;
+  const setup = { ...withFolders('a'), variations: 2 };
+  const harness = (onComposed = vi.fn()) =>
+    renderHook(() => {
+      const montage = useMontage({ docs: null, blank: blankDoc() });
+      const read = reading();
+      const [composed, setComposed] = useState<string | null>(null);
+      const plan = usePlan({
+        teamId: 'space',
+        scope: 'scope',
+        setup,
+        reading: read,
+        montage,
+        composed,
+        onComposed: made => {
+          onComposed(made);
+          setComposed(made.composed);
+        }
+      });
+      return { montage, plan };
+    });
+
+  it('composes once however many times the button is pressed, and the montage is a step to undo', async () => {
+    mocks.plan.mockResolvedValue({ plan: { slots: [], wish: [] }, price: 3, reused: false });
+    const onComposed = vi.fn();
+    const { result } = harness(onComposed);
+    expect(result.current.plan.state).toBe('ready');
+    act(() => {
+      result.current.plan.run();
+      result.current.plan.run();
+    });
+    await waitFor(() => expect(result.current.plan.state).toBe('fresh'), { timeout: 3000 });
+    expect(mocks.plan).toHaveBeenCalledTimes(1);
+    expect(onComposed).toHaveBeenCalledTimes(1);
+    expect(onComposed.mock.calls[0][0].composed).toBe(composeKey(setup));
+    expect(result.current.montage.docs).toHaveLength(2);
+    expect(result.current.montage.doc.placements.length).toBeGreaterThan(0);
+    act(() => result.current.montage.undo());
+    expect(result.current.montage.doc.placements).toEqual([]);
+  });
+
+  it('asks again under the same key after a failure that charged nothing', async () => {
+    mocks.plan.mockRejectedValueOnce(new Error('NETWORK'));
+    mocks.plan.mockResolvedValueOnce({ plan: { slots: [], wish: [] }, price: 3, reused: true });
+    const { result } = harness();
+    act(() => result.current.plan.run());
+    await waitFor(() => expect(result.current.plan.error).not.toBeNull(), { timeout: 3000 });
+    act(() => result.current.plan.run());
+    await waitFor(() => expect(result.current.plan.state).toBe('fresh'), { timeout: 3000 });
+    const [first, second] = mocks.plan.mock.calls.map(call => call[0].jobKey);
+    expect(first).toBe(second);
+  });
+});
+
+// ---------------------------------------------------------------- exporting
+
+describe('useMovieExport', () => {
+  const voice = { id: 'voice-1', name: 'Місто.mp4' };
+  const twoDocs = (): MontageDoc[] => [
+    { ...blankDoc(), placements: [placement(0)] },
+    { ...blankDoc(), placements: [placement(0), placement(1)] }
+  ];
+  const harness = (job: MovieJob | null = null) =>
+    renderHook(() => {
+      const montage = useMontage({ docs: twoDocs(), blank: blankDoc() });
+      const [state, setState] = useState<{ job: MovieJob | null; results: MovieRecord[] }>({
+        job,
+        results: []
+      });
+      const ledger: Ledger = { ...state, change: make => setState(make) };
+      const exporting = useMovieExport({
+        teamId: 'space',
+        scope: 'scope',
+        montage,
+        voice,
+        analysis,
+        media: { facts: () => null },
+        destination: null,
+        setDestination: () => undefined,
+        ledger,
+        toolContract: 1,
+        notifyStateChanged: () => undefined
+      });
+      return { montage, exporting, ledger };
+    });
+
+  beforeEach(() => {
+    mocks.download.mockResolvedValue({ kind: 'agent', transferUrl: 'u', grant: 'g' });
+    let count = 0;
+    mocks.startProcess.mockImplementation(async () => ({
+      operationId: `op-${++count}`,
+      sourceGrant: 's',
+      finalizeGrant: 'f'
+    }));
+  });
+
+  it('makes the variations one after another, each from what it was when the button was pressed', async () => {
+    const done: ((value: unknown) => void)[] = [];
+    mocks.agentProcess.mockImplementation(() => new Promise(resolve => done.push(resolve)));
+    const { result } = harness();
+    act(() => result.current.exporting.start([0, 1]));
+    await waitFor(() => expect(mocks.agentProcess).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    expect(result.current.exporting.waiting).toEqual([1]);
+    // The montage is edited while the first is made: the second is still the one pressed for.
+    act(() =>
+      result.current.montage.editAll(doc => ({
+        ...doc,
+        placements: [...doc.placements, placement(7)]
+      }))
+    );
+    expect(mocks.agentProcess.mock.calls[0][0].options.placements).toHaveLength(1);
+    expect(mocks.agentProcess).toHaveBeenCalledTimes(1);
+    await act(async () => done[0]({ state: 'succeeded', materialId: 'm1' }));
+    await waitFor(() => expect(mocks.agentProcess).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(mocks.agentProcess.mock.calls[1][0].options.placements).toHaveLength(2);
+    await act(async () => done[1]({ state: 'succeeded', materialId: 'm2' }));
+    await waitFor(() => expect(result.current.exporting.results).toHaveLength(2), {
+      timeout: 3000
+    });
+    // Both are in the journal of clips already used.
+    expect(readJournal('scope').length).toBeGreaterThan(0);
+  });
+
+  it('does not start a second export while one found in the project is still running', async () => {
+    const job: MovieJob = { id: 'old-op', target: 'space', index: 0, started: 1, folderId: null };
+    mocks.agentProcess.mockResolvedValue({ state: 'succeeded', materialId: 'm' });
+    const { result } = harness(job);
+    expect(result.current.exporting.running).not.toBeNull();
+    act(() => result.current.exporting.start([1]));
+    await act(() => sleep(100));
+    expect(mocks.download).not.toHaveBeenCalled();
+    expect(result.current.exporting.waiting).toEqual([1]);
+    // The observer says the first one ended: the waiting one begins.
+    await act(async () => mocks.finishers.at(-1)?.({ state: 'done', name: '', materialId: 'm0' }));
+    await waitFor(() => expect(mocks.agentProcess).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    expect(result.current.ledger.results.map(entry => entry.id)).toContain('old-op');
+  });
+
+  it('keeps a lost reply of the local agent as a job the observer will end', async () => {
+    mocks.local.mockRejectedValue(new Error('CONNECTION_FAILED'));
+    const { result } = harness();
+    act(() => result.current.exporting.setTarget('local'));
+    act(() => result.current.exporting.start([0]));
+    await waitFor(() => expect(result.current.ledger.job?.target).toBe('local'), { timeout: 3000 });
+    expect(result.current.ledger.results.filter(entry => entry.result.state === 'failed')).toEqual(
+      []
+    );
+  });
+});

@@ -372,23 +372,15 @@
   --color-storage-trash: #5f6b7a;
   --color-storage-reserved: #9a90a5;
 
-  /* ---- Inserts timeline (auto b-roll) --------------------------------------
-     What each lane and kind of insert is, as data, not state: the task-tag
-     hues, which follow the theme on their own. Sizes of the editor's columns
-     and lanes. */
-  --inserts-track-voice: var(--task-tag-blue);
-  --inserts-track-hook: var(--task-tag-honey);
-  --inserts-track-music: var(--task-tag-green);
-  --inserts-track-theme: var(--task-tag-purple);
-  --inserts-track-wish: var(--task-tag-pink);
-  --inserts-track-fill: var(--task-tag-slate);
-  --inserts-lane-height: 42px;
-  --inserts-settings-min: 240px;
-  --inserts-settings-max: 312px;
-  --inserts-zoom-width: 120px;
-
   /* ---- Montage (087) --------------------------------------------------------
-     The Studio's editor fills the window, so its geometry is its own: the bar,
+     What a lane of the timeline holds, as data, not state: the task-tag hues,
+     which follow the theme on their own. */
+  --montage-track-main: var(--task-tag-blue);
+  --montage-track-insert: var(--task-tag-purple);
+  --montage-track-hook: var(--task-tag-honey);
+  --montage-track-music: var(--task-tag-green);
+  --montage-track-text: var(--task-tag-slate);
+  /* The Studio's editor fills the window, so its geometry is its own: the bar,
      the three columns and the timeline, sized so that at 1440×800 (a MacBook
      Air) the picture gets the height that is left, about 400px of it. A lane is
      a strip of frames with the sound under it; the wave is the part the volume
@@ -396,10 +388,10 @@
   --montage-bar-height: 52px;
   --montage-panel-width: 320px;
   --montage-inspector-width: 280px;
+  --montage-head-height: 44px;
   --montage-timeline-height: 268px;
-  --montage-timeline-min: 200px;
-  --montage-timeline-max: 420px;
   --montage-toolbar-height: 42px;
+  --montage-zoom-width: 120px;
   --montage-transport-height: 46px;
   --montage-heads-width: 76px;
   --montage-ruler-height: 22px;
@@ -409,12 +401,21 @@
   --montage-lane-music: 30px;
   --montage-wave: 22px;
   --montage-grip: 7px;
-  --montage-row-height: 32px;
+  --montage-row-height: 30px;
   --montage-row-label: 84px;
   --montage-thumb: 40px;
-  --montage-stepper-width: 116px;
+  --montage-stepper-width: 104px;
   --montage-export-width: 360px;
   --montage-tile-min: 84px;
+  --montage-foot-height: 54px;
+  --montage-number-width: 40px;
+  --montage-name-width: 320px;
+  --montage-popfields-width: 272px;
+  --montage-inspector-max: 220px;
+  --montage-panel-narrow: 264px;
+  --montage-inspector-narrow: 232px;
+  --montage-stage-narrow: 360px;
+  --montage-home-tile-min: 160px;
 
   /* ---- Ink tints ----------------------------------------------------------
      Three steps of the page's own ink, for washes that must stay readable over
@@ -1027,10 +1028,6 @@
   --translation-launcher-width: 380px;
   --video-text-viewer-width: 760px;
   --video-text-viewer-height: 720px;
-  /* The inserts page: a clip folder's name beside its description. */
-  --inserts-folder-name-width: 192px;
-  /* The studio: the narrowest a tool's card gets before the row wraps. */
-  --studio-tool-min: 256px;
   --catalog-schedule-panel-scale: 0.825;
   --catalog-schedule-panel-height: 338.8px;
   --catalog-manager-height: 680px;

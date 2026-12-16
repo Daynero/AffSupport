@@ -155,6 +155,7 @@ export function TaskAttachmentPicker({
   trailTo,
   accept,
   trigger,
+  nested = true,
   title,
   confirmLabel,
   showVideoDetails = false,
@@ -176,6 +177,8 @@ export function TaskAttachmentPicker({
   accept?: (material: TeamMaterialSummary) => boolean;
   /** Draws the control that opens the picker, instead of the attachment tile. */
   trigger?: (open: () => void) => ReactNode;
+  /** Opened from a dialog, whose veil is already there; false when a page opens it. */
+  nested?: boolean;
   /** The dialog's title and its confirm button's words, when not attaching to a task. */
   title?: string;
   confirmLabel?: (count: number) => string;
@@ -443,7 +446,7 @@ export function TaskAttachmentPicker({
       {open && (
         <Modal
           layout="search"
-          nested
+          nested={nested}
           labelledBy={pickerTitleId}
           onClose={close}
           closeLabel={t('teamCancel')}

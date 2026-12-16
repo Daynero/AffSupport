@@ -2217,10 +2217,21 @@
   flex: 1;
   min-width: 0;
   min-height: var(--control-height-md);
+  padding-inline: 0;
   border: 0;
   background: none;
   color: var(--color-neutral-text);
   outline: none;
+}
+/* The library gives the magnifier and the cross their own margins on top of the box's padding:
+   the words began twice as far in as in any other field, and the cross, on the floor of a bare
+   button, stood taller than the box. The box alone says where its contents begin and end. */
+.ui-search-field-group > .search-field__search-icon,
+.ui-search-field-group > .search-field__clear-button {
+  margin: 0;
+}
+.ui-search-field-group > .search-field__clear-button {
+  min-height: 0;
 }
 /* The box's words at the size of every other control's (070, T079): at `md` the input inherited
    whatever its surface was set in, and read a step smaller than the buttons beside it. */
@@ -2596,6 +2607,11 @@
 .ui-slider {
   width: 100%;
 }
+/* The library keeps a row and a gap for a label over the track. With no label they only push the
+   track under the middle of whatever row the slider stands in. */
+.ui-slider:has(> .ui-slider-track:first-child) {
+  display: block;
+}
 .ui-slider-track {
   height: 6px;
   border-radius: var(--radius-full);
@@ -2894,6 +2910,35 @@
   .product-catalog-restitch-indeterminate.is-indeterminate .ui-progress-fill {
     transform: none;
   }
+}
+
+/* The ring: the part that is done as an arc, as tall as the line of text it stands in. */
+.ui-progress-ring {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-full);
+  background: conic-gradient(
+    var(--ui-solid) calc(var(--ui-progress-ratio, 0) * 1turn),
+    color-mix(in srgb, currentcolor 25%, transparent) 0
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), var(--color-black) 0);
+}
+.ui-progress-ring--xs {
+  width: 12px;
+  height: 12px;
+}
+.ui-progress-ring--md {
+  width: 18px;
+  height: 18px;
+}
+.ui-progress-ring > .ui-progress-fill {
+  display: none;
+}
+.ui-progress-ring.is-indeterminate {
+  --ui-progress-ratio: 0.3;
+  animation: ui-spin var(--motion-spin) var(--ease-linear) infinite;
 }
 
 .ui-spinner {
@@ -3416,6 +3461,12 @@
   border-radius: var(--radius-full);
   background: var(--color-neutral-surface-muted);
   font-size: var(--text-micro);
+}
+/* Work that is going on is a sign of its own, not a number on a plate. */
+.ui-tab-badge:has(> :is(.ui-progress-ring, .ui-spinner)) {
+  display: inline-flex;
+  padding: 0;
+  background: none;
 }
 
 .ui-breadcrumb {

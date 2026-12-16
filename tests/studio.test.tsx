@@ -17,6 +17,24 @@ import '../apps/web/src/inserts/InsertsPage';
 import { privateCacheActor } from '../apps/web/src/team/private-cache-scope';
 import { INITIAL_SETUP } from '../apps/web/src/inserts/job';
 import { AGENT_TOOL_CONTRACTS } from '@video-compressor/shared';
+import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
+import { projectStore } from '../apps/web/src/studio/project/store';
+
+// The space's files are another helper's module; the studio only needs one that answers nothing.
+vi.mock('../apps/web/src/studio/media/library', () => ({
+  createSpaceMedia: () => ({
+    facts: () => null,
+    url: () => null,
+    tile: () => null,
+    sprite: () => null,
+    peaks: async () => null,
+    renew: async () => {},
+    subscribe: () => () => {},
+    remember: () => {},
+    refresh: async () => {},
+    dispose: () => {}
+  })
+}));
 
 /*
  * The studio (owner, 2026-12-13): auto inserts are no longer a page of their own but a tool in
@@ -38,8 +56,12 @@ vi.mock('../apps/web/src/AgentContext', async original => ({
 
 const UNLOCK = 'wishly.feature-unlock.studio';
 const SPACE = '20000000-0000-4000-8000-000000000001';
+const PROJECT = '30000000-0000-4000-8000-000000000001';
+const OPEN = `/team/${SPACE}/studio/inserts/${PROJECT}`;
+let restoreDatabase = () => {};
 
 beforeEach(() => {
+  restoreDatabase = replaceStudioDatabase(new MemoryStudioDatabase());
   localStorage.setItem('language', 'en');
   agentStatus.connection = 'disconnected';
   agentStatus.connectedOnce = false;
@@ -47,6 +69,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  restoreDatabase();
   cleanup();
   localStorage.clear();
   window.history.replaceState(null, '', '/');
@@ -82,6 +105,21 @@ describe('the studio address', () => {
       query: { studioTool: 'inserts' }
     });
     expect(buildTeamRoute({ spaceId: SPACE, section: 'studio' })).toBe(`/team/${SPACE}/studio`);
+    expect(
+      buildTeamRoute({
+        spaceId: SPACE,
+        section: 'studio',
+        query: { studioTool: 'inserts', studioProject: PROJECT }
+      })
+    ).toBe(OPEN);
+    expect(parseTeamRoute(OPEN)).toMatchObject({
+      section: 'studio',
+      query: { studioTool: 'inserts', studioProject: PROJECT }
+    });
+    // A project without its tool names nothing.
+    expect(
+      buildTeamRoute({ spaceId: SPACE, section: 'studio', query: { studioProject: PROJECT } })
+    ).toBe(`/team/${SPACE}/studio`);
     expect(parseTeamRoute(`/team/${SPACE}/studio`)).toMatchObject({ section: 'studio' });
   });
 
@@ -144,7 +182,7 @@ describe('the studio tab', () => {
     await user.click(within(await sections()).getByRole('link', { name: 'Studio' }));
     await user.click(await screen.findByRole('button', { name: 'Got it, open the tool' }));
     await waitFor(() => expect(window.location.pathname).toBe(`/team/${SPACE}/studio`));
-    expect(await screen.findByRole('heading', { name: 'Auto inserts' })).toBeTruthy();
+    expect(await screen.findByText('Your montages will be here')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Still under construction' })).toBeNull();
     expect(localStorage.getItem(UNLOCK)).toBe('true');
   }, 15_000);
@@ -167,25 +205,77 @@ describe('the studio tab', () => {
     await sections();
     expect(screen.queryByRole('heading', { name: 'Studio' })).toBeNull();
     act(() => unlockFeature('studio'));
-    expect(await screen.findByRole('heading', { name: 'Auto inserts' })).toBeTruthy();
+    expect(await screen.findByText('Your montages will be here')).toBeTruthy();
     expect(within(await sections()).getByRole('link', { name: 'Studio' })).toBeTruthy();
     expect(localStorage.getItem(UNLOCK)).toBe('true');
   }, 15_000);
 
-  it('opens its only tool directly without an intermediate card or a self-link', async () => {
+  it('shows the projects of the person newest first, each a link to its address', async () => {
+    localStorage.setItem(UNLOCK, 'true');
+    const store = projectStore(JSON.stringify([privateCacheActor(), SPACE]));
+    const base = { tool: 'inserts', cover: null, variations: 1, durationMs: 65_000, createdAt: 1 };
+    await store.save({ ...base, id: PROJECT, name: 'First cut', revision: 0, data: null });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await store.save({ ...base, id: 'other', name: 'Second cut', revision: 0, data: null });
+    enter(`/team/${SPACE}/studio`);
+    const links = await screen.findAllByRole('link', { name: /cut$/ });
+    expect(links.map(link => link.textContent)).toEqual(['Second cut', 'First cut']);
+    expect(links[1]?.getAttribute('href')).toBe(OPEN);
+    expect(screen.getAllByText('1:05')).toHaveLength(2);
+  }, 15_000);
+
+  it('starts a project on a new address, and the home is one step back', async () => {
+    const user = userEvent.setup();
     localStorage.setItem(UNLOCK, 'true');
     enter(`/team/${SPACE}/studio`);
-    expect(await screen.findByRole('heading', { name: 'Auto inserts' })).toBeTruthy();
-    expect(await screen.findByRole('heading', { name: 'Needs Soty on a computer' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Auto inserts' })).toBeNull();
-    expect(window.location.pathname).toBe(`/team/${SPACE}/studio`);
+    await user.click(await screen.findByRole('button', { name: 'New edit' }));
+    await waitFor(() =>
+      expect(window.location.pathname).toMatch(
+        new RegExp(`^/team/${SPACE}/studio/inserts/[0-9a-f-]{36}$`)
+      )
+    );
+    expect(
+      await screen.findByText(
+        'Open Soty on this computer: it reads the video and renders the result.'
+      )
+    ).toBeTruthy();
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.pathname).toBe(`/team/${SPACE}/studio`));
+  }, 15_000);
+
+  it('deletes a project only after the question is answered', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(UNLOCK, 'true');
+    const scope = JSON.stringify([privateCacheActor(), SPACE]);
+    const store = projectStore(scope);
+    await store.save({
+      id: PROJECT,
+      tool: 'inserts',
+      name: 'First cut',
+      cover: null,
+      variations: 1,
+      durationMs: null,
+      createdAt: 1,
+      revision: 0,
+      data: null
+    });
+    enter(`/team/${SPACE}/studio`);
+    await user.click(
+      await screen.findByRole('button', { name: 'Actions with the montage “First cut”' })
+    );
+    await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
+    expect(await screen.findByText('Delete the montage “First cut”?')).toBeTruthy();
+    expect(await store.list()).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(async () => expect(await store.list()).toHaveLength(0));
+    expect(await screen.findByText('Your montages will be here')).toBeTruthy();
   }, 15_000);
 });
 
 describe('auto inserts inside the studio', () => {
   it('work on the space of the tab, with no space of their own to choose', async () => {
     localStorage.setItem(UNLOCK, 'true');
-    enter(`/team/${SPACE}/studio/inserts`);
+    enter(OPEN);
     // Soty is not on this computer: the tool says what it needs, as the home tile did.
     expect(
       await screen.findByText(
@@ -199,13 +289,13 @@ describe('auto inserts inside the studio', () => {
     localStorage.setItem(UNLOCK, 'true');
     agentStatus.connection = 'connected';
     agentStatus.connectedOnce = true;
-    enter(`/team/${SPACE}/studio/inserts`);
+    enter(OPEN);
     expect(await screen.findByText('Update Soty on this computer to make inserts.')).toBeTruthy();
   }, 15_000);
 
   it('say so in a space where they cannot run', async () => {
     localStorage.setItem(UNLOCK, 'true');
-    enter(`/team/${SPACE}/studio/inserts`, makeTeam({ storageBackend: 'drive' }));
+    enter(OPEN, makeTeam({ storageBackend: 'drive' }));
     expect(await screen.findByText('Auto inserts are not available here')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Choose a video/ })).toBeNull();
   }, 15_000);
@@ -238,7 +328,7 @@ describe('auto inserts inside the studio', () => {
       })
     );
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    enter(`/team/${SPACE}/studio/inserts`);
+    enter(OPEN);
     const restore = await screen.findByRole('button', { name: 'Restore edit' });
     await new Promise(resolve => setTimeout(resolve, 300));
     expect(fetchSpy.mock.calls.filter(([url]) => String(url).includes('/api/inserts'))).toEqual([]);

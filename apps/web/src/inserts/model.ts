@@ -10,13 +10,17 @@ import type { InsertSlot } from '@video-compressor/shared';
 import type { ClipFacts, Picked } from '../studio/montage/types';
 import type { VoiceoverAnalysis } from './api';
 import type { InsertsGroup, InsertsSetup } from './job';
+import type { LibraryScan } from './library';
 
 /** What the montage is to be made from, and how. Changing it never touches the montage. */
 export interface RecipeModel {
   setup: InsertsSetup;
   change(patch: Partial<InsertsSetup>): void;
-  /** Adds a folder and looks through everything under it; one added before is looked at again. */
-  addFolder(folder: Picked): void;
+  /**
+   * Adds a folder and looks through everything under it, unless `scan` says what is there; one
+   * added before is looked at again.
+   */
+  addFolder(folder: Picked, scan?: LibraryScan | null): void;
   removeFolder(rootId: string): void;
   /** One folder under a picked one left out, or described. */
   setGroup(
@@ -61,6 +65,8 @@ export interface ReadingModel {
   fromTranscript: boolean;
   /** Listening needs the Soty app, and it is not there. */
   needsAgent: boolean;
+  /** The person stopped a first reading, and nothing can be composed until it goes on (`retry`). */
+  stopped: boolean;
   error: string | null;
   cancel(): void;
   retry(): void;

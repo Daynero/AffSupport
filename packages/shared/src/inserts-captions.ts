@@ -117,10 +117,21 @@ export function captionLines(words: readonly InsertWord[]): InsertWord[][] {
   return lines;
 }
 
+/**
+ * Whose capitals the captions take: the video's, never the computer's. A Turkish «i» is «İ» and
+ * «ı» is «I», and Greek capitals drop their accents. A transcript does not say its language, so
+ * the letters that belong to one of these speak for it.
+ */
+export function captionLocale(words: readonly InsertWord[], language?: string | null): string {
+  if (language && /^[a-z]{2,3}$/u.test(language)) return language;
+  const has = (letters: RegExp) => words.some(word => letters.test(word.text));
+  return has(/[ıİ]/u) ? 'tr' : has(/\p{Script=Greek}/u) ? 'el' : 'und';
+}
+
 /** A word as it is drawn: whitespace squeezed, capitals where the style asks for them. */
-export function captionText(text: string, upper: boolean): string {
+export function captionText(text: string, upper: boolean, locale = 'und'): string {
   const clean = text.replace(/\s+/g, ' ').trim();
-  return upper ? clean.toLocaleUpperCase() : clean;
+  return upper ? clean.toLocaleUpperCase(locale) : clean;
 }
 
 export interface CaptionCue {
@@ -134,6 +145,8 @@ export interface CaptionCue {
 }
 
 export interface CaptionCueOptions {
+  /** The language that is spoken, when it is known. */
+  language?: string | null;
   /** A line shown over the hook, from 0 for `hookDurationMs`. */
   hookText?: string;
   hookDurationMs?: number;
@@ -152,7 +165,8 @@ export function captionCues(
   options: CaptionCueOptions = {}
 ): CaptionCue[] {
   const cues: CaptionCue[] = [];
-  const hookText = options.hookText ? captionText(options.hookText, true) : '';
+  const locale = captionLocale(words, options.language);
+  const hookText = options.hookText ? captionText(options.hookText, true, locale) : '';
   const hookMs = options.hookDurationMs ?? CAPTION_HOOK_DEFAULT_MS;
   if (hookText && hookMs > 0) {
     cues.push({ kind: 'hook', startMs: 0, endMs: hookMs, words: [hookText], highlight: null });
@@ -163,7 +177,7 @@ export function captionCues(
   lines.forEach((line, lineIndex) => {
     const nextStart = lines[lineIndex + 1]?.[0]?.startMs ?? Infinity;
     const end = Math.min(line.at(-1)!.endMs + CAPTION_HOLD_MS, nextStart);
-    const text = line.map(word => captionText(word.text, spec.upper));
+    const text = line.map(word => captionText(word.text, spec.upper, locale));
     if (style !== 'karaoke') {
       if (end > line[0].startMs) {
         cues.push({

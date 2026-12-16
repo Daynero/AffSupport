@@ -1,8 +1,34 @@
-import type { MovieJob, MovieOutcome } from './MovieProgress';
-export type MovieRecord = MovieJob & { result: MovieOutcome; sourceName?: string };
-import type { InsertPlacement, InsertsVariationPlan } from '@video-compressor/shared';
-import { ZOOM_SCHEMA, type InsertsSetup } from './job';
-import type { EditState } from './InsertsEditor';
+/**
+ * The Studio's draft from before projects (087): one per space, in the browser's local storage.
+ * Nothing writes it any more. It is read once, to become the space's first project (adopt.ts).
+ */
+
+import type {
+  InsertCaptionLayout,
+  InsertCaptionStyle,
+  InsertPlacement,
+  InsertsVariationPlan
+} from '@video-compressor/shared';
+import type { MovieJob, MovieRecord } from '../studio/export/types';
+import type { MontageTracks } from '../studio/montage/types';
+import { ZOOM_SCHEMA, type InsertsSetup, type VariationHook } from './job';
+
+/** One variation as it was edited. */
+export interface EditState {
+  captions: InsertCaptionStyle;
+  captionLayout: InsertCaptionLayout;
+  voiceVolume: number;
+  musicVolume: number;
+  tracks?: MontageTracks;
+  cut: {
+    placements: InsertPlacement[];
+    hook: VariationHook | null;
+    voiceVolume: number;
+    musicVolume: number;
+  };
+  zoom?: number;
+  playhead: number;
+}
 
 // Deliberately excludes Prepared (signed URLs, notes and transcript) and rendered captions.
 export interface StudioDraft {
@@ -31,23 +57,6 @@ export function resultHistory(draft: StudioDraft | null): MovieRecord[] {
       return true;
     })
     .slice(0, 50);
-}
-
-export type ResultFilter = 'all' | MovieOutcome['state'] | 'unknown';
-export function resultStatus(record: MovieRecord) {
-  const { result } = record;
-  return result.state === 'failed' && result.code === 'unknown' ? 'unknown' : result.state;
-}
-export function filterResults(records: readonly MovieRecord[], term: string, filter: ResultFilter) {
-  const normalize = (text: string) => text.normalize('NFC').toLowerCase();
-  const query = normalize(term.trim());
-  return records.filter(
-    record =>
-      (filter === 'all' || resultStatus(record) === filter) &&
-      (!query ||
-        normalize(record.sourceName ?? '').includes(query) ||
-        (record.result.state === 'done' && normalize(record.result.name).includes(query)))
-  );
 }
 
 /**

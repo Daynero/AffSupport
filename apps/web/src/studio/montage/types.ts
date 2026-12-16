@@ -86,7 +86,7 @@ export interface MontageModel {
   index: number;
   show(index: number): void;
   doc: MontageDoc;
-  /** The tool has made the montage: the documents hold inserts, not only settings. */
+  /** There is a montage: the tool made one, or the person laid something over the video. */
   made: boolean;
   edit: MontageEdit;
   settle(): void;

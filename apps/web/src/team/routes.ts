@@ -53,10 +53,12 @@ export interface TeamRouteQuery {
   revisionId?: string | null;
   /**
    * The studio's open tool, the path segment after `studio` (`/team/<id>/studio/inserts`);
-   * absent or null is the studio's list of tools. Which ids exist is the studio's business
-   * (studio/tools.ts): an unknown one opens the list.
+   * absent or null is the studio's home, the list of its projects. Which ids exist is the
+   * studio's business (studio/tools.ts): an unknown one opens the home.
    */
   studioTool?: string | null;
+  /** The open project, the segment after the tool (`/team/<id>/studio/inserts/<project>`). */
+  studioProject?: string | null;
   /** Tasks tagged with one agent (017) — how the Accounts tab links into the list. */
   agentId: string | null;
   /** Tasks tagged with any agent of one account (017). */
@@ -311,6 +313,7 @@ export function parseTeamRoute(route: string): TeamRoute | null {
   const spaceId = decodeURIComponent(segments[1] ?? '');
   const rawSection = decodeURIComponent(segments[2] ?? '');
   const rawTool = rawSection === 'studio' ? decodeURIComponent(segments[3] ?? '') : '';
+  const rawProject = rawTool ? decodeURIComponent(segments[4] ?? '') : '';
   const rawView = params.get('view');
   const base: TeamRouteQuery = {
     q: params.get('q')?.trim() ?? '',
@@ -331,6 +334,7 @@ export function parseTeamRoute(route: string): TeamRoute | null {
         : {}),
     ...(params.has('revision') ? { revisionId: trimmedParam(params, 'revision') } : {}),
     ...(rawTool ? { studioTool: rawTool } : {}),
+    ...(rawProject ? { studioProject: rawProject } : {}),
     agentId: trimmedParam(params, 'agent'),
     accountId: trimmedParam(params, 'account'),
     folderId: trimmedParam(params, 'folder'),
@@ -412,7 +416,11 @@ export function buildTeamRoute(input: TeamRouteInput): string {
   const section = input.section ?? DEFAULT_SECTION;
   const query = input.query ?? {};
   const tool =
-    section === 'studio' && query.studioTool ? `/${encodeURIComponent(query.studioTool)}` : '';
+    section === 'studio' && query.studioTool
+      ? `/${encodeURIComponent(query.studioTool)}${
+          query.studioProject ? `/${encodeURIComponent(query.studioProject)}` : ''
+        }`
+      : '';
   const path =
     section === DEFAULT_SECTION
       ? `/team/${input.spaceId}`

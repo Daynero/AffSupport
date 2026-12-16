@@ -1932,6 +1932,8 @@ button.team-task-label-chip:hover:not(:disabled),
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  /* Clear of the dialog's close button, which is pinned to the corner. */
+  padding-inline-end: calc(var(--space-6) + var(--space-2));
 }
 .team-task-picker-view-toggle svg {
   width: 20px;

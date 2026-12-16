@@ -1,0 +1,334 @@
+/**
+ * What an auto-inserts project keeps (087): the recipe, what was read of the video, the
+ * variations of the montage, and the exports. Everything else on screen is made from this.
+ *
+ * `parseProjectData` is the one gate between the Studio's browser database and the tool: what
+ * it does not understand it refuses whole, and the Studio then never writes over it.
+ */
+
+import {
+  DEFAULT_INSERT_HOOK,
+  DEFAULT_INSERT_TIMING,
+  type InsertCaptionStyle,
+  type InsertZoom
+} from '@video-compressor/shared';
+import type { MovieJob, MovieRecord } from '../studio/export/types';
+import type { ClipFacts, MontageDoc, Picked } from '../studio/montage/types';
+import { isLaid } from '../studio/montage/useMontage';
+import type { StudioProject } from '../studio/project/types';
+import { withoutExtension, type ProjectBlueprint } from '../studio/project/useProject';
+import type { VoiceoverAnalysis } from './api';
+import {
+  activeGroups,
+  INITIAL_SETUP,
+  loadSetup,
+  type InsertsGroup,
+  type InsertsRoot,
+  type InsertsSetup
+} from './job';
+
+/** What was heard of the video, kept with the file it was heard in. */
+export interface ProjectVoice {
+  id: string;
+  contentId: string | null;
+  /** The words came from the space's transcript, not from listening. */
+  fromTranscript: boolean;
+  analysis: VoiceoverAnalysis;
+}
+
+export interface InsertsProjectData {
+  version: 2;
+  recipe: InsertsSetup;
+  /** The `composeKey` of the recipe the montage was composed from. Null: not composed yet. */
+  composed: string | null;
+  voice: ProjectVoice | null;
+  /** Of the files the documents use, and of the main video. */
+  facts: readonly ClipFacts[];
+  docs: readonly MontageDoc[];
+  variation: number;
+  at: number;
+  job: MovieJob | null;
+  results: MovieRecord[];
+}
+
+export const PROJECT_TOOL = 'inserts';
+/** The results a project remembers. */
+export const RESULTS_LIMIT = 50;
+
+/**
+ * What the montage is paid for: the video, the folders that are on with their descriptions,
+ * the rhythm, the wish and how many variations. The motion, the hook, the music, «do not
+ * repeat» and where to save are not in it: changing them never asks for a new montage.
+ */
+export function composeKey(setup: InsertsSetup): string {
+  const folders = activeGroups(setup.folders)
+    .map(group => [group.id, group.description.trim()] as const)
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return JSON.stringify([
+    setup.voice?.id ?? null,
+    folders,
+    setup.timing,
+    setup.wish.trim(),
+    setup.variations
+  ]);
+}
+
+/** The data of a project that has just been made, from the recipe last used in this space. */
+export function newProjectData(scope: string): InsertsProjectData {
+  // The video is chosen again for every montage; the folders and the rhythm carry over.
+  return blankData({ ...loadSetup(scope), voice: null, fresh: false });
+}
+
+/** Another montage with the recipe of this one, on another video; not saved yet. */
+export function projectWithVideo(
+  recipe: InsertsSetup,
+  voice: Picked
+): Omit<StudioProject<InsertsProjectData>, 'updatedAt'> {
+  const data = blankData({ ...recipe, voice, fresh: false });
+  return {
+    id: crypto.randomUUID(),
+    tool: PROJECT_TOOL,
+    name: withoutExtension(voice.name),
+    ...summaryOf(data),
+    createdAt: Date.now(),
+    revision: 0,
+    data
+  };
+}
+
+const summaryOf = ({ recipe, voice, composed, docs }: InsertsProjectData) => ({
+  cover: recipe.voice?.id ?? null,
+  // Counted only once there is a montage: before that the one document holds settings.
+  variations: composed !== null || docs.some(isLaid) ? docs.length : 0,
+  // Of this video: another one was chosen and is not read yet.
+  durationMs: voice && voice.id === recipe.voice?.id ? voice.analysis.durationMs : null
+});
+
+export function blankData(recipe: InsertsSetup = INITIAL_SETUP): InsertsProjectData {
+  return {
+    version: 2,
+    recipe,
+    composed: null,
+    voice: null,
+    facts: [],
+    docs: [],
+    variation: 0,
+    at: 0,
+    job: null,
+    results: []
+  };
+}
+
+/**
+ * A project's data as a copy starts with: the recipe, the montage and what was read, but not
+ * the exports. The original's job and results stay the original's.
+ */
+export function copyProjectData(data: unknown): unknown {
+  const parsed = parseProjectData(data);
+  // Data this version does not understand is handed back as it is, not rebuilt into a guess.
+  return parsed ? { ...parsed, job: null, results: [] } : data;
+}
+
+/** What the Studio needs to keep, name and list an inserts project. */
+export function insertsBlueprint(scope: string): ProjectBlueprint<InsertsProjectData> {
+  return {
+    tool: PROJECT_TOOL,
+    blank: () => newProjectData(scope),
+    parse: parseProjectData,
+    video: data => data.recipe.voice,
+    summary: summaryOf
+  };
+}
+
+// ---------------------------------------------------------------- reading what was stored
+
+type Obj = Record<string, unknown>;
+const isObj = (value: unknown): value is Obj =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const isNum = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+const isStr = (value: unknown): value is string => typeof value === 'string';
+const isBool = (value: unknown): value is boolean => typeof value === 'boolean';
+
+/** A picked file or folder; undefined for something that is not one. */
+function picked(value: unknown): { id: string; name: string } | null | undefined {
+  if (value === null) return null;
+  return isObj(value) && isStr(value.id) && isStr(value.name)
+    ? { id: value.id, name: value.name }
+    : undefined;
+}
+
+function group(value: unknown): InsertsGroup | null {
+  if (!isObj(value)) return null;
+  const { id, path, clips, description, off } = value;
+  if (!isStr(id) || !Array.isArray(path) || !path.every(isStr) || !isNum(clips)) return null;
+  return {
+    id,
+    path,
+    clips,
+    description: isStr(description) ? description : '',
+    off: off === true
+  };
+}
+
+function root(value: unknown): InsertsRoot | null {
+  const base = picked(value);
+  if (!base || !isObj(value)) return null;
+  let groups: InsertsGroup[] | null = null;
+  if (Array.isArray(value.groups)) {
+    groups = value.groups.map(group).filter((entry): entry is InsertsGroup => entry !== null);
+  }
+  return { ...base, groups, capped: value.capped === true };
+}
+
+const ZOOMS: readonly InsertZoom[] = ['combo', 'alternate', 'in', 'out', 'none'];
+
+function recipe(value: unknown): InsertsSetup | null {
+  if (!isObj(value) || !Array.isArray(value.folders)) return null;
+  const voice = picked(value.voice ?? null);
+  const music = picked(value.music ?? null);
+  const destination = picked(value.destination ?? null);
+  if (voice === undefined || music === undefined || destination === undefined) return null;
+  const hook = isObj(value.hook) ? value.hook : {};
+  const hookFolder = picked(hook.folder ?? null);
+  if (hookFolder === undefined) return null;
+  const timing = isObj(value.timing) ? value.timing : {};
+  const variations = isNum(value.variations) ? Math.max(1, Math.trunc(value.variations)) : 2;
+  return {
+    ...INITIAL_SETUP,
+    voice,
+    fresh: value.fresh === true,
+    folders: value.folders.map(root).filter((entry): entry is InsertsRoot => entry !== null),
+    timing: { ...DEFAULT_INSERT_TIMING, ...timing },
+    zoom: ZOOMS.includes(value.zoom as InsertZoom)
+      ? (value.zoom as InsertZoom)
+      : INITIAL_SETUP.zoom,
+    zoomSchema: isNum(value.zoomSchema) ? value.zoomSchema : INITIAL_SETUP.zoomSchema,
+    wish: isStr(value.wish) ? value.wish : '',
+    variations,
+    rememberAcrossJobs: value.rememberAcrossJobs !== false,
+    hook: { ...DEFAULT_INSERT_HOOK, ...hook, folder: hookFolder },
+    music,
+    destination
+  };
+}
+
+const CAPTIONS: readonly InsertCaptionStyle[] = ['none', 'classic', 'bold', 'karaoke'];
+
+function placement(value: unknown): boolean {
+  return (
+    isObj(value) &&
+    isNum(value.slotIndex) &&
+    isNum(value.startMs) &&
+    isNum(value.endMs) &&
+    isNum(value.clipOffsetMs) &&
+    isStr(value.clipKey) &&
+    isStr(value.folder)
+  );
+}
+
+function doc(value: unknown): value is MontageDoc {
+  if (!isObj(value) || !Array.isArray(value.placements) || !value.placements.every(placement))
+    return false;
+  const { hook, music, tracks, captionLayout } = value;
+  return (
+    (hook === null ||
+      (isObj(hook) && isStr(hook.clipKey) && isNum(hook.durationMs) && isNum(hook.offsetMs))) &&
+    (music === null || (isObj(music) && isStr(music.clipKey) && isNum(music.offsetMs))) &&
+    isStr(value.hookText) &&
+    isNum(value.voiceVolume) &&
+    isNum(value.musicVolume) &&
+    CAPTIONS.includes(value.captions as InsertCaptionStyle) &&
+    isObj(captionLayout) &&
+    isNum(captionLayout.scale) &&
+    (captionLayout.y === null || isNum(captionLayout.y)) &&
+    isObj(tracks) &&
+    isBool(tracks.voiceMuted) &&
+    isBool(tracks.insertsMuted) &&
+    isBool(tracks.musicMuted) &&
+    isBool(tracks.insertsHidden)
+  );
+}
+
+function fact(value: unknown): value is ClipFacts {
+  return (
+    isObj(value) &&
+    isStr(value.key) &&
+    isStr(value.name) &&
+    isStr(value.folder) &&
+    isNum(value.durationMs) &&
+    (value.contentId === null || isStr(value.contentId))
+  );
+}
+
+function job(value: unknown): value is MovieJob {
+  return (
+    isObj(value) &&
+    isStr(value.id) &&
+    (value.target === 'space' || value.target === 'local') &&
+    isNum(value.index) &&
+    isNum(value.started) &&
+    (value.folderId === null || isStr(value.folderId))
+  );
+}
+
+function record(value: unknown): value is MovieRecord {
+  if (!job(value)) return false;
+  const { result } = value as unknown as Obj;
+  return (
+    isObj(result) &&
+    ((result.state === 'done' && isStr(result.name)) ||
+      result.state === 'failed' ||
+      result.state === 'canceled')
+  );
+}
+
+function voice(value: unknown): ProjectVoice | null | undefined {
+  if (value === null || value === undefined) return null;
+  if (!isObj(value) || !isStr(value.id) || !isObj(value.analysis)) return undefined;
+  const { analysis } = value;
+  if (
+    !isNum(analysis.durationMs) ||
+    !isNum(analysis.width) ||
+    !isNum(analysis.height) ||
+    !Array.isArray(analysis.words)
+  )
+    return undefined;
+  return {
+    id: value.id,
+    contentId: isStr(value.contentId) ? value.contentId : null,
+    fromTranscript: value.fromTranscript === true,
+    analysis: value.analysis as unknown as VoiceoverAnalysis
+  };
+}
+
+/**
+ * The project's data as stored. Null for anything of another shape: a project that cannot be
+ * read is left alone, never rebuilt. Facts, jobs and results that cannot be read are dropped
+ * one by one (facts are read again, a result is only a line of history); the recipe and the
+ * documents are the person's work and are taken whole or not at all.
+ */
+export function parseProjectData(value: unknown): InsertsProjectData | null {
+  if (!isObj(value) || value.version !== 2) return null;
+  const parsedRecipe = recipe(value.recipe);
+  const parsedVoice = voice(value.voice);
+  if (!parsedRecipe || parsedVoice === undefined) return null;
+  const docs = value.docs ?? [];
+  if (!Array.isArray(docs) || !docs.every(doc)) return null;
+  const count = docs.length;
+  const variation = isNum(value.variation) ? Math.trunc(value.variation) : 0;
+  return {
+    version: 2,
+    recipe: parsedRecipe,
+    composed: isStr(value.composed) ? value.composed : null,
+    voice: parsedVoice,
+    facts: Array.isArray(value.facts) ? value.facts.filter(fact) : [],
+    docs,
+    variation: Math.min(Math.max(0, variation), Math.max(0, count - 1)),
+    at: isNum(value.at) ? value.at : 0,
+    job: job(value.job) ? value.job : null,
+    results: Array.isArray(value.results)
+      ? value.results.filter(record).slice(0, RESULTS_LIMIT)
+      : []
+  };
+}
