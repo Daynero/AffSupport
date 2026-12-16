@@ -208,8 +208,9 @@ describe('inserts FFmpeg command', () => {
     expect(args.filter(arg => arg === '-i')).toHaveLength(3);
     expect(args).not.toContain('-stream_loop');
     const graph = args[args.indexOf('-filter_complex') + 1]!;
-    expect(graph).toContain("enable='between(t,1.000,4.000)'");
-    expect(graph).toContain("enable='between(t,6.000,9.000)'");
+    // Frames 30–119 and 180–269 of 30 a second: the edges stand half a frame before each.
+    expect(graph).toContain("enable='between(t,0.9833,3.9833)'");
+    expect(graph).toContain("enable='between(t,5.9833,8.9833)'");
     expect(graph).toContain('eval=frame');
     expect(args).toContain('0:a:0');
     expect(args).toContain('libx264');
@@ -269,28 +270,71 @@ describe('inserts FFmpeg command', () => {
     }
   );
 
-  it('trims on the output frame grid before scaling inserts and the hook', () => {
+  it('cuts inserts and the hook to the frames they are seen on, before scaling them', () => {
     const args = buildInsertsFfmpegArgs({
       ...base,
       hook: { path: '/h/1.mp4', durationMs: 1750, offsetMs: 0 }
     });
     const graph = args[args.indexOf('-filter_complex') + 1]!;
-    expect(graph).toContain('[1:v]fps=30,trim=duration=3.000,crop=');
-    expect(graph).toContain('[3:v]fps=30,trim=duration=1.750,scale=');
+    expect(graph).toContain(
+      '[1:v]setpts=PTS+1.000/TB,fps=30:start_time=1.000000,trim=end_frame=90,crop='
+    );
+    expect(graph).toContain('[3:v]fps=30:start_time=0.000000,trim=end_frame=53,scale=');
     // The fps filter can still look ahead beyond the cut.
     expect(args).toContain('3.500');
     expect(args).toContain('2.250');
   });
+
+  it.skipIf(!hasFfmpeg).each([24, 29.97, 30, 59.94])(
+    'shows no frame of the speaker between two inserts in a row, at %d frames a second',
+    frameRate => {
+      // A white speaker; inserts of other rates, from between their frames to between its own.
+      const times = [377, 1411, 2093, 2718, 3333];
+      const clips = [25, 50, 23.976, 30];
+      const inserts = clips.map((_, at) => ({
+        ...base.inserts[0]!,
+        startMs: times[at]!,
+        endMs: times[at + 1]!,
+        zoom: 'none' as const
+      }));
+      const { graph, videoLabel } = buildInsertsFilterGraph({
+        ...base,
+        width: 16,
+        height: 16,
+        frameRate,
+        inserts
+      });
+      const input = (color: string, rate: number, seconds: number, offset = 0) => [
+        ...(offset ? ['-ss', String(offset)] : []),
+        ...['-f', 'lavfi', '-i', `color=c=${color}:s=16x16:r=${rate}:d=${seconds}`]
+      ];
+      const made = spawnSync(FFMPEG, [
+        ...['-v', 'error'],
+        ...input('white', frameRate, 4),
+        // The last one runs out a tenth of a second before its slot ends.
+        ...clips.flatMap((rate, at) => input('black', rate, at === 3 ? 0.53 : 3, 0.013)),
+        ...['-filter_complex', `${graph};[${videoLabel}]format=gray[out]`],
+        ...['-map', '[out]', '-f', 'rawvideo', '-']
+      ]);
+      expect(made.stderr.toString()).toBe('');
+      const frames = Math.floor(made.stdout.length / 256);
+      expect(frames).toBe(Math.round(4 * frameRate));
+      for (let frame = 0; frame < frames; frame += 1) {
+        const at = (frame * 1000) / frameRate;
+        const covered = at >= times[0]! && at < times.at(-1)!;
+        expect([frame, made.stdout[frame * 256]! < 128]).toEqual([frame, covered]);
+      }
+    }
+  );
 
   it('lays the hook over the opening, on top of the inserts, without moving the voiceover', () => {
     const options = { ...base, hook: { path: '/h/1.mp4', durationMs: 3000, offsetMs: 1500 } };
     const { graph, videoLabel, audioLabel } = buildInsertsFilterGraph(options);
     expect(graph).not.toContain('concat');
     // Input 3: after the main video and two inserts; laid over last, from 0.
-    expect(graph).toContain('[3:v]fps=30');
-    expect(graph).toContain('trim=duration=3.000');
+    expect(graph).toContain('[3:v]fps=30:start_time=0.000000,trim=end_frame=90,');
     expect(graph).toMatch(
-      /\[i1o\]\[hookv\]overlay=eof_action=pass:enable='between\(t,0.000,3.000\)'/u
+      /\[i1o\]\[hookv\]overlay=eof_action=repeat:enable='between\(t,-0.0167,2.9833\)'/u
     );
     expect(videoLabel).toBe('hookvo');
     expect(audioLabel).toBe('0:a:0');

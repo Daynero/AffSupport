@@ -3,11 +3,14 @@
  *
  * Input 0 is the voiceover video; each insert is its own input, already seeked to the
  * chosen piece (`-ss` before `-i` is a fast keyframe seek, then an exact decode). Every
- * insert is fitted to the frame of the main video (cover + centre crop), given its zoom,
- * shifted to its slot and laid over the main picture only for that slot. The hook is one more
- * picture laid over the first seconds, on top of everything. The voiceover's sound runs
- * unchanged, from the first frame to the last. Captions, when present, are laid over last as one stream of pictures
- * (see `captionConcatScript`), then the whole thing is encoded once.
+ * insert is moved to its slot, cut to the output's frames, fitted to the frame of the main video
+ * (cover + centre crop), given its zoom and laid over the main picture only for that slot. The
+ * hook is one more picture laid over the first seconds, on top of everything. The voiceover's
+ * sound runs unchanged, from the first frame to the last. Captions, when present, are laid over
+ * last as one stream of pictures (see `captionConcatScript`), then the whole thing is encoded once.
+ *
+ * Where one insert ends and the next begins is one frame of the output, counted once for both:
+ * an insert cut to its own length instead ends a frame or two early, and the speaker blinks there.
  */
 
 import type { InsertPlacement } from '@video-compressor/shared';
@@ -89,7 +92,8 @@ const seconds = (ms: number) => (ms / 1000).toFixed(3);
 
 /**
  * The zoom: the clip is cut to the frame's shape, each frame is rescaled to a size that grows or
- * shrinks with time, and the centre is cut back to the frame.
+ * shrinks with time, and the centre is cut back to the frame. The time is the output's, which
+ * the picture is moved to before: `startMs` is where it begins.
  *
  * `zoompan` is built for still pictures and steps on video; `crop` cannot change its size per
  * frame. It also learns its input's size once, at the start: an offset made from `iw` and `ih`
@@ -101,11 +105,12 @@ export function zoomFilter(
   zoom: InsertPlacement['zoom'],
   width: number,
   height: number,
-  durationMs: number
+  durationMs: number,
+  startMs = 0
 ): string | null {
   if (zoom === 'none') return null;
   const duration = Math.max(0.1, durationMs / 1000).toFixed(3);
-  const factor = insertZoomExpression(zoom, `clip(t/${duration},0,1)`);
+  const factor = insertZoomExpression(zoom, `clip((t-${seconds(startMs)})/${duration},0,1)`);
   const zoomed = (side: number) => `trunc(${side}*${factor}/2)*2`;
   return [
     `crop=w='min(iw,ih*${width}/${height})':h='min(ih,iw*${height}/${width})':exact=1`,
@@ -114,20 +119,39 @@ export function zoomFilter(
   ].join(',');
 }
 
-/** Keep the extra input for fps rounding, then discard it before scaling or zooming. */
-function fitChain(
-  width: number,
-  height: number,
-  fps: number,
-  durationMs: number,
-  zoom: InsertPlacement['zoom'] = 'none'
-): string[] {
-  // One scale, straight from the original to the size shown; the crop after it gives the rest of
-  // the graph the output dimensions always.
-  const fit =
-    zoomFilter(zoom, width, height, durationMs) ??
-    `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`;
-  return [`fps=${fps}`, `trim=duration=${seconds(durationMs)}`, fit, 'setsar=1'];
+/** A picture laid over the main video from one moment of the output to another. */
+interface Laid {
+  startMs: number;
+  endMs: number;
+  zoom?: InsertPlacement['zoom'];
+}
+
+/** The first frame of the output at or after a moment: the one a picture is first seen on. */
+const frameAt = (ms: number, fps: number) => Math.ceil((ms * fps) / 1000 - 1e-6);
+
+/** A clip moved to its time, its frames those of the output, and fitted to the output's size. */
+function laidChain(width: number, height: number, fps: number, laid: Laid): string {
+  const { startMs, endMs, zoom = 'none' } = laid;
+  const first = frameAt(startMs, fps);
+  return [
+    ...(startMs > 0 ? [`setpts=PTS+${seconds(startMs)}/TB`] : []),
+    `fps=${fps}:start_time=${(first / fps).toFixed(6)}`,
+    // The rest of the input is let go before it is scaled.
+    `trim=end_frame=${Math.max(1, frameAt(endMs, fps) - first)}`,
+    // One scale, straight from the original to the size shown; the crop after it gives the rest
+    // of the graph the output dimensions always.
+    zoomFilter(zoom, width, height, endMs - startMs, startMs) ??
+      `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`,
+    'setsar=1',
+    'format=yuv420p'
+  ].join(',');
+}
+
+/** Shown on its own frames only: the edges stand between two frames, so neither is in doubt. */
+function laidOver(fps: number, { startMs, endMs }: Laid): string {
+  const [from, to] = [startMs, endMs].map(ms => ((frameAt(ms, fps) - 0.5) / fps).toFixed(4));
+  // A clip that ran out a moment early holds its last picture, as it does in the preview.
+  return `overlay=eof_action=repeat:enable='between(t,${from},${to})'`;
 }
 
 /** Input index of the hook clip: after the main video and every insert. */
@@ -152,35 +176,15 @@ export function buildInsertsFilterGraph(options: InsertRenderOptions): {
     `[0:v]scale=${width}:${height},setsar=1,fps=${fps},format=yuv420p[base]`
   ];
   let current = 'base';
-  const overlay = (label: string, startMs: number, endMs: number) => {
-    const next = `${label}o`;
-    chains.push(
-      `[${current}][${label}]overlay=eof_action=pass:enable='between(t,${seconds(startMs)},${seconds(endMs)})'[${next}]`
-    );
-    current = next;
+  const lay = (input: number, label: string, laid: Laid) => {
+    chains.push(`[${input}:v]${laidChain(width, height, fps, laid)}[${label}]`);
+    chains.push(`[${current}][${label}]${laidOver(fps, laid)}[${label}o]`);
+    current = `${label}o`;
   };
 
-  options.inserts.forEach((insert, index) => {
-    const length = insert.endMs - insert.startMs;
-    const steps = [
-      ...fitChain(width, height, fps, length, insert.zoom),
-      'format=yuv420p',
-      `setpts=PTS-STARTPTS+${seconds(insert.startMs)}/TB`
-    ];
-    chains.push(`[${index + 1}:v]${steps.join(',')}[i${index}]`);
-    overlay(`i${index}`, insert.startMs, insert.endMs);
-  });
-
+  options.inserts.forEach((insert, index) => lay(index + 1, `i${index}`, insert));
   const hook = options.hook;
-  if (hook) {
-    const hookSteps = [
-      ...fitChain(width, height, fps, hook.durationMs),
-      'format=yuv420p',
-      'setpts=PTS-STARTPTS'
-    ];
-    chains.push(`[${hookInput(options)}:v]${hookSteps.join(',')}[hookv]`);
-    overlay('hookv', 0, hook.durationMs);
-  }
+  if (hook) lay(hookInput(options), 'hookv', { startMs: 0, endMs: hook.durationMs });
 
   let audio: string | null = options.hasAudio ? '0:a:0' : null;
 
@@ -287,7 +291,7 @@ export function buildInsertsFfmpegArgs(
     const length = insert.endMs - insert.startMs;
     // Never looped: a clip shorter than its slot just ends (the run shortens the slot first).
     if (insert.clipOffsetMs > 0) inputs.push('-ss', seconds(insert.clipOffsetMs));
-    // A little past the slot so the last frame is never missing; trim cuts it exactly.
+    // A little past the slot so the last frame is never missing; the graph cuts it exactly.
     inputs.push('-t', seconds(length + 500), ...(clipIsAudible(insert) ? [] : ['-an']), '-i');
     inputs.push(insert.clipPath);
   }
