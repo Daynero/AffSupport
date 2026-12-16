@@ -62,7 +62,7 @@ export interface GestureInput {
   clock: MontageClock;
   totalMs: number;
   phrases: readonly CaptionCue[];
-  view: Pick<TimelineView, 'scale' | 'scroller' | 'strip' | 'edge' | 'msAt'>;
+  view: Pick<TimelineView, 'scale' | 'scroller' | 'snapLine' | 'edge' | 'msAt'>;
   /** What a screen reader hears once a block has been moved. */
   describe: (id: ClipId) => string;
   say: (words: string) => void;
@@ -129,14 +129,14 @@ export function useGestures(input: GestureInput) {
   };
 
   const showSnap = (ms: number | null) => {
-    const strip = latest.current.view.strip.current;
-    if (!strip) return;
+    const line = latest.current.view.snapLine.current;
+    if (!line) return;
     if (ms === null) {
-      delete strip.dataset.snap;
+      delete line.dataset.shown;
       return;
     }
-    strip.style.setProperty('--montage-snap', String(ms));
-    strip.dataset.snap = 'true';
+    line.style.setProperty('--montage-snap', String(ms));
+    line.dataset.shown = 'true';
   };
 
   const scrolled = (h: Hold) => (latest.current.view.scroller.current?.scrollLeft ?? 0) - h.scroll;

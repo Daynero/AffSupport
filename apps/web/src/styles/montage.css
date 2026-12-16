@@ -8,9 +8,10 @@
  *
  * The timeline's geometry is in milliseconds: a block says when it starts and how long it is
  * (`--montage-start`, `--montage-length`), the strip says how many pixels a millisecond is
- * worth (`--montage-scale`), and the playhead is one number on the strip (`--montage-now`),
- * written by the clock without a render. Nothing on the strip is animated: it moves under the
- * pointer.
+ * worth (`--montage-scale`), and the playhead carries its own place (`--montage-now`), written
+ * by the clock without a render. That number stays off the strip: everything inside would take
+ * it, and each frame would work out the style of every block and phrase again. Nothing on the
+ * strip is animated: it moves under the pointer.
  */
 
 .montage {
@@ -1175,7 +1176,7 @@
   pointer-events: none;
 }
 
-.montage-strip[data-snap] > .montage-snap {
+.montage-snap[data-shown] {
   display: block;
 }
 

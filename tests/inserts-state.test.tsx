@@ -7,7 +7,11 @@ import { INITIAL_SETUP, readJournal, type InsertsSetup } from '../apps/web/src/i
 import type { VoiceoverAnalysis } from '../apps/web/src/inserts/api';
 import { blankDoc } from '../apps/web/src/inserts/plan';
 import { composeKey } from '../apps/web/src/inserts/project';
-import { useFreeChanges, TYPING_SETTLE_MS } from '../apps/web/src/inserts/useFreeChanges';
+import {
+  useFreeChanges,
+  TYPING_SETTLE_MS,
+  type FreeContext
+} from '../apps/web/src/inserts/useFreeChanges';
 import { useMovieExport, type Ledger } from '../apps/web/src/inserts/useMovieExport';
 import { usePlan } from '../apps/web/src/inserts/usePlan';
 import { useReading, type ReadingHandle } from '../apps/web/src/inserts/useReading';
@@ -30,6 +34,9 @@ const mocks = vi.hoisted(() => {
     startProcess: vi.fn(),
     agentProcess: vi.fn(),
     local: vi.fn(),
+    spaceRoot: vi.fn(),
+    hooksAndMusic: { hooks: [] as unknown[], music: [] as unknown[] },
+    agentPercent: { value: null as number | null },
     finishers: [] as ((outcome: unknown) => void)[]
   };
 });
@@ -50,12 +57,12 @@ vi.mock('../apps/web/src/api/space-storage', () => ({
     mocks.content.set(input.materialId, 'c1');
     return { url: 'https://files/x', expiresAt: '', facts: { contentId: 'c1' } };
   },
-  spaceRootOf: () => 'root-id',
   spaceStorageApi: { readMaterials: async () => [], clipFacts: async () => null }
 }));
 vi.mock('../apps/web/src/api/team', () => ({
   teamApi: {
     requestDownload: (...args: unknown[]) => mocks.download(...args),
+    spaceRoot: (...args: unknown[]) => mocks.spaceRoot(...args),
     startProcess: (...args: unknown[]) => mocks.startProcess(...args),
     listFolderPage: vi.fn(),
     getMaterialNote: vi.fn()
@@ -99,7 +106,13 @@ vi.mock('../apps/web/src/studio/export/useMovieProgress', () => ({
     handlers: { finish: (outcome: unknown) => void }
   ) => {
     mocks.finishers.push(handlers.finish);
-    return { label: 'x', percent: null, leftSeconds: null, stopping: false, cancel: null };
+    return {
+      label: 'x',
+      percent: mocks.agentPercent.value,
+      leftSeconds: null,
+      stopping: false,
+      cancel: null
+    };
   }
 }));
 
@@ -109,7 +122,10 @@ beforeEach(() => {
   localStorage.clear();
   mocks.content.clear();
   mocks.finishers.length = 0;
+  mocks.agentPercent.value = null;
+  mocks.hooksAndMusic = { hooks: [], music: [] };
   for (const mock of [
+    mocks.spaceRoot,
     mocks.analyze,
     mocks.plan,
     mocks.folder,
@@ -279,14 +295,20 @@ describe('useMontage', () => {
   const docs = (): MontageDoc[] => [blankDoc(), blankDoc()];
 
   it('opens on the variation it was left on', () => {
-    const { result } = renderHook(() => useMontage({ docs: docs(), blank: blankDoc(), index: 1 }));
+    const { result } = renderHook(() =>
+      useMontage({ docs: docs(), blank: blankDoc(), composed: false, index: 1 })
+    );
     expect(result.current.index).toBe(1);
-    const far = renderHook(() => useMontage({ docs: docs(), blank: blankDoc(), index: 9 }));
+    const far = renderHook(() =>
+      useMontage({ docs: docs(), blank: blankDoc(), composed: false, index: 9 })
+    );
     expect(far.result.current.index).toBe(1);
   });
 
   it('makes a new montage a step of every variation, and drops the extra ones', () => {
-    const { result } = renderHook(() => useMontage({ docs: docs(), blank: blankDoc() }));
+    const { result } = renderHook(() =>
+      useMontage({ docs: docs(), blank: blankDoc(), composed: false })
+    );
     const made = { ...blankDoc(), placements: [placement(0)] };
     act(() => result.current.replace([made]));
     expect(result.current.docs).toHaveLength(1);
@@ -296,7 +318,9 @@ describe('useMontage', () => {
   });
 
   it('applies one change to every variation as a step in each', () => {
-    const { result } = renderHook(() => useMontage({ docs: docs(), blank: blankDoc() }));
+    const { result } = renderHook(() =>
+      useMontage({ docs: docs(), blank: blankDoc(), composed: false })
+    );
     act(() => result.current.editAll((doc, index) => ({ ...doc, hookText: `h${index}` })));
     expect(result.current.docs.map(doc => doc.hookText)).toEqual(['h0', 'h1']);
     act(() => result.current.show(1));
@@ -306,7 +330,9 @@ describe('useMontage', () => {
   });
 
   it('settles a live change in every variation, and keeps what is on screen in the snapshot', () => {
-    const { result } = renderHook(() => useMontage({ docs: docs(), blank: blankDoc() }));
+    const { result } = renderHook(() =>
+      useMontage({ docs: docs(), blank: blankDoc(), composed: false })
+    );
     act(() => result.current.editAll(doc => ({ ...doc, hookText: 'ab' }), true));
     expect(result.current.snapshot().map(doc => doc.hookText)).toEqual(['ab', 'ab']);
     expect(result.current.canUndo).toBe(false);
@@ -321,12 +347,12 @@ describe('useMontage', () => {
 // ---------------------------------------------------------------- the free changes
 
 describe('useFreeChanges', () => {
-  const harness = (docs: MontageDoc[]) =>
+  const harness = (docs: MontageDoc[], untouched: InsertsSetup | null = null) =>
     renderHook(() => {
-      const montage = useMontage({ docs, blank: blankDoc() });
-      return { montage, free: useFreeChanges(montage) };
+      const montage = useMontage({ docs, blank: blankDoc(), composed: false });
+      return { montage, free: useFreeChanges(montage, undefined, untouched) };
     });
-  const context = (over: Record<string, unknown> = {}) => ({
+  const context = (over: Record<string, unknown> = {}): FreeContext => ({
     totalMs: 40_000,
     facts: () => null,
     clips: [fact('clip-0')],
@@ -338,12 +364,14 @@ describe('useFreeChanges', () => {
     ...INITIAL_SETUP,
     hook: { ...INITIAL_SETUP.hook, source: 'folder', folder: { id: 'H', name: 'Hooks' }, text }
   });
+  const withHookOn = (): MontageDoc => ({
+    ...blankDoc(),
+    hook: { clipKey: 'hook-1', durationMs: 3000, offsetMs: 0 }
+  });
 
   it('makes the hook line typed letter by letter one step, after the typing stops', () => {
     vi.useFakeTimers();
-    const { result } = harness([blankDoc(), blankDoc()]);
-    act(() => result.current.montage.replace([blankDoc(), blankDoc()]));
-    result.current.free.context.current = context();
+    const { result } = harness([withHookOn(), withHookOn()]);
     let before = hooked('');
     for (const text of ['A', 'AB', 'ABC']) {
       const after = hooked(text);
@@ -357,30 +385,35 @@ describe('useFreeChanges', () => {
     expect(result.current.montage.doc.hookText).toBe('');
   });
 
-  it('puts the line with a hook that comes after the montage was made without one', () => {
+  it('puts the hook and its line when the folder the person chose is read after the montage was made without one', () => {
     const { result } = harness([blankDoc()]);
-    act(() => result.current.montage.replace([blankDoc()]));
-    result.current.free.context.current = context({
-      hooks: { folderId: 'H', clips: [fact('hook-1', '__hooks')] }
-    });
     act(() =>
       result.current.free.recipeEdited(
         { ...INITIAL_SETUP, hook: { ...INITIAL_SETUP.hook, source: 'none' } },
         hooked('Дивись')
       )
     );
+    // The folder is not read yet: nothing to lay.
+    act(() => result.current.free.known(context()));
+    expect(result.current.montage.doc.hook).toBeNull();
+    act(() =>
+      result.current.free.known(
+        context({ hooks: { folderId: 'H', clips: [fact('hook-1', '__hooks')] } })
+      )
+    );
     expect(result.current.montage.doc.hook?.clipKey).toBe('hook-1');
     expect(result.current.montage.doc.hookText).toBe('Дивись');
+    act(() => result.current.montage.undo());
+    expect(result.current.montage.doc.hook).toBeNull();
   });
 
-  it('lays the music on once, when the pool the person asked for is read, never on a plain read', () => {
+  it('lays the music once, when the folder the person asked for is read, never on a plain read', () => {
     const { result } = harness([blankDoc(), blankDoc()]);
-    act(() => result.current.montage.replace([blankDoc(), blankDoc()]));
-    result.current.free.context.current = context();
     const song = [fact('song-1', '__music'), fact('song-2', '__music')];
-    // A pool read when nobody asked (the screen was opened) changes nothing.
-    act(() => result.current.free.poolRead('music', 'M', song));
+    // A folder read when nobody asked (the screen was opened) changes nothing.
+    act(() => result.current.free.known(context({ music: { folderId: 'X', clips: song } })));
     expect(result.current.montage.doc.music).toBeNull();
+    // Asked for, but not read yet: nothing to lay.
     act(() =>
       result.current.free.recipeEdited(INITIAL_SETUP, {
         ...INITIAL_SETUP,
@@ -388,17 +421,79 @@ describe('useFreeChanges', () => {
       })
     );
     expect(result.current.montage.doc.music).toBeNull();
-    act(() => result.current.free.poolRead('music', 'M', song));
+    act(() => result.current.free.known(context({ music: { folderId: 'M', clips: song } })));
     const first = result.current.montage.docs.map(doc => doc.music?.clipKey);
     expect(first.every(Boolean)).toBe(true);
     expect(new Set(first).size).toBe(2);
-    act(() => result.current.free.poolRead('music', 'M', [fact('song-9', '__music')]));
+    act(() =>
+      result.current.free.known(
+        context({ music: { folderId: 'M', clips: [fact('song-9', '__music')] } })
+      )
+    );
     expect(result.current.montage.docs.map(doc => doc.music?.clipKey)).toEqual(first);
   });
 
-  it('takes nothing before the montage is made', () => {
+  it('takes the hook and the music a new montage already names from its first read', () => {
+    const recipe: InsertsSetup = { ...hooked('Дивись'), music: { id: 'M', name: 'Music' } };
+    const { result } = harness([blankDoc(), blankDoc()], recipe);
+    act(() =>
+      result.current.free.known(
+        context({
+          hooks: { folderId: 'H', clips: [fact('hook-1', '__hooks'), fact('hook-2', '__hooks')] },
+          music: { folderId: 'M', clips: [fact('song-1', '__music'), fact('song-2', '__music')] }
+        })
+      )
+    );
+    const { docs } = result.current.montage;
+    expect(docs.every(doc => doc.hook && doc.music)).toBe(true);
+    expect(docs.map(doc => doc.hookText)).toEqual(['Дивись', 'Дивись']);
+  });
+
+  it('lays nothing from the recipe on a montage that already has something', () => {
+    const { result } = harness([blankDoc()], null);
+    act(() =>
+      result.current.free.known(
+        context({
+          hooks: { folderId: 'H', clips: [fact('hook-1', '__hooks')] },
+          music: { folderId: 'M', clips: [fact('song-1', '__music')] }
+        })
+      )
+    );
+    expect(result.current.montage.doc.hook).toBeNull();
+    expect(result.current.montage.doc.music).toBeNull();
+    expect(result.current.montage.canUndo).toBe(false);
+  });
+
+  it('changes the motion of the inserts on every variation as one step each, with no new montage', () => {
+    const laid = (): MontageDoc => ({ ...blankDoc(), placements: [placement(0), placement(1)] });
+    const { result } = harness([laid(), laid()]);
+    act(() => result.current.free.recipeEdited(INITIAL_SETUP, { ...INITIAL_SETUP, zoom: 'none' }));
+    expect(
+      result.current.montage.docs.flatMap(doc => doc.placements.map(entry => entry.zoom))
+    ).toEqual(['none', 'none', 'none', 'none']);
+    act(() => result.current.montage.undo());
+    expect(result.current.montage.doc.placements.map(entry => entry.zoom)).toEqual([
+      'combo',
+      'combo'
+    ]);
+  });
+
+  it('changes how long the hook is on every variation', () => {
+    const { result } = harness([withHookOn(), withHookOn()]);
+    act(() => result.current.free.known(context()));
+    const before = hooked('');
+    act(() =>
+      result.current.free.recipeEdited(before, {
+        ...before,
+        hook: { ...before.hook, durationSeconds: 2 }
+      })
+    );
+    expect(result.current.montage.docs.map(doc => doc.hook?.durationMs)).toEqual([2000, 2000]);
+  });
+
+  it('takes nothing when there is nothing to change', () => {
     const { result } = harness([blankDoc()]);
-    result.current.free.context.current = context();
+    act(() => result.current.free.known(context()));
     act(() => result.current.free.recipeEdited(INITIAL_SETUP, { ...INITIAL_SETUP, zoom: 'none' }));
     expect(result.current.montage.canUndo).toBe(false);
   });
@@ -511,8 +606,8 @@ describe('usePlan', () => {
       analysis,
       library: {
         clips: ['0', '1', '2', '3', '4', '5'].map(key => fact(`clip-${key}`, 'A')),
-        hooks: [],
-        music: [],
+        hooks: mocks.hooksAndMusic.hooks,
+        music: mocks.hooksAndMusic.music,
         truncated: false,
         unreadable: 0
       },
@@ -528,15 +623,15 @@ describe('usePlan', () => {
       listenAgain: vi.fn()
     }) as unknown as ReadingHandle;
   const setup = { ...withFolders('a'), variations: 2 };
-  const harness = (onComposed = vi.fn()) =>
+  const harness = (onComposed = vi.fn(), docs: MontageDoc[] = [], recipe: InsertsSetup = setup) =>
     renderHook(() => {
-      const montage = useMontage({ docs: null, blank: blankDoc() });
+      const montage = useMontage({ docs, blank: blankDoc(), composed: false });
       const read = reading();
       const [composed, setComposed] = useState<string | null>(null);
       const plan = usePlan({
         teamId: 'space',
         scope: 'scope',
-        setup,
+        setup: recipe,
         reading: read,
         montage,
         composed,
@@ -567,6 +662,37 @@ describe('usePlan', () => {
     expect(result.current.montage.doc.placements).toEqual([]);
   });
 
+  it('changes only the inserts: the hook, its volume and the music that stand stay, in one step to undo', async () => {
+    mocks.plan.mockResolvedValue({ plan: { slots: [], wish: [] }, price: 3, reused: false });
+    const standing = (): MontageDoc => ({
+      ...blankDoc(),
+      hook: { clipKey: 'hook-2', durationMs: 3000, offsetMs: 1500, volume: 0.3 },
+      hookText: 'Дивись',
+      music: { clipKey: 'song-2', offsetMs: 4000 }
+    });
+    const recipe: InsertsSetup = {
+      ...setup,
+      hook: { ...setup.hook, source: 'folder', folder: { id: 'H', name: 'Hooks' }, text: 'Дивись' },
+      music: { id: 'M', name: 'Music' }
+    };
+    mocks.hooksAndMusic = {
+      hooks: [fact('hook-1', '__hooks'), fact('hook-2', '__hooks')],
+      music: [fact('song-1', '__music'), fact('song-2', '__music')]
+    };
+    const { result } = harness(vi.fn(), [standing(), standing()], recipe);
+    act(() => result.current.plan.run());
+    await waitFor(() => expect(result.current.plan.state).toBe('fresh'), { timeout: 3000 });
+    for (const doc of result.current.montage.docs) {
+      expect(doc.hook).toMatchObject({ clipKey: 'hook-2', offsetMs: 1500, volume: 0.3 });
+      expect(doc.music).toEqual({ clipKey: 'song-2', offsetMs: 4000 });
+      expect(doc.placements.length).toBeGreaterThan(0);
+    }
+    act(() => result.current.montage.undo());
+    expect(result.current.montage.doc.placements).toEqual([]);
+    expect(result.current.montage.doc.hook?.volume).toBe(0.3);
+    expect(result.current.montage.canUndo).toBe(false);
+  });
+
   it('asks again under the same key after a failure that charged nothing', async () => {
     mocks.plan.mockRejectedValueOnce(new Error('NETWORK'));
     mocks.plan.mockResolvedValueOnce({ plan: { slots: [], wish: [] }, price: 3, reused: true });
@@ -588,12 +714,12 @@ describe('useMovieExport', () => {
     { ...blankDoc(), placements: [placement(0)] },
     { ...blankDoc(), placements: [placement(0), placement(1)] }
   ];
-  const harness = (job: MovieJob | null = null) =>
+  const harness = (job: MovieJob | null = null, results: MovieRecord[] = []) =>
     renderHook(() => {
-      const montage = useMontage({ docs: twoDocs(), blank: blankDoc() });
+      const montage = useMontage({ docs: twoDocs(), blank: blankDoc(), composed: true });
       const [state, setState] = useState<{ job: MovieJob | null; results: MovieRecord[] }>({
         job,
-        results: []
+        results
       });
       const ledger: Ledger = { ...state, change: make => setState(make) };
       const exporting = useMovieExport({
@@ -613,6 +739,7 @@ describe('useMovieExport', () => {
     });
 
   beforeEach(() => {
+    mocks.spaceRoot.mockResolvedValue('root-id');
     mocks.download.mockResolvedValue({ kind: 'agent', transferUrl: 'u', grant: 'g' });
     let count = 0;
     mocks.startProcess.mockImplementation(async () => ({
@@ -673,5 +800,71 @@ describe('useMovieExport', () => {
     expect(result.current.ledger.results.filter(entry => entry.result.state === 'failed')).toEqual(
       []
     );
+  });
+
+  it('saves into the root of the space when nobody has named it yet, and says so when the space will not', async () => {
+    mocks.agentProcess.mockResolvedValue({ state: 'succeeded', materialId: 'm1' });
+    const { result } = harness();
+    act(() => result.current.exporting.start([0]));
+    await waitFor(() => expect(mocks.startProcess).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    expect(mocks.startProcess.mock.calls[0][0].destinationFolderId).toBe('root-id');
+
+    mocks.spaceRoot.mockResolvedValue(null);
+    mocks.startProcess.mockClear();
+    const silent = harness();
+    act(() => silent.result.current.exporting.start([1]));
+    await waitFor(() => expect(silent.result.current.ledger.results).toHaveLength(1), {
+      timeout: 3000
+    });
+    expect(mocks.startProcess).not.toHaveBeenCalled();
+    expect(silent.result.current.ledger.results[0].result).toMatchObject({
+      state: 'failed',
+      message: 'insertsDestinationMissing'
+    });
+  });
+
+  it('takes away the old failure of a variation when it is made again, and touches no other result', async () => {
+    mocks.agentProcess.mockResolvedValue({ state: 'succeeded', materialId: 'm1' });
+    const base = { target: 'space' as const, started: 1, folderId: null };
+    const old: MovieRecord[] = [
+      { ...base, id: 'fail-0', index: 0, result: { state: 'failed', code: 'render' } },
+      { ...base, id: 'fail-1', index: 1, result: { state: 'failed', code: 'render' } },
+      { ...base, id: 'done-0', index: 0, result: { state: 'done', name: 'a.mp4' } }
+    ];
+    const { result } = harness(null, old);
+    act(() => result.current.exporting.start([0]));
+    await waitFor(() => expect(result.current.ledger.results.length).toBeGreaterThan(0), {
+      timeout: 3000
+    });
+    await waitFor(
+      () =>
+        expect(
+          result.current.ledger.results.some(entry => !old.some(was => was.id === entry.id))
+        ).toBe(true),
+      { timeout: 3000 }
+    );
+    const ids = result.current.ledger.results.map(entry => entry.id);
+    expect(ids).not.toContain('fail-0');
+    expect(ids).toEqual(expect.arrayContaining(['fail-1', 'done-0']));
+    expect(ids).toHaveLength(3);
+  });
+
+  it('does not show a smaller percent when the work passes from preparing to the render', async () => {
+    mocks.agentProcess.mockImplementation(() => new Promise(() => undefined));
+    const { result } = harness();
+    act(() => result.current.exporting.start([0]));
+    await waitFor(() => expect(result.current.ledger.job).not.toBeNull(), { timeout: 3000 });
+    // The agent has not said anything yet, or says less than the page did by itself.
+    expect(result.current.exporting.running?.percent).toBe(5);
+    mocks.agentPercent.value = 2;
+    await act(async () => {
+      await result.current.ledger.change(state => ({ ...state }));
+    });
+    expect(result.current.exporting.running?.percent).toBe(5);
+    mocks.agentPercent.value = 40;
+    await act(async () => {
+      await result.current.ledger.change(state => ({ ...state }));
+    });
+    expect(result.current.exporting.running?.percent).toBe(40);
   });
 });

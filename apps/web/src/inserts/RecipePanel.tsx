@@ -481,7 +481,8 @@ function FolderRow({
               size="sm"
               aria-label={t('insertsAllFolders', { name: root.name })}
               label={t('insertsAllFolders', { name: root.name })}
-              checked={on.length > 0}
+              // Partly on, a press brings the rest; only a full set is taken off whole.
+              checked={on.length === own.length}
               indeterminate={on.length > 0 && on.length < own.length}
               onChange={next => onAll(!next)}
             />
@@ -766,6 +767,7 @@ function Settings({
                     variant="outline"
                     block
                     className="montage-pick"
+                    aria-label={`${t('insertsHookFolderLabel')}: ${hook.folder!.name}`}
                     onClick={() => onPick('hook')}
                   >
                     {hook.folder!.name}

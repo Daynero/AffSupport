@@ -1,13 +1,20 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InsertPlacement } from '@video-compressor/shared';
-import { recipeFoot } from '../apps/web/src/inserts/RecipePanel';
+import { RecipeFoot, RecipePanel, recipeFoot } from '../apps/web/src/inserts/RecipePanel';
+import {
+  ToastContextOverride,
+  ToastProvider,
+  type ToastContextValue
+} from '../apps/web/src/components/toast';
+import { INITIAL_SETUP } from '../apps/web/src/inserts/job';
+import { useExportNotice } from '../apps/web/src/studio/export/useExportNotice';
 import type { PlanModel, ReadingModel, RecipeModel } from '../apps/web/src/inserts/model';
 import { ExportPopover } from '../apps/web/src/studio/export/ExportPopover';
-import type { ExportModel } from '../apps/web/src/studio/export/types';
+import type { ExportModel, ExportResult } from '../apps/web/src/studio/export/types';
 import { ClipsPanel, clipMatches } from '../apps/web/src/studio/montage/ClipsPanel';
 import { Inspector } from '../apps/web/src/studio/montage/Inspector';
 import type { MontageContext } from '../apps/web/src/studio/montage/document';
@@ -50,6 +57,7 @@ const reading = (over: Partial<ReadingModel> = {}) =>
     fraction: null,
     needsAgent: false,
     error: null,
+    library: { clips: [], hooks: [], music: [], truncated: false, unreadable: 0 },
     ...over
   }) as ReadingModel;
 const plan = (over: Partial<PlanModel> = {}) =>
@@ -68,9 +76,9 @@ const foot = (over: {
   });
 
 describe('recipeFoot', () => {
-  it('has nothing to say without a video or a folder', () => {
-    expect(foot({ recipe: recipe({ setup: { voice: null, folders: [{}] } }) })).toBeNull();
-    expect(foot({ recipe: recipe({ setup: { voice: { id: 'v' }, folders: [] } }) })).toBeNull();
+  it('has nothing to offer while the plan waits for something to compose from', () => {
+    expect(foot({ plan: plan({ state: 'waiting', slots: [{}] as never }) })).toBeNull();
+    expect(foot({ reading: reading({ voice: 'idle', clips: 'idle' }) })).toBeNull();
   });
 
   it('asks to connect the app when listening needs it', () => {
@@ -231,9 +239,7 @@ describe('Inspector', () => {
       />
     );
     expect(screen.getAllByRole('radio')).toHaveLength(4);
-    expect(screen.getByRole('radio', { name: 'Karaoke' }).getAttribute('aria-checked')).toBe(
-      'true'
-    );
+    expect((screen.getByRole('radio', { name: 'Karaoke' }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByLabelText('Size')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Recognize again' })).toBeTruthy();
   });
@@ -338,6 +344,8 @@ describe('ClipsPanel', () => {
 
 // ---------------------------------------------------------------- the export
 
+const renderExport = (ui: React.ReactElement) => render(<ToastProvider>{ui}</ToastProvider>);
+
 describe('ExportPopover', () => {
   it('starts every ticked variation, in order', async () => {
     const start = vi.fn();
@@ -351,7 +359,7 @@ describe('ExportPopover', () => {
       waiting: [],
       results: []
     };
-    render(
+    renderExport(
       <ExportPopover
         model={model}
         variations={2}
@@ -381,7 +389,7 @@ describe('ExportPopover', () => {
       waiting: [],
       results: []
     } as ExportModel;
-    render(
+    renderExport(
       <ExportPopover
         model={model}
         variations={3}
@@ -417,7 +425,7 @@ describe('ExportPopover', () => {
       waiting: [],
       results: []
     } as ExportModel;
-    const { container } = render(
+    const { container } = renderExport(
       <ExportPopover
         model={model}
         variations={1}
@@ -429,5 +437,300 @@ describe('ExportPopover', () => {
     );
     expect(container.querySelector('.montage-stable-text')?.textContent).toBe('Export · 34%');
     expect(container.querySelector('.montage-stable-ghost')?.textContent).toBe('Export · 100%');
+  });
+});
+
+describe('ExportPopover when the montage is not made yet', () => {
+  const model = {
+    target: 'space',
+    setTarget: vi.fn(),
+    destination: null,
+    setDestination: vi.fn(),
+    start: vi.fn(),
+    running: null,
+    waiting: [],
+    results: []
+  } as ExportModel;
+  const button = (quiet: boolean) => {
+    cleanup();
+    renderExport(
+      <ExportPopover
+        model={model}
+        variations={1}
+        current={0}
+        library={library}
+        disabled={false}
+        quiet={quiet}
+        onPickFolder={vi.fn()}
+      />
+    );
+    return screen.getByRole('button', { name: 'Export' });
+  };
+
+  it('is a quiet button while another button is the one to press, and the main one otherwise', () => {
+    expect(button(true).className).toContain('ui-button--soft');
+    expect(button(true).className).not.toContain('ui-color-primary');
+    expect(button(false).className).toContain('ui-button--solid');
+    expect(button(false).className).toContain('ui-color-primary');
+  });
+
+  it('puts the app’s note where the export button stands when a video cannot be made here', async () => {
+    renderExport(
+      <ExportPopover
+        model={model}
+        variations={1}
+        current={0}
+        library={library}
+        disabled={false}
+        agent={<p>Install the app</p>}
+        onPickFolder={vi.fn()}
+      />
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Export' }));
+    expect(screen.getByText('Install the app')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Export', hidden: true })).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------- the news of a finished export
+
+describe('useExportNotice', () => {
+  const result = (id: string, state: ExportResult['state'], over: Partial<ExportResult> = {}) =>
+    ({
+      id,
+      variation: 0,
+      target: 'space',
+      state,
+      text: state === 'failed' ? 'The disk is full' : `${id}.mp4`,
+      at: 1,
+      materialId: null,
+      href: null,
+      ...over
+    }) as ExportResult;
+  const quietModel = (over: Partial<ExportModel> = {}): ExportModel =>
+    ({ running: null, waiting: [], results: [], ...over }) as ExportModel;
+  const run = { variation: 0 } as ExportModel['running'];
+
+  function watch(initial: ExportModel, looking = false) {
+    const push = vi.fn(() => 1);
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <ToastContextOverride value={{ push } as unknown as ToastContextValue}>
+        {children}
+      </ToastContextOverride>
+    );
+    const view = renderHook(
+      (props: { model: ExportModel; looking: boolean }) =>
+        useExportNotice(props.model, props.looking),
+      { wrapper, initialProps: { model: initial, looking } }
+    );
+    return { push, ...view };
+  }
+
+  it('says once that a video is ready, with a way to its folder', () => {
+    const { push, rerender } = watch(quietModel({ running: run }));
+    rerender({
+      model: quietModel({ results: [result('a', 'done', { href: '/team/1/folder' })] }),
+      looking: false
+    });
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tone: 'success',
+        text: 'The video is ready',
+        action: expect.objectContaining({ label: 'Show in folder' })
+      })
+    );
+  });
+
+  it('tells a whole queue as one piece of news, when its last video ends', () => {
+    const { push, rerender } = watch(quietModel({ running: run, waiting: [1] }));
+    // The first one ended and the second is running: nothing yet.
+    rerender({
+      model: quietModel({ running: run, results: [result('a', 'done')] }),
+      looking: false
+    });
+    expect(push).not.toHaveBeenCalled();
+    rerender({
+      model: quietModel({ results: [result('b', 'done'), result('a', 'done')] }),
+      looking: false
+    });
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith(expect.objectContaining({ text: '2 videos are ready' }));
+  });
+
+  it('says nothing while the export window is open: the person is looking at it', () => {
+    const { push, rerender } = watch(quietModel({ running: run }), true);
+    rerender({ model: quietModel({ results: [result('a', 'done')] }), looking: true });
+    expect(push).not.toHaveBeenCalled();
+    // Closing the window afterwards does not bring the old news back.
+    rerender({ model: quietModel({ results: [result('a', 'done')] }), looking: false });
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('says nothing for a canceled video, and nothing for results the project opened with', () => {
+    const { push, rerender } = watch(quietModel({ results: [result('old', 'done')] }));
+    expect(push).not.toHaveBeenCalled();
+    rerender({
+      model: quietModel({ results: [result('c', 'canceled'), result('old', 'done')] }),
+      looking: false
+    });
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('says why a video failed, in the words the export gave', () => {
+    const { push, rerender } = watch(quietModel({ running: run }));
+    rerender({ model: quietModel({ results: [result('f', 'failed')] }), looking: false });
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith({ tone: 'error', text: 'The disk is full' });
+  });
+
+  it('uses a sentence of its own when the failure came with no words', () => {
+    const { push, rerender } = watch(quietModel({ running: run }));
+    rerender({
+      model: quietModel({ results: [result('u', 'unknown', { text: '' })] }),
+      looking: false
+    });
+    expect(push).toHaveBeenCalledWith({
+      tone: 'error',
+      text: 'Status unknown · check the destination'
+    });
+  });
+
+  it('does not tell the same result twice when the screen is drawn again', () => {
+    const { push, rerender } = watch(quietModel({ running: run }));
+    const done = quietModel({ results: [result('a', 'done')] });
+    rerender({ model: done, looking: false });
+    rerender({ model: { ...done }, looking: false });
+    act(() => undefined);
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------- the recipe
+
+describe('RecipePanel', () => {
+  const model = (over: Record<string, unknown> = {}) => {
+    const change = vi.fn();
+    return {
+      change,
+      recipe: {
+        setup: {
+          ...INITIAL_SETUP,
+          voice: { id: 'v', name: 'voice.mp4' },
+          folders: [
+            {
+              id: 'f',
+              name: 'Inserts',
+              capped: false,
+              groups: [{ id: 'f', path: ['Inserts'], clips: 7, description: '', off: false }]
+            }
+          ],
+          ...over
+        },
+        change,
+        found: {},
+        tooMany: null,
+        error: null,
+        removeFolder: vi.fn(),
+        setGroup: vi.fn(),
+        setAllGroups: vi.fn(),
+        addFolder: vi.fn()
+      } as unknown as RecipeModel
+    };
+  };
+  const panel = (
+    recipeModel: RecipeModel,
+    over: Partial<React.ComponentProps<typeof RecipePanel>> = {}
+  ) =>
+    render(
+      <RecipePanel
+        recipe={recipeModel}
+        reading={reading()}
+        plan={plan()}
+        made={false}
+        agent={<p>Install the app</p>}
+        library={library}
+        onPick={vi.fn()}
+        {...over}
+      />
+    );
+
+  it('names the video with its length cut to whole seconds, and offers to replace it', () => {
+    const onPick = vi.fn();
+    const facts = { key: 'v', durationMs: 83_900 } as ClipFacts;
+    panel(model().recipe, {
+      onPick,
+      library: { ...library, facts: key => (key === 'v' ? facts : null) }
+    });
+    const source = screen.getByRole('button', { name: 'Replace the video: voice.mp4' });
+    expect(source.textContent).toContain('1:23');
+    fireEvent.click(source);
+    expect(onPick).toHaveBeenCalledWith('video');
+  });
+
+  it('asks for a video when there is none, without a length', () => {
+    const onPick = vi.fn();
+    panel(model({ voice: null }).recipe, { onPick });
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a video' }));
+    expect(onPick).toHaveBeenCalledWith('video');
+  });
+
+  it('keeps the wish and the memory of earlier jobs in the recipe as the person types', async () => {
+    const { recipe, change } = model();
+    panel(recipe);
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('textbox', { name: /show more/iu }), 'a');
+    expect(change).toHaveBeenLastCalledWith({ wish: 'a' });
+    await user.click(
+      screen.getByRole('checkbox', { name: "Don't repeat clips from earlier jobs" })
+    );
+    expect(change).toHaveBeenLastCalledWith({ rememberAcrossJobs: false });
+  });
+
+  it('puts the foot under the scroll: the compose button with its price, and the app’s note', () => {
+    const onRun = vi.fn();
+    panel(model().recipe, { plan: plan({ run: onRun } as Partial<PlanModel>) });
+    fireEvent.click(screen.getByRole('button', { name: /^Compose/u }));
+    expect(onRun).toHaveBeenCalledTimes(1);
+    cleanup();
+    panel(model().recipe, { reading: reading({ needsAgent: true, voice: 'idle' }) });
+    expect(screen.getByText('Install the app')).toBeTruthy();
+  });
+});
+
+describe('RecipeFoot', () => {
+  const draw = (over: Parameters<typeof foot>[0], agent: React.ReactNode = null) =>
+    render(
+      <RecipeFoot
+        agent={agent}
+        recipe={over.recipe ?? recipe()}
+        reading={over.reading ?? reading()}
+        plan={over.plan ?? plan()}
+        made={over.made ?? false}
+      />
+    );
+
+  it('draws nothing when there is nothing to compose', () => {
+    const { container } = draw({ plan: plan({ state: 'fresh' }) });
+    expect(container.firstChild).toBeNull();
+  });
+
+  it('turns the button into «compose again» once there is a montage, and keeps it off while short', () => {
+    draw({ made: true, plan: plan({ short: 2 }) });
+    const button = screen.getByRole('button', { name: /^Compose again/u }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText('Short by · 2')).toBeTruthy();
+  });
+
+  it('lets the reading be tried again from its error, and stopped while it runs', () => {
+    const retry = vi.fn();
+    const cancel = vi.fn();
+    draw({ reading: reading({ error: 'No clips', clips: 'failed', retry, cancel } as never) });
+    fireEvent.click(screen.getByRole('button', { name: 'Repeat' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    cleanup();
+    draw({ reading: reading({ voice: 'running', step: 'clips', fraction: 0.4, cancel } as never) });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 });

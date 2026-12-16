@@ -140,12 +140,20 @@ const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = 
     count: 1,
     reason: "the landing viewer toolbar's own control set (findings, phase 9г)"
   },
-  // An insert on the inserts timeline is grabbed and dragged along the track with the pointer
-  // (pointer capture from `pointerdown`) and nudged with the arrow keys. React Aria's press
-  // handling owns `pointerdown`, the same reason as the colour tag in `team/`.
-  'apps/web/src/inserts/InsertsTimeline.tsx': {
+  // A block on the Studio's strip is grabbed and dragged along it with the pointer (pointer
+  // capture from `pointerdown`) and nudged with the arrow keys. React Aria's press handling owns
+  // `pointerdown`, the same reason as the colour tag in `team/`.
+  'apps/web/src/studio/timeline/Clip.tsx': {
     count: 1,
-    reason: 'drag-to-move insert on the inserts timeline (pointer capture)'
+    reason: 'a block on the strip, dragged with pointer capture'
+  },
+  'apps/web/src/studio/timeline/Phrases.tsx': {
+    count: 1,
+    reason: 'hundreds of phrases on the strip'
+  },
+  'apps/web/src/studio/montage/ClipsPanel.tsx': {
+    count: 1,
+    reason: "a clip's picture as a tile"
   }
 };
 

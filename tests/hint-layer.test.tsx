@@ -185,3 +185,29 @@ it('still names in full a label that is cut off', async () => {
   fireEvent.mouseOver(name);
   await waitFor(() => expect(document.querySelector('.ui-hint')).not.toBeNull());
 });
+
+it('raises no hint while a mouse button is held, and drops one that was waiting', () => {
+  withClock(advance => {
+    render(
+      <>
+        <HintLayer />
+        <button title="Compress" aria-label="Compress" />
+        <button title="Delete" aria-label="Delete" />
+      </>
+    );
+    const [first, second] = screen.getAllByRole('button');
+    // Dragging a clip across the strip: what passes under the pointer is not being asked about.
+    fireEvent.mouseOver(first!, { buttons: 1 });
+    advance(HINT_DELAY_MS + 80);
+    expect(document.querySelector('.ui-hint')).toBeNull();
+    // A hint that was waiting goes when the button goes down on the way to another control.
+    fireEvent.mouseOver(first!);
+    fireEvent.mouseOver(second!, { buttons: 1 });
+    advance(HINT_DELAY_MS + 80);
+    expect(document.querySelector('.ui-hint')).toBeNull();
+    // Released, the next control is asked about as usual.
+    fireEvent.mouseOver(first!);
+    advance(HINT_DELAY_MS + 1);
+    expect(screen.getByText('Compress')).toBeTruthy();
+  });
+});

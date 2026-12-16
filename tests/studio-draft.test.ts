@@ -1,12 +1,7 @@
 // @vitest-environment jsdom
 import { it, expect } from 'vitest';
-import {
-  openDraft,
-  resultHistory,
-  filterResults,
-  type MovieRecord,
-  type StudioDraft
-} from '../apps/web/src/inserts/draft';
+import { openDraft, resultHistory, type StudioDraft } from '../apps/web/src/inserts/draft';
+import type { MovieRecord } from '../apps/web/src/studio/export/types';
 import { INITIAL_SETUP } from '../apps/web/src/inserts/job';
 it('restores the selected cut and prevents a stale tab overwriting it', () => {
   const first = openDraft('actor:space'),
@@ -26,7 +21,7 @@ it('restores the selected cut and prevents a stale tab overwriting it', () => {
   expect(openDraft('actor:other').initial).toBeNull();
 });
 
-it('finds old projects by source or output without losing delivery uncertainty', () => {
+it('lists old results newest first, once each, with their source name and without losing delivery uncertainty', () => {
   const old: StudioDraft = {
     setup: { ...INITIAL_SETUP, voice: { id: 'old', name: 'Місто.mp4' } },
     history: [],
@@ -52,11 +47,9 @@ it('finds old projects by source or output without losing delivery uncertainty',
   expect(openDraft('history:space').save(next)).toBe('saved');
   const records = resultHistory(openDraft('history:space').initial);
   expect(records.map(r => r.id)).toEqual(['c', 'a', 'b']);
-  expect(filterResults(records, ' МІСТО ', 'all').map(r => r.id)).toEqual(['a', 'b']);
-  expect(filterResults(records, 'sunSET', 'done')[0].result).toEqual(done.result);
-  expect(filterResults(records, '', 'failed')).toHaveLength(0);
-  expect(filterResults(records, '', 'unknown')[0].id).toBe('b');
-  expect(filterResults(records, 'New', 'canceled')[0].id).toBe('c');
+  expect(records.map(r => r.sourceName)).toEqual(['New.mp4', 'Місто.mp4', 'Місто.mp4']);
+  expect(records.find(r => r.id === 'a')?.result).toEqual(done.result);
+  expect(records.find(r => r.id === 'b')?.result).toEqual({ state: 'failed', code: 'unknown' });
   expect(resultHistory(openDraft('history:other').initial)).toEqual([]);
   expect(resultHistory({ ...next, previousResults: [...records, ...records] })).toHaveLength(3);
   expect(

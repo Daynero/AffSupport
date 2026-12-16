@@ -123,12 +123,7 @@ export function keyIsTheirs(target: EventTarget | null, code: string, walked = f
   if (!(target instanceof Element) || target.closest(PLAYHEAD)) return false;
   if (target.closest(FIELD)) return true;
   if (target.closest(STEPPER)) return STEPS.has(code);
-  return (
-    walked &&
-    code === 'Space' &&
-    !target.closest(STRIP) &&
-    target.closest(PRESSED) !== null
-  );
+  return walked && code === 'Space' && !target.closest(STRIP) && target.closest(PRESSED) !== null;
 }
 
 /** Every moment where one thing on the strip gives way to another: the places Up and Down go. */

@@ -39,6 +39,7 @@ export function MenuValue({
         size="sm"
         variant="ghost"
         className="montage-row-value"
+        aria-label={`${label}: ${value}`}
         aria-haspopup="menu"
         aria-expanded={open}
         trailing={chevron}
@@ -77,6 +78,7 @@ export function PanelValue({
         size="sm"
         variant="ghost"
         className="montage-row-value"
+        aria-label={`${label}: ${value}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         trailing={chevron}

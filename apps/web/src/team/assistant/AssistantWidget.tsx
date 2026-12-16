@@ -56,6 +56,7 @@ import { Button, DropdownMenu, IconButton, Spinner, Textarea } from '../../compo
 import { CreditIcon, ICON_SIZE, ICON_STROKE } from '../../components/icons.js';
 import { kyivTime, refreshCredits, setCredits, useCredits } from '../../credits/store';
 import { assistantDraftsKey, useI18n, type TranslationKey } from '../../i18n';
+import { siteChannel } from '../../lib/config';
 import { teamErrorMessageFor } from '../errors';
 import { observeAssistant } from './analytics';
 import { launchRows, notifyLaunchesChanged, openLaunch } from './bridge';
@@ -1135,6 +1136,9 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
   // and a fixed corner inside moving content jumped with every click between sections.
   const dock = (content: ReactNode) => createPortal(content, document.body);
 
+  // The next site's badge holds the same corner: the button stands above it there.
+  const aboveBadge = siteChannel() === 'next' ? 'true' : undefined;
+
   // Where the person put the corner button (owner, 2026-12-05); the window opens from there too,
   // held inside the window by its own stylesheet.
   const dockStyle = place.position
@@ -1149,6 +1153,7 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
       <div
         className="assistant-dock"
         data-placed={place.position ? 'true' : undefined}
+        data-above-badge={aboveBadge}
         data-dragging={place.dragging ? 'true' : undefined}
         style={dockStyle}
         onPointerDownCapture={place.onPointerDownCapture}
@@ -1176,6 +1181,7 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
     <div
       className="assistant-dock"
       data-placed={place.position ? 'true' : undefined}
+      data-above-badge={aboveBadge}
       style={dockStyle}
     >
       <section className="assistant-window" aria-label={t('assistantTitle')}>

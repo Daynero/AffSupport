@@ -387,6 +387,37 @@ describe('inserts library folders', () => {
       expect(value.getMaterialNote).toHaveBeenCalledTimes(2);
     });
 
+    it('asks once more for a file that gave no length, and leaves it out only after two refusals', async () => {
+      vi.useFakeTimers();
+      try {
+        const { value } = client([[row('a'), row('b')]], {});
+        const asked: Record<string, number> = {};
+        value.mediaDuration = vi.fn(async (url: string) => {
+          const id = url.split('/').pop() ?? '';
+          asked[id] = (asked[id] ?? 0) + 1;
+          // «a» answers the second time; «b» never does.
+          return id === 'a' && asked[id] > 1 ? 6000 : null;
+        });
+        value.clipFacts = vi.fn(async (_team: string, ids: readonly string[]) =>
+          ids.map(id => facts(id, { durationMs: null }))
+        );
+        const loading = loadLibraryFolder({
+          client: value,
+          teamId: 'team',
+          folderId: 'f1',
+          folderName: 'x',
+          accept: isClipRow
+        });
+        await vi.advanceTimersByTimeAsync(2000);
+        const folder = await loading;
+        expect(asked).toEqual({ a: 2, b: 2 });
+        expect(folder.clips.map(entry => [entry.key, entry.durationMs])).toEqual([['a', 6000]]);
+        expect(folder.unreadable).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('counts a file the server no longer has as unreadable', async () => {
       const { value } = client([[row('a'), row('b')]], {});
       value.clipFacts = vi.fn(async () => [facts('a')]);

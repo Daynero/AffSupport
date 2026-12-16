@@ -45,14 +45,7 @@ import type {
 } from '../montage/types';
 import { Clip } from './Clip';
 import { useGestures, type ClipId } from './gestures';
-import {
-  joinsOf,
-  neighbourJoin,
-  keyIsTheirs,
-  STRIP,
-  timelineKey,
-  type TimelineKey
-} from './keys';
+import { joinsOf, neighbourJoin, keyIsTheirs, STRIP, timelineKey, type TimelineKey } from './keys';
 import { PhraseLane } from './Phrases';
 import { TimelineTools } from './TimelineTools';
 import { minorStep, rulerStep, tickTimes, useTimelineView, ViewContext, ZOOM_FACTOR } from './view';
@@ -566,8 +559,8 @@ export function Timeline(props: TimelineProps) {
                   </span>
                 ) : null}
               </div>
-              <span className="montage-snap" aria-hidden="true" />
-              <span className="montage-playhead" aria-hidden="true" />
+              <span ref={view.snapLine} className="montage-snap" aria-hidden="true" />
+              <span ref={view.playhead} className="montage-playhead" aria-hidden="true" />
             </div>
           </div>
         </ViewContext.Provider>

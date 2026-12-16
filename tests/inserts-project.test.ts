@@ -9,6 +9,7 @@ import {
   blankData,
   composeKey,
   copyProjectData,
+  insertsBlueprint,
   parseProjectData
 } from '../apps/web/src/inserts/project';
 import { neverBack, overallPercent, renderShare } from '../apps/web/src/studio/export/progress';
@@ -93,6 +94,19 @@ describe('composeKey', () => {
     );
     expect(composeKey(setup({ wish: '  ' }))).toBe(composeKey(setup({ wish: '' })));
   });
+
+  it('does not move with an empty folder, a folder switched off, or the order of the folders', () => {
+    const base = composeKey(setup());
+    const emptied = setup();
+    emptied.folders.push({ id: 'blank', name: 'Порожня', capped: false, groups: [] });
+    expect(composeKey(emptied)).toBe(base);
+    const off = setup();
+    off.folders[0].groups!.push(group('c', 'щось', true));
+    expect(composeKey(off)).toBe(base);
+    const swapped = setup();
+    swapped.folders[0].groups!.reverse();
+    expect(composeKey(swapped)).toBe(base);
+  });
 });
 
 describe('parseProjectData', () => {
@@ -165,7 +179,15 @@ describe('docsOfPlans', () => {
     { ...blankDoc(), captions: 'classic' as const, voiceVolume: 0.7 }
   ];
   const clips = [
-    { key: 'hook-1', contentId: null, name: 'h', folder: '__hooks', durationMs: 9000 }
+    {
+      key: 'hook-1',
+      contentId: null,
+      name: 'h',
+      folder: '__hooks',
+      durationMs: 9000,
+      width: 1080,
+      height: 1920
+    }
   ];
 
   it('takes the captions and the volumes from the document of the same variation', () => {
@@ -183,9 +205,45 @@ describe('docsOfPlans', () => {
     expect(docs[0].music).toEqual({ clipKey: 'song-1', offsetMs: 0 });
   });
 
+  it('keeps the hook volume when the same clip stays, and drops it for another clip', () => {
+    const stood = {
+      ...blankDoc(),
+      hook: { clipKey: 'hook-1', durationMs: 3000, offsetMs: 0, volume: 0.3 }
+    };
+    const same = docsOfPlans([plan(0)], {
+      setup: setup(),
+      current: [stood],
+      clips,
+      voiceMs: 60_000
+    });
+    expect(same[0].hook?.volume).toBe(0.3);
+    const other = {
+      ...plan(0),
+      hook: { clipKey: 'hook-2', reused: false, offsetMs: 0 }
+    };
+    const changed = docsOfPlans([other], {
+      setup: setup(),
+      current: [stood],
+      clips: [...clips, { ...clips[0], key: 'hook-2' }],
+      voiceMs: 60_000
+    });
+    expect(changed[0].hook?.clipKey).toBe('hook-2');
+    expect(changed[0].hook?.volume).toBeUndefined();
+  });
+
   it('starts from a blank document when there was none', () => {
     const [doc] = docsOfPlans([plan(0)], { setup: setup(), current: [], clips, voiceMs: 60_000 });
     expect(doc.tracks).toEqual(blankDoc().tracks);
+  });
+});
+
+describe('a new project', () => {
+  it('counts no variations until a montage is made', () => {
+    const blueprint = insertsBlueprint('scope');
+    const data = blueprint.blank();
+    expect(blueprint.summary(data).variations).toBe(0);
+    const made = { ...data, composed: 'key', docs: [blankDoc(), blankDoc()] };
+    expect(blueprint.summary(made).variations).toBe(2);
   });
 });
 

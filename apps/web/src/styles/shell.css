@@ -201,7 +201,7 @@
   pointer-events: none;
 }
 /* A bar that carries the badge makes the floating copy redundant. */
-:root:has(.topbar .environment-badge.is-bar) .environment-badge.is-floating {
+[data-environment-bar] .environment-badge.is-floating {
   display: none;
 }
 

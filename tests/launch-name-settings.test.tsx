@@ -491,7 +491,7 @@ it('the next build badge goes under an open dialog, not over its buttons', () =>
   const layer = (name: string) =>
     Number(new RegExp(`--layer-${name}:\\s*(-?\\d+);`, 'u').exec(tokens)?.[1]);
   const css = readFileSync('apps/web/src/styles.css', 'utf8');
-  const rule = /body:has\(\.ui-overlay\)\s+\.next-channel-badge\s*\{([^}]*)\}/u.exec(css);
+  const rule = /\.next-channel-badge\s*\{([^}]*)\}/u.exec(css);
   const under = /z-index:\s*var\(--layer-([a-z-]+)\)/u.exec(rule?.[1] ?? '')?.[1];
   expect(under).toBeTruthy();
   expect(layer(under!)).toBeLessThan(layer('modal'));

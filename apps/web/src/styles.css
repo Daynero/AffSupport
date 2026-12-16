@@ -2956,7 +2956,7 @@ input.is-invalid {
    phone, a 720-pixel laptop — it scrolls, because the footer carries the
    Privacy Policy link Google verification requires people to find. The
    overscroll bounce stays off so the honeycomb canvas beneath never peeks. */
-body:has(.public-home) {
+[data-public-home] body {
   overflow-x: hidden;
   overscroll-behavior-y: none;
   background: var(--color-surface-3);
@@ -8612,7 +8612,7 @@ body {
   gap: var(--space-2);
   min-width: 0;
 }
-.team-task-editor-tags > :has(.team-task-agent-panel) {
+.team-task-editor-tags > .team-task-accounts:has(.team-task-agent-panel) {
   flex-basis: 100%;
 }
 /* Keep each group as a row. The more general desktop rule below adds a label
@@ -15687,17 +15687,14 @@ a.history-subject {
 }
 
 /* 051 — the candidate address says what it is on every screen. */
+/* Above the page and under everything opened over it. Higher, it stood over the buttons of a
+   dialog's footer (1.8.2 QA). */
 .next-channel-badge {
   position: fixed;
-  z-index: var(--layer-toast);
+  z-index: var(--layer-overlay);
   right: var(--space-4);
   bottom: var(--space-4);
   pointer-events: none;
-}
-/* Above every dialog it stood over their footers' buttons (1.8.2 QA). With one open it goes
-   under the dialog's veil: still read, dimmed, and never over the dialog. */
-body:has(.ui-overlay) .next-channel-badge {
-  z-index: var(--layer-overlay);
 }
 
 .release-tester-gate {

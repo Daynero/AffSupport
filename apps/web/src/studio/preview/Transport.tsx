@@ -39,7 +39,11 @@ export function Transport({ clock, totalMs, picture, disabled }: TransportProps)
       const next = words.at(clock.now());
       if (next === text || !counter.current) return;
       text = next;
-      counter.current.textContent = next;
+      // The same text node takes the new words: another one in its place empties the element for
+      // a moment, and every rule that asks what is inside something is worked out again.
+      const { firstChild } = counter.current;
+      if (firstChild instanceof Text) firstChild.data = next;
+      else counter.current.textContent = next;
     };
     write();
     return clock.subscribe(write);

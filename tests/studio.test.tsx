@@ -16,6 +16,9 @@ import '../apps/web/src/studio/StudioSection';
 import '../apps/web/src/inserts/InsertsPage';
 import { privateCacheActor } from '../apps/web/src/team/private-cache-scope';
 import { INITIAL_SETUP } from '../apps/web/src/inserts/job';
+import { blankDoc } from '../apps/web/src/inserts/plan';
+import { blankData, composeKey } from '../apps/web/src/inserts/project';
+import { usePublishStudioActivity } from '../apps/web/src/studio/activity';
 import { AGENT_TOOL_CONTRACTS } from '@video-compressor/shared';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
 import { projectStore } from '../apps/web/src/studio/project/store';
@@ -234,11 +237,8 @@ describe('the studio tab', () => {
         new RegExp(`^/team/${SPACE}/studio/inserts/[0-9a-f-]{36}$`)
       )
     );
-    expect(
-      await screen.findByText(
-        'Open Soty on this computer: it reads the video and renders the result.'
-      )
-    ).toBeTruthy();
+    // A new montage opens on its one step, with no app needed to look at it.
+    expect(await screen.findByRole('button', { name: 'Choose a video with a voice' })).toBeTruthy();
     act(() => window.history.back());
     await waitFor(() => expect(window.location.pathname).toBe(`/team/${SPACE}/studio`));
   }, 15_000);
@@ -272,24 +272,126 @@ describe('the studio tab', () => {
   }, 15_000);
 });
 
+describe('the studio tab, around the files', () => {
+  it('builds no explorer for a space opened straight in the studio, and builds it once it is entered', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(UNLOCK, 'true');
+    enter(`/team/${SPACE}/studio`);
+    await screen.findByText('Your montages will be here');
+    expect(document.querySelector('[data-section-panel="explorer"]')).toBeNull();
+    await user.click(within(await sections()).getByRole('link', { name: 'Explorer' }));
+    await waitFor(() =>
+      expect(document.querySelector('[data-section-panel="explorer"]')).not.toBeNull()
+    );
+    await user.click(within(await sections()).getByRole('link', { name: 'Studio' }));
+    await screen.findByText('Your montages will be here');
+    // Gone to and from, it is still there: what was built is not thrown away.
+    expect(document.querySelector('[data-section-panel="explorer"]')).not.toBeNull();
+  }, 15_000);
+
+  it('has one action on an empty home: the one that starts a montage', async () => {
+    localStorage.setItem(UNLOCK, 'true');
+    enter(`/team/${SPACE}/studio`);
+    expect(await screen.findByText('Your montages will be here')).toBeTruthy();
+    const panel = document.querySelector<HTMLElement>('[data-section-panel="studio"]')!;
+    expect(
+      within(panel)
+        .getAllByRole('button')
+        .map(button => button.textContent)
+    ).toEqual(['New edit']);
+  }, 15_000);
+
+  describe('work done in a project that is not on screen', () => {
+    const scope = JSON.stringify([privateCacheActor(), SPACE]);
+    function Working({ percent }: { percent: number | null }) {
+      usePublishStudioActivity(scope, 'inserts', PROJECT, 'Exporting', percent);
+      return null;
+    }
+    const withWork = (percent: number | null) => (
+      <>
+        <Working percent={percent} />
+      </>
+    );
+
+    it('shows a ring with its percent on the Studio tab while another tab is open', async () => {
+      localStorage.setItem(UNLOCK, 'true');
+      enter(`/team/${SPACE}`);
+      const nav = await sections();
+      expect(within(nav).queryByRole('progressbar')).toBeNull();
+      const work = render(withWork(40));
+      const ring = await within(nav).findByRole('progressbar', { name: 'Exporting' });
+      expect(ring.getAttribute('aria-valuenow')).toBe('40');
+      work.rerender(withWork(65));
+      await waitFor(() =>
+        expect(
+          within(nav).getByRole('progressbar', { name: 'Exporting' }).getAttribute('aria-valuenow')
+        ).toBe('65')
+      );
+    }, 15_000);
+
+    it('shows a spinner instead when the work cannot tell how far it is, and nothing once it ends', async () => {
+      localStorage.setItem(UNLOCK, 'true');
+      enter(`/team/${SPACE}`);
+      const nav = await sections();
+      const work = render(withWork(null));
+      expect(await within(nav).findByRole('status', { name: 'Exporting' })).toBeTruthy();
+      expect(within(nav).queryByRole('progressbar')).toBeNull();
+      work.unmount();
+      await waitFor(() =>
+        expect(within(nav).queryByRole('status', { name: 'Exporting' })).toBeNull()
+      );
+    }, 15_000);
+  });
+});
+
 describe('auto inserts inside the studio', () => {
+  const scope = JSON.stringify([privateCacheActor(), SPACE]);
+
   it('work on the space of the tab, with no space of their own to choose', async () => {
     localStorage.setItem(UNLOCK, 'true');
     enter(OPEN);
-    // Soty is not on this computer: the tool says what it needs, as the home tile did.
-    expect(
-      await screen.findByText(
-        'Open Soty on this computer: it reads the video and renders the result.'
-      )
-    ).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Choose a video with a voice' })).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'Space' })).toBeNull();
   }, 15_000);
 
-  it('ask for an update when the local app cannot make inserts', async () => {
+  it('ask for an update in the export window when the local app cannot make inserts', async () => {
+    const user = userEvent.setup();
     localStorage.setItem(UNLOCK, 'true');
     agentStatus.connection = 'connected';
     agentStatus.connectedOnce = true;
+    // A montage that is made and listened to: nothing is left to read, so only the export needs the app.
+    const recipe = { ...INITIAL_SETUP, voice: { id: 'voice', name: 'voice.mp4' } };
+    await projectStore(scope).save({
+      id: PROJECT,
+      tool: 'inserts',
+      name: 'voice',
+      cover: null,
+      variations: 1,
+      durationMs: 20_000,
+      createdAt: 1,
+      revision: 0,
+      data: {
+        ...blankData(recipe),
+        composed: composeKey(recipe),
+        voice: {
+          id: 'voice',
+          contentId: null,
+          fromTranscript: false,
+          analysis: {
+            durationMs: 20_000,
+            width: 1080,
+            height: 1920,
+            frameRate: 30,
+            hasAudio: true,
+            language: 'en',
+            words: []
+          }
+        },
+        docs: [blankDoc()]
+      }
+    });
     enter(OPEN);
+    await user.click(await screen.findByRole('button', { name: 'Export' }));
     expect(await screen.findByText('Update Soty on this computer to make inserts.')).toBeTruthy();
   }, 15_000);
 
@@ -300,13 +402,13 @@ describe('auto inserts inside the studio', () => {
     expect(screen.queryByRole('button', { name: /Choose a video/ })).toBeNull();
   }, 15_000);
 
-  it('keep a saved edit waiting for the click: opening the studio starts no work', async () => {
+  it('turn the draft saved before projects into a project, and start no work by opening the studio', async () => {
     localStorage.setItem(UNLOCK, 'true');
     agentStatus.connection = 'connected';
     agentStatus.connectedOnce = true;
     agentStatus.toolContracts = { ...AGENT_TOOL_CONTRACTS };
     localStorage.setItem(
-      'soty.studio.v1.' + JSON.stringify([privateCacheActor(), SPACE]),
+      'soty.studio.v1.' + scope,
       JSON.stringify({
         setup: {
           ...INITIAL_SETUP,
@@ -328,10 +430,13 @@ describe('auto inserts inside the studio', () => {
       })
     );
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    enter(OPEN);
-    const restore = await screen.findByRole('button', { name: 'Restore edit' });
+    enter(`/team/${SPACE}/studio`);
+    const link = await screen.findByRole('link', { name: 'voice' });
+    expect(link.getAttribute('href')).toMatch(new RegExp(`^/team/${SPACE}/studio/inserts/draft-`));
     await new Promise(resolve => setTimeout(resolve, 300));
+    // Nothing was deleted: the old key is only renamed, and nothing was asked of the server.
+    expect(localStorage.getItem('soty.studio.v1.' + scope)).toBeNull();
+    expect(localStorage.getItem('soty.studio.v1.adopted.' + scope)).not.toBeNull();
     expect(fetchSpy.mock.calls.filter(([url]) => String(url).includes('/api/inserts'))).toEqual([]);
-    expect(screen.getByRole('button', { name: 'Restore edit' })).toBe(restore);
   }, 15_000);
 });

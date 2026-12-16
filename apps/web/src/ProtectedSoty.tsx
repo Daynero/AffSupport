@@ -83,8 +83,10 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
   // A space's header carries its own reconnect (070 T031); while it is on screen the bar
   // keeps the fact and drops its copy of the button, so the screen has one (070 T069).
   const spaceReconnects = useSpaceOffersReconnect();
+  // A space takes a wide screen, and the bar above it stands on the same axis.
+  const inSpace = parseTeamRoute(route) !== null;
   return (
-    <div className="app-shell">
+    <div className={inSpace ? 'app-shell is-space' : 'app-shell'}>
       <HintLayer />
       <Header connection={settledConnection ?? connection} t={t} reconnect={!spaceReconnects} />
       <div className="page-viewport">

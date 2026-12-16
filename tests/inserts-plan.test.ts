@@ -594,6 +594,69 @@ describe('hook and inserts together', () => {
   });
 });
 
+describe('what already stands on the timeline', () => {
+  const hooks = clipsOf('hooks', 3, 9000);
+  const music = clipsOf('музика', 3, 60_000);
+  const slot: InsertSlot = { index: 0, startMs: 4000, endMs: 7000, phrase: '', fitToClip: false };
+  const plan = (standing: Parameters<typeof planInsertsVariations>[0]['standing'], pool = hooks) =>
+    planInsertsVariations({
+      slots: [slot],
+      assignments: [{ slotIndex: 0, folder: 'гроші', kind: 'wish' }],
+      clips: clipsOf('гроші', 4),
+      hooks: pool,
+      music,
+      settings: {
+        ...DEFAULT_INSERTS_SETTINGS,
+        seed: 3,
+        hook: { ...DEFAULT_INSERTS_SETTINGS.hook, source: 'folder' },
+        music: { ...DEFAULT_INSERTS_SETTINGS.music, enabled: true }
+      },
+      journal: [],
+      now: 1,
+      standing
+    })[0]!;
+
+  it('keeps the hook and the music that stand, with where they start, when the folders still have them', () => {
+    const made = plan([
+      {
+        hook: { clipKey: 'hooks/clip3.mp4', offsetMs: 1234 },
+        music: { clipKey: 'музика/clip2.mp4', offsetMs: 777 }
+      }
+    ]);
+    expect(made.hook).toMatchObject({ clipKey: 'hooks/clip3.mp4', offsetMs: 1234 });
+    expect(made.music).toMatchObject({ clipKey: 'музика/clip2.mp4', offsetMs: 777 });
+  });
+
+  it('does not show the standing hook clip again as an insert', () => {
+    const made = plan(
+      [{ hook: { clipKey: 'hooks/clip1.mp4', offsetMs: 0 }, music: null }],
+      [
+        ...hooks,
+        { key: 'гроші/clip1.mp4', folder: 'гроші', durationMs: 5000, hints: { hook: true } }
+      ]
+    );
+    expect(made.hook?.clipKey).toBe('hooks/clip1.mp4');
+    expect(made.placements.every(entry => entry.clipKey !== made.hook?.clipKey)).toBe(true);
+  });
+
+  it('picks another hook and another track when the standing clip is no longer in the folder', () => {
+    const made = plan([
+      {
+        hook: { clipKey: 'hooks/gone.mp4', offsetMs: 500 },
+        music: { clipKey: 'музика/gone.mp4', offsetMs: 500 }
+      }
+    ]);
+    expect(hooks.map(clip => clip.key)).toContain(made.hook?.clipKey);
+    expect(music.map(clip => clip.key)).toContain(made.music?.clipKey);
+    expect(made.hook?.offsetMs).not.toBe(500);
+  });
+
+  it('plans the inserts as the slots say, whatever stands', () => {
+    const made = plan([{ hook: { clipKey: 'hooks/clip2.mp4', offsetMs: 0 }, music: null }]);
+    expect(made.placements.map(entry => [entry.startMs, entry.endMs])).toEqual([[4000, 7000]]);
+  });
+});
+
 describe('background music', () => {
   it('gives each variation its own track while the folder has them', () => {
     const music = clipsOf('музика', 2, 60_000);

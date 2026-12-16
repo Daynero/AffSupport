@@ -20,7 +20,7 @@
 
 /* The header rides the same axis as what is under it (024): the workspace takes a wide screen,
    and a bar still pinned to the narrower page axis left the logo adrift from the panel below. */
-.app-shell:has(.team-space-page) .topbar {
+.app-shell.is-space .topbar {
   --shell-gutter: max(var(--app-header-padding-inline), calc((100% - var(--shell-width-team)) / 2));
 }
 

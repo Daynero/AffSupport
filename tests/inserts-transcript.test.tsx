@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TeamApiError, teamApi } from '../apps/web/src/api/team';
@@ -12,8 +12,13 @@ import {
   voiceAnalysis,
   voiceTranscript
 } from '../apps/web/src/inserts/transcript';
-import InsertsPage from '../apps/web/src/inserts/InsertsPage';
 import type { VoiceoverAnalysis } from '../apps/web/src/inserts/api';
+import { INITIAL_SETUP, type InsertsSetup } from '../apps/web/src/inserts/job';
+import { blankDoc } from '../apps/web/src/inserts/plan';
+import { usePlan } from '../apps/web/src/inserts/usePlan';
+import { useReading, type ReadingHandle } from '../apps/web/src/inserts/useReading';
+import { useMontage } from '../apps/web/src/studio/montage/useMontage';
+import type { ClipFacts, SpaceMedia } from '../apps/web/src/studio/montage/types';
 
 /*
  * The voiceover's transcript in the space, both ways (owner, 2026-12-13). A transcript the space
@@ -38,35 +43,9 @@ const mocks = vi.hoisted(() => ({
   plan: vi.fn()
 }));
 
-vi.mock('../apps/web/src/AgentContext', async original => ({
-  ...(await original<typeof import('../apps/web/src/AgentContext')>()),
-  useAgentStatus: () => ({
-    connection: 'connected',
-    connectedOnce: true,
-    toolContracts: { inserts: 99, transcription: 7 }
-  })
-}));
-vi.mock('../apps/web/src/team/TeamContext', async original => ({
-  ...(await original<typeof import('../apps/web/src/team/TeamContext')>()),
-  useTeam: () => ({
-    teams: [{ id: SPACE, storageBackend: 'r2', permissions: { process: true } }]
-  })
-}));
-vi.mock('../apps/web/src/team/tasks/TaskAttachmentPicker', () => ({
-  TaskAttachmentPicker: ({
-    trigger,
-    onAdd
-  }: {
-    trigger: (open: () => void) => React.ReactNode;
-    onAdd: (rows: { id: string; name: string; category: string }[]) => void;
-  }) => <>{trigger(() => onAdd([{ id: VOICE, name: 'voice.mp4', category: 'video' }]))}</>
-}));
-vi.mock('../apps/web/src/team/catalog/FolderPicker', () => ({
-  FolderPicker: ({ onSelect }: { onSelect: (folder: { id: string; name: string }) => void }) => (
-    <button type="button" onClick={() => onSelect({ id: FOLDER, name: 'Clips' })}>
-      Take Clips
-    </button>
-  )
+vi.mock('../apps/web/src/credits/store', () => ({
+  useCredits: () => ({ status: { available: 100 } }),
+  refreshCredits: vi.fn(async () => undefined)
 }));
 vi.mock('../apps/web/src/inserts/api', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/api')>()),
@@ -279,6 +258,29 @@ describe('saving a transcription to the space', () => {
     );
   });
 
+  it('puts the transcript in the space root for a video that stands there, asking the space for it', async () => {
+    vi.spyOn(spaceStorageApi, 'readMaterials').mockResolvedValue([
+      { parentMaterialId: null } as never
+    ]);
+    const root = vi.spyOn(teamApi, 'spaceRoot').mockResolvedValue('root-folder');
+    await saveVoiceTranscript(SPACE, { id: VOICE, name: 'voice.mp4' }, 7);
+    expect(root).toHaveBeenCalledWith(SPACE);
+    expect(teamApi.startProcess).toHaveBeenCalledWith(
+      expect.objectContaining({ destinationFolderId: 'root-folder' })
+    );
+  });
+
+  it('does not start a run when the space has no root to put it in', async () => {
+    vi.spyOn(spaceStorageApi, 'readMaterials').mockResolvedValue([
+      { parentMaterialId: null } as never
+    ]);
+    vi.spyOn(teamApi, 'spaceRoot').mockResolvedValue(null);
+    await expect(saveVoiceTranscript(SPACE, { id: VOICE, name: 'v.mp4' }, 7)).rejects.toThrow(
+      'INVALID_INPUT'
+    );
+    expect(teamApi.startProcess).not.toHaveBeenCalled();
+  });
+
   it('fails when the run does not succeed', async () => {
     mocks.agentRun.mockResolvedValueOnce({ state: 'failed' });
     await expect(saveVoiceTranscript(SPACE, { id: VOICE, name: 'v.mp4' }, 7)).rejects.toThrow(
@@ -314,86 +316,180 @@ describe('the choice on the page', () => {
     await userEvent.setup().click(screen.getByText('Transcribe again'));
     expect(onChange).toHaveBeenCalledWith(true);
   });
+});
 
-  async function prepare(transcript: ReturnType<typeof companion> | null) {
-    vi.spyOn(teamApi, 'getTranscriptCompanion').mockResolvedValue(transcript);
-    const user = userEvent.setup();
-    render(<InsertsPage teamId={SPACE} />);
-    await user.click(await screen.findByRole('button', { name: 'Choose a video' }));
-    await user.click(screen.getByRole('button', { name: 'Add a folder' }));
-    await user.click(screen.getByRole('button', { name: 'Take Clips' }));
-    return user;
-  }
+// ---------------------------------------------------------------- reading and saving, as the editor does
 
-  it('reads a timed voiceover from its transcript, without listening', async () => {
-    const user = await prepare(companion('voice.srt'));
-    expect(await screen.findByText('Use the existing transcript')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Analyze for free' }));
-    expect(await screen.findByRole('button', { name: /^Create variations/u })).toBeTruthy();
+const setupOf = (over: Partial<InsertsSetup> = {}): InsertsSetup => ({
+  ...INITIAL_SETUP,
+  voice: { id: VOICE, name: 'voice.mp4' },
+  folders: [
+    {
+      id: FOLDER,
+      name: 'Clips',
+      capped: false,
+      groups: [{ id: FOLDER, path: ['Clips'], clips: 1, description: '', off: false }]
+    }
+  ],
+  ...over
+});
+const media = (): SpaceMedia =>
+  ({
+    remember: vi.fn(),
+    facts: () => null,
+    subscribe: () => () => undefined,
+    refresh: async () => undefined
+  }) as unknown as SpaceMedia;
+
+describe('the reading of the voiceover', () => {
+  const read = (setup: InsertsSetup) =>
+    renderHook(() =>
+      useReading({
+        teamId: SPACE,
+        setup,
+        stored: null,
+        media: media(),
+        agent: { ready: true, transcription: 7 }
+      })
+    );
+
+  it('reads a timed voiceover from its transcript, without listening or saving', async () => {
+    vi.spyOn(teamApi, 'getTranscriptCompanion').mockResolvedValue(companion('voice.srt'));
+    const { result } = read(setupOf());
+    await waitFor(() => expect(result.current.voice).toBe('ready'), { timeout: 3000 });
     expect(mocks.analyze).not.toHaveBeenCalled();
+    expect(result.current.fromTranscript).toBe(true);
+    expect(result.current.analysis?.words).toHaveLength(5);
+    act(() => result.current.saveTranscript());
     expect(teamApi.startProcess).not.toHaveBeenCalled();
   });
 
-  it('listens again when asked, and sends that transcription to the space', async () => {
-    const user = await prepare(companion('voice.srt'));
-    await user.click(await screen.findByText('Transcribe again'));
-    await user.click(screen.getByRole('button', { name: 'Analyze for free' }));
-    await waitFor(() => expect(teamApi.startProcess).toHaveBeenCalledTimes(1));
+  it('listens again when asked, and the new transcription is the one put in the space', async () => {
+    vi.spyOn(teamApi, 'getTranscriptCompanion').mockResolvedValue(companion('voice.srt'));
+    const { result } = read(setupOf({ fresh: true }));
+    await waitFor(() => expect(result.current.voice).toBe('ready'), { timeout: 3000 });
     expect(mocks.analyze).toHaveBeenCalledTimes(1);
+    expect(result.current.fromTranscript).toBe(false);
+    act(() => result.current.saveTranscript());
+    await waitFor(() => expect(teamApi.startProcess).toHaveBeenCalledTimes(1));
+  });
+
+  it('saves a new transcription only once, and only when the person goes on to the paid step', async () => {
+    vi.spyOn(teamApi, 'getTranscriptCompanion').mockResolvedValue(null);
+    const { result } = read(setupOf());
+    await waitFor(() => expect(result.current.voice).toBe('ready'), { timeout: 3000 });
+    expect(teamApi.startProcess).not.toHaveBeenCalled();
+    act(() => {
+      result.current.saveTranscript();
+      result.current.saveTranscript();
+    });
+    await waitFor(() => expect(teamApi.startProcess).toHaveBeenCalledTimes(1));
   });
 
   it('goes on when the space would not take the transcription, and says so', async () => {
     mocks.agentRun.mockResolvedValue({ state: 'failed' });
-    const user = await prepare(null);
-    expect(screen.queryByText('Use the existing transcript')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Analyze for free' }));
-    expect(await screen.findByText('The transcript could not be saved to the space.')).toBeTruthy();
-    expect(mocks.analyze).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('status').textContent).toMatch(/0:04/u);
+    vi.spyOn(teamApi, 'getTranscriptCompanion').mockResolvedValue(null);
+    const { result } = read(setupOf());
+    await waitFor(() => expect(result.current.voice).toBe('ready'), { timeout: 3000 });
+    act(() => result.current.saveTranscript());
+    await waitFor(() => expect(result.current.notSaved).toBe(true));
+    expect(result.current.analysis).not.toBeNull();
   });
 });
 
 describe('the plan’s job key', () => {
   const PLAN = { plan: { slots: [], wish: [] }, price: 3, reused: false, credits: null };
+  const clip = (key: string): ClipFacts => ({
+    key,
+    contentId: null,
+    name: key,
+    folder: 'Clips',
+    durationMs: 9000,
+    width: 1080,
+    height: 1920
+  });
+  const analysis: VoiceoverAnalysis = {
+    ...LISTENED,
+    durationMs: 40_000,
+    words: Array.from({ length: 40 }, (_, at) => ({
+      text: `w${at}`,
+      startMs: at * 1000,
+      endMs: at * 1000 + 800
+    }))
+  };
+  const reading = {
+    voice: 'ready',
+    clips: 'ready',
+    step: null,
+    fraction: null,
+    analysis,
+    library: {
+      clips: ['a', 'b', 'c', 'd', 'e', 'f'].map(clip),
+      hooks: [],
+      music: [],
+      truncated: false,
+      unreadable: 0
+    },
+    folders: [{ id: FOLDER, name: 'Clips' }],
+    fromTranscript: false,
+    needsAgent: false,
+    stopped: false,
+    error: null,
+    notSaved: false,
+    saveTranscript: vi.fn(),
+    cancel: vi.fn(),
+    retry: vi.fn(),
+    listenAgain: vi.fn()
+  } as unknown as ReadingHandle;
 
-  async function readAndPlan() {
-    vi.spyOn(teamApi, 'getTranscriptCompanion').mockResolvedValue(companion('voice.srt'));
-    const user = userEvent.setup();
-    render(<InsertsPage teamId={SPACE} />);
-    await user.click(await screen.findByRole('button', { name: 'Choose a video' }));
-    await user.click(screen.getByRole('button', { name: 'Add a folder' }));
-    await user.click(screen.getByRole('button', { name: 'Take Clips' }));
-    await user.click(await screen.findByRole('button', { name: 'Analyze for free' }));
-    const pick = await screen.findByRole('button', { name: /^Create variations/u });
-    await user.click(pick);
-    return { user, pick };
-  }
+  const harness = () =>
+    renderHook(() => {
+      const montage = useMontage({ docs: [], blank: blankDoc(), composed: false });
+      const plan = usePlan({
+        teamId: SPACE,
+        scope: 'scope',
+        setup: setupOf({ variations: 2 }),
+        reading,
+        montage,
+        composed: null,
+        onComposed: vi.fn()
+      });
+      return plan;
+    });
   const keys = () => mocks.plan.mock.calls.map(([call]) => (call as { jobKey: string }).jobKey);
+  const press = async (
+    result: { current: { run(): void; error: string | null } },
+    calls: number
+  ) => {
+    act(() => result.current.run());
+    await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(calls), { timeout: 3000 });
+    await act(async () => undefined);
+  };
 
   it('asks for consent on a new key when the server says the old one is spent', async () => {
     mocks.plan
       .mockRejectedValueOnce(new TeamApiError('KEY_REUSED', false))
       .mockResolvedValueOnce(PLAN);
-    const { user, pick } = await readAndPlan();
-    expect(await screen.findByText('Previous attempt closed. Confirm a new plan.')).toBeTruthy();
-    expect(mocks.plan).toHaveBeenCalledTimes(1);
-    await user.click(pick);
-    await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(2));
+    const { result } = harness();
+    await press(result, 1);
+    await waitFor(() =>
+      expect(result.current.error).toBe('Previous attempt closed. Confirm a new plan.')
+    );
+    await press(result, 2);
     const [first, second] = keys();
     expect(second).not.toBe(first);
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: /^Create variations/u })).toBeNull()
-    );
   });
 
   it('keeps the key while the plan is still being made, and says so in its own words', async () => {
     mocks.plan.mockRejectedValue(new TeamApiError('IDEMPOTENCY_CONFLICT', true));
-    const { user, pick } = await readAndPlan();
-    expect(
-      await screen.findByText('The plan is still being put together. Try again in a minute.')
-    ).toBeTruthy();
-    await user.click(pick);
-    await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(2));
+    const { result } = harness();
+    await press(result, 1);
+    await waitFor(() =>
+      expect(result.current.error).toBe(
+        'The plan is still being put together. Try again in a minute.'
+      )
+    );
+    await press(result, 2);
     const [first, second] = keys();
     expect(second).toBe(first);
   });
@@ -402,20 +498,20 @@ describe('the plan’s job key', () => {
     mocks.plan.mockRejectedValueOnce(
       new TeamApiError('MODEL_UNAVAILABLE', true, { refunded: true })
     );
-    const { user, pick } = await readAndPlan();
-    expect(
-      await screen.findByText(
+    const { result } = harness();
+    await press(result, 1);
+    await waitFor(() =>
+      expect(result.current.error).toBe(
         "The AI isn't answering right now. Your credits are back, try again in a minute."
       )
-    ).toBeTruthy();
+    );
     mocks.plan.mockRejectedValueOnce(new TeamApiError('MODEL_UNAVAILABLE', true));
-    await user.click(pick);
-    expect(
-      await screen.findByText("The AI isn't answering right now. Try again in a minute.")
-    ).toBeTruthy();
+    await press(result, 2);
+    await waitFor(() =>
+      expect(result.current.error).toBe("The AI isn't answering right now. Try again in a minute.")
+    );
     mocks.plan.mockRejectedValueOnce(new TeamApiError('MODEL_UNAVAILABLE', true));
-    await user.click(pick);
-    await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(3));
+    await press(result, 3);
     const [first, second, third] = keys();
     expect(second).not.toBe(first);
     // Nothing was said to be refunded: the key stays, so the server can still settle it.

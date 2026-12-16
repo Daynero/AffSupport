@@ -234,6 +234,9 @@ export interface TimelineView {
   root: RefObject<HTMLElement | null>;
   scroller: RefObject<HTMLDivElement | null>;
   strip: RefObject<HTMLDivElement | null>;
+  /** The two lines across the lanes. Each carries its own place, so moving one is one element's work. */
+  playhead: RefObject<HTMLSpanElement | null>;
+  snapLine: RefObject<HTMLSpanElement | null>;
   scale: number;
   fit: number;
   fitted: boolean;
@@ -259,6 +262,8 @@ export function useTimelineView(totalMs: number, clock: MontageClock): TimelineV
   const root = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
+  const playhead = useRef<HTMLSpanElement>(null);
+  const snapLine = useRef<HTMLSpanElement>(null);
   const metrics = useRef({ width: 0, startPad: 0, endPad: 0 });
   const scaleNow = useRef(MIN_SCALE);
   const fitNow = useRef(MIN_SCALE);
@@ -344,11 +349,11 @@ export function useTimelineView(totalMs: number, clock: MontageClock): TimelineV
   // The playhead and the following of it: no React, one write per frame.
   useEffect(() => {
     const onClock = () => {
-      const bar = strip.current;
+      const line = playhead.current;
       const box = scroller.current;
-      if (!bar || !box) return;
+      if (!line || !box) return;
       const now = clock.now();
-      bar.style.setProperty('--montage-now', String(now));
+      line.style.setProperty('--montage-now', String(now));
       const { startPad, width } = metrics.current;
       const nowPx = startPad + now * scaleNow.current;
       const left = scrolled.current;
@@ -463,6 +468,8 @@ export function useTimelineView(totalMs: number, clock: MontageClock): TimelineV
     root,
     scroller,
     strip,
+    playhead,
+    snapLine,
     scale,
     fit,
     fitted: scale <= fit * 1.0005,

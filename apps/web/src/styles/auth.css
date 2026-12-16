@@ -86,10 +86,6 @@
   min-width: 0;
 }
 
-:root:has(.login-topbar .environment-badge.is-bar) .environment-badge.is-floating {
-  display: none;
-}
-
 /* The two controls are one height, as they are in the app's bar. */
 .login-topbar .topbar-cluster {
   display: flex;

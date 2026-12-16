@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { useCallback, useMemo, useState } from 'react';
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InsertPlacement } from '@video-compressor/shared';
 import {
@@ -20,6 +20,7 @@ import { Timeline } from '../apps/web/src/studio/timeline/Timeline';
 import { tileWindow } from '../apps/web/src/studio/timeline/Filmstrip';
 import { onVolumeLine } from '../apps/web/src/studio/timeline/Clip';
 import { phraseIndexAt, PHRASE_TEXT_MIN_PX } from '../apps/web/src/studio/timeline/Phrases';
+import { formatTimelineMs } from '../apps/web/src/inserts/timeline';
 import {
   joinsOf,
   keyIsTheirs,
@@ -120,6 +121,16 @@ describe('ruler', () => {
     ]);
     expect(tickTimes(10_000, 0, 5_000, 0)).toEqual([]);
     expect(tickTimes(10_000, -500, 5_000, 60_000)).toEqual([0]);
+  });
+});
+
+describe('time with tenths', () => {
+  it('rounds to the nearest tenth, and whole seconds go down', () => {
+    expect(formatTimelineMs(1_960, true)).toBe('0:02.0');
+    expect(formatTimelineMs(59_960, true)).toBe('1:00.0');
+    expect(formatTimelineMs(1_949, true)).toBe('0:01.9');
+    expect(formatTimelineMs(1_999)).toBe('0:01');
+    expect(formatTimelineMs(61_000)).toBe('1:01');
   });
 });
 
@@ -257,9 +268,12 @@ describe('keys', () => {
     expect(keyIsTheirs(at('a'), 'KeyR')).toBe(true);
     expect(keyIsTheirs(at('b'), 'ArrowRight')).toBe(true);
     expect(keyIsTheirs(at('r'), 'ArrowRight')).toBe(false);
-    expect(keyIsTheirs(at('c'), 'Space')).toBe(true);
-    expect(keyIsTheirs(at('c'), 'KeyR')).toBe(false);
-    expect(keyIsTheirs(at('d'), 'Space')).toBe(false);
+    // Space plays whatever was clicked last; a button keeps it only for a person who walked to it.
+    expect(keyIsTheirs(at('c'), 'Space')).toBe(false);
+    expect(keyIsTheirs(at('c'), 'Space', true)).toBe(true);
+    expect(keyIsTheirs(at('c'), 'KeyR', true)).toBe(false);
+    // The strip's own blocks never keep Space, however the person came to them.
+    expect(keyIsTheirs(at('d'), 'Space', true)).toBe(false);
     expect(keyIsTheirs(at('m'), 'KeyR')).toBe(true);
     document.body.insertAdjacentHTML('beforeend', '<div role="dialog"></div>');
     expect(keyIsTheirs(at('d'), 'Space')).toBe(true);
@@ -497,6 +511,80 @@ describe('the timeline on a page', () => {
     const lane = view.container.querySelector<HTMLElement>('.montage-lane.is-inserts')!;
     fireEvent.pointerDown(lane, { button: 0, clientX: 0, clientY: 5 });
     expect(probe.selection).toBeNull();
+  });
+
+  const actions = {
+    canUndo: false,
+    canRedo: false,
+    undo: () => undefined,
+    redo: () => undefined,
+    reroll: () => undefined,
+    remove: () => undefined,
+    addMusic: null
+  };
+
+  it('shows the hook beside the empty places that wait for inserts', () => {
+    const view = render(
+      <Timeline
+        doc={{
+          ...start,
+          placements: [],
+          hook: { clipKey: 'hook-1', durationMs: 2_000, offsetMs: 0 }
+        }}
+        totalMs={TOTAL}
+        mainKey="main"
+        phrases={[]}
+        slots={[
+          { index: 0, startMs: 5_000, endMs: 8_000 },
+          { index: 1, startMs: 20_000, endMs: 24_000 }
+        ]}
+        context={context}
+        library={library}
+        clock={fakeClock()}
+        selection={null}
+        onSelect={() => undefined}
+        edit={() => undefined}
+        settle={() => undefined}
+        actions={actions}
+        active
+      />
+    );
+    expect(view.container.querySelectorAll('.montage-clip.is-slot')).toHaveLength(2);
+    expect(view.container.querySelector('[data-clip="hook"]')).not.toBeNull();
+  });
+
+  it('draws a block’s wave in the microtask after it is drawn, not before', async () => {
+    const bars = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillRect: bars,
+      fillStyle: ''
+    } as unknown as CanvasRenderingContext2D);
+    const loud = { values: new Uint8Array(200).fill(200), perSecond: 10 };
+    render(
+      <Timeline
+        doc={start}
+        totalMs={TOTAL}
+        mainKey="main"
+        phrases={[]}
+        slots={null}
+        context={context}
+        library={{ ...library, peaks: () => Promise.resolve(loud) }}
+        clock={fakeClock()}
+        selection={null}
+        onSelect={() => undefined}
+        edit={() => undefined}
+        settle={() => undefined}
+        actions={actions}
+        active
+      />
+    );
+    // The peaks arrive, the blocks are laid out, and only then are the canvases resized and drawn.
+    expect(bars).not.toHaveBeenCalled();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(bars).toHaveBeenCalled();
   });
 
   it('draws no ruler and no blocks while there is no video', () => {
