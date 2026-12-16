@@ -239,7 +239,9 @@ describe('the studio tab', () => {
     const user = userEvent.setup();
     localStorage.setItem(UNLOCK, 'true');
     enter(`/team/${SPACE}/studio`);
-    await user.click(await screen.findByRole('button', { name: 'New project' }));
+    // While the list is read the button stands over it; on an empty home it is in the middle.
+    await screen.findByText('Your projects will be here');
+    await user.click(screen.getByRole('button', { name: 'New project' }));
     await waitFor(() =>
       expect(window.location.pathname).toMatch(
         new RegExp(`^/team/${SPACE}/studio/inserts/[0-9a-f-]{36}$`)

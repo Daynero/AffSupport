@@ -12,6 +12,7 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
   Button,
   Checkbox,
+  FileName,
   IconButton,
   Link,
   Popover,
@@ -23,6 +24,7 @@ import { useI18n } from '../../i18n';
 import { internalLink } from '../../lib/navigation';
 import { useTile } from '../media/hooks';
 import type { MediaLibrary } from '../montage/types';
+import { nameOfFolder } from './thisComputer';
 import type { ExportModel, ExportResult, ExportRun } from './types';
 import { useExportNotice } from './useExportNotice';
 
@@ -64,6 +66,7 @@ export function ExportPopover({
   const { running, waiting, results } = model;
   useExportNotice(model, open);
 
+  const onSpace = model.target === 'space';
   const selected = (chosen ?? [current]).filter(at => at < variations);
   const percent = running ? Math.round(running.percent ?? 0) : 0;
   const longest = t('montageExporting', { percent: 100 });
@@ -134,20 +137,24 @@ export function ExportPopover({
                 </div>
               </li>
             )}
-            {model.target === 'space' && (
-              <li className="montage-row">
-                <span className="montage-row-label">{t('montageFolder')}</span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="montage-row-value"
-                  trailing={<ChevronDown size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-                  onClick={onPickFolder}
-                >
-                  {model.destination?.name ?? t('studioRoot')}
-                </Button>
-              </li>
-            )}
+            <li className="montage-row">
+              <span className="montage-row-label">{t('montageFolder')}</span>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="montage-row-value"
+                trailing={<ChevronDown size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+                title={onSpace ? undefined : (model.folder ?? undefined)}
+                disabled={!onSpace && !model.chooseFolder}
+                onClick={onSpace ? onPickFolder : (model.chooseFolder ?? undefined)}
+              >
+                {onSpace
+                  ? (model.destination?.name ?? t('studioRoot'))
+                  : model.folder
+                    ? nameOfFolder(model.folder)
+                    : t('studioDownloads')}
+              </Button>
+            </li>
           </ul>
           {agent ?? (
             <Button
@@ -181,6 +188,9 @@ export function ExportPopover({
                   <strong>{t('insertsVariationTab', { number: at + 1 })}</strong>
                   <span className="montage-muted">{t('montageExportWaiting')}</span>
                 </span>
+                <IconButton size="sm" label={t('cancel')} onClick={() => model.drop(at)}>
+                  <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                </IconButton>
               </li>
             ))}
             {(all ? results : results.slice(0, RESULTS_SHOWN)).map(result => (
@@ -265,7 +275,7 @@ function ResultRow({
     <div className={`montage-export-row${failed ? ' is-failed' : ''}`}>
       <Thumb picture={picture} />
       <span className="montage-source-copy">
-        <strong title={title}>{title}</strong>
+        <strong>{result.state === 'done' ? <FileName name={title} /> : title}</strong>
         <span className="montage-muted">
           {t('insertsVariationTab', { number: result.variation + 1 })} ·{' '}
           {formatMoment(result.at, language)}
@@ -281,6 +291,11 @@ function ResultRow({
         >
           <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </Link>
+      )}
+      {!result.href && result.show && (
+        <IconButton size="sm" label={t('studioFolder')} onClick={result.show}>
+          <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        </IconButton>
       )}
     </div>
   );

@@ -27,13 +27,14 @@ export function useExportNotice(model: ExportModel, looking: boolean): void {
     if (looking) return;
     const [done, ...more] = fresh.filter(result => result.state === 'done');
     if (done) {
-      const { href } = done;
+      const { href, show } = done;
+      const run = href ? () => navigateTo(href) : show;
       push({
         tone: 'success',
         text: more.length
           ? t('montageExportedMany', { count: more.length + 1 })
           : t('montageExported'),
-        ...(href ? { action: { label: t('studioFolder'), run: () => navigateTo(href) } } : {})
+        ...(run ? { action: { label: t('studioFolder'), run } } : {})
       });
     }
     const failed = fresh.find(result => result.state === 'failed' || result.state === 'unknown');

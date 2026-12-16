@@ -6,7 +6,7 @@
  *
  * The bands, in the person's order of waiting:
  *   0..5    what the page does first: grants, captions
- *   5..15   the agent fetches the video (and, to a file on this computer, waits for the folder)
+ *   5..15   the agent fetches the video
  *   15..    the agent reads the clips and renders: up to 80 into the space, 95 onto this computer
  *   80..95  the file goes up into the space
  *   97, 100 the file is checked, the file is there
@@ -32,8 +32,6 @@ export function overallPercent(
   switch (stage) {
     case 'preparing':
       return progress == null ? null : amount * 0.05;
-    case 'picker':
-      return 5;
     case 'downloading':
       return 5 + (10 * clamp(local ? amount : (amount / 20) * 100)) / 100;
     case 'processing': {

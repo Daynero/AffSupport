@@ -53,19 +53,17 @@ export function labelKey(input: {
     ? 'studioStopping'
     : input.disconnected
       ? 'studioReconnect'
-      : stage === 'picker'
-        ? 'studioChoose'
-        : stage === 'downloading'
-          ? 'studioDownload'
-          : stage === 'uploading'
-            ? 'studioUpload'
-            : stage === 'finalizing' || stage === 'completed'
-              ? 'studioVerify'
-              : input.rendering
-                ? 'studioRender'
-                : stage === 'processing'
-                  ? 'studioRead'
-                  : 'studioPrepare';
+      : stage === 'downloading'
+        ? 'studioDownload'
+        : stage === 'uploading'
+          ? 'studioUpload'
+          : stage === 'finalizing' || stage === 'completed'
+            ? 'studioVerify'
+            : input.rendering
+              ? 'studioRender'
+              : stage === 'processing'
+                ? 'studioRead'
+                : 'studioPrepare';
 }
 
 export function useMovieProgress(
@@ -155,8 +153,7 @@ export function useMovieProgress(
   useEffect(() => {
     if (
       id &&
-      (stage === 'picker' ||
-        stage === 'processing' ||
+      (stage === 'processing' ||
         stage === 'uploading' ||
         stage === 'downloading' ||
         stage === 'finalizing')

@@ -4,9 +4,12 @@
  * (`toolId: 'inserts'`, see `delegate.ts`).
  */
 
-import type { LocalMovieExports } from './local-export.js';
-import { hasCapability } from '../server/capabilities.js';
 import type { FastifyInstance } from 'fastify';
+import { selectOutputFolder } from '../files/picker.js';
+import { showInFileManager } from '../platform/platform.js';
+import { hasCapability } from '../server/capabilities.js';
+import { failureCode } from '../server/failure-codes.js';
+import type { LocalMovieExports } from './local-export.js';
 import {
   INSERTS_CAPTIONS_MAX_BYTES,
   INSERTS_CAPTIONS_MAX_TRACK_BYTES,
@@ -34,11 +37,9 @@ function trackOf(field: unknown): InsertsCaptionsUpload | null {
 }
 
 export function registerInsertsRoutes(app: FastifyInstance, deps: InsertsRoutesDeps): void {
-  const local = deps.local;
+  const { local } = deps;
   if (local) {
     app.post<{ Params: { id: string } }>('/api/inserts/local/:id', async (req, reply) => {
-      if (!hasCapability('native-file-picker'))
-        return reply.code(501).send({ error: 'NATIVE_PICKER_UNAVAILABLE' });
       if (!deps.acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
       const result = local.start(req.params.id, req.body);
       return result ?? reply.code(409).send({ error: 'INVALID_INPUT' });
@@ -51,6 +52,27 @@ export function registerInsertsRoutes(app: FastifyInstance, deps: InsertsRoutesD
     app.post<{ Params: { id: string } }>('/api/inserts/local/:id/cancel', async req => ({
       canceled: local.cancel(req.params.id)
     }));
+    app.post<{ Params: { id: string } }>('/api/inserts/local/:id/reveal', async (req, reply) => {
+      const file = await local.saved.file(req.params.id);
+      return file && showInFileManager(file, { reveal: true })
+        ? { shown: true }
+        : reply.code(404).send({ error: 'NOT_FOUND' });
+    });
+    // The folder these videos go to; null while none was chosen. Asked for in the system's own
+    // window, and what was chosen before stays when that window is closed.
+    app.get('/api/inserts/folder', async () => ({ folder: await local.saved.folder() }));
+    app.post('/api/inserts/folder', async (_, reply) => {
+      if (!hasCapability('native-file-picker'))
+        return reply.code(501).send({ error: 'NATIVE_PICKER_UNAVAILABLE' });
+      try {
+        const chosen = await selectOutputFolder();
+        if (chosen) await local.saved.choose(chosen);
+        return { folder: await local.saved.folder() };
+      } catch (error) {
+        const code = failureCode(error);
+        return reply.code(code === 'NATIVE_PICKER_TIMEOUT' ? 504 : 503).send({ error: code });
+      }
+    });
   }
   app.post<{ Body?: unknown }>('/api/inserts/analyze', async (request, reply) => {
     if (!deps.acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });

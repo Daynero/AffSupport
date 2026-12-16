@@ -385,7 +385,6 @@ type PickerKind =
   | 'landing_folders'
   | 'landing_preview_folder'
   | 'intake_folder'
-  | 'output_file'
   | 'output_folder';
 
 type PickerOutcome = 'chosen' | 'cancelled' | 'failed' | 'unavailable' | 'timeout' | 'interrupted';
@@ -479,17 +478,12 @@ function runWindowsPicker(
           return;
         }
         if (code === 0) {
-          const chosen =
-            kind === 'output_file'
-              ? out.trim()
-                ? [out.trim()]
-                : []
-              : grantChosen(
-                  out
-                    .split(/\r?\n/u)
-                    .map(value => value.trim())
-                    .filter(Boolean)
-                );
+          const chosen = grantChosen(
+            out
+              .split(/\r?\n/u)
+              .map(value => value.trim())
+              .filter(Boolean)
+          );
           // Cancel prints nothing and exits 0, so an empty selection is the cancel.
           exited(chosen.length ? 'chosen' : 'cancelled', chosen.length);
           resolve(chosen);
@@ -592,10 +586,7 @@ function runFolderScript(
         // A folder is chosen to write into as often as to read from, so the
         // grant covers both; a read-only grant here would refuse the output
         // directory the user just picked.
-        const chosen =
-          kind === 'output_file'
-            ? out.trimEnd()
-            : (grantChosen([out.trim().replace(/\/$/, '')], 'write')[0] ?? null);
+        const chosen = grantChosen([out.trim().replace(/\/$/, '')], 'write')[0] ?? null;
         exited('chosen', chosen ? 1 : 0);
         resolve(chosen);
       } else if (canceledByUser(err)) {
@@ -616,28 +607,4 @@ function runFolderScript(
       reject(error);
     });
   });
-}
-
-/** The returned path stays inside the agent and never grants general folder access. */
-export async function pickStudioMovie(signal: AbortSignal): Promise<string | null> {
-  const failure = 'Cannot choose an MP4 destination';
-  if (process.platform === 'win32') {
-    const script = [
-      "$ErrorActionPreference = 'Stop'",
-      'Add-Type -AssemblyName System.Windows.Forms, System.Drawing | Out-Null',
-      '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-      '$dialog = New-Object System.Windows.Forms.SaveFileDialog',
-      "$dialog.Filter = 'MP4 video|*.mp4'",
-      "$dialog.FileName = 'Soty.mp4'",
-      ...windowsDialogOwner(),
-      'try { if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.WriteLine($dialog.FileName) } } finally { $dialog.Dispose(); $owner.Dispose() }'
-    ].join('\n');
-    return (await runWindowsPicker(script, failure, 'output_file', signal))[0] ?? null;
-  }
-  return runFolderScript(
-    'POSIX path of (choose file name with prompt "Soty · MP4" default name "Soty.mp4")',
-    failure,
-    'output_file',
-    signal
-  );
 }

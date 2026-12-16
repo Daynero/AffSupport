@@ -323,8 +323,8 @@ export function exportOutputName(
   label: string
 ): string {
   const base = voiceName.replace(/\.[A-Za-z0-9]{1,5}$/u, '').trim() || 'video';
-  const suffix = count > 1 ? `${label} ${variation + 1}` : label;
-  return `${base} — ${suffix}.mp4`.slice(0, 200);
+  const end = ` — ${count > 1 ? `${label} ${variation + 1}` : label}.mp4`;
+  return base.slice(0, 200 - end.length).trimEnd() + end;
 }
 
 // ---------------------------------------------------------------- the journal

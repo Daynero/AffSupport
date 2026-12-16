@@ -472,19 +472,25 @@ describe('ClipsPanel', () => {
 
 const renderExport = (ui: React.ReactElement) => render(<ToastProvider>{ui}</ToastProvider>);
 
+const exportModel = (over: Partial<ExportModel> = {}): ExportModel => ({
+  target: 'space',
+  setTarget: vi.fn(),
+  destination: null,
+  setDestination: vi.fn(),
+  folder: null,
+  chooseFolder: vi.fn(),
+  start: vi.fn(),
+  running: null,
+  waiting: [],
+  drop: vi.fn(),
+  results: [],
+  ...over
+});
+
 describe('ExportPopover', () => {
   it('starts every ticked variation, in order', async () => {
     const start = vi.fn();
-    const model: ExportModel = {
-      target: 'space',
-      setTarget: vi.fn(),
-      destination: null,
-      setDestination: vi.fn(),
-      start,
-      running: null,
-      waiting: [],
-      results: []
-    };
+    const model = exportModel({ start });
     renderExport(
       <ExportPopover
         model={model}
@@ -505,16 +511,7 @@ describe('ExportPopover', () => {
 
   it('exports just the one on screen by default', async () => {
     const start = vi.fn();
-    const model = {
-      target: 'local',
-      setTarget: vi.fn(),
-      destination: null,
-      setDestination: vi.fn(),
-      start,
-      running: null,
-      waiting: [],
-      results: []
-    } as ExportModel;
+    const model = exportModel({ target: 'local', start });
     renderExport(
       <ExportPopover
         model={model}
@@ -533,12 +530,7 @@ describe('ExportPopover', () => {
   });
 
   it('keeps the button as wide while it counts the percent', () => {
-    const model = {
-      target: 'space',
-      setTarget: vi.fn(),
-      destination: null,
-      setDestination: vi.fn(),
-      start: vi.fn(),
+    const model = exportModel({
       running: {
         variation: 0,
         target: 'space',
@@ -547,10 +539,8 @@ describe('ExportPopover', () => {
         leftSeconds: 28,
         stopping: false,
         cancel: null
-      },
-      waiting: [],
-      results: []
-    } as ExportModel;
+      }
+    });
     const { container } = renderExport(
       <ExportPopover
         model={model}
@@ -564,19 +554,45 @@ describe('ExportPopover', () => {
     expect(container.querySelector('.montage-stable-text')?.textContent).toBe('Export · 34%');
     expect(container.querySelector('.montage-stable-ghost')?.textContent).toBe('Export · 100%');
   });
+
+  it('names the folder of this computer, and each waiting video has its own way out', async () => {
+    const [drop, chooseFolder, show] = [vi.fn(), vi.fn(), vi.fn()];
+    const popover = (over: Partial<ExportModel>) => (
+      <ExportPopover
+        model={exportModel({ target: 'local', drop, chooseFolder, ...over })}
+        variations={3}
+        current={0}
+        library={library}
+        disabled={false}
+        onPickFolder={vi.fn()}
+      />
+    );
+    const { unmount } = renderExport(popover({}));
+    const user = userEvent.setup();
+    const open = () => user.click(screen.getByRole('button', { name: 'Export' }));
+    await open();
+    // Nobody chose one: the app's own, by the name a person finds it under.
+    await user.click(screen.getByRole('button', { name: 'Downloads/Soty', hidden: true }));
+    expect(chooseFolder).toHaveBeenCalledTimes(1);
+    unmount();
+    const done: ExportResult = {
+      ...{ id: 'a', variation: 0, target: 'local', state: 'done', text: 'a.mp4', at: 1 },
+      ...{ materialId: null, href: null, show }
+    };
+    renderExport(popover({ folder: '/Users/ada/Ролики', waiting: [1, 2], results: [done] }));
+    await user.click(screen.getByRole('button', { name: /^Export/ }));
+    expect(screen.getByRole('button', { name: 'Ролики', hidden: true })).toBeTruthy();
+    const out = screen.getAllByRole('button', { name: 'Cancel', hidden: true });
+    expect(out).toHaveLength(2);
+    await user.click(out[1]!);
+    expect(drop).toHaveBeenCalledWith(2);
+    await user.click(screen.getByRole('button', { name: 'Show in folder', hidden: true }));
+    expect(show).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('ExportPopover when the montage is not made yet', () => {
-  const model = {
-    target: 'space',
-    setTarget: vi.fn(),
-    destination: null,
-    setDestination: vi.fn(),
-    start: vi.fn(),
-    running: null,
-    waiting: [],
-    results: []
-  } as ExportModel;
+  const model = exportModel();
   const button = (quiet: boolean) => {
     cleanup();
     renderExport(

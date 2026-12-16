@@ -279,8 +279,10 @@
   background: var(--color-black) center / cover no-repeat;
 }
 
+/* As wide as the row leaves it: a name cut in its middle is measured by this width. */
 .montage-source-copy {
   display: grid;
+  flex: 1;
   min-width: 0;
 }
 
@@ -761,6 +763,8 @@
 
 .montage-export-row.is-failed .montage-source-copy > strong {
   color: var(--color-error-text);
+  /* What went wrong, and what to do about it, is read to its end. */
+  white-space: normal;
 }
 
 .montage-thumb.is-empty {

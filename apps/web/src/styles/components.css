@@ -6044,3 +6044,20 @@ a.task-launch-chip:hover {
   width: min(22rem, calc(100vw - var(--space-6)));
   padding: var(--space-3);
 }
+
+/* A file name cut in the middle, on one line (FileName). */
+.file-name {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.file-name-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.file-name-tail {
+  flex: none;
+  white-space: pre;
+}

@@ -19,6 +19,7 @@ import { requestBody, startTeamAgentProcess } from '../api/client';
 import { spaceStorageApi } from '../api/space-storage';
 import { teamApi } from '../api/team';
 import { mapLimited } from '../lib/map-limited';
+import { useToasts } from '../components/toast';
 import { useI18n, type TranslationKey } from '../i18n';
 import type {
   ExportModel,
@@ -30,6 +31,7 @@ import type {
 } from '../studio/export/types';
 import { cuesOfDoc } from '../studio/montage/document';
 import { neverBack, overallPercent } from '../studio/export/progress';
+import { chooseExportFolder, exportFolder, showMovie } from '../studio/export/thisComputer';
 import { useMovieProgress } from '../studio/export/useMovieProgress';
 import type { MontageHandle } from '../studio/montage/useMontage';
 import type { MediaLibrary, MontageDoc, Picked } from '../studio/montage/types';
@@ -107,6 +109,7 @@ export function resultState(record: MovieRecord): ExportResult['state'] {
 export function useMovieExport(options: MovieExportOptions): ExportModel {
   const { teamId, ledger } = options;
   const { t } = useI18n();
+  const { push } = useToasts();
   const [flow] = useState(() => options.flow ?? crypto.randomUUID());
   const [target, setTarget] = useState<'space' | 'local'>('space');
   const [waiting, setWaiting] = useState<readonly number[]>([]);
@@ -137,9 +140,9 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     };
   }, []);
 
-  const stopQueue = useCallback(() => {
-    queue.current = [];
-    setWaiting([]);
+  const drop = useCallback((variation: number) => {
+    queue.current = queue.current.filter(item => item.variation !== variation);
+    setWaiting(queue.current.map(item => item.variation));
   }, []);
 
   /** A job found in the project on opening: the observer picks it up where it was left. */
@@ -218,11 +221,9 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
             ? 'saved'
             : final.state === 'canceled'
               ? 'cancelled'
-              : final.code === 'exists'
-                ? 'exists'
-                : final.code === 'destination'
-                  ? 'destination'
-                  : 'failed',
+              : final.code === 'destination'
+                ? 'destination'
+                : 'failed',
           final.state === 'done' ? 'success' : final.state === 'canceled' ? 'cancelled' : 'failed',
           active.id
         );
@@ -362,7 +363,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         try {
           await requestBody('/api/inserts/local/' + attempt.id, {
             source: { contentKey: voice.id, grant: source.grant, transferUrl: source.transferUrl },
-            options: run
+            options: run,
+            name: outputName
           });
         } catch (caught) {
           // The agent may have it though the answer was lost on the way: the observer finds out
@@ -418,13 +420,13 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       preparingNow.current = null;
       if (mounted.current) setPreparing(null);
       if (controller.signal.aborted) {
-        // Stopped by the person before anyone had it: one result, and the rest is not made.
+        // Stopped by the person before anyone had it. The ones that wait go on.
         trace.current?.('cancelled', 'cancelled');
         record(attempt, { state: 'canceled' }, false);
-        return;
+      } else {
+        trace.current?.('failed', 'failed');
+        failed(caught);
       }
-      trace.current?.('failed', 'failed');
-      failed(caught);
       pumpRef.current();
     }
   };
@@ -484,11 +486,6 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         leftSeconds: progress.leftSeconds,
         stopping: progress.stopping,
         cancel: progress.cancel
-          ? () => {
-              stopQueue();
-              progress.cancel?.();
-            }
-          : null
       };
     if (preparing) {
       const share = preparing.total ? (preparing.count / preparing.total) * 100 : 0;
@@ -500,16 +497,11 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         percent: percent === null ? null : Math.round(percent),
         leftSeconds: null,
         stopping: preparing.stopping,
-        cancel: preparing.stopping
-          ? null
-          : () => {
-              stopQueue();
-              preparing.controller.abort();
-            }
+        cancel: preparing.stopping ? null : () => preparing.controller.abort()
       };
     }
     return null;
-  }, [job, preparing, progress, stopQueue, t]);
+  }, [job, preparing, progress, t]);
 
   const results = useMemo<ExportResult[]>(
     () =>
@@ -517,8 +509,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         const { result } = record;
         const known: Record<string, TranslationKey> = {
           unknown: 'studioUnknown',
-          destination: 'studioCannotSave',
-          exists: 'studioExists'
+          destination: 'studioCannotSave'
         };
         const text =
           result.state === 'done'
@@ -535,20 +526,58 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
           text,
           at: record.finishedAt ?? record.started,
           materialId: result.state === 'done' ? (result.materialId ?? null) : null,
-          href: linkFor(record)
+          href: linkFor(record),
+          // The list is on every computer of its author, the file only where it was made.
+          show:
+            result.state === 'done' && record.target === 'local' && record.device === studioDevice()
+              ? () =>
+                  void showMovie(record.id).catch(() =>
+                    push({ tone: 'error', text: t('errorFileUnavailable') })
+                  )
+              : null
         };
       }),
-    [ledger.results, linkFor, t]
+    [ledger.results, linkFor, push, t]
   );
+
+  const [folder, setFolder] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  useEffect(() => {
+    if (target !== 'local') return;
+    let gone = false;
+    exportFolder().then(
+      found => {
+        if (!gone) setFolder(found);
+      },
+      // Without the app nothing is made here either, and the window says that by itself.
+      () => undefined
+    );
+    return () => {
+      gone = true;
+    };
+  }, [target]);
+  const chooseFolder = async () => {
+    setChoosing(true);
+    try {
+      setFolder(await chooseExportFolder());
+    } catch {
+      push({ tone: 'error', text: t('studioActionFailed') });
+    } finally {
+      setChoosing(false);
+    }
+  };
 
   return {
     target,
     setTarget,
     destination: options.destination,
     setDestination: options.setDestination,
+    folder,
+    chooseFolder: choosing ? null : () => void chooseFolder(),
     start,
     running,
     waiting,
+    drop,
     results
   };
 }

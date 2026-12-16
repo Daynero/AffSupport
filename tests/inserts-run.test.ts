@@ -1,7 +1,8 @@
 import Fastify from 'fastify';
 import fastifyMultipart from '@fastify/multipart';
 import { LocalMovieExports } from '../apps/agent/src/inserts/local-export.js';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { SavedMovies } from '../apps/agent/src/inserts/saved-movies.js';
+import { mkdir, mkdtemp, readdir, realpath, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -256,36 +257,62 @@ describe('createInsertsDelegate', () => {
     return { workspace, cleaned, downloadSource, render, progress, input };
   }
 
-  it('publishes only to the native selection, protects conflicts and skips cancelled downloads', async () => {
+  it('saves into one folder without a question, and never over a file that is there', async () => {
     const { workspace, downloadSource } = await setup();
-    const dest = path.join(workspace, 'picked.mp4');
-    const pick = vi.fn(async (): Promise<string | null> => dest).mockResolvedValueOnce(null);
+    const [own, chosen] = [path.join(workspace, 'Soty'), path.join(workspace, 'Ролики')];
+    await Promise.all([own, chosen].map(dir => mkdir(dir)));
+    const memory = path.join(workspace, 'support', 'studio-movies.json');
+    const saved = new SavedMovies(memory);
     const local = new LocalMovieExports({
       actor: () => 'actor',
-      pick,
+      saved,
+      ownFolder: async () => own,
       transfer: { downloadSource },
       render: async input => {
+        // It is made next to where it will be, under a name nobody sees.
+        expect(path.basename(input.workspace)).toMatch(/^\.soty-/u);
         const file = path.join(input.workspace, 'inserts.mp4');
         await writeFile(file, 'movie');
         return { file, mimeType: 'video/mp4', sizeBytes: 5 };
       }
     });
-    const start = async (id: string) => {
-      local.start(id, {
-        source: { contentKey: 'voice', ...clip('a').transfer },
-        options: options(),
-        path: 'ignored'
-      });
+    const name = 'Відео — вставки 1.mp4';
+    const body = (over: object = {}) => ({
+      source: { contentKey: 'voice', ...clip('a').transfer },
+      options: options(),
+      name,
+      ...over
+    });
+    const save = async (id: string, over?: object) => {
+      expect(local.start(id.repeat(36), body(over))).not.toBeNull();
       await vi.waitFor(() => expect(local.busy()).toBe(false));
-      return local.status(id);
+      return local.status(id.repeat(36));
     };
-    expect(await start('a'.repeat(36))).toEqual({ state: 'canceled' });
-    expect(downloadSource).not.toHaveBeenCalled();
-    expect(await start('b'.repeat(36))).toEqual({ state: 'done', name: 'picked.mp4' });
-    expect(await start('b'.repeat(36))).toEqual({ state: 'done', name: 'picked.mp4' });
-    expect(await start('c'.repeat(36))).toEqual({ state: 'failed', code: 'exists' });
-    expect(downloadSource).toHaveBeenCalledTimes(1);
-    expect(await readFile(dest, 'utf8')).toBe('movie');
+    expect(await save('a')).toEqual({ state: 'done', name });
+    expect(await save('b')).toEqual({ state: 'done', name: 'Відео — вставки 1 (1).mp4' });
+    // The same request again is the same job.
+    expect(local.start('a'.repeat(36), body())).toEqual({ state: 'done', name });
+    // A name is a name and not a path, and without one nothing is made.
+    expect(await save('c', { name: '../../x/../y' })).toMatchObject({ name: '..-..-x-..-y.mp4' });
+    for (const wrong of ['', ' . ', 5, undefined])
+      expect(local.start('f'.repeat(36), body({ name: wrong }))).toBeNull();
+
+    await saved.choose(chosen);
+    expect(await save('d')).toEqual({ state: 'done', name });
+    // A folder that is gone is said, and the video does not turn up somewhere else.
+    await saved.choose(path.join(workspace, 'gone'));
+    expect(await save('e')).toEqual({ state: 'failed', code: 'destination' });
+
+    expect((await readdir(own)).sort()).toEqual(
+      ['..-..-x-..-y.mp4', name, 'Відео — вставки 1 (1).mp4'].sort()
+    );
+    expect(await readdir(chosen)).toEqual([name]);
+    // The next day, after a restart, each video is still where it was said to be.
+    const later = new SavedMovies(memory);
+    expect(await later.folder()).toBe(path.join(workspace, 'gone'));
+    expect(await later.file('a'.repeat(36))).toBe(path.join(own, name));
+    expect(await later.file('d'.repeat(36))).toBe(path.join(await realpath(chosen), name));
+    expect(await later.file('e'.repeat(36))).toBeNull();
   });
 
   it('probes a reused clip once per export while keeping each slot and gain independent', async () => {

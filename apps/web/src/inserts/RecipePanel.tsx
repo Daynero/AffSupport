@@ -24,6 +24,7 @@ import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import {
   Button,
   Checkbox,
+  FileName,
   IconButton,
   Input,
   InputNumber,
@@ -289,7 +290,9 @@ function Source({
         style={picture ? { backgroundImage: `url("${picture}")` } : undefined}
       />
       <span className="montage-source-copy">
-        <strong title={name}>{name}</strong>
+        <strong>
+          <FileName name={name} />
+        </strong>
         {facts && (
           <span className="montage-muted">
             {formatTimelineMs(Math.floor(facts.durationMs / 1000) * 1000)}

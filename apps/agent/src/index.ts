@@ -91,7 +91,11 @@ import { TeamLandingRenderBridge } from './team-bridge/landing-gallery.js';
 import { createTeamProcessDelegates, TeamProcessBridge } from './team-bridge/process.js';
 import { createRestitchDelegate, defaultTailVideos } from './team-bridge/restitch.js';
 import { LocalMovieExports } from './inserts/local-export.js';
-import { pickStudioMovie } from './files/picker.js';
+import { SavedMovies } from './inserts/saved-movies.js';
+import {
+  UPLOADED_VIDEO_OUTPUT_FOLDER,
+  writableUploadedOutputDir
+} from './files/output-destination.js';
 import { InsertsAnalyzer } from './inserts/analyze.js';
 import { InsertsCaptionsStore } from './inserts/captions-store.js';
 import { createInsertsDelegate } from './inserts/delegate.js';
@@ -689,7 +693,8 @@ const teamDelegates = {
   })
 };
 const localMovies = new LocalMovieExports({
-  pick: pickStudioMovie,
+  saved: new SavedMovies(),
+  ownFolder: () => writableUploadedOutputDir(UPLOADED_VIDEO_OUTPUT_FOLDER),
   render: teamDelegates.inserts,
   transfer: teamCachedTransfer,
   actor: () => entitlementGate.currentActorId()

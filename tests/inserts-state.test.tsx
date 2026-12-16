@@ -40,6 +40,8 @@ const mocks = vi.hoisted(() => {
     startProcess: vi.fn(),
     agentProcess: vi.fn(),
     local: vi.fn(),
+    asked: vi.fn(),
+    toast: vi.fn(),
     spaceRoot: vi.fn(),
     hooksAndMusic: { hooks: [] as unknown[], music: [] as unknown[] },
     agentPercent: { value: null as number | null },
@@ -52,6 +54,7 @@ vi.mock('../apps/web/src/i18n', () => {
   return { useI18n: () => ({ t, language: 'uk' }), creditsCountKey: () => 'x' };
 });
 vi.mock('../apps/web/src/studio/diagnostics', () => ({ studioAttempt: () => vi.fn() }));
+vi.mock('../apps/web/src/components/toast', () => ({ useToasts: () => ({ push: mocks.toast }) }));
 vi.mock('../apps/web/src/credits/store', () => ({
   useCredits: () => ({ status: { available: 100 } }),
   refreshCredits: vi.fn(async () => undefined)
@@ -78,7 +81,7 @@ vi.mock('../apps/web/src/api/team', () => ({
 }));
 vi.mock('../apps/web/src/api/client', () => ({
   requestBody: (...args: unknown[]) => mocks.local(...args),
-  request: vi.fn(),
+  request: (...args: unknown[]) => mocks.asked(...args),
   startTeamAgentProcess: (...args: unknown[]) => mocks.agentProcess(...args)
 }));
 vi.mock('../apps/web/src/inserts/api', () => ({
@@ -140,9 +143,12 @@ beforeEach(() => {
     mocks.download,
     mocks.startProcess,
     mocks.agentProcess,
-    mocks.local
+    mocks.local,
+    mocks.asked,
+    mocks.toast
   ])
     mock.mockReset();
+  mocks.asked.mockResolvedValue({ folder: null });
 });
 afterEach(() => {
   cleanup();
@@ -919,6 +925,54 @@ describe('useMovieExport', () => {
     expect(result.current.ledger.results.filter(entry => entry.result.state === 'failed')).toEqual(
       []
     );
+  });
+
+  it('names the file it makes on this computer, and shows it there', async () => {
+    mocks.local.mockImplementation(async (url: string) =>
+      url === '/api/inserts/folder' ? { folder: '/Users/ada/Ролики' } : { state: 'running' }
+    );
+    const { result } = harness();
+    expect(result.current.exporting.folder).toBeNull();
+    act(() => result.current.exporting.setTarget('local'));
+    // The folder is the app's to know: the page asks, and asks for another one.
+    await waitFor(() => expect(mocks.asked).toHaveBeenCalledWith('/api/inserts/folder'));
+    await act(async () => result.current.exporting.chooseFolder?.());
+    expect(result.current.exporting.folder).toBe('/Users/ada/Ролики');
+    act(() => result.current.exporting.start([1]));
+    await waitFor(() => expect(result.current.ledger.job).not.toBeNull(), { timeout: 3000 });
+    const { id } = result.current.ledger.job!;
+    const [url, body] = mocks.local.mock.calls.at(-1)!;
+    expect(url).toBe('/api/inserts/local/' + id);
+    expect(body).toMatchObject({ name: 'Місто — insertsOutputLabel 2.mp4' });
+    await act(async () => mocks.finishers.at(-1)?.({ state: 'done', name: 'Місто.mp4' }));
+    const [done] = result.current.exporting.results;
+    expect(done).toMatchObject({ state: 'done', text: 'Місто.mp4', href: null });
+    act(() => done.show?.());
+    expect(mocks.local).toHaveBeenLastCalledWith(`/api/inserts/local/${id}/reveal`, {});
+    // A video that is not where it was is said.
+    mocks.local.mockRejectedValue(new Error('NOT_FOUND'));
+    await act(async () => done.show?.());
+    expect(mocks.toast).toHaveBeenCalledWith({ tone: 'error', text: 'errorFileUnavailable' });
+  });
+
+  it('stops one variation and goes on with the rest, and a waiting one can be taken out', async () => {
+    mocks.agentProcess.mockImplementation(() => new Promise(() => undefined));
+    let grant = (_: unknown) => {};
+    mocks.download.mockImplementationOnce(() => new Promise(resolve => (grant = resolve)));
+    const { result } = harness();
+    act(() => result.current.exporting.start([0, 1]));
+    act(() => result.current.exporting.drop(1));
+    expect(result.current.exporting.waiting).toEqual([]);
+    act(() => result.current.exporting.start([1]));
+    expect(result.current.exporting.waiting).toEqual([1]);
+    act(() => result.current.exporting.running?.cancel?.());
+    expect(result.current.exporting.running?.stopping).toBe(true);
+    await act(async () => grant({ kind: 'agent', transferUrl: 'u', grant: 'g' }));
+    await waitFor(() => expect(mocks.agentProcess).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    expect(mocks.agentProcess.mock.calls[0][0].options.placements).toHaveLength(2);
+    expect(result.current.exporting.results.map(entry => [entry.variation, entry.state])).toEqual([
+      [0, 'canceled']
+    ]);
   });
 
   it('saves into the root of the space when nobody has named it yet, and says so when the space will not', async () => {

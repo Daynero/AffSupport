@@ -1,31 +1,52 @@
-import { link, mkdtemp, lstat } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 import { parseInsertsRunOptions } from '@video-compressor/shared';
+import { sanitizeFileName } from '../platform/platform.js';
+import { existingDirectory, placeExclusively } from '../team-bridge/download.js';
 import type { TeamProcessTransfer, TeamProcessDelegate } from '../team-bridge/process.js';
 import { parseInsertsAnalyzeRequest, INSERTS_VOICEOVER_MAX_BYTES } from './analyze.js';
+import type { SavedMovies } from './saved-movies.js';
 import { removeWorkDirectory } from './work-dir.js';
 
 type State =
   | {
       state: 'running';
-      stage: 'picker' | 'downloading' | 'processing' | 'finalizing';
+      stage: 'downloading' | 'processing' | 'finalizing';
       progress: number;
     }
   | { state: 'done'; name: string }
   | { state: 'canceled' }
-  | { state: 'failed'; code: 'exists' | 'destination' | 'render' };
+  | { state: 'failed'; code: 'destination' | 'render' };
 type Dependencies = {
-  pick: (signal: AbortSignal) => Promise<string | null>;
+  saved: SavedMovies;
+  /** Where a video goes while no folder was chosen: one a person finds, that can be written. */
+  ownFolder: () => Promise<string>;
   transfer: Pick<TeamProcessTransfer, 'downloadSource'>;
   render: TeamProcessDelegate;
   actor: () => string | null;
 };
 
-/** A download-only job. The web cannot specify a path or acquire a reusable write grant. */
+/** Puts the file into the folder under its name, or under the first free number after it. */
+async function place(file: string, folder: string, name: string): Promise<string> {
+  for (let count = 0; count < 1000; count += 1) {
+    const target = path.join(folder, `${name}${count ? ` (${count})` : ''}.mp4`);
+    if (await placeExclusively(file, target)) return target;
+  }
+  throw new Error('NAME_CONFLICT');
+}
+
+/**
+ * Videos of the Studio made on this computer, one at a time, the way a browser downloads: into
+ * one folder, without a question for each, and never over a file that is there.
+ */
 export class LocalMovieExports {
   private jobs = new Map<string, { actor: string | null; status: State }>();
   private current?: { id: string; controller: AbortController; work: Promise<void> };
   constructor(private deps: Dependencies) {}
+  /** Where the videos are: what the routes choose a folder in and show a video from. */
+  get saved() {
+    return this.deps.saved;
+  }
   busy() {
     return Boolean(this.current);
   }
@@ -49,40 +70,31 @@ export class LocalMovieExports {
     const row = body as Record<string, unknown>;
     const source = parseInsertsAnalyzeRequest(row.source);
     const options = parseInsertsRunOptions(row.options);
-    if (!source || !options) return null;
+    const name =
+      typeof row.name === 'string' && row.name.length <= 255
+        ? sanitizeFileName(row.name.replace(/\.mp4$/iu, ''))
+        : '';
+    if (!source || !options || !name) return null;
     const controller = new AbortController();
     const { signal } = controller;
     const job: { actor: string | null; status: State } = {
       actor: this.deps.actor(),
-      status: { state: 'running', stage: 'picker', progress: 0 }
+      status: { state: 'running', stage: 'downloading', progress: 0 }
     };
     if (this.jobs.size >= 32) this.jobs.delete(this.jobs.keys().next().value!);
     this.jobs.set(id, job);
     const run = async () => {
-      let failure: 'exists' | 'destination' | 'render' = 'destination';
+      let failure: 'destination' | 'render' = 'destination';
       let dir: string | undefined;
       try {
-        const chosen = await this.deps.pick(signal);
-        if (!chosen || signal.aborted) {
-          job.status = { state: 'canceled' };
-          return;
-        }
-        if (!path.isAbsolute(chosen) || /[\r\n]/u.test(chosen)) throw new Error();
-        const dest = /\.mp4$/iu.test(chosen) ? chosen : chosen + '.mp4';
-        const existing = await lstat(dest).catch(error => {
-          if (error.code !== 'ENOENT') throw error;
-          return null;
-        });
-        if (existing) {
-          job.status = { state: 'failed', code: 'exists' };
-          return;
-        }
-        // Same volume as the final file. Publish the completed movie atomically without replacing
-        // a file created while the render was running, even if the picker allowed replacement.
-        dir = await mkdtemp(path.join(path.dirname(dest), '.soty-'));
+        // A chosen folder that is gone (a drive that was taken out) is said, not replaced.
+        const chosen = await this.deps.saved.folder();
+        const target = chosen ? await existingDirectory(chosen) : await this.deps.ownFolder();
+        if (!target) throw new Error('INSERTS_DESTINATION_MISSING');
+        // On the volume of the finished file, so the last step is a link and not a copy.
+        dir = await mkdtemp(path.join(target, '.soty-'));
         signal.throwIfAborted();
         failure = 'render';
-        job.status = { state: 'running', stage: 'downloading', progress: 0 };
         const input = await this.deps.transfer.downloadSource(
           {
             operationId: id,
@@ -114,21 +126,17 @@ export class LocalMovieExports {
             failure = 'destination';
             if (job.actor !== this.deps.actor() || out.sizeBytes <= 0) throw new Error();
             job.status = { state: 'running', stage: 'finalizing', progress: 100 };
-            await link(out.file, dest);
-            job.status = { state: 'done', name: path.basename(dest) };
+            const file = await place(out.file, target, name);
+            await this.deps.saved.add(id, file);
+            job.status = { state: 'done', name: path.basename(file) };
           } finally {
             await out.cleanup?.().catch(() => undefined);
           }
         } finally {
           await input.cleanup().catch(() => undefined);
         }
-      } catch (error) {
-        job.status = signal.aborted
-          ? { state: 'canceled' }
-          : {
-              state: 'failed',
-              code: (error as NodeJS.ErrnoException)?.code === 'EEXIST' ? 'exists' : failure
-            };
+      } catch {
+        job.status = signal.aborted ? { state: 'canceled' } : { state: 'failed', code: failure };
       } finally {
         if (dir) await removeWorkDirectory(dir);
       }

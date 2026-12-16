@@ -28,8 +28,10 @@ export interface ExportResult {
   at: number;
   /** The finished file, when it is in the space. */
   materialId: string | null;
-  /** Where to see it in its folder. */
+  /** Where to see it in its folder of the space. */
   href: string | null;
+  /** Shows it in its folder on this computer; null when it was not saved here. */
+  show: (() => void) | null;
 }
 
 export interface ExportModel {
@@ -38,11 +40,17 @@ export interface ExportModel {
   /** Null: the space itself, not a folder of it. */
   destination: Picked | null;
   setDestination(folder: Picked | null): void;
+  /** The folder of this computer, whole; null: the app's own, Downloads/Soty. */
+  folder: string | null;
+  /** Asks for another one in the system's window; null while that window is open. */
+  chooseFolder: (() => void) | null;
   /** Makes these variations one after another, each from what it is at this moment. */
   start(variations: readonly number[]): void;
   running: ExportRun | null;
   /** Still to be made after the running one. */
   waiting: readonly number[];
+  /** Takes a waiting variation out. */
+  drop(variation: number): void;
   /** Newest first. */
   results: readonly ExportResult[];
 }
