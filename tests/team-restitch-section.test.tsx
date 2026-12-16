@@ -19,6 +19,16 @@ import type { TeamContextSnapshot } from '../apps/web/src/api/team';
 
 vi.mock('../apps/web/src/api/useSubresourceUrl', () => ({ useSubresourceUrl: () => null }));
 const track = vi.hoisted(() => vi.fn());
+// Only the refused-picture test below turns the R2 space on; every other test is a Drive space.
+const r2 = vi.hoisted(() => ({ on: false, forget: vi.fn<(url: string) => boolean>() }));
+vi.mock('../apps/web/src/api/space-storage', async importActual => {
+  const actual = await importActual<typeof import('../apps/web/src/api/space-storage')>();
+  return { ...actual, isR2Space: (teamId: string) => r2.on || actual.isR2Space(teamId) };
+});
+vi.mock('../apps/web/src/team/storage/spaceMediaUrls', async importActual => {
+  const actual = await importActual<typeof import('../apps/web/src/team/storage/spaceMediaUrls')>();
+  return { ...actual, forgetSpaceMediaAddress: (url: string) => r2.forget(url) };
+});
 vi.mock('../apps/web/src/analytics/service', () => ({ analytics: { track } }));
 
 const { TeamProvider } = await import('../apps/web/src/team/TeamContext');
@@ -120,6 +130,8 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.restoreAllMocks();
+  r2.on = false;
+  r2.forget.mockReset();
 });
 
 function renderSection(
@@ -750,6 +762,83 @@ describe('a connected folder shows its first picture (owner 2026-12-07)', () => 
     expect(value.listMaterials).toHaveBeenCalledWith(TEAM_ID, 'folder-1');
     const tile = container.querySelector('.team-restitch-tile .team-restitch-tile-picture img');
     expect(tile?.getAttribute('src')).toBe('https://thumbs.example/first');
+  });
+
+  it('asks once more under the current grant when the storage refuses the cover (401)', async () => {
+    r2.on = true;
+    let grant = 1;
+    // The browser has no bytes: the first grant is refused, the second is served.
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(url: string) {
+        const ok = url.endsWith('grant=2');
+        queueMicrotask(() => (ok ? this.onload : this.onerror)?.());
+      }
+    }
+    vi.stubGlobal('Image', FakeImage);
+    r2.forget.mockImplementation(() => {
+      grant += 1;
+      return true;
+    });
+    const value = client({
+      listMaterials: vi.fn().mockResolvedValue([picture('first', 'arrow 2.png')]),
+      mintThumbnailSession: vi.fn().mockResolvedValue({
+        token: 'session',
+        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        teamId: TEAM_ID,
+        endpoint: 'https://thumbs.example'
+      }),
+      thumbnailUrl: (_session, materialId) => `https://thumbs.example/${materialId}?grant=${grant}`
+    });
+    const { container } = renderSection(value);
+    const tileSrc = () =>
+      container
+        .querySelector('.team-restitch-tile .team-restitch-tile-picture img')
+        ?.getAttribute('src');
+    await waitFor(() => expect(tileSrc()).toBe('https://thumbs.example/first?grant=2'));
+    expect(r2.forget).toHaveBeenCalledWith('https://thumbs.example/first?grant=1');
+    // Grant 2 was served, so nothing asks again.
+    expect(r2.forget).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it('does not ask a third time when the fresh grant is refused as well', async () => {
+    r2.on = true;
+    let grant = 1;
+    class FakeImage {
+      onerror: (() => void) | null = null;
+      set src(_url: string) {
+        queueMicrotask(() => this.onerror?.());
+      }
+    }
+    vi.stubGlobal('Image', FakeImage);
+    r2.forget.mockImplementation(() => {
+      grant += 1;
+      return true;
+    });
+    const value = client({
+      listMaterials: vi.fn().mockResolvedValue([picture('first', 'arrow 2.png')]),
+      mintThumbnailSession: vi.fn().mockResolvedValue({
+        token: 'session',
+        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        teamId: TEAM_ID,
+        endpoint: 'https://thumbs.example'
+      }),
+      thumbnailUrl: (_session, materialId) => `https://thumbs.example/${materialId}?grant=${grant}`
+    });
+    const { container } = renderSection(value);
+    await waitFor(() => expect(r2.forget).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await new Promise(done => setTimeout(done, 50));
+    });
+    expect(r2.forget).toHaveBeenCalledTimes(1);
+    expect(
+      container
+        .querySelector('.team-restitch-tile .team-restitch-tile-picture img')
+        ?.getAttribute('src')
+    ).toBe('https://thumbs.example/first?grant=2');
+    vi.unstubAllGlobals();
   });
 
   function deferred() {

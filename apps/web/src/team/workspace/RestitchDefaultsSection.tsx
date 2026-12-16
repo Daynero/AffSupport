@@ -75,6 +75,7 @@ import {
   restitchSettingsKey
 } from './restitch/restitch-settings-cache';
 import { useRestitchFolderCovers } from './restitch/useRestitchFolderCovers';
+import { useRefusedPictureRetry } from './restitch/useRefusedPictureRetry';
 import { useRefusedPools, type RefusedPoolsClient } from './restitch/useRefusedPools';
 
 export interface RestitchDefaultsClient extends RefusedPoolsClient {
@@ -419,19 +420,28 @@ export function RestitchDefaultsSection({
     [poolFileIds]
   );
   const factsRead = useR2ResultFacts(session ? teamId : null, poolFiles);
+  // A refused picture is asked for once more under the current grant (see the hook).
+  const pictureRetry = useRefusedPictureRetry(teamId);
+  const { track: trackPicture, revision: pictureRevision } = pictureRetry;
   const thumbnailFor = useCallback(
-    (materialId: string) =>
-      session && thumbnails
-        ? (thumbnails.thumbnailUrl(session, materialId) ??
-          // R2: a folder read knows the content, not whether the tile is made; ask by address.
-          r2ResultPicture(session, {
-            id: materialId,
-            kind: 'file',
-            category: 'image'
-          } as CatalogMaterialItem))
-        : null,
+    (materialId: string) => {
+      void pictureRevision; // a new revision means: build the address again
+      void factsRead; // so does content that has just become known
+      const url =
+        session && thumbnails
+          ? (thumbnails.thumbnailUrl(session, materialId) ??
+            // R2: a folder read knows the content, not whether the tile is made; ask by address.
+            r2ResultPicture(session, {
+              id: materialId,
+              kind: 'file',
+              category: 'image'
+            } as CatalogMaterialItem))
+          : null;
+      trackPicture(materialId, url);
+      return url;
+    },
     // `factsRead` changes once content is known, so the tiles are asked for again.
-    [session, thumbnails, factsRead]
+    [session, thumbnails, factsRead, trackPicture, pictureRevision]
   );
 
   /** A folder's first picture with a face; undefined while that is still being found out. */
