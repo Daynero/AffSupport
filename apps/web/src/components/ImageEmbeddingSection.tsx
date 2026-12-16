@@ -330,7 +330,7 @@ export function ImageEmbeddingSection({
             <ImageColumn
               slot="end"
               content={slotContent?.end}
-              title={t('endImageTitle')}
+              title={endVideoMode ? t('endVideoTitle') : t('endImageTitle')}
               description={t('endImageDescription')}
               slotEnabled={settings.endEnabled !== false}
               onToggleSlot={() => update({ endEnabled: settings.endEnabled === false })}
@@ -355,7 +355,7 @@ export function ImageEmbeddingSection({
               <div className="embedding-column-fields">
                 {videoTail && uploadEndVideos && removeEndVideo && !slotContent && (
                   <SegmentedControl
-                    label={t('endImageTitle')}
+                    label={t('endKindLabel')}
                     size="sm"
                     value={endVideoMode ? 'video' : 'image'}
                     disabled={disabled}
@@ -772,7 +772,13 @@ export function ImageDropArea({
         <div
           className={`image-grid ${dragging ? 'is-dragging' : ''} ${errorKey ? 'has-error' : ''}`}
           role="group"
-          aria-label={slot === 'start' ? t('startImageTitle') : t('endImageTitle')}
+          aria-label={
+            slot === 'start'
+              ? t('startImageTitle')
+              : videoTail?.active
+                ? t('endVideoTitle')
+                : t('endImageTitle')
+          }
         >
           {videoTail?.active
             ? videoTail.videos.map(video => (

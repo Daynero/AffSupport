@@ -1761,6 +1761,8 @@ export const en = {
   startImageTitle: 'Opening frame',
   startImageDescription: 'One image from the grid will be added before the video for one frame.',
   endImageTitle: 'Final image',
+  endVideoTitle: 'Final video',
+  endKindLabel: 'Final',
   endImageDescription: 'One image from the grid will be shown without sound after the video.',
   addImage: 'Add image',
   imageFormats: 'PNG, JPG/JPEG or WebP',
@@ -3652,6 +3654,8 @@ export const en = {
     'Pictures come from the connected Google Drive. Pick files or whole folders; nothing is copied to a server.',
   teamRestitchLead:
     'Soty puts your picture on the first frame of every catalog video and a long picture after it. Old pictures at the edges are cut off; the video itself is untouched.',
+  teamRestitchLeadVideo:
+    'Soty puts your picture on the first frame of every catalog video and a long video after it. Old pictures at the edges are cut off; the video itself is untouched.',
   teamRestitchOldOperation:
     'This space was set to “{mode}”. Soty now always re-stitches: it cuts old pictures off where there are some and adds new ones. Save to apply.',
   teamRestitchOffAlert:

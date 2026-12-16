@@ -215,6 +215,8 @@ describe('the end’s pool', () => {
     );
     expect(screen.getByText(/1 videos/)).toBeTruthy();
     expect(screen.queryByText(/files skipped/)).toBeNull();
-    expect(screen.queryByText(/unavailable sources/i)).toBeNull();
+    // The server marks the pool partial for a video it cannot use as a picture: no «0 sources
+    // are unavailable» (beta, 2026-12-16).
+    expect(screen.queryByText(/sources are unavailable/)).toBeNull();
   });
 });

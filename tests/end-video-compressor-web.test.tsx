@@ -127,6 +127,13 @@ describe('the video mode', () => {
     expect(screen.queryByRole('combobox', { name: /Choose final image/ })).toBeNull();
   });
 
+  it('names the block for what it ends on, under a neutral switch (086-02)', () => {
+    mount(settings);
+    expect(screen.getByRole('region', { name: 'Final video' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Final image' })).toBeNull();
+    expect(screen.getByRole('radiogroup', { name: 'Final' })).toBeTruthy();
+  });
+
   it('removes a video through its own route, not the picture one', async () => {
     const { removeEndVideo, removeImage } = mount(settings);
     const tile = screen.getByText('tail one.mp4').closest('.selected-image-tile') as HTMLElement;

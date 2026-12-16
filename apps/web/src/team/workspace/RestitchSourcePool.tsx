@@ -150,7 +150,9 @@ export function RestitchSourcePool({
               ? t('teamRestitchPoolNone')
               : t('teamRestitchPoolEmpty')
             : t('teamRestitchPoolEligible', { count: pool.eligibleCount })}
-        {pool.state === 'partial' && ` ${t('teamRestitchPoolPartial', { count: unavailable })}`}
+        {pool.state === 'partial' &&
+          unavailable > 0 &&
+          ` ${t('teamRestitchPoolPartial', { count: unavailable })}`}
         {skipped > 0 && ` ${t('teamRestitchPoolSkipped', { count: skipped })}`}
         {overlap && ` ${t('teamRestitchPoolOverlap')}`}
         {pool.overLimit && ` ${t('teamRestitchPoolOverLimit')}`}

@@ -160,6 +160,28 @@ describe('a space’s re-stitching settings', () => {
     expect(document.body.textContent).not.toMatch(/Google Drive/);
   });
 
+  it('speaks of a video after the clip, and counts its videos on the strip, for a video end (086)', async () => {
+    const twoImages = {
+      ...listing,
+      pools: { ...listing.pools, end: { ...listing.pools.start } }
+    };
+    const { container } = renderSection(
+      client({
+        getRestitchDefaults: vi.fn().mockResolvedValue({ ...stored, endKind: 'video' }),
+        listRestitchSources: vi.fn().mockResolvedValue(twoImages),
+        restitchPoolVideos: vi.fn().mockResolvedValue({ count: 2, sources: {} })
+      }),
+      { ...owned, storageBackend: 'r2', connectionState: 'none' }
+    );
+    expect(await screen.findByText(/a long video after it/)).toBeTruthy();
+    expect(screen.queryByText(/a long picture after it/)).toBeNull();
+    await waitFor(() =>
+      expect(
+        [...container.querySelectorAll('.restitch-timeline-badge')].map(b => b.textContent)
+      ).toEqual(['3', '2'])
+    );
+  });
+
   it('a Drive space without its drive is still told to connect one', async () => {
     renderSection(client(), { ...owned, connectionState: 'none' });
     expect(

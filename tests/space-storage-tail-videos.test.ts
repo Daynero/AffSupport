@@ -535,4 +535,23 @@ describe('the candidates of a video end on the page own run', () => {
     expect(failing.state).toBe('run');
     expect(failing.tailVideos).toEqual([]);
   });
+
+  // Beta, 2026-12-16: four sets of one settings digest came back as the same file. That was
+  // the space folding identical bytes into one object, not a cache: a variation that fell back
+  // to the picture leaves nothing behind that a later run of the same digest would reuse.
+  it('draws afresh for a run of the same digest after one that fell back to the picture', async () => {
+    const fellBack = await run(world({ drawFails: true }), lease({ endKind: 'video' }), {
+      tailVideo: 1
+    });
+    expect(fellBack.tailVideos).toEqual([]);
+    const f = world();
+    const again = await run(f, lease({ endKind: 'video' }), { tailVideo: 1 });
+    expect(f.names()).toContain('service_draw_restitch_tail_videos');
+    expect(again.tailVideos.map((video: any) => video.source)).toEqual([
+      'space',
+      'space',
+      'global'
+    ]);
+    expect(again.outputMaterialId).toBeUndefined();
+  });
 });

@@ -454,7 +454,12 @@ export function RestitchDefaultsSection({
         }
       }
     }
-    return { enabled, image, pending, count: pool?.eligibleCount ?? 0, builtin };
+    // A video end counts its videos, as the pool below it does (086).
+    const count =
+      slot === 'end' && form.endKind === 'video'
+        ? (videos?.count ?? 0)
+        : (pool?.eligibleCount ?? 0);
+    return { enabled, image, pending, count, builtin };
   };
   const startClip = clipOf('start');
   const endClip = clipOf('end');
@@ -560,7 +565,7 @@ export function RestitchDefaultsSection({
       icon={Replace}
       titleId="team-restitch-settings-title"
       title={t('teamRestitchSection')}
-      description={t('teamRestitchLead')}
+      description={t(form.endKind === 'video' ? 'teamRestitchLeadVideo' : 'teamRestitchLead')}
       className="team-restitch-defaults"
       aside={inherits ? undefined : <SaveStateWord state={saveState.state} />}
     >
