@@ -33,6 +33,7 @@ import { mergeSettingsPatches } from './settings-patch';
 import {
   batchMetrics,
   compressBlock,
+  embeddingHasSource,
   newestJobsFirst,
   removableSelectedIds,
   selectableJobIds,
@@ -474,9 +475,7 @@ export default function CompressorPage() {
     if (
       !ids.length ||
       !embeddingFormValid ||
-      (state.settings.imageEmbedding.enabled &&
-        !state.settings.imageEmbedding.startImages.length &&
-        !state.settings.imageEmbedding.endImages.length)
+      (state.settings.imageEmbedding.enabled && !embeddingHasSource(state.settings.imageEmbedding))
     ) {
       return;
     }
@@ -603,10 +602,8 @@ export default function CompressorPage() {
   const blocked = compressBlock({
     running: state.running,
     embeddingEnabled: state.settings.imageEmbedding.enabled,
-    embeddingHasImages: Boolean(
-      state.settings.imageEmbedding.startImages.length ||
-      state.settings.imageEmbedding.endImages.length
-    ),
+    // 086: a video end needs no picture, same as the agent's own rule.
+    embeddingHasImages: embeddingHasSource(state.settings.imageEmbedding),
     embeddingFormValid,
     selectedCount: selected.size,
     startableCount: selectedStartable.length,
