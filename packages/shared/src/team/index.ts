@@ -60,3 +60,4 @@ export * from './assistant-apply.js';
 export * from './space-storage.js';
 export * from './space-storage-md5.js';
 export * from './space-read-grant.js';
+export * from './space-share-read.js';

@@ -15,6 +15,7 @@ import {
   parseSpaceMutationResult,
   parseSpacePartUrls,
   parseSpaceReadGrantResult,
+  parseSpaceShareLinkResult,
   parseSpaceStorageItemsPage,
   parseSpaceStorageSummary,
   parseSpaceTrashEmptied,
@@ -36,6 +37,7 @@ import type {
   SpaceParsed,
   SpacePartUrl,
   SpaceReadGrantResult,
+  SpaceShareLinkResult,
   SpaceStorageCategory,
   SpaceStorageItemSort,
   SpaceStorageItemsPage,
@@ -615,6 +617,14 @@ export const spaceStorageApi = {
       const parsed = parseSpaceCatalogVariantRun(value, input.index);
       return parsed ? { ok: true, value: parsed } : { ok: false };
     });
+  },
+
+  /** The public address of one R2 file (opens without Soty; view and download only). */
+  shareLink(teamId: string, materialId: string): Promise<SpaceShareLinkResult> {
+    const allowLocalRoute = builtForEnvironment() !== 'production';
+    return callSpaceStorage('share-link', { teamId, materialId }, value =>
+      parseSpaceShareLinkResult(value, { allowLocalRoute })
+    );
   },
 
   /** A ticket for the agent to save one R2 file (T033); the web builds the agent's address. */

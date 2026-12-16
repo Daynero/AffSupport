@@ -16,7 +16,7 @@ import {
 } from '../../components/ui/index';
 import { useMaterialLink } from './useMaterialLink';
 import { useI18n } from '../../i18n';
-import { isR2Space } from '../../api/space-storage';
+import { isR2Space, spaceStorageApi } from '../../api/space-storage';
 import { DeleteItemsDialog } from '../DeleteItemsDialog';
 import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
 import { teamApi } from '../../api/team';
@@ -235,6 +235,28 @@ export function useMaterialActionHost({
     }
   };
 
+  /**
+   * A file of an R2 space: its public address, which opens without Soty. The address is asked
+   * for after the click, so the clipboard gets a promise and keeps the click's permission.
+   */
+  const copyShareLink = async () => {
+    const address = spaceStorageApi.shareLink(teamId, material.id).then(result => result.url);
+    try {
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/plain': address.then(url => new Blob([url], { type: 'text/plain' }))
+          })
+        ]);
+      } else {
+        await navigator.clipboard.writeText(await address);
+      }
+      push({ tone: 'success', text: t('materialShareLinkCopied') });
+    } catch {
+      push({ tone: 'error', text: t('quickCatalogCopyAllFailed') });
+    }
+  };
+
   /** A catalog's address, as the person means «the link»: what they paste into Meta. */
   const copyCatalogAddress = async (address: NonNullable<typeof catalogAddress>) => {
     try {
@@ -253,7 +275,9 @@ export function useMaterialActionHost({
       void (catalogAddress
         ? copyCatalogAddress(catalogAddress)
         : isR2Space(teamId)
-          ? copySotyLink()
+          ? material.kind === 'file'
+            ? copyShareLink()
+            : copySotyLink()
           : link.open('get_link')),
     copyText: () => void copyText(),
     share: () => void link.open('share'),
