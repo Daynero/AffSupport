@@ -1002,7 +1002,14 @@ export class JobQueue {
   embeddingConfigurationError() {
     if (imageEmbeddingSelectionError(this.settings.imageEmbedding)) return 'IMAGE_UNAVAILABLE';
     const embedding = this.settings.imageEmbedding;
-    if (embedding.enabled && !embedding.startImages.length && !embedding.endImages.length) {
+    // 086: a video end needs no picture: it draws from the member's videos or Soty's shared ones.
+    const videoEnd = embedding.endEnabled && embedding.endKind === 'video';
+    if (
+      embedding.enabled &&
+      !videoEnd &&
+      !embedding.startImages.length &&
+      !embedding.endImages.length
+    ) {
       return 'EMBED_IMAGES_REQUIRED';
     }
     return null;

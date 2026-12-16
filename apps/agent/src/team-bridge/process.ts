@@ -645,8 +645,10 @@ function compressionSettings(queue: JobQueue, value: unknown, embedding: boolean
     ...(parsed.patch.imageEmbedding ?? {}),
     enabled: embedding
   };
+  // 086: a video end needs no picture: it draws from the member's videos or Soty's shared ones.
   if (
     embedding &&
+    !(imageEmbedding.endEnabled && imageEmbedding.endKind === 'video') &&
     imageEmbedding.startImages.length === 0 &&
     imageEmbedding.endImages.length === 0
   ) {
