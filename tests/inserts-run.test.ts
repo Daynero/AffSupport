@@ -315,6 +315,45 @@ describe('createInsertsDelegate', () => {
     expect(await later.file('e'.repeat(36))).toBeNull();
   });
 
+  it('removes what a run that was killed left, and nothing it did not make', async () => {
+    const { downloadSource, workspace } = await setup();
+    const own = path.join(workspace, 'Soty');
+    await mkdir(own);
+    const memory = path.join(workspace, 'studio-movies.json');
+    const exports = (render: (dir: string) => Promise<never>) =>
+      new LocalMovieExports({
+        actor: () => 'actor',
+        saved: new SavedMovies(memory),
+        ownFolder: async () => own,
+        transfer: { downloadSource },
+        render: input => render(input.workspace)
+      });
+    const body = {
+      source: { contentKey: 'voice', ...clip('a').transfer },
+      options: options(),
+      name: 'Відео'
+    };
+    // The app goes away in the middle of a video: nothing after this line of its run happens.
+    let made = '';
+    exports(dir => {
+      made = dir;
+      return new Promise<never>(() => undefined);
+    }).start('a'.repeat(36), body);
+    await vi.waitFor(() => expect(made).not.toBe(''));
+    await writeFile(path.join(made, 'inserts.mp4'), 'half a movie');
+    // A folder of the same look that is not in its memory is somebody's.
+    await mkdir(path.join(own, '.soty-theirs'));
+    expect(await readdir(own)).toHaveLength(2);
+
+    await exports(() => Promise.reject(new Error())).clear();
+    expect(await readdir(own)).toEqual(['.soty-theirs']);
+
+    // A list that was tampered with names no folder a run could not have made.
+    await writeFile(memory, JSON.stringify({ work: [own, '.soty-abc123', `${own}/../Soty`] }));
+    await exports(() => Promise.reject(new Error())).clear();
+    expect(await readdir(own)).toEqual(['.soty-theirs']);
+  });
+
   it('probes a reused clip once per export while keeping each slot and gain independent', async () => {
     const { downloadSource, render, input } = await setup();
     const probe = vi.fn(async (file: string) => video(file.endsWith('voice.mp4') ? 10 : 2));

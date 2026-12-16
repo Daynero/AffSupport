@@ -5,7 +5,7 @@ import { sanitizeFileName } from '../platform/platform.js';
 import { existingDirectory, placeExclusively } from '../team-bridge/download.js';
 import type { TeamProcessTransfer, TeamProcessDelegate } from '../team-bridge/process.js';
 import { parseInsertsAnalyzeRequest, INSERTS_VOICEOVER_MAX_BYTES } from './analyze.js';
-import type { SavedMovies } from './saved-movies.js';
+import { WORK_PREFIX, type SavedMovies } from './saved-movies.js';
 import { removeWorkDirectory } from './work-dir.js';
 
 type State =
@@ -42,10 +42,15 @@ async function place(file: string, folder: string, name: string): Promise<string
 export class LocalMovieExports {
   private jobs = new Map<string, { actor: string | null; status: State }>();
   private current?: { id: string; controller: AbortController; work: Promise<void> };
+  private cleared?: Promise<void>;
   constructor(private deps: Dependencies) {}
   /** Where the videos are: what the routes choose a folder in and show a video from. */
   get saved() {
     return this.deps.saved;
+  }
+  /** Removes what a run of this app that was killed left; once, and before the first video. */
+  clear() {
+    return (this.cleared ??= this.deps.saved.clear().catch(() => undefined));
   }
   busy() {
     return Boolean(this.current);
@@ -87,12 +92,14 @@ export class LocalMovieExports {
       let failure: 'destination' | 'render' = 'destination';
       let dir: string | undefined;
       try {
+        await this.clear();
         // A chosen folder that is gone (a drive that was taken out) is said, not replaced.
         const chosen = await this.deps.saved.folder();
         const target = chosen ? await existingDirectory(chosen) : await this.deps.ownFolder();
         if (!target) throw new Error('INSERTS_DESTINATION_MISSING');
         // On the volume of the finished file, so the last step is a link and not a copy.
-        dir = await mkdtemp(path.join(target, '.soty-'));
+        dir = await mkdtemp(path.join(target, WORK_PREFIX));
+        await this.deps.saved.working(dir);
         signal.throwIfAborted();
         failure = 'render';
         const input = await this.deps.transfer.downloadSource(
@@ -138,7 +145,10 @@ export class LocalMovieExports {
       } catch {
         job.status = signal.aborted ? { state: 'canceled' } : { state: 'failed', code: failure };
       } finally {
-        if (dir) await removeWorkDirectory(dir);
+        if (dir) {
+          await removeWorkDirectory(dir);
+          await this.deps.saved.worked(dir);
+        }
       }
     };
     this.current = {

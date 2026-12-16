@@ -1454,6 +1454,8 @@ try {
   app.log.info(`Soty Agent: http://${config.host}:${config.port}`);
   diagnosticsLog.record('boot', 'listening');
   nativeUpdates?.afterListening();
+  // Only now: a second copy of the app gets no port, and must not remove what the first one makes.
+  void localMovies.clear();
 } catch (error) {
   app.log.error(error);
   // The port is the usual reason, and it is a category, not a secret.
