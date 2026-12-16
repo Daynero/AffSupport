@@ -211,3 +211,24 @@ it('raises no hint while a mouse button is held, and drops one that was waiting'
     expect(screen.getByText('Compress')).toBeTruthy();
   });
 });
+
+it('stands under its element, moved in from a side only as far as its own width asks', async () => {
+  const wide = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(120);
+  render(
+    <>
+      <HintLayer />
+      <button title="Middle">1</button>
+      <button title="Edge">2</button>
+    </>
+  );
+  const at = (button: HTMLElement, left: number) =>
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, 40, 24, 24));
+  const [middle, edge] = screen.getAllByRole('button');
+  at(middle!, 800);
+  at(edge!, window.innerWidth - 30);
+  fireEvent.mouseOver(middle!);
+  expect((await screen.findByText('Middle')).style.left).toBe('812px');
+  fireEvent.mouseOver(edge!);
+  expect((await screen.findByText('Edge')).style.left).toBe(`${window.innerWidth - 60 - 12}px`);
+  wide.mockRestore();
+});

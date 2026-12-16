@@ -43,7 +43,7 @@ export interface ExportPopoverProps {
   /** Stands in place of the button while a video cannot be made here; null when it can. */
   agent?: ReactNode;
   onPickFolder(): void;
-  /** The file whose picture stands for the running export; the montage has no file of its own. */
+  /** The file whose picture stands for a video the space does not have: the montage's source. */
   cover?: string | null;
 }
 
@@ -181,9 +181,7 @@ export function ExportPopover({
             )}
             {waiting.map(at => (
               <li key={at} className="montage-export-row">
-                <span className="montage-thumb is-empty">
-                  <FileVideo size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                </span>
+                <Thumb library={library} file={cover} />
                 <span className="montage-source-copy">
                   <strong>{t('insertsVariationTab', { number: at + 1 })}</strong>
                   <span className="montage-muted">{t('montageExportWaiting')}</span>
@@ -195,7 +193,7 @@ export function ExportPopover({
             ))}
             {(all ? results : results.slice(0, RESULTS_SHOWN)).map(result => (
               <li key={result.id}>
-                <ResultRow result={result} library={library} language={language} />
+                <ResultRow result={result} library={library} cover={cover} language={language} />
               </li>
             ))}
             {!all && results.length > RESULTS_SHOWN && (
@@ -222,7 +220,6 @@ function RunningRow({
   cover: string | null;
 }) {
   const { t } = useI18n();
-  const picture = useTile(library, cover);
   const text = [
     run.stopping ? t('studioStopping') : run.label,
     run.percent !== null && `${Math.round(run.percent)}%`,
@@ -232,7 +229,7 @@ function RunningRow({
     .join(' · ');
   return (
     <div className="montage-export-row is-running">
-      <Thumb picture={picture} />
+      <Thumb library={library} file={cover} />
       <span className="montage-source-copy">
         <strong>{t('insertsVariationTab', { number: run.variation + 1 })}</strong>
         <span className="montage-muted">{text}</span>
@@ -255,14 +252,15 @@ function RunningRow({
 function ResultRow({
   result,
   library,
+  cover,
   language
 }: {
   result: ExportResult;
   library: MediaLibrary;
+  cover: string | null;
   language: string;
 }) {
   const { t } = useI18n();
-  const picture = useTile(library, result.materialId);
   const failed = result.state === 'failed';
   const title =
     result.text ||
@@ -273,7 +271,7 @@ function ResultRow({
         : t('studioFailed'));
   return (
     <div className={`montage-export-row${failed ? ' is-failed' : ''}`}>
-      <Thumb picture={picture} />
+      <Thumb library={library} file={result.materialId ?? cover} />
       <span className="montage-source-copy">
         <strong>{result.state === 'done' ? <FileName name={title} /> : title}</strong>
         <span className="montage-muted">
@@ -301,7 +299,9 @@ function ResultRow({
   );
 }
 
-function Thumb({ picture }: { picture: string | null }) {
+/** The frame of a file of the space: of the video itself, or of the one it is made from. */
+function Thumb({ library, file }: { library: MediaLibrary; file: string | null }) {
+  const picture = useTile(library, file);
   return picture ? (
     <span className="montage-thumb" style={{ backgroundImage: `url("${picture}")` }} />
   ) : (

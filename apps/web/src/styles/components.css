@@ -3025,6 +3025,8 @@
 .ui-tooltip.ui-hint {
   position: fixed;
   z-index: var(--layer-toast);
+  /* Its own width wherever it stands; a box this far right would be squeezed. */
+  width: max-content;
   max-width: min(var(--tooltip-width), calc(100vw - 32px));
   transform: translateX(-50%);
   text-align: center;
