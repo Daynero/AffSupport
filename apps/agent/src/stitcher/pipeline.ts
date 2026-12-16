@@ -30,7 +30,7 @@ import { PreparedBodyCache } from './body-cache.js';
 import { writeBodyFirst, writeSharedRepeats, type BodyFirstResult } from './body-first.js';
 import { buildScreenSegment } from './segments.js';
 import { ensureSilenceBank } from './silence.js';
-import { runTool, toolSucceeded } from './run.js';
+import { runTool, toolFailureCode, toolSucceeded } from './run.js';
 import { stripMetadataInPlace } from '../files/strip-metadata.js';
 import { measureSegment, toleranceSeconds, verifyOutput } from './verify.js';
 import { diagnostics, durationBucket } from '../server/diagnostics-log.js';
@@ -426,7 +426,7 @@ export const runStitchPipeline: StitchPipeline = async context => {
       }),
       joinRun
     );
-    if (!toolSucceeded(copy)) return { ok: false, error: failureOf(copy, 'STITCH_JOIN') };
+    if (!toolSucceeded(copy)) return { ok: false, error: toolFailureCode(copy, 'STITCH_JOIN') };
   } else {
     const listPath = path.join(workDir, 'segments.txt');
     await writeFile(
@@ -442,7 +442,7 @@ export const runStitchPipeline: StitchPipeline = async context => {
       buildConcatArgs({ listPath, output: staged, progress: true, groupSamples }),
       joinRun
     );
-    if (!toolSucceeded(joined)) return { ok: false, error: failureOf(joined, 'STITCH_JOIN') };
+    if (!toolSucceeded(joined)) return { ok: false, error: toolFailureCode(joined, 'STITCH_JOIN') };
   }
 
   nextPhase('verification');
@@ -531,8 +531,3 @@ export const runStitchPipeline: StitchPipeline = async context => {
   completedPhase();
   return { ok: true, stagedPath: staged, verification };
 };
-
-function failureOf(result: { spawnErrorCode: string | null; cancelled: boolean }, stage: string) {
-  if (result.cancelled) return 'STITCH_CANCELLED';
-  return result.spawnErrorCode ? 'MEDIA_TOOL_UNAVAILABLE' : `${stage}_FAILED`;
-}

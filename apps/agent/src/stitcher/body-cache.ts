@@ -31,7 +31,7 @@ import {
 } from '../ffmpeg/stitch-presets.js';
 import { audioShapeDisagreements, measureAudioShape } from './audio-shape.js';
 import { heavyEncodeTurn } from './heavy-encode.js';
-import { runTool, toolSucceeded } from './run.js';
+import { runTool, toolFailureCode, toolSucceeded } from './run.js';
 import { measureOutput, toleranceSeconds, type MeasuredOutput } from './verify.js';
 
 const DEFAULT_MAX_BYTES = 4 * 1024 * 1024 * 1024;
@@ -325,11 +325,11 @@ async function buildBody(
   if (plan.headReencodeUntilSeconds === null) {
     const output = path.join(workDir, 'body.mp4');
     const remux = await copy(output, plan.bodyStartSeconds, null);
-    if (!toolSucceeded(remux)) return { ok: false, error: failureOf(remux, 'BODY_REMUX') };
+    if (!toolSucceeded(remux)) return { ok: false, error: toolFailureCode(remux, 'BODY_REMUX') };
     sound.seconds = plan.bodyEndSeconds - plan.bodyStartSeconds;
     const settled = await settle(output, plan, 'body', async seconds => {
       const again = await copy(output, plan.bodyStartSeconds, seconds);
-      return toolSucceeded(again) ? null : failureOf(again, 'BODY_REMUX');
+      return toolSucceeded(again) ? null : toolFailureCode(again, 'BODY_REMUX');
     });
     if (typeof settled === 'object') return { ok: false, error: settled.error };
     if (settled === 'recover') return reencodeWholeBody(workDir, options, 'track_timing');
@@ -351,7 +351,7 @@ async function buildBody(
     }),
     run
   );
-  if (!toolSucceeded(head)) return { ok: false, error: failureOf(head, 'BODY_HEAD') };
+  if (!toolSucceeded(head)) return { ok: false, error: toolFailureCode(head, 'BODY_HEAD') };
 
   if (headEnd >= plan.bodyEndSeconds - 1e-6) {
     if (await bodyNeedsRecovery(headPath, profile, plan, options.signal))
@@ -362,7 +362,7 @@ async function buildBody(
   const tailPath = path.join(workDir, 'tail.mp4');
   const copyTail = async (seconds: number | null): Promise<string | null> => {
     const tail = await copy(tailPath, headEnd, seconds);
-    return toolSucceeded(tail) ? null : failureOf(tail, 'BODY_TAIL');
+    return toolSucceeded(tail) ? null : toolFailureCode(tail, 'BODY_TAIL');
   };
   const tailFailure = await copyTail(null);
   if (tailFailure) return { ok: false, error: tailFailure };
@@ -407,7 +407,7 @@ async function buildBody(
   const output = path.join(workDir, 'body.mp4');
   const join = async (): Promise<string | null> => {
     const joined = await runTool(ffmpegPath, buildConcatArgs({ listPath, output }), run);
-    return toolSucceeded(joined) ? null : failureOf(joined, 'BODY_JOIN');
+    return toolSucceeded(joined) ? null : toolFailureCode(joined, 'BODY_JOIN');
   };
   const joinFailure = await join();
   if (joinFailure) return { ok: false, error: joinFailure };
@@ -538,7 +538,7 @@ async function reencodeWholeBody(
       stage: 'encode',
       cancelled: result.cancelled
     });
-    return { ok: false, error: failureOf(result, 'BODY_RECOVERY') };
+    return { ok: false, error: toolFailureCode(result, 'BODY_RECOVERY') };
   }
   if (await bodyNeedsRecovery(output, profile, plan, options.signal, false)) {
     diagnostics.record('stitcher', 'body_recovery_failed', { ...props, stage: 'verification' });
@@ -546,9 +546,4 @@ async function reencodeWholeBody(
   }
   diagnostics.record('stitcher', 'body_recovery_completed', props);
   return { ok: true, value: { path: output, headWasReencoded: true } };
-}
-
-function failureOf(result: { spawnErrorCode: string | null; cancelled: boolean }, stage: string) {
-  if (result.cancelled) return 'STITCH_CANCELLED';
-  return result.spawnErrorCode ? 'MEDIA_TOOL_UNAVAILABLE' : `${stage}_FAILED`;
 }

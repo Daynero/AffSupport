@@ -213,3 +213,25 @@ export function runTool(
 export function toolSucceeded(result: ToolResult): boolean {
   return result.code === 0 && !result.spawnErrorCode && !result.cancelled;
 }
+
+/** How FFmpeg and the OS say the disk filled while a tool was writing. */
+const DISK_FULL_OUTPUT = /No space left on device|\bENOSPC\b/u;
+
+/**
+ * The code a failed tool step ends its run with.
+ *
+ * A full disk is told apart from a media failure: FFmpeg that cannot write exits non-zero
+ * like FFmpeg that cannot decode, and `<STAGE>_FAILED` made the person look for a broken
+ * file when the cure was free space (production, 2026-12-16: three variations of one launch
+ * failed with SCREEN_MUX_FAILED at the very millisecond the kernel logged ENOSPC).
+ */
+export function toolFailureCode(
+  result: Pick<ToolResult, 'spawnErrorCode' | 'cancelled' | 'stderr'>,
+  stage: string
+): string {
+  if (result.cancelled) return 'STITCH_CANCELLED';
+  if (result.spawnErrorCode === 'ENOSPC') return 'DISK_FULL';
+  if (result.spawnErrorCode) return 'MEDIA_TOOL_UNAVAILABLE';
+  if (DISK_FULL_OUTPUT.test(result.stderr)) return 'DISK_FULL';
+  return `${stage}_FAILED`;
+}
