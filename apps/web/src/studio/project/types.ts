@@ -41,16 +41,27 @@ export type StudioProjectSummary = Omit<StudioProject, 'data'>;
 /** `stale`: another tab saved this project since it was opened here; nothing was written. */
 export type ProjectSaveState = 'saved' | 'failed' | 'stale';
 
+/** Only the server has the project, and it does not answer now. */
+export class ProjectUnreachable extends Error {}
+
 /** The projects of one person in one space. */
 export interface ProjectStore {
   /** Newest first. */
   list(): Promise<StudioProjectSummary[]>;
+  /** Null when there is no such project. Rejects with `ProjectUnreachable`, or when the browser's storage does. */
   open<Data>(id: string): Promise<StudioProject<Data> | null>;
   /** `project.revision` is the one it was opened or last saved with; 0 for a new one. */
   save<Data>(
     project: Omit<StudioProject<Data>, 'updatedAt'>
   ): Promise<{ state: ProjectSaveState; revision: number }>;
   remove(id: string): Promise<void>;
-  /** Told when a project was saved or removed here. */
-  subscribe(listener: () => void): () => void;
+  /** The id of a project that is about to be made: nobody is asked for it when it is opened. */
+  begin(): string;
+  /** Looks for what the person did on other computers, unless it looked a moment ago. */
+  refresh(): void;
+  /**
+   * Told when the list has changed. `arrived` is a project that was put in place of the one
+   * kept here because it was changed on another computer.
+   */
+  subscribe(listener: (arrived?: string) => void): () => void;
 }

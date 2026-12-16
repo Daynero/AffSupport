@@ -3,12 +3,14 @@
  * becomes the first project of the space. It is the owner's work, so:
  * - nothing is deleted: after the project is saved and read back, the old key is renamed to
  *   `soty.studio.v1.adopted.<scope>`, which nothing reads, and stays there;
- * - the project's id is made from the scope, so two tabs doing it at once, or a run that was
- *   cut short after saving, find the project there and only finish the renaming;
+ * - the project's id is made from the scope and the browser, so two tabs doing it at once, or a
+ *   run that was cut short after saving, find the project there and only finish the renaming,
+ *   and the draft of another computer is another project;
  * - a draft this version cannot read is left exactly where it is.
  */
 
 import { INSERT_HOOK_MIN_MS } from '@video-compressor/shared';
+import { studioDevice } from '../studio/device';
 import type { MontageDoc, MontageHook } from '../studio/montage/types';
 import type { ProjectStore } from '../studio/project/types';
 import { openDraft, resultHistory, type DraftPlan, type StudioDraft } from './draft';
@@ -18,7 +20,7 @@ import { composeKey, PROJECT_TOOL, readyOf, type InsertsProjectData } from './pr
 const KEY = 'soty.studio.v1.';
 
 async function projectIdOf(scope: string): Promise<string> {
-  const bytes = new TextEncoder().encode(scope);
+  const bytes = new TextEncoder().encode(scope + studioDevice());
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
   return `draft-${hex.slice(0, 24)}`;

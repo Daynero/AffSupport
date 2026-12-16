@@ -14,6 +14,7 @@ import {
   type InsertsAnswer,
   type InsertZoom
 } from '@video-compressor/shared';
+import { studioDevice } from '../studio/device';
 import type { MovieJob, MovieRecord } from '../studio/export/types';
 import type { ClipFacts, MontageDoc, Picked } from '../studio/montage/types';
 import { isLaid } from '../studio/montage/useMontage';
@@ -153,6 +154,53 @@ export function copyProjectData(data: unknown): unknown {
   const parsed = parseProjectData(data);
   // Data this version does not understand is handed back as it is, not rebuilt into a guess.
   return parsed ? { ...parsed, job: null, results: [] } : data;
+}
+
+/**
+ * What of a project is the person's work: the recipe, the documents and whether they were
+ * composed. What was read of the files, the exports and which variation is on screen change by
+ * themselves.
+ */
+function workOf({ recipe, docs, composed }: InsertsProjectData): string {
+  const folders = recipe.folders.map(({ id, groups }) => [
+    id,
+    (groups ?? []).flatMap(({ id, description, off }) =>
+      description.trim() || off ? [[id, description.trim(), off]] : []
+    )
+  ]);
+  return JSON.stringify([{ ...recipe, folders }, docs, composed]);
+}
+
+/** The export this browser is making: another one follows its own to the end. */
+export const ownJob = (job: MovieJob | null): MovieJob | null =>
+  job?.device && job.device !== studioDevice() ? null : job;
+
+/**
+ * One project out of two that were the same at `was` and were changed apart since, on two
+ * computers: the side whose work was changed, with the exports of both. Null when both changed
+ * the work, or when one cannot be read: those are two projects.
+ */
+export function mergeProjectData(
+  was: unknown,
+  ours: unknown,
+  theirs: unknown
+): { side: 'ours' | 'theirs'; data: unknown } | null {
+  const [before, here, there] = [was, ours, theirs].map(parseProjectData);
+  if (!before || !here || !there) return null;
+  const [old, mine, other] = [before, here, there].map(workOf);
+  const side = mine === old || mine === other ? 'theirs' : other === old ? 'ours' : null;
+  if (!side) return null;
+  const [kept, added] = side === 'ours' ? [here, there] : [there, here];
+  const known = new Set(kept.results.map(result => result.id));
+  const more = added.results.filter(result => !known.has(result.id));
+  // Each side knows how its own export is going, and has only an old word of the other's.
+  const job = ownJob(here.job) ?? (ownJob(there.job) ? null : there.job);
+  if (!more.length && job === kept.job) return { side, data: side === 'ours' ? ours : theirs };
+  const ended = (result: MovieRecord) => result.finishedAt ?? result.started;
+  const results = [...kept.results, ...more]
+    .sort((a, b) => ended(b) - ended(a))
+    .slice(0, RESULTS_LIMIT);
+  return { side, data: { ...kept, job, results } };
 }
 
 /** What the Studio needs to keep, name and list an inserts project. */

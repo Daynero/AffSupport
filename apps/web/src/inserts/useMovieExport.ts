@@ -35,6 +35,7 @@ import type { MontageHandle } from '../studio/montage/useMontage';
 import type { MediaLibrary, MontageDoc, Picked } from '../studio/montage/types';
 import { buildTeamRoute } from '../team/routes';
 import { teamErrorCodeOf } from '../team/errors';
+import { studioDevice } from '../studio/device';
 import { studioAttempt } from '../studio/diagnostics';
 import { uploadCaptions, type AgentTransfer, type VoiceoverAnalysis } from './api';
 import { buildCaptionTrack } from '../studio/preview/captionDraw';
@@ -269,7 +270,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       index: item.variation,
       target: item.target,
       started: Date.now(),
-      folderId: destination.id === 'root' ? null : destination.id
+      folderId: destination.id === 'root' ? null : destination.id,
+      device: studioDevice()
     };
     const failed = (caught: unknown) => {
       const code = teamErrorCodeOf(caught) ?? (caught instanceof Error ? caught.message : '');

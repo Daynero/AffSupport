@@ -12,7 +12,12 @@
  *   a save runs is never skipped and a slower write never lands over a newer one;
  * - a tab that was left behind (`stale`) writes nothing; what it holds is dropped only when
  *   the person asks to read the newer project (`retry`);
- * - a project whose data this version cannot read (`unreadable`) is never written over.
+ * - a project whose data this version cannot read (`unreadable`) is never written over, and one
+ *   that only the server has is not taken for a new one while the server does not answer
+ *   (`unreachable`).
+ *
+ * A version made on another computer is put on screen by itself, when nothing here is being
+ * changed (`atRest`); the store looks at the same before it puts it in place of what it keeps.
  *
  * A project that is open, on screen or working out of sight, is changed through its session and
  * never past it: a write it does not know of would leave it behind, and what it makes next (a
@@ -21,7 +26,13 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { freeProjectName } from './store';
-import type { ProjectSaveState, ProjectStore, ReadyVideo, StudioProject } from './types';
+import {
+  ProjectUnreachable,
+  type ProjectSaveState,
+  type ProjectStore,
+  type ReadyVideo,
+  type StudioProject
+} from './types';
 
 /** What a tool says about its data, so the Studio can keep, name and list it. */
 export interface ProjectBlueprint<Data> {
@@ -49,8 +60,11 @@ export interface ProjectPatch<Data> {
 }
 
 export interface ProjectModel<Data> {
-  /** `unreadable`: the stored project is not one this version can open; nothing is written. */
-  state: 'opening' | 'ready' | 'unreadable';
+  /**
+   * `unreadable`: the stored project is not one this version can open; nothing is written.
+   * `unreachable`: it was made on another computer and could not be read from the server.
+   */
+  state: 'opening' | 'ready' | 'unreadable' | 'unreachable';
   project: StudioProject<Data> | null;
   saved: ProjectSaveState;
   /**
@@ -60,7 +74,10 @@ export interface ProjectModel<Data> {
   epoch: number;
   /** `live`: a pointer is still down, so the change is shown but not kept until a settled one. */
   update(patch: ProjectPatch<Data>, live?: boolean): void;
-  /** After `failed`: writes again. After `stale`: reads the newer project, dropping this one. */
+  /**
+   * After `failed`: writes again. After `stale`: reads the newer project, dropping this one.
+   * After `unreachable`: asks for it again.
+   */
   retry(): void;
 }
 
@@ -85,7 +102,10 @@ const calledAfter = (name: string, video: string) => {
 };
 
 /** The projects open in this tab, by id. */
-const openSessions = new Map<string, Pick<ProjectSession<unknown>, 'rename'>>();
+const openSessions = new Map<string, Pick<ProjectSession<unknown>, 'rename' | 'atRest'>>();
+
+/** Nothing of project `id` is being changed or written in this tab. */
+export const projectAtRest = (id: string): boolean => openSessions.get(id)?.atRest ?? true;
 
 /** Gives a project a name from outside it; an open one takes the name itself. */
 export async function renameProject(
@@ -124,6 +144,7 @@ export class ProjectSession<Data> {
   /** Changes made before the project was open; applied in order the moment it is. */
   #early: { patch: ProjectPatch<Data>; live: boolean }[] = [];
   #detach: (() => void) | null = null;
+  #unsubscribe: (() => void) | null = null;
 
   constructor(
     private readonly store: ProjectStore,
@@ -142,6 +163,10 @@ export class ProjectSession<Data> {
 
   readonly get = (): Snapshot<Data> => this.#snapshot;
 
+  get atRest(): boolean {
+    return !(this.#dirty || this.#saving || this.#shown || this.#stale || this.#failed);
+  }
+
   /** Opens the project; a missing one is a new one that is made when its video arrives. */
   start(): Promise<void> {
     openSessions.set(this.id, this);
@@ -150,11 +175,20 @@ export class ProjectSession<Data> {
 
   async #open(): Promise<void> {
     this.#attach();
+    this.#unsubscribe ??= this.store.subscribe(arrived => {
+      if (arrived === this.id) void this.#renew();
+    });
     let record: StudioProject<unknown> | null = null;
     let broken = false;
     try {
       record = await this.store.open<unknown>(this.id);
-    } catch {
+    } catch (error) {
+      if (this.#disposed) return;
+      if (error instanceof ProjectUnreachable) {
+        this.#opened = null;
+        this.#publish('unreachable', null);
+        return;
+      }
       // Storage cannot be read: work goes on in memory and says it was not kept.
       broken = true;
     }
@@ -222,8 +256,12 @@ export class ProjectSession<Data> {
     return this.#savedState();
   }
 
-  /** After `failed`: write again now. After `stale`: read the newer project. */
+  /** After `failed`: write again now. After `stale` or `unreachable`: read the project. */
   retry(): void {
+    if (!this.#disposed && this.#snapshot.state === 'unreachable') {
+      this.#publish('opening', null);
+      void this.start();
+    }
     if (this.#disposed || !this.#committed) return;
     if (this.#stale) void this.#reread();
     else {
@@ -249,6 +287,7 @@ export class ProjectSession<Data> {
     clearTimeout(this.#retryTimer);
     this.#detach?.();
     this.#detach = null;
+    this.#unsubscribe?.();
     this.#listeners.clear();
   }
 
@@ -358,26 +397,55 @@ export class ProjectSession<Data> {
     }
     if (this.#disposed || !this.#stale) return;
     if (record) {
-      const data = this.blueprint.parse(record.data);
-      if (data === null) {
-        this.#publish('unreadable', null);
-        return;
-      }
-      this.#committed = { ...record, data };
-      this.#revision = record.revision;
-      this.#storedName = record.name;
-      this.#dirty = false;
-      this.#epoch += 1;
-    } else {
-      // Removed in the other tab. What is here is the person's work, so it is made again.
-      this.#revision = 0;
-      this.#storedName = null;
-      this.#dirty = true;
+      this.#take(record);
+      return;
     }
+    // Removed in the other tab. What is here is the person's work, so it is made again.
+    this.#revision = 0;
+    this.#storedName = null;
+    this.#dirty = true;
     this.#shown = null;
     this.#stale = false;
     this.#publish('ready');
-    if (this.#dirty) this.flush();
+    this.flush();
+  }
+
+  /** Another computer's change is in the store: it is read, unless work goes on here. */
+  async #renew(): Promise<void> {
+    if (this.#snapshot.state === 'unreachable') this.retry();
+    if (!this.#committed || !this.atRest) return;
+    let record: StudioProject<unknown> | null;
+    try {
+      record = await this.store.open<unknown>(this.id);
+    } catch {
+      return;
+    }
+    // Changed here while it was read: the save will find out that it was left behind.
+    if (this.#disposed || !this.atRest || record?.revision === this.#revision) return;
+    if (record) {
+      this.#take(record);
+      return;
+    }
+    // Removed there. It stays on screen, and the next change here makes it again.
+    this.#revision = 0;
+    this.#storedName = null;
+  }
+
+  /** The project as it is in the store now, in place of what was open. */
+  #take(record: StudioProject<unknown>): void {
+    const data = this.blueprint.parse(record.data);
+    if (data === null) {
+      this.#publish('unreadable', null);
+      return;
+    }
+    this.#committed = { ...record, data };
+    this.#revision = record.revision;
+    this.#storedName = record.name;
+    this.#dirty = false;
+    this.#shown = null;
+    this.#stale = false;
+    this.#epoch += 1;
+    this.#publish('ready');
   }
 
   #savedState(): ProjectSaveState {

@@ -64,16 +64,27 @@ export default function InsertsPage({
       }
       panel={null}
       stage={
-        model.state === 'unreadable' && (
+        (model.state === 'unreadable' || model.state === 'unreachable') && (
           <div className="montage-canvas">
-            <EmptyState
-              title={t('studioUnreadable')}
-              action={
-                <Button color="primary" onClick={() => window.location.reload()}>
-                  {t('reloadPage')}
-                </Button>
-              }
-            />
+            {model.state === 'unreadable' ? (
+              <EmptyState
+                title={t('studioUnreadable')}
+                action={
+                  <Button color="primary" onClick={() => window.location.reload()}>
+                    {t('reloadPage')}
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                title={t('studioUnreachable')}
+                action={
+                  <Button color="primary" onClick={model.retry}>
+                    {t('retry')}
+                  </Button>
+                }
+              />
+            )}
           </div>
         )
       }

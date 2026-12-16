@@ -1,4 +1,5 @@
-import { memo, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { projectServer } from '../api/studio-projects';
 import { useToasts } from '../components/toast';
 import { EmptyState, RouteSkeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
@@ -6,10 +7,12 @@ import { navigateTo } from '../lib/navigation';
 import { privateCacheActor, registerPrivateCache } from '../team/private-cache-scope';
 import { useTeam } from '../team/TeamContext';
 import { useStudioWork } from './activity';
+import { studioDevice } from './device';
 import { studioAttempt } from './diagnostics';
 import { createSpaceMedia } from './media/library';
 import type { SpaceMedia } from './montage/types';
 import { projectStore, readyShelf } from './project/store';
+import { SyncedProjects } from './project/sync';
 import type { ProjectStore, StudioProjectSummary } from './project/types';
 import { renameProject } from './project/useProject';
 import { StudioHome } from './StudioHome';
@@ -47,7 +50,8 @@ export function StudioSection({
 }) {
   const { t } = useI18n();
   const { teams } = useTeam();
-  const scope = JSON.stringify([privateCacheActor(), teamId]);
+  const owner = privateCacheActor();
+  const scope = JSON.stringify([owner, teamId]);
   // The space is the studio's. Projects read and write it through Soty storage and run tools,
   // so a space on other storage, or one where this person may not run tools, has none.
   const available = teams.some(
@@ -64,6 +68,7 @@ export function StudioSection({
     <Studio
       key={scope}
       teamId={teamId}
+      owner={owner}
       scope={scope}
       tools={tools}
       tool={tool}
@@ -82,6 +87,7 @@ interface Mounted {
 
 function Studio({
   teamId,
+  owner,
   scope,
   tools,
   tool,
@@ -91,6 +97,8 @@ function Studio({
   routeFor
 }: {
   teamId: string;
+  /** Whose projects these are; null while nobody is signed in. */
+  owner: string | null;
   scope: string;
   tools: readonly StudioTool[];
   tool: string | null;
@@ -100,7 +108,24 @@ function Studio({
   routeFor: (tool: string | null, project?: string | null, shelf?: 'ready' | null) => string;
 }) {
   const { t } = useI18n();
-  const store = useMemo(() => projectStore(scope), [scope]);
+  const { push } = useToasts();
+  const beside = useRef<(name: string, copy: string) => void>(() => undefined);
+  beside.current = (name, copy) => push({ tone: 'info', text: t('studioBeside', { name, copy }) });
+
+  // This browser's projects, kept level with the ones on the server.
+  const synced = useMemo(() => {
+    if (!owner) return null;
+    const device = studioDevice();
+    return new SyncedProjects(scope, {
+      server: projectServer(owner, teamId, device),
+      device,
+      merge: async (id, was, ours, theirs) =>
+        (await tools.find(entry => entry.id === id)?.merge?.(was, ours, theirs)) ?? null,
+      onBeside: (name, copy) => beside.current(name, copy)
+    });
+  }, [owner, scope, teamId, tools]);
+  useEffect(() => synced?.watch(), [synced]);
+  const store = useMemo<ProjectStore>(() => synced ?? projectStore(scope), [synced, scope]);
   const work = useStudioWork(teamId);
 
   // One library of the space's files for every project, made when the studio is first drawn.
@@ -253,6 +278,7 @@ function Home({
       read
     );
     const stop = store.subscribe(() => void read());
+    store.refresh();
     return () => {
       current = false;
       stop();
@@ -301,7 +327,7 @@ function Home({
 
   const create = (entry: StudioTool) => {
     studioAttempt('project', 'home')('created', 'success');
-    navigateTo(routeFor(entry.id, crypto.randomUUID()));
+    navigateTo(routeFor(entry.id, store.begin()));
   };
 
   const rename = async (summary: StudioProjectSummary, name: string) => {

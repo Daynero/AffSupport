@@ -34,6 +34,12 @@ export interface StudioTool {
   preload: () => Promise<unknown> | void;
   /** A project's data as a copy starts with: what the original made and is making stays its own. */
   copy?: (data: unknown) => Promise<unknown>;
+  /** One project out of two that were the same at `was`, for the store (project/sync.ts). */
+  merge?: (
+    was: unknown,
+    ours: unknown,
+    theirs: unknown
+  ) => Promise<{ side: 'ours' | 'theirs'; data: unknown } | null>;
   /** Work saved before projects existed is moved into them, once. */
   adopt?: (store: ProjectStore, scope: string) => Promise<void>;
 }
@@ -51,6 +57,8 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     Component: inserts.Component,
     preload: inserts.preload,
     copy: data => import('../inserts/project').then(m => m.copyProjectData(data)),
+    merge: (was, ours, theirs) =>
+      import('../inserts/project').then(m => m.mergeProjectData(was, ours, theirs)),
     adopt: (store, scope) => import('../inserts/adopt').then(m => m.adoptOldDraft(store, scope))
   }
 ];

@@ -55,6 +55,11 @@ export interface MovieJob {
   index: number;
   started: number;
   folderId: string | null;
+  /**
+   * The browser that started it, and the one that follows it to its end: the project is on the
+   * person's other computers too. Absent in a job from before that.
+   */
+  device?: string;
 }
 
 export type MovieOutcome =

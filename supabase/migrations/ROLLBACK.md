@@ -6469,3 +6469,15 @@ previous `inserts-plan`, drop the four functions and `private.ai_jobs`, put the 
 back (`feature in ('transcript_translation', 'launch_assistant', 'video_inserts')`), re-run the
 debit body of `20270104100000`, then drop `private.ai_features`. With rows of a later feature in
 the ledger, keep the register and its foreign key.
+
+## 20270111100000 — a person's Studio projects on the server
+
+Adds `private.studio_projects` (one row per project of one person in one space, RLS forced, no
+grants), its sequence, and the functions `public.studio_projects(uuid,uuid,bigint)`,
+`public.studio_project(uuid,uuid,text)`,
+`public.studio_project_save(uuid,uuid,text,bigint,text,text,text,text)` and
+`public.studio_project_remove(uuid,uuid,text,text)` behind `private.studio_projects_guard(uuid,uuid)`.
+No existing object or row is touched. Undo: drop the five functions, the table and the sequence. A
+web build that finds the functions missing (PGRST202) keeps the projects in the browser alone, as
+before. Every browser keeps its own copy, so dropping the table loses only what a person has not
+opened on the computer they are at.

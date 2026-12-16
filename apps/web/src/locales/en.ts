@@ -6001,6 +6001,8 @@ export const en = {
   studioCopyName: 'Copy of {name}',
   studioActionFailed: 'That did not work. Try again.',
   studioUnreadable: 'This montage was made in a newer version of Soty',
+  studioUnreachable: 'Could not open the montage',
+  studioBeside: 'The montage “{name}” was changed on two computers. The other version is “{copy}”',
   studioShelfProjects: 'Montages',
   studioShelfReady: 'Finished videos',
   studioFind: 'Find by name',

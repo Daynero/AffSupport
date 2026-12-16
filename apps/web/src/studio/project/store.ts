@@ -5,6 +5,9 @@
  *
  * Saving is one read-and-write with nothing in between, so a tab that was left behind on an
  * older revision cannot write over a newer one: it is told `stale` and nothing is written.
+ *
+ * `projectStore` is this browser alone. The Studio works with `SyncedProjects` (sync.ts), which
+ * is the same store kept level with the server's.
  */
 
 import { studioDatabase } from '../store/db';
@@ -18,18 +21,102 @@ import type {
 
 const STORE = 'projects';
 
-/** Tabs of one browser share the database but not memory; listeners are told per scope here. */
-const listeners = new Map<string, Set<() => void>>();
-
-function announce(scope: string) {
-  for (const listener of [...(listeners.get(scope) ?? [])]) listener();
+/** A project as this browser keeps it, with what it knows of the copy on the server. */
+export interface KeptProject extends Omit<StudioProject, 'data'> {
+  /** Absent while only the server has the contents: the list knows of the project already. */
+  data?: unknown;
+  /** The server's revision when the two were last level; absent for one that was never sent. */
+  base?: number;
+  /** The revision here when they were; a higher one waits to be sent. */
+  sent?: number;
+  /** The project as it was then, kept while this one is ahead of it: what was changed since. */
+  was?: { name: string; data: unknown };
+  /** The server has come to this revision, which was not read yet. */
+  newer?: number;
+  /** Taken away here; the server is still to be told. */
+  removed?: true;
 }
 
-/** Projects saved before the «Ready» shelf have no `ready`; they have made nothing it knows of. */
-function withReady<T extends { ready?: unknown }>(
-  project: T
-): T & { ready: StudioProject['ready'] } {
-  return { ...project, ready: Array.isArray(project.ready) ? project.ready : [] };
+/** The records themselves, for what keeps them level with the server. */
+export interface KeptProjects {
+  all(): Promise<KeptProject[]>;
+  get(id: string): Promise<KeptProject | undefined>;
+  /** One read and write: null takes the record away, undefined leaves it. */
+  change(
+    id: string,
+    make: (found: KeptProject | undefined) => KeptProject | null | undefined
+  ): Promise<unknown>;
+  announce(arrived?: string): void;
+  subscribe(listener: (arrived?: string) => void): () => void;
+}
+
+const listeners = new Map<string, Set<(arrived?: string) => void>>();
+
+function tell(scope: string, arrived?: string) {
+  for (const listener of [...(listeners.get(scope) ?? [])]) listener(arrived);
+}
+
+/**
+ * Tabs of one browser share the database but not memory. A project open in another tab must hear
+ * that its record was put in place of, or its next save would find itself left behind.
+ */
+const ARRIVED = 'soty.studio.arrived';
+
+function heardFromTab(event: StorageEvent) {
+  if (event.key !== ARRIVED || !event.newValue) return;
+  try {
+    const [scope, id] = JSON.parse(event.newValue) as unknown[];
+    if (typeof scope === 'string' && typeof id === 'string') tell(scope, id);
+  } catch {
+    /* not ours */
+  }
+}
+
+export function keptProjects(scope: string): KeptProjects {
+  const prefix = `${scope}/`;
+  return {
+    all: () => studioDatabase().list<KeptProject>(STORE, prefix),
+    get: id => studioDatabase().get<KeptProject>(STORE, prefix + id),
+    change: (id, make) => studioDatabase().update<KeptProject>(STORE, prefix + id, make),
+    announce(arrived) {
+      tell(scope, arrived);
+      if (arrived === undefined) return;
+      try {
+        localStorage.setItem(ARRIVED, JSON.stringify([scope, arrived, Date.now()]));
+      } catch {
+        // The other tab finds out when it saves.
+      }
+    },
+    subscribe(listener) {
+      if (!listeners.size && typeof window !== 'undefined')
+        window.addEventListener('storage', heardFromTab);
+      const set = listeners.get(scope) ?? new Set<(arrived?: string) => void>();
+      set.add(listener);
+      listeners.set(scope, set);
+      return () => {
+        set.delete(listener);
+        if (!set.size && listeners.get(scope) === set) listeners.delete(scope);
+        if (!listeners.size && typeof window !== 'undefined')
+          window.removeEventListener('storage', heardFromTab);
+      };
+    }
+  };
+}
+
+/** What the list shows of a project. One saved before the «Ready» shelf has made nothing. */
+export function summaryOf(project: Omit<StudioProject, 'data'>): StudioProjectSummary {
+  return {
+    id: project.id,
+    tool: project.tool,
+    name: project.name,
+    cover: project.cover,
+    variations: project.variations,
+    durationMs: project.durationMs,
+    ready: Array.isArray(project.ready) ? project.ready : [],
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
+    revision: project.revision
+  };
 }
 
 /**
@@ -78,59 +165,58 @@ export function readyShelf(projects: readonly StudioProjectSummary[]): ReadyEntr
   return [...newest.values()].sort((a, b) => b.at - a.at);
 }
 
-export function projectStore(scope: string): ProjectStore {
-  const prefix = `${scope}/`;
-  const keyOf = (id: string) => `${prefix}${id}`;
-
+export function projectStore(scope: string, kept = keptProjects(scope)): ProjectStore {
   return {
     async list() {
-      const all = await studioDatabase().list<StudioProject>(STORE, prefix);
-      return all
-        .map((project): StudioProjectSummary => {
-          const { data, ...summary } = withReady(project);
-          void data;
-          return summary;
-        })
+      return (await kept.all())
+        .filter(project => !project.removed)
+        .map(summaryOf)
         .sort((a, b) => b.updatedAt - a.updatedAt);
     },
 
     async open<Data>(id: string) {
-      const found = await studioDatabase().get<StudioProject<Data>>(STORE, keyOf(id));
-      return found ? withReady(found) : null;
+      const found = await kept.get(id);
+      return found && !found.removed && found.data !== undefined
+        ? { ...summaryOf(found), data: found.data as Data }
+        : null;
     },
 
     async save<Data>(project: Omit<StudioProject<Data>, 'updatedAt'>) {
       let state = 'saved' as ProjectSaveState;
       const revision = project.revision + 1;
       try {
-        await studioDatabase().update<StudioProject<Data>>(STORE, keyOf(project.id), current => {
+        await kept.change(project.id, found => {
+          const current = found?.removed ? undefined : found;
           // A project that is gone was removed elsewhere: saving would bring it back.
           if ((current?.revision ?? 0) !== project.revision) {
             state = 'stale';
             return undefined;
           }
-          return { ...project, revision, updatedAt: Date.now() };
+          const level = current?.sent !== undefined && current.sent === current.revision;
+          return {
+            ...project,
+            revision,
+            updatedAt: Date.now(),
+            base: found?.base,
+            sent: current?.sent,
+            was: level ? { name: current.name, data: current.data } : current?.was
+          };
         });
       } catch {
         return { state: 'failed' as const, revision: project.revision };
       }
       if (state === 'stale') return { state, revision: project.revision };
-      announce(scope);
+      kept.announce();
       return { state, revision };
     },
 
     async remove(id: string) {
-      await studioDatabase().delete(STORE, keyOf(id));
-      announce(scope);
+      await kept.change(id, () => null);
+      kept.announce();
     },
 
-    subscribe(listener) {
-      const set = listeners.get(scope) ?? new Set<() => void>();
-      set.add(listener);
-      listeners.set(scope, set);
-      return () => {
-        set.delete(listener);
-      };
-    }
+    begin: () => crypto.randomUUID(),
+    refresh: () => undefined,
+    subscribe: kept.subscribe
   };
 }

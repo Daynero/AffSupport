@@ -20,14 +20,14 @@ export interface StudioDatabase {
   list<T>(store: StudioStore, prefix: string): Promise<T[]>;
   /**
    * Reads and writes one record with nothing in between: `change` is given what is stored and
-   * answers what to store instead, or undefined to leave it as it is. Resolves with `change`'s
-   * answer.
+   * answers what to store instead, null to take it away, or undefined to leave it as it is.
+   * Resolves with `change`'s answer.
    */
   update<T>(
     store: StudioStore,
     key: string,
-    change: (current: T | undefined) => T | undefined
-  ): Promise<T | undefined>;
+    change: (current: T | undefined) => T | null | undefined
+  ): Promise<T | null | undefined>;
   delete(store: StudioStore, key: string): Promise<void>;
 }
 
@@ -89,14 +89,15 @@ class BrowserStudioDatabase implements StudioDatabase {
   async update<T>(
     store: StudioStore,
     key: string,
-    change: (current: T | undefined) => T | undefined
-  ): Promise<T | undefined> {
+    change: (current: T | undefined) => T | null | undefined
+  ): Promise<T | null | undefined> {
     const database = await this.#open();
     const transaction = database.transaction(store, 'readwrite');
     const done = finished(transaction);
     const records = transaction.objectStore(store);
     const next = change((await answer(records.get(key))) as T | undefined);
-    if (next !== undefined) records.put(next, key);
+    if (next === null) records.delete(key);
+    else if (next !== undefined) records.put(next, key);
     await done;
     return next;
   }
@@ -129,10 +130,11 @@ export class MemoryStudioDatabase implements StudioDatabase {
   async update<T>(
     store: StudioStore,
     key: string,
-    change: (current: T | undefined) => T | undefined
-  ): Promise<T | undefined> {
+    change: (current: T | undefined) => T | null | undefined
+  ): Promise<T | null | undefined> {
     const next = change(structuredClone(this.#records.get(this.#key(store, key))) as T | undefined);
-    if (next !== undefined) this.#records.set(this.#key(store, key), structuredClone(next));
+    if (next === null) this.#records.delete(this.#key(store, key));
+    else if (next !== undefined) this.#records.set(this.#key(store, key), structuredClone(next));
     return next;
   }
 

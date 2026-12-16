@@ -30,7 +30,7 @@ import { AgentNote } from './AgentNote';
 import type { InsertsSetup } from './job';
 import { Pickers, type Picking } from './Pickers';
 import { blankDoc } from './plan';
-import { projectWithVideo, type InsertsProjectData, type ProjectVoice } from './project';
+import { ownJob, projectWithVideo, type InsertsProjectData, type ProjectVoice } from './project';
 import { RecipeFoot, RecipePanel } from './RecipePanel';
 import { useFreeChanges } from './useFreeChanges';
 import { useMovieExport, type Ledger } from './useMovieExport';
@@ -128,16 +128,17 @@ export function InsertsEditor({
     onComposed: made => update({ data: made }),
     flow
   });
+  const job = ownJob(data.job);
   const ledger = useMemo<Ledger>(
     () => ({
-      job: data.job,
+      job,
       results: data.results,
       change: make =>
         update({
           data: current => ({ ...current, ...make({ job: current.job, results: current.results }) })
         })
     }),
-    [data.job, data.results, update]
+    [job, data.results, update]
   );
   const exporting = useMovieExport({
     teamId,
