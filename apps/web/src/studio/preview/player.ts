@@ -292,7 +292,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       layer.frame.style.backgroundSize = style.backgroundSize;
       layer.frame.style.backgroundPosition = style.backgroundPosition;
       layer.frame.style.setProperty('--montage-frame-aspect', String(sprite.aspect));
-      layer.frame.style.visibility = 'visible';
+      layer.frame.style.visibility = 'inherit';
     });
   }
 
@@ -316,9 +316,13 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     });
   }
 
+  /**
+   * `inherit`, never `visible`: a part that says `visible` is seen inside a hidden layer too, and
+   * a clip whose time has passed would stay over the video.
+   */
   function showVideo(layer: Layer, ready: boolean): void {
     write(layer, 'video', ready ? 'v' : 'h', () => {
-      layer.video.style.visibility = ready ? 'visible' : 'hidden';
+      layer.video.style.visibility = ready ? 'inherit' : 'hidden';
     });
   }
 

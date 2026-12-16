@@ -221,6 +221,25 @@ describe('montage player', () => {
     expect(videos().map(el => el.getAttribute('src'))).toEqual(before);
   });
 
+  it('takes a clip off the picture when its time has passed, and keeps the next one out of sight', () => {
+    const seen = () =>
+      videos()
+        .filter(el => getComputedStyle(el).visibility !== 'hidden')
+        .map(el => el.getAttribute('src')!.replace(/^.*\/(\w+)\.mp4.*$/u, '$1'));
+    start([overlay(0, 4000, 8000), overlay(1, 12000, 16000)]);
+    player.seek(5000);
+    seeked(main());
+    seeked(holding('clip0')!);
+    expect(seen()).toEqual(['main', 'clip0']);
+    player.seek(9800);
+    seeked(main());
+    expect(seen()).toEqual(['main']);
+    player.seek(13_000);
+    seeked(main());
+    seeked(holding('clip1')!);
+    expect(seen()).toEqual(['main', 'clip1']);
+  });
+
   /** The main video has played to `seconds`: one animation frame of the player at that moment. */
   const playedTo = (seconds: number) => {
     fake(main()).time = seconds;
