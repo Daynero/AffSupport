@@ -17,6 +17,12 @@ import type {
 } from '@video-compressor/shared';
 import type { Peaks } from '../../inserts/waveform';
 
+/** A file or a folder the person chose in the space. */
+export interface Picked {
+  id: string;
+  name: string;
+}
+
 // ---------------------------------------------------------------- the document
 
 /** Lanes without their sound, and the inserts lane left out of the picture. */
@@ -72,6 +78,23 @@ export type MontageVolumeTarget = number | 'hook' | 'voice' | 'music';
  * whole drag becomes one step to undo when `settle` is called.
  */
 export type MontageEdit = (change: (doc: MontageDoc) => MontageDoc, live?: boolean) => void;
+
+/** The variations and the one on screen. */
+export interface MontageModel {
+  /** One per variation. Before the tool made any there is one, with the captions and no inserts. */
+  docs: readonly MontageDoc[];
+  index: number;
+  show(index: number): void;
+  doc: MontageDoc;
+  /** The tool has made the montage: the documents hold inserts, not only settings. */
+  made: boolean;
+  edit: MontageEdit;
+  settle(): void;
+  canUndo: boolean;
+  canRedo: boolean;
+  undo(): void;
+  redo(): void;
+}
 
 // ---------------------------------------------------------------- the clock
 

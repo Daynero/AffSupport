@@ -1,21 +1,15 @@
 /**
  * Auto inserts as its screen sees them: what the panels show and what they can ask for.
  *
- * The hooks (useRecipe, useReading, usePlan, useMontage, useMovieExport) make these true; the
- * panels (RecipePanel, ClipsPanel, Inspector, ExportPopover) draw them and know nothing of
- * requests, keys or storage. InsertsPage puts the two together.
+ * The hooks (useRecipe, useReading, usePlan) make these true; the recipe's panel draws them and
+ * knows nothing of requests, keys or storage. InsertsPage puts the two together with the
+ * Studio's own montage and export (studio/montage, studio/export), which any tool shares.
  */
 
 import type { InsertSlot } from '@video-compressor/shared';
-import type { ClipFacts, MontageDoc, MontageEdit } from '../studio/montage/types';
+import type { ClipFacts, Picked } from '../studio/montage/types';
 import type { VoiceoverAnalysis } from './api';
 import type { InsertsGroup, InsertsSetup } from './job';
-
-/** A file or a folder the person chose in the space. */
-export interface Picked {
-  id: string;
-  name: string;
-}
 
 /** What the montage is to be made from, and how. Changing it never touches the montage. */
 export interface RecipeModel {
@@ -73,7 +67,11 @@ export interface ReadingModel {
   listenAgain(): void;
 }
 
-/** The one paid step. */
+/**
+ * The one paid step. Only what decides which folder fits which phrase is paid for: the video,
+ * the folders, the rhythm, the wish and how many variations. The motion, the hook and the music
+ * are laid on the montage at once and cost nothing.
+ */
 export interface PlanModel {
   /**
    * `waiting`: there is nothing to compose from yet; `ready`: the button with its price;
@@ -88,63 +86,4 @@ export interface PlanModel {
   run(): void;
   /** Where the inserts would stand with the recipe as it is now. */
   slots: readonly InsertSlot[];
-}
-
-/** The variations and the one on screen. */
-export interface MontageModel {
-  /** One per variation. Before the plan there is one, with the captions and no inserts. */
-  docs: readonly MontageDoc[];
-  index: number;
-  show(index: number): void;
-  doc: MontageDoc;
-  /** The plan was made: the documents hold inserts, not only settings. */
-  made: boolean;
-  edit: MontageEdit;
-  settle(): void;
-  canUndo: boolean;
-  canRedo: boolean;
-  undo(): void;
-  redo(): void;
-}
-
-export interface ExportRun {
-  variation: number;
-  target: 'space' | 'local';
-  /** What it is doing, in the person's words. */
-  label: string;
-  /** 0 to 100 over the whole export, and it never goes back; null until it can be told. */
-  percent: number | null;
-  leftSeconds: number | null;
-  stopping: boolean;
-  /** Null once it is too late to stop. */
-  cancel: (() => void) | null;
-}
-
-export interface ExportResult {
-  id: string;
-  variation: number;
-  target: 'space' | 'local';
-  state: 'done' | 'failed' | 'canceled' | 'unknown';
-  /** The file's name, or what went wrong. */
-  text: string;
-  at: number;
-  /** The finished file, when it is in the space. */
-  materialId: string | null;
-  /** Where to see it in its folder. */
-  href: string | null;
-}
-
-export interface ExportModel {
-  target: 'space' | 'local';
-  setTarget(target: 'space' | 'local'): void;
-  /** Null: the space itself, not a folder of it. */
-  destination: Picked | null;
-  setDestination(folder: Picked | null): void;
-  /** Makes these variations one after another, each from what it is at this moment. */
-  start(variations: readonly number[]): void;
-  running: ExportRun | null;
-  /** Still to be made after the running one. */
-  waiting: readonly number[];
-  /** Newest first. */
-  results: readonly ExportResult[];
 }

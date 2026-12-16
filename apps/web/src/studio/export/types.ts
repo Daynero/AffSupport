@@ -1,0 +1,48 @@
+/**
+ * Making the finished videos, as the Studio's export window sees it: the same for a video saved
+ * in the space and for one saved on this computer, and for every tool.
+ */
+
+import type { Picked } from '../montage/types';
+
+export interface ExportRun {
+  variation: number;
+  target: 'space' | 'local';
+  /** What it is doing, in the person's words. */
+  label: string;
+  /** 0 to 100 over the whole export, and it never goes back; null until it can be told. */
+  percent: number | null;
+  leftSeconds: number | null;
+  stopping: boolean;
+  /** Null once it is too late to stop. */
+  cancel: (() => void) | null;
+}
+
+export interface ExportResult {
+  id: string;
+  variation: number;
+  target: 'space' | 'local';
+  state: 'done' | 'failed' | 'canceled' | 'unknown';
+  /** The file's name, or what went wrong. */
+  text: string;
+  at: number;
+  /** The finished file, when it is in the space. */
+  materialId: string | null;
+  /** Where to see it in its folder. */
+  href: string | null;
+}
+
+export interface ExportModel {
+  target: 'space' | 'local';
+  setTarget(target: 'space' | 'local'): void;
+  /** Null: the space itself, not a folder of it. */
+  destination: Picked | null;
+  setDestination(folder: Picked | null): void;
+  /** Makes these variations one after another, each from what it is at this moment. */
+  start(variations: readonly number[]): void;
+  running: ExportRun | null;
+  /** Still to be made after the running one. */
+  waiting: readonly number[];
+  /** Newest first. */
+  results: readonly ExportResult[];
+}
