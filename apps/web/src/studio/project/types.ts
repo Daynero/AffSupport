@@ -3,6 +3,20 @@
  * pictures and the saving are the Studio's; `data` is the tool's own, and only the tool reads it.
  */
 
+/** A finished video of the space that a project made: what the home's «Ready» shelf is built from. */
+export interface ReadyVideo {
+  /** The file's id in the space. */
+  id: string;
+  name: string;
+  /** When it was finished. */
+  at: number;
+  /** The folder it was saved in; null for the space itself. Absent in the first records. */
+  folderId?: string | null;
+}
+
+/** The most a project remembers of what it made. */
+export const READY_LIMIT = 20;
+
 export interface StudioProject<Data = unknown> {
   id: string;
   /** The tool it was made with (studio/tools.ts). */
@@ -13,6 +27,8 @@ export interface StudioProject<Data = unknown> {
   /** A line under the name that only the tool can write: how many variations, how long. */
   variations: number;
   durationMs: number | null;
+  /** Newest first, at most `READY_LIMIT`. Projects saved before this field have none. */
+  ready: readonly ReadyVideo[];
   createdAt: number;
   updatedAt: number;
   /** Goes up with every save, so a tab that was left behind never writes over a newer one. */

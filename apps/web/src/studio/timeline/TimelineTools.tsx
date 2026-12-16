@@ -1,10 +1,20 @@
 /**
  * The bar above the tracks: undo and redo, what can be done to the selected block, the way to
  * the next repeated clip, and the view (all of it, closer, further). Every control is an icon
- * named by its tooltip; split and duplicate are for a later wave and are not drawn.
+ * named by its tooltip.
  */
 
-import { Dices, MoveHorizontal, Redo2, Trash2, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  Copy,
+  Dices,
+  MoveHorizontal,
+  Redo2,
+  SquareSplitHorizontal,
+  Trash2,
+  Undo2,
+  ZoomIn,
+  ZoomOut
+} from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, IconButton, Slider } from '../../components/ui';
 import { useI18n } from '../../i18n';
@@ -18,6 +28,12 @@ export interface TimelineToolsProps {
   /** An insert or the hook is selected: it can be swapped or taken out. */
   canAct: boolean;
   reroll: () => void;
+  /** The playhead stands on an insert with room for both halves. */
+  canSplit: boolean;
+  split: () => void;
+  /** An insert is selected. */
+  canDuplicate: boolean;
+  duplicate: () => void;
   remove: () => void;
   /** How many inserts repeat a clip shown before; the button is not drawn at 0. */
   repeats: number;
@@ -49,11 +65,27 @@ export function TimelineTools(props: TimelineToolsProps) {
       <span className="montage-tools-gap" aria-hidden="true" />
       <IconButton
         size="sm"
+        label={t('montageSplit')}
+        disabled={!props.canSplit}
+        onClick={props.split}
+      >
+        {icon(SquareSplitHorizontal)}
+      </IconButton>
+      <IconButton
+        size="sm"
         label={t('insertsReroll')}
         disabled={!props.canAct}
         onClick={props.reroll}
       >
         {icon(Dices)}
+      </IconButton>
+      <IconButton
+        size="sm"
+        label={t('quickCatalogDuplicate')}
+        disabled={!props.canDuplicate}
+        onClick={props.duplicate}
+      >
+        {icon(Copy)}
       </IconButton>
       <IconButton
         size="sm"

@@ -1,7 +1,6 @@
-import { createPortal } from 'react-dom';
 import { MoreHorizontal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { DropdownMenu, IconButton, type MenuEntry } from '../../components/ui/index';
+import { ContextMenu, DropdownMenu, IconButton, type MenuEntry } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { materialUnavailableMessage } from '../errors';
@@ -103,10 +102,6 @@ export function MaterialActionMenu({
   const agentLock = useAgentLock();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  /* A zero-size anchor parked where the pointer was: the menu's placement
-     already knows how to keep itself on screen from a rect, and a point is a
-     rect with no width. */
-  const point = useRef<HTMLSpanElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -117,34 +112,16 @@ export function MaterialActionMenu({
       const mouse = event as MouseEvent;
       event.preventDefault();
       setAt({ x: mouse.clientX, y: mouse.clientY });
-      setOpen(true);
     };
     host.addEventListener('contextmenu', onContextMenu);
     return () => host.removeEventListener('contextmenu', onContextMenu);
   }, [contextTarget, list.count]);
 
   if (list.count === 0) return null;
+  const entries = materialMenuEntries(list, t, subject => agentLock.explain({ subject }));
 
   return (
     <>
-      {/* In the page's own coordinates, under the body: the menu's placement measures its
-          anchor from an offset parent, and a fixed point has none (the menu opened at the top
-          of the window, far from the click); inside a transformed tile it would also move. */}
-      {at &&
-        createPortal(
-          <span
-            ref={point}
-            aria-hidden="true"
-            style={{
-              position: 'absolute',
-              left: at.x + window.scrollX,
-              top: at.y + window.scrollY,
-              width: 0,
-              height: 0
-            }}
-          />,
-          document.body
-        )}
       <IconButton
         title=""
         ref={trigger}
@@ -160,15 +137,18 @@ export function MaterialActionMenu({
       </IconButton>
       <DropdownMenu
         open={open}
-        onClose={() => {
-          setOpen(false);
-          setAt(null);
-        }}
-        anchor={at ? point : trigger}
-        placement={at ? 'bottom-start' : undefined}
+        onClose={() => setOpen(false)}
+        anchor={trigger}
         label={label}
         minWidth={224}
-        items={materialMenuEntries(list, t, subject => agentLock.explain({ subject }))}
+        items={entries}
+      />
+      <ContextMenu
+        at={at}
+        onClose={() => setAt(null)}
+        label={label}
+        minWidth={224}
+        items={entries}
       />
     </>
   );

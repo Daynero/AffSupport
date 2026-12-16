@@ -1080,6 +1080,53 @@
   transform: translateY(50%);
 }
 
+/* Where a clip dragged in from the clips' tab will land. */
+.montage-ghost {
+  --montage-track: var(--montage-track-insert);
+
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--montage-start, 0) * var(--montage-scale) * 1px);
+  z-index: 1;
+  display: none;
+  width: calc(var(--montage-length, 0) * var(--montage-scale) * 1px);
+  min-width: var(--space-1);
+  border: 1px dashed var(--montage-track);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--montage-track) 40%, transparent);
+  pointer-events: none;
+}
+
+.montage-ghost[data-shown] {
+  display: block;
+}
+
+/* No room for it: the lane says so with the pointer. */
+.montage-timeline[data-drop='blocked'] :is(.montage-strip, .montage-clip, .montage-clip-body) {
+  cursor: not-allowed;
+}
+
+/* The tile's picture, following the pointer: only its transform changes. */
+.montage-drag-image {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--layer-toast);
+  display: none;
+  width: var(--montage-drag-image);
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
+  background: var(--color-black) center / cover no-repeat;
+  opacity: 0.85;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.montage-drag-image[data-shown] {
+  display: block;
+}
+
 /* Selected: an outline of the page's own ink and two grips, over the frames. */
 .montage-clip.is-selected {
   z-index: 1;
@@ -1253,4 +1300,107 @@
   .montage-tools-end > .ui-slider {
     display: none;
   }
+}
+
+/* ---- The captions as a list of lines ----------------------------------------------- */
+
+/* The settings keep their height; the list takes the rest of the column and scrolls on its own. */
+.montage-scroll.is-captions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+
+.montage-scroll.is-captions > .montage-section {
+  flex: none;
+}
+
+.montage-captions {
+  /* The rows' offsets are measured from here when the list keeps a line in sight. */
+  position: relative;
+  flex: 1;
+  min-height: var(--montage-caption-list-min);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-top: 1px solid var(--color-neutral-border);
+}
+
+.montage-caption-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  /* A line far from the window is not laid out: five hundred of them stay light. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--montage-caption-row-intrinsic);
+  border-radius: var(--radius-sm);
+}
+
+.montage-caption-row.is-editing {
+  grid-template-columns: var(--montage-caption-time-width) minmax(0, 1fr);
+  gap: var(--space-1-5);
+  padding: var(--space-1) var(--space-1-5);
+}
+
+.montage-caption-line {
+  display: grid;
+  grid-template-columns: var(--montage-caption-time-width) minmax(0, 1fr);
+  gap: var(--space-1-5);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-1) var(--space-1-5);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-neutral-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.montage-caption-row.is-picked .montage-caption-line {
+  background: var(--color-neutral-surface-subtle);
+}
+
+.montage-caption-row.is-now .montage-caption-line {
+  background: var(--color-secondary-softer);
+}
+
+.montage-caption-time {
+  padding-top: var(--space-1);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.montage-caption-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A line taken off the screen stays in the list, quietly struck out, so it can come back. */
+.montage-caption-row.is-off .montage-caption-text {
+  color: var(--color-neutral-text-muted);
+  text-decoration: line-through;
+}
+
+.montage-caption-field {
+  min-height: 0;
+  resize: none;
+  overflow: hidden;
+}
+
+/* The way back is shown to whoever points at the line or reaches it with the keyboard. */
+.montage-caption-revert {
+  opacity: 0;
+}
+
+.montage-caption-row:hover .montage-caption-revert,
+.montage-caption-row:focus-within .montage-caption-revert {
+  opacity: 1;
 }

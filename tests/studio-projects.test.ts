@@ -1,11 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { projectStore } from '../apps/web/src/studio/project/store';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { projectStore, readyShelf, uniqueProjectName } from '../apps/web/src/studio/project/store';
+import { ProjectSession, type ProjectBlueprint } from '../apps/web/src/studio/project/useProject';
+import { readyOf } from '../apps/web/src/inserts/project';
+import type { MovieRecord } from '../apps/web/src/studio/export/types';
 import {
   MemoryStudioDatabase,
   replaceStudioDatabase,
   type StudioDatabase
 } from '../apps/web/src/studio/store/db';
-import type { StudioProject } from '../apps/web/src/studio/project/types';
+import type { StudioProject, StudioProjectSummary } from '../apps/web/src/studio/project/types';
 
 let restore = () => {};
 beforeEach(() => {
@@ -20,6 +23,7 @@ const draft = (id: string, extra: Partial<StudioProject<string>> = {}) => ({
   cover: null,
   variations: 1,
   durationMs: null,
+  ready: [],
   createdAt: 1,
   revision: 0,
   data: 'data',
@@ -108,3 +112,92 @@ function vi_now(times: number[]) {
     }
   };
 }
+
+describe('the name of a new project', () => {
+  it('is the video’s, then “(2)”, “(3)” with the smallest number that is free', () => {
+    expect(uniqueProjectName('Clip', [])).toBe('Clip');
+    expect(uniqueProjectName('Clip', ['Clip'])).toBe('Clip (2)');
+    expect(uniqueProjectName('Clip', ['Clip', 'Clip (2)', 'clip (4)'])).toBe('Clip (3)');
+    expect(uniqueProjectName('Clip', ['Other', ' CLIP '])).toBe('Clip (2)');
+  });
+
+  it('is taken by a second project made from the same video, once, before its first save', async () => {
+    const store = projectStore('a');
+    await store.save(draft('first', { name: 'Clip' }));
+    const blueprint: ProjectBlueprint<{ video: string }> = {
+      tool: 'inserts',
+      blank: () => ({ video: '' }),
+      parse: raw => raw as { video: string },
+      video: data => (data.video ? { name: data.video } : null),
+      summary: () => ({ cover: null, variations: 0, durationMs: null, ready: [] })
+    };
+    const session = new ProjectSession(store, 'second', blueprint);
+    await session.start();
+    session.update({ data: { video: 'Clip.mp4' } });
+    session.flush();
+    await vi.waitFor(async () => expect((await store.open('second'))?.name).toBe('Clip (2)'));
+    expect(session.get().project?.name).toBe('Clip (2)');
+    // A later save does not look again: the name is now the project's own.
+    session.update({ data: { video: 'Clip.mp4' } });
+    session.flush();
+    await vi.waitFor(async () => expect((await store.open('second'))?.revision).toBe(2));
+    expect((await store.open('second'))?.name).toBe('Clip (2)');
+    session.dispose();
+  });
+});
+
+describe('the finished videos', () => {
+  const summary = (id: string, ready: StudioProjectSummary['ready']) =>
+    ({ ...draft(id), ready, data: undefined }) as unknown as StudioProjectSummary;
+
+  it('are collected from every project, newest first, each file once', () => {
+    const shelf = readyShelf([
+      summary('p1', [
+        { id: 'a', name: 'A.mp4', at: 10 },
+        { id: 'c', name: 'C.mp4', at: 5 }
+      ]),
+      summary('p2', [
+        { id: 'b', name: 'B.mp4', at: 30 },
+        { id: 'a', name: 'A.mp4', at: 20 }
+      ])
+    ]);
+    expect(shelf.map(video => [video.id, video.project.id])).toEqual([
+      ['b', 'p2'],
+      ['a', 'p2'],
+      ['c', 'p1']
+    ]);
+  });
+
+  it('are none for a project saved before the field existed', async () => {
+    const store = projectStore('old');
+    const { ready, ...old } = draft('p');
+    void ready;
+    await store.save(old as never);
+    expect((await store.list())[0]?.ready).toEqual([]);
+    expect((await store.open('p'))?.ready).toEqual([]);
+    expect(readyShelf(await store.list())).toEqual([]);
+  });
+
+  it('are what an inserts project exported: done, in the space, newest first, at most twenty', () => {
+    const record = (n: number, result: MovieRecord['result']): MovieRecord => ({
+      id: `r${n}`,
+      target: 'space',
+      index: 0,
+      started: n,
+      folderId: 'f',
+      result
+    });
+    const done = Array.from({ length: 25 }, (_, n) =>
+      record(n + 1, { state: 'done', name: `V${n}.mp4`, materialId: `m${n}` })
+    );
+    const ready = readyOf([
+      record(99, { state: 'failed' }),
+      record(98, { state: 'done', name: 'Local.mp4' }),
+      record(97, { state: 'done', name: 'Again.mp4', materialId: 'm3' }),
+      ...done
+    ]);
+    expect(ready).toHaveLength(20);
+    expect(ready[0]).toMatchObject({ id: 'm3', name: 'Again.mp4', at: 97, folderId: 'f' });
+    expect(new Set(ready.map(video => video.id)).size).toBe(20);
+  });
+});

@@ -16,6 +16,7 @@ import type {
   MontageDoc,
   MontageSelection
 } from '../apps/web/src/studio/montage/types';
+import { createClipDrag } from '../apps/web/src/studio/montage/clipDrag';
 import { Timeline } from '../apps/web/src/studio/timeline/Timeline';
 import { tileWindow } from '../apps/web/src/studio/timeline/Filmstrip';
 import { onVolumeLine } from '../apps/web/src/studio/timeline/Clip';
@@ -201,6 +202,16 @@ describe('snapping and following', () => {
 
 describe('keys', () => {
   const key = (code: string, extra: Record<string, boolean> = {}) => ({ code, ...extra });
+
+  it('splits on S and Cmd/Ctrl+B, duplicates on Cmd/Ctrl+D', () => {
+    expect(timelineKey(key('KeyS'), null)).toEqual({ kind: 'split' });
+    expect(timelineKey(key('KeyB', { metaKey: true }), 3)).toEqual({ kind: 'split' });
+    expect(timelineKey(key('KeyB', { ctrlKey: true }), null)).toEqual({ kind: 'split' });
+    expect(timelineKey(key('KeyD', { metaKey: true }), 3)).toEqual({ kind: 'duplicate' });
+    // Taken even with nothing selected, or the browser would bookmark the page.
+    expect(timelineKey(key('KeyD', { ctrlKey: true }), null)).toEqual({ kind: 'duplicate' });
+    expect(timelineKey(key('KeyS', { shiftKey: true }), null)).toBeNull();
+  });
 
   it('plays on Space and steps the playhead without a selection', () => {
     expect(timelineKey(key('Space'), null)).toEqual({ kind: 'play' });
@@ -402,6 +413,11 @@ function Harness({ probe, clock }: { probe: Probe; clock: MontageClock }) {
       redo: () => undefined,
       reroll: () => undefined,
       remove: () => undefined,
+      split: () => undefined,
+      duplicate: () => undefined,
+      replace: () => undefined,
+      clipOf: () => null,
+      dropClip: () => undefined,
       addMusic: null
     }),
     []
@@ -421,6 +437,7 @@ function Harness({ probe, clock }: { probe: Probe; clock: MontageClock }) {
       edit={edit}
       settle={settle}
       actions={actions}
+      clipDrag={createClipDrag()}
       active
     />
   );
@@ -528,6 +545,11 @@ describe('the timeline on a page', () => {
     redo: () => undefined,
     reroll: () => undefined,
     remove: () => undefined,
+    split: () => undefined,
+    duplicate: () => undefined,
+    replace: () => undefined,
+    clipOf: () => null,
+    dropClip: () => undefined,
     addMusic: null
   };
 
@@ -554,6 +576,7 @@ describe('the timeline on a page', () => {
         edit={() => undefined}
         settle={() => undefined}
         actions={actions}
+        clipDrag={createClipDrag()}
         active
       />
     );
@@ -583,6 +606,7 @@ describe('the timeline on a page', () => {
         edit={() => undefined}
         settle={() => undefined}
         actions={actions}
+        clipDrag={createClipDrag()}
         active
       />
     );
@@ -618,8 +642,14 @@ describe('the timeline on a page', () => {
           redo: () => undefined,
           reroll: () => undefined,
           remove: () => undefined,
+          split: () => undefined,
+          duplicate: () => undefined,
+          replace: () => undefined,
+          clipOf: () => null,
+          dropClip: () => undefined,
           addMusic: null
         }}
+        clipDrag={createClipDrag()}
         active
       />
     );

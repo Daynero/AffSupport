@@ -145,6 +145,11 @@ export interface InsertWord {
   text: string;
   startMs: number;
   endMs: number;
+  /**
+   * The words of one line the person wrote over the recognised one carry the same number:
+   * `captionLines` never splits such a line and never joins it to another.
+   */
+  line?: number;
 }
 
 export interface InsertSlot {

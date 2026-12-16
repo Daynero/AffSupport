@@ -9,6 +9,7 @@
 
 import type {
   CaptionCue,
+  CaptionFix,
   DrawnCaptionStyle,
   InsertCaptionLayout,
   InsertCaptionStyle,
@@ -64,6 +65,8 @@ export interface MontageDoc {
   musicVolume: number;
   captions: InsertCaptionStyle;
   captionLayout: InsertCaptionLayout;
+  /** Lines the person wrote over the recognised ones; absent in a project made before. */
+  captionFixes?: readonly CaptionFix[];
   tracks: MontageTracks;
 }
 

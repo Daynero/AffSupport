@@ -8,7 +8,13 @@
  */
 
 import { studioDatabase } from '../store/db';
-import type { ProjectSaveState, ProjectStore, StudioProject, StudioProjectSummary } from './types';
+import type {
+  ProjectSaveState,
+  ProjectStore,
+  ReadyVideo,
+  StudioProject,
+  StudioProjectSummary
+} from './types';
 
 const STORE = 'projects';
 
@@ -17,6 +23,46 @@ const listeners = new Map<string, Set<() => void>>();
 
 function announce(scope: string) {
   for (const listener of [...(listeners.get(scope) ?? [])]) listener();
+}
+
+/** Projects saved before the «Ready» shelf have no `ready`; they have made nothing it knows of. */
+function withReady<T extends { ready?: unknown }>(
+  project: T
+): T & { ready: StudioProject['ready'] } {
+  return { ...project, ready: Array.isArray(project.ready) ? project.ready : [] };
+}
+
+/**
+ * The name for a new project that is called after its video: the video's own when no project
+ * has it, else «<name> (2)», «(3)» … with the smallest number that is free. Compared the way a
+ * person reads names, without case or the spaces at the ends.
+ */
+export function uniqueProjectName(name: string, taken: Iterable<string>): string {
+  const key = (value: string) => value.trim().toLocaleLowerCase();
+  const used = new Set([...taken].map(key));
+  if (!used.has(key(name))) return name;
+  let number = 2;
+  while (used.has(key(`${name} (${number})`))) number += 1;
+  return `${name} (${number})`;
+}
+
+/** A finished video with the project that made it. */
+export interface ReadyEntry extends ReadyVideo {
+  project: StudioProjectSummary;
+}
+
+/**
+ * The «Ready» shelf: what every project made, newest first, each file once. A file two
+ * projects both remember stays with the one that finished it last.
+ */
+export function readyShelf(projects: readonly StudioProjectSummary[]): ReadyEntry[] {
+  const newest = new Map<string, ReadyEntry>();
+  for (const project of projects)
+    for (const video of project.ready ?? []) {
+      const known = newest.get(video.id);
+      if (!known || video.at > known.at) newest.set(video.id, { ...video, project });
+    }
+  return [...newest.values()].sort((a, b) => b.at - a.at);
 }
 
 export function projectStore(scope: string): ProjectStore {
@@ -28,7 +74,7 @@ export function projectStore(scope: string): ProjectStore {
       const all = await studioDatabase().list<StudioProject>(STORE, prefix);
       return all
         .map((project): StudioProjectSummary => {
-          const { data, ...summary } = project;
+          const { data, ...summary } = withReady(project);
           void data;
           return summary;
         })
@@ -36,7 +82,8 @@ export function projectStore(scope: string): ProjectStore {
     },
 
     async open<Data>(id: string) {
-      return (await studioDatabase().get<StudioProject<Data>>(STORE, keyOf(id))) ?? null;
+      const found = await studioDatabase().get<StudioProject<Data>>(STORE, keyOf(id));
+      return found ? withReady(found) : null;
     },
 
     async save<Data>(project: Omit<StudioProject<Data>, 'updatedAt'>) {

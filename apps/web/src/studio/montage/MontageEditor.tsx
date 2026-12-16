@@ -7,8 +7,24 @@
  * it into its project, and needs to know nothing else of the montage.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { captionCues, insertHookPool, type InsertWord } from '@video-compressor/shared';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react';
+import {
+  CAPTION_HOLD_MS,
+  captionCues,
+  captionTexts,
+  fixedWords,
+  insertHookPool,
+  withCaptionFix,
+  type InsertWord
+} from '@video-compressor/shared';
 import { Film, type LucideIcon } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Tabs } from '../../components/ui/index';
@@ -21,12 +37,14 @@ import { Preview } from '../preview/Preview';
 import { Transport } from '../preview/Transport';
 import type { ProjectSaveState } from '../project/types';
 import { Timeline, type TimelineProps } from '../timeline/Timeline';
+import type { CaptionFocus } from './CaptionList';
 import { ClipsPanel } from './ClipsPanel';
+import { createClipDrag } from './clipDrag';
 import { filesOf, insertClipOf, previewSourceOf, type MontageContext } from './document';
 import { Inspector } from './Inspector';
 import { MontageBar } from './MontageBar';
 import { MontageFrame } from './MontageFrame';
-import type { ClipFacts, MontageDoc, MontagePlayer, SpaceMedia } from './types';
+import type { ClipFacts, MontageDoc, MontagePlayer, MontageSelection, SpaceMedia } from './types';
 import { useEditing } from './useEditing';
 import type { MontageHandle } from './useMontage';
 
@@ -34,6 +52,14 @@ import type { MontageHandle } from './useMontage';
 const USUAL_RATIO = 9 / 16;
 
 const NO_WORDS: readonly InsertWord[] = [];
+
+/** What was recognised on a line: writing it back is taking the person's line away. */
+function recognisedOf(words: readonly InsertWord[], startMs: number, endMs: number): string {
+  return (
+    captionTexts(words, undefined).find(line => line.startMs === startMs && line.endMs === endMs)
+      ?.text ?? ''
+  );
+}
 
 /** The video the montage is made over. */
 export interface MainVideo {
@@ -212,14 +238,53 @@ export function MontageEditor({
       }),
     [doc, mainKey, totalMs, width, height, words, language, context]
   );
-  const phrases = useMemo(() => captionCues(words, 'classic'), [words]);
+  const phrases = useMemo(
+    () => captionCues(fixedWords(words, doc.captionFixes), 'classic'),
+    [words, doc.captionFixes]
+  );
   const picture = useRef<HTMLDivElement>(null);
+
+  // ------------------------------------------------------------ the captions' lines
+
+  // A line written over the recognised one is written in every variation: the speech is the same.
+  const { editAll } = montage;
+  const writeCaption = useCallback(
+    (startMs: number, endMs: number, text: string | null) => {
+      editAll(current => {
+        const fixes = withCaptionFix(
+          words,
+          current.captionFixes,
+          startMs,
+          endMs,
+          text ?? recognisedOf(words, startMs, endMs)
+        );
+        return fixes === current.captionFixes ? current : { ...current, captionFixes: fixes };
+      });
+    },
+    [editAll, words]
+  );
+  const [captionFocus, setCaptionFocus] = useState<CaptionFocus | null>(null);
 
   // ------------------------------------------------------------ the clips
 
   const editing = useEditing({ montage, context, clock: player });
   const { selection } = editing;
+  // A phrase on the lane seeks the playhead to its start and selects the captions: the list then
+  // stands on that line.
+  const selectFromTimeline = useCallback(
+    (target: MontageSelection) => {
+      editing.select(target);
+      if (target !== 'captions' || !player) return;
+      const now = player.now();
+      const line = captionTexts(words, undefined)
+        .filter(entry => entry.startMs <= now)
+        .at(-1);
+      if (line && now < line.endMs + CAPTION_HOLD_MS) setCaptionFocus({ startMs: line.startMs });
+    },
+    [editing, player, words]
+  );
   const [tab, setTab] = useState<'tool' | 'clips'>('tool');
+  const [clipDrag] = useState(createClipDrag);
 
   const clips = useMemo<readonly ClipFacts[]>(() => {
     if (selection !== 'hook') return pool.clips;
@@ -307,6 +372,7 @@ export function MontageEditor({
                 library={media}
                 loading={pool.loading}
                 onPick={pick}
+                drag={clipDrag}
               />
               {panel.foot}
             </>
@@ -338,17 +404,24 @@ export function MontageEditor({
         )
       }
       inspector={
-        <Inspector
-          doc={doc}
-          selection={selection}
-          context={context}
-          library={media}
-          edit={montage.edit}
-          settle={montage.settle}
-          onListenAgain={onListenAgain}
-          onReplace={target => (target === 'music' ? onPickMusic() : setTab('clips'))}
-          onReroll={editing.reroll}
-        />
+        player && (
+          <Inspector
+            doc={doc}
+            selection={selection}
+            context={context}
+            library={media}
+            edit={montage.edit}
+            settle={montage.settle}
+            onListenAgain={onListenAgain}
+            onReplace={target => (target === 'music' ? onPickMusic() : setTab('clips'))}
+            onReroll={editing.reroll}
+            words={words}
+            clock={player}
+            captionFocus={captionFocus}
+            onCaptionText={writeCaption}
+            onCaptionRevert={(startMs, endMs) => writeCaption(startMs, endMs, null)}
+          />
+        )
       }
       timeline={
         player && (
@@ -362,7 +435,7 @@ export function MontageEditor({
             library={media}
             clock={player}
             selection={selection}
-            onSelect={editing.select}
+            onSelect={selectFromTimeline}
             edit={montage.edit}
             settle={montage.settle}
             actions={{
@@ -372,8 +445,17 @@ export function MontageEditor({
               redo: montage.redo,
               reroll: editing.reroll,
               remove: editing.remove,
+              split: editing.split,
+              duplicate: editing.duplicate,
+              replace: target => (target === 'music' ? onPickMusic() : setTab('clips')),
+              clipOf: key => {
+                const clip = [...pool.clips, ...pool.hooks].find(entry => entry.key === key);
+                return clip ? insertClipOf(clip) : null;
+              },
+              dropClip: editing.drop,
               addMusic: onPickMusic
             }}
+            clipDrag={clipDrag}
             active={shown && !covered}
           />
         )

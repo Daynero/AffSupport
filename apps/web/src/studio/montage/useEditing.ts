@@ -12,6 +12,7 @@ import type { InsertClip } from '@video-compressor/shared';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import {
+  duplicateInsert,
   neighbourOf,
   putClip,
   replaceClip,
@@ -19,6 +20,7 @@ import {
   rerollInsert,
   rerollMusic,
   spanOf,
+  splitInsert,
   withHookClip,
   without,
   type MontageContext
@@ -40,6 +42,12 @@ export interface Editing {
   remove(target: MontageItem): void;
   /** Puts a clip into what is selected, else where the playhead stands. */
   put(clip: InsertClip): void;
+  /** Cuts the insert under the playhead in two and selects the second half. */
+  split(): void;
+  /** The selected insert again, in the first room after it; selects the copy. */
+  duplicate(): void;
+  /** A clip let go at a moment, over an insert (`over`), the hook, or the free lane. */
+  drop(clip: InsertClip, over: 'hook' | number | null, atMs: number): void;
 }
 
 const seed = () => Date.now() % 1_000_000;
@@ -105,5 +113,32 @@ export function useEditing({
     select(laid.slot, laid.doc);
   };
 
-  return { selection, select, reroll, remove, put };
+  const split = () => {
+    const cut = splitInsert(doc, clock?.now() ?? 0, context);
+    if (!cut) return;
+    edit(() => cut.doc);
+    select(cut.slot, cut.doc);
+  };
+
+  const duplicate = () => {
+    if (typeof selection !== 'number') return;
+    const copy = duplicateInsert(doc, selection, context);
+    if (!copy) return push({ tone: 'info', text: t('montageNoRoom') });
+    edit(() => copy.doc);
+    select(copy.slot, copy.doc);
+  };
+
+  const drop = (clip: InsertClip, over: 'hook' | number | null, atMs: number) => {
+    if (over === 'hook') return edit(current => withHookClip(current, clip, context));
+    if (typeof over === 'number') {
+      edit(current => replaceClip(current, over, clip));
+      return select(over, replaceClip(doc, over, clip));
+    }
+    const laid = putClip(doc, clip, atMs, context);
+    if (!laid) return push({ tone: 'info', text: t('montageNoRoom') });
+    edit(() => laid.doc);
+    select(laid.slot, laid.doc);
+  };
+
+  return { selection, select, reroll, remove, put, split, duplicate, drop };
 }

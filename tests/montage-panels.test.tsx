@@ -194,6 +194,40 @@ const context: MontageContext = {
   hookGapMs: 500
 };
 
+/** The recognised words and the clock the inspector's list of caption lines reads. */
+const spoken = [
+  { text: 'hello', startMs: 0, endMs: 300 },
+  { text: 'world', startMs: 400, endMs: 700 },
+  { text: 'second', startMs: 3000, endMs: 3400 },
+  { text: 'line', startMs: 3500, endMs: 3900 }
+];
+function clockAt(ms: number) {
+  const seek = vi.fn();
+  const pause = vi.fn();
+  return {
+    seek,
+    pause,
+    clock: {
+      now: () => ms,
+      playing: () => false,
+      subscribe: () => () => undefined,
+      seek,
+      play: vi.fn(),
+      pause
+    }
+  };
+}
+function captionProps(over: Record<string, unknown> = {}) {
+  return {
+    words: spoken,
+    clock: clockAt(0).clock,
+    captionFocus: null,
+    onCaptionText: vi.fn(),
+    onCaptionRevert: vi.fn(),
+    ...over
+  };
+}
+
 describe('Inspector', () => {
   it('makes one change of a length one step, through the document operation', async () => {
     const edit = vi.fn();
@@ -208,6 +242,7 @@ describe('Inspector', () => {
         onListenAgain={null}
         onReplace={vi.fn()}
         onReroll={vi.fn()}
+        {...captionProps()}
       />
     );
     const field = screen.getByLabelText('Length');
@@ -235,6 +270,7 @@ describe('Inspector', () => {
         onListenAgain={vi.fn()}
         onReplace={vi.fn()}
         onReroll={vi.fn()}
+        {...captionProps()}
       />
     );
     expect(screen.getAllByRole('radio')).toHaveLength(4);
@@ -255,9 +291,90 @@ describe('Inspector', () => {
         onListenAgain={null}
         onReplace={vi.fn()}
         onReroll={vi.fn()}
+        {...captionProps()}
       />
     );
     expect(screen.queryByLabelText('Size')).toBeNull();
+  });
+});
+
+describe('the list of caption lines', () => {
+  const show = (over: Record<string, unknown> = {}, docOver: Partial<MontageDoc> = {}) =>
+    render(
+      <Inspector
+        doc={{ ...doc, ...docOver }}
+        selection={null}
+        context={context}
+        library={library}
+        edit={vi.fn()}
+        settle={vi.fn()}
+        onListenAgain={null}
+        onReplace={vi.fn()}
+        onReroll={vi.fn()}
+        {...captionProps(over)}
+      />
+    );
+
+  it('lists every recognised line with its time', () => {
+    show();
+    expect(screen.getByText('hello world')).toBeTruthy();
+    expect(screen.getByText('second line')).toBeTruthy();
+    expect(screen.getByText('0:03.0')).toBeTruthy();
+  });
+
+  it('goes to a line on a click and writes over it on the second one', async () => {
+    const { seek, pause, clock } = clockAt(0);
+    const onCaptionText = vi.fn();
+    show({ clock, onCaptionText });
+    const user = userEvent.setup();
+    await user.click(screen.getByText('second line'));
+    expect(seek).toHaveBeenCalledWith(3000);
+    expect(screen.queryByRole('textbox')).toBeNull();
+
+    await user.click(screen.getByText('second line'));
+    expect(pause).toHaveBeenCalled();
+    const field = screen.getByRole('textbox', { name: 'Text' });
+    await user.clear(field);
+    await user.type(field, 'Second lines');
+    await user.keyboard('{Enter}');
+    expect(onCaptionText).toHaveBeenCalledTimes(1);
+    expect(onCaptionText).toHaveBeenCalledWith(3000, 3900, 'Second lines');
+  });
+
+  it('keeps nothing on Escape, and nothing when the text did not change', async () => {
+    const onCaptionText = vi.fn();
+    show({ onCaptionText });
+    const user = userEvent.setup();
+    await user.dblClick(screen.getByText('hello world'));
+    await user.keyboard('{Control>}a{/Control}x{Escape}');
+    expect(onCaptionText).not.toHaveBeenCalled();
+    await user.dblClick(screen.getByText('hello world'));
+    await user.keyboard('{Enter}');
+    expect(onCaptionText).not.toHaveBeenCalled();
+  });
+
+  it('goes on to the next line after Enter', async () => {
+    const onCaptionText = vi.fn();
+    show({ onCaptionText });
+    const user = userEvent.setup();
+    await user.dblClick(screen.getByText('hello world'));
+    await user.keyboard('{Enter}');
+    expect((screen.getByRole('textbox', { name: 'Text' }) as HTMLTextAreaElement).value).toBe(
+      'second line'
+    );
+  });
+
+  it("shows the person's line, and gives the recognised one back", async () => {
+    const onCaptionRevert = vi.fn();
+    show({ onCaptionRevert }, { captionFixes: [{ startMs: 3000, endMs: 3900, text: 'Segundo' }] });
+    expect(screen.getByText('Segundo')).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Restore' }));
+    expect(onCaptionRevert).toHaveBeenCalledWith(3000, 3900);
+  });
+
+  it('has no list when the captions are off', () => {
+    show({}, { captions: 'none' });
+    expect(screen.queryByText('hello world')).toBeNull();
   });
 });
 

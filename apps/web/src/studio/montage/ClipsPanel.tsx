@@ -8,6 +8,7 @@
  * is on it.
  */
 
+import { createPortal } from 'react-dom';
 import {
   useEffect,
   useMemo,
@@ -23,6 +24,7 @@ import { prefersReducedMotion } from '../../lib/navigation';
 import { useSprite, useTile } from '../media/hooks';
 import { spriteBackground } from '../media/sprites';
 import { formatTimelineMs } from '../time';
+import type { ClipDrag } from './clipDrag';
 import type { ClipFacts, ClipSprite, MediaLibrary } from './types';
 
 export interface ClipsPanelProps {
@@ -36,6 +38,8 @@ export interface ClipsPanelProps {
   library: MediaLibrary;
   loading: boolean;
   onPick(key: string): void;
+  /** A tile can be dragged onto the timeline; the pointer's path is reported here. */
+  drag: ClipDrag;
 }
 
 /** Whether every word of the search is in the clip's name or its folder, in any case. */
@@ -65,7 +69,8 @@ export function ClipsPanel({
   first,
   library,
   loading,
-  onPick
+  onPick,
+  drag
 }: ClipsPanelProps) {
   const { t } = useI18n();
   const [query, setQuery] = useState('');
@@ -153,6 +158,7 @@ export function ClipsPanel({
                         tabStop={clip.key === stop}
                         onFocus={() => setFocusKey(clip.key)}
                         onPick={() => onPick(clip.key)}
+                        drag={drag}
                       />
                     </li>
                   ))}
@@ -162,8 +168,129 @@ export function ClipsPanel({
           </div>
         )}
       </section>
+      <ClipDragImage drag={drag} />
     </div>
   );
+}
+
+// ---------------------------------------------------------------- dragging a tile
+
+/** The pointer must go this far before a press becomes a drag. */
+const DRAG_START_PX = 4;
+/** A finger holds this long to drag; moving sooner is the panel scrolling. */
+const TOUCH_HOLD_MS = 250;
+
+/**
+ * The tile's picture under the pointer while a clip is dragged. It is written to the page from
+ * the drag's own events (a transform on one element), so a drag draws nothing in React.
+ */
+function ClipDragImage({ drag }: { drag: ClipDrag }) {
+  const image = useRef<HTMLDivElement>(null);
+  useEffect(
+    () =>
+      drag.subscribe(event => {
+        const node = image.current;
+        if (!node) return;
+        if (event.type === 'drop' || event.type === 'cancel') {
+          delete node.dataset.shown;
+          return;
+        }
+        if (event.type === 'start') {
+          node.style.backgroundImage = event.picture ? `url("${event.picture}")` : '';
+          node.dataset.shown = 'true';
+        }
+        const half = node.offsetWidth / 2;
+        node.style.transform = `translate(${event.at.x - half}px, ${event.at.y - half}px)`;
+      }),
+    [drag]
+  );
+  return createPortal(
+    <div ref={image} className="montage-drag-image" aria-hidden="true" />,
+    document.body
+  );
+}
+
+/**
+ * Press, then move past a few pixels (a finger: hold first): the tile is dragged. A click that
+ * ends a drag is swallowed, so letting go over the tile does not also pick it. Escape lets the
+ * drag go without dropping.
+ */
+function useTileDrag(drag: ClipDrag, key: string, picture: string | null) {
+  const swallow = useRef(false);
+  const press = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const { pointerId, clientX, clientY, pointerType } = event;
+    const point = (at: { clientX: number; clientY: number; altKey: boolean }) => ({
+      x: at.clientX,
+      y: at.clientY,
+      alt: at.altKey
+    });
+    let begun = false;
+    let ready = pointerType !== 'touch';
+    let cancelled = false;
+    const begin = (at: { clientX: number; clientY: number; altKey: boolean }) => {
+      begun = true;
+      drag.start(key, picture, point(at));
+    };
+    const timer = ready
+      ? 0
+      : window.setTimeout(() => {
+          ready = true;
+          begin({ clientX, clientY, altKey: false });
+        }, TOUCH_HOLD_MS);
+
+    const finish = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', abort);
+      window.removeEventListener('keydown', keydown, true);
+      window.removeEventListener('touchmove', hold);
+      if (begun) {
+        swallow.current = true;
+        window.setTimeout(() => (swallow.current = false), 0);
+      }
+    };
+    function move(at: globalThis.PointerEvent) {
+      if (at.pointerId !== pointerId || cancelled) return;
+      if (!begun) {
+        if (Math.hypot(at.clientX - clientX, at.clientY - clientY) < DRAG_START_PX) return;
+        // A finger that moved before the hold is scrolling the panel.
+        if (!ready) return finish();
+        begin(at);
+        return;
+      }
+      drag.move(point(at));
+    }
+    function up(at: globalThis.PointerEvent) {
+      if (at.pointerId !== pointerId) return;
+      const dropped = begun && !cancelled;
+      finish();
+      if (dropped) drag.drop();
+    }
+    function abort(at: globalThis.PointerEvent) {
+      if (at.pointerId !== pointerId) return;
+      finish();
+      if (begun) drag.cancel();
+    }
+    function keydown(at: globalThis.KeyboardEvent) {
+      if (at.key !== 'Escape' || !begun || cancelled) return;
+      cancelled = true;
+      at.preventDefault();
+      at.stopPropagation();
+      drag.cancel();
+    }
+    // Once the drag has begun the page must not scroll under the finger.
+    function hold(at: TouchEvent) {
+      if (begun && at.cancelable) at.preventDefault();
+    }
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', abort);
+    window.addEventListener('keydown', keydown, true);
+    window.addEventListener('touchmove', hold, { passive: false });
+  };
+  return { press, swallowed: () => swallow.current };
 }
 
 // ---------------------------------------------------------------- one tile
@@ -209,7 +336,8 @@ function ClipTile({
   chosen,
   tabStop,
   onFocus,
-  onPick
+  onPick,
+  drag
 }: {
   clip: ClipFacts;
   library: MediaLibrary;
@@ -218,10 +346,12 @@ function ClipTile({
   tabStop: boolean;
   onFocus(): void;
   onPick(): void;
+  drag: ClipDrag;
 }) {
   const press = useRef<HTMLButtonElement>(null);
   const seen = useSeen(press);
   const picture = useTile(library, seen ? clip.key : null);
+  const tileDrag = useTileDrag(drag, clip.key, picture);
   const [hover, setHover] = useState(false);
   const [frame, setFrame] = useState(0);
   const sprite = useSprite(library, hover ? clip.key : null);
@@ -247,7 +377,9 @@ function ClipTile({
       aria-current={chosen || undefined}
       tabIndex={tabStop ? 0 : -1}
       onFocus={onFocus}
-      onClick={onPick}
+      onClick={() => !tileDrag.swallowed() && onPick()}
+      onPointerDown={tileDrag.press}
+      onDragStart={event => event.preventDefault()}
       onPointerEnter={follow}
       onPointerMove={follow}
       onPointerLeave={() => setHover(false)}

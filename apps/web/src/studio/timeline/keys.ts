@@ -23,6 +23,8 @@ export type TimelineKey =
   | { kind: 'seek'; to: 'start' | 'end' }
   | { kind: 'remove' }
   | { kind: 'reroll' }
+  | { kind: 'split' }
+  | { kind: 'duplicate' }
   | { kind: 'undo' }
   | { kind: 'redo' }
   | { kind: 'zoom'; direction: -1 | 1 }
@@ -49,6 +51,8 @@ export function timelineKey(event: KeyLike, selection: MontageSelection): Timeli
   if (mod) {
     if (code === 'KeyZ') return { kind: event.shiftKey ? 'redo' : 'undo' };
     if (code === 'KeyY') return { kind: 'redo' };
+    if (code === 'KeyB') return { kind: 'split' };
+    if (code === 'KeyD') return { kind: 'duplicate' };
     return null;
   }
   switch (code) {
@@ -78,6 +82,8 @@ export function timelineKey(event: KeyLike, selection: MontageSelection): Timeli
       return isBlock(selection) || selection === 'music' ? { kind: 'remove' } : null;
     case 'KeyR':
       return isBlock(selection) || selection === 'music' ? { kind: 'reroll' } : null;
+    case 'KeyS':
+      return event.shiftKey || event.altKey ? null : { kind: 'split' };
     case 'KeyM':
       return { kind: 'mute' };
     case 'Equal':

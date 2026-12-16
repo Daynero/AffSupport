@@ -9,7 +9,7 @@ import { useStudioWork } from './activity';
 import { studioAttempt } from './diagnostics';
 import { createSpaceMedia } from './media/library';
 import type { SpaceMedia } from './montage/types';
-import { projectStore } from './project/store';
+import { projectStore, readyShelf } from './project/store';
 import type { ProjectStore, StudioProjectSummary } from './project/types';
 import { StudioHome } from './StudioHome';
 import type { StudioTool } from './tools';
@@ -28,6 +28,7 @@ export function StudioSection({
   tools,
   tool,
   project,
+  shelf = null,
   shown,
   routeFor
 }: {
@@ -36,10 +37,12 @@ export function StudioSection({
   /** The open project's tool and id from the address; null shows the home. */
   tool: string | null;
   project: string | null;
+  /** The home's shelf from the address: the finished videos, or the montages for null. */
+  shelf?: 'ready' | null;
   /** The studio is the tab on screen. */
   shown: boolean;
   /** The studio's address: a project of a tool, or the home for null. */
-  routeFor: (tool: string | null, project?: string | null) => string;
+  routeFor: (tool: string | null, project?: string | null, shelf?: 'ready' | null) => string;
 }) {
   const { t } = useI18n();
   const { teams } = useTeam();
@@ -64,6 +67,7 @@ export function StudioSection({
       tools={tools}
       tool={tool}
       project={project}
+      shelf={shelf}
       shown={shown}
       routeFor={routeFor}
     />
@@ -81,6 +85,7 @@ function Studio({
   tools,
   tool,
   project,
+  shelf,
   shown,
   routeFor
 }: {
@@ -89,8 +94,9 @@ function Studio({
   tools: readonly StudioTool[];
   tool: string | null;
   project: string | null;
+  shelf: 'ready' | null;
   shown: boolean;
-  routeFor: (tool: string | null, project?: string | null) => string;
+  routeFor: (tool: string | null, project?: string | null, shelf?: 'ready' | null) => string;
 }) {
   const { t } = useI18n();
   const store = useMemo(() => projectStore(scope), [scope]);
@@ -129,6 +135,8 @@ function Studio({
       {!openKey &&
         (media ? (
           <Home
+            teamId={teamId}
+            shelf={shelf}
             scope={scope}
             store={store}
             tools={tools}
@@ -173,7 +181,7 @@ const Opened = memo(function Opened({
   shown: boolean;
   store: ProjectStore;
   media: SpaceMedia;
-  routeFor: (tool: string | null, project?: string | null) => string;
+  routeFor: (tool: string | null, project?: string | null, shelf?: 'ready' | null) => string;
 }) {
   const { t } = useI18n();
   const open = useCallback((id: string) => navigateTo(routeFor(tool.id, id)), [routeFor, tool.id]);
@@ -202,6 +210,8 @@ registerPrivateCache(() => lists.clear());
  * saves itself after every change, and nobody is looking at the list then.
  */
 function Home({
+  teamId,
+  shelf,
   scope,
   store,
   tools,
@@ -209,16 +219,21 @@ function Home({
   work,
   routeFor
 }: {
+  teamId: string;
+  shelf: 'ready' | null;
   scope: string;
   store: ProjectStore;
   tools: readonly StudioTool[];
   media: SpaceMedia;
   work: ReadonlyMap<string, string>;
-  routeFor: (tool: string | null, project?: string | null) => string;
+  routeFor: (tool: string | null, project?: string | null, shelf?: 'ready' | null) => string;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
   const [projects, setProjects] = useState(() => lists.get(scope) ?? null);
+  // The list could not be read and there is none from before to show; a press on «Retry» reads it.
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let current = true;
@@ -226,10 +241,11 @@ function Home({
       if (!current) return;
       lists.set(scope, list);
       setProjects(list);
+      setFailed(false);
     };
     const read = () =>
       store.list().then(show, () => {
-        if (!lists.has(scope)) show([]);
+        if (current && !lists.has(scope)) setFailed(true);
       });
     // Work saved before projects existed becomes projects first, so the home never shows a gap.
     void Promise.all(tools.map(entry => entry.adopt?.(store, scope).catch(() => undefined))).then(
@@ -240,7 +256,7 @@ function Home({
       current = false;
       stop();
     };
-  }, [store, scope, tools]);
+  }, [store, scope, tools, attempt]);
 
   // The next press opens one of these: its tool's code is on the way while the list is read.
   useEffect(() => {
@@ -258,9 +274,54 @@ function Home({
     return () => stop.abort();
   }, [projects, media]);
 
+  // The finished videos are asked after only when they are the shelf on screen: a file that was
+  // deleted from the space is then marked gone and left out.
+  const shelfNow = shelf === 'ready' ? 'ready' : 'projects';
+  const readyKey = useMemo(
+    () =>
+      shelfNow === 'ready'
+        ? readyShelf(projects ?? [])
+            .map(video => video.id)
+            .sort()
+            .join(',')
+        : null,
+    [shelfNow, projects]
+  );
+  const [checkedKey, setCheckedKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (readyKey === null || readyKey === '') return;
+    const stop = new AbortController();
+    void media.refresh(readyKey.split(','), stop.signal).then(
+      () => !stop.signal.aborted && setCheckedKey(readyKey),
+      () => undefined
+    );
+    return () => stop.abort();
+  }, [readyKey, media]);
+
   const create = (entry: StudioTool) => {
     studioAttempt('project', 'home')('created', 'success');
     navigateTo(routeFor(entry.id, crypto.randomUUID()));
+  };
+
+  const rename = async (summary: StudioProjectSummary, name: string) => {
+    const next = name.trim();
+    if (!next || next === summary.name) return;
+    const log = studioAttempt('project', 'home');
+    try {
+      const source = await store.open(summary.id);
+      if (!source) throw new Error('GONE');
+      const { state } = await store.save({ ...source, name: next });
+      // Another tab saved it since: the list is read again and shows what is there now.
+      if (state === 'stale') {
+        setProjects(await store.list());
+        throw new Error('STALE');
+      }
+      if (state !== 'saved') throw new Error('NOT_SAVED');
+      log('saved', 'success');
+    } catch {
+      log('saved', 'failed');
+      push({ tone: 'error', text: t('studioActionFailed') });
+    }
   };
 
   const duplicate = async (summary: StudioProjectSummary) => {
@@ -298,11 +359,18 @@ function Home({
 
   return (
     <StudioHome
+      teamId={teamId}
       tools={tools}
       projects={projects}
+      failed={failed}
       media={media}
       work={work}
+      shelf={shelfNow}
+      readyChecked={readyKey !== null && readyKey === checkedKey}
       routeFor={routeFor}
+      onShelf={next => navigateTo(routeFor(null, null, next === 'ready' ? 'ready' : null))}
+      onRetry={() => setAttempt(count => count + 1)}
+      onRename={(summary, name) => void rename(summary, name)}
       onCreate={create}
       onDuplicate={summary => void duplicate(summary)}
       onRemove={summary => void remove(summary)}

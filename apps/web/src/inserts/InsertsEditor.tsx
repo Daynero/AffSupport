@@ -246,7 +246,15 @@ export function InsertsEditor({
         }}
         onPickMusic={() => setPicking('music')}
         onListenAgain={
-          reading.fromTranscript && reading.voice === 'ready' ? reading.listenAgain : null
+          reading.fromTranscript && reading.voice === 'ready'
+            ? () => {
+                // The new words are timed anew: the lines written over the old ones no longer fit.
+                montage.editAll(current =>
+                  current.captionFixes ? { ...current, captionFixes: undefined } : current
+                );
+                reading.listenAgain();
+              }
+            : null
         }
         onKeep={keep}
       />

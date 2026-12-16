@@ -6,9 +6,12 @@
 
 import {
   captionCues,
+  type CaptionCue,
+  fixedWords,
   clipVolume,
   INSERT_HOOK_MIN_MS,
   INSERT_VOLUME_MAX,
+  INSERTS_MAX_SLOTS,
   INSERTS_MIN_SLOT_MS,
   insertZoomScale,
   pickHookClip,
@@ -244,6 +247,94 @@ export function replaceClip(doc: MontageDoc, slot: number, clip: InsertClip): Mo
   );
 }
 
+/**
+ * The number for an insert about to be added: one past the highest, and when that would pass
+ * the largest a saved project accepts, the smallest one nobody holds.
+ */
+export function freeSlot(placements: readonly InsertPlacement[]): number {
+  const next = Math.max(-1, ...placements.map(item => item.slotIndex)) + 1;
+  if (next <= INSERTS_MAX_SLOTS * 4 - 1) return next;
+  const taken = new Set(placements.map(item => item.slotIndex));
+  let slot = 0;
+  while (taken.has(slot)) slot += 1;
+  return slot;
+}
+
+/**
+ * Cuts the insert under a moment in two; the second goes on from the frame the first ends on.
+ * Null when there is no insert there or either part would be shorter than an insert may be.
+ */
+export function splitInsert(
+  doc: MontageDoc,
+  atMs: number,
+  context: MontageContext
+): { doc: MontageDoc; slot: number } | null {
+  const at = Math.round(atMs);
+  const item = doc.placements.find(entry => {
+    const end = shownEndMs(entry, context.facts(entry.clipKey)?.durationMs);
+    return at > entry.startMs && at < end;
+  });
+  if (!item) return null;
+  const end = shownEndMs(item, context.facts(item.clipKey)?.durationMs);
+  if (at - item.startMs < INSERTS_MIN_SLOT_MS || end - at < INSERTS_MIN_SLOT_MS) return null;
+  const slot = freeSlot(doc.placements);
+  const clipMs = context.facts(item.clipKey)?.durationMs;
+  const into = item.clipOffsetMs + (at - item.startMs);
+  // A looping clip starts its second showing from the same frame the first one reached.
+  const clipOffsetMs = item.loop && clipMs ? into % clipMs : into;
+  return {
+    slot,
+    doc: withPlacements(
+      doc,
+      doc.placements.flatMap(entry =>
+        entry === item
+          ? [
+              { ...item, endMs: at },
+              { ...item, slotIndex: slot, startMs: at, clipOffsetMs }
+            ]
+          : [entry]
+      )
+    )
+  };
+}
+
+/**
+ * The same insert again, in the first room after it that takes one: as long as the original
+ * where it fits, else as long as the room is. Null when no room is left.
+ */
+export function duplicateInsert(
+  doc: MontageDoc,
+  slot: number,
+  context: MontageContext
+): { doc: MontageDoc; slot: number } | null {
+  const item = doc.placements.find(entry => entry.slotIndex === slot);
+  if (!item) return null;
+  const endOf = (entry: InsertPlacement) =>
+    shownEndMs(entry, context.facts(entry.clipKey)?.durationMs);
+  const wanted = endOf(item) - item.startMs;
+  const later = doc.placements
+    .filter(entry => entry !== item && entry.startMs >= item.startMs)
+    .sort((a, b) => a.startMs - b.startMs);
+  let from = endOf(item);
+  const rooms: { from: number; to: number }[] = [];
+  for (const entry of later) {
+    rooms.push({ from, to: entry.startMs });
+    from = Math.max(from, endOf(entry));
+  }
+  rooms.push({ from, to: context.totalMs });
+  const room = rooms.find(candidate => candidate.to - candidate.from >= INSERTS_MIN_SLOT_MS);
+  if (!room) return null;
+  const length = Math.round(Math.min(wanted, room.to - room.from));
+  const copy = freeSlot(doc.placements);
+  return {
+    slot: copy,
+    doc: withPlacements(doc, [
+      ...doc.placements,
+      { ...item, slotIndex: copy, startMs: room.from, endMs: room.from + length }
+    ])
+  };
+}
+
 /** How long an insert put in by hand is when there is no other to take the length from. */
 const USUAL_INSERT_MS = 3_000;
 
@@ -273,7 +364,7 @@ export function putClip(
   );
   if (length < INSERTS_MIN_SLOT_MS) return null;
   const startMs = Math.round(Math.min(Math.max(atMs, floor), ceiling - length));
-  const slot = Math.max(-1, ...ordered.map(item => item.slotIndex)) + 1;
+  const slot = freeSlot(doc.placements);
   return {
     slot,
     doc: withPlacements(doc, [
@@ -470,6 +561,22 @@ export function filesOf(main: string | null, docs: readonly MontageDoc[]): strin
   return [...keys];
 }
 
+/**
+ * The captions and the hook's line of a document, from the recognised words with the person's
+ * lines in place. The preview, the phrase lane and the export all take them from here, so what
+ * the file says is what the picture said.
+ */
+export function cuesOfDoc(
+  doc: MontageDoc,
+  input: { words: readonly InsertWord[]; language?: string | null }
+): CaptionCue[] {
+  return captionCues(fixedWords(input.words, doc.captionFixes), doc.captions, {
+    language: input.language,
+    hookText: doc.hook ? doc.hookText : '',
+    hookDurationMs: doc.hook?.durationMs
+  });
+}
+
 /** The document as the preview plays it and the export will render it. */
 export function previewSourceOf(
   doc: MontageDoc,
@@ -509,11 +616,7 @@ export function previewSourceOf(
         volume: lane * clipVolume(item.volume)
       });
   }
-  const cues = captionCues(input.words, doc.captions, {
-    language: input.language,
-    hookText: hook ? doc.hookText : '',
-    hookDurationMs: hook?.durationMs
-  });
+  const cues = cuesOfDoc(doc, input);
   const track = music ? input.facts(music.clipKey) : null;
   return {
     totalMs: input.totalMs,

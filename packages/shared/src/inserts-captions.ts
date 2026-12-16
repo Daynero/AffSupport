@@ -102,11 +102,15 @@ export function captionLines(words: readonly InsertWord[]): InsertWord[][] {
     if (!word.text.trim()) continue;
     const first = line[0];
     const previous = line.at(-1);
-    const full =
-      line.length >= CAPTION_MAX_WORDS ||
-      (first !== undefined && word.endMs - first.startMs > CAPTION_MAX_MS) ||
-      (previous !== undefined && word.startMs - previous.endMs > CAPTION_BREAK_GAP_MS) ||
-      (previous !== undefined && /[.!?…]$/.test(previous.text.trim()));
+    // A line the person wrote is one line, whatever its length; it is also never joined to a
+    // line that was recognised or to another written one.
+    const written = word.line !== undefined || previous?.line !== undefined;
+    const full = written
+      ? word.line !== previous?.line
+      : line.length >= CAPTION_MAX_WORDS ||
+        (first !== undefined && word.endMs - first.startMs > CAPTION_MAX_MS) ||
+        (previous !== undefined && word.startMs - previous.endMs > CAPTION_BREAK_GAP_MS) ||
+        (previous !== undefined && /[.!?…]$/.test(previous.text.trim()));
     if (full && line.length) {
       lines.push(line);
       line = [];
@@ -115,6 +119,106 @@ export function captionLines(words: readonly InsertWord[]): InsertWord[][] {
   }
   if (line.length) lines.push(line);
   return lines;
+}
+
+/** A caption line the person wrote over the recognised one. */
+export interface CaptionFix {
+  /** The recognised line it stands for: its first word's start and its last word's end. */
+  startMs: number;
+  endMs: number;
+  /** What it says now; empty takes the line off the screen. */
+  text: string;
+}
+
+const squeeze = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/**
+ * The recognised words with the person's lines in place of theirs, timed along the same stretch.
+ *
+ * A line with as many words as it had keeps each word's own time; otherwise the line's time is
+ * shared out by the length of the words. A line with no text has no words. A fix that stands for
+ * no recognised line is ignored.
+ */
+export function fixedWords(
+  words: readonly InsertWord[],
+  fixes: readonly CaptionFix[] | undefined
+): InsertWord[] {
+  if (!fixes?.length) return words as InsertWord[];
+  const byStart = new Map(fixes.map(fix => [`${fix.startMs}:${fix.endMs}`, fix] as const));
+  const out: InsertWord[] = [];
+  let number = 0;
+  const lines = captionLines(words);
+  // Words without text are never in a line; they stay out of the result as well.
+  for (const line of lines) {
+    const startMs = line[0].startMs;
+    const endMs = line.at(-1)!.endMs;
+    const fix = byStart.get(`${startMs}:${endMs}`);
+    number += 1;
+    if (!fix) {
+      // Tagged too: a line the person took away must not let its neighbours run together.
+      for (const word of line) out.push({ ...word, line: number });
+      continue;
+    }
+    const parts = squeeze(fix.text).split(' ').filter(Boolean);
+    if (parts.length === line.length) {
+      parts.forEach((text, at) => out.push({ ...line[at], text, line: number }));
+      continue;
+    }
+    const total = parts.reduce((sum, part) => sum + part.length, 0);
+    let from = startMs;
+    let used = 0;
+    parts.forEach((text, at) => {
+      used += text.length;
+      const to =
+        at === parts.length - 1 ? endMs : Math.round(startMs + ((endMs - startMs) * used) / total);
+      out.push({ text, startMs: from, endMs: Math.max(from, to), line: number });
+      from = Math.max(from, to);
+    });
+  }
+  return out;
+}
+
+/** The lines as the person edits them: the words in their own case. */
+export function captionTexts(
+  words: readonly InsertWord[],
+  fixes: readonly CaptionFix[] | undefined
+): { startMs: number; endMs: number; text: string; fixed: boolean }[] {
+  const byStart = new Map((fixes ?? []).map(fix => [`${fix.startMs}:${fix.endMs}`, fix] as const));
+  return captionLines(words).map(line => {
+    const startMs = line[0].startMs;
+    const endMs = line.at(-1)!.endMs;
+    const fix = byStart.get(`${startMs}:${endMs}`);
+    return {
+      startMs,
+      endMs,
+      text: fix ? squeeze(fix.text) : squeeze(line.map(word => word.text).join(' ')),
+      fixed: fix !== undefined
+    };
+  });
+}
+
+/**
+ * The fixes after the person wrote `text` for the recognised line `startMs`..`endMs`. A text
+ * equal to what was recognised takes the fix away; none is left as `undefined`.
+ */
+export function withCaptionFix(
+  words: readonly InsertWord[],
+  fixes: readonly CaptionFix[] | undefined,
+  startMs: number,
+  endMs: number,
+  text: string
+): readonly CaptionFix[] | undefined {
+  const line = captionLines(words).find(
+    entry => entry[0].startMs === startMs && entry.at(-1)!.endMs === endMs
+  );
+  if (!line) return fixes;
+  const clean = squeeze(text);
+  const rest = (fixes ?? []).filter(fix => !(fix.startMs === startMs && fix.endMs === endMs));
+  const same = clean === squeeze(line.map(word => word.text).join(' '));
+  const next = same
+    ? rest
+    : [...rest, { startMs, endMs, text: clean }].sort((a, b) => a.startMs - b.startMs);
+  return next.length ? next : undefined;
 }
 
 /**

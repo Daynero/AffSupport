@@ -13,7 +13,7 @@ import type { ProjectStore } from '../studio/project/types';
 import { openDraft, resultHistory, type StudioDraft } from './draft';
 import { variationHook } from './job';
 import { blankDoc } from './plan';
-import { composeKey, PROJECT_TOOL, type InsertsProjectData } from './project';
+import { composeKey, PROJECT_TOOL, readyOf, type InsertsProjectData } from './project';
 
 const KEY = 'soty.studio.v1.';
 
@@ -102,6 +102,7 @@ export async function adoptOldDraft(store: ProjectStore, scope: string): Promise
         cover: draft.setup.voice?.id ?? null,
         variations: data.docs.length,
         durationMs: null,
+        ready: readyOf(data.results),
         createdAt: now,
         revision: 0,
         data

@@ -521,3 +521,27 @@ it('carries the chosen creative name with its material into a new launch', () =>
     })
   ).not.toContain('launchMaterialName');
 });
+
+it('keeps the studio home’s shelf in the address, and only on the home', () => {
+  const shelf = buildTeamRoute({
+    spaceId: 'space',
+    section: 'studio',
+    query: { studioShelf: 'ready' }
+  });
+  expect(shelf).toBe('/team/space/studio?shelf=ready');
+  const parsed = parseTeamRoute(shelf);
+  if (parsed?.kind !== 'space') throw new Error('expected a space route');
+  expect(parsed.query.studioShelf).toBe('ready');
+  // The montages are the home without a parameter; a tool's page has no shelf.
+  expect(buildTeamRoute({ spaceId: 'space', section: 'studio' })).toBe('/team/space/studio');
+  expect(
+    buildTeamRoute({
+      spaceId: 'space',
+      section: 'studio',
+      query: { studioTool: 'inserts', studioShelf: 'ready' }
+    })
+  ).toBe('/team/space/studio/inserts');
+  const other = parseTeamRoute('/team/space/studio?shelf=other');
+  if (other?.kind !== 'space') throw new Error('expected a space route');
+  expect(other.query.studioShelf).toBeUndefined();
+});

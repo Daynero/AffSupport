@@ -13,6 +13,7 @@ import {
   INSERT_HOOK_MAX_SECONDS,
   INSERT_HOOK_MIN_MS,
   type DrawnCaptionStyle,
+  type InsertWord,
   type InsertCaptionStyle,
   type InsertPlacement
 } from '@video-compressor/shared';
@@ -23,7 +24,14 @@ import { useI18n } from '../../i18n';
 import { CAPTION_FONT_FAMILY } from '../preview/captionDraw';
 import type { TranslationKey } from '../../i18n';
 import { dragInsert, withHookLength, withZoom, type MontageContext } from './document';
-import type { MediaLibrary, MontageDoc, MontageEdit, MontageSelection } from './types';
+import { CaptionList, type CaptionFocus } from './CaptionList';
+import type {
+  MediaLibrary,
+  MontageClock,
+  MontageDoc,
+  MontageEdit,
+  MontageSelection
+} from './types';
 import { MenuValue, SettingRow } from './settings';
 import type { MontageItem } from './useEditing';
 
@@ -38,6 +46,13 @@ export interface InspectorProps {
   onListenAgain: (() => void) | null;
   onReplace(target: MontageItem): void;
   onReroll(target: MontageItem): void;
+  /** The recognised words and the clock, for the list of caption lines. */
+  words: readonly InsertWord[];
+  clock: MontageClock;
+  /** The line the lane asked to show. */
+  captionFocus: CaptionFocus | null;
+  onCaptionText(startMs: number, endMs: number, text: string): void;
+  onCaptionRevert(startMs: number, endMs: number): void;
 }
 
 const STYLES: readonly InsertCaptionStyle[] = ['none', 'classic', 'bold', 'karaoke'];
@@ -196,7 +211,17 @@ export function Inspector(props: InspectorProps) {
 
 // ---------------------------------------------------------------- the captions
 
-function Captions({ doc, edit, settle, onListenAgain }: InspectorProps) {
+function Captions({
+  doc,
+  edit,
+  settle,
+  onListenAgain,
+  words,
+  clock,
+  captionFocus,
+  onCaptionText,
+  onCaptionRevert
+}: InspectorProps) {
   const { t } = useI18n();
   const style = doc.captions;
   const layout = doc.captionLayout;
@@ -211,7 +236,7 @@ function Captions({ doc, edit, settle, onListenAgain }: InspectorProps) {
   return (
     <>
       <div className="montage-inspector-head">{t('insertsCaptions')}</div>
-      <div className="montage-scroll">
+      <div className="montage-scroll is-captions">
         <section className="montage-section">
           <RadioGroup<InsertCaptionStyle>
             variant="cards"
@@ -288,6 +313,16 @@ function Captions({ doc, edit, settle, onListenAgain }: InspectorProps) {
             </Button>
           )}
         </section>
+        {spec && (
+          <CaptionList
+            words={words}
+            fixes={doc.captionFixes}
+            clock={clock}
+            focus={captionFocus}
+            onText={onCaptionText}
+            onRevert={onCaptionRevert}
+          />
+        )}
       </div>
     </>
   );

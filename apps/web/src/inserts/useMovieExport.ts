@@ -14,7 +14,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { captionCues, clipVolume } from '@video-compressor/shared';
+import { clipVolume } from '@video-compressor/shared';
 import { requestBody, startTeamAgentProcess } from '../api/client';
 import { spaceStorageApi } from '../api/space-storage';
 import { teamApi } from '../api/team';
@@ -28,6 +28,7 @@ import type {
   MovieOutcome,
   MovieRecord
 } from '../studio/export/types';
+import { cuesOfDoc } from '../studio/montage/document';
 import { neverBack, overallPercent } from '../studio/export/progress';
 import { useMovieProgress } from '../studio/export/useMovieProgress';
 import type { MontageHandle } from '../studio/montage/useMontage';
@@ -331,11 +332,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       // The captions are drawn here, by the same code that draws them in the preview.
       const width = evenSide(analysis.width);
       const height = evenSide(analysis.height);
-      const cues = captionCues(analysis.words, doc.captions, {
-        language: analysis.language,
-        hookText: hook ? doc.hookText : '',
-        hookDurationMs: hook?.durationMs
-      });
+      // The same lines the preview shows, the person's own among them.
+      const cues = cuesOfDoc({ ...doc, hook }, analysis);
       await afterPaint();
       controller.signal.throwIfAborted();
       let track: ReturnType<typeof buildCaptionTrack> | null = null;

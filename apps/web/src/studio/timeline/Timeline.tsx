@@ -12,23 +12,42 @@
  * whole editor shares is the caller's.
  */
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode
+} from 'react';
 import {
   DEFAULT_INSERTS_SETTINGS,
   type CaptionCue,
+  type InsertClip,
   type InsertCaptionStyle
 } from '@video-compressor/shared';
 import { Captions, CaptionsOff, Eye, EyeOff, Plus, Volume2, VolumeX } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { Button, IconButton } from '../../components/ui';
+import {
+  Button,
+  ContextMenu,
+  IconButton,
+  type MenuEntry,
+  type MenuItem
+} from '../../components/ui';
 import { useI18n } from '../../i18n';
 import {
   dragInsert,
   shownEndMs,
   spanOf,
+  splitInsert,
   withHookLength,
   type MontageContext
 } from '../montage/document';
+import { aimClip, type ClipDrag } from '../montage/clipDrag';
+import { useClock } from '../montage/clock';
 import type { TimelineGrip } from '../montage/placements';
 import type {
   MediaLibrary,
@@ -44,7 +63,15 @@ import { useGestures, type ClipId } from './gestures';
 import { joinsOf, neighbourJoin, keyIsTheirs, STRIP, timelineKey, type TimelineKey } from './keys';
 import { PhraseLane } from './Phrases';
 import { TimelineTools } from './TimelineTools';
-import { minorStep, rulerStep, tickTimes, useTimelineView, ViewContext, ZOOM_FACTOR } from './view';
+import {
+  minorStep,
+  rulerStep,
+  snapShift,
+  tickTimes,
+  useTimelineView,
+  ViewContext,
+  ZOOM_FACTOR
+} from './view';
 
 export interface TimelineProps {
   doc: MontageDoc;
@@ -69,9 +96,19 @@ export interface TimelineProps {
     redo(): void;
     reroll(target: number | 'hook' | 'music'): void;
     remove(target: number | 'hook' | 'music'): void;
+    split(): void;
+    duplicate(): void;
+    /** Opens the clips' tab (or the music picker) for the block. */
+    replace(target: number | 'hook' | 'music'): void;
+    /** The clip as the montage picks them, by its file; null for a file it does not know. */
+    clipOf(key: string): InsertClip | null;
+    /** A clip let go: over the hook, an insert's slot, or (null) the free lane at `atMs`. */
+    dropClip(clip: InsertClip, over: 'hook' | number | null, atMs: number): void;
     /** The «+ Музика» button on the empty music lane; null when music cannot be added. */
     addMusic: (() => void) | null;
   };
+  /** A clip dragged in from the clips' tab; the ghost on the inserts lane is drawn for it. */
+  clipDrag: ClipDrag;
   /** The editor is on screen: only then are the keys the timeline's. */
   active: boolean;
 }
@@ -86,6 +123,8 @@ const ONCE: ReadonlySet<TimelineKey['kind']> = new Set([
   'play',
   'remove',
   'reroll',
+  'split',
+  'duplicate',
   'undo',
   'redo',
   'mute',
@@ -118,6 +157,22 @@ export function Timeline(props: TimelineProps) {
   const lastCaptions = useRef<InsertCaptionStyle>(
     DEFAULT_INSERTS_SETTINGS.captions === 'none' ? 'classic' : DEFAULT_INSERTS_SETTINGS.captions
   );
+
+  // Whether the playhead stands on an insert with room for both halves: read from the clock as
+  // a yes or no, so React draws on a change of the answer and not on every frame.
+  const canSplit = useClock(
+    clock,
+    useCallback(
+      (source: MontageClock) => splitInsert(doc, source.now(), context) !== null,
+      [doc, context]
+    )
+  );
+  const canDuplicate = typeof selection === 'number';
+
+  const [menu, setMenu] = useState<{
+    at: { x: number; y: number };
+    target: number | 'hook' | 'music';
+  } | null>(null);
 
   const nameOf = (key: string) => context.facts(key)?.name ?? key;
   /** The selected thing that can be swapped or taken out; the captions are not one. */
@@ -169,6 +224,106 @@ export function Timeline(props: TimelineProps) {
     write();
     return clock.subscribe(write);
   }, [clock, totalMs, t, words]);
+
+  // ------------------------------------------------------------ a clip dragged in
+
+  // Everything the drag reads is the latest render's; the subscription is made once.
+  const drag = useRef({ doc, context, phrases, totalMs, view, clock, actions });
+  drag.current = { doc, context, phrases, totalMs, view, clock, actions };
+  const ghost = useRef<HTMLSpanElement>(null);
+  const { clipDrag } = props;
+  useEffect(() => {
+    let frame = 0;
+    let last: { key: string; x: number; y: number; alt: boolean } | null = null;
+
+    /** Where the clip would land under the pointer, or why nowhere: off the lane, or no room. */
+    const aimAt = () => {
+      const now = drag.current;
+      const lane = now.view.strip.current?.querySelector<HTMLElement>('.montage-lane.is-inserts');
+      const scroller = now.view.scroller.current;
+      if (!last || !lane || !scroller || !(now.totalMs > 0)) return null;
+      const box = lane.getBoundingClientRect();
+      const bounds = scroller.getBoundingClientRect();
+      const inside =
+        last.y >= box.top &&
+        last.y <= box.bottom &&
+        last.x >= bounds.left &&
+        last.x <= bounds.right;
+      if (!inside) return null;
+      let atMs = Math.min(now.totalMs, Math.max(0, now.view.msAt(last.x)));
+      const points = [now.clock.now(), ...now.phrases.flatMap(cue => [cue.startMs, cue.endMs])];
+      const snap = last.alt ? null : snapShift([atMs], points, now.view.scale);
+      if (snap) atMs += snap.shiftMs;
+      const clip = now.actions.clipOf(last.key);
+      const aim = clip ? aimClip(now.doc, clip, atMs, now.context) : null;
+      return { aim, atMs, clip, snap: snap?.point ?? null };
+    };
+
+    const paint = () => {
+      const node = ghost.current;
+      const root = drag.current.view.root.current;
+      const line = drag.current.view.snapLine.current;
+      const found = aimAt();
+      if (root) {
+        if (found && !found.aim) root.dataset.drop = 'blocked';
+        else delete root.dataset.drop;
+      }
+      if (line) {
+        if (found?.aim && found.snap !== null) {
+          line.style.setProperty('--montage-snap', String(found.snap));
+          line.dataset.shown = 'true';
+        } else delete line.dataset.shown;
+      }
+      if (!node) return;
+      if (!found?.aim) {
+        delete node.dataset.shown;
+        return;
+      }
+      node.style.setProperty('--montage-start', String(found.aim.startMs));
+      node.style.setProperty('--montage-length', String(found.aim.endMs - found.aim.startMs));
+      node.dataset.shown = 'true';
+    };
+
+    const clear = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      last = null;
+      const root = drag.current.view.root.current;
+      if (root) delete root.dataset.drop;
+      const line = drag.current.view.snapLine.current;
+      if (line) delete line.dataset.shown;
+      if (ghost.current) delete ghost.current.dataset.shown;
+    };
+
+    /** Near the strip's end the strip scrolls by itself, even while the pointer is still. */
+    const tick = () => {
+      const scroller = drag.current.view.scroller.current;
+      if (last && scroller) {
+        const box = scroller.getBoundingClientRect();
+        if (last.y >= box.top && last.y <= box.bottom && drag.current.view.edge(last.x)) paint();
+      }
+      frame = requestAnimationFrame(tick);
+    };
+
+    const stop = clipDrag.subscribe(event => {
+      if (event.type === 'cancel') return clear();
+      last = { key: event.key, x: event.at.x, y: event.at.y, alt: event.at.alt };
+      if (event.type === 'drop') {
+        const found = aimAt();
+        clear();
+        if (found?.aim && found.clip)
+          drag.current.actions.dropClip(found.clip, found.aim.over, found.atMs);
+        return;
+      }
+      paint();
+      if (event.type === 'start' && !frame && typeof requestAnimationFrame !== 'undefined')
+        frame = requestAnimationFrame(tick);
+    });
+    return () => {
+      stop();
+      clear();
+    };
+  }, [clipDrag]);
 
   // ------------------------------------------------------------ keys
 
@@ -233,6 +388,12 @@ export function Timeline(props: TimelineProps) {
         break;
       case 'reroll':
         if (block !== null) actions.reroll(block);
+        break;
+      case 'split':
+        if (canSplit) actions.split();
+        break;
+      case 'duplicate':
+        if (canDuplicate) actions.duplicate();
         break;
       case 'undo':
         if (actions.canUndo) actions.undo();
@@ -323,6 +484,53 @@ export function Timeline(props: TimelineProps) {
     edit(current => ({ ...current, captions: next }));
   };
 
+  /** The menu of a block, with the same actions and the same availability as the buttons. */
+  const menuItems = (target: number | 'hook' | 'music'): MenuEntry[] => {
+    const entry = (
+      id: string,
+      label: string,
+      onSelect: () => void,
+      disabled = false,
+      destructive = false
+    ): MenuItem => ({ id, label, onSelect, disabled, destructive });
+    const another = entry(
+      'another',
+      t(target === 'music' ? 'montageAnotherTrack' : 'montageAnother'),
+      () => actions.reroll(target)
+    );
+    const replace = entry('replace', t('montageReplace'), () => actions.replace(target));
+    const remove = entry('remove', t('insertsRemove'), () => actions.remove(target), false, true);
+    if (target === 'music') return [another, 'separator', remove];
+    if (target === 'hook') return [another, replace, 'separator', remove];
+    return [
+      entry('split', t('montageSplit'), actions.split, !canSplit),
+      another,
+      replace,
+      entry('duplicate', t('quickCatalogDuplicate'), actions.duplicate),
+      'separator',
+      remove
+    ];
+  };
+
+  const openMenu = (event: MouseEvent<HTMLElement>) => {
+    const host =
+      event.target instanceof Element ? event.target.closest<HTMLElement>('[data-clip]') : null;
+    const id = host?.dataset.clip;
+    if (!host || !id || id === 'main') return;
+    const target = id === 'hook' || id === 'music' ? id : Number(id);
+    if (typeof target === 'number' && !Number.isInteger(target)) return;
+    event.preventDefault();
+    // Selected first, so «Дублювати» and «Розрізати» act on what was pointed at.
+    if (selection !== target) onSelect(target);
+    // From the keyboard (Shift+F10) the browser reports no position: the block's corner is it.
+    const box = host.getBoundingClientRect();
+    const keyboard = event.clientX === 0 && event.clientY === 0;
+    setMenu({
+      target,
+      at: keyboard ? { x: box.left, y: box.bottom } : { x: event.clientX, y: event.clientY }
+    });
+  };
+
   const speaker = (muted: boolean, label: string, key: keyof MontageTracks): ReactNode => (
     <IconButton size="sm" label={label} aria-pressed={muted} onClick={() => toggleTrack(key)}>
       {icon(muted ? VolumeX : Volume2)}
@@ -393,6 +601,10 @@ export function Timeline(props: TimelineProps) {
         canAct={block !== null}
         reroll={() => block !== null && actions.reroll(block)}
         remove={() => block !== null && actions.remove(block)}
+        canSplit={canSplit}
+        split={actions.split}
+        canDuplicate={canDuplicate}
+        duplicate={actions.duplicate}
         repeats={repeats.length}
         nextRepeat={nextRepeat}
         empty={empty}
@@ -441,7 +653,12 @@ export function Timeline(props: TimelineProps) {
             role="group"
             aria-label={t('montageTimeline')}
           >
-            <div ref={view.strip} className="montage-strip" {...gestures.strip}>
+            <div
+              ref={view.strip}
+              className="montage-strip"
+              {...gestures.strip}
+              onContextMenu={openMenu}
+            >
               <div
                 ref={ruler}
                 className="montage-ruler"
@@ -487,6 +704,7 @@ export function Timeline(props: TimelineProps) {
                     }
                   />
                 ))}
+                <span ref={ghost} className="montage-ghost" aria-hidden="true" />
                 {hook && !empty
                   ? drawn(
                       'hook',
@@ -561,6 +779,13 @@ export function Timeline(props: TimelineProps) {
           </div>
         </ViewContext.Provider>
       </div>
+      <ContextMenu
+        at={menu?.at ?? null}
+        onClose={() => setMenu(null)}
+        label={t('montageTimeline')}
+        minWidth={176}
+        items={menu ? menuItems(menu.target) : []}
+      />
       <div className="visually-hidden" role="status" aria-live="polite">
         {announcement}
       </div>

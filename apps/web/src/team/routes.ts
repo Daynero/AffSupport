@@ -59,6 +59,8 @@ export interface TeamRouteQuery {
   studioTool?: string | null;
   /** The open project, the segment after the tool (`/team/<id>/studio/inserts/<project>`). */
   studioProject?: string | null;
+  /** The home's shelf (`?shelf=ready`): the finished videos. Absent is the montages. */
+  studioShelf?: 'ready' | null;
   /** Tasks tagged with one agent (017) — how the Accounts tab links into the list. */
   agentId: string | null;
   /** Tasks tagged with any agent of one account (017). */
@@ -335,6 +337,9 @@ export function parseTeamRoute(route: string): TeamRoute | null {
     ...(params.has('revision') ? { revisionId: trimmedParam(params, 'revision') } : {}),
     ...(rawTool ? { studioTool: rawTool } : {}),
     ...(rawProject ? { studioProject: rawProject } : {}),
+    ...(rawSection === 'studio' && !rawTool && params.get('shelf') === 'ready'
+      ? { studioShelf: 'ready' as const }
+      : {}),
     agentId: trimmedParam(params, 'agent'),
     accountId: trimmedParam(params, 'account'),
     folderId: trimmedParam(params, 'folder'),
@@ -453,6 +458,8 @@ export function buildTeamRoute(input: TeamRouteInput): string {
    * they survive whatever section you were reading when you opened them, and
    * closing one puts you back where you were.
    */
+  if (section === 'studio' && !query.studioTool && query.studioShelf === 'ready')
+    params.set('shelf', 'ready');
   if (query.trash) params.set('trash', '1');
   if (query.settings) params.set('settings', '1');
   if (query.settings && query.settingsTab) params.set('tab', query.settingsTab);

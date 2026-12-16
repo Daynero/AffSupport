@@ -15,7 +15,7 @@ import {
 import type { MovieJob, MovieRecord } from '../studio/export/types';
 import type { ClipFacts, MontageDoc, Picked } from '../studio/montage/types';
 import { isLaid } from '../studio/montage/useMontage';
-import type { StudioProject } from '../studio/project/types';
+import { READY_LIMIT, type ReadyVideo, type StudioProject } from '../studio/project/types';
 import { withoutExtension, type ProjectBlueprint } from '../studio/project/useProject';
 import type { VoiceoverAnalysis } from './api';
 import {
@@ -96,12 +96,34 @@ export function projectWithVideo(
   };
 }
 
-const summaryOf = ({ recipe, voice, composed, docs }: InsertsProjectData) => ({
+/** The finished videos that are in the space, newest first: what the Studio's «Ready» shelf lists. */
+export function readyOf(results: readonly MovieRecord[]): ReadyVideo[] {
+  const seen = new Set<string>();
+  return results
+    .flatMap((record): ReadyVideo[] =>
+      record.result.state === 'done' && record.result.materialId
+        ? [
+            {
+              id: record.result.materialId,
+              name: record.result.name,
+              at: record.finishedAt ?? record.started,
+              folderId: record.folderId
+            }
+          ]
+        : []
+    )
+    .sort((a, b) => b.at - a.at)
+    .filter(video => !seen.has(video.id) && seen.add(video.id))
+    .slice(0, READY_LIMIT);
+}
+
+const summaryOf = ({ recipe, voice, composed, docs, results }: InsertsProjectData) => ({
   cover: recipe.voice?.id ?? null,
   // Counted only once there is a montage: before that the one document holds settings.
   variations: composed !== null || docs.some(isLaid) ? docs.length : 0,
   // Of this video: another one was chosen and is not read yet.
-  durationMs: voice && voice.id === recipe.voice?.id ? voice.analysis.durationMs : null
+  durationMs: voice && voice.id === recipe.voice?.id ? voice.analysis.durationMs : null,
+  ready: readyOf(results)
 });
 
 export function blankData(recipe: InsertsSetup = INITIAL_SETUP): InsertsProjectData {
@@ -235,6 +257,11 @@ function doc(value: unknown): value is MontageDoc {
     (hook === null ||
       (isObj(hook) && isStr(hook.clipKey) && isNum(hook.durationMs) && isNum(hook.offsetMs))) &&
     (music === null || (isObj(music) && isStr(music.clipKey) && isNum(music.offsetMs))) &&
+    (value.captionFixes === undefined ||
+      (Array.isArray(value.captionFixes) &&
+        value.captionFixes.every(
+          fix => isObj(fix) && isNum(fix.startMs) && isNum(fix.endMs) && isStr(fix.text)
+        ))) &&
     isStr(value.hookText) &&
     isNum(value.voiceVolume) &&
     isNum(value.musicVolume) &&

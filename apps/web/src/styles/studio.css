@@ -14,6 +14,32 @@
   justify-content: space-between;
 }
 
+.studio-home-lead,
+.studio-home-tools {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.studio-home-tools {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+/* Gives way to the button when the row is narrow, so the two stay on one line. */
+.studio-home-search {
+  flex: 0 1 var(--montage-home-search-width);
+  min-width: 0;
+}
+
+.studio-home-none {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
 .studio-projects {
   display: grid;
   /* Never fewer than two in a row: one card as wide as a phone is a poster, not a list. */
@@ -76,11 +102,31 @@
 /* The link is the card: its box is stretched over it, under the menu. */
 .studio-project .studio-project-link {
   display: block;
-  overflow: hidden;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--color-text);
+  font: inherit;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: start;
+}
+
+button.studio-project-link {
+  /* The card is the target, not the name: the global touch height would open a gap under it. */
+  min-height: 0;
+  cursor: pointer;
+}
+
+/*
+ * The name takes up to two lines and its end is always in view (components/ui/FileName). Before
+ * the cut is measured, and where it cannot be, two lines are all it gets.
+ */
+.studio-name {
+  display: block;
+  max-height: 2lh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .studio-project-link::after {

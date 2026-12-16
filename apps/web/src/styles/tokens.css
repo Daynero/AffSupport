@@ -402,11 +402,15 @@
   --montage-wave: 22px;
   --montage-grip: 7px;
   --montage-row-height: 30px;
+  --montage-caption-list-min: 160px;
+  --montage-caption-row-intrinsic: 28px;
+  --montage-caption-time-width: 48px;
   --montage-row-label: 84px;
   --montage-thumb: 40px;
   --montage-stepper-width: 104px;
   --montage-export-width: 360px;
   --montage-tile-min: 84px;
+  --montage-drag-image: 72px;
   --montage-foot-height: 54px;
   --montage-number-width: 40px;
   --montage-name-width: 320px;
@@ -416,6 +420,7 @@
   --montage-inspector-narrow: 232px;
   --montage-stage-narrow: 360px;
   --montage-home-tile-min: 160px;
+  --montage-home-search-width: 220px;
 
   /* ---- Ink tints ----------------------------------------------------------
      Three steps of the page's own ink, for washes that must stay readable over

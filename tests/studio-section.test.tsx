@@ -10,11 +10,22 @@ import { usePublishStudioActivity, useStudioActivity } from '../apps/web/src/stu
 import { projectStore } from '../apps/web/src/studio/project/store';
 import type { StudioTool, StudioToolProps } from '../apps/web/src/studio/tools';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
-import { privateCacheActor } from '../apps/web/src/team/private-cache-scope';
+import { privateCacheActor, setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
+
+/** The files the mocked space has lost; every other one the shelf asks about is there. */
+const space = vi.hoisted(() => ({ gone: new Set<string>(), cache: new Map<string, object>() }));
 
 vi.mock('../apps/web/src/studio/media/library', () => ({
   createSpaceMedia: () => ({
-    facts: () => null,
+    // One object per file and state: the hooks compare what they read by identity.
+    facts: (key: string) => {
+      if (!key.startsWith('v')) return null;
+      const gone = space.gone.has(key);
+      const at = `${key}/${gone}`;
+      if (!space.cache.has(at))
+        space.cache.set(at, { key, name: key, durationMs: 5000, ...(gone ? { gone: true } : {}) });
+      return space.cache.get(at) ?? null;
+    },
     url: () => null,
     tile: () => null,
     sprite: () => null,
@@ -58,7 +69,7 @@ const TOOL: StudioTool = {
 const routeFor = (tool: string | null, project?: string | null) =>
   tool ? `/${tool}/${project}` : '/';
 
-function section(project: string | null, shown = true) {
+function section(project: string | null, shown = true, shelf: 'ready' | null = null) {
   return (
     <ToastProvider>
       <StudioSection
@@ -66,6 +77,7 @@ function section(project: string | null, shown = true) {
         tools={[TOOL]}
         tool={project ? 'fake' : null}
         project={project}
+        shelf={shelf}
         shown={shown}
         routeFor={routeFor}
       />
@@ -76,6 +88,8 @@ function section(project: string | null, shown = true) {
 let restore = () => {};
 beforeEach(() => {
   mounts.length = 0;
+  // The home keeps the last list it read per scope; each test starts without one.
+  setPrivateCacheScope(null, `test-${Math.random()}`);
   restore = replaceStudioDatabase(new MemoryStudioDatabase());
 });
 afterEach(() => {
@@ -118,6 +132,7 @@ const summary = (id: string, name: string) => ({
   cover: null,
   variations: 1,
   durationMs: 65_000,
+  ready: [],
   createdAt: 1,
   revision: 0,
   data: { note: name }
@@ -179,6 +194,110 @@ describe('the studio home', () => {
     await user.click(await screen.findByRole('button', { name: 'Remove' }));
     await waitFor(async () => expect(await store.list()).toHaveLength(0));
     expect(await screen.findByText('Your montages will be here')).toBeTruthy();
+  });
+});
+
+describe('the studio home: names, shelves, search, a list that cannot be read', () => {
+  const store = () => projectStore(SCOPE);
+  const menuOf = (name: string) =>
+    screen.findByRole('button', { name: `Actions with the montage “${name}”` });
+
+  it('renames a montage in place: Enter keeps the name, Escape leaves it', async () => {
+    await store().save(summary('a', 'First cut'));
+    const user = userEvent.setup();
+    render(section(null));
+    await user.click(await menuOf('First cut'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    const field = await screen.findByRole('textbox', { name: 'Rename' });
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    await user.keyboard('{Escape}');
+    expect((await store().open('a'))?.name).toBe('First cut');
+    expect(await screen.findByRole('link', { name: 'First cut' })).toBeTruthy();
+
+    await user.click(await menuOf('First cut'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    await screen.findByRole('textbox', { name: 'Rename' });
+    await user.keyboard('{Control>}a{/Control}Final cut{Enter}');
+    await waitFor(async () => expect((await store().open('a'))?.name).toBe('Final cut'));
+    expect((await store().open('a'))?.revision).toBe(2);
+    expect(await screen.findByRole('link', { name: 'Final cut' })).toBeTruthy();
+  });
+
+  it('shows the full name to a reader whatever is drawn, and a switch only with a finished video', async () => {
+    await store().save(summary('a', 'A very long name of a montage that cannot fit in two lines'));
+    render(section(null));
+    const link = await screen.findByRole('link', {
+      name: 'A very long name of a montage that cannot fit in two lines'
+    });
+    expect(link.querySelector('[title]')?.getAttribute('title')).toContain('A very long name');
+    expect(screen.queryByRole('radio', { name: 'Finished videos' })).toBeNull();
+  });
+
+  it('lists the finished videos of every project, newest first, without the ones the space lost', async () => {
+    await store().save({
+      ...summary('a', 'Cut A'),
+      ready: [
+        { id: 'v1', name: 'Old.mp4', at: 10 },
+        { id: 'v2', name: 'Lost.mp4', at: 30 }
+      ]
+    });
+    await store().save({
+      ...summary('b', 'Cut B'),
+      ready: [{ id: 'v3', name: 'New.mp4', at: 20 }]
+    });
+    space.gone.add('v2');
+    const view = render(section(null, true, 'ready'));
+    await screen.findByRole('button', { name: 'New.mp4' });
+    const names = screen
+      .getAllByRole('button')
+      .map(button => button.textContent ?? '')
+      .filter(text => text.endsWith('.mp4'));
+    expect(names.map(text => text.replace(/\.mp4.*/u, '.mp4'))).toEqual(['New.mp4', 'Old.mp4']);
+    expect(screen.queryByText('Lost.mp4')).toBeNull();
+    // The switch is there, on the shelf the address names.
+    expect(screen.getByRole('radio', { name: 'Finished videos' })).toBeTruthy();
+    view.rerender(section(null, true, null));
+    expect(await screen.findByRole('link', { name: 'Cut A' })).toBeTruthy();
+    space.gone.clear();
+  });
+
+  it('has a search from nine cards on, without case or layout, and says when nothing matches', async () => {
+    for (let n = 1; n <= 8; n++) await store().save(summary(`p${n}`, `Cut ${n}`));
+    const user = userEvent.setup();
+    const view = render(section(null));
+    await screen.findByRole('link', { name: 'Cut 1' });
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    await store().save(summary('p9', 'Banner draft'));
+    const box = await screen.findByRole('searchbox', { name: 'Find by name' });
+    await user.type(box, 'BANNER');
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Cut 1' })).toBeNull());
+    expect(screen.getByRole('link', { name: 'Banner draft' })).toBeTruthy();
+    // The same letters on the other keyboard layout.
+    await user.clear(box);
+    await user.type(box, 'ифттук');
+    expect(await screen.findByRole('link', { name: 'Banner draft' })).toBeTruthy();
+    await user.clear(box);
+    await user.type(box, 'zzzz');
+    expect(await screen.findByText('No matching results')).toBeTruthy();
+    view.unmount();
+  });
+
+  it('says the list could not be read and reads it again on “Repeat”', async () => {
+    const broken = new MemoryStudioDatabase();
+    const list = broken.list.bind(broken);
+    let failing = true;
+    broken.list = ((...args: Parameters<typeof list>) =>
+      failing ? Promise.reject(new Error('STUDIO_STORAGE')) : list(...args)) as typeof list;
+    restore();
+    restore = replaceStudioDatabase(broken);
+    await projectStore(SCOPE).save(summary('a', 'Kept cut'));
+    const user = userEvent.setup();
+    render(section(null));
+    expect(await screen.findByText('Could not read the list of montages')).toBeTruthy();
+    expect(screen.queryByText('Your montages will be here')).toBeNull();
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'Repeat' }));
+    expect(await screen.findByRole('link', { name: 'Kept cut' })).toBeTruthy();
   });
 });
 

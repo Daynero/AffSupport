@@ -16,7 +16,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { ProjectSaveState, ProjectStore, StudioProject } from './types';
+import { uniqueProjectName } from './store';
+import type { ProjectSaveState, ProjectStore, ReadyVideo, StudioProject } from './types';
 
 /** What a tool says about its data, so the Studio can keep, name and list it. */
 export interface ProjectBlueprint<Data> {
@@ -28,7 +29,12 @@ export interface ProjectBlueprint<Data> {
   /** The video the project is made of; null while there is none, and then nothing is saved. */
   video(data: Data): { name: string } | null;
   /** What the list shows under the name. */
-  summary(data: Data): { cover: string | null; variations: number; durationMs: number | null };
+  summary(data: Data): {
+    cover: string | null;
+    variations: number;
+    durationMs: number | null;
+    ready: readonly ReadyVideo[];
+  };
 }
 
 export interface ProjectPatch<Data> {
@@ -240,7 +246,8 @@ export class ProjectSession<Data> {
     this.#saving = true;
     try {
       while (this.#dirty && !this.#stale && this.#committed && this.#saveable()) {
-        const project = this.#committed;
+        let project = this.#committed;
+        if (this.#revision === 0) project = await this.#withFreeName(project);
         this.#dirty = false;
         const { updatedAt, ...record } = project;
         void updatedAt;
@@ -268,6 +275,27 @@ export class ProjectSession<Data> {
       this.#saving = false;
       this.#publish('ready');
     }
+  }
+
+  /**
+   * A new project called after its video takes «(2)», «(3)» when another project already has
+   * that name. Asked once, before the first save; a name that cannot be checked is kept.
+   */
+  async #withFreeName(project: StudioProject<Data>): Promise<StudioProject<Data>> {
+    if (!project.name) return project;
+    let others: string[];
+    try {
+      others = (await this.store.list()).filter(entry => entry.id !== this.id).map(e => e.name);
+    } catch {
+      return project;
+    }
+    // A change made while the list was read is in `committed`, and is the one to save.
+    const now = this.#committed ?? project;
+    const name = uniqueProjectName(project.name, others);
+    if (name === project.name || now.name !== project.name) return now;
+    this.#committed = { ...now, name };
+    this.#publish('ready');
+    return this.#committed;
   }
 
   async #reread(): Promise<void> {

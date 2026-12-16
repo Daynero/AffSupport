@@ -371,17 +371,25 @@ export function WorkspaceShell({
   // A project is named by its tool as well: a tool with no project is the home.
   const addressedTool = studioToolById(query?.studioTool)?.id ?? null;
   const addressedProject = addressedTool ? (query?.studioProject ?? null) : null;
-  const [studioOpen, setStudioOpen] = useState({ tool: addressedTool, project: addressedProject });
+  const addressedShelf = addressedTool ? null : (query?.studioShelf ?? null);
+  const [studioOpen, setStudioOpen] = useState({
+    tool: addressedTool,
+    project: addressedProject,
+    shelf: addressedShelf
+  });
   useEffect(() => {
     if (section === 'studio')
       setStudioOpen(current =>
-        current.tool === addressedTool && current.project === addressedProject
+        current.tool === addressedTool &&
+        current.project === addressedProject &&
+        current.shelf === addressedShelf
           ? current
-          : { tool: addressedTool, project: addressedProject }
+          : { tool: addressedTool, project: addressedProject, shelf: addressedShelf }
       );
-  }, [section, addressedTool, addressedProject]);
+  }, [section, addressedTool, addressedProject, addressedShelf]);
   const shownTool = section === 'studio' ? addressedTool : studioOpen.tool;
   const shownProject = section === 'studio' ? addressedProject : studioOpen.project;
+  const shownShelf = section === 'studio' ? addressedShelf : studioOpen.shelf;
 
   /**
    * Which sections have been opened at least once.
@@ -580,12 +588,17 @@ export function WorkspaceShell({
                       studioTool: studioActivity.tool,
                       studioProject: studioActivity.projectId
                     }
-                  : { studioTool: shownTool, studioProject: shownProject }
+                  : {
+                      studioTool: shownTool,
+                      studioProject: shownProject,
+                      studioShelf: shownShelf
+                    }
                 : undefined
       }),
     [
       explorerQuery,
       shownProject,
+      shownShelf,
       shownTool,
       studioActivity.projectId,
       studioActivity.tool,
@@ -601,11 +614,11 @@ export function WorkspaceShell({
     else open();
   };
   const studioRoute = useCallback(
-    (tool: string | null, project: string | null = null) =>
+    (tool: string | null, project: string | null = null, shelf: 'ready' | null = null) =>
       buildTeamRoute({
         spaceId: teamId,
         section: 'studio',
-        query: { studioTool: tool, studioProject: project }
+        query: { studioTool: tool, studioProject: project, studioShelf: shelf }
       }),
     [teamId]
   );
@@ -1238,6 +1251,7 @@ export function WorkspaceShell({
                               teamId,
                               shownTool,
                               shownProject,
+                              shownShelf,
                               section,
                               trashOver,
                               studioRoute
@@ -1249,6 +1263,7 @@ export function WorkspaceShell({
                               tools={STUDIO_TOOLS}
                               tool={shownTool}
                               project={shownProject}
+                              shelf={shownShelf}
                               shown={section === 'studio' && !trashOver}
                               routeFor={studioRoute}
                             />
