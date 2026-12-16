@@ -1086,6 +1086,8 @@ export interface SpaceVariantAgent {
    * variation at a time, as it always was.
    */
   together: boolean;
+  /** 086: whether it can cut a video tail from candidates handed with a run. */
+  tailVideo?: boolean;
 }
 
 /** `agentCanRunSpaceVariants`, and how the variations may be handed over — from one answer. */
@@ -1099,10 +1101,14 @@ export async function spaceVariantAgent(): Promise<SpaceVariantAgent> {
       spaceStorageAgentSupported(contracts);
     return {
       restitch: able ? 'yes' : 'too-old',
-      together: able && teamRestitchParallelSupported(contracts)
+      together: able && teamRestitchParallelSupported(contracts),
+      tailVideo:
+        able &&
+        Array.isArray(health.capabilities) &&
+        health.capabilities.includes('restitch-tail-video-v1')
     };
   } catch {
-    return { restitch: 'unreachable', together: false };
+    return { restitch: 'unreachable', together: false, tailVideo: false };
   }
 }
 

@@ -4,6 +4,7 @@ import {
   OPERATION_GRANT_TTL_SECONDS
 } from '../packages/shared/src/team/contract';
 import { RESTITCH_CONTRACT_VERSION } from '../packages/shared/src/team/restitch';
+import { runCatalogVariant } from '../supabase/functions/space-storage/catalog-variants';
 import {
   claimSpaceCatalogVariantJob,
   type SpaceVariantRecoveryDeps
@@ -156,6 +157,18 @@ function world(
         };
       case 'service_start_team_operation':
         return [{ operation_id: OPERATION, state: 'pending', reused: false }];
+      case 'service_space_catalog_variant_run':
+        return {
+          state: 'open',
+          index: 2,
+          requestId: REQUEST,
+          attempt: 1,
+          sourceMaterialId: SOURCE,
+          sourceName: 'Clip.mp4',
+          settings: world.claimed && (world.claimed as { settings: unknown }).settings,
+          settingsDigest: DIGEST
+        };
+      case 'service_bind_space_catalog_variant_run':
       case 'service_bind_space_catalog_variant_job':
         return { bound: true, operationId: OPERATION };
       case 'service_space_restitch_prep':
@@ -475,5 +488,51 @@ describe('/agent/tail-global', () => {
         video: null
       });
     }
+  });
+});
+
+describe('the candidates of a video end on the page own run', () => {
+  const run = async (
+    f: ReturnType<typeof world>,
+    leased: unknown,
+    extra: Record<string, unknown> = {}
+  ) => {
+    world.claimed = leased;
+    return (await runCatalogVariant(
+      {
+        teamId: TEAM,
+        setId: SET,
+        index: 2,
+        toolContractVersion: RESTITCH_CONTRACT_VERSION,
+        ...extra
+      },
+      { ...f.deps, sourceUrl: SOURCE_URL, tailUrl: TAIL_URL }
+    )) as Record<string, any>;
+  };
+
+  it('carries candidates for a page whose agent said tailVideo and a video end', async () => {
+    const f = world();
+    const answer = await run(f, lease({ endKind: 'video' }), { tailVideo: 1 });
+    expect(answer.state).toBe('run');
+    expect(answer.tailVideos.map((video: any) => [video.source, video.id])).toEqual([
+      ['space', OWN[0]],
+      ['space', OWN[1]],
+      ['global', SHARED[0]]
+    ]);
+    expect(answer.tailDraw).toEqual({ candidates: 3, failures: 0 });
+  });
+
+  it('carries none without the word, for a picture end, or when the draw fails', async () => {
+    const without = await run(world(), lease({ endKind: 'video' }));
+    expect(without.tailVideos).toBeUndefined();
+    const f = world();
+    const picture = await run(f, lease({ endKind: 'image' }), { tailVideo: 1 });
+    expect(picture.tailVideos).toBeUndefined();
+    expect(f.names()).not.toContain('service_draw_restitch_tail_videos');
+    const failing = await run(world({ drawFails: true }), lease({ endKind: 'video' }), {
+      tailVideo: 1
+    });
+    expect(failing.state).toBe('run');
+    expect(failing.tailVideos).toEqual([]);
   });
 });

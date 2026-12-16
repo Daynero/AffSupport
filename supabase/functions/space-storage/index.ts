@@ -318,7 +318,9 @@ Deno.serve(async request => {
         await runCatalogVariant(parseCatalogVariantRunCommand(body.value), {
           ...base,
           bucket: null,
-          readGrant: null
+          readGrant: null,
+          sourceUrl: publicFunctionEndpoint(request, 'space-storage/agent/source'),
+          tailUrl: publicFunctionEndpoint(request, 'space-storage/agent/tail')
         }),
         cors
       );

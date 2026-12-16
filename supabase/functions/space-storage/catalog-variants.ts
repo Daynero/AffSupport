@@ -18,6 +18,8 @@
 // @deno-types="../../../packages/shared/dist/team/restitch.d.ts"
 import {
   parseTeamRestitchDefaults,
+  restitchEndKind,
+  RESTITCH_TAIL_VIDEO_CAPABILITY,
   type TeamRestitchDefaults
 } from '../../../packages/shared/dist/team/restitch.js';
 // @deno-types="../../../packages/shared/dist/team/space-storage.d.ts"
@@ -35,6 +37,7 @@ import {
   type OpenedSpaceProcess,
   type ProcessDeps
 } from './process.ts';
+import { drawTailVideos, type TailDraw } from './tail.ts';
 
 /** Where every variation of a space lands (the Drive space's folder has the same name). */
 export const SPACE_RESTITCHED_FOLDER_NAME = 'Restitched';
@@ -44,6 +47,16 @@ export interface CatalogVariantRunCommand {
   setId: string;
   index: number;
   toolContractVersion: number;
+  /** 086: the page's word that its agent can cut a video tail (RESTITCH_TAIL_VIDEO_CAPABILITY). */
+  tailVideo?: number;
+}
+
+/** What the route adds to its deps to hand out video tail candidates (086). */
+export interface CatalogVariantTailDeps {
+  /** The public `space-storage/agent/source` address; without it no candidate is drawn. */
+  sourceUrl?: string;
+  /** The public `space-storage/agent/tail` address; without it the shared pool is left out. */
+  tailUrl?: string;
 }
 
 const refuse = (code: ConstructorParameters<typeof TeamFunctionError>[0]): never => {
@@ -66,7 +79,10 @@ export function parseCatalogVariantRunCommand(body: unknown): CatalogVariantRunC
     teamId: body.teamId,
     setId: body.setId,
     index: body.index as number,
-    toolContractVersion: body.toolContractVersion as number
+    toolContractVersion: body.toolContractVersion as number,
+    ...(typeof body.tailVideo === 'number' && Number.isSafeInteger(body.tailVideo)
+      ? { tailVideo: body.tailVideo }
+      : {})
   };
 }
 
@@ -82,6 +98,9 @@ export type CatalogVariantRunAnswer =
       sourceGrant: IssuedGrant;
       finalizeGrant: IssuedGrant;
       defaults: TeamRestitchDefaults;
+      /** 086: only for a page whose agent said `tailVideo` and a variation that ends with a video. */
+      tailVideos?: TailDraw['videos'];
+      tailDraw?: { candidates: number; failures: number };
     };
 
 export async function call(deps: ProcessDeps, name: string, args: Record<string, unknown>) {
@@ -228,7 +247,7 @@ export async function openCatalogVariantRun(
 
 export async function runCatalogVariant(
   command: CatalogVariantRunCommand,
-  deps: ProcessDeps
+  deps: ProcessDeps & CatalogVariantTailDeps
 ): Promise<CatalogVariantRunAnswer> {
   const actorId = deps.actorId ?? refuse('PERMISSION_DENIED');
   const claim = parseClaim(
@@ -287,6 +306,24 @@ export async function runCatalogVariant(
     requestId: run.requestId,
     settingsDigest: run.settingsDigest
   });
+  // 086: candidates for a video tail, as the background claim does. Any trouble leaves them out
+  // (the agent makes the picture).
+  let tail: TailDraw | null = null;
+  if (
+    typeof command.tailVideo === 'number' &&
+    command.tailVideo >= RESTITCH_TAIL_VIDEO_CAPABILITY &&
+    deps.sourceUrl &&
+    restitchEndKind(run.settings) === 'video'
+  )
+    tail = await drawTailVideos(
+      {
+        ...deps,
+        actorId,
+        sourceUrl: deps.sourceUrl,
+        ...(deps.tailUrl ? { tailUrl: deps.tailUrl } : {})
+      },
+      command.teamId
+    ).catch(() => null);
   return {
     state: 'run',
     index: command.index,
@@ -294,6 +331,12 @@ export async function runCatalogVariant(
     agentContractVersion: grants.agentContractVersion,
     sourceGrant: grants.sourceGrant,
     finalizeGrant: grants.finalizeGrant,
-    defaults
+    defaults,
+    ...(tail
+      ? {
+          tailVideos: tail.videos,
+          tailDraw: { candidates: tail.videos.length, failures: tail.failures }
+        }
+      : {})
   };
 }

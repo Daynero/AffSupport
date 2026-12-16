@@ -19,7 +19,9 @@ import {
   parseSpaceStorageSummary,
   parseSpaceTrashEmptied,
   parseTeamProcessStartResult,
+  parseRestitchTailVideos,
   parseTeamRestitchDefaults,
+  type RestitchTailVideo,
   parseTeamTransferGrant,
   spaceFilesUrl
 } from '@video-compressor/shared';
@@ -256,6 +258,8 @@ export type SpaceCatalogVariantRun =
       sourceGrant: TeamTransferGrant;
       finalizeGrant: TeamTransferGrant;
       defaults: TeamRestitchDefaults;
+      /** 086: candidates for a video tail, only when the request said the agent can cut one. */
+      tailVideos?: RestitchTailVideo[];
     };
 
 /** The answer of `/catalog-variants/run`, checked to be for the variation that was asked. */
@@ -288,7 +292,8 @@ export function parseSpaceCatalogVariantRun(
     operationId: row.operationId,
     sourceGrant,
     finalizeGrant,
-    defaults: defaults.value
+    defaults: defaults.value,
+    tailVideos: parseRestitchTailVideos(row.tailVideos)
   };
 }
 
@@ -610,6 +615,8 @@ export const spaceStorageApi = {
     setId: string;
     index: number;
     toolContractVersion: number;
+    /** 086: RESTITCH_TAIL_VIDEO_CAPABILITY, only when this computer's agent can cut a video tail. */
+    tailVideo?: number;
   }): Promise<SpaceCatalogVariantRun> {
     return callSpaceStorage<SpaceCatalogVariantRun>('catalog-variants/run', { ...input }, value => {
       const parsed = parseSpaceCatalogVariantRun(value, input.index);

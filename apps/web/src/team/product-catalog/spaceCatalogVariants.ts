@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { RESTITCH_CONTRACT_VERSION, type TeamAgentProcessRequest } from '@video-compressor/shared';
+import {
+  RESTITCH_CONTRACT_VERSION,
+  RESTITCH_TAIL_VIDEO_CAPABILITY,
+  type TeamAgentProcessRequest
+} from '@video-compressor/shared';
 import { onAgentLinked } from '../../api/agent-link';
 import { spaceVariantAgent, startTeamAgentProcess, type SpaceVariantAgent } from '../../api/client';
 import { rememberSpaceRun } from '../../api/space-operations';
@@ -147,6 +151,7 @@ async function makeOne(
     options: {
       defaults: answer.defaults,
       prepared: null,
+      ...(answer.tailVideos?.length ? { tailVideos: answer.tailVideos } : {}),
       ...(drawn.kind === 'ready' ? { screens: drawn.screens, teamId } : {})
     },
     sourceGrant: answer.sourceGrant,
@@ -196,6 +201,8 @@ interface Pass {
   teamId: string;
   signal: AbortSignal;
   deps: SpaceCatalogVariantsDeps;
+  /** 086: this computer's agent can cut a video tail, so the server may hand candidates. */
+  tailVideo?: boolean;
   onMade?: () => void;
   /** No new run is opened once the pass stopped or the page left. */
   halted(): boolean;
@@ -221,7 +228,8 @@ async function makeVariation(pass: Pass, setId: string, index: number): Promise<
               teamId: pass.teamId,
               setId,
               index,
-              toolContractVersion: RESTITCH_CONTRACT_VERSION
+              toolContractVersion: RESTITCH_CONTRACT_VERSION,
+              ...(pass.tailVideo ? { tailVideo: RESTITCH_TAIL_VIDEO_CAPABILITY } : {})
             })
       );
     } catch (error) {
@@ -418,6 +426,7 @@ export async function runSpaceVariantSets(
     teamId: input.teamId,
     signal: input.signal,
     deps,
+    ...(agent.tailVideo ? { tailVideo: true } : {}),
     ...(input.onMade ? { onMade: input.onMade } : {}),
     halted: () => halt.code !== null || input.signal.aborted,
     ask: work => {

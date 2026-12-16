@@ -915,7 +915,13 @@ export const AGENT_CAPABILITIES = [
    * pool session the page hands it. The page shows the picture/video switch only where this is
    * advertised.
    */
-  'compressor-end-video-v1'
+  'compressor-end-video-v1',
+  /**
+   * A re-stitched video may end with a clip cut from a video (086): the agent takes
+   * `options.tailVideos` on `/api/team/process` and in its background claims. The page sends
+   * `tailVideo` with a variation request only where this is advertised.
+   */
+  'restitch-tail-video-v1'
 ] as const;
 export type AgentCapability = (typeof AGENT_CAPABILITIES)[number];
 
