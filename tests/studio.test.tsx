@@ -186,7 +186,7 @@ describe('the studio tab', () => {
     await user.click(within(await sections()).getByRole('link', { name: 'Studio' }));
     await user.click(await screen.findByRole('button', { name: 'Got it, open the tool' }));
     await waitFor(() => expect(window.location.pathname).toBe(`/team/${SPACE}/studio`));
-    expect(await screen.findByText('Your montages will be here')).toBeTruthy();
+    expect(await screen.findByText('Your projects will be here')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Still under construction' })).toBeNull();
     expect(localStorage.getItem(UNLOCK)).toBe('true');
   }, 15_000);
@@ -209,7 +209,7 @@ describe('the studio tab', () => {
     await sections();
     expect(screen.queryByRole('heading', { name: 'Studio' })).toBeNull();
     act(() => unlockFeature('studio'));
-    expect(await screen.findByText('Your montages will be here')).toBeTruthy();
+    expect(await screen.findByText('Your projects will be here')).toBeTruthy();
     expect(within(await sections()).getByRole('link', { name: 'Studio' })).toBeTruthy();
     expect(localStorage.getItem(UNLOCK)).toBe('true');
   }, 15_000);
@@ -239,7 +239,7 @@ describe('the studio tab', () => {
     const user = userEvent.setup();
     localStorage.setItem(UNLOCK, 'true');
     enter(`/team/${SPACE}/studio`);
-    await user.click(await screen.findByRole('button', { name: 'New edit' }));
+    await user.click(await screen.findByRole('button', { name: 'New project' }));
     await waitFor(() =>
       expect(window.location.pathname).toMatch(
         new RegExp(`^/team/${SPACE}/studio/inserts/[0-9a-f-]{36}$`)
@@ -270,14 +270,14 @@ describe('the studio tab', () => {
     });
     enter(`/team/${SPACE}/studio`);
     await user.click(
-      await screen.findByRole('button', { name: 'Actions with the montage “First cut”' })
+      await screen.findByRole('button', { name: 'Actions with the project “First cut”' })
     );
     await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
-    expect(await screen.findByText('Delete the montage “First cut”?')).toBeTruthy();
+    expect(await screen.findByText('Delete the project “First cut”?')).toBeTruthy();
     expect(await store.list()).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(async () => expect(await store.list()).toHaveLength(0));
-    expect(await screen.findByText('Your montages will be here')).toBeTruthy();
+    expect(await screen.findByText('Your projects will be here')).toBeTruthy();
   }, 15_000);
 });
 
@@ -286,14 +286,14 @@ describe('the studio tab, around the files', () => {
     const user = userEvent.setup();
     localStorage.setItem(UNLOCK, 'true');
     enter(`/team/${SPACE}/studio`);
-    await screen.findByText('Your montages will be here');
+    await screen.findByText('Your projects will be here');
     expect(document.querySelector('[data-section-panel="explorer"]')).toBeNull();
     await user.click(within(await sections()).getByRole('link', { name: 'Explorer' }));
     await waitFor(() =>
       expect(document.querySelector('[data-section-panel="explorer"]')).not.toBeNull()
     );
     await user.click(within(await sections()).getByRole('link', { name: 'Studio' }));
-    await screen.findByText('Your montages will be here');
+    await screen.findByText('Your projects will be here');
     // Gone to and from, it is still there: what was built is not thrown away.
     expect(document.querySelector('[data-section-panel="explorer"]')).not.toBeNull();
   }, 15_000);
@@ -301,13 +301,13 @@ describe('the studio tab, around the files', () => {
   it('has one action on an empty home: the one that starts a montage', async () => {
     localStorage.setItem(UNLOCK, 'true');
     enter(`/team/${SPACE}/studio`);
-    expect(await screen.findByText('Your montages will be here')).toBeTruthy();
+    expect(await screen.findByText('Your projects will be here')).toBeTruthy();
     const panel = document.querySelector<HTMLElement>('[data-section-panel="studio"]')!;
     expect(
       within(panel)
         .getAllByRole('button')
         .map(button => button.textContent)
-    ).toEqual(['New edit']);
+    ).toEqual(['New project']);
   }, 15_000);
 
   describe('work done in a project that is not on screen', () => {

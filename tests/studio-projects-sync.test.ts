@@ -333,6 +333,23 @@ describe('work without the server', () => {
     expect(await a.store.list()).toEqual([]);
   });
 
+  it('says that the list could not be read, not that there is nothing', async () => {
+    const [a, b] = [computer('a'), computer('b')];
+    await a.store.save(project('p', 'first'));
+    await a.store.sync();
+    cloud.down = true;
+    const heard = vi.fn();
+    b.store.subscribe(heard);
+    await expect(b.store.list()).rejects.toBeInstanceOf(ProjectUnreachable);
+    cloud.down = false;
+    cloud.rows.clear();
+    // The round that came by itself tells that it knows now, though there is nothing to show.
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    await b.store.sync();
+    expect(heard).toHaveBeenCalled();
+    expect(await b.store.list()).toEqual([]);
+  });
+
   it('asks nobody for a project that is only being made', async () => {
     const a = computer('a');
     cloud.down = true;

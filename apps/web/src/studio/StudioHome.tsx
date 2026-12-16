@@ -54,7 +54,7 @@ interface HomeProps {
   tools: readonly StudioTool[];
   /** Null while the list is being read. */
   projects: readonly StudioProjectSummary[] | null;
-  /** The list could not be read (the browser's storage is unavailable). */
+  /** The list could not be read: no word from the server, or no storage in the browser. */
   failed: boolean;
   media: MediaLibrary;
   /** What each working project is doing, by id; shown in place of the date. */
@@ -162,6 +162,7 @@ export function StudioHome({
       <div className="studio-home">
         <div className="team-panel-heading studio-home-heading">
           <h2>{t('studioTitle')}</h2>
+          <div className="studio-home-tools">{newButton}</div>
         </div>
         <ErrorState message={t('studioListFailed')} onRetry={onRetry} retryLabel={t('retry')} />
       </div>
@@ -200,22 +201,21 @@ export function StudioHome({
             />
           )}
         </div>
-        {projects && (
-          <div className="studio-home-tools">
-            {total >= SEARCH_FROM && (
-              <SearchField
-                size="sm"
-                className="studio-home-search"
-                value={query}
-                onChange={setQuery}
-                placeholder={t('studioFind')}
-                aria-label={t('studioFind')}
-                clearLabel={t('teamSearchClear')}
-              />
-            )}
-            {newButton}
-          </div>
-        )}
+        {/* A new one needs nothing of the list, so it is there while the list is on its way. */}
+        <div className="studio-home-tools">
+          {total >= SEARCH_FROM && (
+            <SearchField
+              size="sm"
+              className="studio-home-search"
+              value={query}
+              onChange={setQuery}
+              placeholder={t('studioFind')}
+              aria-label={t('studioFind')}
+              clearLabel={t('teamSearchClear')}
+            />
+          )}
+          {newButton}
+        </div>
       </div>
       {!projects ? (
         <Skeleton

@@ -277,7 +277,7 @@ describe('the editor of auto inserts', () => {
     const user = userEvent.setup();
     const close = vi.fn();
     await open(made(), close);
-    await user.click(screen.getByRole('button', { name: 'To montages' }));
+    await user.click(screen.getByRole('button', { name: 'To projects' }));
     expect(close).toHaveBeenCalledTimes(1);
   });
 

@@ -141,9 +141,9 @@ const summary = (id: string, name: string) => ({
 describe('the studio home', () => {
   it('has one action while there is nothing to show: to start a montage', async () => {
     render(section(null));
-    expect(await screen.findByText('Your montages will be here')).toBeTruthy();
+    expect(await screen.findByText('Your projects will be here')).toBeTruthy();
     const buttons = screen.getAllByRole('button');
-    expect(buttons.map(button => button.textContent)).toEqual(['New edit']);
+    expect(buttons.map(button => button.textContent)).toEqual(['New project']);
   });
 
   it('shows what a project is doing on its card, in place of the date', async () => {
@@ -164,7 +164,7 @@ describe('the studio home', () => {
     const user = userEvent.setup();
     render(section(null));
     await user.click(
-      await screen.findByRole('button', { name: 'Actions with the montage “Idle cut”' })
+      await screen.findByRole('button', { name: 'Actions with the project “Idle cut”' })
     );
     await user.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
     await waitFor(async () => expect(await store.list()).toHaveLength(2));
@@ -181,26 +181,26 @@ describe('the studio home', () => {
     const user = userEvent.setup();
     render(section(null));
     await user.click(
-      await screen.findByRole('button', { name: 'Actions with the montage “Idle cut”' })
+      await screen.findByRole('button', { name: 'Actions with the project “Idle cut”' })
     );
     await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
-    expect(await screen.findByText('Delete the montage “Idle cut”?')).toBeTruthy();
+    expect(await screen.findByText('Delete the project “Idle cut”?')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await store.list()).toHaveLength(1);
     await user.click(
-      await screen.findByRole('button', { name: 'Actions with the montage “Idle cut”' })
+      await screen.findByRole('button', { name: 'Actions with the project “Idle cut”' })
     );
     await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
     await user.click(await screen.findByRole('button', { name: 'Remove' }));
     await waitFor(async () => expect(await store.list()).toHaveLength(0));
-    expect(await screen.findByText('Your montages will be here')).toBeTruthy();
+    expect(await screen.findByText('Your projects will be here')).toBeTruthy();
   });
 });
 
 describe('the studio home: names, shelves, search, a list that cannot be read', () => {
   const store = () => projectStore(SCOPE);
   const menuOf = (name: string) =>
-    screen.findByRole('button', { name: `Actions with the montage “${name}”` });
+    screen.findByRole('button', { name: `Actions with the project “${name}”` });
 
   it('renames a montage in place: Enter keeps the name, Escape leaves it', async () => {
     await store().save(summary('a', 'First cut'));
@@ -295,8 +295,8 @@ describe('the studio home: names, shelves, search, a list that cannot be read', 
     await projectStore(SCOPE).save(summary('a', 'Kept cut'));
     const user = userEvent.setup();
     render(section(null));
-    expect(await screen.findByText('Could not read the list of montages')).toBeTruthy();
-    expect(screen.queryByText('Your montages will be here')).toBeNull();
+    expect(await screen.findByText('Could not read the list of projects')).toBeTruthy();
+    expect(screen.queryByText('Your projects will be here')).toBeNull();
     failing = false;
     await user.click(screen.getByRole('button', { name: 'Repeat' }));
     expect(await screen.findByRole('link', { name: 'Kept cut' })).toBeTruthy();

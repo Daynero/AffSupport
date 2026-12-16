@@ -53,7 +53,7 @@ export const LOOK_EVERY_MS = 10_000;
 export const RETRY_MS = 20_000;
 /** How long a project, and a first list, are waited for before the person is told. */
 const OPEN_WAIT_MS = 10_000;
-const LIST_WAIT_MS = 6_000;
+const LIST_WAIT_MS = 25_000;
 /** Another tab's round is waited for this long. */
 const TAB_WAIT_MS = 30_000;
 /** The newest projects of other computers are read before they are asked for. */
@@ -184,7 +184,10 @@ export class SyncedProjects implements ProjectStore {
     if (here.length || this.#level || this.#missing) return here;
     // The first visit from this computer: what the server has is waited for.
     await within(LIST_WAIT_MS, this.sync(true)).catch(() => undefined);
-    return this.#here.list();
+    const found = await this.#here.list();
+    // «There are none» is said only by the one who knows.
+    if (!found.length && !this.#level && !this.#missing) throw new ProjectUnreachable();
+    return found;
   }
 
   async open<Data>(id: string) {
@@ -292,8 +295,9 @@ export class SyncedProjects implements ProjectStore {
         this.#failures = 0;
       } catch (error) {
         if (error instanceof ProjectServerMissing) this.#missing = true;
-        // Refused whole (no access to the space's tools now): nothing to try again by itself.
-        else if (!(error instanceof ProjectRefused)) {
+        // Refused whole (no access to the space's tools now): nothing to wait for or try again.
+        else if (error instanceof ProjectRefused) this.#level = true;
+        else {
           // Cut short somewhere: the next one goes over everything.
           this.#look = true;
           this.#wake(Math.min(RETRY_MS * 2 ** this.#failures, 600_000));
@@ -366,6 +370,8 @@ export class SyncedProjects implements ProjectStore {
       }
       if (!changes.length) break;
     }
+    // Whoever waits to know whether there is anything learns it now.
+    if (!this.#level) news = true;
     this.#level = true;
     if (whole)
       for (const { id, base } of await this.#kept.all())

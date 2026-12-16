@@ -1867,6 +1867,10 @@
   gap: var(--space-1);
   min-width: 0;
 }
+/* One line of words beside a button stands level with it, not at its top edge. */
+.ui-alert-body:first-child {
+  align-self: center;
+}
 .ui-alert-title {
   font-weight: var(--weight-label);
 }
