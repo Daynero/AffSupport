@@ -13,7 +13,7 @@ export async function sendEndVideoPoolSession(accessToken: string | null): Promi
   await requestBody<unknown>(
     '/api/end-videos/pool-session',
     accessToken ? { accessToken, ...(apikey ? { apikey } : {}) } : { accessToken: null },
-    'PUT'
+    'POST'
   );
 }
 

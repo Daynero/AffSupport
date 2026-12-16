@@ -294,7 +294,11 @@ describe('the end video routes', () => {
   it('keeps the page session in memory, and drops it on request', async () => {
     const { app, pool } = await server();
     const put = (payload: unknown) =>
-      app.inject({ method: 'PUT', url: '/api/end-videos/pool-session', payload: payload as never });
+      app.inject({
+        method: 'POST',
+        url: '/api/end-videos/pool-session',
+        payload: payload as never
+      });
     expect((await put({ accessToken: 'abc.def.ghi', apikey: 'anon-key' })).statusCode).toBe(204);
     expect(pool.headers).toEqual({ authorization: 'Bearer abc.def.ghi', apikey: 'anon-key' });
     expect((await put({ accessToken: 'bad token with spaces' })).statusCode).toBe(400);

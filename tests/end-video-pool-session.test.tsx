@@ -48,14 +48,14 @@ describe('end-video pool session', () => {
       1,
       '/api/end-videos/pool-session',
       { accessToken: 'tok.1', apikey: 'pub-key' },
-      'PUT'
+      'POST'
     );
     expect(requestBody.mock.calls[1]?.[1]).toMatchObject({ accessToken: 'tok.2' });
     expect(requestBody).toHaveBeenNthCalledWith(
       3,
       '/api/end-videos/pool-session',
       { accessToken: null },
-      'PUT'
+      'POST'
     );
   });
 

@@ -215,9 +215,10 @@ export function registerCompressorRoutes(app: FastifyInstance, ctx: CompressorCo
 
   /*
    * The page's session for the shared pool. Memory only, and answered with no body: the agent
-   * never repeats it. A page that signs out clears it with the same route.
+   * never repeats it. A page that signs out clears it with the same route. POST, not PUT: the
+   * agent's CORS allows no PUT, and a browser's preflight refused it silently (beta 16.12).
    */
-  app.put<{ Body: { accessToken?: unknown; apikey?: unknown } | null }>(
+  app.post<{ Body: { accessToken?: unknown; apikey?: unknown } | null }>(
     '/api/end-videos/pool-session',
     { bodyLimit: 16 * 1024 },
     async (request, reply) => {
