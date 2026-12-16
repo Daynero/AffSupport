@@ -949,6 +949,8 @@ describe('useMovieExport', () => {
     expect(done).toMatchObject({ state: 'done', text: 'Місто.mp4', href: null });
     act(() => done.show?.());
     expect(mocks.local).toHaveBeenLastCalledWith(`/api/inserts/local/${id}/reveal`, {});
+    // The next export starts from where this one went.
+    expect(harness().result.current.exporting.target).toBe('local');
     // A video that is not where it was is said.
     mocks.local.mockRejectedValue(new Error('NOT_FOUND'));
     await act(async () => done.show?.());

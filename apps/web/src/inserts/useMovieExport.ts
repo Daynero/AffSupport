@@ -31,7 +31,13 @@ import type {
 } from '../studio/export/types';
 import { cuesOfDoc } from '../studio/montage/document';
 import { neverBack, overallPercent } from '../studio/export/progress';
-import { chooseExportFolder, exportFolder, showMovie } from '../studio/export/thisComputer';
+import {
+  chooseExportFolder,
+  exportFolder,
+  lastTarget,
+  rememberTarget,
+  showMovie
+} from '../studio/export/thisComputer';
 import { useMovieProgress } from '../studio/export/useMovieProgress';
 import type { MontageHandle } from '../studio/montage/useMontage';
 import type { MediaLibrary, MontageDoc, Picked } from '../studio/montage/types';
@@ -111,7 +117,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
   const { t } = useI18n();
   const { push } = useToasts();
   const [flow] = useState(() => options.flow ?? crypto.randomUUID());
-  const [target, setTarget] = useState<'space' | 'local'>('space');
+  const [target, setTarget] = useState(lastTarget);
   const [waiting, setWaiting] = useState<readonly number[]>([]);
   const [preparing, setPreparing] = useState<Preparing | null>(null);
 
@@ -447,6 +453,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
     (variations: readonly number[]) => {
       const now = live.current;
       const docs = now.montage.snapshot();
+      rememberTarget(now.target);
       for (const variation of variations) {
         const doc = docs[variation];
         // One that is waiting, being made or accepted already is not queued again.
