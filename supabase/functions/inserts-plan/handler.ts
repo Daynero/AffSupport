@@ -1,10 +1,13 @@
 import '../_shared/deno-type-dependencies.ts';
 // @deno-types="../../../packages/shared/dist/inserts.d.ts"
 import {
-  INSERTS_AI_PLAN_SCHEMA,
   INSERTS_FOLDER_NAME_MAX_CHARS,
   INSERTS_MAX_FOLDERS,
-  INSERTS_MAX_SLOTS,
+  INSERTS_MAX_SLOTS
+} from '../../../packages/shared/dist/inserts.js';
+// @deno-types="../../../packages/shared/dist/inserts-ask.d.ts"
+import {
+  INSERTS_AI_PLAN_SCHEMA,
   INSERTS_PHRASE_MAX_CHARS,
   INSERTS_SYSTEM_PROMPT,
   INSERTS_WISH_MAX_CHARS,
@@ -13,7 +16,7 @@ import {
   parseInsertsAiPlan,
   type InsertsAiPlan,
   type InsertsPlanRequest
-} from '../../../packages/shared/dist/inserts.js';
+} from '../../../packages/shared/dist/inserts-ask.js';
 // @deno-types="../../../packages/shared/dist/team/ai-credits.d.ts"
 import { insertsJobPrice } from '../../../packages/shared/dist/team/ai-credits.js';
 import type { ClaudeModel } from '../_shared/claude.ts';
@@ -21,13 +24,14 @@ import { TeamFunctionError } from '../_shared/errors.ts';
 import { runPaidStep, type PaidStepDeps } from '../_shared/paid-step.ts';
 
 /**
- * Auto-inserts: which clip folder suits each phrase of a voiceover, paid in чарунки (064).
+ * Auto-inserts: which clip folder shows what each phrase of a voiceover is about, paid in
+ * чарунки (064).
  *
- * The agent cuts the voiceover into slots; this asks Claude, once per job, which folder fits
- * each slot's phrase and what the buyer's free-text wish means as folder shares. Only folder
+ * The page cuts the voiceover into phrases; this asks Claude, once per job, what each is about
+ * and what the buyer's free-text wish means: a mix of folders, a folder kept out. Only folder
  * names, short notes and phrases leave the machine; clips never do. The model answers each
  * folder by its number in the list it was sent (a short integer instead of a path of up to 120
- * characters, so 400 slots fit the output limit); the numbers become names here and the answer
+ * characters, so 400 phrases fit the output limit); the numbers become names here and the answer
  * is checked against the request, so a folder the model made up never reaches the renderer.
  *
  * The money, the key of the job and the replay of a lost answer are the shared paid step's
@@ -37,11 +41,12 @@ import { runPaidStep, type PaidStepDeps } from '../_shared/paid-step.ts';
 export const INSERTS_FEATURE = 'video_inserts' as const;
 export const INSERTS_PLAN_MODEL: ClaudeModel = 'claude-haiku-5-5';
 export const INSERTS_PLAN_MAX_TOKENS = 16_000;
-/** Generous bound on the prompt: every slot's phrase and every folder at their limits. */
+/** Generous bound on the prompt: every phrase and every folder at their limits. */
 export const INSERTS_PLAN_MAX_INPUT_TOKENS = 150_000;
 
 const MAX_DESCRIPTION = 160;
 const MAX_LANGUAGE = 16;
+const MAX_SECONDS = 24 * 3600;
 const JOB_KEY = /^[A-Za-z0-9_-]{8,100}$/u;
 
 export interface InsertsJobRequest {
@@ -76,25 +81,21 @@ export function parseInsertsPlanRequest(body: unknown): InsertsJobRequest {
     const description = text(record.description, MAX_DESCRIPTION);
     folders.push(description ? { name, description } : { name });
   }
-  const slots: InsertsPlanRequest['slots'] = [];
-  for (const entry of Array.isArray(raw.slots) ? raw.slots : []) {
-    const record = (entry ?? {}) as Record<string, unknown>;
-    const index = record.index;
-    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) continue;
-    if (slots.some(slot => slot.index === index)) continue;
-    const phrase = text(record.phrase, INSERTS_PHRASE_MAX_CHARS) ?? '';
-    const at = record.atSeconds;
-    slots.push(
-      typeof at === 'number' && Number.isFinite(at) && at >= 0 && at <= 24 * 3600
-        ? { index, phrase, atSeconds: Math.round(at * 10) / 10 }
-        : { index, phrase }
-    );
-  }
+  // A phrase is known by its place in the list, so none may be left out. A video without words
+  // has none, and its wish is still read.
+  if (!Array.isArray(raw.phrases)) invalid();
+  const phrases = raw.phrases.map(entry => {
+    const { text: said, atSeconds } = (entry ?? {}) as Record<string, unknown>;
+    const known = typeof atSeconds === 'number' && atSeconds >= 0 && atSeconds <= MAX_SECONDS;
+    return {
+      text: text(said, INSERTS_PHRASE_MAX_CHARS) ?? '',
+      atSeconds: known ? Math.round(atSeconds * 10) / 10 : 0
+    };
+  });
   if (
     !folders.length ||
     folders.length > INSERTS_MAX_FOLDERS ||
-    !slots.length ||
-    slots.length > INSERTS_MAX_SLOTS
+    phrases.length > INSERTS_MAX_SLOTS
   ) {
     invalid();
   }
@@ -116,7 +117,7 @@ export function parseInsertsPlanRequest(body: unknown): InsertsJobRequest {
   return {
     plan: {
       folders,
-      slots,
+      phrases,
       wish: text(raw.wish, INSERTS_WISH_MAX_CHARS) ?? '',
       ...(language ? { language } : {})
     },
@@ -141,13 +142,6 @@ export function insertsPlanCall(request: InsertsPlanRequest) {
   };
 }
 
-/** A plan by folder names (the kept one), checked against the folders and slots of the request. */
-export function checkedPlan(value: unknown, request: InsertsPlanRequest): InsertsAiPlan {
-  const slotIndexes = new Set(request.slots.map(slot => slot.index));
-  const plan = parseInsertsAiPlan(value, request.folders, Math.max(...slotIndexes) + 1);
-  return { ...plan, slots: plan.slots.filter(slot => slotIndexes.has(slot.index)) };
-}
-
 export interface InsertsPlanResult {
   plan: InsertsAiPlan;
   /** What this request charged: the price, or 0 when the key's plan was already paid for. */
@@ -162,6 +156,8 @@ export async function planInsertsJob(
 ): Promise<InsertsPlanResult> {
   const price = insertsJobPrice(job.voiceoverMs, job.variations);
   if (price === null) invalid();
+  const checked = (plan: unknown) =>
+    parseInsertsAiPlan(plan, job.plan.folders, job.plan.phrases.length);
   const { result, ...receipt } = await runPaidStep<InsertsAiPlan>(
     {
       feature: INSERTS_FEATURE,
@@ -172,8 +168,8 @@ export async function planInsertsJob(
       request: insertsPlanCall(job.plan),
       maxInputTokens: INSERTS_PLAN_MAX_INPUT_TOKENS,
       // The model answers folders by number; the kept and returned plan names them.
-      read: answer => checkedPlan(insertsAnswerFolderNames(answer, job.plan.folders), job.plan),
-      revive: kept => checkedPlan(kept, job.plan)
+      read: answer => checked(insertsAnswerFolderNames(answer, job.plan.folders)),
+      revive: checked
     },
     deps
   );

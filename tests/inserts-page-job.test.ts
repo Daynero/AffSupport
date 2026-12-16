@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type {
   FolderPage,
-  InsertClip,
   InsertPlacement,
   TeamMaterialRow,
   TeamTransferGrant
@@ -20,17 +19,12 @@ import {
   exportUses,
   groupName,
   groupsOf,
-  insertsPlanFailure,
   isClipRow,
   isMusicRow,
-  newJobKey,
-  stablePlanKey,
+  loadSetup,
   readJournal,
-  slotTiming,
-  variationHook,
   type InsertsGroup,
-  type InsertsRoot,
-  type InsertsSetup
+  type InsertsRoot
 } from '../apps/web/src/inserts/job';
 import { mapLimited } from '../apps/web/src/lib/map-limited';
 import {
@@ -96,64 +90,6 @@ describe('inserts page job helpers', () => {
       '—',
       'ліки'
     ]);
-  });
-
-  it('makes job keys the plan function accepts', () => {
-    const key = newJobKey(() => '1234-abcd-EF');
-    expect(key).toBe('ins_1234abcdEF');
-    expect(key).toMatch(/^[A-Za-z0-9_-]{8,100}$/);
-    expect(newJobKey()).toMatch(/^ins_[A-Za-z0-9]{8,96}$/);
-  });
-
-  it('derives the same plan key from the same inputs, a new one from a salt', async () => {
-    const inputs = { team: 't', call: { wish: 'a', variations: 2 } };
-    const key = await stablePlanKey(inputs);
-    expect(key).toMatch(/^[A-Za-z0-9_-]{8,100}$/);
-    expect(await stablePlanKey({ ...inputs })).toBe(key);
-    expect(await stablePlanKey({ ...inputs, call: { wish: 'b', variations: 2 } })).not.toBe(key);
-    expect(await stablePlanKey(inputs, 'salt')).not.toBe(key);
-  });
-
-  it('cuts a hook to what the clip and the voiceover have', () => {
-    const clips = new Map<string, InsertClip>([
-      ['hook', { key: 'hook', folder: 'хуки', durationMs: 5000 }]
-    ]);
-    const plan = { hook: { clipKey: 'hook', offsetMs: 2000 } } as Parameters<
-      typeof variationHook
-    >[0];
-    const folder = { source: 'folder' as const, durationSeconds: 4 };
-    expect(variationHook(plan, folder, clips, 60_000)).toEqual({
-      clipKey: 'hook',
-      durationMs: 3000,
-      offsetMs: 2000
-    });
-    expect(variationHook(plan, folder, clips, 1200)).toMatchObject({ durationMs: 1200 });
-    expect(variationHook(plan, folder, clips, 300)).toBeNull();
-    expect(variationHook(plan, { ...folder, source: 'none' }, clips, 60_000)).toBeNull();
-    expect(
-      variationHook(
-        { hook: { clipKey: 'gone', offsetMs: 0 } } as Parameters<typeof variationHook>[0],
-        folder,
-        clips,
-        60_000
-      )
-    ).toBeNull();
-  });
-
-  it('ends the hook where the first insert starts, as inserts never overlap', () => {
-    const clips = new Map<string, InsertClip>([
-      ['hook', { key: 'hook', folder: 'хуки', durationMs: 20_000 }]
-    ]);
-    const folder = { source: 'folder' as const, durationSeconds: 4 };
-    const hook = { clipKey: 'hook', reused: false, offsetMs: 0 };
-    // A slot snapped to a pause a little before the hook's length.
-    const snapped = { hook, placements: [placement(0, 3400, 6000, 'a')] };
-    expect(variationHook(snapped, folder, clips, 60_000)).toMatchObject({ durationMs: 3400 });
-    const later = { hook, placements: [placement(0, 5000, 7000, 'a')] };
-    expect(variationHook(later, folder, clips, 60_000)).toMatchObject({ durationMs: 4000 });
-    // An insert at the very start leaves the hook as asked, rather than no hook at all.
-    const first = { hook, placements: [placement(0, 200, 1000, 'a')] };
-    expect(variationHook(first, folder, clips, 60_000)).toMatchObject({ durationMs: 4000 });
   });
 
   it('builds run options the app accepts and refuses a clip without a grant', () => {
@@ -482,45 +418,23 @@ const root = (id: string, groups: InsertsGroup[] | null): InsertsRoot => ({
   capped: false
 });
 
-describe('what the settings make of a plan', () => {
-  const read: InsertsSetup = { ...INITIAL_SETUP, voice: { id: 'v', name: 'voice.mp4' } };
-
-  it('starts the inserts after the hook, which is laid over the voiceover', () => {
-    const hook = { ...read.hook, source: 'folder' as const, durationSeconds: 4 };
-    expect(slotTiming({ timing: read.timing, hook }).leadInSeconds).toBe(
-      4 + read.timing.leadInSeconds
-    );
-    expect(slotTiming({ timing: { ...read.timing, leadInSeconds: 6 }, hook }).leadInSeconds).toBe(
-      10
-    );
-    expect(slotTiming({ timing: read.timing, hook: { ...hook, source: 'none' } })).toBe(
-      read.timing
-    );
-  });
-
-  it('renews the plan key only when the server says the old one is spent', () => {
-    expect(insertsPlanFailure('MODEL_UNAVAILABLE', { refunded: true })).toEqual({
-      copy: 'insertsPlanUnavailable',
-      freshKey: true
-    });
-    expect(insertsPlanFailure('MODEL_OUTPUT_REJECTED', { refunded: true })).toEqual({
-      copy: 'insertsPlanRejected',
-      freshKey: true
-    });
-    expect(insertsPlanFailure('KEY_REUSED')).toEqual({ copy: null, freshKey: true });
-    // Nothing said to be refunded: no word of a refund, and the key stays for the server to settle.
-    for (const code of ['MODEL_UNAVAILABLE', 'MODEL_OUTPUT_REJECTED'])
-      for (const details of [undefined, null, {}, { refunded: false }])
-        expect(insertsPlanFailure(code, details)).toEqual({
-          copy: 'insertsPlanUnavailableRetry',
-          freshKey: false
-        });
-    expect(insertsPlanFailure('IDEMPOTENCY_CONFLICT')).toEqual({
-      copy: 'insertsPlanBusy',
-      freshKey: false
-    });
-    expect(insertsPlanFailure('INSUFFICIENT_CREDITS')).toEqual({ copy: null, freshKey: false });
-    expect(insertsPlanFailure(null)).toEqual({ copy: null, freshKey: false });
+describe('the recipe a space was left with', () => {
+  it('is brought inside the rules when it was saved before them', () => {
+    const saved = {
+      ...INITIAL_SETUP,
+      wish: 'більше міста',
+      timing: { mode: 'random', everySeconds: 2, randomDurationSeconds: [2, 5], leadInSeconds: 1 },
+      hook: { source: 'folder', folder: { id: 'h', name: 'Хуки' }, durationSeconds: 0.5 }
+    };
+    const kept = { text: JSON.stringify(saved) };
+    vi.stubGlobal('localStorage', { getItem: () => kept.text });
+    const setup = loadSetup('space');
+    expect(setup.wish).toBe('більше міста');
+    expect(setup.timing).toEqual({ mode: 'fixed', everySeconds: 4, leadInSeconds: 3 });
+    expect(setup.hook).toEqual({ ...saved.hook, text: '', durationSeconds: 3 });
+    kept.text = '{not json';
+    expect(loadSetup('space')).toBe(INITIAL_SETUP);
+    vi.unstubAllGlobals();
   });
 });
 

@@ -1,39 +1,34 @@
 /**
- * Composing the montage: the one paid step. What is paid for is only what decides which folder
- * fits which phrase, so the call is made from the video, the folders (with their descriptions),
- * the rhythm, the wish and how many variations; the clips are then chosen here, free.
+ * Composing the montage: the one paid step of the tool. What is paid for is only what the words
+ * are about, so the call is made from the video, the folders (with their descriptions), the wish
+ * and how many variations. The answer is kept with the project: the rhythm, the motion, the hook
+ * and the clips are laid from it here, free, now and whenever they change (useFreeChanges).
  *
- * Two rules keep a чарунка from being spent twice:
- * - one run at a time, closed before anything is awaited, so a second press does nothing;
- * - the key of the call is made from what the call is made of, so the same press again (a
- *   reload, a lost answer) is answered from the server's kept plan and charged nothing. A new
- *   key is taken only when the server says the old one is spent (a refund, `KEY_REUSED`).
- *
- * The recipe stays open while this runs. The montage is made from the recipe as it was when the
- * button was pressed; what the person changed since that costs nothing is laid on afterwards.
+ * The recipe stays open while this runs. What is paid for is taken as it was when the button was
+ * pressed; what is free, as it is when the answer comes.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { insertsJobPrice } from '@video-compressor/shared';
-import { refreshCredits, useCredits } from '../credits/store';
-import { useI18n } from '../i18n';
-import { teamErrorCodeOf, teamErrorMessageFor } from '../team/errors';
-import { insertClipOf } from '../studio/montage/document';
-import type { MontageHandle } from '../studio/montage/useMontage';
-import type { MontageDoc } from '../studio/montage/types';
-import { studioAttempt } from '../studio/diagnostics';
-import { planInserts } from './api';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
-  insertsPlanFailure,
-  newJobKey,
-  readJournal,
-  stablePlanKey,
-  type InsertsSetup
-} from './job';
+  INSERT_SHOWN_MAX_MS,
+  INSERT_SHOWN_MIN_MS,
+  insertsAnswerOf,
+  insertsByRhythm,
+  insertsJobPrice,
+  longestInsert,
+  parseInsertsAiPlan,
+  speechPhrases,
+  type InsertsAnswer
+} from '@video-compressor/shared';
+import { TeamApiError } from '../api/team';
+import { useMissingCredits, usePaidStep } from '../studio/ai/usePaidStep';
+import { insertClipOf } from '../studio/montage/document';
+import type { MontageDoc } from '../studio/montage/types';
+import type { MontageHandle } from '../studio/montage/useMontage';
+import type { InsertsSetup } from './job';
 import type { PlanModel } from './model';
-import { docsOfPlans, planCall, slotsOf, variationsOf } from './plan';
+import { composedDocs, planRequest } from './plan';
 import { composeKey } from './project';
-import type { FreeChanges } from './useFreeChanges';
 import type { ReadingHandle } from './useReading';
 
 export interface PlanOptions {
@@ -43,143 +38,119 @@ export interface PlanOptions {
   setup: InsertsSetup;
   reading: ReadingHandle;
   montage: Pick<MontageHandle, 'snapshot' | 'replace'>;
-  /** The `composeKey` the montage on screen was made from; null: it was not made yet. */
+  /** The `composeKey` the answer the project has was paid for; null when it has none. */
   composed: string | null;
   /** The montage was made: the project keeps these. */
-  onComposed(made: { composed: string; at: number; docs: MontageDoc[] }): void;
-  free?: FreeChanges;
+  onComposed(made: {
+    composed: string;
+    answer: InsertsAnswer;
+    at: number;
+    docs: MontageDoc[];
+  }): void;
   flow?: string;
 }
 
 export function usePlan(options: PlanOptions): PlanModel {
   const { setup, reading, composed } = options;
-  const { t } = useI18n();
-  const { status: balance } = useCredits(false);
   const [flow] = useState(() => options.flow ?? crypto.randomUUID());
-  const [running, setRunning] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { running, error, run: pay } = usePaidStep('plan', flow);
 
   const { analysis } = reading;
-  const slots = useMemo(() => (analysis ? slotsOf(analysis, setup) : []), [analysis, setup]);
+  const { clips } = reading.library;
   const price = analysis ? insertsJobPrice(analysis.durationMs, setup.variations) : null;
-  const short = price !== null && balance ? Math.max(0, price - balance.available) : 0;
+  const missing = useMissingCredits(price);
 
-  const complete =
-    analysis !== null &&
-    reading.voice === 'ready' &&
-    reading.clips === 'ready' &&
-    reading.library.clips.length > 0 &&
-    slots.length > 0 &&
-    price !== null;
+  const longestFillMs = useMemo(
+    // Until the clips are read the lane says what it would with clips of any length.
+    () => (clips.length ? longestInsert(clips.map(insertClipOf)) : INSERT_SHOWN_MAX_MS),
+    [clips]
+  );
+  const { timing } = setup;
+  const openMs = setup.hook.source === 'folder' ? setup.hook.durationSeconds * 1000 : 0;
+  const places = useMemo(
+    () =>
+      analysis
+        ? insertsByRhythm({
+            words: analysis.words,
+            durationMs: analysis.durationMs,
+            timing,
+            openMs,
+            longestFillMs
+          })
+        : [],
+    [analysis, timing, openMs, longestFillMs]
+  );
+
+  const read = reading.voice === 'ready' && reading.clips === 'ready' && clips.length > 0;
+  const roomMs = (analysis?.durationMs ?? 0) - openMs - timing.leadInSeconds * 1000;
+  const problem: PlanModel['problem'] = !read
+    ? null
+    : longestFillMs === 0
+      ? 'short-clips'
+      : roomMs < INSERT_SHOWN_MIN_MS
+        ? 'no-room'
+        : null;
   const state: PlanModel['state'] = running
     ? 'running'
     : composed !== null && composeKey(setup) === composed
       ? 'fresh'
-      : complete
+      : read && problem === null && price !== null
         ? 'ready'
         : 'waiting';
 
   // What a press reads is what was drawn last; a press is an event, not a render.
-  const live = useRef({ ...options, state, price, slots });
-  live.current = { ...options, state, price, slots };
-  const busy = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  // The key that was spent is not used again; it is renewed only when the server says so.
-  const salt = useRef('');
+  const live = useRef({ ...options, state, price });
+  live.current = { ...options, state, price };
 
   const run = useCallback(() => {
-    const now = live.current;
-    if (busy.current || now.state !== 'ready' || now.price === null) return;
-    busy.current = true;
-    setRunning(true);
-    setError(null);
-    void execute(now).finally(() => {
-      busy.current = false;
-      if (mounted.current) setRunning(false);
+    const { teamId, setup: asked, reading: press, state: can, price: cost } = live.current;
+    const heard = press.analysis;
+    if (can !== 'ready' || !heard || cost === null) return;
+    const phrases = speechPhrases(heard.words);
+    const request = planRequest({
+      setup: asked,
+      folders: press.folders,
+      phrases,
+      language: heard.language
     });
-
-    async function execute(press: typeof now) {
-      const { setup: asked, reading: read, price: cost, slots: places } = press;
-      const heard = read.analysis;
-      if (!heard || cost === null) return;
-      const trace = studioAttempt('plan', flow);
-      // The transcript goes into the space now that the person has chosen to go on; a failure
-      // of that is its own small note, never this montage's.
-      read.saveTranscript();
-      const { call, folders } = planCall({
-        setup: asked,
-        folders: read.folders,
-        slots: places,
-        analysis: heard,
-        price: cost
-      });
-      try {
-        const jobKey = await stablePlanKey(
-          { team: press.teamId, voice: asked.voice?.id, call },
-          salt.current
+    const started = pay({
+      fn: 'inserts-plan',
+      price: cost,
+      body: { ...request, voiceoverMs: heard.durationMs, variations: asked.variations },
+      about: [teamId, asked.voice?.id],
+      read: ({ plan }): InsertsAnswer => {
+        if (!plan || typeof plan !== 'object') throw new TeamApiError('INVALID_RESPONSE', false);
+        // The function checked it already; reading it again here keeps a stale build honest.
+        const checked = parseInsertsAiPlan(plan, request.folders, phrases.length);
+        return insertsAnswerOf(checked, phrases, heard.durationMs);
+      },
+      // Another video was chosen while this ran: its montage is not this one's.
+      stands: () => live.current.setup.voice?.id === asked.voice?.id,
+      done: answer => {
+        const { scope, setup: now, reading: latest, montage, onComposed } = live.current;
+        const at = Date.now();
+        montage.replace(
+          composedDocs({
+            scope,
+            answer,
+            at,
+            words: heard.words,
+            durationMs: heard.durationMs,
+            // The answer names the folders as they were read then.
+            clips: press.library.clips,
+            setup: { ...now, variations: asked.variations },
+            hooks: latest.library.hooks,
+            music: latest.library.music,
+            current: montage.snapshot()
+          })
         );
-        const answer = await planInserts({ ...call, jobKey }, folders);
-        void refreshCredits();
-        const { library } = read;
-        const journal = asked.rememberAcrossJobs ? readJournal(press.scope) : [];
-        const after = live.current;
-        // Another video was chosen while this ran: its montage is not this one's.
-        if (after.setup.voice?.id !== asked.voice?.id) {
-          trace('source_changed', 'failed');
-          return;
-        }
-        const current = after.montage.snapshot();
-        const built = variationsOf({
-          setup: asked,
-          slots: places,
-          answer: answer.plan,
-          folders,
-          clips: library.clips.map(insertClipOf),
-          hooks: library.hooks.map(insertClipOf),
-          music: library.music.map(insertClipOf),
-          journal,
-          now: Date.now(),
-          current
-        });
-        const docs = docsOfPlans(built, {
-          setup: asked,
-          current,
-          clips: [...library.clips, ...library.hooks, ...library.music],
-          voiceMs: heard.durationMs
-        });
-        after.montage.replace(docs);
-        // What the person changed meanwhile that costs nothing is laid on the new montage.
-        after.free?.recipeEdited(asked, after.setup);
-        after.onComposed({
-          composed: composeKey(asked),
-          at: Date.now(),
-          docs: after.montage.snapshot()
-        });
-        trace(answer.reused ? 'reused' : 'charged', 'success');
-      } catch (caught) {
-        void refreshCredits();
-        const details = (caught as { details?: Record<string, unknown> } | null)?.details;
-        const failure = insertsPlanFailure(teamErrorCodeOf(caught), details);
-        trace(details?.refunded ? 'refunded' : 'uncertain', 'failed');
-        if (failure.freshKey) salt.current = newJobKey();
-        // Not shown when another video is chosen by now: the sentence would be about the wrong one.
-        if (mounted.current && live.current.setup.voice?.id === asked.voice?.id)
-          setError(
-            teamErrorCodeOf(caught) === 'KEY_REUSED'
-              ? t('studioRefund')
-              : failure.copy
-                ? t(failure.copy)
-                : teamErrorMessageFor(caught, t)
-          );
+        onComposed({ composed: composeKey(asked), answer, at, docs: montage.snapshot() });
       }
-    }
-  }, [flow, t]);
+    });
+    // The transcript goes into the space now that the person has chosen to go on; a failure of
+    // that is its own small note, never this montage's.
+    if (started) press.saveTranscript();
+  }, [pay]);
 
-  return { state, price, short, error, run, slots };
+  return { state, problem, price, missing, error, run, places };
 }

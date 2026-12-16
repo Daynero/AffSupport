@@ -1,6 +1,6 @@
 /**
  * Where inserts may stand: the arithmetic of a drag, of trading places with a neighbour, and of
- * the hook that pushes them later. Plain numbers in the finished video's time, kept apart from
+ * the hook that takes their time. Plain numbers in the finished video's time, kept apart from
  * the document and from React so it can be tested alone.
  */
 
@@ -8,6 +8,7 @@ import {
   adjustInsertPlacement,
   INSERT_HOOK_MAX_SECONDS,
   INSERT_HOOK_MIN_MS,
+  INSERT_SHOWN_MIN_MS,
   INSERTS_MIN_SLOT_MS,
   type InsertClip,
   type InsertPlacement
@@ -136,7 +137,7 @@ export function hookRoomMs(
   videoMs: number,
   clip: Pick<InsertClip, 'durationMs'> | null
 ): number {
-  // Inserts do not cap the hook: a longer hook pushes them later (`pushPlacementsPastHook`).
+  // Inserts do not cap the hook: a longer one takes their time (`clearOfHook`).
   const room = Math.min(
     INSERT_HOOK_MAX_SECONDS * 1000,
     clip ? clip.durationMs - hook.offsetMs : Infinity,
@@ -146,31 +147,25 @@ export function hookRoomMs(
 }
 
 /**
- * The list with every insert that starts before the hook's end plus the gap moved later, in
- * order and without overlaps; later ones keep their place unless pushed. An insert pushed past
- * the end of the video is shortened to fit, or dropped when too little is left.
+ * The inserts once a hook ends at `hookEndMs`: its time, and the gap after it, are free. What
+ * stood there begins later, further on in its clip, so it stays under the words it was put to;
+ * what would be left too short to be seen goes, and so would a blink of the video between the
+ * hook and the first insert.
  */
-export function pushPlacementsPastHook(
+export function clearOfHook(
   placements: readonly InsertPlacement[],
   hookEndMs: number,
-  gapMs: number,
-  videoMs: number
+  gapMs: number
 ): InsertPlacement[] {
-  const ordered = [...placements].sort((a, b) => a.startMs - b.startMs);
-  let cursor = hookEndMs + Math.max(0, gapMs);
-  const out: InsertPlacement[] = [];
-  for (const placement of ordered) {
-    const startMs = Math.max(placement.startMs, cursor);
-    const endMs = Math.min(videoMs, placement.endMs + (startMs - placement.startMs));
-    if (endMs - startMs < INSERTS_MIN_SLOT_MS) continue;
-    out.push(
-      startMs === placement.startMs && endMs === placement.endMs
-        ? placement
-        : { ...placement, startMs, endMs }
-    );
-    cursor = endMs;
-  }
-  return out;
+  return placements.flatMap(placement => {
+    const free = Math.max(placement.startMs, hookEndMs + Math.max(0, gapMs));
+    const startMs = free > hookEndMs ? Math.max(free, hookEndMs + INSERT_SHOWN_MIN_MS) : free;
+    const cut = startMs - placement.startMs;
+    if (cut === 0) return [placement];
+    return placement.endMs - startMs < INSERT_SHOWN_MIN_MS
+      ? []
+      : [{ ...placement, startMs, clipOffsetMs: placement.clipOffsetMs + cut }];
+  });
 }
 
 /** The hook's length once its end is dragged by `deltaMs`, kept inside its room. */

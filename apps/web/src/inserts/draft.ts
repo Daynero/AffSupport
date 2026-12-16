@@ -6,12 +6,18 @@
 import type {
   InsertCaptionLayout,
   InsertCaptionStyle,
-  InsertPlacement,
-  InsertsVariationPlan
+  InsertPlacement
 } from '@video-compressor/shared';
 import type { MovieJob, MovieRecord } from '../studio/export/types';
-import type { MontageTracks } from '../studio/montage/types';
-import { ZOOM_SCHEMA, type InsertsSetup, type VariationHook } from './job';
+import type { MontageHook, MontageMusic, MontageTracks } from '../studio/montage/types';
+import { ZOOM_SCHEMA, type InsertsSetup } from './job';
+
+/** One variation as it was planned; how long its hook is was said by the recipe alone. */
+export interface DraftPlan {
+  placements: InsertPlacement[];
+  hook: Pick<MontageHook, 'clipKey' | 'offsetMs'> | null;
+  music: MontageMusic | null;
+}
 
 /** One variation as it was edited. */
 export interface EditState {
@@ -22,7 +28,7 @@ export interface EditState {
   tracks?: MontageTracks;
   cut: {
     placements: InsertPlacement[];
-    hook: VariationHook | null;
+    hook: MontageHook | null;
     voiceVolume: number;
     musicVolume: number;
   };
@@ -37,7 +43,7 @@ export interface StudioDraft {
   previousResults?: MovieRecord[];
   setup: InsertsSetup;
   versions: Record<string, string>;
-  plans: InsertsVariationPlan[];
+  plans: DraftPlan[];
   edits: Record<number, EditState>;
   variation: string;
   planKey: string;

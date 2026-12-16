@@ -10,7 +10,7 @@ it('restores the selected cut and prevents a stale tab overwriting it', () => {
     setup: { ...INITIAL_SETUP, voice: { id: 'v', name: 'video' } },
     planKey: 'x',
     versions: { v: '1' },
-    plans: [{ variation: 1, placements: [], hook: null, music: null, uses: [] }],
+    plans: [{ placements: [], hook: null, music: null }],
     variation: '0',
     edits: {}
   };
@@ -27,7 +27,7 @@ it('lists old results newest first, once each, with their source name and withou
     history: [],
     planKey: 'old',
     versions: {},
-    plans: [{ variation: 1, placements: [], hook: null, music: null, uses: [] }],
+    plans: [{ placements: [], hook: null, music: null }],
     variation: '0',
     edits: {}
   };

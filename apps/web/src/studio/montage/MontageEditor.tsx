@@ -114,7 +114,7 @@ export interface MontageEditorProps {
   /** The gap kept between the hook's end and the first insert. */
   hookGapMs: number;
   /** Where the tool would put inserts, drawn on the lane while it is empty; null for nothing. */
-  places: TimelineProps['slots'];
+  places: TimelineProps['places'];
   /** The tool's own tab. `foot` stands under the clips too: it is the step the tool offers next. */
   panel: { label: string; icon: LucideIcon; content: ReactNode; foot: ReactNode };
   /** Stands where the picture will be while there is no video. */
@@ -430,7 +430,7 @@ export function MontageEditor({
             totalMs={totalMs}
             mainKey={mainKey}
             phrases={phrases}
-            slots={doc.placements.length === 0 ? places : null}
+            places={doc.placements.length === 0 ? places : null}
             context={context}
             library={media}
             clock={player}

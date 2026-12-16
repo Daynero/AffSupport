@@ -6,7 +6,6 @@
  * Studio's own montage and export (studio/montage, studio/export), which any tool shares.
  */
 
-import type { InsertSlot } from '@video-compressor/shared';
 import type { ClipFacts, Picked } from '../studio/montage/types';
 import type { VoiceoverAnalysis } from './api';
 import type { InsertsGroup, InsertsSetup } from './job';
@@ -74,9 +73,9 @@ export interface ReadingModel {
 }
 
 /**
- * The one paid step. Only what decides which folder fits which phrase is paid for: the video,
- * the folders, the rhythm, the wish and how many variations. The motion, the hook and the music
- * are laid on the montage at once and cost nothing.
+ * The one paid step. Only what the words are about is paid for: the video, the folders, the wish
+ * and how many variations. The rhythm, the motion, the hook and the music are laid on the
+ * montage at once and cost nothing.
  */
 export interface PlanModel {
   /**
@@ -84,12 +83,14 @@ export interface PlanModel {
    * `running`; `fresh`: the montage on screen was made with exactly this recipe.
    */
   state: 'waiting' | 'ready' | 'running' | 'fresh';
+  /** Why nothing can be composed of what was read: said before anything is paid for. */
+  problem: 'short-clips' | 'no-room' | null;
   /** In чарунки; null until the video was read. */
   price: number | null;
   /** How many чарунки are missing; 0 when there are enough. */
-  short: number;
+  missing: number;
   error: string | null;
   run(): void;
-  /** Where the inserts would stand with the recipe as it is now. */
-  slots: readonly InsertSlot[];
+  /** Where inserts would stand by the rhythm alone; drawn while there are none. */
+  places: readonly { startMs: number; endMs: number }[];
 }

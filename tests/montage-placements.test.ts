@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { InsertPlacement } from '@video-compressor/shared';
 import {
+  clearOfHook,
   dragPlacement,
   grippedRange,
   hookRoomMs,
-  pushPlacementsPastHook,
   resizeHook,
   swapPlacements
 } from '../apps/web/src/studio/montage/placements';
@@ -110,19 +110,24 @@ describe('where inserts may stand', () => {
     ]);
   });
 
-  it('pushes inserts past the hook end plus the gap, in order', () => {
+  it('gives a hook its time: what stood there begins later in its clip, or goes', () => {
     const list = [
-      placement(0, 1_000, 3_000),
-      placement(1, 3_500, 5_000),
-      placement(2, 9_000, 10_000)
+      placement(0, 1_000, 4_000),
+      placement(1, 4_000, 10_000),
+      placement(2, 10_000, 14_000)
     ];
-    const out = pushPlacementsPastHook(list, 2_000, 1_000, 60_000);
-    expect(out.map(p => [p.startMs, p.endMs])).toEqual([
-      [3_000, 5_000],
-      [5_000, 6_500],
-      [9_000, 10_000]
+    const starts = (hookEndMs: number, gapMs: number) =>
+      clearOfHook(list, hookEndMs, gapMs).map(p => [p.slotIndex, p.startMs, p.endMs]);
+    // The first is left too little of, the second stays under its words, the third is far away.
+    expect(starts(3_000, 3_000)).toEqual([
+      [1, 6_000, 10_000],
+      [2, 10_000, 14_000]
     ]);
-    expect(pushPlacementsPastHook(list, 0, 500, 60_000)).toEqual(list);
+    const [cut] = clearOfHook(list, 3_000, 3_000);
+    expect(cut.clipOffsetMs).toBe(list[1].clipOffsetMs + 2_000);
+    // Right after the hook, or far enough for the video not to blink between them.
+    expect(starts(4_000, 0)[0]).toEqual([1, 4_000, 10_000]);
+    expect(starts(3_500, 0)[0]).toEqual([1, 6_500, 10_000]);
   });
 
   it('lets the hook grow only as far as its clip, the cap, and the voiceover', () => {

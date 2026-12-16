@@ -103,19 +103,8 @@
 .studio-project .studio-project-link {
   display: block;
   min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--color-text);
-  font: inherit;
   font-weight: 600;
-  text-align: start;
-}
-
-button.studio-project-link {
-  /* The card is the target, not the name: the global touch height would open a gap under it. */
-  min-height: 0;
-  cursor: pointer;
 }
 
 /*

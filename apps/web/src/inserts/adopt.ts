@@ -8,10 +8,10 @@
  * - a draft this version cannot read is left exactly where it is.
  */
 
-import type { MontageDoc } from '../studio/montage/types';
+import { INSERT_HOOK_MIN_MS } from '@video-compressor/shared';
+import type { MontageDoc, MontageHook } from '../studio/montage/types';
 import type { ProjectStore } from '../studio/project/types';
-import { openDraft, resultHistory, type StudioDraft } from './draft';
-import { variationHook } from './job';
+import { openDraft, resultHistory, type DraftPlan, type StudioDraft } from './draft';
 import { blankDoc } from './plan';
 import { composeKey, PROJECT_TOOL, readyOf, type InsertsProjectData } from './project';
 
@@ -24,27 +24,23 @@ async function projectIdOf(scope: string): Promise<string> {
   return `draft-${hex.slice(0, 24)}`;
 }
 
+/** The hook of a plan nobody edited: as long as was asked, up to the first insert. */
+function plannedHook({ setup }: StudioDraft, plan: DraftPlan): MontageHook | null {
+  if (setup.hook.source === 'none' || !plan.hook) return null;
+  const { clipKey, offsetMs } = plan.hook;
+  const asked = setup.hook.durationSeconds * 1000;
+  const first = Math.min(Infinity, ...plan.placements.map(item => item.startMs));
+  const durationMs = Math.round(first < INSERT_HOOK_MIN_MS ? asked : Math.min(asked, first));
+  return { clipKey, offsetMs, durationMs };
+}
+
 /** One variation of an old draft as a document: the plan, with the person's edits over it. */
 function docOf(draft: StudioDraft, index: number): MontageDoc {
   const plan = draft.plans[index];
   const edit = draft.edits[index];
   const cut = edit?.cut;
   const base = blankDoc();
-  const hook =
-    cut?.hook ??
-    // Nothing is known of the clip's length here, so its own end does not limit the hook.
-    (cut
-      ? null
-      : variationHook(
-          plan,
-          draft.setup.hook,
-          new Map(
-            plan.hook
-              ? [[plan.hook.clipKey, { key: plan.hook.clipKey, folder: '', durationMs: Infinity }]]
-              : []
-          ),
-          Infinity
-        ));
+  const hook = cut ? cut.hook : plannedHook(draft, plan);
   return {
     ...base,
     placements: cut?.placements ?? plan.placements,
@@ -67,6 +63,7 @@ export function dataOfDraft(draft: StudioDraft): InsertsProjectData {
     version: 2,
     recipe: draft.setup,
     composed: composeKey(draft.setup),
+    answer: null,
     voice: null,
     facts: [],
     docs,

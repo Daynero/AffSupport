@@ -1,6 +1,7 @@
 /**
- * What an auto-inserts project keeps (087): the recipe, what was read of the video, the
- * variations of the montage, and the exports. Everything else on screen is made from this.
+ * What an auto-inserts project keeps (087): the recipe, what was read of the video, what the AI
+ * said of it, the variations of the montage, and the exports. Everything else on screen is made
+ * from this.
  *
  * `parseProjectData` is the one gate between the Studio's browser database and the tool: what
  * it does not understand it refuses whole, and the Studio then never writes over it.
@@ -8,8 +9,9 @@
 
 import {
   DEFAULT_INSERT_HOOK,
-  DEFAULT_INSERT_TIMING,
+  steadyTiming,
   type InsertCaptionStyle,
+  type InsertsAnswer,
   type InsertZoom
 } from '@video-compressor/shared';
 import type { MovieJob, MovieRecord } from '../studio/export/types';
@@ -22,6 +24,7 @@ import {
   activeGroups,
   INITIAL_SETUP,
   loadSetup,
+  steadyHookSeconds,
   type InsertsGroup,
   type InsertsRoot,
   type InsertsSetup
@@ -41,11 +44,17 @@ export interface InsertsProjectData {
   recipe: InsertsSetup;
   /** The `composeKey` of the recipe the montage was composed from. Null: not composed yet. */
   composed: string | null;
+  /**
+   * What was paid for: what the words are about. Another rhythm is laid from it for nothing.
+   * Null in a montage composed before it was kept.
+   */
+  answer: InsertsAnswer | null;
   voice: ProjectVoice | null;
   /** Of the files the documents use, and of the main video. */
   facts: readonly ClipFacts[];
   docs: readonly MontageDoc[];
   variation: number;
+  /** When the montage was composed. */
   at: number;
   job: MovieJob | null;
   results: MovieRecord[];
@@ -56,21 +65,15 @@ export const PROJECT_TOOL = 'inserts';
 export const RESULTS_LIMIT = 50;
 
 /**
- * What the montage is paid for: the video, the folders that are on with their descriptions,
- * the rhythm, the wish and how many variations. The motion, the hook, the music, «do not
- * repeat» and where to save are not in it: changing them never asks for a new montage.
+ * What the montage is paid for: the video, the folders that are on with their descriptions, the
+ * wish and how many variations. The rhythm, the motion, the hook, the music, «do not repeat»
+ * and where to save are not in it: changing them never asks for a new montage.
  */
 export function composeKey(setup: InsertsSetup): string {
   const folders = activeGroups(setup.folders)
     .map(group => [group.id, group.description.trim()] as const)
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  return JSON.stringify([
-    setup.voice?.id ?? null,
-    folders,
-    setup.timing,
-    setup.wish.trim(),
-    setup.variations
-  ]);
+  return JSON.stringify([setup.voice?.id ?? null, folders, setup.wish.trim(), setup.variations]);
 }
 
 /** The data of a project that has just been made, from the recipe last used in this space. */
@@ -131,6 +134,7 @@ export function blankData(recipe: InsertsSetup = INITIAL_SETUP): InsertsProjectD
     version: 2,
     recipe,
     composed: null,
+    answer: null,
     voice: null,
     facts: [],
     docs: [],
@@ -214,14 +218,13 @@ function recipe(value: unknown): InsertsSetup | null {
   const hook = isObj(value.hook) ? value.hook : {};
   const hookFolder = picked(hook.folder ?? null);
   if (hookFolder === undefined) return null;
-  const timing = isObj(value.timing) ? value.timing : {};
   const variations = isNum(value.variations) ? Math.max(1, Math.trunc(value.variations)) : 2;
   return {
     ...INITIAL_SETUP,
     voice,
     fresh: value.fresh === true,
     folders: value.folders.map(root).filter((entry): entry is InsertsRoot => entry !== null),
-    timing: { ...DEFAULT_INSERT_TIMING, ...timing },
+    timing: steadyTiming(isObj(value.timing) ? value.timing : null),
     zoom: ZOOMS.includes(value.zoom as InsertZoom)
       ? (value.zoom as InsertZoom)
       : INITIAL_SETUP.zoom,
@@ -229,7 +232,12 @@ function recipe(value: unknown): InsertsSetup | null {
     wish: isStr(value.wish) ? value.wish : '',
     variations,
     rememberAcrossJobs: value.rememberAcrossJobs !== false,
-    hook: { ...DEFAULT_INSERT_HOOK, ...hook, folder: hookFolder },
+    hook: {
+      ...DEFAULT_INSERT_HOOK,
+      ...hook,
+      durationSeconds: steadyHookSeconds(hook.durationSeconds),
+      folder: hookFolder
+    },
     music,
     destination
   };
@@ -310,6 +318,22 @@ function record(value: unknown): value is MovieRecord {
   );
 }
 
+const THEMES: readonly InsertsAnswer['themes'][number]['kind'][] = ['theme', 'placed', 'fill'];
+
+/** What was paid for, or null: then it is asked for again, with its price on the button. */
+function answer(value: unknown): InsertsAnswer | null {
+  if (!isObj(value)) return null;
+  const { themes, wish, without } = value;
+  const listed = (rows: unknown, fits: (row: Obj) => boolean) =>
+    Array.isArray(rows) && rows.every(row => isObj(row) && isStr(row.folder) && fits(row));
+  const timed = (row: Obj) => isNum(row.startMs) && isNum(row.endMs);
+  return listed(themes, row => timed(row) && THEMES.some(kind => kind === row.kind)) &&
+    listed(wish, row => isNum(row.share)) &&
+    listed(without, timed)
+    ? (value as unknown as InsertsAnswer)
+    : null;
+}
+
 function voice(value: unknown): ProjectVoice | null | undefined {
   if (value === null || value === undefined) return null;
   if (!isObj(value) || !isStr(value.id) || !isObj(value.analysis)) return undefined;
@@ -348,6 +372,7 @@ export function parseProjectData(value: unknown): InsertsProjectData | null {
     version: 2,
     recipe: parsedRecipe,
     composed: isStr(value.composed) ? value.composed : null,
+    answer: answer(value.answer),
     voice: parsedVoice,
     facts: Array.isArray(value.facts) ? value.facts.filter(fact) : [],
     docs,

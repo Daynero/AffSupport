@@ -164,6 +164,7 @@ async function open(data: InsertsProjectData, close = vi.fn()) {
     cover: null,
     variations: data.docs.length,
     durationMs: null,
+    ready: [],
     createdAt: 1,
     revision: 0,
     data
@@ -290,6 +291,7 @@ describe('the editor of auto inserts', () => {
       cover: null,
       variations: 0,
       durationMs: null,
+      ready: [],
       createdAt: 1,
       revision: 0,
       data

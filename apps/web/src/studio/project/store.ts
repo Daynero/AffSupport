@@ -46,6 +46,19 @@ export function uniqueProjectName(name: string, taken: Iterable<string>): string
   return `${name} (${number})`;
 }
 
+/** `name` made free among the other projects of `store`; as it is when they cannot be read. */
+export async function freeProjectName(store: ProjectStore, name: string, id: string) {
+  try {
+    const others = (await store.list()).filter(project => project.id !== id);
+    return uniqueProjectName(
+      name,
+      others.map(project => project.name)
+    );
+  } catch {
+    return name;
+  }
+}
+
 /** A finished video with the project that made it. */
 export interface ReadyEntry extends ReadyVideo {
   project: StudioProjectSummary;

@@ -456,12 +456,6 @@
   display: contents;
 }
 
-.montage-field-error {
-  grid-column: 1 / -1;
-  color: var(--color-error-text);
-  font-size: var(--text-caption);
-}
-
 .montage-pick {
   justify-content: flex-start;
 }
@@ -961,7 +955,7 @@
 }
 
 /* Where an insert will stand, before the montage is made. */
-.montage-clip.is-slot {
+.montage-clip.is-place {
   border: 1px dashed color-mix(in srgb, var(--montage-track) 70%, transparent);
   background: color-mix(in srgb, var(--montage-track) 10%, transparent);
 }

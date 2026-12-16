@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { InsertPlacement, InsertsVariationPlan } from '@video-compressor/shared';
+import type { InsertPlacement, InsertsAnswer } from '@video-compressor/shared';
 import { adoptOldDraft } from '../apps/web/src/inserts/adopt';
-import type { StudioDraft } from '../apps/web/src/inserts/draft';
+import type { DraftPlan, StudioDraft } from '../apps/web/src/inserts/draft';
 import { INITIAL_SETUP, type InsertsSetup } from '../apps/web/src/inserts/job';
-import { blankDoc, docsOfPlans } from '../apps/web/src/inserts/plan';
+import { blankDoc, composedDocs } from '../apps/web/src/inserts/plan';
 import {
   blankData,
   composeKey,
@@ -12,6 +12,7 @@ import {
   insertsBlueprint,
   parseProjectData
 } from '../apps/web/src/inserts/project';
+import type { ClipFacts } from '../apps/web/src/studio/montage/types';
 import { neverBack, overallPercent, renderShare } from '../apps/web/src/studio/export/progress';
 import { projectStore } from '../apps/web/src/studio/project/store';
 import type { ProjectStore } from '../apps/web/src/studio/project/types';
@@ -37,13 +38,17 @@ const placement = (slot: number): InsertPlacement => ({
   zoom: 'combo'
 });
 
-const plan = (variation: number): InsertsVariationPlan => ({
-  variation,
+const plan = (): DraftPlan => ({
   placements: [placement(0), placement(1)],
-  hook: { clipKey: 'hook-1', reused: false, offsetMs: 500 },
-  music: { clipKey: 'song-1', reused: false, offsetMs: 0 },
-  uses: []
+  hook: { clipKey: 'hook-1', offsetMs: 500 },
+  music: { clipKey: 'song-1', offsetMs: 0 }
 });
+
+const answer: InsertsAnswer = {
+  themes: [{ startMs: 0, endMs: 9000, folder: 'Природа', kind: 'theme' }],
+  wish: [{ folder: 'Природа', share: 1 }],
+  without: [{ folder: 'Місто', startMs: 0, endMs: 5000 }]
+};
 
 const group = (id: string, description = '', off = false) => ({
   id,
@@ -72,9 +77,6 @@ describe('composeKey', () => {
     expect(composeKey(setup({ voice: { id: 'voice-2', name: 'x.mp4' } }))).not.toBe(base);
     expect(composeKey(setup({ wish: 'більше міста' }))).not.toBe(base);
     expect(composeKey(setup({ variations: 3 }))).not.toBe(base);
-    expect(composeKey(setup({ timing: { ...INITIAL_SETUP.timing, everySeconds: 7 } }))).not.toBe(
-      base
-    );
     const described = setup();
     described.folders[0].groups![0].description = 'жінки 40+';
     expect(composeKey(described)).not.toBe(base);
@@ -86,6 +88,9 @@ describe('composeKey', () => {
   it('does not move with what is free', () => {
     const base = composeKey(setup());
     expect(composeKey(setup({ zoom: 'none' }))).toBe(base);
+    expect(composeKey(setup({ timing: { mode: 'full', everySeconds: 4, leadInSeconds: 0 } }))).toBe(
+      base
+    );
     expect(composeKey(setup({ music: { id: 'songs', name: 'Музика' } }))).toBe(base);
     expect(composeKey(setup({ rememberAcrossJobs: false }))).toBe(base);
     expect(composeKey(setup({ destination: { id: 'out', name: 'Готові' } }))).toBe(base);
@@ -111,8 +116,28 @@ describe('composeKey', () => {
 
 describe('parseProjectData', () => {
   it('takes what it wrote, and gives the same back through JSON', () => {
-    const data = { ...blankData(setup()), docs: [{ ...blankDoc(), placements: [placement(0)] }] };
+    const docs = [{ ...blankDoc(), placements: [placement(0)] }];
+    const data = { ...blankData(setup()), composed: 'key', answer, docs };
     expect(parseProjectData(JSON.parse(JSON.stringify(data)))).toEqual(data);
+  });
+
+  it('asks for what was paid for again rather than lay inserts from a damaged answer', () => {
+    const themes = [{ startMs: 0, endMs: 9000, folder: 'Природа', kind: 'other' }];
+    for (const bad of [undefined, 7, {}, { ...answer, wish: null }, { ...answer, themes }])
+      expect(parseProjectData({ ...blankData(), answer: bad })).toMatchObject({ answer: null });
+  });
+
+  it('brings a recipe made before the rules inside them', () => {
+    const data = blankData(setup());
+    const recipe = {
+      ...data.recipe,
+      timing: { mode: 'random', everySeconds: 1, randomDurationSeconds: [2, 5], leadInSeconds: 0 },
+      hook: { ...data.recipe.hook, durationSeconds: 1 }
+    };
+    expect(parseProjectData({ ...data, recipe })?.recipe).toMatchObject({
+      timing: { mode: 'fixed', everySeconds: 4, leadInSeconds: 0 },
+      hook: { durationSeconds: 3, folder: { id: 'hooks', name: 'Хуки' } }
+    });
   });
 
   it('refuses a shape it does not know instead of throwing', () => {
@@ -173,66 +198,64 @@ describe('parseProjectData', () => {
   });
 });
 
-describe('docsOfPlans', () => {
-  const current = [
-    { ...blankDoc(), captions: 'bold' as const, voiceVolume: 0.5 },
-    { ...blankDoc(), captions: 'classic' as const, voiceVolume: 0.7 }
-  ];
-  const clips = [
-    {
-      key: 'hook-1',
+describe('composedDocs', () => {
+  const clipsOf = (folder: string, count: number): ClipFacts[] =>
+    Array.from({ length: count }, (_, i) => ({
+      key: `${folder}-${i + 1}`,
       contentId: null,
-      name: 'h',
-      folder: '__hooks',
+      name: folder,
+      folder,
       durationMs: 9000,
       width: 1080,
       height: 1920
-    }
-  ];
+    }));
+  const composed = (change: Partial<Parameters<typeof composedDocs>[0]> = {}) =>
+    composedDocs({
+      scope: 'scope',
+      setup: setup(),
+      answer,
+      at: 5,
+      words: [],
+      durationMs: 60_000,
+      clips: clipsOf('Природа', 6),
+      hooks: clipsOf('hook', 3),
+      music: clipsOf('song', 2),
+      current: [],
+      ...change
+    });
 
   it('takes the captions and the volumes from the document of the same variation', () => {
-    const docs = docsOfPlans([plan(0), plan(1), plan(2)], {
-      setup: setup(),
-      current,
-      clips,
-      voiceMs: 60_000
+    const docs = composed({
+      setup: setup({ variations: 3 }),
+      current: [
+        { ...blankDoc(), captions: 'bold', voiceVolume: 0.5 },
+        { ...blankDoc(), captions: 'classic', voiceVolume: 0.7 }
+      ]
     });
     expect(docs.map(doc => doc.captions)).toEqual(['bold', 'classic', 'bold']);
     expect(docs.map(doc => doc.voiceVolume)).toEqual([0.5, 0.7, 0.5]);
-    expect(docs[0].placements).toHaveLength(2);
-    expect(docs[0].hook).toMatchObject({ clipKey: 'hook-1', offsetMs: 500 });
-    expect(docs[0].hookText).toBe('Дивись');
-    expect(docs[0].music).toEqual({ clipKey: 'song-1', offsetMs: 0 });
+    expect(new Set(docs.map(doc => doc.hook?.clipKey)).size).toBe(3);
+    for (const doc of docs) {
+      expect(doc.placements.length).toBeGreaterThan(3);
+      // After the hook and the gap that follows it.
+      expect(doc.placements[0].startMs).toBeGreaterThanOrEqual(6000);
+      expect(doc.hookText).toBe('Дивись');
+      expect(doc.music?.clipKey).toMatch(/^song/u);
+    }
   });
 
-  it('keeps the hook volume when the same clip stays, and drops it for another clip', () => {
-    const stood = {
-      ...blankDoc(),
-      hook: { clipKey: 'hook-1', durationMs: 3000, offsetMs: 0, volume: 0.3 }
-    };
-    const same = docsOfPlans([plan(0)], {
-      setup: setup(),
-      current: [stood],
-      clips,
-      voiceMs: 60_000
-    });
-    expect(same[0].hook?.volume).toBe(0.3);
-    const other = {
-      ...plan(0),
-      hook: { clipKey: 'hook-2', reused: false, offsetMs: 0 }
-    };
-    const changed = docsOfPlans([other], {
-      setup: setup(),
-      current: [stood],
-      clips: [...clips, { ...clips[0], key: 'hook-2' }],
-      voiceMs: 60_000
-    });
-    expect(changed[0].hook?.clipKey).toBe('hook-2');
-    expect(changed[0].hook?.volume).toBeUndefined();
+  it('leaves the hook that stands as it is, while its folder has it', () => {
+    const hook = { clipKey: 'hook-2', durationMs: 4200, offsetMs: 100, volume: 0.3 };
+    const current = [{ ...blankDoc(), hook }];
+    expect(composed({ current })[0].hook).toEqual(hook);
+    const [other] = composed({ current, hooks: clipsOf('hook', 1) });
+    expect(other.hook).toEqual({ clipKey: 'hook-1', durationMs: 3000, offsetMs: 0 });
   });
 
-  it('starts from a blank document when there was none', () => {
-    const [doc] = docsOfPlans([plan(0)], { setup: setup(), current: [], clips, voiceMs: 60_000 });
+  it('has no hook, line or music the recipe does not name', () => {
+    const none = { ...setup().hook, source: 'none' as const };
+    const [doc] = composed({ setup: setup({ hook: none }), music: [] });
+    expect(doc).toMatchObject({ hook: null, hookText: '', music: null });
     expect(doc.tracks).toEqual(blankDoc().tracks);
   });
 });
@@ -301,7 +324,7 @@ describe('an old draft becomes a project', () => {
     setup: setup(),
     planKey: 'k',
     versions: { 'voice-1': 'c' },
-    plans: [plan(0), plan(1)],
+    plans: [plan(), plan()],
     variation: '1',
     edits: {
       0: {

@@ -1,34 +1,35 @@
 /**
  * The arithmetic of composing a montage, apart from React: which folders are read and how
- * they are named, where the inserts could stand, what the paid call asks, and how its answer
- * becomes documents. The hooks (usePlan, useReading) only decide when to call these.
+ * they are named, what the paid call asks, and how its answer becomes documents. Where the
+ * inserts stand is the shared `inserts-plan`. The hooks (usePlan, useFreeChanges, useReading)
+ * only decide when to call these.
  */
 
 import {
-  allocateInsertFolders,
-  buildInsertSlots,
-  DEFAULT_INSERT_MUSIC,
-  DEFAULT_INSERTS_SETTINGS,
-  planInsertsVariations,
-  type InsertClip,
-  type InsertClipUse,
+  cutInserts,
+  DEFAULT_INSERT_CAPTION_LAYOUT,
+  DEFAULT_INSERT_CAPTIONS,
+  DEFAULT_MUSIC_VOLUME,
+  DEFAULT_VOICE_VOLUME,
+  insertHookPool,
+  pickOpenings,
   type InsertFolder,
-  type InsertSlot,
-  type InsertsAiPlan,
-  type InsertsVariationPlan
+  type InsertPlacement,
+  type InsertsAnswer,
+  type InsertsPlanRequest,
+  type InsertWord,
+  type SpokenPhrase
 } from '@video-compressor/shared';
 import { teamErrorMessageFor } from '../team/errors';
 import type { TranslationKey } from '../i18n';
 import { insertClipOf } from '../studio/montage/document';
 import type { ClipFacts, MontageDoc, MontageTracks } from '../studio/montage/types';
-import type { InsertsPlanCall, VoiceoverAnalysis } from './api';
 import {
   activeGroups,
   distinctFolderNames,
   groupName,
   groupsOf,
-  slotTiming,
-  variationHook,
+  readJournal,
   type InsertsSetup
 } from './job';
 
@@ -80,10 +81,10 @@ export function blankDoc(): MontageDoc {
     hook: null,
     hookText: '',
     music: null,
-    voiceVolume: DEFAULT_INSERT_MUSIC.voiceVolume,
-    musicVolume: DEFAULT_INSERT_MUSIC.musicVolume,
-    captions: DEFAULT_INSERTS_SETTINGS.captions,
-    captionLayout: DEFAULT_INSERTS_SETTINGS.captionLayout,
+    voiceVolume: DEFAULT_VOICE_VOLUME,
+    musicVolume: DEFAULT_MUSIC_VOLUME,
+    captions: DEFAULT_INSERT_CAPTIONS,
+    captionLayout: DEFAULT_INSERT_CAPTION_LAYOUT,
     tracks: DEFAULT_TRACKS
   };
 }
@@ -104,124 +105,106 @@ export function readFolders(
   }));
 }
 
-/** Where the inserts would stand with this rhythm, from the words of the video. */
-export function slotsOf(
-  analysis: Pick<VoiceoverAnalysis, 'words' | 'durationMs'>,
-  setup: Pick<InsertsSetup, 'timing' | 'hook'>
-): InsertSlot[] {
-  return buildInsertSlots(
-    analysis.words,
-    analysis.durationMs,
-    slotTiming(setup),
-    DEFAULT_INSERTS_SETTINGS.seed
-  );
-}
-
 /**
- * The paid call as the setup says it. The descriptions are read now: editing one asks for a
- * new montage, not a new reading.
+ * What the paid call asks: the video's phrases, the folders and the wish. The descriptions are
+ * read now: editing one asks for a new montage, not a new reading.
  */
-export function planCall(input: {
+export function planRequest(input: {
   setup: InsertsSetup;
   folders: readonly { id: string; name: string }[];
-  slots: readonly InsertSlot[];
-  analysis: VoiceoverAnalysis;
-  price: number;
-}): { call: Omit<InsertsPlanCall, 'jobKey'>; folders: InsertFolder[] } {
+  phrases: readonly SpokenPhrase[];
+  language: string | null;
+}): InsertsPlanRequest {
   const described = new Map(
     groupsOf(input.setup.folders).map(group => [group.id, group.description.trim()])
   );
-  const folders: InsertFolder[] = input.folders.map(({ name, id }) => {
-    const description = described.get(id);
-    return description ? { name, description } : { name };
-  });
-  const { analysis, setup } = input;
   return {
-    folders,
-    call: {
-      folders,
-      slots: input.slots.map(slot => ({
-        index: slot.index,
-        phrase: slot.phrase,
-        atSeconds: Math.round(slot.startMs / 100) / 10
-      })),
-      wish: setup.wish.trim(),
-      ...(analysis.language ? { language: analysis.language } : {}),
-      voiceoverMs: analysis.durationMs,
-      variations: setup.variations,
-      expectedPrice: input.price
-    }
+    folders: input.folders.map(({ name, id }): InsertFolder => {
+      const description = described.get(id);
+      return description ? { name, description } : { name };
+    }),
+    phrases: input.phrases.map(({ text, startMs }) => ({
+      text,
+      atSeconds: Math.round(startMs / 100) / 10
+    })),
+    wish: input.setup.wish.trim(),
+    ...(input.language ? { language: input.language } : {})
   };
 }
 
-/** The AI's answer turned into every variation's inserts, hook and music. */
-export function variationsOf(input: {
-  setup: InsertsSetup;
-  slots: readonly InsertSlot[];
-  answer: InsertsAiPlan;
-  folders: readonly InsertFolder[];
-  clips: readonly InsertClip[];
-  hooks: readonly InsertClip[];
-  music: readonly InsertClip[];
-  journal: readonly InsertClipUse[];
-  now: number;
-  /** The montage on screen: its hooks and its music stay where the recipe still names them. */
-  current: readonly MontageDoc[];
-}): InsertsVariationPlan[] {
-  const { setup } = input;
-  return planInsertsVariations({
-    slots: input.slots,
-    assignments: allocateInsertFolders(input.slots, input.answer, input.folders),
-    clips: input.clips,
-    hooks: input.hooks,
-    music: input.music,
-    settings: {
-      ...DEFAULT_INSERTS_SETTINGS,
-      timing: slotTiming(setup),
+// ---------------------------------------------------------------- what is laid
+
+/** What the inserts of a montage are laid from: the answer that was paid for, and what is free. */
+export interface MontageSource {
+  /** Where the journal («do not repeat») is kept. */
+  scope: string;
+  setup: Pick<InsertsSetup, 'timing' | 'zoom' | 'rememberAcrossJobs'>;
+  answer: InsertsAnswer;
+  /** When the montage was composed. */
+  at: number;
+  words: readonly InsertWord[];
+  durationMs: number;
+  clips: readonly ClipFacts[];
+}
+
+/** What was exported before the montage was composed. Its own exports do not change it. */
+const historyOf = ({ scope, setup, at }: Pick<MontageSource, 'scope' | 'setup' | 'at'>) =>
+  setup.rememberAcrossJobs ? readJournal(scope).filter(use => use.usedAt < at) : [];
+
+/** The inserts of every document, around the hook it has. */
+export function insertsOf(
+  source: MontageSource,
+  docs: readonly Pick<MontageDoc, 'hook'>[]
+): InsertPlacement[][] {
+  const { setup, answer, at, words, durationMs } = source;
+  return cutInserts(
+    {
+      answer,
+      words,
+      durationMs,
+      clips: source.clips.map(insertClipOf),
+      timing: setup.timing,
       zoom: setup.zoom,
-      memory: setup.rememberAcrossJobs ? 'global' : 'job',
-      hook: setup.hook,
-      music: { ...DEFAULT_INSERT_MUSIC, enabled: input.music.length > 0 },
-      wish: setup.wish,
-      variations: setup.variations,
-      seed: input.now % 1_000_000
+      at,
+      history: historyOf(source)
     },
-    journal: input.journal,
-    now: input.now,
-    standing: input.current
-  });
+    docs.map(doc => doc.hook)
+  );
 }
 
 /**
- * The plans as documents. The captions, where they stand, the volumes and the lanes come from
- * the documents there are: variation N from the N-th, a new one from the first. The inserts,
- * the hook and the music are the plan's, which left a hook and a music that stood where they were.
+ * The answer turned into a document for every variation. The captions, where they stand, the
+ * volumes and the lanes come from the documents there are: variation N from the N-th, a new one
+ * from the first. The hook and the music that stand stay where the recipe still names them; the
+ * inserts are new.
  */
-export function docsOfPlans(
-  plans: readonly InsertsVariationPlan[],
-  input: {
-    setup: Pick<InsertsSetup, 'hook'>;
+export function composedDocs(
+  source: MontageSource & {
+    setup: Pick<InsertsSetup, 'hook' | 'variations'>;
+    hooks: readonly ClipFacts[];
+    music: readonly ClipFacts[];
+    /** The montage on screen. */
     current: readonly MontageDoc[];
-    clips: readonly ClipFacts[];
-    voiceMs: number;
   }
 ): MontageDoc[] {
-  const byKey = new Map(input.clips.map(facts => [facts.key, insertClipOf(facts)] as const));
-  return plans.map((plan, index) => {
-    const base = input.current[index] ?? input.current[0] ?? blankDoc();
-    const hook = variationHook(plan, input.setup.hook, byKey, input.voiceMs);
-    const stood = input.current[index]?.hook;
-    return {
-      ...base,
-      placements: plan.placements,
-      hook: hook && {
-        ...(stood?.clipKey === hook.clipKey ? stood : {}),
-        clipKey: hook.clipKey,
-        durationMs: hook.durationMs,
-        offsetMs: hook.offsetMs
-      },
-      hookText: hook ? input.setup.hook.text : '',
-      music: plan.music ? { clipKey: plan.music.clipKey, offsetMs: plan.music.offsetMs } : null
-    };
+  const { setup, durationMs, at, current } = source;
+  const openings = pickOpenings({
+    hooks:
+      setup.hook.source === 'folder'
+        ? insertHookPool(source.hooks.map(insertClipOf), source.clips.map(insertClipOf))
+        : [],
+    hookSeconds: setup.hook.durationSeconds,
+    music: source.music.map(insertClipOf),
+    durationMs,
+    variations: setup.variations,
+    at,
+    history: historyOf(source),
+    standing: current
   });
+  const docs = openings.map(({ hook, music }, index): MontageDoc => {
+    const base = current[index] ?? current[0] ?? blankDoc();
+    return { ...base, hook, hookText: hook ? setup.hook.text : '', music };
+  });
+  const inserts = insertsOf(source, docs);
+  return docs.map((doc, index) => ({ ...doc, placements: inserts[index] }));
 }

@@ -23,9 +23,9 @@ import {
   type InsertZoom
 } from '@video-compressor/shared';
 import {
+  clearOfHook,
   dragPlacement,
   hookRoomMs,
-  pushPlacementsPastHook,
   resizeHook,
   type TimelineGrip
 } from './placements';
@@ -420,7 +420,7 @@ export function withZoom(doc: MontageDoc, zoom: InsertZoom, slot?: number): Mont
 
 // ---------------------------------------------------------------- the hook and the music
 
-/** The hook as long as asked, as far as it may go; the inserts after it make room. */
+/** The hook as long as asked, as far as it may go; the inserts under it make room. */
 export function withHookLength(
   doc: MontageDoc,
   durationMs: number,
@@ -436,17 +436,17 @@ export function withHookLength(
   );
 }
 
-/** A hook put in, changed or (null) taken out; the inserts it would cover move past it. */
+/**
+ * A hook put in, changed or (null) taken out. Where its end moves, the inserts it would cover
+ * make room; a hook as long as the one before touches nothing.
+ */
 export function withHook(
   doc: MontageDoc,
   hook: MontageHook | null,
-  context: Pick<MontageContext, 'totalMs' | 'hookGapMs'>
+  { hookGapMs }: Pick<MontageContext, 'hookGapMs'>
 ): MontageDoc {
-  if (!hook) return { ...doc, hook: null };
-  return withPlacements(
-    { ...doc, hook },
-    pushPlacementsPastHook(doc.placements, hook.durationMs, context.hookGapMs, context.totalMs)
-  );
+  if (!hook || hook.durationMs === doc.hook?.durationMs) return { ...doc, hook };
+  return withPlacements({ ...doc, hook }, clearOfHook(doc.placements, hook.durationMs, hookGapMs));
 }
 
 /** This clip for the hook, from its usable start; the hook keeps its length where the clip allows. */
@@ -460,7 +460,7 @@ export function withHookClip(
   const offsetMs = usableWindow(clip).startMs;
   const next = { ...hook, clipKey: clip.key, offsetMs };
   const room = hookRoomMs(next, context.totalMs, clip);
-  return { ...doc, hook: { ...next, durationMs: Math.min(hook.durationMs, room) } };
+  return withHook(doc, { ...next, durationMs: Math.min(hook.durationMs, room) }, context);
 }
 
 /**
@@ -490,12 +490,7 @@ export function rerollHook(doc: MontageDoc, context: MontageContext, seed: numbe
   const fresh = others.filter(clip => !used.has(clip.key));
   const pick = pickHookClip(fresh.length ? fresh : others, [], seed);
   if (!pick) return doc;
-  const offsetMs = usableWindow(pick.clip).startMs;
-  const room = hookRoomMs({ ...hook, offsetMs }, context.totalMs, pick.clip);
-  return {
-    ...doc,
-    hook: { clipKey: pick.clip.key, offsetMs, durationMs: Math.min(hook.durationMs, room) }
-  };
+  return withHookClip(doc, pick.clip, context);
 }
 
 /** The selected thing taken out; nothing else is touched. */

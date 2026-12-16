@@ -22,6 +22,7 @@ import { usePublishStudioActivity } from '../studio/activity';
 import { MontageEditor, type KeptMontage } from '../studio/montage/MontageEditor';
 import type { Picked, SpaceMedia } from '../studio/montage/types';
 import { isLaid, useMontage } from '../studio/montage/useMontage';
+import { freeProjectName } from '../studio/project/store';
 import type { ProjectStore, StudioProject } from '../studio/project/types';
 import type { ProjectModel } from '../studio/project/useProject';
 import { useTeam } from '../team/TeamContext';
@@ -82,11 +83,14 @@ export function InsertsEditor({
     composed: data.composed !== null,
     index: data.variation
   });
-  const free = useFreeChanges(
+  const { answer, at } = data;
+  const free = useFreeChanges({
     montage,
-    flow,
-    data.composed === null && !data.docs.some(isLaid) ? setup : null
-  );
+    scope,
+    composition: useMemo(() => answer && { answer, at }, [answer, at]),
+    untouched: data.composed === null && !data.docs.some(isLaid) ? setup : null,
+    flow
+  });
   // Inserts stand on the timeline, or were made: the montage is past its first step.
   const begun = data.composed !== null || montage.docs.some(entry => entry.placements.length > 0);
   const keep = useCallback(
@@ -119,12 +123,9 @@ export function InsertsEditor({
     setup,
     reading,
     montage,
-    composed: data.composed,
-    onComposed: useCallback(
-      ({ composed, at, docs }) => update({ data: { composed, at, docs } }),
-      [update]
-    ),
-    free,
+    // A montage whose answer was not kept can be made again, not laid by another rhythm.
+    composed: answer && data.composed,
+    onComposed: made => update({ data: made }),
     flow
   });
   const ledger = useMemo<Ledger>(
@@ -172,10 +173,12 @@ export function InsertsEditor({
       return;
     }
     const next = projectWithVideo(setup, voice);
-    void store.save(next).then(({ state }) => {
-      if (state === 'saved') open(next.id);
-      else push({ tone: 'error', text: t('studioActionFailed') });
-    });
+    void freeProjectName(store, next.name, next.id)
+      .then(name => store.save({ ...next, name }))
+      .then(({ state }) => {
+        if (state === 'saved') open(next.id);
+        else push({ tone: 'error', text: t('studioActionFailed') });
+      });
   };
 
   // ------------------------------------------------------------ what it is doing
@@ -225,7 +228,7 @@ export function InsertsEditor({
           loading: reading.clips === 'running'
         }}
         hookGapMs={Math.round(setup.timing.leadInSeconds * 1000)}
-        places={data.composed === null ? plan.slots : null}
+        places={data.composed === null ? plan.places : null}
         panel={{
           label: t('insertsLaneInserts'),
           icon: Clapperboard,

@@ -46,8 +46,11 @@ vi.mock('../apps/web/src/credits/store', () => ({
 }));
 vi.mock('../apps/web/src/inserts/api', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/api')>()),
-  analyzeVoiceover: mocks.analyze,
-  planInserts: mocks.plan
+  analyzeVoiceover: mocks.analyze
+}));
+vi.mock('../apps/web/src/api/team', async original => ({
+  ...(await original<typeof import('../apps/web/src/api/team')>()),
+  invokeTeamFunction: mocks.plan
 }));
 vi.mock('../apps/web/src/inserts/library', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/library')>()),
@@ -369,7 +372,7 @@ describe('the reading of the voiceover', () => {
 });
 
 describe('the plan’s job key', () => {
-  const PLAN = { plan: { slots: [], wish: [] }, price: 3, reused: false, credits: null };
+  const PLAN = { plan: {}, price: 3, reused: false };
   const clip = (key: string): ClipFacts => ({
     key,
     contentId: null,
@@ -427,7 +430,7 @@ describe('the plan’s job key', () => {
       });
       return plan;
     });
-  const keys = () => mocks.plan.mock.calls.map(([call]) => (call as { jobKey: string }).jobKey);
+  const keys = () => mocks.plan.mock.calls.map(([, job]) => (job as { jobKey: string }).jobKey);
   const press = async (
     result: { current: { run(): void; error: string | null } },
     calls: number
@@ -444,7 +447,7 @@ describe('the plan’s job key', () => {
     const { result } = harness();
     await press(result, 1);
     await waitFor(() =>
-      expect(result.current.error).toBe('Previous attempt closed. Confirm a new plan.')
+      expect(result.current.error).toBe('The previous attempt is closed. Press again.')
     );
     await press(result, 2);
     const [first, second] = keys();
@@ -456,9 +459,7 @@ describe('the plan’s job key', () => {
     const { result } = harness();
     await press(result, 1);
     await waitFor(() =>
-      expect(result.current.error).toBe(
-        'The plan is still being put together. Try again in a minute.'
-      )
+      expect(result.current.error).toBe('The AI is still working on this. Try again in a minute.')
     );
     await press(result, 2);
     const [first, second] = keys();

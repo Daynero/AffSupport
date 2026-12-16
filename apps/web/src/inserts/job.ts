@@ -1,23 +1,24 @@
 /**
  * The arithmetic of one inserts job on the page, kept apart from React so it can be tested:
- * which rows of a space are clips, what a variation's hook and run options are, what the
- * finished files are called, and the journal of clips already used (memory between jobs).
+ * which rows of a space are clips, what the recipe is and how it is kept between montages, what
+ * the local app is told to render, what the finished files are called, and the journal of clips
+ * already used (memory between jobs).
  */
 
 import {
   DEFAULT_INSERT_HOOK,
   DEFAULT_INSERT_TIMING,
-  DEFAULT_INSERTS_SETTINGS,
+  DEFAULT_INSERT_ZOOM,
   INSERT_HOOK_MAX_SECONDS,
-  INSERT_HOOK_MIN_MS,
+  INSERT_HOOK_MIN_SECONDS,
   INSERTS_FOLDER_NAME_MAX_CHARS,
   parseInsertsRunOptions,
-  type InsertClip,
+  steadyTiming,
   type InsertClipUse,
+  type InsertHook,
   type InsertHookSettings,
   type InsertPlacement,
   type InsertsRunOptions,
-  type InsertsVariationPlan,
   type InsertTimingSettings,
   type InsertZoom
 } from '@video-compressor/shared';
@@ -173,7 +174,7 @@ export const INITIAL_SETUP: InsertsSetup = {
   fresh: false,
   folders: [],
   timing: DEFAULT_INSERT_TIMING,
-  zoom: DEFAULT_INSERTS_SETTINGS.zoom,
+  zoom: DEFAULT_INSERT_ZOOM,
   zoomSchema: ZOOM_SCHEMA,
   wish: '',
   variations: 2,
@@ -182,56 +183,6 @@ export const INITIAL_SETUP: InsertsSetup = {
   music: null,
   destination: null
 };
-
-/**
- * The rhythm the slots are cut by. The hook covers the voiceover's first seconds, so the
- * first insert starts the lead-in after the hook's end, never under it.
- */
-export function slotTiming(setup: Pick<InsertsSetup, 'timing' | 'hook'>): InsertTimingSettings {
-  const { timing, hook } = setup;
-  return hook.source === 'folder'
-    ? { ...timing, leadInSeconds: hook.durationSeconds + timing.leadInSeconds }
-    : timing;
-}
-
-/** What the page says after a failed plan, when it is the inserts' own sentence. */
-export type InsertsPlanFailureCopy =
-  | 'insertsPlanUnavailable'
-  | 'insertsPlanRejected'
-  | 'insertsPlanUnavailableRetry'
-  | 'insertsPlanBusy';
-
-/**
- * How the page reads a failed plan: its own sentence (null: the shared one for that code), and
- * whether the next press needs a new job key.
- *
- * A key is renewed only when the server says it is spent: `KEY_REUSED`, or a model failure whose
- * money came back (`refunded`). Any other failure keeps the key: nothing was charged under it,
- * or a refund is still owed and the server gives it back when the same key asks again. Only a
- * failure with `refunded` says so; the others do not claim the money came back.
- */
-export function insertsPlanFailure(
-  code: string | null,
-  details?: Readonly<Record<string, unknown>> | null
-): { copy: InsertsPlanFailureCopy | null; freshKey: boolean } {
-  const refunded = details?.refunded === true;
-  switch (code) {
-    case 'MODEL_UNAVAILABLE':
-    case 'MODEL_OUTPUT_REJECTED':
-      return refunded
-        ? {
-            copy: code === 'MODEL_UNAVAILABLE' ? 'insertsPlanUnavailable' : 'insertsPlanRejected',
-            freshKey: true
-          }
-        : { copy: 'insertsPlanUnavailableRetry', freshKey: false };
-    case 'IDEMPOTENCY_CONFLICT':
-      return { copy: 'insertsPlanBusy', freshKey: false };
-    case 'KEY_REUSED':
-      return { copy: null, freshKey: true };
-    default:
-      return { copy: null, freshKey: false };
-  }
-}
 
 /** How many clips one folder may bring to a job; a library past this is sampled from its start. */
 export const INSERTS_FOLDER_CLIP_LIMIT = 120;
@@ -276,10 +227,11 @@ export function distinctFolderNames(names: readonly string[]): string[] {
   });
 }
 
-/** A fresh key for one paid plan; the same key answers again for free (a retry, a reload). */
-export function newJobKey(random: () => string = () => crypto.randomUUID()): string {
-  return `ins_${random().replace(/[^A-Za-z0-9]/gu, '')}`.slice(0, 100);
-}
+/** A hook's length inside what the recipe lets one ask for, also one saved before the rule. */
+export const steadyHookSeconds = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(INSERT_HOOK_MAX_SECONDS, Math.max(INSERT_HOOK_MIN_SECONDS, value))
+    : DEFAULT_INSERT_HOOK.durationSeconds;
 
 const SETUP_KEY = 'soty.inserts.setup.';
 
@@ -289,7 +241,13 @@ export function loadSetup(teamId: string | null | undefined): InsertsSetup {
   try {
     const raw = JSON.parse(localStorage.getItem(SETUP_KEY + teamId) ?? 'null') as unknown;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return INITIAL_SETUP;
-    return { ...INITIAL_SETUP, ...withComboZoomDefault(raw as Partial<InsertsSetup>) };
+    const saved = { ...INITIAL_SETUP, ...withComboZoomDefault(raw as Partial<InsertsSetup>) };
+    const hook = { ...INITIAL_SETUP.hook, ...saved.hook };
+    return {
+      ...saved,
+      timing: steadyTiming(saved.timing),
+      hook: { ...hook, durationSeconds: steadyHookSeconds(hook.durationSeconds) }
+    };
   } catch {
     return INITIAL_SETUP;
   }
@@ -304,62 +262,16 @@ export function saveSetup(teamId: string | null | undefined, setup: InsertsSetup
   }
 }
 
-/**
- * The key of one paid plan, derived from what the plan is made of: the same inputs give the
- * same key, so a reload and a second press are answered from the server's kept plan and never
- * charged twice. `salt` is empty until the server says the key is spent (a failed, refunded
- * run); then a fresh salt gives the next try a new key.
- */
-export async function stablePlanKey(inputs: unknown, salt = ''): Promise<string> {
-  const bytes = new TextEncoder().encode(`${salt}|${JSON.stringify(inputs)}`);
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
-  return `insh_${hex.slice(0, 40)}`;
-}
-
-/** The hook of one variation, laid over the voiceover's first `durationMs`. */
-export interface VariationHook {
-  clipKey: string;
-  durationMs: number;
-  /** Where in its clip it starts. */
-  offsetMs: number;
+/** A hook as it is rendered. */
+export interface RenderedHook extends InsertHook {
   /** The hook clip's own sound as plain gain; 1 when absent. */
   volume?: number;
-}
-
-/**
- * How long a variation's hook is on screen: what was asked for, but never more than the clip
- * has after its note's start, nor the voiceover, nor up to the first insert (a slot snapped
- * to a pause can start a little before the hook's length). Null when there is no hook or
- * what is left is too short to be one.
- */
-export function variationHook(
-  plan: Pick<InsertsVariationPlan, 'hook'> & { placements?: readonly InsertPlacement[] },
-  settings: Pick<InsertHookSettings, 'source' | 'durationSeconds'>,
-  clips: ReadonlyMap<string, InsertClip>,
-  voiceoverMs: number
-): VariationHook | null {
-  if (settings.source === 'none' || !plan.hook) return null;
-  const clip = clips.get(plan.hook.clipKey);
-  if (!clip) return null;
-  const wanted = Math.min(INSERT_HOOK_MAX_SECONDS, Math.max(0.5, settings.durationSeconds)) * 1000;
-  const left = clip.durationMs - plan.hook.offsetMs;
-  const first = Math.min(Infinity, ...(plan.placements ?? []).map(p => p.startMs));
-  const durationMs = Math.round(
-    Math.min(wanted, left, voiceoverMs, first < INSERT_HOOK_MIN_MS ? Infinity : first)
-  );
-  if (!Number.isFinite(durationMs) || durationMs < INSERT_HOOK_MIN_MS) return null;
-  return {
-    clipKey: clip.key,
-    durationMs,
-    offsetMs: Math.max(0, Math.round(plan.hook.offsetMs))
-  };
 }
 
 /** Every clip one export reads: its inserts, its hook and its music, each once. */
 export function clipsOfExport(input: {
   placements: readonly InsertPlacement[];
-  hook: VariationHook | null;
+  hook: RenderedHook | null;
   music: { clipKey: string } | null;
 }): string[] {
   const keys = new Set(input.placements.map(placement => placement.clipKey));
@@ -374,7 +286,7 @@ export function clipsOfExport(input: {
  */
 export function exportRunOptions(input: {
   placements: readonly InsertPlacement[];
-  hook: VariationHook | null;
+  hook: RenderedHook | null;
   music: { clipKey: string; offsetMs: number } | null;
   voiceVolume: number;
   musicVolume: number;
@@ -462,7 +374,7 @@ export function appendJournal(
 /** The uses an export leaves behind: what was actually rendered, after the buyer's edits. */
 export function exportUses(input: {
   placements: readonly InsertPlacement[];
-  hook: VariationHook | null;
+  hook: RenderedHook | null;
   music: { clipKey: string } | null;
   now: number;
 }): InsertClipUse[] {

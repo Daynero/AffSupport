@@ -428,7 +428,7 @@ function Harness({ probe, clock }: { probe: Probe; clock: MontageClock }) {
       totalMs={TOTAL}
       mainKey="main"
       phrases={[]}
-      slots={null}
+      places={null}
       context={context}
       library={library}
       clock={clock}
@@ -564,9 +564,9 @@ describe('the timeline on a page', () => {
         totalMs={TOTAL}
         mainKey="main"
         phrases={[]}
-        slots={[
-          { index: 0, startMs: 5_000, endMs: 8_000 },
-          { index: 1, startMs: 20_000, endMs: 24_000 }
+        places={[
+          { startMs: 5_000, endMs: 8_000 },
+          { startMs: 20_000, endMs: 24_000 }
         ]}
         context={context}
         library={library}
@@ -580,7 +580,7 @@ describe('the timeline on a page', () => {
         active
       />
     );
-    expect(view.container.querySelectorAll('.montage-clip.is-slot')).toHaveLength(2);
+    expect(view.container.querySelectorAll('.montage-clip.is-place')).toHaveLength(2);
     expect(view.container.querySelector('[data-clip="hook"]')).not.toBeNull();
   });
 
@@ -597,7 +597,7 @@ describe('the timeline on a page', () => {
         totalMs={TOTAL}
         mainKey="main"
         phrases={[]}
-        slots={null}
+        places={null}
         context={context}
         library={{ ...library, peaks: () => Promise.resolve(loud) }}
         clock={fakeClock()}
@@ -627,7 +627,7 @@ describe('the timeline on a page', () => {
         totalMs={0}
         mainKey={null}
         phrases={[]}
-        slots={null}
+        places={null}
         context={{ ...context, totalMs: 0 }}
         library={library}
         clock={fakeClock()}

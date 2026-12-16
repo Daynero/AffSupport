@@ -2,15 +2,20 @@
  * The «Вставки» tab (087): what the montage is made from and how, as a list the person reads
  * top to bottom, and at its foot the one step that costs anything.
  *
- * It draws the models of `model.ts` and knows nothing of requests, keys or storage. Changing a
- * setting never touches the montage; the foot then offers to make it again.
+ * It draws the models of `model.ts` and knows nothing of requests, keys or storage. What costs
+ * nothing is laid on the montage at once; for the rest the foot offers to make it again.
  */
 
 import {
+  INSERT_EVERY_SECONDS,
   INSERT_HOOK_MAX_SECONDS,
+  INSERT_HOOK_MIN_SECONDS,
+  INSERT_LEAD_IN_SECONDS,
   INSERTS_MAX_FOLDERS,
   INSERTS_MAX_VARIATIONS,
+  steadyTiming,
   type InsertTimingMode,
+  type InsertTimingSettings,
   type InsertZoom
 } from '@video-compressor/shared';
 import { ChevronRight, Film, Folder, Pencil, Plus, Replace, X } from 'lucide-react';
@@ -27,7 +32,8 @@ import {
   Spinner,
   Textarea
 } from '../components/ui/index';
-import { creditsCountKey, useI18n, type TranslationKey } from '../i18n';
+import { useI18n, type TranslationKey } from '../i18n';
+import { PaidButton } from '../studio/ai/PaidButton';
 import { useFacts, useTile } from '../studio/media/hooks';
 import { MenuValue, PanelValue, SettingRow } from '../studio/montage/settings';
 import type { MediaLibrary } from '../studio/montage/types';
@@ -37,7 +43,6 @@ import type { PlanModel, ReadingModel, RecipeModel } from './model';
 
 const TIMING: Record<InsertTimingMode, TranslationKey> = {
   fixed: 'insertsTimingFixed',
-  random: 'insertsTimingRandom',
   full: 'insertsTimingFull'
 };
 const ZOOM: Record<InsertZoom, TranslationKey> = {
@@ -46,6 +51,10 @@ const ZOOM: Record<InsertZoom, TranslationKey> = {
   in: 'insertsZoomIn',
   out: 'insertsZoomOut',
   none: 'insertsZoomNone'
+};
+const PROBLEM: Record<NonNullable<PlanModel['problem']>, TranslationKey> = {
+  'short-clips': 'insertsClipsShort',
+  'no-room': 'insertsNoRoom'
 };
 const STEP: Record<'downloading' | 'listening' | 'clips', TranslationKey> = {
   downloading: 'montageLoading',
@@ -70,8 +79,8 @@ export interface RecipeFootState {
     | { kind: 'stopped' }
     | { kind: 'reading'; step: TranslationKey; fraction: number | null }
     | { kind: 'composing' }
-    | { kind: 'compose'; price: number | null; short: number; again: boolean }
-    | { kind: 'no-room' }
+    | { kind: 'compose'; price: number; missing: number; again: boolean }
+    | { kind: 'problem'; text: TranslationKey }
     | null;
   /** In the person's words, over the button. */
   error: string | null;
@@ -110,10 +119,12 @@ export function recipeFoot({
   if (plan.state === 'running') return done({ kind: 'composing' });
   const read = reading.voice === 'ready' && reading.clips === 'ready';
   if (fresh || !read) return done(null);
-  if (plan.slots.length === 0) return done({ kind: 'no-room' });
-  if (plan.state === 'ready')
-    return done({ kind: 'compose', price: plan.price, short: plan.short, again: made });
-  return done(null);
+  if (plan.problem) return done({ kind: 'problem', text: PROBLEM[plan.problem] });
+  return done(
+    plan.state === 'ready' && plan.price !== null
+      ? { kind: 'compose', price: plan.price, missing: plan.missing, again: made }
+      : null
+  );
 }
 
 export interface RecipeFootProps extends RecipeFootInput {
@@ -122,7 +133,7 @@ export interface RecipeFootProps extends RecipeFootInput {
 }
 
 export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
-  const { t, language } = useI18n();
+  const { t } = useI18n();
   const foot = recipeFoot(input);
   if (!foot) return null;
   const { body, error, retry } = foot;
@@ -173,29 +184,15 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
         </div>
       )}
       {body?.kind === 'compose' && (
-        <>
-          <Button
-            block
-            color="primary"
-            variant={body.again ? 'soft' : 'solid'}
-            disabled={body.short > 0}
-            onClick={plan.run}
-          >
-            {t(body.again ? 'montageComposeAgain' : 'montageCompose', {
-              price:
-                body.price === null
-                  ? '—'
-                  : t(creditsCountKey(language, body.price), { count: body.price })
-            })}
-          </Button>
-          {body.short > 0 && (
-            <p className="montage-muted montage-foot-short">
-              {t('studioShort', { count: body.short })}
-            </p>
-          )}
-        </>
+        <PaidButton
+          label={body.again ? 'montageComposeAgain' : 'montageCompose'}
+          price={body.price}
+          missing={body.missing}
+          quiet={body.again}
+          onPress={plan.run}
+        />
       )}
-      {body?.kind === 'no-room' && <p className="montage-muted">{t('insertsNoRoom')}</p>}
+      {body?.kind === 'problem' && <p className="montage-muted">{t(body.text)}</p>}
     </div>
   );
 }
@@ -631,6 +628,18 @@ function DescribeField({
 
 // ---------------------------------------------------------------- the settings
 
+const HALF_SECOND = 0.5;
+
+/**
+ * The gap before the first insert is none at all or one that can be seen: a step over what is
+ * between goes to the other side of it, a number typed there to the least gap.
+ */
+function leadInAsked(value: number, before: number): number {
+  const [least] = INSERT_LEAD_IN_SECONDS;
+  if (value <= 0 || value >= least) return value;
+  return before - value === HALF_SECOND ? 0 : least;
+}
+
 function Settings({
   recipe,
   onPick
@@ -641,20 +650,16 @@ function Settings({
   const { t, language } = useI18n();
   const { setup } = recipe;
   const { timing, hook } = setup;
-  const number = (value: number) => value.toLocaleString(language, { maximumFractionDigits: 1 });
-  const tooLong = timing.mode === 'fixed' && timing.durationSeconds > timing.everySeconds;
   const seconds = t('secondsUnit');
+  const changeTiming = (change: Partial<InsertTimingSettings>) =>
+    recipe.change({ timing: steadyTiming({ ...timing, ...change }) });
+  const [quickest, slowest] = INSERT_EVERY_SECONDS[timing.mode];
   const rhythm =
     timing.mode === 'fixed'
       ? t('montageRhythmFixed', {
-          every: number(timing.everySeconds),
-          length: number(timing.durationSeconds)
+          every: timing.everySeconds.toLocaleString(language, { maximumFractionDigits: 1 })
         })
-      : timing.mode === 'random'
-        ? t('montageRhythmRandom', {
-            length: timing.randomDurationSeconds.map(number).join('–')
-          })
-        : t('insertsTimingFull');
+      : t('insertsTimingFull');
   const fromFolder = hook.source === 'folder' && hook.folder !== null;
 
   return (
@@ -670,45 +675,20 @@ function Settings({
                 value,
                 label: t(TIMING[value])
               }))}
-              onChange={mode => recipe.change({ timing: { ...timing, mode } })}
+              onChange={mode => changeTiming({ mode })}
             />
-            {timing.mode !== 'random' && (
-              <Field label={t('insertsEvery')}>
-                <InputNumber
-                  size="sm"
-                  aria-label={t('insertsEvery')}
-                  suffix={seconds}
-                  value={timing.everySeconds}
-                  min={1}
-                  max={60}
-                  step={0.5}
-                  onChange={value =>
-                    recipe.change({ timing: { ...timing, everySeconds: value || 1 } })
-                  }
-                />
-              </Field>
-            )}
-            {timing.mode === 'fixed' && (
-              <Field
-                label={t('insertsDuration')}
-                error={tooLong ? t('insertsDurationTooLong') : null}
-              >
-                <InputNumber
-                  size="sm"
-                  aria-label={t('insertsDuration')}
-                  suffix={seconds}
-                  invalid={tooLong}
-                  value={timing.durationSeconds}
-                  min={0.6}
-                  max={30}
-                  // Steps are counted from the minimum: by halves, 3 would read 3.1.
-                  step={0.1}
-                  onChange={value =>
-                    recipe.change({ timing: { ...timing, durationSeconds: value || 1 } })
-                  }
-                />
-              </Field>
-            )}
+            <Field label={t('insertsEvery')}>
+              <InputNumber
+                size="sm"
+                aria-label={t('insertsEvery')}
+                suffix={seconds}
+                value={timing.everySeconds}
+                min={quickest}
+                max={slowest}
+                step={HALF_SECOND}
+                onChange={everySeconds => changeTiming({ everySeconds })}
+              />
+            </Field>
             <Field label={t('insertsLeadIn')}>
               <InputNumber
                 size="sm"
@@ -716,10 +696,10 @@ function Settings({
                 suffix={seconds}
                 value={timing.leadInSeconds}
                 min={0}
-                max={30}
-                step={0.5}
+                max={INSERT_LEAD_IN_SECONDS[1]}
+                step={HALF_SECOND}
                 onChange={value =>
-                  recipe.change({ timing: { ...timing, leadInSeconds: value || 0 } })
+                  changeTiming({ leadInSeconds: leadInAsked(value, timing.leadInSeconds) })
                 }
               />
             </Field>
@@ -779,11 +759,13 @@ function Settings({
                     aria-label={t('insertsHookSeconds')}
                     suffix={seconds}
                     value={hook.durationSeconds}
-                    min={0.5}
+                    min={INSERT_HOOK_MIN_SECONDS}
                     max={INSERT_HOOK_MAX_SECONDS}
-                    step={0.5}
+                    step={HALF_SECOND}
                     onChange={value =>
-                      recipe.change({ hook: { ...hook, durationSeconds: value || 3 } })
+                      recipe.change({
+                        hook: { ...hook, durationSeconds: value || INSERT_HOOK_MIN_SECONDS }
+                      })
                     }
                   />
                 </Field>
@@ -845,20 +827,11 @@ function Settings({
   );
 }
 
-function Field({
-  label,
-  error = null,
-  children
-}: {
-  label: string;
-  error?: string | null;
-  children: ReactNode;
-}) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="montage-field">
       <span className="montage-row-label">{label}</span>
       {children}
-      {error && <span className="montage-field-error">{error}</span>}
     </div>
   );
 }

@@ -206,17 +206,19 @@ describe('the studio home: names, shelves, search, a list that cannot be read', 
     await store().save(summary('a', 'First cut'));
     const user = userEvent.setup();
     render(section(null));
-    await user.click(await menuOf('First cut'));
-    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
-    const field = await screen.findByRole('textbox', { name: 'Rename' });
-    await waitFor(() => expect(document.activeElement).toBe(field));
+    const rename = async () => {
+      await user.click(await menuOf('First cut'));
+      await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+      const field = await screen.findByRole('textbox', { name: 'Rename' });
+      // It takes the focus once the menu has given it back.
+      await waitFor(() => expect(document.activeElement).toBe(field));
+    };
+    await rename();
     await user.keyboard('{Escape}');
     expect((await store().open('a'))?.name).toBe('First cut');
     expect(await screen.findByRole('link', { name: 'First cut' })).toBeTruthy();
 
-    await user.click(await menuOf('First cut'));
-    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
-    await screen.findByRole('textbox', { name: 'Rename' });
+    await rename();
     await user.keyboard('{Control>}a{/Control}Final cut{Enter}');
     await waitFor(async () => expect((await store().open('a'))?.name).toBe('Final cut'));
     expect((await store().open('a'))?.revision).toBe(2);
@@ -247,10 +249,10 @@ describe('the studio home: names, shelves, search, a list that cannot be read', 
     });
     space.gone.add('v2');
     const view = render(section(null, true, 'ready'));
-    await screen.findByRole('button', { name: 'New.mp4' });
+    await screen.findByRole('link', { name: 'New.mp4' });
     const names = screen
-      .getAllByRole('button')
-      .map(button => button.textContent ?? '')
+      .getAllByRole('link')
+      .map(link => link.textContent ?? '')
       .filter(text => text.endsWith('.mp4'));
     expect(names.map(text => text.replace(/\.mp4.*/u, '.mp4'))).toEqual(['New.mp4', 'Old.mp4']);
     expect(screen.queryByText('Lost.mp4')).toBeNull();

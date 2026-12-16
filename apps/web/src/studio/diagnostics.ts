@@ -1,6 +1,8 @@
 import { analytics } from '../analytics/service';
 import { captureAnalyticsActor } from '../analytics/actorScope';
-type Action = 'analysis' | 'restore' | 'plan' | 'space' | 'local' | 'draft' | 'edit' | 'project';
+/** What was attempted: one step of the Studio's work, as the journal of attempts names it (031). */
+export type StudioAction =
+  'analysis' | 'restore' | 'plan' | 'space' | 'local' | 'draft' | 'edit' | 'project';
 type Step =
   | 'choose'
   | 'listen'
@@ -37,7 +39,11 @@ type Step =
   | 'duplicated'
   | 'deleted'
   | 'applied';
-export function studioAttempt(action: Action, parent: string, id = crypto.randomUUID() as string) {
+export function studioAttempt(
+  action: StudioAction,
+  parent: string,
+  id = crypto.randomUUID() as string
+) {
   const owns = captureAnalyticsActor(analytics);
   const start = Date.now();
   let ended = false;

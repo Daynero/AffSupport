@@ -38,3 +38,4 @@ import '../../../packages/shared/dist/team/restitch.d.ts';
 import '../../../packages/shared/dist/team/catalog-video-set.d.ts';
 // Auto-inserts: the folder plan.
 import '../../../packages/shared/dist/inserts.d.ts';
+import '../../../packages/shared/dist/inserts-ask.d.ts';

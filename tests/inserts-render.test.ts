@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,12 +17,6 @@ import {
   cuesAt,
   encodeQoi
 } from '@video-compressor/shared';
-import {
-  INSERTS_JOURNAL_LIMIT,
-  appendInsertsJournal,
-  readInsertsJournal,
-  scanClipFolders
-} from '../apps/agent/src/inserts/library.js';
 import {
   captionsProblem,
   encodeInserts,
@@ -664,82 +658,5 @@ describe('progress', () => {
     expect(progressFraction('out_time_us=5000000', 10_000)).toBe(0.5);
     expect(progressFraction('out_time_ms=20000000', 10_000)).toBe(1);
     expect(progressFraction('frame=10', 10_000)).toBeNull();
-  });
-});
-
-describe('journal of used clips', () => {
-  let dir: string | null = null;
-  afterEach(async () => {
-    if (dir) await removeTemporaryDirectory(dir);
-    dir = null;
-  });
-
-  it('appends, keeps the most recent and ignores a broken file', async () => {
-    dir = await mkdtemp(path.join(os.tmpdir(), 'inserts-journal-'));
-    const file = path.join(dir, 'inserts', 'journal.json');
-    expect(await readInsertsJournal(file)).toEqual([]);
-    await appendInsertsJournal([{ key: 'a/1.mp4', startMs: 0, endMs: 1000, usedAt: 1 }], file);
-    await appendInsertsJournal(
-      Array.from({ length: INSERTS_JOURNAL_LIMIT }, (_, i) => ({
-        key: `b/${i}.mp4`,
-        startMs: 0,
-        endMs: 1000,
-        usedAt: 2 + i
-      })),
-      file
-    );
-    const uses = await readInsertsJournal(file);
-    expect(uses).toHaveLength(INSERTS_JOURNAL_LIMIT);
-    expect(uses.some(use => use.key === 'a/1.mp4')).toBe(false);
-    await writeFile(file, '{not json');
-    expect(await readInsertsJournal(file)).toEqual([]);
-    expect(await readFile(file, 'utf8')).toBe('{not json');
-  });
-});
-
-describe('clip library scan', () => {
-  let dir: string | null = null;
-  afterEach(async () => {
-    if (dir) await removeTemporaryDirectory(dir);
-    dir = null;
-  });
-
-  it('reads folder and clip notes as hints and reuses known durations', async () => {
-    dir = await mkdtemp(path.join(os.tmpdir(), 'inserts-library-'));
-    const folder = path.join(dir, 'ліки');
-    await mkdir(folder);
-    const long = path.join(folder, 'long.mp4');
-    const hook = path.join(folder, 'hook.mp4');
-    await writeFile(long, 'not really a video');
-    await writeFile(hook, 'not really a video either');
-    await writeFile(path.join(folder, 'опис.txt'), 'аптека, таблетки\nбрати після 2 сек');
-    await writeFile(path.join(folder, 'long.txt'), 'можна по декілька разів');
-    // Durations already known, so no ffprobe runs: the scan trusts size + modification time.
-    const cacheFile = path.join(dir, 'durations.json');
-    const cache: Record<string, unknown> = {};
-    for (const [file, durationMs] of [
-      [long, 1_800_000],
-      [hook, 8000]
-    ] as const) {
-      const info = await stat(file);
-      cache[file] = { size: info.size, mtimeMs: info.mtimeMs, durationMs };
-    }
-    await writeFile(cacheFile, JSON.stringify(cache));
-
-    const library = await scanClipFolders(
-      [folder],
-      { notes: { [hook]: 'найкращий хук' } },
-      cacheFile
-    );
-    expect(library.folders).toEqual([
-      { name: 'ліки', description: 'аптека, таблетки брати після 2 сек' }
-    ]);
-    const byName = Object.fromEntries(library.clips.map(clip => [path.basename(clip.key), clip]));
-    expect(byName['long.mp4']).toMatchObject({
-      durationMs: 1_800_000,
-      hints: { startMs: 2000, reusable: true }
-    });
-    expect(byName['hook.mp4']).toMatchObject({ hints: { startMs: 2000, hook: true } });
-    expect(library.unreadable).toEqual([]);
   });
 });

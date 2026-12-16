@@ -11,6 +11,7 @@ import { createSpaceMedia } from './media/library';
 import type { SpaceMedia } from './montage/types';
 import { projectStore, readyShelf } from './project/store';
 import type { ProjectStore, StudioProjectSummary } from './project/types';
+import { renameProject } from './project/useProject';
 import { StudioHome } from './StudioHome';
 import type { StudioTool } from './tools';
 
@@ -307,21 +308,12 @@ function Home({
     const next = name.trim();
     if (!next || next === summary.name) return;
     const log = studioAttempt('project', 'home');
-    try {
-      const source = await store.open(summary.id);
-      if (!source) throw new Error('GONE');
-      const { state } = await store.save({ ...source, name: next });
-      // Another tab saved it since: the list is read again and shows what is there now.
-      if (state === 'stale') {
-        setProjects(await store.list());
-        throw new Error('STALE');
-      }
-      if (state !== 'saved') throw new Error('NOT_SAVED');
-      log('saved', 'success');
-    } catch {
-      log('saved', 'failed');
-      push({ tone: 'error', text: t('studioActionFailed') });
-    }
+    const state = await renameProject(store, summary.id, next).catch(() => 'failed');
+    log('saved', state === 'saved' ? 'success' : 'failed');
+    if (state === 'saved') return;
+    push({ tone: 'error', text: t('studioActionFailed') });
+    // Another tab has changed it or taken it away: the list shows what is there now.
+    setAttempt(count => count + 1);
   };
 
   const duplicate = async (summary: StudioProjectSummary) => {

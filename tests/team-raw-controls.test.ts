@@ -129,7 +129,7 @@ describe('raw controls under team/', () => {
 /**
  * The same fence around the rest of the web app (070 T035–T038, phase 9г): the tools, the
  * cabinet, the shell. `components/ui/` is the inventory itself and `team/` has its own gate
- * above. Two survivors, each with its reason in the code and in findings.
+ * above. The survivors, each with its reason.
  */
 const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = {
   'apps/web/src/auth/AuthScreens.tsx': {
@@ -154,6 +154,10 @@ const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = 
   'apps/web/src/studio/montage/ClipsPanel.tsx': {
     count: 1,
     reason: "a clip's picture as a tile"
+  },
+  'apps/web/src/studio/montage/CaptionList.tsx': {
+    count: 1,
+    reason: 'hundreds of lines of captions'
   }
 };
 

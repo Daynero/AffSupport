@@ -23,7 +23,7 @@ import type { ClipFacts, MontageDoc } from '../apps/web/src/studio/montage/types
 /**
  * The montage document's arithmetic: its history (a drag is one step), trimming from the left
  * (the clip's own start moves with the edge), putting a clip where the playhead stands, the hook
- * pushing the inserts, and the repeat marks.
+ * taking its time from the inserts, and the repeat marks.
  */
 
 const TOTAL = 60_000;
@@ -184,24 +184,29 @@ describe('putClip', () => {
 });
 
 describe('the hook', () => {
-  it('pushes the inserts it would cover past its end and the gap', () => {
-    const start = doc([placement(0, 500, 3_500), placement(1, 6_000, 9_000)]);
-    const next = withHook(start, { clipKey: 'clip-6', durationMs: 4_000, offsetMs: 0 }, context);
-    expect(find(next, 0).startMs).toBe(4_500);
-    expect(find(next, 0).endMs - find(next, 0).startMs).toBe(3_000);
-    expect(find(next, 1).startMs).toBeGreaterThanOrEqual(find(next, 0).endMs);
+  it('takes its time from the inserts, and leaves the rest under their words', () => {
+    const start = doc([placement(0, 500, 3_500), placement(1, 5_000, 12_000)]);
+    const hook = { clipKey: 'clip-6', durationMs: 4_000, offsetMs: 0 };
+    const next = withHook(start, hook, context);
+    expect(next.placements.map(item => [item.slotIndex, item.startMs, item.endMs])).toEqual([
+      [1, 7_000, 12_000]
+    ]);
+    // It was cut from the left: the frame under a word is the one that was there.
+    expect(find(next, 1).clipOffsetMs).toBe(find(start, 1).clipOffsetMs + 2_000);
+    // Another clip, as long, has nothing to make room for.
+    expect(withHook(next, { ...hook, clipKey: 'clip-5' }, context).placements).toBe(
+      next.placements
+    );
   });
 
   it('a longer hook makes room the same way, and never exceeds what its clip has', () => {
-    const start = withHook(
-      doc([placement(0, 3_000, 6_000)]),
-      { clipKey: 'clip-6', durationMs: 2_000, offsetMs: 4_000 },
-      context
-    );
+    const start = doc([placement(0, 7_000, 13_000)], {
+      hook: { clipKey: 'clip-6', durationMs: 2_000, offsetMs: 4_000 }
+    });
     const longer = withHookLength(start, 9_000, context);
     // 10 s of clip, from 4 s: 6 s at most.
     expect(longer.hook?.durationMs).toBe(6_000);
-    expect(find(longer, 0).startMs).toBe(6_500);
+    expect(find(longer, 0)).toMatchObject({ startMs: 9_000, endMs: 13_000 });
   });
 
   it('a hook swapped for another keeps its length where the clip allows', () => {

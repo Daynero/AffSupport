@@ -23,7 +23,7 @@ import {
   type ReactNode
 } from 'react';
 import {
-  DEFAULT_INSERTS_SETTINGS,
+  DEFAULT_INSERT_CAPTIONS,
   type CaptionCue,
   type InsertClip,
   type InsertCaptionStyle
@@ -80,8 +80,8 @@ export interface TimelineProps {
   mainKey: string | null;
   /** What is said, in lines. */
   phrases: readonly CaptionCue[];
-  /** Where the inserts will stand while there is no montage yet; null once there is one. */
-  slots: readonly { index: number; startMs: number; endMs: number }[] | null;
+  /** Where inserts would stand while there is no montage yet; null once there is one. */
+  places: readonly { startMs: number; endMs: number }[] | null;
   context: MontageContext;
   library: MediaLibrary;
   clock: MontageClock;
@@ -138,7 +138,7 @@ export function Timeline(props: TimelineProps) {
     totalMs,
     mainKey,
     phrases,
-    slots,
+    places,
     context,
     library,
     clock,
@@ -154,9 +154,7 @@ export function Timeline(props: TimelineProps) {
   const view = useTimelineView(totalMs, clock);
   const ruler = useRef<HTMLDivElement>(null);
   const [announcement, setAnnouncement] = useState('');
-  const lastCaptions = useRef<InsertCaptionStyle>(
-    DEFAULT_INSERTS_SETTINGS.captions === 'none' ? 'classic' : DEFAULT_INSERTS_SETTINGS.captions
-  );
+  const lastCaptions = useRef<InsertCaptionStyle>(DEFAULT_INSERT_CAPTIONS);
 
   // Whether the playhead stands on an insert with room for both halves: read from the clock as
   // a yes or no, so React draws on a change of the answer and not on every frame.
@@ -691,15 +689,15 @@ export function Timeline(props: TimelineProps) {
                 />
               </div>
               <div className="montage-lane is-inserts">
-                {slots?.map(slot => (
+                {places?.map(({ startMs, endMs }) => (
                   <div
-                    key={`slot-${slot.index}`}
-                    className="montage-clip is-slot"
+                    key={`place-${startMs}`}
+                    className="montage-clip is-place"
                     aria-hidden="true"
                     style={
                       {
-                        '--montage-start': slot.startMs,
-                        '--montage-length': slot.endMs - slot.startMs
+                        '--montage-start': startMs,
+                        '--montage-length': endMs - startMs
                       } as CSSProperties
                     }
                   />

@@ -1,58 +1,12 @@
 /**
- * The inserts page's calls: the folder pick (paid in чарунки, `inserts-plan`), and the local
- * app's two routes that come before an export (reading the voiceover, taking the captions).
- * The export itself is an ordinary space run (`startTeamAgentProcess` with `toolId: 'inserts'`).
+ * The local app's two routes that come before an export: reading the voiceover, taking the
+ * captions. The export itself is an ordinary space run (`startTeamAgentProcess` with
+ * `toolId: 'inserts'`); the paid call is the Studio's own (studio/ai).
  */
 
-import {
-  AI_PRICE_VERSION,
-  parseInsertsAiPlan,
-  type InsertFolder,
-  type InsertsAiPlan,
-  type InsertWord,
-  type TeamTransferGrant
-} from '@video-compressor/shared';
+import type { InsertWord, TeamTransferGrant } from '@video-compressor/shared';
 import { request, requestBody } from '../api/client';
-import { invokeTeamFunction } from '../api/team';
 import type { CaptionTrack } from '../studio/preview/captionDraw';
-
-export interface InsertsPlanCall {
-  folders: InsertFolder[];
-  slots: { index: number; phrase: string; atSeconds?: number }[];
-  wish: string;
-  language?: string;
-  jobKey: string;
-  voiceoverMs: number;
-  variations: number;
-  expectedPrice: number;
-}
-
-export interface InsertsPlanAnswer {
-  plan: InsertsAiPlan;
-  price: number;
-  reused: boolean;
-  credits: unknown;
-}
-
-function isPlanAnswer(value: unknown): value is InsertsPlanAnswer {
-  if (!value || typeof value !== 'object') return false;
-  const row = value as Record<string, unknown>;
-  return typeof row.price === 'number' && typeof row.reused === 'boolean' && Boolean(row.plan);
-}
-
-/** Asks Claude which folder fits each phrase; the same `jobKey` answers again for free. */
-export async function planInserts(
-  call: InsertsPlanCall,
-  folders: readonly InsertFolder[]
-): Promise<InsertsPlanAnswer> {
-  const answer = await invokeTeamFunction(
-    'inserts-plan',
-    { ...call, priceVersion: AI_PRICE_VERSION },
-    isPlanAnswer
-  );
-  // The function validated it already; reading it again here keeps a stale build honest.
-  return { ...answer, plan: parseInsertsAiPlan(answer.plan, folders, call.slots.length) };
-}
 
 export interface VoiceoverAnalysis {
   durationMs: number;

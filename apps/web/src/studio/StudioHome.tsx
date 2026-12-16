@@ -20,7 +20,7 @@ import {
 import { formatMoment } from '../format';
 import { useI18n } from '../i18n';
 import { recoverableLazy } from '../lib/recoverable-lazy';
-import { internalLink, navigateTo } from '../lib/navigation';
+import { internalLink, navigateTo, plainClick } from '../lib/navigation';
 import { buildTeamRoute } from '../team/routes';
 import { useFacts, useFactsOf, useTile } from './media/hooks';
 import type { MediaLibrary } from './montage/types';
@@ -293,7 +293,7 @@ function Card({
   picture: string | null;
   fallback: ReactNode;
   length: number | null;
-  /** The name: the link or button that is the card, or the field it is being renamed in. */
+  /** The name: the link that is the card, or the field it is being renamed in. */
   main: ReactNode;
   meta: string;
   menuLabel: string;
@@ -492,14 +492,19 @@ function ReadyCard({
       fallback={<Film size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
       length={length}
       main={
-        <button
-          type="button"
+        // Played right here; in a new tab it is the file in its folder.
+        <Link
           className="studio-project-link"
           aria-label={video.name}
-          onClick={onOpen}
+          href={folder}
+          onClick={event => {
+            if (!plainClick(event)) return;
+            event.preventDefault();
+            onOpen();
+          }}
         >
           {cardName(video.name)}
-        </button>
+        </Link>
       }
       meta={formatMoment(video.at, language)}
       menuLabel={t('studioReadyMenu', { name: video.name })}

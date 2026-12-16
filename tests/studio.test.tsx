@@ -217,7 +217,14 @@ describe('the studio tab', () => {
   it('shows the projects of the person newest first, each a link to its address', async () => {
     localStorage.setItem(UNLOCK, 'true');
     const store = projectStore(JSON.stringify([privateCacheActor(), SPACE]));
-    const base = { tool: 'inserts', cover: null, variations: 1, durationMs: 65_000, createdAt: 1 };
+    const base = {
+      tool: 'inserts',
+      cover: null,
+      variations: 1,
+      durationMs: 65_000,
+      ready: [],
+      createdAt: 1
+    };
     await store.save({ ...base, id: PROJECT, name: 'First cut', revision: 0, data: null });
     await new Promise(resolve => setTimeout(resolve, 5));
     await store.save({ ...base, id: 'other', name: 'Second cut', revision: 0, data: null });
@@ -256,6 +263,7 @@ describe('the studio tab', () => {
       cover: null,
       variations: 1,
       durationMs: null,
+      ready: [],
       createdAt: 1,
       revision: 0,
       data: null
@@ -369,6 +377,7 @@ describe('auto inserts inside the studio', () => {
       cover: null,
       variations: 1,
       durationMs: 20_000,
+      ready: [],
       createdAt: 1,
       revision: 0,
       data: {

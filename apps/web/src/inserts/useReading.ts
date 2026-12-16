@@ -535,19 +535,21 @@ export function useReading(options: ReadingOptions): ReadingHandle {
   const musicFolder = music.value?.folderId ?? null;
   const spaceFacts = useFacts(media, picked?.id ?? null);
   const totalMs = analysis?.durationMs ?? spaceFacts?.durationMs ?? null;
+  const words = analysis?.words ?? null;
   useLayoutEffect(() => {
     free?.known(
       totalMs === null
         ? null
         : {
             totalMs,
+            words,
             facts: key => media.facts(key),
             clips: library.clips,
             hooks: { folderId: hooksFolder, clips: library.hooks },
             music: { folderId: musicFolder, clips: library.music }
           }
     );
-  }, [free, media, totalMs, library, hooksFolder, musicFolder]);
+  }, [free, media, totalMs, words, library, hooksFolder, musicFolder]);
 
   const pools = [clips, hooks, music];
   const libraryStatus: ReadingModel['clips'] = pools.some(read => read.status === 'running')

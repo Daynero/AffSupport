@@ -20,10 +20,10 @@ const USER = '64900000-0000-4000-8000-000000000001';
 
 const body = {
   folders: [{ name: 'гроші' }, { name: 'ліки', description: 'таблетки, аптека' }],
-  slots: [
-    { index: 0, phrase: 'я заробив перші гроші' },
-    { index: 1, phrase: 'лікар сказав пити воду' },
-    { index: 2, phrase: 'і от що сталося' }
+  phrases: [
+    { text: 'я заробив перші гроші', atSeconds: 0 },
+    { text: 'лікар сказав пити воду', atSeconds: 3.2 },
+    { text: 'і от що сталося', atSeconds: 5.8 }
   ],
   wish: 'гроші 70 ліки 30',
   jobKey: 'job-00000001',
@@ -35,14 +35,16 @@ const body = {
 
 // Folders are answered by their number in the list the message gave: 0 гроші, 1 ліки.
 const answer = JSON.stringify({
-  slots: [
-    { index: 0, folder: 0, kind: 'theme' },
-    { index: 1, folder: 1, kind: 'theme' },
-    { index: 2, folder: 7, kind: 'theme' }
-  ],
   wish: [
     { folder: 0, share: 70 },
     { folder: 1, share: 30 }
+  ],
+  without: [{ folder: 1, first: 0, last: 9 }],
+  phrases: [
+    { index: 0, folder: 0, kind: 'theme' },
+    { index: 1, folder: 1, kind: 'theme' },
+    { index: 2, folder: 7, kind: 'theme' },
+    { index: 3, folder: 0, kind: 'theme' }
   ]
 });
 
@@ -142,13 +144,14 @@ describe('inserts-plan request', () => {
     const parsed = parseInsertsPlanRequest({
       ...body,
       folders: [{ name: '  гроші ' }, { name: 'гроші' }, { name: '' }, 'junk'],
-      slots: [{ index: 0, phrase: 'x'.repeat(5000) }, { index: 0 }, { index: -1 }, { index: 1.5 }],
+      phrases: [{ text: 'x'.repeat(5000), atSeconds: 4.26 }],
       wish: '  еротика   70 ',
       extra: 'ignored'
     });
     expect(parsed.plan.folders).toEqual([{ name: 'гроші' }]);
-    expect(parsed.plan.slots).toHaveLength(1);
-    expect(parsed.plan.slots[0]!.phrase.length).toBeLessThanOrEqual(400);
+    expect(parsed.plan.phrases).toEqual([
+      { text: expect.stringMatching(/^x{400}$/u), atSeconds: 4.3 }
+    ]);
     expect(parsed.plan.wish).toBe('еротика 70');
     expect(parsed.jobKey).toBe('job-00000001');
   });
@@ -174,26 +177,22 @@ describe('inserts-plan request', () => {
     expect(long.plan.folders[0]!.name).toHaveLength(INSERTS_FOLDER_NAME_MAX_CHARS);
   });
 
-  it('keeps a sane slot start and drops a bad one', () => {
-    const parsed = parseInsertsPlanRequest({
+  it('keeps the place of every phrase, as it is its number, however bad the phrase is', () => {
+    const { plan } = parseInsertsPlanRequest({
       ...body,
-      slots: [
-        { index: 0, phrase: 'a', atSeconds: 4.26 },
-        { index: 1, phrase: 'b', atSeconds: -3 },
-        { index: 2, phrase: 'c', atSeconds: 'soon' }
-      ]
+      phrases: [{ text: 'a', atSeconds: -3 }, null, { text: 7, atSeconds: 'soon' }, { text: 'd' }]
     });
-    expect(parsed.plan.slots).toEqual([
-      { index: 0, phrase: 'a', atSeconds: 4.3 },
-      { index: 1, phrase: 'b' },
-      { index: 2, phrase: 'c' }
-    ]);
+    expect(plan.phrases.map(phrase => phrase.text)).toEqual(['a', '', '', 'd']);
+    expect(plan.phrases.every(phrase => phrase.atSeconds === 0)).toBe(true);
+    // A video without words still has folders, a rhythm and a wish.
+    expect(parseInsertsPlanRequest({ ...body, phrases: [] }).plan.phrases).toEqual([]);
   });
 
-  it('refuses a request with no folders, no slots, no job key or an impossible job', () => {
+  it('refuses a request with no folders, no list of phrases, no job key or an impossible job', () => {
     for (const bad of [
       { folders: [] },
-      { slots: [] },
+      { phrases: undefined },
+      { phrases: Array.from({ length: INSERTS_MAX_SLOTS + 1 }, () => ({ text: 'x' })) },
       { jobKey: 'short' },
       { voiceoverMs: -1 },
       { variations: 50 }
@@ -213,22 +212,25 @@ describe('inserts-plan request', () => {
 });
 
 describe('inserts-plan paid in чарунки', () => {
-  it('charges the shown price once and returns only listed folders and requested slots', async () => {
+  it('charges the shown price once and returns only listed folders and the phrases asked about', async () => {
     const { client, calls } = model({});
     const money = ledger();
     const result = await planInsertsJob(job(), { userId: USER, serviceRpc: money.rpc, client });
     expect(calls).toHaveLength(1);
     expect(result.price).toBe(4);
     expect(money.balance()).toBe(96);
-    expect(result.plan.slots).toEqual([
-      { index: 0, folder: 'гроші', kind: 'theme' },
-      { index: 1, folder: 'ліки', kind: 'theme' },
-      { index: 2, folder: '', kind: 'fill' }
-    ]);
-    expect(result.plan.wish).toEqual([
-      { folder: 'гроші', share: 70 },
-      { folder: 'ліки', share: 30 }
-    ]);
+    expect(result.plan).toEqual({
+      phrases: [
+        { index: 0, folder: 'гроші', kind: 'theme' },
+        { index: 1, folder: 'ліки', kind: 'theme' },
+        { index: 2, folder: '', kind: 'fill' }
+      ],
+      wish: [
+        { folder: 'гроші', share: 70 },
+        { folder: 'ліки', share: 30 }
+      ],
+      without: [{ folder: 'ліки', first: 0, last: 2 }]
+    });
     expect(money.calls).toContain('service_ai_credit_settle');
     // What is kept for a replay names the folders, as the page reads them.
     expect(money.jobs.get('video_inserts:job-00000001')?.result).toEqual(result.plan);
@@ -236,12 +238,13 @@ describe('inserts-plan paid in чарунки', () => {
 
   it('reads a number for a parent the message listed as everything under it', async () => {
     const answerParent = JSON.stringify({
-      slots: [
+      wish: [{ folder: 3, share: 1 }],
+      without: [],
+      phrases: [
         { index: 0, folder: 2, kind: 'placed' },
         { index: 1, folder: 0, kind: 'theme' },
         { index: 2, folder: -1, kind: 'fill' }
-      ],
-      wish: [{ folder: 3, share: 1 }]
+      ]
     });
     const { client, calls } = model({ text: answerParent });
     const money = ledger();
@@ -256,7 +259,7 @@ describe('inserts-plan paid in чарунки', () => {
     expect(sent).toContain('[1] Вставки / Місто');
     expect(sent).toContain('[2] Вставки (everything under it)');
     expect(sent).toContain('[3] Вставки / Природа (everything under it)');
-    expect(result.plan.slots).toEqual([
+    expect(result.plan.phrases).toEqual([
       { index: 0, folder: 'Вставки', kind: 'placed' },
       { index: 1, folder: 'Вставки / Природа / Гори', kind: 'theme' },
       { index: 2, folder: '', kind: 'fill' }
@@ -264,20 +267,25 @@ describe('inserts-plan paid in чарунки', () => {
     expect(result.plan.wish).toEqual([{ folder: 'Вставки / Природа', share: 1 }]);
   });
 
-  it('keeps 400 slots of the longest paths well inside the output limit', () => {
+  it('keeps 400 phrases of the longest paths well inside the output limit', () => {
     const schema = insertsPlanCall(job().plan).schema as {
       properties: Record<string, { items: { properties: { folder: { type: string } } } }>;
     };
-    expect(schema.properties.slots!.items.properties.folder.type).toBe('integer');
-    expect(schema.properties.wish!.items.properties.folder.type).toBe('integer');
-    // The widest answer: every slot, a three-digit index, a two-digit folder, the longest kind.
+    for (const list of ['phrases', 'wish', 'without'])
+      expect(schema.properties[list]!.items.properties.folder.type).toBe('integer');
+    // The widest answer: every phrase, a three-digit index, a two-digit folder, the longest kind.
     const widest = JSON.stringify({
-      slots: Array.from({ length: INSERTS_MAX_SLOTS }, () => ({
+      wish: Array.from({ length: INSERTS_MAX_FOLDERS }, () => ({ folder: 99, share: 0.33 })),
+      without: Array.from({ length: INSERTS_MAX_FOLDERS }, () => ({
+        folder: 99,
+        first: 100,
+        last: 399
+      })),
+      phrases: Array.from({ length: INSERTS_MAX_SLOTS }, () => ({
         index: 399,
         folder: 99,
         kind: 'placed'
-      })),
-      wish: Array.from({ length: INSERTS_MAX_FOLDERS }, () => ({ folder: 99, share: 0.33 }))
+      }))
     });
     // A token is at least three characters of this JSON; half the limit is left for thinking.
     expect(widest.length / 3).toBeLessThan(INSERTS_PLAN_MAX_TOKENS / 2);

@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { InsertPlacement } from '@video-compressor/shared';
+import type { InsertPlacement, InsertsAnswer } from '@video-compressor/shared';
 import { INITIAL_SETUP, readJournal, type InsertsSetup } from '../apps/web/src/inserts/job';
 import type { VoiceoverAnalysis } from '../apps/web/src/inserts/api';
 import { blankDoc } from '../apps/web/src/inserts/plan';
@@ -10,6 +10,7 @@ import { composeKey } from '../apps/web/src/inserts/project';
 import {
   useFreeChanges,
   TYPING_SETTLE_MS,
+  type FreeChangesOptions,
   type FreeContext
 } from '../apps/web/src/inserts/useFreeChanges';
 import { useMovieExport, type Ledger } from '../apps/web/src/inserts/useMovieExport';
@@ -19,7 +20,12 @@ import type { MovieJob, MovieRecord } from '../apps/web/src/studio/export/types'
 import { useMontage } from '../apps/web/src/studio/montage/useMontage';
 import type { ClipFacts, MontageDoc, SpaceMedia } from '../apps/web/src/studio/montage/types';
 import { projectStore } from '../apps/web/src/studio/project/store';
-import { useProject, type ProjectBlueprint } from '../apps/web/src/studio/project/useProject';
+import {
+  renameProject,
+  useProject,
+  type ProjectBlueprint,
+  type ProjectPatch
+} from '../apps/web/src/studio/project/useProject';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
 
 const mocks = vi.hoisted(() => {
@@ -60,6 +66,8 @@ vi.mock('../apps/web/src/api/space-storage', () => ({
   spaceStorageApi: { readMaterials: async () => [], clipFacts: async () => null }
 }));
 vi.mock('../apps/web/src/api/team', () => ({
+  TeamApiError: class extends Error {},
+  invokeTeamFunction: (...args: unknown[]) => mocks.plan(...args),
   teamApi: {
     requestDownload: (...args: unknown[]) => mocks.download(...args),
     spaceRoot: (...args: unknown[]) => mocks.spaceRoot(...args),
@@ -75,7 +83,6 @@ vi.mock('../apps/web/src/api/client', () => ({
 }));
 vi.mock('../apps/web/src/inserts/api', () => ({
   analyzeVoiceover: (...args: unknown[]) => mocks.analyze(...args),
-  planInserts: (...args: unknown[]) => mocks.plan(...args),
   uploadCaptions: async () => 'captions-1'
 }));
 vi.mock('../apps/web/src/inserts/transcript', () => ({
@@ -217,7 +224,7 @@ const blueprint: ProjectBlueprint<Data> = {
       ? (raw as Data)
       : null,
   video: data => data.video,
-  summary: () => ({ cover: null, variations: 1, durationMs: null })
+  summary: () => ({ cover: null, variations: 1, durationMs: null, ready: [] })
 };
 
 describe('useProject', () => {
@@ -269,6 +276,47 @@ describe('useProject', () => {
     expect(result.current.project?.data.n).toBe(9);
   });
 
+  it('is called after its video, with a number when the name is taken, until the person names it', async () => {
+    const other = { tool: 'inserts', cover: null, variations: 1, durationMs: null, ready: [] };
+    for (const name of ['a', 'b'])
+      await store().save({ ...other, id: name, name, createdAt: 1, revision: 0, data: null });
+    const { result } = renderHook(() => useProject(store(), 'p', blueprint));
+    await waitFor(() => expect(result.current.state).toBe('ready'));
+    const named = async (patch: ProjectPatch<Data>) => {
+      act(() => result.current.update(patch));
+      await act(() => sleep(400));
+      expect((await store().open<Data>('p'))?.name).toBe(result.current.project?.name);
+      return result.current.project?.name;
+    };
+    expect(await named({ data: { video: { name: 'a.mp4' } } })).toBe('a (2)');
+    expect(await named({ data: { n: 1 } })).toBe('a (2)');
+    expect(await named({ data: { video: { name: 'b.mp4' } } })).toBe('b (2)');
+    // What the person typed stays as typed; an empty name is the video's again.
+    expect(await named({ name: 'b' })).toBe('b');
+    expect(await named({ name: 'Mine' })).toBe('Mine');
+    expect(await named({ name: '' })).toBe('b (2)');
+    expect(await named({ name: 'Mine' })).toBe('Mine');
+    expect(await named({ data: { video: { name: 'c.mp4' } } })).toBe('Mine');
+  });
+
+  it('takes a name given from the home while it works, and goes on saving', async () => {
+    const { result } = renderHook(() => useProject(store(), 'p', blueprint));
+    await waitFor(() => expect(result.current.state).toBe('ready'));
+    act(() => result.current.update({ data: { video: { name: 'a.mp4' }, n: 1 } }));
+    await act(() => sleep(400));
+    await act(async () => expect(await renameProject(store(), 'p', 'Mine')).toBe('saved'));
+    expect(result.current.project?.name).toBe('Mine');
+    // What it makes after that is kept, under the new name.
+    act(() => result.current.update({ data: { n: 7 } }));
+    await act(() => sleep(400));
+    expect(result.current.saved).toBe('saved');
+    expect(await store().open<Data>('p')).toMatchObject({ name: 'Mine', data: { n: 7 } });
+    cleanup();
+    expect(await renameProject(store(), 'p', 'Closed')).toBe('saved');
+    expect((await store().open<Data>('p'))?.name).toBe('Closed');
+    expect(await renameProject(store(), 'gone', 'x')).toBe('failed');
+  });
+
   it('never writes over a project it cannot read', async () => {
     await store().save({
       id: 'p',
@@ -277,6 +325,7 @@ describe('useProject', () => {
       cover: null,
       variations: 1,
       durationMs: null,
+      ready: [],
       createdAt: 1,
       revision: 0,
       data: { version: 'from the future' }
@@ -347,13 +396,19 @@ describe('useMontage', () => {
 // ---------------------------------------------------------------- the free changes
 
 describe('useFreeChanges', () => {
-  const harness = (docs: MontageDoc[], untouched: InsertsSetup | null = null) =>
+  const harness = (
+    docs: MontageDoc[],
+    untouched: InsertsSetup | null = null,
+    composition: FreeChangesOptions['composition'] = null
+  ) =>
     renderHook(() => {
       const montage = useMontage({ docs, blank: blankDoc(), composed: false });
-      return { montage, free: useFreeChanges(montage, undefined, untouched) };
+      const free = useFreeChanges({ montage, scope: 'scope', composition, untouched });
+      return { montage, free };
     });
-  const context = (over: Record<string, unknown> = {}): FreeContext => ({
+  const context = (over: Partial<FreeContext> = {}): FreeContext => ({
     totalMs: 40_000,
+    words: null,
     facts: () => null,
     clips: [fact('clip-0')],
     hooks: { folderId: null, clips: [] as ClipFacts[] },
@@ -485,10 +540,61 @@ describe('useFreeChanges', () => {
     act(() =>
       result.current.free.recipeEdited(before, {
         ...before,
-        hook: { ...before.hook, durationSeconds: 2 }
+        hook: { ...before.hook, durationSeconds: 5 }
       })
     );
-    expect(result.current.montage.docs.map(doc => doc.hook?.durationMs)).toEqual([2000, 2000]);
+    expect(result.current.montage.docs.map(doc => doc.hook?.durationMs)).toEqual([5000, 5000]);
+  });
+
+  describe('of the rhythm', () => {
+    const every = (everySeconds: number): InsertsSetup => ({
+      ...INITIAL_SETUP,
+      timing: { ...INITIAL_SETUP.timing, everySeconds }
+    });
+    const answer: InsertsAnswer = { themes: [], wish: [], without: [] };
+    const read = () =>
+      context({
+        words: analysis.words,
+        clips: ['0', '1', '2', '3'].map(key => fact(`clip-${key}`))
+      });
+    const laid = (): MontageDoc => ({ ...withHookOn(), placements: [placement(1)] });
+
+    it('lay the inserts anew from the answer that was paid for, as one step to undo', () => {
+      vi.useFakeTimers();
+      const { result } = harness([laid(), laid()], null, { answer, at: 1 });
+      act(() => result.current.free.known(read()));
+      expect(result.current.montage.doc.placements).toEqual([placement(1)]);
+      act(() => result.current.free.recipeEdited(every(6), every(20)));
+      const rare = result.current.montage.doc.placements.length;
+      act(() => result.current.free.recipeEdited(every(20), every(7)));
+      const { docs } = result.current.montage;
+      expect(docs[0].placements.length).toBeGreaterThan(rare);
+      expect(docs[1].placements).not.toEqual(docs[0].placements);
+      // The hook stays, and the first insert comes after it and the gap.
+      expect(docs[0].hook).toEqual(withHookOn().hook);
+      expect(docs[0].placements[0].startMs).toBeGreaterThanOrEqual(6000);
+      expect(mocks.plan).not.toHaveBeenCalled();
+      act(() => void vi.advanceTimersByTime(TYPING_SETTLE_MS));
+      act(() => result.current.montage.undo());
+      expect(result.current.montage.doc.placements).toEqual([placement(1)]);
+      expect(result.current.montage.canUndo).toBe(false);
+    });
+
+    it('wait for the words and the clips to be read', () => {
+      const { result } = harness([laid()], null, { answer, at: 1 });
+      act(() => result.current.free.known(context()));
+      act(() => result.current.free.recipeEdited(every(6), every(10)));
+      expect(result.current.montage.doc.placements).toEqual([placement(1)]);
+      act(() => result.current.free.known(read()));
+      expect(result.current.montage.doc.placements.length).toBeGreaterThan(1);
+    });
+
+    it('leave a montage whose answer was not kept as it is', () => {
+      const { result } = harness([laid()]);
+      act(() => result.current.free.known(read()));
+      act(() => result.current.free.recipeEdited(every(6), every(10)));
+      expect(result.current.montage.doc.placements).toEqual([placement(1)]);
+    });
   });
 
   it('takes nothing when there is nothing to change', () => {
@@ -644,7 +750,11 @@ describe('usePlan', () => {
     });
 
   it('composes once however many times the button is pressed, and the montage is a step to undo', async () => {
-    mocks.plan.mockResolvedValue({ plan: { slots: [], wish: [] }, price: 3, reused: false });
+    mocks.plan.mockResolvedValue({
+      plan: { phrases: [{ index: 0, folder: 'A', kind: 'theme' }], wish: [], without: [] },
+      price: 3,
+      reused: false
+    });
     const onComposed = vi.fn();
     const { result } = harness(onComposed);
     expect(result.current.plan.state).toBe('ready');
@@ -655,7 +765,16 @@ describe('usePlan', () => {
     await waitFor(() => expect(result.current.plan.state).toBe('fresh'), { timeout: 3000 });
     expect(mocks.plan).toHaveBeenCalledTimes(1);
     expect(onComposed).toHaveBeenCalledTimes(1);
-    expect(onComposed.mock.calls[0][0].composed).toBe(composeKey(setup));
+    const [fn, asked] = mocks.plan.mock.calls[0];
+    expect(fn).toBe('inserts-plan');
+    expect(asked).toMatchObject({ folders: [{ name: 'A' }], wish: '', variations: 2 });
+    expect(asked.phrases[0]).toEqual({ text: 'w0 w1 w2 w3', atSeconds: 0 });
+    // The rhythm is free: it is neither asked about nor a part of what is paid for.
+    expect(asked).not.toHaveProperty('timing');
+    const made = onComposed.mock.calls[0][0];
+    expect(made.composed).toBe(composeKey(setup));
+    expect(made.answer.themes[0]).toMatchObject({ startMs: 0, folder: 'A', kind: 'theme' });
+    expect(made.docs).toEqual(result.current.montage.docs);
     expect(result.current.montage.docs).toHaveLength(2);
     expect(result.current.montage.doc.placements.length).toBeGreaterThan(0);
     act(() => result.current.montage.undo());
@@ -663,7 +782,7 @@ describe('usePlan', () => {
   });
 
   it('changes only the inserts: the hook, its volume and the music that stand stay, in one step to undo', async () => {
-    mocks.plan.mockResolvedValue({ plan: { slots: [], wish: [] }, price: 3, reused: false });
+    mocks.plan.mockResolvedValue({ plan: {}, price: 3, reused: false });
     const standing = (): MontageDoc => ({
       ...blankDoc(),
       hook: { clipKey: 'hook-2', durationMs: 3000, offsetMs: 1500, volume: 0.3 },
@@ -695,13 +814,13 @@ describe('usePlan', () => {
 
   it('asks again under the same key after a failure that charged nothing', async () => {
     mocks.plan.mockRejectedValueOnce(new Error('NETWORK'));
-    mocks.plan.mockResolvedValueOnce({ plan: { slots: [], wish: [] }, price: 3, reused: true });
+    mocks.plan.mockResolvedValueOnce({ plan: {}, price: 0, reused: true });
     const { result } = harness();
     act(() => result.current.plan.run());
     await waitFor(() => expect(result.current.plan.error).not.toBeNull(), { timeout: 3000 });
     act(() => result.current.plan.run());
     await waitFor(() => expect(result.current.plan.state).toBe('fresh'), { timeout: 3000 });
-    const [first, second] = mocks.plan.mock.calls.map(call => call[0].jobKey);
+    const [first, second] = mocks.plan.mock.calls.map(call => call[1].jobKey);
     expect(first).toBe(second);
   });
 });

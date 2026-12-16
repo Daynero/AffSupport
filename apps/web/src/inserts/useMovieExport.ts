@@ -45,7 +45,7 @@ import {
   exportOutputName,
   exportRunOptions,
   exportUses,
-  type VariationHook
+  type RenderedHook
 } from './job';
 import { exportFailure } from './plan';
 import { RESULTS_LIMIT } from './project';
@@ -311,7 +311,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       const placements = shown
         ? doc.placements.map(entry => ({ ...entry, volume: lane * clipVolume(entry.volume) }))
         : [];
-      const hook: VariationHook | null =
+      const hook: RenderedHook | null =
         shown && doc.hook ? { ...doc.hook, volume: lane * clipVolume(doc.hook.volume) } : null;
       const music = doc.music ? { clipKey: doc.music.clipKey, offsetMs: doc.music.offsetMs } : null;
       const keys = clipsOfExport({ placements, hook, music });

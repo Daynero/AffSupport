@@ -16,6 +16,7 @@ import type { PlanModel, ReadingModel, RecipeModel } from '../apps/web/src/inser
 import { ExportPopover } from '../apps/web/src/studio/export/ExportPopover';
 import type { ExportModel, ExportResult } from '../apps/web/src/studio/export/types';
 import { ClipsPanel, clipMatches } from '../apps/web/src/studio/montage/ClipsPanel';
+import { createClipDrag } from '../apps/web/src/studio/montage/clipDrag';
 import { Inspector } from '../apps/web/src/studio/montage/Inspector';
 import type { MontageContext } from '../apps/web/src/studio/montage/document';
 import type { ClipFacts, MediaLibrary, MontageDoc } from '../apps/web/src/studio/montage/types';
@@ -62,7 +63,15 @@ const reading = (over: Partial<ReadingModel> = {}) =>
     ...over
   }) as ReadingModel;
 const plan = (over: Partial<PlanModel> = {}) =>
-  ({ state: 'ready', price: 4, short: 0, error: null, slots: [{}], ...over }) as PlanModel;
+  ({
+    state: 'ready',
+    problem: null,
+    price: 4,
+    missing: 0,
+    error: null,
+    places: [],
+    ...over
+  }) as PlanModel;
 const foot = (over: {
   recipe?: RecipeModel;
   reading?: ReadingModel;
@@ -78,7 +87,7 @@ const foot = (over: {
 
 describe('recipeFoot', () => {
   it('has nothing to offer while the plan waits for something to compose from', () => {
-    expect(foot({ plan: plan({ state: 'waiting', slots: [{}] as never }) })).toBeNull();
+    expect(foot({ plan: plan({ state: 'waiting' }) })).toBeNull();
     expect(foot({ reading: reading({ voice: 'idle', clips: 'idle' }) })).toBeNull();
   });
 
@@ -113,18 +122,19 @@ describe('recipeFoot', () => {
   });
 
   it('offers the paid step with its price, again once there is a montage', () => {
-    expect(foot({})?.body).toEqual({ kind: 'compose', price: 4, short: 0, again: false });
+    expect(foot({})?.body).toEqual({ kind: 'compose', price: 4, missing: 0, again: false });
     expect(foot({ made: true })?.body).toMatchObject({ kind: 'compose', again: true });
   });
 
   it('reports how many cells are missing', () => {
-    expect(foot({ plan: plan({ short: 3 }) })?.body).toMatchObject({ short: 3 });
+    expect(foot({ plan: plan({ missing: 3 }) })?.body).toMatchObject({ missing: 3 });
   });
 
-  it('says there is no room once the reading is done and no slot was found', () => {
-    expect(foot({ plan: plan({ state: 'waiting', slots: [] }) })?.body).toEqual({
-      kind: 'no-room'
-    });
+  it('says why nothing can be made of what was read, instead of offering to pay for it', () => {
+    const said = (problem: PlanModel['problem']) =>
+      foot({ plan: plan({ state: 'waiting', problem }) })?.body;
+    expect(said('short-clips')).toEqual({ kind: 'problem', text: 'insertsClipsShort' });
+    expect(said('no-room')).toEqual({ kind: 'problem', text: 'insertsNoRoom' });
   });
 
   it('has no foot when the montage on screen is made from this very recipe', () => {
@@ -406,6 +416,7 @@ describe('ClipsPanel', () => {
         first={null}
         library={library}
         loading={false}
+        drag={createClipDrag()}
         onPick={vi.fn()}
         {...over}
       />
@@ -802,6 +813,24 @@ describe('RecipePanel', () => {
     expect(change).toHaveBeenLastCalledWith({ rememberAcrossJobs: false });
   });
 
+  it('asks for no rhythm that would blink: the fields stay inside what can be seen', async () => {
+    const timing = { mode: 'fixed' as const, everySeconds: 6, leadInSeconds: 3 };
+    const { recipe, change } = model({ timing });
+    panel(recipe);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /^Rhythm/u }));
+    await user.click(screen.getByRole('radio', { name: 'No pauses' }));
+    expect(change).toHaveBeenLastCalledWith({ timing: { ...timing, mode: 'full' } });
+    const ask = async (field: string, keys: string) => {
+      await user.clear(screen.getByLabelText(field));
+      await user.type(screen.getByLabelText(field), `${keys}{Enter}`);
+      return change.mock.lastCall?.[0].timing;
+    };
+    expect(await ask('New insert every', '1')).toEqual({ ...timing, everySeconds: 4 });
+    expect(await ask('First insert after', '2')).toEqual(timing);
+    expect(await ask('First insert after', '0')).toEqual({ ...timing, leadInSeconds: 0 });
+  });
+
   it('puts the foot under the scroll: the compose button with its price, and the app’s note', () => {
     const onRun = vi.fn();
     panel(model().recipe, { plan: plan({ run: onRun } as Partial<PlanModel>) });
@@ -831,7 +860,7 @@ describe('RecipeFoot', () => {
   });
 
   it('turns the button into «compose again» once there is a montage, and keeps it off while short', () => {
-    draw({ made: true, plan: plan({ short: 2 }) });
+    draw({ made: true, plan: plan({ missing: 2 }) });
     const button = screen.getByRole('button', { name: /^Compose again/u }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(screen.getByText('Short by · 2')).toBeTruthy();

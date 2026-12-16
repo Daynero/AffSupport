@@ -13,10 +13,14 @@
  * - a tab that was left behind (`stale`) writes nothing; what it holds is dropped only when
  *   the person asks to read the newer project (`retry`);
  * - a project whose data this version cannot read (`unreadable`) is never written over.
+ *
+ * A project that is open, on screen or working out of sight, is changed through its session and
+ * never past it: a write it does not know of would leave it behind, and what it makes next (a
+ * finished export) would not be kept. `renameProject` is that rule for the home.
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { uniqueProjectName } from './store';
+import { freeProjectName } from './store';
 import type { ProjectSaveState, ProjectStore, ReadyVideo, StudioProject } from './types';
 
 /** What a tool says about its data, so the Studio can keep, name and list it. */
@@ -74,6 +78,27 @@ export const SAVE_RETRY_MS = 10_000;
 /** A project is called after its video until the person gives it a name of their own. */
 export const withoutExtension = (name: string) => name.replace(/\.[A-Za-z0-9]{1,5}$/u, '').trim();
 
+/** The video's own name, with the number that a second project of one name takes. */
+const calledAfter = (name: string, video: string) => {
+  const own = withoutExtension(video);
+  return name.startsWith(own) && /^( \(\d+\))?$/u.test(name.slice(own.length));
+};
+
+/** The projects open in this tab, by id. */
+const openSessions = new Map<string, Pick<ProjectSession<unknown>, 'rename'>>();
+
+/** Gives a project a name from outside it; an open one takes the name itself. */
+export async function renameProject(
+  store: ProjectStore,
+  id: string,
+  name: string
+): Promise<ProjectSaveState> {
+  const taken = await openSessions.get(id)?.rename(name);
+  if (taken) return taken;
+  const source = await store.open(id);
+  return source ? (await store.save({ ...source, name })).state : 'failed';
+}
+
 export class ProjectSession<Data> {
   readonly id: string;
   #listeners = new Set<() => void>();
@@ -84,8 +109,13 @@ export class ProjectSession<Data> {
   /** `committed` with the live changes of a drag over it; null when none. */
   #shown: StudioProject<Data> | null = null;
   #revision = 0;
+  /** The name in the store; null while the project is not there. */
+  #storedName: string | null = null;
+  /** The name the person typed; it stays as typed, even when another project has it. */
+  #typedName: string | null = null;
   #dirty = false;
-  #saving = false;
+  #opened: Promise<void> | null = null;
+  #saving: Promise<void> | null = null;
   #stale = false;
   #failed = false;
   #disposed = false;
@@ -113,7 +143,12 @@ export class ProjectSession<Data> {
   readonly get = (): Snapshot<Data> => this.#snapshot;
 
   /** Opens the project; a missing one is a new one that is made when its video arrives. */
-  async start(): Promise<void> {
+  start(): Promise<void> {
+    openSessions.set(this.id, this);
+    return (this.#opened ??= this.#open());
+  }
+
+  async #open(): Promise<void> {
     this.#attach();
     let record: StudioProject<unknown> | null = null;
     let broken = false;
@@ -132,6 +167,7 @@ export class ProjectSession<Data> {
       }
       this.#committed = { ...record, data };
       this.#revision = record.revision;
+      this.#storedName = record.name;
     } else {
       const now = Date.now();
       const data = this.blueprint.blank();
@@ -169,10 +205,21 @@ export class ProjectSession<Data> {
     }
     // A settled change carries the whole result of a drag, so what was shown over it is let go.
     this.#committed = this.#applied(this.#committed, patch);
+    if (patch.name !== undefined) this.#typedName = patch.name.trim() || null;
     this.#shown = null;
     this.#dirty = true;
     this.#publish('ready');
     this.#schedule();
+  }
+
+  /** The person's name for it, written now; null when this session may not write the project. */
+  async rename(name: string): Promise<ProjectSaveState | null> {
+    await this.#opened;
+    if (this.#disposed || this.#stale || !this.#committed) return null;
+    this.update({ name });
+    this.flush();
+    await this.#saving;
+    return this.#savedState();
   }
 
   /** After `failed`: write again now. After `stale`: read the newer project. */
@@ -189,7 +236,8 @@ export class ProjectSession<Data> {
   flush(): void {
     clearTimeout(this.#timer);
     this.#timer = undefined;
-    void this.#pump();
+    // With something due the pump waits for the store before it ends, so it is kept here first.
+    if (!this.#saving && this.#due()) this.#saving = this.#pump();
   }
 
   /** Leaves the screen: what is waiting is written now, and the write finishes by itself. */
@@ -197,6 +245,7 @@ export class ProjectSession<Data> {
     if (this.#disposed) return;
     this.flush();
     this.#disposed = true;
+    if (openSessions.get(this.id) === this) openSessions.delete(this.id);
     clearTimeout(this.#retryTimer);
     this.#detach?.();
     this.#detach = null;
@@ -217,7 +266,10 @@ export class ProjectSession<Data> {
     let name = base.name;
     if (patch.name !== undefined) {
       name = patch.name.trim() || (after ? withoutExtension(after.name) : '');
-    } else if (after && (!before || name === '' || name === withoutExtension(before.name))) {
+    } else if (
+      after &&
+      (!name || (before && before.name !== after.name && calledAfter(name, before.name)))
+    ) {
       // Named after the video until the person gives it a name of their own.
       name = withoutExtension(after.name);
     }
@@ -226,6 +278,11 @@ export class ProjectSession<Data> {
 
   #saveable(): boolean {
     return Boolean(this.#committed && this.blueprint.video(this.#committed.data));
+  }
+
+  /** Something waits to be written, and this session may write it. */
+  #due(): boolean {
+    return this.#dirty && !this.#stale && this.#saveable();
   }
 
   #schedule(): void {
@@ -242,12 +299,9 @@ export class ProjectSession<Data> {
   }
 
   async #pump(): Promise<void> {
-    if (this.#saving) return;
-    this.#saving = true;
     try {
-      while (this.#dirty && !this.#stale && this.#committed && this.#saveable()) {
-        let project = this.#committed;
-        if (this.#revision === 0) project = await this.#withFreeName(project);
+      while (this.#due() && this.#committed) {
+        const project = await this.#named(this.#committed);
         this.#dirty = false;
         const { updatedAt, ...record } = project;
         void updatedAt;
@@ -259,6 +313,7 @@ export class ProjectSession<Data> {
         }
         if (result.state === 'saved') {
           this.#revision = result.revision;
+          this.#storedName = record.name;
           this.#failed = false;
         } else if (result.state === 'stale') {
           this.#stale = true;
@@ -272,26 +327,22 @@ export class ProjectSession<Data> {
         }
       }
     } finally {
-      this.#saving = false;
+      this.#saving = null;
       this.#publish('ready');
     }
   }
 
   /**
-   * A new project called after its video takes «(2)», «(3)» when another project already has
-   * that name. Asked once, before the first save; a name that cannot be checked is kept.
+   * A project called after its video takes «(2)», «(3)» when another one already has that name.
+   * Asked only before such a name is written for the first time.
    */
-  async #withFreeName(project: StudioProject<Data>): Promise<StudioProject<Data>> {
-    if (!project.name) return project;
-    let others: string[];
-    try {
-      others = (await this.store.list()).filter(entry => entry.id !== this.id).map(e => e.name);
-    } catch {
+  async #named(project: StudioProject<Data>): Promise<StudioProject<Data>> {
+    const automatic = withoutExtension(this.blueprint.video(project.data)?.name ?? '');
+    if (project.name !== automatic || [this.#storedName, this.#typedName].includes(automatic))
       return project;
-    }
+    const name = await freeProjectName(this.store, project.name, this.id);
     // A change made while the list was read is in `committed`, and is the one to save.
     const now = this.#committed ?? project;
-    const name = uniqueProjectName(project.name, others);
     if (name === project.name || now.name !== project.name) return now;
     this.#committed = { ...now, name };
     this.#publish('ready');
@@ -314,11 +365,13 @@ export class ProjectSession<Data> {
       }
       this.#committed = { ...record, data };
       this.#revision = record.revision;
+      this.#storedName = record.name;
       this.#dirty = false;
       this.#epoch += 1;
     } else {
       // Removed in the other tab. What is here is the person's work, so it is made again.
       this.#revision = 0;
+      this.#storedName = null;
       this.#dirty = true;
     }
     this.#shown = null;
