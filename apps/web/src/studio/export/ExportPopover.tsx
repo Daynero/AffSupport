@@ -281,7 +281,8 @@ function ResultRow({
       </span>
       {result.href && (
         <Link
-          className="montage-icon-link"
+          // The same press as «Show in folder» of a file on this computer, and the same look.
+          className="ui-icon-button ui-icon-button--sm ui-color-neutral"
           href={result.href}
           aria-label={t('studioFolder')}
           title={t('studioFolder')}

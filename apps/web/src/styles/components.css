@@ -3523,6 +3523,11 @@
   gap: var(--space-1);
   color: var(--color-secondary-text);
 }
+/* A link that is only an icon is pressed, and looks, like the icon buttons beside it. */
+.ui-link.ui-icon-button {
+  display: inline-grid;
+  color: var(--ui-text);
+}
 .ui-link--standalone {
   min-height: var(--control-height-md);
   padding: 0 var(--space-3);

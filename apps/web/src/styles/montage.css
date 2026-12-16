@@ -784,20 +784,6 @@
 }
 
 /* A link that stands where an icon button would. */
-.ui-link.montage-icon-link {
-  display: inline-grid;
-  place-items: center;
-  width: var(--control-height-sm);
-  height: var(--control-height-sm);
-  border-radius: var(--radius-sm);
-  color: var(--color-neutral-text-muted);
-}
-
-.ui-link.montage-icon-link:hover {
-  background: var(--color-neutral-surface-subtle);
-  color: var(--color-neutral-text);
-}
-
 .montage-checks {
   display: flex;
   gap: var(--space-3);
