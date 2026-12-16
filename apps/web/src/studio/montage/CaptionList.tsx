@@ -203,8 +203,8 @@ export function CaptionList({ words, fixes, clock, focus, onText, onRevert }: Ca
     if (at >= 0) setPicked(at);
   }
 
-  // While playing the list keeps the line that is said in sight, unless the person has moved
-  // the list: wheel and touch are theirs, a scroll made here is not.
+  // The list keeps the line under the playhead in sight, unless the person has moved the list
+  // since: wheel and touch are theirs, a scroll made here is not.
   const moved = useRef(false);
   const reveal = useCallback((at: number) => {
     const row = list.current?.querySelector<HTMLElement>(`[data-line="${at}"]`);
@@ -214,11 +214,15 @@ export function CaptionList({ words, fixes, clock, focus, onText, onRevert }: Ca
     else if (row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight)
       box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight;
   }, []);
+  const played = useRef(playing);
   useLayoutEffect(() => {
-    if (playing) moved.current = false;
-  }, [playing]);
-  useLayoutEffect(() => {
-    if (playing && !moved.current && current >= 0) reveal(current);
+    const turned = played.current !== playing;
+    played.current = playing;
+    // Stopped: nothing has moved, so neither does the list.
+    if (turned && !playing) return;
+    // It starts to play, or the playhead was put elsewhere by hand: the list goes along again.
+    if (turned || !playing) moved.current = false;
+    if (!moved.current && current >= 0) reveal(current);
   }, [current, playing, reveal]);
   useLayoutEffect(() => {
     if (picked !== null) reveal(picked);
