@@ -118,11 +118,27 @@ export interface InsertWord {
   text: string;
   startMs: number;
   endMs: number;
+  /** The mark written after it, when there is one: "," or "!". It is not part of the caption. */
+  after?: string;
   /**
    * The words of one line the person wrote over the recognised one carry the same number:
    * `captionLines` never splits such a line and never joins it to another.
    */
   line?: number;
+}
+
+const OPENS_WORD = /^(?:["'«»„“”‘’()[\]{}<>¿¡….,!?;:–—。！？、，；：「」『』《》（）]|-(?!\d))+/u;
+const CLOSES_WORD = /["'«»„“”‘’()[\]{}<>….,!?;:–—。！？、，；：「」『』《》（）-]+$/u;
+
+/**
+ * What stands between two spaces, as it is shown and the mark after it: «Так!» is "Так" and "!".
+ * What belongs to the word stays with it: "здоров'я", "3.5", "$50", "50%". Null without a word.
+ */
+export function writtenWord(token: string): Pick<InsertWord, 'text' | 'after'> | null {
+  const tail = CLOSES_WORD.exec(token)?.[0] ?? '';
+  const text = token.slice(0, token.length - tail.length).replace(OPENS_WORD, '');
+  const after = /[….,!?;:–—。！？、，；：]+/u.exec(tail)?.[0];
+  return text ? { text, ...(after ? { after } : {}) } : null;
 }
 
 // ---------------------------------------------------------------- random numbers
@@ -151,6 +167,8 @@ export interface InsertFolder {
   name: string;
   /** Optional one-line description that helps the AI ("жінки 40+, кухня"). */
   description?: string;
+  /** What its clips are called (`clipLabels`): the AI does not see them. */
+  clips?: string[];
 }
 
 export type InsertAssignmentKind = 'theme' | 'wish' | 'fill';
@@ -186,6 +204,16 @@ export function folderRun(folder: string, name: string): number {
 }
 
 export const folderCovers = (name: string, folder: string) => folderRun(folder, name) >= 0;
+
+/** Where an insert takes its clip from: the folder that shows it best, and those that show it too. */
+export interface InsertPool {
+  folder: string;
+  also?: readonly string[];
+}
+
+/** The folders of a pool, the best first. */
+export const poolFolders = ({ folder, also }: InsertPool): readonly string[] =>
+  also?.length ? [folder, ...also] : [folder];
 
 // ---------------------------------------------------------------- clips
 
@@ -284,31 +312,30 @@ export function clipRoomMs(clip: InsertClip): number {
 }
 
 /**
- * The clips a folder offers, with everything under it (null: all the folders), but for those of
- * the folders `without` names. One whose note rules it out is offered only when there are no
+ * The clips these folders offer, with everything under them (null: all there are), but for those
+ * of the folders `without` names. One whose note rules it out is offered only when there are no
  * others.
  */
 export function clipsOffered(
   clips: readonly InsertClip[],
-  folder: string | null,
+  folders: readonly string[] | null,
   without: readonly string[] = []
 ): InsertClip[] {
   const inside = clips.filter(
     clip =>
-      (folder === null || folderCovers(folder, clip.folder)) &&
+      (folders === null || folders.some(name => folderCovers(name, clip.folder))) &&
       !without.some(name => folderCovers(name, clip.folder))
   );
   const allowed = inside.filter(clip => !clip.hints?.avoid);
   return allowed.length ? allowed : inside;
 }
 
-/** An insert that has its place and its folder, and not yet its clip. */
-export interface InsertPlace {
+/** An insert that has its place and its folders, and not yet its clip. */
+export interface InsertPlace extends InsertPool {
   index: number;
   startMs: number;
   endMs: number;
-  folder: string;
-  /** Folders inside it the wish keeps out of here. */
+  /** Folders inside them the wish keeps out of here. */
   without?: readonly string[];
   kind: InsertAssignmentKind;
 }
@@ -322,11 +349,10 @@ export interface InsertClipUse {
   usedAt: number;
 }
 
-export interface InsertPlacement {
+export interface InsertPlacement extends InsertPool {
   slotIndex: number;
   startMs: number;
   endMs: number;
-  folder: string;
   kind: InsertAssignmentKind;
   clipKey: string;
   /** Where inside the clip the insert starts. */
@@ -357,9 +383,10 @@ const overlaps = (a: { startMs: number; endMs: number }, b: { startMs: number; e
  *
  * Of the clips long enough to fill the place: one never used (by history or earlier in this
  * video), then one used before but not in this video, at a piece that does not overlap its old
- * uses, then the one seen longest ago. A clip already in this video comes back only when its
- * folder has nothing else, and never right after itself while there is another. When no clip
- * is long enough the insert ends with its clip; it is never looped.
+ * uses, then the one seen longest ago; among equals, one from the folder named first. A clip
+ * already in this video comes back only when its folders have nothing else, and never right
+ * after itself while there is another. When no clip is long enough the insert ends with its
+ * clip; it is never looped.
  *
  * Clips as good as each other go in one order per seed, so the same video cut anew, by another
  * rhythm, keeps mostly the same clips: those are read already, and the person has seen them.
@@ -390,9 +417,10 @@ export function pickInsertClips(
   let zoomTurn = 0;
 
   for (const place of places) {
-    const offer = [place.folder, ...(place.without ?? [])].join('\n');
+    const folders = poolFolders(place);
+    const offer = [folders.join('\n'), ...(place.without ?? [])].join('\n\n');
     let offered = offers.get(offer);
-    if (!offered) offers.set(offer, (offered = clipsOffered(clips, place.folder, place.without)));
+    if (!offered) offers.set(offer, (offered = clipsOffered(clips, folders, place.without)));
     const wanted = place.endMs - place.startMs;
     const long = offered.filter(clip => clipRoomMs(clip) >= wanted);
     const pool = long.length ? long : offered;
@@ -404,12 +432,14 @@ export function pickInsertClips(
         // A clip marked reusable may come back in the same video, from another spot.
         tier: here.has(entry.key) ? (entry.hints?.reusable ? 1 : 2) : past.has(entry.key) ? 1 : 0,
         turn: turns.get(entry.key) ?? -1,
+        rank: folders.findIndex(name => folderCovers(name, entry.folder)),
         usedAt: usedAt.get(entry.key) ?? -Infinity,
         order: order.get(entry.key) ?? 0
       }))
       .reduce((best, entry) =>
         (entry.tier - best.tier ||
           entry.turn - best.turn ||
+          entry.rank - best.rank ||
           entry.usedAt - best.usedAt ||
           entry.order - best.order) < 0
           ? entry
@@ -456,6 +486,7 @@ export function pickInsertClips(
       startMs: place.startMs,
       endMs: place.startMs + length,
       folder: place.folder,
+      ...(place.also?.length ? { also: place.also } : {}),
       kind: place.kind,
       clipKey: clip.key,
       clipOffsetMs: loop ? window.startMs : offset,
@@ -512,9 +543,9 @@ export function insertHookPool(
  */
 
 /**
- * Puts another clip from the same folder in one insert's place ("оновити").
+ * Puts another clip from the same folders in one insert's place ("оновити").
  *
- * Same slot, same length, same zoom; a different clip when the folder has one, otherwise a
+ * Same slot, same length, same zoom; a different clip when the folders have one, otherwise a
  * different piece of the same clip. The rest of the video counts as already used, so the
  * new pick does not repeat a neighbour.
  */
@@ -526,9 +557,10 @@ export function rerollInsertPlacement(
 ): InsertPlacement[] {
   const current = placements.find(placement => placement.slotIndex === slotIndex);
   if (!current) return [...placements];
-  const inFolder = clips.filter(clip => folderCovers(current.folder, clip.folder));
-  const others = inFolder.filter(clip => clip.key !== current.clipKey);
-  const pool = others.some(clip => !clip.hints?.avoid) ? others : inFolder;
+  const folders = poolFolders(current);
+  const inside = clips.filter(clip => folders.some(name => folderCovers(name, clip.folder)));
+  const others = inside.filter(clip => clip.key !== current.clipKey);
+  const pool = others.some(clip => !clip.hints?.avoid) ? others : inside;
   const length = current.endMs - current.startMs;
   const history: InsertClipUse[] = [
     ...(options.history ?? []),
@@ -546,6 +578,7 @@ export function rerollInsertPlacement(
         startMs: current.startMs,
         endMs: current.endMs,
         folder: current.folder,
+        also: current.also,
         kind: current.kind
       }
     ],

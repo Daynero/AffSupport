@@ -3,7 +3,9 @@ import {
   folderCovers,
   INSERT_SHOWN_MAX_MS,
   INSERT_SHOWN_MIN_MS,
+  poolFolders,
   seededRandom,
+  writtenWord,
   type InsertClip,
   type InsertPlacement,
   type InsertTimingSettings,
@@ -30,7 +32,7 @@ function spoken(text: string): InsertWord[] {
     const startMs = at;
     const endMs = at + Math.max(140, word.length * 62);
     at = endMs + (/[.!?]$/u.test(word) ? 390 : /,$/u.test(word) ? 230 : 70);
-    return { text: word, startMs, endMs };
+    return { ...writtenWord(word)!, startMs, endMs };
   });
 }
 
@@ -61,9 +63,10 @@ const aboutOf = (text: string) =>
 const answerOf = (extra: Partial<Parameters<typeof insertsAnswerOf>[0]> = {}): InsertsAnswer =>
   insertsAnswerOf(
     {
-      phrases: phrases.map(({ index, text }) => {
+      parts: phrases.map(({ index, text }) => {
         const folder = aboutOf(text);
-        return { index, folder: folder ?? 'Місто', kind: folder ? 'theme' : 'fill' };
+        const kind = folder ? 'theme' : 'fill';
+        return { first: index, last: index, folder: folder ?? 'Місто', kind };
       }),
       wish: [],
       without: [],
@@ -214,6 +217,67 @@ describe('inserts under the words', () => {
     }
   });
 
+  it('draw on every folder that shows the same, the best one first, before any clip repeats', () => {
+    const few = [...clipsOf('Гроші', 2), ...clipsOf('Картки', 9), ...clipsOf('Місто')];
+    const money = answerOf().themes.map(theme =>
+      theme.folder === 'Гроші'
+        ? { ...theme, also: ['Картки'] }
+        : { ...theme, kind: 'fill' as const }
+    );
+    const [inserts] = cut({ answer: { ...answerOf(), themes: money }, clips: few });
+    const shown = inserts.filter(insert => insert.kind === 'theme');
+    expect(shown.length).toBeGreaterThan(2);
+    expect(new Set(shown.map(insert => insert.clipKey)).size).toBe(shown.length);
+    expect(shown[0].clipKey).toMatch(/^Гроші/u);
+    expect(shown.some(insert => insert.clipKey.startsWith('Картки'))).toBe(true);
+    // Another clip is asked for from the same folders.
+    for (const insert of shown) expect(poolFolders(insert)).toEqual(['Гроші', 'Картки']);
+  });
+
+  it('let the speaker back once in a long talk, and not where it costs a subject its picture', () => {
+    // Forty seconds in which something is always shown, the third subject for three of them.
+    const ends = [0, 15_000, 24_000, 27_000, 40_000];
+    const talk = Array.from({ length: 100 }, (_, at): InsertWord => {
+      return { text: `w${at}`, startMs: at * 400, endMs: at * 400 + 400 };
+    });
+    const themes = ['Гроші', 'Ліки', 'Місто', 'Гроші'].map((folder, at) => ({
+      startMs: ends[at],
+      endMs: ends[at + 1],
+      folder,
+      kind: 'theme' as const
+    }));
+    for (const everySeconds of [5, 6, 8])
+      for (const inserts of cut(
+        {
+          answer: { themes, wish: [], without: [] },
+          words: talk,
+          durationMs: 40_000,
+          timing: { mode: 'fixed', everySeconds, leadInSeconds: 0 }
+        },
+        [null, null, null]
+      )) {
+        const shown = inserts.reduce((sum, insert) => sum + lengthOf(insert), 0);
+        expect(40_000 - shown).toBeLessThan(4500);
+        expect(inserts.some(insert => insert.folder === 'Місто')).toBe(true);
+      }
+  });
+
+  it('stand by the rhythm where the folders only come near the words, and show those', () => {
+    const near = answerOf();
+    const themes = near.themes.map(theme => ({
+      ...theme,
+      kind: theme.kind === 'theme' ? ('near' as const) : theme.kind
+    }));
+    const [inserts] = cut({
+      answer: { ...near, themes },
+      timing: { ...CUT.timing, everySeconds: 10 }
+    });
+    expect(inserts.every(insert => insert.kind === 'fill')).toBe(true);
+    expect(inserts.some(insert => insert.folder === 'Гроші')).toBe(true);
+    for (const [at, insert] of inserts.entries())
+      if (at > 0) expect(insert.startMs - inserts[at - 1].endMs).toBeGreaterThanOrEqual(3000);
+  });
+
   it('leave the speaker more of the time when the rhythm is slow', () => {
     const shown = (everySeconds: number) =>
       cut({ timing: { ...CUT.timing, everySeconds } })[0].reduce(
@@ -233,11 +297,10 @@ describe('inserts under the words', () => {
 describe('the wish', () => {
   it('shows what it puts at the start, sooner than the rhythm would', () => {
     const answer = answerOf({
-      phrases: phrases.map(({ index }) =>
-        index === 0
-          ? { index, folder: 'Місто', kind: 'placed' as const }
-          : { index, folder: '', kind: 'fill' as const }
-      )
+      parts: [
+        { first: 0, last: 0, folder: 'Місто', kind: 'placed' },
+        { first: 1, last: phrases.length - 1, folder: '', kind: 'fill' }
+      ]
     });
     const [inserts] = cut({ answer });
     expect(inserts[0]).toMatchObject({ startMs: 0, folder: 'Місто', kind: 'wish' });
@@ -310,16 +373,18 @@ describe('nothing on the picture blinks', () => {
         const startMs = Math.round(at);
         const endMs = Math.round(at + 60 + random() * 900);
         at = endMs + (random() < 0.04 ? random() * 9000 : random() * 260);
-        return { text: `w${i}${random() < 0.15 ? '.' : ''}`, startMs, endMs };
+        return { text: `w${i}`, ...(random() < 0.15 ? { after: '.' } : {}), startMs, endMs };
       });
       const total = Math.round(Math.max(500, (talk.at(-1)?.endMs ?? 0) + random() * 5000));
       const said = speechPhrases(talk);
       const answer = insertsAnswerOf(
         {
-          phrases: said.map(({ index }) => ({
-            index,
+          parts: said.map(({ index }) => ({
+            first: index,
+            last: index,
             folder: one([...folders, 'В', '']),
-            kind: one(['theme', 'theme', 'placed', 'fill'] as const)
+            ...(random() < 0.3 ? { also: [one(folders)] } : {}),
+            kind: one(['theme', 'theme', 'placed', 'near', 'fill'] as const)
           })),
           wish: random() < 0.4 ? [{ folder: 'В', share: 1 }] : [],
           without:

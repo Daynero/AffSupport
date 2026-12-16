@@ -110,7 +110,8 @@ export function captionLines(words: readonly InsertWord[]): InsertWord[][] {
       : line.length >= CAPTION_MAX_WORDS ||
         (first !== undefined && word.endMs - first.startMs > CAPTION_MAX_MS) ||
         (previous !== undefined && word.startMs - previous.endMs > CAPTION_BREAK_GAP_MS) ||
-        (previous !== undefined && /[.!?…]$/.test(previous.text.trim()));
+        // A sentence of one word waits for the next one: alone it would only blink.
+        (line.length > 1 && /[.!?…。！？]/u.test(previous?.after ?? ''));
     if (full && line.length) {
       lines.push(line);
       line = [];

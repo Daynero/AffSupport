@@ -2,9 +2,10 @@
  * What the AI is asked about the inserts, and how its answer is read (087).
  *
  * The voiceover goes to it in phrases, the folders as a numbered list, the wish in the person's
- * own words; it answers which folder shows what each phrase is about. Where the inserts then
- * stand, and for how long, is decided in code (`inserts-plan.ts`). The Edge Function sends this
- * and the web reads it, so the contract between them is one file.
+ * own words; it cuts the talk into parts by what each is about and answers which folders show
+ * that, or that none does. Where the inserts then stand, and for how long, is decided in code
+ * (`inserts-plan.ts`). The Edge Function sends this and the web reads it, so the contract between
+ * them is one file.
  */
 
 import {
@@ -32,11 +33,19 @@ export interface InsertsPlanRequest {
 /** What Claude answers, validated by `parseInsertsAiPlan` before anything trusts it. */
 export interface InsertsAiPlan {
   /**
-   * `theme`: the folder shows what is being talked about. `placed`: the wish itself says what is
-   * shown here ("Інтро на початку"); it wins over the words and over the shares. `fill`: nothing
-   * fits; the folder is only what would do.
+   * The talk by what it is about: the phrases from `first` to `last`, both counted in, in order.
+   * `theme`: the folder shows what is being said, and so do those in `also`. `placed`: the wish
+   * itself says what is shown here ("Інтро на початку"); it wins over the words and over the
+   * shares. `near`: the folder only has something to do with it. `fill`: nothing has, and the
+   * folder is what would disturb least.
    */
-  phrases: { index: number; folder: string; kind: 'theme' | 'placed' | 'fill' }[];
+  parts: {
+    first: number;
+    last: number;
+    folder: string;
+    also?: string[];
+    kind: 'theme' | 'placed' | 'near' | 'fill';
+  }[];
   /** The mix the wish asks for, read into folder shares; empty when it asks for none. */
   wish: { folder: string; share: number }[];
   /** What the wish keeps out, from one phrase to another, both counted in. */
@@ -45,95 +54,119 @@ export interface InsertsAiPlan {
 
 export const INSERTS_WISH_MAX_CHARS = 400;
 export const INSERTS_PHRASE_MAX_CHARS = 400;
+/** What the AI is told of the clips of one folder: so many names, each no longer than this. */
+export const INSERTS_CLIP_LABELS = 8;
+export const INSERTS_CLIP_LABEL_MAX_CHARS = 48;
+/** How many folders besides the best one an insert may draw from. */
+const ALSO_MAX = 2;
+
+const integer = { type: 'integer' } as const;
+const objectOf = <T extends Record<string, unknown>>(properties: T) =>
+  ({
+    type: 'object',
+    additionalProperties: false,
+    required: Object.keys(properties),
+    properties
+  }) as const;
 
 /**
  * JSON Schema for the model's answer (structured outputs).
  *
  * A folder is answered by its number in the list the message gives (`insertsPlanChoices`), not
- * by its name: a name may be a 120-character path, and 400 phrases of names would not fit the
- * answer's token limit. `insertsAnswerFolderNames` turns the numbers back into names.
+ * by its name: a name may be a 120-character path. `insertsAnswerFolderNames` turns the numbers
+ * back into names. `about` is written before the folders and `fit` after them, so a part is put
+ * into words before it is matched, and the match is judged once it is made.
  */
-export const INSERTS_AI_PLAN_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['wish', 'without', 'phrases'],
-  properties: {
-    wish: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['folder', 'share'],
-        properties: {
-          folder: { type: 'integer' },
-          share: { type: 'number' }
-        }
-      }
-    },
-    without: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['folder', 'first', 'last'],
-        properties: {
-          folder: { type: 'integer' },
-          first: { type: 'integer' },
-          last: { type: 'integer' }
-        }
-      }
-    },
-    phrases: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['index', 'folder', 'kind'],
-        properties: {
-          index: { type: 'integer' },
-          folder: { type: 'integer' },
-          kind: { type: 'string', enum: ['theme', 'placed', 'fill'] }
-        }
-      }
-    }
+export const INSERTS_AI_PLAN_SCHEMA = objectOf({
+  wish: { type: 'array', items: objectOf({ folder: integer, share: { type: 'number' } }) },
+  without: { type: 'array', items: objectOf({ folder: integer, first: integer, last: integer }) },
+  parts: {
+    type: 'array',
+    items: objectOf({
+      first: integer,
+      last: integer,
+      about: { type: 'string' },
+      folders: { type: 'array', items: integer },
+      fit: { type: 'string', enum: ['shows', 'near', 'nothing', 'wished'] }
+    })
   }
-} as const;
+});
 
 export const INSERTS_SYSTEM_PROMPT = `You choose the b-roll of a short advertising video: which folder of clips is on screen while
-each phrase of the voiceover is heard.
+each part of the voiceover is heard. The viewer should see what is being said at that moment.
 
-You get the numbered list of clip folders (each a number in brackets and a name, sometimes with a
-one-line description), the whole voiceover cut into phrases in the order they are spoken (each
-with its number and the second it starts at), and the editor's optional wish in their own words.
+You get the numbered list of clip folders (a number in brackets, the name, and sometimes a note
+about the folder or what its clips are called), the whole voiceover cut into phrases in the order
+they are spoken (each with its number and the second it starts at), and the editor's optional
+wish in their own words. Any of it may be in any language: judge meaning, not shared words.
 
 Always answer a folder by its number from the list, never by its name. A name may be a path of
 folders inside folders, joined by " / "; a folder marked "(everything under it)" is a parent: it
-stands for all the listed folders under it as one pool. When the wish or the words fit a parent
-("Місто" for "Місто / Ніч" and "Місто / День"), answer the parent. Judge meaning, not shared
-words, in any language.
+stands for all the listed folders under it as one pool.
 
 "wish": the mix the editor asks for, as shares of folders. "місто 70%, природа 30%" with місто
 as [2] and природа as [5] becomes [{"folder":2,"share":0.7},{"folder":5,"share":0.3}]. Map loose
-wording to the closest listed folder. Without a wish, or when it asks for no mix, answer an empty
-list. Do not invent shares the editor did not ask for.
+wording to the closest listed folder, or to the parent when it means everything under it. A folder
+the wish only wants more of ("частіше природа") is the whole mix: share 1. Without a wish, or when
+it asks for no mix, answer an empty list. Do not invent shares the editor did not ask for.
 
 "without": the folders the wish keeps out, each from the first phrase it is kept out of to the
 last one. "без еротики" keeps it out from phrase 0 to the last phrase; "без теки Б перші 5 с"
 from phrase 0 to the last phrase that starts before the 5th second. Otherwise an empty list.
 
-"phrases": read the whole voiceover first and see what it talks about and where it moves from one
-subject to the next; a subject usually lasts several phrases. Then answer every phrase once, in
-order:
-- If the wish says what to show here (by time, by order, by what is being said: "Інтро на
-  початку", "в кінці тека Фінал"), answer that folder with kind "placed". It wins over the words.
-- Otherwise, if one folder shows what is being talked about at that moment (a place, an object,
-  people, an action, a state...), answer that folder with kind "theme". A phrase that only carries
-  the same thought on ("and that is not all", "in just one month") belongs to the subject around
-  it and keeps its folder: the picture stays with the talk and does not jump at single words.
-  Change the folder when the talk moves on to something another folder shows.
-- Otherwise answer kind "fill" and the folder you would use as a neutral filler. Do not call a
-  folder a theme when it only could stand there.
-Never answer a folder for a phrase the wish keeps it out of.`;
+"parts": read the whole voiceover first. Then go through it phrase by phrase, asking what the
+viewer would want to see while it is heard, and begin a new part each time that changes: from a
+kitchen to a street, from a price to a happy face, even if the new thing takes one phrase and
+the story goes on. Phrases about the same thing are one part, and so are those that only carry
+the same thought on ("and that is not all"): the picture does not jump at a single word. Every
+phrase is in exactly one part. Of each part answer:
+- "first", "last": the numbers of its first and its last phrase.
+- "about": the thing that is spoken of there, in two to six words.
+- "folders": the folder whose clips show it best, then up to two more whose clips show the same
+  thing as well. When nothing shows it, one folder that would disturb the words least.
+- "fit": how the clips of the first folder stand to the words.
+  "shows": the thing that is spoken of is the thing they show: the object, place, people, body
+    part, action or state, whatever is claimed about it. A car shows praise of the car, its
+    faults and buying it.
+  "near": the thing itself is not in them, only something that has to do with it.
+  "nothing": no folder has anything to do with it. Greetings, doubts, promises and calls to act
+    ("order now", "do not put it off") mostly are this.
+  "wished": the wish says what to show here, by time, by order or by what is being said ("Інтро
+    на початку", "в кінці тека Фінал"). It wins over the words.
+The speaker's own face is better than a picture of something else: money shows a price, a
+discount, a refund or earnings, but not an order, a hurry or a promise.
+Never answer a folder for a part the wish keeps it out of.`;
+
+// ---------------------------------------------------------------- what the clips are called
+
+/**
+ * A few names of a folder's clips as words that tell what is in it. What every clip of the folder
+ * is called ("compressed", the folder's own name) and numbers say nothing and are left out, so
+ * "IMG_2031" gives no name at all.
+ */
+export function clipLabels(names: readonly string[]): string[] {
+  const split = names.map(name =>
+    name
+      .replace(/\.[^.]+$/u, '')
+      .split(/[\s_]+/u)
+      .filter(
+        part => /\p{L}{3}/u.test(part) && !/^(?:img|vid|video|mov|dsc|clip)\P{L}*$/iu.test(part)
+      )
+  );
+  const common = (part: string) => split.length > 1 && split.every(parts => parts.includes(part));
+  const labels = new Set<string>();
+  for (const parts of split) {
+    const label = parts.filter(part => !common(part)).join(' ');
+    if (label) labels.add(label.slice(0, INSERTS_CLIP_LABEL_MAX_CHARS));
+  }
+  // Evenly through the folder: neighbours by name are often takes of one thing.
+  const all = [...labels];
+  const step = Math.max(1, all.length / INSERTS_CLIP_LABELS);
+  return Array.from(
+    { length: Math.min(all.length, INSERTS_CLIP_LABELS) },
+    (_, at) => all[Math.floor(at * step)]
+  );
+}
 
 // ---------------------------------------------------------------- the folders by number
 
@@ -148,20 +181,18 @@ const keyOf = (name: string) => folderSegments(name).join('/');
  */
 export function insertsPlanChoices(
   folders: readonly InsertFolder[]
-): { name: string; description?: string; parent: boolean }[] {
+): { name: string; note: string; parent: boolean }[] {
   const listed = folders.slice(0, INSERTS_MAX_FOLDERS);
   const seen = new Set<string>();
-  const choices: { name: string; description?: string; parent: boolean }[] = [];
+  const choices: { name: string; note: string; parent: boolean }[] = [];
   for (const folder of listed) {
     const key = keyOf(folder.name);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    const description = folder.description?.trim().slice(0, 160);
-    choices.push({
-      name: spelled(folder.name),
-      ...(description ? { description } : {}),
-      parent: false
-    });
+    const said = folder.description?.trim().slice(0, 160) ?? '';
+    const clips = folder.clips?.length ? `clips: ${folder.clips.join(', ')}` : '';
+    const note = [said, clips].filter(Boolean).join('; ');
+    choices.push({ name: spelled(folder.name), note, parent: false });
   }
   for (const folder of listed) {
     const path = folderPath(folder.name);
@@ -170,7 +201,7 @@ export function insertsPlanChoices(
       const key = keyOf(name);
       if (seen.has(key)) continue;
       seen.add(key);
-      choices.push({ name, parent: true });
+      choices.push({ name, note: '', parent: true });
     }
   }
   return choices;
@@ -180,11 +211,7 @@ export function insertsPlanChoices(
 export function insertsPlanUserMessage(request: InsertsPlanRequest): string {
   const folders = insertsPlanChoices(request.folders)
     .map((choice, number) => {
-      const tail = choice.parent
-        ? ' (everything under it)'
-        : choice.description
-          ? `: ${choice.description}`
-          : '';
+      const tail = choice.parent ? ' (everything under it)' : choice.note && `: ${choice.note}`;
       return `[${number}] ${choice.name}${tail}`;
     })
     .join('\n');
@@ -206,9 +233,18 @@ const rowsOf = (value: unknown): Record<string, unknown>[] =>
     ? value.map(row => (row && typeof row === 'object' ? (row as Record<string, unknown>) : {}))
     : [];
 
+type Kind = InsertsAiPlan['parts'][number]['kind'];
+const KINDS: Readonly<Record<string, Kind>> = {
+  shows: 'theme',
+  near: 'near',
+  nothing: 'fill',
+  wished: 'placed'
+};
+const KINDS_READ: readonly Kind[] = Object.values(KINDS);
+
 /**
  * The model's answer with each folder number turned back into its name, ready for
- * `parseInsertsAiPlan`. A number outside the list becomes no folder (the phrase is filler, the
+ * `parseInsertsAiPlan`. A number outside the list becomes no folder (the part is filler, the
  * share is dropped); anything that is not an object is passed on for the parser to reject.
  */
 export function insertsAnswerFolderNames(
@@ -220,8 +256,15 @@ export function insertsAnswerFolderNames(
   const name = (folder: unknown) =>
     typeof folder === 'number' && Number.isInteger(folder) ? (choices[folder]?.name ?? null) : null;
   const named = (rows: unknown) => rowsOf(rows).map(row => ({ ...row, folder: name(row.folder) }));
-  const { phrases, wish, without } = value as Record<string, unknown>;
-  return { phrases: named(phrases), wish: named(wish), without: named(without) };
+  const { parts, wish, without } = value as Record<string, unknown>;
+  return {
+    parts: rowsOf(parts).map(({ first, last, folders: numbers, fit }) => {
+      const [folder, ...also] = Array.isArray(numbers) ? numbers.map(name) : [];
+      return { first, last, folder, also, kind: KINDS[String(fit)] ?? 'fill' };
+    }),
+    wish: named(wish),
+    without: named(without)
+  };
 }
 
 function resolveFolder(name: unknown, folders: readonly InsertFolder[]): string | null {
@@ -242,9 +285,9 @@ function resolveFolder(name: unknown, folders: readonly InsertFolder[]): string 
 /**
  * Reads the model's JSON defensively.
  *
- * A folder the person does not have, a phrase that does not exist, a negative share: each is
- * dropped rather than trusted, so a confused answer degrades to the rhythm and an even mix
- * instead of a crash or a missing clip.
+ * A folder the person does not have, a phrase that does not exist or is answered already, a
+ * negative share: each is dropped rather than trusted, so a confused answer degrades to the
+ * rhythm and an even mix instead of a crash or a missing clip.
  */
 export function parseInsertsAiPlan(
   value: unknown,
@@ -252,18 +295,36 @@ export function parseInsertsAiPlan(
   phraseCount: number
 ): InsertsAiPlan {
   const record = (value ?? {}) as Record<string, unknown>;
-  const whole = (entry: unknown) =>
-    typeof entry === 'number' && Number.isFinite(entry) ? Math.trunc(entry) : -1;
+  const whole = (entry: unknown) => (typeof entry === 'number' ? Math.trunc(entry) : NaN);
+  /** The rows that speak of phrases there are, in their order. */
+  const spans = (rows: unknown) =>
+    rowsOf(rows)
+      .map(row => ({
+        row,
+        first: Math.max(0, whole(row.first)),
+        last: Math.min(phraseCount - 1, whole(row.last))
+      }))
+      .filter(({ first, last }) => first <= last)
+      .sort((a, b) => a.first - b.first);
 
-  const phrases: InsertsAiPlan['phrases'] = [];
-  const seen = new Set<number>();
-  for (const row of rowsOf(record.phrases)) {
-    const index = whole(row.index);
-    if (index < 0 || index >= phraseCount || seen.has(index)) continue;
-    const folder = resolveFolder(row.folder, folders);
-    const kind = folder && (row.kind === 'theme' || row.kind === 'placed') ? row.kind : 'fill';
-    seen.add(index);
-    phrases.push({ index, folder: folder ?? '', kind });
+  const parts: InsertsAiPlan['parts'] = [];
+  for (const { row, last, ...said } of spans(record.parts)) {
+    const first = Math.max(said.first, (parts.at(-1)?.last ?? -1) + 1);
+    if (first > last) continue;
+    const named = (Array.isArray(row.also) ? row.also : []).map(name =>
+      resolveFolder(name, folders)
+    );
+    const [folder = '', ...also] = new Set(
+      [resolveFolder(row.folder, folders), ...named].filter(name => name !== null)
+    );
+    const kind = (folder && KINDS_READ.find(entry => entry === row.kind)) || 'fill';
+    parts.push({
+      first,
+      last,
+      folder,
+      ...(also.length ? { also: also.slice(0, ALSO_MAX) } : {}),
+      kind
+    });
   }
 
   const shares = new Map<string, number>();
@@ -274,16 +335,10 @@ export function parseInsertsAiPlan(
   }
 
   const without: InsertsAiPlan['without'] = [];
-  for (const row of rowsOf(record.without)) {
+  for (const { row, first, last } of spans(record.without)) {
     const folder = resolveFolder(row.folder, folders);
-    const first = Math.max(0, whole(row.first));
-    const last = Math.min(phraseCount - 1, whole(row.last));
-    if (folder && first <= last) without.push({ folder, first, last });
+    if (folder) without.push({ folder, first, last });
   }
 
-  return {
-    phrases: phrases.sort((a, b) => a.index - b.index),
-    wish: [...shares].map(([folder, share]) => ({ folder, share })),
-    without
-  };
+  return { parts, wish: [...shares].map(([folder, share]) => ({ folder, share })), without };
 }

@@ -245,15 +245,19 @@ function recipe(value: unknown): InsertsSetup | null {
 
 const CAPTIONS: readonly InsertCaptionStyle[] = ['none', 'classic', 'bold', 'karaoke'];
 
+/** The folders a clip is taken from: one, and others that show the same. */
+const pool = ({ folder, also }: Obj) =>
+  isStr(folder) && (also === undefined || (Array.isArray(also) && also.every(isStr)));
+
 function placement(value: unknown): boolean {
   return (
     isObj(value) &&
+    pool(value) &&
     isNum(value.slotIndex) &&
     isNum(value.startMs) &&
     isNum(value.endMs) &&
     isNum(value.clipOffsetMs) &&
-    isStr(value.clipKey) &&
-    isStr(value.folder)
+    isStr(value.clipKey)
   );
 }
 
@@ -318,14 +322,19 @@ function record(value: unknown): value is MovieRecord {
   );
 }
 
-const THEMES: readonly InsertsAnswer['themes'][number]['kind'][] = ['theme', 'placed', 'fill'];
+const THEMES: readonly InsertsAnswer['themes'][number]['kind'][] = [
+  'theme',
+  'placed',
+  'near',
+  'fill'
+];
 
 /** What was paid for, or null: then it is asked for again, with its price on the button. */
 function answer(value: unknown): InsertsAnswer | null {
   if (!isObj(value)) return null;
   const { themes, wish, without } = value;
   const listed = (rows: unknown, fits: (row: Obj) => boolean) =>
-    Array.isArray(rows) && rows.every(row => isObj(row) && isStr(row.folder) && fits(row));
+    Array.isArray(rows) && rows.every(row => isObj(row) && pool(row) && fits(row));
   const timed = (row: Obj) => isNum(row.startMs) && isNum(row.endMs);
   return listed(themes, row => timed(row) && THEMES.some(kind => kind === row.kind)) &&
     listed(wish, row => isNum(row.share)) &&

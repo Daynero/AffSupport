@@ -6,6 +6,7 @@
  */
 
 import {
+  clipLabels,
   cutInserts,
   DEFAULT_INSERT_CAPTION_LAYOUT,
   DEFAULT_INSERT_CAPTIONS,
@@ -106,12 +107,13 @@ export function readFolders(
 }
 
 /**
- * What the paid call asks: the video's phrases, the folders and the wish. The descriptions are
- * read now: editing one asks for a new montage, not a new reading.
+ * What the paid call asks: the video's phrases, the folders with what their clips are called, and
+ * the wish. The descriptions are read now: editing one asks for a new montage, not a new reading.
  */
 export function planRequest(input: {
   setup: InsertsSetup;
   folders: readonly { id: string; name: string }[];
+  clips: readonly Pick<ClipFacts, 'folder' | 'name'>[];
   phrases: readonly SpokenPhrase[];
   language: string | null;
 }): InsertsPlanRequest {
@@ -121,7 +123,14 @@ export function planRequest(input: {
   return {
     folders: input.folders.map(({ name, id }): InsertFolder => {
       const description = described.get(id);
-      return description ? { name, description } : { name };
+      const clips = clipLabels(
+        input.clips.filter(clip => clip.folder === name).map(clip => clip.name)
+      );
+      return {
+        name,
+        ...(description ? { description } : {}),
+        ...(clips.length ? { clips } : {})
+      };
     }),
     phrases: input.phrases.map(({ text, startMs }) => ({
       text,

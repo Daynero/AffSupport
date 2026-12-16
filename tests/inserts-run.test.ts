@@ -14,7 +14,11 @@ import {
   type InsertPlacement,
   type TeamTransferGrant
 } from '@video-compressor/shared';
-import { InsertsAnalyzer, parseInsertsAnalyzeRequest } from '../apps/agent/src/inserts/analyze.js';
+import {
+  InsertsAnalyzer,
+  parseInsertsAnalyzeRequest,
+  writtenWords
+} from '../apps/agent/src/inserts/analyze.js';
 import { InsertsCaptionsStore } from '../apps/agent/src/inserts/captions-store.js';
 import { createInsertsDelegate } from '../apps/agent/src/inserts/delegate.js';
 import type { MediaInfo } from '../apps/agent/src/ffmpeg/tools.js';
@@ -361,6 +365,38 @@ describe('createInsertsDelegate', () => {
       render: vi.fn() as never
     });
     await expect(delegate(input(options()))).rejects.toThrow('INSERTS_PLACEMENT_PAST_END');
+  });
+});
+
+describe('the words of a voiceover', () => {
+  /** What Whisper times: bare runs of letters and digits, each with its place in the text. */
+  const timed = (text: string, runs = /[\p{L}\p{N}]+/gu) =>
+    [...text.matchAll(runs)].map(({ 0: run, index }, at) => ({
+      text: run,
+      leadingSpace: true,
+      startMs: at * 100,
+      endMs: at * 100 + 90,
+      confidence: 0.9,
+      canonicalStart: index,
+      canonicalEnd: index + run.length
+    }));
+  const read = (text: string, runs?: RegExp) =>
+    writtenWords(text, timed(text, runs)).map(word => word.text + (word.after ?? ''));
+
+  it('are whole, with the mark after each kept beside it', () => {
+    const text = "Він сказав: «Здоров'я коштує $50», 3.5 рази — на 50% більше, 5–7 днів.";
+    expect(read(text)).toEqual(
+      "Він|сказав:|Здоров'я|коштує|$50,|3.5|рази—|на|50%|більше,|5–7|днів.".split('|')
+    );
+    // Heard from its first piece to its last.
+    const health = writtenWords(text, timed(text))[2];
+    expect(health).toEqual({ text: "Здоров'я", startMs: 200, endMs: 390 });
+  });
+
+  it('stay as they were timed in a script without spaces, or without their places', () => {
+    expect(read('你好，世界。', /\p{L}{2}/gu)).toEqual(['你好，', '世界。']);
+    const bare = timed('Так! Ні').map(word => ({ ...word, canonicalStart: undefined }));
+    expect(writtenWords('', bare).map(word => word.text)).toEqual(['Так', 'Ні']);
   });
 });
 

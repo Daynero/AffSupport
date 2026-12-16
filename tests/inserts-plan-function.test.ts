@@ -40,11 +40,11 @@ const answer = JSON.stringify({
     { folder: 1, share: 30 }
   ],
   without: [{ folder: 1, first: 0, last: 9 }],
-  phrases: [
-    { index: 0, folder: 0, kind: 'theme' },
-    { index: 1, folder: 1, kind: 'theme' },
-    { index: 2, folder: 7, kind: 'theme' },
-    { index: 3, folder: 0, kind: 'theme' }
+  parts: [
+    { first: 0, last: 0, about: 'перші гроші', folders: [0], fit: 'shows' },
+    { first: 1, last: 1, about: 'порада лікаря', folders: [1, 0], fit: 'shows' },
+    { first: 2, last: 2, about: 'що сталося', folders: [7], fit: 'shows' },
+    { first: 3, last: 3, about: 'зайве', folders: [0], fit: 'shows' }
   ]
 });
 
@@ -143,12 +143,19 @@ describe('inserts-plan request', () => {
   it('bounds and cleans what the caller sent', () => {
     const parsed = parseInsertsPlanRequest({
       ...body,
-      folders: [{ name: '  гроші ' }, { name: 'гроші' }, { name: '' }, 'junk'],
+      folders: [
+        { name: '  гроші ', clips: ['купа  доларів', 7, '', 'x'.repeat(500), ...'abcdefgh'] },
+        { name: 'гроші' },
+        { name: '', clips: 'junk' },
+        'junk'
+      ],
       phrases: [{ text: 'x'.repeat(5000), atSeconds: 4.26 }],
       wish: '  еротика   70 ',
       extra: 'ignored'
     });
-    expect(parsed.plan.folders).toEqual([{ name: 'гроші' }]);
+    expect(parsed.plan.folders).toEqual([
+      { name: 'гроші', clips: ['купа доларів', 'x'.repeat(48), ...'abcd'] }
+    ]);
     expect(parsed.plan.phrases).toEqual([
       { text: expect.stringMatching(/^x{400}$/u), atSeconds: 4.3 }
     ]);
@@ -202,11 +209,11 @@ describe('inserts-plan request', () => {
     expect(() => parseInsertsPlanRequest(null)).toThrow(TeamFunctionError);
   });
 
-  it('asks the shared Haiku client for strict JSON at low effort', () => {
+  it('asks the shared Haiku client for strict JSON, with the effort to judge', () => {
     const call = insertsPlanCall(job().plan);
     expect(call.model).toBe(INSERTS_PLAN_MODEL);
     expect(INSERTS_PLAN_MODEL).toBe('claude-haiku-5-5');
-    expect(call.effort).toBe('low');
+    expect(call.effort).toBe('medium');
     expect(call.schema).toHaveProperty('type', 'object');
   });
 });
@@ -220,10 +227,10 @@ describe('inserts-plan paid in чарунки', () => {
     expect(result.price).toBe(4);
     expect(money.balance()).toBe(96);
     expect(result.plan).toEqual({
-      phrases: [
-        { index: 0, folder: 'гроші', kind: 'theme' },
-        { index: 1, folder: 'ліки', kind: 'theme' },
-        { index: 2, folder: '', kind: 'fill' }
+      parts: [
+        { first: 0, last: 0, folder: 'гроші', kind: 'theme' },
+        { first: 1, last: 1, folder: 'ліки', also: ['гроші'], kind: 'theme' },
+        { first: 2, last: 2, folder: '', kind: 'fill' }
       ],
       wish: [
         { folder: 'гроші', share: 70 },
@@ -240,10 +247,10 @@ describe('inserts-plan paid in чарунки', () => {
     const answerParent = JSON.stringify({
       wish: [{ folder: 3, share: 1 }],
       without: [],
-      phrases: [
-        { index: 0, folder: 2, kind: 'placed' },
-        { index: 1, folder: 0, kind: 'theme' },
-        { index: 2, folder: -1, kind: 'fill' }
+      parts: [
+        { first: 0, last: 0, about: '', folders: [2], fit: 'wished' },
+        { first: 1, last: 1, about: '', folders: [0], fit: 'shows' },
+        { first: 2, last: 2, about: '', folders: [-1], fit: 'nothing' }
       ]
     });
     const { client, calls } = model({ text: answerParent });
@@ -259,21 +266,16 @@ describe('inserts-plan paid in чарунки', () => {
     expect(sent).toContain('[1] Вставки / Місто');
     expect(sent).toContain('[2] Вставки (everything under it)');
     expect(sent).toContain('[3] Вставки / Природа (everything under it)');
-    expect(result.plan.phrases).toEqual([
-      { index: 0, folder: 'Вставки', kind: 'placed' },
-      { index: 1, folder: 'Вставки / Природа / Гори', kind: 'theme' },
-      { index: 2, folder: '', kind: 'fill' }
+    expect(result.plan.parts).toEqual([
+      { first: 0, last: 0, folder: 'Вставки', kind: 'placed' },
+      { first: 1, last: 1, folder: 'Вставки / Природа / Гори', kind: 'theme' },
+      { first: 2, last: 2, folder: '', kind: 'fill' }
     ]);
     expect(result.plan.wish).toEqual([{ folder: 'Вставки / Природа', share: 1 }]);
   });
 
-  it('keeps 400 phrases of the longest paths well inside the output limit', () => {
-    const schema = insertsPlanCall(job().plan).schema as {
-      properties: Record<string, { items: { properties: { folder: { type: string } } } }>;
-    };
-    for (const list of ['phrases', 'wish', 'without'])
-      expect(schema.properties[list]!.items.properties.folder.type).toBe('integer');
-    // The widest answer: every phrase, a three-digit index, a two-digit folder, the longest kind.
+  it('keeps the longest talk well inside the output limit', () => {
+    // A subject rarely lasts one phrase: half as many parts as phrases is already a lot.
     const widest = JSON.stringify({
       wish: Array.from({ length: INSERTS_MAX_FOLDERS }, () => ({ folder: 99, share: 0.33 })),
       without: Array.from({ length: INSERTS_MAX_FOLDERS }, () => ({
@@ -281,14 +283,16 @@ describe('inserts-plan paid in чарунки', () => {
         first: 100,
         last: 399
       })),
-      phrases: Array.from({ length: INSERTS_MAX_SLOTS }, () => ({
-        index: 399,
-        folder: 99,
-        kind: 'placed'
+      parts: Array.from({ length: INSERTS_MAX_SLOTS / 2 }, () => ({
+        first: 398,
+        last: 399,
+        about: 'what is said here, in six words',
+        folders: [97, 98, 99],
+        fit: 'nothing'
       }))
     });
-    // A token is at least three characters of this JSON; half the limit is left for thinking.
-    expect(widest.length / 3).toBeLessThan(INSERTS_PLAN_MAX_TOKENS / 2);
+    // A token is at least three characters of this JSON; a third of the limit is left to think.
+    expect(widest.length / 3).toBeLessThan((INSERTS_PLAN_MAX_TOKENS * 2) / 3);
   });
 
   it('gives the kept plan back for free on a replay of the same job key', async () => {

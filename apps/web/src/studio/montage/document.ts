@@ -239,6 +239,7 @@ export function replaceClip(doc: MontageDoc, slot: number, clip: InsertClip): Mo
             ...item,
             clipKey: clip.key,
             folder: clip.folder,
+            also: undefined,
             clipOffsetMs: window.startMs,
             endMs: Math.min(item.endMs, item.startMs + (window.endMs - window.startMs)),
             loop: false

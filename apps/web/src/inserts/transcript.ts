@@ -12,7 +12,7 @@
  * on this computer itself: the space keeps the run's own text.
  */
 
-import type { InsertWord } from '@video-compressor/shared';
+import { writtenWord, type InsertWord } from '@video-compressor/shared';
 import { startTeamAgentProcess } from '../api/client';
 import { spaceMaterialUrl, spaceStorageApi } from '../api/space-storage';
 import { teamApi } from '../api/team';
@@ -59,7 +59,8 @@ export function timedWords(text: string): InsertWord[] {
     let from = start;
     for (const token of tokens) {
       const to = from + step * token.length;
-      words.push({ text: token, startMs: Math.round(from), endMs: Math.round(to) });
+      const word = writtenWord(token);
+      if (word) words.push({ ...word, startMs: Math.round(from), endMs: Math.round(to) });
       from = to;
     }
   }

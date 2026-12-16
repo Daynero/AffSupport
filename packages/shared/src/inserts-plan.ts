@@ -28,12 +28,14 @@ import {
   INSERTS_MAX_VARIATIONS,
   pickHookClip,
   pickInsertClips,
+  poolFolders,
   seededRandom,
   usableWindow,
   type InsertClip,
   type InsertClipUse,
   type InsertPlace,
   type InsertPlacement,
+  type InsertPool,
   type InsertTimingMode,
   type InsertTimingSettings,
   type InsertWord,
@@ -85,23 +87,56 @@ export interface SpokenPhrase {
   text: string;
 }
 
-/** A pause this long ends a phrase; after a longer one the picture does not belong to it. */
+/** A pause this long ends a sentence; after a longer one the picture does not belong to it. */
 const PHRASE_PAUSE_MS = 350;
 const SILENCE_MS = 1000;
-/** A phrase ends at a mark once it is this long, and anywhere once it is that long. */
+/** How long a phrase is at the least and at the most where its sentences let it be, and ever. */
 const PHRASE_SHORT_MS = 1200;
 const PHRASE_LONG_MS = 4000;
+const PHRASE_MAX_MS = 6000;
 /** The picture changes this much before the next word is heard, when the pause allows. */
 const BEFORE_WORD_MS = 200;
-
-/** A word that ends a sentence or a part of one, with whatever closes it: «…так!», "сто,". */
-const ENDS_PART = /[.!?…。！？,;:–—]["'»”’)]*$/u;
 
 /** Where the picture may change between two words: in the pause, just before the next one. */
 const cutBetween = (before: InsertWord, after: InsertWord) => {
   const pause = Math.max(0, after.startMs - before.endMs);
   return Math.round(Math.max(before.endMs, after.startMs - Math.min(BEFORE_WORD_MS, pause / 2)));
 };
+
+/** What it costs to end a phrase after a word: least where a sentence ends, then at a comma. */
+const endCost = (word: InsertWord, next: InsertWord | undefined) =>
+  !next || next.startMs - word.endMs >= PHRASE_PAUSE_MS || /[.!?…。！？]/u.test(word.after ?? '')
+    ? 0
+    : word.after
+      ? 1
+      : 4;
+
+/** The words in phrases: the cheapest cut of all, so a sentence is not left with its tail cut off. */
+function phraseGroups(words: readonly InsertWord[]): InsertWord[][] {
+  // The best cut of the words before each one, and where its last phrase begins.
+  const best = [{ cost: 0, from: 0 }];
+  for (const [at, last] of words.entries()) {
+    let found = { cost: Infinity, from: at };
+    let inside = 0;
+    for (let from = at; from >= 0; from -= 1) {
+      const ms = last.endMs - words[from].startMs;
+      if (from < at) {
+        const pause = words[from + 1].startMs - words[from].endMs;
+        if (pause >= SILENCE_MS || ms > PHRASE_MAX_MS) break;
+        if (endCost(words[from], words[from + 1]) === 0) inside += 3;
+      }
+      const over = Math.max(0, ms - PHRASE_LONG_MS) / 1000;
+      const under = Math.max(0, PHRASE_SHORT_MS - ms) / PHRASE_SHORT_MS;
+      const cost = best[from].cost + 1 + inside + 4 * over ** 2 + 4 * under;
+      if (cost < found.cost) found = { cost, from };
+    }
+    best.push({ ...found, cost: found.cost + endCost(last, words[at + 1]) });
+  }
+  const groups: InsertWord[][] = [];
+  for (let end = words.length; end > 0; end = best[end].from)
+    groups.unshift(words.slice(best[end].from, end));
+  return groups;
+}
 
 /**
  * The voiceover in phrases of a few seconds, cut at sentences, commas and pauses. Each begins
@@ -112,25 +147,7 @@ export function speechPhrases(
   words: readonly InsertWord[],
   limit = INSERTS_MAX_SLOTS
 ): SpokenPhrase[] {
-  const spoken = words.filter(word => word.text.trim());
-  let groups: InsertWord[][] = [];
-  let open: InsertWord[] = [];
-  for (const [at, word] of spoken.entries()) {
-    open.push(word);
-    const next = spoken[at + 1];
-    if (!next) break;
-    const pause = next.startMs - word.endMs;
-    const ended = pause >= PHRASE_PAUSE_MS || ENDS_PART.test(word.text.trim());
-    if (
-      pause >= SILENCE_MS ||
-      (ended && word.endMs - open[0].startMs >= PHRASE_SHORT_MS) ||
-      next.endMs - open[0].startMs > PHRASE_LONG_MS
-    ) {
-      groups.push(open);
-      open = [];
-    }
-  }
-  if (open.length) groups.push(open);
+  let groups = phraseGroups(words.filter(word => word.text.trim()));
   while (groups.length > limit)
     groups = groups.flatMap((group, at) => (at % 2 ? [] : [[...group, ...(groups[at + 1] ?? [])]]));
 
@@ -147,21 +164,22 @@ export function speechPhrases(
         after && after.startMs - last.endMs < SILENCE_MS
           ? cutBetween(last, after)
           : last.endMs + BEFORE_WORD_MS,
-      text: group.map(word => word.text.trim()).join(' ')
+      text: group.map(word => word.text.trim() + (word.after ?? '')).join(' ')
     };
   });
 }
 
 // ---------------------------------------------------------------- the answer
 
-/** What is being talked about while a phrase is heard. */
-export interface PhraseTheme {
+/** What is being talked about while a phrase is heard, as the folders that show it. */
+export interface PhraseTheme extends InsertPool {
   startMs: number;
   endMs: number;
-  /** The folder that shows it; for `fill`, the one that would do while nothing fits. */
-  folder: string;
-  /** `placed`: the person's wish says what is shown here, whatever the words are. */
-  kind: 'theme' | 'placed' | 'fill';
+  /**
+   * `placed`: the person's wish says what is shown here, whatever the words are. `near`: the
+   * folder only has something to do with it. `fill`: nothing has, and it is only what would do.
+   */
+  kind: 'theme' | 'placed' | 'near' | 'fill';
 }
 
 /** The AI's answer with the times it was said of: everything another rhythm is laid from. */
@@ -178,11 +196,11 @@ export function insertsAnswerOf(
   phrases: readonly SpokenPhrase[],
   durationMs: number
 ): InsertsAnswer {
-  const picks = new Map(plan.phrases.map(pick => [pick.index, pick]));
   return {
     themes: phrases.map(({ index, startMs, endMs }) => {
-      const pick = picks.get(index);
-      return { startMs, endMs, folder: pick?.folder ?? '', kind: pick?.kind ?? 'fill' };
+      const part = plan.parts.find(({ first, last }) => first <= index && index <= last);
+      const { folder = '', also, kind = 'fill' } = part ?? {};
+      return { startMs, endMs, folder, ...(also ? { also } : {}), kind };
     }),
     wish: plan.wish,
     // From the first phrase is from the start, to the last one is to the end.
@@ -196,16 +214,16 @@ export function insertsAnswerOf(
 
 // ---------------------------------------------------------------- the places
 
-/** An insert that has its place; `folder` is null for one that came by the rhythm. */
+/** An insert that has its place; `pool` is null for one that came by the rhythm. */
 export interface LaidInsert {
   startMs: number;
   endMs: number;
-  folder: string | null;
-  kind: PhraseTheme['kind'];
+  pool: InsertPool | null;
+  kind: 'theme' | 'placed' | 'fill';
 }
 
-/** What a folder can show: its longest insert, and how much footage it has in all. */
-interface FolderRoom {
+/** What the clips of a pool can show: the longest insert, and how much footage there is in all. */
+interface PoolRoom {
   longestMs: number;
   footageMs: number;
 }
@@ -217,8 +235,8 @@ interface LayInsertsInput {
   words: readonly InsertWord[];
   answer: Pick<InsertsAnswer, 'themes' | 'without'>;
   timing: InsertTimingSettings;
-  /** What a folder can show while the folders `without` names are kept out. */
-  room: (folder: string, without: readonly string[]) => FolderRoom;
+  /** What a pool can show while the folders `without` names are kept out. */
+  room: (pool: InsertPool, without: readonly string[]) => PoolRoom;
   /** The longest insert by the rhythm: every folder it may come from has clips that long. */
   longestFillMs: number;
   seed: number;
@@ -229,9 +247,16 @@ interface LayInsertsInput {
  * the word, a wrong one costs it. The rest only chooses between layouts that are as right.
  */
 const WISHED = 1.5;
-/** A clip that stays on while the words name nothing, and one that comes before its words. */
-const STAYS_ON = 0.25;
+/** A folder that shows the words as well, beside the one that shows them best. */
+const AS_WELL = 0.7;
+/**
+ * A clip a second longer on screen than its words, squared: a moment after them is a soft cut,
+ * a whole sentence is a picture of something else. One that comes before its words tells them.
+ */
+const STAYS_ON = 150;
 const COMES_SOON = 1;
+/** An insert by the rhythm over words that a folder at least has something to do with. */
+const NEARBY = 0.2;
 /** An insert a second away from the length it would best have, squared. */
 const OFF_LENGTH = 120;
 /** The speaker a second longer on screen than the rhythm asks for, squared; and shorter. */
@@ -243,8 +268,8 @@ const VIDEO_SHORTER = 80;
  * even a long subject has an insert and then the speaker.
  */
 const JOINED = 160;
-/** A picture that changes in the middle of a phrase. */
-const MID_PHRASE = 60;
+/** A picture that comes, or goes, in the middle of a phrase. */
+const MID_PHRASE = 120;
 /** Without pauses the video is seen only where no clip can be. */
 const VIDEO_IN_FULL = 3;
 /** The speaker back before as many inserts have gone as a quick rhythm asks for. */
@@ -256,6 +281,15 @@ const SUBJECT_MS = 5000;
 const RUN_MAX_MS = 21_000;
 
 const NOTHING: readonly string[] = [];
+
+/** Pools are compared by their folders: those of one part of the talk are the same. */
+const poolKey = (pool: InsertPool) => poolFolders(pool).join('\n');
+/** How right any clip of `pool` is under words that the folders of `about` show; -1 is wrong. */
+function rightness(about: InsertPool, pool: InsertPool): number {
+  const shown = poolFolders(about);
+  if (poolFolders(pool).some(folder => !shown.some(name => folderCovers(name, folder)))) return -1;
+  return folderCovers(about.folder, pool.folder) ? 1 : AS_WELL;
+}
 
 /** The folders kept out at any moment of a stretch. */
 const keptOut = (
@@ -288,7 +322,7 @@ function cutsOf({ words, answer, openMs, durationMs }: LayInsertsInput): number[
   return cuts;
 }
 
-/** What is said between each cut and the next. A folder with no clip long enough says nothing. */
+/** What is said between each cut and the next. What no clip is long enough to show says nothing. */
 function saidBetween(
   cuts: readonly number[],
   { answer: { themes, without }, room }: LayInsertsInput
@@ -301,7 +335,7 @@ function saidBetween(
     if (reading === themes.length) return null;
     const theme = themes[reading];
     if (theme.startMs > middle || theme.kind === 'fill' || !theme.folder) return null;
-    const { longestMs } = room(theme.folder, keptOut(without, ms, next));
+    const { longestMs } = room(theme, keptOut(without, ms, next));
     return longestMs >= INSERT_SHOWN_MIN_MS ? theme : null;
   });
 }
@@ -311,16 +345,26 @@ interface Standing {
   value: number;
   before: Standing | null;
   insert: LaidInsert | null;
-  /** How long inserts have gone on without the speaker by now, and those of the last folder. */
+  /** How long inserts have gone on without the speaker by now, and those of the last pool. */
   runMs: number;
-  folderMs: number;
+  poolMs: number;
 }
 
-const bestOf = (...standings: (Standing | null)[]) =>
-  standings.reduce(
-    (found, entry) => (entry && entry.value > (found?.value ?? -Infinity) ? entry : found),
+const bestOf = (standings: readonly Standing[]) =>
+  standings.reduce<Standing | null>(
+    (found, entry) => (entry.value > (found?.value ?? -Infinity) ? entry : found),
     null
   );
+
+/**
+ * Adds a way to stand at a cut. One worth less is kept too while its inserts have gone on for
+ * less: the speaker seen a little sooner may spare a better picture later.
+ */
+function offer(list: Standing[][], at: number, standing: Standing): void {
+  const { value, runMs } = standing;
+  if (list[at].some(held => held.value >= value && held.runMs <= runMs)) return;
+  list[at] = [...list[at].filter(held => held.value > value || held.runMs < runMs), standing];
+}
 
 /**
  * The places of the inserts of one video.
@@ -342,8 +386,7 @@ function layInserts(input: LayInsertsInput): LaidInsert[] {
     turns > 1
       ? everyMs - INSERT_SHOWN_MIN_MS / turns
       : clamp(everyMs * 0.45, INSERT_SHOWN_MIN_MS, SUBJECT_MS);
-  const goesOn = (standing: Standing | null) =>
-    standing && standing.runMs < (turns - 0.5) * fillMs ? standing : null;
+  const goesOn = (standing: Standing) => standing.runMs < (turns - 0.5) * fillMs;
   /** How long the speaker is best seen after an insert this long: the next one keeps the time. */
   const pauseAfter = (insertMs: number) => Math.max(INSERT_SHOWN_MIN_MS, everyMs - insertMs);
   const joined = full ? 0 : JOINED * ((pauseAfter(fillMs) - INSERT_SHOWN_MIN_MS) / 1000) ** 2;
@@ -355,21 +398,19 @@ function layInserts(input: LayInsertsInput): LaidInsert[] {
 
   const said = saidBetween(cuts, input);
   const bounds = new Set(themes.flatMap(theme => [openMs, theme.startMs, theme.endMs]));
+  const abrupt = (ms: number) => (!bounds.size || bounds.has(ms) ? 0 : MID_PHRASE);
 
-  // The best standing at each cut that came by an insert on a subject, by the rhythm, the video.
-  const subject: (Standing | null)[] = cuts.map(() => null);
-  const filler: (Standing | null)[] = cuts.map(() => null);
-  const video: (Standing | null)[] = cuts.map(() => null);
-  const offer = (list: (Standing | null)[], at: number, standing: Standing) => {
-    if (standing.value > (list[at]?.value ?? -Infinity)) list[at] = standing;
-  };
-  const opening: Standing = { value: 0, before: null, insert: null, runMs: 0, folderMs: 0 };
+  // The ways to stand at each cut: after an insert on a subject, one by the rhythm, the video.
+  const subject = cuts.map((): Standing[] => []);
+  const filler = cuts.map((): Standing[] => []);
+  const video = cuts.map((): Standing[] => []);
+  const opening: Standing = { value: 0, before: null, insert: null, runMs: 0, poolMs: 0 };
 
   for (let from = 0; from < end; from += 1) {
     const startMs = cuts[from];
 
     // The video goes on from here: to any cut far enough, or to the very end.
-    const shown = from === 0 ? opening : bestOf(subject[from], filler[from]);
+    const shown = from === 0 ? opening : bestOf([...subject[from], ...filler[from]]);
     if (shown)
       for (let to = from + 1; to <= end; to += 1) {
         if (cuts[to] - startMs > LONGEST_VIDEO_MS) to = end;
@@ -382,24 +423,22 @@ function layInserts(input: LayInsertsInput): LaidInsert[] {
           ? VIDEO_IN_FULL * length
           : (over > 0 ? VIDEO_LONGER : VIDEO_SHORTER) * over * over + (turns > 1 ? BACK_EARLY : 0);
         const value = shown.value - cost;
-        offer(video, to, { value, before: shown, insert: null, runMs: 0, folderMs: 0 });
+        offer(video, to, { value, before: shown, insert: null, runMs: 0, poolMs: 0 });
       }
 
     // An insert begins here, sooner than the rhythm lets one only where the wish puts it. One on
     // a subject may follow another; by the rhythm, only while it is quick.
     const early = startMs < firstMs;
     if (early && said[from]?.kind !== 'placed') continue;
-    const afterVideo = from === 0 ? opening : video[from];
-    const before: [Standing | null, number][] = [
-      [afterVideo, 0],
-      [subject[from], joined],
-      [goesOn(filler[from]), 0]
-    ];
-    const byRhythm = bestOf(afterVideo, goesOn(subject[from]), goesOn(filler[from]));
-    const abrupt = bounds.has(startMs) ? 0 : MID_PHRASE;
-    // What is said under it, by the folder that shows it, and what of that the wish placed.
-    const heard = new Map<string, number>();
-    const placed = new Set<string>();
+    const afterVideo = from === 0 ? [opening] : video[from];
+    const rhythms = filler[from].filter(goesOn);
+    const before = [...afterVideo, ...subject[from], ...rhythms];
+    const byRhythm = bestOf([...afterVideo, ...subject[from].filter(goesOn), ...rhythms]);
+    if (!before.length) continue;
+    // What is said under it, by the pool that shows it: what that is worth, and whether the wish
+    // placed any of it.
+    const heard = new Map<string, { pool: InsertPool; worth: number; placed: boolean }>();
+    let nearMs = 0;
     let silentMs = 0;
     let soonMs = 0;
     for (let to = from + 1; to <= end; to += 1) {
@@ -408,66 +447,68 @@ function layInserts(input: LayInsertsInput): LaidInsert[] {
       if (length > INSERT_SHOWN_MAX_MS) break;
       const theme = said[to - 1];
       const ms = endMs - cuts[to - 1];
-      if (theme?.kind === 'placed') placed.add(theme.folder);
-      if (theme)
-        heard.set(
-          theme.folder,
-          (heard.get(theme.folder) ?? 0) + (theme.kind === 'placed' ? WISHED * ms : ms)
-        );
-      else if (heard.size) silentMs += ms;
+      if (theme?.kind === 'near') nearMs += ms;
+      if (theme && theme.kind !== 'near') {
+        const placed = theme.kind === 'placed';
+        const key = poolKey(theme);
+        const known = heard.get(key) ?? { pool: theme, worth: 0, placed: false };
+        known.worth += placed ? WISHED * ms : ms;
+        known.placed ||= placed;
+        heard.set(key, known);
+      } else if (heard.size) silentMs += ms;
       else soonMs += ms;
       if (length < INSERT_SHOWN_MIN_MS) continue;
       const offLength = (target: number) => {
         const wanted = clamp(target * uneven[from], INSERT_SHOWN_MIN_MS, INSERT_SHOWN_MAX_MS);
-        return OFF_LENGTH * ((length - wanted) / 1000) ** 2 + abrupt;
+        return OFF_LENGTH * ((length - wanted) / 1000) ** 2 + abrupt(startMs) + abrupt(endMs);
       };
-      /** What the words under it say of a clip from `folder`; null fits none of them. */
-      const worth = (folder: string | null) => {
+      /** What the words under it say of a clip from `pool`; null fits none of them. */
+      const worth = (pool: InsertPool | null) => {
         let sum = 0;
-        for (const [about, value] of heard)
-          sum += folder !== null && folderCovers(about, folder) ? value : -value;
+        for (const about of heard.values())
+          sum += about.worth * (pool ? rightness(about.pool, pool) : -1);
         return sum;
       };
 
       const out = keptOut(without, startMs, endMs);
-      for (const folder of heard.keys()) {
-        if (early && !placed.has(folder)) continue;
-        const { longestMs, footageMs } = input.room(folder, out);
+      for (const [key, { pool, placed }] of heard) {
+        if (early && !placed) continue;
+        const { longestMs, footageMs } = input.room(pool, out);
         if (length > longestMs) continue;
-        const kind = placed.has(folder) ? 'placed' : 'theme';
-        const value = worth(folder) - silentMs * STAYS_ON - offLength(full ? everyMs : SUBJECT_MS);
-        for (const [standing, cost] of before) {
-          if (!standing) continue;
-          const same = standing.insert?.folder === folder;
-          const soon = soonMs * (same ? STAYS_ON : COMES_SOON);
+        const stays = STAYS_ON * (silentMs / 1000) ** 2;
+        const value = worth(pool) - stays - offLength(full ? everyMs : SUBJECT_MS);
+        for (const standing of before) {
+          const shown = standing.insert?.pool;
+          const same = !!shown && poolKey(shown) === key;
+          const soon = same ? STAYS_ON * (soonMs / 1000) ** 2 : COMES_SOON * soonMs;
           const runMs = standing.runMs + length;
-          const folderMs = length + (same ? standing.folderMs : 0);
-          // The speaker comes back after a while, and sooner when the folder has little to show.
-          const enough = runMs > RUN_MAX_MS || folderMs > footageMs;
+          const poolMs = length + (same ? standing.poolMs : 0);
+          // The speaker comes back after a while, and sooner when there is little to show.
+          const enough = runMs > RUN_MAX_MS || poolMs > footageMs;
           if (!full && standing.insert && enough) continue;
           offer(subject, to, {
-            value: standing.value + value - soon - cost,
+            value: standing.value + value - soon - (shown ? joined : 0),
             before: standing,
-            insert: { startMs, endMs, folder, kind },
+            insert: { startMs, endMs, pool, kind: placed ? 'placed' : 'theme' },
             runMs,
-            folderMs
+            poolMs
           });
         }
       }
 
       if (byRhythm && !early && length <= input.longestFillMs)
         offer(filler, to, {
-          value: byRhythm.value + worth(null) - offLength(fillMs),
+          value: byRhythm.value + worth(null) + NEARBY * nearMs - offLength(fillMs),
           before: byRhythm,
-          insert: { startMs, endMs, folder: null, kind: 'fill' },
+          insert: { startMs, endMs, pool: null, kind: 'fill' },
           runMs: byRhythm.runMs + length,
-          folderMs: 0
+          poolMs: 0
         });
     }
   }
 
   const laid: LaidInsert[] = [];
-  for (let at = bestOf(subject[end], filler[end], video[end]); at; at = at.before)
+  for (let at = bestOf([...subject[end], ...filler[end], ...video[end]]); at; at = at.before)
     if (at.insert) laid.push(at.insert);
   return laid.reverse().slice(0, INSERTS_MAX_SLOTS);
 }
@@ -523,7 +564,7 @@ export function interleave<T>(items: readonly { value: T; count: number }[]): T[
  * What clips can show. At least half of them are as long as the longest insert, so a place never
  * hangs on one clip; those too short to be seen do not count.
  */
-function roomIn(clips: readonly InsertClip[]): FolderRoom {
+function roomIn(clips: readonly InsertClip[]): PoolRoom {
   const rooms = clips
     .map(clipRoomMs)
     .filter(ms => ms >= INSERT_SHOWN_MIN_MS)
@@ -551,32 +592,31 @@ interface Library {
 }
 
 function libraryOf(clips: readonly InsertClip[], answer: InsertsAnswer): Library {
-  const rooms = new Map<string, FolderRoom>();
-  const room = (folder: string, without: readonly string[]) => {
-    const key = without.length ? [folder, ...without].join('\n') : folder;
+  const rooms = new Map<string, PoolRoom>();
+  const room = (pool: InsertPool, without: readonly string[]) => {
+    const key = [poolKey(pool), ...without].join('\n\n');
     let found = rooms.get(key);
-    if (!found) rooms.set(key, (found = roomIn(clipsOffered(clips, folder, without))));
+    if (!found) rooms.set(key, (found = roomIn(clipsOffered(clips, poolFolders(pool), without))));
     return found;
   };
-  const wish = answer.wish.filter(
-    entry => room(entry.folder, NOTHING).longestMs >= INSERT_SHOWN_MIN_MS
-  );
+  const wish = answer.wish.filter(entry => room(entry, NOTHING).longestMs >= INSERT_SHOWN_MIN_MS);
   return {
     room,
     names: [...new Set(clips.map(clip => clip.folder))],
     wish,
     // The wished folders all take part, so their inserts are as long as the shortest allows.
     longestFillMs: wish.length
-      ? Math.min(...wish.map(entry => room(entry.folder, NOTHING).longestMs))
+      ? Math.min(...wish.map(entry => room(entry, NOTHING).longestMs))
       : longestInsert(clips)
   };
 }
 
 /**
- * The folder of every insert. One on a subject has it; those by the rhythm are shared between the
- * folders of the wish in exactly its proportions, spread evenly through the video. Without a
- * wish it is what the AI would show under those words, else the folders take turns. A folder
- * kept out here gives its place to the next one; with none left the video is seen.
+ * Where every insert takes its clip from. One on a subject knows it; those by the rhythm are
+ * shared between the folders of the wish in exactly its proportions, spread evenly through the
+ * video. Without a wish it is what the AI would show under those words, else the folders take
+ * turns. A folder kept out here gives its place to the next one; with none left the video is
+ * seen.
  */
 function placesOf(
   laid: readonly LaidInsert[],
@@ -585,34 +625,41 @@ function placesOf(
 ): InsertPlace[] {
   const counts = apportion(
     wish.map(entry => entry.share),
-    laid.filter(insert => insert.folder === null).length
+    laid.filter(insert => insert.pool === null).length
   );
   const wished = interleave(wish.map((entry, at) => ({ value: entry.folder, count: counts[at] })));
-  /** What the AI would show under most of a stretch. */
+  /** What the AI would show under most of a stretch; what only would do counts for half. */
   const suggested = (startMs: number, endMs: number) =>
     answer.themes
       .filter(theme => theme.folder && theme.startMs < endMs && theme.endMs > startMs)
-      .map(theme => ({
-        folder: theme.folder,
-        ms: Math.min(endMs, theme.endMs) - Math.max(startMs, theme.startMs)
-      }))
-      .sort((a, b) => b.ms - a.ms)[0]?.folder;
+      .map(theme => {
+        const ms = Math.min(endMs, theme.endMs) - Math.max(startMs, theme.startMs);
+        return { theme, worth: theme.kind === 'fill' ? ms / 2 : ms };
+      })
+      .sort((a, b) => b.worth - a.worth)[0]?.theme;
   let turn = 0;
   return laid.flatMap((insert, index): InsertPlace[] => {
     const { startMs, endMs } = insert;
     const without = keptOut(answer.without, startMs, endMs);
-    const place = { index, startMs, endMs, ...(without.length ? { without } : {}) };
-    if (insert.folder !== null)
-      return [
-        { ...place, folder: insert.folder, kind: insert.kind === 'placed' ? 'wish' : 'theme' }
-      ];
+    const placeIn = ({ folder, also }: InsertPool, kind: InsertPlace['kind']): InsertPlace => ({
+      index,
+      startMs,
+      endMs,
+      folder,
+      ...(also?.length ? { also } : {}),
+      ...(without.length ? { without } : {}),
+      kind
+    });
+    if (insert.pool) return [placeIn(insert.pool, insert.kind === 'placed' ? 'wish' : 'theme')];
     const at = turn;
     turn += 1;
-    const byTurns = names.map((_, offset) => names[(at + offset) % names.length]);
-    const folder = [wished[at], suggested(startMs, endMs), ...byTurns].find(
-      name => name && room(name, without).longestMs >= endMs - startMs
-    );
-    return folder ? [{ ...place, folder, kind: folder === wished[at] ? 'wish' : 'fill' }] : [];
+    const pools: (InsertPool | undefined)[] = [
+      wished[at] === undefined ? undefined : { folder: wished[at] },
+      suggested(startMs, endMs),
+      ...names.map((_, offset) => ({ folder: names[(at + offset) % names.length] }))
+    ];
+    const pool = pools.find(entry => entry && room(entry, without).longestMs >= endMs - startMs);
+    return pool ? [placeIn(pool, pool === pools[0] ? 'wish' : 'fill')] : [];
   });
 }
 

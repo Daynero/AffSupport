@@ -410,12 +410,14 @@ describe('captions', () => {
     { text: 'перші', startMs: 650, endMs: 900 },
     { text: 'гроші', startMs: 950, endMs: 1300 },
     { text: 'вдома', startMs: 1350, endMs: 1700 },
-    { text: 'потім.', startMs: 3000, endMs: 3300 },
-    { text: 'кінець', startMs: 3350, endMs: 3600 }
+    { text: 'і', startMs: 3000, endMs: 3100 },
+    { text: 'потім', after: '.', startMs: 3150, endMs: 3300 },
+    { text: 'так', after: '!', startMs: 3350, endMs: 3600 },
+    { text: 'кінець', startMs: 3650, endMs: 3900 }
   ];
 
-  it('breaks lines at four words, at long pauses and after a full stop', () => {
-    expect(captionLines(words).map(line => line.length)).toEqual([4, 1, 1, 1]);
+  it('breaks lines at four words, at long pauses and after a sentence of more than one word', () => {
+    expect(captionLines(words).map(line => line.length)).toEqual([4, 1, 2, 2]);
   });
 
   it('gives one cue per spoken word for karaoke, at the voiceover’s own time under the hook', () => {

@@ -8,6 +8,8 @@ import {
 // @deno-types="../../../packages/shared/dist/inserts-ask.d.ts"
 import {
   INSERTS_AI_PLAN_SCHEMA,
+  INSERTS_CLIP_LABEL_MAX_CHARS,
+  INSERTS_CLIP_LABELS,
   INSERTS_PHRASE_MAX_CHARS,
   INSERTS_SYSTEM_PROMPT,
   INSERTS_WISH_MAX_CHARS,
@@ -24,15 +26,16 @@ import { TeamFunctionError } from '../_shared/errors.ts';
 import { runPaidStep, type PaidStepDeps } from '../_shared/paid-step.ts';
 
 /**
- * Auto-inserts: which clip folder shows what each phrase of a voiceover is about, paid in
+ * Auto-inserts: which clip folders show what each part of a voiceover is about, paid in
  * чарунки (064).
  *
- * The page cuts the voiceover into phrases; this asks Claude, once per job, what each is about
- * and what the buyer's free-text wish means: a mix of folders, a folder kept out. Only folder
- * names, short notes and phrases leave the machine; clips never do. The model answers each
- * folder by its number in the list it was sent (a short integer instead of a path of up to 120
- * characters, so 400 phrases fit the output limit); the numbers become names here and the answer
- * is checked against the request, so a folder the model made up never reaches the renderer.
+ * The page cuts the voiceover into phrases; this asks Claude, once per job, what the talk is
+ * about from phrase to phrase, which folders show it, and what the buyer's free-text wish means:
+ * a mix of folders, a folder kept out. Only the phrases, short notes and what folders and clips
+ * are called leave the machine; clips never do. The model answers each folder by its number in
+ * the list it was sent (a short integer instead of a path of up to 120 characters); the numbers
+ * become names here and the answer is checked against the request, so a folder the model made up
+ * never reaches the renderer.
  *
  * The money, the key of the job and the replay of a lost answer are the shared paid step's
  * (_shared/paid-step.ts); the price is insertsJobPrice.
@@ -79,7 +82,14 @@ export function parseInsertsPlanRequest(body: unknown): InsertsJobRequest {
     const name = text(record.name, INSERTS_FOLDER_NAME_MAX_CHARS);
     if (!name || folders.some(folder => folder.name === name)) continue;
     const description = text(record.description, MAX_DESCRIPTION);
-    folders.push(description ? { name, description } : { name });
+    const clips = (Array.isArray(record.clips) ? record.clips : [])
+      .slice(0, INSERTS_CLIP_LABELS)
+      .flatMap(clip => text(clip, INSERTS_CLIP_LABEL_MAX_CHARS) ?? []);
+    folders.push({
+      name,
+      ...(description ? { description } : {}),
+      ...(clips.length ? { clips } : {})
+    });
   }
   // A phrase is known by its place in the list, so none may be left out. A video without words
   // has none, and its wish is still read.
@@ -133,8 +143,8 @@ export function parseInsertsPlanRequest(body: unknown): InsertsJobRequest {
 export function insertsPlanCall(request: InsertsPlanRequest) {
   return {
     model: INSERTS_PLAN_MODEL,
-    // Matching phrases to a short list of folders is routine work.
-    effort: 'low' as const,
+    // At `low` every phrase is given a folder as if it showed it: the judging is what is asked.
+    effort: 'medium' as const,
     system: INSERTS_SYSTEM_PROMPT,
     user: insertsPlanUserMessage(request),
     schema: INSERTS_AI_PLAN_SCHEMA as unknown as Record<string, unknown>,

@@ -110,6 +110,7 @@ export function usePlan(options: PlanOptions): PlanModel {
     const request = planRequest({
       setup: asked,
       folders: press.folders,
+      clips: press.library.clips,
       phrases,
       language: heard.language
     });

@@ -751,7 +751,7 @@ describe('usePlan', () => {
 
   it('composes once however many times the button is pressed, and the montage is a step to undo', async () => {
     mocks.plan.mockResolvedValue({
-      plan: { phrases: [{ index: 0, folder: 'A', kind: 'theme' }], wish: [], without: [] },
+      plan: { parts: [{ first: 0, last: 0, folder: 'A', kind: 'theme' }], wish: [], without: [] },
       price: 3,
       reused: false
     });
