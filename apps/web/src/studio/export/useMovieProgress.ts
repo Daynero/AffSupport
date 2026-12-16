@@ -25,12 +25,8 @@ export interface MovieProgress {
   /** Null until the render has run long enough to be told. */
   leftSeconds: number | null;
   stopping: boolean;
-  /** The last news is old, or the connection is lost: a look is worth asking for. */
-  uncertain: boolean;
-  disconnected: boolean;
   /** Null once it is too late to stop. */
   cancel: (() => void) | null;
-  check(): void;
 }
 
 export interface MovieProgressHandlers {
@@ -222,12 +218,9 @@ export function useMovieProgress(
         ? Math.ceil((estimate - now) / 1000)
         : null,
     stopping: stoppingNow,
-    uncertain: disconnected || old || Boolean(!local && cloud.error),
-    disconnected,
     cancel:
       stoppingNow || stage === 'finalizing' || stage === 'completed' || !id
         ? null
-        : () => void cancel(),
-    check: () => void cloud.refetch()
+        : () => void cancel()
   };
 }

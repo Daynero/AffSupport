@@ -24,7 +24,7 @@ import { useI18n } from '../../i18n';
 import { CAPTION_FONT_FAMILY } from '../preview/captionDraw';
 import type { TranslationKey } from '../../i18n';
 import { dragInsert, withHookLength, withZoom, type MontageContext } from './document';
-import { CaptionList, type CaptionFocus } from './CaptionList';
+import { CaptionList, type CaptionFocus, type CaptionListProps } from './CaptionList';
 import type {
   MediaLibrary,
   MontageClock,
@@ -51,8 +51,7 @@ export interface InspectorProps {
   clock: MontageClock;
   /** The line the lane asked to show. */
   captionFocus: CaptionFocus | null;
-  onCaptionText(startMs: number, endMs: number, text: string): void;
-  onCaptionRevert(startMs: number, endMs: number): void;
+  onCaptionText: CaptionListProps['onText'];
 }
 
 const STYLES: readonly InsertCaptionStyle[] = ['none', 'classic', 'bold', 'karaoke'];
@@ -219,8 +218,7 @@ function Captions({
   words,
   clock,
   captionFocus,
-  onCaptionText,
-  onCaptionRevert
+  onCaptionText
 }: InspectorProps) {
   const { t } = useI18n();
   const style = doc.captions;
@@ -320,7 +318,6 @@ function Captions({
             clock={clock}
             focus={captionFocus}
             onText={onCaptionText}
-            onRevert={onCaptionRevert}
           />
         )}
       </div>

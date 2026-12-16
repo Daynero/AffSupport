@@ -4,7 +4,7 @@
  * This file only joins things. What the montage is made from is the recipe (useRecipe), what
  * was read of it is the reading (useReading), the paid step is the plan (usePlan), what costs
  * nothing is laid on at once (useFreeChanges), and the finished videos are the export
- * (useMovieExport). The montage itself — the picture, the timeline, the panels, the history —
+ * (InsertsExport). The montage itself — the picture, the timeline, the panels, the history —
  * is the Studio's (studio/montage/MontageEditor), the same for every tool.
  *
  * The project is the one copy of everything that lasts: the recipe is read from it and written
@@ -18,7 +18,6 @@ import { useAgentStatus } from '../AgentContext';
 import { useToasts } from '../components/toast';
 import { Button } from '../components/ui/index';
 import { useI18n } from '../i18n';
-import { usePublishStudioActivity } from '../studio/activity';
 import {
   MontageEditor,
   type KeptMontage,
@@ -31,13 +30,14 @@ import type { ProjectStore, StudioProject } from '../studio/project/types';
 import type { ProjectModel } from '../studio/project/useProject';
 import { useTeam } from '../team/TeamContext';
 import { AgentNote } from './AgentNote';
+import { InsertsExport } from './InsertsExport';
 import type { InsertsSetup } from './job';
 import { Pickers, type Picking } from './Pickers';
 import { blankDoc } from './plan';
 import { ownJob, projectWithVideo, type InsertsProjectData, type ProjectVoice } from './project';
 import { RecipeFoot, RecipePanel } from './RecipePanel';
 import { useFreeChanges } from './useFreeChanges';
-import { useMovieExport, type Ledger } from './useMovieExport';
+import type { Ledger } from './useMovieExport';
 import { usePlan } from './usePlan';
 import { useReading } from './useReading';
 import { useRecipe } from './useRecipe';
@@ -146,20 +146,6 @@ export function InsertsEditor({
     }),
     [job, data.results, update]
   );
-  const exporting = useMovieExport({
-    teamId,
-    scope,
-    montage,
-    voice: setup.voice,
-    analysis,
-    media,
-    destination: setup.destination,
-    setDestination: destination => recipe.change({ destination }),
-    ledger,
-    toolContract: toolContracts.inserts ?? 0,
-    notifyStateChanged,
-    flow
-  });
 
   // ------------------------------------------------------------ what is picked in the space
 
@@ -190,21 +176,12 @@ export function InsertsEditor({
 
   // ------------------------------------------------------------ what it is doing
 
-  const { running } = exporting;
-  const exported = running && Math.round(running.percent ?? 0);
-  usePublishStudioActivity(
-    scope,
-    project.tool,
-    project.id,
-    exported !== null
-      ? t('montageExporting', { percent: exported })
-      : plan.state === 'running'
-        ? t('montageComposing')
-        : reading.voice === 'running'
-          ? t(reading.step === 'listening' ? 'montageListening' : 'montageLoading')
-          : '',
-    exported
-  );
+  const doing =
+    plan.state === 'running'
+      ? t('montageComposing')
+      : reading.voice === 'running'
+        ? t(reading.step === 'listening' ? 'montageListening' : 'montageLoading')
+        : '';
   const { notSaved } = reading;
   useEffect(() => {
     if (notSaved) push({ tone: 'warning', text: t('insertsTranscriptNotSaved') });
@@ -248,13 +225,28 @@ export function InsertsEditor({
             {t('montageStart')}
           </Button>
         }
-        exporting={{
-          model: exporting,
-          disabled: !analysis || !montage.made,
-          quiet: !begun,
-          agent: agentReady ? null : <AgentNote />,
-          onPickFolder: () => setPicking('destination')
-        }}
+        exporting={
+          <InsertsExport
+            teamId={teamId}
+            scope={scope}
+            project={project}
+            montage={montage}
+            voice={setup.voice}
+            analysis={analysis}
+            media={media}
+            destination={setup.destination}
+            setDestination={destination => recipe.change({ destination })}
+            ledger={ledger}
+            toolContract={toolContracts.inserts ?? 0}
+            notifyStateChanged={notifyStateChanged}
+            flow={flow}
+            doing={doing}
+            disabled={!analysis || !montage.made}
+            quiet={!begun}
+            agent={agentReady ? null : <AgentNote />}
+            onPickFolder={() => setPicking('destination')}
+          />
+        }
         onPickMusic={() => setPicking('music')}
         onListenAgain={
           reading.fromTranscript && reading.voice === 'ready'

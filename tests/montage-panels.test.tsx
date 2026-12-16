@@ -233,7 +233,6 @@ function captionProps(over: Record<string, unknown> = {}) {
     clock: clockAt(0).clock,
     captionFocus: null,
     onCaptionText: vi.fn(),
-    onCaptionRevert: vi.fn(),
     ...over
   };
 }
@@ -375,11 +374,11 @@ describe('the list of caption lines', () => {
   });
 
   it("shows the person's line, and gives the recognised one back", async () => {
-    const onCaptionRevert = vi.fn();
-    show({ onCaptionRevert }, { captionFixes: [{ startMs: 3000, endMs: 3900, text: 'Segundo' }] });
+    const onCaptionText = vi.fn();
+    show({ onCaptionText }, { captionFixes: [{ startMs: 3000, endMs: 3900, text: 'Segundo' }] });
     expect(screen.getByText('Segundo')).toBeTruthy();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Restore' }));
-    expect(onCaptionRevert).toHaveBeenCalledWith(3000, 3900);
+    expect(onCaptionText).toHaveBeenCalledWith(3000, 3900, null);
   });
 
   it('has no list when the captions are off', () => {

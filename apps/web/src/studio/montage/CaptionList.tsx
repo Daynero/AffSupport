@@ -37,9 +37,11 @@ export interface CaptionListProps {
   fixes: readonly CaptionFix[] | undefined;
   clock: MontageClock;
   focus: CaptionFocus | null;
-  /** The text of the recognised line `startMs`..`endMs` is now this (empty takes it off). */
-  onText(startMs: number, endMs: number, text: string): void;
-  onRevert(startMs: number, endMs: number): void;
+  /**
+   * The text of the recognised line `startMs`..`endMs` is now this: empty takes the line off,
+   * null brings the recognised words back.
+   */
+  onText(startMs: number, endMs: number, text: string | null): void;
 }
 
 interface RowProps {
@@ -58,7 +60,7 @@ interface RowProps {
   onPick(index: number): void;
   onEdit(index: number): void;
   onSave(index: number, text: string | null, next: boolean): void;
-  onRevert(startMs: number, endMs: number): void;
+  onText: CaptionListProps['onText'];
 }
 
 const Row = memo(function Row(props: RowProps) {
@@ -100,7 +102,7 @@ const Row = memo(function Row(props: RowProps) {
           size="sm"
           className="montage-caption-revert"
           label={t('montageRevert')}
-          onClick={() => props.onRevert(startMs, endMs)}
+          onClick={() => props.onText(startMs, endMs, null)}
         >
           <RotateCcw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </IconButton>
@@ -166,7 +168,7 @@ function LineEditor({
   );
 }
 
-export function CaptionList({ words, fixes, clock, focus, onText, onRevert }: CaptionListProps) {
+export function CaptionList({ words, fixes, clock, focus, onText }: CaptionListProps) {
   const lines = useMemo(() => captionTexts(words, fixes), [words, fixes]);
   const spans = useMemo(
     () => lines.map(line => ({ startMs: line.startMs, endMs: line.untilMs })),
@@ -272,7 +274,7 @@ export function CaptionList({ words, fixes, clock, focus, onText, onRevert }: Ca
           onPick={pick}
           onEdit={edit}
           onSave={save}
-          onRevert={onRevert}
+          onText={onText}
         />
       ))}
     </ul>

@@ -166,6 +166,17 @@ export function Timeline(props: TimelineProps) {
     )
   );
   const canDuplicate = typeof selection === 'number';
+  // One handler for the life of the lane: with a new one every phrase would be drawn again on
+  // each change of the montage.
+  const select = useRef(onSelect);
+  select.current = onSelect;
+  const pickPhrase = useCallback(
+    (cue: CaptionCue) => {
+      clock.seek(cue.startMs);
+      select.current('captions');
+    },
+    [clock]
+  );
 
   const [menu, setMenu] = useState<{
     at: { x: number; y: number };
@@ -680,14 +691,7 @@ export function Timeline(props: TimelineProps) {
               <div
                 className={`montage-lane is-captions${doc.captions === 'none' ? ' is-off' : ''}`}
               >
-                <PhraseLane
-                  phrases={phrases}
-                  clock={clock}
-                  onPick={cue => {
-                    clock.seek(cue.startMs);
-                    onSelect('captions');
-                  }}
-                />
+                <PhraseLane phrases={phrases} clock={clock} onPick={pickPhrase} />
               </div>
               <div className="montage-lane is-inserts">
                 {places?.map(({ startMs, endMs }) => (

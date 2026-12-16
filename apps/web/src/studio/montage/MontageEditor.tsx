@@ -29,14 +29,13 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Tabs } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../../team/TeamContext';
-import { ExportPopover, type ExportPopoverProps } from '../export/ExportPopover';
 import { useFacts, useFactsOf, useTile } from '../media/hooks';
 import { createMontagePlayer } from '../preview/player';
 import { Preview } from '../preview/Preview';
 import { Transport } from '../preview/Transport';
 import type { ProjectSaveState } from '../project/types';
 import { Timeline, type TimelineProps } from '../timeline/Timeline';
-import type { CaptionFocus } from './CaptionList';
+import type { CaptionFocus, CaptionListProps } from './CaptionList';
 import { ClipsPanel } from './ClipsPanel';
 import { createClipDrag } from './clipDrag';
 import { filesOf, insertClipOf, previewSourceOf, type MontageContext } from './document';
@@ -115,7 +114,11 @@ export interface MontageEditorProps {
   panel: { label: string; icon: LucideIcon; content: ReactNode; foot: ReactNode };
   /** Stands where the picture will be while there is no video. */
   start: ReactNode;
-  exporting: Pick<ExportPopoverProps, 'model' | 'disabled' | 'quiet' | 'agent' | 'onPickFolder'>;
+  /**
+   * The tool's export, at the end of the bar (an ExportPopover). An element and not a model:
+   * how far a video is changes every second, and nothing here is drawn again for that.
+   */
+  exporting: ReactNode;
   onPickMusic(): void;
   /** Listens to the video anew when its words came from elsewhere; null when it cannot. */
   onListenAgain: (() => void) | null;
@@ -249,8 +252,8 @@ export function MontageEditor({
 
   // A line written over the recognised one is written in every variation: the speech is the same.
   const { editAll } = montage;
-  const writeCaption = useCallback(
-    (startMs: number, endMs: number, text: string | null) => {
+  const writeCaption = useCallback<CaptionListProps['onText']>(
+    (startMs, endMs, text) => {
       editAll(current => {
         const fixes = withCaptionFix(words, current.captionFixes, startMs, endMs, text);
         return fixes === current.captionFixes ? current : { ...current, captionFixes: fixes };
@@ -340,15 +343,7 @@ export function MontageEditor({
           }}
           trouble={saved === 'saved' ? null : saved}
           onTrouble={onRetry}
-          exportSlot={
-            <ExportPopover
-              {...exporting}
-              variations={docs.length}
-              current={index}
-              library={media}
-              cover={mainKey}
-            />
-          }
+          exportSlot={exporting}
         />
       }
       panel={
@@ -414,7 +409,6 @@ export function MontageEditor({
             clock={player}
             captionFocus={captionFocus}
             onCaptionText={writeCaption}
-            onCaptionRevert={(startMs, endMs) => writeCaption(startMs, endMs, null)}
           />
         )
       }
