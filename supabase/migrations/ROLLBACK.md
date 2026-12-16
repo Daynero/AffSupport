@@ -6390,3 +6390,15 @@ table or column. Undo with `drop function public.service_release_own_process_res
 uuid, uuid, uuid, text)` after the edge function stops calling it (an older edge function never
 does): a retry within 30 minutes of a run lost on the network is refused with NAME_CONFLICT
 again.
+
+## 20270106100000 — a retry of a stopped R2 Launch renews the variations out of attempts
+
+Adds `private.renew_exhausted_launch_space_variants(uuid, uuid)` (no grants) and patches
+`public.retry_launch_generation` to call it before it signals the Launch. Only a person's
+«Повторити» reaches it: every variation of the generation's R2 sets that used up its three
+attempts without output and without a verdict on its input (`failure_code`) gets a new request
+and `attempt = 0`; the plan keeps the original request in `plan_request_id`. No table or column.
+Undo: remove `perform private.renew_exhausted_launch_space_variants(p_team,g.id);` from the
+function's body (`pg_get_functiondef` + `replace`, as the migration does), then `drop function
+private.renew_exhausted_launch_space_variants(uuid, uuid)`. Rows already renewed stay renewed:
+they are ordinary pending variations and run or fail like any other.
