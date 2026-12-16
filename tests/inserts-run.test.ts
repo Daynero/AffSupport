@@ -393,6 +393,28 @@ describe('the words of a voiceover', () => {
     expect(health).toEqual({ text: "Здоров'я", startMs: 200, endMs: 390 });
   });
 
+  it('are all there, the ones Whisper heard and found no time for too', () => {
+    const text = 'Кінець.\nБо тут гроші, і так, і так.\nСубтитри зробила одна велика спільнота';
+    const heard = timed(text).map((word, at) => ({
+      ...word,
+      startMs: at * 400,
+      endMs: at * 400 + 300
+    }));
+    const lost = ['Бо', 'і', ...'Субтитри зробила одна велика спільнота'.split(' ')];
+    const made = writtenWords(
+      text,
+      heard.filter(word => !lost.includes(word.text))
+    );
+    // «Бо» begins in the pause before «тут»; what there is no time to say was never said.
+    expect(made.map(word => word.text)).toEqual('Кінець Бо тут гроші і так і так'.split(' '));
+    expect(made[1].startMs).toBeGreaterThan(made[0].endMs);
+    expect(made[1].startMs).toBeLessThan(heard[2].startMs);
+    for (const [at, word] of made.entries()) {
+      expect(word.endMs).toBeGreaterThan(word.startMs);
+      if (at > 0) expect(word.startMs).toBeGreaterThanOrEqual(made[at - 1].endMs);
+    }
+  });
+
   it('stay as they were timed in a script without spaces, or without their places', () => {
     expect(read('你好，世界。', /\p{L}{2}/gu)).toEqual(['你好，', '世界。']);
     const bare = timed('Так! Ні').map(word => ({ ...word, canonicalStart: undefined }));

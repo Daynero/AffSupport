@@ -79,6 +79,67 @@ export function parseInsertsAnalyzeRequest(value: unknown): InsertsAnalyzeReques
 const NO_SPACES =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
+/** How long a letter is usually said for, and the least it can be: faster is not speech. */
+const LETTER_MS = 65;
+const FASTEST_LETTER_MS = 35;
+
+/** Letters as they are said: a digit is a word of its own. */
+const lettersOf = (words: readonly InsertWord[]) =>
+  words.reduce((sum, { text }) => sum + text.length + 2 * (text.match(/\d/gu)?.length ?? 0), 0);
+
+/** Words one after another from one moment to another, each for as long as it is. */
+function spread(words: readonly InsertWord[], startMs: number, endMs: number): InsertWord[] {
+  const letterMs = (endMs - startMs) / lettersOf(words);
+  let from = startMs;
+  return words.map(word => {
+    const start = Math.round(from);
+    from += letterMs * lettersOf([word]);
+    return { ...word, startMs: start, endMs: Math.round(from) };
+  });
+}
+
+/**
+ * Gives a time to the words that were heard and not timed (NaN): mostly the short first word of
+ * a sentence. Whisper finds no length for it and begins the next word where it was said, so half
+ * of its time is in the pause before that word and half is taken from it. Without a pause the
+ * word before gives some too. What there is no time to say was not said, and is left out.
+ */
+function timeMissing(words: InsertWord[]): InsertWord[] {
+  const out: InsertWord[] = [];
+  for (let at = 0; at < words.length; at += 1) {
+    if (!Number.isNaN(words[at].startMs)) {
+      out.push(words[at]);
+      continue;
+    }
+    let to = at;
+    while (to < words.length && Number.isNaN(words[to].startMs)) to += 1;
+    const missing = words.slice(at, to);
+    const before = out.at(-1);
+    const after = words.at(to);
+    at = to - 1;
+    const near = after ? [...missing, after] : missing;
+    const leastMs = lettersOf(near) * FASTEST_LETTER_MS;
+    let said = near;
+    let startMs = before?.endMs ?? 0;
+    if (after) {
+      const halfMs = (lettersOf(missing) * LETTER_MS) / 2;
+      const wantedMs = Math.max(halfMs, leastMs - (after.endMs - after.startMs));
+      startMs = Math.max(startMs, after.startMs - wantedMs);
+    }
+    const endMs = after?.endMs ?? startMs;
+    if (before && endMs - startMs < leastMs) {
+      said = [before, ...near];
+      startMs = before.startMs;
+    }
+    if (endMs - startMs < lettersOf(said) * FASTEST_LETTER_MS) continue;
+    const shared = spread(said, startMs, endMs);
+    if (after) words[to] = shared.pop()!;
+    if (said[0] === before) out.pop();
+    out.push(...shared);
+  }
+  return out;
+}
+
 /**
  * The words as they are written, with their times. What Whisper timed are bare runs of letters
  * and digits: "здоров'я" and "3.5" came in two, "$50" and "50%" lost their signs. What stands
@@ -102,16 +163,16 @@ export function writtenWords(text: string, timed: readonly WhisperWord[]): Inser
       inside.push(timed[next]);
       next += 1;
     }
-    const pieces = NO_SPACES.test(token) ? inside.map(word => [word]) : [inside];
+    const pieces = NO_SPACES.test(token) && inside.length ? inside.map(word => [word]) : [inside];
     pieces.forEach((piece, at) => {
-      if (!piece.length) return;
       const from = at ? piece[0].canonicalStart : index;
       const word = writtenWord(text.slice(from, pieces[at + 1]?.[0].canonicalStart ?? end));
-      if (word) words.push({ ...word, startMs: piece[0].startMs, endMs: piece.at(-1)!.endMs });
+      const startMs = piece[0]?.startMs ?? NaN;
+      if (word) words.push({ ...word, startMs, endMs: piece.at(-1)?.endMs ?? NaN });
     });
     if (/^[–—]$/u.test(token) && words.length) words[words.length - 1].after ??= token;
   }
-  return words;
+  return timeMissing(words);
 }
 
 interface Job {
