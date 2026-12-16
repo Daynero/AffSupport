@@ -459,6 +459,17 @@ export function spanOf(
 
 // ---------------------------------------------------------------- what the preview plays
 
+/** Every file the documents draw from, the main video first. */
+export function filesOf(main: string | null, docs: readonly MontageDoc[]): string[] {
+  const keys = new Set<string>(main === null ? [] : [main]);
+  for (const doc of docs) {
+    for (const item of doc.placements) keys.add(item.clipKey);
+    if (doc.hook) keys.add(doc.hook.clipKey);
+    if (doc.music) keys.add(doc.music.clipKey);
+  }
+  return [...keys];
+}
+
 /** The document as the preview plays it and the export will render it. */
 export function previewSourceOf(
   doc: MontageDoc,

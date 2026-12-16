@@ -205,8 +205,7 @@ describe('Inspector', () => {
         library={library}
         edit={edit}
         settle={vi.fn()}
-        canListenAgain={false}
-        onListenAgain={vi.fn()}
+        onListenAgain={null}
         onReplace={vi.fn()}
         onReroll={vi.fn()}
       />
@@ -233,7 +232,6 @@ describe('Inspector', () => {
         library={library}
         edit={vi.fn()}
         settle={vi.fn()}
-        canListenAgain
         onListenAgain={vi.fn()}
         onReplace={vi.fn()}
         onReroll={vi.fn()}
@@ -254,8 +252,7 @@ describe('Inspector', () => {
         library={library}
         edit={vi.fn()}
         settle={vi.fn()}
-        canListenAgain={false}
-        onListenAgain={vi.fn()}
+        onListenAgain={null}
         onReplace={vi.fn()}
         onReroll={vi.fn()}
       />

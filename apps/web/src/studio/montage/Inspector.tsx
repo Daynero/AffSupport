@@ -25,6 +25,7 @@ import type { TranslationKey } from '../../i18n';
 import { dragInsert, withHookLength, withZoom, type MontageContext } from './document';
 import type { MediaLibrary, MontageDoc, MontageEdit, MontageSelection } from './types';
 import { MenuValue, SettingRow } from './settings';
+import type { MontageItem } from './useEditing';
 
 export interface InspectorProps {
   doc: MontageDoc;
@@ -33,10 +34,10 @@ export interface InspectorProps {
   library: MediaLibrary;
   edit: MontageEdit;
   settle(): void;
-  canListenAgain: boolean;
-  onListenAgain(): void;
-  onReplace(target: number | 'hook' | 'music'): void;
-  onReroll(target: number | 'hook' | 'music'): void;
+  /** Listens to the video anew; null when its words cannot be heard again. */
+  onListenAgain: (() => void) | null;
+  onReplace(target: MontageItem): void;
+  onReroll(target: MontageItem): void;
 }
 
 const STYLES: readonly InsertCaptionStyle[] = ['none', 'classic', 'bold', 'karaoke'];
@@ -195,7 +196,7 @@ export function Inspector(props: InspectorProps) {
 
 // ---------------------------------------------------------------- the captions
 
-function Captions({ doc, edit, settle, canListenAgain, onListenAgain }: InspectorProps) {
+function Captions({ doc, edit, settle, onListenAgain }: InspectorProps) {
   const { t } = useI18n();
   const style = doc.captions;
   const layout = doc.captionLayout;
@@ -276,7 +277,7 @@ function Captions({ doc, edit, settle, canListenAgain, onListenAgain }: Inspecto
               </SettingRow>
             </ul>
           )}
-          {canListenAgain && (
+          {onListenAgain && (
             <Button
               size="sm"
               variant="ghost"
