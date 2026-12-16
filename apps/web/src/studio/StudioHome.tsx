@@ -480,11 +480,12 @@ function ReadyCard({
   const { t, language } = useI18n();
   const picture = useTile(media, video.id);
   const length = useFacts(media, video.id)?.durationMs || null;
-  const folder = buildTeamRoute({
-    spaceId: teamId,
-    section: 'explorer',
-    query: { folderId: video.folderId ?? null, itemId: video.id, open: true }
-  });
+  const inFolder = (open: boolean) =>
+    buildTeamRoute({
+      spaceId: teamId,
+      section: 'explorer',
+      query: { folderId: video.folderId ?? null, itemId: video.id, open }
+    });
 
   return (
     <Card
@@ -492,11 +493,11 @@ function ReadyCard({
       fallback={<Film size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
       length={length}
       main={
-        // Played right here; in a new tab it is the file in its folder.
+        // Played right here; in a new tab, over its folder.
         <Link
           className="studio-project-link"
           aria-label={video.name}
-          href={folder}
+          href={inFolder(true)}
           onClick={event => {
             if (!plainClick(event)) return;
             event.preventDefault();
@@ -513,7 +514,7 @@ function ReadyCard({
           id: 'folder',
           label: t('studioFolder'),
           icon: <FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-          onSelect: () => navigateTo(folder)
+          onSelect: () => navigateTo(inFolder(false))
         },
         {
           id: 'montage',

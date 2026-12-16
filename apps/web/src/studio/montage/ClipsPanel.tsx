@@ -195,10 +195,11 @@ function ClipDragImage({ drag }: { drag: ClipDrag }) {
           delete node.dataset.shown;
           return;
         }
-        if (event.type === 'start') {
+        if (event.type === 'start')
           node.style.backgroundImage = event.picture ? `url("${event.picture}")` : '';
-          node.dataset.shown = 'true';
-        }
+        // In its place on the strip the clip is drawn there, and not twice.
+        if (event.placed) return void delete node.dataset.shown;
+        node.dataset.shown = 'true';
         const half = node.offsetWidth / 2;
         node.style.transform = `translate(${event.at.x - half}px, ${event.at.y - half}px)`;
       }),

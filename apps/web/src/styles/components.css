@@ -2359,6 +2359,10 @@
 .ui-checkbox .ui-checkbox-mark::before {
   background: var(--color-secondary-solid);
 }
+/* Its tick is in the ink of that same accent: dark, on the light theme's dark violet. */
+.ui-checkbox .ui-checkbox-mark svg {
+  color: inherit;
+}
 .ui-checkbox[data-focus-visible='true'] .ui-checkbox-mark {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;

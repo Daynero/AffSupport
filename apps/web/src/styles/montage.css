@@ -1081,13 +1081,15 @@
   position: absolute;
   inset-block: 0;
   left: calc(var(--montage-start, 0) * var(--montage-scale) * 1px);
-  z-index: 1;
+  /* Over the selected insert, which it may be about to replace. */
+  z-index: 2;
   display: none;
   width: calc(var(--montage-length, 0) * var(--montage-scale) * 1px);
   min-width: var(--space-1);
-  border: 1px dashed var(--montage-track);
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--montage-track) 40%, transparent);
+  background: var(--montage-track) left center / auto 100% repeat-x;
+  box-shadow: 0 0 0 2px var(--color-neutral-solid);
+  opacity: 0.85;
   pointer-events: none;
 }
 
@@ -1337,12 +1339,18 @@
 .montage-caption-row.is-editing {
   grid-template-columns: var(--montage-caption-time-width) minmax(0, 1fr);
   gap: var(--space-1-5);
-  padding: var(--space-1) var(--space-1-5);
+  padding-inline: var(--space-1-5);
+}
+
+/* A field has no baseline of its first line to stand on: this is where the line's is. */
+.montage-caption-row.is-editing .montage-caption-time {
+  padding-top: var(--space-1-5);
 }
 
 .montage-caption-line {
   display: grid;
   grid-template-columns: var(--montage-caption-time-width) minmax(0, 1fr);
+  align-items: baseline;
   gap: var(--space-1-5);
   min-width: 0;
   min-height: 0;
@@ -1365,7 +1373,6 @@
 }
 
 .montage-caption-time {
-  padding-top: var(--space-1);
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
@@ -1383,8 +1390,13 @@
   text-decoration: line-through;
 }
 
-.montage-caption-field {
+/* Written over where it stands: the box appears around the words, and the words do not move. */
+.montage-caption-field.ui-textarea {
+  width: calc(100% + 2 * var(--space-1-5));
   min-height: 0;
+  margin-inline: calc(-1 * var(--space-1-5));
+  padding: calc(var(--space-1) - 1px) calc(var(--space-1-5) - 1px);
+  font-size: inherit;
   resize: none;
   overflow: hidden;
 }

@@ -267,19 +267,18 @@ export function Timeline(props: TimelineProps) {
         else delete root.dataset.drop;
       }
       if (line) {
-        if (found?.aim && found.snap !== null) {
+        // Over another block the clip takes that block's place, wherever the pointer stuck.
+        if (found?.aim?.over === null && found.snap !== null) {
           line.style.setProperty('--montage-snap', String(found.snap));
           line.dataset.shown = 'true';
         } else delete line.dataset.shown;
       }
-      if (!node) return;
-      if (!found?.aim) {
-        delete node.dataset.shown;
-        return;
-      }
-      node.style.setProperty('--montage-start', String(found.aim.startMs));
-      node.style.setProperty('--montage-length', String(found.aim.endMs - found.aim.startMs));
-      node.dataset.shown = 'true';
+      if (node && found?.aim) {
+        node.style.setProperty('--montage-start', String(found.aim.startMs));
+        node.style.setProperty('--montage-length', String(found.aim.endMs - found.aim.startMs));
+        node.dataset.shown = 'true';
+      } else if (node) delete node.dataset.shown;
+      clipDrag.place(Boolean(node && found?.aim));
     };
 
     const clear = () => {
@@ -305,6 +304,8 @@ export function Timeline(props: TimelineProps) {
 
     const stop = clipDrag.subscribe(event => {
       if (event.type === 'cancel') return clear();
+      if (event.type === 'start' && ghost.current)
+        ghost.current.style.backgroundImage = event.picture ? `url("${event.picture}")` : '';
       last = { key: event.key, x: event.at.x, y: event.at.y, alt: event.at.alt };
       if (event.type === 'drop') {
         const found = aimAt();

@@ -2,7 +2,8 @@
  * A clip dragged from the clips' tab onto the timeline (087), kept apart from React: the pointer
  * moves sixty times a second, and nothing in the page may be drawn again for it. The panel
  * reports the pointer; whoever draws something for the drag (the picture under the pointer,
- * the ghost on the lane) subscribes and writes it to the page itself.
+ * the ghost on the lane) subscribes and writes it to the page itself. The clip is drawn once:
+ * under the pointer until it has a place, and then in that place, at its own length.
  *
  * `aimClip` is the one place that says where a dropped clip lands: the ghost shows its answer
  * and the drop performs it, so what was shown is what happens.
@@ -26,11 +27,15 @@ export interface ClipDragEvent {
   at: ClipDragPoint;
   /** The tile's picture, for what follows the pointer. */
   picture: string | null;
+  /** The timeline shows the clip in the place it would take. */
+  placed: boolean;
 }
 
 export interface ClipDrag {
   start(key: string, picture: string | null, at: ClipDragPoint): void;
   move(at: ClipDragPoint): void;
+  /** The timeline's word on whether it shows the clip in its place. */
+  place(placed: boolean): void;
   /** Lets go where the pointer last was. */
   drop(): void;
   cancel(): void;
@@ -41,23 +46,28 @@ export interface ClipDrag {
 
 export function createClipDrag(): ClipDrag {
   const listeners = new Set<(event: ClipDragEvent) => void>();
-  let held: { key: string; picture: string | null; at: ClipDragPoint } | null = null;
+  let held: Omit<ClipDragEvent, 'type'> | null = null;
 
   const tell = (type: ClipDragEvent['type']) => {
     if (!held) return;
-    const event = { type, key: held.key, at: held.at, picture: held.picture };
+    const event = { ...held, type };
     for (const listener of [...listeners]) listener(event);
   };
 
   return {
     start(key, picture, at) {
       if (held) return;
-      held = { key, picture, at };
+      held = { key, picture, at, placed: false };
       tell('start');
     },
     move(at) {
       if (!held) return;
       held.at = at;
+      tell('move');
+    },
+    place(placed) {
+      if (!held || held.placed === placed) return;
+      held.placed = placed;
       tell('move');
     },
     drop() {

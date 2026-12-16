@@ -27,7 +27,7 @@ import { RotateCcw } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { IconButton, Textarea } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { formatTimelineMs } from '../time';
+import { decimalMark, formatTimelineMs } from '../time';
 import { phraseIndexAt } from '../timeline/Phrases';
 import { isPlaying, useClock } from './clock';
 import type { MontageClock } from './types';
@@ -51,6 +51,8 @@ interface RowProps {
   index: number;
   startMs: number;
   endMs: number;
+  /** The start, as the timeline writes it. */
+  time: string;
   text: string;
   /** What was recognised: shown, struck through, while the line is taken off. */
   recognised: string;
@@ -65,9 +67,8 @@ interface RowProps {
 }
 
 const Row = memo(function Row(props: RowProps) {
-  const { index, startMs, endMs, text, recognised, fixed, now, picked, editing } = props;
+  const { index, startMs, endMs, time, text, recognised, fixed, now, picked, editing } = props;
   const { t } = useI18n();
-  const time = formatTimelineMs(startMs, true);
   const classes = [
     'montage-caption-row',
     now ? 'is-now' : '',
@@ -142,7 +143,8 @@ function LineEditor({
     const node = area.current;
     if (!node) return;
     node.style.height = 'auto';
-    node.style.height = `${node.scrollHeight}px`;
+    // `scrollHeight` is without the border.
+    node.style.height = `${node.scrollHeight + node.offsetHeight - node.clientHeight}px`;
   }, [value]);
   return (
     <Textarea
@@ -185,6 +187,8 @@ export function CaptionList({ words, fixes, clock, focus, onText, onRevert }: Ca
   const current = useClock(clock, read);
   const playing = useClock(clock, isPlaying);
 
+  const { language } = useI18n();
+  const mark = useMemo(() => decimalMark(language), [language]);
   const list = useRef<HTMLUListElement>(null);
   const [picked, setPicked] = useState<number | null>(() => {
     const at = focus ? lines.findIndex(line => line.startMs === focus.startMs) : -1;
@@ -265,6 +269,7 @@ export function CaptionList({ words, fixes, clock, focus, onText, onRevert }: Ca
           index={at}
           startMs={line.startMs}
           endMs={line.endMs}
+          time={formatTimelineMs(line.startMs, true, mark)}
           text={line.text}
           recognised={recognised[at]?.text ?? ''}
           fixed={line.fixed}
