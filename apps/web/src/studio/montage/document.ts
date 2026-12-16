@@ -7,10 +7,10 @@
 import {
   captionCues,
   clipVolume,
-  comboZoomScale,
   INSERT_HOOK_MIN_MS,
   INSERT_VOLUME_MAX,
   INSERTS_MIN_SLOT_MS,
+  insertZoomScale,
   pickHookClip,
   rerollInsertPlacement,
   usableWindow,
@@ -530,9 +530,6 @@ export function previewSourceOf(
   };
 }
 
-/** How far a push in or a pull out goes; the render's zoom ends at the same size. */
-const ZOOM_MAX = 1.12;
-
 /** Where an overlay's clip is at a moment, and how far its zoom has gone; as the render does it. */
 export function overlayFrameAt(
   overlay: PreviewOverlay,
@@ -540,15 +537,5 @@ export function overlayFrameAt(
 ): { clipMs: number; scale: number } {
   const length = Math.max(1, overlay.endMs - overlay.startMs);
   const into = Math.min(length, Math.max(0, ms - overlay.startMs));
-  const progress = into / length;
-  const reach = ZOOM_MAX - 1;
-  const scale =
-    overlay.zoom === 'combo'
-      ? comboZoomScale(progress)
-      : overlay.zoom === 'in'
-        ? 1 + reach * progress
-        : overlay.zoom === 'out'
-          ? ZOOM_MAX - reach * progress
-          : 1;
-  return { clipMs: overlay.offsetMs + into, scale };
+  return { clipMs: overlay.offsetMs + into, scale: insertZoomScale(overlay.zoom, into / length) };
 }

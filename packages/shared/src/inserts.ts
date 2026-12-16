@@ -18,6 +18,8 @@
  * import from here, so the contract between them is one file.
  */
 
+import type { PlacedZoom } from './inserts-zoom.js';
+
 /** Folders one plan may name; a picked folder brings every subfolder that holds clips. */
 export const INSERTS_MAX_FOLDERS = 60;
 /** A folder's name in the plan: its path from the picked folder, "Природа / Гори". */
@@ -606,7 +608,7 @@ export interface InsertPlacement {
   loop: boolean;
   /** This piece, or this clip, was already used before; shown to the buyer for review. */
   reused: boolean;
-  zoom: 'in' | 'out' | 'combo' | 'none';
+  zoom: PlacedZoom;
   /** The clip's own sound, as plain gain (1 when absent); the inserts lane's mute multiplies it. */
   volume?: number;
 }
@@ -860,8 +862,7 @@ export function planInsertsVariations(input: {
     // The hook first; the one chosen opens this video instead of also appearing inside it.
     const stands = input.standing?.[variation];
     const hookPool = insertHookPool(input.hooks, input.clips);
-    const hook =
-      settings.hook.source === 'folder' ? opening(hookPool, stands?.hook, seed) : null;
+    const hook = settings.hook.source === 'folder' ? opening(hookPool, stands?.hook, seed) : null;
     const clips = hook
       ? input.clips.map(clip =>
           clip.key === hook.clipKey ? { ...clip, hints: { ...clip.hints, avoid: true } } : clip

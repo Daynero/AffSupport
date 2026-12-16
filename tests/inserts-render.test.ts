@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,8 +32,12 @@ import {
 import {
   buildInsertsFfmpegArgs,
   buildInsertsFilterGraph,
+  zoomFilter,
   type InsertRenderOptions
 } from '../apps/agent/src/inserts/render-args.js';
+
+const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
+const hasFfmpeg = spawnSync(FFMPEG, ['-version']).status === 0;
 
 const base: InsertRenderOptions = {
   mainPath: '/v/main.mp4',
@@ -218,7 +223,7 @@ describe('inserts FFmpeg command', () => {
     expect(args.at(-1)).toBe('/v/out.mp4');
   });
 
-  it.each(['none', 'in', 'out', 'combo'] as const)('fits %s with one scale and crop', zoom => {
+  it.each(['none', 'in', 'out', 'combo'] as const)('fits %s with one scale', zoom => {
     const { graph } = buildInsertsFilterGraph({
       ...base,
       inserts: base.inserts.map(insert => ({ ...insert, zoom })),
@@ -229,15 +234,46 @@ describe('inserts FFmpeg command', () => {
     for (const chain of video) {
       expect(chain.match(/scale=/gu)).toHaveLength(1);
       expect(chain.match(/crop=1080:1920/gu)).toHaveLength(1);
-      expect(chain).toContain('force_original_aspect_ratio=increase');
       expect(chain).toContain('setsar=1');
       expect(chain).not.toContain('zoompan');
       const moving = zoom !== 'none' && !chain.startsWith('[3:v]');
       expect(chain.includes('eval=frame')).toBe(moving);
-      expect(chain.includes('force_divisible_by=2')).toBe(moving);
+      expect(chain.includes('force_original_aspect_ratio=increase')).toBe(!moving);
       expect(chain.includes('exp(')).toBe(moving && zoom === 'combo');
     }
   });
+
+  it.skipIf(!hasFfmpeg).each(['in', 'out', 'combo'] as const)(
+    'keeps the centre of a clip in the centre of the frame through the zoom: %s',
+    zoom => {
+      // A tall picture with a white cross on its centre, shown in a square frame.
+      const cross =
+        'color=c=black:s=270x480:r=15:d=1,' +
+        'drawbox=x=0:y=238:w=270:h=4:color=white:t=fill,' +
+        'drawbox=x=133:y=0:w=4:h=480:color=white:t=fill,format=yuv420p';
+      const filter = `${zoomFilter(zoom, 160, 160, 1000)},format=gray`;
+      const made = spawnSync(
+        FFMPEG,
+        ['-v', 'error', '-f', 'lavfi', '-i', cross, '-vf', filter, '-f', 'rawvideo', '-'],
+        { maxBuffer: 1 << 24 }
+      );
+      expect(made.stderr.toString()).toBe('');
+      const size = 160 * 160;
+      expect(made.stdout.length).toBe(15 * size);
+      /** Where the white line crosses a row or a column that the other line is not on. */
+      const centre = (line: number[]) => {
+        const bright = line.map(value => (value > 60 ? value : 0));
+        const sum = bright.reduce((all, value) => all + value, 0);
+        return bright.reduce((all, value, at) => all + value * (at + 0.5), 0) / sum;
+      };
+      for (let frame = 0; frame < 15; frame += 1) {
+        const at = (x: number, y: number) => made.stdout[frame * size + y * 160 + x]!;
+        const steps = Array.from({ length: 160 }, (_, index) => index);
+        expect(Math.abs(centre(steps.map(x => at(x, 4))) - 80)).toBeLessThan(0.6);
+        expect(Math.abs(centre(steps.map(y => at(4, y))) - 80)).toBeLessThan(0.6);
+      }
+    }
+  );
 
   it('trims on the output frame grid before scaling inserts and the hook', () => {
     const args = buildInsertsFfmpegArgs({
@@ -245,7 +281,7 @@ describe('inserts FFmpeg command', () => {
       hook: { path: '/h/1.mp4', durationMs: 1750, offsetMs: 0 }
     });
     const graph = args[args.indexOf('-filter_complex') + 1]!;
-    expect(graph).toContain('[1:v]fps=30,trim=duration=3.000,scale=');
+    expect(graph).toContain('[1:v]fps=30,trim=duration=3.000,crop=');
     expect(graph).toContain('[3:v]fps=30,trim=duration=1.750,scale=');
     // The fps filter can still look ahead beyond the cut.
     expect(args).toContain('3.500');

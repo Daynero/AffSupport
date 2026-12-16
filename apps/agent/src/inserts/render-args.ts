@@ -11,11 +11,8 @@
  */
 
 import type { InsertPlacement } from '@video-compressor/shared';
-import { comboZoomExpression } from '@video-compressor/shared';
+import { insertZoomExpression } from '@video-compressor/shared';
 import { threadArgs } from '../ffmpeg/presets.js';
-
-/** How much bigger the picture gets at the far end of a zoom. Subtle reads as motion. */
-export const INSERT_ZOOM_AMOUNT = 0.12;
 
 export interface InsertRenderInput extends InsertPlacement {
   /** Absolute path of the clip on disk. */
@@ -91,11 +88,14 @@ const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
 const seconds = (ms: number) => (ms / 1000).toFixed(3);
 
 /**
- * The zoom as a per-frame rescale followed by a fixed centre crop.
+ * The zoom: the clip is cut to the frame's shape, each frame is rescaled to a size that grows or
+ * shrinks with time, and the centre is cut back to the frame.
  *
- * `zoompan` is built for still pictures and steps on video; `crop` cannot change its size
- * per frame. Scaling each frame (eval=frame) to a size that grows or shrinks with time and
- * cropping the centre back to the frame is smooth and works on FFmpeg 6 and 7.
+ * `zoompan` is built for still pictures and steps on video; `crop` cannot change its size per
+ * frame. It also learns its input's size once, at the start: an offset made from `iw` and `ih`
+ * stays where the first frame put it while the picture grows under it, and the zoom slides off
+ * the centre (half a frame, in a combo zoom). So the offset is the scale's own formula. `exact`
+ * lets an offset be odd; rounded to even, the centre trembles by a pixel.
  */
 export function zoomFilter(
   zoom: InsertPlacement['zoom'],
@@ -105,16 +105,12 @@ export function zoomFilter(
 ): string | null {
   if (zoom === 'none') return null;
   const duration = Math.max(0.1, durationMs / 1000).toFixed(3);
-  const progress = `min(t/${duration},1)`;
-  const factor =
-    zoom === 'combo'
-      ? comboZoomExpression(progress)
-      : zoom === 'in'
-        ? `(1+${INSERT_ZOOM_AMOUNT}*${progress})`
-        : `(1+${INSERT_ZOOM_AMOUNT}*(1-${progress}))`;
+  const factor = insertZoomExpression(zoom, `clip(t/${duration},0,1)`);
+  const zoomed = (side: number) => `trunc(${side}*${factor}/2)*2`;
   return [
-    `scale=w='trunc(${width}*${factor}/2)*2':h='trunc(${height}*${factor}/2)*2':eval=frame:force_original_aspect_ratio=increase:force_divisible_by=2:flags=bicubic`,
-    `crop=${width}:${height}:x='(iw-ow)/2':y='(ih-oh)/2'`
+    `crop=w='min(iw,ih*${width}/${height})':h='min(ih,iw*${height}/${width})':exact=1`,
+    `scale=w='${zoomed(width)}':h='${zoomed(height)}':eval=frame:flags=bicubic`,
+    `crop=${width}:${height}:x='(${zoomed(width)}-${width})/2':y='(${zoomed(height)}-${height})/2':exact=1`
   ].join(',');
 }
 
@@ -126,8 +122,8 @@ function fitChain(
   durationMs: number,
   zoom: InsertPlacement['zoom'] = 'none'
 ): string[] {
-  // Scale the original directly to the zoomed cover size. The centre crop is fixed,
-  // so the rest of the graph always receives the output dimensions.
+  // One scale, straight from the original to the size shown; the crop after it gives the rest of
+  // the graph the output dimensions always.
   const fit =
     zoomFilter(zoom, width, height, durationMs) ??
     `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`;

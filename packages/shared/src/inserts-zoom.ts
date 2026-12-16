@@ -1,7 +1,9 @@
 /**
- * The "combo zoom" of an insert: one curve, used by the preview and by the render.
+ * The zooms of an insert: each is one curve, used by the preview and by the render.
  *
- * `comboZoomScale(p)` is the picture's scale at `p`, the share (0..1) of the insert's time that
+ * The slow ones grow (`in`) or shrink (`out`) the picture by SLOW_ZOOM_AMOUNT over the insert.
+ *
+ * The "combo zoom": `comboZoomScale(p)` is the picture's scale at `p`, the share (0..1) of the insert's time that
  * has passed. It is symmetric around p = 0.5: it starts close (COMBO_ZOOM_START), backs off
  * very fast (about 96% of the way to 1.0 in the first 11% of the time), then crawls to exactly
  * 1.0 at p = 0.5; the second half mirrors it: it crawls first and ends with a fast push in.
@@ -13,8 +15,15 @@
  * at a speed of 2 * T * (START - 1) per unit of p, never a standstill on either side).
  *
  * `comboZoomExpression` is the same formula as an FFmpeg expression, built from the same
- * constants, so the render cannot drift from the preview.
+ * constants, so the render cannot drift from the preview. `insertZoomScale` and
+ * `insertZoomExpression` are that pair for every zoom; nothing else spells a zoom's numbers.
  */
+
+/** The zoom one placed insert has: the alternation of a recipe is settled by then. */
+export type PlacedZoom = 'in' | 'out' | 'combo' | 'none';
+
+/** How much bigger the picture gets at the far end of a slow zoom. Subtle reads as motion. */
+export const SLOW_ZOOM_AMOUNT = 0.12;
 
 /** The scale at p = 0 and p = 1. */
 export const COMBO_ZOOM_START = 1.7;
@@ -44,4 +53,18 @@ export function comboZoomExpression(progress: string): string {
   const tail = COMBO_ZOOM_TAIL;
   const fast = `((exp(-${k}*${x})-${f})/${(1 - FLOOR).toPrecision(12)})`;
   return `(1+${COMBO_ZOOM_START - 1}*((1-${tail})*${fast}+${tail}*(1-2*${x})))`;
+}
+
+/** The picture's scale when the share `progress` (0..1) of the insert's time has passed. */
+export function insertZoomScale(zoom: PlacedZoom, progress: number): number {
+  if (zoom === 'none') return 1;
+  if (zoom === 'combo') return comboZoomScale(progress);
+  const p = Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0));
+  return 1 + SLOW_ZOOM_AMOUNT * (zoom === 'in' ? p : 1 - p);
+}
+
+/** The same scale as an FFmpeg expression; see `comboZoomExpression` about its commas. */
+export function insertZoomExpression(zoom: Exclude<PlacedZoom, 'none'>, progress: string): string {
+  if (zoom === 'combo') return comboZoomExpression(progress);
+  return `(1+${SLOW_ZOOM_AMOUNT}*${zoom === 'in' ? progress : `(1-${progress})`})`;
 }
