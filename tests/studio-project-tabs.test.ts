@@ -72,9 +72,10 @@ afterEach(() => {
 it('a tab that is looked at again has what was done in the other one', async () => {
   const [a, b] = [await tab(), await tab()];
   look(false);
-  await change(a, wish('faster'));
-  tell();
-  await new Promise(resolve => setTimeout(resolve, 5));
+  for (const text of ['fast', 'faster']) {
+    await change(a, wish(text));
+    tell();
+  }
   expect(wishOf(b)).toBe('');
   look(true);
   await vi.waitFor(() => expect(wishOf(b)).toBe('faster'));
