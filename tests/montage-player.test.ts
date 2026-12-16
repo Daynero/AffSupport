@@ -15,12 +15,13 @@ interface Fake {
   seeking: boolean;
   ready: number;
   plays: number;
+  rate: number;
 }
 const fakes = new WeakMap<HTMLMediaElement, Fake>();
 const fake = (el: HTMLMediaElement): Fake => {
   let state = fakes.get(el);
   if (!state) {
-    state = { time: 0, paused: true, seeking: false, ready: 0, plays: 0 };
+    state = { time: 0, paused: true, seeking: false, ready: 0, plays: 0, rate: 1 };
     fakes.set(el, state);
   }
   return state;
@@ -51,6 +52,15 @@ function installFakes() {
       configurable: true,
       get(this: HTMLMediaElement) {
         return fake(this).seeking;
+      }
+    },
+    playbackRate: {
+      configurable: true,
+      get(this: HTMLMediaElement) {
+        return fake(this).rate;
+      },
+      set(this: HTMLMediaElement, value: number) {
+        fake(this).rate = value;
       }
     },
     readyState: {
@@ -96,13 +106,23 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
 function makeLibrary() {
   const listeners = new Set<() => void>();
-  const state = { grant: 1, ready: true, renews: 0 };
+  const state = {
+    grant: 1,
+    ready: true,
+    renews: 0,
+    copies: new Set<string>(),
+    asked: [] as string[]
+  };
   const library: MediaLibrary = {
     facts: () => null,
-    url: key => (state.ready ? `/v/${key}.mp4?g=${state.grant}` : null),
+    url: key =>
+      state.copies.has(key) ? `blob:${key}` : state.ready ? `/v/${key}.mp4?g=${state.grant}` : null,
     tile: () => null,
     sprite: () => null,
     peaks: async () => null,
+    hold: files => {
+      state.asked = files.map(file => (file.later ? `${file.key} later` : file.key));
+    },
     renew: async () => {
       state.renews++;
       state.grant++;
@@ -137,6 +157,7 @@ describe('montage player', () => {
   let player: MontagePlayer;
   let host: HTMLElement;
   let setup: ReturnType<typeof makeLibrary>;
+  let frame: FrameRequestCallback | null;
   const videos = () => [...host.querySelectorAll('video')];
   const main = () => videos()[0]!;
   const holding = (key: string) =>
@@ -144,7 +165,11 @@ describe('montage player', () => {
 
   beforeEach(() => {
     installFakes();
-    vi.stubGlobal('requestAnimationFrame', () => 1);
+    frame = null;
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frame = callback;
+      return 1;
+    });
     vi.stubGlobal('cancelAnimationFrame', () => undefined);
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     setup = makeLibrary();
@@ -196,12 +221,101 @@ describe('montage player', () => {
     expect(videos().map(el => el.getAttribute('src'))).toEqual(before);
   });
 
+  /** The main video has played to `seconds`: one animation frame of the player at that moment. */
+  const playedTo = (seconds: number) => {
+    fake(main()).time = seconds;
+    frame?.(0);
+  };
+
+  it('plays off a lag of an insert, and seeks only one that is far behind', () => {
+    start([overlay(0, 4000, 12000)]);
+    const clip = holding('clip0')!;
+    player.play();
+    playedTo(4);
+    expect(fake(clip).paused).toBe(false);
+    playedTo(4.4);
+    expect(fake(clip).rate).toBeGreaterThan(1);
+    expect(fake(clip).seeking).toBe(false);
+    fake(clip).time = 1;
+    playedTo(4.5);
+    expect(fake(clip).rate).toBe(1);
+    playedTo(6.5);
+    expect(fake(clip).time).toBeGreaterThanOrEqual(3);
+    expect(fake(clip).seeking).toBe(true);
+  });
+
+  it('wakes the next insert before its joint when it has stood for long', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    start([overlay(0, 20000, 24000)]);
+    const clip = holding('clip0')!;
+    player.play();
+    clock.mockReturnValue(17_000);
+    playedTo(17);
+    expect(fake(clip).seeking).toBe(false);
+    clock.mockReturnValue(18_500);
+    playedTo(18.5);
+    expect(fake(clip).seeking).toBe(true);
+    expect(fake(clip).time).toBeCloseTo(0.5);
+    expect(fake(clip).paused).toBe(true);
+  });
+
+  it('puts an insert moved while it plays where it stands now', () => {
+    start([overlay(0, 4000, 12000)]);
+    const clip = holding('clip0')!;
+    player.play();
+    playedTo(5);
+    seeked(clip);
+    player.load(sourceOf([{ ...overlay(0, 4000, 12000), offsetMs: 900 }]));
+    expect(fake(clip).time).toBeCloseTo(1.9);
+  });
+
   it('keeps every src when only the read grant is renewed', () => {
     start([overlay(0, 4000, 8000), overlay(1, 8000, 12000)]);
     const before = videos().map(el => el.getAttribute('src'));
     setup.state.grant++;
     setup.emit();
     expect(videos().map(el => el.getAttribute('src'))).toEqual(before);
+  });
+
+  it('takes a copy that has come into every player nobody sees, and leaves the one on screen', () => {
+    start([overlay(0, 4000, 8000), overlay(1, 8000, 12000), overlay(2, 12000, 16000)]);
+    player.seek(5000);
+    seeked(main());
+    const shown = videos().map(el => el.getAttribute('src'))[1];
+    setup.state.copies = new Set(['main', 'clip0', 'clip1', 'clip2']);
+    setup.emit();
+    expect(videos().map(el => el.getAttribute('src'))).toEqual([
+      '/v/main.mp4?g=1',
+      shown,
+      'blob:clip1',
+      'blob:clip2'
+    ]);
+    const next = videos()[2]!;
+    loaded(next);
+    expect(fake(next).time).toBeCloseTo(0.5);
+  });
+
+  it('takes the copy of the main video with the next seek, while it stands still', () => {
+    start([]);
+    setup.state.copies.add('main');
+    setup.emit();
+    expect(main().getAttribute('src')).toBe('/v/main.mp4?g=1');
+    player.seek(5000);
+    expect(main().getAttribute('src')).toBe('blob:main');
+    loaded(main());
+    expect(fake(main()).time).toBeCloseTo(5);
+  });
+
+  it('asks for the files from the moment on, and round; while playing only for the next clips', () => {
+    const four = [0, 1, 2, 3].map(id => overlay(id, 4000 * (id + 1), 4000 * (id + 2)));
+    start(four);
+    player.seek(13_000);
+    expect(setup.state.asked).toEqual(['clip2', 'clip3', 'clip0', 'main', 'clip1']);
+    seeked(main());
+    player.seek(0);
+    seeked(main());
+    player.play();
+    expect(setup.state.asked).toEqual(['clip0', 'clip1', 'clip2', 'main later', 'clip3 later']);
   });
 
   it('renews on an error and goes on from the same moment', async () => {

@@ -7,9 +7,10 @@
  * flips `visibility` and calls `play()`. Until a player has a frame of its own, the clip's
  * sprite picture stands under it, so nothing is ever black.
  *
- * The main video is the clock. Everything else follows it and is only sought when it drifts
- * or when the person moves the playhead. React gives this object a place (`mount`) and what
- * to play (`load`); nothing here is React state, and nothing renders per frame.
+ * The main video is the clock. Everything else follows it: an overlay that fell behind plays a
+ * little faster until it is back (`follow`), and is sought only when it is far off or when the
+ * person moves the playhead. React gives this object a place (`mount`) and what to play
+ * (`load`); nothing here is React state, and nothing renders per frame.
  */
 
 import { cuesAt } from '@video-compressor/shared';
@@ -17,6 +18,7 @@ import { cuesKey, drawCaptionCues, type CaptionContext } from './captionDraw';
 import { overlayFrameAt } from '../montage/document';
 import type {
   ClipSprite,
+  HeldFile,
   MediaLibrary,
   MontagePlayer,
   PreviewOverlay,
@@ -24,8 +26,21 @@ import type {
 } from '../montage/types';
 import { spriteBackground, spriteFrameAt } from '../media/sprites';
 
-/** A player is this far off and gets sought; closer than this it is left to play. */
-const PREVIEW_DRIFT_MS = 250;
+/** Music this far off is sought; closer than this it is left to play. */
+const MUSIC_DRIFT_MS = 250;
+/** A playing overlay this far off starts to catch up; this close to the clock it is back. */
+const LAG_MS = 80;
+const CAUGHT_UP_MS = 20;
+/** It catches up by playing this much faster (or slower, when it is the one ahead). */
+const CATCH_UP_RATE = 1.2;
+/** Further off than this it is sought. */
+const LOST_MS = 1_000;
+/**
+ * The browser puts a player that has stood for some 15 s to sleep, and a 4K file takes half a
+ * second to wake: the next overlay that has stood this long is woken this long before its joint.
+ */
+const STOOD_MS = 10_000;
+const WAKE_AHEAD_MS = 2_000;
 
 /** Media time wrapped into a looping track. */
 export function loopedMs(ms: number, durationMs: number): number {
@@ -33,6 +48,9 @@ export function loopedMs(ms: number, durationMs: number): number {
   return ((ms % durationMs) + durationMs) % durationMs;
 }
 
+/** A file up to this size is held whole by the page; a larger one is streamed. */
+const CLIP_COPY_BYTES = 32 * 1024 * 1024;
+const MAIN_COPY_BYTES = 160 * 1024 * 1024;
 /** Overlay players: the one on screen, the next, and one more ready behind it. */
 const OVERLAY_PLAYERS = 3;
 /** A seek that takes longer than this shows the sprite frame instead of the old picture. */
@@ -54,6 +72,8 @@ interface Layer {
   /** Where it should be once it has metadata, or once the seek in progress ends, in seconds. */
   pending: number | null;
   seekedAt: number;
+  /** What its last seek took: where to aim the next one while the clock is running. */
+  seekCost: number;
   /** The overlay it is holding (overlay layers only). */
   overlay: PreviewOverlay | null;
   shown: boolean;
@@ -84,6 +104,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       content: null,
       pending: null,
       seekedAt: 0,
+      seekCost: 0,
       overlay: null,
       shown: false,
       renewing: false,
@@ -147,6 +168,33 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     layer.video.currentTime = wish;
   }
 
+  const setRate = (layer: Layer, rate: number): void => {
+    if (layer.video.playbackRate !== rate) layer.video.playbackRate = rate;
+  };
+
+  /**
+   * Keeps a playing overlay with the clock. A seek would not bring it back: into a 4K file it
+   * takes longer than the lag it is meant to cure, so every next moment would ask for another
+   * one, and the insert would play as a row of stills. So a lag is played off, and only an
+   * overlay that is far away is sought, to where the clock will be when the seek ends.
+   */
+  function follow(layer: Layer, clipMs: number): void {
+    const video = layer.video;
+    if (video.readyState < 1) {
+      // Not open yet: it starts from where the clock is by then.
+      layer.pending = Math.max(0, clipMs / 1000);
+      return;
+    }
+    if (video.seeking || layer.pending !== null) return;
+    const lag = clipMs - video.currentTime * 1000;
+    const off = Math.abs(lag);
+    if (off > LOST_MS) {
+      setRate(layer, 1);
+      seekLayer(layer, clipMs + layer.seekCost);
+    } else if (off > LAG_MS) setRate(layer, lag > 0 ? CATCH_UP_RATE : 1 / CATCH_UP_RATE);
+    else if (off < CAUGHT_UP_MS) setRate(layer, 1);
+  }
+
   /** Where a layer is, or is about to be, in ms of its own file. */
   const layerMs = (layer: Layer): number =>
     layer.pending !== null ? layer.pending * 1000 : layer.video.currentTime * 1000;
@@ -174,6 +222,8 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     layer.seekedAt = performance.now();
   }
 
+  const isCopy = (address: string) => address.startsWith('blob:');
+
   /**
    * Asks again for what could not be had: a player with a file but no address gets it now, and a
    * player whose file was replaced under the same key (another content address) is pointed anew
@@ -190,9 +240,18 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     } else if (content !== null && layer.content === null) {
       layer.content = content;
     }
-    if (layer.key === null || layer.video.getAttribute('src')) return;
+    if (layer.key === null) return;
     const url = library.url(key);
     if (url === null) return;
+    const held = layer.video.getAttribute('src');
+    if (held) {
+      // The page has its own copy of the file now (or let it go): a player nobody sees takes it.
+      if (held !== url && (isCopy(held) || isCopy(url)) && layer !== main && !layer.shown) {
+        layer.key = null;
+        point(layer, key, layerMs(layer));
+      }
+      return;
+    }
     layer.video.src = url;
     layer.seekedAt = performance.now();
     if (layer === main && wantPlay) void layer.video.play().catch(() => undefined);
@@ -237,6 +296,10 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     });
   }
 
+  /** The player is where it was sent, with the picture of that moment. */
+  const stands = (layer: Layer): boolean =>
+    layer.video.readyState >= 2 && !layer.video.seeking && layer.pending === null;
+
   /** Does the player have a picture of its own at the moment? */
   function hasPicture(layer: Layer): boolean {
     const video = layer.video;
@@ -267,7 +330,44 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     return first < 0 ? [] : list.slice(first, first + OVERLAY_PLAYERS);
   }
 
-  /** Gives each wanted overlay a player; a player whose overlay is no longer wanted is freed. */
+  /** What `hold` was last asked for: nothing to ask again until one of these changes. */
+  let ahead: { source: PreviewSource | null; first: number; playing: boolean } | null = null;
+
+  /**
+   * Has the files at hand before they are needed: the clips from the one on screen on, and
+   * round, and the main video after the first of them. While it plays only the next clips are
+   * read, so that it keeps the line for itself.
+   */
+  function holdAhead(list: readonly PreviewOverlay[], ms: number, playing: boolean): void {
+    const first = Math.max(
+      0,
+      list.findIndex(item => ms < item.endMs)
+    );
+    if (ahead && ahead.source === source && ahead.first === first && ahead.playing === playing)
+      return;
+    ahead = { source, first, playing };
+    const files: HeldFile[] = [...list.slice(first), ...list.slice(0, first)].map((item, at) => ({
+      key: item.key,
+      maxBytes: CLIP_COPY_BYTES,
+      later: playing && at >= OVERLAY_PLAYERS
+    }));
+    if (source?.main)
+      files.splice(OVERLAY_PLAYERS, 0, {
+        key: source.main,
+        maxBytes: MAIN_COPY_BYTES,
+        later: playing
+      });
+    library.hold(files);
+  }
+
+  /** Where in its file an overlay stands at `ms`: on its first frame until its turn comes. */
+  const placeAt = (item: PreviewOverlay, ms: number): number =>
+    ms >= item.startMs ? overlayFrameAt(item, ms).clipMs : item.offsetMs;
+
+  /**
+   * Gives each wanted overlay a player; a player whose overlay is no longer wanted is freed, and
+   * one whose overlay was moved or trimmed is put where it stands now.
+   */
   function assign(list: readonly PreviewOverlay[], ms: number): void {
     const wanted = wantedAt(list, ms);
     for (const layer of overlays) {
@@ -281,32 +381,37 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
         layer.shown = false;
         if (!layer.video.paused) layer.video.pause();
       } else if (now !== held) {
-        const moved = now.offsetMs !== held.offsetMs;
         layer.overlay = now;
+        const at = placeAt(now, ms);
         if (now.key !== held.key) {
           layer.key = null;
-          point(layer, now.key, now.offsetMs);
-        } else if (moved && !(ms >= now.startMs)) {
-          seekLayer(layer, now.offsetMs);
-        }
+          point(layer, now.key, at);
+        } else if (at !== placeAt(held, ms)) seekLayer(layer, at);
       }
     }
     for (const item of wanted) {
-      if (overlays.some(layer => layer.overlay?.id === item.id)) continue;
-      // Prefer a free player that already holds this very file: no new address needed.
-      const free = overlays.filter(layer => layer.overlay === null);
-      const layer = free.find(candidate => candidate.key === item.key) ?? free[0];
-      if (!layer) continue;
-      layer.overlay = item;
-      layer.shown = false;
-      const at = ms >= item.startMs ? overlayFrameAt(item, ms).clipMs : item.offsetMs;
-      if (layer.key === item.key) seekLayer(layer, at);
-      else point(layer, item.key, at);
+      let layer = overlays.find(candidate => candidate.overlay?.id === item.id);
+      if (!layer) {
+        // Prefer a free player that already holds this very file: no new address needed.
+        const free = overlays.filter(candidate => candidate.overlay === null);
+        layer = free.find(candidate => candidate.key === item.key) ?? free[0];
+        if (!layer) continue;
+        layer.overlay = item;
+        layer.shown = false;
+        const at = placeAt(item, ms);
+        if (layer.key === item.key) seekLayer(layer, at);
+        else point(layer, item.key, at);
+      }
+      // One decoder serves them all, so the overlay on screen gets its picture first; the ones
+      // after it are asked for when it has (its own events, or the next frame, come back here).
+      if (ms >= item.startMs && !dead.has(item.key) && !stands(layer)) return;
     }
   }
 
-  function updateOverlays(ms: number, playing: boolean): void {
+  /** `jumped`: the person moved the playhead, so what is shown is sought there at once. */
+  function updateOverlays(ms: number, playing: boolean, jumped: boolean): void {
     if (!source) return;
+    holdAhead(source.overlays, ms, playing);
     assign(source.overlays, ms);
     for (const layer of overlays) {
       const item = layer.overlay;
@@ -320,21 +425,25 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
           // It was on screen (or running) and is not any more: back to its first frame.
           layer.shown = false;
           if (!video.paused) video.pause();
+          setRate(layer, 1);
           if (item) seekLayer(layer, item.offsetMs);
-        }
+        } else if (
+          playing &&
+          item &&
+          item.startMs > ms &&
+          item.startMs - ms < WAKE_AHEAD_MS &&
+          performance.now() - layer.seekedAt > STOOD_MS
+        )
+          seekLayer(layer, item.offsetMs);
         continue;
       }
       const { clipMs, scale } = overlayFrameAt(item, ms);
       const ready = hasPicture(layer);
-      if (!layer.shown) {
-        layer.shown = true;
-        // Parked on its first frame already when the joint was prepared in time; a seek into
-        // the middle of the overlay (scrubbing) is a seek.
-        if (Math.abs(layerMs(layer) - clipMs) > (playing ? PREVIEW_DRIFT_MS : PAUSED_SLACK_MS))
-          seekLayer(layer, clipMs);
-      } else {
-        const slack = playing ? PREVIEW_DRIFT_MS : PAUSED_SLACK_MS;
-        if (Math.abs(layerMs(layer) - clipMs) > slack) seekLayer(layer, clipMs);
+      layer.shown = true;
+      if (playing && !jumped) follow(layer, clipMs);
+      else {
+        setRate(layer, 1);
+        if (Math.abs(layerMs(layer) - clipMs) > PAUSED_SLACK_MS) seekLayer(layer, clipMs);
       }
       write(layer, 'wrap', 'visible', () => {
         layer.wrap.style.visibility = 'visible';
@@ -388,7 +497,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     if (music.readyState >= 1 && !music.seeking) {
       const gap = Math.abs(music.currentTime * 1000 - at);
       const wrapped = track.durationMs > 0 ? Math.min(gap, track.durationMs - gap) : gap;
-      if (wrapped > PREVIEW_DRIFT_MS || (!playing && wrapped > PAUSED_SLACK_MS))
+      if (wrapped > MUSIC_DRIFT_MS || (!playing && wrapped > PAUSED_SLACK_MS))
         music.currentTime = at / 1000;
     }
     if (playing && music.paused && music.readyState >= 1) void music.play().catch(() => undefined);
@@ -439,13 +548,13 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
   }
 
   /** Puts everything where `ms` says. */
-  function apply(ms: number, playing: boolean): void {
+  function apply(ms: number, playing: boolean, jumped = false): void {
     if (!source) return;
     setVolume(main, source.voiceVolume);
     const ready = source.main !== null && hasPicture(main) && !dead.has(source.main);
     showVideo(main, ready);
     paintFrame(main, source.main, ms, !ready);
-    updateOverlays(ms, playing);
+    updateOverlays(ms, playing, jumped);
     updateMusic(ms, playing);
     updateCaptions(ms);
     if (!playing) prepareFrames();
@@ -549,6 +658,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
   for (const layer of [main, ...overlays]) {
     on(layer.video, 'loadedmetadata', () => flushPending(layer));
     on(layer.video, 'seeked', () => {
+      layer.seekCost = Math.min(LOST_MS, performance.now() - layer.seekedAt);
       flushPending(layer);
       if (!wantPlay && source) apply(target, false);
     });
@@ -641,8 +751,13 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       const at = Math.min(totalMs() || Infinity, Math.max(0, ms));
       target = at;
       lastNow = at;
-      seekLayer(main, at);
-      apply(at, wantPlay);
+      // The main video's own copy has come: standing still, it is taken with the next seek.
+      const url = source?.main ? library.url(source.main) : null;
+      if (!wantPlay && source?.main && url && isCopy(url) && main.video.getAttribute('src') !== url)
+        main.key = null;
+      if (main.key === null) point(main, source?.main ?? null, at);
+      else seekLayer(main, at);
+      apply(at, wantPlay, true);
       notify();
     },
 
@@ -659,7 +774,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
         return;
       }
       void main.video.play().catch(() => undefined);
-      apply(target, true);
+      apply(target, true, true);
       startLoop();
       notify();
     },

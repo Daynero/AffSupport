@@ -11,6 +11,7 @@ import {
   PICTURE_LOADS_AT_ONCE,
   type SpaceMediaDeps
 } from '../apps/web/src/studio/media/library';
+import type { PartRead } from '../apps/web/src/studio/media/copies';
 import { storedPeaks, storePeaks } from '../apps/web/src/studio/media/peaks';
 import type { ClipFacts, SpaceMedia } from '../apps/web/src/studio/montage/types';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
@@ -66,6 +67,7 @@ function open(overrides: Partial<SpaceMediaDeps> = {}) {
     materialOf: vi.fn(() => null),
     loadImage: vi.fn(async () => ({ width: 500, height: 360 })),
     readPeaks: vi.fn(async () => ({ state: 'peaks' as const, peaks: PEAKS })),
+    readPart: vi.fn(async (): Promise<PartRead> => ({ state: 'failed' })),
     measure: vi.fn(async () => null),
     now: vi.fn(() => Date.now()),
     ...overrides
@@ -92,6 +94,35 @@ afterEach(() => {
   for (const media of opened.splice(0)) media.dispose();
   unrestore();
   vi.useRealTimers();
+});
+
+describe('a copy held by the page', () => {
+  it('is what a player gets once the file is here, and the space’s address until then', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:copy');
+    URL.revokeObjectURL = vi.fn();
+    const readPart = vi
+      .fn(async (): Promise<PartRead> => ({ state: 'part', blob: new Blob(['ab']), total: 2 }))
+      .mockResolvedValueOnce({ state: 'failed', status: 403 });
+    const { media, deps } = open({ readPart });
+    media.remember([clip(1)]);
+    const listener = vi.fn();
+    media.subscribe(listener);
+    await settle();
+    expect(media.url(idOf(1))).toContain('https://files.test/');
+    listener.mockClear();
+    media.hold([
+      { key: idOf(1), maxBytes: 100 },
+      { key: 'unknown', maxBytes: 100 }
+    ]);
+    for (let turn = 0; turn < 4; turn += 1) await settle();
+    expect(media.url(idOf(1))).toBe('blob:copy');
+    expect(listener).toHaveBeenCalled();
+    // The refused grant was renewed once, and the file asked for again.
+    expect(readPart).toHaveBeenCalledTimes(2);
+    expect(deps.readGrant).toHaveBeenLastCalledWith(TEAM, { refresh: true });
+    media.dispose();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:copy');
+  });
 });
 
 describe('answers that hold still', () => {

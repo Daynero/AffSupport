@@ -153,8 +153,16 @@ export interface ClipSprite {
  */
 export interface MediaLibrary {
   facts(key: string): ClipFacts | null;
-  /** The streaming address with the grant in use now; null for a file it does not know. */
+  /**
+   * Where a player takes the file from: the copy held here, or the space's streaming address
+   * with the grant in use now; null for a file it does not know.
+   */
   url(key: string): string | null;
+  /**
+   * The files that will be played, the soonest first. They are read whole ahead of time, so a
+   * joint and a seek wait for no network; `subscribe` tells when a copy has come.
+   */
+  hold(files: readonly HeldFile[]): void;
   /**
    * The file's still picture, for a tile: of any file of the space, one the montage knows or a
    * finished video. Null until it is loaded, and when the space has none.
@@ -167,6 +175,14 @@ export interface MediaLibrary {
   /** A player was refused: takes a fresh grant, after which `url` answers with it. */
   renew(): Promise<void>;
   subscribe(listener: () => void): () => void;
+}
+
+export interface HeldFile {
+  key: string;
+  /** A larger file is not worth holding: it is streamed. */
+  maxBytes: number;
+  /** Kept when it is here, but not read now. */
+  later?: boolean;
 }
 
 /** The library as the tool that fills it sees it; the montage itself only reads. */

@@ -336,6 +336,7 @@ const library: MediaLibrary = {
   tile: () => null,
   sprite: () => null,
   peaks: () => Promise.resolve(null),
+  hold: () => undefined,
   renew: () => Promise.resolve(),
   subscribe: () => () => undefined
 };

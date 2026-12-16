@@ -25,8 +25,16 @@ import { privateCacheActorEpoch, registerPrivateCache } from '../../team/private
 import { forgetSpaceMediaUrl, stableSpaceMediaUrl } from '../../team/storage/spaceMediaUrls';
 import type { ClipFacts, ClipSprite, SpaceMedia } from '../montage/types';
 import { browserVideoFacts } from './browserFacts';
+import { createFileCopies, readPart, type PartRead } from './copies';
 import { GRANT_RENEW_MARGIN_MS, GRANT_RENEW_RETRY_MS, renewDelay } from './grant';
-import { readPeaks, storedPeaks, storePeaks, type Peaks, type PeaksRead } from './peaks';
+import {
+  peaksFromBytes,
+  readPeaks,
+  storedPeaks,
+  storePeaks,
+  type Peaks,
+  type PeaksRead
+} from './peaks';
 
 /** Pictures loading at once; the browser keeps six connections to a host, and the player needs some. */
 export const PICTURE_LOADS_AT_ONCE = 6;
@@ -53,6 +61,7 @@ export interface SpaceMediaDeps {
   /** Loads a picture; resolves with its size, rejects when the host refuses it. */
   loadImage: (url: string, signal: AbortSignal) => Promise<{ width: number; height: number }>;
   readPeaks: (url: string, signal: AbortSignal) => Promise<PeaksRead>;
+  readPart: (url: string, from: number, signal: AbortSignal) => Promise<PartRead>;
   measure: (
     url: string,
     signal: AbortSignal
@@ -88,6 +97,7 @@ const defaultDeps: SpaceMediaDeps = {
   materialOf: spaceMaterialOf,
   loadImage,
   readPeaks,
+  readPart,
   measure: (url, signal) => browserVideoFacts(url, signal),
   now: () => Date.now()
 };
@@ -179,6 +189,7 @@ export function createSpaceMedia(
     schedule();
     notify();
     pumpPictures();
+    copies.resume();
   };
 
   /** One attempt; true when a grant came. A failure is tried again after a while. */
@@ -318,6 +329,31 @@ export function createSpaceMedia(
       return null;
     }
   };
+
+  /** Reads a file from its address; a refused grant is renewed once, as a player's would be. */
+  const readWithGrant = async <Read extends { state: string; status?: number }>(
+    contentId: string,
+    read: (url: string) => Promise<Read>
+  ): Promise<Read | { state: 'failed' }> => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await whenGrant();
+      const url = disposed ? null : fileUrl(contentId);
+      if (!url) break;
+      const answer = await read(url);
+      const refused = answer.status === 401 || answer.status === 403;
+      if (answer.state !== 'failed' || !refused || attempt > 0) return answer;
+      await renew();
+    }
+    return { state: 'failed' };
+  };
+
+  // ------------------------------------------------------------ whole copies
+
+  const copies = createFileCopies({
+    read: (contentId, from, signal) =>
+      readWithGrant<PartRead>(contentId, url => deps.readPart(url, from, signal)),
+    changed: notify
+  });
 
   // ------------------------------------------------------------ still pictures
 
@@ -474,23 +510,12 @@ export function createSpaceMedia(
   let peaksBusy = false;
 
   const fetchPeaks = async (contentId: string): Promise<PeaksRead> => {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      await whenGrant();
-      const url = disposed ? null : fileUrl(contentId);
-      if (!url) return { state: 'failed' };
-      const read = await deps.readPeaks(url, aborter.signal);
-      // A refused grant is renewed once, as a player's would be.
-      if (
-        read.state === 'failed' &&
-        (read.status === 401 || read.status === 403) &&
-        attempt === 0
-      ) {
-        await renew();
-        continue;
-      }
-      return read;
+    const copy = copies.blob(contentId);
+    if (copy) {
+      const peaks = await peaksFromBytes(await copy.arrayBuffer());
+      return peaks ? { state: 'peaks', peaks } : { state: 'silent' };
     }
-    return { state: 'failed' };
+    return readWithGrant<PeaksRead>(contentId, url => deps.readPeaks(url, aborter.signal));
   };
 
   const pumpPeaks = async () => {
@@ -647,7 +672,18 @@ export function createSpaceMedia(
     url(key) {
       touch();
       const contentId = liveContentId(key);
-      return contentId ? fileUrl(contentId) : null;
+      return contentId ? (copies.url(contentId) ?? fileUrl(contentId)) : null;
+    },
+
+    hold(files) {
+      if (disposed) return;
+      touch();
+      copies.want(
+        files.flatMap(({ key, ...file }) => {
+          const id = liveContentId(key);
+          return id ? [{ ...file, id }] : [];
+        })
+      );
     },
 
     tile(key) {
@@ -731,6 +767,7 @@ export function createSpaceMedia(
       clearTimeout(retryTimer);
       syncDemand();
       listeners.clear();
+      copies.clear();
       for (const wakeUp of grantWaiters) wakeUp();
       grantWaiters = [];
       queue.length = 0;
@@ -751,6 +788,7 @@ export function createSpaceMedia(
       if (privateCacheActorEpoch() !== actorEpoch) {
         actorEpoch = privateCacheActorEpoch();
         factsOf.clear();
+        copies.clear();
         pictures.clear();
         clearTimeout(retryTimer);
         queue.length = 0;

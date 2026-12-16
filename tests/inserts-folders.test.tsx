@@ -29,6 +29,7 @@ const library: MediaLibrary = {
   tile: () => null,
   sprite: () => null,
   peaks: async () => null,
+  hold: () => undefined,
   renew: async () => undefined,
   subscribe: () => () => undefined
 };

@@ -19,6 +19,7 @@ vi.mock('../apps/web/src/studio/media/library', () => ({
     tile: () => null,
     sprite: () => null,
     peaks: async () => null,
+    hold: () => undefined,
     renew: async () => {},
     subscribe: () => () => {},
     remember: () => {},

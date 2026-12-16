@@ -125,6 +125,7 @@ function fakeMedia(): SpaceMedia {
     tile: () => null,
     sprite: () => null,
     peaks: async () => null,
+    hold: () => undefined,
     renew: async () => undefined,
     subscribe: () => () => undefined,
     remember: list => list.forEach(entry => known.set(entry.key, entry)),
