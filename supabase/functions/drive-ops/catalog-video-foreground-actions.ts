@@ -1,6 +1,7 @@
 import { catalogVideoFunctionBase } from '../_shared/restitch-native.ts';
 import { catalogVideoNativeStore } from './catalog-video-native-store.ts';
 import { catalogVideoProcessGrants } from './catalog-video-process-grants.ts';
+import { catalogVideoTailDraw, type CatalogVideoTailEndpoints } from './catalog-video-tail.ts';
 import {
   prepareCatalogVideoRestitchAlias,
   enrollCatalogVideoRestitchControl
@@ -17,7 +18,9 @@ export async function executeCatalogForegroundAction(
   admit: (
     native: { setId: string; nativeInstanceId: string; claimHash: string; protocolVersion: 1 },
     child: { index: number; requestId: string; operationId: string | null }
-  ) => Promise<unknown>
+  ) => Promise<unknown>,
+  /** 086: where a video tail's candidates are read; without it none are drawn. */
+  tailEndpoints?: CatalogVideoTailEndpoints
 ) {
   if (typeof body.setId !== 'string' || typeof body.nativeInstanceId !== 'string')
     throw new TeamFunctionError('INVALID_INPUT');
@@ -114,6 +117,7 @@ export async function executeCatalogForegroundAction(
     return catalogVideoProcessGrants(service, native, {
       functionBase: catalogVideoFunctionBase(Deno.env.get('SOTY_ENVIRONMENT')),
       secret: key,
+      drawTail: catalogVideoTailDraw(service, body.tailVideo, tailEndpoints),
       prepareAlias: async (context, originalChild) => {
         if (!originalChild.operationId) throw new TeamFunctionError('INVALID_INPUT');
         const alias = await prepareCatalogVideoRestitchAlias(service, native, {

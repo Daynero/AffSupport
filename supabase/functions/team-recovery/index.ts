@@ -4,6 +4,7 @@ import {
 } from '../drive-ops/catalog-video-restitch-alias.ts';
 import { catalogVideoFunctionBase, nativeRestitchEnabled } from '../_shared/restitch-native.ts';
 import { catalogVideoNativeStore } from '../drive-ops/catalog-video-native-store.ts';
+import { catalogVideoTailDraw } from '../drive-ops/catalog-video-tail.ts';
 import { catalogVideoProcessGrants } from '../drive-ops/catalog-video-process-grants.ts';
 import { TEAM_RECOVERY_PROTOCOL_VERSION } from '../../../packages/shared/dist/team/recovery.js';
 import { recoveryTokenHash } from './digest.ts';
@@ -315,6 +316,10 @@ Deno.serve(async request => {
               return catalogVideoProcessGrants(service, native, {
                 functionBase: catalogVideoFunctionBase(Deno.env.get('SOTY_ENVIRONMENT')),
                 secret: key,
+                drawTail: catalogVideoTailDraw(service, body.tailVideo, {
+                  sourceUrl: publicFunctionEndpoint(request, 'space-storage/agent/source'),
+                  tailUrl: publicFunctionEndpoint(request, 'space-storage/agent/tail')
+                }),
                 prepareAlias: async (context, originalChild) => {
                   if (!originalChild.operationId) throw new TeamFunctionError('INVALID_INPUT');
                   const alias = await prepareCatalogVideoRestitchAlias(service, native, {
