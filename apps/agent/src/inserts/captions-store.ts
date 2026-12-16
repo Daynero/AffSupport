@@ -29,12 +29,15 @@ export class InsertsCaptionsStore {
     this.#now = options.now ?? Date.now;
   }
 
-  /** Keeps a posted track; answers its id, or the reason it cannot be used. */
-  put(upload: InsertsCaptionsUpload): { id: string } | { error: string } {
-    const captions: RenderCaptions = {
-      frames: upload.frames.map(frame => new Uint8Array(Buffer.from(frame, 'base64'))),
-      segments: upload.segments
-    };
+  /**
+   * Keeps a posted track, whose `pictures` stand one after another; answers its id, or the
+   * reason it cannot be used.
+   */
+  put(upload: InsertsCaptionsUpload, pictures: Uint8Array): { id: string } | { error: string } {
+    let end = 0;
+    const frames = upload.sizes.map(size => pictures.subarray(end, (end += size)));
+    if (end !== pictures.length) return { error: 'CAPTIONS_CUT_SHORT' };
+    const captions: RenderCaptions = { frames, segments: upload.segments };
     const problem = captionsProblem(captions);
     if (problem) return { error: problem };
     this.#sweep();

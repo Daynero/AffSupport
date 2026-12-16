@@ -98,7 +98,7 @@ export async function writeCaptionStream(
   if (!used.length) return null;
   const problem = captionsProblem(captions);
   if (problem) throw new Error(problem);
-  const blank = encodeQoi(width, height, new Uint8Array(width * height * 4));
+  const blank = encodeQoi(width, height, new Uint8Array(0));
   await writeFile(path.join(dir, CAPTION_FRAME_FILE(null)), blank);
   const written = new Set<number>();
   for (const segment of used) {

@@ -483,15 +483,25 @@ const QOI_OP_RGBA = 0xff;
  *
  * QOI is lossless and small for captions, which are mostly transparent: a run of up to 62
  * equal pixels is one byte. FFmpeg 5.1 and later read it natively.
+ *
+ * `rgba` may hold only the rows that something is drawn on, the first of them being row `top`
+ * of the picture. The rest is clear and is written without being read: a line of captions takes
+ * a tenth of its frame.
  */
-export function encodeQoi(width: number, height: number, rgba: Uint8Array): Uint8Array {
+export function encodeQoi(width: number, height: number, rgba: Uint8Array, top = 0): Uint8Array {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
     throw new RangeError('QOI_SIZE');
   }
   const pixels = width * height;
-  if (rgba.length !== pixels * 4) throw new RangeError('QOI_LENGTH');
-  // The worst case: every pixel as QOI_OP_RGBA, plus the header and the end marker.
-  const out = new Uint8Array(14 + pixels * 5 + 8);
+  const above = top * width;
+  const drawn = rgba.length / 4;
+  const below = pixels - above - drawn;
+  if (!Number.isInteger(drawn / width) || !Number.isInteger(top) || top < 0 || below < 0) {
+    throw new RangeError('QOI_LENGTH');
+  }
+  // The worst case: every pixel that is read as QOI_OP_RGBA, the clear ones in runs, the two
+  // runs' first pixels, the header and the end marker.
+  const out = new Uint8Array(14 + drawn * 5 + Math.ceil((above + below) / 62) + 20);
   let p = 0;
   const write32 = (value: number) => {
     out[p++] = (value >>> 24) & 0xff;
@@ -513,25 +523,13 @@ export function encodeQoi(width: number, height: number, rgba: Uint8Array): Uint
   let pg = 0;
   let pb = 0;
   let pa = 255;
+  /** How many pixels since the last one written are equal to it. */
   let run = 0;
-  for (let pixel = 0; pixel < pixels; pixel += 1) {
-    const at = pixel * 4;
-    const r = rgba[at];
-    const g = rgba[at + 1];
-    const b = rgba[at + 2];
-    const a = rgba[at + 3];
-    if (r === pr && g === pg && b === pb && a === pa) {
-      run += 1;
-      if (run === 62 || pixel === pixels - 1) {
-        out[p++] = QOI_OP_RUN | (run - 1);
-        run = 0;
-      }
-      continue;
-    }
-    if (run > 0) {
-      out[p++] = QOI_OP_RUN | (run - 1);
-      run = 0;
-    }
+  const endRun = () => {
+    for (; run > 0; run -= Math.min(62, run)) out[p++] = QOI_OP_RUN | (Math.min(62, run) - 1);
+  };
+  const change = (r: number, g: number, b: number, a: number) => {
+    endRun();
     const slot = ((r * 3 + g * 5 + b * 7 + a * 11) % 64) * 4;
     if (
       index[slot] === r &&
@@ -575,7 +573,25 @@ export function encodeQoi(width: number, height: number, rgba: Uint8Array): Uint
     pg = g;
     pb = b;
     pa = a;
+  };
+  const clear = (count: number) => {
+    if (count === 0) return;
+    if (pr === 0 && pg === 0 && pb === 0 && pa === 0) run += 1;
+    else change(0, 0, 0, 0);
+    run += count - 1;
+  };
+
+  clear(above);
+  for (let at = 0; at < rgba.length; at += 4) {
+    const r = rgba[at];
+    const g = rgba[at + 1];
+    const b = rgba[at + 2];
+    const a = rgba[at + 3];
+    if (r === pr && g === pg && b === pb && a === pa) run += 1;
+    else change(r, g, b, a);
   }
+  clear(below);
+  endRun();
   for (let i = 0; i < 7; i += 1) out[p++] = 0;
   out[p++] = 1;
   return out.slice(0, p);

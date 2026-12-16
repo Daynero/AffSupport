@@ -1,3 +1,5 @@
+import Fastify from 'fastify';
+import fastifyMultipart from '@fastify/multipart';
 import { LocalMovieExports } from '../apps/agent/src/inserts/local-export.js';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -20,6 +22,7 @@ import {
   writtenWords
 } from '../apps/agent/src/inserts/analyze.js';
 import { InsertsCaptionsStore } from '../apps/agent/src/inserts/captions-store.js';
+import { registerInsertsRoutes } from '../apps/agent/src/inserts/routes.js';
 import { createInsertsDelegate } from '../apps/agent/src/inserts/delegate.js';
 import type { MediaInfo } from '../apps/agent/src/ffmpeg/tools.js';
 import type { TeamProcessDelegateInput } from '../apps/agent/src/team-bridge/process.js';
@@ -147,47 +150,67 @@ describe('parseInsertsRunOptions', () => {
 });
 
 describe('caption uploads', () => {
-  const frame = Buffer.from(encodeQoi(4, 4, new Uint8Array(64))).toString('base64');
-
-  it('parses and keeps a track for an hour', () => {
-    const upload = parseInsertsCaptionsUpload({
-      width: 4,
-      height: 4,
-      frames: [frame],
-      segments: [
-        { startMs: 0, endMs: 1000, frame: 0 },
-        { startMs: 1000, endMs: 2000, frame: null }
-      ]
-    });
-    expect(upload).not.toBeNull();
-    let now = 0;
-    const store = new InsertsCaptionsStore({ now: () => now });
-    const stored = store.put(upload!);
-    expect('id' in stored && /^[a-f0-9]{32}$/u.test(stored.id)).toBe(true);
-    const id = (stored as { id: string }).id;
-    expect(store.get(id)?.frames).toHaveLength(1);
-    now = 61 * 60 * 1000;
-    expect(store.get(id)).toBeNull();
+  const letter = encodeQoi(4, 4, new Uint8Array(16).fill(255), 1);
+  const blank = encodeQoi(4, 4, new Uint8Array(0));
+  const said = (extra: object = {}) => ({
+    width: 4,
+    height: 4,
+    sizes: [letter.length, blank.length],
+    segments: [
+      { startMs: 0, endMs: 1000, frame: 1 },
+      { startMs: 1000, endMs: 2000, frame: 0 },
+      { startMs: 2000, endMs: 3000, frame: null }
+    ],
+    ...extra
   });
 
-  it('refuses a segment naming a missing picture and a picture that is not QOI', () => {
-    expect(
-      parseInsertsCaptionsUpload({
-        width: 4,
-        height: 4,
-        frames: [frame],
-        segments: [{ startMs: 0, endMs: 1, frame: 1 }]
-      })
-    ).toBeNull();
+  /** The agent's route, posted to with the form as a browser writes it. */
+  async function post(store: InsertsCaptionsStore, track: unknown, pictures: Uint8Array[]) {
+    const app = Fastify();
+    await app.register(fastifyMultipart);
+    registerInsertsRoutes(app, {
+      analyzer: {} as never,
+      captions: store,
+      acceptingNewTasks: () => true
+    });
+    const form = new FormData();
+    form.append('track', typeof track === 'string' ? track : JSON.stringify(track));
+    form.append('pictures', new Blob(pictures as BlobPart[]), 'captions');
+    const sent = new Request('http://agent', { method: 'POST', body: form });
+    const answer = await app.inject({
+      method: 'POST',
+      url: '/api/inserts/captions',
+      headers: { 'content-type': sent.headers.get('content-type')! },
+      payload: Buffer.from(await sent.arrayBuffer())
+    });
+    await app.close();
+    return { status: answer.statusCode, body: answer.json<{ id?: string; error?: string }>() };
+  }
+
+  it('takes the pictures as one file, tells them apart, and keeps them for an hour', async () => {
+    let now = 0;
+    const store = new InsertsCaptionsStore({ now: () => now });
+    const { status, body } = await post(store, said(), [letter, blank]);
+    expect([status, body.id]).toEqual([200, expect.stringMatching(/^[a-f0-9]{32}$/u)]);
+    const kept = store.get(body.id!)!;
+    expect(kept.frames.map(frame => Buffer.from(frame))).toEqual([letter, blank].map(Buffer.from));
+    expect(kept).toMatchObject({ width: 4, height: 4, segments: said().segments });
+    now = 61 * 60 * 1000;
+    expect(store.get(body.id!)).toBeNull();
+  });
+
+  it('refuses what does not fit together', async () => {
     const store = new InsertsCaptionsStore();
-    expect(
-      store.put({
-        width: 4,
-        height: 4,
-        frames: [Buffer.from('not a picture').toString('base64')],
-        segments: [{ startMs: 0, endMs: 1, frame: 0 }]
-      })
-    ).toEqual({ error: 'CAPTIONS_NOT_QOI' });
+    const missing = said({ segments: [{ startMs: 0, endMs: 1, frame: 2 }] });
+    expect(parseInsertsCaptionsUpload(missing)).toBeNull();
+    for (const [track, pictures, error] of [
+      [missing, [letter, blank], 'INVALID_INPUT'],
+      ['{', [letter, blank], 'INVALID_INPUT'],
+      [said(), [letter], 'CAPTIONS_CUT_SHORT'],
+      [said({ sizes: [3, 10] }), [new Uint8Array(13)], 'CAPTIONS_NOT_QOI']
+    ] as const)
+      expect(await post(store, track, [...pictures])).toEqual({ status: 400, body: { error } });
+    expect(store.size).toBe(0);
   });
 });
 

@@ -29,8 +29,10 @@ export const INSERTS_TOOL_CONTRACT_VERSION = AGENT_TOOL_CONTRACTS.inserts;
 export const INSERTS_RUN_MAX_CLIPS = 160;
 /** The run request's own size limit on the agent; grants make most of it. */
 export const INSERTS_RUN_MAX_BODY_BYTES = 512 * 1024;
-/** One posted caption track: frames are mostly transparent QOI, a few kilobytes each. */
-export const INSERTS_CAPTIONS_MAX_BODY_BYTES = 96 * 1024 * 1024;
+/** The pictures of one posted caption track: mostly transparent QOI, some 50 KB each. */
+export const INSERTS_CAPTIONS_MAX_BYTES = 96 * 1024 * 1024;
+/** What is said of them, as text: a karaoke line of it for every spoken word. */
+export const INSERTS_CAPTIONS_MAX_TRACK_BYTES = 4 * 1024 * 1024;
 
 /** Why an inserts export failed on the agent, as the run reports it. */
 export const INSERTS_RUN_ERROR_CODES = [
@@ -229,18 +231,21 @@ export function parseInsertsRunOptions(value: unknown): InsertsRunOptions | null
   return { placements, clips, hook, music, voiceVolume, musicVolume, crf, captionsId };
 }
 
-/** A posted caption track, as the agent reads it. */
+/**
+ * What is said of a posted caption track: the field `track` of the form whose file holds the QOI
+ * pictures one after another.
+ */
 export interface InsertsCaptionsUpload {
   width: number;
   height: number;
-  /** Base64 of each QOI picture. */
-  frames: string[];
+  /** How many bytes of the file each picture is, in their order. */
+  sizes: number[];
   segments: { startMs: number; endMs: number; frame: number | null }[];
 }
 
 export function parseInsertsCaptionsUpload(value: unknown): InsertsCaptionsUpload | null {
   const row = record(value);
-  if (!row || !Array.isArray(row.frames) || !Array.isArray(row.segments)) return null;
+  if (!row || !Array.isArray(row.sizes) || !Array.isArray(row.segments)) return null;
   const width = row.width;
   const height = row.height;
   if (
@@ -254,8 +259,8 @@ export function parseInsertsCaptionsUpload(value: unknown): InsertsCaptionsUploa
     height > 4096
   )
     return null;
-  if (!row.frames.every(frame => typeof frame === 'string' && /^[A-Za-z0-9+/]+=*$/u.test(frame)))
-    return null;
+  const sizes = row.sizes as unknown[];
+  if (!sizes.every(size => Number.isInteger(size) && (size as number) > 0)) return null;
   const segments: InsertsCaptionsUpload['segments'] = [];
   for (const item of row.segments) {
     const s = record(item);
@@ -268,14 +273,11 @@ export function parseInsertsCaptionsUpload(value: unknown): InsertsCaptionsUploa
       endMs < startMs ||
       !(
         frame === null ||
-        (typeof frame === 'number' &&
-          Number.isInteger(frame) &&
-          frame >= 0 &&
-          frame < row.frames.length)
+        (typeof frame === 'number' && Number.isInteger(frame) && frame >= 0 && frame < sizes.length)
       )
     )
       return null;
     segments.push({ startMs, endMs, frame: frame as number | null });
   }
-  return { width, height, frames: row.frames as string[], segments };
+  return { width, height, sizes: sizes as number[], segments };
 }

@@ -38,7 +38,7 @@ import { teamErrorCodeOf } from '../team/errors';
 import { studioDevice } from '../studio/device';
 import { studioAttempt } from '../studio/diagnostics';
 import { uploadCaptions, type AgentTransfer, type VoiceoverAnalysis } from './api';
-import { buildCaptionTrack } from '../studio/preview/captionDraw';
+import { drawCaptionTrack } from '../studio/preview/captionTrack';
 import {
   appendJournal,
   clipsOfExport,
@@ -98,18 +98,6 @@ interface Preparing {
   total: number;
   stopping: boolean;
 }
-
-/** After the screen was drawn once; a hidden page draws nothing, so it does not wait for it. */
-const afterPaint = () =>
-  new Promise<void>(resolve => {
-    const timer = setTimeout(resolve, 150);
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        clearTimeout(timer);
-        resolve();
-      })
-    );
-  });
 
 export function resultState(record: MovieRecord): ExportResult['state'] {
   const { result } = record;
@@ -336,21 +324,17 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       const height = evenSide(analysis.height);
       // The same lines the preview shows, the person's own among them.
       const cues = cuesOfDoc({ ...doc, hook }, analysis);
-      await afterPaint();
-      controller.signal.throwIfAborted();
-      let track: ReturnType<typeof buildCaptionTrack> | null = null;
-      try {
-        track = cues.length
-          ? buildCaptionTrack(cues, analysis.durationMs, {
-              style: doc.captions === 'none' ? 'classic' : doc.captions,
-              layout: doc.captionLayout,
-              width,
-              height
-            })
-          : null;
-      } catch {
-        throw new Error('INSERTS_CAPTIONS_FAILED');
-      }
+      const style = doc.captions === 'none' ? 'classic' : doc.captions;
+      const options = { style, layout: doc.captionLayout, width, height };
+      const track = cues.length
+        ? await drawCaptionTrack(
+            { cues, totalMs: analysis.durationMs, options },
+            controller.signal
+          ).catch(() => {
+            controller.signal.throwIfAborted();
+            throw new Error('INSERTS_CAPTIONS_FAILED');
+          })
+        : null;
       const captionsId = track ? await uploadCaptions(track, width, height) : null;
       controller.signal.throwIfAborted();
 

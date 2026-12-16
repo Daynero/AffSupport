@@ -630,9 +630,32 @@ describe('caption pictures', () => {
     expect(encodeQoi(1080, 1920, new Uint8Array(1080 * 1920 * 4)).length).toBeLessThan(40_000);
   });
 
+  it('writes the same file from the drawn rows alone as from the whole picture', () => {
+    const [width, height] = [130, 40];
+    const whole = new Uint8Array(width * height * 4);
+    const rows = (from: number, to: number) =>
+      whole.subarray(from * width * 4, to * width * 4) as Uint8Array;
+    // Letters of two colours over rows 11 to 18, the last of them ending in the corner.
+    for (let at = 11 * width; at < 19 * width; at += 1)
+      if (at % 9 < 4 || at === 19 * width - 1) whole.set([255, at % 200, 0, 255], at * 4);
+    const file = Buffer.from(encodeQoi(width, height, whole));
+    for (const [from, to] of [
+      [11, 19],
+      [3, 30],
+      [0, 19],
+      [11, height]
+    ] as const)
+      expect(Buffer.from(encodeQoi(width, height, rows(from, to), from)).equals(file)).toBe(true);
+    const blank = Buffer.from(encodeQoi(width, height, new Uint8Array(whole.length)));
+    expect(Buffer.from(encodeQoi(width, height, new Uint8Array(0))).equals(blank)).toBe(true);
+  });
+
   it('refuses pictures of the wrong size', () => {
     expect(() => encodeQoi(0, 1, new Uint8Array(0))).toThrow('QOI_SIZE');
     expect(() => encodeQoi(2, 2, new Uint8Array(3))).toThrow('QOI_LENGTH');
+    // Half a row, and rows past the bottom edge.
+    expect(() => encodeQoi(2, 2, new Uint8Array(4))).toThrow('QOI_LENGTH');
+    expect(() => encodeQoi(2, 2, new Uint8Array(16), 1)).toThrow('QOI_LENGTH');
   });
 
   it('checks a caption track before writing it', () => {

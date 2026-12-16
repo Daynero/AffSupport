@@ -5,8 +5,8 @@
  */
 
 import type { InsertWord, TeamTransferGrant } from '@video-compressor/shared';
-import { request, requestBody } from '../api/client';
-import type { CaptionTrack } from '../studio/preview/captionDraw';
+import { request, requestBody, uploadForm } from '../api/client';
+import type { PackedCaptionTrack } from '../studio/preview/captionDraw';
 
 export interface VoiceoverAnalysis {
   durationMs: number;
@@ -78,25 +78,16 @@ export async function analyzeVoiceover(
   }
 }
 
-function base64(bytes: Uint8Array): string {
-  let text = '';
-  const step = 0x8000;
-  for (let index = 0; index < bytes.length; index += step)
-    text += String.fromCharCode(...bytes.subarray(index, index + step));
-  return btoa(text);
-}
-
 /** Hands the drawn captions to the local app; answers the id the export names. */
 export async function uploadCaptions(
-  track: CaptionTrack,
+  { pictures, sizes, segments }: PackedCaptionTrack,
   width: number,
   height: number
 ): Promise<string> {
-  const { id } = await requestBody<{ id: string }>('/api/inserts/captions', {
-    width,
-    height,
-    frames: track.frames.map(base64),
-    segments: track.segments
-  });
+  const form = new FormData();
+  // First what is said of the pictures: the app reads a form in its order.
+  form.append('track', JSON.stringify({ width, height, sizes, segments }));
+  form.append('pictures', new Blob([pictures]), 'captions');
+  const { id } = await uploadForm<{ id: string }>('/api/inserts/captions', form);
   return id;
 }

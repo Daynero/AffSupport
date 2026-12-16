@@ -99,8 +99,8 @@ vi.mock('../apps/web/src/inserts/library', async original => ({
   loadLibraryTree: (...args: unknown[]) => mocks.tree(...args),
   scanLibraryTree: vi.fn(async () => ({ groups: [], capped: false }))
 }));
-vi.mock('../apps/web/src/studio/preview/captionDraw', () => ({
-  buildCaptionTrack: () => ({ frames: [], segments: [] })
+vi.mock('../apps/web/src/studio/preview/captionTrack', () => ({
+  drawCaptionTrack: async () => ({ pictures: new ArrayBuffer(0), sizes: [], segments: [] })
 }));
 vi.mock('../apps/web/src/inserts/job', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/job')>()),

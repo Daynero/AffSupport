@@ -38,10 +38,20 @@ export interface CaptionContext {
   lineJoin: CanvasLineJoin;
   textBaseline: CanvasTextBaseline;
   textAlign: CanvasTextAlign;
-  measureText(text: string): { width: number };
+  measureText(text: string): {
+    width: number;
+    actualBoundingBoxAscent?: number;
+    actualBoundingBoxDescent?: number;
+  };
   fillText(text: string, x: number, y: number): void;
   strokeText(text: string, x: number, y: number): void;
   clearRect(x: number, y: number, width: number, height: number): void;
+}
+
+/** The rows of a picture that something is drawn on: the first, and the one after the last. */
+export interface DrawnRows {
+  top: number;
+  bottom: number;
 }
 
 export interface CaptionDrawOptions {
@@ -88,8 +98,11 @@ export function captionRows(
   return chosen;
 }
 
-/** Draws one cue's line, centred, its bottom edge where the style and layout put it. */
-function drawCue(context: CaptionContext, cue: CaptionCue, options: CaptionDrawOptions): void {
+/**
+ * Draws one cue's line, centred, its bottom edge where the style and layout put it. Answers how
+ * far up and down the frame its letters reach.
+ */
+function drawCue(context: CaptionContext, cue: CaptionCue, options: CaptionDrawOptions): DrawnRows {
   const spec = cue.kind === 'hook' ? HOOK_TEXT_STYLE : CAPTION_STYLES[options.style];
   const placement = captionPlacement(
     spec,
@@ -106,7 +119,8 @@ function drawCue(context: CaptionContext, cue: CaptionCue, options: CaptionDrawO
   );
   const size = placement.fontSize * fit;
   context.font = fontFor(spec, size);
-  const widths = cue.words.map(measure);
+  const drawn = cue.words.map(word => context.measureText(word));
+  const widths = drawn.map(({ width }) => width);
   const gap = measure(' ');
   context.textBaseline = 'alphabetic';
   context.textAlign = 'left';
@@ -134,17 +148,38 @@ function drawCue(context: CaptionContext, cue: CaptionCue, options: CaptionDrawO
     context.fillStyle = at === cue.highlight ? spec.highlight : spec.fill;
     context.fillText(word, places[at]!.x, places[at]!.y);
   });
+  // A letter's own height where the browser tells it, and never less than letters usually take;
+  // the outline stands out by half of its width, and an edge is smoothed over one more row.
+  const reach = (side: 'Ascent' | 'Descent', least: number) =>
+    Math.max(least, ...drawn.map(word => word[`actualBoundingBox${side}`] ?? 0)) +
+    context.lineWidth / 2 +
+    1;
+  return {
+    top: places[0]!.y - reach('Ascent', size),
+    bottom: places.at(-1)!.y + reach('Descent', size * 0.4)
+  };
 }
 
-/** Clears the canvas and draws what is on screen: the hook's line first, captions over it. */
+/**
+ * Clears the canvas and draws what is on screen: the hook's line first, captions over it.
+ * Answers the rows of the frame it drew on.
+ */
 export function drawCaptionCues(
   context: CaptionContext,
   cues: readonly CaptionCue[],
   options: CaptionDrawOptions
-): void {
+): DrawnRows {
   context.clearRect(0, 0, options.width, options.height);
   const ordered = [...cues].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'hook' ? -1 : 1));
-  for (const cue of ordered) drawCue(context, cue, options);
+  let top = options.height;
+  let bottom = 0;
+  for (const cue of ordered) {
+    if (!cue.words.length) continue;
+    const rows = drawCue(context, cue, options);
+    top = Math.min(top, Math.max(0, Math.floor(rows.top)));
+    bottom = Math.max(bottom, Math.min(options.height, Math.ceil(rows.bottom)));
+  }
+  return top < bottom ? { top, bottom } : { top: 0, bottom: 0 };
 }
 
 /** What `drawCaptionCues` would draw, as a key: equal keys draw equal pictures. */
@@ -160,7 +195,8 @@ export interface CaptionTrack {
 /** A canvas to draw on and read back; the browser's, or a test's. */
 export interface CaptionSurface {
   context: CaptionContext;
-  read(): Uint8ClampedArray | Uint8Array;
+  /** The pixels of `rows` rows from row `top` on; there is at least one. */
+  read(top: number, rows: number): Uint8ClampedArray | Uint8Array;
 }
 
 export function browserCaptionSurface(width: number, height: number): CaptionSurface {
@@ -173,7 +209,7 @@ export function browserCaptionSurface(width: number, height: number): CaptionSur
   if (!context) throw new Error('CANVAS_UNAVAILABLE');
   return {
     context: context as unknown as CaptionContext,
-    read: () => context.getImageData(0, 0, width, height).data
+    read: (top, rows) => context.getImageData(0, top, width, rows).data
   };
 }
 
@@ -200,13 +236,14 @@ export function buildCaptionTrack(
     const key = cuesKey(segment.cues);
     let frame = byKey.get(key);
     if (frame === undefined) {
-      drawCaptionCues(surface.context, segment.cues, options);
-      const pixels = surface.read();
+      const { top, bottom } = drawCaptionCues(surface.context, segment.cues, options);
+      const pixels = top < bottom ? surface.read(top, bottom - top) : new Uint8Array(0);
       frames.push(
         encodeQoi(
           options.width,
           options.height,
-          new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength)
+          new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength),
+          top
         )
       );
       frame = frames.length - 1;
@@ -215,4 +252,34 @@ export function buildCaptionTrack(
     segments.push({ startMs: segment.startMs, endMs: segment.endMs, frame });
   }
   return { frames, segments };
+}
+
+/** What a track is made of, as it is handed to a worker. */
+export interface CaptionTrackRequest {
+  cues: readonly CaptionCue[];
+  totalMs: number;
+  options: CaptionDrawOptions;
+}
+
+/** A track in one piece: its pictures one after another, and how many bytes each of them is. */
+export interface PackedCaptionTrack {
+  pictures: ArrayBuffer;
+  sizes: number[];
+  segments: CaptionFrameRef[];
+}
+
+export function packCaptionTrack({
+  cues,
+  totalMs,
+  options
+}: CaptionTrackRequest): PackedCaptionTrack {
+  const { frames, segments } = buildCaptionTrack(cues, totalMs, options);
+  const sizes = frames.map(frame => frame.length);
+  const pictures = new Uint8Array(sizes.reduce((sum, size) => sum + size, 0));
+  let at = 0;
+  for (const frame of frames) {
+    pictures.set(frame, at);
+    at += frame.length;
+  }
+  return { pictures: pictures.buffer, sizes, segments };
 }

@@ -8,8 +8,10 @@ import type { LocalMovieExports } from './local-export.js';
 import { hasCapability } from '../server/capabilities.js';
 import type { FastifyInstance } from 'fastify';
 import {
-  INSERTS_CAPTIONS_MAX_BODY_BYTES,
-  parseInsertsCaptionsUpload
+  INSERTS_CAPTIONS_MAX_BYTES,
+  INSERTS_CAPTIONS_MAX_TRACK_BYTES,
+  parseInsertsCaptionsUpload,
+  type InsertsCaptionsUpload
 } from '@video-compressor/shared';
 import { parseInsertsAnalyzeRequest, type InsertsAnalyzer } from './analyze.js';
 import type { InsertsCaptionsStore } from './captions-store.js';
@@ -19,6 +21,16 @@ export interface InsertsRoutesDeps {
   analyzer: Pick<InsertsAnalyzer, 'start' | 'status' | 'cancel'>;
   captions: Pick<InsertsCaptionsStore, 'put'>;
   acceptingNewTasks: () => boolean;
+}
+
+/** What the form says of its pictures, or null when it says nothing that can be used. */
+function trackOf(field: unknown): InsertsCaptionsUpload | null {
+  const text = field && typeof field === 'object' && 'value' in field ? field.value : null;
+  try {
+    return typeof text === 'string' ? parseInsertsCaptionsUpload(JSON.parse(text)) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function registerInsertsRoutes(app: FastifyInstance, deps: InsertsRoutesDeps): void {
@@ -62,15 +74,34 @@ export function registerInsertsRoutes(app: FastifyInstance, deps: InsertsRoutesD
     }
   );
 
-  app.post<{ Body?: unknown }>(
+  // A form: the field `track`, and after it one file with the pictures, as bytes.
+  app.post(
     '/api/inserts/captions',
-    { bodyLimit: INSERTS_CAPTIONS_MAX_BODY_BYTES },
+    { bodyLimit: INSERTS_CAPTIONS_MAX_BYTES + INSERTS_CAPTIONS_MAX_TRACK_BYTES + 64 * 1024 },
     async (request, reply) => {
-      const upload = parseInsertsCaptionsUpload(request.body);
-      if (!upload) return reply.code(400).send({ error: 'INVALID_INPUT' });
-      const stored = deps.captions.put(upload);
-      if ('error' in stored) return reply.code(400).send({ error: stored.error });
-      return stored;
+      try {
+        const part = await request.file({
+          limits: {
+            files: 1,
+            fields: 1,
+            fileSize: INSERTS_CAPTIONS_MAX_BYTES,
+            fieldSize: INSERTS_CAPTIONS_MAX_TRACK_BYTES
+          }
+        });
+        const pictures = await part?.toBuffer();
+        const upload = trackOf(part?.fields.track);
+        if (!pictures || !upload) return reply.code(400).send({ error: 'INVALID_INPUT' });
+        const stored = deps.captions.put(upload, pictures);
+        if ('error' in stored) return reply.code(400).send({ error: stored.error });
+        return stored;
+      } catch (error) {
+        const code = (error as { code?: unknown }).code;
+        if (code === 'FST_REQ_FILE_TOO_LARGE') return reply.code(413).send({ error: 'TOO_LARGE' });
+        // Not a form this route reads.
+        if (typeof code === 'string' && code.startsWith('FST_'))
+          return reply.code(400).send({ error: 'INVALID_INPUT' });
+        throw error;
+      }
     }
   );
 }

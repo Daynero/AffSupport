@@ -140,9 +140,9 @@ describe('caption drawing', () => {
     let reads = 0;
     const surface: CaptionSurface = {
       context: fakeContext(),
-      read: () => {
+      read: (_, rows) => {
         reads += 1;
-        return new Uint8ClampedArray(4 * 4 * 4).fill(reads);
+        return new Uint8ClampedArray(4 * rows * 4).fill(reads);
       }
     };
     const track = buildCaptionTrack(cues, 2000, { style: 'classic', width: 4, height: 4 }, surface);
@@ -164,5 +164,35 @@ describe('caption drawing', () => {
     expect(again.frames).toHaveLength(1);
     expect(again.segments.map(segment => segment.frame)).toEqual([0, null, 0]);
     expect(cuesKey(repeat.slice(0, 1))).toBe(cuesKey(repeat.slice(1)));
+  });
+
+  it('reads back only the rows it drew on, with room for tall letters and the outline', () => {
+    const context = fakeContext();
+    const line = [cue(['ЗАРОБИВ'], 0)];
+    const low = drawCaptionCues(context, line, options);
+    const { y } = context.drawn.at(-1)!;
+    const outline = 80 * CAPTION_STYLES.karaoke.outline;
+    expect(low.top).toBeLessThanOrEqual(y - 80 - outline);
+    expect(low.bottom).toBeGreaterThan(y + outline);
+    expect(low.bottom - low.top).toBeLessThan(80 * 2);
+    // What the browser says of a letter's height goes before the usual one.
+    const tall = fakeContext();
+    const measure = tall.measureText;
+    tall.measureText = text => ({ ...measure(text), actualBoundingBoxAscent: 200 });
+    expect(drawCaptionCues(tall, line, options).top).toBeLessThanOrEqual(y - 200 - outline);
+    // With the hook's line above, the rows of both; and never past the frame.
+    const both = drawCaptionCues(context, [...line, cue(['СЕКРЕТ'], null, 'hook')], options);
+    expect([both.top < low.top, both.bottom]).toEqual([true, low.bottom]);
+    const edge = drawCaptionCues(context, line, { ...options, layout: { y: 1, scale: 2 } });
+    expect(edge.bottom).toBeLessThanOrEqual(options.height);
+    expect(drawCaptionCues(context, [], options)).toEqual({ top: 0, bottom: 0 });
+
+    const reads: [number, number][] = [];
+    const read = (top: number, rows: number) => {
+      reads.push([top, rows]);
+      return new Uint8ClampedArray(options.width * rows * 4);
+    };
+    buildCaptionTrack(line, 1000, options, { context, read });
+    expect(reads).toEqual([[low.top, low.bottom - low.top]]);
   });
 });
