@@ -34,7 +34,7 @@ import {
 } from '../studio/montage/document';
 import type { MontageHandle } from '../studio/montage/useMontage';
 import type { ClipFacts, MontageDoc } from '../studio/montage/types';
-import { studioAttempt } from './diagnostics';
+import { studioAttempt } from '../studio/diagnostics';
 import { variationHook, type InsertsSetup } from './job';
 
 /** A pool that was read, and the folder it came from. */

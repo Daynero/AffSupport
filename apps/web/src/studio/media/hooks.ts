@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { Peaks } from '../../inserts/waveform';
 import type { ClipFacts, ClipSprite, MediaLibrary } from '../montage/types';
+import type { Peaks } from './peaks';
 
 /*
  * The media library read from a component: drawn again only when the answer about this very

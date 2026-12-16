@@ -2,7 +2,7 @@ import { it, expect, vi } from 'vitest';
 import { createAnalyticsDb } from './support/analytics-pglite';
 import { getInspect } from '../scripts/analytics/queries';
 import { sanitizeAnalyticsProperties } from '../apps/web/src/analytics/events';
-import { studioAttempt } from '../apps/web/src/inserts/diagnostics';
+import { studioAttempt } from '../apps/web/src/studio/diagnostics';
 const track = vi.hoisted(() => vi.fn());
 vi.mock('../apps/web/src/analytics/service', () => ({ analytics: { track } }));
 

@@ -9,7 +9,8 @@ import {
   withComboZoomDefault,
   ZOOM_SCHEMA
 } from '../apps/web/src/inserts/job';
-import { insertFrameAt } from '../apps/web/src/inserts/timeline';
+import { overlayFrameAt } from '../apps/web/src/studio/montage/document';
+import type { PreviewOverlay } from '../apps/web/src/studio/montage/types';
 
 /*
  * «Нема зуму як я описував на вставках» (owner, 2026-12-15). Combo zoom is the default since
@@ -121,9 +122,16 @@ describe('a saved edit made under «alternate»', () => {
 
 describe('the preview of a combo insert', () => {
   it('moves from a close start, fast out, to 1.0 in the middle, and back in at the end', () => {
-    const insert = placement('combo');
-    const clip = { durationMs: 60_000 };
-    const at = (share: number) => insertFrameAt(insert, 4000 * share, clip)?.scale ?? 0;
+    const overlay = (zoom: PreviewOverlay['zoom']): PreviewOverlay => ({
+      id: 'slot-0',
+      key: 'c0',
+      startMs: 0,
+      endMs: 4000,
+      offsetMs: 0,
+      zoom,
+      volume: 0
+    });
+    const at = (share: number) => overlayFrameAt(overlay('combo'), 4000 * share).scale;
     expect(at(0)).toBeCloseTo(1.7, 3);
     expect(at(0.1)).toBeLessThan(1.06);
     expect(at(0.1)).toBeGreaterThan(1.03);
@@ -132,7 +140,7 @@ describe('the preview of a combo insert', () => {
     expect(at(1)).toBeCloseTo(1.7, 3);
     expect(at(0)).toBe(comboZoomScale(0));
     // The old default's whole motion, for comparison: 12%.
-    const old = (share: number) => insertFrameAt(placement('in'), 4000 * share, clip)?.scale ?? 0;
+    const old = (share: number) => overlayFrameAt(overlay('in'), 4000 * share).scale;
     expect(Math.max(old(0), old(1)) - Math.min(old(0), old(1))).toBeLessThan(0.13);
   });
 });

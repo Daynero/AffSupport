@@ -2,11 +2,11 @@ import { memo, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { useToasts } from '../components/toast';
 import { EmptyState, RouteSkeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
-import { studioAttempt } from '../inserts/diagnostics';
 import { navigateTo } from '../lib/navigation';
 import { privateCacheActor, registerPrivateCache } from '../team/private-cache-scope';
 import { useTeam } from '../team/TeamContext';
 import { useStudioWork } from './activity';
+import { studioAttempt } from './diagnostics';
 import { createSpaceMedia } from './media/library';
 import type { SpaceMedia } from './montage/types';
 import { projectStore } from './project/store';

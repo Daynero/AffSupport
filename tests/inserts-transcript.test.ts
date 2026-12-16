@@ -1,14 +1,11 @@
 // @vitest-environment jsdom
-import React from 'react';
-import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TeamApiError, teamApi } from '../apps/web/src/api/team';
 import { spaceStorageApi } from '../apps/web/src/api/space-storage';
 import {
   saveVoiceTranscript,
   timedWords,
-  TranscriptChoice,
   voiceAnalysis,
   voiceTranscript
 } from '../apps/web/src/inserts/transcript';
@@ -54,9 +51,12 @@ vi.mock('../apps/web/src/inserts/api', async original => ({
 }));
 vi.mock('../apps/web/src/inserts/library', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/library')>()),
-  browserVideoFacts: mocks.facts,
   loadLibraryFolder: mocks.folder,
   scanLibraryTree: mocks.scan
+}));
+vi.mock('../apps/web/src/studio/media/browserFacts', async original => ({
+  ...(await original<typeof import('../apps/web/src/studio/media/browserFacts')>()),
+  browserVideoFacts: mocks.facts
 }));
 vi.mock('../apps/web/src/api/client', async original => ({
   ...(await original<typeof import('../apps/web/src/api/client')>()),
@@ -286,35 +286,6 @@ describe('saving a transcription to the space', () => {
     await expect(saveVoiceTranscript(SPACE, { id: VOICE, name: 'v.mp4' }, 7)).rejects.toThrow(
       'PROCESS_FAILED'
     );
-  });
-});
-
-describe('the choice on the page', () => {
-  it('is shown only for a transcript that can stand in for listening', async () => {
-    const onChange = vi.fn();
-    const { rerender } = render(
-      <TranscriptChoice transcript={null} fresh={false} onChange={onChange} />
-    );
-    expect(screen.queryByRole('radiogroup')).toBeNull();
-    expect(screen.queryByText('Use the existing transcript')).toBeNull();
-    rerender(
-      <TranscriptChoice
-        transcript={{ id: 'transcript-1', timed: false }}
-        fresh={false}
-        onChange={onChange}
-      />
-    );
-    expect(screen.queryByText('Use the existing transcript')).toBeNull();
-    rerender(
-      <TranscriptChoice
-        transcript={{ id: 'transcript-1', timed: true }}
-        fresh={false}
-        onChange={onChange}
-      />
-    );
-    expect(screen.getByText('Use the existing transcript')).toBeTruthy();
-    await userEvent.setup().click(screen.getByText('Transcribe again'));
-    expect(onChange).toHaveBeenCalledWith(true);
   });
 });
 

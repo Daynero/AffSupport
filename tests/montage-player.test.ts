@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createMontagePlayer } from '../apps/web/src/studio/preview/player';
+import { createMontagePlayer, loopedMs } from '../apps/web/src/studio/preview/player';
 import type {
   MediaLibrary,
   MontagePlayer,
@@ -258,4 +258,10 @@ describe('montage player', () => {
     loaded(main());
     expect(fake(main()).paused).toBe(false);
   });
+});
+
+it('wraps the music around its own length', () => {
+  expect(loopedMs(5_500, 2_000)).toBe(1_500);
+  expect(loopedMs(-500, 2_000)).toBe(1_500);
+  expect(loopedMs(700, 0)).toBe(700);
 });

@@ -15,7 +15,7 @@ import type {
   InsertClipHints,
   InsertPlacement
 } from '@video-compressor/shared';
-import type { Peaks } from '../../inserts/waveform';
+import type { Peaks } from '../media/peaks';
 
 /** A file or a folder the person chose in the space. */
 export interface Picked {

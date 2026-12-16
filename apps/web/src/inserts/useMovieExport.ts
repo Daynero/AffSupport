@@ -18,6 +18,7 @@ import { captionCues, clipVolume } from '@video-compressor/shared';
 import { requestBody, startTeamAgentProcess } from '../api/client';
 import { spaceStorageApi } from '../api/space-storage';
 import { teamApi } from '../api/team';
+import { mapLimited } from '../lib/map-limited';
 import { useI18n, type TranslationKey } from '../i18n';
 import type {
   ExportModel,
@@ -33,9 +34,9 @@ import type { MontageHandle } from '../studio/montage/useMontage';
 import type { MediaLibrary, MontageDoc, Picked } from '../studio/montage/types';
 import { buildTeamRoute } from '../team/routes';
 import { teamErrorCodeOf } from '../team/errors';
+import { studioAttempt } from '../studio/diagnostics';
 import { uploadCaptions, type AgentTransfer, type VoiceoverAnalysis } from './api';
-import { buildCaptionTrack } from './captionDraw';
-import { studioAttempt } from './diagnostics';
+import { buildCaptionTrack } from '../studio/preview/captionDraw';
 import {
   appendJournal,
   clipsOfExport,
@@ -43,7 +44,6 @@ import {
   exportOutputName,
   exportRunOptions,
   exportUses,
-  mapLimited,
   type VariationHook
 } from './job';
 import { exportFailure } from './plan';

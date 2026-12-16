@@ -22,11 +22,10 @@ import {
 import {
   dragPlacement,
   hookRoomMs,
-  PREVIEW_ZOOM_MAX,
   pushPlacementsPastHook,
   resizeHook,
   type TimelineGrip
-} from '../../inserts/timeline';
+} from './placements';
 import type {
   ClipFacts,
   MontageDoc,
@@ -338,12 +337,7 @@ export function withHookLength(
 ): MontageDoc {
   const { hook } = doc;
   if (!hook) return doc;
-  const room = hookRoomMs(
-    hook,
-    doc.placements,
-    { mainMs: context.totalMs },
-    clipOf(context, hook.clipKey)
-  );
+  const room = hookRoomMs(hook, context.totalMs, clipOf(context, hook.clipKey));
   return withHook(
     doc,
     { ...hook, durationMs: resizeHook(hook.durationMs, durationMs - hook.durationMs, room) },
@@ -374,7 +368,7 @@ export function withHookClip(
   if (!hook || hook.clipKey === clip.key) return doc;
   const offsetMs = usableWindow(clip).startMs;
   const next = { ...hook, clipKey: clip.key, offsetMs };
-  const room = hookRoomMs(next, doc.placements, { mainMs: context.totalMs }, clip);
+  const room = hookRoomMs(next, context.totalMs, clip);
   return { ...doc, hook: { ...next, durationMs: Math.min(hook.durationMs, room) } };
 }
 
@@ -406,12 +400,7 @@ export function rerollHook(doc: MontageDoc, context: MontageContext, seed: numbe
   const pick = pickHookClip(fresh.length ? fresh : others, [], seed);
   if (!pick) return doc;
   const offsetMs = usableWindow(pick.clip).startMs;
-  const room = hookRoomMs(
-    { ...hook, offsetMs },
-    doc.placements,
-    { mainMs: context.totalMs },
-    pick.clip
-  );
+  const room = hookRoomMs({ ...hook, offsetMs }, context.totalMs, pick.clip);
   return {
     ...doc,
     hook: { clipKey: pick.clip.key, offsetMs, durationMs: Math.min(hook.durationMs, room) }
@@ -541,10 +530,8 @@ export function previewSourceOf(
   };
 }
 
-/** The overlay on screen at a moment, if any. */
-export function overlayAt(overlays: readonly PreviewOverlay[], ms: number): PreviewOverlay | null {
-  return overlays.find(item => ms >= item.startMs && ms < item.endMs) ?? null;
-}
+/** How far a push in or a pull out goes; the render's zoom ends at the same size. */
+const ZOOM_MAX = 1.12;
 
 /** Where an overlay's clip is at a moment, and how far its zoom has gone; as the render does it. */
 export function overlayFrameAt(
@@ -554,14 +541,14 @@ export function overlayFrameAt(
   const length = Math.max(1, overlay.endMs - overlay.startMs);
   const into = Math.min(length, Math.max(0, ms - overlay.startMs));
   const progress = into / length;
-  const reach = PREVIEW_ZOOM_MAX - 1;
+  const reach = ZOOM_MAX - 1;
   const scale =
     overlay.zoom === 'combo'
       ? comboZoomScale(progress)
       : overlay.zoom === 'in'
         ? 1 + reach * progress
         : overlay.zoom === 'out'
-          ? PREVIEW_ZOOM_MAX - reach * progress
+          ? ZOOM_MAX - reach * progress
           : 1;
   return { clipMs: overlay.offsetMs + into, scale };
 }

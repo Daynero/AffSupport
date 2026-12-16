@@ -8,7 +8,7 @@ import { Maximize, Pause, Play } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { IconButton } from '../../components/ui';
 import { useI18n } from '../../i18n';
-import { timelineWords } from '../../inserts/timeline';
+import { timelineWords } from '../time';
 import { isPlaying, useClock } from '../montage/clock';
 import type { MontageClock } from '../montage/types';
 

@@ -184,46 +184,6 @@ export const INITIAL_SETUP: InsertsSetup = {
 };
 
 /**
- * What a change to the settings undoes. What is read (the voiceover, the folders, the hooks,
- * the music) means reading again; how the plan is made means a new plan, and the reading
- * stays; the hook's line and where to save undo nothing.
- */
-export function setupImpact(before: InsertsSetup, after: InsertsSetup): 'read' | 'plan' | null {
-  const read = (setup: InsertsSetup) =>
-    JSON.stringify([
-      setup.voice?.id,
-      setup.fresh,
-      setup.music?.id,
-      setup.hook.source,
-      setup.hook.folder?.id,
-      setup.folders.map(root => [root.id, root.groups?.map(group => !group.off && group.id)])
-    ]);
-  if (read(before) !== read(after)) return 'read';
-  const plan = (setup: InsertsSetup) =>
-    JSON.stringify([
-      setup.timing,
-      setup.zoom,
-      setup.wish,
-      setup.variations,
-      setup.rememberAcrossJobs,
-      setup.hook.durationSeconds,
-      setup.folders.map(root => root.groups?.map(group => group.description))
-    ]);
-  return plan(before) === plan(after) ? null : 'plan';
-}
-
-/** What still has to be chosen before reading, as the words that name it. */
-export function missingToRead(setup: InsertsSetup) {
-  return [
-    !setup.voice && 'insertsMissingVoice',
-    setup.folders.every(root => root.groups) &&
-      !activeGroups(setup.folders).length &&
-      'insertsMissingFolders',
-    setup.hook.source === 'folder' && !setup.hook.folder && 'insertsMissingHook'
-  ].filter(Boolean) as ('insertsMissingVoice' | 'insertsMissingFolders' | 'insertsMissingHook')[];
-}
-
-/**
  * The rhythm the slots are cut by. The hook covers the voiceover's first seconds, so the
  * first insert starts the lead-in after the hook's end, never under it.
  */
@@ -521,25 +481,4 @@ export function exportUses(input: {
     });
   if (input.music) uses.push({ key: input.music.clipKey, startMs: 0, endMs: 1, usedAt: input.now });
   return uses;
-}
-
-// ---------------------------------------------------------------- small helpers
-
-/** Runs `work` over `items`, at most `limit` at a time, keeping the order of the answers. */
-export async function mapLimited<T, R>(
-  items: readonly T[],
-  limit: number,
-  work: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  const lanes = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
-    while (next < items.length) {
-      const index = next;
-      next += 1;
-      results[index] = await work(items[index], index);
-    }
-  });
-  await Promise.all(lanes);
-  return results;
 }

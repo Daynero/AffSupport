@@ -19,7 +19,7 @@ import {
   type CSSProperties
 } from 'react';
 import { INSERT_VOLUME_MAX } from '@video-compressor/shared';
-import { barPeaks, type Peaks } from '../../inserts/waveform';
+import { barPeaks, type Peaks } from '../media/peaks';
 import type { MediaLibrary } from '../montage/types';
 import { ViewContext } from './view';
 

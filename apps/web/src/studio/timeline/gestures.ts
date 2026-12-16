@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { INSERT_VOLUME_MAX, type CaptionCue } from '@video-compressor/shared';
-import type { TimelineGrip } from '../../inserts/timeline';
+import type { TimelineGrip } from '../montage/placements';
 import {
   dragInsert,
   spanOf,

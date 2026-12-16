@@ -23,18 +23,16 @@ import {
   insertsPlanFailure,
   isClipRow,
   isMusicRow,
-  mapLimited,
-  missingToRead,
   newJobKey,
   stablePlanKey,
   readJournal,
-  setupImpact,
   slotTiming,
   variationHook,
   type InsertsGroup,
   type InsertsRoot,
   type InsertsSetup
 } from '../apps/web/src/inserts/job';
+import { mapLimited } from '../apps/web/src/lib/map-limited';
 import {
   INSERTS_SCAN_DEPTH,
   loadLibraryFolder,
@@ -484,65 +482,8 @@ const root = (id: string, groups: InsertsGroup[] | null): InsertsRoot => ({
   capped: false
 });
 
-describe('what a settings change undoes', () => {
-  const read: InsertsSetup = {
-    ...INITIAL_SETUP,
-    voice: { id: 'v', name: 'voice.mp4' },
-    folders: [root('f1', [group('f1', ['pills']), group('g2', ['pills', 'blue'])])],
-    destination: { id: 'd', name: 'out' }
-  };
-  const withGroup = (patch: Partial<InsertsGroup>) => [
-    {
-      ...read.folders[0],
-      groups: [{ ...read.folders[0].groups![0], ...patch }, read.folders[0].groups![1]]
-    }
-  ];
-  const after = (patch: Partial<InsertsSetup>) => setupImpact(read, { ...read, ...patch });
-
-  it('reads again when what is read changes', () => {
-    expect(after({ voice: { id: 'v2', name: 'other.mp4' } })).toBe('read');
-    // Listening again instead of taking the space's transcript is a new reading.
-    expect(after({ fresh: true })).toBe('read');
-    expect(after({ folders: [] })).toBe('read');
-    expect(after({ folders: [...read.folders, root('f2', null)] })).toBe('read');
-    // A folder left out is not read; taking it back in is a reading again.
-    expect(after({ folders: withGroup({ off: true }) })).toBe('read');
-    expect(after({ music: { id: 'm', name: 'music' } })).toBe('read');
-    expect(after({ hook: { ...read.hook, source: 'folder' } })).toBe('read');
-    expect(after({ hook: { ...read.hook, folder: { id: 'h', name: 'hooks' } } })).toBe('read');
-  });
-
-  it('keeps the reading and asks for a new plan when only the plan changes', () => {
-    expect(after({ folders: withGroup({ description: 'pharmacy' }) })).toBe('plan');
-    expect(after({ wish: 'pills 70' })).toBe('plan');
-    expect(after({ timing: { ...read.timing, everySeconds: 7 } })).toBe('plan');
-    expect(after({ variations: 3 })).toBe('plan');
-    expect(after({ zoom: 'none' })).toBe('plan');
-    expect(after({ rememberAcrossJobs: false })).toBe('plan');
-    expect(after({ hook: { ...read.hook, durationSeconds: 5 } })).toBe('plan');
-  });
-
-  it('undoes nothing for the hook line or where to save', () => {
-    expect(after({ hook: { ...read.hook, text: 'Doctors won’t tell you' } })).toBeNull();
-    expect(after({ destination: { id: 'd2', name: 'elsewhere' } })).toBeNull();
-    expect(after({ destination: null })).toBeNull();
-  });
-
-  it('names what is still missing before reading, without the destination', () => {
-    expect(missingToRead(INITIAL_SETUP)).toEqual(['insertsMissingVoice', 'insertsMissingFolders']);
-    expect(missingToRead({ ...read, destination: null })).toEqual([]);
-    expect(missingToRead({ ...read, hook: { ...read.hook, source: 'folder' } })).toEqual([
-      'insertsMissingHook'
-    ]);
-    // Still being searched: not missing yet. Searched and empty, or all left out: missing.
-    expect(missingToRead({ ...read, folders: [root('f1', null)] })).toEqual([]);
-    expect(missingToRead({ ...read, folders: [root('f1', [])] })).toEqual([
-      'insertsMissingFolders'
-    ]);
-    expect(
-      missingToRead({ ...read, folders: [root('f1', [group('f1', ['pills'], { off: true })])] })
-    ).toEqual(['insertsMissingFolders']);
-  });
+describe('what the settings make of a plan', () => {
+  const read: InsertsSetup = { ...INITIAL_SETUP, voice: { id: 'v', name: 'voice.mp4' } };
 
   it('starts the inserts after the hook, which is laid over the voiceover', () => {
     const hook = { ...read.hook, source: 'folder' as const, durationSeconds: 4 };

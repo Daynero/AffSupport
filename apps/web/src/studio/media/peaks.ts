@@ -1,25 +1,77 @@
 /**
  * A file's sound peaks for the timeline, read once per file and kept by its content address.
  *
- * `inserts/waveform.ts` keeps its cache for the old screen, keyed by URL and lost with the page;
- * the montage opens clips again and again, and decoding a minutes-long file costs a whole
- * download. Here the answer is a few kilobytes in the Studio's own IndexedDB under the file's
- * `contentId`, which names its bytes: a replaced file has another key, so nothing stored can be
- * stale. A file read without a sound track is stored too (`silent`), so it is not fetched again.
+ * The file is fetched, its sound decoded at a low rate (off the main thread) and reduced to one
+ * peak per slice: a few kilobytes in the Studio's own IndexedDB under the file's `contentId`,
+ * which names its bytes, so a replaced file has another key and nothing stored can be stale. A
+ * file read without a sound track is stored too (`silent`), so it is not fetched again.
  */
 
-import {
-  barPeaks,
-  DECODE_RATE,
-  normalised,
-  PEAKS_MAX_BYTES,
-  PEAKS_PER_SECOND,
-  reducePeaks,
-  type Peaks
-} from '../../inserts/waveform';
 import { studioDatabase } from '../store/db';
 
-export { barPeaks, PEAKS_MAX_BYTES, PEAKS_PER_SECOND, type Peaks };
+export const PEAKS_PER_SECOND = 40;
+/** Larger files are not decoded for a picture. */
+export const PEAKS_MAX_BYTES = 400 * 1024 * 1024;
+/** Enough for a picture of the sound; minutes of it decode to a few tens of megabytes. */
+const DECODE_RATE = 8000;
+
+export interface Peaks {
+  /** Loudest sample of each slice, 0-255 of full scale. */
+  values: Uint8Array;
+  perSecond: number;
+}
+
+/**
+ * The peaks of a window of the file: `count` bars, each the loudest slice it covers.
+ * With `wrapMs` the window runs on past the file's end from its start, as a looped track does.
+ */
+export function barPeaks(
+  peaks: Peaks,
+  startMs: number,
+  lengthMs: number,
+  count: number,
+  wrapMs?: number
+): number[] {
+  const bars: number[] = [];
+  if (count <= 0 || lengthMs <= 0) return bars;
+  const size = peaks.values.length;
+  const loop = wrapMs && wrapMs > 0 ? (wrapMs / 1000) * peaks.perSecond : 0;
+  const first = (startMs / 1000) * peaks.perSecond;
+  const span = (lengthMs / 1000) * peaks.perSecond;
+  for (let bar = 0; bar < count; bar += 1) {
+    let from = Math.floor(first + (bar * span) / count);
+    const width = Math.max(1, Math.ceil(first + ((bar + 1) * span) / count) - from);
+    if (loop > 0) from = ((from % loop) + loop) % loop;
+    let peak = 0;
+    for (let i = Math.max(0, from); i < Math.min(size, from + width); i += 1)
+      peak = Math.max(peak, peaks.values[i]!);
+    bars.push(peak / 255);
+  }
+  return bars;
+}
+
+/** The loudest slice of every `step` samples. Exported for the tests. */
+export function reducePeaks(channels: readonly Float32Array[], step: number): Uint8Array {
+  const length = channels[0]?.length ?? 0;
+  const values = new Uint8Array(Math.ceil(length / step));
+  for (const channel of channels) {
+    for (let i = 0; i < channel.length; i += 1) {
+      const level = Math.min(255, Math.round(Math.abs(channel[i]!) * 255));
+      const slot = Math.floor(i / step);
+      if (level > values[slot]!) values[slot] = level;
+    }
+  }
+  return values;
+}
+
+/** Peaks are shown against the loudest of the file, so a quiet recording is not a flat line. */
+export function normalised(values: Uint8Array): Uint8Array {
+  let top = 0;
+  for (const value of values) top = Math.max(top, value);
+  if (top === 0 || top >= 200) return values;
+  const scale = 230 / top;
+  return values.map(value => Math.min(255, Math.round(value * scale)));
+}
 
 /** What is stored for a file: its peaks, or the fact that it has no sound to draw. */
 type StoredPeaks = { silent: true } | { silent: false; values: Uint8Array; perSecond: number };

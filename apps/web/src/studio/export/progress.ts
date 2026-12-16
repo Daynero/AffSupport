@@ -12,9 +12,6 @@
  *   97, 100 the file is checked, the file is there
  */
 
-export type ExportStage =
-  'preparing' | 'picker' | 'downloading' | 'processing' | 'uploading' | 'finalizing' | 'completed';
-
 const clamp = (value: number, low = 0, high = 100) => Math.min(high, Math.max(low, value));
 
 /** The share of the agent's render that is reading the clips; the rest is drawing the video. */

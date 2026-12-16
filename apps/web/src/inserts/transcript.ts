@@ -16,10 +16,8 @@ import type { InsertWord } from '@video-compressor/shared';
 import { startTeamAgentProcess } from '../api/client';
 import { spaceMaterialUrl, spaceStorageApi } from '../api/space-storage';
 import { teamApi } from '../api/team';
-import { FormField, SegmentedControl } from '../components/ui/index';
-import { useI18n } from '../i18n';
+import { browserVideoFacts } from '../studio/media/browserFacts';
 import type { VoiceoverAnalysis } from './api';
-import { browserVideoFacts } from './library';
 
 /** A video's transcript in the space; `timed` when it can stand in for listening. */
 export interface SpaceTranscript {
@@ -147,31 +145,4 @@ export async function saveVoiceTranscript(
         idempotencyKey: crypto.randomUUID()
       })
       .catch(() => undefined);
-}
-
-/** Shown only for a voiceover whose transcript can stand in for listening. */
-export function TranscriptChoice({
-  transcript,
-  fresh,
-  onChange
-}: {
-  transcript: SpaceTranscript | null | undefined;
-  fresh: boolean;
-  onChange: (fresh: boolean) => void;
-}) {
-  const { t } = useI18n();
-  if (!transcript?.timed) return null;
-  return (
-    <FormField label={t('teamTranscriptSection')}>
-      <SegmentedControl
-        label={t('teamTranscriptSection')}
-        value={fresh ? 'fresh' : 'reuse'}
-        options={[
-          { value: 'reuse', label: t('insertsTranscriptReuse') },
-          { value: 'fresh', label: t('transcriptionRepeat') }
-        ]}
-        onChange={value => onChange(value === 'fresh')}
-      />
-    </FormField>
-  );
 }

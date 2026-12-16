@@ -45,7 +45,7 @@ vi.mock('../apps/web/src/i18n', () => {
   const t = (key: string) => key;
   return { useI18n: () => ({ t, language: 'uk' }), creditsCountKey: () => 'x' };
 });
-vi.mock('../apps/web/src/inserts/diagnostics', () => ({ studioAttempt: () => vi.fn() }));
+vi.mock('../apps/web/src/studio/diagnostics', () => ({ studioAttempt: () => vi.fn() }));
 vi.mock('../apps/web/src/credits/store', () => ({
   useCredits: () => ({ status: { available: 100 } }),
   refreshCredits: vi.fn(async () => undefined)
@@ -92,7 +92,7 @@ vi.mock('../apps/web/src/inserts/library', async original => ({
   loadLibraryTree: (...args: unknown[]) => mocks.tree(...args),
   scanLibraryTree: vi.fn(async () => ({ groups: [], capped: false }))
 }));
-vi.mock('../apps/web/src/inserts/captionDraw', () => ({
+vi.mock('../apps/web/src/studio/preview/captionDraw', () => ({
   buildCaptionTrack: () => ({ frames: [], segments: [] })
 }));
 vi.mock('../apps/web/src/inserts/job', async original => ({

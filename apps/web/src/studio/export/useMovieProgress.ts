@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { request, requestBody } from '../../api/client';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useTeamOperation } from '../../team/processing/useTeamOperation';
-import type { studioAttempt } from '../../inserts/diagnostics';
+import type { studioAttempt } from '../diagnostics';
 import type { MovieJob, MovieOutcome } from './types';
 import { neverBack, overallPercent, renderShare } from './progress';
 

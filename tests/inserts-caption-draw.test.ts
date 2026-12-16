@@ -7,7 +7,7 @@ import {
   drawCaptionCues,
   type CaptionContext,
   type CaptionSurface
-} from '../apps/web/src/inserts/captionDraw';
+} from '../apps/web/src/studio/preview/captionDraw';
 
 interface Drawn {
   op: 'fill' | 'stroke' | 'clear';

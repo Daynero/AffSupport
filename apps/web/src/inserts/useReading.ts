@@ -16,17 +16,17 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { spaceMaterialOf, spaceMaterialUrl } from '../api/space-storage';
 import { teamApi } from '../api/team';
 import { useI18n } from '../i18n';
+import { mapLimited } from '../lib/map-limited';
 import { useFacts } from '../studio/media/hooks';
 import type { ClipFacts, Picked, SpaceMedia } from '../studio/montage/types';
+import { studioAttempt } from '../studio/diagnostics';
 import { analyzeVoiceover, type VoiceoverAnalysis } from './api';
-import { studioAttempt } from './diagnostics';
 import {
   clipBudgets,
   INSERTS_FOLDER_CLIP_LIMIT,
   INSERTS_JOB_CLIP_LIMIT,
   isClipRow,
   isMusicRow,
-  mapLimited,
   type InsertsSetup
 } from './job';
 import { loadLibraryFolder, loadLibraryTree } from './library';

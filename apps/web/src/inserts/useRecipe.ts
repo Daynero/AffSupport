@@ -15,6 +15,7 @@ import { spaceMaterialUrl, spaceStorageApi } from '../api/space-storage';
 import { teamApi } from '../api/team';
 import { useI18n } from '../i18n';
 import { teamErrorMessageFor } from '../team/errors';
+import { browserMediaDuration } from '../studio/media/browserFacts';
 import type { Picked } from '../studio/montage/types';
 import {
   activeGroups,
@@ -24,12 +25,7 @@ import {
   type InsertsGroup,
   type InsertsSetup
 } from './job';
-import {
-  browserMediaDuration,
-  scanLibraryTree,
-  type LibraryClient,
-  type LibraryScan
-} from './library';
+import { scanLibraryTree, type LibraryClient, type LibraryScan } from './library';
 import type { RecipeModel } from './model';
 import type { FreeChanges } from './useFreeChanges';
 

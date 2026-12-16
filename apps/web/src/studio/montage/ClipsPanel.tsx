@@ -19,10 +19,10 @@ import {
 } from 'react';
 import { SearchField, Spinner } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { formatTimelineMs } from '../../inserts/timeline';
 import { prefersReducedMotion } from '../../lib/navigation';
 import { useSprite, useTile } from '../media/hooks';
 import { spriteBackground } from '../media/sprites';
+import { formatTimelineMs } from '../time';
 import type { ClipFacts, ClipSprite, MediaLibrary } from './types';
 
 export interface ClipsPanelProps {

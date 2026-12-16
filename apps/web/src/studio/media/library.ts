@@ -20,12 +20,12 @@ import {
   type SpaceClipFacts,
   type SpaceMaterialFacts
 } from '../../api/space-storage';
-import { GRANT_RENEW_MARGIN_MS, GRANT_RENEW_RETRY_MS, renewDelay } from '../../inserts/grant';
-import { mapLimited } from '../../inserts/job';
-import { browserVideoFacts } from '../../inserts/library';
+import { mapLimited } from '../../lib/map-limited';
 import { privateCacheActorEpoch, registerPrivateCache } from '../../team/private-cache-scope';
 import { forgetSpaceMediaUrl, stableSpaceMediaUrl } from '../../team/storage/spaceMediaUrls';
 import type { ClipFacts, ClipSprite, SpaceMedia } from '../montage/types';
+import { browserVideoFacts } from './browserFacts';
+import { GRANT_RENEW_MARGIN_MS, GRANT_RENEW_RETRY_MS, renewDelay } from './grant';
 import { readPeaks, storedPeaks, storePeaks, type Peaks, type PeaksRead } from './peaks';
 
 /** Pictures loading at once; the browser keeps six connections to a host, and the player needs some. */

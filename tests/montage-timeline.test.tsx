@@ -20,7 +20,7 @@ import { Timeline } from '../apps/web/src/studio/timeline/Timeline';
 import { tileWindow } from '../apps/web/src/studio/timeline/Filmstrip';
 import { onVolumeLine } from '../apps/web/src/studio/timeline/Clip';
 import { phraseIndexAt, PHRASE_TEXT_MIN_PX } from '../apps/web/src/studio/timeline/Phrases';
-import { formatTimelineMs } from '../apps/web/src/inserts/timeline';
+import { decimalMark, formatTimelineMs } from '../apps/web/src/studio/time';
 import {
   joinsOf,
   keyIsTheirs,
@@ -131,6 +131,13 @@ describe('time with tenths', () => {
     expect(formatTimelineMs(1_949, true)).toBe('0:01.9');
     expect(formatTimelineMs(1_999)).toBe('0:01');
     expect(formatTimelineMs(61_000)).toBe('1:01');
+    expect(formatTimelineMs(-1)).toBe('0:00');
+  });
+
+  it('writes them after the decimal mark of the language', () => {
+    expect(decimalMark('uk')).toBe(',');
+    expect(decimalMark('en')).toBe('.');
+    expect(formatTimelineMs(29_870, true, decimalMark('uk'))).toBe('0:29,9');
   });
 });
 

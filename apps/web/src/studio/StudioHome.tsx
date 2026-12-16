@@ -12,12 +12,12 @@ import {
 } from '../components/ui/index';
 import { formatMoment } from '../format';
 import { useI18n } from '../i18n';
-import { formatTimelineMs } from '../inserts/timeline';
 import { internalLink } from '../lib/navigation';
 import { useTile } from './media/hooks';
 import type { MediaLibrary } from './montage/types';
 import type { StudioProjectSummary } from './project/types';
 import type { StudioTool } from './tools';
+import { formatTimelineMs } from './time';
 
 /**
  * The Studio's home: the person's projects as a quiet grid of frames, newest first, the way a

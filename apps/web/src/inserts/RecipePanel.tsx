@@ -31,7 +31,7 @@ import { creditsCountKey, useI18n, type TranslationKey } from '../i18n';
 import { useFacts, useTile } from '../studio/media/hooks';
 import { MenuValue, PanelValue, SettingRow } from '../studio/montage/settings';
 import type { MediaLibrary } from '../studio/montage/types';
-import { formatTimelineMs } from './timeline';
+import { formatTimelineMs } from '../studio/time';
 import type { InsertsGroup, InsertsRoot } from './job';
 import type { PlanModel, ReadingModel, RecipeModel } from './model';
 

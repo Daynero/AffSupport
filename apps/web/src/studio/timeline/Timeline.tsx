@@ -23,18 +23,13 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, IconButton } from '../../components/ui';
 import { useI18n } from '../../i18n';
 import {
-  decimalMark,
-  formatTimelineMs,
-  timelineWords,
-  type TimelineGrip
-} from '../../inserts/timeline';
-import {
   dragInsert,
   shownEndMs,
   spanOf,
   withHookLength,
   type MontageContext
 } from '../montage/document';
+import type { TimelineGrip } from '../montage/placements';
 import type {
   MediaLibrary,
   MontageClock,
@@ -43,6 +38,7 @@ import type {
   MontageSelection,
   MontageTracks
 } from '../montage/types';
+import { decimalMark, formatTimelineMs, timelineWords } from '../time';
 import { Clip } from './Clip';
 import { useGestures, type ClipId } from './gestures';
 import { joinsOf, neighbourJoin, keyIsTheirs, STRIP, timelineKey, type TimelineKey } from './keys';

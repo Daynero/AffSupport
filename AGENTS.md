@@ -238,6 +238,12 @@ user, without the product owner opening an analytics dashboard.
   verified diagnostic coverage. Document genuinely unobservable stages and the
   safe fallback evidence needed rather than claiming complete coverage.
 
+## Adding to the Studio
+
+[`docs/STUDIO.md`](docs/STUDIO.md) says how the Studio is layered, how a tool or a paid AI
+step is added to it, and what costs frames there. A tool stands on `apps/web/src/studio/`,
+never the other way round (`tests/studio-layers.test.ts`).
+
 ## Changing what the product looks like
 
 Two documents, in this order. [`docs/DESIGN.md`](docs/DESIGN.md) is the

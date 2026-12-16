@@ -14,7 +14,7 @@ import {
 } from '@video-compressor/shared';
 import { request, requestBody } from '../api/client';
 import { invokeTeamFunction } from '../api/team';
-import type { CaptionTrack } from './captionDraw';
+import type { CaptionTrack } from '../studio/preview/captionDraw';
 
 export interface InsertsPlanCall {
   folders: InsertFolder[];

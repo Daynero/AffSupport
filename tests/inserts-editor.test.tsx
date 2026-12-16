@@ -40,7 +40,7 @@ vi.mock('../apps/web/src/credits/store', () => ({
   refreshCredits: vi.fn(async () => undefined)
 }));
 vi.mock('../apps/web/src/inserts/Pickers', () => ({ Pickers: () => null }));
-vi.mock('../apps/web/src/inserts/diagnostics', () => ({ studioAttempt: () => vi.fn() }));
+vi.mock('../apps/web/src/studio/diagnostics', () => ({ studioAttempt: () => vi.fn() }));
 vi.mock('../apps/web/src/inserts/library', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/library')>()),
   loadLibraryFolder: (...args: unknown[]) => mocks.folder(...args),

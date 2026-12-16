@@ -13,8 +13,7 @@
  */
 
 import { cuesAt } from '@video-compressor/shared';
-import { cuesKey, drawCaptionCues, type CaptionContext } from '../../inserts/captionDraw';
-import { loopedMs, PREVIEW_DRIFT_MS } from '../../inserts/timeline';
+import { cuesKey, drawCaptionCues, type CaptionContext } from './captionDraw';
 import { overlayFrameAt } from '../montage/document';
 import type {
   ClipSprite,
@@ -24,6 +23,15 @@ import type {
   PreviewSource
 } from '../montage/types';
 import { spriteBackground, spriteFrameAt } from '../media/sprites';
+
+/** A player is this far off and gets sought; closer than this it is left to play. */
+const PREVIEW_DRIFT_MS = 250;
+
+/** Media time wrapped into a looping track. */
+export function loopedMs(ms: number, durationMs: number): number {
+  if (!(durationMs > 0)) return Math.max(0, ms);
+  return ((ms % durationMs) + durationMs) % durationMs;
+}
 
 /** Overlay players: the one on screen, the next, and one more ready behind it. */
 const OVERLAY_PLAYERS = 3;

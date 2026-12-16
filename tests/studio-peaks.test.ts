@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { clipVolume } from '@video-compressor/shared';
-import { barPeaks, reducePeaks } from '../apps/web/src/inserts/waveform';
+import { barPeaks, reducePeaks } from '../apps/web/src/studio/media/peaks';
 
 describe('waveform peaks', () => {
   it('keeps the loudest sample of each slice, from any channel', () => {

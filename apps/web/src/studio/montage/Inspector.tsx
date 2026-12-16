@@ -20,7 +20,7 @@ import { Ban, Dices, Replace } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, Input, InputNumber, RadioGroup, Slider } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { CAPTION_FONT_FAMILY } from '../../inserts/captionDraw';
+import { CAPTION_FONT_FAMILY } from '../preview/captionDraw';
 import type { TranslationKey } from '../../i18n';
 import { dragInsert, withHookLength, withZoom, type MontageContext } from './document';
 import type { MediaLibrary, MontageDoc, MontageEdit, MontageSelection } from './types';

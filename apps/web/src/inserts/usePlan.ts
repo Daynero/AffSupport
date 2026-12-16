@@ -21,8 +21,8 @@ import { teamErrorCodeOf, teamErrorMessageFor } from '../team/errors';
 import { insertClipOf } from '../studio/montage/document';
 import type { MontageHandle } from '../studio/montage/useMontage';
 import type { MontageDoc } from '../studio/montage/types';
+import { studioAttempt } from '../studio/diagnostics';
 import { planInserts } from './api';
-import { studioAttempt } from './diagnostics';
 import {
   insertsPlanFailure,
   newJobKey,
