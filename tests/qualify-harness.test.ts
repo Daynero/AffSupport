@@ -819,7 +819,8 @@ describe('hosted fixture builds', () => {
       WHISPER_BINARY: 'bin/whisper-cli',
       WHISPER_VAD_MODEL: 'models/ggml-silero-v5.1.2.bin',
       FFMPEG_SOURCE_ARCHIVE: 'sources/ffmpeg-7.1.1.tar.xz',
-      X264_SOURCE_ARCHIVE: 'sources/x264-source.tar.gz'
+      X264_SOURCE_ARCHIVE: 'sources/x264-source.tar.gz',
+      DAV1D_SOURCE_ARCHIVE: 'sources/dav1d-1.5.5.tar.xz'
     };
     const env: Record<string, string> = {};
     for (const [name, relative] of Object.entries(names)) {
@@ -835,7 +836,8 @@ describe('hosted fixture builds', () => {
       'runtime/bin/whisper-cli',
       'runtime/models/ggml-silero-v5.1.2.bin',
       'licenses/sources/ffmpeg-7.1.1.tar.xz',
-      'licenses/sources/x264-source.tar.gz'
+      'licenses/sources/x264-source.tar.gz',
+      'licenses/sources/dav1d-1.5.5.tar.xz'
     ])
       expect(
         (await readFile(path.join(source, 'Contents/Resources', relative), 'utf8')).length

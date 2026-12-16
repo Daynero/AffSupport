@@ -345,6 +345,16 @@ describe('smarter material search (pg_trgm loaded)', () => {
     expect(typed.items).toEqual([]);
   }, 60_000);
 
+  it('lists name matches by name, counting numbers as people do', async () => {
+    // Owner, 13.12: «TR_32» stood above «TR_23». The newest and a repeated word both sit high by
+    // date and by relevance, so only the name can put them in this order.
+    await add({ name: 'qz_32.mp4', category: 'video', modifiedAt: '2026-09-04T00:00:00Z' });
+    await add({ name: 'qz_2.mp4', category: 'video', modifiedAt: '2026-09-01T00:00:00Z' });
+    await add({ name: 'qz_10.mp4', category: 'video', modifiedAt: '2026-09-02T00:00:00Z' });
+    await add({ name: 'qz_024.mp4', category: 'video', tags: ['qz'], offer: 'qz' });
+    expect(names(await search('qz'))).toEqual(['qz_2.mp4', 'qz_10.mp4', 'qz_024.mp4', 'qz_32.mp4']);
+  }, 60_000);
+
   it('keeps newest-first for an empty query and no explanation', async () => {
     const all = await search('  ');
     const dates = all.items.map(item => Date.parse(String(item.modifiedAt)));

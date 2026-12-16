@@ -399,28 +399,18 @@ export function useLaunchGeneration(
         return withLaunchTransientRetry(
           () =>
             launchReply(
-              pending.spaceForeground
-                ? launchApi.generate(
-                    teamId,
-                    pending.id,
-                    pending.version,
-                    pending.key,
-                    undefined,
-                    undefined,
-                    {
-                      spaceForeground: true
-                    }
-                  )
-                : pending.expectedExecutorId || foregroundExecutor
-                  ? launchApi.generate(
-                      teamId,
-                      pending.id,
-                      pending.version,
-                      pending.key,
-                      foregroundExecutor ? undefined : pending.expectedExecutorId,
-                      foregroundExecutor
-                    )
-                  : launchApi.generate(teamId, pending.id, pending.version, pending.key)
+              launchApi.generate(
+                teamId,
+                pending.id,
+                pending.version,
+                pending.key,
+                pending.spaceForeground || foregroundExecutor
+                  ? undefined
+                  : pending.expectedExecutorId,
+                pending.spaceForeground ? undefined : foregroundExecutor,
+                pending.spaceForeground ? { spaceForeground: true } : undefined,
+                controller.signal
+              )
             ),
           {
             signal: controller.signal,
@@ -613,7 +603,18 @@ export function useLaunchGeneration(
           retryIntent.current = null;
         }
         await active(
-          launchReply(launchApi.generate(teamId, detail.id, gen.inputVersion, gen.requestKey))
+          launchReply(
+            launchApi.generate(
+              teamId,
+              detail.id,
+              gen.inputVersion,
+              gen.requestKey,
+              undefined,
+              undefined,
+              undefined,
+              controller.signal
+            )
+          )
         );
       }
       if (attempt !== execution.current) return;

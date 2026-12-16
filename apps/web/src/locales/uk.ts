@@ -1242,7 +1242,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamRestitchPhaseChecking: 'Перевіряємо налаштування…',
   teamRestitchPhaseChoosing: 'Чекаємо, поки ви оберете папку…',
   powerUsageHolding: 'обмежено до {limit}%',
-  powerUsageGraphics: 'відеоядро компʼютера: {graphics}%',
   powerUsageIdle: 'Soty не працює — {percent}%',
   powerUsageMeasuring: 'Вимірюю…',
   powerUsageUnavailable: 'Зараз показник недоступний',
@@ -1253,9 +1252,13 @@ export const uk: Record<keyof typeof en, string> = {
   powerLimitNotApplied: 'Збережено до запуску Soty — поки не діє',
   powerKeepAwake: 'Не даємо компʼютеру заснути, поки йде робота',
   powerKeepAwakeFailed: 'Не вдалося змінити — спробуйте ще раз',
-  powerLoadTitle: 'Soty використовує {percent}% процесора · Ліміт потужності: {limit}%',
-  powerLoadTitleGraphics:
-    'Soty використовує {percent}% процесора · відеоядро компʼютера: {graphics}% · Ліміт потужності: {limit}%',
+  powerLoadTitle: 'Soty навантажує: {usage} · Ліміт потужності: {limit}%',
+  powerLoadCpu: 'CPU {percent}%',
+  powerLoadGpu: 'GPU {percent}%',
+  powerSotyLoad: 'Soty навантажує комп’ютер на {percent}%',
+  powerSotyLoadParts: 'процесор {cpu}% · відеоядро {gpu}%',
+  powerSotyQuiet: 'Soty працює майже без навантаження',
+  powerSotyIdle: 'Soty не працює',
   menu: 'Меню',
   toastDismiss: 'Закрити сповіщення',
   help: 'Допомога',
@@ -1872,6 +1875,8 @@ export const uk: Record<keyof typeof en, string> = {
   waitingEstimate: 'Очікує оцінювання',
   estimatePaused: 'Оцінювання призупинено',
   estimateUnavailable: 'Оцінка недоступна',
+  codecUnsupported: 'Формат {codec} поки не підтримується',
+  codecUnsupportedUnnamed: 'Цей формат відео поки не підтримується',
   estimateTooltip: 'Фактичний розмір може відрізнятися залежно від вмісту відео.',
   staleEstimate: 'Налаштування змінено. Перераховуємо…',
   estimatedSaving: '≈ на {value}% менше',
@@ -3830,6 +3835,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskFolderEmpty: 'У цій папці поки немає медіа.',
   teamTaskAttachmentSearch: 'Пошук за назвою у просторі',
   teamTaskSearchEmpty: 'Нічого не знайшлося за цією назвою.',
+  teamTaskSearchCut: 'Показано {count} з {total}. Уточніть назву.',
   teamTaskFolderOpen: 'Відкрити папку',
   teamTaskAttachmentAlreadyAdded: 'Вже додано',
   teamTaskSearchFailed: 'Не вдалося знайти доступні медіа.',
@@ -4761,6 +4767,10 @@ export const uk: Record<keyof typeof en, string> = {
     'Soty на комп’ютері чекає на перезапуск після оновлення. Закрийте Soty й відкрийте знову, тоді спробуйте ще раз.',
   teamErrorProcessResultUncertain:
     'Не вдалося підтвердити результат. Перевірте стан файла перед повтором.',
+  teamProcessSaveFailedFile:
+    'Результат для «{name}» готовий, але не зберігся в Drive — схоже, зник інтернет. Спробуйте ще раз.',
+  teamTranscribeStillRunning:
+    'Для «{name}» ще триває попередня транскрибація. Дочекайтесь, поки вона закінчиться, і спробуйте ще раз.',
   teamTranscribeFailedFile:
     'З «{name}» не вдалося зробити транскрипт — можливо, у відео немає мови або й звуку.',
   teamErrorProcessCanceled: 'Роботу зупинено.',

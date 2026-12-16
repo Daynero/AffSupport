@@ -612,6 +612,9 @@ function compressionDelegate(queue: JobQueue, embedding: boolean): TeamProcessDe
         progress: value => input.onProgress(value.progress ?? 0)
       });
       if (input.signal.aborted || job.status === 'cancelled') throw new Error('PROCESS_CANCELED');
+      // A codec the bundled FFmpeg cannot decode is the file's type, not a failure of this
+      // computer: said as such, it does not invite a retry that would fail the same way.
+      if (job.errorCode === 'UNSUPPORTED_CODEC') throw new Error('UNSUPPORTED_MEDIA');
       if (job.status !== 'completed' || !job.outputPath) throw new Error('PROCESS_FAILED');
       const output = await stat(job.outputPath);
       if (!output.isFile() || output.size < 1) throw new Error('INVALID_RESPONSE');

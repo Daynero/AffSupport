@@ -34,6 +34,7 @@ import {
 } from '@video-compressor/shared';
 import { encodeVideo, isAudioCopyFailure, type EncodeEmbeddingOptions } from '../ffmpeg/encoder.js';
 import { heldFinalImageSeconds, type SourceWindow } from '../ffmpeg/presets.js';
+import { decoderUnavailable } from '../ffmpeg/decoder-support.js';
 import {
   isMediaToolUnavailableError,
   MediaToolUnavailableError,
@@ -2547,6 +2548,10 @@ export class JobQueue {
       job.pausedTotalMs = 0;
       this.notify();
     }
+    // This run's own stop signal: by the time a later pass spawns, the slot may belong to
+    // the next job.
+    const activity = this.current;
+    const abort = activity.kind === 'encoding' ? activity.abort : null;
     const operation = encodeVideo(
       job.inputPath,
       job.outputPath,
@@ -2561,7 +2566,15 @@ export class JobQueue {
       this.power,
       // A held final image is built in three passes; a stop has to reach whichever is running.
       child => {
-        if (this.current.kind === 'encoding') this.setActivity({ ...this.current, child });
+        // A stop reaches only the pass that was running when it came. FFmpeg answers SIGTERM
+        // with an exit code, which reads as a failed pass, so the slow road would start a
+        // fresh encode for a file nobody wants any more.
+        if (abort?.signal.aborted) {
+          child.kill('SIGTERM');
+          return;
+        }
+        if (this.current.kind === 'encoding' && this.current.abort === abort)
+          this.setActivity({ ...this.current, child });
       },
       job.sourceFrameRate,
       window
@@ -2617,6 +2630,7 @@ function resetEstimate(job: CompressionJob) {
 
 /** The code behind `friendlyError`'s sentence (031 FR-052): same branches, same order. */
 export function friendlyErrorCode(stderr: string): CompressionErrorCode {
+  if (decoderUnavailable(stderr)) return 'UNSUPPORTED_CODEC';
   if (/no space left on device/i.test(stderr)) return 'DISK_FULL';
   if (/permission denied|read-only file system/i.test(stderr)) return 'DESTINATION_NOT_WRITABLE';
   if (/invalid data found|could not find codec parameters/i.test(stderr)) {
@@ -2636,6 +2650,7 @@ export function friendlyErrorCode(stderr: string): CompressionErrorCode {
 }
 
 function friendlyError(stderr: string) {
+  if (decoderUnavailable(stderr)) return 'This video format is not supported yet.';
   if (/no space left on device/i.test(stderr)) return 'There is not enough free disk space.';
   if (/permission denied|read-only file system/i.test(stderr)) {
     return 'The destination folder is not writable.';

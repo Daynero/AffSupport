@@ -426,3 +426,32 @@ export async function trashMaterialWithTail(input: {
       .catch(() => undefined);
   }
 }
+
+/**
+ * The same for several materials at once, for a space that trashes many in one request (R2). The
+ * companions go after their materials, together; if that request is refused (one of them is
+ * already gone), one by one.
+ */
+export async function trashMaterialsWithTails(input: {
+  teamId: string;
+  materials: TailMaterial[];
+  trashAll: (materialIds: string[]) => Promise<void>;
+  client: TrashTailClient;
+}): Promise<void> {
+  const { teamId, materials, trashAll, client } = input;
+  const tails = await Promise.all(materials.map(material => tailOf(teamId, material)));
+  const chosen = materials.map(material => material.id);
+  await trashAll(chosen);
+  const companions = tails
+    .flatMap(tail => [tail.transcript, ...tail.catalogs])
+    .flatMap(companion => (companion && !chosen.includes(companion.id) ? [companion.id] : []));
+  for (let at = 0; at < companions.length; at += materials.length) {
+    const ids = companions.slice(at, at + materials.length);
+    await trashAll(ids).catch(async () => {
+      for (const materialId of ids)
+        await client
+          .trashMaterial({ teamId, materialId, idempotencyKey: key() })
+          .catch(() => undefined);
+    });
+  }
+}

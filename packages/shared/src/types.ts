@@ -117,7 +117,7 @@ export * from './environment.js';
 export * from './lifecycle.js';
 export * from './media-metadata.js';
 export * from './native-activity.js';
-export * from './machine-load.js';
+export * from './soty-load.js';
 export * from './inserts.js';
 export * from './inserts-captions.js';
 export * from './inserts-run.js';
@@ -501,6 +501,8 @@ export function expectedFrameRate(
  */
 export const COMPRESSION_ERROR_CODES = [
   'UNSUPPORTED_MEDIA',
+  /** The source opened, but FFmpeg has no decoder it can use for its video (AV1 without dav1d). */
+  'UNSUPPORTED_CODEC',
   'SOURCE_NOT_FOUND',
   'MEDIA_TOOL_UNAVAILABLE',
   'DISK_FULL',
@@ -542,7 +544,9 @@ export const ESTIMATE_ERROR_CODES = [
   /** The samples did not add up to an estimate. */
   'ESTIMATE_INSUFFICIENT_DATA',
   /** The temporary sample directory could not be written: the disk is full. */
-  'DISK_FULL'
+  'DISK_FULL',
+  /** FFmpeg has no decoder it can use for the source's video; the codec is `sourceCodec`. */
+  'UNSUPPORTED_CODEC'
 ] as const;
 export type EstimateErrorCode = (typeof ESTIMATE_ERROR_CODES)[number];
 

@@ -8,6 +8,7 @@ import {
 } from '@video-compressor/shared';
 import { useAgentEventStream } from '../api/useAgentEventStream';
 import { commandNativeAppUpdate, readNativeAppUpdate } from '../api/native-app-updates';
+import { noteUpdateRequested } from './webAutoReload';
 /** One snapshot + existing SSE owner. Failed reads get two bounded retries, never an install replay. */
 export function useNativeAppUpdate(enabled: boolean, connected: boolean, buildId: string | null) {
   const [state, setState] = useState<NativeUpdateSnapshot | null>(null);
@@ -104,6 +105,9 @@ export function useNativeAppUpdate(enabled: boolean, connected: boolean, buildId
               ...(automaticDownload === undefined ? {} : { automaticDownload })
             };
       command.current = { action, body };
+      // Before the answer: the install may replace the app before this request returns.
+      if (action === 'accept' || action === 'cancel' || action === 'defer')
+        noteUpdateRequested(action === 'accept');
       setPending(true);
       setError(false);
       try {

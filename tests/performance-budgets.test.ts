@@ -82,10 +82,13 @@ const RELEASE_182_SHARED_ALLOWANCE = 11_151;
 // settings block and the contract's decoders. Launch graph +72 B, inside its margin. Margin
 // 256 B, for the sha built into the web. To be cut at the next re-baseline.
 const MATERIAL_TAGS_SHARED_ALLOWANCE = 2_790;
-// 2026-12-13, owner approved («Додати»): release 1.8.5's own excess. future/after-1.8 with 1.8.5
-// merged (486deaf7) measures 281 545 B against its 273 895 B ceiling, +7 650 B, before any
-// feature branch. Margin 50 B. To be cut at the next re-baseline.
-const RELEASE_185_SHARED_ALLOWANCE = 7_700;
+// 1.8.6 (2026-12-13), owner approved raising the shared limit: the candidate measures 285 261 B
+// over the 053 base against 273 895. Most of it shipped before: release/1.8.5 already measured
+// 282 225–282 301 B (this check needs a built site, so only CI on main and pull requests ran it).
+// The rest is 1.8.6 itself, mainly the automatic page reload (+1 816 B). No new dependency.
+// The measured excess (11 366 B) plus 384 B for the sha built into the web. To be cut at the
+// next re-baseline.
+const RELEASE_186_SHARED_ALLOWANCE = 11_750;
 // 2026-12-12, owner approved («Підняти»): auto-inserts (PR #23), +29 000 B shared. Measured
 // 299 516-299 718 B against the 271 105 B ceiling: the /inserts page with its timeline editor
 // and caption drawing (a lazy chunk, loaded only when the page is opened), the planner from
@@ -398,7 +401,7 @@ describeRequiring(
           PERF_LAUNCH_UX_SHARED_ALLOWANCE +
           RELEASE_182_SHARED_ALLOWANCE +
           MATERIAL_TAGS_SHARED_ALLOWANCE +
-          RELEASE_185_SHARED_ALLOWANCE +
+          RELEASE_186_SHARED_ALLOWANCE +
           FEATURE_INSERTS_SHARED_ALLOWANCE
       );
       if (
@@ -434,7 +437,7 @@ describeRequiring(
           PERF_LAUNCH_UX_SHARED_ALLOWANCE +
           RELEASE_182_SHARED_ALLOWANCE +
           MATERIAL_TAGS_SHARED_ALLOWANCE +
-          RELEASE_185_SHARED_ALLOWANCE +
+          RELEASE_186_SHARED_ALLOWANCE +
           FEATURE_INSERTS_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,

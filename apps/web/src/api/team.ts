@@ -1070,28 +1070,42 @@ export async function invokeTeamFunction<T>(
     signal?: AbortSignal;
     /** 057: what a request declares beyond the session (`x-soty-capabilities`). */
     headers?: Record<string, string>;
+    recoverRejectedSession?: boolean;
   } = {}
 ): Promise<T> {
   const supabase = requireSupabaseClient();
-  const extra = {
-    ...(options.signal ? { signal: options.signal } : {}),
-    ...(options.headers ? { headers: options.headers } : {})
+  const invoke = async (token?: string) => {
+    const headers = {
+      ...(options.headers ?? {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    };
+    const extra = {
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(Object.keys(headers).length ? { headers } : {})
+    };
+    const { data, error } = await supabase.functions.invoke(
+      functionName,
+      options.method === 'GET' ? { method: 'GET', ...extra } : { body, ...extra }
+    );
+    const payload = error && data === null ? await envelopeFromInvokeError(error) : data;
+    const response = error?.context;
+    const parsed = parseTeamEdgeResult(payload);
+    const rejected =
+      response instanceof Response &&
+      response.status === 401 &&
+      !parsed.ok &&
+      parsed.error.code === 'AUTH_REQUIRED';
+    return { payload, parsed, invokeError: error, error: rejected ? { status: 401 } : null };
   };
-  const { data, error } = await supabase.functions.invoke(
-    functionName,
-    options.method === 'GET' ? { method: 'GET', ...extra } : { body, ...extra }
-  );
-  let payload = data;
-  if (error && data === null) {
-    payload = await envelopeFromInvokeError(error);
+  const { payload, parsed, invokeError } = options.recoverRejectedSession
+    ? await withFreshSession(() => invoke(), { signal: options.signal, retryWithToken: invoke })
+    : await invoke();
+  if (invokeError && payload === null) {
     // A transport failure carries no envelope at all; that alone is retryable.
-    if (payload === null) {
-      if (error instanceof FunctionsFetchError)
-        throw new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
-      throw new TeamApiError('DRIVE_UNAVAILABLE', true);
-    }
+    if (invokeError instanceof FunctionsFetchError)
+      throw new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
+    throw new TeamApiError('DRIVE_UNAVAILABLE', true);
   }
-  const parsed = parseTeamEdgeResult(payload);
   if (!parsed.ok) {
     throw new TeamApiError(parsed.error.code, parsed.error.retryable, parsed.error.details);
   }
@@ -5426,6 +5440,11 @@ export const teamApi = {
       fileOperationGuard
     );
     return parseTeamFileOperationResult(value) as TeamFileOperationResult;
+  },
+
+  /** R2 spaces only: several files to the trash in one request and one transaction. */
+  async trashMaterials(teamId: string, materialIds: string[]): Promise<void> {
+    await spaceStorageApi.mutate({ teamId, action: 'trash', materialIds });
   },
 
   async restoreMaterial(input: {
