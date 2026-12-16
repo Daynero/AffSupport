@@ -3,6 +3,7 @@ import React from 'react';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentContextOverride, type AgentContextValue } from '../apps/web/src/AgentContext';
+import { usePublishStudioActivity } from '../apps/web/src/studio/activity';
 import { AutoReload } from '../apps/web/src/updates/AutoReload';
 import { useNativeAppUpdate } from '../apps/web/src/updates/useNativeAppUpdate';
 import {
@@ -182,6 +183,20 @@ describe('a newer website', () => {
     expect(reload).not.toHaveBeenCalled();
     window.clearInterval(dragging);
     await run(2 * RETRY_MS);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('waits out a Studio project that is working out of sight', async () => {
+    const reload = vi.fn();
+    watch({ fetchImpl: host().fetchImpl, reload });
+    const { rerender } = renderHook(
+      ({ label }) => usePublishStudioActivity('scope', 'inserts', 'project', label),
+      { initialProps: { label: 'Export' } }
+    );
+    await run(2 * WEB_CHECK_MS);
+    expect(reload).not.toHaveBeenCalled();
+    rerender({ label: '' });
+    await run(RETRY_MS);
     expect(reload).toHaveBeenCalledOnce();
   });
 

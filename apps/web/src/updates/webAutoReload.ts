@@ -7,6 +7,7 @@
  * tab, so a stale edge or a poisoned cache cannot loop the page. No screen of its own.
  */
 import { writeActiveWithin } from '../lib/fetch-activity';
+import { studioWorking } from '../studio/activity';
 
 export const RELOAD_TARGETS_KEY = 'soty.web-reload.v1';
 export const WEB_CHECK_MS = 5 * 60_000;
@@ -173,6 +174,7 @@ export function watchForUpdates({
       dragging: pressed || Date.now() - draggedAt < 1_500,
       working:
         writeActiveWithin(WRITE_QUIET_MS) ||
+        studioWorking() ||
         shown(WORK, ignored) ||
         [...document.querySelectorAll<HTMLMediaElement>('video,audio')].some(
           media => !media.paused && !media.muted

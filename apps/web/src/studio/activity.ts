@@ -53,6 +53,9 @@ function change(scope: string, projectId: string, work: StudioWork | null) {
 
 const scopeOf = (teamId: string) => JSON.stringify([privateCacheActor(), teamId]);
 
+/** Whether any project is working, on screen or not: the page must not reload itself now. */
+export const studioWorking = (): boolean => entries.size > 0;
+
 /** The newest work of the space, with the project it belongs to; an empty label for none. */
 export function useStudioActivity(teamId: string): StudioWork {
   const scope = scopeOf(teamId);
