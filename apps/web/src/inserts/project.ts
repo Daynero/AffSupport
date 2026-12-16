@@ -176,9 +176,9 @@ export const ownJob = (job: MovieJob | null): MovieJob | null =>
   job?.device && job.device !== studioDevice() ? null : job;
 
 /**
- * One project out of two that were the same at `was` and were changed apart since, on two
- * computers: the side whose work was changed, with the exports of both. Null when both changed
- * the work, or when one cannot be read: those are two projects.
+ * One project out of two that were the same at `was` and were changed apart since, in two tabs
+ * or on two computers: the side whose work was changed, with the exports of both. Null when both
+ * changed the work, or when one cannot be read: those are two projects.
  */
 export function mergeProjectData(
   was: unknown,
@@ -193,8 +193,12 @@ export function mergeProjectData(
   const [kept, added] = side === 'ours' ? [here, there] : [there, here];
   const known = new Set(kept.results.map(result => result.id));
   const more = added.results.filter(result => !known.has(result.id));
-  // Each side knows how its own export is going, and has only an old word of the other's.
-  const job = ownJob(here.job) ?? (ownJob(there.job) ? null : there.job);
+  const over = new Set([...here.results, ...there.results].map(result => result.id));
+  const going = (job: MovieJob | null) => (job && !over.has(job.id) ? job : null);
+  // This browser knows how its own export is going, and another computer has only an old word of
+  // it; one that is news here was started in another tab.
+  const news = !ownJob(there.job) || here.job?.id === before.job?.id;
+  const job = going(ownJob(here.job)) ?? (news ? going(there.job) : null);
   if (!more.length && job === kept.job) return { side, data: side === 'ours' ? ours : theirs };
   const ended = (result: MovieRecord) => result.finishedAt ?? result.started;
   const results = [...kept.results, ...more]
@@ -210,7 +214,9 @@ export function insertsBlueprint(scope: string): ProjectBlueprint<InsertsProject
     blank: () => newProjectData(scope),
     parse: parseProjectData,
     video: data => data.recipe.voice,
-    summary: summaryOf
+    summary: summaryOf,
+    work: workOf,
+    merge: mergeProjectData
   };
 }
 

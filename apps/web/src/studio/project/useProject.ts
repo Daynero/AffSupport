@@ -10,14 +10,17 @@
  * Three things the person's work depends on:
  * - one save at a time, each from what the project is when it starts, so a change made while
  *   a save runs is never skipped and a slower write never lands over a newer one;
- * - a tab that was left behind (`stale`) writes nothing; what it holds is dropped only when
- *   the person asks to read the newer project (`retry`);
+ * - what was saved in another tab meanwhile is made one with what is here, where only one of the
+ *   two changed the work. Where both did, this one is left behind (`stale`) and writes nothing;
+ *   what it holds is dropped only when the person asks to read the newer project (`retry`);
  * - a project whose data this version cannot read (`unreadable`) is never written over, and one
  *   that only the server has is not taken for a new one while the server does not answer
  *   (`unreachable`).
  *
- * A version made on another computer is put on screen by itself, when nothing here is being
- * changed (`atRest`); the store looks at the same before it puts it in place of what it keeps.
+ * A version made in another tab or on another computer is put on screen by itself, when nothing
+ * here is being changed (`atRest`); the store looks at the same before it puts it in place of
+ * what it keeps. A screen is made again only for other work, and not while it is making
+ * something: an export that waits its turn would go with it.
  *
  * A project that is open, on screen or working out of sight, is changed through its session and
  * never past it: a write it does not know of would leave it behind, and what it makes next (a
@@ -25,6 +28,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { projectWorking, subscribeStudioWork } from '../activity';
 import { freeProjectName } from './store';
 import {
   ProjectUnreachable,
@@ -50,6 +54,17 @@ export interface ProjectBlueprint<Data> {
     durationMs: number | null;
     ready: readonly ReadyVideo[];
   };
+  /**
+   * What of the data is the person's work, to be compared. A screen goes on as it is when only
+   * the rest was changed elsewhere; without this any change makes it again.
+   */
+  work?(data: Data): string;
+  /** One project out of two that were the same at `was`; null when both changed the work. */
+  merge?(
+    was: unknown,
+    ours: unknown,
+    theirs: unknown
+  ): { side: 'ours' | 'theirs'; data: unknown } | null;
 }
 
 export interface ProjectPatch<Data> {
@@ -68,8 +83,8 @@ export interface ProjectModel<Data> {
   project: StudioProject<Data> | null;
   saved: ProjectSaveState;
   /**
-   * Goes up when the project is read from the store anew: what a screen made from the data it
-   * read before (a history of edits) is of another project then, and is made again.
+   * Goes up when other work is read from the store: what a screen made from the data it read
+   * before (a history of edits) is of another project then, and is made again.
    */
   epoch: number;
   /** `live`: a pointer is still down, so the change is shown but not kept until a settled one. */
@@ -129,6 +144,10 @@ export class ProjectSession<Data> {
   /** `committed` with the live changes of a drag over it; null when none. */
   #shown: StudioProject<Data> | null = null;
   #revision = 0;
+  /** The project as it was in the store at `revision`; null while it is not there. */
+  #level: Pick<StudioProject<unknown>, 'name' | 'data'> | null = null;
+  /** The store has come to a newer one, which is read as soon as nothing goes on here. */
+  #behind = false;
   /** The name in the store; null while the project is not there. */
   #storedName: string | null = null;
   /** The name the person typed; it stays as typed, even when another project has it. */
@@ -144,7 +163,7 @@ export class ProjectSession<Data> {
   /** Changes made before the project was open; applied in order the moment it is. */
   #early: { patch: ProjectPatch<Data>; live: boolean }[] = [];
   #detach: (() => void) | null = null;
-  #unsubscribe: (() => void) | null = null;
+  #unsubscribe: (() => void)[] = [];
 
   constructor(
     private readonly store: ProjectStore,
@@ -175,9 +194,16 @@ export class ProjectSession<Data> {
 
   async #open(): Promise<void> {
     this.#attach();
-    this.#unsubscribe ??= this.store.subscribe(arrived => {
-      if (arrived === this.id) void this.#renew();
-    });
+    if (!this.#unsubscribe.length)
+      this.#unsubscribe = [
+        this.store.subscribe(arrived => {
+          if (arrived === this.id) void this.#renew();
+        }),
+        // Asked a moment later: between two of its labels a project looks idle.
+        subscribeStudioWork(() => {
+          if (this.#behind) setTimeout(() => void this.#catchUp());
+        })
+      ];
     let record: StudioProject<unknown> | null = null;
     let broken = false;
     try {
@@ -200,6 +226,7 @@ export class ProjectSession<Data> {
         return;
       }
       this.#committed = { ...record, data };
+      this.#level = record;
       this.#revision = record.revision;
       this.#storedName = record.name;
     } else {
@@ -287,7 +314,7 @@ export class ProjectSession<Data> {
     clearTimeout(this.#retryTimer);
     this.#detach?.();
     this.#detach = null;
-    this.#unsubscribe?.();
+    for (const stop of this.#unsubscribe) stop();
     this.#listeners.clear();
   }
 
@@ -342,24 +369,11 @@ export class ProjectSession<Data> {
       while (this.#due() && this.#committed) {
         const project = await this.#named(this.#committed);
         this.#dirty = false;
-        const { updatedAt, ...record } = project;
-        void updatedAt;
-        let result: { state: ProjectSaveState; revision: number };
-        try {
-          result = await this.store.save<Data>({ ...record, revision: this.#revision });
-        } catch {
-          result = { state: 'failed', revision: this.#revision };
-        }
-        if (result.state === 'saved') {
-          this.#revision = result.revision;
-          this.#storedName = record.name;
-          this.#failed = false;
-        } else if (result.state === 'stale') {
-          this.#stale = true;
-          this.#failed = false;
-        } else {
+        const state = await this.#write(project).catch(() => 'failed' as const);
+        this.#failed = state === 'failed';
+        if (state === 'stale') this.#stale = true;
+        if (state === 'failed') {
           // Nothing was written: it stays to be written, and is tried again.
-          this.#failed = true;
           this.#dirty = true;
           this.#armRetry();
           break;
@@ -368,7 +382,47 @@ export class ProjectSession<Data> {
     } finally {
       this.#saving = null;
       this.#publish('ready');
+      void this.#catchUp();
     }
+  }
+
+  async #write(project: StudioProject<Data>): Promise<ProjectSaveState> {
+    const { state, revision } = await this.store.save({ ...project, revision: this.#revision });
+    if (state === 'saved') {
+      this.#level = project;
+      this.#revision = revision;
+      this.#storedName = project.name;
+    }
+    return state === 'stale' ? this.#join() : state;
+  }
+
+  /**
+   * The project was saved elsewhere since. Where only one of the two changed the work, they are
+   * made one: here, and what is more than was saved there waits to be written (`dirty`), or past
+   * a screen that has to go on as it is. `stale` when both did.
+   */
+  async #join(): Promise<ProjectSaveState> {
+    const theirs = await this.store.open<unknown>(this.id);
+    const [was, ours] = [this.#level, this.#committed];
+    const merged =
+      was && ours && theirs && this.blueprint.merge?.(was.data, ours.data, theirs.data);
+    const data = merged && this.blueprint.parse(merged.data);
+    if (!data) return 'stale';
+    const name = ours.name === was.name ? theirs.name : ours.name;
+    const joined = { ...theirs, ...this.blueprint.summary(data), name, data };
+    const more = merged.data !== theirs.data || name !== theirs.name;
+    if (!this.#mustWait(data)) {
+      this.#put(joined, theirs);
+      this.#dirty = more;
+      return 'saved';
+    }
+    this.#behind = true;
+    if (!more) return 'saved';
+    const { state } = await this.store.save(joined);
+    if (state !== 'stale') return state;
+    // Saved elsewhere once more: the next round joins the two.
+    this.#dirty = true;
+    return 'saved';
   }
 
   /**
@@ -401,8 +455,7 @@ export class ProjectSession<Data> {
       return;
     }
     // Removed in the other tab. What is here is the person's work, so it is made again.
-    this.#revision = 0;
-    this.#storedName = null;
+    this.#gone();
     this.#dirty = true;
     this.#shown = null;
     this.#stale = false;
@@ -410,42 +463,72 @@ export class ProjectSession<Data> {
     this.flush();
   }
 
-  /** Another computer's change is in the store: it is read, unless work goes on here. */
+  /** A change made elsewhere is in the store. */
   async #renew(): Promise<void> {
     if (this.#snapshot.state === 'unreachable') this.retry();
-    if (!this.#committed || !this.atRest) return;
+    this.#behind = true;
+    await this.#catchUp();
+  }
+
+  /** Reads what was changed elsewhere, unless something goes on here: then it is asked again. */
+  async #catchUp(): Promise<void> {
+    if (!this.#behind || !this.#committed || !this.atRest) return;
     let record: StudioProject<unknown> | null;
     try {
       record = await this.store.open<unknown>(this.id);
     } catch {
       return;
     }
-    // Changed here while it was read: the save will find out that it was left behind.
-    if (this.#disposed || !this.atRest || record?.revision === this.#revision) return;
-    if (record) {
-      this.#take(record);
+    // Changed here while it was read: the save joins the two.
+    if (this.#disposed || !this.atRest) return;
+    if (record && record.revision !== this.#revision) {
+      const data = this.blueprint.parse(record.data);
+      if (data === null || !this.#mustWait(data)) this.#take(record);
       return;
     }
+    this.#behind = false;
     // Removed there. It stays on screen, and the next change here makes it again.
-    this.#revision = 0;
-    this.#storedName = null;
+    if (!record) this.#gone();
+  }
+
+  #sameWork(data: Data): boolean {
+    const { work } = this.blueprint;
+    return Boolean(work && this.#committed && work(this.#committed.data) === work(data));
+  }
+
+  /** `data` would make the screen again, and what goes on in it would stop with it. */
+  #mustWait(data: Data): boolean {
+    return (this.#shown !== null || projectWorking(this.id)) && !this.#sameWork(data);
   }
 
   /** The project as it is in the store now, in place of what was open. */
   #take(record: StudioProject<unknown>): void {
     const data = this.blueprint.parse(record.data);
-    if (data === null) {
-      this.#publish('unreadable', null);
-      return;
+    if (data === null) this.#publish('unreadable', null);
+    else this.#put({ ...record, data }, record);
+  }
+
+  /** `project`, made from what is in the store (`level`), is what is open now. */
+  #put(project: StudioProject<Data>, level: StudioProject<unknown>): void {
+    if (!this.#sameWork(project.data)) {
+      this.#epoch += 1;
+      this.#shown = null;
     }
-    this.#committed = { ...record, data };
-    this.#revision = record.revision;
-    this.#storedName = record.name;
+    this.#committed = project;
+    this.#level = level;
+    this.#revision = level.revision;
+    this.#storedName = level.name;
     this.#dirty = false;
-    this.#shown = null;
     this.#stale = false;
-    this.#epoch += 1;
+    this.#behind = false;
     this.#publish('ready');
+  }
+
+  /** The store has no such project now. */
+  #gone(): void {
+    this.#level = null;
+    this.#revision = 0;
+    this.#storedName = null;
   }
 
   #savedState(): ProjectSaveState {

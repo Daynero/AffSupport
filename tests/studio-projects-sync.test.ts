@@ -523,14 +523,18 @@ describe('two versions of an auto-inserts project', () => {
       ...{ id, target: 'space' as const, index: 0, started: 1, folderId: null, device }
     });
     const [mine, other] = [job('m', studioDevice()), job('o', 'another-browser')];
-    const jobOf = (ours: object, theirs: object) =>
+    const jobOf = (before: object, ours: object, theirs: object) =>
       (
-        mergeProjectData(was, { ...was, ...ours }, { ...wished('x'), ...theirs })
+        mergeProjectData({ ...was, ...before }, { ...was, ...ours }, { ...wished('x'), ...theirs })
           ?.data as typeof was
       ).job;
-    expect(jobOf({ job: mine }, { job: other })).toEqual(mine);
-    expect(jobOf({ job: null }, { job: mine })).toBeNull();
-    expect(jobOf({ job: other }, { job: null })).toBeNull();
-    expect(jobOf({ job: null }, { job: other })).toEqual(other);
+    const none = { job: null };
+    expect(jobOf(none, { job: mine }, { job: other })).toEqual(mine);
+    expect(jobOf({ job: mine }, none, { job: mine })).toBeNull();
+    expect(jobOf({ job: other }, { job: other }, none)).toBeNull();
+    expect(jobOf(none, none, { job: other })).toEqual(other);
+    // Started in another tab of this browser, and ended there while this one still follows it.
+    expect(jobOf(none, none, { job: mine })).toEqual(mine);
+    expect(jobOf({ job: mine }, { job: mine }, { ...none, results: [made('m')] })).toBeNull();
   });
 });

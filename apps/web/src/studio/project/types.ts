@@ -38,7 +38,7 @@ export interface StudioProject<Data = unknown> {
 
 export type StudioProjectSummary = Omit<StudioProject, 'data'>;
 
-/** `stale`: another tab saved this project since it was opened here; nothing was written. */
+/** `stale`: the project was saved elsewhere since it was opened here; nothing was written. */
 export type ProjectSaveState = 'saved' | 'failed' | 'stale';
 
 /** Only the server has the project, and it does not answer now. */
@@ -60,8 +60,8 @@ export interface ProjectStore {
   /** Looks for what the person did on other computers, unless it looked a moment ago. */
   refresh(): void;
   /**
-   * Told when the list has changed. `arrived` is a project that was put in place of the one
-   * kept here because it was changed on another computer.
+   * Told when the list has changed. `arrived` is a project that was changed in another tab or
+   * on another computer: what is kept now is not what was opened here.
    */
   subscribe(listener: (arrived?: string) => void): () => void;
 }

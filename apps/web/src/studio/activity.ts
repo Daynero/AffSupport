@@ -31,7 +31,8 @@ const latest = new Map<string, StudioWork>();
 const labels = new Map<string, ReadonlyMap<string, string>>();
 let tick = 0;
 
-function subscribe(fn: () => void) {
+/** Told whenever something about the work of some project changes. */
+export function subscribeStudioWork(fn: () => void) {
   listeners.add(fn);
   return () => {
     listeners.delete(fn);
@@ -63,7 +64,7 @@ export const projectWorking = (projectId: string): boolean =>
 export function useStudioActivity(teamId: string): StudioWork {
   const scope = scopeOf(teamId);
   return useSyncExternalStore(
-    subscribe,
+    subscribeStudioWork,
     () => latest.get(scope) ?? NONE,
     () => NONE
   );
@@ -73,7 +74,7 @@ export function useStudioActivity(teamId: string): StudioWork {
 export function useStudioWork(teamId: string): ReadonlyMap<string, string> {
   const scope = scopeOf(teamId);
   return useSyncExternalStore(
-    subscribe,
+    subscribeStudioWork,
     () => labels.get(scope) ?? NO_WORK,
     () => NO_WORK
   );

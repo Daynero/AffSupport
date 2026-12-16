@@ -46,7 +46,10 @@ export interface KeptProjects {
     id: string,
     make: (found: KeptProject | undefined) => KeptProject | null | undefined
   ): Promise<unknown>;
+  /** The list is another one; `arrived` is a project put in place of the one kept here. */
   announce(arrived?: string): void;
+  /** Project `id` was changed in this tab: for the others it has arrived. */
+  changed(id: string): void;
   subscribe(listener: (arrived?: string) => void): () => void;
 }
 
@@ -57,19 +60,46 @@ function tell(scope: string, arrived?: string) {
 }
 
 /**
- * Tabs of one browser share the database but not memory. A project open in another tab must hear
- * that its record was put in place of, or its next save would find itself left behind.
+ * Tabs of one browser share the database but not memory, so each is told what the others changed.
+ * One that is behind another hears it when it is looked at: whoever works in front of it saves
+ * after every change, and a project is not made again on a screen nobody sees.
  */
 const ARRIVED = 'soty.studio.arrived';
+
+const unheard = new Map<string, readonly [scope: string, arrived: string | undefined]>();
+
+function tellTabs(scope: string, arrived?: string) {
+  try {
+    localStorage.setItem(ARRIVED, JSON.stringify([scope, arrived ?? null, Date.now()]));
+  } catch {
+    // The other tab finds out when it saves.
+  }
+}
 
 function heardFromTab(event: StorageEvent) {
   if (event.key !== ARRIVED || !event.newValue) return;
   try {
     const [scope, id] = JSON.parse(event.newValue) as unknown[];
-    if (typeof scope === 'string' && typeof id === 'string') tell(scope, id);
+    if (typeof scope !== 'string') return;
+    unheard.set(`${scope}/${String(id)}`, [scope, typeof id === 'string' ? id : undefined]);
   } catch {
-    /* not ours */
+    return; // not ours
   }
+  hearTabs();
+}
+
+function hearTabs() {
+  if (document.visibilityState !== 'visible') return;
+  const news = [...unheard.values()];
+  unheard.clear();
+  for (const [scope, arrived] of news) tell(scope, arrived);
+}
+
+function listenToTabs(on: boolean) {
+  if (typeof window === 'undefined') return;
+  const change = on ? 'addEventListener' : 'removeEventListener';
+  window[change]('storage', heardFromTab as EventListener);
+  document[change]('visibilitychange', hearTabs);
 }
 
 export function keptProjects(scope: string): KeptProjects {
@@ -80,24 +110,21 @@ export function keptProjects(scope: string): KeptProjects {
     change: (id, make) => studioDatabase().update<KeptProject>(STORE, prefix + id, make),
     announce(arrived) {
       tell(scope, arrived);
-      if (arrived === undefined) return;
-      try {
-        localStorage.setItem(ARRIVED, JSON.stringify([scope, arrived, Date.now()]));
-      } catch {
-        // The other tab finds out when it saves.
-      }
+      tellTabs(scope, arrived);
+    },
+    changed(id) {
+      tell(scope);
+      tellTabs(scope, id);
     },
     subscribe(listener) {
-      if (!listeners.size && typeof window !== 'undefined')
-        window.addEventListener('storage', heardFromTab);
+      if (!listeners.size) listenToTabs(true);
       const set = listeners.get(scope) ?? new Set<(arrived?: string) => void>();
       set.add(listener);
       listeners.set(scope, set);
       return () => {
         set.delete(listener);
         if (!set.size && listeners.get(scope) === set) listeners.delete(scope);
-        if (!listeners.size && typeof window !== 'undefined')
-          window.removeEventListener('storage', heardFromTab);
+        if (!listeners.size) listenToTabs(false);
       };
     }
   };
@@ -208,13 +235,13 @@ export function projectStore(scope: string, kept = keptProjects(scope)): Project
         return { state: 'failed' as const, revision: project.revision };
       }
       if (state === 'stale') return { state, revision: project.revision };
-      kept.announce();
+      kept.changed(project.id);
       return { state, revision };
     },
 
     async remove(id: string) {
       await kept.change(id, () => null);
-      kept.announce();
+      kept.changed(id);
     },
 
     begin: () => crypto.randomUUID(),

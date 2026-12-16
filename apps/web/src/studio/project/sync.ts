@@ -224,7 +224,7 @@ export class SyncedProjects implements ProjectStore {
       // The server is told, even of one it may not have: it may be on its way there now.
       found ? { ...summaryOf(found), base: found.base, removed: true } : undefined
     );
-    this.#kept.announce();
+    this.#kept.changed(id);
     this.#touch(id, 0);
   }
 
