@@ -132,7 +132,7 @@ function computer(name: string, options: Partial<ProjectSyncOptions> = {}) {
       server: cloud.server(device),
       device,
       merge,
-      onBeside: (project, copy) => beside.push(`${project} → ${copy}`),
+      onBeside: ({ name }) => beside.push(name),
       ...options
     });
   return { store: make(), beside, reload: make };
@@ -253,7 +253,7 @@ describe('a person’s projects on two computers', () => {
     await a.store.sync();
     await b.store.sync(true);
     expect((await b.store.open<Work>('p'))?.data.text).toBe('of b');
-    expect(b.beside).toEqual(['Clip → Clip (2)']);
+    expect(b.beside).toEqual(['Clip (2)']);
     await a.store.sync(true);
     await b.store.sync(true);
     for (const { store } of [a, b])

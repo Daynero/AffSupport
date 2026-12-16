@@ -39,7 +39,8 @@ import {
   READY_LIMIT,
   type ProjectStore,
   type ReadyVideo,
-  type StudioProject
+  type StudioProject,
+  type StudioProjectSummary
 } from './types';
 import { projectAtRest } from './useProject';
 
@@ -72,8 +73,8 @@ export interface ProjectSyncOptions {
     ours: unknown,
     theirs: unknown
   ): Promise<{ side: 'ours' | 'theirs'; data: unknown } | null>;
-  /** Another computer's version of the project `name` was put beside it, under `copy`. */
-  onBeside?(name: string, copy: string): void;
+  /** Another computer's version of a project was put beside it: this one. */
+  onBeside?(project: StudioProjectSummary): void;
 }
 
 /** Changed here since the server was told. */
@@ -463,7 +464,7 @@ export class SyncedProjects implements ProjectStore {
         ? await this.#options.merge(ours.tool, was.data, ours.data, theirs.data)
         : null;
     const name = merged && ours.name === was?.name ? version.name : ours.name;
-    if (!merged) await this.#beside(ours, version);
+    if (!merged) await this.#beside(id, version);
     if (!merged || (merged.data === ours.data && name === ours.name)) {
       // What is here goes on as it is, made from their revision now.
       await this.#kept.change(id, found => found && { ...found, base });
@@ -499,23 +500,23 @@ export class SyncedProjects implements ProjectStore {
   }
 
   /** Puts another computer's version of a project beside it, as a project of its own. */
-  async #beside(ours: KeptProject, version: KeptProject): Promise<void> {
-    const id = await besideId(ours.id, version.base ?? 0);
+  async #beside(of: string, version: KeptProject): Promise<void> {
+    const id = await besideId(of, version.base ?? 0);
     const name = uniqueProjectName(
       version.name,
       (await this.#here.list()).map(project => project.name)
     );
+    const copy: KeptProject = { ...version, id, name, base: undefined };
     let made = false;
     await this.#kept.change(id, found => {
-      if (found) return undefined;
-      made = true;
-      return { ...version, id, name, base: undefined };
+      made = !found;
+      return found ? undefined : copy;
     });
     if (!made) return;
     // It is new to the server: a round of its own follows this one.
     this.#touched.add(id);
     this.#again = true;
     this.#kept.announce();
-    this.#options.onBeside?.(ours.name, name);
+    this.#options.onBeside?.(summaryOf(copy));
   }
 }

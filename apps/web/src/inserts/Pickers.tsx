@@ -33,14 +33,7 @@ export interface PickersProps {
   onFolder(what: Exclude<Picking, 'video'>, folder: Picked, scan: LibraryScan | null): void;
 }
 
-export function Pickers({
-  teamId,
-  openVideo,
-  picking,
-  onClose,
-  onVideo,
-  onFolder
-}: PickersProps) {
+export function Pickers({ teamId, openVideo, picking, onClose, onVideo, onFolder }: PickersProps) {
   const { t } = useI18n();
   const scans = useRef(new Map<string, LibraryScan>());
   return (

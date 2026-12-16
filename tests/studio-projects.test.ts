@@ -119,6 +119,9 @@ describe('the name of a new project', () => {
     expect(uniqueProjectName('Clip', ['Clip'])).toBe('Clip (2)');
     expect(uniqueProjectName('Clip', ['Clip', 'Clip (2)', 'clip (4)'])).toBe('Clip (3)');
     expect(uniqueProjectName('Clip', ['Other', ' CLIP '])).toBe('Clip (2)');
+    // One that has a number counts on from it.
+    expect(uniqueProjectName('Clip (3)', ['Clip', 'Clip (3)', 'Clip (4)'])).toBe('Clip (5)');
+    expect(uniqueProjectName('Clip (3)', ['Clip'])).toBe('Clip (3)');
   });
 
   it('is taken by a second project made from the same video, once, before its first save', async () => {

@@ -5,6 +5,7 @@ import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import {
   Button,
   ConfirmDialog,
+  ContextMenu,
   DropdownMenu,
   EmptyState,
   ErrorState,
@@ -300,9 +301,18 @@ function Card({
   items: MenuEntry[];
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const anchor = useRef<HTMLDivElement>(null);
   return (
-    <li className="studio-project">
+    <li
+      className="studio-project"
+      onContextMenu={event => {
+        // The field a name is typed in has the browser's own menu, with «Paste».
+        if (event.target instanceof HTMLInputElement) return;
+        event.preventDefault();
+        setMenuAt({ x: event.clientX, y: event.clientY });
+      }}
+    >
       <div className="studio-project-frame">
         {picture ? <img src={picture} alt="" draggable={false} /> : fallback}
         {length !== null && <span className="montage-tile-length">{formatTimelineMs(length)}</span>}
@@ -330,6 +340,7 @@ function Card({
           label={menuLabel}
           items={items}
         />
+        <ContextMenu at={menuAt} onClose={() => setMenuAt(null)} label={menuLabel} items={items} />
       </div>
     </li>
   );

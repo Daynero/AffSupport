@@ -4,7 +4,7 @@
  * the Soty app. This is its door: it opens the project and hands it to the editor.
  */
 
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { Button, EmptyState, IconButton } from '../components/ui/index';
@@ -29,12 +29,13 @@ export default function InsertsPage({
   const scope = JSON.stringify([privateCacheActor(), teamId]);
   const blueprint = useMemo(() => insertsBlueprint(scope), [scope]);
   const model = useProject(store, projectId, blueprint);
+  const place = useRef(0);
 
   if (model.state === 'ready' && model.project)
     return (
       <InsertsEditor
-        // Read again from the store (it was changed in another tab): another editor, from what
-        // the project is now.
+        // Read again from the store (it was changed in another tab or on another computer):
+        // another editor, from what the project is now.
         key={`${projectId}/${model.epoch}`}
         teamId={teamId}
         scope={scope}
@@ -43,6 +44,7 @@ export default function InsertsPage({
         store={store}
         media={media}
         shown={shown}
+        place={place}
         open={open}
         close={close}
       />

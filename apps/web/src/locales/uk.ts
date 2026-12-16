@@ -5970,7 +5970,7 @@ export const uk: Record<keyof typeof en, string> = {
   studioActionFailed: 'Не вийшло. Спробуйте ще раз.',
   studioUnreadable: 'Цей монтаж зроблено в новішій версії Soty',
   studioUnreachable: 'Не вдалося відкрити монтаж',
-  studioBeside: 'Монтаж «{name}» змінено на двох комп’ютерах. Друга версія — «{copy}»',
+  studioBeside: 'Монтаж змінено на двох комп’ютерах. Друга версія — «{name}»',
   studioShelfProjects: 'Монтажі',
   studioShelfReady: 'Готові відео',
   studioFind: 'Знайти за назвою',

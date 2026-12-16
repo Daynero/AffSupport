@@ -121,16 +121,18 @@ export function summaryOf(project: Omit<StudioProject, 'data'>): StudioProjectSu
 
 /**
  * The name for a new project that is called after its video: the video's own when no project
- * has it, else «<name> (2)», «(3)» … with the smallest number that is free. Compared the way a
- * person reads names, without case or the spaces at the ends.
+ * has it, else «<name> (2)», «(3)» … with the smallest number that is free; a name that has a
+ * number already counts on from it. Compared the way a person reads names, without case or the
+ * spaces at the ends.
  */
 export function uniqueProjectName(name: string, taken: Iterable<string>): string {
   const key = (value: string) => value.trim().toLocaleLowerCase();
   const used = new Set([...taken].map(key));
   if (!used.has(key(name))) return name;
-  let number = 2;
-  while (used.has(key(`${name} (${number})`))) number += 1;
-  return `${name} (${number})`;
+  const [, base = name, own = '1'] = /^(.*\S) \((\d{1,3})\)$/u.exec(name.trim()) ?? [];
+  let number = Number(own) + 1;
+  while (used.has(key(`${base} (${number})`))) number += 1;
+  return `${base} (${number})`;
 }
 
 /** `name` made free among the other projects of `store`; as it is when they cannot be read. */

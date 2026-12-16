@@ -19,7 +19,11 @@ import { useToasts } from '../components/toast';
 import { Button } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { usePublishStudioActivity } from '../studio/activity';
-import { MontageEditor, type KeptMontage } from '../studio/montage/MontageEditor';
+import {
+  MontageEditor,
+  type KeptMontage,
+  type MontageEditorProps
+} from '../studio/montage/MontageEditor';
 import type { Picked, SpaceMedia } from '../studio/montage/types';
 import { isLaid, useMontage } from '../studio/montage/useMontage';
 import { freeProjectName } from '../studio/project/store';
@@ -46,6 +50,7 @@ export interface InsertsEditorProps {
   store: ProjectStore;
   media: SpaceMedia;
   shown: boolean;
+  place: MontageEditorProps['place'];
   open(projectId: string): void;
   close(): void;
 }
@@ -58,6 +63,7 @@ export function InsertsEditor({
   store,
   media,
   shown,
+  place,
   open,
   close
 }: InsertsEditorProps) {
@@ -217,6 +223,7 @@ export function InsertsEditor({
         saved={model.saved}
         onRetry={model.retry}
         shown={shown}
+        place={place}
         covered={picking !== null}
         montage={montage}
         media={media}

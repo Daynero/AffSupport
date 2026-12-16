@@ -96,6 +96,11 @@ export interface MontageEditorProps {
   /** Saving went wrong and the person asks for it again. */
   onRetry(): void;
   shown: boolean;
+  /**
+   * Where the playhead stands, kept outside the editor: one made again for the same project (it
+   * was changed on another computer) goes on from there.
+   */
+  place: { current: number };
   /** Something of the tool's is open over the editor: the keys are not the timeline's then. */
   covered: boolean;
   montage: MontageHandle;
@@ -125,6 +130,7 @@ export function MontageEditor({
   saved,
   onRetry,
   shown,
+  place,
   covered,
   montage,
   media,
@@ -188,9 +194,13 @@ export function MontageEditor({
   const [player, setPlayer] = useState<MontagePlayer | null>(null);
   useEffect(() => {
     const made = createMontagePlayer(media);
+    if (place.current > 0) made.seek(place.current);
     setPlayer(made);
-    return () => made.dispose();
-  }, [media]);
+    return () => {
+      place.current = made.now();
+      made.dispose();
+    };
+  }, [media, place]);
   useEffect(() => {
     if (!shown) player?.pause();
   }, [shown, player]);

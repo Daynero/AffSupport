@@ -109,8 +109,13 @@ function Studio({
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
-  const beside = useRef<(name: string, copy: string) => void>(() => undefined);
-  beside.current = (name, copy) => push({ tone: 'info', text: t('studioBeside', { name, copy }) });
+  const beside = useRef<(project: StudioProjectSummary) => void>(() => undefined);
+  beside.current = made =>
+    push({
+      tone: 'info',
+      text: t('studioBeside', { name: made.name }),
+      action: { label: t('openFile'), run: () => navigateTo(routeFor(made.tool, made.id)) }
+    });
 
   // This browser's projects, kept level with the ones on the server.
   const synced = useMemo(() => {
@@ -121,7 +126,7 @@ function Studio({
       device,
       merge: async (id, was, ours, theirs) =>
         (await tools.find(entry => entry.id === id)?.merge?.(was, ours, theirs)) ?? null,
-      onBeside: (name, copy) => beside.current(name, copy)
+      onBeside: made => beside.current(made)
     });
   }, [owner, scope, teamId, tools]);
   useEffect(() => synced?.watch(), [synced]);

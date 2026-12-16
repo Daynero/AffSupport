@@ -4265,6 +4265,8 @@
 }
 .ui-toast .ui-toast-text {
   color: inherit;
+  /* A file's name has no place to break at, and pushed the toast past the screen's edge. */
+  overflow-wrap: anywhere;
 }
 /* Two lines of work in one toast (owner, 2026-12-04): cutting the stitching and sending the
    files. Each keeps its role's colour while it moves — the product's honey flow would turn
