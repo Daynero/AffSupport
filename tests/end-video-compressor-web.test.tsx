@@ -57,7 +57,7 @@ const video = (id: string, fileName: string, durationSeconds: number | null): Vi
 function mount(overrides: Partial<ImageEmbeddingSettings> = {}, videoTail = true) {
   const update = vi.fn();
   const uploadImages = vi.fn(async () => {});
-  const uploadEndVideos = vi.fn(async () => {});
+  const uploadEndVideos = vi.fn(async (_files: File[]) => {});
   const removeImage = vi.fn(async () => {});
   const removeEndVideo = vi.fn(async () => {});
   const onValidityChange = vi.fn();

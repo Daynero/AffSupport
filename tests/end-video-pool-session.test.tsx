@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { translate, type Language } from '../apps/web/src/i18n';
 
 const { requestBody, listeners, unsubscribe } = vi.hoisted(() => ({
-  requestBody: vi.fn(async () => ({})),
+  requestBody: vi.fn(async (_path: string, _body: unknown, _method?: string) => ({})),
   listeners: [] as Array<(event: string, session: { access_token: string } | null) => void>,
   unsubscribe: vi.fn()
 }));

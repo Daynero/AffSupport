@@ -306,7 +306,7 @@ export async function readTailRange(
 
 /** The answer of the read: a 206 with the range's bytes, as the files host answers one. */
 export function tailRangeResponse(read: TailRead, headers: Record<string, string> = {}): Response {
-  return new Response(read.bytes, {
+  return new Response(read.bytes as Uint8Array<ArrayBuffer>, {
     status: 206,
     headers: {
       ...headers,
@@ -330,7 +330,11 @@ export async function drawGlobalTailVideo(
 ): Promise<{ video: TailVideoCandidate | null }> {
   let drawn: unknown;
   try {
-    drawn = await call(deps as ProcessDeps, 'service_draw_global_restitch_tail_video', {});
+    drawn = await call(
+      deps as unknown as ProcessDeps,
+      'service_draw_global_restitch_tail_video',
+      {}
+    );
   } catch {
     return { video: null };
   }
