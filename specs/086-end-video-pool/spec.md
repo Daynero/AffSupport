@@ -36,7 +36,7 @@
   всередині годинного відео; адмінка для наповнення загального пулу (наповнює скрипт оператора);
   ручне «завантажити перезашитим» з бібліотеки (лишається з картинкою).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 — Каталог із хвостом-відео «з коробки» (Priority: P1)
 
@@ -174,7 +174,7 @@
 - Розмір результату: хвіст-відео важить значно більше за хвіст-картинку. Квота R2 простору та ліміти
   каталогу мусять це витримати (див. Assumptions).
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -265,7 +265,7 @@
   агента з межею розміру.
 - **Зламане відео** — локальна позначка комп'ютера: відео + версія файлу + код причини.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

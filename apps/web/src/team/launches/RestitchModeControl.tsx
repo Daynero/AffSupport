@@ -35,7 +35,8 @@ export function withRestitchMode<T extends Pick<LaunchCatalogConfig, 'restitchEn
   catalog: T,
   mode: RestitchMode
 ): T {
-  const { restitchTail: _drop, ...rest } = catalog as T & { restitchTail?: 'video' };
+  const rest: T & { restitchTail?: 'video' } = { ...catalog };
+  delete rest.restitchTail;
   return { ...rest, ...restitchFieldsOf(mode) } as T;
 }
 

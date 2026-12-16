@@ -33,7 +33,7 @@
 - IV. Процеси — FFmpeg через `runTool` (spawn без shell), `mkdtemp`+`finally`, скасування через
   сигнал; локальний HTTP-сервер для читання частинами слухає лише 127.0.0.1 з випадковим шляхом.
 - VI. Веб — лише компоненти інвентаря (`SegmentedControl`), токени; без нових компонентів.
-Порушень немає.
+  Порушень немає.
 
 ## Рішення
 
@@ -59,7 +59,7 @@
     не приховані файли) з джерел слота `end`: обрані файли й вміст обраних папок, як для картинок.
   - `public.restitch_pool_videos(p_team, p_scope)` — кількість відео пулу для панелі (право `view`).
   - `public.service_draw_restitch_tail_videos(p_team, p_actor, p_exclude uuid[])` → `{ own: [...до 6,
-    випадково], global: [...до 3, випадково] }`; лише service_role.
+випадково], global: [...до 3, випадково] }`; лише service_role.
   - `public.service_issue_restitch_tail_ticket(p_actor, p_team, p_video, p_hash, p_expires, ...)`,
     `public.service_take_restitch_tail_ticket(p_hash)` (перевірка, мінус використання, ключ об'єкта).
   - `public.admin_restitch_global_videos(p_action, p_payload)` — `add`, `retire`, `list`; лише

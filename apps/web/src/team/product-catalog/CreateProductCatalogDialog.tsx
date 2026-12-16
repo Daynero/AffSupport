@@ -46,7 +46,6 @@ import { CatalogBackgroundStalledNote } from '../catalog-updater/CatalogBackgrou
 import { Modal } from '../../components/Modal';
 import {
   Button,
-  Checkbox,
   FormField,
   IconButton,
   Input,

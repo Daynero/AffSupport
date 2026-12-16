@@ -222,7 +222,7 @@ export async function buildTailVideoPicture(
       return {
         ok: false,
         error:
-          probed === 'TAIL_VIDEO_UNDECODABLE' && !(await reachable(options, run))
+          probed === 'TAIL_VIDEO_UNDECODABLE' && !(await reachable(options))
             ? 'TAIL_VIDEO_FETCH_FAILED'
             : probed
       };
@@ -317,7 +317,7 @@ export async function buildTailVideoPicture(
 }
 
 /** Whether the input answers at all; a probe that fails on an unreachable reader is not the file's fault. */
-async function reachable(options: TailVideoPictureOptions, run: TailToolRunner): Promise<boolean> {
+async function reachable(options: TailVideoPictureOptions): Promise<boolean> {
   if (!('url' in options.input)) return true;
   try {
     const response = await fetch(options.input.url, { method: 'HEAD', signal: options.signal });

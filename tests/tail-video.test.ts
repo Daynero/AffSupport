@@ -223,7 +223,7 @@ describeRequiring(ffmpegBinaries, 'a video tail on real media', () => {
     async (_title, body, source, fit, seconds, name) => {
       const { result, screen, profile } = await tail({ body, source, seconds, fit, name });
       expect(result.ok).toBe(true);
-      if (!result.ok) return;
+      if (!result.ok) throw new Error(`tail failed: ${JSON.stringify(result)}`);
       expect(result.fitCacheHit).toBe(false);
       const facts = await probe(result.path);
       expect(facts.frames).toBe(screen.frames);
@@ -250,7 +250,7 @@ describeRequiring(ffmpegBinaries, 'a video tail on real media', () => {
       name: 'loop'
     });
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    if (!result.ok) throw new Error(`tail failed: ${JSON.stringify(result)}`);
     const facts = await probe(result.path);
     expect(facts.frames).toBe(screen.frames);
     expect(facts.videoSeconds).toBeCloseTo(3, 1);

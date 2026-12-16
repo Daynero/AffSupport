@@ -83,7 +83,9 @@ export const RESTITCH_END_KINDS = ['image', 'video'] as const;
 export type RestitchEndKind = (typeof RESTITCH_END_KINDS)[number];
 
 /** The end kind a set of settings asks for; anything but `'video'` is the picture. */
-export function restitchEndKind(defaults: { endKind?: unknown } | null | undefined): RestitchEndKind {
+export function restitchEndKind(
+  defaults: { endKind?: unknown } | null | undefined
+): RestitchEndKind {
   return defaults?.endKind === 'video' ? 'video' : 'image';
 }
 
