@@ -432,6 +432,8 @@ export function probeText(args: string[], command = ffprobePath): Promise<string
     child.stdout.on('data', data => {
       output += data;
     });
+    // Never read, never left to fill: a full stderr pipe stops the tool mid-write.
+    child.stderr.resume();
     child.on('error', error => {
       if (settled) return;
       settled = true;

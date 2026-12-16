@@ -1,5 +1,10 @@
 # Rollback notes
 
+## 20270101400000 — name matches come in name order
+
+Recreates `public.search_materials` with one more key in both `ORDER BY` lists. Undo: re-run the
+function body from `20261231999300_material_labels_search.sql`. No data or contract changes.
+
 ## 20270101300000 — R2 trash keeps things seven days; deleting may skip the trash
 
 Replaces `30 days` by `7 days` in `public.service_expire_space_trash` and
@@ -6332,6 +6337,49 @@ the added `copy_material_labels` lines and the finalize/count blocks from the fo
 (`pg_get_functiondef`, run as `create or replace`), then drop the two helpers. Links already
 copied stay and are harmless. `scripts/lib/space-copy/plan.mjs` tolerates the missing count.
 
+## 20270102100000 — closing a creation keeps a failed row's time
+
+Patches `private.close_catalog_creation`: a quick row that is already `failed` keeps its
+`updated_at`. Undo: in `pg_get_functiondef` of the function put `updated_at = clock_timestamp()`
+back in place of the `case` expression and run it as `create or replace`. No data changes.
+
+## 20270102110000 — a waiting creation is not a Vady failure
+
+Replaces `private.vady_check_catalog_creation_failed()`: a code-less `interrupted` creation is
+counted only once it is over an hour old. Undo: run the function from 20261231996970 as
+`create or replace`. No data changes.
+
+## 20270103100000 — the derivative claim counts what is left
+
+Replaces the body of `public.service_claim_space_derivative_jobs`: the answer carries
+`remaining` beside `jobs`. Nothing is stored. Undo: run that function from
+`20261226350000_space_storage_derivatives.sql` as `create or replace`; the agent then shows
+previews without «N of M».
+
+## 20270103110000 — a publication after a round's re-stitch is no longer blocked
+
+Patches `public.service_space_catalog_publication_context` and
+`private.space_catalog_creatives_publication_context` for sets a round made, adds
+`private.space_round_set_sources`, and sets the R2 publication jobs that were blocked with no
+reason back to `waiting`. Deploy `catalog-updater` BEFORE this migration: the new writer keeps the
+rows' links when the context says `keepLinked`; the old one would refuse a context of several
+variations without a plan. Undo: run both functions from
+`20261226330000_space_storage_catalog_scheduled_creatives.sql` as `create or replace`, then drop
+`private.space_round_set_sources`; the requeued jobs block again on their next claim.
+
+## 20270103120000 — a blocked publication keeps its reason
+
+Adds `public.service_note_catalog_publication_block`, which the publication lane of
+`catalog-updater` calls after it blocks a job. Either deploy order works: without the function the
+call fails and is ignored. Undo: `drop function public.service_note_catalog_publication_block`;
+new blocks then have no reason, as before.
+
+## 20270103130000 — «no successful update» counts from the schedule
+
+Replaces `private.vady_check_catalog_no_recent_success`: a catalog is overdue only that long after
+its schedule was last turned on or changed. No data changes. Undo: run the function from
+`20261231996970_vady_only_what_we_can_fix.sql` as `create or replace`.
+
 ## 20270104100000 — auto-inserts are paid in чарунки
 
 Widens `private.ai_credit_ledger_feature_check` and the feature list of
@@ -6345,6 +6393,61 @@ grants) and four functions executable by `service_role` only:
 four functions and the table, then re-run the debit body of `20261223170000` as
 `create or replace`. Leave the widened ledger check in place while any `video_inserts` row exists;
 narrowing it would fail on those rows.
+
+## 20270105200000 — a retry takes over the same person's stalled run of the same file
+
+Adds `public.service_release_own_process_reservation(uuid, uuid, uuid, uuid, text)` (service
+role only), called by `drive-ops/process/start` when its output name is held: a manual run
+(bare-UUID key) of the same actor, source, destination and name that has not started writing to
+Drive is cancelled as `cancel_team_operation` cancels it, and the start is tried once more. No
+table or column. Undo with `drop function public.service_release_own_process_reservation(uuid,
+uuid, uuid, uuid, text)` after the edge function stops calling it (an older edge function never
+does): a retry within 30 minutes of a run lost on the network is refused with NAME_CONFLICT
+again.
+
+## 20270108100000 — the end of a re-stitched video may be a video (086)
+
+Adds `end_kind text not null default 'image' check (end_kind in ('image','video'))` to
+`team_restitch_defaults` and `team_member_restitch_preferences`; replaces `set_restitch_defaults`,
+`set_member_restitch_defaults` (read and store `endKind`), `private.effective_restitch_defaults_json`
+(adds `'endKind','video'` only for a video end in an R2 space; a picture end leaves the settings and
+their digest as they were) and `private.replace_restitch_sources` (a video file may be a source of the
+`end` slot of an R2 space) by anchored replacements; adds the helper `private.restitch_patch_once`.
+Every existing row reads `image`, so nothing changes until a person picks the video. Undo: first set
+every `end_kind` back (`update … set end_kind = 'image'`) and remove video files from `end` sources;
+then run the bodies from before this migration as `create or replace`
+(`set_restitch_defaults`, `set_member_restitch_defaults` and `effective_restitch_defaults_json` from
+`20261224271000_restitch_defaults_duration_range.sql` and `20261224170000_restitch_builtin_defaults.sql`;
+`replace_restitch_sources` from `20261029100000_restitch_sources.sql` with the R2 patch of
+`20261226950000_r2_restitch_pool_and_prepare.sql`); then
+`alter table … drop constraint …_end_kind_check, drop column end_kind` on both tables and
+`drop function private.restitch_patch_once(text, text, text)`. An older web or agent never writes
+`endKind`; undoing without resetting the rows would leave video ends the old functions cannot read
+(the old `effective_restitch_defaults_json` simply ignores the column).
+
+## 20270108110000 — the pool of videos a re-stitched video may end with (086)
+
+Adds `private.restitch_global_videos` (Soty's shared pool, bytes under `tail/v1/<id>` in the space
+bucket), `private.restitch_tail_tickets`, `private.restitch_video_ok`,
+`private.restitch_pool_videos_r2(team, user)`, `public.restitch_pool_videos(team, scope)`,
+`public.service_draw_restitch_tail_videos`, `public.service_draw_global_restitch_tail_video`,
+`public.service_issue_restitch_tail_ticket`, `public.service_take_restitch_tail_ticket`,
+`public.admin_restitch_global_videos` (service role only), and two anchored replacements:
+`private.effective_restitch_defaults_json` counts a pool that holds videos as the end's own pool for
+a video end, and `private.draw_restitch_screens_for` does not refuse a draw with no picture when the
+end is a video. Deploy `space-storage` and `team-recovery` AFTER this migration (they call the new
+functions only for a video end). Undo: redeploy the functions without the tail code, then
+`drop function` the nine functions above and `drop table private.restitch_tail_tickets,
+private.restitch_global_videos`; run the two replaced functions' previous bodies
+(`effective_restitch_defaults_json` as `20270108100000` leaves it, `draw_restitch_screens_for` from
+`20261029100000_restitch_sources.sql` with its later patches) as `create or replace`. The shared pool's bytes stay in the
+bucket until the operator deletes `tail/v1/`.
+
+## 20270108120000 — analytics projection of the tail video pool (086)
+
+Adds the view `public.analytics_restitch_global_videos` only. Undo: `drop view if exists
+public.analytics_restitch_global_videos`. The `tail-videos` command then reports the pool as
+unsupported; nothing else reads the view.
 
 ## 20270109100000 — clip facts for the Studio in one call
 

@@ -1070,28 +1070,42 @@ export async function invokeTeamFunction<T>(
     signal?: AbortSignal;
     /** 057: what a request declares beyond the session (`x-soty-capabilities`). */
     headers?: Record<string, string>;
+    recoverRejectedSession?: boolean;
   } = {}
 ): Promise<T> {
   const supabase = requireSupabaseClient();
-  const extra = {
-    ...(options.signal ? { signal: options.signal } : {}),
-    ...(options.headers ? { headers: options.headers } : {})
+  const invoke = async (token?: string) => {
+    const headers = {
+      ...(options.headers ?? {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    };
+    const extra = {
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(Object.keys(headers).length ? { headers } : {})
+    };
+    const { data, error } = await supabase.functions.invoke(
+      functionName,
+      options.method === 'GET' ? { method: 'GET', ...extra } : { body, ...extra }
+    );
+    const payload = error && data === null ? await envelopeFromInvokeError(error) : data;
+    const response = error?.context;
+    const parsed = parseTeamEdgeResult(payload);
+    const rejected =
+      response instanceof Response &&
+      response.status === 401 &&
+      !parsed.ok &&
+      parsed.error.code === 'AUTH_REQUIRED';
+    return { payload, parsed, invokeError: error, error: rejected ? { status: 401 } : null };
   };
-  const { data, error } = await supabase.functions.invoke(
-    functionName,
-    options.method === 'GET' ? { method: 'GET', ...extra } : { body, ...extra }
-  );
-  let payload = data;
-  if (error && data === null) {
-    payload = await envelopeFromInvokeError(error);
+  const { payload, parsed, invokeError } = options.recoverRejectedSession
+    ? await withFreshSession(() => invoke(), { signal: options.signal, retryWithToken: invoke })
+    : await invoke();
+  if (invokeError && payload === null) {
     // A transport failure carries no envelope at all; that alone is retryable.
-    if (payload === null) {
-      if (error instanceof FunctionsFetchError)
-        throw new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
-      throw new TeamApiError('DRIVE_UNAVAILABLE', true);
-    }
+    if (invokeError instanceof FunctionsFetchError)
+      throw new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
+    throw new TeamApiError('DRIVE_UNAVAILABLE', true);
   }
-  const parsed = parseTeamEdgeResult(payload);
   if (!parsed.ok) {
     throw new TeamApiError(parsed.error.code, parsed.error.retryable, parsed.error.details);
   }
@@ -2464,6 +2478,12 @@ function mapProvenance(value: unknown): TeamMaterialProvenanceEntry | null {
   };
 }
 
+/** The videos of a re-stitch pool: the total, and how many each chosen source gives (086). */
+export interface RestitchPoolVideos {
+  count: number;
+  sources: Record<string, number>;
+}
+
 /** What the settings panel saves: the stitcher's own controls plus where the pictures come from. */
 export type RestitchDefaultsInput = Pick<
   TeamRestitchDefaults,
@@ -2479,7 +2499,11 @@ export type RestitchDefaultsInput = Pick<
       TeamRestitchDefaults,
       'startEnabled' | 'endEnabled' | 'startDurationMode' | 'customStartDurationMs' | 'sourceMode'
     >
-  >;
+  > &
+  Partial<{
+    /** 086: sent as 'image' or 'video'; the server stores the video and treats the rest as the picture. */
+    endKind: 'image' | 'video';
+  }>;
 
 export const teamApi = {
   catalogImages: catalogImageClient,
@@ -5438,6 +5462,11 @@ export const teamApi = {
     return parseTeamFileOperationResult(value) as TeamFileOperationResult;
   },
 
+  /** R2 spaces only: several files to the trash in one request and one transaction. */
+  async trashMaterials(teamId: string, materialIds: string[]): Promise<void> {
+    await spaceStorageApi.mutate({ teamId, action: 'trash', materialIds });
+  },
+
   async restoreMaterial(input: {
     teamId: string;
     materialId: string;
@@ -7261,6 +7290,24 @@ export const teamApi = {
   },
 
   /**
+   * The videos a space's pools hold (086): how many in all, and per source. A backend that
+   * predates the call answers with an error, which the caller treats as "no count to draw".
+   */
+  async restitchPoolVideos(teamId: string, scope: 'owner' | 'self'): Promise<RestitchPoolVideos> {
+    const data = single(
+      await untypedTeamRpc('restitch_pool_videos', { p_team: teamId, p_scope: scope })
+    );
+    const row = asRecord(data);
+    const sources = asRecord(row?.sources);
+    if (!row || typeof row.count !== 'number' || !Number.isFinite(row.count))
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    const counts: Record<string, number> = {};
+    for (const [id, n] of Object.entries(sources ?? {}))
+      if (typeof n === 'number' && Number.isFinite(n) && n > 0) counts[id] = n;
+    return { count: row.count, sources: counts };
+  },
+
+  /**
    * How many pictures one slot's pool has, and how many of them a computer refused (its
    * re-stitch refusals: material id and checksum) — the settings warn when it is all of them
    * (20261231943000).
@@ -7565,6 +7612,7 @@ function mapRestitchRow(value: unknown): unknown {
     fitMode: row.fit_mode,
     finalDurationMode: row.final_duration_mode,
     customFinalDurationSeconds: row.custom_final_duration_seconds,
+    endKind: row.end_kind ?? undefined,
     configured: row.configured,
     updatedAt: row.updated_at,
     updatedBy: row.updated_by

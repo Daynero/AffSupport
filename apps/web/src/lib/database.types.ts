@@ -4312,6 +4312,7 @@ export type GeneratedDatabase = {
           custom_start_duration_ms: number;
           end_enabled: boolean;
           end_image_ids: string[];
+          end_kind: string;
           final_duration_mode: string;
           fit_mode: string;
           operation: string;
@@ -4331,6 +4332,7 @@ export type GeneratedDatabase = {
           custom_start_duration_ms?: number;
           end_enabled?: boolean;
           end_image_ids?: string[];
+          end_kind?: string;
           final_duration_mode?: string;
           fit_mode?: string;
           operation?: string;
@@ -4349,6 +4351,7 @@ export type GeneratedDatabase = {
           custom_start_duration_ms?: number;
           end_enabled?: boolean;
           end_image_ids?: string[];
+          end_kind?: string;
           final_duration_mode?: string;
           fit_mode?: string;
           operation?: string;
@@ -4839,6 +4842,7 @@ export type GeneratedDatabase = {
           custom_start_duration_ms: number;
           end_enabled: boolean;
           end_image_ids: string[];
+          end_kind: string;
           final_duration_mode: string;
           fit_mode: string;
           operation: string;
@@ -4858,6 +4862,7 @@ export type GeneratedDatabase = {
           custom_start_duration_ms?: number;
           end_enabled?: boolean;
           end_image_ids?: string[];
+          end_kind?: string;
           final_duration_mode?: string;
           fit_mode?: string;
           operation?: string;
@@ -4876,6 +4881,7 @@ export type GeneratedDatabase = {
           custom_start_duration_ms?: number;
           end_enabled?: boolean;
           end_image_ids?: string[];
+          end_kind?: string;
           final_duration_mode?: string;
           fit_mode?: string;
           operation?: string;
@@ -10196,6 +10202,7 @@ export type GeneratedDatabase = {
         Args: { p_refused: Json; p_scope: string; p_slot: string; p_team: string };
         Returns: Json;
       };
+      restitch_pool_videos: { Args: { p_scope: string; p_team: string }; Returns: Json };
       resume_team_catalog_updater: { Args: { p_team: string }; Returns: boolean };
       retire_team_recovery_installation: { Args: { p_installation: string }; Returns: number };
       retire_team_recovery_installation_observed: {

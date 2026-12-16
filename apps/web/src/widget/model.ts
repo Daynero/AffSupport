@@ -52,6 +52,12 @@ export function isTerminal(status: NativeActivityStatus): boolean {
   return TERMINAL.has(status);
 }
 
+/** The share of the background picture work done, 0…100; null while its size is unknown. */
+export function previewsPercent(previews: NonNullable<WidgetSnapshot['previews']>): number | null {
+  if (!previews.total) return null;
+  return clamp((previews.done * 100) / previews.total);
+}
+
 export function widgetState(snapshot: WidgetSnapshot): WidgetState {
   // Trust the agent's word when it gives one; an older agent does not, and the rule is short.
   const stated = snapshot.summary.state;

@@ -49,6 +49,8 @@ export function SettingsPanel({
   chooseOutputFolder,
   uploadImages = async () => {},
   removeImage = async () => {},
+  uploadEndVideos,
+  removeEndVideo,
   onEmbeddingValidityChange = () => {},
   explicitImageChoice = false,
   t
@@ -59,6 +61,9 @@ export function SettingsPanel({
   chooseOutputFolder: () => void;
   uploadImages?: (slot: 'start' | 'end', files: File[]) => Promise<void>;
   removeImage?: (slot: 'start' | 'end', id: string) => Promise<void>;
+  /** 086: both given means the final frame may be a video. */
+  uploadEndVideos?: (files: File[]) => Promise<void>;
+  removeEndVideo?: (id: string) => Promise<void>;
   imageUrl?: (id: string) => string;
   onEmbeddingValidityChange?: (valid: boolean) => void;
   explicitImageChoice?: boolean;
@@ -213,6 +218,9 @@ export function SettingsPanel({
           update={(patch, debounce) => updateSettings({ imageEmbedding: patch }, debounce)}
           uploadImages={uploadImages}
           removeImage={removeImage}
+          videoTail={Boolean(uploadEndVideos && removeEndVideo)}
+          uploadEndVideos={uploadEndVideos}
+          removeEndVideo={removeEndVideo}
           onValidityChange={onEmbeddingValidityChange}
           t={t}
         />

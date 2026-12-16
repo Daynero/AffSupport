@@ -15,6 +15,7 @@ import { isSupportedVideoPath } from '../apps/agent/src/queue/queue.js';
 import {
   batchMetrics,
   compressBlock,
+  embeddingHasSource,
   elapsedMilliseconds,
   isValidIntegerInput,
   newestJobsFirst,
@@ -438,5 +439,16 @@ describe('tooltip accessibility and responsive layout', () => {
     expect(css).toContain('.media-grid');
     expect(css).toContain('grid-template-columns: minmax(0, 1fr)');
     expect(css).not.toContain('overflow-x: scroll');
+  });
+});
+
+describe('embeddingHasSource (086)', () => {
+  it('accepts a video end without any picture, but not an empty image setup', () => {
+    const none = { startImages: [], endImages: [] };
+    expect(embeddingHasSource(none)).toBe(false);
+    expect(embeddingHasSource({ ...none, endEnabled: true, endKind: 'image' })).toBe(false);
+    expect(embeddingHasSource({ ...none, endEnabled: true, endKind: 'video' })).toBe(true);
+    expect(embeddingHasSource({ ...none, endEnabled: false, endKind: 'video' })).toBe(false);
+    expect(embeddingHasSource({ startImages: [{}], endImages: [] })).toBe(true);
   });
 });

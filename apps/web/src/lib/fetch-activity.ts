@@ -10,10 +10,13 @@
  */
 interface Flight {
   startedAt: number;
+  /** Not a plain read: an upload, a save, a command. */
+  write: boolean;
 }
 
 const flights = new Set<Flight>();
 let installed = false;
+let lastWriteDone = -Infinity;
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -22,10 +25,14 @@ export function installFetchActivity() {
   installed = true;
   const original = window.fetch.bind(window);
   window.fetch = (...args: Parameters<typeof fetch>) => {
-    const flight: Flight = { startedAt: now() };
+    const [input, init] = args;
+    const method =
+      init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET');
+    const flight: Flight = { startedAt: now(), write: !/^(get|head|options)$/iu.test(method) };
     flights.add(flight);
     const done = () => {
       flights.delete(flight);
+      if (flight.write) lastWriteDone = now();
     };
     const response = original(...args);
     response.then(done, done);
@@ -37,4 +44,13 @@ export function installFetchActivity() {
 export function fetchPendingSince(since: number): boolean {
   for (const flight of flights) if (flight.startedAt >= since) return true;
   return false;
+}
+
+/**
+ * Whether this page is sending something, or finished sending less than `quietMs` ago. A chunked
+ * upload has short gaps between its requests, so «nothing in flight this instant» is not enough.
+ */
+export function writeActiveWithin(quietMs: number): boolean {
+  for (const flight of flights) if (flight.write) return true;
+  return now() - lastWriteDone < quietMs;
 }

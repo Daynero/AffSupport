@@ -10,7 +10,8 @@ import {
   WIDGET_DONE,
   WIDGET_FINISHING,
   WIDGET_IDLE,
-  WIDGET_LIST
+  WIDGET_LIST,
+  WIDGET_PREVIEWS
 } from '../apps/web/src/widget/fixtures';
 import {
   cutHead,
@@ -476,5 +477,30 @@ describe('polling', () => {
     await act(() => vi.advanceTimersByTimeAsync(WIDGET_POLL_MS * 3));
     expect(read.mock.calls.length).toBeGreaterThan(2);
     expect(result.current.snapshot).toBe(WIDGET_LIST);
+  });
+});
+
+describe('the background previews in the widget', () => {
+  it('are one line with a count and a bar when nothing else runs', () => {
+    draw(WIDGET_PREVIEWS);
+    expect(screen.getByText('Прев’ю · 12 з 290')).toBeTruthy();
+    expect(screen.getByText('4 %')).toBeTruthy();
+    expect(screen.queryByText('Немає задач')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Скасувати' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Закрити' })).toBeTruthy();
+  });
+
+  it('are a last row under the files, which keep their own count', () => {
+    draw({ ...WIDGET_LIST, previews: { done: 1, total: 3 } });
+    expect(screen.getByText('3 з 7')).toBeTruthy();
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(8);
+    expect(rows.at(-1)!.textContent).toBe('Прев’ю · 1 з 3');
+  });
+
+  it('name no numbers while the size of the work is unknown', () => {
+    draw({ ...WIDGET_PREVIEWS, previews: { done: 2, total: null } });
+    expect(screen.getByText('Прев’ю')).toBeTruthy();
+    expect(document.querySelector('.widget-bar')).toBeNull();
   });
 });

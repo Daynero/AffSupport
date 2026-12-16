@@ -21,6 +21,9 @@
 ## Відомі причини
 
 - 10.12: `team:library:SOURCE_CHANGED` — 6 подій, 1 користувач, новий.
+- `workspace:receipt` — не окрема помилка: це діагностика масового видалення й відновлення
+  (`operationAnalytics.ts`). Крок і код — у `source_kind` та `error_code` події; дивись
+  `catalog.trash_operation_stuck`.
 
 ## Безпечно
 

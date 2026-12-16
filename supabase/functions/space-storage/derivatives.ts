@@ -360,6 +360,8 @@ export interface SpaceDerivativeJob {
   leaseUntil: string;
   /** For `/agent/source`. */
   source: Awaited<ReturnType<typeof issueAgentDownloadGrant>>['grant'];
+  /** Jobs of the space still waiting after this one; absent on a database without the count. */
+  remaining?: number;
 }
 
 export async function claimDerivativeJob(
@@ -431,7 +433,8 @@ export async function claimDerivativeJob(
         needsMediaFacts: row.needsMediaFacts === true,
         leaseToken: token,
         leaseUntil: row.leaseUntil,
-        source: source.grant
+        source: source.grant,
+        ...(typeof value.remaining === 'number' ? { remaining: value.remaining } : {})
       }
     };
   });

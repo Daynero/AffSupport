@@ -1,4 +1,9 @@
-import { isRecord, parseTeamProcessStartResult, RECOVERY_BUDGET } from '@video-compressor/shared';
+import {
+  isRecord,
+  parseTeamProcessStartResult,
+  RECOVERY_BUDGET,
+  RESTITCH_TAIL_VIDEO_CAPABILITY
+} from '@video-compressor/shared';
 import {
   CatalogVariantExecutor,
   type CatalogVariantSnapshot,
@@ -259,7 +264,11 @@ export async function runCatalogVariantRecovery(input: {
     },
     claim: async child => {
       activeChild = child;
-      const result = await invoke('variant_process', body(child));
+      // 086: this agent can make a tail from a video; an older one is never given candidates.
+      const result = await invoke('variant_process', {
+        ...body(child),
+        tailVideo: RESTITCH_TAIL_VIDEO_CAPABILITY
+      });
       const parsed = parseTeamProcessStartResult(result);
       if (
         !parsed ||

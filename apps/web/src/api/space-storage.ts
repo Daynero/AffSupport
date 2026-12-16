@@ -15,11 +15,14 @@ import {
   parseSpaceMutationResult,
   parseSpacePartUrls,
   parseSpaceReadGrantResult,
+  parseSpaceShareLinkResult,
   parseSpaceStorageItemsPage,
   parseSpaceStorageSummary,
   parseSpaceTrashEmptied,
   parseTeamProcessStartResult,
+  parseRestitchTailVideos,
   parseTeamRestitchDefaults,
+  type RestitchTailVideo,
   parseTeamTransferGrant,
   spaceFilesUrl
 } from '@video-compressor/shared';
@@ -36,6 +39,7 @@ import type {
   SpaceParsed,
   SpacePartUrl,
   SpaceReadGrantResult,
+  SpaceShareLinkResult,
   SpaceStorageCategory,
   SpaceStorageItemSort,
   SpaceStorageItemsPage,
@@ -126,6 +130,11 @@ export function rememberSpaceBackend(teamId: string, backend: StorageBackend): v
 
 export function spaceBackendOf(teamId: string): StorageBackend {
   return backends.get(teamId) ?? 'drive';
+}
+
+/** The backend only when it was explicitly remembered; `undefined` while unknown. */
+export function knownSpaceBackend(teamId: string): StorageBackend | undefined {
+  return backends.get(teamId);
 }
 
 /**
@@ -252,6 +261,8 @@ export type SpaceCatalogVariantRun =
       sourceGrant: TeamTransferGrant;
       finalizeGrant: TeamTransferGrant;
       defaults: TeamRestitchDefaults;
+      /** 086: candidates for a video tail, only when the request said the agent can cut one. */
+      tailVideos?: RestitchTailVideo[];
     };
 
 /** The answer of `/catalog-variants/run`, checked to be for the variation that was asked. */
@@ -284,7 +295,8 @@ export function parseSpaceCatalogVariantRun(
     operationId: row.operationId,
     sourceGrant,
     finalizeGrant,
-    defaults: defaults.value
+    defaults: defaults.value,
+    tailVideos: parseRestitchTailVideos(row.tailVideos)
   };
 }
 
@@ -330,6 +342,8 @@ export interface SpaceDerivativeJob {
   leaseToken: string;
   leaseUntil: string;
   source: TeamTransferGrant;
+  /** Jobs of the space still waiting after this one, for «Previews · N of M» on this computer. */
+  remaining?: number;
 }
 
 export function parseSpaceDerivativeJob(value: unknown): SpaceDerivativeJob | null {
@@ -373,7 +387,12 @@ export function parseSpaceDerivativeJob(value: unknown): SpaceDerivativeJob | nu
     needsMediaFacts: row.needsMediaFacts,
     leaseToken: row.leaseToken,
     leaseUntil: row.leaseUntil,
-    source
+    source,
+    ...(typeof row.remaining === 'number' &&
+    Number.isSafeInteger(row.remaining) &&
+    row.remaining >= 0
+      ? { remaining: row.remaining }
+      : {})
   };
 }
 
@@ -648,11 +667,21 @@ export const spaceStorageApi = {
     setId: string;
     index: number;
     toolContractVersion: number;
+    /** 086: RESTITCH_TAIL_VIDEO_CAPABILITY, only when this computer's agent can cut a video tail. */
+    tailVideo?: number;
   }): Promise<SpaceCatalogVariantRun> {
     return callSpaceStorage<SpaceCatalogVariantRun>('catalog-variants/run', { ...input }, value => {
       const parsed = parseSpaceCatalogVariantRun(value, input.index);
       return parsed ? { ok: true, value: parsed } : { ok: false };
     });
+  },
+
+  /** The public address of one R2 file (opens without Soty; view and download only). */
+  shareLink(teamId: string, materialId: string): Promise<SpaceShareLinkResult> {
+    const allowLocalRoute = builtForEnvironment() !== 'production';
+    return callSpaceStorage('share-link', { teamId, materialId }, value =>
+      parseSpaceShareLinkResult(value, { allowLocalRoute })
+    );
   },
 
   /** A ticket for the agent to save one R2 file (T033); the web builds the agent's address. */

@@ -113,6 +113,20 @@ export function compressBlock(input: {
   return null;
 }
 
+/**
+ * 086: a video end needs no picture. With "Final video" chosen the agent draws
+ * the tail from the pool, so the batch start must not demand images first.
+ */
+export function embeddingHasSource(embedding: {
+  startImages: readonly unknown[];
+  endImages: readonly unknown[];
+  endEnabled?: boolean;
+  endKind?: string;
+}): boolean {
+  const videoEnd = Boolean(embedding.endEnabled) && embedding.endKind === 'video';
+  return videoEnd || embedding.startImages.length > 0 || embedding.endImages.length > 0;
+}
+
 export function removableSelectedIds(jobs: CompressionJob[], selected: ReadonlySet<string>) {
   return jobs.filter(job => selected.has(job.id) && !stoppable(job)).map(job => job.id);
 }

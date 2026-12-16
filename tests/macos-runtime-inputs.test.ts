@@ -68,25 +68,30 @@ describeRequiring(requirePlatform('darwin'), 'static bootstrap fixtures', () => 
       ]);
       const files = Object.fromEntries(
         await Promise.all(
-          ['node', 'ffmpeg', 'ffprobe', 'whisper', 'vad', 'ffmpegSource', 'x264Source'].map(
-            async key => {
-              const input = ['node', 'ffmpeg', 'ffprobe', 'whisper'].includes(key)
-                ? binary
-                : neutral;
-              return [
-                key,
-                {
-                  path: input,
-                  sha256: createHash('sha256')
-                    .update(await readFile(input))
-                    .digest('hex'),
-                  version: 'fixture',
-                  source: 'https://example.org/fixture',
-                  license: 'MIT'
-                }
-              ];
-            }
-          )
+          [
+            'node',
+            'ffmpeg',
+            'ffprobe',
+            'whisper',
+            'vad',
+            'ffmpegSource',
+            'x264Source',
+            'dav1dSource'
+          ].map(async key => {
+            const input = ['node', 'ffmpeg', 'ffprobe', 'whisper'].includes(key) ? binary : neutral;
+            return [
+              key,
+              {
+                path: input,
+                sha256: createHash('sha256')
+                  .update(await readFile(input))
+                  .digest('hex'),
+                version: 'fixture',
+                source: 'https://example.org/fixture',
+                license: 'MIT'
+              }
+            ];
+          })
         )
       );
       const manifest = { schemaVersion: 1, architecture: 'x64', cpuBaseline: 'x86-64', files };

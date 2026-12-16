@@ -1403,6 +1403,38 @@ describe('20261231923000–927000 the watchdog classes', () => {
     });
   });
 
+  describe('C04 counts from the schedule (20270103130000)', () => {
+    const team = id(44);
+    let overdue = '';
+    beforeAll(async () => {
+      const turnedOn = (catalogId: string, at: Raw, transaction: number) =>
+        insertRow('private.catalog_settings_journal', {
+          team_id: team,
+          catalog_material_id: catalogId,
+          observed_at: at,
+          actor_kind: 'system_unknown',
+          source: 'change',
+          transaction_id: transaction,
+          before_state: raw(`'{"updateInterval":null}'::jsonb`),
+          after_state: raw(`'{"updateInterval":"1h"}'::jsonb`),
+          changed_fields: raw(`array['updateInterval']`)
+        });
+      await replica(async () => {
+        await space(team);
+        // Old, never successful since: but the schedule is five minutes old.
+        const fresh = await catalog(team, { lastUpdatedAt: ago('9 hours') });
+        await turnedOn(fresh, ago('5 minutes'), 1);
+        overdue = await catalog(team, { lastUpdatedAt: ago('9 hours') });
+        await turnedOn(overdue, ago('4 hours'), 2);
+      });
+    });
+    it('nothing is overdue before the schedule has had its time', async () => {
+      expect(
+        (await rowsOf('vady_check_catalog_no_recent_success', team)).map(row => row.subject_key)
+      ).toEqual([`catalog:${overdue}`]);
+    });
+  });
+
   describe('C05 catalog.consecutive_failures and C17 catalog.video_not_refreshed', () => {
     const team = id(5);
     let failing = '';

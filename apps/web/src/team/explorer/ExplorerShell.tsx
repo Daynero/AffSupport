@@ -21,10 +21,10 @@ import {
   type MaterialActionsClient
 } from '../catalog/material-actions-client';
 import type { TeamRouteQuery, ExplorerView } from '../routes';
-import { ContentGrid, type ContentGridClient } from './ContentGrid';
+import type { ContentGridClient } from './ContentGrid';
+import { ExplorerContent } from './ExplorerContent';
 import { useCreativeRanks, type CreativeRanksClient } from '../ranks/useCreativeRanks';
 import { carriesRank } from '../ranks/creativeRanks';
-import { ContentList } from './ContentList';
 import { ExplorerProvider, useExplorer, type ExplorerClient } from './ExplorerProvider';
 import {
   readRememberedSort,
@@ -39,18 +39,13 @@ import { useAgentQueue } from './useAgentQueue';
 import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
 import { useOptionalAddToTask } from '../tasks/AddToTask';
 import { useExplorerClipboard } from './useExplorerClipboard';
-import {
-  folderOrigin,
-  type FolderSubtreeClient,
-  type ProcessOrigin
-} from '../processing/processScope';
+import { type FolderSubtreeClient, type ProcessOrigin } from '../processing/processScope';
 import { compressJobs, type CompressPlan } from './TeamCompressorDialog';
 import { useCompanionFold } from './useCompanionFold';
 import { useFolderPage } from './useFolderPage';
 import { useVisibleRowAnchor } from './useVisibleRowAnchor';
 import { useMarqueeSelection } from './useSelectionGestures';
 import type { FolderResyncClient } from './useFolderResync';
-import { SyncStatusPanel } from './SyncStatusPanel';
 import { usePosterFrames } from './usePosterFrames';
 import { useOptionalWorkspaceOperations } from './WorkspaceOperationsProvider';
 import { useExplorerRestitch } from './useExplorerRestitch';
@@ -68,9 +63,8 @@ import { useExplorerKeyboard } from './useExplorerKeyboard';
 import { useExplorerMeasure } from './useExplorerMeasure';
 import { explorerRowActions } from './explorerRowActions';
 import { ExplorerResults } from './ExplorerResults';
-import { RESULT_LIST_ATTRIBUTE } from './ResultList';
 import { useExplorerSearch } from './useExplorerSearch';
-import { ExplorerToolbar } from './ExplorerToolbar';
+import { ExplorerHeader } from './ExplorerHeader';
 import { KIND_LABEL } from './rowKinds';
 import { ExplorerSelection, type SelectedMaterial, type SelectionActs } from './ExplorerSelection';
 import { ExplorerDropZone } from './ExplorerDropZone';
@@ -79,9 +73,8 @@ import { ExplorerListArrangement, ExplorerListStrip, ExplorerNotices } from './E
 import { useExplorerTreePane } from './ExplorerTreePane';
 import { ExplorerProcessStack } from './ExplorerProcessStack';
 import { ExplorerDialogs } from './ExplorerDialogs';
-import { DeleteItemsDialog } from '../DeleteItemsDialog';
-import type { TrashableMaterial } from './useExplorerFileOps';
-import { isR2Space } from '../../api/space-storage';
+import { folderContentsState } from './folderContentsState';
+import { useExplorerTrashAsk } from './useExplorerTrashAsk';
 
 export type ExplorerShellClient = ExplorerClient &
   FolderResyncClient &
@@ -268,14 +261,11 @@ function ExplorerBody({
   });
   const unindexedFolder = Boolean(currentFolderId && nodeOf(currentFolderId)?.indexedAt === null);
   const expectedCount = expectedFolderCount(currentFolderId ? nodeOf(currentFolderId) : null);
-  const contentsPending = folderResync.running || uploadingThisFolder || unindexedFolder;
-  const emptyState = uploadingThisFolder
-    ? 'uploading'
-    : folderResync.running
-      ? 'syncing'
-      : unindexedFolder
-        ? 'unchecked'
-        : undefined;
+  const { contentsPending, emptyState } = folderContentsState({
+    syncRunning: folderResync.running,
+    uploadingThisFolder,
+    unindexed: unindexedFolder
+  });
   const page = useFolderPage({
     teamId,
     client,
@@ -350,7 +340,6 @@ function ExplorerBody({
   const space = useOptionalSpaceAgentQueue();
   const addToTask = useOptionalAddToTask();
   const queue = space?.queue ?? localQueue;
-  const [pendingTrash, setPendingTrash] = useState<TrashableMaterial[] | null>(null);
 
   const { tailClient, dropMaterials, downloadOriginal, trashRows } = useExplorerFileOps({
     teamId,
@@ -366,11 +355,12 @@ function ExplorerBody({
     pathTo
   });
 
-  /* In an R2 space a deletion asks first, and the question carries «Видалити назавжди». */
-  const askTrash = (rows: TrashableMaterial[]) => {
-    if (isR2Space(teamId) && permissions?.delete && !query.trash) setPendingTrash(rows);
-    else void trashRows(rows);
-  };
+  const { askTrash, dialog: trashDialog } = useExplorerTrashAsk({
+    teamId,
+    permissions,
+    inTrash: query.trash,
+    trashRows
+  });
 
   const treePane = useExplorerTreePane({
     teamId,
@@ -526,83 +516,36 @@ function ExplorerBody({
     >
       {treePane.tree}
       <BeforeChange of={paneShown} run={rememberListPlaces} />
-      <div ref={explorerHeaderRef} className="team-explorer-header">
-        <ExplorerToolbar
-          teamId={teamId}
-          treeAsDrawer={treePane.asDrawer}
-          treeOpen={treePane.open}
-          onToggleTree={treePane.toggle}
-          trash={trash}
-          trashReturnLabel={trashReturnLabel}
-          onLeaveTrash={() => onQueryChange({ trash: false })}
-          backToTask={query.back}
-          searching={searching}
-          onOpenSearch={text => onQueryChange({ q: text, scope: 'space' })}
-          onCloseSearch={() => onQueryChange({ q: '', scope: 'folder', filters: undefined })}
-          canUpload={Boolean(permissions?.upload)}
-          onPickFiles={files => void uploadDrop(files.map(file => ({ kind: 'file', file })))}
-          onPickFolder={() => void pickFolder()}
-          onCreateFolder={() => setCreatingFolder(true)}
-          addMenuOpen={addMenuOpen}
-          addMenuAnchor={addMenuAnchor}
-          onOpenAddMenu={anchor => {
-            addMenuAnchor.current = anchor;
-            setAddMenuOpen(true);
-          }}
-          onCloseAddMenu={() => setAddMenuOpen(false)}
-          resync={
-            canResync &&
-            client.getFolderSyncStatus &&
-            (currentFolderId ? client.resyncFolder : client.resyncDrive)
-              ? {
-                  busy: folderResync.running || uploadingThisFolder,
-                  inFolder: Boolean(currentFolderId),
-                  onStart: () => void folderResync.start()
-                }
-              : null
-          }
-          process={
-            permissions?.process
-              ? {
-                  folder: currentFolderId ? explorer.nodeOf(currentFolderId) : null,
-                  onFolder: folder =>
-                    onProcess?.(folderOrigin('process', folder, selectedRows, currentFolderId)),
-                  onSpace: onProcessLibrary
-                }
-              : null
-          }
-          onOpenTrash={() => onQueryChange({ trash: true })}
-          view={view}
-          onViewChange={setView}
-          inlineSearch={
-            search.inline
-              ? {
-                  value: search.draft,
-                  onChange: search.setDraft,
-                  openRef: openSearchBox,
-                  onToResults: () =>
-                    explorerSurfaceRef.current
-                      ?.querySelector<HTMLElement>(`[${RESULT_LIST_ATTRIBUTE}]`)
-                      ?.focus()
-                }
-              : null
-          }
-          backToResults={
-            search.returnTo && !searching
-              ? { query: search.returnTo.q, onBack: search.backToResults }
-              : null
-          }
-        />
-        {folderResync.status && (
-          <SyncStatusPanel
-            status={folderResync.status}
-            scopeName={syncScopeName}
-            onCancel={canResync ? () => void folderResync.cancel() : undefined}
-            onRetry={canResync ? () => void folderResync.start() : undefined}
-            onDismiss={folderResync.dismiss}
-          />
-        )}
-      </div>
+      <ExplorerHeader
+        headerRef={explorerHeaderRef}
+        surfaceRef={explorerSurfaceRef}
+        openSearchBox={openSearchBox}
+        teamId={teamId}
+        client={client}
+        treePane={treePane}
+        explorer={explorer}
+        currentFolderId={currentFolderId}
+        permissions={permissions}
+        trash={trash}
+        trashReturnLabel={trashReturnLabel}
+        query={query}
+        onQueryChange={onQueryChange}
+        onProcess={onProcess}
+        onProcessLibrary={onProcessLibrary}
+        searching={searching}
+        search={search}
+        selectedRows={selectedRows}
+        uploadDrop={uploadDrop}
+        pickFolder={pickFolder}
+        addMenu={{ open: addMenuOpen, anchor: addMenuAnchor, setOpen: setAddMenuOpen }}
+        setCreatingFolder={setCreatingFolder}
+        canResync={canResync}
+        folderResync={folderResync}
+        uploadingThisFolder={uploadingThisFolder}
+        syncScopeName={syncScopeName}
+        view={view}
+        setView={setView}
+      />
       <ExplorerDropZone
         zoneRef={mainRef}
         uploading={uploading}
@@ -678,51 +621,33 @@ function ExplorerBody({
             layout={view}
           />
         ) : (
-          <div
-            ref={contentRef}
-            className="team-explorer-content-keys"
-            tabIndex={0}
-            role="presentation"
-            data-rows={page.rows.length}
-            data-selected={selectedId ?? ''}
+          <ExplorerContent
+            contentRef={contentRef}
             onKeyDown={onContentKeyDown}
-          >
-            {view === 'grid' ? (
-              <ContentGrid
-                onDropMaterials={dropMaterials}
-                client={client}
-                page={page}
-                onPreview={onPreview}
-                actions={actions}
-                rows={sortedRows}
-                companionRows={folded.children}
-                ranks={ranks}
-                canTag={canTag}
-                emptyAction={emptyUploadAction}
-                emptyState={emptyState}
-                expectedCount={expectedCount}
-              />
-            ) : (
-              <ContentList
-                onDropMaterials={dropMaterials}
-                client={client}
-                page={page}
-                onPreview={onPreview}
-                actions={actions}
-                rows={sortedRows}
-                companionCounts={folded.counts}
-                openedCompanions={openedCompanions}
-                onToggleCompanions={toggleCompanions}
-                ranks={ranks}
-                canTag={canTag}
-                emptyAction={emptyUploadAction}
-                emptyState={emptyState}
-                expectedCount={expectedCount}
-                sort={sort}
-                onSortChange={changeSort}
-              />
-            )}
-          </div>
+            selectedId={selectedId}
+            view={view}
+            shared={{
+              onDropMaterials: dropMaterials,
+              client,
+              page,
+              onPreview,
+              actions,
+              rows: sortedRows,
+              ranks,
+              canTag,
+              emptyAction: emptyUploadAction,
+              emptyState,
+              expectedCount
+            }}
+            grid={{ companionRows: folded.children }}
+            list={{
+              companionCounts: folded.counts,
+              openedCompanions,
+              onToggleCompanions: toggleCompanions,
+              sort,
+              onSortChange: changeSort
+            }}
+          />
         )}
       </ExplorerDropZone>
       {paneShown && focused && !searching && (
@@ -758,18 +683,7 @@ function ExplorerBody({
         delivering={deliveringMaterial}
         onCancelDelivery={materialId => restitch.cancel(materialId)}
       />
-      {pendingTrash && (
-        <DeleteItemsDialog
-          teamId={teamId}
-          names={pendingTrash.map(row => row.name)}
-          onCancel={() => setPendingTrash(null)}
-          onConfirm={permanent => {
-            const rows = pendingTrash;
-            setPendingTrash(null);
-            void trashRows(rows, { permanent });
-          }}
-        />
-      )}
+      {trashDialog}
       <ExplorerDialogs
         teamId={teamId}
         client={client}

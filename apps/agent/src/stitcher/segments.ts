@@ -167,7 +167,7 @@ export async function buildScreenSegment(options: ScreenSegmentOptions): Promise
   });
 }
 
-interface ScreenMuxOptions {
+export interface ScreenMuxOptions {
   videoPath: string;
   audioPath: string;
   output: string;
@@ -179,7 +179,7 @@ interface ScreenMuxOptions {
 }
 
 /** Cuts the screen's silence from the bank and muxes it with the encoded picture. */
-async function muxScreen(options: ScreenMuxOptions): Promise<SegmentResult> {
+export async function muxScreen(options: ScreenMuxOptions): Promise<SegmentResult> {
   const run = { signal: options.signal, onChild: options.onChild };
   const wantsSilence = options.aacFrames > 0 && options.silenceBankPath;
   if (wantsSilence && options.silenceBankPath) {

@@ -94,6 +94,13 @@ declare -rx PIN_FFMPEG_SOURCE_SHA256='733984395e0dbbe5c046abda2dc49a5544e7e0e1e2
 declare -rx PIN_X264_REVISION='0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee'
 declare -rx PIN_X264_SOURCE='https://code.videolan.org/videolan/x264.git'
 declare -rx PIN_X264_SOURCE_SHA256='be32b1e787ca8e905c10b956d2a5be0b99847deea2ff53be0cd93e488cd90323'
+# dav1d, the AV1 decoder (BSD-2-Clause). FFmpeg's own `av1` decoder works only
+# with a hardware accelerator, which Soty does not turn on, so without this an
+# AV1 file cannot be read at all. Linked statically into ffmpeg and ffprobe.
+# The sha256 is the one VideoLAN publishes beside the tarball (.tar.xz.sha256).
+declare -rx PIN_DAV1D_VERSION='1.5.5'
+declare -rx PIN_DAV1D_SOURCE='https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz'
+declare -rx PIN_DAV1D_SOURCE_SHA256='ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e'
 declare -rx PIN_WHISPER_VERSION='1.9.1'
 declare -rx PIN_WHISPER_REVISION='080bbbe85230f624f0b52127f1ae1218247989f9'
 declare -rx PIN_WHISPER_SOURCE='https://github.com/ggml-org/whisper.cpp.git'
@@ -108,6 +115,12 @@ declare -rx PIN_VAD_SHA256='29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a2
 # The CMake of the Intel recipe, by the digest of its macOS wheel.
 declare -r PIN_CMAKE_VERSION='3.31.6'
 declare -r PIN_CMAKE_WHEEL_SHA256='da9d4fd9abd571fd016ddb27da0428b10277010b23bb21e3678f8b9e96e1686e'
+# What builds dav1d, by the digests of their wheels (meson is pure Python and the newest one the
+# system Python 3.9 accepts; ninja is a universal2 binary).
+declare -r PIN_MESON_VERSION='1.11.2'
+declare -r PIN_MESON_WHEEL_SHA256='7e4f6e83fec83e3eaac928e058b073c7557b282c35b6a2024cea143a39926a39'
+declare -r PIN_NINJA_VERSION='1.13.2'
+declare -r PIN_NINJA_WHEEL_SHA256='fd82e26c0706ad4ab88e5fdd26f3fab0a987a90f810160f6c322e752c6af298b'
 
 # Every library the current engines load. All of them are part of macOS 13, and
 # the Intel engines built for 13.0 load the same ones. A name outside this list
@@ -249,6 +262,9 @@ ffmpeg_configuration() {
     -e 's#--extra-ldflags=-L[^ ]+#--extra-ldflags=-LPREFIX/lib#'
 }
 
+# The one thing the rebuilt FFmpeg may list that the current one does not: dav1d.
+without_dav1d() { /usr/bin/grep -v 'libdav1d' || true; }
+
 # A compiler sees what is listed in hermetic_env and nothing else.
 hermetic() { /usr/bin/env -i "${hermetic_env[@]}" "$@"; }
 
@@ -366,6 +382,14 @@ build() {
     "$PIN_FFMPEG_VERSION" "${PIN_X264_REVISION:0:8}" "$PIN_NODE_VERSION" "$PIN_VAD_VERSION"
 
   step 'Sources'
+  local dav1d_archive="$work/downloads/dav1d-$PIN_DAV1D_VERSION.tar.xz"
+  /bin/mkdir -p "$work/downloads"
+  /usr/bin/curl -fsSL --retry 3 -o "$dav1d_archive" "$PIN_DAV1D_SOURCE" ||
+    fail "could not download $PIN_DAV1D_SOURCE"
+  require_sha256 'the dav1d source archive' "$dav1d_archive" "$PIN_DAV1D_SOURCE_SHA256"
+  local dav1d_tree="$work/dav1d-$PIN_DAV1D_VERSION"
+  /usr/bin/tar -xJf "$dav1d_archive" -C "$work"
+  [[ -f "$dav1d_tree/meson.build" ]] || fail 'the dav1d archive did not unpack to dav1d-<version>'
   local x264_tree="$work/x264" ffmpeg_tree="$work/ffmpeg-$PIN_FFMPEG_VERSION"
   local whisper_tree="$work/whisper.cpp" whisper_build="$work/whisper-build"
   /bin/mkdir -p "$x264_tree"
@@ -392,6 +416,14 @@ build() {
   logged cmake-install "$tools/venv/bin/python" -m pip install --disable-pip-version-check \
     --require-hashes --only-binary=:all: -r "$tools/requirements.txt"
   /bin/ln -s "$tools/venv/bin/cmake" "$tools/bin/cmake"
+  step "Meson $PIN_MESON_VERSION and Ninja $PIN_NINJA_VERSION"
+  printf 'meson==%s --hash=sha256:%s\nninja==%s --hash=sha256:%s\n' \
+    "$PIN_MESON_VERSION" "$PIN_MESON_WHEEL_SHA256" "$PIN_NINJA_VERSION" "$PIN_NINJA_WHEEL_SHA256" \
+    > "$tools/requirements-dav1d.txt"
+  logged meson-install "$tools/venv/bin/python" -m pip install --disable-pip-version-check \
+    --require-hashes --only-binary=:all: -r "$tools/requirements-dav1d.txt"
+  /bin/ln -s "$tools/venv/bin/meson" "$tools/bin/meson"
+  /bin/ln -s "$tools/venv/bin/ninja" "$tools/bin/ninja"
   /bin/ln -s "$(command -v pkg-config)" "$tools/bin/pkg-config"
 
   local jobs
@@ -413,9 +445,19 @@ build() {
   logged x264 in_tree "$x264_tree" /usr/bin/make -j"$jobs"
   logged x264 in_tree "$x264_tree" /usr/bin/make install
 
+  step "dav1d $PIN_DAV1D_VERSION"
+  local dav1d_configure=(
+    --prefix="$prefix" --libdir=lib --buildtype=release --default-library=static
+    -Denable_tools=false -Denable_tests=false -Denable_examples=false
+    -Dbitdepths=8,16
+  )
+  logged dav1d in_tree "$dav1d_tree" /usr/bin/env CC=/usr/bin/clang meson setup build "${dav1d_configure[@]}"
+  logged dav1d in_tree "$dav1d_tree" ninja -C build -j"$jobs"
+  logged dav1d in_tree "$dav1d_tree" ninja -C build install
+
   step "FFmpeg $PIN_FFMPEG_VERSION"
   local ffmpeg_configure=(
-    --prefix="$prefix" --arch=arm64 --cc=/usr/bin/clang --enable-gpl --enable-libx264
+    --prefix="$prefix" --arch=arm64 --cc=/usr/bin/clang --enable-gpl --enable-libx264 --enable-libdav1d
     --disable-shared --enable-static --disable-doc --disable-debug --disable-ffplay --disable-sdl2
     --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib"
   )
@@ -464,6 +506,7 @@ build() {
   /usr/bin/install -m 0644 "$vad_model" "$new_set/models/ggml-silero-v5.1.2.bin"
   /usr/bin/install -m 0644 "$ffmpeg_archive" "$new_set/sources/ffmpeg-$PIN_FFMPEG_VERSION.tar.xz"
   /usr/bin/install -m 0644 "$x264_archive" "$new_set/sources/x264-source.tar.gz"
+  /usr/bin/install -m 0644 "$dav1d_archive" "$new_set/sources/dav1d-$PIN_DAV1D_VERSION.tar.xz"
 
   step 'What the rebuilt engines are'
   check_engine ffmpeg "$new_set/bin/ffmpeg" "$base/bin/ffmpeg" "$FFMPEG_WEAK_IMPORTS"
@@ -482,16 +525,22 @@ build() {
     found=$("$new_set/bin/$name" -hide_banner -version | /usr/bin/sed -n 1p) ||
       fail "the rebuilt $name does not start"
     [[ "$found" == "$name version $PIN_FFMPEG_VERSION "* ]] || fail "$name answers: $found"
-    [[ "$(ffmpeg_configuration "$new_set/bin/$name")" == "$(ffmpeg_configuration "$base/bin/$name")" ]] ||
-      fail "$name was not configured as the current $name was: $(ffmpeg_configuration "$new_set/bin/$name")"
+    # The current configure line, with --enable-libdav1d and nothing else added.
+    found=$(ffmpeg_configuration "$new_set/bin/$name")
+    [[ "${found/ --enable-libdav1d/}" != "$found" && "${found/ --enable-libdav1d/}" == "$(ffmpeg_configuration "$base/bin/$name")" ]] ||
+      fail "$name was not configured as the current $name was, plus libdav1d: $found"
   done
   # The same switches on another deployment target could still be another
-  # FFmpeg. Both are asked what they can do, and the answers have to match.
+  # FFmpeg. Both are asked what they can do, and the answers have to match,
+  # except for the libdav1d decoder, which the rebuilt one must list.
   ffmpeg_inventory "$base/bin/ffmpeg" > "$work/logs/ffmpeg-inventory-current.txt" ||
     fail 'the current ffmpeg does not list what it can do'
   ffmpeg_inventory "$new_set/bin/ffmpeg" > "$work/logs/ffmpeg-inventory-rebuilt.txt" ||
     fail 'the rebuilt ffmpeg does not list what it can do'
-  if ! /usr/bin/diff "$work/logs/ffmpeg-inventory-current.txt" "$work/logs/ffmpeg-inventory-rebuilt.txt" \
+  /usr/bin/grep -q 'libdav1d' "$work/logs/ffmpeg-inventory-rebuilt.txt" ||
+    fail 'the rebuilt ffmpeg does not list the libdav1d decoder'
+  without_dav1d < "$work/logs/ffmpeg-inventory-rebuilt.txt" > "$work/logs/ffmpeg-inventory-rebuilt-core.txt"
+  if ! /usr/bin/diff "$work/logs/ffmpeg-inventory-current.txt" "$work/logs/ffmpeg-inventory-rebuilt-core.txt" \
     > "$work/logs/ffmpeg-inventory.diff"; then
     /usr/bin/sed -n 1,40p "$work/logs/ffmpeg-inventory.diff" >&2
     fail 'the rebuilt ffmpeg does not list what the current one lists'
@@ -536,7 +585,14 @@ const inputs = [
     pin.PIN_FFMPEG_SOURCE,
     GPL
   ],
-  ['x264Source', 'sources/x264-source.tar.gz', pin.PIN_X264_REVISION, pin.PIN_X264_SOURCE, GPL]
+  ['x264Source', 'sources/x264-source.tar.gz', pin.PIN_X264_REVISION, pin.PIN_X264_SOURCE, GPL],
+  [
+    'dav1dSource',
+    `sources/dav1d-${pin.PIN_DAV1D_VERSION}.tar.xz`,
+    pin.PIN_DAV1D_VERSION,
+    pin.PIN_DAV1D_SOURCE,
+    'BSD-2-Clause'
+  ]
 ];
 const files = inputs.map(([key, relative, version, source, license, revision]) => ({
   key,
@@ -696,8 +752,8 @@ smoke() {
 
   for name in ffmpeg ffprobe; do
     found=$("$bin/$name" -hide_banner -version 2>&1) || fail "$name does not start on macOS $macos: $found"
-    [[ "$found" == "$name version $PIN_FFMPEG_VERSION "* && "$found" == *--enable-libx264* ]] ||
-      fail "$name is not the $PIN_FFMPEG_VERSION build with libx264: $found"
+    [[ "$found" == "$name version $PIN_FFMPEG_VERSION "* && "$found" == *--enable-libx264* && "$found" == *--enable-libdav1d* ]] ||
+      fail "$name is not the $PIN_FFMPEG_VERSION build with libx264 and libdav1d: $found"
     noted "$name starts: $(printf '%s\n' "$found" | /usr/bin/sed -n 1p)"
   done
 
@@ -718,6 +774,18 @@ smoke() {
   # x264 signs its streams; another H.264 encoder would not.
   LC_ALL=C /usr/bin/grep -aq 'x264 - core' "$clip" || fail 'the clip was not written by x264'
   noted "ffmpeg encodes with libx264 and ffprobe reads it back: $video, $frames frames, $audio"
+
+  # The AV1 decoder this build exists for: it must be listed and, when
+  # SOTY_SMOKE_AV1 names an AV1 clip (there is no AV1 encoder in this build to
+  # make one), it must decode it.
+  found=$("$bin/ffmpeg" -hide_banner -decoders 2>&1) || fail "ffmpeg -decoders fails: $found"
+  [[ "$found" == *libdav1d* ]] || fail 'ffmpeg does not list the libdav1d decoder'
+  noted 'ffmpeg lists the libdav1d decoder'
+  if [[ -n "${SOTY_SMOKE_AV1:-}" ]]; then
+    "$bin/ffmpeg" -hide_banner -nostdin -loglevel error -y -c:v libdav1d -i "$SOTY_SMOKE_AV1" \
+      -frames:v 10 -f null - || fail 'libdav1d did not decode the AV1 clip'
+    noted 'libdav1d decodes an AV1 clip'
+  fi
 
   # What the agent asks before it offers transcription (apps/agent/src/whisper/tools.ts).
   found=$("$bin/whisper-cli" --help 2>&1) || fail "whisper-cli --help does not exit cleanly on macOS $macos: $found"

@@ -1,6 +1,10 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, ChevronDown, ChevronUp, FolderSearch, RotateCcw, X } from 'lucide-react';
-import type { NativeActionKind, NativeActivityItem } from '@video-compressor/shared';
+import type {
+  NativeActionKind,
+  NativeActivityItem,
+  NativePreviewProgress
+} from '@video-compressor/shared';
 import { Button, IconButton } from '../components/ui/Button';
 import { HexGlyph } from '../components/ui/HexGlyph';
 import { ICON_STROKE } from '../components/icons';
@@ -9,6 +13,7 @@ import {
   cutHead,
   etaMinutes,
   glyphFor,
+  previewsPercent,
   splitName,
   widgetView,
   type WidgetMode,
@@ -145,6 +150,60 @@ function RowGlyph({ item, t }: { item: NativeActivityItem; t: WidgetTranslate })
     default:
       return <HexGlyph glyph={glyph} tone="quiet" label={label} />;
   }
+}
+
+function previewsLabel(previews: NativePreviewProgress, t: WidgetTranslate): string {
+  return previews.total === null
+    ? t('widgetPreviews')
+    : t('widgetPreviewsCount', { done: previews.done, total: previews.total });
+}
+
+/** The background picture work as one line of the list: nothing to cancel, only how far it is. */
+function PreviewsRow({ previews, t }: { previews: NativePreviewProgress; t: WidgetTranslate }) {
+  const percent = previewsPercent(previews);
+  return (
+    <li className="widget-row is-processing is-previews">
+      <HexGlyph glyph="idle" tone="active" progress={percent} />
+      <span className="widget-name widget-number">{previewsLabel(previews, t)}</span>
+      <span className="widget-row-trailing" />
+      {percent !== null && <Bar percent={percent} tone="live" />}
+    </li>
+  );
+}
+
+/** Only pictures are being made: the card is that one line, with the way out. */
+function PreviewsCard({
+  previews,
+  t,
+  onClose
+}: {
+  previews: NativePreviewProgress;
+  t: WidgetTranslate;
+  onClose: () => void;
+}) {
+  const percent = previewsPercent(previews);
+  return (
+    <section className="widget-card widget-panel is-running">
+      <header className="widget-head">
+        <div className="widget-head-row">
+          <span className="widget-title widget-number">{previewsLabel(previews, t)}</span>
+          <span className="widget-meta widget-number">
+            {percent !== null && <span>{t('widgetPercent', { percent })}</span>}
+          </span>
+          <IconButton
+            size="xs"
+            label={t('widgetClose')}
+            title=""
+            className="widget-icon"
+            onClick={onClose}
+          >
+            <X strokeWidth={ICON_STROKE} />
+          </IconButton>
+        </div>
+        {percent !== null && <Bar percent={percent} tone="total" />}
+      </header>
+    </section>
+  );
 }
 
 function Row({
@@ -377,6 +436,10 @@ export function ActivityWidget({
   onAction
 }: ActivityWidgetProps) {
   const view = widgetView(snapshot);
+  const { previews } = snapshot;
+  if (previews && view.items.length === 0) {
+    return <PreviewsCard previews={previews} t={t} onClose={() => onAction({ type: 'close' })} />;
+  }
   if (view.state === 'idle') {
     return <NoticeCard title={t('widgetIdle')} t={t} onClose={() => onAction({ type: 'close' })} />;
   }
@@ -440,6 +503,7 @@ export function ActivityWidget({
         {view.items.map(item => (
           <Row key={item.id} item={item} t={t} revealLabel={revealLabel} onAction={onAction} />
         ))}
+        {previews && <PreviewsRow previews={previews} t={t} />}
       </ul>
       <Footer view={view} t={t} revealLabel={revealLabel} onAction={onAction} />
     </section>

@@ -8,6 +8,7 @@ import {
   type LaunchCreativeAnalytics
 } from '@video-compressor/shared';
 import { analytics } from '../../analytics/service';
+import { toolErrorProperties } from '../../analytics/errors';
 type AnalyticsTracker = Pick<typeof analytics, 'track'>;
 type Correlation = {
   flowId?: string;
@@ -58,6 +59,20 @@ export function launchAction(
   field?: LaunchAnalyticsField,
   tracker: AnalyticsTracker = analytics
 ) {
+  if (action === 'generate' && outcome === 'failure' && code === 'AUTH_REQUIRED') {
+    emit(() =>
+      tracker.track('error_occurred', {
+        ...toolErrorProperties({
+          tool: 'team',
+          stage: 'library',
+          code,
+          flowId: c.flowId,
+          workflowId: c.launchId
+        }),
+        error_fingerprint: 'launches:generate:AUTH_REQUIRED'
+      })
+    );
+  }
   emit(() =>
     tracker.track('team_launch_action', {
       ...ids(c),

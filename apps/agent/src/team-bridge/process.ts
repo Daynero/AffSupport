@@ -92,6 +92,8 @@ export interface TeamProcessDelegateResult {
    * carries it — it does not look inside, and it does not write it anywhere.
    */
   discovered?: unknown;
+  /** 086: what the tail of a re-stitched video turned out to be (kind, source, failures). */
+  tail?: unknown;
   /**
    * The language the run worked in, when the run is one that knows. The bridge
    * passes it to the caller with the result; it writes nothing itself.
@@ -612,6 +614,9 @@ function compressionDelegate(queue: JobQueue, embedding: boolean): TeamProcessDe
         progress: value => input.onProgress(value.progress ?? 0)
       });
       if (input.signal.aborted || job.status === 'cancelled') throw new Error('PROCESS_CANCELED');
+      // A codec the bundled FFmpeg cannot decode is the file's type, not a failure of this
+      // computer: said as such, it does not invite a retry that would fail the same way.
+      if (job.errorCode === 'UNSUPPORTED_CODEC') throw new Error('UNSUPPORTED_MEDIA');
       if (job.status !== 'completed' || !job.outputPath) throw new Error('PROCESS_FAILED');
       const output = await stat(job.outputPath);
       if (!output.isFile() || output.size < 1) throw new Error('INVALID_RESPONSE');
@@ -641,8 +646,10 @@ function compressionSettings(queue: JobQueue, value: unknown, embedding: boolean
     ...(parsed.patch.imageEmbedding ?? {}),
     enabled: embedding
   };
+  // 086: a video end needs no picture: it draws from the member's videos or Soty's shared ones.
   if (
     embedding &&
+    !(imageEmbedding.endEnabled && imageEmbedding.endKind === 'video') &&
     imageEmbedding.startImages.length === 0 &&
     imageEmbedding.endImages.length === 0
   ) {

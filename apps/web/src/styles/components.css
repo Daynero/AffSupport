@@ -2207,11 +2207,16 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  padding: 0 var(--space-2) 0 var(--space-3);
+  padding: 0 0 0 var(--space-3);
   border: 1px solid var(--color-neutral-border-strong);
   border-radius: var(--radius-sm);
   background: var(--color-neutral-surface);
   color: var(--color-neutral-text-muted);
+}
+/* The library spaces the magnifier and the words on top of the box's own padding and gap,
+   which put them twice as far in as the box's edge asks for. */
+.ui-search-field-group > svg {
+  margin-inline-start: 0;
 }
 .ui-search-field-group input {
   flex: 1;
@@ -2222,16 +2227,6 @@
   background: none;
   color: var(--color-neutral-text);
   outline: none;
-}
-/* The library gives the magnifier and the cross their own margins on top of the box's padding:
-   the words began twice as far in as in any other field, and the cross, on the floor of a bare
-   button, stood taller than the box. The box alone says where its contents begin and end. */
-.ui-search-field-group > .search-field__search-icon,
-.ui-search-field-group > .search-field__clear-button {
-  margin: 0;
-}
-.ui-search-field-group > .search-field__clear-button {
-  min-height: 0;
 }
 /* The box's words at the size of every other control's (070, T079): at `md` the input inherited
    whatever its surface was set in, and read a step smaller than the buttons beside it. */
@@ -2254,6 +2249,16 @@
 .ui-search-field-group:focus-within,
 .ui-search-field-group[data-focus-within='true'] {
   background: var(--color-neutral-surface);
+}
+/* The × is a square the height of the box. Without `min-height: 0` the global 44px floor for
+   buttons stood it past the top and bottom edges. */
+.ui-search-field-group button {
+  width: auto;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
 }
 .ui-search-field[data-empty='true'] .ui-search-field-group button {
   visibility: hidden;

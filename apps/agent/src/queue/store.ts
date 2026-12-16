@@ -18,6 +18,7 @@ import {
   draftImageEmbedding,
   COMPRESSION_ERROR_CODES,
   ESTIMATE_ERROR_CODES,
+  RESTITCH_TAIL_VIDEO_EXTENSIONS,
   type AgentSettings,
   type CompressionErrorCode,
   type EstimateErrorCode,
@@ -27,7 +28,8 @@ import {
   type ImageAsset,
   type ImageEmbeddingSettings,
   type JobImageEmbedding,
-  type QueueBatch
+  type QueueBatch,
+  type VideoAsset
 } from '@video-compressor/shared';
 import { currentPlatform } from '../platform/platform.js';
 
@@ -303,6 +305,9 @@ function migrateJob(value: unknown, settings: AgentSettings): CompressionJob | n
       ? { errorCode: raw.errorCode as CompressionErrorCode }
       : {}),
     errorDetails: typeof raw.errorDetails === 'string' ? raw.errorDetails : null,
+    ...(raw.warningCode === 'TAIL_VIDEO_UNAVAILABLE'
+      ? { warningCode: 'TAIL_VIDEO_UNAVAILABLE' as const }
+      : {}),
     encoding,
     imageEmbedding:
       migrateJobImageEmbedding(raw.imageEmbedding) ??
@@ -406,7 +411,13 @@ function migrateImageEmbeddingSettings(value: unknown): ImageEmbeddingSettings {
     fitMode:
       raw.fitMode === 'contain' || raw.fitMode === 'stretch' || raw.fitMode === 'cover'
         ? raw.fitMode
-        : defaults.fitMode
+        : defaults.fitMode,
+    // 086: both keys exist only when the person chose a video, so settings that never did are
+    // exactly what they were.
+    ...(raw.endKind === 'video' ? { endKind: 'video' as const } : {}),
+    ...(migrateVideoAssets(raw.endVideos).length
+      ? { endVideos: migrateVideoAssets(raw.endVideos) }
+      : {})
   };
 }
 
@@ -415,7 +426,8 @@ function migrateJobImageEmbedding(value: unknown): JobImageEmbedding | null {
   const raw = value as Record<string, unknown>;
   const startImage = migrateImageAsset(raw.startImage);
   const endImage = migrateImageAsset(raw.endImage);
-  if (!startImage && !endImage) return null;
+  const videoTail = raw.endKind === 'video';
+  if (!startImage && !endImage && !videoTail) return null;
   const settings = migrateImageEmbeddingSettings({ ...raw, enabled: true });
   const rawDuration = Number(raw.finalDurationSeconds);
   return {
@@ -431,19 +443,63 @@ function migrateJobImageEmbedding(value: unknown): JobImageEmbedding | null {
     customStartDurationMs: settings.customStartDurationMs,
     finalDurationMode: settings.finalDurationMode,
     finalDurationSeconds:
-      endImage && Number.isInteger(rawDuration) && rawDuration > 0
+      (endImage || videoTail) && Number.isInteger(rawDuration) && rawDuration > 0
         ? Math.min(MAX_CUSTOM_FINAL_IMAGE_DURATION_SECONDS, rawDuration)
-        : endImage && settings.finalDurationMode === 'custom'
-          ? settings.customFinalDurationSeconds
-          : null,
+        : // The zero a finished job writes when its video tail could not be made.
+          videoTail && raw.finalDurationSeconds === 0
+          ? 0
+          : (endImage || videoTail) && settings.finalDurationMode === 'custom'
+            ? settings.customFinalDurationSeconds
+            : null,
     finalDurationCenterSeconds:
-      endImage && settings.finalDurationMode === 'random-centered'
+      (endImage || videoTail) && settings.finalDurationMode === 'random-centered'
         ? settings.customFinalDurationSeconds
         : null,
     fitMode: settings.fitMode,
     replaceExisting: raw.replaceExisting === true,
     sourceTrimStartSeconds: nonNegativeNumber(raw.sourceTrimStartSeconds),
-    sourceTrimEndSeconds: nonNegativeNumber(raw.sourceTrimEndSeconds)
+    sourceTrimEndSeconds: nonNegativeNumber(raw.sourceTrimEndSeconds),
+    ...(videoTail ? { endKind: 'video' as const, endVideo: migrateVideoAsset(raw.endVideo) } : {})
+  };
+}
+
+function migrateVideoAssets(value: unknown): VideoAsset[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  return value.map(migrateVideoAsset).filter((asset): asset is VideoAsset => {
+    if (!asset || seen.has(asset.id)) return false;
+    seen.add(asset.id);
+    return true;
+  });
+}
+
+function migrateVideoAsset(value: unknown): VideoAsset | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  const width = Number(raw.width);
+  const height = Number(raw.height);
+  const size = Number(raw.size);
+  const duration = Number(raw.durationSeconds);
+  if (
+    typeof raw.id !== 'string' ||
+    typeof raw.fileName !== 'string' ||
+    !Number.isFinite(width) ||
+    width <= 0 ||
+    !Number.isFinite(height) ||
+    height <= 0 ||
+    !Number.isFinite(size) ||
+    size <= 0 ||
+    !(RESTITCH_TAIL_VIDEO_EXTENSIONS as readonly unknown[]).includes(raw.extension)
+  )
+    return null;
+  return {
+    id: raw.id,
+    fileName: raw.fileName,
+    size,
+    durationSeconds: Number.isFinite(duration) && duration > 0 ? duration : null,
+    width,
+    height,
+    extension: raw.extension as VideoAsset['extension']
   };
 }
 
