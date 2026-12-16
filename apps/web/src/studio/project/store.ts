@@ -146,6 +146,9 @@ export function summaryOf(project: Omit<StudioProject, 'data'>): StudioProjectSu
   };
 }
 
+/** A project is called after its video until the person gives it a name of their own. */
+export const withoutExtension = (name: string) => name.replace(/\.[A-Za-z0-9]{1,5}$/u, '').trim();
+
 /**
  * The name for a new project that is called after its video: the video's own when no project
  * has it, else «<name> (2)», «(3)» … with the smallest number that is free; a name that has a

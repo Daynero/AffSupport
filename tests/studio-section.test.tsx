@@ -75,6 +75,7 @@ function section(project: string | null, shown = true, shelf: 'ready' | null = n
       <StudioSection
         teamId="space"
         tools={[TOOL]}
+        Viewer={({ material }) => <p role="dialog">{material.name}</p>}
         tool={project ? 'fake' : null}
         project={project}
         shelf={shelf}

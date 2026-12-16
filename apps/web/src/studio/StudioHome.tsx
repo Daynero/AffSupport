@@ -1,6 +1,6 @@
 import { filterBySearchQuery } from '@video-compressor/shared';
 import { Copy, Film, FolderOpen, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import {
   Button,
@@ -20,7 +20,6 @@ import {
 } from '../components/ui/index';
 import { formatMoment } from '../format';
 import { useI18n } from '../i18n';
-import { recoverableLazy } from '../lib/recoverable-lazy';
 import { internalLink, navigateTo, plainClick } from '../lib/navigation';
 import { buildTeamRoute } from '../team/routes';
 import { useFacts, useFactsOf, useTile } from './media/hooks';
@@ -30,12 +29,12 @@ import type { StudioProjectSummary } from './project/types';
 import type { StudioTool } from './tools';
 import { formatTimelineMs } from './time';
 
-/** The viewer of a file of the space, loaded when the first finished video is opened. */
-const Preview = recoverableLazy<{
+/** The space's own viewer of a file. */
+export type VideoViewer = ComponentType<{
   teamId: string;
   material: { id: string; name: string; category: 'video' };
   onClose: () => void;
-}>(() => import('../team/preview/MaterialPreview').then(module => module.MaterialPreview));
+}>;
 
 /** Cards from which a search box is worth having. */
 export const SEARCH_FROM = 9;
@@ -52,6 +51,7 @@ export type Shelf = 'projects' | 'ready';
 interface HomeProps {
   teamId: string;
   tools: readonly StudioTool[];
+  Viewer: VideoViewer;
   /** Null while the list is being read. */
   projects: readonly StudioProjectSummary[] | null;
   /** The list could not be read: no word from the server, or no storage in the browser. */
@@ -75,6 +75,7 @@ interface HomeProps {
 export function StudioHome({
   teamId,
   tools,
+  Viewer,
   projects,
   failed,
   media,
@@ -257,13 +258,11 @@ export function StudioHome({
         </ul>
       )}
       {previewing && (
-        <Suspense fallback={null}>
-          <Preview.Component
-            teamId={teamId}
-            material={{ id: previewing.id, name: previewing.name, category: 'video' }}
-            onClose={() => setPreviewing(null)}
-          />
-        </Suspense>
+        <Viewer
+          teamId={teamId}
+          material={{ id: previewing.id, name: previewing.name, category: 'video' }}
+          onClose={() => setPreviewing(null)}
+        />
       )}
       <ConfirmDialog
         open={removing !== null}

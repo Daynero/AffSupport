@@ -18,8 +18,9 @@ import { studioDevice } from '../studio/device';
 import type { MovieJob, MovieRecord } from '../studio/export/types';
 import type { ClipFacts, MontageDoc, Picked } from '../studio/montage/types';
 import { isLaid } from '../studio/montage/useMontage';
+import { withoutExtension } from '../studio/project/store';
 import { READY_LIMIT, type ReadyVideo, type StudioProject } from '../studio/project/types';
-import { withoutExtension, type ProjectBlueprint } from '../studio/project/useProject';
+import type { ProjectBlueprint } from '../studio/project/useProject';
 import type { VoiceoverAnalysis } from './api';
 import {
   activeGroups,

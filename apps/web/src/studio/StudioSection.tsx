@@ -15,7 +15,7 @@ import { projectStore, readyShelf } from './project/store';
 import { SyncedProjects } from './project/sync';
 import type { ProjectStore, StudioProjectSummary } from './project/types';
 import { renameProject } from './project/useProject';
-import { StudioHome } from './StudioHome';
+import { StudioHome, type VideoViewer } from './StudioHome';
 import type { StudioTool } from './tools';
 
 /**
@@ -25,11 +25,13 @@ import type { StudioTool } from './tools';
  * not stop an export), and is let go otherwise.
  *
  * The tools come from the shell (studio/tools.ts, read there), so the list of what the studio
- * has, and the code that loads each tool, are not a chunk of their own.
+ * has, and the code that loads each tool, are not a chunk of their own. So does the viewer of a
+ * finished video: it is the space's, and is there already.
  */
 export function StudioSection({
   teamId,
   tools,
+  Viewer,
   tool,
   project,
   shelf = null,
@@ -38,6 +40,7 @@ export function StudioSection({
 }: {
   teamId: string;
   tools: readonly StudioTool[];
+  Viewer: VideoViewer;
   /** The open project's tool and id from the address; null shows the home. */
   tool: string | null;
   project: string | null;
@@ -71,6 +74,7 @@ export function StudioSection({
       owner={owner}
       scope={scope}
       tools={tools}
+      Viewer={Viewer}
       tool={tool}
       project={project}
       shelf={shelf}
@@ -90,6 +94,7 @@ function Studio({
   owner,
   scope,
   tools,
+  Viewer,
   tool,
   project,
   shelf,
@@ -101,6 +106,7 @@ function Studio({
   owner: string | null;
   scope: string;
   tools: readonly StudioTool[];
+  Viewer: VideoViewer;
   tool: string | null;
   project: string | null;
   shelf: 'ready' | null;
@@ -171,6 +177,7 @@ function Studio({
             scope={scope}
             store={store}
             tools={tools}
+            Viewer={Viewer}
             media={media}
             work={work}
             routeFor={routeFor}
@@ -246,6 +253,7 @@ function Home({
   scope,
   store,
   tools,
+  Viewer,
   media,
   work,
   routeFor
@@ -255,6 +263,7 @@ function Home({
   scope: string;
   store: ProjectStore;
   tools: readonly StudioTool[];
+  Viewer: VideoViewer;
   media: SpaceMedia;
   work: ReadonlyMap<string, string>;
   routeFor: (tool: string | null, project?: string | null, shelf?: 'ready' | null) => string;
@@ -384,6 +393,7 @@ function Home({
     <StudioHome
       teamId={teamId}
       tools={tools}
+      Viewer={Viewer}
       projects={projects}
       failed={failed}
       media={media}

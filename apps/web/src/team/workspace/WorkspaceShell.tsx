@@ -1261,6 +1261,7 @@ export function WorkspaceShell({
                               key={`studio:${teamId}`}
                               teamId={teamId}
                               tools={STUDIO_TOOLS}
+                              Viewer={MaterialPreview}
                               tool={shownTool}
                               project={shownProject}
                               shelf={shownShelf}

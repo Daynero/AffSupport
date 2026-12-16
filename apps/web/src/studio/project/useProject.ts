@@ -29,7 +29,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { projectWorking, subscribeStudioWork } from '../activity';
-import { freeProjectName } from './store';
+import { freeProjectName, withoutExtension } from './store';
 import {
   ProjectUnreachable,
   type ProjectSaveState,
@@ -106,9 +106,6 @@ interface Snapshot<Data> {
 export const SAVE_DELAY_MS = 300;
 /** A failed save is tried again by itself after this long. */
 export const SAVE_RETRY_MS = 10_000;
-
-/** A project is called after its video until the person gives it a name of their own. */
-export const withoutExtension = (name: string) => name.replace(/\.[A-Za-z0-9]{1,5}$/u, '').trim();
 
 /** The video's own name, with the number that a second project of one name takes. */
 const calledAfter = (name: string, video: string) => {
