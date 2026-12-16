@@ -107,7 +107,7 @@ import { fetchSourceRange } from './team-bridge/r2-transfer.js';
 import { createCachedSpaceTransfer, TeamTransferClient } from './team-bridge/transfer.js';
 import { TeamSourceCache } from './team-bridge/source-cache.js';
 import { defaultQualityForInstalledModels, whisperAvailable } from './whisper/tools.js';
-import { sweepAbandonedTempDirectories } from './whisper/transcriber.js';
+import { sweepAbandonedTempDirectories, VIDEO_TEMP_PREFIXES } from './whisper/transcriber.js';
 import { pathGrants } from './files/path-grants.js';
 import { AgentUpdateCoordinator } from './update/coordinator.js';
 import { NativeAppUpdateService } from './update/service.js';
@@ -250,6 +250,10 @@ const restoredTranscription = await loadTranscriptionState(undefined, {
 });
 // Scratch audio a killed process left behind; see the transcriber for why it matters.
 void sweepAbandonedTempDirectories().catch(() => {});
+// And of videos. A long export writes into its own for hours, so only what is a day old goes.
+void sweepAbandonedTempDirectories(undefined, 24 * 60 * 60_000, VIDEO_TEMP_PREFIXES).catch(
+  () => {}
+);
 const transcriptionQueue = new TranscriptionQueue(
   transcriptionTools,
   (type: TranscriptionEventType = 'transcription:state') => {

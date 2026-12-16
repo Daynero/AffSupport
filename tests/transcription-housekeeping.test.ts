@@ -1,9 +1,12 @@
-import { mkdir, mkdtemp, readdir, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MediaPreviewManager } from '../apps/agent/src/transcription/media-preview.js';
-import { sweepAbandonedTempDirectories } from '../apps/agent/src/whisper/transcriber.js';
+import {
+  sweepAbandonedTempDirectories,
+  VIDEO_TEMP_PREFIXES
+} from '../apps/agent/src/whisper/transcriber.js';
 import { TranscriptionQueue } from '../apps/agent/src/queue/transcription-queue.js';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
 
@@ -44,6 +47,28 @@ describe('housekeeping at boot', () => {
     const removed = await sweepAbandonedTempDirectories(root, 60 * 60_000);
     expect(removed).toBe(1);
     expect((await readdir(root)).sort()).toEqual(['something-else', 'wishly-transcribe-young']);
+  });
+
+  it('sweeps what a killed export left, and knows every folder the video tools make', async () => {
+    const root = await scratch('soty-tmp-root-');
+    const ancient = new Date(Date.now() - 25 * 60 * 60_000);
+    for (const name of [...VIDEO_TEMP_PREFIXES.map(prefix => `${prefix}old`), 'soty-space-uploads'])
+      await utimes((await mkdir(path.join(root, name), { recursive: true }))!, ancient, ancient);
+    await mkdir(path.join(root, 'soty-inserts-young'));
+    await sweepAbandonedTempDirectories(root, 24 * 60 * 60_000, VIDEO_TEMP_PREFIXES);
+    expect((await readdir(root)).sort()).toEqual(['soty-inserts-young', 'soty-space-uploads']);
+
+    for (const file of [
+      'inserts/render',
+      'stitcher/queue',
+      'ffmpeg/encoder',
+      'team-bridge/transfer'
+    ])
+      expect(
+        /mkdtemp\(path\.join\([^,]+, '(soty-[a-z-]+)'/u.exec(
+          await readFile(new URL(`../apps/agent/src/${file}.ts`, import.meta.url), 'utf8')
+        )?.[1]
+      ).toBeOneOf([...VIDEO_TEMP_PREFIXES]);
   });
 
   it('removes upload directories no job uses, keeping the ones still pointed at', async () => {

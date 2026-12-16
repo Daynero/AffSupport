@@ -44,7 +44,8 @@ export {
   attachInactivityWatchdog,
   defaultWhisperThreads,
   sweepAbandonedTempDirectories,
-  TEMP_DIRECTORY_PREFIX
+  TEMP_DIRECTORY_PREFIX,
+  VIDEO_TEMP_PREFIXES
 } from './runtime.js';
 
 export interface TranscribeOptions {
