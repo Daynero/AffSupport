@@ -7,7 +7,7 @@ import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
 import type { ComponentProps } from 'react';
 import type { CatalogRegistryRow, TeamContextSnapshot } from '../apps/web/src/api/team';
 import { ToastProvider } from '../apps/web/src/components/toast';
-import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
 import { TeamApiError, teamApi } from '../apps/web/src/api/team';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { useMaterialActionHost } from '../apps/web/src/team/materials/MaterialActionHost';
@@ -202,10 +202,16 @@ describe('copy link on a catalog row', () => {
     expect((within(card).getByDisplayValue(FEED) as HTMLInputElement).readOnly).toBe(true);
   }, 20_000);
 
-  it('leaves an ordinary file alone: Soty link in a space on Soty storage', async () => {
+  it('copies a public share link for an ordinary file in a space on Soty storage', async () => {
     localStorage.setItem('language', 'en');
     rememberSpaceBackend(TEAM_ID, 'r2');
     const user = userEvent.setup();
+    const shareUrl = `${window.location.origin}/s/token-for-file-1`;
+    const share = vi
+      .spyOn(spaceStorageApi, 'shareLink')
+      .mockResolvedValue({ url: shareUrl } as Awaited<
+        ReturnType<typeof spaceStorageApi.shareLink>
+      >);
     const write = vi.spyOn(navigator.clipboard, 'writeText');
     function Probe() {
       const host = useMaterialActionHost({
@@ -233,9 +239,10 @@ describe('copy link on a catalog row', () => {
       </ToastProvider>
     );
     await user.click(screen.getByRole('button', { name: 'copy' }));
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    expect(share).toHaveBeenCalledWith(TEAM_ID, 'file-1');
     const copied = String(write.mock.calls[0]?.[0] ?? '');
-    expect(copied).toContain(window.location.origin);
-    expect(copied).toContain('file-1');
+    expect(copied).toBe(shareUrl);
     expect(copied).not.toContain('feed.soty.example');
   });
 });

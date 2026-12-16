@@ -32,6 +32,8 @@ import '../../../packages/shared/dist/team/space-read-grant.d.ts';
 // R2 catalog (phase 4a).
 import '../../../packages/shared/dist/team/transcript.d.ts';
 import '../../../packages/shared/dist/team/space-read.d.ts';
+// Public share links of R2 files (share-links): the read side the space-storage function imports.
+import '../../../packages/shared/dist/team/space-share-read.d.ts';
 import '../../../packages/shared/dist/team/restitch.d.ts';
 import '../../../packages/shared/dist/team/catalog-video-set.d.ts';
 // Auto-inserts: the folder plan.
