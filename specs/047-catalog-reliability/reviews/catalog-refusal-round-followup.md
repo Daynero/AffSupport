@@ -67,5 +67,5 @@ restitch-screen-policy.ts with unchanged values and existing exports. Three
 independent-runtime imports, 24 coordinator cases, nine budget cases and 19 code
 map checks passed. The owned beta was canonically restarted and its actual Edge
 actor guard and subsequent provider smoke passed. This is a new implementation
-fault caught in beta, not evidence for Ruslan's historical failure cause. Recovery
+fault caught in beta, not evidence for user R's historical failure cause. Recovery
 selection still has no advertised capability or wired product execution path.

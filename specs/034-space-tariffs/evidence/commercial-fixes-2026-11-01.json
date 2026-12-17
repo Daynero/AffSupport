@@ -90,7 +90,7 @@
     "An intermediate combined PGlite run hit the retention beforeAll time limit under local resource contention; an isolated subsequent run passed all five tests. No user applications were stopped.",
     "Historical direct RPC remains intentionally in the pre-migration reproduction and explicit rejection tests; current release fixture callers use intent/version envelopes.",
     "No full verify, builds, packaged beta or production release was run. This is not exact-SHA promotion evidence.",
-    "Google allowlist/quota, production grants (Sancho 10 years/6 total seats; iamdaynero sole global admin/internal access), legacy cutoff and genuine two-session concurrency remain release checks."
+    "Google allowlist/quota, production grants (team A owner 10 years/6 total seats; iamdaynero sole global admin/internal access), legacy cutoff and genuine two-session concurrency remain release checks."
   ],
   "sha256": {
     "supabase/migrations/20261207110000_commercial_access_guards.sql": "35a30c07939dbd3a334fe980bf74f0212ce1dc7a70b0e07215b21df578411038",
