@@ -4,6 +4,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import Root from './Root';
 import { consumePairingToken } from './api/pairing-token';
+import { consumeMetaConnectFragment } from './team/uploads/connect-fragment';
 import { healModuleGraph } from './lib/healModuleCache';
 import { initialLanguage, loadLanguage } from './i18n';
 // One entry, because the order the sheets load in is a cascade decision and it
@@ -18,6 +19,8 @@ document.documentElement.dataset.appBoot = '2026-08-09.1';
 // (`/local` → `…/#agentToken=…`), and that page is the sign-in screen whenever
 // this origin has no session yet. Reading it any later loses it, which is why an
 // app the Agent had just opened could claim not to find the Agent.
+// The Meta connection page: the link's code or Facebook's token, out of the address at once.
+consumeMetaConnectFragment();
 consumePairingToken();
 
 /*

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { TEAM_SECTIONS } from '../apps/web/src/team/routes';
 
 /**
  * Feature 011 (T055): the merge is auditable. Every explorer home the
@@ -63,11 +64,14 @@ describe('the explorer capability map', () => {
     expect(shell).toContain('ExplorerShell');
     expect(shell).toContain('MembersSection');
     expect(shell).toContain('SettingsDialog');
-    const routes = read('apps/web/src/team/routes.ts');
-    // 017 added Accounts and 035 added Launches; the explorer stays canonical.
-    expect(routes).toContain(
-      "export const TEAM_SECTIONS = ['explorer', 'tasks', 'launches', 'accounts', 'members'] as const;"
-    );
+    expect(TEAM_SECTIONS).toEqual([
+      'explorer',
+      'tasks',
+      'launches',
+      'uploads',
+      'accounts',
+      'members'
+    ]);
   });
 
   it('routes every former capability to a live explorer action', () => {

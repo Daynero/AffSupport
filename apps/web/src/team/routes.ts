@@ -14,7 +14,14 @@ import {
  * addresses still resolve, as aliases, so a pasted link keeps meaning what it
  * meant.
  */
-export const TEAM_SECTIONS = ['explorer', 'tasks', 'launches', 'accounts', 'members'] as const;
+export const TEAM_SECTIONS = [
+  'explorer',
+  'tasks',
+  'launches',
+  'uploads',
+  'accounts',
+  'members'
+] as const;
 
 /** The settings dialog's tabs, named in the address as they are in the dialog. */
 export const TEAM_SETTINGS_TABS = ['general', 'tags', 'restitch', 'product-catalog'] as const;

@@ -26,6 +26,7 @@ export const SCREEN_KINDS = [
   'team_explorer',
   'team_tasks',
   'team_launches',
+  'team_uploads',
   'team_accounts',
   'team_members',
   'team_trash',
@@ -67,6 +68,7 @@ export const MOTION_REGISTRY: readonly RegistryEntry[] = [
   { screen: 'team_lobby', motion: 'page', skeleton: 'lobby', smoke: true },
   { screen: 'team_explorer', motion: 'section', skeleton: 'tiles', smoke: true },
   { screen: 'team_tasks', motion: 'section', skeleton: 'board', smoke: true },
+  { screen: 'team_uploads', motion: 'section', skeleton: 'list', smoke: false },
   { screen: 'team_launches', motion: 'section', skeleton: 'list', smoke: true },
   { screen: 'team_accounts', motion: 'section', skeleton: 'list', smoke: true },
   { screen: 'team_members', motion: 'section', skeleton: 'list', smoke: true },
@@ -106,6 +108,7 @@ const TEAM_SECTION_SCREENS: Record<string, ScreenKind> = {
   settings: 'team_explorer',
   tasks: 'team_tasks',
   launches: 'team_launches',
+  uploads: 'team_uploads',
   accounts: 'team_accounts',
   members: 'team_members',
   trash: 'team_trash'

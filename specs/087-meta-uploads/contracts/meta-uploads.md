@@ -1,3 +1,15 @@
+# Контракт US0
+
+POST `/functions/v1/meta-uploads`, авторизація Supabase, JSON з `team` і `action`. `enabled` перевіряє доступ, `options` повертає catalogs і socials. З `social` доступні `connect` (додатково token), `disconnect` і `businesses`. Запити `status` та `create` додають `material` і `business`. Відповідь містить stage, наявні catalog/feed, count після читання, reason при відмові або закритий код error. Токен ніколи не повертається.
+
+Graph v26.0 використовує GET me/businesses, POST {business}/owned_product_catalogs, POST {catalog}/product_feeds і GET {feed}?fields=id,product_count. Перевірено за [SDK Meta](https://github.com/facebook/facebook-python-business-sdk/tree/main/facebook_business/adobjects), живе приймання очікується.
+
+---
+
+## Архів плану кампаній · наступні етапи
+
+Нижче збережено початковий план. Усі згадки MVP нижче стосуються майбутнього етапу кампаній. Чинні критерії першого MVP наведено в [US0](../spec.md).
+
 # Контракт 087 — Edge-функція `meta-uploads`
 
 Одна функція, один шлях `POST /functions/v1/meta-uploads`, тіло `{ "action": "<назва>", ... }`. Авторизація — сесія Supabase користувача; функція сама перевіряє членство, роль і доступ простору (FR-002). Типи й розбір живуть у `packages/shared/src/team/meta-uploads/` і спільні для веба й функції.

@@ -20,6 +20,7 @@ import {
 } from './auth/session-handoff';
 import PublicHomePage from './PublicHomePage';
 import { DRIVE_OAUTH_CALLBACK_PATH, DriveOAuthForwardPage } from './auth/DriveOAuthForward';
+import { META_CONNECT_PATH } from './team/uploads/connect-fragment';
 import { loginUrl } from './lib/redirects';
 import { navigateTo, useBrowserRoute } from './lib/navigation';
 import { installAutoCrossfade } from './lib/auto-crossfade';
@@ -33,6 +34,9 @@ const ProtectedSoty = lazy(() => import('./ProtectedSoty'));
  * is dropped from a production bundle rather than merely unreachable in it.
  */
 const DesignSystemPage = import.meta.env.DEV ? lazy(() => import('./dev/DesignSystemPage')) : null;
+const MetaConnectPage = lazy(() =>
+  import('./team/uploads/MetaConnectPage').then(module => ({ default: module.MetaConnectPage }))
+);
 const PrivacyPage = lazy(() =>
   import('./pages/LegalPages').then(module => ({ default: module.PrivacyPage }))
 );
@@ -104,6 +108,13 @@ function Routes() {
       </Suspense>
     );
   }
+  // Opened in a social's own browser, without a Soty session.
+  if (path === META_CONNECT_PATH)
+    return (
+      <Suspense fallback={<AuthLoadingScreen />}>
+        <MetaConnectPage />
+      </Suspense>
+    );
   if (path === '/auth/callback') return <AuthCallbackPage />;
   if (path === DRIVE_OAUTH_CALLBACK_PATH) return <DriveOAuthForwardPage />;
   if (path === HANDOFF_PATH) return <AuthHandoffPage />;
