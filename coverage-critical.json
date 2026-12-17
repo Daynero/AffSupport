@@ -139,6 +139,25 @@
     "packages/shared/src/team/space-storage-md5.ts": 99,
     "packages/shared/src/team/space-storage.ts": 65,
     "packages/shared/src/native-activity.ts": 98,
-    "apps/agent/src/files/path-grants.ts": 85
+    "apps/agent/src/files/path-grants.ts": 85,
+    "apps/agent/src/compressor/end-video-tail.ts": 85,
+    "apps/agent/src/ffmpeg/decoder-support.ts": 70,
+    "apps/agent/src/ffmpeg/managed-run.ts": 80,
+    "apps/agent/src/files/tail-video-cache.ts": 88,
+    "apps/agent/src/images/video-store.ts": 90,
+    "apps/agent/src/stitcher/segments.ts": 75,
+    "apps/agent/src/stitcher/tail-video.ts": 85,
+    "apps/agent/src/team-bridge/r2-transfer.ts": 90,
+    "apps/agent/src/team-bridge/source-cache.ts": 90,
+    "apps/agent/src/team-bridge/source-integrity.ts": 95,
+    "apps/agent/src/team-bridge/space-content.ts": 95,
+    "apps/agent/src/team-bridge/tail-video-reader.ts": 87,
+    "apps/agent/src/team-bridge/tail-video-refusals.ts": 90,
+    "apps/agent/src/team-bridge/transfer.ts": 90,
+    "packages/shared/src/inserts-ask.ts": 95,
+    "packages/shared/src/inserts-plan.ts": 95,
+    "packages/shared/src/soty-load.ts": 95,
+    "packages/shared/src/team/space-read.ts": 95,
+    "packages/shared/src/team/space-share-read.ts": 90
   }
 }
