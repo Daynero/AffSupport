@@ -27,6 +27,7 @@ import { LandingPreviewFrame, type LandingPreviewView } from './LandingPreviewFr
 import { PreviewUnavailable } from './PreviewUnavailable';
 import { startPreviewAttempt } from './previewAnalytics';
 import { previewPoster } from './previewPoster';
+import { useFreshAddress } from './useFreshAddress';
 import { VideoStage } from './VideoStage';
 import { Modal } from '../../components/Modal';
 import { MaterialTagChips } from '../labels/MaterialTagChips';
@@ -270,6 +271,12 @@ export function MaterialPreview({
     setFailedMediaKey(null);
     setAttempt(value => value + 1);
   };
+  const media = state.kind === 'media' ? state : null;
+  const renewMedia = useFreshAddress(
+    media,
+    () => client.requestPreview(teamId, materialId, mode, { fresh: true }),
+    next => setState(now => (now === media ? next : now))
+  );
   /*
    * A video is shown in its frame from the moment the viewer opens (070, phase 9е): the frame
    * takes the thumbnail's shape and holds the wait, so nothing jumps when the stream arrives.
@@ -331,6 +338,7 @@ export function MaterialPreview({
             poster={poster}
             waiting={state.kind === 'loading' || mediaLoading}
             onReady={markMediaReady}
+            onWaits={renewMedia}
             onFailed={markMediaFailed}
           />
         )}

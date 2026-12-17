@@ -25,6 +25,7 @@ import { cachedPreview } from '../preview-url-cache';
 import { usePrivateCacheEpoch } from '../private-cache-scope';
 import { getThumbnailSession, type ThumbnailSessionClient } from '../explorer/useThumbnailSession';
 import { MaterialPreview } from '../preview/MaterialPreview';
+import { useFreshAddress } from '../preview/useFreshAddress';
 import { VideoStage } from '../preview/VideoStage';
 import { TileHoverFrames } from '../explorer/TileHoverFrames';
 import { useCreativePictures } from '../launches/creativePictures';
@@ -158,6 +159,16 @@ export function TaskAttachmentTile({
   const { t } = useI18n();
   const video = useRef<HTMLVideoElement | null>(null);
   const [rangeUrl, setRangeUrl] = useState<string | null>(null);
+  /** When that address ends; null for one that does not. */
+  const [rangeEnds, setRangeEnds] = useState<string | null>(null);
+  const renewRange = useFreshAddress(
+    rangeUrl && rangeEnds ? { expiresAt: rangeEnds } : null,
+    () => client.previewMaterial(teamId, attachment.materialId, 'media'),
+    next => {
+      setRangeUrl(now => (now === rangeUrl ? next.rangeUrl : now));
+      setRangeEnds(next.expiresAt);
+    }
+  );
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [videoReady, setVideoReady] = useState(false);
   const [unavailable, setUnavailable] = useState(attachment.availability !== 'ready');
@@ -280,7 +291,13 @@ export function TaskAttachmentTile({
       // raise the preview dialog, which had nothing to show and said so in a
       // generic sentence about an attachment that could not be loaded (024,
       // FR-070).
-      open: isFolder ? onReveal : () => setPreviewOpen(true),
+      open: isFolder
+        ? onReveal
+        : () => {
+            // The task may stand open longer than the address of its file lives.
+            renewRange();
+            setPreviewOpen(true);
+          },
       detail: isDraft ? undefined : () => setDetailOpen(true),
       showInFolder: onReveal,
       note: host.handlers.note,
@@ -394,6 +411,7 @@ export function TaskAttachmentTile({
           return;
         }
         setRangeUrl(result.rangeUrl);
+        setRangeEnds(result.expiresAt);
         if (rangeWanted === 'relay') setThumbnailUrl(thumbnailRelayUrl(result.rangeUrl));
       })
       .catch(() => {
@@ -685,6 +703,7 @@ export function TaskAttachmentTile({
                 poster={null}
                 waiting={false}
                 onReady={() => undefined}
+                onWaits={renewRange}
                 onFailed={() => undefined}
               />
             ) : (

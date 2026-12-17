@@ -325,6 +325,79 @@ describe('a media stream that refuses for a moment', () => {
   });
 });
 
+describe('an address that runs out while the video is open', () => {
+  const media = (grant: string, livesMs: number): TeamPreviewResult => ({
+    kind: 'media',
+    rangeUrl: `https://files.test/o?g=${grant}`,
+    mimeType: 'video/mp4',
+    expiresAt: new Date(Date.now() + livesMs).toISOString()
+  });
+  const player = () => document.body.querySelector('video')!;
+  /** Opens the viewer, plays, and stands at 42 s with the first address. */
+  async function watch(livesMs: number) {
+    const previewClient = client(media('first', livesMs));
+    vi.mocked(previewClient.requestPreview)
+      .mockResolvedValueOnce(media('first', livesMs))
+      .mockResolvedValue(media('second', 600_000));
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    render(
+      <MaterialPreview
+        teamId={TEAM_ID}
+        material={item('video')}
+        client={previewClient}
+        onClose={vi.fn()}
+      />
+    );
+    await waitFor(() => expect(player()?.getAttribute('src')).toContain('first'));
+    Object.defineProperties(player(), {
+      currentTime: { value: 0, writable: true },
+      readyState: { value: 4, writable: true }
+    });
+    fireEvent.loadedData(player());
+    fireEvent.play(player());
+    player().currentTime = 42;
+    fireEvent.timeUpdate(player());
+    play.mockClear();
+    return { previewClient, play };
+  }
+  /** What the browser does with another address: the time is 0, then the file opens. */
+  function opened() {
+    Object.assign(player(), { currentTime: 0, readyState: 0 });
+    fireEvent.timeUpdate(player());
+    Object.assign(player(), { readyState: 4 });
+    fireEvent.loadedMetadata(player());
+    fireEvent.loadedData(player());
+  }
+
+  it('takes a new one when it runs out of data, and goes on from the same second', async () => {
+    const { previewClient, play } = await watch(-1);
+    fireEvent.waiting(player());
+    fireEvent.waiting(player());
+    await waitFor(() => expect(player().getAttribute('src')).toContain('second'));
+    expect(previewClient.requestPreview).toHaveBeenCalledTimes(2);
+    opened();
+    expect(player().currentTime).toBe(42);
+    expect(play).toHaveBeenCalledOnce();
+  });
+
+  it('stays on pause when it was moved on pause', async () => {
+    const { play } = await watch(-1);
+    fireEvent.pause(player());
+    player().currentTime = 90;
+    fireEvent.seeking(player());
+    await waitFor(() => expect(player().getAttribute('src')).toContain('second'));
+    opened();
+    expect(player().currentTime).toBe(90);
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it('keeps one that still works: the wait is the network', async () => {
+    const { previewClient } = await watch(60_000);
+    fireEvent.waiting(player());
+    expect(previewClient.requestPreview).toHaveBeenCalledOnce();
+  });
+});
+
 // 070, phase 9е: the owner opened a video to watch it — it opened as a narrow bar, jumped wider
 // and waited for a press on play.
 it('opens a video in the frame of its thumbnail and plays it, muted with a way to the sound when refused', async () => {

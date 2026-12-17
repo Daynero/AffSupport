@@ -395,6 +395,39 @@ describe('Creative Library task workflows', () => {
     await waitFor(() => expect(api.previewMaterial).toHaveBeenCalledTimes(1));
   });
 
+  it('opens a file by a new address when the task has stood open longer than the old one lives', async () => {
+    const attachment: TeamTaskAttachmentSummary = {
+      id: '31000000-0000-4000-8000-000000000005',
+      taskId: TASK_ID,
+      materialId: ASSET_ID,
+      name: 'launch.mp4',
+      category: 'video',
+      availability: 'ready',
+      previewState: 'ready',
+      position: 0,
+      driveVersion: null
+    };
+    const api = client();
+    const media = (name: string, expiresAt: string) => ({
+      kind: 'media' as const,
+      rangeUrl: `https://example.test/${name}`,
+      mimeType: 'video/mp4',
+      expiresAt
+    });
+    vi.mocked(api.previewMaterial)
+      .mockResolvedValueOnce(media('old', '2026-08-14T11:00:00.000Z'))
+      .mockResolvedValue(media('new', '2099-01-01T00:00:00.000Z'));
+    render(<TaskAttachmentTile teamId={TEAM_ID} attachment={attachment} client={api} />);
+    await screen.findByLabelText('Video preview for launch.mp4 at one second');
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect(dialog.querySelector('video')?.getAttribute('src')).toBe('https://example.test/new')
+    );
+    fireEvent.waiting(dialog.querySelector('video')!);
+    expect(api.previewMaterial).toHaveBeenCalledTimes(2);
+  });
+
   it('opens, downloads and copies a share-ready Drive link for an attachment', async () => {
     const attachment: TeamTaskAttachmentSummary = {
       id: '31000000-0000-4000-8000-000000000005',
