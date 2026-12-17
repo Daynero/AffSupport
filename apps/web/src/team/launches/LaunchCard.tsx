@@ -141,8 +141,11 @@ export function LaunchCard({
           : null;
   const accountLabel = value.accountName?.trim() || value.social.trim();
   const agentSuffix = value.agentSuffix?.trim() || value.agentId?.trim().slice(-3);
+  // A very long social name is shortened here, so the ad account's digits are never the cut part.
+  const social = value.social.trim() || accountLabel;
+  const shortSocial = social.length > 12 ? `${social.slice(0, 9)}…` : social;
   const accountChipLabel = agentSuffix
-    ? [value.social.trim() || accountLabel, agentSuffix].filter(Boolean).join('-')
+    ? [shortSocial, agentSuffix].filter(Boolean).join('-')
     : accountLabel;
   const assignment = value.assignment;
   const matchingCurrentAssignment =
