@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 import { spawn } from 'node:child_process';
 import { chmod, mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { CompressionJob } from '../packages/shared/src/types.js';
 import { makeJob } from './helpers.js';
+import { describeRequiring, requirePlatform } from './support/requires.js';
 import { waitFor } from './support/wait.js';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
 
@@ -18,13 +19,16 @@ import { removeTemporaryDirectory } from './support/temp-dir.js';
  * and then writes its sample, which is the same pipe filling without the codec.
  */
 
+// The stand-in is a shell script, and Windows starts only a real program in FFmpeg's place.
+const describePosix = describeRequiring.bind(null, requirePlatform('darwin', 'linux'));
+
 let directory = '';
 afterEach(async () => {
   if (directory) await removeTemporaryDirectory(directory);
   directory = '';
 });
 
-describe('estimate samples and FFmpeg output', () => {
+describePosix('estimate samples and FFmpeg output', () => {
   it('finishes a sample whose FFmpeg writes far more than a pipe holds', async () => {
     directory = await mkdtemp(path.join(os.tmpdir(), 'estimate-stderr-'));
     const source = path.join(directory, 'source.mp4');

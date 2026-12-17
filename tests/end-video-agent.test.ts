@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -25,8 +25,9 @@ import {
   VideoAssetError,
   VideoAssetStore
 } from '../apps/agent/src/images/video-store.js';
+import { JobQueue } from '../apps/agent/src/queue/queue.js';
 import { loadState } from '../apps/agent/src/queue/store.js';
-import { makeEmbedding, makeEmbeddingSettings } from './helpers.js';
+import { makeEmbedding, makeEmbeddingSettings, optimalSettings } from './helpers.js';
 import { describeRequiring } from './support/requires.js';
 import { ffmpegBinaries } from './support/toolchain.js';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
@@ -160,6 +161,58 @@ describe('the end video store without media tools', () => {
     expect(() => files.pathFor(video(ID_A, { extension: '.exe' as never }))).toThrow(
       VideoAssetError
     );
+  });
+});
+
+describe('the end videos the queue keeps for a person', () => {
+  async function keeping(name: string) {
+    const root = path.join(directory, name);
+    await mkdir(root);
+    const files = new VideoAssetStore(root);
+    const queue = new JobQueue(
+      { ffmpeg: false, ffprobe: false },
+      () => {},
+      [],
+      { ...optimalSettings, imageEmbedding: makeEmbeddingSettings() },
+      null,
+      undefined,
+      undefined,
+      undefined,
+      files
+    );
+    const [first, second] = [video(ID_A), video(ID_B)];
+    for (const asset of [first, second]) {
+      await writeFile(files.pathFor(asset), Buffer.alloc(asset.size));
+      await queue.addEndVideo(asset);
+    }
+    const listed = () => queue.state().settings.imageEmbedding.endVideos?.map(asset => asset.id);
+    return { files, queue, first, second, listed };
+  }
+
+  it('lists a video once, and frees its file only after it was taken off the list', async () => {
+    const { files, queue, first, listed } = await keeping('queue-list');
+    await queue.addEndVideo(first);
+    expect(listed()).toEqual([ID_A, ID_B]);
+    await queue.releaseImageIfUnused(first);
+    expect(await files.exists(first)).toBe(true);
+
+    await queue.releaseImageIfUnused(await queue.removeEndVideo(ID_A));
+    expect(await files.exists(first)).toBe(false);
+    expect(await queue.removeEndVideo(ID_A)).toBeNull();
+    expect(listed()).toEqual([ID_B]);
+    await queue.removeEndVideo(ID_B);
+    expect(listed()).toBeUndefined();
+  });
+
+  it('drops a video whose file is gone or is not the one that was added', async () => {
+    const { files, queue, first, second, listed } = await keeping('queue-gone');
+    expect(await queue.revalidateSettingsImages()).toBe(false);
+    await files.remove(first);
+    expect(await queue.revalidateSettingsImages()).toBe(true);
+    expect(listed()).toEqual([ID_B]);
+    await writeFile(files.pathFor(second), Buffer.alloc(second.size + 1));
+    expect(await queue.revalidateSettingsImages()).toBe(true);
+    expect(listed()).toBeUndefined();
   });
 });
 
