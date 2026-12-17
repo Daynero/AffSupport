@@ -3,7 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { gateIdsFor, phasesFor } from '../scripts/verify-all.mjs';
-import { unitSuiteShardArgs, unitSuiteMergeArgs } from '../scripts/lib/unit-suite-shards.mjs';
+import {
+  UNIT_SUITE_SHARDS,
+  selectShards,
+  unitSuiteShardArgs,
+  unitSuiteMergeArgs
+} from '../scripts/lib/unit-suite-shards.mjs';
 
 /**
  * B11. What CI runs has to stay the same thing a developer runs, and the two
@@ -92,6 +97,18 @@ describe('the verification workflow', () => {
         coverage: false
       })
     ).toContain('--project=unit');
+  });
+
+  it.each(['test-macos', 'test-windows'])('gives every shard of the suite to one %s job', job => {
+    // A shard missing from the list is a shorter test run that still reports green.
+    const from = verify.indexOf(`\n  ${job}:\n`);
+    const text = verify.slice(from, verify.indexOf('\n    steps:\n', from));
+    const jobs = [...(text.match(/\n {8}shards: \[(.*)\]/u)?.[1] ?? '').matchAll(/'([^']+)'/gu)];
+    expect(jobs.flatMap(([, shards]) => selectShards(shards))).toEqual(
+      Array.from({ length: UNIT_SUITE_SHARDS }, (_, index) => index + 1)
+    );
+    expect(text).toContain('fail-fast: false');
+    expect(verify.match(/SOTY_SUITE_SHARDS: \$\{\{ matrix\.shards \}\}/gu)).toHaveLength(2);
   });
 
   it('runs the suite inside one worker budget', () => {
