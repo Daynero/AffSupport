@@ -12,7 +12,7 @@ repository and production agree.**
 - The Supabase organization is over its Free-plan egress quota: 7.48 GB used of 5 GB. The Billing
   page warns that projects can become unresponsive under this restriction. Restoring service
   therefore requires upgrading Totem to Pro (from $25/month); no payment method is configured.
-- DreamTeam now has one live connection and its older rows are detached, so the contradictory live
+- Team A now has one live connection and its older rows are detached, so the contradictory live
   rows described below have already been cleaned up.
 - `20260916100000_catalog_sync_outage_guards.sql` closes the remaining code gaps: invalid worker
   Vault configuration now fails the cron run explicitly, and both connection-status readers use the
@@ -33,7 +33,7 @@ next cron tick returned 200 (`claimed=1`, `completed=1`, `failed=0`) and upserts
 proof while the scans were still walking their live Drive trees:
 
 - Test team: 640 files / 184 folders, 128 upserts in five minutes.
-- DreamTeam: 478 files / 423 folders, 256 upserts in five minutes.
+- Team A: 478 files / 423 folders, 256 upserts in five minutes.
 - The counts exceeded the old screenshot because Drive contents changed while the worker was down.
 
 The durable migration and regression test are in
@@ -65,7 +65,7 @@ Two corrections to what this document claimed before the release, both found by 
   consumed 7.5 GB on the Free plan is still unidentified; the breakdown in Reports → Egress is
   still worth reading.
 
-Still watching after the release: the upsert rate on DreamTeam's first scan fell from ~36/min at
+Still watching after the release: the upsert rate on Team A's first scan fell from ~36/min at
 14:33 to ~3-4/min by 14:40, while still advancing (6543 → 6577 files, 830 → 834 folders). Nothing
 in this migration touches throughput of a healthy job, and health does not report
 `waiting_provider`, so the most likely cause is the shape of the remaining tree rather than the
@@ -78,8 +78,8 @@ Written for an agent with Supabase Dashboard / Management API access. Everything
 
 ## Symptom the owner reported
 
-Files do not index. The owner connected a new space (DreamTeam, root `Арбітраж`,
-`san4omy97@gmail.com`) and it never leaves "scanning". Neither his space nor the owner's own
+Files do not index. The owner connected a new space (Team A, root `Арбітраж`,
+owner's e-mail withheld) and it never leaves "scanning". Neither his space nor the owner's own
 "Test team" indexes anything.
 
 ---
@@ -127,7 +127,7 @@ Files do not index. The owner connected a new space (DreamTeam, root `Арбіт
 
 ### Second, separate bug found on the way
 
-DreamTeam has **two non-detached `team_drive_connections` rows**, and two RPCs disagree about
+Team A has **two non-detached `team_drive_connections` rows**, and two RPCs disagree about
 which one is current:
 
 - `get_drive_connection_status` — `order by drive.created_at desc limit 1` → the new
@@ -167,7 +167,7 @@ select name, char_length(decrypted_secret) as len, created_at
  where name in ('wishly_catalog_sync_url', 'wishly_catalog_sync_secret')
  order by created_at desc;
 
--- e. the second bug: how many connections does DreamTeam have?
+-- e. the second bug: how many connections does Team A have?
 select id, state, initial_sync_state, created_at, connected_at, last_error_code, root_folder_name
   from public.team_drive_connections
  where team_id = 'e7bbca1c-a7b1-494a-8f38-d13f13961345' order by created_at desc;
@@ -200,7 +200,7 @@ unless the logs prove otherwise.
 1. `select count(*) from public.team_catalog_events where event_kind = 'upserted' and occurred_at > now() - interval '5 minutes';` must be non-zero.
 2. `get_drive_connection_status` on "Test team" (`31567295-49ac-4a46-9740-3519cc9c9677`) returns
    to `synced` with a fresh `last_synced_at`, and its file count returns to 621 / 180 folders.
-3. DreamTeam (`e7bbca1c-a7b1-494a-8f38-d13f13961345`) starts producing `upserted` events and its
+3. Team A (`e7bbca1c-a7b1-494a-8f38-d13f13961345`) starts producing `upserted` events and its
    tree fills.
 4. Tell the owner. He is watching this in the browser.
 

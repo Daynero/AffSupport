@@ -8,7 +8,7 @@ Production rows were not changed. Current snapshots cannot reconstruct missing h
 
 | Complaint | Proved evidence | Remaining uncertainty |
 | --- | --- | --- |
-| Ruslan could not obtain/copy a URL; other tabs behaved poorly | Screenshot: generic server-response failure. F01: missing manager storage context could skip the file-attempt producer. Independent regressions proved permission mutation during Get-link, discarded restricted URLs and implicit remembered consent. | No correlated request/HTTP response establishes that historical provider failure or a server-wide outage. URL availability, sharing and clipboard delivery remain separate. |
+| user R could not obtain/copy a URL; other tabs behaved poorly | Screenshot: generic server-response failure. F01: missing manager storage context could skip the file-attempt producer. Independent regressions proved permission mutation during Get-link, discarded restricted URLs and implicit remembered consent. | No correlated request/HTTP response establishes that historical provider failure or a server-wide outage. URL availability, sharing and clipboard delivery remain separate. |
 | Two failed restitch attempts | Operations aa66028f-61ad-4d19-ae79-5f46feee14a7 and d97a7dda-9fe9-4350-a81a-8eec64dd0d65 have native failed terminals, RESTITCH_SCREEN_FETCH_FAILED and only transfer_failed. | Chosen image version, effective settings and original transfer cause are absent. Repeated selection of one image, corrupt bytes, disk exhaustion and global outage are unproved. |
 | Catalog download failed in manager and Explorer | Independent regressions established that native Google Sheets require an authorized export, rather than an ordinary media download. Later actual beta exports produced valid workbooks. | The historical screenshot does not identify every affected file/type or HTTP cause. The tested export fix cannot explain every missing download. |
 | Share/Get-link failed for the reported team | Beta tests distinguish restricted URL reads, explicit public-grant intent, viewer refusal, lost acknowledgement and clipboard failure. | No correlated historical operation/actor identifier establishes this team's exact cause. New evidence cannot retroactively supply it. |
@@ -44,5 +44,5 @@ Existing suites are extended rather than adding a test that merely repeats this 
   Actual workbook validation is in [manual-beta.md](manual-beta.md) and T009.
 
 The new ESM initialization fault was introduced and fixed during this beta work;
-tests/restitch-esm-boundary.test.ts reproduces it. It is not Ruslan's historical
+tests/restitch-esm-boundary.test.ts reproduces it. It is not user R's historical
 cause. The fresh complete source suite is verification-fast-material-execution.json. Final feature, manual and packaged-beta acceptance remain open.
