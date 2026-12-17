@@ -89,6 +89,17 @@ function installFakes() {
       value(this: HTMLMediaElement) {
         fake(this).ready = 0;
       }
+    },
+    // Another address: the element starts from nothing and stands still.
+    src: {
+      configurable: true,
+      get(this: HTMLMediaElement) {
+        return this.getAttribute('src') ?? '';
+      },
+      set(this: HTMLMediaElement, value: string) {
+        this.setAttribute('src', value);
+        Object.assign(fake(this), { time: 0, ready: 0, seeking: false, paused: true });
+      }
     }
   });
 }
@@ -311,41 +322,86 @@ describe('montage player', () => {
     expect(fake(clip).time).toBeCloseTo(1.9);
   });
 
-  it('keeps every src when only the read grant is renewed', () => {
-    start([overlay(0, 4000, 8000), overlay(1, 8000, 12000)]);
-    const before = videos().map(el => el.getAttribute('src'));
-    setup.state.grant++;
-    setup.emit();
-    expect(videos().map(el => el.getAttribute('src'))).toEqual(before);
-  });
+  const addresses = () => videos().map(el => el.getAttribute('src'));
 
-  it('takes a copy that has come into every player nobody sees, and leaves the one on screen', () => {
+  it('takes a copy that has come at once, but not under a picture that plays', () => {
     start([overlay(0, 4000, 8000), overlay(1, 8000, 12000), overlay(2, 12000, 16000)]);
     player.seek(5000);
-    seeked(main());
-    const shown = videos().map(el => el.getAttribute('src'))[1];
+    for (const el of videos()) seeked(el);
+    player.play();
     setup.state.copies = new Set(['main', 'clip0', 'clip1', 'clip2']);
     setup.emit();
-    expect(videos().map(el => el.getAttribute('src'))).toEqual([
+    expect(addresses()).toEqual([
       '/v/main.mp4?g=1',
-      shown,
+      '/v/clip0.mp4?g=1',
       'blob:clip1',
       'blob:clip2'
     ]);
-    const next = videos()[2]!;
-    loaded(next);
-    expect(fake(next).time).toBeCloseTo(0.5);
+    player.pause();
+    expect(addresses()).toEqual(['blob:main', 'blob:clip0', 'blob:clip1', 'blob:clip2']);
+    for (const el of videos()) loaded(el);
+    expect(videos().map(el => fake(el).time)).toEqual([5, 1.5, 0.5, 0.5]);
   });
 
-  it('takes the copy of the main video with the next seek, while it stands still', () => {
+  it('takes the address of a renewed grant while it stands, and plays from it', () => {
+    start([overlay(0, 4000, 8000)]);
+    player.seek(5000);
+    for (const el of videos()) seeked(el);
+    setup.state.grant++;
+    setup.emit();
+    expect(addresses().slice(0, 2)).toEqual(['/v/main.mp4?g=2', '/v/clip0.mp4?g=2']);
+    player.play();
+    for (const el of videos().slice(0, 2)) loaded(el);
+    expect(fake(main())).toMatchObject({ time: 5, paused: false });
+  });
+
+  it('in a hidden tab it waits with a new address until somebody is back', () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     start([]);
+    setup.state.grant++;
+    setup.emit();
+    expect(addresses()[0]).toBe('/v/main.mp4?g=1');
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(addresses()[0]).toBe('/v/main.mp4?g=2');
+  });
+
+  it('changes a dead address when the video that plays waits, and goes on from the same moment', () => {
+    start([]);
+    player.play();
+    fake(main()).time = 17;
+    frame!(0);
+    setup.state.grant++;
+    setup.emit();
+    expect(addresses()[0]).toBe('/v/main.mp4?g=1');
+    fake(main()).ready = 2;
+    main().dispatchEvent(new Event('waiting'));
+    expect(addresses()[0]).toBe('/v/main.mp4?g=2');
+    expect(player.now()).toBe(17_000);
+    loaded(main());
+    expect(fake(main())).toMatchObject({ time: 17, paused: false });
+  });
+
+  it('keeps the last picture while the same moment comes from another address', () => {
+    const drawImage = vi.fn();
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue({
+      drawImage,
+      clearRect: () => undefined
+    } as unknown as CanvasRenderingContext2D);
+    start([]);
+    player.seek(5000);
+    seeked(main());
+    const still = host.querySelector<HTMLCanvasElement>('.montage-layer-still')!;
+    expect(still.style.visibility).toBe('hidden');
+    Object.defineProperties(main(), { videoWidth: { value: 2160 }, videoHeight: { value: 3840 } });
     setup.state.copies.add('main');
     setup.emit();
-    expect(main().getAttribute('src')).toBe('/v/main.mp4?g=1');
-    player.seek(5000);
-    expect(main().getAttribute('src')).toBe('blob:main');
-    loaded(main());
-    expect(fake(main()).time).toBeCloseTo(5);
+    expect(drawImage).toHaveBeenCalledOnce();
+    expect([still.width, still.height]).toEqual([810, 1440]);
+    expect(still.style.visibility).toBe('inherit');
+    // Elsewhere it would show another moment.
+    player.seek(9000);
+    expect(still.style.visibility).toBe('hidden');
   });
 
   it('asks for the files from the moment on, and round; while playing only for the next clips', () => {
@@ -358,6 +414,19 @@ describe('montage player', () => {
     seeked(main());
     player.play();
     expect(setup.state.asked).toEqual(['clip0', 'clip1', 'clip2', 'main later', 'clip3 later']);
+  });
+
+  it('holds the music too, and plays it from its copy', () => {
+    const music = { key: 'song', durationMs: 90_000, offsetMs: 0, volume: 1 };
+    player.load({ ...sourceOf([]), music });
+    expect(setup.state.asked).toEqual(['main', 'song']);
+    const song = host.querySelector('audio')!;
+    expect(song.getAttribute('src')).toBe('/v/song.mp4?g=1');
+    loaded(main());
+    setup.state.copies.add('song');
+    setup.emit();
+    player.play();
+    expect(song.getAttribute('src')).toBe('blob:song');
   });
 
   it('renews on an error and goes on from the same moment', async () => {

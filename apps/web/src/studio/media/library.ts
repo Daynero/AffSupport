@@ -175,6 +175,7 @@ export function createSpaceMedia(
   let running = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let renewing: Promise<void> | null = null;
+  let renewedAt = -Infinity;
   let firstGrant: Promise<void> | null = null;
   let grantWaiters: (() => void)[] = [];
 
@@ -214,6 +215,7 @@ export function createSpaceMedia(
   }
 
   const renew = (): Promise<void> => {
+    if (!renewing) renewedAt = deps.now();
     renewing ??= takeGrant(true)
       .then(() => undefined)
       .finally(() => {
@@ -231,11 +233,14 @@ export function createSpaceMedia(
       });
   };
 
+  const runsOut = () =>
+    grant !== null && Date.parse(grant.expiresAt) - deps.now() <= GRANT_RENEW_MARGIN_MS;
+
   // A sleeping computer or a hidden tab does not run timers on time: look again on return.
   const wake = () => {
     if (disposed || document.visibilityState === 'hidden') return;
     if (!grant) return ensureGrant();
-    if (Date.parse(grant.expiresAt) - deps.now() <= GRANT_RENEW_MARGIN_MS) void renew();
+    if (runsOut()) void renew();
   };
 
   /** Starts or stops the grant's upkeep: only a library somebody uses keeps one alive. */
@@ -672,7 +677,12 @@ export function createSpaceMedia(
     url(key) {
       touch();
       const contentId = liveContentId(key);
-      return contentId ? (copies.url(contentId) ?? fileUrl(contentId)) : null;
+      if (!contentId) return null;
+      const copy = copies.url(contentId);
+      if (copy) return copy;
+      // The computer slept and woke with this page before it, so nothing called `wake`.
+      if (!disposed && runsOut() && deps.now() - renewedAt >= GRANT_RENEW_RETRY_MS) void renew();
+      return fileUrl(contentId);
     },
 
     hold(files) {

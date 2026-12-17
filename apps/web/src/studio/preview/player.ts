@@ -11,6 +11,11 @@
  * little faster until it is back (`follow`), and is sought only when it is far off or when the
  * person moves the playhead. React gives this object a place (`mount`) and what to play
  * (`load`); nothing here is React state, and nothing renders per frame.
+ *
+ * A streaming address works for ten minutes, and the browser asks a dead one again and again for
+ * half a minute before it says so. So a player takes a better address as soon as the library has
+ * one (`refresh`): at once while it stands, and while it plays only when it runs out of data. Its
+ * last picture stays on the screen until the same moment is here from the new address.
  */
 
 import { cuesAt } from '@video-compressor/shared';
@@ -59,11 +64,19 @@ const SEEK_GRACE_MS = 60;
 const PAUSED_SLACK_MS = 20;
 /** A failed address is renewed once; the second failure in a row gives the file up. */
 const MAX_FAILURES = 2;
+/** The last picture of a player that changes its address: good enough for the preview's size. */
+const STILL_MAX_PX = 1_440;
+/** It stands for the moment it was taken at, and for what is this near. */
+const STILL_NEAR_MS = 250;
 
 /** One `<video>` with the picture of the sprite under it. */
 interface Layer {
   wrap: HTMLDivElement;
   frame: HTMLElement;
+  /** Its last picture, while it takes the same file from another address. */
+  still: HTMLCanvasElement;
+  /** The moment of the file that picture shows; null when there is none. */
+  stillMs: number | null;
   video: HTMLVideoElement;
   /** The file it holds; null before it got one. */
   key: string | null;
@@ -79,7 +92,14 @@ interface Layer {
   shown: boolean;
   renewing: boolean;
   /** What was last written to the page, so a frame writes nothing that has not changed. */
-  wrote: { wrap: string; video: string; frame: string; scale: string; volume: string };
+  wrote: {
+    wrap: string;
+    video: string;
+    frame: string;
+    still: string;
+    scale: string;
+    volume: string;
+  };
 }
 
 export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
@@ -91,14 +111,18 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     wrap.className = 'montage-layer';
     const frame = document.createElement('i');
     frame.className = 'montage-layer-frame';
+    const still = document.createElement('canvas');
+    still.className = 'montage-layer-still';
     const video = document.createElement('video');
     video.playsInline = true;
     video.preload = 'auto';
-    wrap.append(frame, video);
+    wrap.append(frame, still, video);
     root.append(wrap);
     return {
       wrap,
       frame,
+      still,
+      stillMs: null,
       video,
       key: null,
       content: null,
@@ -108,7 +132,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       overlay: null,
       shown: false,
       renewing: false,
-      wrote: { wrap: '', video: '', frame: '', scale: '', volume: '' }
+      wrote: { wrap: '', video: '', frame: '', still: '', scale: '', volume: '' }
     };
   };
 
@@ -209,6 +233,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     layer.key = key;
     layer.content = library.facts(key)?.contentId ?? null;
     layer.pending = null;
+    layer.stillMs = null;
     layer.renewing = false;
     // No address yet is "not yet", not "never": `reaim` asks again when the library changes.
     if (url === null || dead.has(key)) {
@@ -222,19 +247,57 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     layer.seekedAt = performance.now();
   }
 
-  const isCopy = (address: string) => address.startsWith('blob:');
+  /** Where a player has to be now, in ms of its own file. */
+  const placeOf = (layer: Layer): number =>
+    layer === main ? (wantPlay ? lastNow : target) : layerMs(layer);
+
+  /** It waits: for what comes next while it plays, for one picture while it stands. */
+  const waits = (layer: Layer): boolean =>
+    layer.video.seeking || layer.video.readyState < (wantPlay ? 3 : 2);
+
+  /** Keeps what a player shows at `ms` on the screen, until it can show it from another address. */
+  function keepPicture(layer: Layer, ms: number): void {
+    const { still, video } = layer;
+    if (layer !== main && !layer.shown) return;
+    if (!hasPicture(layer) || !(video.videoWidth > 0)) return;
+    if (Math.abs(video.currentTime * 1000 - ms) > STILL_NEAR_MS) return;
+    const scale = Math.min(1, STILL_MAX_PX / Math.max(video.videoWidth, video.videoHeight));
+    still.width = Math.round(video.videoWidth * scale);
+    still.height = Math.round(video.videoHeight * scale);
+    still.getContext('2d')?.drawImage(video, 0, 0, still.width, still.height);
+    layer.stillMs = ms;
+  }
+
+  /** The same file from another address, from the moment `ms` on. */
+  function change(layer: Layer, url: string, ms: number): void {
+    keepPicture(layer, ms);
+    layer.video.src = url;
+    layer.pending = Math.max(0, ms / 1000);
+    layer.seekedAt = performance.now();
+    if (layer === main && wantPlay) void layer.video.play().catch(() => undefined);
+  }
+
+  /** Takes the file from where the library has it now: its own copy, or a newer grant's address. */
+  function refresh(layer: Layer): void {
+    const { key } = layer;
+    const held = layer.video.getAttribute('src');
+    if (key === null || !held || layer.renewing || dead.has(key)) return;
+    const url = library.url(key);
+    if (url !== null && url !== held) change(layer, url, placeOf(layer));
+  }
 
   /**
    * Asks again for what could not be had: a player with a file but no address gets it now, and a
    * player whose file was replaced under the same key (another content address) is pointed anew
-   * at the same moment. A renewed grant alone changes nothing here.
+   * at the same moment. A better address is taken by every player but one that plays before
+   * somebody's eyes; in a hidden tab nobody needs it yet.
    */
   function reaim(layer: Layer): void {
     const key = layer.key;
     if (key === null || dead.has(key)) return;
     const content = library.facts(key)?.contentId ?? null;
     if (content !== null && layer.content !== null && content !== layer.content) {
-      const at = layer === main ? (wantPlay ? lastNow : target) : layerMs(layer);
+      const at = placeOf(layer);
       layer.key = null;
       point(layer, key, at);
     } else if (content !== null && layer.content === null) {
@@ -245,11 +308,10 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     if (url === null) return;
     const held = layer.video.getAttribute('src');
     if (held) {
-      // The page has its own copy of the file now (or let it go): a player nobody sees takes it.
-      if (held !== url && (isCopy(held) || isCopy(url)) && layer !== main && !layer.shown) {
-        layer.key = null;
-        point(layer, key, layerMs(layer));
-      }
+      // A free player is asked again when it gets an overlay (`assign`).
+      if (layer !== main && !layer.overlay) return;
+      const unseen = !wantPlay || (layer !== main && !layer.shown);
+      if ((unseen && !document.hidden) || waits(layer)) refresh(layer);
       return;
     }
     layer.video.src = url;
@@ -262,6 +324,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     layer.overlay = null;
     layer.shown = false;
     layer.pending = null;
+    layer.stillMs = null;
     if (!layer.video.paused) layer.video.pause();
     layer.video.removeAttribute('src');
     layer.video.load();
@@ -298,6 +361,17 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       layer.frame.style.backgroundPosition = style.backgroundPosition;
       layer.frame.style.setProperty('--montage-frame-aspect', String(sprite.aspect));
       layer.frame.style.visibility = 'inherit';
+    });
+  }
+
+  /** The kept picture is seen at its own moment only; further on there is the sprite or the video. */
+  function paintStill(layer: Layer, atMs: number): void {
+    if (layer.stillMs !== null && Math.abs(atMs - layer.stillMs) > STILL_NEAR_MS)
+      layer.stillMs = null;
+    const kept = layer.stillMs !== null;
+    write(layer, 'still', kept ? 'v' : 'h', () => {
+      layer.still.style.visibility = kept ? 'inherit' : 'hidden';
+      if (!kept) layer.still.width = 0;
     });
   }
 
@@ -344,8 +418,8 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
 
   /**
    * Has the files at hand before they are needed: the clips from the one on screen on, and
-   * round, and the main video after the first of them. While it plays only the next clips are
-   * read, so that it keeps the line for itself.
+   * round, and the main video and the music after the first of them. While it plays only the next
+   * clips are read, so that it keeps the line for itself.
    */
   function holdAhead(list: readonly PreviewOverlay[], ms: number, playing: boolean): void {
     const first = Math.max(
@@ -360,12 +434,11 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       maxBytes: CLIP_COPY_BYTES,
       later: playing && at >= OVERLAY_PLAYERS
     }));
-    if (source?.main)
-      files.splice(OVERLAY_PLAYERS, 0, {
-        key: source.main,
-        maxBytes: MAIN_COPY_BYTES,
-        later: playing
-      });
+    const under: HeldFile[] = [];
+    if (source?.main) under.push({ key: source.main, maxBytes: MAIN_COPY_BYTES, later: playing });
+    if (source?.music)
+      under.push({ key: source.music.key, maxBytes: CLIP_COPY_BYTES, later: playing });
+    files.splice(OVERLAY_PLAYERS, 0, ...under);
     library.hold(files);
   }
 
@@ -408,8 +481,10 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
         layer.overlay = item;
         layer.shown = false;
         const at = placeAt(item, ms);
-        if (layer.key === item.key) seekLayer(layer, at);
-        else point(layer, item.key, at);
+        if (layer.key === item.key) {
+          refresh(layer);
+          seekLayer(layer, at);
+        } else point(layer, item.key, at);
       }
       // One decoder serves them all, so the overlay on screen gets its picture first; the ones
       // after it are asked for when it has (its own events, or the next frame, come back here).
@@ -442,12 +517,15 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
           item.startMs > ms &&
           item.startMs - ms < WAKE_AHEAD_MS &&
           performance.now() - layer.seekedAt > STOOD_MS
-        )
+        ) {
+          refresh(layer);
           seekLayer(layer, item.offsetMs);
+        }
         if (item) paintFrame(layer, item.key, item.offsetMs, false);
         continue;
       }
       const { clipMs, scale } = overlayFrameAt(item, ms);
+      if (jumped) refresh(layer);
       const ready = hasPicture(layer);
       layer.shown = true;
       if (playing && !jumped) follow(layer, clipMs);
@@ -463,6 +541,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       });
       setVolume(layer, item.volume);
       showVideo(layer, ready && !dead.has(item.key));
+      paintStill(layer, clipMs);
       paintFrame(layer, item.key, clipMs, ready);
       if (playing && video.paused && video.readyState >= 1 && !dead.has(item.key))
         void video.play().catch(() => undefined);
@@ -484,7 +563,14 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
 
   // ------------------------------------------------------------ the rest of the picture
 
-  function updateMusic(ms: number, playing: boolean): void {
+  /** As `refresh`, for a player nobody sees: `updateMusic` puts it at its place again. */
+  function refreshMusic(): void {
+    const held = music.getAttribute('src');
+    const url = held && musicKey !== null ? library.url(musicKey) : null;
+    if (url !== null && url !== held) music.src = url;
+  }
+
+  function updateMusic(ms: number, playing: boolean, jumped: boolean): void {
     const track = source?.music ?? null;
     if (!track) {
       if (musicKey !== null) {
@@ -500,7 +586,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       const url = library.url(track.key);
       if (url) music.src = url;
       else music.removeAttribute('src');
-    }
+    } else if (jumped) refreshMusic();
     music.muted = track.volume === 0;
     music.volume = Math.min(1, Math.max(0, track.volume));
     const at = loopedMs(ms + track.offsetMs, track.durationMs);
@@ -563,9 +649,10 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     setVolume(main, source.voiceVolume);
     const ready = source.main !== null && hasPicture(main) && !dead.has(source.main);
     showVideo(main, ready);
+    paintStill(main, ms);
     paintFrame(main, source.main, ms, ready);
     updateOverlays(ms, playing, jumped);
-    updateMusic(ms, playing);
+    updateMusic(ms, playing, jumped);
     updateCaptions(ms);
     if (!playing) prepareFrames();
   }
@@ -632,7 +719,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       return;
     }
     layer.renewing = true;
-    const resumeAt = layer === main ? (wantPlay ? lastNow : target) : layerMs(layer);
+    const resumeAt = placeOf(layer);
     void library
       .renew()
       .catch(() => undefined)
@@ -647,10 +734,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
           layer.pending = Math.max(0, resumeAt / 1000);
           return;
         }
-        layer.video.src = url;
-        layer.pending = Math.max(0, resumeAt / 1000);
-        layer.seekedAt = performance.now();
-        if (layer === main && wantPlay) void layer.video.play().catch(() => undefined);
+        change(layer, url, resumeAt);
       });
   }
 
@@ -666,6 +750,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
   };
 
   for (const layer of [main, ...overlays]) {
+    on(layer.video, 'waiting', () => refresh(layer));
     on(layer.video, 'loadedmetadata', () => flushPending(layer));
     on(layer.video, 'seeked', () => {
       layer.seekCost = Math.min(LOST_MS, performance.now() - layer.seekedAt);
@@ -681,6 +766,9 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     });
     on(layer.video, 'error', () => onError(layer));
   }
+  on(document, 'visibilitychange', () => {
+    if (!document.hidden) for (const layer of [main, ...overlays]) reaim(layer);
+  });
   on(main.video, 'ended', () => {
     if (wantPlay) step();
   });
@@ -689,6 +777,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
   on(main.video, 'timeupdate', () => {
     if (wantPlay && document.hidden) step();
   });
+  on(music, 'waiting', refreshMusic);
   on(music, 'error', () => {
     // Music is not worth a retry loop: it just stays silent until the next `load`.
     musicKey = null;
@@ -761,12 +850,11 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       const at = Math.min(totalMs() || Infinity, Math.max(0, ms));
       target = at;
       lastNow = at;
-      // The main video's own copy has come: standing still, it is taken with the next seek.
-      const url = source?.main ? library.url(source.main) : null;
-      if (!wantPlay && source?.main && url && isCopy(url) && main.video.getAttribute('src') !== url)
-        main.key = null;
       if (main.key === null) point(main, source?.main ?? null, at);
-      else seekLayer(main, at);
+      else {
+        refresh(main);
+        seekLayer(main, at);
+      }
       apply(at, wantPlay, true);
       notify();
     },
@@ -778,11 +866,10 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
         lastNow = 0;
         seekLayer(main, 0);
       }
+      if (dead.has(source.main)) return;
+      // It may have stood here longer than its address lives.
+      refresh(main);
       wantPlay = true;
-      if (dead.has(source.main)) {
-        wantPlay = false;
-        return;
-      }
       void main.video.play().catch(() => undefined);
       apply(target, true, true);
       startLoop();
@@ -793,6 +880,8 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       if (disposed || !wantPlay) return;
       target = now();
       pauseAll();
+      // A copy that has come while it played.
+      for (const layer of [main, ...overlays]) reaim(layer);
       if (source) apply(target, false);
       notify();
     },

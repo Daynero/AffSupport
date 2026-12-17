@@ -503,7 +503,8 @@
   will-change: transform;
 }
 
-.montage-layer > video {
+.montage-layer > video,
+.montage-layer-still {
   position: absolute;
   inset: 0;
   width: 100%;

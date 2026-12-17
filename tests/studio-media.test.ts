@@ -201,6 +201,31 @@ describe('the grant and the address', () => {
     expect(deps.readGrant).toHaveBeenCalledTimes(3);
   });
 
+  it('is renewed when an address is asked for after a sleep, and not again at once', async () => {
+    let clock = 1_000_000;
+    const { media, deps } = open({
+      now: () => clock,
+      readGrant: vi.fn(async () => ({
+        grant: `grant-${clock}`,
+        expiresAt: new Date(1_600_000).toISOString(),
+        filesOrigin: 'https://files.test'
+      }))
+    });
+    media.remember([clip(1)]);
+    media.subscribe(() => undefined);
+    await settle();
+    media.url(idOf(1));
+    expect(deps.readGrant).toHaveBeenCalledTimes(1);
+    // No timer ran while the computer slept, and no focus came back to the page.
+    clock = 2_000_000;
+    media.url(idOf(1));
+    media.url(idOf(1));
+    await settle();
+    expect(deps.readGrant).toHaveBeenCalledTimes(2);
+    expect(media.url(idOf(1))).toContain('grant-2000000');
+    expect(deps.readGrant).toHaveBeenCalledTimes(2);
+  });
+
   it('asks for nothing while nobody uses it', async () => {
     vi.useFakeTimers();
     const { media, deps } = open();
