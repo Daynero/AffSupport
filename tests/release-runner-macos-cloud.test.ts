@@ -1688,7 +1688,9 @@ describe('the names the hosted build is made of', () => {
 });
 
 describe('the approved inputs reach the hosted build as the bytes that were approved', () => {
-  it('pins each target by the content of its files, their names and their exec bits', async () => {
+  // Windows has no exec bit to pin.
+  const title = 'pins each target by the content of its files, their names and their exec bits';
+  itRequiring(posixReleaseHost, title, async () => {
     const root = await mkdtemp(join(tmpdir(), 'release-macos-inputs-'));
     try {
       await mkdir(join(root, 'bin'), { recursive: true });

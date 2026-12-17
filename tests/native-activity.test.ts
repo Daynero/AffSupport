@@ -313,13 +313,16 @@ describe('native activity feed', () => {
 
   it('lists every path the compressor took no job for, settled, in the order asked', async () => {
     const { activity, compressor } = setup();
-    compressor.refuse.set('/v/notes.txt', 'UNSUPPORTED_FORMAT');
-    compressor.refuse.set('/v/locked.mp4', 'PATH_NOT_GRANTED');
+    // Whole paths, as the queue answers with them: on Windows `/v/a.mp4` is not one.
+    const notes = path.resolve('/v/notes.txt');
+    const locked = path.resolve('/v/locked.mp4');
+    compressor.refuse.set(notes, 'UNSUPPORTED_FORMAT');
+    compressor.refuse.set(locked, 'PATH_NOT_GRANTED');
 
     const accepted = await activity.submit('compress-trim', [
-      '/v/notes.txt',
-      '/v/a.mp4',
-      '/v/locked.mp4'
+      notes,
+      path.resolve('/v/a.mp4'),
+      locked
     ]);
 
     expect(accepted.items.map(item => [item.kind, item.status])).toEqual([
@@ -333,7 +336,7 @@ describe('native activity feed', () => {
       ['a.mp4', 'queued', null, null],
       ['locked.mp4', 'failed', 'PATH_NOT_GRANTED', 'refused locked.mp4']
     ]);
-    expect(items[0]).toMatchObject({ inputPath: '/v/notes.txt', outputPath: null, progress: 100 });
+    expect(items[0]).toMatchObject({ inputPath: notes, outputPath: null, progress: 100 });
     expect(summary).toMatchObject({ total: 3, finished: 2, running: 0 });
 
     // Settled from the start: nothing to stop, and cleared like any other settled item.
