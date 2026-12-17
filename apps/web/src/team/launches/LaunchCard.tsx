@@ -1,6 +1,7 @@
 import {
   launchCardState,
   launchCardLabels,
+  launchCardStageLabel,
   launchCardProgress,
   type LaunchCardState
 } from './launchPresentation.js';
@@ -97,6 +98,7 @@ export function LaunchCard({
   const menuAnchor = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const state = queueState ?? launchCardState(value);
+  const stateLabel = (!queueState && launchCardStageLabel(value)) || launchCardLabels[state];
   const color =
     state === 'ready'
       ? 'success'
@@ -295,7 +297,7 @@ export function LaunchCard({
         <span className="launch-card-content">
           <Badge color={color} className="launch-card-state">
             <StateIcon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            {t(launchCardLabels[state])}
+            {t(stateLabel)}
           </Badge>
           <span
             className="launch-card-context"
@@ -336,7 +338,7 @@ export function LaunchCard({
           <Progress
             size="xs"
             color={color}
-            label={t(launchCardLabels[state])}
+            label={t(stateLabel)}
             value={queueState ? undefined : launchCardProgress(value)}
           />
         )}
