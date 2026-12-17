@@ -338,8 +338,8 @@ export function MaterialPreview({
             poster={poster}
             waiting={state.kind === 'loading' || mediaLoading}
             onReady={markMediaReady}
-            onWaits={renewMedia}
-            onFailed={markMediaFailed}
+            onWaits={() => void renewMedia()}
+            onFailed={() => void renewMedia().then(renewed => renewed || markMediaFailed())}
           />
         )}
         {state.kind === 'loading' && !showStage && (

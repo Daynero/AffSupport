@@ -5,28 +5,34 @@ type Media = Extract<TeamPreviewResult, { kind: 'media' }>;
 
 /**
  * A file's address lives for minutes, and a viewer stays open longer. The browser asks a dead
- * address again and again for half a minute before it says so, so a viewer that opens a file, or
- * runs out of data, calls this: past the address's end it asks for another one, once at a time.
+ * address again and again for half a minute before it says so, so a viewer that opens a file,
+ * runs out of data or is told of an error calls this: past the address's end it asks for another
+ * one, once at a time. It answers whether the file has another address now.
  */
 export function useFreshAddress(
   media: Pick<Media, 'expiresAt'> | null,
   ask: () => Promise<TeamPreviewResult>,
   take: (next: Media) => void
-): () => void {
-  const asking = useRef(false);
-  return () => {
-    if (!media || asking.current || !(Date.parse(media.expiresAt) <= Date.now())) return;
-    asking.current = true;
-    void ask().then(
-      next => {
-        if (next.kind !== 'media') return;
-        // A clock that calls a new address dead can judge none of them: no more asking.
-        asking.current = !(Date.parse(next.expiresAt) > Date.now());
-        take(next);
-      },
-      () => {
-        asking.current = false;
-      }
-    );
+): () => Promise<boolean> {
+  const asking = useRef<Promise<boolean> | null>(null);
+  /** A clock that calls a new address dead can judge none of them. */
+  const clockIsWrong = useRef(false);
+  const renew = async () => {
+    try {
+      const next = await ask();
+      if (next.kind !== 'media') return false;
+      clockIsWrong.current = !(Date.parse(next.expiresAt) > Date.now());
+      take(next);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      asking.current = null;
+    }
+  };
+  return async () => {
+    if (asking.current) return asking.current;
+    if (!media || clockIsWrong.current || Date.parse(media.expiresAt) > Date.now()) return false;
+    return (asking.current = renew());
   };
 }

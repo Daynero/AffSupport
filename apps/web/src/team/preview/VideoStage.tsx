@@ -154,8 +154,9 @@ export function VideoStage({
           onPlay={() => {
             now.current.playing = true;
           }}
-          onPause={() => {
-            now.current.playing = false;
+          onPause={event => {
+            // A player that has failed stops by itself; nobody asked it to.
+            if (!event.currentTarget.error) now.current.playing = false;
           }}
           onSeeking={event => {
             now.current.at = event.currentTarget.currentTime;

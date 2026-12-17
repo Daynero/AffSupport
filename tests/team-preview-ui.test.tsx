@@ -289,7 +289,7 @@ describe('a media stream that refuses for a moment', () => {
     kind: 'media',
     rangeUrl: `https://project.supabase.co/functions/v1/drive-transfer/range?grant=${grant}`,
     mimeType: 'video/mp4',
-    expiresAt: '2026-08-01T12:05:00.000Z'
+    expiresAt: new Date(Date.now() + 600_000).toISOString()
   });
 
   it('asks once more on its own with a fresh grant, then offers a retry', async () => {
@@ -349,11 +349,7 @@ describe('an address that runs out while the video is open', () => {
       />
     );
     await waitFor(() => expect(player()?.getAttribute('src')).toContain('first'));
-    Object.defineProperties(player(), {
-      currentTime: { value: 0, writable: true },
-      readyState: { value: 4, writable: true }
-    });
-    fireEvent.loadedData(player());
+    opened();
     fireEvent.play(player());
     player().currentTime = 42;
     fireEvent.timeUpdate(player());
@@ -362,9 +358,14 @@ describe('an address that runs out while the video is open', () => {
   }
   /** What the browser does with another address: the time is 0, then the file opens. */
   function opened() {
-    Object.assign(player(), { currentTime: 0, readyState: 0 });
+    const state = (readyState: number) =>
+      Object.defineProperties(player(), {
+        currentTime: { value: 0, writable: true, configurable: true },
+        readyState: { value: readyState, configurable: true }
+      });
+    state(0);
     fireEvent.timeUpdate(player());
-    Object.assign(player(), { readyState: 4 });
+    state(4);
     fireEvent.loadedMetadata(player());
     fireEvent.loadedData(player());
   }
@@ -374,6 +375,23 @@ describe('an address that runs out while the video is open', () => {
     fireEvent.waiting(player());
     fireEvent.waiting(player());
     await waitFor(() => expect(player().getAttribute('src')).toContain('second'));
+    expect(previewClient.requestPreview).toHaveBeenCalledTimes(2);
+    opened();
+    expect(player().currentTime).toBe(42);
+    expect(play).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['has run out', -1],
+    ['still works', 60_000]
+  ])('goes on by itself after the browser gave up an address that %s', async (_, livesMs) => {
+    const { previewClient, play } = await watch(livesMs);
+    // Chrome stops a player that has failed, and tells it as a pause.
+    Object.defineProperty(player(), 'error', { value: { code: 2 } });
+    const failed = player();
+    fireEvent.error(failed);
+    fireEvent.pause(failed);
+    await waitFor(() => expect(player()?.getAttribute('src')).toContain('second'));
     expect(previewClient.requestPreview).toHaveBeenCalledTimes(2);
     opened();
     expect(player().currentTime).toBe(42);

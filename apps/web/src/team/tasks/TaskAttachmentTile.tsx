@@ -295,7 +295,7 @@ export function TaskAttachmentTile({
         ? onReveal
         : () => {
             // The task may stand open longer than the address of its file lives.
-            renewRange();
+            void renewRange();
             setPreviewOpen(true);
           },
       detail: isDraft ? undefined : () => setDetailOpen(true),
@@ -703,8 +703,8 @@ export function TaskAttachmentTile({
                 poster={null}
                 waiting={false}
                 onReady={() => undefined}
-                onWaits={renewRange}
-                onFailed={() => undefined}
+                onWaits={() => void renewRange()}
+                onFailed={() => void renewRange()}
               />
             ) : (
               <img
