@@ -53,7 +53,7 @@ Actual source-beta API acceptance caught a new regression in this working
 increment: Supabase RPC builders are lazy thenables without Promise.catch.
 The first CSV trash had already acknowledged its provider member, but the new
 finally block threw before closing its executor. This is our new beta defect,
-not a historical explanation for Ruslan. The failure and original request key
+not a historical explanation for user R. The failure and original request key
 remain retained. A real SDK/custom-fetch-to-SQL regression reproduces both the
 normal and failing-provider branches; both now pass after awaiting the builder
 inside try/catch. The 27-test focused run passed. No unknown provider write was
@@ -134,7 +134,7 @@ Both managed file receipts are succeeded, closed and have no pending member.
 No unknown provider write was repeated, no direct SQL completion was committed,
 and the unrelated held catalog was not retried. See
 material-execution-provider-recovery.json. These new beta defects are distinct
-from Ruslan's unproven historical causes. This is API acceptance, not browser
+from user R's unproven historical causes. This is API acceptance, not browser
 manual QA, disk-save telemetry, packaged beta or complete feature acceptance.
 Full canonical fast verification of the current source remains pending.
 

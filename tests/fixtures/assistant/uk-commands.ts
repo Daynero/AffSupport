@@ -177,4 +177,4 @@ export function benchmarkCorpus(perClass = 20, tuning = 5): BenchCase[] {
   return cases;
 }
 
-export const BENCH_CONTEXT = { offers: OFFERS, accounts: ACCOUNTS, buyers: ['Іра', 'Санчос'] };
+export const BENCH_CONTEXT = { offers: OFFERS, accounts: ACCOUNTS, buyers: ['Іра', 'Тарас'] };

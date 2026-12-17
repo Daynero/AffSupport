@@ -1454,7 +1454,7 @@ async function inviteMembers(args: Args, deps: ToolDeps): Promise<ToolCard> {
   };
 }
 
-/** «зроби Андрія адміном», «прибери Санчоса з простору». */
+/** «зроби Андрія адміном», «прибери Тараса з простору». */
 async function changeMembers(args: Args, deps: ToolDeps): Promise<ToolCard> {
   const { list: all, full } = await people(deps);
   if (!full) throw new ToolRefusal('PERMISSION_DENIED', '');

@@ -324,7 +324,7 @@ it('the sweep closes running attempts nothing can ever pick up, and only those',
 });
 
 it('releases a catalog stranded in review with nothing to reconcile', async () => {
-  // Production (Sanchos): failed and cancelled manual attempts, quarantined
+  // Production (team A): failed and cancelled manual attempts, quarantined
   // item, no reconciliation row, round already cleared.
   const catalog = await newCatalog();
   await db.root(

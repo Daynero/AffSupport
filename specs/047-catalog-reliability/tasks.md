@@ -28,7 +28,7 @@
 
 - [x] T003 відтворення інцидентів — `tests/catalog-incident-regressions.test.ts`. Залежності: T001–T002.
       `investigate/journal/inspect/catalog` з фіксованим as-of; bounded privacy-safe
-      fixtures для Русланових failures та download/share. Побудувати failing regression
+      fixtures для failures користувача Р. та download/share. Побудувати failing regression
       для доведених F01/F05/F06/F09, зберегти невстановлені причини окремо.
       Вихід: доказова причина або конкретна прогалина для кожної скарги, без ad-hoc SQL.
       **Evidence:** b54b7c56 contains the pinned read-only CLI extract, two native incident IDs and existing causal regression seams for F01/F05/F06/F09. reviews/incident-reconciliation.md maps each complaint to proved source defects or an explicit historical blind spot. The fresh all8-shard fast source proof is reviews/verification-fast-material-execution.json. This closes investigation/reproduction only; feature fixes, missing production signals and actual beta/manual acceptance retain their own open tasks.
@@ -71,7 +71,7 @@
       `queries.ts`, `investigate.ts`, recovery/catalog projections: journal terminal
       має зв’язок із parent/child operation навіть без browser events. Перевірити
       неправильну зупинку inspect на `team.tariff_recovery` reservation. Регресія
-      на дві відомі operation Руслана, late/duplicate/conflicting/missing terminal.
+      на дві відомі operation користувача Р., late/duplicate/conflicting/missing terminal.
       **Evidence:** ed55a766; reviews/verification-fast-manager-native.json (14/14 gates, 8739 tests); native/inspect/investigate regressions and pinned read-only incident readback described in reviews/implementation-progress.md.
 
 - [x] T008 [US1] bounded audit і часові межі CLI — `scripts/analytics/coverage-registry.ts`. Залежності: T005, T007.
@@ -568,7 +568,7 @@
       **Аудит 2026-11-23:** застаріла, закрито без виконання: реліз уже вийшов (1.4.0, `00c82e4`), звіт заднім числом не пишемо.
 
 - [ ] T060 перевірити ефект після авторизованого релізу — `specs/047-catalog-reliability/reviews/post-release.md`. Залежності: T059 і фактичний реліз.
-      Fixed as-of CLI для Руслана/нових контрольних спроб; denominator + freshness +
+      Fixed as-of CLI для користувача Р./нових контрольних спроб; denominator + freshness +
       cohorts, no new unknown codes; практично отримати файл/URL і пройти N=5+delay.
       Закрити кожну скаргу лише за доказом. Відсутній/недоставлений signal не є успіхом.
       **Evidence:** —
