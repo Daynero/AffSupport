@@ -1,6 +1,6 @@
 # catalog.creation_failed
 
-Рівень 1 · catalogs · WATCHDOG C10 · міграція 20261231925000, 996960, 996970
+Рівень 1 · catalogs · WATCHDOG C10 · міграція 20261231925000, 996960, 996970, 20270113110000
 
 ## Що означає
 
@@ -18,9 +18,15 @@ Google-простори (`storage_backend = drive`) жодна перевірк�
 `interrupted` без коду — це пауза (створення чекає на перезашите відео й повертається кожні 30 с), тому
 падінням вона стає лише коли створенню понад годину (20270102110000).
 
+Сон чи вимкнення комп'ютера — не падіння (20270113110000): не показано рядки з
+`AGENT_REQUIRED`, генерації, які сервер сам закрив з `no_computer`, і `interrupted` без коду, поки
+комп'ютер офлайн і відео ще готуються. Комп'ютер працював, а сервер здався, —
+`catalog.creation_closed_while_agent_working`.
+
 ## code_locations
 
-- `supabase/migrations/20270102110000_vady_a_waiting_creation_is_not_a_failure.sql` — `private.vady_check_catalog_creation_failed` (остання версія)
+- `supabase/migrations/20270113110000_vady_a_sleeping_computer_is_not_a_failed_creation.sql` — `private.vady_check_catalog_creation_failed` (остання версія)
+- `supabase/migrations/20270102110000_vady_a_waiting_creation_is_not_a_failure.sql` — попередня версія
 - `supabase/migrations/20261231996985_vady_google_spaces_are_not_served.sql` — `private.vady_apply` (фільтр Google-просторів)
 - `supabase/migrations/20261231996970_vady_only_what_we_can_fix.sql` — `private.vady_user_failure_codes`
 - `supabase/migrations/20261231996960_vady_creation_of_a_trashed_video_is_not_a_failure.sql` — попередня версія

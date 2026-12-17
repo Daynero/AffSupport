@@ -2197,6 +2197,37 @@ describe('20261231923000–927000 the watchdog classes', () => {
       ]);
       expect((rows[0]!.evidence.ids as string[]).map(row => row.split('#')[1])).toEqual(['3']);
     });
+    // 20270113110000 (production 2026-12-17, RARA: the Mac slept two hours in the middle of a
+    // batch, and everything was made once it woke).
+    it('a creation that waited for a computer that was away is not a failed creation', async () => {
+      const away = id(10);
+      await replica(async () => {
+        await space(away);
+        const attempt = id(10);
+        await insertRow('private.quick_catalog_attempts', {
+          id: attempt,
+          team_id: away,
+          actor_id: OWNER
+        });
+        await insertRow('private.quick_catalog_rows', {
+          attempt_id: attempt,
+          team_id: away,
+          ordinal: 1,
+          state: 'failed',
+          error_code: 'AGENT_REQUIRED',
+          updated_at: ago('1 hour')
+        });
+        // No closure and nothing to wait for: this one did break off.
+        await generation(away, 'brokeOff', null, 'interrupted', null, '2 hours');
+        await db.root(
+          "update private.catalog_generation_intents set created_at = now() - interval '2 hours' where id = $1",
+          [intents.brokeOff]
+        );
+      });
+      const rows = await rowsOf('vady_check_catalog_creation_failed', away);
+      expect(rows.map(row => row.cause_key)).toEqual(['generation_interrupted:none']);
+      expect(rows[0]!.evidence.ids).toEqual([intents.brokeOff]);
+    });
   });
 
   describe('C11 catalog.new_error_fingerprint', () => {
@@ -3115,6 +3146,46 @@ describe('20261231923000–927000 the watchdog classes', () => {
         expect(
           (await finding('catalog.creation_closed_while_agent_working', 'launch')).open_subjects
         ).toBe(4);
+      });
+
+      // 20270113110000 (production 2026-12-17, RARA): the server's own closure for a silent
+      // computer is not a creation that broke off; one a person reopened and that stands again is.
+      it('a creation the server closed for a silent computer is not a failed creation', async () => {
+        const closedIntent = id(48);
+        const reopenedIntent = id(48);
+        const videoFailed = id(48);
+        await replica(async () => {
+          for (const [intent, reason, reopened] of [
+            [closedIntent, 'no_computer', null],
+            [reopenedIntent, 'no_computer', ago('90 minutes')],
+            [videoFailed, 'video_failed', null]
+          ] as const) {
+            await insertRow('private.catalog_generation_intents', {
+              id: intent,
+              team_id: teams.creations,
+              video_material_id: raw('gen_random_uuid()'),
+              actor_id: id(48),
+              request_key: `away:${intent}`,
+              state: 'interrupted',
+              next_attempt_at: raw("'infinity'::timestamptz"),
+              created_at: ago('2 hours'),
+              updated_at: ago('1 hour')
+            });
+            await insertRow('private.creation_closures', {
+              intent_id: intent,
+              team_id: teams.creations,
+              origin: 'quick',
+              reason,
+              code: 'AGENT_REQUIRED',
+              reopened_at: reopened
+            });
+          }
+          await agentOnline(teams.creations);
+        });
+        const rows = await rowsOf('vady_check_catalog_creation_failed', teams.creations);
+        const ids = rows.flatMap(row => row.evidence.ids as string[]);
+        expect(ids).not.toContain(closedIntent);
+        expect(ids).toEqual(expect.arrayContaining([reopenedIntent, videoFailed]));
       });
     });
   });

@@ -6402,3 +6402,17 @@ Undo: remove `perform private.renew_exhausted_launch_space_variants(p_team,g.id)
 function's body (`pg_get_functiondef` + `replace`, as the migration does), then `drop function
 private.renew_exhausted_launch_space_variants(uuid, uuid)`. Rows already renewed stay renewed:
 they are ordinary pending variations and run or fail like any other.
+
+## 20270113100000 — the next video of an R2 catalog with a publication is made before its round
+
+Adds `private.catalog_r2_spare_made_ahead(uuid)` (no grants) and patches one condition of
+`private.catalog_restitch_job_blockers`. No table or column. Undo: in the function's body
+(`pg_get_functiondef` + `replace`, as the migration does) put back
+`or exists(... catalog_video_publication_policies ...)` in place of the `or(exists(...) and not
+private.catalog_r2_spare_made_ahead(p_catalog))`, then `drop function
+private.catalog_r2_spare_made_ahead(uuid)`. Spares already made stay and are taken by rounds.
+
+## 20270113110000 — a sleeping computer is not a failed creation
+
+Replaces `private.vady_check_catalog_creation_failed`. Undo: run the `create or replace function`
+of 20270102110000 again, then `drop function private.vady_closed_for_no_computer(uuid)`.
