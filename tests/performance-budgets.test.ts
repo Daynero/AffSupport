@@ -106,6 +106,20 @@ const RELEASE_186_SHARED_ALLOWANCE = 11_750;
 // the studio's redesign (one settings card, one transport bar, the tool cards). Measured
 // 314 188 B against future/after-1.8's own 281 545 B: +32 643 B; no new dependency.
 const FEATURE_INSERTS_SHARED_ALLOWANCE = 38_500;
+// 2026-12-17, the Studio rebuilt (087): raised on its coordinator's word to what the branch
+// measures. Shared code is 387 955-389 303 B over the 053 base against a 324 145 B ceiling. Of the
+// 65 158 B excess, 12 562 B was there before 087 (at e513bee1: the timeline of 085, end videos,
+// public links, the load meter); the rest is 087 itself: the library, montages kept on the server,
+// export without a window, subtitles split by meaning. Nearly all of it is the Studio's own chunk,
+// loaded only when the Studio opens; the sheet every page loads grew by 2.9 kB. No new dependency.
+// Launch graph 96 915-97 106 B: up to 42 815 B over the 053 base against 42 459, the tighter of its
+// two checks. +278 B of it came with the end videos, +58 B with 087.
+// Both are the worst of 32 builds of one source, counted by two Node versions: the commit name
+// alone moves shared code by 600 B and the Launch graph by 110 B, and Homebrew's Node (another
+// zlib) counts the Launch graph about 80 B smaller than the official one CI runs. Margins over
+// the worst: shared 392 B, Launch 124 B. To be cut at the next re-baseline.
+const FEATURE_087_SHARED_ALLOWANCE = 65_550;
+const FEATURE_087_LAUNCH_ALLOWANCE = 480;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -307,7 +321,9 @@ describeRequiring(
 
     it('preserves ratchets with the explicit bounded 045 allocation and complete route graphs', () => {
       const measured = measure();
-      const ceiling = Math.round(baseline.total_gzip_bytes * (1 + TOLERANCE_PERCENT / 100));
+      const ceiling =
+        Math.round(baseline.total_gzip_bytes * (1 + TOLERANCE_PERCENT / 100)) +
+        FEATURE_087_SHARED_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
       const launches = exclusiveLazyRouteAssets(manifest, LAUNCH_ROUTE);
@@ -361,7 +377,8 @@ describeRequiring(
           RELEASE_181_LAUNCH_ALLOWANCE +
           PERF_LAUNCH_UX_ALLOWANCE +
           BASE_A4CDEAF8_LAUNCH_ALLOWANCE +
-          RELEASE_182_LAUNCH_ALLOWANCE
+          RELEASE_182_LAUNCH_ALLOWANCE +
+          FEATURE_087_LAUNCH_ALLOWANCE
       );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -385,7 +402,8 @@ describeRequiring(
           RELEASE_181_LAUNCH_ALLOWANCE +
           PERF_LAUNCH_UX_ALLOWANCE +
           BASE_A4CDEAF8_LAUNCH_ALLOWANCE +
-          RELEASE_182_LAUNCH_ALLOWANCE
+          RELEASE_182_LAUNCH_ALLOWANCE +
+          FEATURE_087_LAUNCH_ALLOWANCE
       );
       expect(
         Math.max(0, existingBytes - feature053.baseline.shared_existing_gzip)
@@ -402,7 +420,8 @@ describeRequiring(
           RELEASE_182_SHARED_ALLOWANCE +
           MATERIAL_TAGS_SHARED_ALLOWANCE +
           RELEASE_186_SHARED_ALLOWANCE +
-          FEATURE_INSERTS_SHARED_ALLOWANCE
+          FEATURE_INSERTS_SHARED_ALLOWANCE +
+          FEATURE_087_SHARED_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -438,14 +457,17 @@ describeRequiring(
           RELEASE_182_SHARED_ALLOWANCE +
           MATERIAL_TAGS_SHARED_ALLOWANCE +
           RELEASE_186_SHARED_ALLOWANCE +
-          FEATURE_INSERTS_SHARED_ALLOWANCE
+          FEATURE_INSERTS_SHARED_ALLOWANCE +
+          FEATURE_087_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
       // 045- and 053-relative checks above, and this ratchet on what was measured then.
-      const existingCeiling = Math.round(
-        baseline.existing_gzip_bytes * (1 + TOLERANCE_PERCENT / 100)
-      );
+      // 087 adds its allowance here as well: a baseline recorded anew would loosen both
+      // ratchets by 143 kB, twice what the Studio needs.
+      const existingCeiling =
+        Math.round(baseline.existing_gzip_bytes * (1 + TOLERANCE_PERCENT / 100)) +
+        FEATURE_087_SHARED_ALLOWANCE;
       expect(
         existingBytes,
         `shared/existing assets: ${existingBytes}B; total ${measured.total}B minus Launch graph ${launchBytes}B and explicit038increment ${accountsIncrement}B; recalculated ratchet ${existingCeiling}B (total ${ceiling}B)`
