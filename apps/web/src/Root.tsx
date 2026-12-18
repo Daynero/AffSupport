@@ -43,6 +43,9 @@ const PrivacyPage = lazy(() =>
 const TermsPage = lazy(() =>
   import('./pages/LegalPages').then(module => ({ default: module.TermsPage }))
 );
+const DataDeletionPage = lazy(() =>
+  import('./pages/LegalPages').then(module => ({ default: module.DataDeletionPage }))
+);
 
 /**
  * The decorative backdrop, loaded after the application is usable.
@@ -99,6 +102,12 @@ function Routes() {
     return (
       <Suspense fallback={<LegalLoadingScreen />}>
         <TermsPage />
+      </Suspense>
+    );
+  if (path === '/data-deletion')
+    return (
+      <Suspense fallback={<LegalLoadingScreen />}>
+        <DataDeletionPage />
       </Suspense>
     );
   if (path === '/design' && DesignSystemPage) {

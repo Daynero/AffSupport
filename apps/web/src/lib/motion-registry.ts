@@ -147,7 +147,8 @@ export function screenOf(route: string): ScreenKind {
   if (team) return team;
   const { pathname } = routeParts;
   if (pathname === '/') return 'tools_home';
-  if (pathname === '/privacy' || pathname === '/terms') return 'public_legal';
+  if (pathname === '/privacy' || pathname === '/terms' || pathname === '/data-deletion')
+    return 'public_legal';
   if (pathname === '/login' || pathname.startsWith('/auth/')) return 'auth';
   if (pathname === '/account') return 'account';
   if (pathname === '/admin') return 'admin';

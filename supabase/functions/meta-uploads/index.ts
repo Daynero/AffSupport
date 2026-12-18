@@ -22,8 +22,10 @@ Deno.serve(async request => {
     );
     const input = JSON.parse(new TextDecoder().decode(await readBoundedBody(request.body, 8192)));
     if (LINK_ACTIONS.has(input?.action)) {
-      const app = Deno.env.get('META_APP_ID') ?? '';
-      const config = Deno.env.get('META_LOGIN_CONFIG_ID') ?? '';
+      // Public IDs, not secrets (Meta shows both in its own dialog address): the SOTY app and its
+      // Login for Business configuration «Soty catalogs». The environment can name others.
+      const app = Deno.env.get('META_APP_ID') || '2181778765773810';
+      const config = Deno.env.get('META_LOGIN_CONFIG_ID') || '3053393278386564';
       const login = /^\d+$/.test(app) && /^\d+$/.test(config) ? { app, config } : null;
       const result = await connectByLink(
         input,
