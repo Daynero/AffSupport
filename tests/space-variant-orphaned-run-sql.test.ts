@@ -142,8 +142,8 @@ it('takes an orphaned page run again after thirty minutes, and the variation kee
 it('leaves a run that may still be working: young, past awaiting_agent, fenced, or leased', async () => {
   const cases = {
     young: await waiting({ silentMinutes: 10 }),
-    // a run that went on (its agent reports a stage) keeps the two hours
-    went_on: await waiting({ silentMinutes: 45, stage: 'processing' }),
+    // a run that went on (it began its upload, stage `uploading`) keeps the two hours
+    went_on: await waiting({ silentMinutes: 45, stage: 'uploading' }),
     fenced: await waiting({ silentMinutes: 45, fence: true }),
     leased: await waiting({ silentMinutes: 45, lease: 'live' })
   };
@@ -157,7 +157,7 @@ it('leaves a run that may still be working: young, past awaiting_agent, fenced, 
 });
 
 it('still gives up on a run that went on after the two hours', async () => {
-  const run = await waiting({ silentMinutes: 150, stage: 'processing' });
+  const run = await waiting({ silentMinutes: 150, stage: 'uploading' });
   await sweep();
   expect(await run.read()).toMatchObject({ attempt: 0, op_state: 'failed' });
 });

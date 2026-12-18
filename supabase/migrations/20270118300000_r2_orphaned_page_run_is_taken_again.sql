@@ -24,15 +24,15 @@
 --    the person's own Stop does (service_cancel_space_catalog_variants). And once, here: the set
 --    of the creation 4985f539, canceled at 13:43 and left behind.
 --
--- Additive: two functions, two seams (each refuses to apply if moved; applying twice changes
+-- Additive: three functions, two seams (each refuses to apply if moved; applying twice changes
 -- nothing). Rollback: ROLLBACK.md.
 begin;
 
-create function private.space_variant_orphan_silence()
+create or replace function private.space_variant_orphan_silence()
 returns interval language sql immutable set search_path = '' as $$ select interval '30 minutes' $$;
 revoke all on function private.space_variant_orphan_silence() from public, anon, authenticated, service_role;
 
-create function private.space_catalog_variant_run_orphaned(v private.space_catalog_variants)
+create or replace function private.space_catalog_variant_run_orphaned(v private.space_catalog_variants)
 returns boolean language sql stable security definer set search_path = '' as $$
   select v.job_id is null
     and v.output_material_id is null
@@ -69,6 +69,37 @@ begin
 end
 $seam$;
 
+-- The videos of the creations of a canceled attempt that already wait for them. A creation that
+-- cannot be taken down (the person lacks the right to process, or it moved on meanwhile) is
+-- left: «Cancel» itself must not fail for it.
+create or replace function private.cancel_waiting_creation_videos(p_attempt uuid)
+returns integer language plpgsql security definer set search_path = '' as $$
+declare
+  c record;
+  v_done integer := 0;
+begin
+  for c in
+    select i.team_id, i.actor_id, i.request_key
+    from private.quick_catalog_attempts as a
+    join private.quick_catalog_rows as r on r.attempt_id = a.id
+    join private.catalog_generation_intents as i
+      on i.request_key = 'product-catalog:' || r.child_key and i.team_id = r.team_id and i.actor_id = a.actor_id
+    where a.id = p_attempt and i.state = 'interrupted' and i.operation_id is null
+      and exists (select 1 from private.space_catalog_variant_sets as s
+                   where s.catalog_intent_id = i.id and s.state = 'preparing')
+  loop
+    begin
+      perform public.service_cancel_space_catalog_variants(c.team_id, c.actor_id, c.request_key);
+      v_done := v_done + 1;
+    exception when others then
+      raise warning 'cancel_waiting_creation_videos: %', sqlerrm;
+    end;
+  end loop;
+  return v_done;
+end
+$$;
+revoke all on function private.cancel_waiting_creation_videos(uuid) from public, anon, authenticated, service_role;
+
 do $seam$
 declare
   d text := pg_catalog.pg_get_functiondef('public.cancel_quick_catalog_attempt(uuid,uuid,uuid)'::regprocedure);
@@ -81,25 +112,29 @@ begin
   d := replace(d, needle,
     E'  -- 20270118300000: a creation already waiting for its videos takes its set down with it, as the\n'
     || E'  -- person''s own Stop does; its computer would make videos for a creation nobody wants.\n'
-    || E'  perform public.service_cancel_space_catalog_variants(i.team_id, i.actor_id, i.request_key)\n'
-    || E'    from private.catalog_generation_intents i\n'
-    || E'    join private.quick_catalog_rows r\n'
-    || E'      on i.request_key = ''product-catalog:'' || r.child_key and i.team_id = r.team_id\n'
-    || E'    where r.attempt_id = attempt.id and i.actor_id = attempt.actor_id\n'
-    || E'      and i.state = ''interrupted'' and i.operation_id is null\n'
-    || E'      and exists (select 1 from private.space_catalog_variant_sets s\n'
-    || E'                   where s.catalog_intent_id = i.id and s.state = ''preparing'');\n'
+    || E'  perform private.cancel_waiting_creation_videos(attempt.id);\n'
     || needle);
   execute d;
 end
 $seam$;
 
 -- Once: the creation 4985f539 (DreamTeam), canceled at 13:43 on 2026-12-18 and left with its set.
-select public.service_cancel_space_catalog_variants(i.team_id, i.actor_id, i.request_key)
-from private.catalog_generation_intents as i
-where i.id = '4985f539-b581-4939-b482-eb69332a59a2'
-  and i.state = 'interrupted' and i.operation_id is null
-  and exists (select 1 from private.space_catalog_variant_sets as s
-               where s.catalog_intent_id = i.id and s.state = 'preparing');
+-- A refusal here (data changed since) is told, never a failed deploy.
+do $once$
+declare
+  i private.catalog_generation_intents%rowtype;
+begin
+  select * into i from private.catalog_generation_intents
+   where id = '4985f539-b581-4939-b482-eb69332a59a2'
+     and state = 'interrupted' and operation_id is null
+     and exists (select 1 from private.space_catalog_variant_sets as s
+                  where s.catalog_intent_id = private.catalog_generation_intents.id and s.state = 'preparing');
+  if i.id is not null then
+    perform public.service_cancel_space_catalog_variants(i.team_id, i.actor_id, i.request_key);
+  end if;
+exception when others then
+  raise notice 'one-time cancel of 4985f539 skipped: %', sqlerrm;
+end
+$once$;
 
 commit;
