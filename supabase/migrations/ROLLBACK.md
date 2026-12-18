@@ -6423,3 +6423,12 @@ Forward-only: replaces `private.vady_check_catalog_creation_failed` (adds one ex
 `private.vady_canceled_by_person`. To go back, re-apply the function body of
 `20270113110000_vady_a_sleeping_computer_is_not_a_failed_creation.sql`; the helper may stay (unused,
 no data).
+
+## 20270118300000 — an orphaned page run is taken again; «Cancel» takes the videos down (Vady b83e5bc4)
+
+Forward-only. Adds `private.space_variant_orphan_silence`, `private.space_catalog_variant_run_orphaned`,
+one `when` branch in `private.sweep_space_catalog_variant_runs` and one `perform` in
+`public.cancel_quick_catalog_attempt`, and cancels once the variation set of the creation 4985f539.
+To go back: re-create the two functions without those lines (the earlier bodies are in
+`20261226290000`, `20261230680000`, `20261226830000` for the sweep and `20261226560000` for the cancel).
+The one-time cancel is data and is not undone (the creation was the person's canceled one).
