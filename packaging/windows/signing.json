@@ -1,10 +1,16 @@
 {
-  "$comment": "The signing tool scripts/sign-windows-files.mjs downloads on the Windows runner when SOTY_WINDOWS_SIGNING is on. Pinned like every other Windows input: size, then sha256, before a byte of it runs. Hashed from the GitHub release asset on 2026-12-18. CodeSignTool runs on the runner's own Java 17; the -windows.zip that bundles a JDK is 214 MB and not needed.",
+  "$comment": "Signing tools, pinned like every other Windows input: size, then sha256, before a byte of them runs. codeSignTool: downloaded on the Windows runner by scripts/sign-windows-files.mjs when SOTY_WINDOWS_SIGNING is on (runs on the runner's Java 17; the -windows.zip bundling a JDK is 214 MB and not needed). jsign: downloaded on the maintainer's Mac by scripts/sign-windows-installer-mac.mjs when SOTY_WINDOWS_MAC_SIGNING is on. Both hashed from their GitHub release assets on 2026-12-18.",
   "codeSignTool": {
     "version": "1.3.2",
     "url": "https://github.com/SSLcom/CodeSignTool/releases/download/v1.3.2/CodeSignTool-v1.3.2.zip",
     "sha256": "f14b1e1ef14bfa1fd00279c363aab0debbf5dcfba0e4bcdce5d22bb771de0e3a",
     "sizeBytes": 31515855,
     "jar": "jar/code_sign_tool-1.3.2.jar"
+  },
+  "jsign": {
+    "version": "7.7",
+    "url": "https://github.com/ebourg/jsign/releases/download/7.7/jsign-7.7.jar",
+    "sha256": "61045bff112a523422fc0a8aa90b45c3606666608ad07b180809adc25dea4db1",
+    "sizeBytes": 1760863
   }
 }
