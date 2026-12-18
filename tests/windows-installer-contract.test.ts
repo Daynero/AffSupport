@@ -212,10 +212,86 @@ describe('installer upgrade path', () => {
     expect(installer).toContain(`OutputBaseFilename=${base}`);
   });
 
-  it('ships unsigned, with no signing step anywhere in the pipeline', () => {
-    // A deliberate decision, mirroring the macOS ad-hoc signature.
-    expect(workflow).not.toMatch(/signtool/u);
-    expect(installer).not.toMatch(/^SignTool=/mu);
+  it('signs only when the release is built signed', () => {
+    // Off, nothing in the compile refers to a sign tool: the installer is
+    // byte-for-byte the unsigned one it always was.
+    const guarded = installer.match(/#ifdef SotySignTool\n([\s\S]*?)#endif/u);
+    expect(guarded?.[1]).toMatch(/^SignTool=sotysign$/mu);
+    expect(guarded?.[1]).toMatch(/^SignedUninstaller=yes$/mu);
+    expect(installer.replace(guarded?.[0] ?? '', '')).not.toMatch(/^Sign/mu);
+  });
+});
+
+describe('Authenticode signing in the pipeline', () => {
+  const step = (name: string) => {
+    const start = workflow.indexOf(`- name: ${name}\n`);
+    expect(start, `step "${name}"`).toBeGreaterThan(-1);
+    const next = workflow.indexOf('\n      - ', start + 1);
+    return workflow.slice(start, next === -1 ? undefined : next);
+  };
+
+  it('is off unless a publishing run names a provider', () => {
+    expect(step('Decide whether this installer is signed')).toContain(
+      "SOTY_WINDOWS_SIGNING: ${{ inputs.publish && vars.SOTY_WINDOWS_SIGNING || 'off' }}"
+    );
+    expect(step('Compile the publishable production installer')).toContain(
+      "if: steps.signing.outputs.mode == 'off'"
+    );
+    for (const name of [
+      'Fetch the pinned signing tool',
+      'Sign the tray host and the payload',
+      'Compile and sign the publishable production installer',
+      'Verify the signatures'
+    ]) {
+      expect(step(name)).toContain("if: steps.signing.outputs.mode != 'off'");
+    }
+  });
+
+  it('signs after the smoke and before the evidence the release manifest is built from', () => {
+    const smoke = workflow.indexOf('- name: Unattended install, use and uninstall');
+    const decide = workflow.indexOf('- name: Decide whether this installer is signed');
+    const payload = workflow.indexOf('- name: Sign the tray host and the payload');
+    const compile = workflow.indexOf(
+      '- name: Compile and sign the publishable production installer'
+    );
+    const verify = workflow.indexOf('- name: Verify the signatures');
+    const evidence = workflow.indexOf('- name: Record final Windows evidence');
+    expect(smoke).toBeGreaterThan(-1);
+    expect(decide).toBeGreaterThan(smoke);
+    // The host is rebuilt with the production key just before; signing the
+    // smoke build's host would be signing bytes that are thrown away.
+    expect(decide).toBeGreaterThan(
+      workflow.indexOf(
+        '- name: Rebuild the publishable installer with the production entitlement key'
+      )
+    );
+    expect(payload).toBeGreaterThan(decide);
+    expect(compile).toBeGreaterThan(payload);
+    expect(verify).toBeGreaterThan(compile);
+    expect(evidence).toBeGreaterThan(verify);
+  });
+
+  it('lets ISCC sign the uninstaller and installer through the same script', () => {
+    expect(step('Compile and sign the publishable production installer')).toContain(
+      '/DSotySignTool'
+    );
+    expect(step('Compile and sign the publishable production installer')).toContain(
+      '"/Ssotysign=$qnode$q $q%CD%\\scripts\\sign-windows-files.mjs$q --one $f"'
+    );
+  });
+
+  it('gives the signing credentials to the signing steps and no others', () => {
+    const steps = workflow.split(/\n {6}- name: /u).slice(1);
+    const withSecrets = steps
+      .filter(text => /secrets\.ES_/u.test(text))
+      .map(text => text.slice(0, text.indexOf('\n')));
+    expect(withSecrets).toEqual([
+      'Decide whether this installer is signed',
+      'Fetch the pinned signing tool',
+      'Sign the tray host and the payload',
+      'Compile and sign the publishable production installer',
+      'Verify the signatures'
+    ]);
   });
 });
 

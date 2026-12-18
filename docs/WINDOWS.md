@@ -5,8 +5,8 @@ produced entirely by GitHub Actions on a `windows-2022` runner — **no Windows
 machine is required**, which is the whole point: the maintainer does not own
 one.
 
-The build is intentionally **unsigned**, matching the macOS build (ad-hoc
-signature, no notarization). SmartScreen will warn every early downloader; the
+The build is **unsigned** until Authenticode signing is switched on (see "Code
+signing" below). Unsigned, SmartScreen warns every early downloader; the
 download page tells them exactly what to click.
 
 ## The short version
@@ -130,6 +130,60 @@ by hand, it is:
 node scripts/sign-release-manifest.mjs --dmg <installer path> --platform windows-x64
 node scripts/verify-release.mjs && node scripts/verify-published-release.mjs
 ```
+
+## Code signing
+
+Authenticode signing is built in and **off**. It turns on when the repository
+variable `SOTY_WINDOWS_SIGNING` names a provider, and only a publishing run
+(`publish: true`) signs: a build-only run would spend the provider's monthly
+signatures on bytes nobody downloads.
+
+| Piece            | Path                              | Notes                                                   |
+| ---------------- | --------------------------------- | ------------------------------------------------------- |
+| Rules            | `scripts/lib/windows-signing.mjs` | mode, scope, which files, the command, a good signature |
+| Runner CLI       | `scripts/sign-windows-files.mjs`  | `plan`, `fetch-tool`, `payload`, `--one`, `verify`      |
+| Pinned tool      | `packaging/windows/signing.json`  | SSL.com CodeSignTool, sha256 + size, runs on Java 17    |
+| Installer switch | `packaging/windows-installer.iss` | `#ifdef SotySignTool` → `SignTool=sotysign`             |
+| Contract         | `tests/windows-signing.test.ts`   | and the pipeline block in `windows-installer-contract`  |
+
+Configuration (Settings → Secrets and variables → Actions):
+
+| Name                             | Kind     | Value                                                  |
+| -------------------------------- | -------- | ------------------------------------------------------ |
+| `SOTY_WINDOWS_SIGNING`           | variable | `sslcom-esigner` (unset or `off`: unsigned)            |
+| `SOTY_WINDOWS_SIGNING_SCOPE`     | variable | `installer` (default) or `full`                        |
+| `SOTY_WINDOWS_SIGNING_PUBLISHER` | variable | the certificate subject CN, exactly as issued          |
+| `ES_USERNAME`, `ES_PASSWORD`     | secret   | the SSL.com account                                    |
+| `ES_CREDENTIAL_ID`               | secret   | the eSigner credential of the code-signing certificate |
+| `ES_TOTP_SECRET`                 | secret   | the eSigner TOTP secret (automated signing)            |
+
+A provider named with anything missing fails the run at `plan`; it never falls
+back to an unsigned installer.
+
+What a signing run does, in order, all after the smoke and before
+`Record final Windows evidence`:
+
+1. `plan` validates the configuration.
+2. `fetch-tool` downloads CodeSignTool and checks size and sha256.
+3. `payload` signs `SotyAgentHost.exe` (scope `installer`, 1 signature), plus
+   every runtime `.exe`/`.dll` that has no signature of its own (scope `full`,
+   about 7 more). `node.exe` and the Microsoft runtime DLLs keep their
+   publishers' signatures.
+4. ISCC compiles with `/DSotySignTool` and signs the uninstaller and the
+   installer through `sign-windows-files.mjs --one` (2 signatures).
+5. `verify` runs `Get-AuthenticodeSignature`: every file we signed must be
+   `Valid`, signed by `CN=$SOTY_WINDOWS_SIGNING_PUBLISHER` and timestamped.
+
+The release manifest is unaffected: the final evidence, and the sha256 the
+maintainer's Mac writes into the signed manifest, are of the signed bytes.
+Promote moves those same bytes, so a release is signed once, on its way to
+`next`.
+
+Every signing uses a fresh TOTP window (eSigner refuses a code twice), so a
+signing waits up to 30 s; `installer` scope adds about 1.5 min to a publishing
+run. The workflow is dispatched from `main`, so the change takes effect only
+once it is merged there; a source commit without `sign-windows-files.mjs` fails
+a signing run instead of shipping unsigned.
 
 ## What CI cannot verify
 

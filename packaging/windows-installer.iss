@@ -17,9 +17,15 @@
 ;   StageDir — output of scripts/stage-windows-runtime.mjs
 ;   HostDir  — `dotnet publish` output containing SotyAgentHost.exe (tray host)
 ;
-; Authenticode signing is a deliberate non-goal: the build ships unsigned,
-; matching the macOS build's ad-hoc signature and no notarization. SmartScreen
-; warnings are handled by first-run guidance on the download page.
+;   SotySignTool — optional. Defined only when the release is signed
+;                 (SOTY_WINDOWS_SIGNING on): ISCC then also gets
+;                 /Ssotysign=<command> and signs the uninstaller and this
+;                 installer with scripts/sign-windows-files.mjs --one.
+;
+; Authenticode signing is off until SOTY_WINDOWS_SIGNING names a provider; then
+; the payload is signed before this compile and Inno Setup signs the rest. Off,
+; the installer ships unsigned and SmartScreen warnings are handled by first-run
+; guidance on the download page. See docs/WINDOWS.md, "Code signing".
 ;
 ; The output file name must equal RELEASE_ARTIFACT_NAME_WINDOWS in
 ; packages/shared/src/release.ts (Soty-v<version>-Windows-x64.exe); CI fails the
@@ -57,6 +63,11 @@ WizardStyle=modern
 PrivilegesRequired=admin
 UninstallDisplayName=Soty
 CloseApplications=yes
+#ifdef SotySignTool
+; The name matches ISCC_SIGN_TOOL_NAME in scripts/lib/windows-signing.mjs.
+SignTool=sotysign
+SignedUninstaller=yes
+#endif
 
 [Files]
 ; Everything scripts/stage-windows-runtime.mjs laid out: runtime\node.exe,

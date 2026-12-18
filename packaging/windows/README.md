@@ -138,10 +138,10 @@ The workflow renders `HostConfig.cs`, publishes this project, stages the
 runtime payload, compiles the Inno Setup installer, verifies the package and
 runs the unattended smoke harness.
 
-**Authenticode signing is a deliberate non-goal** for this release: the build
-ships unsigned. This policy is independent of macOS Developer ID signing and
-notarization. SmartScreen warnings retain their on-screen guidance in the
-download dialog.
+**Authenticode signing is off until the repository variable
+`SOTY_WINDOWS_SIGNING` names a provider** — see "Code signing" in
+`docs/WINDOWS.md`. Off, the build ships unsigned and SmartScreen warnings keep
+their on-screen guidance in the download dialog.
 
 ## Still open
 

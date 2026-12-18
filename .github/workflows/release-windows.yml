@@ -8,9 +8,11 @@ run-name: Windows ${{ inputs.release_id || github.sha }} ${{ inputs.publish && '
 # The runner image already ships everything needed — Inno Setup 6 (iscc), the
 # .NET 8 SDK, Node and 7-Zip — so there is no toolchain installation step.
 #
-# The installer is intentionally UNSIGNED, matching the macOS build's ad-hoc
-# signature and no notarization. Users are warned by SmartScreen; the download
-# page tells them exactly what to click.
+# Authenticode signing is off until the repository variable SOTY_WINDOWS_SIGNING
+# names a provider (docs/WINDOWS.md, "Code signing"). Off, the installer ships
+# unsigned: users are warned by SmartScreen and the download page tells them
+# exactly what to click. On, only a publishing run signs -- a build-only run
+# would spend the provider's monthly signatures on bytes nobody downloads.
 on:
   # The workflow is introduced before it reaches the default branch, so GitHub
   # cannot dispatch it by filename yet. This isolated beta branch provides a
@@ -620,17 +622,103 @@ jobs:
             -o release/windows/host
           rm -f release/windows/Output/*.exe
 
+      # Signing happens here, after the smoke and before the final evidence: the
+      # smoke installer is never published, and the digest the final evidence
+      # records -- the one the maintainer's Mac writes into the signed release
+      # manifest -- is the digest of the signed bytes. Nothing after this point
+      # changes the installer.
+      #
+      # `plan` refuses a half-configured signing (provider named, a secret or
+      # the expected publisher missing) rather than shipping unsigned bytes from
+      # a run that was meant to sign. The secrets reach only these steps.
+      - name: Decide whether this installer is signed
+        id: signing
+        shell: bash
+        env:
+          SOTY_WINDOWS_SIGNING: ${{ inputs.publish && vars.SOTY_WINDOWS_SIGNING || 'off' }}
+          SOTY_WINDOWS_SIGNING_SCOPE: ${{ vars.SOTY_WINDOWS_SIGNING_SCOPE }}
+          SOTY_WINDOWS_SIGNING_PUBLISHER: ${{ vars.SOTY_WINDOWS_SIGNING_PUBLISHER }}
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ "$SOTY_WINDOWS_SIGNING" != off ] && [ ! -f scripts/sign-windows-files.mjs ]; then
+            echo "::error::SOTY_WINDOWS_SIGNING is $SOTY_WINDOWS_SIGNING but this source commit predates Windows signing."
+            exit 1
+          fi
+          if [ -f scripts/sign-windows-files.mjs ]; then
+            node scripts/sign-windows-files.mjs plan
+          else
+            echo "mode=off" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fetch the pinned signing tool
+        if: steps.signing.outputs.mode != 'off'
+        shell: bash
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: node scripts/sign-windows-files.mjs fetch-tool "$RUNNER_TEMP/codesigntool"
+
+      - name: Sign the tray host and the payload
+        if: steps.signing.outputs.mode != 'off'
+        shell: bash
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: >
+          node scripts/sign-windows-files.mjs payload
+          --stage release/windows/stage --host release/windows/host
+
       - name: Compile the publishable production installer
+        if: steps.signing.outputs.mode == 'off'
         shell: cmd
         run: >
           iscc /DStageDir=%CD%\release\windows\stage
           /DHostDir=%CD%\release\windows\host
           release\windows\installer.generated.iss
 
+      # ISCC runs the sign command for the uninstaller it embeds and for the
+      # finished installer; `$q` is its quote and `$f` the quoted file. The
+      # name matches ISCC_SIGN_TOOL_NAME in scripts/lib/windows-signing.mjs.
+      - name: Compile and sign the publishable production installer
+        if: steps.signing.outputs.mode != 'off'
+        shell: cmd
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: >
+          iscc /DStageDir=%CD%\release\windows\stage
+          /DHostDir=%CD%\release\windows\host
+          /DSotySignTool
+          "/Ssotysign=$qnode$q $q%CD%\scripts\sign-windows-files.mjs$q --one $f"
+          release\windows\installer.generated.iss
+
       - name: Verify the publishable production package
         run: >
           node scripts/verify-windows-package.mjs
           release/windows/stage release/windows/Output --host release/windows/host
+
+      - name: Verify the signatures
+        if: steps.signing.outputs.mode != 'off'
+        shell: bash
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: >
+          node scripts/sign-windows-files.mjs verify
+          --stage release/windows/stage --host release/windows/host
+          --installer "release/windows/Output/$(node scripts/release-meta.mjs windows-artifact-name)"
 
       - name: Record final Windows evidence
         shell: bash
