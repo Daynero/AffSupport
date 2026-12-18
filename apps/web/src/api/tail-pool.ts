@@ -318,7 +318,9 @@ export async function prepareTailVideo(
         width: even(track.displayWidth * scale),
         height: even(track.displayHeight * scale),
         fit: 'fill',
-        quality: new media.Quality(TAIL_POOL_LIMITS.bitrate),
+        // An object: a bare number is a quality level from 0 to 1, not a bitrate (beta 2026-12-18:
+        // `new Quality(1_000_000)` made 12 Mbit/s, an hour would have been 5 GB).
+        quality: new media.Quality({ bitrate: TAIL_POOL_LIMITS.bitrate, bitrateMode: 'variable' }),
         keyFrameInterval: TAIL_POOL_LIMITS.keyFrameIntervalSeconds,
         forceTranscode: true,
         allowTransformationMetadata: false,
