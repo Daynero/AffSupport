@@ -71,7 +71,10 @@ const STILL_NEAR_MS = 250;
 
 /** One `<video>` with the picture of the sprite under it. */
 interface Layer {
+  /** The clip's box: it is placed and sized by the overlay's frame, and cuts what passes it. */
   wrap: HTMLDivElement;
+  /** Inside the box, where the zoom works: it cannot leave the box, as in the render. */
+  inside: HTMLDivElement;
   frame: HTMLElement;
   /** Its last picture, while it takes the same file from another address. */
   still: HTMLCanvasElement;
@@ -98,6 +101,7 @@ interface Layer {
     frame: string;
     still: string;
     scale: string;
+    place: string;
     volume: string;
   };
 }
@@ -116,10 +120,14 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     const video = document.createElement('video');
     video.playsInline = true;
     video.preload = 'auto';
-    wrap.append(frame, still, video);
+    const inside = document.createElement('div');
+    inside.className = 'montage-layer-inside';
+    inside.append(frame, still, video);
+    wrap.append(inside);
     root.append(wrap);
     return {
       wrap,
+      inside,
       frame,
       still,
       stillMs: null,
@@ -132,7 +140,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       overlay: null,
       shown: false,
       renewing: false,
-      wrote: { wrap: '', video: '', frame: '', still: '', scale: '', volume: '' }
+      wrote: { wrap: '', video: '', frame: '', still: '', scale: '', place: '', volume: '' }
     };
   };
 
@@ -537,7 +545,14 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
         layer.wrap.style.visibility = 'visible';
       });
       write(layer, 'scale', scale.toFixed(4), () => {
-        layer.wrap.style.transform = scale === 1 ? '' : `scale(${scale})`;
+        layer.inside.style.transform = scale === 1 ? '' : `scale(${scale})`;
+      });
+      const { frame } = item;
+      write(layer, 'place', frame ? `${frame.x}|${frame.y}|${frame.scale}` : '', () => {
+        // The box moves by its own size, so the offsets are shares of the picture, as in the render.
+        layer.wrap.style.transform = frame
+          ? `translate(${frame.x * 100}%, ${frame.y * 100}%) scale(${frame.scale})`
+          : '';
       });
       setVolume(layer, item.volume);
       showVideo(layer, ready && !dead.has(item.key));

@@ -11,19 +11,29 @@ import {
   CAPTION_STYLES,
   INSERT_CAPTION_SCALE_RANGE,
   INSERT_HOOK_MAX_SECONDS,
+  INSERT_FRAME_SCALE_MAX,
+  INSERT_FRAME_SCALE_MIN,
   INSERT_HOOK_MIN_MS,
   type DrawnCaptionStyle,
+  type InsertFrame,
   type InsertWord,
   type InsertCaptionStyle,
   type InsertPlacement
 } from '@video-compressor/shared';
-import { Ban, Dices, Replace } from 'lucide-react';
+import { Ban, Dices, Replace, RotateCcw } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { Button, Input, InputNumber, RadioGroup, Slider } from '../../components/ui/index';
+import {
+  Button,
+  IconButton,
+  Input,
+  InputNumber,
+  RadioGroup,
+  Slider
+} from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { CAPTION_FONT_FAMILY } from '../preview/captionDraw';
 import type { TranslationKey } from '../../i18n';
-import { dragInsert, withHookLength, withZoom, type MontageContext } from './document';
+import { dragInsert, withFrame, withHookLength, withZoom, type MontageContext } from './document';
 import { CaptionList, type CaptionFocus, type CaptionListProps } from './CaptionList';
 import type {
   MediaLibrary,
@@ -143,6 +153,12 @@ export function Inspector(props: InspectorProps) {
                   }))}
                 />
               </SettingRow>
+              <FrameRow
+                frame={placement.frame}
+                edit={props.edit}
+                settle={props.settle}
+                target={placement.slotIndex}
+              />
             </ul>
           </section>
         </div>
@@ -183,6 +199,7 @@ export function Inspector(props: InspectorProps) {
                   onBlur={props.settle}
                 />
               </SettingRow>
+              <FrameRow frame={hook.frame} edit={props.edit} settle={props.settle} target="hook" />
             </ul>
           </section>
         </div>
@@ -400,6 +417,55 @@ function Actions({ onReplace, onAnother }: { onReplace(): void; onAnother(): voi
         {t('montageAnother')}
       </Button>
     </div>
+  );
+}
+
+/** How big the clip stands in the picture, and the way back to the whole of it. */
+function FrameRow({
+  frame,
+  edit,
+  settle,
+  target
+}: {
+  frame: InsertFrame | undefined;
+  edit: MontageEdit;
+  settle(): void;
+  target: number | 'hook';
+}) {
+  const { t } = useI18n();
+  return (
+    <SettingRow label={t('montageSize')}>
+      <div className="montage-row-slider">
+        <Slider
+          size="sm"
+          aria-label={t('montageSize')}
+          min={INSERT_FRAME_SCALE_MIN * 100}
+          max={INSERT_FRAME_SCALE_MAX * 100}
+          step={1}
+          value={Math.round((frame?.scale ?? 1) * 100)}
+          onChange={value =>
+            edit(
+              current =>
+                withFrame(current, target, {
+                  scale: value / 100,
+                  x: frame?.x ?? 0,
+                  y: frame?.y ?? 0
+                }),
+              true
+            )
+          }
+          onChangeEnd={settle}
+        />
+        <IconButton
+          size="sm"
+          label={t('montageSizeReset')}
+          disabled={!frame}
+          onClick={() => edit(current => withFrame(current, target, null))}
+        >
+          <RotateCcw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        </IconButton>
+      </div>
+    </SettingRow>
   );
 }
 

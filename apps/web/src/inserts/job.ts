@@ -15,6 +15,7 @@ import {
   parseInsertsRunOptions,
   steadyTiming,
   type InsertClipUse,
+  type InsertFrame,
   type InsertHook,
   type InsertHookSettings,
   type InsertPlacement,
@@ -266,6 +267,8 @@ export function saveSetup(teamId: string | null | undefined, setup: InsertsSetup
 export interface RenderedHook extends InsertHook {
   /** The hook clip's own sound as plain gain; 1 when absent. */
   volume?: number;
+  /** Where the hook stands in the picture; absent, it fills the frame. */
+  frame?: InsertFrame;
 }
 
 /** Every clip one export reads: its inserts, its hook and its music, each once. */

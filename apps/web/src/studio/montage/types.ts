@@ -14,6 +14,7 @@ import type {
   InsertCaptionLayout,
   InsertCaptionStyle,
   InsertClipHints,
+  InsertFrame,
   InsertPlacement
 } from '@video-compressor/shared';
 import type { Peaks } from '../media/peaks';
@@ -42,6 +43,8 @@ export interface MontageHook {
   offsetMs: number;
   /** Its own sound as plain gain; 1 when absent. */
   volume?: number;
+  /** Where it stands in the picture; absent, it fills the frame. */
+  frame?: InsertFrame;
 }
 
 /** A track under the whole video, from `offsetMs` of its file, repeated to the end. */
@@ -215,6 +218,8 @@ export interface PreviewOverlay {
   zoom: InsertPlacement['zoom'];
   /** Plain gain, the lane's mute already counted in. */
   volume: number;
+  /** Where the clip stands in the picture; absent, it fills the frame. */
+  frame?: InsertFrame;
 }
 
 /** Everything the preview plays, in the finished video's time (document.ts `previewSourceOf`). */

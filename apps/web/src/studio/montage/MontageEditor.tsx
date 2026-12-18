@@ -31,6 +31,7 @@ import { useI18n } from '../../i18n';
 import { useTeam } from '../../team/TeamContext';
 import { useFacts, useFactsOf, useTile } from '../media/hooks';
 import { createMontagePlayer } from '../preview/player';
+import { FrameBox } from '../preview/FrameBox';
 import { Preview } from '../preview/Preview';
 import { Transport } from '../preview/Transport';
 import type { ProjectSaveState } from '../project/types';
@@ -382,7 +383,18 @@ export function MontageEditor({
                 label={t('insertsMontage')}
                 poster={poster}
                 picture={picture}
-              />
+              >
+                <FrameBox
+                  clock={player}
+                  overlays={source.overlays}
+                  selection={selection}
+                  onSelect={editing.select}
+                  edit={montage.edit}
+                  settle={montage.settle}
+                  ratio={width && height ? width / height : USUAL_RATIO}
+                  nameOf={key => media.facts(key)?.name ?? ''}
+                />
+              </Preview>
               <Transport
                 clock={player}
                 totalMs={totalMs}

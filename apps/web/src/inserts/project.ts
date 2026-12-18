@@ -304,10 +304,15 @@ const CAPTIONS: readonly InsertCaptionStyle[] = ['none', 'classic', 'bold', 'kar
 const pool = ({ folder, also }: Obj) =>
   isStr(folder) && (also === undefined || (Array.isArray(also) && also.every(isStr)));
 
+/** A place in the picture, when there is one: the numbers are all that is asked of it here. */
+const frameOk = (frame: unknown) =>
+  frame === undefined || (isObj(frame) && isNum(frame.scale) && isNum(frame.x) && isNum(frame.y));
+
 function placement(value: unknown): boolean {
   return (
     isObj(value) &&
     pool(value) &&
+    frameOk(value.frame) &&
     isNum(value.slotIndex) &&
     isNum(value.startMs) &&
     isNum(value.endMs) &&
@@ -322,7 +327,11 @@ function doc(value: unknown): value is MontageDoc {
   const { hook, music, tracks, captionLayout } = value;
   return (
     (hook === null ||
-      (isObj(hook) && isStr(hook.clipKey) && isNum(hook.durationMs) && isNum(hook.offsetMs))) &&
+      (isObj(hook) &&
+        isStr(hook.clipKey) &&
+        isNum(hook.durationMs) &&
+        isNum(hook.offsetMs) &&
+        frameOk(hook.frame))) &&
     (music === null || (isObj(music) && isStr(music.clipKey) && isNum(music.offsetMs))) &&
     (value.captionFixes === undefined ||
       (Array.isArray(value.captionFixes) &&

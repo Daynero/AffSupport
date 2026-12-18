@@ -5996,6 +5996,7 @@ export const uk: Record<keyof typeof en, string> = {
   montageStartAt: 'Початок',
   montageLength: 'Довжина',
   montageSize: 'Розмір',
+  montageSizeReset: 'Заповнити кадр',
   montageHeight: 'Висота',
   montageText: 'Текст',
   montageRevert: 'Повернути',

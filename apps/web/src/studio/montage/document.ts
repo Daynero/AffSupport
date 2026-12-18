@@ -11,6 +11,7 @@ import {
   clipVolume,
   INSERT_HOOK_MIN_MS,
   INSERT_VOLUME_MAX,
+  insertFrame,
   INSERTS_MAX_SLOTS,
   INSERTS_MIN_SLOT_MS,
   insertZoomScale,
@@ -18,6 +19,7 @@ import {
   rerollInsertPlacement,
   usableWindow,
   type InsertClip,
+  type InsertFrame,
   type InsertPlacement,
   type InsertWord,
   type InsertZoom
@@ -400,7 +402,14 @@ export function rerollInsert(
   return withPlacements(
     doc,
     next.map(item =>
-      item === after && before.volume !== undefined ? { ...item, volume: before.volume } : item
+      item === after
+        ? {
+            ...item,
+            ...(before.volume === undefined ? {} : { volume: before.volume }),
+            // Where the person put the picture is theirs, whichever clip fills it.
+            ...(before.frame ? { frame: before.frame } : {})
+          }
+        : item
     )
   );
 }
@@ -531,6 +540,28 @@ export function withVolume(
   };
 }
 
+/**
+ * Where an insert, or the hook, stands in the picture. The whole picture (or a damaged frame)
+ * removes the field, so a document never holds a frame that does nothing.
+ */
+export function withFrame(
+  doc: MontageDoc,
+  target: number | 'hook',
+  frame: InsertFrame | null
+): MontageDoc {
+  const next = insertFrame(frame) ?? undefined;
+  const put = <T extends { frame?: InsertFrame }>(item: T): T => {
+    const rest = { ...item };
+    delete rest.frame;
+    return next ? { ...rest, frame: next } : rest;
+  };
+  if (target === 'hook') return doc.hook ? { ...doc, hook: put(doc.hook) } : doc;
+  return {
+    ...doc,
+    placements: doc.placements.map(item => (item.slotIndex === target ? put(item) : item))
+  };
+}
+
 /** Where the selected thing starts and ends, as drawn. */
 export function spanOf(
   doc: MontageDoc,
@@ -599,7 +630,8 @@ export function previewSourceOf(
         endMs: hook.durationMs,
         offsetMs: hook.offsetMs,
         zoom: 'none',
-        volume: lane * clipVolume(hook.volume)
+        volume: lane * clipVolume(hook.volume),
+        ...(hook.frame ? { frame: hook.frame } : {})
       });
     for (const item of [...doc.placements].sort((a, b) => a.startMs - b.startMs))
       overlays.push({
@@ -609,7 +641,8 @@ export function previewSourceOf(
         endMs: shownEndMs(item, input.facts(item.clipKey)?.durationMs),
         offsetMs: item.clipOffsetMs,
         zoom: item.zoom,
-        volume: lane * clipVolume(item.volume)
+        volume: lane * clipVolume(item.volume),
+        ...(item.frame ? { frame: item.frame } : {})
       });
   }
   const cues = cuesOfDoc(doc, input);

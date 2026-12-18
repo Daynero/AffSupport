@@ -16,6 +16,8 @@ export interface PreviewProps {
   poster?: string | null;
   /** The picture's box, for whoever shows it on the whole screen. */
   picture?: RefObject<HTMLDivElement | null>;
+  /** Stands over the picture, in its box (the clip's frame). */
+  children?: ReactNode;
 }
 
 export function Preview({
@@ -24,7 +26,8 @@ export function Preview({
   ratio,
   label,
   poster = null,
-  picture
+  picture,
+  children
 }: PreviewProps): ReactNode {
   // The returned function is the ref's cleanup: the picture leaves the page with its host.
   const place = useCallback(
@@ -58,6 +61,7 @@ export function Preview({
           } as CSSProperties
         }
       />
+      {children}
     </div>
   );
 }

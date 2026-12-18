@@ -6028,6 +6028,7 @@ export const en = {
   montageStartAt: 'Start',
   montageLength: 'Length',
   montageSize: 'Size',
+  montageSizeReset: 'Fill the frame',
   montageHeight: 'Height',
   montageText: 'Text',
   montageRevert: 'Restore',

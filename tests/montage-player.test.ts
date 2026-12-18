@@ -238,7 +238,7 @@ describe('montage player', () => {
     player.seek(8100);
     seeked(main());
     const second = holding('clip1')!;
-    expect(second.parentElement!.style.visibility).toBe('visible');
+    expect(second.closest<HTMLElement>('.montage-layer')!.style.visibility).toBe('visible');
     expect(videos().map(el => el.getAttribute('src'))).toEqual(before);
   });
 

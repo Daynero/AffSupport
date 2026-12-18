@@ -189,7 +189,8 @@ export async function renderRequest(
       durationMs,
       offsetMs: options.hook.offsetMs,
       hasAudio: media.hasAudio,
-      ...(options.hook.volume === undefined ? {} : { volume: options.hook.volume })
+      ...(options.hook.volume === undefined ? {} : { volume: options.hook.volume }),
+      ...(options.hook.frame ? { frame: options.hook.frame } : {})
     };
   }
   // The hook covers the voiceover's start and moves nothing: the output is the voiceover long.

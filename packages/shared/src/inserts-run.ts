@@ -16,7 +16,11 @@ import {
   INSERTS_MAX_SLOTS,
   INSERT_HOOK_MAX_SECONDS,
   INSERT_HOOK_MIN_MS,
+  INSERT_FRAME_SCALE_MAX,
+  INSERT_FRAME_SCALE_MIN,
   INSERT_VOLUME_MAX,
+  insertFrame,
+  type InsertFrame,
   type InsertPlacement
 } from './inserts.js';
 import { AGENT_TOOL_CONTRACTS } from './release.js';
@@ -56,7 +60,13 @@ export interface InsertsRunOptions {
   placements: InsertPlacement[];
   clips: InsertsRunClip[];
   /** Laid over the first `durationMs` of the voiceover, from `offsetMs` into its clip. */
-  hook: { clipKey: string; durationMs: number; offsetMs: number; volume?: number } | null;
+  hook: {
+    clipKey: string;
+    durationMs: number;
+    offsetMs: number;
+    volume?: number;
+    frame?: InsertFrame;
+  } | null;
   music: { clipKey: string; offsetMs: number } | null;
   voiceVolume: number;
   musicVolume: number;
@@ -108,6 +118,8 @@ function placementOf(value: unknown): InsertPlacement | null {
     return null;
   const gain = row.volume === undefined ? undefined : volume(row.volume);
   if (gain === null) return null;
+  const frame = frameOf(row.frame);
+  if (frame === false) return null;
   return {
     slotIndex,
     startMs,
@@ -119,7 +131,8 @@ function placementOf(value: unknown): InsertPlacement | null {
     loop: row.loop,
     reused: row.reused,
     zoom: row.zoom,
-    ...(gain === undefined ? {} : { volume: gain })
+    ...(gain === undefined ? {} : { volume: gain }),
+    ...(frame ? { frame } : {})
   };
 }
 
@@ -145,6 +158,25 @@ function volume(value: unknown): number | null {
     value <= INSERT_VOLUME_MAX
     ? value
     : null;
+}
+
+/**
+ * A frame as sent: absent or the whole picture gives null, a good one itself, and false when it
+ * is out of shape or out of range (the request is refused, as for a bad volume).
+ */
+function frameOf(value: unknown): InsertFrame | null | false {
+  if (value === undefined) return null;
+  const row = record(value);
+  if (
+    !row ||
+    typeof row.scale !== 'number' ||
+    typeof row.x !== 'number' ||
+    typeof row.y !== 'number' ||
+    !(row.scale >= INSERT_FRAME_SCALE_MIN && row.scale <= INSERT_FRAME_SCALE_MAX) ||
+    !(Math.abs(row.x) <= 0.5 && Math.abs(row.y) <= 0.5)
+  )
+    return false;
+  return insertFrame(row);
 }
 
 /**
@@ -190,11 +222,14 @@ export function parseInsertsRunOptions(value: unknown): InsertsRunOptions | null
       return null;
     const hookGain = h.volume === undefined ? undefined : volume(h.volume);
     if (hookGain === null) return null;
+    const hookFrame = frameOf(h.frame);
+    if (hookFrame === false) return null;
     hook = {
       clipKey: h.clipKey,
       durationMs,
       offsetMs,
-      ...(hookGain === undefined ? {} : { volume: hookGain })
+      ...(hookGain === undefined ? {} : { volume: hookGain }),
+      ...(hookFrame ? { frame: hookFrame } : {})
     };
   }
   let music: InsertsRunOptions['music'] = null;

@@ -13,7 +13,7 @@
  * an insert cut to its own length instead ends a frame or two early, and the speaker blinks there.
  */
 
-import type { InsertPlacement } from '@video-compressor/shared';
+import type { InsertFrame, InsertPlacement } from '@video-compressor/shared';
 import { insertZoomExpression } from '@video-compressor/shared';
 import { threadArgs } from '../ffmpeg/presets.js';
 
@@ -70,6 +70,8 @@ export interface InsertRenderHook {
   volume?: number;
   hasAudio?: boolean;
   durationMs: number;
+  /** Where the hook stands in the picture; absent, it fills the frame. */
+  frame?: InsertFrame;
   /** Where in the hook clip to start; hooks usually start at 0. */
   offsetMs: number;
 }
@@ -124,14 +126,22 @@ interface Laid {
   startMs: number;
   endMs: number;
   zoom?: InsertPlacement['zoom'];
+  frame?: InsertFrame;
 }
 
 /** The first frame of the output at or after a moment: the one a picture is first seen on. */
 const frameAt = (ms: number, fps: number) => Math.ceil((ms * fps) / 1000 - 1e-6);
 
+/** The size of the box a clip fills: the frame's, or the frame's scaled, and even either way. */
+function boxOf(width: number, height: number, frame?: InsertFrame): [number, number] {
+  return frame ? [even(width * frame.scale), even(height * frame.scale)] : [width, height];
+}
+
 /** A clip moved to its time, its frames those of the output, and fitted to the output's size. */
 function laidChain(width: number, height: number, fps: number, laid: Laid): string {
   const { startMs, endMs, zoom = 'none' } = laid;
+  // The clip is made the size of its box straight away; the frame's own size only when it has none.
+  const [boxWidth, boxHeight] = boxOf(width, height, laid.frame);
   const first = frameAt(startMs, fps);
   return [
     ...(startMs > 0 ? [`setpts=PTS+${seconds(startMs)}/TB`] : []),
@@ -140,18 +150,25 @@ function laidChain(width: number, height: number, fps: number, laid: Laid): stri
     `trim=end_frame=${Math.max(1, frameAt(endMs, fps) - first)}`,
     // One scale, straight from the original to the size shown; the crop after it gives the rest
     // of the graph the output dimensions always.
-    zoomFilter(zoom, width, height, endMs - startMs, startMs) ??
-      `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`,
+    zoomFilter(zoom, boxWidth, boxHeight, endMs - startMs, startMs) ??
+      `scale=${boxWidth}:${boxHeight}:force_original_aspect_ratio=increase,crop=${boxWidth}:${boxHeight}`,
     'setsar=1',
     'format=yuv420p'
   ].join(',');
 }
 
 /** Shown on its own frames only: the edges stand between two frames, so neither is in doubt. */
-function laidOver(fps: number, { startMs, endMs }: Laid): string {
+function laidOver(width: number, height: number, fps: number, laid: Laid): string {
+  const { startMs, endMs, frame } = laid;
   const [from, to] = [startMs, endMs].map(ms => ((frameAt(ms, fps) - 0.5) / fps).toFixed(4));
   // A clip that ran out a moment early holds its last picture, as it does in the preview.
-  return `overlay=eof_action=repeat:enable='between(t,${from},${to})'`;
+  // A box smaller or larger than the frame is placed by its centre; what passes the edge is cut.
+  const place = frame
+    ? (([w, h]) =>
+        `x=${Math.round((width - w) / 2 + frame.x * width)}:` +
+        `y=${Math.round((height - h) / 2 + frame.y * height)}:`)(boxOf(width, height, frame))
+    : '';
+  return `overlay=${place}eof_action=repeat:enable='between(t,${from},${to})'`;
 }
 
 /** Input index of the hook clip: after the main video and every insert. */
@@ -178,13 +195,18 @@ export function buildInsertsFilterGraph(options: InsertRenderOptions): {
   let current = 'base';
   const lay = (input: number, label: string, laid: Laid) => {
     chains.push(`[${input}:v]${laidChain(width, height, fps, laid)}[${label}]`);
-    chains.push(`[${current}][${label}]${laidOver(fps, laid)}[${label}o]`);
+    chains.push(`[${current}][${label}]${laidOver(width, height, fps, laid)}[${label}o]`);
     current = `${label}o`;
   };
 
   options.inserts.forEach((insert, index) => lay(index + 1, `i${index}`, insert));
   const hook = options.hook;
-  if (hook) lay(hookInput(options), 'hookv', { startMs: 0, endMs: hook.durationMs });
+  if (hook)
+    lay(hookInput(options), 'hookv', {
+      startMs: 0,
+      endMs: hook.durationMs,
+      frame: hook.frame
+    });
 
   let audio: string | null = options.hasAudio ? '0:a:0' : null;
 

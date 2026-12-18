@@ -81,6 +81,46 @@ export function clipVolume(volume: number | undefined): number {
   return clampVolume(volume ?? DEFAULT_CLIP_VOLUME, DEFAULT_CLIP_VOLUME);
 }
 
+/** Where an insert stands in the picture: absent, it fills the frame. */
+export interface InsertFrame {
+  /** The box's side against the frame's: 1 fills it. */
+  scale: number;
+  /** The box's centre off the frame's centre, in frame widths and heights. */
+  x: number;
+  y: number;
+}
+
+export const INSERT_FRAME_SCALE_MIN = 0.2;
+export const INSERT_FRAME_SCALE_MAX = 3;
+const INSERT_FRAME_OFFSET_MAX = 0.5;
+
+const fourDigits = (value: number) => Math.round(value * 1e4) / 1e4;
+
+/** A frame the render can trust; null when it is the whole picture (nothing to store). */
+export function insertFrame(value: unknown): InsertFrame | null {
+  if (!value || typeof value !== 'object') return null;
+  const { scale, x, y } = value as Record<string, unknown>;
+  if (
+    typeof scale !== 'number' ||
+    typeof x !== 'number' ||
+    typeof y !== 'number' ||
+    !Number.isFinite(scale) ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y)
+  )
+    return null;
+  const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+  const frame = {
+    scale: fourDigits(clamp(scale, INSERT_FRAME_SCALE_MIN, INSERT_FRAME_SCALE_MAX)),
+    x: fourDigits(clamp(x, -INSERT_FRAME_OFFSET_MAX, INSERT_FRAME_OFFSET_MAX)),
+    y: fourDigits(clamp(y, -INSERT_FRAME_OFFSET_MAX, INSERT_FRAME_OFFSET_MAX))
+  };
+  // -0 rounds to 0 in the comparison, but must not reach a stored document as -0.
+  if (frame.x === 0) frame.x = 0;
+  if (frame.y === 0) frame.y = 0;
+  return frame.scale === 1 && frame.x === 0 && frame.y === 0 ? null : frame;
+}
+
 /**
  * The gain of the voiceover and of the music under it, where a montage begins: the music, looped
  * when it is shorter than the video, must never drown the voice.
@@ -364,6 +404,8 @@ export interface InsertPlacement extends InsertPool {
   zoom: PlacedZoom;
   /** The clip's own sound, as plain gain (1 when absent); the inserts lane's mute multiplies it. */
   volume?: number;
+  /** Where the clip stands in the picture; absent, it fills the frame. */
+  frame?: InsertFrame;
 }
 
 export interface PickClipsOptions {

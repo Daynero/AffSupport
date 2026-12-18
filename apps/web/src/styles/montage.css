@@ -236,6 +236,19 @@
   margin-inline-start: calc(-1 * (var(--space-1) + var(--space-1-5) + var(--space-px)));
 }
 
+/* A slider and the button that undoes it, side by side in the row's value column. */
+.montage-row-slider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.montage-row-slider > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .montage-row > .ui-input-number {
   width: var(--montage-stepper-width);
 }
@@ -480,6 +493,7 @@
 }
 
 .montage-picture {
+  grid-area: 1 / 1;
   container-type: size;
   position: relative;
   overflow: hidden;
@@ -503,7 +517,13 @@
   will-change: transform;
 }
 
-.montage-layer > video,
+.montage-layer-inside {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+
+.montage-layer-inside > video,
 .montage-layer-still {
   position: absolute;
   inset: 0;
@@ -522,6 +542,68 @@
   transform: translate(-50%, -50%);
   background-repeat: no-repeat;
   visibility: hidden;
+}
+
+/* The box of the chosen clip stands over the picture, not in it: the picture cuts what passes
+   its edge, and the corners of a box bigger than it must still be reachable. */
+.montage-frame-layer {
+  grid-area: 1 / 1;
+  position: relative;
+  width: min(100cqw, calc(100cqh * var(--montage-ratio)));
+  aspect-ratio: var(--montage-ratio);
+}
+
+.montage-frame-box {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.montage-frame-outline {
+  position: absolute;
+  cursor: move;
+  pointer-events: auto;
+  box-shadow:
+    0 0 0 2px var(--color-neutral-solid),
+    0 0 0 3px var(--color-white);
+}
+
+.montage-frame-guide {
+  position: absolute;
+  background: var(--color-warning-solid);
+}
+
+.montage-frame-guide.is-vertical {
+  inset-block: 0;
+  inset-inline-start: 50%;
+  width: var(--space-px);
+}
+
+.montage-frame-guide.is-horizontal {
+  inset-inline: 0;
+  inset-block-start: 50%;
+  height: var(--space-px);
+}
+
+.montage-frame-handle {
+  position: absolute;
+  width: var(--montage-handle);
+  height: var(--montage-handle);
+  border: 2px solid var(--color-neutral-solid);
+  border-radius: var(--radius-sm);
+  background: var(--color-white);
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+
+.montage-frame-handle[data-corner='nw'],
+.montage-frame-handle[data-corner='se'] {
+  cursor: nwse-resize;
+}
+
+.montage-frame-handle[data-corner='ne'],
+.montage-frame-handle[data-corner='sw'] {
+  cursor: nesw-resize;
 }
 
 .montage-layer-captions {
