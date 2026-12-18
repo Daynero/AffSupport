@@ -134,9 +134,11 @@ node scripts/verify-release.mjs && node scripts/verify-published-release.mjs
 ## Code signing
 
 Authenticode signing is built in and **off**. It turns on when the repository
-variable `SOTY_WINDOWS_SIGNING` names a provider, and only a publishing run
-(`publish: true`) signs: a build-only run would spend the provider's monthly
-signatures on bytes nobody downloads.
+variable `SOTY_WINDOWS_SIGNING` names a provider. Every dispatched run then
+signs, build-only included: the release runner normally publishes the
+installer of the build-only run (`attachWindowsInstaller` in
+`scripts/lib/release/step-adapter.mjs`), and a publishing run is its fallback.
+Push runs of the beta branch never sign.
 
 | Piece            | Path                              | Notes                                                   |
 | ---------------- | --------------------------------- | ------------------------------------------------------- |
@@ -176,8 +178,7 @@ What a signing run does, in order, all after the smoke and before
 
 The release manifest is unaffected: the final evidence, and the sha256 the
 maintainer's Mac writes into the signed manifest, are of the signed bytes.
-Promote moves those same bytes, so a release is signed once, on its way to
-`next`.
+Promote moves those same bytes, so a release is signed on its way to `next`.
 
 Every signing uses a fresh TOTP window (eSigner refuses a code twice), so a
 signing waits up to 30 s; `installer` scope adds about 1.5 min to a publishing

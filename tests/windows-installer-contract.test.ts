@@ -230,10 +230,13 @@ describe('Authenticode signing in the pipeline', () => {
     return workflow.slice(start, next === -1 ? undefined : next);
   };
 
-  it('is off unless a publishing run names a provider', () => {
+  it('is off unless a provider is named, and on for build-only runs too', () => {
+    // The runner publishes the build-only run's installer (attachWindowsInstaller);
+    // signing only publishing runs would ship it unsigned.
     expect(step('Decide whether this installer is signed')).toContain(
-      "SOTY_WINDOWS_SIGNING: ${{ inputs.publish && vars.SOTY_WINDOWS_SIGNING || 'off' }}"
+      "SOTY_WINDOWS_SIGNING: ${{ github.event_name == 'workflow_dispatch' && vars.SOTY_WINDOWS_SIGNING || 'off' }}"
     );
+    expect(step('Decide whether this installer is signed')).not.toContain('inputs.publish');
     expect(step('Compile the publishable production installer')).toContain(
       "if: steps.signing.outputs.mode == 'off'"
     );

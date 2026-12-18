@@ -11,8 +11,10 @@ run-name: Windows ${{ inputs.release_id || github.sha }} ${{ inputs.publish && '
 # Authenticode signing is off until the repository variable SOTY_WINDOWS_SIGNING
 # names a provider (docs/WINDOWS.md, "Code signing"). Off, the installer ships
 # unsigned: users are warned by SmartScreen and the download page tells them
-# exactly what to click. On, only a publishing run signs -- a build-only run
-# would spend the provider's monthly signatures on bytes nobody downloads.
+# exactly what to click. On, every dispatched run signs, build-only included:
+# the release runner normally publishes the installer of the build-only run
+# (attachWindowsInstaller in scripts/lib/release/step-adapter.mjs), and a
+# publishing run is only its fallback. Push runs of the beta branch never sign.
 on:
   # The workflow is introduced before it reaches the default branch, so GitHub
   # cannot dispatch it by filename yet. This isolated beta branch provides a
@@ -635,7 +637,7 @@ jobs:
         id: signing
         shell: bash
         env:
-          SOTY_WINDOWS_SIGNING: ${{ inputs.publish && vars.SOTY_WINDOWS_SIGNING || 'off' }}
+          SOTY_WINDOWS_SIGNING: ${{ github.event_name == 'workflow_dispatch' && vars.SOTY_WINDOWS_SIGNING || 'off' }}
           SOTY_WINDOWS_SIGNING_SCOPE: ${{ vars.SOTY_WINDOWS_SIGNING_SCOPE }}
           SOTY_WINDOWS_SIGNING_PUBLISHER: ${{ vars.SOTY_WINDOWS_SIGNING_PUBLISHER }}
           ES_USERNAME: ${{ secrets.ES_USERNAME }}
