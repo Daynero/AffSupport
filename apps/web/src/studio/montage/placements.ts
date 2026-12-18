@@ -108,7 +108,13 @@ export function dragPlacement(
   if (!current) return [...origin];
   const wanted = grippedRange(current, grip, deltaMs);
   if (grip === 'move') {
-    const swapped = swapPlacements(origin, slotIndex, wanted, context);
+    // One neighbour after another: a long drag carries the insert past as many as it crosses.
+    let swapped: InsertPlacement[] | null = null;
+    for (let pass = 1; pass < origin.length; pass += 1) {
+      const next = swapPlacements(swapped ?? origin, slotIndex, wanted, context);
+      if (!next) break;
+      swapped = next;
+    }
     if (swapped) return swapped;
   }
   const next = adjustInsertPlacement(origin, slotIndex, wanted, context);

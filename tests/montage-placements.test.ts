@@ -110,6 +110,48 @@ describe('where inserts may stand', () => {
     ]);
   });
 
+  it('carries an insert past every neighbour one drag crosses, and back again', () => {
+    const list = [
+      placement(0, 1_000, 3_000),
+      placement(1, 3_000, 6_000),
+      placement(2, 7_000, 9_000),
+      placement(3, 10_000, 12_000)
+    ];
+    const ctx = { videoMs: 20_000, clip: null };
+    const at = (deltaMs: number) =>
+      dragPlacement(list, 0, 'move', deltaMs, ctx).map(p => [p.slotIndex, p.startMs, p.endMs]);
+    // Past the first only: it stands in the gap before the second.
+    expect(at(3_500)).toEqual([
+      [0, 4_500, 6_500],
+      [1, 1_000, 4_000],
+      [2, 7_000, 9_000],
+      [3, 10_000, 12_000]
+    ]);
+    // Past the second too: that one steps back by the insert's length.
+    expect(at(7_000)).toEqual([
+      [0, 8_000, 10_000],
+      [1, 1_000, 4_000],
+      [2, 5_000, 7_000],
+      [3, 10_000, 12_000]
+    ]);
+    // Past all three, to where the pointer is.
+    expect(at(13_000)).toEqual([
+      [0, 14_000, 16_000],
+      [1, 1_000, 4_000],
+      [2, 5_000, 7_000],
+      [3, 8_000, 10_000]
+    ]);
+    // The same drag brought back: every step starts from the list as it was.
+    expect(at(0)).toEqual(list.map(p => [p.slotIndex, p.startMs, p.endMs]));
+    const back = dragPlacement(list, 3, 'move', -9_500, ctx);
+    expect(back.map(p => [p.slotIndex, p.startMs, p.endMs])).toEqual([
+      [0, 3_000, 5_000],
+      [1, 5_000, 8_000],
+      [2, 10_000, 12_000],
+      [3, 500, 2_500]
+    ]);
+  });
+
   it('gives a hook its time: what stood there begins later in its clip, or goes', () => {
     const list = [
       placement(0, 1_000, 4_000),
