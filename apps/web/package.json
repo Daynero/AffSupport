@@ -23,6 +23,7 @@
     "@video-compressor/shared": "1.8.5",
     "@vitejs/plugin-react": "6.0.3",
     "lucide-react": "^1.37.0",
+    "mediabunny": "^1.66.8",
     "qrcode": "^1.5.4",
     "react": "19.2.7",
     "react-aria": "3.52.1",

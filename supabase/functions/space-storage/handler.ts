@@ -60,6 +60,11 @@ export const SPACE_STORAGE_ROUTES = [
   // compressor, which has no space and no claim.
   '/agent/tail',
   '/agent/tail-global',
+  // 086 follow-up: the admin page adds a video to that pool (tail-pool.ts).
+  '/tail-pool/begin',
+  '/tail-pool/parts',
+  '/tail-pool/complete',
+  '/tail-pool/abort',
   '/process/output/start',
   '/process/output/parts',
   '/process/output/copy',

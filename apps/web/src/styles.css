@@ -15907,3 +15907,63 @@ a.history-subject {
 .admin-pool-meta span {
   color: var(--color-text-muted);
 }
+
+/* 086: the shared tail videos. The card takes dropped files; while they hover it says so. */
+.admin-tail-drop[data-dragging] {
+  border-color: var(--color-primary-border);
+  background: var(--color-primary-softer);
+}
+
+.admin-tail-uploads {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-tail-uploads li {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.admin-tail-upload-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  font-size: var(--text-caption);
+}
+
+.admin-tail-upload-row strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-tail-upload-row span {
+  color: var(--color-text-muted);
+}
+
+.admin-tail-thumb {
+  position: relative;
+  aspect-ratio: 9 / 16;
+}
+
+.admin-tail-thumb img {
+  object-fit: cover;
+}
+
+.admin-tail-duration {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-neutral-solid);
+  color: var(--color-neutral-on-solid);
+  font-size: var(--text-caption);
+}
