@@ -9,7 +9,7 @@ import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db
  * 20270118300000: a run that never left `awaiting_agent` (no lease, no fence, no output) and has
  * been silent for thirty minutes is taken again by the sweep; a run that works is not.
  */
-const MIGRATION = '20270118300000_r2_orphaned_page_run_is_taken_again.sql';
+const MIGRATION = '20270118400000_page_run_is_marked_when_its_source_is_read.sql';
 const OWNER = 'c8400000-0000-4000-8000-000000000001';
 let db: TeamTestDb, team: string;
 
@@ -118,7 +118,21 @@ async function waiting(options: {
         [set, op]
       )
     )[0]!;
-  return { attempt, attemptKey, set, op, read };
+  // The computer reads the source with the run's ticket (20270118400000).
+  const readSource = async () => {
+    const token = Buffer.alloc(32, Math.floor(Math.random() * 255));
+    await db.root(
+      "insert into private.team_transfer_grants(token_hash,operation_id,team_id,actor_id,purpose,max_range_bytes,expires_at,max_uses,created_at)values($1,$2,$3,$4,'process_input',1048576,clock_timestamp()+interval '1 hour',64,clock_timestamp()-interval '45 minutes')",
+      [token, op, team, OWNER]
+    );
+    return (
+      await db.root<{ operation_id: string | null }>(
+        "select * from private.consume_team_transfer_grant($1,'process_input')",
+        [token]
+      )
+    ).length;
+  };
+  return { attempt, attemptKey, set, op, read, readSource };
 }
 const sweep = () => db.root('select private.sweep_space_catalog_variant_runs()');
 const cancel = (attemptKey: string) =>
@@ -178,4 +192,13 @@ it('«Cancel» leaves a creation whose catalog is already being made, and others
   await cancel(made.attemptKey);
   expect(await made.read()).toMatchObject({ set_state: 'preparing', intent_state: 'created' });
   expect(await other.read()).toMatchObject({ set_state: 'preparing', intent_state: 'interrupted' });
+});
+
+it('a run whose computer reads its source is alive, and is not taken again for thirty minutes after', async () => {
+  const reading = await waiting({ silentMinutes: 45 });
+  const silent = await waiting({ silentMinutes: 45 });
+  expect(await reading.readSource()).toBe(1);
+  await sweep();
+  expect(await reading.read()).toMatchObject({ attempt: 1, op_state: 'running' });
+  expect(await silent.read()).toMatchObject({ attempt: 0, op_state: 'failed' });
 });

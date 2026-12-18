@@ -6432,3 +6432,9 @@ one `when` branch in `private.sweep_space_catalog_variant_runs` and one `perform
 To go back: re-create the two functions without those lines (the earlier bodies are in
 `20261226290000`, `20261230680000`, `20261226830000` for the sweep and `20261226560000` for the cancel).
 The one-time cancel is data and is not undone (the creation was the person's canceled one).
+
+## 20270118400000 — a page run is marked alive when its source is read (Vady b83e5bc4, follow-up)
+
+Forward-only. One block added to `private.consume_team_transfer_grant`: a `process_input` ticket also
+touches `team_operations.updated_at` of its open operation. To go back, re-create the function from
+`20261207090000_retire_translation.sql` (the body without that block). Nothing else is changed.
