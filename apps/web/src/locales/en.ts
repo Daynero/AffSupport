@@ -3472,6 +3472,7 @@ export const en = {
   catalogSheetChanged: 'Someone has just changed this table. Open it again.',
   catalogSheetBackground:
     'Saving in the background. The table will show the changes in a few minutes.',
+  catalogSheetTooMany: 'A save takes up to 400 changes. Save some now, the rest after.',
   catalogSheetSaveFailed: 'Could not save. Try again.',
   catalogSheetSaved: 'Table saved',
   catalogSheetSave: 'Save',
@@ -3484,7 +3485,7 @@ export const en = {
   catalogSheetProblemTooLong: 'Too long.',
   catalogSheetProblemPrice: 'Format: 12,00 USD',
   catalogSheetProblemUrl: 'The link must start with https://',
-  catalogSheetProblemLineBreak: 'No line breaks.',
+  catalogSheetProblemLineBreak: 'No line breaks or tabs.',
   catalogSheetProblemIdTaken: 'Another product already has this ID.',
   catalogSheetPages: 'Product pages',
   catalogSheetPrevious: 'Previous',

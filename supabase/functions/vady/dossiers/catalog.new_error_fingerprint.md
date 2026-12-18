@@ -21,6 +21,10 @@
 ## Відомі причини
 
 - 10.12: `team:library:SOURCE_CHANGED` — 6 подій, 1 користувач, новий.
+- 18.12: `team:library:INVALID_INPUT` — «Зберегти» у редакторі таблиці каталогу (`feature=catalog_manager`,
+  `action=save_requested`) тричі поспіль. Редактор пропускав табуляцію в ID і назві (рядок, вставлений
+  з таблиці), а база її відхиляє; ще він не рахував ліміт у 400 змін на одне збереження. Обидва виправлено
+  у вебі. Ознака: у `analytics_catalog_sheet_edits` немає запису — відмова до створення правки.
 - `workspace:receipt` — не окрема помилка: це діагностика масового видалення й відновлення
   (`operationAnalytics.ts`). Крок і код — у `source_kind` та `error_code` події; дивись
   `catalog.trash_operation_stuck`.
