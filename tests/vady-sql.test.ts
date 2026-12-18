@@ -2228,6 +2228,43 @@ describe('20261231923000–927000 the watchdog classes', () => {
       expect(rows.map(row => row.cause_key)).toEqual(['generation_interrupted:none']);
       expect(rows[0]!.evidence.ids).toEqual([intents.brokeOff]);
     });
+    // 20270114100000 (production 2026-12-18, DreamTeam: the person canceled a creation that was
+    // waiting for its videos and started it again).
+    it('a creation the person canceled while it waited is not a failed creation', async () => {
+      const canceled = id(10);
+      await replica(async () => {
+        await space(canceled);
+        const attempt = id(10);
+        await insertRow('private.quick_catalog_attempts', {
+          id: attempt,
+          team_id: canceled,
+          actor_id: OWNER,
+          canceled_at: ago('2 hours')
+        });
+        const child = id(10);
+        await insertRow('private.quick_catalog_rows', {
+          attempt_id: attempt,
+          team_id: canceled,
+          ordinal: 1,
+          child_key: child,
+          state: 'canceled',
+          updated_at: ago('2 hours')
+        });
+        await generation(canceled, 'canceledByPerson', null, 'interrupted', null, '2 hours');
+        await generation(canceled, 'notCanceled', null, 'interrupted', null, '2 hours');
+        for (const name of ['canceledByPerson', 'notCanceled'])
+          await db.root(
+            "update private.catalog_generation_intents set created_at = now() - interval '2 hours', request_key = $2 where id = $1",
+            [
+              intents[name],
+              name === 'canceledByPerson' ? `product-catalog:${child}` : `vady-${name}`
+            ]
+          );
+      });
+      const rows = await rowsOf('vady_check_catalog_creation_failed', canceled);
+      expect(rows.map(row => row.cause_key)).toEqual(['generation_interrupted:none']);
+      expect(rows[0]!.evidence.ids).toEqual([intents.notCanceled]);
+    });
   });
 
   describe('C11 catalog.new_error_fingerprint', () => {
