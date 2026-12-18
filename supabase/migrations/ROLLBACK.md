@@ -6417,7 +6417,7 @@ private.catalog_r2_spare_made_ahead(uuid)`. Spares already made stay and are tak
 Replaces `private.vady_check_catalog_creation_failed`. Undo: run the `create or replace function`
 of 20270102110000 again, then `drop function private.vady_closed_for_no_computer(uuid)`.
 
-## 20270114100000 — a creation the person canceled is not a failure (Vady b83e5bc4)
+## 20270118200000 — a creation the person canceled is not a failure (Vady b83e5bc4)
 
 Forward-only: replaces `private.vady_check_catalog_creation_failed` (adds one exclusion) and adds
 `private.vady_canceled_by_person`. To go back, re-apply the function body of

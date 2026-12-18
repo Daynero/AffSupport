@@ -2228,7 +2228,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
       expect(rows.map(row => row.cause_key)).toEqual(['generation_interrupted:none']);
       expect(rows[0]!.evidence.ids).toEqual([intents.brokeOff]);
     });
-    // 20270114100000 (production 2026-12-18, DreamTeam: the person canceled a creation that was
+    // 20270118200000 (production 2026-12-18, DreamTeam: the person canceled a creation that was
     // waiting for its videos and started it again).
     it('a creation the person canceled while it waited is not a failed creation', async () => {
       const canceled = id(10);
