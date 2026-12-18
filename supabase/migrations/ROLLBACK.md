@@ -6438,3 +6438,9 @@ The one-time cancel is data and is not undone (the creation was the person's can
 Forward-only. One block added to `private.consume_team_transfer_grant`: a `process_input` ticket also
 touches `team_operations.updated_at` of its open operation. To go back, re-create the function from
 `20261207090000_retire_translation.sql` (the body without that block). Nothing else is changed.
+
+## 20270118500000 — a creation tried again is not a failure (Vady 253bb008)
+
+Forward-only. Adds `private.vady_quick_row_retrying(uuid)` and re-creates
+`private.vady_check_catalog_creation_failed` with one more clause. To go back, re-create the check from
+`20270118200000_vady_a_creation_the_person_canceled_is_not_a_failure.sql`; the helper may stay (nothing else calls it).

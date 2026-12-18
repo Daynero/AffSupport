@@ -2265,6 +2265,54 @@ describe('20261231923000–927000 the watchdog classes', () => {
       expect(rows.map(row => row.cause_key)).toEqual(['generation_interrupted:none']);
       expect(rows[0]!.evidence.ids).toEqual([intents.notCanceled]);
     });
+
+    // 20270118500000 (production 2026-12-18, Ksander Alee: broke off with INVALID_RESPONSE, tried
+    // again 24 s later and made the catalog).
+    it('a creation that broke off with a code while its row is tried again is not a failure', async () => {
+      const retried = id(10);
+      await replica(async () => {
+        await space(retried);
+        const attempt = id(10);
+        await insertRow('private.quick_catalog_attempts', {
+          id: attempt,
+          team_id: retried,
+          actor_id: OWNER
+        });
+        const children: Record<string, string> = {};
+        for (const [ordinal, name, state, claims] of [
+          [1, 'tryingAgain', 'pending', 2],
+          [2, 'running', 'running', 1],
+          [3, 'usedUp', 'pending', 24],
+          [4, 'rowFailed', 'failed', 3]
+        ] as const) {
+          children[name] = id(10);
+          await insertRow('private.quick_catalog_rows', {
+            attempt_id: attempt,
+            team_id: retried,
+            ordinal,
+            child_key: children[name],
+            state,
+            claims,
+            updated_at: ago('5 minutes')
+          });
+          await generation(retried, name, null, 'interrupted', 'INVALID_RESPONSE', '5 minutes');
+          await db.root(
+            'update private.catalog_generation_intents set request_key = $2 where id = $1',
+            [intents[name], `product-catalog:${children[name]}`]
+          );
+        }
+        await generation(retried, 'noRow', null, 'interrupted', 'INVALID_RESPONSE', '5 minutes');
+      });
+      const rows = await rowsOf('vady_check_catalog_creation_failed', retried);
+      const reported = rows.flatMap(row => row.evidence.ids as string[]);
+      // Not what is being tried again. Reported: the row that used up its claims, the row that
+      // failed (its own branch names the row too), and a creation with no row.
+      expect(reported).not.toContain(intents.tryingAgain);
+      expect(reported).not.toContain(intents.running);
+      expect(reported).toEqual(
+        expect.arrayContaining([intents.usedUp, intents.rowFailed, intents.noRow])
+      );
+    });
   });
 
   describe('C11 catalog.new_error_fingerprint', () => {

@@ -1,6 +1,6 @@
 # catalog.creation_failed
 
-Рівень 1 · catalogs · WATCHDOG C10 · міграція 20261231925000, 996960, 996970, 20270113110000, 20270118200000
+Рівень 1 · catalogs · WATCHDOG C10 · міграція 20261231925000, 996960, 996970, 20270113110000, 20270118200000, 20270118500000
 
 ## Що означає
 
@@ -28,6 +28,9 @@ Google-простори (`storage_backend = drive`) жодна перевірк�
 `interrupted` без коду і за годину виглядало б обірваним. Ключ зв'язку: `intent.request_key =
 'product-catalog:' || row.child_key`.
 
+Перервана з кодом генерація, чий рядок ще повторюють (`pending`/`running`, менше 24 спроб), не падіння
+(20270118500000): коли спроби вичерпано, рядок `failed` і його називає `quick_row_failed:<код>`.
+
 ## code_locations
 
 - `supabase/migrations/20270113110000_vady_a_sleeping_computer_is_not_a_failed_creation.sql` — `private.vady_check_catalog_creation_failed` (остання версія)
@@ -42,6 +45,8 @@ Google-простори (`storage_backend = drive`) жодна перевірк�
 
 ## Відомі причини
 
+- 18.12: `generation_interrupted:invalid_response` — один збій, повтор через 24 с зробив каталог; крок, що
+  дав код, не видно (після успіху код стирається).
 - 10.12: `STORAGE_QUOTA_EXCEEDED` (ліміт R2), `PROCESS_FAILED` (агент), `VIDEO_R2_UNSUPPORTED_FORMAT`.
 - `interrupted` без коду — створення висіло, доки прибирач не закрив (AUDIT клас 2).
 
