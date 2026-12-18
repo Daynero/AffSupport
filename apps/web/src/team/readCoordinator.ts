@@ -1,5 +1,6 @@
 import { WORKSPACE_READ_CODES } from '@video-compressor/shared';
 import { analytics } from '../analytics/service';
+import { readProbeClock, readProbeReport } from '../lib/read-probe';
 
 /** One read owner per mounted scope. Signals during a read request one fresh follow-up. */
 export function createReadCoordinator<T = void>(read: (signal: AbortSignal) => Promise<T>) {
@@ -97,6 +98,7 @@ export function withReadDeadline<T>(
   milliseconds = 15_000
 ): Promise<T> {
   const controller = new AbortController();
+  const began = readProbeClock();
   let actor: string | null | undefined;
   try {
     actor = analytics.journalContext?.()?.userId;
@@ -115,6 +117,13 @@ export function withReadDeadline<T>(
   });
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
+      // Before the abort: it ends the calls, and with them what they were waiting for.
+      let seen: ReturnType<typeof readProbeReport> | null = null;
+      try {
+        seen = readProbeReport(began);
+      } catch {
+        /* optional diagnostics */
+      }
       controller.abort();
       const code = WORKSPACE_READ_CODES[0];
       try {
@@ -125,7 +134,18 @@ export function withReadDeadline<T>(
             error_fingerprint: `team:read:${code}`,
             // 2026-12-03: 70–360 of these a day with no slow query behind them. Whether the tab
             // was in front and online tells a sleeping laptop from a slow server.
-            flow_step: readDeadlineContext()
+            flow_step: readDeadlineContext(),
+            // Which request hung and where (Vady b92b00d1): `source_kind` the request,
+            // `action_identifier` the phase, `duration_ms` how long it had waited,
+            // `attempt_number` the requests of the page unanswered at that moment.
+            ...(seen
+              ? {
+                  source_kind: seen.request,
+                  action_identifier: seen.phase,
+                  duration_ms: seen.waitedMs,
+                  attempt_number: Math.max(1, seen.parallel)
+                }
+              : {})
           });
       } catch {
         /* Diagnostics cannot change read settlement. */

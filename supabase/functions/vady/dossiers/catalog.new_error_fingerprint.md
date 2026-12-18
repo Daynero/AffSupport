@@ -25,6 +25,13 @@
   `action=save_requested`) тричі поспіль. Редактор пропускав табуляцію в ID і назві (рядок, вставлений
   з таблиці), а база її відхиляє; ще він не рахував ліміт у 400 змін на одне збереження. Обидва виправлено
   у вебі. Ознака: у `analytics_catalog_sheet_edits` немає запису — відмова до створення правки.
+- 18.12: `members:members_list:WORKSPACE_READ_TIMEOUT` (і `team:read:WORKSPACE_READ_TIMEOUT`) — клієнтський
+  15-секундний дедлайн читання, не база: `list_team_members` середнє 15 мс, максимум 518 мс, а ті самі
+  3–4 комп'ютери дають по 37–129 таймаутів на добу. Причину не доведено. З 1.8.6 подія `team:read` несе
+  `source_kind` (запит: `rpc:<назва>`, `fn:<назва>`, `rest:<таблиця>`, `unnamed`, `none`),
+  `action_identifier` (фаза: `session`, `before_send`, `awaiting_response`, `answered`, `refresh`,
+  `retry_…`, `no_request`), `duration_ms` (скільки чекав) і `attempt_number` (скільки запитів сторінки
+  було без відповіді). `flow_step` лишається `read_<видно|сховано>_<онлайн|офлайн>`. Шукай причину за ними.
 - `workspace:receipt` — не окрема помилка: це діагностика масового видалення й відновлення
   (`operationAnalytics.ts`). Крок і код — у `source_kind` та `error_code` події; дивись
   `catalog.trash_operation_stuck`.
