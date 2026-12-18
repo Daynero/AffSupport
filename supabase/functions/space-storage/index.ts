@@ -9,10 +9,11 @@ import {
   successResponse,
   TeamFunctionError
 } from '../_shared/errors.ts';
-import { readSpaceR2Config, SpaceR2 } from '../_shared/r2-space.ts';
+import { readSpaceR2Config, SpaceR2, TailPoolR2 } from '../_shared/r2-space.ts';
 import { writeSpaceStorageJournal } from '../_shared/space-storage-journal.ts';
 import { parseJsonBody } from '../_shared/validation.ts';
 import { parseCatalogVariantRunCommand, runCatalogVariant } from './catalog-variants.ts';
+import { tailPoolRoute, TAIL_POOL_ROUTES, type TailPoolRoute } from './tail-pool.ts';
 import {
   claimSpriteRebuild,
   finishSpriteRebuild,
@@ -134,6 +135,38 @@ function spaceBucket(): SpaceR2 | null {
     }),
     (input, init) => fetch(input, init)
   );
+}
+
+/** The same bucket for the shared tail pool's uploads: only `tail/v1/<id>` keys. */
+function tailPoolBucket(): TailPoolR2 | null {
+  const config = readSpaceR2Config(key => Deno.env.get(key));
+  if (!config) return null;
+  return new TailPoolR2(
+    config,
+    new AwsClient({
+      accessKeyId: config.accessKeyId,
+      secretAccessKey: config.secretAccessKey,
+      service: 's3',
+      region: 'auto'
+    }),
+    (input, init) => fetch(input, init)
+  );
+}
+
+/** A client that calls the database as the signed-in person, so it decides what they may do. */
+function userRpc(jwt: string) {
+  const url = Deno.env.get('SUPABASE_URL');
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+  if (!url || !anonKey) throw new TeamFunctionError('STORAGE_UNAVAILABLE');
+  const asUser = createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { authorization: `Bearer ${jwt}` } }
+  });
+  return async (name: string, args: Record<string, unknown>) => {
+    const { data, error } = await (asUser as unknown as RpcCapable).rpc(name, args);
+    if (error) throw spaceRpcError(error);
+    return data;
+  };
 }
 
 let grantConfig: Promise<SpaceReadGrantConfig | null> | null = null;
@@ -382,6 +415,20 @@ Deno.serve(async request => {
         await issueAgentDownloadGrant(body.value, { ...base, bucket: null, readGrant: null }),
         cors
       );
+    if ((TAIL_POOL_ROUTES as readonly string[]).includes(route)) {
+      const asUser = userRpc(jwt);
+      return successResponse(
+        await tailPoolRoute(route as TailPoolRoute, body.value, {
+          authorize: async () => {
+            await asUser('admin_tail_pool', { p_action: 'authorize', p_payload: {} });
+          },
+          rpc,
+          bucket: tailPoolBucket(),
+          signal: request.signal
+        }),
+        cors
+      );
+    }
     if (route === '/share-link') {
       // Called AS THE USER: the database decides who may share which file.
       const url = Deno.env.get('SUPABASE_URL');

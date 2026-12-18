@@ -8370,6 +8370,10 @@ export type GeneratedDatabase = {
         Args: { p_action: string; p_payload?: Json };
         Returns: Json;
       };
+      admin_tail_pool: {
+        Args: { p_action: string; p_payload?: Json };
+        Returns: Json;
+      };
       admin_agent_versions: {
         Args: { p_end_date: string; p_start_date: string };
         Returns: {

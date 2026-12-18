@@ -6489,3 +6489,15 @@ cron job `soty-ai-jobs-stale-refund` (every five minutes). No existing object or
 Undo: `select cron.unschedule('soty-ai-jobs-stale-refund');`, drop the function and the index. What
 was refunded stays refunded; a job that dies afterwards is refunded only when its key is claimed
 again, as before.
+
+## 20270119100000 — the shared tail pool from the admin page (086 follow-up)
+
+Adds the optional columns `name` and `poster` (a JPEG data URL of at most 96 KiB) with their checks
+to `private.restitch_global_videos`, replaces `public.admin_restitch_global_videos` (`add` stores
+both when given, `list` returns `name`; nothing else changed) and adds
+`public.admin_tail_pool(text, jsonb)` for `authenticated`, gated by
+`private.catalog_global_operator`. Deploy `space-storage` (the `/tail-pool/*` routes) AFTER this
+migration. Undo: redeploy `space-storage` without the routes, `drop function
+public.admin_tail_pool(text, jsonb)`, run `admin_restitch_global_videos` as `20270108110000`
+leaves it, then drop the two constraints and the two columns. Videos added from the page stay in
+the pool; only their names and posters go.
