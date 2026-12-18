@@ -129,7 +129,7 @@ export function peSecurityDirectory(buffer) {
 /** True when the image carries an embedded Authenticode signature. */
 export function hasEmbeddedSignature(buffer) {
   const directory = peSecurityDirectory(buffer);
-  return directory.ok && directory.value.size > 0;
+  return directory.ok && (directory.value?.size ?? 0) > 0;
 }
 
 /** The tray host: Windows shows its publisher on every start. */

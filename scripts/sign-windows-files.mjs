@@ -48,6 +48,10 @@ const pin = JSON.parse(
   readFileSync(path.join(repositoryRoot, 'packaging', 'windows', 'signing.json'), 'utf8')
 ).codeSignTool;
 
+/**
+ * @param {string} message
+ * @returns {never}
+ */
 function fail(message) {
   process.stderr.write(`Windows signing failed: ${message}\n`);
   process.exit(1);
@@ -63,7 +67,7 @@ function config() {
   try {
     return resolveWindowsSigning(process.env);
   } catch (error) {
-    fail(error.message);
+    return fail(error instanceof Error ? error.message : String(error));
   }
 }
 
