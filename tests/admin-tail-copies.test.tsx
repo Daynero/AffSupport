@@ -5,9 +5,16 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 const rpc = vi.hoisted(() => vi.fn());
 const agent = vi.hoisted(() => ({ status: vi.fn(), prepare: vi.fn(), stop: vi.fn() }));
+const session = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../apps/web/src/lib/supabase', () => ({
   withFreshSession: <T,>(run: () => PromiseLike<T>) => run(),
-  requireSupabaseClient: () => ({ rpc })
+  requireSupabaseClient: () => ({ rpc }),
+  getSupabaseClient: () => ({
+    auth: { getSession: async () => ({ data: { session: { access_token: 'token' } } }) }
+  })
+}));
+vi.mock('../apps/web/src/lib/end-video-pool-session', () => ({
+  sendEndVideoPoolSession: session
 }));
 vi.mock('../apps/web/src/api/tail-pool', async importOriginal => {
   const real = await importOriginal<typeof import('../apps/web/src/api/tail-pool')>();
@@ -95,6 +102,8 @@ it('starts the agent and shows which copy it makes', async () => {
   render(<TailCopiesPanel videoCount={1} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Prepare' }));
   await waitFor(() => expect(agent.prepare).toHaveBeenCalledTimes(1));
+  // The agent gets this page's session first: it may have started after the compressor page.
+  expect(session).toHaveBeenCalledWith('token');
   expect(await screen.findByText('Copy 1 of 2')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
 });

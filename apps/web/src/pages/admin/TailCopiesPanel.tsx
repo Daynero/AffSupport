@@ -6,6 +6,8 @@ import {
   tailCopyShapeKey
 } from '@video-compressor/shared';
 import { Alert, Badge, Button, Card, Progress } from '../../components/ui/index';
+import { sendEndVideoPoolSession } from '../../lib/end-video-pool-session';
+import { getSupabaseClient } from '../../lib/supabase';
 import { formatSize } from '../../format';
 import { useI18n } from '../../i18n';
 import {
@@ -44,6 +46,7 @@ export function TailCopiesPanel({ videoCount }: { videoCount: number | null }) {
   const [run, setRun] = useState<TailCopyRun | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [agentError, setAgentError] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -82,10 +85,19 @@ export function TailCopiesPanel({ videoCount }: { videoCount: number | null }) {
 
   const start = async () => {
     try {
+      // The compressor page hands the agent this session; the admin page may be the first page
+      // opened since the agent started, so it hands it over itself before the run needs it.
+      const { data } = (await getSupabaseClient()?.auth.getSession()) ?? { data: null };
+      const token = data?.session?.access_token;
+      if (token) await sendEndVideoPoolSession(token);
       setRun(await tailCopiesAgent.prepare());
       setAgentError(false);
-    } catch {
-      setAgentError(true);
+      setStartError(null);
+    } catch (error) {
+      // An agent that answers with a code is there; only one that does not answer is absent.
+      if (error instanceof Error && error.message !== 'CONNECTION_FAILED')
+        setStartError(error.message);
+      else setAgentError(true);
     }
   };
   const stop = async () => {
@@ -149,6 +161,11 @@ export function TailCopiesPanel({ videoCount }: { videoCount: number | null }) {
       {loadError && (
         <Alert color="error" live="alert">
           {t('adminTailCopiesLoadError')}
+        </Alert>
+      )}
+      {startError && !running && (
+        <Alert color="error" live="alert">
+          {startError}
         </Alert>
       )}
       {run?.error && !running && (
