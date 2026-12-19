@@ -6561,3 +6561,9 @@ Forward-only. Adds `private.vady_quick_row_retrying(uuid)` and re-creates
 Forward-only. Adds `private.may_create_r2_space(uuid)` and re-creates `public.storage_r2_space_allowance()` with one
 more key, `canCreate`. To go back, re-create the function from `20261229410000_r2_spaces_per_owner_limit.sql`; the
 helper may stay (nothing else calls it). Nothing in the creation path changes.
+
+## 20270119600000 — «Cancel» of one quick-catalog row takes its videos down (beta 2026-12-19)
+
+Forward-only. Adds `private.cancel_waiting_creation_video(uuid, integer)` and one call to it in
+`public.cancel_quick_catalog_row`. To go back, re-create that function from
+`20261226650000_quick_catalog_row_cancel_and_list.sql`; the helper may stay (nothing else calls it).
