@@ -86,6 +86,9 @@ const PART_BATCH = 64;
 
 class PrepareError extends Error {}
 
+/** The page's session is gone or expired: every later call is refused the same way. */
+const SESSION_LOST = /^(AUTH_REQUIRED|TAIL_POOL_SESSION_REQUIRED|HTTP_401|PERMISSION_DENIED)/u;
+
 /** The fit a copy of `shape` is: what `tailFitTargetOf` makes of a body of that shape. */
 export function tailCopyTarget(shape: TailCopyShape): TailVideoTarget {
   return {
@@ -244,6 +247,13 @@ export class TailCopyPreparer {
         job.state = 'done';
       } catch (error) {
         job.state = 'failed';
+        // Without a session nothing after this succeeds either: the run stops, and the page says
+        // why. What was encoded stays in the fitted cache and is not encoded again.
+        if (!signal.aborted && error instanceof Error && SESSION_LOST.test(error.message)) {
+          job.error = error.message;
+          this.#status.error = error.message;
+          break;
+        }
         job.error = signal.aborted
           ? 'STITCH_CANCELLED'
           : error instanceof Error && /^[A-Z_]{3,48}$/u.test(error.message)

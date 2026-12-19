@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { copyFile, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   TAIL_COPY_BASE_SHAPES,
   inspectTailCopyMp4,
@@ -24,7 +24,10 @@ import {
   type TailCopySource
 } from '../apps/agent/src/stitcher/tail-video.js';
 import { runTool } from '../apps/agent/src/stitcher/run.js';
-import { planTailCopyJobs } from '../apps/agent/src/compressor/tail-copies-prepare.js';
+import {
+  TailCopyPreparer,
+  planTailCopyJobs
+} from '../apps/agent/src/compressor/tail-copies-prepare.js';
 import { describeRequiring } from './support/requires.js';
 import { temporaryDirectory } from './support/temp-dir.js';
 import { ffmpegBinaries } from './support/toolchain.js';
@@ -141,6 +144,47 @@ describe('the shape a ready copy has', () => {
       ...base.slice(1).map(key => [key, 'base']),
       ['1080x1920@30/1:8:cover:r4', 'demand']
     ]);
+  });
+});
+
+describe('the administrator agent making copies', () => {
+  it('stops the run when the page session is gone, instead of failing every copy', async () => {
+    const asked: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      const route = new URL(url).pathname.split('/space-storage')[1]!;
+      asked.push(route);
+      if (route === '/tail-pool/copy-list')
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            value: {
+              videos: [
+                { id: 'v1', durationSeconds: 900 },
+                { id: 'v2', durationSeconds: 900 }
+              ],
+              copies: [],
+              demand: []
+            }
+          })
+        );
+      return new Response(JSON.stringify({ ok: false, error: { code: 'AUTH_REQUIRED' } }), {
+        status: 401
+      });
+    }) as unknown as typeof fetch;
+    const preparer = new TailCopyPreparer({
+      backendOrigin: 'http://127.0.0.1:54321',
+      session: { headers: { authorization: 'Bearer expired' } },
+      reader: { register: async () => Promise.reject(new Error('unused')) },
+      fetchImpl
+    });
+    expect(preparer.start()).toBe(true);
+    expect(preparer.start()).toBe(false);
+    await vi.waitFor(() => expect(preparer.status().running).toBe(false));
+    const status = preparer.status();
+    expect(status.error).toBe('AUTH_REQUIRED');
+    expect(status.jobs.filter(job => job.state === 'failed')).toHaveLength(1);
+    expect(status.jobs.filter(job => job.state === 'queued')).toHaveLength(13);
+    expect(asked).toEqual(['/tail-pool/copy-list', '/tail-pool/copy-source']);
   });
 });
 

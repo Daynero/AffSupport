@@ -17,8 +17,10 @@ vi.mock('../apps/web/src/lib/supabase', () => ({
     auth: { getSession: async () => ({ data: { session: { access_token: 'token' } } }) }
   })
 }));
+const pushesTokens = vi.hoisted(() => vi.fn());
 vi.mock('../apps/web/src/lib/end-video-pool-session', () => ({
-  sendEndVideoPoolSession: session
+  sendEndVideoPoolSession: session,
+  useEndVideoPoolSession: pushesTokens
 }));
 vi.mock('../apps/web/src/api/tail-pool', async importOriginal => {
   const real = await importOriginal<typeof import('../apps/web/src/api/tail-pool')>();
@@ -108,6 +110,8 @@ it('starts the agent and shows which copy it makes', async () => {
   await waitFor(() => expect(agent.prepare).toHaveBeenCalledTimes(1));
   // The agent gets this page's session first: it may have started after the compressor page.
   expect(session).toHaveBeenCalledWith('token');
+  // And every token issued later, for a run that outlasts one (beta 19.12).
+  expect(pushesTokens).toHaveBeenCalledWith(true);
   expect(await screen.findByText('Copy 1 of 2')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
 });

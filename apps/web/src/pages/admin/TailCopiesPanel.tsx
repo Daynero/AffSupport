@@ -6,7 +6,7 @@ import {
   tailCopyShapeKey
 } from '@video-compressor/shared';
 import { Alert, Badge, Button, Card, Progress } from '../../components/ui/index';
-import { sendEndVideoPoolSession } from '../../lib/end-video-pool-session';
+import { sendEndVideoPoolSession, useEndVideoPoolSession } from '../../lib/end-video-pool-session';
 import { getSupabaseClient } from '../../lib/supabase';
 import { formatSize } from '../../format';
 import { useI18n } from '../../i18n';
@@ -47,6 +47,9 @@ export function TailCopiesPanel({ videoCount }: { videoCount: number | null }) {
   const [loadError, setLoadError] = useState(false);
   const [agentError, setAgentError] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  // A run takes hours and a session token an hour: every token Supabase issues while this page
+  // is open goes to the agent, as the compressor page does (19.12 beta: the run lost its session).
+  useEndVideoPoolSession(true);
 
   const refresh = useCallback(async () => {
     try {
