@@ -6,11 +6,19 @@
  * decoded is remembered as broken on this computer and never read again; a network or ticket
  * failure only moves on to the next one, because the next run may well succeed. When nothing
  * works the caller makes the picture tail it would have made without any of this.
+ *
+ * Among candidates of the same source, one whose fitted file this computer already holds goes
+ * first: it needs no encode (a cold one is minutes, a warm one seconds). With no warm candidate
+ * the order stays as the server drew it.
  */
 
 import type { RestitchTailVideo } from '@video-compressor/shared';
 import type { TailVideoProvider } from '../stitcher/pipeline.js';
-import { buildTailVideoSegment, type TailVideoError } from '../stitcher/tail-video.js';
+import {
+  buildTailVideoSegment,
+  isTailFitWarm,
+  type TailVideoError
+} from '../stitcher/tail-video.js';
 import type { TailVideoReader } from './tail-video-reader.js';
 import type { TailVideoRefusals } from './tail-video-refusals.js';
 
@@ -32,13 +40,45 @@ export interface TailVideoSelection {
   summary: () => RestitchTailSummary;
 }
 
+/** The server's order, with a warm candidate ahead of the cold ones of its own source. */
+async function warmFirst(
+  candidates: readonly RestitchTailVideo[],
+  request: Parameters<TailVideoProvider>[0],
+  warm: typeof isTailFitWarm
+): Promise<RestitchTailVideo[]> {
+  const isWarm = await Promise.all(
+    candidates.map(candidate =>
+      warm({
+        contentId: candidate.contentId,
+        sourceDurationSeconds: candidate.durationSeconds,
+        profile: request.profile,
+        screen: request.screen,
+        fitMode: request.fitMode
+      }).catch(() => false)
+    )
+  );
+  const order = candidates.map((candidate, index) => ({ candidate, index, warm: isWarm[index]! }));
+  // A source keeps the place the server gave it; only the candidates inside it are reordered.
+  const start = (source: RestitchTailVideo['source']) =>
+    candidates.findIndex(candidate => candidate.source === source);
+  order.sort(
+    (a, b) =>
+      start(a.candidate.source) - start(b.candidate.source) ||
+      Number(b.warm) - Number(a.warm) ||
+      a.index - b.index
+  );
+  return order.map(entry => entry.candidate);
+}
+
 export function selectTailVideo(options: {
   candidates: readonly RestitchTailVideo[];
   reader: Pick<TailVideoReader, 'register'>;
   refusals: Pick<TailVideoRefusals, 'isRefused' | 'refuse'>;
   build?: typeof buildTailVideoSegment;
+  warm?: typeof isTailFitWarm;
 }): TailVideoSelection {
   const build = options.build ?? buildTailVideoSegment;
+  const warm = options.warm ?? isTailFitWarm;
   const failures: string[] = [];
   let summary: RestitchTailSummary = {
     kind: 'image',
@@ -53,7 +93,8 @@ export function selectTailVideo(options: {
 
   const provider: TailVideoProvider = async request => {
     failures.length = 0;
-    for (const candidate of options.candidates) {
+    const ordered = await warmFirst(options.candidates, request, warm);
+    for (const candidate of ordered) {
       if (request.signal.aborted) return { ok: false, cancelled: true };
       if (await options.refusals.isRefused(candidate.contentId)) {
         note('TAIL_VIDEO_REFUSED');

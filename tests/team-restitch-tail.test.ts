@@ -88,6 +88,44 @@ describe('choosing the tail video', () => {
     });
   });
 
+  it('tries a candidate that needs no encode before one that does, inside its own source', async () => {
+    const p = parts();
+    const build = vi.fn(async () => ({
+      ok: true as const,
+      path: '/o.mp4',
+      fitCacheHit: true,
+      prepareMs: 1
+    }));
+    const selection = selectTailVideo({
+      candidates: [candidate('cold'), candidate('warm'), candidate('g-warm', 'global')],
+      reader: p.reader,
+      refusals: p.refusals,
+      build,
+      warm: async options => options.contentId.includes('warm')
+    });
+    await selection.provider(request());
+    expect(p.registered).toEqual(['warm']);
+  });
+
+  it('keeps the server order when nothing is warm, and the space ahead of the pool', async () => {
+    const p = parts();
+    const build = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: 'TAIL_VIDEO_FETCH_FAILED' })
+      .mockResolvedValueOnce({ ok: false, error: 'TAIL_VIDEO_FETCH_FAILED' })
+      .mockResolvedValueOnce({ ok: true, path: '/o.mp4', fitCacheHit: false, prepareMs: 1 });
+    const selection = selectTailVideo({
+      candidates: [candidate('a'), candidate('b'), candidate('g', 'global')],
+      reader: p.reader,
+      refusals: p.refusals,
+      build,
+      warm: async options => options.contentId.includes('-g-')
+    });
+    await selection.provider(request());
+    // The pool's warm file does not jump the space's own videos.
+    expect(p.registered).toEqual(['a', 'b', 'g']);
+  });
+
   it('remembers a broken file and goes on to the next, then the shared pool', async () => {
     const p = parts();
     const build = vi

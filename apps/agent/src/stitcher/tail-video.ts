@@ -22,7 +22,7 @@ import type {
 } from '@video-compressor/shared';
 import { ffmpegPath, ffprobePath } from '../ffmpeg/tools.js';
 import {
-  TAIL_COVER_CHUNK_SECONDS,
+  TAIL_COVER_SECONDS,
   TAIL_FIT_VERSION,
   buildTailVideoCutArgs,
   buildTailVideoFitArgs,
@@ -111,12 +111,12 @@ export function tailFitKey(
     .slice(0, 40);
 }
 
-/** Seconds of the video a tail of `needSeconds` is cut from. */
-export function tailCoverSeconds(needSeconds: number, sourceSeconds: number): number {
-  return Math.min(
-    sourceSeconds,
-    Math.ceil(needSeconds / TAIL_COVER_CHUNK_SECONDS) * TAIL_COVER_CHUNK_SECONDS
-  );
+/**
+ * Seconds of the video a fitted file holds: five minutes at most, never more than the video has.
+ * A tail longer than that repeats it, so the length of the tail does not change what is encoded.
+ */
+export function tailCoverSeconds(sourceSeconds: number): number {
+  return Math.min(sourceSeconds, TAIL_COVER_SECONDS);
 }
 
 const coverMs = (seconds: number) => Math.round(seconds * 1000);
@@ -203,7 +203,6 @@ export async function buildTailVideoPicture(
   if (!(options.frames >= 1) || !(target.frameRate > 0))
     return { ok: false, error: 'TAIL_VIDEO_ENCODE_FAILED' };
 
-  const need = options.frames / target.frameRate;
   const key = tailFitKey(options.contentId, target, options.fitMode);
   const fittedDir = path.join(options.cacheRoot ?? tailVideosRoot(), 'fitted');
   const limit = options.fittedLimitBytes ?? TAIL_FITTED_LIMIT_BYTES;
@@ -213,7 +212,7 @@ export async function buildTailVideoPicture(
   let fitted: string | null = null;
   let hit = false;
   if (sourceSeconds && sourceSeconds > 0) {
-    fitted = await findFitted(fittedDir, key, coverMs(tailCoverSeconds(need, sourceSeconds)));
+    fitted = await findFitted(fittedDir, key, coverMs(tailCoverSeconds(sourceSeconds)));
     hit = fitted !== null;
   }
   if (!fitted) {
@@ -229,7 +228,7 @@ export async function buildTailVideoPicture(
     if (!probed.hasVideo || !probed.durationSeconds)
       return { ok: false, error: 'TAIL_VIDEO_UNDECODABLE' };
     sourceSeconds = probed.durationSeconds;
-    const cover = tailCoverSeconds(need, sourceSeconds);
+    const cover = tailCoverSeconds(sourceSeconds);
     fitted = await findFitted(fittedDir, key, coverMs(cover));
     hit = fitted !== null;
     if (!fitted) {
@@ -361,6 +360,30 @@ export function tailTargetOf(profile: SourceProfile, frameRate: number): TailVid
     profile: profile.profile,
     level: profile.level
   };
+}
+
+/**
+ * Whether this video's fitted file for the body's shape is already on this computer, so a tail
+ * made from it needs no encode. Answers false when the duration is not known: a cache that
+ * cannot be read without probing the video is not worth a probe to find out.
+ */
+export async function isTailFitWarm(options: {
+  contentId: string;
+  sourceDurationSeconds?: number | null;
+  profile: SourceProfile;
+  screen: StitchScreenSegmentPlan;
+  fitMode: ImageFitMode;
+  cacheRoot?: string;
+}): Promise<boolean> {
+  const source = options.sourceDurationSeconds;
+  if (!source || !(source > 0)) return false;
+  const key = tailFitKey(
+    options.contentId,
+    tailTargetOf(options.profile, options.screen.frameRate),
+    options.fitMode
+  );
+  const dir = path.join(options.cacheRoot ?? tailVideosRoot(), 'fitted');
+  return (await findFitted(dir, key, coverMs(tailCoverSeconds(source)))) !== null;
 }
 
 export async function buildTailVideoSegment(

@@ -8,6 +8,7 @@ import {
   TAIL_VIDEO_MAXRATE_KBPS,
   buildTailVideoPicture,
   buildTailVideoSegment,
+  isTailFitWarm,
   tailCoverSeconds,
   tailFitKey,
   tailTargetOf
@@ -54,13 +55,12 @@ async function probe(file: string) {
 }
 
 describe('tail video arithmetic', () => {
-  it('covers whole five-minute chunks, never more than the video has', () => {
-    expect(tailCoverSeconds(41 * 60, 3600)).toBe(2700);
-    expect(tailCoverSeconds(44 * 60, 3600)).toBe(2700);
-    expect(tailCoverSeconds(10, 3600)).toBe(300);
-    expect(tailCoverSeconds(10, 4)).toBe(4);
-    expect(tailCoverSeconds(300, 3600)).toBe(300);
-    expect(tailCoverSeconds(301, 3600)).toBe(600);
+  it('covers five minutes of the video at most, whatever the length of the tail', () => {
+    // 10 and 60 minutes share one fitted file: the encode is the cost, the repeats are a copy.
+    expect(tailCoverSeconds(3600)).toBe(300);
+    expect(tailCoverSeconds(900)).toBe(300);
+    expect(tailCoverSeconds(300)).toBe(300);
+    expect(tailCoverSeconds(4)).toBe(4);
   });
 
   it('writes exact NTSC rates', () => {
@@ -290,6 +290,36 @@ describeRequiring(ffmpegBinaries, 'a video tail on real media', () => {
       cacheRoot
     });
     expect(other.result.ok && other.result.fitCacheHit).toBe(false);
+  }, 180_000);
+
+  it('knows whether a video is already fitted for a body, without reading it', async () => {
+    const cacheRoot = path.join(work.path, 'warm-cache');
+    const ask = (body: 'vertical' | 'horizontal', contentId: string, duration: number | null) => {
+      const profile = bodies[body];
+      return isTailFitWarm({
+        contentId,
+        sourceDurationSeconds: duration,
+        profile,
+        screen: planFor(profile, 2),
+        fitMode: 'cover',
+        cacheRoot
+      });
+    };
+    expect(await ask('vertical', 'content-wide25', 4)).toBe(false);
+    const built = await tail({
+      body: 'vertical',
+      source: 'wide25',
+      seconds: 2,
+      fit: 'cover',
+      name: 'warm-1',
+      cacheRoot
+    });
+    expect(built.result.ok).toBe(true);
+    expect(await ask('vertical', 'content-wide25', 4)).toBe(true);
+    // Another body shape, another video, or a duration nobody told us: not warm.
+    expect(await ask('horizontal', 'content-wide25', 4)).toBe(false);
+    expect(await ask('vertical', 'content-other', 4)).toBe(false);
+    expect(await ask('vertical', 'content-wide25', null)).toBe(false);
   }, 180_000);
 
   it('keeps the fitted cache under its limit', async () => {
