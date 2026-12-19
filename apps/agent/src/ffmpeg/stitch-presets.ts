@@ -787,7 +787,7 @@ export const TAIL_VIDEO_CRF = 32;
 export const TAIL_VIDEO_MAXRATE_KBPS = 280;
 export const TAIL_VIDEO_BUFSIZE_KBPS = 560;
 /** Bumped whenever the arguments below change what a fitted file contains. */
-export const TAIL_FIT_VERSION = 2;
+export const TAIL_FIT_VERSION = 3;
 /** A fitted file covers whole chunks of this many seconds, so 41 and 44 minutes share one. */
 export const TAIL_COVER_CHUNK_SECONDS = 300;
 
@@ -866,6 +866,12 @@ export function buildTailVideoFitArgs(options: TailVideoFitOptions): string[] {
     '0',
     '-g',
     String(Math.max(1, Math.round(target.frameRate * 2))),
+    // A scene cut closer to the last keyframe than x264's default minimum interval is coded as a
+    // plain I frame, which the mp4 still lists as a sync sample. Joined behind the body, a player
+    // or a transcoder that seeks to one decodes garbage (6 seeks in 60, measured 19.12). With a
+    // minimum of one frame every sync sample is an IDR frame.
+    '-keyint_min',
+    '1',
     '-video_track_timescale',
     String(target.videoTimescale),
     '-movflags',

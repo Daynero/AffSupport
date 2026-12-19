@@ -12,6 +12,7 @@ import {
   buildSegmentMuxArgs,
   buildSilenceBankArgs,
   buildSilenceSliceArgs,
+  buildTailVideoFitArgs,
   concatListContents,
   h264ProfileArgs
 } from '../apps/agent/src/ffmpeg/stitch-presets.js';
@@ -621,5 +622,32 @@ describe('a body given another sound', () => {
     expect(args).not.toContain('-t');
     expect(args).not.toContain('-shortest');
     expect(() => buildBodySilenceArgs({ ...sound, seconds: 0 })).toThrow(StitchArgumentError);
+  });
+});
+
+describe('a video as the tail', () => {
+  const args = buildTailVideoFitArgs({
+    input: '/pool/tail.mp4',
+    output: '/cache/fitted.mp4.part',
+    target: {
+      width: 1080,
+      height: 1920,
+      frameRate: 30,
+      pixelFormat: 'yuv420p',
+      colorRange: 'tv',
+      videoTimescale: 15360,
+      profile: 'High',
+      level: 50
+    },
+    fitMode: 'cover',
+    coverSeconds: 900
+  });
+
+  it('makes every sync sample an IDR frame, so a seek behind the body decodes', () => {
+    // A scene cut closer to the last keyframe than x264's default minimum interval is a plain
+    // I frame that the mp4 still lists as a sync sample; seeking to one gave garbage (19.12).
+    expect(valueAfter(args, '-keyint_min')).toBe('1');
+    expect(valueAfter(args, '-g')).toBe('60');
+    expect(valueAfter(args, '-bf')).toBe('0');
   });
 });
