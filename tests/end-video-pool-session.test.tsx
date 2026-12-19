@@ -4,7 +4,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { translate, type Language } from '../apps/web/src/i18n';
 
-const { requestBody, listeners, unsubscribe } = vi.hoisted(() => ({
+const { requestBody, listeners, unsubscribe, stored } = vi.hoisted(() => ({
+  stored: { token: null as string | null },
   requestBody: vi.fn(async (_path: string, _body: unknown, _method?: string) => ({})),
   listeners: [] as Array<(event: string, session: { access_token: string } | null) => void>,
   unsubscribe: vi.fn()
@@ -16,7 +17,9 @@ vi.mock('../apps/web/src/lib/config', () => ({
 vi.mock('../apps/web/src/lib/supabase', () => ({
   getSupabaseClient: () => ({
     auth: {
-      getSession: async () => ({ data: { session: null } }),
+      getSession: async () => ({
+        data: { session: stored.token ? { access_token: stored.token } : null }
+      }),
       onAuthStateChange: (cb: (typeof listeners)[number]) => {
         listeners.push(cb);
         return { data: { subscription: { unsubscribe } } };
@@ -36,6 +39,8 @@ afterEach(() => {
   cleanup();
   requestBody.mockClear();
   listeners.length = 0;
+  stored.token = null;
+  vi.useRealTimers();
 });
 
 describe('end-video pool session', () => {
@@ -57,6 +62,25 @@ describe('end-video pool session', () => {
       { accessToken: null },
       'POST'
     );
+  });
+
+  it('hands over a token Supabase refreshed while the tab was hidden (beta 19.12)', async () => {
+    vi.useFakeTimers();
+    stored.token = 'tok.1';
+    render(<Probe enabled />);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requestBody).toHaveBeenCalledTimes(1);
+    // No TOKEN_REFRESHED event arrives in a hidden tab; the periodic check finds the new token.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(requestBody).toHaveBeenCalledTimes(1);
+    stored.token = 'tok.2';
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(requestBody).toHaveBeenCalledTimes(2);
+    expect(requestBody.mock.calls[1]?.[1]).toMatchObject({ accessToken: 'tok.2' });
+    cleanup();
+    stored.token = 'tok.3';
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(requestBody).toHaveBeenCalledTimes(2);
   });
 
   it('does nothing without the capability', () => {
