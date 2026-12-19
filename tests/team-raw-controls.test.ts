@@ -39,6 +39,8 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEAM = path.join(ROOT, 'apps/web/src/team');
+/** A path from the repository root with `/`, as the allowlists spell it, on Windows too. */
+const fromRoot = (file: string) => path.relative(ROOT, file).split(path.sep).join('/');
 const RAW = /<(button|input|select|textarea)(?=[\s/>])/gu;
 
 /** Comments go first: prose that names `<button>` is not a button. */
@@ -95,7 +97,7 @@ describe('raw controls under team/', () => {
 
   it('has none outside the allowlist', () => {
     const found = sources(TEAM).flatMap(file =>
-      rawControls(readFileSync(file, 'utf8'), path.relative(ROOT, file))
+      rawControls(readFileSync(file, 'utf8'), fromRoot(file))
     );
     const byFile = new Map<string, RawControl[]>();
     for (const control of found) {
@@ -127,7 +129,7 @@ describe('raw controls under team/', () => {
 /**
  * The same fence around the rest of the web app (070 T035–T038, phase 9г): the tools, the
  * cabinet, the shell. `components/ui/` is the inventory itself and `team/` has its own gate
- * above. Two survivors, each with its reason in the code and in findings.
+ * above. The survivors, each with its reason.
  */
 const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = {
   'apps/web/src/auth/AuthScreens.tsx': {
@@ -137,6 +139,25 @@ const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = 
   'apps/web/src/landing-viewer/internal/GalleryIconButton.tsx': {
     count: 1,
     reason: "the landing viewer toolbar's own control set (findings, phase 9г)"
+  },
+  // A block on the Studio's strip is grabbed and dragged along it with the pointer (pointer
+  // capture from `pointerdown`) and nudged with the arrow keys. React Aria's press handling owns
+  // `pointerdown`, the same reason as the colour tag in `team/`.
+  'apps/web/src/studio/timeline/Clip.tsx': {
+    count: 1,
+    reason: 'a block on the strip, dragged with pointer capture'
+  },
+  'apps/web/src/studio/timeline/Phrases.tsx': {
+    count: 1,
+    reason: 'hundreds of phrases on the strip'
+  },
+  'apps/web/src/studio/montage/ClipsPanel.tsx': {
+    count: 1,
+    reason: "a clip's picture as a tile"
+  },
+  'apps/web/src/studio/montage/CaptionList.tsx': {
+    count: 1,
+    reason: 'hundreds of lines of captions'
   }
 };
 
@@ -151,7 +172,7 @@ describe('raw controls outside team/ and the inventory', () => {
   it('has none outside the allowlist', () => {
     const unexpected = outside
       .map(file => ({
-        file: path.relative(ROOT, file),
+        file: fromRoot(file),
         controls: rawControls(readFileSync(file, 'utf8'))
       }))
       .filter(({ file, controls }) => controls.length > (OUTSIDE_TEAM_ALLOWED[file]?.count ?? 0))
@@ -178,7 +199,7 @@ describe('raw controls outside team/ and the inventory', () => {
 describe('the shim and data-tip under apps/web/src', () => {
   const WEB = path.join(ROOT, 'apps/web/src');
   const code = sources(WEB, /\.(ts|tsx)$/u).map(file => ({
-    file: path.relative(ROOT, file),
+    file: fromRoot(file),
     source: withoutComments(readFileSync(file, 'utf8'))
   }));
 

@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { TaskAttachmentPicker } from '../apps/web/src/team/tasks/TaskAttachmentPicker';
+
+// Owner, 13.12: searching «tr» in «Обрати креативи» had no TR_24.mp4 although the explorer did,
+// and TR_32 stood above TR_23. The picker showed the first fifty answers, in the server's order.
+
+afterEach(cleanup);
+
+const video = (number: number, labels: string[] = []) => ({
+  id: `11111111-1111-4111-8111-${String(number).padStart(12, '0')}`,
+  name: `TR_${number}.mp4`,
+  teamId: 'team',
+  kind: 'file',
+  category: 'video',
+  parentFolderId: 'drive-turkey',
+  labels
+});
+
+/** 120 videos as the server might rank them: TR_24, with another tag, is the very last. */
+const answers = [
+  video(32),
+  ...Array.from({ length: 120 }, (_, index) => index + 1)
+    .filter(number => number !== 24 && number !== 32)
+    .map(number => video(number)),
+  video(24, ['another-tag'])
+];
+
+function renderPicker(items: ReturnType<typeof video>[], total = items.length) {
+  const client = {
+    listMaterials: vi.fn(async () => []),
+    searchCatalog: vi.fn(async (_team: string, request: { page: number; pageSize: number }) => ({
+      items: items.slice((request.page - 1) * request.pageSize, request.page * request.pageSize),
+      total
+    }))
+  };
+  render(
+    <TaskAttachmentPicker
+      teamId="team"
+      client={client as never}
+      attachedMaterialIds={new Set()}
+      onAdd={vi.fn()}
+      trigger={open => (
+        <button type="button" onClick={open}>
+          Open picker
+        </button>
+      )}
+    />
+  );
+  return client;
+}
+
+async function search(word: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Open picker' }));
+  fireEvent.change(await screen.findByRole('searchbox'), { target: { value: word } });
+  await screen.findByRole('button', { name: /TR_1\.mp4/u }, { timeout: 3000 });
+}
+
+const shownNames = () =>
+  [...document.querySelectorAll('.team-task-picker-item-copy strong')].map(
+    name => name.textContent
+  );
+
+it('finds every match, beyond the first page and whatever its tag', async () => {
+  const client = renderPicker(answers);
+  await search('tr');
+  expect(screen.getByRole('button', { name: /TR_24\.mp4/u })).toBeTruthy();
+  expect(shownNames()).toHaveLength(120);
+  expect(client.searchCatalog.mock.calls.map(call => call[1].page)).toEqual([1, 2]);
+});
+
+it('lists them by name, counting numbers as people do', async () => {
+  renderPicker([video(32), video(10), video(2), video(1), video(23)]);
+  await search('tr');
+  expect(shownNames()).toEqual(['TR_1.mp4', 'TR_2.mp4', 'TR_10.mp4', 'TR_23.mp4', 'TR_32.mp4']);
+});
+
+it('says so when there are more matches than it reads', async () => {
+  const client = renderPicker(answers, 5000);
+  await search('tr');
+  expect(screen.getByRole('status').textContent).toContain('5000');
+  expect(client.searchCatalog).toHaveBeenCalledTimes(10);
+});

@@ -868,20 +868,21 @@ export function useBrowserRoute() {
   return route;
 }
 
+/** A press that means the link itself, and not a new tab or window. */
+export const plainClick = (event: MouseEvent<HTMLAnchorElement>) =>
+  !event.defaultPrevented &&
+  event.button === 0 &&
+  !event.metaKey &&
+  !event.ctrlKey &&
+  !event.shiftKey &&
+  !event.altKey;
+
 export function internalLink(
   event: MouseEvent<HTMLAnchorElement>,
   path: string,
   animateOrOptions: boolean | Omit<NavigateOptions, 'replace'> = true
 ) {
-  if (
-    event.defaultPrevented ||
-    event.button !== 0 ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey
-  )
-    return;
+  if (!plainClick(event)) return;
   event.preventDefault();
   if (typeof animateOrOptions === 'object') navigateTo(path, animateOrOptions);
   else navigateTo(path, false, animateOrOptions);

@@ -22,6 +22,9 @@ export {
 export type { HoldDuration } from './HoldToConfirmButton';
 export type { ButtonProps, IconButtonProps } from './Button';
 
+export { FileName } from './FileName';
+export type { FileNameProps } from './FileName';
+
 export { Badge, Chip } from './Badge';
 export type { BadgeProps, ChipProps } from './Badge';
 
@@ -94,6 +97,8 @@ export type {
   TooltipProps
 } from './Feedback';
 
+export { ContextMenu } from './ContextMenu';
+export type { ContextMenuProps } from './ContextMenu';
 export { Drawer, DropdownMenu, Modal, Popover } from './Overlay';
 export type {
   DialogBehaviour,

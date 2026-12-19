@@ -60,6 +60,9 @@ import { BackgroundRenderProvider } from '../explorer/BackgroundRenderProvider';
 import { explorerListAtRest } from '../explorer/listPart';
 import { WorkspaceOperationsProvider } from '../explorer/WorkspaceOperationsProvider';
 import { useOptionalAuth } from '../../auth/AuthContext';
+import { askToUnlock, isLocked, useFeatureLock } from '../../lib/feature-flags';
+import { useStudioActivity } from '../../studio/activity';
+import { STUDIO_TOOLS, studioToolById } from '../../studio/tools';
 import { privateCacheActorEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
 import { observeBackgroundSetup } from '../catalog-updater/backgroundSetupAnalytics.js';
 import { BackgroundRecoveryNotice } from '../catalog-updater/BackgroundRecoveryNotice.js';
@@ -71,7 +74,7 @@ import {
   type TeamSection
 } from '../routes';
 import type { CatalogSearchFilters } from '@video-compressor/shared';
-import { IconButton, RouteSkeleton, Tabs } from '../../components/ui/index';
+import { IconButton, Progress, RouteSkeleton, Spinner, Tabs } from '../../components/ui/index';
 
 /**
  * The sections loaded on demand (024, 058).
@@ -96,15 +99,22 @@ const launchSection = recoverableLazy(() =>
 const explorerSection = recoverableLazy(() =>
   import('../explorer/ExplorerShell').then(module => module.ExplorerShell)
 );
+/* The studio's list of tools. The list of what it has is here (studio/tools.ts); each
+   tool is a chunk of its own, loaded when it is opened. */
+const studioSection = recoverableLazy(() =>
+  import('../../studio/StudioSection').then(module => module.StudioSection)
+);
 const TaskSpace = taskSection.Component;
 const AccountSpace = accountSection.Component;
 const LaunchSpace = launchSection.Component;
 const ExplorerShell = explorerSection.Component;
+const StudioSection = studioSection.Component;
 
 const SECTION_PRELOAD: Partial<Record<TeamSection, () => Promise<unknown> | void>> = {
   explorer: explorerSection.preload,
   tasks: taskSection.preload,
   launches: launchSection.preload,
+  studio: studioSection.preload,
   accounts: accountSection.preload
 };
 
@@ -181,6 +191,7 @@ const CONTENT_TABS: { section: TeamSection; label: TranslationKey }[] = [
   { section: 'explorer', label: 'teamSectionExplorer' },
   { section: 'tasks', label: 'teamSectionTasks' },
   { section: 'launches', label: 'launchesTitle' },
+  { section: 'studio', label: 'studioTitle' },
   { section: 'accounts', label: 'teamSectionAccounts' },
   { section: 'members', label: 'teamSectionMembers' }
 ];
@@ -348,6 +359,38 @@ export function WorkspaceShell({
     if (section === 'tasks' && query) setTasksQuery(query);
   }, [section, query]);
 
+  /*
+   * The studio is still being finished (feature-flags.ts): until this browser has said it
+   * knows, its tab asks first, as a locked tool's card does, and so does its address
+   * (ProtectedSoty); its code is not fetched before that. The tool open in it is remembered
+   * like the explorer's folder, so the tab returns to it; while the studio is on screen the
+   * address is the truth. A tool the studio does not have is none.
+   */
+  const studioActivity = useStudioActivity(teamId);
+  const studioLocked = useFeatureLock('studio');
+  // A project is named by its tool as well: a tool with no project is the home.
+  const addressedTool = studioToolById(query?.studioTool)?.id ?? null;
+  const addressedProject = addressedTool ? (query?.studioProject ?? null) : null;
+  const addressedShelf = addressedTool ? null : (query?.studioShelf ?? null);
+  const [studioOpen, setStudioOpen] = useState({
+    tool: addressedTool,
+    project: addressedProject,
+    shelf: addressedShelf
+  });
+  useEffect(() => {
+    if (section === 'studio')
+      setStudioOpen(current =>
+        current.tool === addressedTool &&
+        current.project === addressedProject &&
+        current.shelf === addressedShelf
+          ? current
+          : { tool: addressedTool, project: addressedProject, shelf: addressedShelf }
+      );
+  }, [section, addressedTool, addressedProject, addressedShelf]);
+  const shownTool = section === 'studio' ? addressedTool : studioOpen.tool;
+  const shownProject = section === 'studio' ? addressedProject : studioOpen.project;
+  const shownShelf = section === 'studio' ? addressedShelf : studioOpen.shelf;
+
   /**
    * Which sections have been opened at least once.
    *
@@ -384,6 +427,7 @@ export function WorkspaceShell({
   }, [pendingSection]);
   const visited = new Set(remembered).add(section);
   if (pendingSection) visited.add(pendingSection);
+  const explorerWanted = section !== 'studio' || visited.has('explorer') || Boolean(query?.trash);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   /**
    * The waits for a section to finish its first read, each as the function that ends it.
@@ -455,7 +499,8 @@ export function WorkspaceShell({
   // a chunk with nothing on screen.
   useEffect(() => {
     const idle = window.setTimeout(() => {
-      Object.values(SECTION_PRELOAD).forEach(preload => void preload?.());
+      for (const [target, preload] of Object.entries(SECTION_PRELOAD))
+        if (target !== 'studio' || !isLocked('studio')) void preload?.();
     }, SECTION_PRELOAD_DELAY_MS);
     return () => window.clearTimeout(idle);
   }, []);
@@ -470,20 +515,24 @@ export function WorkspaceShell({
    * not in a background tab: there the old bargain holds, and a section costs nothing until
    * it is asked for.
    */
+  const onScreen = useRef(section);
+  onScreen.current = section;
   useEffect(() => {
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean } })
       .connection;
     if (connection?.saveData) return;
     let cancelled = false;
     let timer: number | null = null;
-    const queue = CONTENT_TABS.map(tab => tab.section);
+    // Not the studio: it is opened on purpose, and its tools load when they are opened. And not
+    // while it is on screen: a montage plays there, and building a board behind it is a stutter.
+    const queue = CONTENT_TABS.map(tab => tab.section).filter(target => target !== 'studio');
     const next = () => {
       if (cancelled) return;
       const target = queue.shift();
       if (!target) return;
       const mount = () => {
         if (cancelled) return;
-        if (document.visibilityState === 'hidden') {
+        if (document.visibilityState === 'hidden' || onScreen.current === 'studio') {
           timer = window.setTimeout(mount, SECTION_WARM_STEP_MS);
           return;
         }
@@ -533,9 +582,45 @@ export function WorkspaceShell({
                   agentId: tasksQuery.agentId ?? null,
                   accountId: tasksQuery.accountId ?? null
                 }
-              : undefined
+              : target === 'studio'
+                ? studioActivity.projectId
+                  ? {
+                      studioTool: studioActivity.tool,
+                      studioProject: studioActivity.projectId
+                    }
+                  : {
+                      studioTool: shownTool,
+                      studioProject: shownProject,
+                      studioShelf: shownShelf
+                    }
+                : undefined
       }),
-    [explorerQuery, tasksQuery, teamId]
+    [
+      explorerQuery,
+      shownProject,
+      shownShelf,
+      shownTool,
+      studioActivity.projectId,
+      studioActivity.tool,
+      tasksQuery,
+      teamId
+    ]
+  );
+  // A tab pressed, or chosen from the keyboard. A locked studio asks first, over the app
+  // (askToUnlock): going on opens it, «Не зараз» stays where the reader is.
+  const goToSection = (next: TeamSection) => {
+    const open = () => openSection(next, sectionRoute(next));
+    if (next === 'studio' && studioLocked) askToUnlock('studio', open);
+    else open();
+  };
+  const studioRoute = useCallback(
+    (tool: string | null, project: string | null = null, shelf: 'ready' | null = null) =>
+      buildTeamRoute({
+        spaceId: teamId,
+        section: 'studio',
+        query: { studioTool: tool, studioProject: project, studioShelf: shelf }
+      }),
+    [teamId]
   );
 
   /** Back to a clean explorer: root, nothing selected, no search or filter. */
@@ -612,6 +697,8 @@ export function WorkspaceShell({
           taskId: query?.taskId ?? null,
           agentId: query?.agentId ?? null,
           accountId: query?.accountId ?? null,
+          studioTool: query?.studioTool ?? null,
+          studioProject: query?.studioProject ?? null,
           ...patch
         }
       }),
@@ -620,6 +707,8 @@ export function WorkspaceShell({
       query?.agentId,
       query?.folderId,
       query?.kinds,
+      query?.studioTool,
+      query?.studioProject,
       query?.taskId,
       query?.view,
       section,
@@ -1025,7 +1114,7 @@ export function WorkspaceShell({
                      and only the body crossfades. The whole-page fade of 024 let the
                      honeycomb flash through, so sections had no motion at all; the
                      body crossfade is complementary and short. */
-                      onChange={next => openSection(next, sectionRoute(next))}
+                      onChange={goToSection}
                       onNavigate={(event, tab) => {
                         // A modified click is the browser's: a new tab, a copied link.
                         if (
@@ -1038,11 +1127,26 @@ export function WorkspaceShell({
                         )
                           return;
                         event.preventDefault();
-                        openSection(tab.id, sectionRoute(tab.id));
+                        goToSection(tab.id);
                       }}
                       items={CONTENT_TABS.map(tab => ({
                         id: tab.section,
                         label: t(tab.label),
+                        // A montage that is still working, told without moving the other tabs.
+                        badge:
+                          tab.section !== 'studio' ||
+                          section === 'studio' ||
+                          !studioActivity.label ? undefined : studioActivity.percent === null ? (
+                            <Spinner label={studioActivity.label} />
+                          ) : (
+                            <Progress
+                              circular
+                              size="sm"
+                              color="secondary"
+                              value={studioActivity.percent}
+                              label={studioActivity.label}
+                            />
+                          ),
                         href: sectionRoute(tab.section)
                       }))}
                     />
@@ -1139,6 +1243,35 @@ export function WorkspaceShell({
                         </Suspense>
                       </div>
                     )}
+                    {visited.has('studio') && !studioLocked && (
+                      <div hidden={section !== 'studio' || trashOver} data-section-panel="studio">
+                        <Suspense fallback={<RouteSkeleton variant="tiles" label={t('loading')} />}>
+                          <Keep
+                            deps={[
+                              teamId,
+                              shownTool,
+                              shownProject,
+                              shownShelf,
+                              section,
+                              trashOver,
+                              studioRoute
+                            ]}
+                          >
+                            <StudioSection
+                              key={`studio:${teamId}`}
+                              teamId={teamId}
+                              tools={STUDIO_TOOLS}
+                              Viewer={MaterialPreview}
+                              tool={shownTool}
+                              project={shownProject}
+                              shelf={shownShelf}
+                              shown={section === 'studio' && !trashOver}
+                              routeFor={studioRoute}
+                            />
+                          </Keep>
+                        </Suspense>
+                      </div>
+                    )}
                     {visited.has('accounts') && (
                       <div
                         hidden={section !== 'accounts' || trashOver}
@@ -1170,67 +1303,72 @@ export function WorkspaceShell({
                     {/* The trash is the explorer wearing a different list, so it is
             shown wherever it is asked for — including from Tasks or Accounts,
             which is where a file you deleted from a task actually went. */}
-                    <div
-                      data-section-panel="explorer"
-                      hidden={
-                        (section !== 'explorer' && !query?.trash) ||
-                        (!browsable && Boolean(activeTeam))
-                      }
-                    >
-                      <Suspense fallback={<RouteSkeleton variant="tiles" label={t('loading')} />}>
-                        {/* Out of sight it is still told when the space's files change — the
-                            one thing it takes from this shell rather than from context — so
-                            it is up to date when it is shown, not a moment after. */}
-                        <Keep
-                          deps={
-                            section === 'explorer' || query?.trash
-                              ? LIVE()
-                              : [teamId, client, revision + browserRevision]
-                          }
-                        >
-                          <ExplorerShell
-                            key={`explorer:${teamId}`}
-                            teamId={teamId}
-                            client={client}
-                            revision={revision + browserRevision}
-                            query={
-                              (section === 'explorer' || query?.trash) && query
-                                ? query
-                                : explorerQuery
+                    {/* A space opened straight in the studio has no files on screen and may
+            have none for an hour: they are built when they are asked for, not behind a
+            montage that plays. */}
+                    {explorerWanted && (
+                      <div
+                        data-section-panel="explorer"
+                        hidden={
+                          (section !== 'explorer' && !query?.trash) ||
+                          (!browsable && Boolean(activeTeam))
+                        }
+                      >
+                        <Suspense fallback={<RouteSkeleton variant="tiles" label={t('loading')} />}>
+                          {/* Out of sight it is still told when the space's files change — the
+                              one thing it takes from this shell rather than from context — so
+                              it is up to date when it is shown, not a moment after. */}
+                          <Keep
+                            deps={
+                              section === 'explorer' || query?.trash
+                                ? LIVE()
+                                : [teamId, client, revision + browserRevision]
                             }
-                            onQueryChange={onExplorerQuery}
-                            onFolderChange={onExplorerFolderChange}
-                            onSearched={onSearched}
-                            onReset={resetExplorer}
-                            trashReturnLabel={
-                              trashOver
-                                ? t(CONTENT_TABS.find(tab => tab.section === section)!.label)
-                                : undefined
-                            }
-                            onPreview={openPreview}
-                            onCreateTask={asset =>
-                              void createTaskFrom({
-                                ids: [asset.id],
-                                name: taskTitleFor([asset], t)
-                              })
-                            }
-                            onCreateTaskFromSelection={assets => {
-                              if (assets.length === 0) return;
-                              void createTaskFrom({
-                                ids: assets.map(asset => asset.id),
-                                name: taskTitleFor(assets, t)
-                              });
-                            }}
-                            /* Every door to processing opens the one dialog, on the
-                   scope it came from (070, T062). */
-                            onProcess={setProcessOrigin}
-                            onProcessLibrary={() => navigateTo(hereRoute({ process: true }))}
-                            onChanged={() => setBrowserRevision(value => value + 1)}
-                            readOnly={storageAttention}
-                          />
-                        </Keep>
-                      </Suspense>
-                    </div>
+                          >
+                            <ExplorerShell
+                              key={`explorer:${teamId}`}
+                              teamId={teamId}
+                              client={client}
+                              revision={revision + browserRevision}
+                              query={
+                                (section === 'explorer' || query?.trash) && query
+                                  ? query
+                                  : explorerQuery
+                              }
+                              onQueryChange={onExplorerQuery}
+                              onFolderChange={onExplorerFolderChange}
+                              onSearched={onSearched}
+                              onReset={resetExplorer}
+                              trashReturnLabel={
+                                trashOver
+                                  ? t(CONTENT_TABS.find(tab => tab.section === section)!.label)
+                                  : undefined
+                              }
+                              onPreview={openPreview}
+                              onCreateTask={asset =>
+                                void createTaskFrom({
+                                  ids: [asset.id],
+                                  name: taskTitleFor([asset], t)
+                                })
+                              }
+                              onCreateTaskFromSelection={assets => {
+                                if (assets.length === 0) return;
+                                void createTaskFrom({
+                                  ids: assets.map(asset => asset.id),
+                                  name: taskTitleFor(assets, t)
+                                });
+                              }}
+                              /* Every door to processing opens the one dialog, on the
+                     scope it came from (070, T062). */
+                              onProcess={setProcessOrigin}
+                              onProcessLibrary={() => navigateTo(hereRoute({ process: true }))}
+                              onChanged={() => setBrowserRevision(value => value + 1)}
+                              readOnly={storageAttention}
+                            />
+                          </Keep>
+                        </Suspense>
+                      </div>
+                    )}
                   </div>
                 </Suspense>
 

@@ -7,6 +7,7 @@
  * space's tariff, which the footer points to rather than repeating.
  */
 import { useCallback, useEffect, useId, useState } from 'react';
+import { creditFeatureName } from '../../credits/features';
 import { refreshCredits, useCredits } from '../../credits/store';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import {
@@ -260,13 +261,7 @@ export function AiBudgetPanel({ onOpenTariffs }: { onOpenTariffs?: () => void })
           </TableHeader>
           {overview.byFeature.map(feature => (
             <TableRow key={feature.feature}>
-              <TableCell>
-                {t(
-                  feature.feature === 'launch_assistant'
-                    ? 'creditsFeatureAssistant'
-                    : 'creditsFeatureTranslation'
-                )}
-              </TableCell>
+              <TableCell>{creditFeatureName(feature.feature, t)}</TableCell>
               <TableCell className="ai-budget-end numeric">
                 {usd(feature.spentUsd, language)}
                 {feature.unknownCalls > 0 && (

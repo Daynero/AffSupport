@@ -221,7 +221,9 @@ export function useI18n() {
   const languageRef = useRef(language);
   languageRef.current = language;
   useEffect(() => {
-    document.documentElement.lang = language;
+    // Every component that shows text comes through here as it appears. Writing the attribute,
+    // even with the value it has, makes the browser work out the styles of the whole page again.
+    if (document.documentElement.lang !== language) document.documentElement.lang = language;
   }, [language]);
   useEffect(() => {
     const sync = (event: Event) => {

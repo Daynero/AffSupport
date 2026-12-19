@@ -46,6 +46,7 @@ import {
   cleanDeliverySupported,
   isMetadataBearingFileName,
   spaceStorageAgentSupported,
+  insertsExportSupported,
   TEAM_LANDING_RENDER_CONTRACT
 } from '@video-compressor/shared';
 import { isSpaceRun, spaceStorageAgentEndpoints } from './space-operations';
@@ -462,6 +463,25 @@ export async function uploadImage(slot: ImageSlot, file: File): Promise<QueueSta
   let response: Response;
   try {
     response = await fetch(`${agentUrl}/api/images/${slot}`, {
+      method: 'POST',
+      headers: { 'x-session-token': pairingToken() },
+      body,
+      ...privateNetworkInit
+    });
+  } catch (error) {
+    reportRequestFailure('connection_failed');
+    throw new Error('CONNECTION_FAILED', { cause: error });
+  }
+  return assertOk(response) as Promise<QueueState>;
+}
+
+/** 086: one video for the final frame; the agent answers with the whole queue state, like a picture. */
+export async function uploadEndVideo(file: File): Promise<QueueState> {
+  const body = new FormData();
+  body.append('file', file, file.name);
+  let response: Response;
+  try {
+    response = await fetch(`${agentUrl}/api/end-videos`, {
       method: 'POST',
       headers: { 'x-session-token': pairingToken() },
       body,
@@ -1067,6 +1087,8 @@ export interface SpaceVariantAgent {
    * variation at a time, as it always was.
    */
   together: boolean;
+  /** 086: whether it can cut a video tail from candidates handed with a run. */
+  tailVideo?: boolean;
 }
 
 /** `agentCanRunSpaceVariants`, and how the variations may be handed over — from one answer. */
@@ -1080,10 +1102,14 @@ export async function spaceVariantAgent(): Promise<SpaceVariantAgent> {
       spaceStorageAgentSupported(contracts);
     return {
       restitch: able ? 'yes' : 'too-old',
-      together: able && teamRestitchParallelSupported(contracts)
+      together: able && teamRestitchParallelSupported(contracts),
+      tailVideo:
+        able &&
+        Array.isArray(health.capabilities) &&
+        health.capabilities.includes('restitch-tail-video-v1')
     };
   } catch {
-    return { restitch: 'unreachable', together: false };
+    return { restitch: 'unreachable', together: false, tailVideo: false };
   }
 }
 
@@ -1096,14 +1122,20 @@ export async function startTeamAgentProcess(
   if (!toolContractCompatible('teamWorkspace', health.toolContracts ?? {})) {
     throw new Error('AGENT_UPDATE_REQUIRED');
   }
+  // The inserts export is a capability of its own (`inserts`), not a tool page's contract.
+  if (input.toolId === 'inserts' && !insertsExportSupported(health.toolContracts ?? {})) {
+    throw new Error('AGENT_UPDATE_REQUIRED');
+  }
   const tool =
-    input.toolId === 'landingOptimizer'
-      ? 'landingOptimizer'
-      : input.toolId === 'transcription'
-        ? 'transcription'
-        : input.toolId === 'restitch'
-          ? 'stitcher'
-          : 'compressor';
+    input.toolId === 'inserts'
+      ? 'teamWorkspace'
+      : input.toolId === 'landingOptimizer'
+        ? 'landingOptimizer'
+        : input.toolId === 'transcription'
+          ? 'transcription'
+          : input.toolId === 'restitch'
+            ? 'stitcher'
+            : 'compressor';
   if (!toolContractCompatible(tool, health.toolContracts ?? {})) {
     throw new Error('AGENT_UPDATE_REQUIRED');
   }

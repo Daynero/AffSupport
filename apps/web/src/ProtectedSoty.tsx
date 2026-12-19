@@ -4,7 +4,7 @@ import { AgentLockProvider } from './agent-lock/AgentLockProvider';
 import { Header } from './App';
 import { ProfileOnboarding } from './auth/AuthScreens';
 import HomePage from './HomePage';
-import FeatureLockDialog from './components/FeatureLockDialog';
+import FeatureLockDialog, { FeatureLockQuestion } from './components/FeatureLockDialog';
 import { useFeatureLock, type FeatureId } from './lib/feature-flags';
 import { toolByPath, type WebTool } from './lib/tool-registry';
 import { useI18n } from './i18n';
@@ -20,6 +20,7 @@ import { NextChannelBadge } from './components/NextChannelBadge';
 import { ReleaseTesterGate } from './components/ReleaseTesterGate';
 import { teamApi } from './api/team';
 import { PowerProvider } from './lib/power';
+import { AutoReload } from './updates/AutoReload';
 import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
 import { useSpaceOffersReconnect } from './components/ReconnectAction';
@@ -48,6 +49,7 @@ registerRoutePreparer(path => {
 export default function ProtectedSoty({ path, route = path }: { path: string; route?: string }) {
   return (
     <AgentProvider>
+      <AutoReload />
       <PowerProvider>
         <ReleaseTesterGate>
           <AgentLockProvider>
@@ -83,18 +85,22 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
   // A space's header carries its own reconnect (070 T031); while it is on screen the bar
   // keeps the fact and drops its copy of the button, so the screen has one (070 T069).
   const spaceReconnects = useSpaceOffersReconnect();
+  // A space takes a wide screen, and the bar above it stands on the same axis.
+  const inSpace = parseTeamRoute(route) !== null;
   return (
-    <div className="app-shell">
+    <div className={inSpace ? 'app-shell is-space' : 'app-shell'}>
       <HintLayer />
       <Header connection={settledConnection ?? connection} t={t} reconnect={!spaceReconnects} />
       <div className="page-viewport">
         <ProtectedApplication path={path} route={route} />
       </div>
+      <FeatureLockQuestion />
     </div>
   );
 }
 
 function ProtectedApplication({ path, route }: { path: string; route: string }) {
+  const studioLocked = useFeatureLock('studio');
   const tool = toolByPath(path);
   if (tool) return <ToolRoute tool={tool} />;
   if (path === '/account') return <AccountPage />;
@@ -104,6 +110,10 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
   // The full route (not just the pathname) is parsed because the query half —
   // search, filters, open task, folder position — is part of the address.
   const teamRoute = parseTeamRoute(route);
+  // A space's studio is still being finished: its tab is not shown until this browser
+  // has said it knows (WorkspaceShell), and its address asks first, as a locked tool's does.
+  if (teamRoute?.kind === 'space' && teamRoute.section === 'studio' && studioLocked)
+    return <FeatureLockScreen feature="studio" />;
   if (teamRoute)
     return (
       <Suspense

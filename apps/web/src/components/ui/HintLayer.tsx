@@ -91,25 +91,32 @@ interface Placed {
   text: string;
   left: number;
   top: number;
-  anchorTop: number;
-  anchorBottom: number;
+  anchor: { top: number; bottom: number; centre: number };
 }
+
+/** The bubble's least distance to the window's side. */
+const SIDE = 12;
 
 export function HintLayer() {
   const [hint, setHint] = useState<Placed | null>(null);
   const bubble = useRef<HTMLSpanElement>(null);
 
-  // Placed once at an estimate and corrected against the measured height the
-  // moment it exists, so a six-line hint near the bottom edge flips above its
-  // element instead of covering it.
+  // Placed under its element and corrected against the measured size the moment
+  // it exists, before anything is painted: a six-line hint near the bottom edge
+  // flips above its element instead of covering it, and one near a side moves in
+  // only as far as its own width asks.
   useLayoutEffect(() => {
     const node = bubble.current;
     if (!node || !hint) return;
+    const { anchor } = hint;
     const height = node.offsetHeight;
-    const below = hint.anchorBottom + 8;
+    const below = anchor.bottom + 8;
     const top =
-      below + height + 8 <= window.innerHeight ? below : Math.max(8, hint.anchorTop - 8 - height);
-    if (Math.abs(top - hint.top) > 1) setHint({ ...hint, top });
+      below + height + 8 <= window.innerHeight ? below : Math.max(8, anchor.top - 8 - height);
+    const half = node.offsetWidth / 2 + SIDE;
+    const left = Math.max(half, Math.min(window.innerWidth - half, anchor.centre));
+    if (Math.abs(top - hint.top) > 1 || Math.abs(left - hint.left) > 1)
+      setHint({ ...hint, top, left });
   }, [hint]);
 
   useEffect(() => {
@@ -118,17 +125,9 @@ export function HintLayer() {
     let pending: ReturnType<typeof setTimeout> | null = null;
     let pendingHost: HTMLElement | null = null;
     const place = (host: HTMLElement, text: string) => {
-      const rect = host.getBoundingClientRect();
-      // Matches the stylesheet's cap, so a long name is centred against its
-      // element without pushing the bubble off either edge.
-      const width = Math.min(560, window.innerWidth - 32);
-      const left = Math.min(
-        window.innerWidth - width / 2 - 12,
-        Math.max(width / 2 + 12, rect.left + rect.width / 2)
-      );
-      const below = rect.bottom + 8;
-      const top = below + 96 > window.innerHeight ? Math.max(8, rect.top - 96) : below;
-      setHint({ text, left, top, anchorTop: rect.top, anchorBottom: rect.bottom });
+      const { top, bottom, left, width } = host.getBoundingClientRect();
+      const centre = left + width / 2;
+      setHint({ text, left: centre, top: bottom + 8, anchor: { top, bottom, centre } });
     };
     const clear = () => {
       if (pending) clearTimeout(pending);
@@ -140,6 +139,11 @@ export function HintLayer() {
       setHint(null);
     };
     const onOver = (event: MouseEvent) => {
+      // A held button is a drag: what passes under it is not being asked about.
+      if (event.buttons !== 0) {
+        clear();
+        return;
+      }
       // The pointer is usually on the icon inside a button, which is an SVG
       // element, not an HTML one. Taking only HTML targets — as `InstantTips`
       // did — meant an icon button's hint came up only over its padding.

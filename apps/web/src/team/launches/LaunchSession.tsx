@@ -67,6 +67,7 @@ import {
   withRememberedDuration
 } from '../product-catalog/useDurationPreference';
 import { useRememberedCatalog } from '../product-catalog/useRememberedCatalog';
+import { withSpaceEndKind } from './RestitchModeControl';
 import { withRememberedCatalog } from '../product-catalog/catalogPreferences';
 import { newLaunchDraft } from './launchDraftDefaults';
 import { withSeedCreatives, type LaunchSeedCreatives } from './launchSeed';
@@ -646,8 +647,19 @@ export function LaunchSession({
       // opened is the first edit, so autosave keeps it even if nothing else is touched.
       draft.acknowledge(blank);
       draft.setConfig(withSeedCreatives(blank, initialSeed?.materials, initialSeed?.kind));
+      // FR-003: a default-on re-stitch starts on the space's own end kind. The read is async, so it
+      // lands as a second step, only while the person has not touched the re-stitch meanwhile.
+      void withSpaceEndKind(teamId, blank).then(withTail => {
+        if (withTail === blank) return;
+        draft.acknowledge(withTail);
+        draft.setConfig(current =>
+          current.catalog?.restitchEnabled && !current.catalog.restitchTail
+            ? { ...current, catalog: { ...current.catalog, restitchTail: 'video' as const } }
+            : current
+        );
+      });
     }
-  }, [detail, defaults, draft, buyers, t, initialSeed]);
+  }, [detail, defaults, draft, buyers, t, initialSeed, teamId]);
   useEffect(() => {
     if (!overridesDirty) return;
     const warn = (e: BeforeUnloadEvent) => {

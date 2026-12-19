@@ -203,7 +203,7 @@ describe('the readout', () => {
     expect(dialog.textContent).toContain('60');
   });
 
-  it('names the graphics as well, for work that does not touch the processor', async () => {
+  it("never words the whole device's graphics, which are not Soty's", async () => {
     const dialog = await openWith({
       state: stateWith({
         availability: 'ok',
@@ -214,10 +214,10 @@ describe('the readout', () => {
         sampledAt: '2026-08-20T09:00:00.000Z'
       })
     });
-    // Speech recognition runs on the graphics processor. Showing only "0.4%" while the
-    // machine was on its knees read as a lever that had done its job.
+    // Without Soty's own reading (an older agent) the only graphics figure is the whole
+    // computer's: a browser or a game is in it, so the panel keeps to the processor share.
     expect(dialog.textContent).toContain('0.4');
-    expect(dialog.textContent).toContain('95');
+    expect(dialog.textContent).not.toContain('95');
   });
 
   it('says nothing of the graphics when they are quiet', async () => {

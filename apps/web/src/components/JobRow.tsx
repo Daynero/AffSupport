@@ -456,6 +456,9 @@ function ResultPanel({
             {t('largerActual', { value: Math.abs(saving) })}
           </span>
         )}
+        {job.warningCode === 'TAIL_VIDEO_UNAVAILABLE' && (
+          <span className="warning-text ui-color-warning">{t('tailVideoUnavailable')}</span>
+        )}
       </div>
       <MediaGrid
         items={[
@@ -689,6 +692,17 @@ function JobTimer({
 }
 
 function estimateStatus(job: CompressionJob, current: boolean, t: Translate) {
+  // Said before anything about settings: no setting makes a codec decodable. The estimate
+  // finds it first, so the person reads it before pressing Compress; a compression that
+  // finds it on its own says the same in the same place.
+  if (
+    job.estimateErrorCode === 'UNSUPPORTED_CODEC' ||
+    (job.status === 'failed' && job.errorCode === 'UNSUPPORTED_CODEC')
+  ) {
+    return job.sourceCodec
+      ? t('codecUnsupported', { codec: formatCodec(job.sourceCodec) })
+      : t('codecUnsupportedUnnamed');
+  }
   if (!current && job.estimateKey) return t('staleEstimate');
   if (job.estimateStatus === 'estimating') return t('estimatingResult');
   if (job.estimateStatus === 'cancelled') return t('estimatePaused');

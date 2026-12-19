@@ -9,13 +9,15 @@ import {
 } from 'react';
 import {
   imageEmbeddingSelectionError,
+  RESTITCH_TAIL_VIDEO_EXTENSIONS,
   MAX_CUSTOM_FINAL_IMAGE_DURATION_SECONDS,
   MAX_CUSTOM_START_IMAGE_DURATION_MS,
   MIN_CUSTOM_START_IMAGE_DURATION_MS,
   type ImageAsset,
   type ImageEmbeddingSettings,
   type ImageEmbeddingSettingsPatch,
-  type ImageSlot
+  type ImageSlot,
+  type VideoAsset
 } from '@video-compressor/shared';
 import type { TranslationKey, Translate } from '../i18n';
 import { imageContentPath } from '../api/subresource-paths';
@@ -27,6 +29,7 @@ import {
   Plus,
   Timer,
   UnfoldVertical,
+  Video,
   X
 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from './icons';
@@ -39,6 +42,7 @@ import {
   IconButton,
   Input,
   RadioGroup,
+  SegmentedControl,
   Select,
   Spinner,
   Switch,
@@ -47,6 +51,7 @@ import {
 
 const supportedExtensions = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 const supportedMimeTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const videoExtensions: ReadonlySet<string> = new Set(RESTITCH_TAIL_VIDEO_EXTENSIONS);
 
 export function ImageEmbeddingSection({
   settings,
@@ -54,6 +59,9 @@ export function ImageEmbeddingSection({
   update,
   uploadImages,
   removeImage,
+  uploadEndVideos,
+  removeEndVideo,
+  videoTail = false,
   onValidityChange,
   explicitChoiceAllowed = false,
   /**
@@ -74,6 +82,10 @@ export function ImageEmbeddingSection({
   update: (patch: ImageEmbeddingSettingsPatch, debounce?: boolean) => void;
   uploadImages: (slot: ImageSlot, files: File[]) => Promise<void>;
   removeImage: (slot: ImageSlot, id: string) => Promise<void>;
+  /** 086: the final frame may be a video. Only the compressor passes these; elsewhere it stays a picture. */
+  uploadEndVideos?: (files: File[]) => Promise<void>;
+  removeEndVideo?: (id: string) => Promise<void>;
+  videoTail?: boolean;
   onValidityChange: (valid: boolean) => void;
   explicitChoiceAllowed?: boolean;
   optional?: boolean;
@@ -101,11 +113,18 @@ export function ImageEmbeddingSection({
   }, [settings.customStartDurationMs]);
   const parsedCustomStartMs = parseMillisecondsInput(customStartMs);
   const customStartMsValid = parsedCustomStartMs !== null;
+  const endVideoMode = videoTail && settings.endKind === 'video';
+  // In the video mode an empty own list is not a fault: the shared pool fills in (FR-024), and a
+  // stale explicit picture choice is not consulted at all.
   const finalDurationValid =
-    !settings.endImages.length || settings.finalDurationMode !== 'custom' || customTimeValid;
+    (!settings.endImages.length && !endVideoMode) ||
+    settings.finalDurationMode !== 'custom' ||
+    customTimeValid;
   const startDurationValid =
     !settings.startImages.length || settings.startDurationMode !== 'custom' || customStartMsValid;
-  const selectionError = imageEmbeddingSelectionError(settings);
+  const selectionError = imageEmbeddingSelectionError(
+    endVideoMode ? { ...settings, selectedEndImageId: null } : settings
+  );
   useEffect(() => {
     onValidityChange(
       !settings.enabled || (finalDurationValid && startDurationValid && !selectionError)
@@ -311,11 +330,21 @@ export function ImageEmbeddingSection({
             <ImageColumn
               slot="end"
               content={slotContent?.end}
-              title={t('endImageTitle')}
+              title={endVideoMode ? t('endVideoTitle') : t('endImageTitle')}
               description={t('endImageDescription')}
               slotEnabled={settings.endEnabled !== false}
               onToggleSlot={() => update({ endEnabled: settings.endEnabled === false })}
               assets={settings.endImages}
+              videoTail={
+                videoTail && uploadEndVideos && removeEndVideo
+                  ? {
+                      videos: settings.endVideos ?? [],
+                      active: endVideoMode,
+                      upload: uploadEndVideos,
+                      remove: removeEndVideo
+                    }
+                  : undefined
+              }
               disabled={disabled}
               uploadImages={uploadImages}
               removeImage={removeImage}
@@ -324,7 +353,21 @@ export function ImageEmbeddingSection({
               t={t}
             >
               <div className="embedding-column-fields">
-                {!slotContent && explicitChoiceAllowed && (
+                {videoTail && uploadEndVideos && removeEndVideo && !slotContent && (
+                  <SegmentedControl
+                    label={t('endKindLabel')}
+                    size="sm"
+                    value={endVideoMode ? 'video' : 'image'}
+                    disabled={disabled}
+                    options={[
+                      { value: 'image', label: t('endKindImage') },
+                      { value: 'video', label: t('endKindVideo') }
+                    ]}
+                    // 'image' is the default, so choosing it removes the key (old agents read none).
+                    onChange={kind => update({ endKind: kind })}
+                  />
+                )}
+                {!slotContent && explicitChoiceAllowed && !endVideoMode && (
                   <>
                     <Select
                       aria-label={t('chooseEndImage')}
@@ -426,11 +469,19 @@ export function ImageEmbeddingSection({
             </ImageColumn>
           </div>
 
-          {!slotContent && !settings.startImages.length && !settings.endImages.length && (
-            <Alert className="embedding-empty-warning" color="warning" variant="soft" live="alert">
-              {t('embeddingNeedsImage')}
-            </Alert>
-          )}
+          {!slotContent &&
+            !endVideoMode &&
+            !settings.startImages.length &&
+            !settings.endImages.length && (
+              <Alert
+                className="embedding-empty-warning"
+                color="warning"
+                variant="soft"
+                live="alert"
+              >
+                {t('embeddingNeedsImage')}
+              </Alert>
+            )}
         </div>
       </Collapse>
     </div>
@@ -444,6 +495,7 @@ function ImageColumn({
   slotEnabled,
   onToggleSlot,
   assets,
+  videoTail,
   disabled,
   uploadImages,
   removeImage,
@@ -453,6 +505,7 @@ function ImageColumn({
   content,
   t
 }: {
+  videoTail?: VideoTailProps;
   slotEnabled: boolean;
   onToggleSlot: () => void;
   slot: ImageSlot;
@@ -499,6 +552,7 @@ function ImageColumn({
             <ImageDropArea
               slot={slot}
               assets={assets}
+              videoTail={videoTail}
               dropTarget={panel}
               onDraggingChange={setDragging}
               disabled={disabled}
@@ -515,9 +569,19 @@ function ImageColumn({
   );
 }
 
+/** What the end slot needs to hold videos beside pictures (086). */
+interface VideoTailProps {
+  videos: VideoAsset[];
+  /** The grid shows the videos instead of the pictures. */
+  active: boolean;
+  upload: (files: File[]) => Promise<void>;
+  remove: (id: string) => Promise<void>;
+}
+
 export function ImageDropArea({
   slot,
   assets,
+  videoTail,
   disabled,
   uploadImages,
   removeImage,
@@ -529,6 +593,7 @@ export function ImageDropArea({
 }: {
   slot: ImageSlot;
   assets: ImageAsset[];
+  videoTail?: VideoTailProps;
   disabled: boolean;
   /** When given, this element — not the tile grid — receives the drop. */
   dropTarget?: RefObject<HTMLElement | null>;
@@ -584,14 +649,18 @@ export function ImageDropArea({
   };
   const accept = async (files: File[]) => {
     if (!files.length || disabled || busy) return;
-    if (files.some(file => !isSupportedImageFile(file))) {
+    const videos = videoTail ? files.filter(isSupportedVideoFile) : [];
+    const pictures = files.filter(file => !videos.includes(file));
+    if (pictures.some(file => !isSupportedImageFile(file))) {
       setErrorKey('unsupportedImageFormat');
       return;
     }
     setBusy(true);
     setErrorKey(null);
     try {
-      await uploadImages(slot, files);
+      // A mixed set sorts itself: each kind goes to its own list.
+      if (pictures.length) await uploadImages(slot, pictures);
+      if (videos.length && videoTail) await videoTail.upload(videos);
     } catch (error) {
       setErrorKey(imageErrorKey(error));
     } finally {
@@ -664,7 +733,8 @@ export function ImageDropArea({
     setBusy(true);
     setErrorKey(null);
     try {
-      await removeImage(slot, id);
+      if (videoTail?.active) await videoTail.remove(id);
+      else await removeImage(slot, id);
     } catch (error) {
       setErrorKey(imageErrorKey(error));
     } finally {
@@ -689,7 +759,8 @@ export function ImageDropArea({
           '.png',
           '.jpg',
           '.jpeg',
-          '.webp'
+          '.webp',
+          ...(videoTail ? ['video/*', ...RESTITCH_TAIL_VIDEO_EXTENSIONS] : [])
         ]}
         label={slot === 'start' ? t('chooseStartImage') : t('chooseEndImage')}
         onSelect={files => void accept(files)}
@@ -701,9 +772,65 @@ export function ImageDropArea({
         <div
           className={`image-grid ${dragging ? 'is-dragging' : ''} ${errorKey ? 'has-error' : ''}`}
           role="group"
-          aria-label={slot === 'start' ? t('startImageTitle') : t('endImageTitle')}
+          aria-label={
+            slot === 'start'
+              ? t('startImageTitle')
+              : videoTail?.active
+                ? t('endVideoTitle')
+                : t('endImageTitle')
+          }
         >
-          {assets.map(asset => (
+          {videoTail?.active
+            ? videoTail.videos.map(video => (
+                <div
+                  className={`selected-image-tile is-video ${
+                    disabledIds?.has(video.id) ? 'is-inactive' : 'is-active'
+                  }`}
+                  key={video.id}
+                  title={disabledIds?.has(video.id) ? t('imageInactiveHint') : t('imageActiveHint')}
+                  role={onToggleImage ? 'button' : undefined}
+                  tabIndex={onToggleImage && !disabled ? 0 : undefined}
+                  aria-pressed={onToggleImage ? !disabledIds?.has(video.id) : undefined}
+                  onClick={() => {
+                    if (!disabled && onToggleImage) onToggleImage(video.id);
+                  }}
+                  data-inactive-label={t('imageInactiveBadge')}
+                  onKeyDown={event => {
+                    if (!onToggleImage || disabled) return;
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      onToggleImage(video.id);
+                    }
+                  }}
+                >
+                  <div className="selected-video-body">
+                    <Video size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    <strong>{video.fileName}</strong>
+                  </div>
+                  <IconButton
+                    className="selected-image-action is-delete"
+                    label={t('deleteImage')}
+                    disabled={disabled || busy}
+                    onClick={event => {
+                      event.stopPropagation();
+                      void remove(video.id);
+                    }}
+                  >
+                    <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  </IconButton>
+                  <span>{formatVideoDuration(video.durationSeconds)}</span>
+                </div>
+              ))
+            : null}
+          {videoTail?.active && !videoTail.videos.length && (
+            <div className="selected-image-tile is-video is-builtin">
+              <div className="selected-video-body">
+                <Video size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <strong>{t('teamRestitchBuiltinVideoName')}</strong>
+              </div>
+            </div>
+          )}
+          {(videoTail?.active ? [] : assets).map(asset => (
             <div
               className={`selected-image-tile ${
                 disabledIds?.has(asset.id) ? 'is-inactive' : 'is-active'
@@ -775,6 +902,21 @@ export function isSupportedImageFile(file: Pick<File, 'name' | 'type'>) {
   return supportedExtensions.has(extension) && (!file.type || supportedMimeTypes.has(file.type));
 }
 
+export function isSupportedVideoFile(file: Pick<File, 'name' | 'type'>) {
+  const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+  return videoExtensions.has(extension) && (!file.type || file.type.startsWith('video/'));
+}
+
+/** mm:ss, or h:mm:ss from an hour on; a duration the agent could not read shows a dash. */
+export function formatVideoDuration(seconds: number | null): string {
+  if (seconds === null || !Number.isFinite(seconds) || seconds < 0) return '—';
+  const total = Math.round(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = String(total % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
 export function parseMinutesInput(value: string): number | null {
   const trimmed = value.trim();
   if (!/^\d+$/.test(trimmed)) return null;
@@ -803,6 +945,7 @@ function imageErrorKey(error: unknown): TranslationKey {
     IMAGE_UNSUPPORTED_FORMAT: 'unsupportedImageFormat',
     IMAGE_DAMAGED: 'damagedImage',
     IMAGE_TOO_LARGE: 'imageTooLarge',
+    VIDEO_TOO_LARGE: 'imageTooLarge',
     IMAGE_UNAVAILABLE: 'imageUnavailable',
     IMAGE_IMPORT_FAILED: 'imageUploadFailed',
     CONNECTION_FAILED: 'connectionFailed'

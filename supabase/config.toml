@@ -55,6 +55,10 @@ verify_jwt = false
 [functions.drive-transfer]
 verify_jwt = false
 
+# Auto-inserts: verifies the caller's JWT itself, like the space functions.
+[functions.inserts-plan]
+verify_jwt = false
+
 [functions.preview-warm]
 verify_jwt = false
 

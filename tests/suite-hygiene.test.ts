@@ -65,6 +65,11 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'team-task-accounts.test.tsx':
     'a delay before asserting a late server copy did not overwrite typing',
   'team-indexing-refresh.test.tsx': 'a delay before asserting a listing did not poll on its own',
+  'studio.test.tsx':
+    'two saves a few milliseconds apart for the newest-first order, and a delay before asserting that opening the studio asked the app for nothing',
+  'inserts-state.test.tsx':
+    'the save waits for the last change, so the delay is the assertion: nothing written before it, or by a drag, or by a tab left behind',
+  'montage-player.test.ts': 'a zero-delay macrotask yield for the players’ own promises',
   'team-explorer-search.test.tsx':
     'a delay before asserting one letter started no search, and typing at a person’s pace',
   'transcription-media.manual.test.ts': 'a manual test that drives a real recording',

@@ -54,6 +54,7 @@ export function FolderPicker({
   onClose,
   nested = false,
   selectionId = 'provider',
+  describeFolder,
   allowRoot = true
 }: {
   teamId: string;
@@ -67,6 +68,7 @@ export function FolderPicker({
   /** Most destinations need the Drive id; material-backed settings need Soty's row id. */
   selectionId?: 'material' | 'provider';
   /** Some sources require an actual material row; the space root has none. */
+  describeFolder?: (folder: { id: string; name: string }) => import('react').ReactNode;
   allowRoot?: boolean;
 }) {
   const { t } = useI18n();
@@ -161,6 +163,7 @@ export function FolderPicker({
               color="neutral"
               variant="ghost"
               className="team-folder-picker-row"
+              title={describeFolder ? t('teamTaskFolderOpen') : undefined}
               leading={<Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
               trailing={
                 <ChevronRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
@@ -182,6 +185,11 @@ export function FolderPicker({
         ))}
       </ul>
 
+      {currentFolder &&
+        describeFolder?.({
+          id: selectionId === 'material' ? currentFolder.materialId : currentFolder.providerId,
+          name: currentFolder.name
+        })}
       <div className="team-dialog-actions">
         <Button type="button" variant="ghost" onClick={onClose}>
           {t('teamCancel')}

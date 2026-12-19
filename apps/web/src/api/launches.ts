@@ -250,7 +250,12 @@ export const launchApi = {
           buyerId: draft.buyerId,
           materialId: draft.materialId,
           method: draft.method,
-          catalog: { restitchEnabled: draft.catalog?.restitchEnabled ?? false },
+          catalog: {
+            restitchEnabled: draft.catalog?.restitchEnabled ?? false,
+            ...(draft.catalog?.restitchEnabled && draft.catalog.restitchTail === 'video'
+              ? { restitchTail: 'video' as const }
+              : {})
+          },
           // 062: every creative is a source, resolved in list order.
           ...(draft.method === 'catalog' && draft.creatives?.length
             ? {
@@ -277,7 +282,12 @@ export const launchApi = {
           buyerId: draft.buyerId,
           materialId: draft.materialId,
           method: draft.method,
-          catalog: { restitchEnabled: draft.catalog?.restitchEnabled ?? false },
+          catalog: {
+            restitchEnabled: draft.catalog?.restitchEnabled ?? false,
+            ...(draft.catalog?.restitchEnabled && draft.catalog.restitchTail === 'video'
+              ? { restitchTail: 'video' as const }
+              : {})
+          },
           // 062: every creative is a source, resolved in list order.
           ...(draft.method === 'catalog' && draft.creatives?.length
             ? {
@@ -545,7 +555,8 @@ export const launchApi = {
     expectedExecutorId?: string,
     foregroundExecutor?: CatalogForegroundExecutor,
     /** 057 T119: an R2 space's page hands its variations to the member's open Soty itself. */
-    options?: { spaceForeground?: boolean }
+    options?: { spaceForeground?: boolean },
+    signal?: AbortSignal
   ) {
     return invokeTeamFunction(
       'drive-ops/launches/generate',
@@ -564,7 +575,8 @@ export const launchApi = {
         ...personalCatalogTemplateFor(privateCacheActor(), teamId)
       },
       (v: unknown): v is { id: string; state: string } =>
-        isRecord(v) && typeof v.id === 'string' && typeof v.state === 'string'
+        isRecord(v) && typeof v.id === 'string' && typeof v.state === 'string',
+      { signal, recoverRejectedSession: true }
     );
   },
   async cancel(teamId: string, id: string, generationId: string, key: string) {

@@ -107,6 +107,7 @@ means no client emits that event today — treat it as unknown, never as zero.
 | Що не так у user@x? / What is wrong for this user?        | `investigate <email> --json` → `data.findings` (fact / hypothesis / insufficient, `code_locations`) |
 | Що записав агент на комп'ютері користувача?               | `journal <email\|installation_id\|agent_instance_id> --json` → `data.records`                       |
 | Які вади знайшов детектор? Що сказано фіксити?            | `vady --json` → `data.findings`, `data.detector`; `vady --approved --json`; `vady --id <uuid>`      |
+| Пул відео для хвоста перескладання і чим зроблено хвіст   | `tail-videos --json` → `data.pool.summary`, `data.runs.summary`, `data.blind_spots`                 |
 
 ### Vady — the detector of silent failures
 
@@ -236,6 +237,12 @@ user, without the product owner opening an analytics dashboard.
   scenarios. A feature is not production-ready while a critical journey lacks
   verified diagnostic coverage. Document genuinely unobservable stages and the
   safe fallback evidence needed rather than claiming complete coverage.
+
+## Adding to the Studio
+
+[`docs/STUDIO.md`](docs/STUDIO.md) says how the Studio is layered, how a tool or a paid AI
+step is added to it, and what costs frames there. A tool stands on `apps/web/src/studio/`,
+never the other way round (`tests/studio-layers.test.ts`).
 
 ## Changing what the product looks like
 

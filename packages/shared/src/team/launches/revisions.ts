@@ -68,6 +68,7 @@ export function launchRevisionImpact(
       on: before.catalog.restitchEnabled,
       ...(before.catalog.restitchEnabled
         ? {
+            tail: before.catalog.restitchTail === 'video' ? 'video' : undefined,
             mode: before.catalog.finalDurationMode,
             range:
               before.catalog.finalDurationMode === 'random-centered'
@@ -84,6 +85,7 @@ export function launchRevisionImpact(
         on: after.catalog.restitchEnabled,
         ...(after.catalog.restitchEnabled
           ? {
+              tail: after.catalog.restitchTail === 'video' ? 'video' : undefined,
               mode: after.catalog.finalDurationMode,
               range:
                 after.catalog.finalDurationMode === 'random-centered'

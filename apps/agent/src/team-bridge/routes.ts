@@ -11,6 +11,7 @@ import { recordRetiredCommand } from '../transcription/diagnostics.js';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
+  INSERTS_RUN_MAX_BODY_BYTES,
   LIBRARY_JOB_KINDS,
   STITCH_ERROR_CODES,
   TEAM_ERROR_CODES,
@@ -348,25 +349,35 @@ export function registerTeamBridgeRoutes(
     }
   );
 
-  app.post<{ Body?: unknown }>('/api/team/process', async (request, reply) => {
-    if (!acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
-    if (record(request.body) && request.body.toolId === 'translation') return retiredCommand(reply);
-    const input = processRequest(request.body);
-    if (!input) return reply.code(400).send({ error: 'INVALID_INPUT' });
-    /*
-     * The run outlives its page on purpose — the agent uploads the result
-     * itself, so a reload costs nobody their work. A *pause* must not outlive
-     * it: the page that pressed it is the only thing that would ever lift it,
-     * and a stopped child with nothing left to resume it would sit on the
-     * machine's memory until the app is quit.
-     */
-    request.raw.once('close', () => process.resume(input.operationId));
-    try {
-      return await process.process(input);
-    } catch (error) {
-      return routeFailure(reply, error, 'PROCESS_FAILED');
+  /*
+   * Larger than the server's default: an inserts export names every clip its timeline plays,
+   * each with its own download ticket (`InsertsRunOptions`). Every other tool sends a few
+   * hundred bytes and is unchanged by the larger ceiling.
+   */
+  app.post<{ Body?: unknown }>(
+    '/api/team/process',
+    { bodyLimit: INSERTS_RUN_MAX_BODY_BYTES },
+    async (request, reply) => {
+      if (!acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
+      if (record(request.body) && request.body.toolId === 'translation')
+        return retiredCommand(reply);
+      const input = processRequest(request.body);
+      if (!input) return reply.code(400).send({ error: 'INVALID_INPUT' });
+      /*
+       * The run outlives its page on purpose — the agent uploads the result
+       * itself, so a reload costs nobody their work. A *pause* must not outlive
+       * it: the page that pressed it is the only thing that would ever lift it,
+       * and a stopped child with nothing left to resume it would sit on the
+       * machine's memory until the app is quit.
+       */
+      request.raw.once('close', () => process.resume(input.operationId));
+      try {
+        return await process.process(input);
+      } catch (error) {
+        return routeFailure(reply, error, 'PROCESS_FAILED');
+      }
     }
-  });
+  );
 
   app.post<{ Body?: unknown }>('/api/team/poster', async (request, reply) => {
     if (!acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });

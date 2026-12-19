@@ -17,6 +17,7 @@ import {
   TEAM_RECOVERY_CLAIM_STORE_VERSION,
   TEAM_RECOVERY_PROTOCOL_VERSION,
   RESTITCH_CONTRACT_VERSION,
+  RESTITCH_TAIL_VIDEO_CAPABILITY,
   type RecoveryRetirementStage,
   type AppEnvironment,
   type TeamErrorCode
@@ -1877,6 +1878,8 @@ export class TeamRecoveryWorker {
           // contract 3, and an agent that says nothing is treated as contract 2.
           teamWorkspaceContractVersion: AGENT_TOOL_CONTRACTS.teamWorkspace,
           claimStoreVersion: TEAM_RECOVERY_CLAIM_STORE_VERSION,
+          // 086: this agent can make a tail from a video; an older one is never given candidates.
+          tailVideo: RESTITCH_TAIL_VIDEO_CAPABILITY,
           ...(this.options.screenRefusals
             ? { screenRefusals: await this.options.screenRefusals(r.teamId) }
             : {})

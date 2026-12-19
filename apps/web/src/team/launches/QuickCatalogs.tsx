@@ -1,5 +1,6 @@
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useRestitchExecutor } from './useRestitchExecutor';
+import { RestitchModeControl, useDefaultRestitchMode } from './RestitchModeControl';
 import { Check, Copy, Pencil, RotateCcw, Split, Table2, Trash2 } from 'lucide-react';
 import { CatalogSheetEditor } from '../catalog-updater/CatalogSheetEditor';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
@@ -27,7 +28,6 @@ import {
   Alert,
   Badge,
   Button,
-  Checkbox,
   FormField,
   IconButton,
   Input,
@@ -392,6 +392,13 @@ export function QuickCatalogs({
   const [restitch, setRestitch] = useState(
     remembered.restitch ?? defaults?.restitchEnabled ?? false
   );
+  // 086: what follows the video. The person's pick wins, then the profile's, then the space's own
+  // end kind; a Drive space has no video pool and always takes the picture.
+  const spaceTail = useDefaultRestitchMode(teamId);
+  const [tailChoice, setTailChoice] = useState<'image' | 'video' | null>(remembered.tail ?? null);
+  const tail: 'image' | 'video' = !isR2Space(teamId)
+    ? 'image'
+    : (tailChoice ?? (defaults?.restitchTail === 'video' ? 'video' : spaceTail));
   // 077: who would re-stitch, known before Start instead of from the rows after it.
   const agentLock = useAgentLock();
   const executor = useRestitchExecutor(teamId, restitch);
@@ -529,6 +536,7 @@ export function QuickCatalogs({
   const shared: LaunchCatalogConfig = {
     productCount,
     restitchEnabled: restitch,
+    ...(restitch && tail === 'video' ? { restitchTail: 'video' as const } : {}),
     videoVariationCount: variationCount,
     catalogVideoProtocolVersion: 1,
     videoPublication: publication,
@@ -677,6 +685,7 @@ export function QuickCatalogs({
           catalogImageContractVersion: 3,
           catalogVideoProtocolVersion: 1,
           restitchEnabled: makeVariants,
+          ...(makeVariants && tail === 'video' ? { restitchTail: 'video' as const } : {}),
           videoVariationCount: makeVariants ? Math.max(variationCount, creatives.length) : 1,
           videoPublication: publication,
           ...(makeVariants
@@ -1472,12 +1481,17 @@ export function QuickCatalogs({
                   />
                 </FormField>
                 <div className="quick-catalog-settings-restitch">
-                  <Checkbox
+                  <RestitchModeControl
+                    teamId={teamId}
                     label={t('quickCatalogRestitch')}
-                    checked={restitch}
-                    onChange={value => {
-                      setRestitch(value);
-                      choose({ restitch: value });
+                    value={restitch ? tail : 'off'}
+                    onChange={mode => {
+                      setRestitch(mode !== 'off');
+                      if (mode === 'off') choose({ restitch: false });
+                      else {
+                        setTailChoice(mode);
+                        choose({ restitch: true, tail: mode });
+                      }
                     }}
                   />
                   {restitch && (

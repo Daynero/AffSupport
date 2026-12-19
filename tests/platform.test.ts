@@ -37,9 +37,14 @@ import {
 } from '../apps/agent/src/platform/platform.js';
 
 const realPlatform = process.platform;
+const realArch = process.arch;
 
 function setPlatform(platform: NodeJS.Platform) {
   Object.defineProperty(process, 'platform', { value: platform });
+}
+
+function setArch(arch: NodeJS.Architecture) {
+  Object.defineProperty(process, 'arch', { value: arch });
 }
 
 beforeEach(() => {
@@ -56,6 +61,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setPlatform(realPlatform);
+  setArch(realArch);
   vi.unstubAllEnvs();
 });
 
@@ -95,10 +101,18 @@ describe('appSupportRoot', () => {
 });
 
 describe('capabilities', () => {
+  it('offers hardware encoding on Apple Silicon only', () => {
+    setPlatform('darwin');
+    setArch('x64');
+    expect(capabilities().videoToolbox).toBe(false);
+  });
+
   it('exposes macOS features while native updates require a qualified host', () => {
     setPlatform('darwin');
+    setArch('arm64');
     vi.stubEnv('PACKAGED_APP', '0');
     expect(capabilities()).toEqual({
+      videoToolbox: true,
       nativeAppUpdates: false,
       recoveryCredentials: true,
       nativeFilePicker: true,

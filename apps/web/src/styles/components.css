@@ -1867,6 +1867,10 @@
   gap: var(--space-1);
   min-width: 0;
 }
+/* One line of words beside a button stands level with it, not at its top edge. */
+.ui-alert-body:first-child {
+  align-self: center;
+}
 .ui-alert-title {
   font-weight: var(--weight-label);
 }
@@ -2207,16 +2211,22 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  padding: 0 var(--space-2) 0 var(--space-3);
+  padding: 0 0 0 var(--space-3);
   border: 1px solid var(--color-neutral-border-strong);
   border-radius: var(--radius-sm);
   background: var(--color-neutral-surface);
   color: var(--color-neutral-text-muted);
 }
+/* The library spaces the magnifier and the words on top of the box's own padding and gap,
+   which put them twice as far in as the box's edge asks for. */
+.ui-search-field-group > svg {
+  margin-inline-start: 0;
+}
 .ui-search-field-group input {
   flex: 1;
   min-width: 0;
   min-height: var(--control-height-md);
+  padding-inline: 0;
   border: 0;
   background: none;
   color: var(--color-neutral-text);
@@ -2243,6 +2253,16 @@
 .ui-search-field-group:focus-within,
 .ui-search-field-group[data-focus-within='true'] {
   background: var(--color-neutral-surface);
+}
+/* The × is a square the height of the box. Without `min-height: 0` the global 44px floor for
+   buttons stood it past the top and bottom edges. */
+.ui-search-field-group button {
+  width: auto;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
 }
 .ui-search-field[data-empty='true'] .ui-search-field-group button {
   visibility: hidden;
@@ -2342,6 +2362,10 @@
    means "the one action this surface exists for". */
 .ui-checkbox .ui-checkbox-mark::before {
   background: var(--color-secondary-solid);
+}
+/* Its tick is in the ink of that same accent: dark, on the light theme's dark violet. */
+.ui-checkbox .ui-checkbox-mark svg {
+  color: inherit;
 }
 .ui-checkbox[data-focus-visible='true'] .ui-checkbox-mark {
   outline: 2px solid var(--color-focus-ring);
@@ -2596,6 +2620,11 @@
 .ui-slider {
   width: 100%;
 }
+/* The library keeps a row and a gap for a label over the track. With no label they only push the
+   track under the middle of whatever row the slider stands in. */
+.ui-slider:has(> .ui-slider-track:first-child) {
+  display: block;
+}
 .ui-slider-track {
   height: 6px;
   border-radius: var(--radius-full);
@@ -2639,12 +2668,17 @@
 .ui-slider--gradient .ui-slider-fill {
   background: var(--gradient-progress);
 }
+/* The library draws its own knob inside the thumb, in the ink of its accent — a brown pill over
+   this product's round white one. The thumb here is the knob. */
+.ui-slider-thumb::after {
+  content: none;
+}
 .ui-slider-thumb {
   top: 50%;
   width: 16px;
   height: 16px;
   border-radius: var(--radius-full);
-  background: var(--color-neutral-surface);
+  background: var(--color-white);
   border: 1px solid var(--color-secondary-solid);
   box-shadow: var(--shadow-sm);
 }
@@ -2891,6 +2925,35 @@
   }
 }
 
+/* The ring: the part that is done as an arc, as tall as the line of text it stands in. */
+.ui-progress-ring {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-full);
+  background: conic-gradient(
+    var(--ui-solid) calc(var(--ui-progress-ratio, 0) * 1turn),
+    color-mix(in srgb, currentcolor 25%, transparent) 0
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), var(--color-black) 0);
+}
+.ui-progress-ring--xs {
+  width: 12px;
+  height: 12px;
+}
+.ui-progress-ring--md {
+  width: 18px;
+  height: 18px;
+}
+.ui-progress-ring > .ui-progress-fill {
+  display: none;
+}
+.ui-progress-ring.is-indeterminate {
+  --ui-progress-ratio: 0.3;
+  animation: ui-spin var(--motion-spin) var(--ease-linear) infinite;
+}
+
 .ui-spinner {
   display: inline-block;
   width: 14px;
@@ -2962,6 +3025,8 @@
 .ui-tooltip.ui-hint {
   position: fixed;
   z-index: var(--layer-toast);
+  /* Its own width wherever it stands; a box this far right would be squeezed. */
+  width: max-content;
   max-width: min(var(--tooltip-width), calc(100vw - 32px));
   transform: translateX(-50%);
   text-align: center;
@@ -3412,6 +3477,12 @@
   background: var(--color-neutral-surface-muted);
   font-size: var(--text-micro);
 }
+/* Work that is going on is a sign of its own, not a number on a plate. */
+.ui-tab-badge:has(> :is(.ui-progress-ring, .ui-spinner)) {
+  display: inline-flex;
+  padding: 0;
+  background: none;
+}
 
 .ui-breadcrumb {
   display: flex;
@@ -3451,6 +3522,11 @@
   align-items: center;
   gap: var(--space-1);
   color: var(--color-secondary-text);
+}
+/* A link that is only an icon is pressed, and looks, like the icon buttons beside it. */
+.ui-link.ui-icon-button {
+  display: inline-grid;
+  color: var(--ui-text);
 }
 .ui-link--standalone {
   min-height: var(--control-height-md);
@@ -4200,6 +4276,8 @@
 }
 .ui-toast .ui-toast-text {
   color: inherit;
+  /* A file's name has no place to break at, and pushed the toast past the screen's edge. */
+  overflow-wrap: anywhere;
 }
 /* Two lines of work in one toast (owner, 2026-12-04): cutting the stitching and sending the
    files. Each keeps its role's colour while it moves — the product's honey flow would turn
@@ -5972,4 +6050,21 @@ a.task-launch-chip:hover {
   gap: var(--space-2);
   width: min(22rem, calc(100vw - var(--space-6)));
   padding: var(--space-3);
+}
+
+/* A file name cut in the middle, on one line (FileName). */
+.file-name {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.file-name-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.file-name-tail {
+  flex: none;
+  white-space: pre;
 }

@@ -1178,6 +1178,26 @@ a {
   object-fit: cover;
 }
 
+.selected-image-tile .selected-video-body {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  color: var(--color-text);
+}
+
+.selected-image-tile .selected-video-body strong {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--text-md);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .selected-image-tile > span {
   position: absolute;
   right: 4px;
@@ -2956,7 +2976,7 @@ input.is-invalid {
    phone, a 720-pixel laptop — it scrolls, because the footer carries the
    Privacy Policy link Google verification requires people to find. The
    overscroll bounce stays off so the honeycomb canvas beneath never peeks. */
-body:has(.public-home) {
+[data-public-home] body {
   overflow-x: hidden;
   overscroll-behavior-y: none;
   background: var(--color-surface-3);
@@ -8612,7 +8632,7 @@ body {
   gap: var(--space-2);
   min-width: 0;
 }
-.team-task-editor-tags > :has(.team-task-agent-panel) {
+.team-task-editor-tags > .team-task-accounts:has(.team-task-agent-panel) {
   flex-basis: 100%;
 }
 /* Keep each group as a row. The more general desktop rule below adds a label
@@ -10505,10 +10525,12 @@ body {
   border-left-color: var(--color-accent);
 }
 
-/* Text and, while something is running, the line that shows how far. */
+/* Text and, while something is running, the line that shows how far. One line stands level with
+   the buttons beside it; a taller text keeps them at its top. */
 .ui-toast-body {
   display: grid;
   flex: 1 1 auto;
+  align-self: center;
   gap: 6px;
   min-width: 0;
 }
@@ -15685,17 +15707,14 @@ a.history-subject {
 }
 
 /* 051 — the candidate address says what it is on every screen. */
+/* Above the page and under everything opened over it. Higher, it stood over the buttons of a
+   dialog's footer (1.8.2 QA). */
 .next-channel-badge {
   position: fixed;
-  z-index: var(--layer-toast);
+  z-index: var(--layer-overlay);
   right: var(--space-4);
   bottom: var(--space-4);
   pointer-events: none;
-}
-/* Above every dialog it stood over their footers' buttons (1.8.2 QA). With one open it goes
-   under the dialog's veil: still read, dimmed, and never over the dialog. */
-body:has(.ui-overlay) .next-channel-badge {
-  z-index: var(--layer-overlay);
 }
 
 .release-tester-gate {
@@ -15887,4 +15906,64 @@ body:has(.ui-overlay) .next-channel-badge {
 
 .admin-pool-meta span {
   color: var(--color-text-muted);
+}
+
+/* 086: the shared tail videos. The card takes dropped files; while they hover it says so. */
+.admin-tail-drop[data-dragging] {
+  border-color: var(--color-primary-border);
+  background: var(--color-primary-softer);
+}
+
+.admin-tail-uploads {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-tail-uploads li {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.admin-tail-upload-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  font-size: var(--text-caption);
+}
+
+.admin-tail-upload-row strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-tail-upload-row span {
+  color: var(--color-text-muted);
+}
+
+.admin-tail-thumb {
+  position: relative;
+  aspect-ratio: 9 / 16;
+}
+
+.admin-tail-thumb img {
+  object-fit: cover;
+}
+
+.admin-tail-duration {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-neutral-solid);
+  color: var(--color-neutral-on-solid);
+  font-size: var(--text-caption);
 }

@@ -6,11 +6,15 @@
  * the service functions and turns their refusals into typed errors. Shared by
  * transcript-translate and assistant.
  */
+import './deno-type-dependencies.ts';
+// @deno-types="../../../packages/shared/dist/team/ai-credits.d.ts"
+import type { AiCreditFeature } from '../../../packages/shared/dist/team/ai-credits.js';
 import type { ClaudeModel } from './claude.ts';
 import { modelPrice } from './claude.ts';
 import type { Rpc, RpcFailure } from './ai-allowance.ts';
 
-export type CreditFeature = 'transcript_translation' | 'launch_assistant';
+/** The names of shared `AI_CREDIT_FEATURES`; the database's copy is `private.ai_features`. */
+export type CreditFeature = AiCreditFeature;
 
 export type CreditRefusalCode =
   'INSUFFICIENT_CREDITS' | 'AI_MONTH_EXHAUSTED' | 'PRICE_CHANGED' | 'KEY_REUSED';

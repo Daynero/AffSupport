@@ -1,5 +1,6 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   Button,
@@ -84,6 +85,29 @@ describe('Soty UI components', () => {
     expect(processing).toContain('Transcribing');
     expect(processing).not.toContain('soty-loader');
     expect(processing).not.toContain('Compressing');
+  });
+
+  it('is a progressbar with a name and a value as a ring too, and a spinner of its own while the value is unknown', () => {
+    const ring = renderToStaticMarkup(<Progress circular value={34.4} label="Export" />);
+    expect(ring).toContain('role="progressbar"');
+    expect(ring).toContain('aria-label="Export"');
+    expect(ring).toContain('aria-valuenow="34"');
+    expect(classes(ring, 'ui-progress-ring')).not.toContain('is-indeterminate');
+    expect(ring).not.toContain('class="ui-progress ');
+    // No number: the ring turns, and says no value rather than a false one.
+    const unknown = renderToStaticMarkup(<Progress circular label="Export" />);
+    expect(classes(unknown, 'ui-progress-ring')).toContain('is-indeterminate');
+    expect(unknown).not.toContain('aria-valuenow');
+    // Beside text it is only decoration.
+    expect(renderToStaticMarkup(<Progress circular value={10} decorative />)).not.toContain(
+      'role="progressbar"'
+    );
+    const css = readFileSync(
+      new URL('../apps/web/src/styles/components.css', import.meta.url),
+      'utf8'
+    );
+    expect(css).toContain('.ui-progress-ring.is-indeterminate');
+    expect(css).toMatch(/\.ui-progress-ring > \.ui-progress-fill\s*\{\s*display: none/u);
   });
 
   it('lets the progress gradient flow only while work is really running', () => {

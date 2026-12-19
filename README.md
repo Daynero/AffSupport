@@ -61,11 +61,12 @@ PUBLIC_SITE_ORIGIN=https://YOUR-PROJECT.pages.dev \
 FFMPEG_BINARY=/approved/ffmpeg FFPROBE_BINARY=/approved/ffprobe \
 FFMPEG_SOURCE_ARCHIVE=/approved/ffmpeg-7.1.1.tar.xz \
 X264_SOURCE_ARCHIVE=/approved/x264-source.tar.gz \
+DAV1D_SOURCE_ARCHIVE=/approved/dav1d-1.5.5.tar.xz \
 npm run package:mac
 npm run verify:package
 ```
 
-All five variables are required; `scripts/package-mac.sh` aborts if any is missing. The package contains only the Agent workspace's production dependency closure; build, test, root, and web dependencies are never copied into the app. Release packaging also requires a clean committed worktree and refuses to overwrite an artifact with the same build identity. This creates the app and a versioned backup ZIP under the configured signing policy. The new trusted macOS release requires Developer ID signing, notarization and stapling; ad-hoc development output does not satisfy those gates. Run `npm run package:dmg` to create the versioned DMG and SHA-256 file shown by `npm run release:info`. Do not commit `release/`.
+All six variables are required; `scripts/package-mac.sh` aborts if any is missing. The package contains only the Agent workspace's production dependency closure; build, test, root, and web dependencies are never copied into the app. Release packaging also requires a clean committed worktree and refuses to overwrite an artifact with the same build identity. This creates the app and a versioned backup ZIP under the configured signing policy. The new trusted macOS release requires Developer ID signing, notarization and stapling; ad-hoc development output does not satisfy those gates. Run `npm run package:dmg` to create the versioned DMG and SHA-256 file shown by `npm run release:info`. Do not commit `release/`.
 
 ### Release and compatibility policy
 

@@ -485,6 +485,9 @@ export class TranscriptionQueue {
     const job = this.jobs.find(candidate => candidate.sourceKey === sourceKey);
     return job && this.teamJobIds.has(job.id) ? { ...job } : null;
   }
+  private stopping = false;
+  /** Files stopped before they were probed: the language guess must not start for them. */
+  private readonly unwanted = new Set<string>();
   /** Files from `addLocalTracked` still waiting for their probe, and the chain that runs it. */
   private pendingAdds = 0;
   private deferredProbes: Promise<void> = Promise.resolve();
@@ -697,7 +700,7 @@ export class TranscriptionQueue {
     if (!this.jobs.includes(job)) return false;
     job.durationSeconds = durationSeconds;
     transitionJob(job, 'ready');
-    this.scheduleLanguageProbe(job);
+    if (!this.unwanted.delete(job.id)) this.scheduleLanguageProbe(job);
     this.notify();
     return true;
   }
@@ -967,6 +970,18 @@ export class TranscriptionQueue {
     return false;
   }
 
+  /**
+   * Stops what runs for a file that was never started: the language guess, which is a
+   * whisper of its own, and the preview. The file stays in the list, ready to run.
+   */
+  stopSideWork(id: string): void {
+    const job = this.jobs.find(item => item.id === id);
+    if (!job) return;
+    if (job.status === 'analyzing') this.unwanted.add(id);
+    this.stopJobSideWork(id);
+    this.notify();
+  }
+
   private stopJobSideWork(id: string): void {
     this.cancelLanguageProbe(id);
     this.mediaPreviews.cancel(id);
@@ -1053,6 +1068,9 @@ export class TranscriptionQueue {
   }
 
   async shutdown(): Promise<void> {
+    // A run still waiting to start must not start into a process that is leaving: nothing
+    // would reap its whisper.
+    this.stopping = true;
     for (const journal of this.attemptJournals.values())
       journal.terminal('interrupted', 'INTERRUPTED');
     this.attemptJournals.clear();
@@ -1073,7 +1091,7 @@ export class TranscriptionQueue {
   }
 
   private async pump(): Promise<void> {
-    if (this.inFlight) return;
+    if (this.inFlight || this.stopping) return;
     if (!this.tools.ffmpeg || !this.tools.whisper) return;
     const job = this.jobs.find(item => item.status === 'queued');
     if (!job) return;
@@ -1113,8 +1131,23 @@ export class TranscriptionQueue {
     let failureDetail: TranscriptionFailureDetail | null = null;
     // A file the person started before its guess landed still gets it, and any other
     // file's probe steps aside for this run.
+    const attemptId = job.attemptId;
     await this.settleLanguageProbe(job.id);
-    transitionJob(job, 'processing');
+    // That wait lasts up to twenty seconds, and a stop can land inside it. The answer must
+    // be read: a cancelled job whose run started anyway listened to the whole file while
+    // the list said it was stopped, and nothing could stop it a second time.
+    if (
+      this.stopping ||
+      job.attemptId !== attemptId ||
+      !this.jobs.includes(job) ||
+      !transitionJob(job, 'processing')
+    ) {
+      this.inFlight = false;
+      this.notify();
+      queueMicrotask(() => void this.pump());
+      queueMicrotask(() => this.pumpProbes());
+      return;
+    }
     job.quality = quality;
     job.startedAt = Date.now();
     job.progress = null;

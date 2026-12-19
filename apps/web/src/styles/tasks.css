@@ -747,7 +747,7 @@ button.team-task-label-chip:hover:not(:disabled),
   width: 100%;
   font-size: var(--text-sm);
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   padding: var(--space-2);
 }
 
@@ -760,6 +760,11 @@ button.team-task-label-chip:hover:not(:disabled),
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
+}
+
+/* With the gap, the list starts as far under the field as the field is from the edge. Only
+   when something follows: a field on its own keeps the same margin on all four sides. */
+.team-task-label-menu-search:not(:last-child) {
   margin-bottom: var(--space-1);
 }
 
@@ -779,7 +784,8 @@ button.team-task-label-chip:hover:not(:disabled),
   gap: var(--space-2);
   padding: 0 var(--space-2);
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  /* The search field's corner, so a lit row and the box above it are one column. */
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--color-text);
   cursor: pointer;
@@ -796,14 +802,10 @@ button.team-task-label-chip:hover:not(:disabled),
   background: var(--color-accent-softer);
 }
 
-/* "Create the tag «…»" — the word you typed, offered as a thing to make. Set
-   apart from the tags themselves, because it is an action and they are not. */
+/* "Create the tag «…»" — the word you typed, offered as a thing to make. The plus and the
+   accent set it apart from the tags; a hairline and its own box made the menu's spacing uneven. */
 .team-task-label-option.is-create {
   justify-content: flex-start;
-  border-top: 1px solid var(--color-border);
-  border-radius: 0;
-  margin-top: var(--space-1);
-  padding-top: var(--space-2);
   color: var(--color-accent);
   font-weight: 600;
 }
@@ -1932,6 +1934,8 @@ button.team-task-label-chip:hover:not(:disabled),
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  /* Clear of the dialog's close button, which is pinned to the corner. */
+  padding-inline-end: calc(var(--space-6) + var(--space-2));
 }
 .team-task-picker-view-toggle svg {
   width: 20px;

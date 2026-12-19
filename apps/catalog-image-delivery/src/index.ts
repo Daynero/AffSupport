@@ -4,11 +4,16 @@ import {
 } from '../../../packages/shared/src/team/catalog-global-alias.js';
 import { importSpaceReadGrantKey } from '../../../packages/shared/src/team/space-read-grant.js';
 import { SPACE_STORAGE_LIMITS } from '../../../packages/shared/src/team/space-storage.js';
+import {
+  createCachedShareResolver,
+  handleSpaceShareRead
+} from '../../../packages/shared/src/team/space-share-read.js';
 import { handleGlobalImageDelivery, type GlobalImageDeliveryDeps } from './handler.js';
 import {
   createCachedEpochReader,
   handleSpaceRead,
   supabaseEpochLoader,
+  supabaseShareResolver,
   type SpaceReadBucket,
   type SpaceReadCache,
   type SpaceReadContext,
@@ -92,8 +97,11 @@ async function runtime(env: GlobalImageDeliveryEnv): Promise<GlobalImageDelivery
   };
 }
 
-const spaceRuntimes = new WeakMap<GlobalImageDeliveryEnv, Promise<SpaceReadDeps>>();
-async function spaceRuntime(env: GlobalImageDeliveryEnv): Promise<SpaceReadDeps> {
+type SpaceRuntime = SpaceReadDeps & {
+  shareResolve: (token: string) => ReturnType<ReturnType<typeof supabaseShareResolver>>;
+};
+const spaceRuntimes = new WeakMap<GlobalImageDeliveryEnv, Promise<SpaceRuntime>>();
+async function spaceRuntime(env: GlobalImageDeliveryEnv): Promise<SpaceRuntime> {
   const environment = environmentOf(env.CATALOG_IMAGES_ENVIRONMENT);
   // Each name is read off `env` directly so the env registry scan (config/environments.json)
   // sees all of them.
@@ -142,7 +150,17 @@ async function spaceRuntime(env: GlobalImageDeliveryEnv): Promise<SpaceReadDeps>
     epoch,
     allowedOrigins,
     ...(cache ? { cache } : {}),
-    nowSeconds: () => Math.floor(Date.now() / 1000)
+    nowSeconds: () => Math.floor(Date.now() / 1000),
+    // A revoked link stops answering within this window.
+    shareResolve: createCachedShareResolver({
+      load: supabaseShareResolver({
+        supabaseUrl: supabase.origin,
+        serviceKey,
+        fetcher: request => fetch(request)
+      }),
+      nowMs: () => Date.now(),
+      ttlMs: 30_000
+    })
   };
 }
 
@@ -178,11 +196,18 @@ export default {
       return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
     }
     if (env.SPACE_FILES_HOST && host === env.SPACE_FILES_HOST) {
-      let deps: SpaceReadDeps;
+      let deps: SpaceRuntime;
       try {
         deps = await memo(spaceRuntimes, env, spaceRuntime);
       } catch {
         return unavailable();
+      }
+      if (new URL(request.url).pathname.startsWith('/s/')) {
+        // Public single-file share link: the token is the authority (no grant).
+        return handleSpaceShareRead(request, {
+          resolve: deps.shareResolve,
+          bucket: deps.bucket
+        });
       }
       return handleSpaceRead(request, deps, context);
     }

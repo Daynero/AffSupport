@@ -1773,6 +1773,7 @@ export async function createStepAdapter({
         'WHISPER_VAD_MODEL',
         'FFMPEG_SOURCE_ARCHIVE',
         'X264_SOURCE_ARCHIVE',
+        'DAV1D_SOURCE_ARCHIVE',
         'SOTY_CHROMIUM_SOURCE_ROOT'
       ]) {
         if (childEnv[`${key}_MACOS_X64`]) next[key] = childEnv[`${key}_MACOS_X64`];
@@ -1785,7 +1786,8 @@ export async function createStepAdapter({
             // Corresponding sources ship beside the binaries they built; the ARM
             // archives are not the Intel recipe's.
             'FFMPEG_SOURCE_ARCHIVE',
-            'X264_SOURCE_ARCHIVE'
+            'X264_SOURCE_ARCHIVE',
+            'DAV1D_SOURCE_ARCHIVE'
           ].includes(key)
         )
           delete next[key];
@@ -1810,7 +1812,8 @@ export async function createStepAdapter({
         WHISPER_BINARY: 'runtime/bin/whisper-cli',
         WHISPER_VAD_MODEL: 'runtime/models/ggml-silero-v5.1.2.bin',
         FFMPEG_SOURCE_ARCHIVE: 'licenses/sources/ffmpeg-source.tar.xz',
-        X264_SOURCE_ARCHIVE: 'licenses/sources/x264-source.tar.gz'
+        X264_SOURCE_ARCHIVE: 'licenses/sources/x264-source.tar.gz',
+        DAV1D_SOURCE_ARCHIVE: 'licenses/sources/dav1d-source.tar.xz'
       }))
         next[key] ??= path.join(resources, relative);
     }

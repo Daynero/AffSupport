@@ -185,3 +185,50 @@ it('still names in full a label that is cut off', async () => {
   fireEvent.mouseOver(name);
   await waitFor(() => expect(document.querySelector('.ui-hint')).not.toBeNull());
 });
+
+it('raises no hint while a mouse button is held, and drops one that was waiting', () => {
+  withClock(advance => {
+    render(
+      <>
+        <HintLayer />
+        <button title="Compress" aria-label="Compress" />
+        <button title="Delete" aria-label="Delete" />
+      </>
+    );
+    const [first, second] = screen.getAllByRole('button');
+    // Dragging a clip across the strip: what passes under the pointer is not being asked about.
+    fireEvent.mouseOver(first!, { buttons: 1 });
+    advance(HINT_DELAY_MS + 80);
+    expect(document.querySelector('.ui-hint')).toBeNull();
+    // A hint that was waiting goes when the button goes down on the way to another control.
+    fireEvent.mouseOver(first!);
+    fireEvent.mouseOver(second!, { buttons: 1 });
+    advance(HINT_DELAY_MS + 80);
+    expect(document.querySelector('.ui-hint')).toBeNull();
+    // Released, the next control is asked about as usual.
+    fireEvent.mouseOver(first!);
+    advance(HINT_DELAY_MS + 1);
+    expect(screen.getByText('Compress')).toBeTruthy();
+  });
+});
+
+it('stands under its element, moved in from a side only as far as its own width asks', async () => {
+  const wide = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(120);
+  render(
+    <>
+      <HintLayer />
+      <button title="Middle">1</button>
+      <button title="Edge">2</button>
+    </>
+  );
+  const at = (button: HTMLElement, left: number) =>
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, 40, 24, 24));
+  const [middle, edge] = screen.getAllByRole('button');
+  at(middle!, 800);
+  at(edge!, window.innerWidth - 30);
+  fireEvent.mouseOver(middle!);
+  expect((await screen.findByText('Middle')).style.left).toBe('812px');
+  fireEvent.mouseOver(edge!);
+  expect((await screen.findByText('Edge')).style.left).toBe(`${window.innerWidth - 60 - 12}px`);
+  wide.mockRestore();
+});

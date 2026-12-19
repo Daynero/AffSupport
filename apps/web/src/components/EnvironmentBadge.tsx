@@ -1,4 +1,5 @@
 import { builtForEnvironment } from '../lib/config';
+import { useRootMark } from '../lib/root-mark';
 import { Badge } from './ui/index';
 import { useI18n } from '../i18n';
 
@@ -18,12 +19,14 @@ import { useI18n } from '../i18n';
  * Where there is a top bar it stands in it, beside the mark (070, T077): the
  * floating copy sat bottom-left over the content on every screen narrower than
  * a desktop, and on a phone it covered a row of files. Screens with no bar
- * (sign-in, legal) keep the floating one; a stylesheet rule hides it as soon
- * as a bar carries its own.
+ * (sign-in, legal) keep the floating one; a bar that carries its own says so on
+ * the page, and a stylesheet rule hides the floating copy.
  */
 export function EnvironmentBadge({ placement = 'floating' }: { placement?: 'floating' | 'bar' }) {
   const { t } = useI18n();
-  if (builtForEnvironment() !== 'beta') return null;
+  const beta = builtForEnvironment() === 'beta';
+  useRootMark('environmentBar', beta && placement === 'bar');
+  if (!beta) return null;
   return (
     /* The inventory's badge with the warning role: a build that is not
        production says so in the colour the product uses for "look at this". */

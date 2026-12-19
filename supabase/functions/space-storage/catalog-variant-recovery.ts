@@ -33,8 +33,10 @@
 import {
   parseMaterialRestitchPrep,
   parseTeamRestitchDefaults,
+  restitchEndKind,
   RESTITCH_CONTRACT_VERSION,
   RESTITCH_SCREEN_REFUSAL_LIMIT,
+  RESTITCH_TAIL_VIDEO_CAPABILITY,
   type TeamRestitchDefaults
 } from '../../../packages/shared/dist/team/restitch.js';
 // @deno-types="../../../packages/shared/dist/team/space-storage.d.ts"
@@ -49,6 +51,7 @@ import {
   type OpenedSpaceProcess,
   type ProcessDeps
 } from './process.ts';
+import { drawTailVideos, type TailDraw } from './tail.ts';
 
 /** The lease the agent heartbeats (the Drive updater's is the same two minutes). */
 export const SPACE_VARIANT_LEASE_SECONDS = 120;
@@ -69,6 +72,8 @@ export interface SpaceVariantRecoveryDeps extends ProcessDeps {
   actorId: string;
   /** The public `space-storage/agent/source` address a picture's ticket is traded at. */
   sourceUrl: string;
+  /** The public `space-storage/agent/tail` address (086); without it the shared pool is left out. */
+  tailUrl?: string;
   /** 32 random bytes, base64url without padding. */
   randomToken(): string;
 }
@@ -290,7 +295,13 @@ export async function sourcePreparation(
 
 export async function claimSpaceCatalogVariantJob(
   deps: SpaceVariantRecoveryDeps,
-  body: { teamId: string; restitchContractVersion: number; screenRefusals?: unknown }
+  body: {
+    teamId: string;
+    restitchContractVersion: number;
+    screenRefusals?: unknown;
+    /** `tailVideo` of the agent's claim (086): it can end a video with a clip. */
+    tailVideo?: number;
+  }
 ): Promise<{ job: null } | { job: Record<string, unknown> }> {
   const lease = deps.randomToken();
   const hash = await leaseHash(lease);
@@ -420,6 +431,15 @@ export async function claimSpaceCatalogVariantJob(
     }
   }
   const grants = await issueSpaceProcessGrants(opened, deps);
+  // 086: candidates for a video tail, only for an agent that said it can cut one and a variation
+  // whose settings ask for it. Any trouble leaves candidates out (the agent makes the picture).
+  let tail: TailDraw | null = null;
+  if (
+    typeof body.tailVideo === 'number' &&
+    body.tailVideo >= RESTITCH_TAIL_VIDEO_CAPABILITY &&
+    restitchEndKind(leased.settings) === 'video'
+  )
+    tail = await drawTailVideos(deps, body.teamId);
   const source = await sourcePreparation(deps, body.teamId, leased.sourceMaterialId);
   const defaults = await sampleCatalogVideoDuration(leased.settings, {
     setId: leased.setId,
@@ -440,7 +460,14 @@ export async function claimSpaceCatalogVariantJob(
       options: {
         defaults,
         prepared: source?.prepared ?? null,
-        ...(screens ? { screens, teamId: body.teamId } : {})
+        ...(screens ? { screens, teamId: body.teamId } : {}),
+        ...(tail
+          ? {
+              tailVideos: tail.videos,
+              // What the draw left out, for the diagnostics; the agent ignores it.
+              tailDraw: { candidates: tail.videos.length, failures: tail.failures }
+            }
+          : {})
       },
       sourceGrant: grants.sourceGrant,
       finalizeGrant: grants.finalizeGrant

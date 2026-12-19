@@ -57,7 +57,11 @@ describe('064 credit prices', () => {
     expect(parseAiCreditsStatus({ ...status, bonus: -1 })).toBeNull();
     expect(parseAiCreditsStatus({ ...status, available: -1 })).toBeNull();
     expect(
-      parseAiCreditsStatus({ ...status, recent: [{ ...status.recent[0], feature: 'wallet' }] })
+      parseAiCreditsStatus({ ...status, recent: [{ ...status.recent[0], amount: -1 }] })
     ).toBeNull();
+    // A feature newer than this page: its line is left out, the balance is not lost with it.
+    expect(
+      parseAiCreditsStatus({ ...status, recent: [{ ...status.recent[0], feature: 'wallet' }] })
+    ).toMatchObject({ available: 87, recent: [] });
   });
 });

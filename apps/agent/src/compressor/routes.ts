@@ -8,13 +8,20 @@ import type {
   AgentEvent,
   AgentSettingsPatch,
   ImageAsset,
-  ImageSlot
+  ImageSlot,
+  VideoAsset
 } from '@video-compressor/shared';
 import { findDroppedSource } from '../files/dropped-source.js';
 import { selectOutputFolder, selectVideos } from '../files/picker.js';
 import { applicationSupportRoot } from '../files/support-dir.js';
 import { uploadIntakeMeta } from '../files/upload-intake.js';
 import { ImageAssetError, MAX_IMAGE_BYTES, type ImageAssetStore } from '../images/store.js';
+import {
+  MAX_END_VIDEO_BYTES,
+  VideoAssetError,
+  type VideoAssetStore
+} from '../images/video-store.js';
+import type { TailPoolSession } from './tail-pool.js';
 import { MAX_MEDIA_UPLOAD_BYTES } from '../server/upload-limits.js';
 import { showInFileManager } from '../platform/platform.js';
 import { isSupportedVideoPath, type JobQueue } from '../queue/queue.js';
@@ -34,13 +41,17 @@ export interface CompressorContext {
   queue: JobQueue;
   estimator: CompressorEstimator;
   imageStore: ImageAssetStore;
+  /** 086: the videos a tail may be cut from. Absent: the routes answer that they are unavailable. */
+  videoStore?: VideoAssetStore;
+  /** 086: the signed-in page's session, kept in memory for drawing from the shared pool. */
+  tailPool?: TailPoolSession;
   events: EventChannel<AgentEvent>;
   /** Live tool availability, shared with (and refreshed by) the entrypoint. */
   tools: { ffmpeg: boolean; ffprobe: boolean };
 }
 
 export function registerCompressorRoutes(app: FastifyInstance, ctx: CompressorContext): void {
-  const { queue, estimator, imageStore, events, tools } = ctx;
+  const { queue, estimator, imageStore, videoStore, tailPool, events, tools } = ctx;
   // Files chosen through the native picker but flagged with a warning (for
   // example duplicates) wait here until the user confirms re-adding them.
   const pendingSelections = new Map<string, string>();
@@ -168,6 +179,67 @@ export function registerCompressorRoutes(app: FastifyInstance, ctx: CompressorCo
       return reply.code(status).send({ error: code });
     }
   });
+
+  /*
+   * 086: videos for the tail. Added and removed only here, like pictures — the settings route
+   * never touches the list. One video per request; the body is the file, so the route states its
+   * own ceiling rather than inheriting the small default of the others.
+   */
+  app.post(
+    '/api/end-videos',
+    { bodyLimit: MAX_END_VIDEO_BYTES + 1024 * 1024 },
+    async (request, reply) => {
+      if (!videoStore) return reply.code(501).send({ error: 'VIDEO_UNAVAILABLE' });
+      const part = await request.file({ limits: { fileSize: MAX_END_VIDEO_BYTES } });
+      if (!part) return reply.code(400).send({ error: 'VIDEO_MISSING' });
+      let asset: VideoAsset | null = null;
+      try {
+        asset = await videoStore.import(part.file, part.filename || 'video');
+        await queue.addEndVideo(asset);
+        return queue.state();
+      } catch (error) {
+        if (asset) await queue.releaseImageIfUnused(asset);
+        const code = error instanceof VideoAssetError ? error.code : 'VIDEO_IMPORT_FAILED';
+        const status = code === 'VIDEO_TOO_LARGE' ? 413 : code === 'TOOL_UNAVAILABLE' ? 503 : 400;
+        return reply.code(status).send({ error: code });
+      }
+    }
+  );
+
+  app.delete<{ Params: { id: string } }>('/api/end-videos/:id', async (request, reply) => {
+    const previous = await queue.removeEndVideo(request.params.id);
+    if (!previous) return reply.code(404).send({ error: 'VIDEO_UNAVAILABLE' });
+    await queue.releaseImageIfUnused(previous);
+    return queue.state();
+  });
+
+  /*
+   * The page's session for the shared pool. Memory only, and answered with no body: the agent
+   * never repeats it. A page that signs out clears it with the same route. POST, not PUT: the
+   * agent's CORS allows no PUT, and a browser's preflight refused it silently (beta 16.12).
+   */
+  app.post<{ Body: { accessToken?: unknown; apikey?: unknown } | null }>(
+    '/api/end-videos/pool-session',
+    { bodyLimit: 16 * 1024 },
+    async (request, reply) => {
+      if (!tailPool) return reply.code(501).send({ error: 'VIDEO_UNAVAILABLE' });
+      const body = request.body;
+      if (!body || body.accessToken === null || body.accessToken === '') {
+        tailPool.clear();
+        return reply.code(204).send();
+      }
+      if (
+        typeof body.accessToken !== 'string' ||
+        body.accessToken.length > 8192 ||
+        !/^[A-Za-z0-9._~+/=-]+$/u.test(body.accessToken) ||
+        (body.apikey !== undefined &&
+          (typeof body.apikey !== 'string' || !/^[A-Za-z0-9._~+/=-]{1,2048}$/u.test(body.apikey)))
+      )
+        return reply.code(400).send({ error: 'INVALID_INPUT' });
+      tailPool.set(body.accessToken, body.apikey as string | undefined);
+      return reply.code(204).send();
+    }
+  );
 
   app.post<{ Params: { slot: string; id: string } }>(
     '/api/team/restitch-images/:slot/:id',

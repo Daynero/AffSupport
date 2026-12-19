@@ -258,6 +258,12 @@ export async function handleRecovery(
       restitchContractVersion: executorVersion,
       ...(Array.isArray(body.screenRefusals)
         ? { screenRefusals: body.screenRefusals.slice(0, 512) }
+        : {}),
+      // 086: the agent can end a video with a clip; a server only hands candidates to one that said so.
+      ...(typeof body.tailVideo === 'number' &&
+      Number.isSafeInteger(body.tailVideo) &&
+      body.tailVideo >= 1
+        ? { tailVideo: Math.min(body.tailVideo, 1000) }
         : {})
     };
     let claimed: unknown;

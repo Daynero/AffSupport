@@ -356,7 +356,8 @@ export class TeamDownloadBridge {
   }
 }
 
-async function existingDirectory(candidate: string): Promise<string | null> {
+/** The directory itself, behind any link, when there is one at that path. */
+export async function existingDirectory(candidate: string): Promise<string | null> {
   try {
     const resolved = await realpath(candidate);
     return (await lstat(resolved)).isDirectory() ? resolved : null;
@@ -403,7 +404,7 @@ async function exists(file: string): Promise<boolean> {
 }
 
 /** Puts `from` at `to` unless something already holds that name; false when it does. */
-async function placeExclusively(from: string, to: string): Promise<boolean> {
+export async function placeExclusively(from: string, to: string): Promise<boolean> {
   try {
     await link(from, to);
     return true;

@@ -114,6 +114,11 @@ class FakeTranscriptionQueue implements FinderTranscriptionQueue {
     this.set(id, { status: 'cancelled' });
     return true;
   }
+  /** Files whose side work (the language guess) was stopped without a run to cancel. */
+  stopped: string[] = [];
+  stopSideWork(id: string) {
+    this.stopped.push(id);
+  }
   async document(id: string) {
     return this.documents.get(id) ?? null;
   }
@@ -308,13 +313,16 @@ describe('native activity feed', () => {
 
   it('lists every path the compressor took no job for, settled, in the order asked', async () => {
     const { activity, compressor } = setup();
-    compressor.refuse.set('/v/notes.txt', 'UNSUPPORTED_FORMAT');
-    compressor.refuse.set('/v/locked.mp4', 'PATH_NOT_GRANTED');
+    // Whole paths, as the queue answers with them: on Windows `/v/a.mp4` is not one.
+    const notes = path.resolve('/v/notes.txt');
+    const locked = path.resolve('/v/locked.mp4');
+    compressor.refuse.set(notes, 'UNSUPPORTED_FORMAT');
+    compressor.refuse.set(locked, 'PATH_NOT_GRANTED');
 
     const accepted = await activity.submit('compress-trim', [
-      '/v/notes.txt',
-      '/v/a.mp4',
-      '/v/locked.mp4'
+      notes,
+      path.resolve('/v/a.mp4'),
+      locked
     ]);
 
     expect(accepted.items.map(item => [item.kind, item.status])).toEqual([
@@ -328,7 +336,7 @@ describe('native activity feed', () => {
       ['a.mp4', 'queued', null, null],
       ['locked.mp4', 'failed', 'PATH_NOT_GRANTED', 'refused locked.mp4']
     ]);
-    expect(items[0]).toMatchObject({ inputPath: '/v/notes.txt', outputPath: null, progress: 100 });
+    expect(items[0]).toMatchObject({ inputPath: notes, outputPath: null, progress: 100 });
     expect(summary).toMatchObject({ total: 3, finished: 2, running: 0 });
 
     // Settled from the start: nothing to stop, and cleared like any other settled item.
@@ -885,5 +893,25 @@ describe('a compression acknowledged before its probe', () => {
     compressor.finish();
     await new Promise(resolve => setImmediate(resolve));
     expect(statuses()).toEqual([['cancelled', null]]);
+  });
+});
+
+describe('the background previews in the feed', () => {
+  it('ride beside the files without moving their summary', () => {
+    const time = clock();
+    let previews: { done: number; total: number | null } | null = { done: 2, total: 9 };
+    const activity = new NativeActivity(
+      {
+        mediaActions: new FakeMediaActions(),
+        compressor: new FakeCompressor(),
+        transcriptions: new FinderTranscriptions(new FakeTranscriptionQueue(), time.now),
+        previews: () => previews
+      },
+      time.now
+    );
+    expect(activity.snapshot().previews).toEqual({ done: 2, total: 9 });
+    expect(activity.snapshot().summary).toMatchObject({ total: 0, state: 'idle' });
+    previews = null;
+    expect(activity.snapshot()).not.toHaveProperty('previews');
   });
 });

@@ -5,9 +5,11 @@ import { SotyLogo } from './components/SotyLogo';
 import { ThemeToggle } from './components/ThemeToggle';
 import { useI18n } from './i18n';
 import { internalLink } from './lib/navigation';
+import { useRootMark } from './lib/root-mark';
 
 export default function PublicHomePage() {
   const { t } = useI18n();
+  useRootMark('publicHome');
 
   useEffect(() => {
     document.title = t('pageTitleHome');

@@ -11,6 +11,8 @@ import {
 export interface CatalogVideoCreationPreferences {
   catalogVideoProtocolVersion: 1;
   restitchEnabled: boolean;
+  /** 086: sent only as 'video', beside `restitchEnabled`; absent is the picture, as ever. */
+  restitchTail?: 'video';
   expectedExecutorId?: string;
   foregroundExecutor?: CatalogForegroundExecutor;
   videoVariationCount: number;

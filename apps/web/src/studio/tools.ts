@@ -1,0 +1,69 @@
+import { Clapperboard, type LucideIcon } from 'lucide-react';
+import type { ComponentType } from 'react';
+import type { TranslationKey } from '../i18n';
+import { recoverableLazy } from '../lib/recoverable-lazy';
+import type { SpaceMedia } from './montage/types';
+import type { ProjectStore } from './project/types';
+
+/**
+ * The studio's tools: a space's tab for making creatives, which grows by one entry here per
+ * tool. A tool works on the space it is opened in, and is loaded only when it is opened; its id
+ * is its address (`/team/<space>/studio/<id>`). `kind` says what it makes: video for now, images
+ * and text later.
+ */
+export interface StudioToolProps {
+  teamId: string;
+  projectId: string;
+  /** False while the project is not on screen: nothing plays, no key is listened to. */
+  shown: boolean;
+  store: ProjectStore;
+  media: SpaceMedia;
+  /** Opens another project of this tool: the address `/studio/<tool>/<projectId>`. */
+  open(projectId: string): void;
+  close(): void;
+}
+
+export type StudioToolKind = 'video' | 'image' | 'text';
+
+export interface StudioTool {
+  id: string;
+  kind: StudioToolKind;
+  title: TranslationKey;
+  icon: LucideIcon;
+  Component: ComponentType<StudioToolProps>;
+  preload: () => Promise<unknown> | void;
+  /** A project's data as a copy starts with: what the original made and is making stays its own. */
+  copy?: (data: unknown) => Promise<unknown>;
+  /** One project out of two that were the same at `was`, for the store (project/sync.ts). */
+  merge?: (
+    was: unknown,
+    ours: unknown,
+    theirs: unknown
+  ) => Promise<{ side: 'ours' | 'theirs'; data: unknown } | null>;
+  /** Work saved before projects existed is moved into them, once. */
+  adopt?: (store: ProjectStore, scope: string) => Promise<void>;
+}
+
+const inserts = recoverableLazy<StudioToolProps>(() =>
+  import('../inserts/InsertsPage').then(module => module.default)
+);
+
+export const STUDIO_TOOLS: readonly StudioTool[] = [
+  {
+    id: 'inserts',
+    kind: 'video',
+    title: 'insertsPageTitle',
+    icon: Clapperboard,
+    Component: inserts.Component,
+    preload: inserts.preload,
+    copy: data => import('../inserts/project').then(m => m.copyProjectData(data)),
+    merge: (was, ours, theirs) =>
+      import('../inserts/project').then(m => m.mergeProjectData(was, ours, theirs)),
+    adopt: (store, scope) => import('../inserts/adopt').then(m => m.adoptOldDraft(store, scope))
+  }
+];
+
+/** The tool an address names; null for none, or for one the studio does not have. */
+export function studioToolById(id: string | null | undefined): StudioTool | null {
+  return STUDIO_TOOLS.find(tool => tool.id === id) ?? null;
+}

@@ -39,6 +39,9 @@ import {
   probeMediaTool
 } from './ffmpeg/tools.js';
 import { ImageAssetStore } from './images/store.js';
+import { VideoAssetStore } from './images/video-store.js';
+import { createEndVideoTailFactory } from './compressor/end-video-tail.js';
+import { TailPoolSession, createTailPoolDraw } from './compressor/tail-pool.js';
 import { sweepWorkspaces } from './landing/workspace.js';
 import { LandingOptimizer } from './landing/optimizer.js';
 import { LandingPreviewCatalog } from './landing-preview/catalog.js';
@@ -86,7 +89,16 @@ import { RestitchPrepareBridge } from './team-bridge/restitch-prepare.js';
 import { TeamDownloadBridge } from './team-bridge/download.js';
 import { TeamLandingRenderBridge } from './team-bridge/landing-gallery.js';
 import { createTeamProcessDelegates, TeamProcessBridge } from './team-bridge/process.js';
-import { createRestitchDelegate } from './team-bridge/restitch.js';
+import { createRestitchDelegate, defaultTailVideos } from './team-bridge/restitch.js';
+import { LocalMovieExports } from './inserts/local-export.js';
+import { SavedMovies } from './inserts/saved-movies.js';
+import {
+  UPLOADED_VIDEO_OUTPUT_FOLDER,
+  writableUploadedOutputDir
+} from './files/output-destination.js';
+import { InsertsAnalyzer } from './inserts/analyze.js';
+import { InsertsCaptionsStore } from './inserts/captions-store.js';
+import { createInsertsDelegate } from './inserts/delegate.js';
 import { TeamScreenCache } from './team-bridge/screen-cache.js';
 import { TeamPosterBridge } from './team-bridge/poster.js';
 import { SpaceDerivativeBridge } from './team-bridge/r2-derivatives.js';
@@ -95,7 +107,7 @@ import { fetchSourceRange } from './team-bridge/r2-transfer.js';
 import { createCachedSpaceTransfer, TeamTransferClient } from './team-bridge/transfer.js';
 import { TeamSourceCache } from './team-bridge/source-cache.js';
 import { defaultQualityForInstalledModels, whisperAvailable } from './whisper/tools.js';
-import { sweepAbandonedTempDirectories } from './whisper/transcriber.js';
+import { sweepAbandonedTempDirectories, VIDEO_TEMP_PREFIXES } from './whisper/transcriber.js';
 import { pathGrants } from './files/path-grants.js';
 import { AgentUpdateCoordinator } from './update/coordinator.js';
 import { NativeAppUpdateService } from './update/service.js';
@@ -171,6 +183,8 @@ diagnosticsLog.record('boot', 'tools_probed', {
   whisper: transcriptionTools.whisper
 });
 const imageStore = new ImageAssetStore();
+const videoStore = new VideoAssetStore();
+const tailPoolSession = new TailPoolSession();
 const mediaActions = new MediaActionQueue(() => broadcast());
 const teamPreviewBridge = new TeamPreviewBridge();
 await teamPreviewBridge.init();
@@ -236,6 +250,10 @@ const restoredTranscription = await loadTranscriptionState(undefined, {
 });
 // Scratch audio a killed process left behind; see the transcriber for why it matters.
 void sweepAbandonedTempDirectories().catch(() => {});
+// And of videos. A long export writes into its own for hours, so only what is a day old goes.
+void sweepAbandonedTempDirectories(undefined, 24 * 60 * 60_000, VIDEO_TEMP_PREFIXES).catch(
+  () => {}
+);
 const transcriptionQueue = new TranscriptionQueue(
   transcriptionTools,
   (type: TranscriptionEventType = 'transcription:state') => {
@@ -531,7 +549,20 @@ const queue = new JobQueue(
   restored.jobs,
   restored.settings,
   restored.batch,
-  imageStore
+  imageStore,
+  undefined,
+  undefined,
+  videoStore,
+  // 086: the compressor's video tail. The reader and the refusal list are the agent's one pair,
+  // the same the re-stitch uses, so a broken video is learned once and a read block is kept once.
+  createEndVideoTailFactory({
+    videoStore,
+    ...defaultTailVideos(),
+    drawPool: createTailPoolDraw({
+      backendOrigin: config.backendOrigin,
+      session: tailPoolSession
+    })
+  })
 );
 queue.attachPowerGovernor(powerGovernor);
 // Files can be removed outside Soty while the app is closed. They are not an
@@ -648,14 +679,33 @@ const restitchDelegate = createRestitchDelegate({
   sharedRepeats: restitchSharedRepeats,
   groupSamples: restitchGroupedChunks
 });
+/* The inserts page (2026-12-12): caption pictures wait here for the export that names them,
+   and the voiceover's words are read through the same cached transfer as the run. */
+const insertsCaptions = new InsertsCaptionsStore();
+const insertsAnalyzer = new InsertsAnalyzer({ transfer: teamCachedTransfer });
 const teamDelegates = {
   ...createTeamProcessDelegates({
     compressor: queue,
     transcription: transcriptionQueue,
     landing: landingOptimizer
   }),
-  restitch: restitchDelegate
+  restitch: restitchDelegate,
+  inserts: createInsertsDelegate({
+    transfer: teamCachedTransfer,
+    captions: insertsCaptions,
+    threads: () => activeThreadBudget()
+  })
 };
+const localMovies = new LocalMovieExports({
+  saved: new SavedMovies(),
+  ownFolder: () => writableUploadedOutputDir(UPLOADED_VIDEO_OUTPUT_FOLDER),
+  render: teamDelegates.inserts,
+  transfer: teamCachedTransfer,
+  actor: () => entitlementGate.currentActorId()
+});
+entitlementGate.onBeforeActorChange(async () => {
+  await localMovies.stop();
+});
 const teamProcessBridge = new TeamProcessBridge({
   transfer: teamCachedTransfer,
   delegates: teamDelegates,
@@ -1066,7 +1116,15 @@ const teamLandingRenderBridge = new TeamLandingRenderBridge({
 
 const modules = createToolModules({
   finderWorkEntitled: () => entitlementGate.status().entitled,
-  compressor: { queue, estimator, imageStore, events: agentEvents, tools },
+  compressor: {
+    queue,
+    estimator,
+    imageStore,
+    videoStore,
+    tailPool: tailPoolSession,
+    events: agentEvents,
+    tools
+  },
   mediaActions,
   landing: { optimizer: landingOptimizer, events: landingEvents },
   landingPreview: { catalog: landingPreviewCatalog, events: landingPreviewEvents },
@@ -1091,6 +1149,7 @@ const modules = createToolModules({
     library: creativeLibraryProcessBridge,
     restitch: teamRestitchPrepareBridge,
     trimUpload: restitchDelegate,
+    inserts: { local: localMovies, analyzer: insertsAnalyzer, captions: insertsCaptions },
     events: teamEvents
   }
 });
@@ -1399,6 +1458,8 @@ try {
   app.log.info(`Soty Agent: http://${config.host}:${config.port}`);
   diagnosticsLog.record('boot', 'listening');
   nativeUpdates?.afterListening();
+  // Only now: a second copy of the app gets no port, and must not remove what the first one makes.
+  void localMovies.clear();
 } catch (error) {
   app.log.error(error);
   // The port is the usual reason, and it is a category, not a secret.

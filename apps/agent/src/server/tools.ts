@@ -40,6 +40,7 @@ import type { SpaceDerivativeBridge } from '../team-bridge/r2-derivatives.js';
 import type { StitchQueue } from '../stitcher/queue.js';
 import { registerStitcherRoutes } from '../stitcher/routes.js';
 import { registerTeamBridgeRoutes } from '../team-bridge/routes.js';
+import { registerInsertsRoutes, type InsertsRoutesDeps } from '../inserts/routes.js';
 import { registerLandingRoutes } from '../landing/routes.js';
 import { DirectoryIntake, registerDirectoryIntakeRoutes } from '../files/directory-intake.js';
 import { registerTranscriptionRoutes } from '../transcription/routes.js';
@@ -131,6 +132,8 @@ export interface ToolModulesDeps {
     library: CreativeLibraryProcessBridge;
     restitch: RestitchPrepareBridge;
     trimUpload?: import('../team-bridge/process.js').TeamProcessDelegate;
+    /** The inserts page: reading a voiceover and taking caption pictures before an export. */
+    inserts?: Omit<InsertsRoutesDeps, 'acceptingNewTasks'>;
     events: EventChannel<TeamOperationEvent>;
   };
   /**
@@ -158,10 +161,12 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
   const nativeActivity = new NativeActivity({
     mediaActions,
     compressor: compressor.queue,
-    transcriptions: finderTranscriptions
+    transcriptions: finderTranscriptions,
+    previews: () => teamWorkspace.spaceDerivatives?.progress() ?? null
   });
   /** Everything the team bridge runs on this computer, except the background worker's asking. */
   const teamWorkActive = () =>
+    Boolean(teamWorkspace.inserts?.local?.busy()) ||
     teamWorkspace.preview.busy() ||
     teamWorkspace.process.busy() ||
     teamWorkspace.poster.busy() ||
@@ -304,6 +309,11 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
           events: teamWorkspace.events,
           acceptingNewTasks: ctx.acceptingNewTasks
         });
+        if (teamWorkspace.inserts)
+          registerInsertsRoutes(app, {
+            ...teamWorkspace.inserts,
+            acceptingNewTasks: ctx.acceptingNewTasks
+          });
       },
       busy: () => teamWorkActive() || (teamWorkspace.recovery?.busyForUpdate() ?? false),
       // The background worker asks for work every thirty seconds; only a set it is actually
@@ -311,9 +321,14 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
       working: () => teamWorkActive() || (teamWorkspace.recovery?.working() ?? false),
       // Cancellation belongs to whichever tool is doing the work; the bridge holds nothing
       // to stop. Reported as "no such run" rather than pretended away.
-      cancel: async id => teamWorkspace.nativeRestitch?.cancelOperation(id) ?? false,
-      cancelAll: async () => teamWorkspace.nativeRestitch?.cancelAll() ?? 0,
+      cancel: async id =>
+        teamWorkspace.inserts?.local?.cancel(id) ||
+        (teamWorkspace.nativeRestitch?.cancelOperation(id) ?? false),
+      cancelAll: async () =>
+        Number(teamWorkspace.inserts?.local?.cancel() ?? false) +
+        ((await teamWorkspace.nativeRestitch?.cancelAll()) ?? 0),
       shutdown: async () => {
+        await teamWorkspace.inserts?.local?.stop();
         await teamWorkspace.catalogForeground?.shutdown();
         await teamWorkspace.nativeRestitch?.shutdown();
         await teamWorkspace.recovery?.shutdown();

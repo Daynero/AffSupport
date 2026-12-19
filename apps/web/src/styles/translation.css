@@ -21,10 +21,6 @@
   display: inline-flex;
   align-items: center;
 }
-.text-variant-tabs .progress-ring {
-  inline-size: var(--space-4);
-  block-size: var(--space-4);
-}
 
 .text-variant-reader {
   display: grid;
