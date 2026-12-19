@@ -89,7 +89,9 @@ export function TailCopiesPanel({ videoCount }: { videoCount: number | null }) {
       // opened since the agent started, so it hands it over itself before the run needs it.
       const { data } = (await getSupabaseClient()?.auth.getSession()) ?? { data: null };
       const token = data?.session?.access_token;
-      if (token) await sendEndVideoPoolSession(token);
+      // The agent answers 204 with no body, which the client reads as a failure; the compressor
+      // page ignores it the same way.
+      if (token) await sendEndVideoPoolSession(token).catch(() => undefined);
       setRun(await tailCopiesAgent.prepare());
       setAgentError(false);
       setStartError(null);

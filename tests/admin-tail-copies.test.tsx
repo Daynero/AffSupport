@@ -5,7 +5,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 const rpc = vi.hoisted(() => vi.fn());
 const agent = vi.hoisted(() => ({ status: vi.fn(), prepare: vi.fn(), stop: vi.fn() }));
-const session = vi.hoisted(() => vi.fn(async () => undefined));
+const session = vi.hoisted(() =>
+  vi.fn(async () => {
+    throw new Error('Unexpected end of JSON input');
+  })
+);
 vi.mock('../apps/web/src/lib/supabase', () => ({
   withFreshSession: <T,>(run: () => PromiseLike<T>) => run(),
   requireSupabaseClient: () => ({ rpc }),
