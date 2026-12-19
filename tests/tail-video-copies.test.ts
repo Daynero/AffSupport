@@ -26,6 +26,7 @@ import {
 import { runTool } from '../apps/agent/src/stitcher/run.js';
 import {
   TailCopyPreparer,
+  parsePoolList,
   planTailCopyJobs
 } from '../apps/agent/src/compressor/tail-copies-prepare.js';
 import { describeRequiring } from './support/requires.js';
@@ -123,6 +124,22 @@ describe('the shape a ready copy has', () => {
     expect(tailCopyKey('08600000-0000-4000-8000-000000000981', good.id)).toBe(
       `tail/c1/08600000-0000-4000-8000-000000000981/${good.id}`
     );
+  });
+
+  it('makes again an upload a stopped agent left behind', () => {
+    const jobs = planTailCopyJobs(
+      parsePoolList({
+        videos: [{ id: 'v1', durationSeconds: 900 }],
+        copies: [
+          { videoId: 'v1', shapeKey: '1080x1080@60/1:8:cover:r4', state: 'ready' },
+          { videoId: 'v1', shapeKey: '1080x1080@30/1:8:cover:r4', state: 'uploading' }
+        ],
+        demand: []
+      }),
+      4
+    );
+    expect(jobs.map(job => job.shapeKey)).toContain('1080x1080@30/1:8:cover:r4');
+    expect(jobs.map(job => job.shapeKey)).not.toContain('1080x1080@60/1:8:cover:r4');
   });
 
   it('plans base shapes first, then demand enough people need, without what exists', () => {

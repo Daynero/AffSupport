@@ -148,8 +148,13 @@ export function parsePoolList(value: unknown): PoolList {
         ? [{ id: video.id, durationSeconds: video.durationSeconds }]
         : []
     ),
+    // Only a ready copy is held: an upload left behind by a stopped agent is made again (the
+    // database lets the same administrator replace it).
     copies: list(record.copies).flatMap(copy =>
-      isRecord(copy) && typeof copy.videoId === 'string' && typeof copy.shapeKey === 'string'
+      isRecord(copy) &&
+      typeof copy.videoId === 'string' &&
+      typeof copy.shapeKey === 'string' &&
+      (copy.state === undefined || copy.state === 'ready')
         ? [{ videoId: copy.videoId, shapeKey: copy.shapeKey }]
         : []
     ),
