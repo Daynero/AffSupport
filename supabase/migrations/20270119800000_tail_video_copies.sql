@@ -234,11 +234,14 @@ begin
       raise exception 'NOT_FOUND' using errcode = 'P0001';
     end if;
     -- One live copy of a shape: a ready one is done, an upload under way is someone's work; an
-    -- upload abandoned two hours ago is not.
+    -- upload abandoned two hours ago is not, nor one the same administrator began before (their
+    -- agent was stopped mid-upload and is making it again).
     select * into v_row from private.restitch_tail_copies
      where video_id = v_video and shape_key = v_shape and state <> 'retired';
     if v_row.id is not null then
-      if v_row.state = 'uploading' and v_row.created_at < clock_timestamp() - interval '2 hours' then
+      if v_row.state = 'uploading'
+         and (v_row.created_at < clock_timestamp() - interval '2 hours'
+              or v_row.made_by = nullif(p_payload ->> 'madeBy', '')::uuid) then
         update private.restitch_tail_copies
            set state = 'retired', retired_at = clock_timestamp(), retire_reason = 'abandoned'
          where id = v_row.id;

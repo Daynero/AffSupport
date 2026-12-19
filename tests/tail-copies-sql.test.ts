@@ -131,6 +131,27 @@ describe('ready copies of the shared tail videos', () => {
     await expect(make(3, SHAPE)).rejects.toThrow(/CONFLICT/u);
   });
 
+  it('lets the administrator who began an upload begin it again, but nobody else', async () => {
+    const begin = (n: number, madeBy: string) =>
+      copies('begin', {
+        id: copyId(n),
+        videoId: OTHER,
+        shapeKey: '1440x1440@30/1:8:cover:r4',
+        kind: 'base',
+        coverMs: 600_000,
+        frames: 18_000,
+        sizeBytes: 9_000_000,
+        sha256: sha(n),
+        madeBy
+      });
+    await begin(5, ADMIN);
+    await expect(begin(6, ANNA)).rejects.toThrow(/CONFLICT/u);
+    await begin(7, ADMIN);
+    expect(await state(5)).toEqual({ state: 'retired', retire_reason: 'abandoned' });
+    expect((await state(7))!.state).toBe('uploading');
+    await copies('abort', { id: copyId(7) });
+  });
+
   it('refuses a malformed shape or a kind it does not know', async () => {
     await expect(
       copies('begin', {
