@@ -35,6 +35,12 @@ import {
 import { fetchSourceRange, type SpaceRangeFetch } from './r2-transfer.js';
 
 export const TAIL_BLOCK_BYTES = 4 * 1024 * 1024;
+/**
+ * What one answer of `/agent/tail` carries at most (TAIL_RANGE_LIMIT_BYTES of space-storage), even
+ * when the ticket allows more: a range asked past it is refused (beta 19.12, a whole-copy download
+ * asked the ticket's 32 MiB).
+ */
+export const TAIL_RANGE_ANSWER_BYTES = 16 * 1024 * 1024;
 const MAX_RETRIES = 4;
 const MAX_TRADES = 48;
 const SAFE_ID = /^[A-Za-z0-9_-]{8,128}$/u;
@@ -191,7 +197,10 @@ export class TailVideoReader {
       stats: { downloadedBytes: 0, blocksFetched: 0, blocksFromCache: 0 },
       failure: null
     };
-    const span = Math.max(1, video.transfer.grant.maxRangeBytes || this.#block);
+    const span = Math.max(
+      1,
+      Math.min(video.transfer.grant.maxRangeBytes || this.#block, TAIL_RANGE_ANSWER_BYTES)
+    );
     const handle = await open(file, 'w', 0o600);
     try {
       for (let offset = 0; offset < video.sizeBytes; offset += span) {
@@ -343,7 +352,10 @@ export class TailVideoReader {
     const buffer = Buffer.alloc(expected);
     let have = 0;
     let retries = 0;
-    const grantMax = Math.max(1, source.video.transfer.grant.maxRangeBytes || this.#block);
+    const grantMax = Math.max(
+      1,
+      Math.min(source.video.transfer.grant.maxRangeBytes || this.#block, TAIL_RANGE_ANSWER_BYTES)
+    );
     while (have < expected) {
       if (source.signal?.aborted) throw new Failure('PROCESS_CANCELED', false);
       const start = offset + have;
