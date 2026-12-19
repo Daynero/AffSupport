@@ -788,13 +788,8 @@ export const TAIL_VIDEO_MAXRATE_KBPS = 280;
 export const TAIL_VIDEO_BUFSIZE_KBPS = 560;
 /** Bumped whenever the arguments below change what a fitted file contains. */
 export const TAIL_FIT_VERSION = 3;
-/**
- * A fitted file covers at most this many seconds of the video, whatever the tail's length: a
- * longer tail repeats it by stream copy (every repeat starts on an IDR frame). The encode is
- * the slow part of a video tail (a cold 600 s cover took ~3.5 minutes, a warm run 70 s), and
- * the cover is what it costs; so 10 and 60 minutes share one file and one encode of 300 s.
- */
-export const TAIL_COVER_SECONDS = 300;
+/** A fitted file covers whole chunks of this many seconds, so 41 and 44 minutes share one. */
+export const TAIL_COVER_CHUNK_SECONDS = 300;
 
 /** The shape of the body a tail has to match. */
 export interface TailVideoTarget {

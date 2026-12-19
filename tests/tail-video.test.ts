@@ -55,12 +55,66 @@ async function probe(file: string) {
 }
 
 describe('tail video arithmetic', () => {
-  it('covers five minutes of the video at most, whatever the length of the tail', () => {
-    // 10 and 60 minutes share one fitted file: the encode is the cost, the repeats are a copy.
-    expect(tailCoverSeconds(3600)).toBe(300);
-    expect(tailCoverSeconds(900)).toBe(300);
-    expect(tailCoverSeconds(300)).toBe(300);
-    expect(tailCoverSeconds(4)).toBe(4);
+  it('covers the tail in whole five-minute chunks, never more than the video has', () => {
+    // A tail is cut from as much of the video as it needs: 10 minutes from a one-hour video are
+    // 600 s of it, not 300 s repeated; only a video shorter than the tail is repeated.
+    expect(tailCoverSeconds(10 * 60, 3600)).toBe(600);
+    expect(tailCoverSeconds(60 * 60, 3600)).toBe(3600);
+    expect(tailCoverSeconds(60 * 60, 600)).toBe(600);
+    expect(tailCoverSeconds(41 * 60, 3600)).toBe(2700);
+    expect(tailCoverSeconds(44 * 60, 3600)).toBe(2700);
+    expect(tailCoverSeconds(10, 3600)).toBe(300);
+    expect(tailCoverSeconds(10, 4)).toBe(4);
+    expect(tailCoverSeconds(300, 3600)).toBe(300);
+    expect(tailCoverSeconds(301, 3600)).toBe(600);
+  });
+
+  it('is warm only when the fitted file covers what the tail takes', async () => {
+    const root = await temporaryDirectory();
+    try {
+      const profile = {
+        width: 1080,
+        height: 1920,
+        pixelFormat: 'yuv420p',
+        colorRange: 'tv',
+        videoTimescale: 15360,
+        profile: 'High',
+        level: 40
+      } as unknown as SourceProfile;
+      const screen = (seconds: number): StitchScreenSegmentPlan => ({
+        frames: seconds * 30,
+        frameRate: 30,
+        durationSeconds: seconds,
+        aacFrames: 0
+      });
+      const key = tailFitKey('content-hour', tailTargetOf(profile, 30), 'cover');
+      const fitted = path.join(root.path, 'fitted');
+      await mkdir(fitted, { recursive: true });
+      // What a five-minute cover leaves behind (the file's bytes are never read here).
+      await writeFile(path.join(fitted, `${key}-300000.mp4`), 'x');
+      const ask = (seconds: number, source: number | null = 3600) =>
+        isTailFitWarm({
+          contentId: 'content-hour',
+          sourceDurationSeconds: source,
+          profile,
+          screen: screen(seconds),
+          fitMode: 'cover',
+          cacheRoot: root.path
+        });
+      expect(await ask(120)).toBe(true);
+      expect(await ask(300)).toBe(true);
+      // The file holds five minutes; ten or sixty minutes of tail need more of the video.
+      expect(await ask(600)).toBe(false);
+      expect(await ask(3600)).toBe(false);
+      // A video shorter than the file covers is repeated, so the file is enough for any length.
+      expect(await ask(3600, 280)).toBe(true);
+      await writeFile(path.join(fitted, `${key}-600000.mp4`), 'x');
+      expect(await ask(600)).toBe(true);
+      expect(await ask(601)).toBe(false);
+      expect(await ask(600, null)).toBe(false);
+    } finally {
+      await root.cleanup();
+    }
   });
 
   it('writes exact NTSC rates', () => {

@@ -107,6 +107,37 @@ describe('choosing the tail video', () => {
     expect(p.registered).toEqual(['warm']);
   });
 
+  it('asks whether a candidate is warm for the length of this tail, not for any tail', async () => {
+    const p = parts();
+    const build = vi.fn(async () => ({
+      ok: true as const,
+      path: '/o.mp4',
+      fitCacheHit: true,
+      prepareMs: 1
+    }));
+    const asked: Array<{ frames: number; frameRate: number; duration: number | null | undefined }> =
+      [];
+    const selection = selectTailVideo({
+      candidates: [candidate('a')],
+      reader: p.reader,
+      refusals: p.refusals,
+      build,
+      warm: async options => {
+        asked.push({
+          frames: options.screen.frames,
+          frameRate: options.screen.frameRate,
+          duration: options.sourceDurationSeconds
+        });
+        return false;
+      }
+    });
+    const hour = { ...request(), screen: { ...request().screen, frames: 3600 * 30 } };
+    await selection.provider(hour);
+    expect(asked).toEqual([
+      { frames: 3600 * 30, frameRate: 30, duration: candidate('a').durationSeconds }
+    ]);
+  });
+
   it('keeps the server order when nothing is warm, and the space ahead of the pool', async () => {
     const p = parts();
     const build = vi
