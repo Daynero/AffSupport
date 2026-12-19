@@ -244,9 +244,12 @@
 .launch-card .team-task-card-menu {
   flex-shrink: 0;
 }
+/* The social–ad account chip is read whole and the offer's name gives way (owner, 2026-12-17):
+   the heading wraps to two lines and then clips, its title holding the rest. The cap is only for
+   an account that has no suffix and is named by a long name. */
 .launch-card .team-task-agent-chip {
-  min-width: 0;
-  max-width: 35%;
+  flex: none;
+  max-width: 60%;
 }
 .launch-card-account-label {
   overflow: hidden;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS, type CatalogSheet } from '@video-compressor/shared';
@@ -214,6 +214,43 @@ describe('the catalog sheet editor', () => {
     expect(screen.getByText('Polo 3')).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'TR 81 catalog' })).toBeTruthy();
   });
+
+  it('holds back a pasted tab, which the database refuses (Vady 9eff2f2c)', async () => {
+    const user = userEvent.setup();
+    open(client());
+    await screen.findByText('Mine');
+    await user.click(screen.getByRole('button', { name: 'Title, product 2' }));
+    const title = screen.getByRole('textbox', { name: 'Title, product 2' });
+    await user.clear(title);
+    await user.click(title);
+    await user.paste('Polo\tred');
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('No line breaks or tabs.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save (1)' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+  });
+
+  it('does not offer a save the server would refuse for carrying over 400 changes (Vady 9eff2f2c)', async () => {
+    const user = userEvent.setup();
+    open(client(sheet({ rows: Array.from({ length: 402 }, (_, n) => product(n + 1)) })));
+    await screen.findByText('Polo 1');
+    const removePage = () => {
+      for (const button of screen.getAllByRole('button', { name: 'Remove row' }))
+        if (!(button as HTMLButtonElement).disabled) fireEvent.click(button);
+    };
+    for (let page = 1; page <= 4; page++) {
+      removePage();
+      await user.click(screen.getByRole('button', { name: 'Next' }));
+    }
+    // 400 changes: the most one save takes.
+    const save = screen.getByRole('button', { name: 'Save (400)' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    removePage();
+    const over = screen.getByRole('button', { name: 'Save (401)' }) as HTMLButtonElement;
+    expect(over.disabled).toBe(true);
+    expect(screen.getByText(/takes up to 400 changes/u)).toBeTruthy();
+  }, 120_000);
 
   it('keeps the last product shown', async () => {
     const user = userEvent.setup();

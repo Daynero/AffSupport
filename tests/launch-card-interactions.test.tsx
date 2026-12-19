@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
+import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LaunchCard } from '../apps/web/src/team/launches/LaunchCard';
@@ -62,6 +63,31 @@ it.each([
     '1926'
   );
   expect(document.querySelector('time')?.dateTime).toBe('2026-10-13');
+});
+it('gives the account chip its whole width and lets the offer name give way', () => {
+  const css = readFileSync('apps/web/src/styles/components.css', 'utf8');
+  const rule = /\.launch-card \.team-task-agent-chip \{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(rule).toContain('flex: none;');
+  expect(rule).not.toContain('min-width: 0');
+  render(
+    <LaunchCard
+      value={summary({ offer: 'Prostate support PH', social: 'g22', agentSuffix: '675' })}
+      onOpen={vi.fn()}
+    />
+  );
+  expect(screen.getByText('g22-675')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Prostate support PH' }).title).toBe(
+    'Prostate support PH'
+  );
+});
+it('shortens a very long social name, never the ad account digits', () => {
+  render(
+    <LaunchCard
+      value={summary({ social: 'very-long-social-name', agentSuffix: '675' })}
+      onOpen={vi.fn()}
+    />
+  );
+  expect(screen.getByText('very-long…-675')).toBeTruthy();
 });
 it('keeps selection, copy and delete separate from opening the launch', () => {
   const open = vi.fn(),

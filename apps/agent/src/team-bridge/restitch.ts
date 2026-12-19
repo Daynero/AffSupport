@@ -598,7 +598,9 @@ export function createRestitchDelegate(
       const code =
         produced.error === 'STITCH_CANCELLED'
           ? 'PROCESS_CANCELED'
-          : (STITCH_ERROR_CODES.find(code => code === produced.error) ?? 'PROCESS_FAILED');
+          : produced.error === 'DISK_FULL'
+            ? 'DISK_FULL'
+            : (STITCH_ERROR_CODES.find(code => code === produced.error) ?? 'PROCESS_FAILED');
       diagnostics.record('stitcher', 'pipeline_failed', {
         runId: input.operationId,
         errorCode: code

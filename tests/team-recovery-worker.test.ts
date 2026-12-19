@@ -1064,6 +1064,58 @@ describe('background recovery worker', () => {
     expect(f.worker.status(TEAM)).toMatchObject({ state: 'settled', reason: null });
     expect(f.process.process).not.toHaveBeenCalled();
   });
+  it('waits as long for a claim as for an admission', async () => {
+    // Production 2026-12-17: a busy platform answered claims in nearly ten seconds; the agent
+    // dropped them at ten as BACKEND_UNREACHABLE while the server finished them.
+    const f = await fixture();
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const limits: number[] = [];
+    f.fetcher.mockImplementation(async (_url, options) => {
+      const action = JSON.parse(String(options?.body)).action;
+      if (action === 'claim') limits.push(timeout.mock.calls.at(-1)![0]);
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          value: action === 'probe' ? { allowed: true } : { job: null, operationCredential: null }
+        })
+      );
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(limits).toEqual([RECOVERY_BUDGET.admitRequestMs]);
+    timeout.mockRestore();
+  });
+  it('asks again within seconds for a claim it stopped waiting for and the server holds', async () => {
+    // Production 2026-12-17: the claim timed out, the same claim asked again read as pending,
+    // and the space's background work then sat out a probe's minute (three minutes in all).
+    const f = await fixture();
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const at: number[] = [];
+    f.fetcher.mockImplementation(async (_url, options) => {
+      const action = JSON.parse(String(options?.body)).action;
+      if (action === 'probe')
+        return new Response(JSON.stringify({ ok: true, value: { allowed: true } }));
+      at.push(Date.now());
+      if (at.length === 1) throw new DOMException('timed out', 'TimeoutError');
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          value: at.length === 2 ? { pending: true } : { job: null, operationCredential: null }
+        })
+      );
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    for (let i = 0; i < 4; i += 1) {
+      await vi.advanceTimersByTimeAsync(5_000);
+      await f.worker.idle();
+    }
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'settled', reason: null });
+    const gaps = at.slice(1).map((t, i) => t - at[i]!);
+    expect(gaps).toEqual([RECOVERY_BUDGET.backendWaitMs[0], RECOVERY_BUDGET.backendWaitMs[0]]);
+  });
   it('keeps self-healing on a widening schedule within the hourly budget', async () => {
     // Owner QA 2026-11-15: three tries in four minutes spent the whole hour, so a
     // short outage parked a bulk launch for an hour. Tries are now spaced 1, 2, 4,

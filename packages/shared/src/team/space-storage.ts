@@ -202,6 +202,11 @@ export const SPACE_LIMIT_ERROR_CODES = ['SPACE_LIMIT_REACHED'] as const;
 export interface R2SpaceAllowance {
   maxSpaces: number;
   ownedSpaces: number;
+  /**
+   * Whether this person may create a space at all (a pilot, an admin, or the owner of a tariff no
+   * space holds yet). Absent from a database that does not say: creation itself still refuses.
+   */
+  canCreate?: boolean;
 }
 
 /** HTTP status of each code, by the contract's rule: 403 rights/archive/pilot, 409 state, 413 size. */

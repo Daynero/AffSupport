@@ -1383,8 +1383,14 @@ export class TeamRecoveryWorker {
           protocolVersion: TEAM_RECOVERY_PROTOCOL_VERSION
         }),
         redirect: 'error',
+        // A claim does the server's work before it answers, as an admission does: under a
+        // busy platform it ran past ten seconds (production 2026-12-17, p90 2.3 s, dozens
+        // near 10 s), the agent dropped it as BACKEND_UNREACHABLE while the server finished,
+        // and the same claim asked again read as pending.
         signal: AbortSignal.timeout(
-          action === 'variant_admit' ? RECOVERY_BUDGET.admitRequestMs : RECOVERY_BUDGET.requestMs
+          action === 'variant_admit' || action === 'claim'
+            ? RECOVERY_BUDGET.admitRequestMs
+            : RECOVERY_BUDGET.requestMs
         )
       });
       value = await response.json();
@@ -1887,7 +1893,15 @@ export class TeamRecoveryWorker {
       if (!(await this.#checkIdentity(r))) return;
       if (value.pending === true) {
         await this.#checkpoint(r, requestId, null, 'blocked', 'checkpoint_unavailable');
-        this.#schedule(r, RECOVERY_BUDGET.probeMs);
+        // The server still works on a claim this computer stopped waiting for: it is about to
+        // answer, so it is asked again on the network's short steps, not after a probe's
+        // minute (production 2026-12-17: three minutes). Later blocks keep the hourly budget.
+        const outage = this.#outages.get(r.delegationId);
+        const steps = RECOVERY_BUDGET.backendWaitMs;
+        this.#schedule(
+          r,
+          outage ? steps[Math.min(outage.count - 1, steps.length - 1)]! : RECOVERY_BUDGET.probeMs
+        );
         return;
       }
       if (value.job === null) {

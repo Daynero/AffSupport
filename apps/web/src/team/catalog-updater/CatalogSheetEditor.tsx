@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { EyeOff, Undo2 } from 'lucide-react';
-import type {
-  CatalogSheet,
-  CatalogSheetTypedColumn,
-  CatalogSheetValueProblem,
-  TeamErrorCode
+import {
+  CATALOG_SHEET_MAX_CHANGES,
+  type CatalogSheet,
+  type CatalogSheetTypedColumn,
+  type CatalogSheetValueProblem,
+  type TeamErrorCode
 } from '@video-compressor/shared';
 import {
   Alert,
@@ -77,7 +78,7 @@ type Load =
   | { state: 'loading' }
   | { state: 'ready'; sheet: CatalogSheet }
   | { state: 'failed'; code: TeamErrorCode | null };
-type SaveNote = 'busy' | 'changed' | 'failed' | 'background' | null;
+type SaveNote = 'busy' | 'changed' | 'failed' | 'background' | 'many' | null;
 
 const HEADER_KEY: Record<CatalogSheetTypedColumn, TranslationKey> = {
   id: 'catalogSheetId',
@@ -171,6 +172,8 @@ export function CatalogSheetEditor({
   const changes = changeCount(draft);
   const problemRow = view ? firstProblemRow(draft, view) : null;
   const invalid = problemRow !== null;
+  // One save carries at most this many changes; the server refuses more, whatever they say.
+  const tooMany = changes > CATALOG_SHEET_MAX_CHANGES;
   const pageCount = sheet ? Math.max(1, Math.ceil(sheet.rows.length / CATALOG_SHEET_PAGE_SIZE)) : 1;
   const problemPage =
     problemRow === null ? null : Math.floor(problemRow / CATALOG_SHEET_PAGE_SIZE) + 1;
@@ -189,7 +192,7 @@ export function CatalogSheetEditor({
   };
 
   const save = async () => {
-    if (!sheet || !actor || !changes || invalid || saving) return;
+    if (!sheet || !actor || !changes || invalid || tooMany || saving) return;
     setEditing(null);
     setSaving(true);
     setNote(null);
@@ -275,7 +278,7 @@ export function CatalogSheetEditor({
       <Button
         color="primary"
         loading={saving}
-        disabled={!sheet || !changes || invalid || sheet.busy || note === 'background'}
+        disabled={!sheet || !changes || invalid || tooMany || sheet.busy || note === 'background'}
         onClick={() => void save()}
       >
         {changes ? t('catalogSheetSaveCount', { count: String(changes) }) : t('catalogSheetSave')}
@@ -317,12 +320,12 @@ export function CatalogSheetEditor({
       )}
       {sheet && (
         <>
-          {(sheet.busy || note) && (
+          {(sheet.busy || note || tooMany) && (
             <Alert
               className="catalog-sheet-note"
               color={note === 'failed' ? 'error' : note === 'background' ? 'info' : 'warning'}
               live={note ? 'alert' : 'status'}
-              title={t(noteKey(sheet.busy && !note ? 'busy' : note))}
+              title={t(noteKey(note ?? (sheet.busy ? 'busy' : 'many')))}
               action={
                 note === 'changed' ? (
                   <Button size="sm" variant="outline" onClick={() => void read()}>
@@ -373,6 +376,7 @@ function noteKey(note: SaveNote): TranslationKey {
   if (note === 'busy') return 'catalogSheetBusy';
   if (note === 'changed') return 'catalogSheetChanged';
   if (note === 'background') return 'catalogSheetBackground';
+  if (note === 'many') return 'catalogSheetTooMany';
   return 'catalogSheetSaveFailed';
 }
 

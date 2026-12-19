@@ -1,6 +1,7 @@
 import {
   launchCardState,
   launchCardLabels,
+  launchCardStageLabel,
   launchCardProgress,
   type LaunchCardState
 } from './launchPresentation.js';
@@ -97,6 +98,7 @@ export function LaunchCard({
   const menuAnchor = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const state = queueState ?? launchCardState(value);
+  const stateLabel = (!queueState && launchCardStageLabel(value)) || launchCardLabels[state];
   const color =
     state === 'ready'
       ? 'success'
@@ -139,8 +141,11 @@ export function LaunchCard({
           : null;
   const accountLabel = value.accountName?.trim() || value.social.trim();
   const agentSuffix = value.agentSuffix?.trim() || value.agentId?.trim().slice(-3);
+  // A very long social name is shortened here, so the ad account's digits are never the cut part.
+  const social = value.social.trim() || accountLabel;
+  const shortSocial = social.length > 12 ? `${social.slice(0, 9)}…` : social;
   const accountChipLabel = agentSuffix
-    ? [value.social.trim() || accountLabel, agentSuffix].filter(Boolean).join('-')
+    ? [shortSocial, agentSuffix].filter(Boolean).join('-')
     : accountLabel;
   const assignment = value.assignment;
   const matchingCurrentAssignment =
@@ -295,7 +300,7 @@ export function LaunchCard({
         <span className="launch-card-content">
           <Badge color={color} className="launch-card-state">
             <StateIcon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            {t(launchCardLabels[state])}
+            {t(stateLabel)}
           </Badge>
           <span
             className="launch-card-context"
@@ -336,7 +341,7 @@ export function LaunchCard({
           <Progress
             size="xs"
             color={color}
-            label={t(launchCardLabels[state])}
+            label={t(stateLabel)}
             value={queueState ? undefined : launchCardProgress(value)}
           />
         )}

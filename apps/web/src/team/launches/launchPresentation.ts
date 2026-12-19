@@ -1,10 +1,12 @@
 import {
   LAUNCH_POOL_WAIT_CODES,
   launchInputsLocked,
+  type LaunchGeneration,
   type LaunchGenerationState,
   type LaunchSummary
 } from '@video-compressor/shared';
 import type { TranslationKey } from '../../i18n.js';
+import { launchStageLabels } from './progress.js';
 export type LaunchCardState =
   'draft' | 'queued' | 'running' | 'ready' | 'failed' | 'partial' | 'canceled' | 'unknown';
 export function launchCardState(
@@ -24,9 +26,41 @@ export function launchCardState(
     return 'running';
   }
   if (state === 'succeeded') return 'ready';
-  if (state === 'accepted') return 'queued';
+  if (state === 'accepted' && !launchGenerationStarted(value.generation)) return 'queued';
   if (state) return 'running';
   return value.hasResult === true ? 'ready' : value.hasResult === false ? 'draft' : 'unknown';
+}
+/**
+ * Whether the work has already moved past admission. Between its tries the server hands a
+ * generation back as accepted (production 2026-12-17: R2 copies under way, state_version 30+),
+ * and the card read «У черзі» for minutes of work that was going on.
+ */
+export function launchGenerationStarted(
+  generation:
+    | Pick<LaunchGeneration, 'steps' | 'progress' | 'videoGeneration' | 'attemptNo'>
+    | null
+    | undefined
+): boolean {
+  if (!generation) return false;
+  if ((generation.progress?.completed ?? 0) > 0) return true;
+  if ((generation.videoGeneration?.registeredCount ?? 0) > 0) return true;
+  // The first step is the admission's own plan; any later one is work taken up. A retried
+  // generation keeps its earlier tries' steps: only the current try's count.
+  const attempt = generation.attemptNo;
+  const steps = (generation.steps ?? []).filter(
+    step => attempt === undefined || step.attemptNo === attempt
+  );
+  return steps.length > 1;
+}
+/** The stage a running card names, when the server said which one is under way. */
+export function launchCardStageLabel(
+  value: Pick<LaunchSummary, 'generation' | 'generationState' | 'hasResult'>
+): TranslationKey | undefined {
+  const generation = value.generation;
+  if (!generation || !['accepted', 'running'].includes(generation.state)) return undefined;
+  if (launchCardState(value) !== 'running') return undefined;
+  if (generation.videoGeneration && generation.videoGeneration.state !== 'ready') return undefined;
+  return launchStageLabels[generation.stage];
 }
 export const launchCardLabels: Record<LaunchCardState, TranslationKey> = {
   draft: 'launchesDraft',

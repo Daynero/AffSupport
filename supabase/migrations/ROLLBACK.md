@@ -6501,3 +6501,63 @@ migration. Undo: redeploy `space-storage` without the routes, `drop function
 public.admin_tail_pool(text, jsonb)`, run `admin_restitch_global_videos` as `20270108110000`
 leaves it, then drop the two constraints and the two columns. Videos added from the page stay in
 the pool; only their names and posters go.
+
+## 20270106100000 — a retry of a stopped R2 Launch renews the variations out of attempts
+
+Adds `private.renew_exhausted_launch_space_variants(uuid, uuid)` (no grants) and patches
+`public.retry_launch_generation` to call it before it signals the Launch. Only a person's
+«Повторити» reaches it: every variation of the generation's R2 sets that used up its three
+attempts without output and without a verdict on its input (`failure_code`) gets a new request
+and `attempt = 0`; the plan keeps the original request in `plan_request_id`. No table or column.
+Undo: remove `perform private.renew_exhausted_launch_space_variants(p_team,g.id);` from the
+function's body (`pg_get_functiondef` + `replace`, as the migration does), then `drop function
+private.renew_exhausted_launch_space_variants(uuid, uuid)`. Rows already renewed stay renewed:
+they are ordinary pending variations and run or fail like any other.
+
+## 20270113100000 — the next video of an R2 catalog with a publication is made before its round
+
+Adds `private.catalog_r2_spare_made_ahead(uuid)` (no grants) and patches one condition of
+`private.catalog_restitch_job_blockers`. No table or column. Undo: in the function's body
+(`pg_get_functiondef` + `replace`, as the migration does) put back
+`or exists(... catalog_video_publication_policies ...)` in place of the `or(exists(...) and not
+private.catalog_r2_spare_made_ahead(p_catalog))`, then `drop function
+private.catalog_r2_spare_made_ahead(uuid)`. Spares already made stay and are taken by rounds.
+
+## 20270113110000 — a sleeping computer is not a failed creation
+
+Replaces `private.vady_check_catalog_creation_failed`. Undo: run the `create or replace function`
+of 20270102110000 again, then `drop function private.vady_closed_for_no_computer(uuid)`.
+
+## 20270118200000 — a creation the person canceled is not a failure (Vady b83e5bc4)
+
+Forward-only: replaces `private.vady_check_catalog_creation_failed` (adds one exclusion) and adds
+`private.vady_canceled_by_person`. To go back, re-apply the function body of
+`20270113110000_vady_a_sleeping_computer_is_not_a_failed_creation.sql`; the helper may stay (unused,
+no data).
+
+## 20270118300000 — an orphaned page run is taken again; «Cancel» takes the videos down (Vady b83e5bc4)
+
+Forward-only. Adds `private.space_variant_orphan_silence`, `private.space_catalog_variant_run_orphaned`,
+one `when` branch in `private.sweep_space_catalog_variant_runs` and one `perform` in
+`public.cancel_quick_catalog_attempt`, and cancels once the variation set of the creation 4985f539.
+To go back: re-create the two functions without those lines (the earlier bodies are in
+`20261226290000`, `20261230680000`, `20261226830000` for the sweep and `20261226560000` for the cancel).
+The one-time cancel is data and is not undone (the creation was the person's canceled one).
+
+## 20270118400000 — a page run is marked alive when its source is read (Vady b83e5bc4, follow-up)
+
+Forward-only. One block added to `private.consume_team_transfer_grant`: a `process_input` ticket also
+touches `team_operations.updated_at` of its open operation. To go back, re-create the function from
+`20261207090000_retire_translation.sql` (the body without that block). Nothing else is changed.
+
+## 20270118500000 — a creation tried again is not a failure (Vady 253bb008)
+
+Forward-only. Adds `private.vady_quick_row_retrying(uuid)` and re-creates
+`private.vady_check_catalog_creation_failed` with one more clause. To go back, re-create the check from
+`20270118200000_vady_a_creation_the_person_canceled_is_not_a_failure.sql`; the helper may stay (nothing else calls it).
+
+## 20270119500000 — the allowance says who may create a space (beta, student's create-space step)
+
+Forward-only. Adds `private.may_create_r2_space(uuid)` and re-creates `public.storage_r2_space_allowance()` with one
+more key, `canCreate`. To go back, re-create the function from `20261229410000_r2_spaces_per_owner_limit.sql`; the
+helper may stay (nothing else calls it). Nothing in the creation path changes.

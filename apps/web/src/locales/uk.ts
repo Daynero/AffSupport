@@ -3455,6 +3455,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogSheetBusy: 'Каталог саме оновлюється. Спробуйте зберегти за хвилину.',
   catalogSheetChanged: 'Таблицю щойно змінили. Відкрийте її знову.',
   catalogSheetBackground: 'Зберігаємо у фоні. Зміни з’являться в таблиці за кілька хвилин.',
+  catalogSheetTooMany: 'За раз можна зберегти не більше 400 змін. Збережіть частину, потім решту.',
   catalogSheetSaveFailed: 'Не вдалося зберегти. Спробуйте ще раз.',
   catalogSheetSaved: 'Таблицю збережено',
   catalogSheetSave: 'Зберегти',
@@ -3467,7 +3468,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogSheetProblemTooLong: 'Задовге значення.',
   catalogSheetProblemPrice: 'Формат: 12,00 USD',
   catalogSheetProblemUrl: 'Посилання має починатися з https://',
-  catalogSheetProblemLineBreak: 'Без переносів рядка.',
+  catalogSheetProblemLineBreak: 'Без переносів рядка і табуляції.',
   catalogSheetProblemIdTaken: 'Цей ID уже має інший товар.',
   catalogSheetPages: 'Сторінки товарів',
   catalogSheetPrevious: 'Назад',
@@ -4932,6 +4933,8 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageErrorPilotRequired:
     'Простори зі сховищем Soty — у закритому пілоті. Попросіть адміністратора про доступ.',
   spaceStorageErrorSpaceLimit: 'Досягнуто ліміту просторів у сховищі Soty.',
+  spaceStorageSpaceNeedsTariff:
+    'Свій простір створюється за тарифом. Попросіть адміністратора Soty його підключити.',
   spaceStorageSpaceLimitOne: 'Можна мати не більше {max} простору у сховищі Soty.',
   spaceStorageSpaceLimitFew: 'Можна мати не більше {max} просторів у сховищі Soty.',
   spaceStorageSpaceLimitMany: 'Можна мати не більше {max} просторів у сховищі Soty.',

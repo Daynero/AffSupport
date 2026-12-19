@@ -3478,6 +3478,7 @@ export const en = {
   catalogSheetChanged: 'Someone has just changed this table. Open it again.',
   catalogSheetBackground:
     'Saving in the background. The table will show the changes in a few minutes.',
+  catalogSheetTooMany: 'A save takes up to 400 changes. Save some now, the rest after.',
   catalogSheetSaveFailed: 'Could not save. Try again.',
   catalogSheetSaved: 'Table saved',
   catalogSheetSave: 'Save',
@@ -3490,7 +3491,7 @@ export const en = {
   catalogSheetProblemTooLong: 'Too long.',
   catalogSheetProblemPrice: 'Format: 12,00 USD',
   catalogSheetProblemUrl: 'The link must start with https://',
-  catalogSheetProblemLineBreak: 'No line breaks.',
+  catalogSheetProblemLineBreak: 'No line breaks or tabs.',
   catalogSheetProblemIdTaken: 'Another product already has this ID.',
   catalogSheetPages: 'Product pages',
   catalogSheetPrevious: 'Previous',
@@ -4964,6 +4965,8 @@ export const en = {
   spaceStorageErrorPilotRequired:
     'Spaces on Soty storage are in a closed pilot. Ask the administrator for access.',
   spaceStorageErrorSpaceLimit: 'You already have as many spaces on Soty storage as you may.',
+  spaceStorageSpaceNeedsTariff:
+    'A space of your own comes with a plan. Ask a Soty admin to switch one on for you.',
   spaceStorageSpaceLimitOne: 'You may have at most {max} space on Soty storage.',
   spaceStorageSpaceLimitFew: 'You may have at most {max} spaces on Soty storage.',
   spaceStorageSpaceLimitMany: 'You may have at most {max} spaces on Soty storage.',
