@@ -9,6 +9,7 @@ import {
   type TailPoolVideo
 } from '@video-compressor/shared';
 import type { Json } from '../lib/database.types';
+import { request, requestBody } from './client';
 import { requireSupabaseClient } from '../lib/supabase';
 import { spaceStorageRequestHeaders } from './space-storage';
 import { invokeTeamFunction, TeamApiError } from './team';
@@ -45,7 +46,92 @@ export const tailPool = {
     if (!Array.isArray(data.videos)) throw new TeamApiError('INVALID_RESPONSE', false);
     return data.videos.map(parseTailPoolVideo).filter((v): v is TailPoolVideo => v !== null);
   },
-  retire: (id: string) => door<{ id: string; state: string }>('retire', { id })
+  retire: (id: string) => door<{ id: string; state: string }>('retire', { id }),
+  async copies(): Promise<TailCopiesView> {
+    return parseTailCopiesView(await door<unknown>('copies'));
+  }
+};
+
+// Ready copies (19.12) ------------------------------------------------------------------------------
+
+export interface TailCopyEntry {
+  id: string;
+  videoId: string;
+  shapeKey: string;
+  kind: 'base' | 'demand';
+  state: 'uploading' | 'ready';
+  sizeBytes: number;
+  takenCount: number;
+}
+
+export interface TailCopyDemandEntry {
+  shapeKey: string;
+  people: number;
+  reports: number;
+}
+
+export interface TailCopiesView {
+  copies: TailCopyEntry[];
+  demand: TailCopyDemandEntry[];
+  ceilingBytes: number;
+  demandBytes: number;
+}
+
+const count = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+
+export function parseTailCopiesView(value: unknown): TailCopiesView {
+  const record = isObject(value) ? value : {};
+  const list = (entry: unknown) => (Array.isArray(entry) ? entry : []);
+  return {
+    copies: list(record.copies).flatMap((copy): TailCopyEntry[] =>
+      isObject(copy) &&
+      typeof copy.id === 'string' &&
+      typeof copy.videoId === 'string' &&
+      typeof copy.shapeKey === 'string' &&
+      (copy.kind === 'base' || copy.kind === 'demand') &&
+      (copy.state === 'uploading' || copy.state === 'ready')
+        ? [
+            {
+              id: copy.id,
+              videoId: copy.videoId,
+              shapeKey: copy.shapeKey,
+              kind: copy.kind,
+              state: copy.state,
+              sizeBytes: count(copy.sizeBytes),
+              takenCount: count(copy.takenCount)
+            }
+          ]
+        : []
+    ),
+    demand: list(record.demand).flatMap((entry): TailCopyDemandEntry[] =>
+      isObject(entry) && typeof entry.shapeKey === 'string'
+        ? [{ shapeKey: entry.shapeKey, people: count(entry.people), reports: count(entry.reports) }]
+        : []
+    ),
+    ceilingBytes: count(record.ceilingBytes),
+    demandBytes: count(record.demandBytes)
+  };
+}
+
+/** What the administrator's agent reports of the copies it makes. */
+export interface TailCopyRun {
+  running: boolean;
+  recipe: number;
+  jobs: Array<{
+    videoId: string;
+    shapeKey: string;
+    kind: 'base' | 'demand';
+    state: 'queued' | 'encoding' | 'uploading' | 'done' | 'failed';
+    error: string | null;
+  }>;
+  error: string | null;
+}
+
+export const tailCopiesAgent = {
+  status: () => request<TailCopyRun>('/api/end-videos/copies/status'),
+  prepare: () => requestBody<TailCopyRun>('/api/end-videos/copies/prepare', {}),
+  stop: () => requestBody<TailCopyRun>('/api/end-videos/copies/stop', {})
 };
 
 // Adding ------------------------------------------------------------------------------------------

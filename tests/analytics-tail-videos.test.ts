@@ -36,8 +36,8 @@ describe('tail-videos', () => {
        ('08600000-0000-4000-8000-0000000000a1','ready',90,1080,1920,30,10485760,4,'2026-12-01T10:00:00Z',null),
        ('08600000-0000-4000-8000-0000000000a2','retired',30,720,1280,25,5242880,2,'2026-12-01T11:00:00Z','2026-12-05T10:00:00Z');
       insert into public.agent_journal_records(agent_instance_id,seq,recorded_at,category,code,props) values
-       ('${AGENT}',1,'2026-12-10T10:00:00Z','stitcher','restitch_tail','{"tailKind":"video","tailSource":"space","tailPrepareMs":1000,"tailFitCacheHit":false}'),
-       ('${AGENT}',2,'2026-12-10T10:01:00Z','stitcher','restitch_tail','{"tailKind":"video","tailSource":"global","tailPrepareMs":200,"tailFitCacheHit":true}'),
+       ('${AGENT}',1,'2026-12-10T10:00:00Z','stitcher','restitch_tail','{"tailKind":"video","tailSource":"space","tailPrepareMs":1000,"tailFitCacheHit":false,"tailFitSource":"copy"}'),
+       ('${AGENT}',2,'2026-12-10T10:01:00Z','stitcher','restitch_tail','{"tailKind":"video","tailSource":"global","tailPrepareMs":200,"tailFitCacheHit":true,"tailFitSource":"cache"}'),
        ('${AGENT}',3,'2026-12-10T10:02:00Z','stitcher','restitch_tail','{"tailKind":"image","tailSource":"fallback","tailFailures":"TAIL_VIDEO_UNDECODABLE+TAIL_VIDEO_REFUSED"}'),
        ('${AGENT}',4,'2026-12-10T10:03:00Z','stitcher','other_code','{"tailKind":"video"}');`);
     const data = await getTailVideos(resolvePeriod('all', undefined));
@@ -57,6 +57,7 @@ describe('tail-videos', () => {
       failure_codes: { TAIL_VIDEO_UNDECODABLE: 1, TAIL_VIDEO_REFUSED: 1 },
       fit_cache_hits: 1,
       fit_cache_misses: 1,
+      by_fit_source: { cache: 1, copy: 1 },
       prepare_ms_p50: 200,
       prepare_ms_p95: 1000
     });

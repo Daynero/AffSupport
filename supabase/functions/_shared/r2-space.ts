@@ -95,8 +95,9 @@ export interface SpaceListedObject {
 
 const MAX_RANGE_BYTES = 16 * 1024 * 1024;
 const LIST_PAGE = 1000;
+/** A shared pool video (`tail/v1/<id>`) or one of its ready copies (`tail/c1/<id>/<copy>`, 19.12). */
 const TAIL_KEY =
-  /^tail\/v1\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+  /^tail\/(?:v1\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|c1\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/u;
 const PREFIX =
   /^t\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/(?:[uod]\/)?$/u;
 

@@ -170,7 +170,8 @@ describeRequiring(ffmpegBinaries, 'the compressor with a video tail', () => {
           stats: () => ({ downloadedBytes: 0, blocksFetched: 0, blocksFromCache: 0 }),
           failure: () => null,
           release: () => undefined
-        })
+        }),
+        download: async () => ({ downloadedBytes: 0, blocksFetched: 0, blocksFromCache: 0 })
       },
       refusals: {
         isRefused: async id => refused.has(id),

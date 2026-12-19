@@ -16,10 +16,13 @@ const run = promisify(execFile);
 
 /** An origin that behaves like `/agent/tail`: trade a ticket, then read ranges from the address. */
 async function startOrigin(file: Buffer, options: { stall?: boolean } = {}) {
-  const stats = { servedBytes: 0, trades: 0, ranges: 0 };
+  const stats = { servedBytes: 0, trades: 0, ranges: 0, tradeBodies: [] as string[] };
   const server: Server = createServer((request, response) => {
     if (request.method === 'POST') {
       stats.trades += 1;
+      let body = '';
+      request.on('data', chunk => (body += String(chunk)));
+      request.on('end', () => stats.tradeBodies.push(body));
       const port = (server.address() as AddressInfo).port;
       response.setHeader('content-type', 'application/json');
       response.end(
@@ -72,6 +75,37 @@ async function startOrigin(file: Buffer, options: { stall?: boolean } = {}) {
       new Promise<void>(resolve => (server.closeAllConnections(), server.close(() => resolve())))
   };
 }
+
+describe('downloading a ready copy whole (19.12)', () => {
+  it('writes the file in the grant ranges, past the block cache, naming the copy in the trade', async () => {
+    const dir = await temporaryDirectory();
+    const data = Buffer.from(Array.from({ length: 200_000 }, (_, index) => (index * 7) % 251));
+    const origin = await startOrigin(data);
+    const reader = new TailVideoReader({ root: dir.path, blockBytes: 256, retryDelayMs: 1 });
+    try {
+      const file = path.join(dir.path, 'copy.mp4');
+      const stats = await reader.download(
+        {
+          ...origin.video(data.length),
+          copyId: '0c000000-0000-4000-8000-000000000001'
+        },
+        file
+      );
+      expect(Buffer.compare(await readFile(file), data)).toBe(0);
+      // 64 KiB a range: four reads, not 782 blocks.
+      expect(origin.stats.ranges).toBe(4);
+      expect(stats.downloadedBytes).toBe(data.length);
+      expect(JSON.parse(origin.stats.tradeBodies[0]!)).toMatchObject({
+        copy: '0c000000-0000-4000-8000-000000000001'
+      });
+      expect(await bytesHeld(path.join(dir.path, 'blocks')).catch(() => 0)).toBe(0);
+    } finally {
+      await reader.close();
+      await origin.close();
+      await dir.cleanup();
+    }
+  });
+});
 
 describe('the local range reader', () => {
   it('answers ranges exactly, from blocks, and keeps them on disk', async () => {

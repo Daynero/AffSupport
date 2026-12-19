@@ -786,8 +786,13 @@ export function concatListContents(
 export const TAIL_VIDEO_CRF = 32;
 export const TAIL_VIDEO_MAXRATE_KBPS = 280;
 export const TAIL_VIDEO_BUFSIZE_KBPS = 560;
-/** Bumped whenever the arguments below change what a fitted file contains. */
-export const TAIL_FIT_VERSION = 3;
+/**
+ * Bumped whenever the arguments below change what a fitted file contains. 4 (19.12): a High body's
+ * fit is made to its copy shape — High or High 10, x264's own level, the shape's timescale — so it
+ * and a ready copy of the shared pool are the same file. A ready copy names this number in its
+ * shape; a copy of another recipe is never taken.
+ */
+export const TAIL_FIT_VERSION = 4;
 /** A fitted file covers whole chunks of this many seconds, so 41 and 44 minutes share one. */
 export const TAIL_COVER_CHUNK_SECONDS = 300;
 

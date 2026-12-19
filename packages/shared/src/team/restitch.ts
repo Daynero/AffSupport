@@ -23,6 +23,7 @@ import {
   type ImageFitMode,
   type StartImageDurationMode
 } from '../types.js';
+import { parseRestitchTailCopies, type RestitchTailCopy } from './tail-copies.js';
 
 export const RESTITCH_OPERATIONS = ['restitch', 'stitch', 'unstitch'] as const;
 export const RESTITCH_FIT_MODES = ['cover', 'contain', 'stretch'] as const;
@@ -734,6 +735,11 @@ export interface RestitchTailVideo {
   /** Known for the shared pool; the agent measures a space's own file. */
   durationSeconds: number | null;
   transfer: { transferUrl: string; grant: RestitchTransferGrant };
+  /**
+   * Ready copies of a shared video, one per shape the administrator's agent made (19.12). The
+   * same ticket reads them. Empty for a space's own video and from an older server.
+   */
+  copies?: RestitchTailCopy[];
 }
 
 /**
@@ -768,7 +774,8 @@ export function parseRestitchTailVideos(value: unknown): RestitchTailVideo[] {
       contentId: entry.contentId,
       sizeBytes: Math.trunc(sizeBytes),
       durationSeconds: duration !== null && duration > 0 ? duration : null,
-      transfer
+      transfer,
+      ...(source === 'global' ? { copies: parseRestitchTailCopies(entry.copies) } : {})
     });
   }
   return videos;

@@ -239,7 +239,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'Only a space or catalog that chose a video tail writes a record: image tails are not counted, and an agent whose journal never reached the database is absent, so run counts are a lower bound.',
       'issued_count is candidates handed out, not tails cut. The pool is current state; --as-of does not reconstruct it.'
     ],
-    note: '086 tail-videos reads public.analytics_restitch_global_videos (state, duration, size, issued_count; no object key or checksum) and the agent journal record stitcher/restitch_tail (tailKind, tailSource, tailFailures, tailPrepareMs, tailFitCacheHit), unsupported (not zero) when either source is absent. The server-side draw (options.tailDraw) is not projected.'
+    note: '086 tail-videos reads public.analytics_restitch_global_videos (state, duration, size, issued_count; no object key or checksum) and the agent journal record stitcher/restitch_tail (tailKind, tailSource, tailFailures, tailPrepareMs, tailFitCacheHit, tailFitSource), unsupported (not zero) when either source is absent. The server-side draw (options.tailDraw) is not projected.'
   },
   {
     id: 'team.restitch_selection',

@@ -25,6 +25,12 @@ import {
 import { RESTITCH_TAIL_VIDEO_MAX_CANDIDATES } from '../../../packages/shared/dist/team/restitch.js';
 // @deno-types="../../../packages/shared/dist/team/space-storage.d.ts"
 import { isSpaceContentId, isSpaceUuid } from '../../../packages/shared/dist/team/space-storage.js';
+// @deno-types="../../../packages/shared/dist/team/tail-copies.d.ts"
+import {
+  parseRestitchTailCopies,
+  TAIL_COPY_SHAPE_KEY_PATTERN,
+  type RestitchTailCopy
+} from '../../../packages/shared/dist/team/tail-copies.js';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { isRecord } from '../_shared/validation.ts';
 import { call } from './catalog-variants.ts';
@@ -67,6 +73,8 @@ export interface TailVideoCandidate {
       maxUses: number;
     };
   };
+  /** A shared video's ready copies (19.12): the same ticket reads them. */
+  copies?: RestitchTailCopy[];
 }
 
 export interface TailDraw {
@@ -172,7 +180,8 @@ export async function drawTailVideos(deps: TailDeps, teamId: string): Promise<Ta
           contentId: entry.contentId,
           sizeBytes: size,
           durationSeconds: duration !== null && duration > 0 ? duration : null,
-          transfer: { transferUrl: deps.tailUrl, grant }
+          transfer: { transferUrl: deps.tailUrl, grant },
+          copies: parseRestitchTailCopies(entry.copies)
         });
       } catch {
         failures++;
@@ -223,11 +232,21 @@ interface TakenTicket {
  * Spends one use of a ticket. `EXPIRED` when the clock or the budget ran out, `NOT_FOUND` for a
  * ticket the database never issued or a video that was retired.
  */
-async function takeTicket(rpc: ProcessDeps['rpc'], ticket: unknown): Promise<TakenTicket> {
+async function takeTicket(
+  rpc: ProcessDeps['rpc'],
+  ticket: unknown,
+  copy: { id: string; count: boolean } | null = null
+): Promise<TakenTicket> {
   if (typeof ticket !== 'string' || !TICKET.test(ticket)) return refuse('INVALID_INPUT');
-  const taken = await call({ rpc } as ProcessDeps, 'service_take_restitch_tail_ticket', {
-    p_token_hash: await ticketHash(ticket)
-  });
+  const taken = copy
+    ? await call({ rpc } as ProcessDeps, 'service_take_restitch_tail_copy_ticket', {
+        p_token_hash: await ticketHash(ticket),
+        p_copy: copy.id,
+        p_count: copy.count
+      })
+    : await call({ rpc } as ProcessDeps, 'service_take_restitch_tail_ticket', {
+        p_token_hash: await ticketHash(ticket)
+      });
   const size = isRecord(taken) ? finiteNumber(taken.sizeBytes) : null;
   const limit = isRecord(taken) ? finiteNumber(taken.maxRangeBytes) : null;
   if (
@@ -250,9 +269,17 @@ async function takeTicket(rpc: ProcessDeps['rpc'], ticket: unknown): Promise<Tak
   };
 }
 
+/** A copy named by the agent: one of the ticket's video's copies, or nothing. */
+function copyOf(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (!isSpaceUuid(value)) return refuse('INVALID_INPUT');
+  return value;
+}
+
 /**
  * `POST /agent/tail`: trades a ticket for the address its video is read at, as
- * `/agent/source` does.
+ * `/agent/source` does. With `copy`, the address reads that copy of the video instead (19.12);
+ * that trade counts as one take of the copy.
  */
 export async function agentTail(
   body: unknown,
@@ -262,9 +289,11 @@ export async function agentTail(
   if (!isRecord(body)) return refuse('INVALID_INPUT');
   if (body.purpose !== undefined && body.purpose !== TAIL_GRANT_PURPOSE)
     return refuse('INVALID_INPUT');
-  const taken = await takeTicket(deps.rpc, body.ticket);
+  const copy = copyOf(body.copy);
+  const taken = await takeTicket(deps.rpc, body.ticket, copy ? { id: copy, count: true } : null);
   const url = new URL(tailUrl);
   url.searchParams.set('ticket', body.ticket as string);
+  if (copy) url.searchParams.set('copy', copy);
   return {
     url: url.toString(),
     bytes: taken.sizeBytes,
@@ -290,12 +319,13 @@ function parseRange(value: string | null): { start: number; end: number | null }
  * `maxRangeBytes`.
  */
 export async function readTailRange(
-  input: { ticket: unknown; range: string | null },
+  input: { ticket: unknown; range: string | null; copy?: unknown },
   deps: { rpc: ProcessDeps['rpc']; bucket: TailBucket; signal: AbortSignal }
 ): Promise<TailRead> {
   // The range is judged before the ticket is spent: a request that cannot be answered costs nothing.
   const asked = parseRange(input.range);
-  const taken = await takeTicket(deps.rpc, input.ticket);
+  const copy = copyOf(input.copy);
+  const taken = await takeTicket(deps.rpc, input.ticket, copy ? { id: copy, count: false } : null);
   if (asked.start >= taken.sizeBytes) return refuse('INVALID_INPUT');
   const cap = Math.min(taken.maxRangeBytes, TAIL_RANGE_LIMIT_BYTES);
   const end = Math.min(asked.end ?? asked.start + cap - 1, taken.sizeBytes - 1);
@@ -358,10 +388,35 @@ export async function drawGlobalTailVideo(
         contentId: entry.contentId,
         sizeBytes: size,
         durationSeconds: duration !== null && duration > 0 ? duration : null,
-        transfer: { transferUrl: deps.tailUrl, grant }
+        transfer: { transferUrl: deps.tailUrl, grant },
+        copies: parseRestitchTailCopies(entry.copies)
       }
     };
   } catch {
     return { video: null };
   }
+}
+
+// /agent/tail-demand --------------------------------------------------------------------------
+
+/**
+ * `POST /agent/tail-demand` (19.12): the agent had to encode a shared video to a shape no copy
+ * exists for. The ticket it read the video with says who and which video; the database keeps one
+ * report a person, shape and hour, and the administrator's page shows the shapes enough people
+ * need. The ticket's uses are not spent: the report comes after a long encode.
+ */
+export async function agentTailDemand(
+  body: unknown,
+  deps: { rpc: ProcessDeps['rpc'] }
+): Promise<{ recorded: boolean }> {
+  if (!isRecord(body)) return refuse('INVALID_INPUT');
+  const { ticket, shapeKey } = body;
+  if (typeof ticket !== 'string' || !TICKET.test(ticket)) return refuse('INVALID_INPUT');
+  if (typeof shapeKey !== 'string' || !TAIL_COPY_SHAPE_KEY_PATTERN.test(shapeKey))
+    return refuse('INVALID_INPUT');
+  const answer = await call({ rpc: deps.rpc } as ProcessDeps, 'service_report_tail_copy_demand', {
+    p_token_hash: await ticketHash(ticket),
+    p_shape: shapeKey
+  });
+  return { recorded: isRecord(answer) && answer.recorded === true };
 }

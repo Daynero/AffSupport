@@ -55,6 +55,7 @@ import { runTool, toolSucceeded } from '../stitcher/run.js';
 import { diagnostics } from '../server/diagnostics-log.js';
 import { selectTailVideo, type RestitchTailSummary } from './restitch-tail.js';
 import { TailVideoReader } from './tail-video-reader.js';
+import { createTailCopyDemandReporter, type TailCopyDemandReporter } from './tail-copy.js';
 import { TailVideoRefusals } from './tail-video-refusals.js';
 import {
   builtinScreenId,
@@ -115,15 +116,20 @@ export interface RestitchDelegateDeps {
   groupSamples?: () => boolean;
   /** 086: how a tail video is read and which ones are known to be broken. */
   tailVideos?: {
-    reader: Pick<TailVideoReader, 'register'>;
+    reader: Pick<TailVideoReader, 'register' | 'download'>;
     refusals: Pick<TailVideoRefusals, 'isRefused' | 'refuse'>;
+    demand?: TailCopyDemandReporter;
   };
 }
 
 let sharedTailVideos: NonNullable<RestitchDelegateDeps['tailVideos']> | null = null;
 /** One reader and one list for the whole agent: the caches they keep are the agent's. */
 export function defaultTailVideos(): NonNullable<RestitchDelegateDeps['tailVideos']> {
-  sharedTailVideos ??= { reader: new TailVideoReader(), refusals: new TailVideoRefusals() };
+  sharedTailVideos ??= {
+    reader: new TailVideoReader(),
+    refusals: new TailVideoRefusals(),
+    demand: createTailCopyDemandReporter()
+  };
   return sharedTailVideos;
 }
 
@@ -628,7 +634,8 @@ export function createRestitchDelegate(
         ...(tail.source ? { tailSource: tail.source } : {}),
         ...(tail.failures.length > 0 ? { tailFailures: tail.failures.join('+') } : {}),
         ...(tail.prepareMs !== null ? { tailPrepareMs: tail.prepareMs } : {}),
-        ...(tail.fitCacheHit !== null ? { tailFitCacheHit: tail.fitCacheHit } : {})
+        ...(tail.fitCacheHit !== null ? { tailFitCacheHit: tail.fitCacheHit } : {}),
+        ...(tail.fitSource ? { tailFitSource: tail.fitSource } : {})
       });
     }
     return {

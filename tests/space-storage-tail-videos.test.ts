@@ -11,6 +11,7 @@ import {
 } from '../supabase/functions/space-storage/catalog-variant-recovery';
 import {
   agentTail,
+  agentTailDemand,
   drawGlobalTailVideo,
   readTailRange,
   tailRangeResponse,
@@ -360,6 +361,49 @@ describe('/agent/tail', () => {
     await expect(agentTail({ ticket: 'short' }, { rpc }, TAIL_URL)).rejects.toMatchObject({
       code: 'INVALID_INPUT'
     });
+  });
+
+  it('trades and reads a ready copy with the same ticket, counting the take once (19.12)', async () => {
+    const COPY = '0c000000-0000-4000-8000-000000000001';
+    const copyTaken = { ...taken, objectKey: `tail/c1/${SHARED[0]}/${COPY}`, copyId: COPY };
+    const rpc = vi.fn(async (name: string, _args: Record<string, unknown>) => {
+      if (name !== 'service_take_restitch_tail_copy_ticket') throw new Error(`unexpected ${name}`);
+      return copyTaken;
+    });
+    const traded = await agentTail(
+      { ticket: TICKET, purpose: 'tail_range', copy: COPY },
+      { rpc },
+      TAIL_URL
+    );
+    expect(traded.url).toBe(`${TAIL_URL}?ticket=${TICKET}&copy=${COPY}`);
+    expect(rpc.mock.calls[0]![1]).toMatchObject({ p_copy: COPY, p_count: true });
+    const rangeGetTail = vi.fn(
+      async (_key: string, start: number, end: number) => new Uint8Array(end - start + 1)
+    );
+    await readTailRange(
+      { ticket: TICKET, range: 'bytes=0-9', copy: COPY },
+      { rpc, bucket: { rangeGetTail }, signal: new AbortController().signal }
+    );
+    expect(rangeGetTail).toHaveBeenCalledWith(copyTaken.objectKey, 0, 9, expect.anything());
+    expect(rpc.mock.calls[1]![1]).toMatchObject({ p_copy: COPY, p_count: false });
+    await expect(
+      agentTail({ ticket: TICKET, copy: 'not-a-copy' }, { rpc }, TAIL_URL)
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  it('records demand for a shape with the ticket, and refuses a malformed shape', async () => {
+    const rpc = vi.fn(async () => ({ recorded: true }));
+    expect(
+      await agentTailDemand({ ticket: TICKET, shapeKey: '1080x1920@30/1:8:cover:r4' }, { rpc })
+    ).toEqual({ recorded: true });
+    expect(rpc).toHaveBeenCalledWith(
+      'service_report_tail_copy_demand',
+      expect.objectContaining({ p_shape: '1080x1920@30/1:8:cover:r4' })
+    );
+    expect(JSON.stringify(rpc.mock.calls)).not.toContain(TICKET);
+    await expect(
+      agentTailDemand({ ticket: TICKET, shapeKey: '1080x1920' }, { rpc })
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
 
   it('reads one range of the video for the ticket', async () => {

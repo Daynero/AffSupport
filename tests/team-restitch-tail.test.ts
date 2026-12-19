@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { RestitchTailVideo } from '../packages/shared/src/team/restitch.js';
 import { parseRestitchOptions } from '../apps/agent/src/team-bridge/restitch.js';
 import { selectTailVideo } from '../apps/agent/src/team-bridge/restitch-tail.js';
+import {
+  createTailCopyDemandReporter,
+  tailDemandUrl
+} from '../apps/agent/src/team-bridge/tail-copy.js';
 import { runStitchPipeline } from '../apps/agent/src/stitcher/pipeline.js';
 
 const candidate = (id: string, source: 'space' | 'global' = 'space'): RestitchTailVideo => ({
@@ -52,7 +56,8 @@ function parts(refused: string[] = []) {
           failure: () => null,
           release: () => void released.push(video.id)
         };
-      })
+      }),
+      download: vi.fn(async () => ({ downloadedBytes: 0, blocksFetched: 0, blocksFromCache: 0 }))
     },
     refusals: {
       isRefused: async (contentId: string) => refused.includes(contentId),
@@ -68,7 +73,10 @@ describe('choosing the tail video', () => {
       ok: true as const,
       path: '/o.mp4',
       fitCacheHit: true,
-      prepareMs: 12
+      prepareMs: 12,
+      fitSource: 'cache' as const,
+      demandShape: null,
+      copyFailure: null
     }));
     const selection = selectTailVideo({
       candidates: [candidate('a'), candidate('b', 'global')],
@@ -84,7 +92,8 @@ describe('choosing the tail video', () => {
       source: 'space',
       failures: [],
       prepareMs: 12,
-      fitCacheHit: true
+      fitCacheHit: true,
+      fitSource: 'cache'
     });
   });
 
@@ -94,7 +103,10 @@ describe('choosing the tail video', () => {
       ok: true as const,
       path: '/o.mp4',
       fitCacheHit: true,
-      prepareMs: 1
+      prepareMs: 1,
+      fitSource: 'cache' as const,
+      demandShape: null,
+      copyFailure: null
     }));
     const selection = selectTailVideo({
       candidates: [candidate('cold'), candidate('warm'), candidate('g-warm', 'global')],
@@ -113,7 +125,10 @@ describe('choosing the tail video', () => {
       ok: true as const,
       path: '/o.mp4',
       fitCacheHit: true,
-      prepareMs: 1
+      prepareMs: 1,
+      fitSource: 'cache' as const,
+      demandShape: null,
+      copyFailure: null
     }));
     const asked: Array<{ frames: number; frameRate: number; duration: number | null | undefined }> =
       [];
@@ -144,7 +159,15 @@ describe('choosing the tail video', () => {
       .fn()
       .mockResolvedValueOnce({ ok: false, error: 'TAIL_VIDEO_FETCH_FAILED' })
       .mockResolvedValueOnce({ ok: false, error: 'TAIL_VIDEO_FETCH_FAILED' })
-      .mockResolvedValueOnce({ ok: true, path: '/o.mp4', fitCacheHit: false, prepareMs: 1 });
+      .mockResolvedValueOnce({
+        ok: true,
+        path: '/o.mp4',
+        fitCacheHit: false,
+        fitSource: 'encoded',
+        prepareMs: 1,
+        demandShape: null,
+        copyFailure: null
+      });
     const selection = selectTailVideo({
       candidates: [candidate('a'), candidate('b'), candidate('g', 'global')],
       reader: p.reader,
@@ -163,7 +186,15 @@ describe('choosing the tail video', () => {
       .fn()
       .mockResolvedValueOnce({ ok: false, error: 'TAIL_VIDEO_UNDECODABLE' })
       .mockResolvedValueOnce({ ok: false, error: 'TAIL_VIDEO_FETCH_FAILED' })
-      .mockResolvedValueOnce({ ok: true, path: '/g.mp4', fitCacheHit: false, prepareMs: 5 });
+      .mockResolvedValueOnce({
+        ok: true,
+        path: '/g.mp4',
+        fitCacheHit: false,
+        fitSource: 'encoded',
+        prepareMs: 5,
+        demandShape: null,
+        copyFailure: null
+      });
     const selection = selectTailVideo({
       candidates: [candidate('a'), candidate('b'), candidate('g', 'global')],
       reader: p.reader,
@@ -186,7 +217,10 @@ describe('choosing the tail video', () => {
       ok: true as const,
       path: '/b.mp4',
       fitCacheHit: false,
-      prepareMs: 1
+      prepareMs: 1,
+      fitSource: 'encoded' as const,
+      demandShape: null,
+      copyFailure: null
     }));
     const selection = selectTailVideo({
       candidates: [candidate('a'), candidate('b')],
@@ -217,7 +251,8 @@ describe('choosing the tail video', () => {
       source: 'fallback',
       failures: ['TAIL_VIDEO_FETCH_FAILED', 'TAIL_VIDEO_FETCH_FAILED'],
       prepareMs: null,
-      fitCacheHit: null
+      fitCacheHit: null,
+      fitSource: null
     });
   });
 
@@ -248,6 +283,147 @@ describe('choosing the tail video', () => {
     });
     await selection.provider(request());
     expect(selection.summary().failures).toHaveLength(6);
+  });
+});
+
+describe('ready copies of the shared videos (19.12)', () => {
+  const highBody = {
+    ...request(),
+    profile: {
+      width: 1080,
+      height: 1080,
+      pixelFormat: 'yuv420p',
+      colorRange: 'tv',
+      videoTimescale: 15360,
+      profile: 'High',
+      level: 42
+    } as never
+  };
+  const shapeKey = '1080x1080@30/1:8:cover:r4';
+  const withCopy = (id: string, shape = shapeKey): RestitchTailVideo => ({
+    ...candidate(id, 'global'),
+    copies: [
+      {
+        id: '0c000000-0000-4000-8000-000000000001',
+        shapeKey: shape,
+        coverMs: 60_000,
+        frames: 1800,
+        sizeBytes: 10,
+        sha256: 'a'.repeat(64)
+      }
+    ]
+  });
+  const ok = (extra: Record<string, unknown> = {}) => ({
+    ok: true as const,
+    path: '/o.mp4',
+    fitCacheHit: false,
+    fitSource: 'encoded' as const,
+    prepareMs: 1,
+    demandShape: null,
+    copyFailure: null,
+    ...extra
+  });
+
+  it('tries a shared video with a copy of the body shape before one without', async () => {
+    const p = parts();
+    const build = vi.fn(async () => ok({ fitSource: 'copy' }));
+    const selection = selectTailVideo({
+      candidates: [
+        candidate('plain', 'global'),
+        withCopy('other', '720x720@30/1:8:cover:r4'),
+        withCopy('copy')
+      ],
+      reader: p.reader,
+      refusals: p.refusals,
+      build,
+      warm: async () => false
+    });
+    await selection.provider(highBody);
+    expect(p.registered).toEqual(['copy']);
+    const handed = (
+      build.mock.calls[0] as unknown as [{ copy: { copy: { shapeKey: string } } }]
+    )[0];
+    expect(handed.copy.copy.shapeKey).toBe(shapeKey);
+    expect(selection.summary()).toMatchObject({ fitSource: 'copy' });
+  });
+
+  it('still puts a warm video first, and hands no copy to a body without a copy shape', async () => {
+    const p = parts();
+    const build = vi.fn(async () => ok());
+    const selection = selectTailVideo({
+      candidates: [withCopy('copy'), candidate('warm', 'global')],
+      reader: p.reader,
+      refusals: p.refusals,
+      build,
+      warm: async options => options.contentId.includes('warm')
+    });
+    await selection.provider(highBody);
+    expect(p.registered).toEqual(['warm']);
+    await selection.provider(request());
+    const last = build.mock.calls.at(-1) as unknown as [{ copy: unknown }];
+    expect(last[0].copy).toBeNull();
+  });
+
+  it('reports the shape a shared video had to be encoded to, and a copy it threw away', async () => {
+    const p = parts();
+    const demand = vi.fn();
+    const build = vi.fn(async () =>
+      ok({ demandShape: shapeKey, copyFailure: 'TAIL_COPY_CHECKSUM' })
+    );
+    const selection = selectTailVideo({
+      candidates: [withCopy('g')],
+      reader: p.reader,
+      refusals: p.refusals,
+      build,
+      demand
+    });
+    await selection.provider(highBody);
+    expect(demand).toHaveBeenCalledWith(expect.objectContaining({ id: 'g' }), shapeKey);
+    expect(selection.summary().failures).toEqual(['TAIL_COPY_CHECKSUM']);
+  });
+
+  it('never reports a space video', async () => {
+    const p = parts();
+    const demand = vi.fn();
+    const selection = selectTailVideo({
+      candidates: [candidate('own')],
+      reader: p.reader,
+      refusals: p.refusals,
+      build: vi.fn(async () => ok({ demandShape: shapeKey })),
+      demand
+    });
+    await selection.provider(highBody);
+    expect(demand).not.toHaveBeenCalled();
+  });
+
+  it('sends demand to the pool route next to the one the video is read from, once an hour', async () => {
+    expect(tailDemandUrl('https://x.test/functions/v1/space-storage/agent/tail')).toBe(
+      'https://x.test/functions/v1/space-storage/agent/tail-demand'
+    );
+    expect(tailDemandUrl('https://x.test/functions/v1/space-storage/agent/source')).toBeNull();
+    expect(tailDemandUrl('not a url')).toBeNull();
+    let now = 0;
+    const fetchImpl = vi.fn(async () => new Response('{}'));
+    const report = createTailCopyDemandReporter({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      now: () => now
+    });
+    const pool: RestitchTailVideo = {
+      ...candidate('g', 'global'),
+      transfer: {
+        ...candidate('g').transfer,
+        transferUrl: 'https://x.test/functions/v1/space-storage/agent/tail'
+      }
+    };
+    report(pool, shapeKey);
+    report(pool, shapeKey);
+    now += 61 * 60_000;
+    report(pool, shapeKey);
+    report(candidate('s'), shapeKey);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://x.test/functions/v1/space-storage/agent/tail-demand');
+    expect(JSON.parse(String(init.body))).toEqual({ ticket: 't', shapeKey });
   });
 });
 

@@ -140,7 +140,16 @@ describe('tail video arithmetic', () => {
     expect(tailFitKey('content-a', body, 'contain')).not.toBe(key);
     expect(tailFitKey('content-a', { ...body, frameRate: 25 }, 'cover')).not.toBe(key);
     expect(tailFitKey('content-a', { ...body, width: 1920 }, 'cover')).not.toBe(key);
-    expect(tailFitKey('content-a', { ...body, videoTimescale: 12800 }, 'cover')).not.toBe(key);
+    // A High body's fit is made to its copy shape, so what only the sample description of the
+    // body names (its timescale and level) is not in the key; for a Main body it still is.
+    expect(tailFitKey('content-a', { ...body, videoTimescale: 12800 }, 'cover')).toBe(key);
+    expect(tailFitKey('content-a', { ...body, level: 41 }, 'cover')).toBe(key);
+    expect(tailFitKey('content-a', { ...body, pixelFormat: 'yuv420p10le' }, 'cover')).not.toBe(key);
+    const main = { ...body, profile: 'Main' };
+    expect(tailFitKey('content-a', main, 'cover')).not.toBe(key);
+    expect(tailFitKey('content-a', { ...main, videoTimescale: 12800 }, 'cover')).not.toBe(
+      tailFitKey('content-a', main, 'cover')
+    );
   });
 });
 

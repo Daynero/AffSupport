@@ -24,6 +24,7 @@ import {
   type TailUploadProblem,
   type TailUploadStage
 } from '../../api/tail-pool';
+import { TailCopiesPanel } from './TailCopiesPanel';
 
 /**
  * Soty's shared pool of tail videos (086) for the platform owner: the videos a re-stitched video
@@ -68,6 +69,7 @@ export function TailVideoPanel() {
     <div className="admin-pool">
       <TailUploads onAdded={video => setVideos(list => [video, ...(list ?? [])])} />
       <TailVideoList videos={videos} problem={problem} onChanged={refresh} />
+      <TailCopiesPanel videoCount={videos?.length ?? null} />
     </div>
   );
 }

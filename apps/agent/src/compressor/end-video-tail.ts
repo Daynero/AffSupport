@@ -1,7 +1,17 @@
 import type { ChildProcess } from 'node:child_process';
-import type { ImageFitMode, RestitchTailVideo, VideoAsset } from '@video-compressor/shared';
+import {
+  tailCopyShapeKey,
+  type ImageFitMode,
+  type RestitchTailVideo,
+  type VideoAsset
+} from '@video-compressor/shared';
 import type { TailVideoTarget } from '../ffmpeg/stitch-presets.js';
-import { buildTailVideoPicture, type TailToolRunner } from '../stitcher/tail-video.js';
+import {
+  buildTailVideoPicture,
+  tailCopyShapeOf,
+  type TailToolRunner
+} from '../stitcher/tail-video.js';
+import { tailCopySourceFor, type TailCopyDemandReporter } from '../team-bridge/tail-copy.js';
 import type { TailVideoReader } from '../team-bridge/tail-video-reader.js';
 import type { TailVideoRefusals } from '../team-bridge/tail-video-refusals.js';
 import type { VideoAssetStore } from '../images/video-store.js';
@@ -41,8 +51,10 @@ export interface EndVideoTailDeps {
   videoStore: Pick<VideoAssetStore, 'validate'>;
   /** One candidate of the shared pool, or null; never throws. */
   drawPool?: (signal?: AbortSignal) => Promise<RestitchTailVideo | null>;
-  reader?: Pick<TailVideoReader, 'register'>;
+  reader?: Pick<TailVideoReader, 'register' | 'download'>;
   refusals: Pick<TailVideoRefusals, 'isRefused' | 'refuse'>;
+  /** Says that a shared video had to be encoded to a shape no ready copy exists for (19.12). */
+  demand?: TailCopyDemandReporter;
   build?: typeof buildTailVideoPicture;
   /** Cache folder override, for tests. */
   cacheRoot?: string;
@@ -109,6 +121,8 @@ export function createEndVideoTailFactory(deps: EndVideoTailDeps) {
       if (cancelled()) return { ok: false, cancelled: true, failures };
 
       if (deps.drawPool && deps.reader) {
+        const shape = tailCopyShapeOf(request.target, request.fitMode);
+        const shapeKey = shape ? tailCopyShapeKey(shape) : null;
         for (let attempt = 0; attempt < POOL_ATTEMPTS; attempt += 1) {
           let candidate: RestitchTailVideo | null;
           try {
@@ -132,9 +146,14 @@ export function createEndVideoTailFactory(deps: EndVideoTailDeps) {
               ...common,
               input: { url: registered.url },
               contentId: candidate.contentId,
-              sourceDurationSeconds: candidate.durationSeconds
+              sourceDurationSeconds: candidate.durationSeconds,
+              copy: tailCopySourceFor(candidate, shapeKey, deps.reader)
             });
-            if (picture.ok) return { ok: true, path: picture.path, source: 'global', failures };
+            if (picture.ok) {
+              if (picture.copyFailure) note(picture.copyFailure);
+              if (picture.demandShape) deps.demand?.(candidate, picture.demandShape);
+              return { ok: true, path: picture.path, source: 'global', failures };
+            }
             if (picture.error === 'STITCH_CANCELLED')
               return { ok: false, cancelled: true, failures };
             if (picture.error === 'TAIL_VIDEO_UNDECODABLE') {

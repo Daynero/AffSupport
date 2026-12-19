@@ -6490,6 +6490,22 @@ Undo: `select cron.unschedule('soty-ai-jobs-stale-refund');`, drop the function 
 was refunded stays refunded; a job that dies afterwards is refunded only when its key is claimed
 again, as before.
 
+## 20270119800000 — ready copies of the shared tail videos
+
+Adds `private.restitch_tail_copies` and `private.restitch_tail_copy_demand` (no jsonb, no material
+reference: outside the cleanup fence's inventory), `private.restitch_tail_copies_json(uuid)`,
+`public.service_take_restitch_tail_copy_ticket(bytea, uuid, boolean)`,
+`public.service_report_tail_copy_demand(bytea, text)` and `public.admin_restitch_tail_copies(text,
+jsonb)` (service role), patches `public.service_draw_restitch_tail_videos` (marker
+`tail_copies_0119`: each shared candidate carries `copies`), redefines
+`public.service_draw_global_restitch_tail_video` (the same, plus `copies`) and
+`public.admin_tail_pool` (`copies`; `retire` also retires the video's copies). Deploy
+`space-storage` AFTER this migration. Undo: redeploy `space-storage` without the copy routes;
+re-run `service_draw_global_restitch_tail_video` and `admin_tail_pool` as 20270108110000 and
+20270119100000 leave them; remove the `'copies', …` key from the draw (`pg_get_functiondef` +
+`replace`); drop the four functions and the two tables. Agents then encode every tail as before.
+The objects under `tail/c1/` stay in R2 until removed by hand.
+
 ## 20270119100000 — the shared tail pool from the admin page (086 follow-up)
 
 Adds the optional columns `name` and `poster` (a JPEG data URL of at most 96 KiB) with their checks

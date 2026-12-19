@@ -14,7 +14,7 @@
  */
 
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -74,8 +74,13 @@ class Failure extends Error {
   }
 }
 
+/** What is read: a video, or one of a shared video's ready copies with the same ticket (19.12). */
+type Readable = Pick<RestitchTailVideo, 'contentId' | 'sizeBytes' | 'transfer'> & {
+  copyId?: string;
+};
+
 interface Registered {
-  video: Pick<RestitchTailVideo, 'contentId' | 'sizeBytes' | 'transfer'>;
+  video: Readable;
   signal: AbortSignal | undefined;
   address: { url: string } | null;
   trades: number;
@@ -145,10 +150,7 @@ export class TailVideoReader {
   }
 
   /** Makes a video readable by URL for as long as the registration lasts. */
-  async register(
-    video: Pick<RestitchTailVideo, 'contentId' | 'sizeBytes' | 'transfer'>,
-    signal?: AbortSignal
-  ): Promise<RegisteredTailVideo> {
+  async register(video: Readable, signal?: AbortSignal): Promise<RegisteredTailVideo> {
     if (!SAFE_ID.test(video.contentId) || !(video.sizeBytes > 0))
       throw new Failure('INVALID_INPUT', false);
     endpointOf(video.transfer.transferUrl);
@@ -171,6 +173,36 @@ export class TailVideoReader {
         this.#sources.delete(token);
       }
     };
+  }
+
+  /**
+   * The whole file into `file`, read in the ticket's largest ranges, past the block cache: a ready
+   * copy (19.12) is kept whole in the fitted cache, and its blocks would only hold it twice.
+   */
+  async download(video: Readable, file: string, signal?: AbortSignal): Promise<TailVideoStats> {
+    if (!SAFE_ID.test(video.contentId) || !(video.sizeBytes > 0))
+      throw new Failure('INVALID_INPUT', false);
+    endpointOf(video.transfer.transferUrl);
+    const entry: Registered = {
+      video,
+      signal,
+      address: null,
+      trades: 0,
+      stats: { downloadedBytes: 0, blocksFetched: 0, blocksFromCache: 0 },
+      failure: null
+    };
+    const span = Math.max(1, video.transfer.grant.maxRangeBytes || this.#block);
+    const handle = await open(file, 'w', 0o600);
+    try {
+      for (let offset = 0; offset < video.sizeBytes; offset += span) {
+        const length = Math.min(span, video.sizeBytes - offset);
+        const bytes = await this.#readSpan(entry, offset, length);
+        await handle.write(bytes, 0, bytes.length, offset);
+      }
+    } finally {
+      await handle.close();
+    }
+    return { ...entry.stats };
   }
 
   async close(): Promise<void> {
@@ -300,7 +332,14 @@ export class TailVideoReader {
     expected: number,
     file: string
   ): Promise<Buffer> {
-    const offset = index * this.#block;
+    const buffer = await this.#readSpan(source, index * this.#block, expected);
+    source.stats.blocksFetched += 1;
+    await this.#keep(file, buffer);
+    return buffer;
+  }
+
+  /** `expected` bytes from `offset`, in ranges the grant allows, trading the ticket as it lapses. */
+  async #readSpan(source: Registered, offset: number, expected: number): Promise<Buffer> {
     const buffer = Buffer.alloc(expected);
     let have = 0;
     let retries = 0;
@@ -348,8 +387,6 @@ export class TailVideoReader {
         }).catch(() => undefined);
       }
     }
-    source.stats.blocksFetched += 1;
-    await this.#keep(file, buffer);
     return buffer;
   }
 
@@ -364,7 +401,11 @@ export class TailVideoReader {
         [SPACE_STORAGE_CAPABILITY_HEADER]: SPACE_STORAGE_CAPABILITY,
         'x-soty-client': `agent/${BUILD_ID}`
       },
-      body: JSON.stringify({ ticket: transfer.grant.ticket, purpose: transfer.grant.purpose }),
+      body: JSON.stringify({
+        ticket: transfer.grant.ticket,
+        purpose: transfer.grant.purpose,
+        ...(source.video.copyId ? { copy: source.video.copyId } : {})
+      }),
       cache: 'no-store',
       redirect: 'error',
       signal: source.signal

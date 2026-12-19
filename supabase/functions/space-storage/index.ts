@@ -72,7 +72,14 @@ import {
   startSpaceProcess,
   type ProcessDeps
 } from './process.ts';
-import { agentTail, drawGlobalTailVideo, readTailRange, tailRangeResponse } from './tail.ts';
+import {
+  agentTail,
+  agentTailDemand,
+  drawGlobalTailVideo,
+  issueTailTicket,
+  readTailRange,
+  tailRangeResponse
+} from './tail.ts';
 import {
   issueReadGrant,
   issueShareLink,
@@ -225,7 +232,8 @@ async function serveAgentTail(request: Request, cors: Record<string, string>): P
       const read = await readTailRange(
         {
           ticket: new URL(request.url).searchParams.get('ticket'),
-          range: request.headers.get('range')
+          range: request.headers.get('range'),
+          copy: new URL(request.url).searchParams.get('copy')
         },
         { rpc, bucket, signal: request.signal }
       );
@@ -242,6 +250,9 @@ async function serveAgentTail(request: Request, cors: Record<string, string>): P
   requireSpaceStorageClient(request.headers);
   const body = await parseJsonBody(request);
   if (!body.ok) throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
+  // 19.12: the same ticket reports a shape the agent had to encode because no copy existed.
+  if (spaceStorageRoutePath(new URL(request.url)) === '/agent/tail-demand')
+    return successResponse(await agentTailDemand(body.value, { rpc }), cors);
   return successResponse(
     await agentTail(
       body.value,
@@ -264,7 +275,8 @@ Deno.serve(async request => {
   const cors = browserCors ?? {};
 
   try {
-    if (spaceStorageRoutePath(new URL(request.url)) === '/agent/tail')
+    const ticketPath = spaceStorageRoutePath(new URL(request.url));
+    if (ticketPath === '/agent/tail' || ticketPath === '/agent/tail-demand')
       return await serveAgentTail(request, cors);
     if (request.method !== 'POST')
       throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
@@ -424,7 +436,12 @@ Deno.serve(async request => {
           },
           rpc,
           bucket: tailPoolBucket(),
-          signal: request.signal
+          signal: request.signal,
+          actorId: userId,
+          // The administrator's agent reads the pool video it makes copies of like any agent.
+          sourceGrant: (videoId: string) =>
+            issueTailTicket({ rpc, actorId: userId }, null, videoId),
+          tailUrl: publicFunctionEndpoint(request, 'space-storage/agent/tail')
         }),
         cors
       );

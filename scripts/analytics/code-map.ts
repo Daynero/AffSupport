@@ -684,7 +684,7 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
       'apps/agent/src/stitcher/tail-video.ts'
     ],
     check:
-      'Only for a space or catalog that chose a video tail. tailKind video: the tail is cut from a video (tailSource space or global; tailPrepareMs the time to fit it, tailFitCacheHit true when an earlier variation had already fitted it). tailKind image with tailSource fallback: no candidate worked and the picture was made; tailFailures lists the closed codes in order (TAIL_VIDEO_UNDECODABLE is remembered on this computer and skipped afterwards, TAIL_VIDEO_REFUSED is a skip of such a file, the rest are network or grant failures).'
+      'Only for a space or catalog that chose a video tail. tailKind video: the tail is cut from a video (tailSource space or global; tailPrepareMs the time to fit it, tailFitCacheHit true when an earlier variation had already fitted it; tailFitSource cache, copy (19.12: a ready copy of the shared video for the body shape was downloaded instead of encoding) or encoded). tailKind image with tailSource fallback: no candidate worked and the picture was made; tailFailures lists the closed codes in order (TAIL_VIDEO_UNDECODABLE is remembered on this computer and skipped afterwards, TAIL_VIDEO_REFUSED is a skip of such a file, the rest are network or grant failures).'
   },
   'stitcher:result_body_first': {
     files: [AGENT_STITCH_PIPELINE],

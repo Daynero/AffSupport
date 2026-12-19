@@ -42,6 +42,7 @@ import { ImageAssetStore } from './images/store.js';
 import { VideoAssetStore } from './images/video-store.js';
 import { createEndVideoTailFactory } from './compressor/end-video-tail.js';
 import { TailPoolSession, createTailPoolDraw } from './compressor/tail-pool.js';
+import { TailCopyPreparer } from './compressor/tail-copies-prepare.js';
 import { sweepWorkspaces } from './landing/workspace.js';
 import { LandingOptimizer } from './landing/optimizer.js';
 import { LandingPreviewCatalog } from './landing-preview/catalog.js';
@@ -565,6 +566,14 @@ const queue = new JobQueue(
   })
 );
 queue.attachPowerGovernor(powerGovernor);
+// 19.12: on the administrator's computer, the admin page asks this agent to make the shared
+// pool's ready copies; anyone else's session is refused by the database.
+const tailCopyPreparer = new TailCopyPreparer({
+  backendOrigin: config.backendOrigin,
+  session: tailPoolSession,
+  reader: defaultTailVideos().reader,
+  threads: () => powerGovernor.budget().threadBudget
+});
 // Files can be removed outside Soty while the app is closed. They are not an
 // error state to preserve: restore only cards whose sources still exist.
 await queue.removeMissingSources();
@@ -1122,6 +1131,7 @@ const modules = createToolModules({
     imageStore,
     videoStore,
     tailPool: tailPoolSession,
+    tailCopies: tailCopyPreparer,
     events: agentEvents,
     tools
   },

@@ -22,6 +22,7 @@ import {
   type VideoAssetStore
 } from '../images/video-store.js';
 import type { TailPoolSession } from './tail-pool.js';
+import type { TailCopyPreparer } from './tail-copies-prepare.js';
 import { MAX_MEDIA_UPLOAD_BYTES } from '../server/upload-limits.js';
 import { showInFileManager } from '../platform/platform.js';
 import { isSupportedVideoPath, type JobQueue } from '../queue/queue.js';
@@ -45,13 +46,15 @@ export interface CompressorContext {
   videoStore?: VideoAssetStore;
   /** 086: the signed-in page's session, kept in memory for drawing from the shared pool. */
   tailPool?: TailPoolSession;
+  /** 19.12: the administrator's agent makes the shared pool's ready copies. */
+  tailCopies?: TailCopyPreparer;
   events: EventChannel<AgentEvent>;
   /** Live tool availability, shared with (and refreshed by) the entrypoint. */
   tools: { ffmpeg: boolean; ffprobe: boolean };
 }
 
 export function registerCompressorRoutes(app: FastifyInstance, ctx: CompressorContext): void {
-  const { queue, estimator, imageStore, videoStore, tailPool, events, tools } = ctx;
+  const { queue, estimator, imageStore, videoStore, tailPool, tailCopies, events, tools } = ctx;
   // Files chosen through the native picker but flagged with a warning (for
   // example duplicates) wait here until the user confirms re-adding them.
   const pendingSelections = new Map<string, string>();
@@ -240,6 +243,27 @@ export function registerCompressorRoutes(app: FastifyInstance, ctx: CompressorCo
       return reply.code(204).send();
     }
   );
+
+  /*
+   * The ready copies of the shared pool (19.12), for the admin page: start a run, read its
+   * progress, stop it. The run uses the session the page handed over above; the database refuses
+   * anyone who does not operate the pool.
+   */
+  app.post('/api/end-videos/copies/prepare', async (_request, reply) => {
+    if (!tailCopies || !tailPool) return reply.code(501).send({ error: 'VIDEO_UNAVAILABLE' });
+    if (!tailPool.headers) return reply.code(409).send({ error: 'TAIL_POOL_SESSION_REQUIRED' });
+    tailCopies.start();
+    return reply.code(202).send(tailCopies.status());
+  });
+  app.get('/api/end-videos/copies/status', async (_request, reply) => {
+    if (!tailCopies) return reply.code(501).send({ error: 'VIDEO_UNAVAILABLE' });
+    return tailCopies.status();
+  });
+  app.post('/api/end-videos/copies/stop', async (_request, reply) => {
+    if (!tailCopies) return reply.code(501).send({ error: 'VIDEO_UNAVAILABLE' });
+    tailCopies.stop();
+    return tailCopies.status();
+  });
 
   app.post<{ Params: { slot: string; id: string } }>(
     '/api/team/restitch-images/:slot/:id',

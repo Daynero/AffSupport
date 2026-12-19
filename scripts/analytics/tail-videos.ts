@@ -38,6 +38,8 @@ export interface TailRunsSummary {
   failure_codes: Record<string, number>;
   fit_cache_hits: number;
   fit_cache_misses: number;
+  /** 19.12: where the fitted file came from — this computer, a ready copy, an encode. */
+  by_fit_source: Record<string, number>;
   prepare_ms_p50: number | null;
   prepare_ms_p95: number | null;
 }
@@ -136,6 +138,7 @@ export async function getTailVideos(period: ResolvedPeriod): Promise<TailVideosD
     const prepare: number[] = [];
     let hits = 0;
     let misses = 0;
+    const fitSources: Record<string, number> = {};
     for (const { props } of rows.slice(0, 20_000)) {
       const p = props ?? {};
       bump(kinds, typeof p.tailKind === 'string' ? p.tailKind : 'unknown');
@@ -147,6 +150,12 @@ export async function getTailVideos(period: ResolvedPeriod): Promise<TailVideosD
       if (typeof p.tailPrepareMs === 'number') prepare.push(p.tailPrepareMs);
       if (p.tailFitCacheHit === true) hits += 1;
       else if (p.tailFitCacheHit === false) misses += 1;
+      if (
+        p.tailFitSource === 'cache' ||
+        p.tailFitSource === 'copy' ||
+        p.tailFitSource === 'encoded'
+      )
+        bump(fitSources, p.tailFitSource);
     }
     prepare.sort((a, b) => a - b);
     runsSummary = {
@@ -156,6 +165,7 @@ export async function getTailVideos(period: ResolvedPeriod): Promise<TailVideosD
       failure_codes: failures,
       fit_cache_hits: hits,
       fit_cache_misses: misses,
+      by_fit_source: fitSources,
       prepare_ms_p50: percentile(prepare, 0.5),
       prepare_ms_p95: percentile(prepare, 0.95)
     };
@@ -195,7 +205,7 @@ export function formatTailVideos(data: TailVideosData): string {
   if (runs) {
     lines.push(
       `Tails in the period (journal): ${runs.runs} runs; by kind ${JSON.stringify(runs.by_kind)}; by source ${JSON.stringify(runs.by_source)}; failures ${JSON.stringify(runs.failure_codes)}`,
-      `  fit cache hits ${runs.fit_cache_hits}, misses ${runs.fit_cache_misses}; prepare p50 ${runs.prepare_ms_p50 ?? '-'} ms, p95 ${runs.prepare_ms_p95 ?? '-'} ms`
+      `  fit cache hits ${runs.fit_cache_hits}, misses ${runs.fit_cache_misses}; fit from ${JSON.stringify(runs.by_fit_source)}; prepare p50 ${runs.prepare_ms_p50 ?? '-'} ms, p95 ${runs.prepare_ms_p95 ?? '-'} ms`
     );
   } else lines.push('Tails in the period: unsupported (agent journal not visible)');
   for (const spot of data.blind_spots) lines.push(`Blind spot: ${spot}`);
