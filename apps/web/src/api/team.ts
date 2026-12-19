@@ -2518,9 +2518,13 @@ export const teamApi = {
         requireSupabaseClient().rpc('storage_r2_space_allowance')
       );
       if (error || !data || typeof data !== 'object' || Array.isArray(data)) return null;
-      const { maxSpaces, ownedSpaces } = data as Record<string, unknown>;
+      const { maxSpaces, ownedSpaces, canCreate } = data as Record<string, unknown>;
       return Number.isInteger(maxSpaces) && Number.isInteger(ownedSpaces)
-        ? { maxSpaces: maxSpaces as number, ownedSpaces: ownedSpaces as number }
+        ? {
+            maxSpaces: maxSpaces as number,
+            ownedSpaces: ownedSpaces as number,
+            ...(typeof canCreate === 'boolean' ? { canCreate } : {})
+          }
         : null;
     } catch {
       return null;

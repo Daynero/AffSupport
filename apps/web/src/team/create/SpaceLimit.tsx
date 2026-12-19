@@ -29,9 +29,20 @@ export function useR2SpaceAllowance(
   return enabled ? allowance : null;
 }
 
+/** Someone the database says may not create a space at all: no tariff, not a pilot, not an admin. */
+export function r2SpaceNotPermitted(allowance: R2SpaceAllowance | null): boolean {
+  return allowance !== null && allowance.canCreate === false;
+}
+
 /** Someone who owns as many spaces on Soty storage as they may. */
 export function r2SpacesFull(allowance: R2SpaceAllowance | null): boolean {
   return allowance !== null && allowance.ownedSpaces >= allowance.maxSpaces;
+}
+
+/** «Свій простір створюється за тарифом…» — said before anyone fills the name in. */
+export function SpaceNotPermittedNotice() {
+  const { t } = useI18n();
+  return <Alert color="warning">{t('spaceStorageSpaceNeedsTariff')}</Alert>;
 }
 
 /** «Можна мати не більше 1 простору у сховищі Soty.» — said before anyone presses Continue. */

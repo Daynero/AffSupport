@@ -6444,3 +6444,9 @@ touches `team_operations.updated_at` of its open operation. To go back, re-creat
 Forward-only. Adds `private.vady_quick_row_retrying(uuid)` and re-creates
 `private.vady_check_catalog_creation_failed` with one more clause. To go back, re-create the check from
 `20270118200000_vady_a_creation_the_person_canceled_is_not_a_failure.sql`; the helper may stay (nothing else calls it).
+
+## 20270119500000 — the allowance says who may create a space (beta, student's create-space step)
+
+Forward-only. Adds `private.may_create_r2_space(uuid)` and re-creates `public.storage_r2_space_allowance()` with one
+more key, `canCreate`. To go back, re-create the function from `20261229410000_r2_spaces_per_owner_limit.sql`; the
+helper may stay (nothing else calls it). Nothing in the creation path changes.

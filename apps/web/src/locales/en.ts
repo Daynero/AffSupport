@@ -4942,6 +4942,8 @@ export const en = {
   spaceStorageErrorPilotRequired:
     'Spaces on Soty storage are in a closed pilot. Ask the administrator for access.',
   spaceStorageErrorSpaceLimit: 'You already have as many spaces on Soty storage as you may.',
+  spaceStorageSpaceNeedsTariff:
+    'A space of your own comes with a plan. Ask a Soty admin to switch one on for you.',
   spaceStorageSpaceLimitOne: 'You may have at most {max} space on Soty storage.',
   spaceStorageSpaceLimitFew: 'You may have at most {max} spaces on Soty storage.',
   spaceStorageSpaceLimitMany: 'You may have at most {max} spaces on Soty storage.',

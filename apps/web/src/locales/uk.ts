@@ -4910,6 +4910,8 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageErrorPilotRequired:
     'Простори зі сховищем Soty — у закритому пілоті. Попросіть адміністратора про доступ.',
   spaceStorageErrorSpaceLimit: 'Досягнуто ліміту просторів у сховищі Soty.',
+  spaceStorageSpaceNeedsTariff:
+    'Свій простір створюється за тарифом. Попросіть адміністратора Soty його підключити.',
   spaceStorageSpaceLimitOne: 'Можна мати не більше {max} простору у сховищі Soty.',
   spaceStorageSpaceLimitFew: 'Можна мати не більше {max} просторів у сховищі Soty.',
   spaceStorageSpaceLimitMany: 'Можна мати не більше {max} просторів у сховищі Soty.',

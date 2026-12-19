@@ -12,7 +12,13 @@ import { useTeam } from '../TeamContext';
 import type { DrivePanelClient } from '../drive/DriveConnectionPanel';
 import { SpaceNameStep } from './SpaceNameStep';
 import { ConnectStorageFlow } from '../storage/ConnectStorageFlow';
-import { r2SpacesFull, SpaceLimitNotice, useR2SpaceAllowance } from './SpaceLimit';
+import {
+  r2SpaceNotPermitted,
+  r2SpacesFull,
+  SpaceLimitNotice,
+  SpaceNotPermittedNotice,
+  useR2SpaceAllowance
+} from './SpaceLimit';
 
 export type CreateSpaceWizardClient = {
   /**
@@ -69,6 +75,8 @@ export function CreateSpaceWizard({
   const [allowanceRound, setAllowanceRound] = useState(0);
   const allowance = useR2SpaceAllowance(client.r2SpaceAllowance, creating, allowanceRound);
   const full = creating && r2SpacesFull(allowance);
+  // Told before the name is typed: without a tariff, a pilot's seat or an admin the creation is refused.
+  const notPermitted = creating && r2SpaceNotPermitted(allowance);
   // One key for the whole run: a retry after a lost reply returns the space already made.
   const r2Key = useRef<string | null>(null);
 
@@ -104,7 +112,10 @@ export function CreateSpaceWizard({
             : cause instanceof Error
               ? cause.message
               : null;
-        if (code === 'SPACE_LIMIT_REACHED') setAllowanceRound(round => round + 1);
+        // The limit or the permit changed under the person: ask again, so the step says which.
+        if (code === 'SPACE_LIMIT_REACHED' || code === 'PERMISSION_DENIED') {
+          setAllowanceRound(round => round + 1);
+        }
         throw cause;
       }
     }
@@ -185,9 +196,13 @@ export function CreateSpaceWizard({
           onCancel={onCancel}
           initialName={resumeName ?? suggestedName}
           hint={creating ? t('teamCreateStepNameHintR2') : undefined}
-          blocked={full}
+          blocked={full || notPermitted}
         >
-          {full && allowance && <SpaceLimitNotice allowance={allowance} />}
+          {notPermitted ? (
+            <SpaceNotPermittedNotice />
+          ) : (
+            full && allowance && <SpaceLimitNotice allowance={allowance} />
+          )}
         </SpaceNameStep>
       ) : (
         <>
