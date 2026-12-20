@@ -184,122 +184,147 @@ export function CatalogUpdaterFooter({
     more: number;
     onUndo: () => void;
     onMore: () => void;
+    /** The pointer or the focus is on the strip: its ten seconds wait. */
+    onHold?: (held: boolean) => void;
   } | null;
 }) {
   const { t, language } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const waitingId = useId();
+  // The live region is always in the tree, empty until there is something to say: a region that
+  // appears together with its text is often not read at all.
+  const live = (
+    <span className="sr-only" role="status">
+      {undo ? `${undo.name} · ${t('catalogIconsSaved')}` : ''}
+    </span>
+  );
   if (selected === 0) {
-    if (!undo) return null;
+    if (!undo) return live;
     return (
-      <footer className="team-updater-footer catalog-undo-notice" role="status">
-        <span>
-          {undo.name} · {t('catalogIconsSaved')}
-        </span>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={undo.disabled}
-          data-setting-save={undo.saving ? 'true' : undefined}
-          onClick={undo.onUndo}
+      <>
+        {live}
+        <footer
+          className="team-updater-footer catalog-undo-notice"
+          onMouseEnter={() => undo.onHold?.(true)}
+          onMouseLeave={() => undo.onHold?.(false)}
+          onFocus={() => undo.onHold?.(true)}
+          onBlur={() => undo.onHold?.(false)}
         >
-          {t('catalogIconsUndo')}
-        </Button>
-        {undo.more > 0 && (
-          <Button size="sm" variant="ghost" color="neutral" onClick={undo.onMore}>
-            {t('catalogIconsMore', { count: undo.more })}
+          <span>
+            {undo.name} · {t('catalogIconsSaved')}
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={undo.disabled}
+            data-setting-save={undo.saving ? 'true' : undefined}
+            onClick={undo.onUndo}
+          >
+            {t('catalogIconsUndo')}
           </Button>
-        )}
-      </footer>
+          {undo.more > 0 && (
+            <Button size="sm" variant="ghost" color="neutral" onClick={undo.onMore}>
+              {t('catalogIconsMore', { count: undo.more })}
+            </Button>
+          )}
+        </footer>
+      </>
     );
   }
   const waiting = pending ? t('catalogIconsPendingRun') : undefined;
   // The reason is a tooltip for a mouse and a description for everyone else.
   const reason = waiting ? { title: waiting, 'aria-describedby': waitingId } : {};
   return (
-    <footer className="team-updater-footer" role="group" aria-label={t('catalogUpdaterBulkLabel')}>
-      <span aria-live="polite">
-        {t(catalogSelectedCountKey(language, selected), { count: selected })}
-        {hidden > 0 && ` · ${t('catalogUpdaterHiddenSelected', { count: hidden })}`}
-      </span>
-      {waiting && (
-        <span id={waitingId} className="sr-only">
-          {waiting}
+    <>
+      {live}
+      <footer
+        className="team-updater-footer"
+        role="group"
+        aria-label={t('catalogUpdaterBulkLabel')}
+      >
+        <span aria-live="polite">
+          {t(catalogSelectedCountKey(language, selected), { count: selected })}
+          {hidden > 0 && ` · ${t('catalogUpdaterHiddenSelected', { count: hidden })}`}
         </span>
-      )}
-      <div className="team-updater-bulk">
-        {mayRun && (
-          <Button size="sm" variant="secondary" onClick={onRunNow}>
-            {t('catalogUpdaterNow')}
-          </Button>
+        {waiting && (
+          <span id={waitingId} className="sr-only">
+            {waiting}
+          </span>
         )}
-        {mayRun && canConfigure && (
-          <>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={pending}
-              {...reason}
-              onClick={() => onConfigure('schedule')}
-            >
-              {t('catalogIconsSchedule')}
+        <div className="team-updater-bulk">
+          {mayRun && (
+            <Button size="sm" variant="secondary" onClick={onRunNow}>
+              {t('catalogUpdaterNow')}
             </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={pending}
-              {...reason}
-              onClick={() => onConfigure('all')}
-            >
-              {t('catalogUpdaterConfigure')}
+          )}
+          {mayRun && canConfigure && (
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={pending}
+                {...reason}
+                onClick={() => onConfigure('schedule')}
+              >
+                {t('catalogIconsSchedule')}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={pending}
+                {...reason}
+                onClick={() => onConfigure('all')}
+              >
+                {t('catalogUpdaterConfigure')}
+              </Button>
+            </>
+          )}
+          {onReinsert && (
+            <Button size="sm" variant="secondary" onClick={onReinsert}>
+              {t('catalogReinsertAction')}
             </Button>
-          </>
-        )}
-        {onReinsert && (
-          <Button size="sm" variant="secondary" onClick={onReinsert}>
-            {t('catalogReinsertAction')}
-          </Button>
-        )}
-        {onDelete && (
-          <>
-            <IconButton
-              ref={anchor}
-              size="sm"
-              variant="ghost"
-              label={t('catalogUpdaterBulkMore')}
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen(true)}
-            >
-              <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            </IconButton>
-            <DropdownMenu
-              open={menuOpen}
-              anchor={anchor}
-              onClose={() => setMenuOpen(false)}
-              label={t('catalogUpdaterBulkMore')}
-              placement="top-end"
-              items={[
-                {
-                  id: 'delete',
-                  label: t('catalogMenuDelete'),
-                  destructive: true,
-                  onSelect: onDelete
-                }
-              ]}
-            />
-          </>
-        )}
-        <IconButton
-          size="sm"
-          variant="ghost"
-          label={t('catalogUpdaterClearSelection')}
-          onClick={onClear}
-        >
-          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </IconButton>
-      </div>
-    </footer>
+          )}
+          {onDelete && (
+            <>
+              <IconButton
+                ref={anchor}
+                size="sm"
+                variant="ghost"
+                label={t('catalogUpdaterBulkMore')}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen(true)}
+              >
+                <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              </IconButton>
+              <DropdownMenu
+                open={menuOpen}
+                anchor={anchor}
+                onClose={() => setMenuOpen(false)}
+                label={t('catalogUpdaterBulkMore')}
+                placement="top-end"
+                items={[
+                  {
+                    id: 'delete',
+                    label: t('catalogMenuDelete'),
+                    destructive: true,
+                    onSelect: onDelete
+                  }
+                ]}
+              />
+            </>
+          )}
+          <IconButton
+            size="sm"
+            variant="ghost"
+            label={t('catalogUpdaterClearSelection')}
+            onClick={onClear}
+          >
+            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
+        </div>
+      </footer>
+    </>
   );
 }

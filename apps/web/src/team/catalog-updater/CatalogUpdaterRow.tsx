@@ -1,5 +1,5 @@
 import { TeamApiError } from '../../api/team';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Check, LoaderCircle, RefreshCw, RotateCcw, Settings, Square } from 'lucide-react';
 import type {
   CatalogUpdateSchedule,
@@ -149,6 +149,7 @@ export function CatalogUpdaterRow({
   onToggle: () => void;
 }) {
   const { t } = useI18n();
+  const [detailOpen, setDetailOpen] = useState(false);
   const actions = {
     configure: () => ctx.open('configure', row),
     history: () => ctx.open('history', row),
@@ -516,7 +517,7 @@ export function CatalogUpdaterRow({
               onChanged={actions.reload}
               onRename={ctx.permissions.edit ? actions.rename : undefined}
               onReveal={ctx.onReveal}
-              onConfigure={row.profile ? actions.configure : undefined}
+              detail={{ open: detailOpen, setOpen: setDetailOpen }}
               onHistory={ctx.client.listCatalogUpdateAttempts ? actions.history : undefined}
               onVideoCatalogs={actions.videoCatalogs}
               onReinsert={reinsertOffered ? () => ctx.reinsert?.open(row) : undefined}

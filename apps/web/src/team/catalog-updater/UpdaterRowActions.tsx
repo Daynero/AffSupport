@@ -70,7 +70,7 @@ export function UpdaterRowActions({
   onReveal,
   onHistory,
   onPublication,
-  onConfigure,
+  detail,
   onRename,
   onVideoCatalogs,
   onReinsert,
@@ -86,7 +86,12 @@ export function UpdaterRowActions({
   onReveal?: (row: CatalogRegistryRow) => void;
   onHistory?: () => void;
   onPublication?: () => void;
-  onConfigure?: () => void;
+  /**
+   * The details card (070, T025) — held by the row, so that the name opens the same card as the
+   * menu does. Until 091's wave 2b brings its actions into the catalog's own card, this is the
+   * one place Details, Tags, Note, Move, Tasks and Share live.
+   */
+  detail?: { open: boolean; setOpen: (open: boolean) => void };
   onRename?: () => void;
   /** The catalog's video and its other catalogs (070, T057): the way from the manager to them. */
   onVideoCatalogs?: () => void;
@@ -101,7 +106,9 @@ export function UpdaterRowActions({
   const agentLock = useAgentLock();
   const [open, setOpen] = useState(false);
   /* The sheet's details card (070, T025), the one the explorer's pane shows, over the updater. */
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [ownDetailOpen, setOwnDetailOpen] = useState(false);
+  const detailOpen = detail?.open ?? ownDetailOpen;
+  const setDetailOpen = detail?.setOpen ?? setOwnDetailOpen;
   /* 081: the catalog sheet editor, over the updater like the details card. */
   const [sheetOpen, setSheetOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -192,8 +199,7 @@ export function UpdaterRowActions({
 
   /**
    * A catalog whose video link is already in it has nothing left to schedule (owner,
-   * 2026-12-05): the window offered a delay, a «verify existing links» and an error nobody could
-   * read. The item stays in the menu, greyed, so the option is known; it opens for a new catalog.
+   * 2026-12-05): «When to add the video» is not offered for it, nor for a busy one (091).
    */
   const linksLive =
     !row.videoPublication ||
@@ -236,17 +242,11 @@ export function UpdaterRowActions({
       ? [{ id: 'update-history', label: t('catalogUpdaterHistory'), onSelect: onHistory }]
       : []),
     'separator',
-    ...(onConfigure
-      ? [
-          {
-            id: 'configure',
-            label: t('catalogMenuCard'),
-            disabled: Boolean(lockedReason),
-            note: lockedReason,
-            onSelect: onConfigure
-          }
-        ]
-      : []),
+    {
+      id: 'configure',
+      label: t('catalogMenuCard'),
+      onSelect: () => setDetailOpen(true)
+    },
     ...(permissions.edit
       ? [
           {

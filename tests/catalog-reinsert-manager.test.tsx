@@ -327,8 +327,7 @@ describe('a catalog whose video is being swapped (088 / 091)', () => {
 
 describe('«Change video» in a catalog’s settings', () => {
   const settings = async () => {
-    await menuOf('TR 7 catalog');
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Catalog card' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'TR 7 catalog' }));
     return screen.getAllByRole('dialog').at(-1)!;
   };
 

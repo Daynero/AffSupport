@@ -254,6 +254,7 @@ function CatalogUpdaterDialogScope({
   ]);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkMode, setBulkMode] = useState<'all' | 'restitch' | 'schedule'>('all');
+  const [undoHeld, setUndoHeld] = useState(false);
   const [undoToast, setUndoToast] = useState<
     import('./useCatalogInlineChanges').CatalogUndo | null
   >(null);
@@ -404,6 +405,13 @@ function CatalogUpdaterDialogScope({
     setChangeNotice,
     t
   });
+  // One clock for the chips and the list: both count «working» and «needs attention» from it.
+  const [minute, setMinute] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setMinute(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const now = minute + updater.offsetMs;
   const shown = useMemo(
     () =>
       // A held row keeps its place in the filters and the order while its change is saved; what
@@ -411,9 +419,10 @@ function CatalogUpdaterDialogScope({
       // had started meanwhile).
       shownCatalogRows(
         rows.map(row => heldRows.current.get(row.catalogId) ?? row),
-        { query, status: statusFilter, sortBy, createdRange }
+        { query, status: statusFilter, sortBy, createdRange },
+        now
       ).map(row => rowsById.get(row.catalogId) ?? row),
-    [rows, rowsById, query, statusFilter, sortBy, heldRevision, createdRange]
+    [rows, rowsById, query, statusFilter, sortBy, heldRevision, createdRange, now]
   );
   const filterMounted = useRef(false);
   const previousCreatedRange = useRef(createdRange);
@@ -445,10 +454,11 @@ function CatalogUpdaterDialogScope({
     }
     setUndoToast(latest);
     // One change stands for ten seconds; with several, the strip stays so «Ще N» stays reachable.
-    if (inline.undo.length > 1) return;
+    // It waits while the pointer or the focus is on it.
+    if (inline.undo.length > 1 || undoHeld) return;
     const timer = window.setTimeout(() => setUndoToast(null), 10_000);
     return () => window.clearTimeout(timer);
-  }, [inline.undo]);
+  }, [inline.undo, undoHeld]);
 
   const toggle = (catalogId: string) =>
     setSelected(current => {
@@ -689,27 +699,43 @@ function CatalogUpdaterDialogScope({
   }, []);
   useEffect(() => {
     if (!addressId || registry.rows === null) return;
+    if (!registry.rows.some(row => row.catalogId === addressId)) {
+      // A cached list may predate the catalog: wait for the fresh read before giving up.
+      if (registry.lastLoadedAt !== null) setAddressId(null);
+      return;
+    }
     setAddressId(null);
-    if (!registry.rows.some(row => row.catalogId === addressId)) return;
     resetView();
-    // Not cancelled by the re-render this very effect causes: the list needs a frame to draw.
+    // Where the row stands with every chip off, in the order the list is in now: a row past the
+    // first page is drawn only once the page reaches it.
+    const place = shownCatalogRows(
+      rows,
+      { query: '', status: 'all', sortBy, createdRange: { from: '', to: '' } },
+      now
+    ).findIndex(row => row.catalogId === addressId);
+    // Frame one: the reset has drawn (and set the page back to 60). Frame two: the page that
+    // holds the row has drawn. Not cancelled by the renders these cause.
     requestAnimationFrame(() => {
       if (!owner.current()) return;
-      const target = Array.from(
-        listRef.current?.querySelectorAll<HTMLElement>('[data-catalog-id]') ?? []
-      ).find(element => element.dataset.catalogId === addressId);
-      if (!target) return;
-      // Only the list moves: scrolling the row into view would carry the window with it.
-      const list = target.closest<HTMLElement>('.team-updater-list');
-      if (list)
-        list.scrollTop +=
-          target.getBoundingClientRect().top -
-          list.getBoundingClientRect().top -
-          list.clientHeight / 2;
-      target.focus({ preventScroll: true });
+      setVisibleCount(count => Math.max(60, count, place + 1));
+      requestAnimationFrame(() => {
+        if (!owner.current()) return;
+        const target = Array.from(
+          listRef.current?.querySelectorAll<HTMLElement>('[data-catalog-id]') ?? []
+        ).find(element => element.dataset.catalogId === addressId);
+        if (!target) return;
+        // Only the list moves: scrolling the row into view would carry the window with it.
+        const list = target.closest<HTMLElement>('.team-updater-list');
+        if (list)
+          list.scrollTop +=
+            target.getBoundingClientRect().top -
+            list.getBoundingClientRect().top -
+            list.clientHeight / 2;
+        target.focus({ preventScroll: true });
+      });
     });
-  }, [registry.rows, addressId]);
-  const chipCounts = catalogChipCounts(rows, Date.now() + updater.offsetMs);
+  }, [registry.rows, registry.lastLoadedAt, addressId]);
+  const chipCounts = useMemo(() => catalogChipCounts(rows, now), [rows, now]);
 
   return (
     <Modal
@@ -881,7 +907,23 @@ function CatalogUpdaterDialogScope({
                   inline.snapshotFor(undoToast.catalogId)?.profile.version !== undoToast.version,
                 saving: inline.states[undoToast.catalogId]?.phase === 'pending',
                 more: inline.undo.length - 1,
-                onUndo: () => void inline.undoChange(undoToast),
+                onUndo: () => {
+                  const entry = undoToast;
+                  // The strip goes with the change: focus goes back to where it was made.
+                  void inline.undoChange(entry).then(() =>
+                    requestAnimationFrame(() => {
+                      if (!owner.current()) return;
+                      const field = entry.field === 'updateInterval' ? 'schedule' : entry.field;
+                      const control = Array.from(
+                        listRef.current?.querySelectorAll<HTMLElement>('[data-catalog-id]') ?? []
+                      )
+                        .find(element => element.dataset.catalogId === entry.catalogId)
+                        ?.querySelector<HTMLElement>(`[data-catalog-field="${field}"]`);
+                      (control ?? document.getElementById(searchId))?.focus();
+                    })
+                  );
+                },
+                onHold: setUndoHeld,
                 onMore: () => setRecentOpen(true)
               }
             : null

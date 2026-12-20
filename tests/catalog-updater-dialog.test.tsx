@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
+import { registryOf, registryKey } from '../apps/web/src/team/catalog-updater/useCatalogUpdater';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -314,8 +315,7 @@ it('shows all five independent controls, with video first and IDs explained by t
     'restitch'
   );
   // The icons are taught where a person looks at one catalog: its card.
-  await userEvent.click(screen.getByRole('button', { name: /^Actions (for|on) polo/ }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Catalog card' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'polo.mp4 catalog' }));
   const help = screen.getAllByRole('dialog').at(-1)!;
   const settingsLinks = within(help).getAllByRole('link', { name: 'space settings' });
   expect(settingsLinks).toHaveLength(1);
@@ -596,8 +596,7 @@ it.each(['row', 'details'])(
     renderDialog(api);
     await screen.findByRole('button', { name: 'How often polo.mp4 catalog updates: Off' });
     if (surface === 'details') {
-      fireEvent.click(screen.getByRole('button', { name: /^Actions (for|on) polo/ }));
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Catalog card' }));
+      fireEvent.click(screen.getByRole('button', { name: 'polo.mp4 catalog' }));
     }
     const container = screen.getAllByRole('dialog').at(-1)!;
     fireEvent.click(
@@ -986,8 +985,7 @@ it('offers history and live settings inside the catalog overflow', async () => {
 it('opens the same live toggles in details without a separate Save form', async () => {
   const api = client([row('1', 'polo.mp4')], stopped);
   renderDialog(api);
-  await userEvent.click(await screen.findByRole('button', { name: /^Actions (for|on) polo/ }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Catalog card' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'polo.mp4 catalog' }));
   const dialogs = screen.getAllByRole('dialog');
   const detail = dialogs.at(-1)!;
   await userEvent.click(
@@ -1035,8 +1033,7 @@ it('renders numeric variation changes in recent changes and undoes the original 
       })
     });
     renderDialog(api);
-    await userEvent.click(await screen.findByRole('button', { name: /^Actions (for|on) polo/ }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Catalog card' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'polo.mp4 catalog' }));
     const detail = screen.getAllByRole('dialog').at(-1)!;
     fireEvent.change(within(detail).getByRole('textbox', { name: 'Video variations' }), {
       target: { value: '3' }
@@ -1070,6 +1067,11 @@ it('undoes a single change from the strip and leaves the profile as it was', asy
   );
   await userEvent.click(await screen.findByRole('button', { name: 'Undo change' }));
   await waitFor(() => expect(stored).toMatchObject({ version: 3, restitch: false }));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Replace video · Off: polo.mp4 catalog' })
+    )
+  );
 }, 20_000);
 it('shows explicit bulk video and schedule choices only after selecting catalogs', async () => {
   renderDialog(client([row('1', 'polo.mp4'), row('2', 'shirt.mp4')], stopped));
@@ -1112,8 +1114,7 @@ it('keeps recovery and close accessible inside details after an unknown save', a
     patchCatalogUpdateProfile: vi.fn().mockRejectedValue(new TypeError('offline'))
   });
   renderDialog(api);
-  await userEvent.click(await screen.findByRole('button', { name: /^Actions (for|on) polo/ }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Catalog card' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'polo.mp4 catalog' }));
   const detail = screen.getAllByRole('dialog').at(-1)!;
   await userEvent.click(
     within(detail).getByRole('button', { name: 'Replace video · Off: polo.mp4 catalog' })
@@ -1878,8 +1879,7 @@ it('lets Escape close the top layer first and the manager only when nothing is o
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
   expect(onClose).not.toHaveBeenCalled();
   // A nested window: the card of the catalog.
-  await userEvent.click(screen.getByRole('button', { name: /^Actions (for|on) polo/ }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Catalog card' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'polo.mp4 catalog' }));
   expect(screen.getAllByRole('dialog').length).toBeGreaterThan(1);
   await userEvent.keyboard('{Escape}');
   await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
@@ -1915,4 +1915,72 @@ it('just opens when the address names a catalog nobody has', async () => {
   } finally {
     window.history.replaceState(null, '', '/');
   }
+});
+
+it('finds a catalog past the first page, raising the page to reach it', async () => {
+  const many = Array.from({ length: 80 }, (_, index) =>
+    row(String(index + 1), `video-${index + 1}`)
+  );
+  const wanted = many[many.length - 1]!;
+  window.history.replaceState(null, '', `/team/${TEAM_ID}?updater=1&catalog=${wanted.catalogId}`);
+  try {
+    renderDialog(client(many, stopped));
+    await waitFor(() =>
+      expect((document.activeElement as HTMLElement | null)?.closest('tr')?.dataset.catalogId).toBe(
+        wanted.catalogId
+      )
+    );
+    expect(document.querySelectorAll('tr[data-catalog-id]').length).toBeGreaterThan(60);
+    expect(window.location.search).toBe('?updater=1');
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});
+
+it('waits for the fresh list when the cached one does not know the catalog', async () => {
+  const known = row('1', 'first');
+  const fresh = row('2', 'second');
+  const api = client([known, fresh], stopped);
+  registryOf(api).set(registryKey(TEAM_ID), {
+    rows: [{ ...known, profile: profileFor(known.catalogId) }],
+    invalidRowCount: 0
+  } as never);
+  window.history.replaceState(null, '', `/team/${TEAM_ID}?updater=1&catalog=${fresh.catalogId}`);
+  try {
+    renderDialog(api);
+    await waitFor(() =>
+      expect((document.activeElement as HTMLElement | null)?.closest('tr')?.dataset.catalogId).toBe(
+        fresh.catalogId
+      )
+    );
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});
+
+it('opens the details card from the menu item «Catalog card»', async () => {
+  renderDialog(client([row('1', 'polo.mp4')], stopped));
+  await userEvent.click(await screen.findByRole('button', { name: /^Actions (for|on) polo/ }));
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Catalog card' }));
+  const card = screen.getAllByRole('dialog').at(-1)!;
+  expect(within(card).getByText('polo.mp4 catalog')).toBeTruthy();
+  expect(screen.getAllByRole('dialog').length).toBeGreaterThan(1);
+});
+
+it('returns focus to the «⋯» button when Escape closes its menu', async () => {
+  renderDialog(client([row('1', 'polo.mp4')], stopped));
+  const more = await screen.findByRole('button', { name: /^Actions (for|on) polo/ });
+  await userEvent.click(more);
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(more));
+});
+
+it('keeps one live region in the tree, empty until there is an undo to announce', async () => {
+  renderDialog(client([row('1', 'polo.mp4')], stopped));
+  await screen.findByRole('button', { name: 'polo.mp4 catalog' });
+  const regions = () =>
+    Array.from(document.querySelectorAll('[role="status"]')).filter(
+      element => element.closest('[role="dialog"]') && element.textContent === ''
+    );
+  expect(regions().length).toBeGreaterThan(0);
 });
