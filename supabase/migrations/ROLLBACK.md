@@ -6726,3 +6726,20 @@ set aside is retired and cleaned up as any retired spare, a set taken off the ca
 go with the table: a catalog that a swap left half-way (lapsed, and never updated since) may still have its use of the old
 video's copy, and the restored `catalog_reinsert_targets` lists it under that video again — «Update now» on it drops the
 use. To put a catalog back on its old video, swap it back before the rollback.
+
+## 20270126100000 — «Change content» of an R2 catalog: link, prices, texts, with undo (091 wave 5)
+
+Additive: `private.catalog_content_changes` (journal, RLS forced, fenced by `task_cleanup_reference_fence`,
+30 days), the view `public.analytics_catalog_content_changes` (no values: no before/after/params), the private
+helpers `private.catalog_content_*` and `private.expire_catalog_content_changes(integer)`, the service-role
+functions `service_catalog_content_context`, `service_begin_catalog_content_change`,
+`service_begin_catalog_content_undo`, `service_settle_catalog_content_change`, `service_catalog_content_status`,
+`service_due_catalog_content_changes`, and the cron job `soty-catalog-content-expire` (where pg_cron is).
+No existing function is changed.
+To go back, in this order: deploy the edge without the `/catalogs/content/*` routes (or leave it: without the
+functions its routes answer an error and the background pass treats the missing `service_due_…` as nothing);
+release the catalogs a change still holds —
+`update public.team_catalog_updater_items set lease_owner = null, lease_expires_at = null where lease_owner like 'catalog-content:%';`
+— then `select cron.unschedule('soty-catalog-content-expire')`, drop the view, the service functions, the
+private helpers and the table. Records a change wrote stay as written (they are ordinary records; the next round
+builds the feed from them). An undo is no longer possible once the journal is dropped.

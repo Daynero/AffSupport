@@ -126,7 +126,9 @@ export interface CatalogFeedStore {
     key: string,
     bytes: Uint8Array,
     marker: string,
-    signal: AbortSignal
+    signal: AbortSignal,
+    /** Only over the object of this etag; another one there is DELIVERY_UNAVAILABLE (retryable). */
+    ifMatch?: string
   ): Promise<{ etag: string }>;
   readFeed(
     key: string,
@@ -148,7 +150,13 @@ export interface WrittenCatalogFeed {
 
 export async function writeCatalogFeed(
   store: CatalogFeedStore,
-  input: { feedId: string; rows: readonly (readonly XlsxCell[])[]; marker: string },
+  input: {
+    feedId: string;
+    rows: readonly (readonly XlsxCell[])[];
+    marker: string;
+    /** The etag the caller read: the PUT lands only over that object. */
+    ifMatch?: string;
+  },
   signal: AbortSignal,
   log: (message: string, detail: string) => void = () => undefined
 ): Promise<WrittenCatalogFeed> {
@@ -156,7 +164,9 @@ export async function writeCatalogFeed(
   const marker = validCatalogFeedMarker(input.marker);
   const bytes = catalogFeedCsv(input.rows);
   // Nothing is removed first: until this PUT lands whole, the previous feed keeps serving.
-  const { etag } = await store.putFeed(key, bytes, marker, signal);
+  const { etag } = input.ifMatch
+    ? await store.putFeed(key, bytes, marker, signal, input.ifMatch)
+    : await store.putFeed(key, bytes, marker, signal);
   const url = store.feedUrl(key);
   const purged = await store.purgeUrls([url], signal).catch(() => false);
   if (!purged) log('[catalog-feed] purge failed', input.feedId);
