@@ -233,8 +233,8 @@ describe("a task's heading", () => {
     const second = attachment(2, 'body.mp4', 'video');
     openTask([first, second, attachment(3, 'banner.png', 'image')]);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Create launch (2)' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Quick' }));
+    await user.click(await screen.findByRole('button', { name: 'Launch' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Quick launch' }));
     const { route, seed } = landed();
     expect(route).toMatchObject({ section: 'launches' });
     expect(seed).toEqual({
@@ -256,8 +256,6 @@ describe("a task's heading", () => {
       attachment(3, 'notes.txt', 'other')
     ]);
     await screen.findAllByRole('button', { name: 'Quick launch' });
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: /^Create launch/ })).toBeNull()
-    );
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Launch' })).toBeNull());
   });
 });

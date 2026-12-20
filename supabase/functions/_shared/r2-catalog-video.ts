@@ -571,12 +571,17 @@ export class CatalogVideoR2 {
     return `${this.config.publicOrigin}/${key}`;
   }
 
-  /** One whole PUT over the stable key: the previous feed serves until this one lands. */
+  /**
+   * One whole PUT over the stable key: the previous feed serves until this one lands. With
+   * `ifMatch` (the etag read), only over that very object: another writer's feed in between is
+   * 412, DELIVERY_UNAVAILABLE (retryable) — the caller reads again.
+   */
   async putFeed(
     key: string,
     bytes: Uint8Array,
     marker: string,
-    signal: AbortSignal
+    signal: AbortSignal,
+    ifMatch?: string
   ): Promise<{ etag: string }> {
     const signed = await this.signer.sign(
       new Request(this.feedEndpoint(key), {
@@ -585,7 +590,8 @@ export class CatalogVideoR2 {
           'Content-Type': CATALOG_FEED_CONTENT_TYPE,
           'Cache-Control': 'public, max-age=60',
           'Content-Disposition': 'inline',
-          [CATALOG_FEED_MARKER_HEADER]: validCatalogFeedMarker(marker)
+          [CATALOG_FEED_MARKER_HEADER]: validCatalogFeedMarker(marker),
+          ...(ifMatch ? { 'If-Match': ifMatch } : {})
         },
         body: new Uint8Array(bytes)
       }),
@@ -593,6 +599,8 @@ export class CatalogVideoR2 {
     );
     const response = await this.send(signed, signal);
     await response.body?.cancel();
+    if (ifMatch && response.status === 412)
+      throw new TeamFunctionError('DELIVERY_UNAVAILABLE', { retryable: true });
     if (!response.ok) providerFailure(response.status);
     return { etag: response.headers.get('etag') ?? '' };
   }

@@ -27,10 +27,15 @@ import '../apps/web/src/team/explorer/ExplorerShell';
  */
 
 const mounts = { tasks: 0, accounts: 0, members: 0 };
+/** How often each stub was rendered, and the props of its last render. */
+const renders = { tasks: 0, accounts: 0, members: 0 };
+let lastTaskProps: { openTaskId?: string | null } = {};
 
 /** A section that remembers something, and says how often it was created. */
 function stubSection(name: keyof typeof mounts) {
-  return function Section() {
+  return function Section(props: { openTaskId?: string | null }) {
+    renders[name] += 1;
+    if (name === 'tasks') lastTaskProps = props;
     const [value, setValue] = useState('');
     React.useEffect(() => {
       mounts[name] += 1;
@@ -63,6 +68,8 @@ beforeEach(() => {
   mounts.tasks = 0;
   mounts.accounts = 0;
   mounts.members = 0;
+  renders.tasks = renders.accounts = renders.members = 0;
+  lastTaskProps = {};
   window.history.replaceState(null, '', '/');
 });
 
@@ -224,4 +231,36 @@ it('discards mounted workspace content when authoritative view permission is rev
   expect(screen.getByRole('button', { name: /my spaces|моїх просторів/i })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Restore view' }));
   expect(((await shown('tasks filter')) as HTMLInputElement).value).toBe('');
+});
+
+describe('a tab press renders what it shows once', () => {
+  it('does not render a section again when the shell renders without changing what it is given', async () => {
+    const { user } = await enterSpace();
+
+    await user.click(tab('Tasks'));
+    await shown('tasks filter');
+    await user.click(tab('Members'));
+    await shown('members filter');
+    const settled = renders.tasks;
+    await user.click(tab('Accounts'));
+    await shown('accounts filter');
+    await user.click(tab('Members'));
+    await shown('members filter');
+
+    // Tasks left the screen with nothing open: no press after that reaches it.
+    expect(renders.tasks).toBe(settled);
+  });
+
+  it('tells a section that left the screen by closing what it had open', async () => {
+    const { team, user } = await enterSpace();
+
+    window.history.pushState(null, '', `/team/${team.id}/tasks?task=task-9`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await shown('tasks filter');
+    await waitFor(() => expect(lastTaskProps.openTaskId).toBe('task-9'));
+
+    await user.click(tab('Members'));
+    await shown('members filter');
+    expect(lastTaskProps.openTaskId).toBeNull();
+  });
 });

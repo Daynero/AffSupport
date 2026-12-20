@@ -47,6 +47,7 @@ export * from './catalog-video-foreground.js';
 
 export * from './catalog-rename.js';
 export * from './catalog-sheet.js';
+export * from './catalog-content-change.js';
 export * from './catalog-name-usage.js';
 export * from './catalog-global-images.js';
 export * from './catalog-global-alias.js';

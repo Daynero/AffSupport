@@ -6657,6 +6657,46 @@ only links, and every row goes with its task, its attempt or its launch. The old
 A task moved to «in progress» by a link stays there.
 No edge change.
 
+## 20270123100000 — the update choice of the creation window seeds the profile and the schedule (091)
+
+Replaces the body of the trigger function `private.seed_catalog_update_profile()` (same signature, security
+definer, `search_path = ''`). New: a catalog whose settings snapshot carries `updateRequested` (written by the
+drive-ops edge from the request's `updateProfile`) is seeded from that choice — only when its creator may
+`process` — and `updateInterval` writes the catalog's `team_catalog_updater_items` row. In a space on a tariff pause
+`private.can` is false, so the choice is ignored there. A snapshot without the key seeds exactly as before.
+To go back: `create or replace` the function with the previous body (md5 of `pg_get_functiondef` on the beta before
+this migration: `43f6cba9d81adca883dc31df8921368b`):
+
+```sql
+begin
+  insert into public.team_catalog_update_profiles (
+    catalog_material_id, team_id, refresh_images, refresh_texts, grow_products, grow_count, change_ids,
+    random_link_variation, restitch
+  )
+  select new.material_id, new.team_id,
+         coalesce(updater.refresh_images, true) and private.catalog_multi_creative_kind(new.material_id) is null,
+         coalesce(updater.refresh_texts, true),
+         coalesce(updater.grow_products, false) and private.catalog_multi_creative_kind(new.material_id) is null,
+         case when coalesce(updater.grow_products, false) and private.catalog_multi_creative_kind(new.material_id) is null
+              then updater.grow_count end,
+         coalesce(updater.change_ids, true),
+         coalesce(updater.random_link_variation,
+                  new.settings_snapshot -> 'randomLinkVariation' <> 'false'::jsonb, true) and private.catalog_multi_creative_kind(new.material_id) is null,
+         (coalesce(updater.default_restitch, false)
+           or coalesce(new.settings_snapshot -> 'restitchRequested' = 'true'::jsonb, false)) -- 20261231850000
+         and private.catalog_multi_creative_kind(new.material_id) is distinct from 'image'
+  from (select 1) as seed
+  left join public.team_catalog_updaters as updater on updater.team_id = new.team_id;
+  return new;
+end;
+```
+
+Profiles and schedule rows already written keep their values. Order of rollout: migration → edge → web.
+An edge that sends the key to an old trigger is harmless (the key is ignored). Roll the edge back only together
+with the web, and only after the queue of quick catalogs is empty: saved requests carrying `updateProfile`
+(`private.quick_catalog_rows.request`, and the payload of launch intents) are parsed again by the worker, and
+the old parser refuses the unknown key with `INVALID_INPUT`, so those rows would fail for good.
+
 ## 20270125100000 — a catalog takes another video of the space (088 / 091)
 
 Adds `private.catalog_video_swaps`, `private.catalog_reinsert_catalog_blocker(uuid,uuid,uuid)`,
@@ -6686,3 +6726,20 @@ set aside is retired and cleaned up as any retired spare, a set taken off the ca
 go with the table: a catalog that a swap left half-way (lapsed, and never updated since) may still have its use of the old
 video's copy, and the restored `catalog_reinsert_targets` lists it under that video again — «Update now» on it drops the
 use. To put a catalog back on its old video, swap it back before the rollback.
+
+## 20270126100000 — «Change content» of an R2 catalog: link, prices, texts, with undo (091 wave 5)
+
+Additive: `private.catalog_content_changes` (journal, RLS forced, fenced by `task_cleanup_reference_fence`,
+30 days), the view `public.analytics_catalog_content_changes` (no values: no before/after/params), the private
+helpers `private.catalog_content_*` and `private.expire_catalog_content_changes(integer)`, the service-role
+functions `service_catalog_content_context`, `service_begin_catalog_content_change`,
+`service_begin_catalog_content_undo`, `service_settle_catalog_content_change`, `service_catalog_content_status`,
+`service_due_catalog_content_changes`, and the cron job `soty-catalog-content-expire` (where pg_cron is).
+No existing function is changed.
+To go back, in this order: deploy the edge without the `/catalogs/content/*` routes (or leave it: without the
+functions its routes answer an error and the background pass treats the missing `service_due_…` as nothing);
+release the catalogs a change still holds —
+`update public.team_catalog_updater_items set lease_owner = null, lease_expires_at = null where lease_owner like 'catalog-content:%';`
+— then `select cron.unschedule('soty-catalog-content-expire')`, drop the view, the service functions, the
+private helpers and the table. Records a change wrote stay as written (they are ordinary records; the next round
+builds the feed from them). An undo is no longer possible once the journal is dropped.

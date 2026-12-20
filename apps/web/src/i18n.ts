@@ -65,6 +65,25 @@ export function fileCountKey(language: Language, count: number): TranslationKey 
   return category === 'few' ? 'chipFilesFew' : 'chipFilesMany';
 }
 
+/** 090 — «2 відео» beside a button on the selection bar: what the button takes of the selection. */
+export function videoCountKey(language: Language, count: number): TranslationKey {
+  return pluralCategory(language, count) === 'one' ? 'teamCountVideoOne' : 'teamCountVideoMany';
+}
+
+/** 090 — «1 креатив», «3 креативи», «5 креативів»: the videos or pictures a launch takes. */
+export function creativeCountKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'teamCountCreativeOne';
+  return category === 'few' ? 'teamCountCreativeFew' : 'teamCountCreativeMany';
+}
+
+/** 090 — «Видалити 21 елемент?», «…3 елементи?», «…5 елементів?». */
+export function deleteItemsManyTitleKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'deleteItemsManyTitleOne';
+  return category === 'few' ? 'deleteItemsManyTitleFew' : 'deleteItemsManyTitleMany';
+}
+
 /** Ukrainian has three forms and the toolbar prints the number: "1 лендінгів" is not one. */
 export function landingCountKey(language: Language, count: number): TranslationKey {
   const category = pluralCategory(language, count);
