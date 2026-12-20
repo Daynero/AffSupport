@@ -20,6 +20,7 @@ import { FindingStopped, findingFailure, reinsertLabelsOf } from './finding';
 import type { FindModel } from './model';
 import type { ProjectFound } from './project';
 import { findInserts, reinsertFindJob } from './reinsert/find';
+import { useFoundKnown } from './reinsert/foundMemory';
 
 export interface FindingOptions {
   teamId: string;
@@ -51,7 +52,9 @@ export function useFinding(options: FindingOptions): FindModel {
   // it is the one source for the button too. Before that the length is the reader's estimate.
   const [measured, setMeasured] = useState<{ videoId: string; durationMs: number } | null>(null);
   const priced = measured && measured.videoId === video?.id ? measured.durationMs : durationMs;
-  const price = priced === null ? null : reinsertFindPrice(priced);
+  // A search of this video kept on this device costs nothing and is answered at once: no price.
+  const kept = useFoundKnown()(options.teamId, video?.id ?? '');
+  const price = kept ? 0 : priced === null ? null : reinsertFindPrice(priced);
   const missing = useMissingCredits(price);
   const state: FindModel['state'] = running
     ? 'running'
@@ -93,7 +96,9 @@ export function useFinding(options: FindingOptions): FindModel {
         // The person agreed to the price on the button. If the app measured another length and
         // the price moved with it, nothing is charged: the button shows the true price and the
         // next press agrees to it.
-        if (charged !== live.current.price) {
+        // The price of the press, not of the screen now: a button that showed no price (a kept
+        // search that turned out to be of another content) must not pay the one drawn since.
+        if (charged !== press.price) {
           setMeasured({ videoId: file.id, durationMs: asking.durationMs });
           setError(live.current.t('reinsertPriceMoved'));
           reject(new FindingStopped());

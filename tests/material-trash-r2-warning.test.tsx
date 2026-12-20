@@ -83,7 +83,7 @@ async function trashFromMenu(api: MaterialActionsClient) {
     </ToastProvider>
   );
   await userEvent.click(screen.getByRole('button', { name: `Actions for ${CATALOG.name}` }));
-  await clickMaterialAction('Move to trash');
+  await clickMaterialAction('Delete');
 }
 
 it('asks before trashing a catalog whose video is in R2, and deletes only on confirm', async () => {

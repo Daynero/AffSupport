@@ -5,6 +5,12 @@ import { reinsertFindPrice, type FoundInserts } from '@video-compressor/shared';
 import type { ReinsertAsking, ReinsertScanHandlers } from '../apps/web/src/inserts/api';
 import { reinsertLabelsOf } from '../apps/web/src/inserts/finding';
 import { useFinding, type FindingOptions } from '../apps/web/src/inserts/useFinding';
+import {
+  foundKnown,
+  rememberFound,
+  resetFoundMemory
+} from '../apps/web/src/inserts/reinsert/foundMemory';
+import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
 
 /*
  * The search for the old inserts as a machine of states, with the Soty app and the paid step
@@ -92,12 +98,16 @@ const program = (afterLabels: () => Promise<unknown>) =>
   );
 
 beforeEach(() => {
+  localStorage.clear();
+  resetFoundMemory();
   mocks.attempts.length = 0;
   mocks.download.mockResolvedValue({ kind: 'agent', transferUrl: 'http://t', grant: { g: 1 } });
   mocks.invoke.mockResolvedValue({ labels: LABELS, presenter: 'a woman', price: 3, reused: false });
 });
 afterEach(() => {
   cleanup();
+  setPrivateCacheScope(null, 'owner');
+  resetFoundMemory();
   for (const mock of [mocks.scan, mocks.invoke, mocks.download]) mock.mockReset();
 });
 
@@ -252,6 +262,52 @@ describe('finding the old inserts', () => {
     });
     await waitFor(() => expect(result.current.state).not.toBe('running'));
     expect(mocks.scan).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a search kept on this device', () => {
+  beforeEach(() => setPrivateCacheScope('88000000-0000-4000-8000-0000000000a1', 'owner'));
+
+  it('shows no price for a kept video, and a press gives the places without a paid step', async () => {
+    rememberFound('space', 'video', 'c1', FOUND);
+    const onFound = vi.fn();
+    const { result } = renderHook(() => useFinding(options({ onFound })));
+    expect(result.current).toMatchObject({ state: 'ready', price: 0, missing: 0 });
+    act(() => result.current.run());
+    await waitFor(() =>
+      expect(onFound).toHaveBeenCalledWith({ videoId: 'video', contentId: 'c1', found: FOUND })
+    );
+    expect(mocks.scan).not.toHaveBeenCalled();
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(result.current.error).toBeNull();
+  });
+
+  it('keeps what it found, and the button shows no price afterwards', async () => {
+    program(async () => undefined);
+    const { result } = renderHook(() => useFinding(options()));
+    expect(result.current.price).toBe(reinsertFindPrice(100_000));
+    act(() => result.current.run());
+    await waitFor(() => expect(result.current.price).toBe(0));
+    expect(foundKnown('space', 'video')).toBe(true);
+  });
+
+  it('pays nothing when the kept search is of another content: the true price is shown instead', async () => {
+    // The button showed no price; the video was replaced, so the search has to be paid for.
+    rememberFound('space', 'video', 'c0', FOUND);
+    program(async () => undefined);
+    const onFound = vi.fn();
+    const { result } = renderHook(() => useFinding(options({ onFound })));
+    expect(result.current.price).toBe(0);
+    act(() => result.current.run());
+    await waitFor(() => expect(result.current.error).toBe('reinsertPriceMoved'));
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(onFound).not.toHaveBeenCalled();
+    expect(result.current.state).toBe('ready');
+    expect(result.current.price).toBe(reinsertFindPrice(100_000));
+    // The next press agrees to the price now on the button.
+    act(() => result.current.run());
+    await waitFor(() => expect(onFound).toHaveBeenCalled());
+    expect(mocks.invoke).toHaveBeenCalledTimes(1);
   });
 });
 

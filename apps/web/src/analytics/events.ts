@@ -160,6 +160,10 @@ export const analyticsEventNames = [
   'team_task_brief_copied',
   'team_task_view_changed',
   'team_task_filter_person',
+  // 090 — which action over a file or a folder was chosen, and where from. One event per choice;
+  // four closed words in keys the database guard already admits (team/materials/
+  // materialActionAnalytics.ts), no name, path or id.
+  'team_material_action',
   ...TEAM_ANALYTICS_EVENT_NAMES
 ] as const;
 

@@ -147,7 +147,7 @@ select is((select e->'candidate'->>'state' from jsonb_array_elements(pg_temp.j('
 select is((select e->'candidate'->>'resultMaterialId' from jsonb_array_elements(pg_temp.j('read1')->'videos') e where (e->>'videoMaterialId')::uuid=pg_temp.v('clip'))::uuid,
  pg_temp.made('run1'), 'with the run''s file');
 select is((select e->'catalogs' from jsonb_array_elements(pg_temp.j('read1')->'videos') e where (e->>'videoMaterialId')::uuid=pg_temp.v('clip')),
- jsonb_build_array(jsonb_build_object('catalogId', pg_temp.v('feed-one'), 'lane', 'round', 'blocker', null)),
+ jsonb_build_array(jsonb_build_object('catalogId', pg_temp.v('feed-one'), 'lane', 'round', 'blocker', null, 'swap', null)),
  'and the video''s catalog, its lane and no blocker');
 -- A failed run, made again: read says failed.
 select pg_temp.run('run0', pg_temp.v('clip'), pg_temp.cid('9'), 900, 'Clip (failed).mp4', 'failed');

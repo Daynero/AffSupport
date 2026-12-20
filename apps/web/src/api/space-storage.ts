@@ -465,13 +465,31 @@ const REINSERT_BLOCKERS: readonly string[] = [
   'publication'
 ];
 const REINSERT_STATES: readonly string[] = ['making', 'ready', 'failed', 'accepted', 'applied'];
+/**
+ * A catalog shown another video of the space (specs/088-reinsert/video-swap.md): taken by the
+ * server, written into the table, or let go unproven.
+ */
+export type CatalogVideoSwapState = 'accepted' | 'applied' | 'lapsed';
+const VIDEO_SWAP_STATES: readonly string[] = ['accepted', 'applied', 'lapsed'];
 /** As the server bounds one read: a page of the catalogs window at most. */
 export const CATALOG_REINSERT_READ_MAX = 100;
 
+/** A catalog's last swap of its video, said only under the video the swap brought it to. */
+export interface CatalogVideoSwap {
+  id: string;
+  state: CatalogVideoSwapState;
+  /** The video the catalog showed before; both null once that file is gone. */
+  fromMaterialId: string | null;
+  fromName: string | null;
+  toMaterialId: string;
+  acceptedAt: string;
+}
 export interface CatalogReinsertCatalog {
   catalogId: string;
   lane: CatalogReinsertLane;
   blocker: CatalogReinsertBlocker | null;
+  /** Null or absent: no swap led here, or the server is from before the swap. */
+  swap?: CatalogVideoSwap | null;
 }
 export interface CatalogReinsertCandidate {
   id: string;
@@ -497,6 +515,10 @@ export type CatalogReinsertAccepted =
       state: 'blocked';
       blockers: { catalogId: string | null; blocker: CatalogReinsertBlocker }[];
     };
+/** The answer to a swap of one catalog's video: taken, or the one thing the catalog waits for. */
+export type CatalogVideoSwapped =
+  | { state: 'accepted'; lane: CatalogReinsertLane }
+  | { state: 'blocked'; blocker: CatalogReinsertBlocker };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -504,6 +526,31 @@ const oneOf = (list: readonly string[], value: unknown): value is string =>
   typeof value === 'string' && list.includes(value);
 const blockerOrNull = (value: unknown): value is CatalogReinsertBlocker | null =>
   value === null || oneOf(REINSERT_BLOCKERS, value);
+
+/** A swap, `null` for none, or `undefined` when the answer is not one. */
+function parseVideoSwap(value: unknown): CatalogVideoSwap | null | undefined {
+  // A server from before the swap leaves the field out.
+  if (value === null || value === undefined) return null;
+  if (
+    !isObject(value) ||
+    !isSpaceUuid(value.id) ||
+    !oneOf(VIDEO_SWAP_STATES, value.state) ||
+    (value.fromMaterialId !== null && !isSpaceUuid(value.fromMaterialId)) ||
+    (value.fromName !== null && typeof value.fromName !== 'string') ||
+    !isSpaceUuid(value.toMaterialId) ||
+    typeof value.acceptedAt !== 'string' ||
+    Number.isNaN(Date.parse(value.acceptedAt))
+  )
+    return undefined;
+  return {
+    id: value.id,
+    state: value.state as CatalogVideoSwapState,
+    fromMaterialId: value.fromMaterialId as string | null,
+    fromName: value.fromName as string | null,
+    toMaterialId: value.toMaterialId,
+    acceptedAt: value.acceptedAt
+  };
+}
 
 /** One catalog of a video as `/catalog-reinsert/read` answers it, or null if it is not one. */
 function parseReinsertCatalog(value: unknown): CatalogReinsertCatalog | null {
@@ -514,10 +561,13 @@ function parseReinsertCatalog(value: unknown): CatalogReinsertCatalog | null {
     !blockerOrNull(value.blocker)
   )
     return null;
+  const swap = parseVideoSwap(value.swap);
+  if (swap === undefined) return null;
   return {
     catalogId: value.catalogId,
     lane: value.lane as CatalogReinsertLane,
-    blocker: value.blocker
+    blocker: value.blocker,
+    swap
   };
 }
 
@@ -547,9 +597,19 @@ function parseReinsertCandidate(value: unknown): CatalogReinsertCandidate | null
   };
 }
 
-/** The answer of `/catalog-reinsert/read`, strictly: one wrong field refuses all of it. */
-export function parseCatalogReinsertVideos(value: unknown): SpaceParsed<CatalogReinsertVideo[]> {
-  if (!isObject(value) || !Array.isArray(value.videos)) return { ok: false };
+/**
+ * The answer of `/catalog-reinsert/read`, strictly: one wrong field refuses all of it. `swap` is
+ * the server saying it can swap a catalog's video; one from before the swap does not say it.
+ */
+export function parseCatalogReinsertAnswer(
+  value: unknown
+): SpaceParsed<{ videos: CatalogReinsertVideo[]; swap: boolean }> {
+  if (
+    !isObject(value) ||
+    !Array.isArray(value.videos) ||
+    (value.swap !== undefined && typeof value.swap !== 'boolean')
+  )
+    return { ok: false };
   const videos: CatalogReinsertVideo[] = [];
   for (const video of value.videos) {
     if (
@@ -569,7 +629,37 @@ export function parseCatalogReinsertVideos(value: unknown): SpaceParsed<CatalogR
       candidate
     });
   }
-  return { ok: true, value: videos };
+  return { ok: true, value: { videos, swap: value.swap === true } };
+}
+
+/** The videos alone of that answer. */
+export function parseCatalogReinsertVideos(value: unknown): SpaceParsed<CatalogReinsertVideo[]> {
+  const answer = parseCatalogReinsertAnswer(value);
+  return answer.ok ? { ok: true, value: answer.value.videos } : answer;
+}
+
+/** The answer of `/catalog-reinsert/swap`: accepted with its lane, or blocked with why. */
+export function parseCatalogVideoSwapped(value: unknown): SpaceParsed<CatalogVideoSwapped> {
+  if (!isObject(value)) return { ok: false };
+  if (value.state === 'accepted' && oneOf(REINSERT_LANES, value.lane))
+    return { ok: true, value: { state: 'accepted', lane: value.lane as CatalogReinsertLane } };
+  if (value.state === 'blocked' && oneOf(REINSERT_BLOCKERS, value.blocker))
+    return {
+      ok: true,
+      value: { state: 'blocked', blocker: value.blocker as CatalogReinsertBlocker }
+    };
+  return { ok: false };
+}
+
+/**
+ * Whether the server can swap a catalog's video. Every answer of `/catalog-reinsert/read` says
+ * it; until one has, and with a server from before the swap, it cannot.
+ */
+let videoSwapServer = false;
+export const catalogVideoSwapKnown = (): boolean => videoSwapServer;
+/** What a reading said; the tests say it for a reading they stand in for. */
+export function rememberCatalogVideoSwap(can: boolean): void {
+  videoSwapServer = can;
 }
 
 /** The answer of `/catalog-reinsert/accept`: accepted with its lanes, or blocked with why. */
@@ -604,9 +694,10 @@ export function parseCatalogReinsertAccepted(value: unknown): SpaceParsed<Catalo
 }
 
 /**
- * The four routes of a catalog's new video (088): the run that made the file is tied to the
- * video («register»), the videos' catalogs and candidates are read, and the person's decision is
- * sent. Every rule is the database's; the page only reads and asks.
+ * The routes of a catalog's new video (088): the run that made the file is tied to the video
+ * («register»), the videos' catalogs and candidates are read, and the person's decision is
+ * sent. «swap» is the other way to a new video: the catalog shows another finished file of the
+ * space. Every rule is the database's; the page only reads and asks.
  */
 export const catalogReinsertApi = {
   register(input: {
@@ -642,16 +733,38 @@ export const catalogReinsertApi = {
     const unique = [...new Set(videoMaterialIds)];
     const videos: CatalogReinsertVideo[] = [];
     for (let at = 0; at < unique.length; at += CATALOG_REINSERT_READ_MAX) {
-      videos.push(
-        ...(await callSpaceStorage(
-          'catalog-reinsert/read',
-          { teamId, videoMaterialIds: unique.slice(at, at + CATALOG_REINSERT_READ_MAX) },
-          parseCatalogReinsertVideos,
-          signal
-        ))
+      const answer = await callSpaceStorage(
+        'catalog-reinsert/read',
+        { teamId, videoMaterialIds: unique.slice(at, at + CATALOG_REINSERT_READ_MAX) },
+        parseCatalogReinsertAnswer,
+        signal
       );
+      videoSwapServer = answer.swap;
+      videos.push(...answer.videos);
     }
     return videos;
+  },
+
+  /**
+   * The catalog shows `videoMaterialId` instead of `expectedVideoMaterialId`. The same call
+   * again, while the swap is under way, is the same answer.
+   */
+  swap(input: {
+    teamId: string;
+    catalogId: string;
+    videoMaterialId: string;
+    expectedVideoMaterialId: string;
+  }): Promise<CatalogVideoSwapped> {
+    return callSpaceStorage(
+      'catalog-reinsert/swap',
+      {
+        teamId: input.teamId,
+        catalogId: input.catalogId,
+        videoMaterialId: input.videoMaterialId,
+        expectedVideoMaterialId: input.expectedVideoMaterialId
+      },
+      parseCatalogVideoSwapped
+    );
   },
 
   accept(input: {

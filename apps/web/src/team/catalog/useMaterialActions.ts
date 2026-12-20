@@ -87,6 +87,12 @@ const SUCCESS_COPY: Partial<Record<TeamAnalyticsAction, TranslationKey>> = {
   trash: 'teamToastTrashed'
 };
 
+/** The same two confirmations, truthful about a folder (090, FR-006). */
+const FOLDER_SUCCESS_COPY: Partial<Record<TeamAnalyticsAction, TranslationKey>> = {
+  rename: 'teamToastFolderRenamed',
+  move: 'teamToastFolderMoved'
+};
+
 export function useMaterialActions(input: {
   teamId: string;
   material: RowMaterial;
@@ -154,10 +160,14 @@ export function useMaterialActions(input: {
       }
       // `null` means the caller is raising its own confirmation — the trash
       // path does, because its toast carries the Undo.
-      const success = successKey === undefined ? SUCCESS_COPY[action] : successKey;
+      const success =
+        successKey === undefined
+          ? ((material.kind === 'folder' ? FOLDER_SUCCESS_COPY[action] : undefined) ??
+            SUCCESS_COPY[action])
+          : successKey;
       if (success) push({ tone: 'success', text: t(success) });
     },
-    [push, t]
+    [material.kind, push, t]
   );
 
   const beginAttempt = useCallback(

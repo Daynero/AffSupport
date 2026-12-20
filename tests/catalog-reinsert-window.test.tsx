@@ -14,6 +14,7 @@ import type { CatalogRegistryRow, TeamContextSnapshot } from '../apps/web/src/ap
  */
 
 const make = vi.hoisted(() => vi.fn());
+const AUTH = vi.hoisted(() => ({ user: { id: '88100000-0000-4000-8000-0000000000ac' } }));
 vi.mock('../apps/web/src/inserts/reinsertVersion', () => ({
   makeReinsertVersion: make,
   reinsertVersionPrice: (ms: number) => Math.ceil(ms / 60_000),
@@ -27,6 +28,11 @@ vi.mock('../apps/web/src/inserts/reinsertVersion', () => ({
       super(failure);
     }
   }
+}));
+// The space's provider takes the person from the sign-in: the kept searches are this person's.
+vi.mock('../apps/web/src/auth/AuthContext', async original => ({
+  ...(await original<typeof import('../apps/web/src/auth/AuthContext')>()),
+  useOptionalAuth: () => AUTH
 }));
 vi.mock('../apps/web/src/studio/ai/usePaidStep', () => ({ useMissingCredits: () => 0 }));
 // The space's pickers are their own tests'; here a folder is chosen with one press.
@@ -58,6 +64,8 @@ const { catalogReinsertApi, spaceStorageApi, rememberSpaceBackend } =
   await import('../apps/web/src/api/space-storage');
 const { teamApi, TeamApiError } = await import('../apps/web/src/api/team');
 const { setPrivateCacheScope } = await import('../apps/web/src/team/private-cache-scope');
+const { foundKnown, rememberFound, resetFoundMemory } =
+  await import('../apps/web/src/inserts/reinsert/foundMemory');
 const { TeamProvider } = await import('../apps/web/src/team/TeamContext');
 const { ToastProvider } = await import('../apps/web/src/components/toast');
 const { CatalogReinsertWindow } =
@@ -116,6 +124,7 @@ function video(
 }
 
 beforeEach(() => {
+  resetFoundMemory();
   localStorage.setItem('language', 'en');
   setPrivateCacheScope(ACTOR, 'owner');
   rememberSpaceBackend(TEAM, 'r2');
@@ -156,6 +165,7 @@ afterEach(() => {
   cleanup();
   clearReinsertQueues();
   localStorage.clear();
+  resetFoundMemory();
   vi.restoreAllMocks();
   make.mockReset();
 });
@@ -283,7 +293,13 @@ describe('the window', () => {
       outputName: 'TR 7 — inserts.mp4',
       folders: [expect.objectContaining({ id: FOLDER })]
     });
-    view.unmount();
+    // The window closes and the space stays: unmounting the provider too would end the person's
+    // session, which drops their queue.
+    view.rerender(
+      <TeamProvider realtime={false} initialTeams={[space]}>
+        <ToastProvider>{null}</ToastProvider>
+      </TeamProvider>
+    );
     finish({
       operationId: '88100000-0000-4000-8000-0000000000a9',
       materialId: RESULT,
@@ -394,6 +410,64 @@ describe('the window after «Replace»', () => {
     open(two);
     await chooseFolder();
     await screen.findByRole('button', { name: /^Make · 4/ });
+  });
+
+  const keep = () =>
+    rememberFound(TEAM, VIDEO, 'c1', {
+      version: 1,
+      grid: { fps: 30, frames: 1800, width: 1080, height: 1920 },
+      slots: [{ start: 30, end: 120 }],
+      captions: null,
+      doubtful: []
+    });
+
+  it('a video whose search is kept costs nothing in the sum of the button', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async (_team, ids) =>
+      ids.map(id => video(null, undefined, id))
+    );
+    keep();
+    // Both videos last a minute and a half: two чарунки each, the kept one nothing.
+    open(two);
+    await chooseFolder();
+    await screen.findByRole('button', { name: /^Make · 2/ });
+  });
+
+  it('a kept video alone has a button with no price, and a press agrees to the price 0', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async (_team, ids) =>
+      ids.map(id => video(null, undefined, id))
+    );
+    keep();
+    make.mockReturnValue(new Promise(() => undefined));
+    open();
+    await chooseFolder();
+    const button = await screen.findByRole('button', { name: 'Make' });
+    expect(screen.queryByRole('button', { name: /·/u })).toBeNull();
+    await userEvent.click(button);
+    await waitFor(() => expect(make).toHaveBeenCalledTimes(1));
+    expect(make.mock.calls[0]![0]).toMatchObject({ video: { id: VIDEO }, expectedPrice: 0 });
+  }, 15_000);
+
+  it('«Replace» that is taken makes the kept search forgotten; one that is blocked does not', async () => {
+    keep();
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video({ state: 'ready' })]);
+    const accept = vi.spyOn(catalogReinsertApi, 'accept').mockResolvedValueOnce({
+      state: 'blocked',
+      blockers: [{ catalogId: CATALOG_1, blocker: 'updating' }]
+    });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(1));
+    await screen.findByText('TR 7 catalog');
+    // The video has the same content still: what was found is still true.
+    expect(foundKnown(TEAM, VIDEO)).toBe(true);
+    cleanup();
+    clearReinsertQueues();
+
+    accept.mockResolvedValue({ state: 'accepted', lanes: [] });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(foundKnown(TEAM, VIDEO)).toBe(false));
   });
 
   it('a declined video comes back into the sum', async () => {

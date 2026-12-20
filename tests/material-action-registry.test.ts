@@ -26,8 +26,7 @@ const HOSTS: ActionHost[] = [
   'search-result',
   'task-attachment',
   'updater-row',
-  'selection',
-  'palette'
+  'selection'
 ];
 
 const permissions = {
@@ -104,12 +103,45 @@ describe('the material action registry', () => {
     }
   });
 
-  it('keeps no group longer than seven items', () => {
-    // Seven is where a list stops being scannable. Past it the answer is
-    // another group, not a longer one.
-    for (const group of MATERIAL_ACTION_GROUPS) {
-      const size = MATERIAL_ACTIONS.filter(a => a.group === group).length;
-      expect(size, group).toBeLessThanOrEqual(7);
+  it('draws the six blocks in the order of a person’s day with a file', () => {
+    // 090, FR-002. The rule that no block shows more than seven rows is about the menu, so it is
+    // checked on the menus themselves, in `material-action-menu.test.tsx`.
+    expect([...MATERIAL_ACTION_GROUPS]).toEqual([
+      'open',
+      'make',
+      'get',
+      'organise',
+      'place',
+      'remove'
+    ]);
+  });
+
+  it('gives the folded actions a short name and a place to fold into', () => {
+    const folded = MATERIAL_ACTIONS.filter(action => action.fold);
+    expect(folded.map(action => [action.id, action.fold?.into])).toEqual([
+      ['download', 'download'],
+      ['downloadWithMetadata', 'download'],
+      ['downloadRestitched', 'download'],
+      ['createTask', 'task'],
+      ['addToTask', 'task']
+    ]);
+    const known = new Set(translationKeys);
+    for (const action of folded) {
+      expect(action.shortLabelKey, action.id).toBeDefined();
+      expect(known.has(action.shortLabelKey as never), action.id).toBe(true);
+    }
+  });
+
+  it('offers a folder rename and move in a Soty-storage space, never in Drive', () => {
+    for (const id of ['rename', 'move'] as const) {
+      const action = MATERIAL_ACTIONS.find(candidate => candidate.id === id);
+      expect(action?.applies(folder, context('explorer-row', { storageBackend: 'r2' })), id).toBe(
+        true
+      );
+      expect(
+        action?.applies(folder, context('explorer-row', { storageBackend: 'drive' })),
+        id
+      ).toBe(false);
     }
   });
 

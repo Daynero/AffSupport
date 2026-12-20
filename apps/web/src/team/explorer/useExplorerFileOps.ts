@@ -12,6 +12,7 @@ import { createRestoreBatch } from '../materials/restore-batch';
 import { captureCatalogMutationOwner } from '../catalog-updater/captureCatalogMutationOwner';
 import { trashMaterialWithTail, type TailClient } from '../materials/tail';
 import type { MaterialActionsClient } from '../catalog/material-actions-client';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import { moveWorkspaceMaterials } from './moveCoordinator';
 import type { useOptionalWorkspaceOperations } from './WorkspaceOperationsProvider';
 import type { useExplorer } from './ExplorerProvider';
@@ -153,8 +154,19 @@ export function useExplorerFileOps({
   /** Where a drop can land; nothing is draggable for a reader who may not move files. */
   const dropMaterials = useMemo(
     () =>
-      permissions?.edit ? (folder: string, ids: string[]) => void moveTo(folder, ids) : undefined,
-    [moveTo, permissions?.edit]
+      permissions?.edit
+        ? (folder: string, ids: string[]) => {
+            // The drag is the person's choice; the undo toast calls `moveTo` itself and is not one.
+            trackMaterialAction({
+              action: 'move_drag',
+              surface: 'drag',
+              count: ids.length,
+              teamId
+            });
+            void moveTo(folder, ids);
+          }
+        : undefined,
+    [moveTo, permissions?.edit, teamId]
   );
 
   /**

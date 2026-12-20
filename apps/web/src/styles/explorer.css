@@ -149,16 +149,21 @@
   background: var(--color-accent-softer);
 }
 .team-explorer-tree-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 20px;
   width: 20px;
   height: 20px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
 }
 .team-explorer-tree-name,
-.team-explorer-tree-root {
+.team-explorer-tree-root,
+.team-explorer-tree-trash {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -177,8 +182,24 @@
   border-radius: var(--radius-sm);
   font-weight: 600;
 }
-.team-explorer-tree-root.is-current {
+.team-explorer-tree-root.is-current,
+.team-explorer-tree-trash.is-current {
   background: var(--color-accent-softer);
+}
+/* The trash under the tree (090): a place, not a folder, set apart by a line and dressed like
+   the root row above it. */
+.team-explorer-tree-foot {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+.team-explorer-tree-trash {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
 }
 .team-explorer-tree-count {
   flex: 0 0 auto;
@@ -934,12 +955,6 @@
   width: auto;
   gap: var(--space-1);
 }
-.team-explorer-tile-actions .team-row-menu {
-  display: block;
-  width: 40px;
-  height: 40px;
-  line-height: 0;
-}
 @media (hover: none) {
   .team-explorer-tile-check,
   .team-explorer-tile-actions {
@@ -1044,8 +1059,7 @@
  * shadow — legible over a bright image and over a dark one, and rounded enough
  * not to fight the 14px card.
  */
-.team-explorer-tile-actions .ui-icon-button.team-explorer-quick-launch,
-.team-explorer-tile-actions .team-row-menu > button {
+.team-explorer-tile-actions .ui-icon-button.team-explorer-quick-launch {
   border-color: var(--color-border-strong);
   border-radius: var(--radius-md);
   background-color: color-mix(in srgb, var(--color-surface-raised) 86%, transparent);
