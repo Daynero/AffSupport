@@ -126,6 +126,9 @@ const explorerSection = recoverableLazy(() =>
 const studioSection = recoverableLazy(() =>
   import('../../studio/StudioSection').then(module => module.StudioSection)
 );
+const UploadSpace = recoverableLazy(() =>
+  import('../uploads/UploadSpace').then(module => module.UploadSpace)
+).Component;
 const TaskSpace = taskSection.Component;
 const AccountSpace = accountSection.Component;
 const LaunchSpace = launchSection.Component;
@@ -145,6 +148,7 @@ const SCREEN_SECTION: Partial<Record<ScreenKind, TeamSection>> = {
   team_trash: 'explorer',
   team_tasks: 'tasks',
   team_launches: 'launches',
+  team_uploads: 'uploads',
   team_accounts: 'accounts'
 };
 
@@ -228,6 +232,7 @@ const CONTENT_TABS: { section: TeamSection; label: TranslationKey }[] = [
   { section: 'tasks', label: 'teamSectionTasks' },
   { section: 'launches', label: 'launchesTitle' },
   { section: 'studio', label: 'studioTitle' },
+  { section: 'uploads', label: 'uploadsTitle' },
   { section: 'accounts', label: 'teamSectionAccounts' },
   { section: 'members', label: 'teamSectionMembers' }
 ];
@@ -295,6 +300,30 @@ export function WorkspaceShell({
   const { activeTeam, teams, revision, updaterRevision, can } = useTeam();
   const { push } = useToasts();
   const agent = useOptionalAgent();
+  const [uploadsEnabled, setUploadsEnabled] = useState<string | null>(null);
+  /** The team whose pilot check has answered, so the panel waits instead of refusing. */
+  const [uploadsChecked, setUploadsChecked] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    setUploadsEnabled(null);
+    setUploadsChecked(null);
+    if (activeTeam?.role === 'owner' && activeTeam.id === teamId) {
+      void import('../uploads/client')
+        .then(({ available }) => available(teamId))
+        .then(enabled => {
+          if (active && enabled) setUploadsEnabled(teamId);
+        })
+        .catch(() => {
+          /* Pilot is unavailable on older deployments. */
+        })
+        .finally(() => {
+          if (active) setUploadsChecked(teamId);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [activeTeam?.role, activeTeam?.id, teamId]);
   const connectedToDrive = activeTeam?.connectionState === 'connected';
   /**
    * A catalog that was indexed once stays browsable even when the connection
@@ -1299,7 +1328,11 @@ export function WorkspaceShell({
                         event.preventDefault();
                         goToSection(tab.id);
                       }}
-                      items={CONTENT_TABS.map(tab => ({
+                      items={CONTENT_TABS.filter(
+                        tab =>
+                          tab.section !== 'uploads' ||
+                          (activeTeam?.role === 'owner' && uploadsEnabled === teamId)
+                      ).map(tab => ({
                         id: tab.section,
                         label: t(tab.label),
                         // A montage that is still working, told without moving the other tabs.
@@ -1456,6 +1489,21 @@ export function WorkspaceShell({
                             />
                           </Keep>
                         </Suspense>
+                      </div>
+                    )}
+                    {section === 'uploads' && !trashOver && (
+                      <div data-section-panel="uploads">
+                        {activeTeam?.role === 'owner' && uploadsEnabled === teamId ? (
+                          <Suspense
+                            fallback={<RouteSkeleton variant="list" label={t('loading')} />}
+                          >
+                            <UploadSpace key={teamId} teamId={teamId} />
+                          </Suspense>
+                        ) : activeTeam?.role === 'owner' && uploadsChecked !== teamId ? (
+                          <RouteSkeleton variant="list" label={t('loading')} />
+                        ) : (
+                          <p role="status">{t('uploadsForbidden')}</p>
+                        )}
                       </div>
                     )}
                     {visited.has('accounts') && (
