@@ -107,15 +107,16 @@ const CASES: Case[] = [
     expected: { word: 'waitsComputer', tone: 'attention', action: 'stop', code: 'AGENT_REQUIRED' }
   },
   {
-    name: 'a computer that has been silent for a long time',
+    name: 'a computer that has been silent for a long time while a round runs',
     row: round({ updateStage: 'waiting_video', executorSeenAt: ago(30 * 60_000) }),
-    expected: { word: 'waitsComputer', tone: 'attention', action: 'stop' }
+    // Not a fault: it goes on when the computer wakes (owner, 2026-12-07).
+    expected: { word: 'waitsComputer', tone: 'neutral', action: 'stop' }
   },
   {
     name: 'a round that kept the old video because the computer is silent',
     row: row({
       profile: profile({ lastResult: 'partial', restitch: true, restitchStatus: 'waiting' }),
-      videoKept: { reason: 'COMPUTER_SILENT', computerSeenAt: null } as CatalogRegistryRow['videoKept']
+      videoKept: { reason: 'COMPUTER_SILENT' } as CatalogRegistryRow['videoKept']
     }),
     expected: { word: 'waitsComputer', tone: 'attention', action: 'run' }
   },
@@ -216,7 +217,7 @@ const CASES: Case[] = [
   {
     name: 'a next video the server refused',
     row: row({ profile: profile({ restitch: true, restitchStatus: 'blocked' }) }),
-    expected: { word: 'failed', tone: 'danger', action: 'retry' }
+    expected: { word: 'failed', tone: 'danger', action: 'configure' }
   },
   {
     name: 'videos the server stopped itself',
@@ -230,8 +231,10 @@ const CASES: Case[] = [
   },
   {
     name: 'a sheet updated while its next video is made',
-    row: row({ profile: profile({ lastResult: 'partial', restitch: true, restitchStatus: 'waiting' }) }),
-    expected: { word: 'partial', tone: 'attention', action: 'run' }
+    row: row({
+      profile: profile({ lastResult: 'partial', restitch: true, restitchStatus: 'waiting' })
+    }),
+    expected: { word: 'updated', tone: 'quiet', action: 'run', keptVideo: true }
   },
   {
     name: 'the last update succeeded',
@@ -256,15 +259,127 @@ describe('catalogRowWord', () => {
   });
 
   it('every row gets exactly one word, and attention rows are the ones needing a person', () => {
-    const attention = new Set(['attention', 'danger']);
     for (const { row: input } of CASES) {
       const result = catalogRowWord(input, NOW, { queued: false });
       expect(typeof result.word).toBe('string');
       expect(['quiet', 'neutral', 'accent', 'attention', 'danger']).toContain(result.tone);
-      // The word's tone and the attention filter should agree, apart from the known differences
-      // written down in the report of 091 (a kept video reads as «Частково» and counts quiet).
-      if (needsAttention(input, NOW) && !attention.has(result.tone))
-        expect(['detached', 'stopping', 'verifying']).toContain(result.word);
+      expect(needsAttention(input, NOW)).toBe(
+        result.tone === 'attention' || result.tone === 'danger'
+      );
     }
+  });
+
+  it('keeps a kept video calm: «updated» in the quiet tone, the hint in its tooltip data', () => {
+    const kept = row({
+      lastUpdatedAt: ago(3_600_000),
+      profile: profile({ restitch: true, restitchStatus: 'preparing', lastResult: 'partial' })
+    });
+    const word = catalogRowWord(kept, NOW, { queued: false });
+    expect(word).toMatchObject({ word: 'updated', tone: 'quiet', keptVideo: true });
+    expect(word.at).toBeTruthy();
+    expect(needsAttention(kept, NOW)).toBe(false);
+  });
+
+  it('says «updated» without a time for a catalog that was updated but has no stamps', () => {
+    const word = catalogRowWord(row({ updateCount: 3, lastUpdatedAt: null }), NOW, {
+      queued: false
+    });
+    expect(word).toMatchObject({ word: 'updated', tone: 'quiet' });
+  });
+
+  it('sends a refused re-stitch to the settings instead of a retry', () => {
+    const blocked = row({ profile: profile({ restitch: true, restitchStatus: 'blocked' }) });
+    expect(catalogRowWord(blocked, NOW, { queued: false })).toMatchObject({
+      word: 'failed',
+      action: 'configure'
+    });
+  });
+
+  it("keeps a hanging stop on a silent computer as that computer's problem", () => {
+    const stalled = row({
+      updatePending: false,
+      videoGeneration: generation('cancel_requested', { backgroundStalled: true })
+    });
+    expect(catalogRowWord(stalled, NOW, { queued: false })).toMatchObject({
+      word: 'waitsComputer',
+      tone: 'attention'
+    });
+    const quiet = row({ updatePending: false, videoGeneration: generation('cancel_requested') });
+    expect(catalogRowWord(quiet, NOW, { queued: false }).word).toBe('stopping');
+  });
+});
+
+describe('catalogRowWord over every mix of the facts of a row', () => {
+  it('always returns one known word with a tone and an action that agree', () => {
+    const pending = [false, true];
+    const results = ['running', 'success', 'partial', 'failed', 'unknown', undefined] as const;
+    const errors = [
+      null,
+      'DRIVE_UNAVAILABLE',
+      'AGENT_REQUIRED',
+      'CATALOG_ATTEMPT_STATE_INCONSISTENT'
+    ];
+    const gens = [
+      undefined,
+      'accepted',
+      'preparing',
+      'unknown',
+      'canceled',
+      'cancel_requested'
+    ] as const;
+    const known = new Set([
+      'new',
+      'queued',
+      'updating',
+      'restitching',
+      'verifying',
+      'stopping',
+      'updated',
+      'partial',
+      'failed',
+      'unconfirmed',
+      'waitsComputer',
+      'detached'
+    ]);
+    let count = 0;
+    for (const updatePending of pending)
+      for (const reconciliationRequired of [false, true])
+        for (const lastResult of results)
+          for (const lastUpdateError of errors)
+            for (const state of gens)
+              for (const queued of [false, true]) {
+                const input = row({
+                  updatePending,
+                  updateStage: updatePending ? 'preparing' : null,
+                  lastUpdateError,
+                  lastUpdatedAt: ago(3_600_000),
+                  profile: profile({
+                    restitch: true,
+                    reconciliationRequired,
+                    lastResult,
+                    updatedAt: ago(10 * 60_000)
+                  }),
+                  ...(state
+                    ? {
+                        videoGeneration: generation(state, {
+                          cancelCode: state === 'canceled' ? 'AGENT_REQUIRED' : undefined
+                        })
+                      }
+                    : {})
+                });
+                const result = catalogRowWord(input, NOW, { queued });
+                count++;
+                const settled = catalogRowWord(input, NOW, { queued: false }).tone;
+                expect(needsAttention(input, NOW)).toBe(
+                  settled === 'attention' || settled === 'danger'
+                );
+                expect(known.has(result.word)).toBe(true);
+                // A button that stops needs work to stop; one that retries needs something failed.
+                if (result.action === 'retry') expect(result.word).toBe('failed');
+                if (result.word === 'updated') expect(result.at).toBeTruthy();
+                if (result.word === 'restitching' && result.count)
+                  expect(result.count.total).toBeGreaterThan(0);
+              }
+    expect(count).toBe(2 * 2 * 6 * 4 * 6 * 2);
   });
 });

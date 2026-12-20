@@ -237,11 +237,11 @@ it('places video first and moves focus without changing data', async () => {
   expect(buttons[0]?.dataset.catalogField).toBe('restitch');
   expect([...buttons].filter(button => button.tabIndex === 0)).toHaveLength(1);
   buttons[0]?.focus();
-  fireEvent.keyDown(toolbar, { key: 'ArrowRight' });
+  fireEvent.keyDown(buttons[0]!, { key: 'ArrowRight' });
   expect(document.activeElement).toBe(buttons[1]);
   expect(onChange).not.toHaveBeenCalled();
   fireEvent.click(buttons[1]!);
-  await waitFor(() => expect(onChange).toHaveBeenCalledWith('randomLinkVariation', false));
+  await waitFor(() => expect(onChange).toHaveBeenCalledWith('refreshImages', false));
 });
 it('accepts fresh runtime facts from the registry when the profile version is unchanged', async () => {
   const patch = vi

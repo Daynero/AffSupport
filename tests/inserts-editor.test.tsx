@@ -179,6 +179,7 @@ async function open(data: InsertsProjectData, close = vi.fn()) {
         media={fakeMedia()}
         open={vi.fn()}
         close={close}
+        gone={vi.fn()}
       />
     </ToastProvider>
   );
@@ -306,6 +307,7 @@ describe('the editor of auto inserts', () => {
           media={fakeMedia()}
           open={vi.fn()}
           close={vi.fn()}
+          gone={vi.fn()}
         />
       </ToastProvider>
     );

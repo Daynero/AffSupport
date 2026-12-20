@@ -265,6 +265,13 @@ const Opened = memo(function Opened({
   const { t } = useI18n();
   const open = useCallback((id: string) => navigateTo(routeFor(tool.id, id)), [routeFor, tool.id]);
   const close = useCallback(() => navigateTo(routeFor(null)), [routeFor]);
+  const { push } = useToasts();
+  // An address of a project that is not there: back to the studio, and told once.
+  const gone = useCallback(() => {
+    navigateTo(routeFor(null), true);
+    // TODO(space-polish): useNotFoundNotice()('studio_project') from team/notFoundNotice.ts once it lands.
+    push({ tone: 'warning', text: t('studioProjectMissing') });
+  }, [routeFor, push, t]);
   return (
     <Suspense fallback={<RouteSkeleton variant="tool" label={t('loading')} />}>
       <tool.Component
@@ -275,6 +282,7 @@ const Opened = memo(function Opened({
         media={media}
         open={open}
         close={close}
+        gone={gone}
       />
     </Suspense>
   );

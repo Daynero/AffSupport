@@ -6,9 +6,11 @@ import {
   catalogRowActivity,
   catalogVerifying,
   catalogVideosAutoStopped,
-  needsVideo
+  lastSuccess,
+  needsVideo,
+  videoKept,
+  videoWaitsForComputer
 } from './catalogRowActivity';
-import { lastSuccess, videoKept, videoWaitsForComputer } from './catalogRowState';
 
 /**
  * The one word a catalog's row says about itself (091). Every condition the row used to spell out
@@ -41,7 +43,9 @@ export interface CatalogRowWord {
   /** When a waiting round is tried next, if the server said and it is still ahead. */
   retryAt?: string | null;
   /** What the row's main button does. */
-  action: 'run' | 'stop' | 'retry' | null;
+  action: 'run' | 'stop' | 'retry' | 'configure' | null;
+  /** The sheet is updated and the previous video stayed while the next is made (calm). */
+  keptVideo?: boolean;
   /** The code behind the word, for its tooltip, when there is one. */
   code?: string | null;
 }
@@ -74,21 +78,33 @@ export function catalogRowWord(
   if (!active && catalogDriveStanding(row) === 'other_folder')
     return { word: 'detached', tone: 'quiet', action: null, code: row.lastUpdateError ?? null };
 
-  if (generation?.state === 'cancel_requested')
+  if (generation?.state === 'cancel_requested') {
+    // A stop that hangs because the computer is silent is that computer's problem, not progress.
+    if (activity.motion === 'stalled')
+      return {
+        word: 'waitsComputer',
+        tone: 'attention',
+        action: null,
+        code: activity.code,
+        retryAt: activity.retryAt
+      };
     return { word: 'stopping', tone: 'neutral', action: null };
+  }
 
   // A press on «Оновити» is answered at once; the server's answer replaces it (091 US1).
   if (opts.queued && !active) return { word: 'queued', tone: 'neutral', action: 'stop' };
 
-  const computerProblem =
+  // A computer that is only quiet while a round runs is not a fault (072): it goes on when it
+  // wakes. It is attention once the round stalls, names a computer code, or ended without video.
+  const computerFault =
     activity.motion === 'stalled' ||
     (activity.motion === 'problem' && COMPUTER_CODES.has(activity.code ?? '')) ||
-    catalogComputerSilent(row, now) ||
-    videoWaitsForComputer(row);
-  if (computerProblem)
+    (!active && videoWaitsForComputer(row));
+  const computerQuiet = active && catalogComputerSilent(row, now);
+  if (computerFault || computerQuiet)
     return {
       word: 'waitsComputer',
-      tone: 'attention',
+      tone: computerFault ? 'attention' : 'neutral',
       action: active ? 'stop' : 'run',
       code: activity.code ?? row.videoKept?.reason ?? null,
       retryAt: activity.retryAt
@@ -106,12 +122,17 @@ export function catalogRowWord(
   const confirming =
     profile?.reconciliationRequired === true &&
     (profile.lastResult === 'running' || now - Date.parse(profile.updatedAt) < CONFIRMING_MS);
-  if (catalogVerifying(row) || confirming) return { word: 'verifying', tone: 'neutral', action: null };
+  if (catalogVerifying(row) || confirming)
+    return { word: 'verifying', tone: 'neutral', action: null };
 
   if (active) {
     const videoWork =
-      (row.updateStage !== undefined && row.updateStage !== null && VIDEO_STAGES.has(row.updateStage)) ||
-      (!row.updatePending && generation !== undefined && VIDEO_STATES.has(generation.state));
+      (row.updateStage !== undefined &&
+        row.updateStage !== null &&
+        VIDEO_STAGES.has(row.updateStage)) ||
+      // The round's own re-stitch sets (an R2 round) and its video set are work on video.
+      catalogRestitchCount(row) !== null ||
+      (!row.updatePending && generation != null && VIDEO_STATES.has(generation.state));
     if (videoWork) {
       const count = catalogRestitchCount(row) ?? undefined;
       const fromSet =
@@ -140,31 +161,42 @@ export function catalogRowWord(
     return { word: 'updating', tone: 'accent', action: 'stop', retryAt: activity.retryAt };
   }
 
+  // A video set whose outcome nobody confirmed: not work to stop, a result to look at.
+  if (generation?.state === 'unknown')
+    return { word: 'unconfirmed', tone: 'attention', action: 'run', code: 'VIDEO_UNKNOWN' };
+
   if (
     profile?.reconciliationRequired ||
     row.lastUpdateError === 'CATALOG_ATTEMPT_STATE_INCONSISTENT' ||
     profile?.lastResult === 'unknown'
   )
-    return { word: 'unconfirmed', tone: 'attention', action: null, code: row.lastUpdateError ?? null };
+    return {
+      word: 'unconfirmed',
+      tone: 'attention',
+      action: null,
+      code: row.lastUpdateError ?? null
+    };
 
   const autoStopped = catalogVideosAutoStopped(row);
-  if (
-    row.lastUpdateError ||
-    profile?.lastResult === 'failed' ||
-    (needsVideo(row) && profile?.restitchStatus === 'blocked') ||
-    autoStopped
-  )
+  // A refused re-stitch would only meet the same refusal again: the way on is the settings.
+  const blocked = needsVideo(row) && profile?.restitchStatus === 'blocked';
+  if (row.lastUpdateError || profile?.lastResult === 'failed' || blocked || autoStopped)
     return {
       word: 'failed',
       tone: 'danger',
-      action: 'retry',
+      action: blocked ? 'configure' : 'retry',
       code: row.lastUpdateError ?? autoStopped ?? profile?.restitchBlockedCode ?? null
     };
 
-  if (profile?.lastResult === 'partial' || videoKept(row))
+  const success = lastSuccess(row);
+  // The sheet is updated and the video stays while the next is made: calm (owner, 2026-12-05).
+  if (videoKept(row))
+    return { word: 'updated', tone: 'quiet', action: 'run', at: success, keptVideo: true };
+
+  if (profile?.lastResult === 'partial')
     return { word: 'partial', tone: 'attention', action: 'run', code: null };
 
-  const success = lastSuccess(row);
-  if (success) return { word: 'updated', tone: 'quiet', action: 'run', at: success };
+  if (success || row.updateCount > 0)
+    return { word: 'updated', tone: 'quiet', action: 'run', at: success };
   return { word: 'new', tone: 'quiet', action: 'run' };
 }
