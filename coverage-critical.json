@@ -1,6 +1,8 @@
 {
   "note": "Derived, not typed. tests/run-state-coverage.test.ts walks the import graph from the run-state entry points and fails if a module it reaches is missing here. Floors are absolute: checked before, and independently of, the global ratchet, so a rising average can never excuse an uncovered state module.",
   "modules": {
+    "packages/shared/src/soty-load.ts": 95,
+    "apps/agent/src/ffmpeg/decoder-support.ts": 95,
     "packages/shared/src/team/account-lifecycle.ts": 90,
     "packages/shared/src/team/account-order.ts": 90,
     "packages/shared/src/team/account-overview.ts": 90,
