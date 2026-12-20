@@ -7422,12 +7422,8 @@ button,
 .team-catalog-filter-summary::-webkit-details-marker {
   display: none;
 }
-.team-catalog-filter-summary::after {
-  content: '▾';
+.team-catalog-filter-summary svg {
   color: var(--color-text-muted);
-}
-.team-catalog-filter-region[open] .team-catalog-filter-summary::after {
-  content: '▴';
 }
 .team-catalog-filter-summary:hover {
   border-color: var(--color-border-strong);
@@ -10587,10 +10583,7 @@ body {
   }
 }
 
-/* Row actions menu, folder picker and result pager (010 US2). */
-.team-row-menu {
-  position: relative;
-}
+/* Folder picker and result pager (010 US2). */
 
 /* The one item that throws something away is set apart from the ones that do
    not, so a press aimed at "Rename" cannot land on it by a row's height. */
@@ -10747,60 +10740,6 @@ body {
   vertical-align: -0.125em;
 }
 
-/*
- * Without a pointer there is no hover to reveal them with, so a tile's share
- * and "…" were unreachable on every touch screen — the two things a tile can
- * do, gone. They are simply always there.
- */
-.team-explorer-tile-actions .team-row-menu > button,
-.team-explorer-row-actions .team-row-menu > button,
-.team-catalog-material-actions .team-row-menu > button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  font-size: 0;
-  line-height: 0;
-  vertical-align: top;
-}
-/* The dots are the button's background — three radial gradients placed
-   from the box's own centre — so nothing about the hidden label, the flex
-   gap or the line box can push them off-centre. */
-.team-explorer-tile-actions .team-row-menu > button,
-.team-explorer-row-actions .team-row-menu > button,
-.team-catalog-material-actions .team-row-menu > button {
-  background-image:
-    radial-gradient(circle, var(--color-text) 1.6px, transparent 2.2px),
-    radial-gradient(circle, var(--color-text) 1.6px, transparent 2.2px),
-    radial-gradient(circle, var(--color-text) 1.6px, transparent 2.2px);
-  background-size: 6px 6px;
-  background-repeat: no-repeat;
-  background-position:
-    calc(50% - 6px) 50%,
-    50% 50%,
-    calc(50% + 6px) 50%;
-  color: transparent;
-}
-/* In a row of 32px borderless text buttons a 40px bordered box reads as a
-   step. Written after the shared rule, which sets both. */
-.team-catalog-material-actions .team-row-menu > button {
-  width: 34px;
-  height: 32px;
-  min-height: 32px;
-  border-color: transparent;
-  background-color: transparent;
-}
-.team-catalog-material-actions .team-row-menu > button:hover {
-  border-color: var(--color-border);
-  background-color: var(--color-surface-muted);
-}
 /* The card comes in from the side and leaves the same way (058): it used to be swapped in
    with the whole panel crossfading around it. The leaving one is a copy (`leaveCopy`). The
    list beside it does not fade: its tiles and rows travel to where the new width puts them

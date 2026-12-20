@@ -71,7 +71,7 @@ export function useExplorerKeyboard({
   const onContentKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (sortedRows.length === 0) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
-    if (isEditableTarget(target) || target?.closest('.team-row-menu')) return;
+    if (isEditableTarget(target)) return;
     const index = sortedRows.findIndex(row => row.id === selectedId);
     const step = view === 'grid' ? gridColumns(event.currentTarget) : 1;
     let next: TeamMaterialRow | undefined;

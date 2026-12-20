@@ -5,7 +5,7 @@ import type {
   TeamPermissions
 } from '@video-compressor/shared';
 import type { DriveCatalogResyncResult, TeamMaterialSummary } from '../../api/team';
-import { Button } from '../../components/ui/index';
+import { Button, type FileTriggerHandle } from '../../components/ui/index';
 import { usePaneArrival } from './usePaneArrival';
 import { crossfadePart } from '../../lib/auto-crossfade';
 import { BeforeChange } from '../../lib/before-change';
@@ -40,7 +40,6 @@ import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
 import { useOptionalAddToTask } from '../tasks/AddToTask';
 import { useExplorerClipboard } from './useExplorerClipboard';
 import { type FolderSubtreeClient, type ProcessOrigin } from '../processing/processScope';
-import { compressJobs, type CompressPlan } from './TeamCompressorDialog';
 import { useCompanionFold } from './useCompanionFold';
 import { useFolderPage } from './useFolderPage';
 import { useVisibleRowAnchor } from './useVisibleRowAnchor';
@@ -73,6 +72,12 @@ import { ExplorerListArrangement, ExplorerListStrip, ExplorerNotices } from './E
 import { useExplorerTreePane } from './ExplorerTreePane';
 import { ExplorerProcessStack } from './ExplorerProcessStack';
 import { ExplorerDialogs } from './ExplorerDialogs';
+import {
+  backgroundMenuEntries,
+  ExplorerBackgroundMenu,
+  useExplorerContextRouting,
+  type BackgroundMenuActs
+} from './ExplorerBackgroundMenu';
 import { folderContentsState } from './folderContentsState';
 import { useExplorerTrashAsk } from './useExplorerTrashAsk';
 
@@ -115,6 +120,10 @@ export type ExplorerShellProps = {
   onCreateTaskFromSelection?: (assets: Array<{ id: string; name: string }>) => void;
   /** Opens the one processing dialog on the scope the door names (070, T062). */
   onProcess?: (origin: ProcessOrigin) => void;
+  /**
+   * The space menu owns «Обробити весь простір…» now (090, FR-014, 092); the workspace still hands
+   * this over and the toolbar no longer reads it.
+   */
   onProcessLibrary?: () => void;
   onChanged?: () => void;
   onReset?: () => void;
@@ -170,7 +179,6 @@ function ExplorerBody({
   onCreateTask,
   onCreateTaskFromSelection,
   onProcess,
-  onProcessLibrary,
   onChanged,
   onReset,
   actionsClient,
@@ -208,14 +216,11 @@ function ExplorerBody({
     nodeOf
   } = explorer;
   const [processing, setProcessing] = useState<{ row: TeamMaterialRow } | null>(null);
-  const [catalogFor, setCatalogFor] = useState<TeamMaterialRow | null>(null);
   const agentCtx = useOptionalAgent();
-  /* Reading a folder's subtree, and what the answer is for. All three of the
-     folder-wide commands need the same walk, so they share one window. */
-  /* The one compression dialog (070, T062): which door, which scope it opens on. */
-  const [compressOrigin, setCompressOrigin] = useState<ProcessOrigin | null>(null);
   const workspaceOperations = useOptionalWorkspaceOperations();
   const addMenuAnchor = useRef<HTMLButtonElement | null>(null);
+  /* The toolbar's file picker: the empty place's «Завантажити файли…» opens this very one. */
+  const filePickerRef = useRef<FileTriggerHandle>(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const closeCreateFolder = useCallback(() => setCreatingFolder(false), []);
@@ -419,9 +424,12 @@ function ExplorerBody({
     onPreview,
     onCreateTaskFromSelection,
     deliverRestitched,
-    setCatalogFor,
     setProcessing,
-    onProcessScope: onProcess
+    onProcessScope: onProcess,
+    onTranscribe: row =>
+      queue.enqueueTranscriptions([
+        { id: row.id, name: row.name, folderId: row.parentFolderId ?? currentFolderId ?? null }
+      ])
   });
 
   // The batch spans folders, so it comes from the accumulated selection map
@@ -438,7 +446,6 @@ function ExplorerBody({
     moveFromPlaces(mainRef.current);
   }, [paneShown]);
 
-  const runCompressPlan = (plan: CompressPlan) => queue.enqueue(compressJobs(plan));
   /* What a selection can be handed to, the same in the folder and in the results (T024). */
   const selectionActs: SelectionActs<SelectedMaterial> = {
     permissions,
@@ -447,12 +454,39 @@ function ExplorerBody({
     onProcess,
     onDownloadRestitched: rows => void deliverRestitched(rows),
     onTrash: askTrash,
+    onMove: dropMaterials,
+    browseClient: client,
+    clipboard,
     currentFolderId,
     currentFolder: currentFolderId ? explorer.nodeOf(currentFolderId) : null
   };
   const shownIds = useMemo(() => new Set(page.rows.map(row => row.id)), [page.rows]);
 
   const trash = query.trash;
+  /*
+   * What the empty place of the open folder can do (090, FR-007), and where a right-click goes:
+   * the selection's menu, the empty place's, or the row's own. Neither of the first two exists
+   * in the trash or in a search.
+   */
+  const backgroundActs: BackgroundMenuActs = {
+    canUpload: Boolean(permissions?.upload),
+    canPaste: clipboard.has() && Boolean(permissions?.upload || permissions?.edit),
+    canSelectAll: sortedRows.some(row => !selectedRowsMap.has(row.id)),
+    onCreateFolder: () => setCreatingFolder(true),
+    onUploadFiles: () => filePickerRef.current?.open(),
+    onUploadFolder: () => void pickFolder(),
+    onPaste: () => void clipboard.paste(),
+    onSelectAll: () => explorer.selectRows(sortedRows)
+  };
+  const contextMenus = useExplorerContextRouting({
+    zoneRef: mainRef,
+    contentRef,
+    enabled: !trash && !searching,
+    rows: page.rows,
+    checked: selectedRowsMap,
+    replaceSelection: explorer.replaceSelection,
+    background: () => backgroundMenuEntries(backgroundActs, t).length > 0
+  });
   /*
    * An empty folder is resolved by putting something in it, so the empty state
    * offers the same control the toolbar does rather than describing it. A
@@ -531,11 +565,11 @@ function ExplorerBody({
         query={query}
         onQueryChange={onQueryChange}
         onProcess={onProcess}
-        onProcessLibrary={onProcessLibrary}
         searching={searching}
         search={search}
         selectedRows={selectedRows}
         uploadDrop={uploadDrop}
+        filePickerRef={filePickerRef}
         pickFolder={pickFolder}
         addMenu={{ open: addMenuOpen, anchor: addMenuAnchor, setOpen: setAddMenuOpen }}
         setCreatingFolder={setCreatingFolder}
@@ -584,6 +618,8 @@ function ExplorerBody({
                   onClear={clearSelection}
                   onSelectAll={() => explorer.selectRows(sortedRows)}
                   acts={selectionActs}
+                  menuAt={contextMenus.selectionAt}
+                  onMenuClose={contextMenus.closeSelection}
                 />
               ) : (
                 <ExplorerListArrangement
@@ -684,22 +720,21 @@ function ExplorerBody({
         onCancelDelivery={materialId => restitch.cancel(materialId)}
       />
       {trashDialog}
+      <ExplorerBackgroundMenu
+        at={contextMenus.backgroundAt}
+        onClose={contextMenus.closeBackground}
+        acts={backgroundActs}
+      />
       <ExplorerDialogs
         teamId={teamId}
         client={client}
         query={query}
         currentFolderId={currentFolderId}
-        compressOrigin={compressOrigin}
-        onCloseCompress={() => setCompressOrigin(null)}
-        onRunCompress={runCompressPlan}
         conflict={conflict}
         creatingFolder={creatingFolder}
         onCreateFolder={createFolder}
         onCloseCreateFolder={closeCreateFolder}
         restitchStates={restitch.states}
-        catalogFor={catalogFor}
-        onCloseCatalog={() => setCatalogFor(null)}
-        onChanged={changed}
         processing={processing}
         onCloseProcessing={() => {
           setProcessing(null);

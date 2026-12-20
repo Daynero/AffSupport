@@ -269,7 +269,6 @@ export function PreviewPane({
                     { id: row.id, teamId, name: row.name, kind: row.kind, category: row.category }
                   ]}
                   permissions={teams.find(team => team.id === teamId)?.permissions ?? null}
-                  label={t('materialActionLaunch')}
                 />
               )}
             </>

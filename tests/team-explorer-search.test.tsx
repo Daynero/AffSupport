@@ -254,16 +254,16 @@ describe('one search (070, US3)', () => {
     expect(bar.textContent).toContain('Selected: 2');
     expect(bar.closest('.team-explorer-list-controls')).toBeTruthy();
     expect(bar.closest('.team-explorer-toolbar')).toBeNull();
-    expect(within(bar).getByRole('button', { name: 'Move to trash' })).toBeTruthy();
-    // «Створити запуск» (owner, 2026-12-04): right after «Створити завдання», quick or full,
-    // and the checked videos go to the Launches page as the new launch's creatives.
+    expect(within(bar).getByRole('button', { name: 'Delete' })).toBeTruthy();
+    // «Запуск ▾» (owner, 2026-12-04; 090): first on the bar, quick or detailed, and the checked
+    // videos go to the Launches page as the new launch's creatives.
     const acts = within(bar)
       .getAllByRole('button')
       .map(button => button.getAttribute('aria-label') ?? button.textContent);
-    expect(acts.indexOf('Create launch')).toBe(acts.indexOf('Create task') + 1);
-    await user.click(within(bar).getByRole('button', { name: 'Create launch' }));
-    expect(screen.getByRole('menuitem', { name: 'Quick' })).toBeTruthy();
-    await user.click(screen.getByRole('menuitem', { name: 'Detailed' }));
+    expect(acts.indexOf('Launch')).toBe(0);
+    await user.click(within(bar).getByRole('button', { name: 'Launch' }));
+    expect(screen.getByRole('menuitem', { name: 'Quick launch' })).toBeTruthy();
+    await user.click(screen.getByRole('menuitem', { name: 'Detailed launch' }));
     await waitFor(() => expect(window.location.search).toContain('launch=new'));
     const key = new URLSearchParams(window.location.search).get('launchSeed');
     expect(JSON.parse(sessionStorage.getItem(`soty.launch-seed.${key}`) ?? 'null')).toMatchObject({

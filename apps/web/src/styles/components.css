@@ -3263,6 +3263,17 @@
 }
 
 .ui-menu {
+  /* Edge shadows that appear only where there is more to scroll to (090): the two `local`
+     layers cover the `scroll` ones at the ends, so a menu that fits shows no shadow at all. */
+  background:
+    linear-gradient(var(--color-neutral-surface-raised) 30%, transparent) top / 100% var(--space-4)
+      no-repeat local,
+    linear-gradient(transparent, var(--color-neutral-surface-raised) 70%) bottom / 100%
+      var(--space-4) no-repeat local,
+    linear-gradient(var(--color-neutral-border-strong), transparent) top / 100% var(--space-2)
+      no-repeat scroll,
+    linear-gradient(transparent, var(--color-neutral-border-strong)) bottom / 100% var(--space-2)
+      no-repeat scroll;
   padding: var(--space-1);
   /* A menu is read down, not across: past this the eye has to travel to
      find the next item, and an explanatory line becomes a paragraph. */
@@ -3330,6 +3341,24 @@
 .ui-menu-trailing {
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
+}
+/* The key that does the row's action without the menu (090): quiet, and pushed right. */
+.ui-menu-shortcut {
+  margin-inline-start: var(--space-3);
+  white-space: nowrap;
+}
+.ui-menu-chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--color-neutral-text-muted);
+}
+.ui-menu-chevron svg {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+/* An open submenu keeps its row marked, so the eye can follow where it came from. */
+.ui-menu-item[data-open] {
+  background: var(--color-neutral-surface-muted);
 }
 /* Locked (077): waiting on something the reader can supply. Quieter than a command, not
    dimmed like a disabled one — it still answers a press, and its reason is not a warning. */

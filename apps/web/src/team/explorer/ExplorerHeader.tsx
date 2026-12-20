@@ -5,6 +5,7 @@ import { folderOrigin } from '../processing/processScope';
 import { RESULT_LIST_ATTRIBUTE } from './ResultList';
 import { SyncStatusPanel } from './SyncStatusPanel';
 import type { ExplorerView } from '../routes';
+import type { FileTriggerHandle } from '../../components/ui/index';
 import type { ExplorerShellClient, ExplorerShellProps } from './ExplorerShell';
 import type { ExplorerSearch } from './useExplorerSearch';
 import type { useExplorer } from './ExplorerProvider';
@@ -29,11 +30,11 @@ export function ExplorerHeader({
   query,
   onQueryChange,
   onProcess,
-  onProcessLibrary,
   searching,
   search,
   selectedRows,
   uploadDrop,
+  filePickerRef,
   pickFolder,
   addMenu,
   setCreatingFolder,
@@ -58,11 +59,12 @@ export function ExplorerHeader({
   query: ExplorerShellProps['query'];
   onQueryChange: ExplorerShellProps['onQueryChange'];
   onProcess: ExplorerShellProps['onProcess'];
-  onProcessLibrary: ExplorerShellProps['onProcessLibrary'];
   searching: boolean;
   search: ExplorerSearch;
   selectedRows: TeamMaterialRow[];
   uploadDrop: (sources: { kind: 'file'; file: File }[]) => Promise<unknown>;
+  /** The toolbar's file picker, held by the shell for the empty place's menu. */
+  filePickerRef: RefObject<FileTriggerHandle | null>;
   pickFolder: () => Promise<unknown>;
   addMenu: {
     open: boolean;
@@ -95,6 +97,7 @@ export function ExplorerHeader({
         onCloseSearch={() => onQueryChange({ q: '', scope: 'folder', filters: undefined })}
         canUpload={Boolean(permissions?.upload)}
         onPickFiles={files => void uploadDrop(files.map(file => ({ kind: 'file', file })))}
+        filePickerRef={filePickerRef}
         onPickFolder={() => void pickFolder()}
         onCreateFolder={() => setCreatingFolder(true)}
         addMenuOpen={addMenuOpen}
@@ -120,8 +123,7 @@ export function ExplorerHeader({
             ? {
                 folder: currentFolderId ? explorer.nodeOf(currentFolderId) : null,
                 onFolder: folder =>
-                  onProcess?.(folderOrigin('process', folder, selectedRows, currentFolderId)),
-                onSpace: onProcessLibrary
+                  onProcess?.(folderOrigin('process', folder, selectedRows, currentFolderId))
               }
             : null
         }

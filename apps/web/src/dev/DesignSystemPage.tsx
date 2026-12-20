@@ -759,8 +759,25 @@ export default function DesignSystemPage() {
                 onClose={() => setMenu(false)}
                 label="Example menu"
                 items={[
-                  { id: 'open', label: 'Open', onSelect: () => {} },
-                  { id: 'rename', label: 'Rename', onSelect: () => {} },
+                  { id: 'open', label: 'Open', shortcut: '↵', onSelect: () => {} },
+                  { id: 'rename', label: 'Rename', shortcut: 'F2', onSelect: () => {} },
+                  {
+                    id: 'download',
+                    label: 'Download',
+                    submenu: [
+                      { id: 'download-file', label: 'Download', onSelect: () => {} },
+                      { id: 'download-meta', label: 'With metadata', onSelect: () => {} },
+                      'separator',
+                      {
+                        id: 'download-restitched',
+                        label: 'Restitched',
+                        disabled: true,
+                        note: 'Not ready yet',
+                        onSelect: () => {}
+                      }
+                    ]
+                  },
+                  'separator',
                   {
                     id: 'compress',
                     label: 'Compress',
@@ -776,7 +793,13 @@ export default function DesignSystemPage() {
                     onSelect: () => {}
                   },
                   'separator',
-                  { id: 'delete', label: 'Delete', destructive: true, onSelect: () => {} }
+                  {
+                    id: 'delete',
+                    label: 'Delete',
+                    shortcut: '⌫',
+                    destructive: true,
+                    onSelect: () => {}
+                  }
                 ]}
               />
             </span>

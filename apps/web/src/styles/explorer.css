@@ -149,9 +149,13 @@
   background: var(--color-accent-softer);
 }
 .team-explorer-tree-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 20px;
   width: 20px;
   height: 20px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--color-text-muted);
@@ -934,12 +938,6 @@
   width: auto;
   gap: var(--space-1);
 }
-.team-explorer-tile-actions .team-row-menu {
-  display: block;
-  width: 40px;
-  height: 40px;
-  line-height: 0;
-}
 @media (hover: none) {
   .team-explorer-tile-check,
   .team-explorer-tile-actions {
@@ -1044,8 +1042,7 @@
  * shadow — legible over a bright image and over a dark one, and rounded enough
  * not to fight the 14px card.
  */
-.team-explorer-tile-actions .ui-icon-button.team-explorer-quick-launch,
-.team-explorer-tile-actions .team-row-menu > button {
+.team-explorer-tile-actions .ui-icon-button.team-explorer-quick-launch {
   border-color: var(--color-border-strong);
   border-radius: var(--radius-md);
   background-color: color-mix(in srgb, var(--color-surface-raised) 86%, transparent);

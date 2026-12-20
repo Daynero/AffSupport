@@ -176,6 +176,31 @@ export function useMaterialActionHost({
     }
   };
 
+  /**
+   * A folder cannot be put inside itself or inside a folder of its own (090, FR-006). The server
+   * of a Soty-storage space moves any row anywhere it is told, so the picker's answer is checked
+   * here, against the folder tree the explorer already draws: walk up from the destination and
+   * see whether this folder is on the way.
+   */
+  const landsInsideItself = async (destinationId: string): Promise<boolean> => {
+    if (material.kind !== 'folder' || destinationId === 'root') return false;
+    const nodes = (await browseClient.listFolderTree?.(teamId).catch(() => null)) ?? [];
+    const byKey = new Map<string, (typeof nodes)[number]>();
+    for (const node of nodes) {
+      byKey.set(node.driveFileId, node);
+      byKey.set(node.id, node);
+    }
+    const own = byKey.get(material.id);
+    const ownKeys = new Set([material.id, own?.id, own?.driveFileId]);
+    let cursor = byKey.get(destinationId);
+    if (!cursor) return ownKeys.has(destinationId);
+    for (let steps = 0; cursor && steps < 1000; steps += 1) {
+      if (ownKeys.has(cursor.id) || ownKeys.has(cursor.driveFileId)) return true;
+      cursor = cursor.parentFolderId ? byKey.get(cursor.parentFolderId) : undefined;
+    }
+    return false;
+  };
+
   const [confirmR2Trash, setConfirmR2Trash] = useState(false);
   // In a space on Soty storage a catalog is deleted for good, whichever way it was found to be one.
   const spaceR2 = isR2Space(teamId);
@@ -521,7 +546,10 @@ export function useMaterialActionHost({
           onClose={() => setPrompt(null)}
           onSelect={folder => {
             setPrompt(null);
-            void actions.move(folder.id);
+            void landsInsideItself(folder.id).then(inside => {
+              if (inside) push({ tone: 'error', text: t('teamFolderMoveIntoItself') });
+              else void actions.move(folder.id);
+            });
           }}
         />
       )}

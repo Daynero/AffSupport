@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
+import { useRef, useState, type KeyboardEvent, type MutableRefObject, type RefObject } from 'react';
 import {
   ArrowLeft,
   ChevronDown,
@@ -9,11 +9,10 @@ import {
   LayoutGrid,
   List,
   MoreHorizontal,
-  Play,
   Plus,
   RefreshCw,
   Search,
-  Shrink,
+  Sparkles,
   Trash2,
   X
 } from 'lucide-react';
@@ -43,12 +42,13 @@ import {
 import { useToolbarFit } from './useToolbarFit';
 import type { ProcessableFolder } from '../processing/processScope';
 
-/** The folder-wide work the toolbar offers, when the reader may process. */
+/**
+ * The folder-wide work the toolbar offers, when the reader may process. The whole space is the
+ * space menu's to offer (092), and compressing is asked for inside the processing dialog.
+ */
 export type ExplorerToolbarProcess = {
   folder: ProcessableFolder | null;
   onFolder: (folder: ProcessableFolder) => void;
-  onCompressFolder?: (folder: ProcessableFolder) => void;
-  onSpace?: () => void;
 };
 
 /** The Drive scan button, when the reader may ask for one here. */
@@ -101,6 +101,7 @@ export function ExplorerToolbar({
   onCloseSearch,
   canUpload,
   onPickFiles,
+  filePickerRef,
   onPickFolder,
   onCreateFolder,
   addMenuOpen,
@@ -131,6 +132,8 @@ export function ExplorerToolbar({
   onCloseSearch: () => void;
   canUpload: boolean;
   onPickFiles: (files: File[]) => void;
+  /** The shell's handle on the file picker, so the empty place's menu opens this very one. */
+  filePickerRef?: RefObject<FileTriggerHandle | null>;
   onPickFolder: () => void;
   onCreateFolder: () => void;
   /** The upload menu, shared with the empty folder's own button. */
@@ -152,7 +155,8 @@ export function ExplorerToolbar({
   backToResults?: { query: string; onBack: () => void } | null;
 }) {
   const { t } = useI18n();
-  const filePicker = useRef<FileTriggerHandle>(null);
+  const ownFilePicker = useRef<FileTriggerHandle>(null);
+  const filePicker = filePickerRef ?? ownFilePicker;
   const history = useFolderHistory();
   const [draft, setDraft] = useState('');
   /* On a row too short for the box, the magnifier opens it in the path's place (070). */
@@ -537,9 +541,9 @@ function collapsedActions({
 
 /**
  * What the "…" holds (070, FR-004): the work that is rare here, each with its name. The Drive
- * scan says when one is already running instead of starting a second; processing and
- * compressing take this folder (processing at the root takes the space); the trash is always
- * one press away.
+ * scan says when one is already running instead of starting a second; processing takes this
+ * folder (at the root there is no folder, and the whole space is the space menu's to process);
+ * the trash is always one press away.
  */
 function moreActions({
   t,
@@ -578,24 +582,8 @@ function moreActions({
       work.push({
         id: 'process-folder',
         label: t('teamExplorerMenuProcessFolder'),
-        icon: <Play size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+        icon: <Sparkles size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
         onSelect: () => process.onFolder(folder)
-      });
-      if (process.onCompressFolder) {
-        const compress = process.onCompressFolder;
-        work.push({
-          id: 'compress-folder',
-          label: t('teamExplorerMenuCompressFolder'),
-          icon: <Shrink size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-          onSelect: () => compress(folder)
-        });
-      }
-    } else if (process.onSpace) {
-      work.push({
-        id: 'process-space',
-        label: t('teamProcessWholeSpace'),
-        icon: <Play size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-        onSelect: process.onSpace
       });
     }
   }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronsDownUp } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronsDownUp } from 'lucide-react';
 import type { TeamFolderNode } from '@video-compressor/shared';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { KindIcon } from './KindIcon';
 import { useExplorer } from './ExplorerProvider';
@@ -172,7 +173,11 @@ export function FolderTree({
                     toggle(id);
                   }}
                 >
-                  {isExpanded ? '▾' : '▸'}
+                  {isExpanded ? (
+                    <ChevronDown size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  ) : (
+                    <ChevronRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  )}
                 </button>
               ) : (
                 <span className="team-explorer-tree-toggle" aria-hidden="true" />

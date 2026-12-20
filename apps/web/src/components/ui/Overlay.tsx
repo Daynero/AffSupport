@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useRef,
+  type Key,
   type ReactNode,
   type Ref,
   type RefObject
@@ -15,7 +16,8 @@ import { Popover as HeroPopover } from '@heroui/react/popover';
 import { MenuSection as HeroMenuSection } from '@heroui/react/menu-section';
 import { Header } from 'react-aria-components/Header';
 import { Text } from 'react-aria-components/Text';
-import { Lock } from 'lucide-react';
+import { ChevronRight, Lock } from 'lucide-react';
+import { SubmenuTrigger } from 'react-aria-components/Menu';
 import { ICON_STROKE } from '../icons';
 import { useAnchoredLayer } from './useAnchoredLayer';
 import { uiClasses, type UiSize } from './types';
@@ -672,7 +674,21 @@ export interface MenuItem {
    * in a row's menu is announced as "Edit ad account 123".
    */
   ariaLabel?: string;
-  onSelect: () => void;
+  /**
+   * The key that does this without the menu: 'F2', '⌘C'. Drawn where `trailing` is, quieter,
+   * and announced to a screen reader as the item's keyboard shortcut (090). The menu does not
+   * bind it; the surface that owns the key already does.
+   */
+  shortcut?: string;
+  /**
+   * Entries that open beside this row instead of running it (090): a chevron is drawn, and
+   * the row opens them on hover, →, Enter and Space; ← and Escape close only them. One level
+   * deep. Ids are unique across the whole menu, submenu included, because one lookup serves
+   * both. `onSelect` is optional on such a row and never called: opening is its whole act.
+   */
+  submenu?: ReadonlyArray<MenuEntry>;
+  /** Required unless the item has a `submenu`. */
+  onSelect?: () => void;
 }
 
 /** A line naming the question the items under it answer. */
@@ -681,6 +697,10 @@ export interface MenuHeading {
 }
 
 export type MenuEntry = MenuItem | MenuHeading | 'separator';
+
+function asText(label: ReactNode): string {
+  return typeof label === 'string' ? label : '';
+}
 
 function isHeading(entry: MenuEntry): entry is MenuHeading {
   return entry !== 'separator' && 'heading' in entry;
@@ -694,9 +714,10 @@ export interface DropdownMenuProps {
   /**
    * `start-top` opens beside the trigger rather than under it: the menu then
    * slides up to fit and may use the whole height of the window, where under
-   * or over the trigger it gets only the room on one side of it.
+   * or over the trigger it gets only the room on one side of it. `end-top` is its mirror, to
+   * the right of the anchor; the library flips it to the left when the right has no room.
    */
-  placement?: PopoverProps['placement'] | 'start-top';
+  placement?: PopoverProps['placement'] | 'start-top' | 'end-top';
   matchWidth?: boolean;
   minWidth?: number;
   maxHeight?: number;
@@ -746,7 +767,14 @@ export function DropdownMenu({
   className
 }: DropdownMenuProps) {
   const rows = items.filter((item): item is MenuItem => item !== 'separator' && !isHeading(item));
-  const byId = new Map(rows.map(item => [item.id, item]));
+  /* A submenu's rows are looked up here too: its menu reports an action by id like any other. */
+  const byId = new Map<string, MenuItem>();
+  for (const item of rows) {
+    byId.set(item.id, item);
+    for (const inner of item.submenu ?? []) {
+      if (inner !== 'separator' && !isHeading(inner)) byId.set(inner.id, inner);
+    }
+  }
   // The library removes a closed menu at once; the copy left in its place fades (058).
   const leaving = useExitMotionRef<HTMLDivElement>();
 
@@ -759,31 +787,185 @@ export function DropdownMenu({
    * array with heading markers is the right shape to write, so it is folded
    * here rather than pushed back onto twelve call sites.
    */
-  /** Whether this menu is asking a question at all, or only listing commands. */
-  const menuSelects = rows.some(item => item.checked !== undefined);
   /** A section of switches is a set of checkboxes, whatever the menu asks elsewhere. */
   const modeOf = (items: ReadonlyArray<MenuItem>) =>
     items.some(item => item.toggle) ? ('multiple' as const) : selection;
-  const sections: Array<{ heading: ReactNode | null; items: MenuItem[] }> = [];
-  for (const entry of items) {
-    // A separator starts a section too, not only a heading: it is how a menu
-    // says "and now something else" without naming it, and a group that keeps
-    // collecting past one would put a command in with the answers above it.
-    if (entry === 'separator') {
-      if (sections.at(-1)?.items.length) sections.push({ heading: null, items: [] });
-      continue;
+  const foldSections = (list: ReadonlyArray<MenuEntry>) => {
+    const sections: Array<{ heading: ReactNode | null; items: MenuItem[] }> = [];
+    for (const entry of list) {
+      // A separator starts a section too, not only a heading: it is how a menu
+      // says "and now something else" without naming it, and a group that keeps
+      // collecting past one would put a command in with the answers above it.
+      if (entry === 'separator') {
+        if (sections.at(-1)?.items.length) sections.push({ heading: null, items: [] });
+        continue;
+      }
+      if (isHeading(entry)) {
+        // A heading right after a separator names the section the separator opened: two
+        // sections there drew two rules, one above an empty group (070 phase 9г).
+        const last = sections.at(-1);
+        if (last && last.heading === null && last.items.length === 0) last.heading = entry.heading;
+        else sections.push({ heading: entry.heading, items: [] });
+        continue;
+      }
+      if (sections.length === 0) sections.push({ heading: null, items: [] });
+      sections[sections.length - 1]!.items.push(entry);
     }
-    if (isHeading(entry)) {
-      // A heading right after a separator names the section the separator opened: two
-      // sections there drew two rules, one above an empty group (070 phase 9г).
-      const last = sections.at(-1);
-      if (last && last.heading === null && last.items.length === 0) last.heading = entry.heading;
-      else sections.push({ heading: entry.heading, items: [] });
-      continue;
-    }
-    if (sections.length === 0) sections.push({ heading: null, items: [] });
-    sections[sections.length - 1]!.items.push(entry);
-  }
+    return sections;
+  };
+  const sections = foldSections(items);
+
+  /*
+   * Selection belongs to a section, not to the menu (024).
+   *
+   * A menu can ask more than one question and still carry a command: a
+   * task's menu offers a status, an assignee, a tag — three answers — and a
+   * delete. Putting the mode on the menu made every item a radio, so "Delete"
+   * announced itself as one of several states the task could be in. A section
+   * whose items carry a tick is a radio group; a section of commands is a list
+   * of commands. A submenu is a menu of its own and gets its own copy of these.
+   */
+  const menuProps = (list: ReadonlyArray<MenuItem>) => {
+    const asks = list.some(item => item.checked !== undefined);
+    return {
+      selectionMode: asks ? modeOf(list) : ('none' as const),
+      selectedKeys: list.filter(item => item.checked).map(item => item.id),
+      disabledKeys: list.filter(item => item.disabled).map(item => item.id),
+      onAction: (key: Key) => {
+        const item = byId.get(String(key));
+        if (!item || item.disabled || item.submenu) return;
+        item.onSelect?.();
+        if (closeOnSelect && !item.keepOpen) onClose();
+      }
+    };
+  };
+
+  const renderItem = (item: MenuItem, asks: boolean) => {
+    const row = (
+      <HeroMenuItem
+        key={item.id}
+        id={item.id}
+        textValue={typeof item.label === 'string' ? item.label : item.id}
+        aria-label={item.ariaLabel}
+        className={[
+          'ui-menu-item',
+          item.destructive ? 'is-destructive' : '',
+          item.checked ? 'is-checked' : '',
+          item.locked ? 'is-locked' : ''
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        {/* The tick's gutter is kept on every item of a menu that ticks
+          anything, so a command under a group of answers starts on the same
+          line as they do (070 phase 9г). */}
+        {(item.checked !== undefined || asks) && (
+          <span className="ui-menu-check" aria-hidden="true">
+            {item.checked ? '✓' : ''}
+          </span>
+        )}
+        {item.icon && (
+          <span className="ui-menu-icon" aria-hidden="true">
+            {item.icon}
+          </span>
+        )}
+        <span className="ui-menu-copy">
+          {/* The labelled slot names the item by its visible text and
+            would override the fuller name it was given, so an item
+            that has one draws its label as plain text. */}
+          {item.ariaLabel ? (
+            <span className="ui-menu-label">{item.label}</span>
+          ) : (
+            <Text slot="label" className="ui-menu-label">
+              {item.label}
+            </Text>
+          )}
+          {item.note && (
+            <Text slot="description" className="ui-menu-note">
+              {item.note}
+            </Text>
+          )}
+        </span>
+        {item.locked ? (
+          <span className="ui-menu-trailing ui-menu-lock" aria-hidden="true">
+            <Lock strokeWidth={ICON_STROKE} />
+          </span>
+        ) : (
+          (item.trailing || item.shortcut) && (
+            <span className="ui-menu-trailing">
+              {item.trailing}
+              {item.shortcut && (
+                /* The library keeps a row's own attributes to itself, so the key is announced
+                   from the element that draws it. */
+                <span className="ui-menu-shortcut" aria-keyshortcuts={item.shortcut}>
+                  {item.shortcut}
+                </span>
+              )}
+            </span>
+          )
+        )}
+        {item.submenu && (
+          <span className="ui-menu-chevron" aria-hidden="true">
+            <ChevronRight strokeWidth={ICON_STROKE} />
+          </span>
+        )}
+      </HeroMenuItem>
+    );
+    if (!item.submenu) return row;
+    const inner = item.submenu.filter(
+      (entry): entry is MenuItem => entry !== 'separator' && !isHeading(entry)
+    );
+    return (
+      <SubmenuTrigger key={item.id}>
+        {row}
+        <HeroPopover.Content
+          placement="end top"
+          shouldFlip
+          offset={0}
+          className="ui-popover is-frequent ui-menu-popover ui-menu-popover--sub"
+        >
+          <HeroMenu className="ui-menu" aria-label={asText(item.label)} {...menuProps(inner)}>
+            {renderSections(foldSections(item.submenu), inner)}
+          </HeroMenu>
+        </HeroPopover.Content>
+      </SubmenuTrigger>
+    );
+  };
+
+  const renderSections = (list: ReturnType<typeof foldSections>, flat: ReadonlyArray<MenuItem>) => {
+    const asks = flat.some(item => item.checked !== undefined);
+    return list
+      .filter(section => section.items.length > 0)
+      .map((section, index) => (
+        <HeroMenuSection
+          key={`section-${index}`}
+          className="ui-menu-section"
+          /*
+           * Only where the menu is asking something.
+           *
+           * A section whose items carry a tick is a radio group; a section of
+           * commands under the same menu says so, or "Delete" announces itself
+           * as one of the states the thing could be in. And where the menu asks
+           * nothing at all, the prop is left off entirely — setting it switches
+           * the collection's disabled behaviour, and an item that carries a
+           * reason has to keep saying it.
+           */
+          {...(asks
+            ? section.items.some(item => item.checked !== undefined)
+              ? {
+                  selectionMode: modeOf(section.items),
+                  selectedKeys: section.items.filter(item => item.checked).map(item => item.id)
+                }
+              : { selectionMode: 'none' as const }
+            : {})}
+        >
+          {section.heading !== null && (
+            <Header className="ui-menu-heading">{section.heading}</Header>
+          )}
+          {section.items.map(item => renderItem(item, asks))}
+        </HeroMenuSection>
+      ));
+  };
 
   if (!anchor) return null;
 
@@ -828,112 +1010,9 @@ export function DropdownMenu({
           /* A menu opens onto its first item, as the pattern says: the arrows
            then walk from there rather than from the surface. */
           autoFocus="first"
-          /*
-           * Selection belongs to a section, not to the menu (024).
-           *
-           * A menu can ask more than one question and still carry a command: a
-           * task's menu offers a status, an assignee, a tag — three answers —
-           * and a delete. Putting the mode on the menu made every item a radio,
-           * so "Delete" announced itself as one of several states the task could
-           * be in. A section whose items carry a tick is a radio group; a section
-           * of commands is a list of commands.
-           */
-          selectionMode={menuSelects ? modeOf(rows) : 'none'}
-          selectedKeys={rows.filter(item => item.checked).map(item => item.id)}
-          disabledKeys={rows.filter(item => item.disabled).map(item => item.id)}
-          onAction={key => {
-            const item = byId.get(String(key));
-            if (!item || item.disabled) return;
-            item.onSelect();
-            if (closeOnSelect && !item.keepOpen) onClose();
-          }}
+          {...menuProps(rows)}
         >
-          {sections
-            .filter(section => section.items.length > 0)
-            .map((section, index) => (
-              <HeroMenuSection
-                key={`section-${index}`}
-                className="ui-menu-section"
-                /*
-                 * Only where the menu is asking something.
-                 *
-                 * A section whose items carry a tick is a radio group; a section of
-                 * commands under the same menu says so, or "Delete" announces
-                 * itself as one of the states the thing could be in. And where the
-                 * menu asks nothing at all, the prop is left off entirely —
-                 * setting it switches the collection's disabled behaviour, and an
-                 * item that carries a reason has to keep saying it.
-                 */
-                {...(menuSelects
-                  ? section.items.some(item => item.checked !== undefined)
-                    ? {
-                        selectionMode: modeOf(section.items),
-                        selectedKeys: section.items
-                          .filter(item => item.checked)
-                          .map(item => item.id)
-                      }
-                    : { selectionMode: 'none' as const }
-                  : {})}
-              >
-                {section.heading !== null && (
-                  <Header className="ui-menu-heading">{section.heading}</Header>
-                )}
-                {section.items.map(item => (
-                  <HeroMenuItem
-                    key={item.id}
-                    id={item.id}
-                    textValue={typeof item.label === 'string' ? item.label : item.id}
-                    aria-label={item.ariaLabel}
-                    className={[
-                      'ui-menu-item',
-                      item.destructive ? 'is-destructive' : '',
-                      item.checked ? 'is-checked' : '',
-                      item.locked ? 'is-locked' : ''
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                  >
-                    {/* The tick's gutter is kept on every item of a menu that ticks
-                      anything, so a command under a group of answers starts on the same
-                      line as they do (070 phase 9г). */}
-                    {(item.checked !== undefined || menuSelects) && (
-                      <span className="ui-menu-check" aria-hidden="true">
-                        {item.checked ? '✓' : ''}
-                      </span>
-                    )}
-                    {item.icon && (
-                      <span className="ui-menu-icon" aria-hidden="true">
-                        {item.icon}
-                      </span>
-                    )}
-                    <span className="ui-menu-copy">
-                      {/* The labelled slot names the item by its visible text and
-                        would override the fuller name it was given, so an item
-                        that has one draws its label as plain text. */}
-                      {item.ariaLabel ? (
-                        <span className="ui-menu-label">{item.label}</span>
-                      ) : (
-                        <Text slot="label" className="ui-menu-label">
-                          {item.label}
-                        </Text>
-                      )}
-                      {item.note && (
-                        <Text slot="description" className="ui-menu-note">
-                          {item.note}
-                        </Text>
-                      )}
-                    </span>
-                    {item.locked ? (
-                      <span className="ui-menu-trailing ui-menu-lock" aria-hidden="true">
-                        <Lock strokeWidth={ICON_STROKE} />
-                      </span>
-                    ) : (
-                      item.trailing && <span className="ui-menu-trailing">{item.trailing}</span>
-                    )}
-                  </HeroMenuItem>
-                ))}
-              </HeroMenuSection>
-            ))}
+          {renderSections(sections, rows)}
         </HeroMenu>
       </div>
     </HeroPopover.Content>
