@@ -11,6 +11,7 @@
  */
 
 import { studioDatabase } from '../store/db';
+import { begunId, wasBegun } from './begun';
 import type { ProjectStore, ReadyVideo, StudioProject, StudioProjectSummary } from './types';
 
 const STORE = 'projects';
@@ -216,6 +217,7 @@ export function readyShelf(projects: readonly StudioProjectSummary[]): ReadyEntr
 }
 
 export function projectStore(scope: string, kept = keptProjects(scope)): ProjectStore {
+  const begun = new Set<string>();
   return {
     async list() {
       return (await kept.all())
@@ -268,7 +270,12 @@ export function projectStore(scope: string, kept = keptProjects(scope)): Project
       kept.changed(id);
     },
 
-    begin: () => crypto.randomUUID(),
+    begin: () => {
+      const id = begunId();
+      begun.add(id);
+      return id;
+    },
+    begun: id => begun.has(id) || wasBegun(id),
     refresh: () => undefined,
     subscribe: kept.subscribe
   };

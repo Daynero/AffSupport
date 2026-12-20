@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } 
 import type { CatalogRegistryRow } from '../../api/team';
 import type { CatalogRestitchCount } from '../../api/catalog-manager-runtime';
 import { useI18n, type TranslationKey } from '../../i18n';
-import type { CatalogWorkMotion } from './catalogRowActivity';
+import { catalogRestitchCount, type CatalogWorkMotion } from './catalogRowActivity';
 import './catalog-manager-activity.css';
+
+export { catalogRestitchCount };
 
 const STAGES = {
   preparing: [0.12, 'catalogUpdaterStagePreparing'],
@@ -13,30 +15,6 @@ const STAGES = {
   verifying: [0.94, 'catalogUpdaterStageVerifying'],
   finalizing: [0.98, 'catalogUpdaterStageFinalizing']
 } as const;
-
-const BEFORE_TABLE = new Set(['preparing', 'waiting_video', 'restitching']);
-
-/**
- * How many of the round's re-stitched videos are ready, while the round re-stitches them: an R2
- * round's re-stitch sets (`restitchRound`, 20261231890000), else a Drive round's video set. Null
- * once the round has moved on to the table, and for a catalog that does not re-stitch.
- */
-export function catalogRestitchCount(row: CatalogRegistryRow): CatalogRestitchCount | null {
-  if (!row.updatePending || row.profile?.restitch === false) return null;
-  if (row.updateStage && !BEFORE_TABLE.has(row.updateStage)) return null;
-  if (row.restitchRound) return row.restitchRound;
-  const generation = row.videoGeneration;
-  if (
-    !generation ||
-    (generation.state !== 'accepted' && generation.state !== 'preparing') ||
-    generation.requestedCount < 1
-  )
-    return null;
-  return {
-    ready: Math.min(generation.registeredCount, generation.requestedCount),
-    total: generation.requestedCount
-  };
-}
 
 /** The words of a stage: re-stitching says how many videos are ready when it is known. */
 export function catalogStageText(

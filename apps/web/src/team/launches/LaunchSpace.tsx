@@ -13,6 +13,7 @@ import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { launchBatchLoading, launchMutation } from './analytics';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { readLaunchSeed, type LaunchSeed } from './launchSeed';
+import { launchPeople } from './launchPeople';
 import { launchChipLabel, launchUrl, rememberLaunchChipNames } from '../tasks/taskLaunchLinks';
 import {
   ChevronDown,
@@ -212,11 +213,15 @@ function LaunchSpaceContent({
     '',
     boundedText()
   );
-  const [assigneeFilter, setAssigneeFilter] = usePersistedState(
+  // Out of the interface (see launchPeople): a choice remembered from before is not applied —
+  // it would empty the list with nothing on screen to undo it.
+  const showPeople = launchPeople.filterShown;
+  const [storedAssigneeFilter, setAssigneeFilter] = usePersistedState(
     viewKey('assignee'),
     '',
     boundedText()
   );
+  const assigneeFilter = showPeople ? storedAssigneeFilter : '';
   const [offerFilter, setOfferFilter] = usePersistedState(viewKey('offer'), '', boundedText());
   const [dates, setDates] = usePersistedState<TaskDateFilter>(
     viewKey('date'),
@@ -466,7 +471,7 @@ function LaunchSpaceContent({
     let active = true;
     void Promise.all([
       launchApi.accounts(teamId),
-      teamApi.listAssignees(teamId),
+      showPeople ? teamApi.listAssignees(teamId) : Promise.resolve([]),
       launchApi.dictionaries(teamId),
       launchApi.defaults(teamId)
     ])
@@ -920,15 +925,17 @@ function LaunchSpaceContent({
                     .map(offer => ({ value: offer.id, label: offer.value }))
                     .sort((a, b) => a.label.localeCompare(b.label))}
                 />
-                <LaunchListFilter
-                  label={t('launchesFilterAssignee')}
-                  allLabel={t('launchesFilterAllAssignees')}
-                  value={assigneeFilter}
-                  onChange={next => changeFilters(() => setAssigneeFilter(next))}
-                  options={assignees
-                    .map(member => ({ value: member.userId, label: member.label }))
-                    .sort((a, b) => a.label.localeCompare(b.label))}
-                />
+                {showPeople && (
+                  <LaunchListFilter
+                    label={t('launchesFilterAssignee')}
+                    allLabel={t('launchesFilterAllAssignees')}
+                    value={assigneeFilter}
+                    onChange={next => changeFilters(() => setAssigneeFilter(next))}
+                    options={assignees
+                      .map(member => ({ value: member.userId, label: member.label }))
+                      .sort((a, b) => a.label.localeCompare(b.label))}
+                  />
+                )}
               </div>
             </TaskFiltersButton>
           </TaskDateFilterControl>
