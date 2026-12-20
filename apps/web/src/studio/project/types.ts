@@ -65,6 +65,8 @@ export interface ProjectStore {
   remove(id: string): Promise<void>;
   /** The id of a project that is about to be made: nobody is asked for it when it is opened. */
   begin(): string;
+  /** Whether `id` was given out by `begin` in this browser: a project not saved yet is not missing. */
+  begun(id: string): boolean;
   /** Looks for what the person did on other computers, unless it looked a moment ago. */
   refresh(): void;
   /**

@@ -4,7 +4,7 @@
  * the Soty app. This is its door: it opens the project and hands it to the editor.
  */
 
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { Button, EmptyState, IconButton } from '../components/ui/index';
@@ -25,6 +25,7 @@ export default function InsertsPage({
   media,
   open,
   close,
+  gone,
   mode = 'inserts'
 }: StudioToolProps & { mode?: InsertsMode }) {
   const { t } = useI18n();
@@ -32,6 +33,14 @@ export default function InsertsPage({
   const blueprint = useMemo(() => insertsBlueprint(scope, mode), [scope, mode]);
   const model = useProject(store, projectId, blueprint);
   const place = useRef(0);
+  const missing = model.state === 'missing';
+  // Once: the studio takes the person to the home and says the montage is not there.
+  const left = useRef(false);
+  useEffect(() => {
+    if (!missing || left.current) return;
+    left.current = true;
+    gone();
+  }, [missing, gone]);
 
   if (model.state === 'ready' && model.project)
     return (

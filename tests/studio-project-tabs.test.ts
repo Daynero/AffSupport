@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { rememberBegun } from '../apps/web/src/studio/project/begun';
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { blankData, insertsBlueprint } from '../apps/web/src/inserts/project';
@@ -21,6 +22,7 @@ const ended = (id: string) => ({
 const sessions: ProjectSession<InsertsProjectData>[] = [];
 /** The project on the screen of one more tab. */
 async function tab() {
+  rememberBegun('p');
   const session = new ProjectSession(projectStore('s'), 'p', insertsBlueprint('s'));
   sessions.push(session);
   await session.start();

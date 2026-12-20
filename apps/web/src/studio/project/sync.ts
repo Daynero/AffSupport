@@ -42,6 +42,7 @@ import {
   type StudioProject,
   type StudioProjectSummary
 } from './types';
+import { begunId, wasBegun } from './begun';
 import { projectAtRest } from './useProject';
 
 /** A change is sent this long after it was made, and then at most this often while work goes on. */
@@ -186,7 +187,7 @@ export class SyncedProjects implements ProjectStore {
     const found = await this.#kept.get(id);
     const behind = found
       ? found.newer !== undefined && !found.removed && !unsent(found)
-      : !this.#begun.has(id);
+      : !this.begun(id);
     if (behind && !this.#missing) {
       try {
         await within(OPEN_WAIT_MS, this.#read(id));
@@ -225,9 +226,13 @@ export class SyncedProjects implements ProjectStore {
   }
 
   begin() {
-    const id = crypto.randomUUID();
+    const id = begunId();
     this.#begun.add(id);
     return id;
+  }
+
+  begun(id: string) {
+    return this.#begun.has(id) || wasBegun(id);
   }
 
   refresh(): void {

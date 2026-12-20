@@ -6102,6 +6102,7 @@ export const en = {
   studioCopyName: 'Copy of {name}',
   studioActionFailed: 'That did not work. Try again.',
   studioUnreadable: 'This project was made in a newer version of Soty',
+  studioProjectMissing: 'Project not found',
   studioUnreachable: 'Could not open the project',
   studioBeside: 'The project was changed in two places. The other version is “{name}”',
   studioShelfProjects: 'Projects',
