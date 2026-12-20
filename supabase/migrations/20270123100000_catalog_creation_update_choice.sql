@@ -15,8 +15,8 @@
 -- What stays: a snapshot without the key (old clients, the detailed launch, every catalog that
 -- exists) seeds exactly as before (20261231850000). Nothing the choice says can fail the creation:
 -- a value of the wrong type is ignored, and the schedule part runs in its own sub-transaction
--- (a failure there is logged as a warning). A space on a tariff pause gets a schedule item the recovery
--- after the pause restores (a pause item and `tariff_pause_id`).
+-- (a failure there is logged as a warning). A space on a tariff pause gets no schedule: the creator
+-- has no `process` right there (the workspace gate in private.can), so the choice is not applied.
 --
 -- Forward-only; ROLLBACK.md names the reverse step (the previous body).
 do $$
@@ -37,7 +37,6 @@ declare
   v_grow boolean;
   v_grow_count smallint;
   v_interval text;
-  v_pause uuid;
 begin
   select * into space from public.team_catalog_updaters as updater where updater.team_id = new.team_id;
 
@@ -115,31 +114,14 @@ begin
     begin
       insert into public.team_catalog_updaters (team_id) values (new.team_id) on conflict (team_id) do nothing;
       select * into space from public.team_catalog_updaters as updater where updater.team_id = new.team_id;
-      -- A space the tariff has paused (a captured pause exists) holds the schedule the way the pause
-      -- holds the others (20261205110000): a pause item the recovery will find, and the catalog's item
-      -- tied to that pause with the interval aside. Not yet captured, or not paused: a live schedule
-      -- (apply_tariff_pauses captures it with the rest on its next pass).
-      v_pause := null;
-      if not private.team_workspace_allowed(new.team_id) then
-        select pause.id into v_pause from private.workspace_pauses as pause
-         where pause.team_id = new.team_id and pause.state = 'captured';
-      end if;
-      if v_pause is not null then
-        insert into private.workspace_pause_items (
-          pause_id, team_id, kind, resource_id, actor_id, config_generation, previous_interval
-        ) values (
-          v_pause, new.team_id, 'catalog_schedule', new.material_id,
-          (select team.owner_id from public.teams as team where team.id = new.team_id), 0, v_interval
-        ) on conflict (pause_id, kind, resource_id) do nothing;
-        insert into public.team_catalog_updater_items (catalog_material_id, team_id, paused_interval, tariff_pause_id)
-        values (new.material_id, new.team_id, v_interval, v_pause)
-        on conflict (catalog_material_id) do nothing;
-      else
-        insert into public.team_catalog_updater_items (catalog_material_id, team_id, update_interval, next_run_at)
-        values (new.material_id, new.team_id, v_interval,
-                clock_timestamp() + private.catalog_updater_interval(v_interval))
-        on conflict (catalog_material_id) do nothing;
-      end if;
+      -- A space on a tariff pause never gets here: `private.can` is false for everyone in a space
+      -- whose workspace is not allowed (20260809150000), so `asked` is empty and the catalog is made
+      -- with the defaults and no schedule (the person sees a catalog without one, not a schedule that
+      -- would never wake). Inserting a live item here is therefore safe.
+      insert into public.team_catalog_updater_items (catalog_material_id, team_id, update_interval, next_run_at)
+      values (new.material_id, new.team_id, v_interval,
+              clock_timestamp() + private.catalog_updater_interval(v_interval))
+      on conflict (catalog_material_id) do nothing;
       perform private.sync_catalog_updater(new.team_id);
     exception when others then
       -- Leaves a trace in the database log and never fails the catalog; the person sets the schedule
