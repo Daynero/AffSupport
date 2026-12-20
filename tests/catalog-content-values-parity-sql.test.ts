@@ -36,7 +36,7 @@ const SAMPLES = [
 let db: TeamTestDb;
 
 beforeAll(async () => {
-  db = await createTeamTestDb({ throughMigration: '20270126100000_catalog_content_changes.sql' });
+  db = await createTeamTestDb({ throughMigration: '20270127100000_catalog_content_followup.sql' });
 }, 300_000);
 afterAll(async () => {
   await db?.close();
@@ -58,8 +58,8 @@ it('refuses what the rules name, as the database does', async () => {
   for (const [value, code] of [
     ['http://shop.test/p', 'not_https'],
     ['javascript:alert(1)', 'not_https'],
-    ['https://shop.test/p q', 'line_break'],
-    ['https://shop.test/p\tq', 'line_break'],
+    ['https://shop.test/p q', 'whitespace'],
+    ['https://shop.test/p\tq', 'whitespace'],
     ['https://shop.test/p\u0001q', 'line_break'],
     ['https://shop.test/p\u007fq', 'line_break'],
     [`https://shop.test/${'x'.repeat(1983)}`, 'too_long'],

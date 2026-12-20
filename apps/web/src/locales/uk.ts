@@ -922,8 +922,6 @@ export const uk: Record<keyof typeof en, string> = {
   launchesAccount: 'РК',
   launchesFilterAccount: 'РК',
   launchesFilterAllAccounts: 'Усі',
-  launchesFilterAssignee: 'Виконавець',
-  launchesFilterAllAssignees: 'Усі',
   launchesAllOffers: 'Усі',
   launchesFilterClear: 'Очистити фільтр «{filter}»',
   launchesFilterEmpty: 'За цими фільтрами запусків немає.',

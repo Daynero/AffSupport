@@ -32,6 +32,11 @@
   `action_identifier` (фаза: `session`, `before_send`, `awaiting_response`, `answered`, `refresh`,
   `retry_…`, `no_request`), `duration_ms` (скільки чекав) і `attempt_number` (скільки запитів сторінки
   було без відповіді). `flow_step` лишається `read_<видно|сховано>_<онлайн|офлайн>`. Шукай причину за ними.
+- 20.12: `auth:library:PROFILE_REFRESH_TIMEOUT` — оновлення профілю на focus/visible, клієнтський обрив 10 с;
+  база читає `profiles` за 0,08 мс, збій без впливу (24 з 32 відновились за 5 хв). З 1.8.6 `operation_failed`
+  (`flow_step=auth_profile_refresh`) несе `action_identifier` (фаза: `awaiting_response`, `before_send`,
+  `no_request`, …), `attempt_number` (запитів сторінки без відповіді) і `feature_identifier`
+  (`profile_<visible|hidden>_<online|offline>`). Шукай причину за ними; `source_kind` лишається focus/visible.
 - `workspace:receipt` — не окрема помилка: це діагностика масового видалення й відновлення
   (`operationAnalytics.ts`). Крок і код — у `source_kind` та `error_code` події; дивись
   `catalog.trash_operation_stuck`.
