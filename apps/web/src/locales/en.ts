@@ -6256,5 +6256,11 @@ export const en = {
   vadyErrorAuth: 'Sign in again.',
   vadyErrorPermission: 'No access.',
   vadyErrorNotConfigured: 'Telegram is not set up yet.',
-  vadyErrorUnavailable: 'Telegram is not answering. Try again.'
+  vadyErrorUnavailable: 'Telegram is not answering. Try again.',
+  teamNotFoundFile: 'File not found',
+  teamNotFoundFolder: 'Folder not found',
+  teamNotFoundTask: 'Task not found',
+  teamNotFoundLaunch: 'Launch not found',
+  teamNotFoundStudioProject: 'Montage not found',
+  teamNotFoundAccount: 'Account not found'
 } as const;

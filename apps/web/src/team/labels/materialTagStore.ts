@@ -15,6 +15,7 @@ import {
   type TeamTaskLabel
 } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
+import { invalidateSpaceReads } from '../../api/space-reads';
 import { realtimeTopic } from '../../lib/realtimeTopic';
 import { getSupabaseClient } from '../../lib/supabase';
 import { registerPrivateCache } from '../private-cache-scope';
@@ -105,6 +106,7 @@ function connect(teamId: string, space: Space): () => void {
   if (typeof supabase.channel !== 'function') return () => undefined;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const dictionary = () => {
+    invalidateSpaceReads(teamId, ['labels']);
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = null;
