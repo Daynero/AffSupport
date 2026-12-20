@@ -195,6 +195,12 @@ returns text language sql stable security definer set search_path = '' as $$
       -- publication has not brought its output yet).
       or exists (select 1 from private.catalog_video_swaps swap
                  where swap.catalog_material_id = p_catalog and swap.state = 'accepted')
+      -- 088: an accepted reinsert naming this catalog (a round about to rewrite it on the new copy).
+      -- `targets` is always an array (its check).
+      or exists (select 1 from private.catalog_reinsert_candidates candidate
+                 where candidate.team_id = p_team and candidate.state = 'accepted'
+                   and exists (select 1 from jsonb_array_elements(candidate.targets) target
+                               where target ->> 'catalogId' = p_catalog::text))
       then 'updating'
     when exists (select 1 from private.catalog_restitch_jobs job
                  where job.catalog_material_id = p_catalog and job.state = 'leased'
@@ -1019,6 +1025,10 @@ begin
                     where replacement.catalog_material_id = e.catalog_material_id and replacement.state <> 'confirmed')
          or exists (select 1 from private.catalog_video_swaps swap
                     where swap.catalog_material_id = e.catalog_material_id and swap.state = 'accepted')
+         or exists (select 1 from private.catalog_reinsert_candidates candidate
+                    where candidate.team_id = e.team_id and candidate.state = 'accepted'
+                      and exists (select 1 from jsonb_array_elements(candidate.targets) target
+                                  where target ->> 'catalogId' = e.catalog_material_id::text))
          or private.catalog_content_blocker(e.team_id, e.catalog_material_id, e.change_id) is not null
          or not private.catalog_content_take_lease(e.change_id, e.catalog_material_id) then
         wait := interval '1 minute';

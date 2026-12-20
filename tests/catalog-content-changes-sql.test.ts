@@ -640,3 +640,30 @@ describe('a video swap in progress (20270125100000)', () => {
     ).toBe('accepted');
   });
 });
+
+describe('an accepted reinsert naming the catalog (088)', () => {
+  it('holds the catalog as «updating» until it is applied', async () => {
+    const id = await catalog({ scheduled: true });
+    const video = (
+      await db.root<{ v: string }>('select video_material_id v from public.team_product_catalogs where material_id=$1', [id])
+    )[0]!.v;
+    const candidate = randomUUID();
+    // Its run (team_operations) is not this suite's: FKs off for the fixture row.
+    await db.root("set session_replication_role = 'replica'");
+    await db.root(
+      "insert into private.catalog_reinsert_candidates(id,team_id,actor_id,video_material_id,operation_id,source_content_id,state,accepted_content_id,accepted_at,targets) values($1,$2,$3,$4,gen_random_uuid(),'x','accepted','y',now(),$5)",
+      [candidate, TEAM, OWNER, video, JSON.stringify([{ catalogId: randomUUID() }, { catalogId: id }])]
+    );
+    await db.root("set session_replication_role = 'origin'");
+    expect((await context([id]))[0]!.busy).toBe('updating');
+    const rev = await revision(id);
+    expect(
+      await begin(id, randomUUID(), { kind: 'link', revision: rev, patch: { sourceLink: 'https://re.test/' } })
+    ).toEqual({ state: 'busy', reason: 'updating' });
+
+    await db.root("set session_replication_role = 'replica'");
+    await db.root("update private.catalog_reinsert_candidates set state='applied',applied_at=now() where id=$1", [candidate]);
+    await db.root("set session_replication_role = 'origin'");
+    expect((await context([id]))[0]!.busy).toBeNull();
+  });
+});
