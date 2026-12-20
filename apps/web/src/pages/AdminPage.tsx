@@ -26,6 +26,7 @@ import { StorageR2PilotsCard } from './admin/StorageR2PilotsCard';
 import { AiBudgetPanel } from './admin/AiBudgetPanel';
 import { ImagePoolPanel } from './admin/ImagePoolPanel';
 import { TailVideoPanel } from './admin/TailVideoPanel';
+import { KnowledgeVideosPanel } from './admin/KnowledgeVideosPanel';
 import { VadyPanel } from './admin/VadyPanel';
 import { TariffsSkeleton } from './admin/TariffsSkeleton';
 import { formatSize } from '../format';
@@ -355,6 +356,7 @@ export default function AdminPage() {
           { id: 'tariffs', label: t('adminTabTariffs') },
           { id: 'imagePool', label: t('adminTabImagePool') },
           { id: 'tailPool', label: t('adminTabTailPool') },
+          { id: 'knowledge', label: t('adminKnowledgeTitle') },
           { id: 'aiBudget', label: t('aiBudgetTitle') },
           { id: 'access', label: t('adminTabAccess') },
           { id: 'vady', label: t('adminTabVady') },
@@ -375,6 +377,10 @@ export default function AdminPage() {
       ) : tab === 'tailPool' ? (
         <div role="tabpanel" id="admin-panel-tailPool" aria-labelledby="tab-tailPool">
           <TailVideoPanel />
+        </div>
+      ) : tab === 'knowledge' ? (
+        <div role="tabpanel" id="admin-panel-knowledge" aria-labelledby="tab-knowledge">
+          <KnowledgeVideosPanel />
         </div>
       ) : tab === 'aiBudget' ? (
         <div role="tabpanel" id="admin-panel-aiBudget" aria-labelledby="tab-aiBudget">
@@ -721,7 +727,8 @@ export default function AdminPage() {
   );
 }
 
-type AdminTab = 'tariffs' | 'imagePool' | 'tailPool' | 'aiBudget' | 'access' | 'vady' | 'analytics';
+type AdminTab =
+  'tariffs' | 'imagePool' | 'tailPool' | 'knowledge' | 'aiBudget' | 'access' | 'vady' | 'analytics';
 
 /** Loading placeholders that mirror the loaded dashboard geometry — the
  * metric grid, activity chart card, the two breakdown lists and the users
