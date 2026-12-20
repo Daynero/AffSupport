@@ -13,6 +13,7 @@ import {
   type CatalogContentBusyReason,
   type CatalogContentExample,
   type CatalogContentKind,
+  type CatalogContentPatch,
   type CatalogContentPreview,
   type CatalogContentPreviewCatalog,
   type CatalogContentProblem,
@@ -293,7 +294,7 @@ function actorScope(raw: unknown, actorId: string) {
 
 interface ContextEntry {
   catalogId: string;
-  state: 'ok' | 'gone' | 'drive';
+  state: 'ok' | 'gone' | 'drive' | 'no_link';
   revision: string;
   busy: CatalogContentBusyReason | null;
   productCount: number;
@@ -319,10 +320,13 @@ async function context(
   return value.catalogs.map((entry): ContextEntry => {
     if (!isRecord(entry) || !isLaunchUuid(entry.catalogId))
       throw new TeamFunctionError('INVALID_RESPONSE');
-    if (entry.state === 'gone' || entry.state === 'drive')
+    // A catalog without a link of its own is skipped, not a broken answer for all fifty.
+    const noLink =
+      entry.state === 'ok' && isRecord(entry.record) && entry.record.sourceLink === null;
+    if (entry.state === 'gone' || entry.state === 'drive' || noLink)
       return {
         catalogId: entry.catalogId,
-        state: entry.state,
+        state: noLink ? 'no_link' : (entry.state as 'gone' | 'drive'),
         revision: '',
         busy: null,
         productCount: 0,
@@ -450,6 +454,35 @@ async function apply(raw: unknown, actorId: string, deps: CatalogContentDeps) {
     batchId: request.batchId,
     kind: request.action.kind
   };
+  const owner = `content:${crypto.randomUUID()}`;
+  const begin = (patch: CatalogContentPatch) =>
+    rpc(deps.service, 'service_begin_catalog_content_change', {
+      p_team: request.teamId,
+      p_actor: actorId,
+      p_catalog: request.catalogId,
+      p_change: request.changeId,
+      p_batch: request.batchId,
+      p_owner: owner,
+      p_request: {
+        kind: request.action.kind,
+        params: request.action,
+        revision: request.revision,
+        patch
+      }
+    });
+  // A repeat (the answer was lost): the change is already in the records, so it is never planned
+  // again — a plan of the changed records may hold nothing, or a problem. The database answers it
+  // by its id (the patch is not part of the request it compares).
+  const known = await rpc(deps.service, 'service_catalog_content_status', {
+    p_team: request.teamId,
+    p_actor: actorId,
+    p_changes: [request.changeId],
+    p_catalog: null
+  });
+  if (!isRecord(known) || !Array.isArray(known.receipts))
+    throw new TeamFunctionError('INVALID_RESPONSE');
+  if (known.receipts.length > 0) return settleAnswer(deps, await begin({}), owner, input);
+
   const [entry] = await context(
     deps,
     request.teamId,
@@ -458,28 +491,13 @@ async function apply(raw: unknown, actorId: string, deps: CatalogContentDeps) {
     request.action.kind
   );
   if (!entry || entry.state === 'gone') throw new TeamFunctionError('NOT_FOUND');
-  if (entry.state === 'drive') throw new TeamFunctionError('WRONG_STATE');
+  if (entry.state === 'drive' || entry.state === 'no_link')
+    throw new TeamFunctionError('WRONG_STATE');
   // The context reads the records as they are now: a plan of the revision asked is the preview's.
-  // Another revision is SOURCE_CHANGED in the database anyway (a retried change is answered
-  // there before any comparison), so the plan of the current one is what goes.
+  // Another revision is SOURCE_CHANGED in the database, so the plan of the current one is what goes.
   const plan = planFor(entry, request.action, request.batchId);
   if (plan.problems.length > 0) throw new TeamFunctionError('INVALID_INPUT');
-  const owner = `content:${crypto.randomUUID()}`;
-  const answer = await rpc(deps.service, 'service_begin_catalog_content_change', {
-    p_team: request.teamId,
-    p_actor: actorId,
-    p_catalog: request.catalogId,
-    p_change: request.changeId,
-    p_batch: request.batchId,
-    p_owner: owner,
-    p_request: {
-      kind: request.action.kind,
-      params: request.action,
-      revision: request.revision,
-      patch: plan.patch
-    }
-  });
-  return settleAnswer(deps, answer, owner, input);
+  return settleAnswer(deps, await begin(plan.patch), owner, input);
 }
 
 async function undo(raw: unknown, actorId: string, deps: CatalogContentDeps) {

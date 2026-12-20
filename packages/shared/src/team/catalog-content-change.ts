@@ -162,8 +162,8 @@ const clip = (value: string) =>
  * examples and problems in the web's preview and in drive-ops' apply.
  *
  * Wave 5a computes links: «replace» sets the catalog's link (and the one creative's own link, if
- * it keeps one); a catalog of several creatives has a link per block, so «replace» is the problem
- * `several_links` there and only «find → replace» works, on every link. Price and text answer
+ * it keeps one); a catalog whose blocks keep two or more different links of their own answers
+ * «replace» with the problem `several_links` — only «find → replace» works there, on every link. Price and text answer
  * INVALID_INPUT until 5b; their contract is already in place.
  */
 export function planCatalogContentChange(
@@ -189,7 +189,10 @@ export function planCatalogContentChange(
     const problem = catalogContentLinkProblem(action.value);
     if (problem)
       problems.push({ catalogId, row: null, field: 'link', code: problem, value: clip(action.value) });
-    if (creatives.length > 1)
+    // Several blocks with their own, different links: one value for all would erase that.
+    // All without a link of their own, or all the same one: replacing whole is what is meant.
+    const own = new Set(creatives.map(c => c.sourceLink).filter((link): link is string => !!link));
+    if (own.size > 1)
       problems.push({ catalogId, row: null, field: 'link', code: 'several_links', value: '' });
     catalogLink = action.value;
     for (const creative of creatives)
@@ -401,7 +404,8 @@ export interface CatalogContentPreviewCatalog {
   catalogId: string;
   revision: string;
   state: CatalogContentPreviewState;
-  reason?: CatalogContentBusyReason | 'drive' | 'gone';
+  /** `no_link`: the catalog has no link of its own (nothing to replace or search in). */
+  reason?: CatalogContentBusyReason | 'drive' | 'gone' | 'no_link';
   rows: number;
   changedRows: number;
   /** How many of `problems` are this catalog's (a catalog with any is not applied). */
@@ -607,7 +611,7 @@ export function parseCatalogContentPreview(value: unknown): CatalogContentPrevie
       typeof entry.revision !== 'string' ||
       !['ready', 'nothing', 'skipped'].includes(entry.state as string) ||
       (entry.reason !== undefined &&
-        ![...CATALOG_CONTENT_BUSY_REASONS, 'drive', 'gone'].includes(entry.reason as string)) ||
+        ![...CATALOG_CONTENT_BUSY_REASONS, 'drive', 'gone', 'no_link'].includes(entry.reason as string)) ||
       !whole(entry.rows, 0, 1_000_000) ||
       !whole(entry.changedRows, 0, 1_000_000) ||
       !whole(entry.problems, 0, 1_000_000) ||
