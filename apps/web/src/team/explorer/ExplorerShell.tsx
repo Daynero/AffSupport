@@ -128,10 +128,10 @@ export type ExplorerShellProps = {
   /** Opens the one processing dialog on the scope the door names (070, T062). */
   onProcess?: (origin: ProcessOrigin) => void;
   /**
-   * The space menu owns «Обробити весь простір…» now (090, FR-014, 092); the workspace still hands
-   * this over and the toolbar no longer reads it.
+   * The address named a folder or a file that is not in the space any more. The shell says so
+   * and clears the address (092); the explorer only knows the fact.
    */
-  onProcessLibrary?: () => void;
+  onNotFound?: (kind: 'folder' | 'file') => void;
   onChanged?: () => void;
   onReset?: () => void;
   actionsClient?: MaterialActionsClient;
@@ -193,6 +193,7 @@ function ExplorerBody({
   onProcess,
   onChanged,
   onReset,
+  onNotFound,
   actionsClient,
   readOnly,
   trashReturnLabel
@@ -327,7 +328,8 @@ function ExplorerBody({
     currentFolderId,
     page,
     onPreview,
-    onQueryChange
+    onQueryChange,
+    onNotFound
   });
   const preparedIds = usePreparedIds(teamId, page.rows);
   // Drive has no picture for some videos and never will. The paired app makes

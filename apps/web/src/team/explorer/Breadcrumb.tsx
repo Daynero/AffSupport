@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { useSpaceHistory } from '../../lib/navigation';
 import { useExplorer } from './ExplorerProvider';
 import { Button, DropdownMenu, IconButton } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -16,7 +17,7 @@ import { dropZoneProps, ROOT_DROP } from './materialDrag';
  */
 const VISIBLE_TAIL = 2;
 
-/** The folders visited in this explorer, and where in that list the reader is. */
+/** One step back and one forward among the places this tab visited in the space. */
 export type FolderHistory = {
   canBack: boolean;
   canForward: boolean;
@@ -25,38 +26,18 @@ export type FolderHistory = {
 };
 
 /**
- * The explorer's own Back and Forward (011), as Finder keeps them: the folders
- * this explorer visited, not the browser's history — a browser Back from the
- * first folder would leave the space. Owned by the toolbar, which also offers
- * the two steps in its "…" when the row is too narrow for the arrows.
+ * The explorer's Back and Forward are the browser's own (090, FR-013; 092, FR-005).
+ *
+ * The explorer kept a list of its own (011), so the two arrows and the browser's two buttons
+ * walked different paths: after a browser Back the list cut its own "forward" off, and an arrow
+ * press wrote an entry the browser then walked through again. Entering a folder is an entry in
+ * the browser's history now, so there is one path. The arrows stop where a step would leave the
+ * space — the reason the explorer had its own list in the first place.
  */
 export function useFolderHistory(): FolderHistory {
-  const { currentFolderId, openFolder } = useExplorer();
-  const [history, setHistory] = useState<{ entries: (string | null)[]; index: number }>(() => ({
-    entries: [currentFolderId],
-    index: 0
-  }));
-  useEffect(() => {
-    setHistory(previous => {
-      if (previous.entries[previous.index] === currentFolderId) return previous;
-      return {
-        entries: [...previous.entries.slice(0, previous.index + 1), currentFolderId],
-        index: previous.index + 1
-      };
-    });
-  }, [currentFolderId]);
-  const move = (step: -1 | 1) => {
-    const index = history.index + step;
-    if (index < 0 || index >= history.entries.length) return;
-    setHistory(previous => ({ ...previous, index }));
-    openFolder(history.entries[index] ?? null);
-  };
-  return {
-    canBack: history.index > 0,
-    canForward: history.index < history.entries.length - 1,
-    back: () => move(-1),
-    forward: () => move(1)
-  };
+  const { teamId } = useExplorer();
+  const { canGoBack, canGoForward, goBack, goForward } = useSpaceHistory(teamId);
+  return { canBack: canGoBack, canForward: canGoForward, back: goBack, forward: goForward };
 }
 
 /** The two arrows, as one group of the row's own plates (070, T012). */
