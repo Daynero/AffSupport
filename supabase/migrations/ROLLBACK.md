@@ -6588,3 +6588,17 @@ Forward-only. Adds `private.cancel_waiting_creation_video(uuid, integer)` and on
 
 Forward-only. Adds one row, `reinsert_find`, to `private.ai_features`. To go back, delete that row only while no
 `private.ai_credit_ledger` or `private.ai_jobs` row names it (the foreign key refuses otherwise); leaving it is harmless.
+
+## 20270120200000 — a catalog's video takes a new version from the Studio (088, wave 3)
+
+Additive: one table, seven functions, one cron job; no existing function is changed. To go back, in this order:
+`select cron.unschedule('soty-catalog-reinsert-settle');` then drop `public.service_settle_catalog_reinserts(integer)`,
+`public.service_decline_catalog_reinsert(uuid,uuid,uuid)`, `public.service_accept_catalog_reinsert(uuid,uuid,uuid,text)`,
+`public.service_read_catalog_reinserts(uuid,uuid,uuid[])`, `public.service_register_catalog_reinsert(uuid,uuid,uuid,uuid,uuid,uuid)`,
+`private.catalog_reinsert_settle(uuid)`, `private.catalog_reinsert_targets(uuid,uuid)`,
+`private.catalog_reinsert_trash_file(uuid,uuid)`, `private.space_exchange_material_objects(uuid,uuid,uuid,text)` and the table
+`private.catalog_reinsert_candidates`. What an accept already did stays: the video keeps the new content (an ordinary file
+content), the old version stays in the trash (restorable as any trashed file), and the catalogs keep the copies they
+link. A candidate still `accepted` at that moment has its publication already saved; only the confirmation of its copy
+(the settle) is lost, and the copy is kept by `private.catalog_video_r2_awaits_round` until a round or the reconcile
+lane confirms it. Edge: drop the four `/catalog-reinsert/*` routes (`space-storage/catalog-reinsert.ts`) first.

@@ -13,6 +13,11 @@ import { readSpaceR2Config, SpaceR2, TailPoolR2 } from '../_shared/r2-space.ts';
 import { writeSpaceStorageJournal } from '../_shared/space-storage-journal.ts';
 import { parseJsonBody } from '../_shared/validation.ts';
 import { parseCatalogVariantRunCommand, runCatalogVariant } from './catalog-variants.ts';
+import {
+  catalogReinsertRoute,
+  CATALOG_REINSERT_ROUTES,
+  type CatalogReinsertRoute
+} from './catalog-reinsert.ts';
 import { tailPoolRoute, TAIL_POOL_ROUTES, type TailPoolRoute } from './tail-pool.ts';
 import {
   claimSpriteRebuild,
@@ -384,6 +389,11 @@ Deno.serve(async request => {
           sourceUrl: publicFunctionEndpoint(request, 'space-storage/agent/source'),
           tailUrl: publicFunctionEndpoint(request, 'space-storage/agent/tail')
         }),
+        cors
+      );
+    if ((CATALOG_REINSERT_ROUTES as readonly string[]).includes(route))
+      return successResponse(
+        await catalogReinsertRoute(route as CatalogReinsertRoute, body.value, base),
         cors
       );
     if (

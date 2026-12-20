@@ -50,6 +50,11 @@ export const SPACE_STORAGE_ROUTES = [
   '/share-link',
   '/process/start',
   '/catalog-variants/run',
+  // 088: a catalog's video takes a new version made in the Studio (catalog-reinsert.ts).
+  '/catalog-reinsert/register',
+  '/catalog-reinsert/read',
+  '/catalog-reinsert/accept',
+  '/catalog-reinsert/decline',
   '/updater/claim',
   '/updater/heartbeat',
   '/updater/complete',
