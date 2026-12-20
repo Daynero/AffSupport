@@ -28,6 +28,14 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
     count: 4,
     reason: "the owner's schedule tiles and weekday keys (070 findings, phase 9д)"
   },
+  // «Кошик» under the folder tree is a row of that tree: the same height, hover and focus as
+  // «Усі файли» and the folders above it, and a place files are dropped on (090, FR-029). The
+  // tree's rows are native buttons for the same reason — the inventory `Button` brings its own
+  // height, and React Aria's press handling sits between the row and the native drag events.
+  'apps/web/src/team/explorer/FolderTree.tsx': {
+    count: 1,
+    reason: 'the trash row under the tree: a drop target shaped like the tree rows beside it (090)'
+  },
   // A launch-name block is a sortable item: dnd-kit's pointer sensor takes the drag from the
   // element's own pointerdown, and React Aria's press handling on the inventory `Button`
   // stops that event, so a block drawn as `Button` cannot be dragged (079, name templates).
