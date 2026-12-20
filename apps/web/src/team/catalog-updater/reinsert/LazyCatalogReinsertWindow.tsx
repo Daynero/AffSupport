@@ -22,7 +22,10 @@ export function LazyCatalogReinsertWindow(props: CatalogReinsertWindowProps) {
         <Modal
           nested
           size="xl"
-          title={t('catalogReinsertAction')}
+          // The mode is the first target's, as the window itself decides it.
+          title={t(
+            props.targets[0]?.replacement ? 'catalogVideoSwapAction' : 'catalogReinsertAction'
+          )}
           headerAction={
             <IconButton
               variant="ghost"

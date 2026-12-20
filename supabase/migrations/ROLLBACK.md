@@ -6696,3 +6696,33 @@ An edge that sends the key to an old trigger is harmless (the key is ignored). R
 with the web, and only after the queue of quick catalogs is empty: saved requests carrying `updateProfile`
 (`private.quick_catalog_rows.request`, and the payload of launch intents) are parsed again by the worker, and
 the old parser refuses the unknown key with `INVALID_INPUT`, so those rows would fail for good.
+
+## 20270125100000 — a catalog takes another video of the space (088 / 091)
+
+Adds `private.catalog_video_swaps`, `private.catalog_reinsert_catalog_blocker(uuid,uuid,uuid)`,
+`private.catalog_reinsert_round_due(jsonb)`, `private.catalog_reinsert_round_stopped(uuid,timestamptz)`,
+`private.catalog_reinsert_round_free(uuid,uuid)`, `public.service_swap_catalog_video(uuid,uuid,uuid,uuid,uuid)`,
+`private.catalog_video_swap_settle(uuid)`, `private.catalog_video_swap_published_copy(uuid,uuid,uuid)`,
+`private.catalog_video_swap_drop_held_use(uuid,uuid,uuid)`, `public.service_settle_catalog_video_swaps(integer)`, the trigger
+`catalog_video_swaps_release_team` on `public.teams` with its function, and the cron
+`soty-catalog-video-swap-settle`; replaces three functions of 088 (`private.catalog_reinsert_targets`,
+`public.service_read_catalog_reinserts`, `private.catalog_reinsert_settle` — the last only asks for a round again where it
+asked once, and does not wait for a catalog whose round a person stopped).
+To go back, wait first: stop accepting (edge — drop the route `/catalog-reinsert/swap` in
+`space-storage/catalog-reinsert.ts`), then leave the cron running until `select count(*) from private.catalog_video_swaps
+where state = 'accepted'` is 0 (a day at most: a swap lapses after 24 hours) and `... where hold_material_id is not null` is 0. The cron is what finishes a swap, and nothing else does all of it: a catalog with a publication has its new video's use
+confirmed and its old one dropped only by the settle; a catalog on the round lane with no schedule gets its round only from
+the settle; the files of the sets taken off are sent to the trash only by the settle. A row that still holds a file after a
+day names a catalog whose feed no round has rewritten: run «Update now» on it (or accept that its old video's file may be
+deleted for good, and the feed's rows may link a deleted copy until its next round).
+Then `select cron.unschedule('soty-catalog-video-swap-settle')`, re-run `private.catalog_reinsert_targets`,
+`public.service_read_catalog_reinserts` and `private.catalog_reinsert_settle` from 20270120300000 (the latest body of all
+three) as `create or replace` (unchanged), drop the trigger `catalog_video_swaps_release_team` on `public.teams` and its
+function, the five new functions of the swap, `private.catalog_reinsert_catalog_blocker` and the three
+`private.catalog_reinsert_round_*`, then the table.
+What already happened stays, and needs nothing: a swapped catalog is an ordinary catalog of its new video (its
+`companion_of`, `video_material_id`, links, its one creative's `materialId`, its publication target all name it), a spare
+set aside is retired and cleaned up as any retired spare, a set taken off the catalog stays cancelled. One trace does not
+go with the table: a catalog that a swap left half-way (lapsed, and never updated since) may still have its use of the old
+video's copy, and the restored `catalog_reinsert_targets` lists it under that video again — «Update now» on it drops the
+use. To put a catalog back on its old video, swap it back before the rollback.

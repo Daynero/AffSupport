@@ -17,6 +17,7 @@ import {
   type ReinsertLabel
 } from '@video-compressor/shared';
 import { spaceMaterialUrl } from '../../api/space-storage';
+import { forgetFound, recalledFound, rememberFound } from './foundMemory';
 import { teamApi } from '../../api/team';
 import { privateCacheActor } from '../../team/private-cache-scope';
 import type { PaidJob } from '../../studio/ai/paidStep';
@@ -55,6 +56,9 @@ export interface FindInput {
 /**
  * Looks for the old inserts of a video of the space; answers them with the content they were
  * found in. A stop ends the app's work (`scanReinsert` cancels it).
+ *
+ * A search this person made of this very content on this device is answered at once from what
+ * was kept of it (`foundMemory`): the app reads nothing and `ask` is not called.
  */
 export async function findInserts(
   input: FindInput
@@ -63,6 +67,10 @@ export async function findInserts(
   const address = await spaceMaterialUrl({ teamId, materialId: videoId });
   const contentKey = address.facts.contentId;
   if (!contentKey) throw new Error('NOT_FOUND');
+  const kept = recalledFound(teamId, videoId, contentKey);
+  if (kept) return { contentId: contentKey, found: kept };
+  // What is kept is of another content (the video was replaced): the button shows a price again.
+  forgetFound(teamId, videoId);
   const grant = await teamApi.requestDownload(teamId, videoId, 'agent');
   if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
   signal.throwIfAborted();
@@ -71,5 +79,7 @@ export async function findInserts(
     { onProgress: input.onProgress, ask: input.ask },
     signal
   );
+  // A search with no places is not kept: nothing was asked, so nothing is saved by it.
+  if (found.slots.length) rememberFound(teamId, videoId, contentKey, found);
   return { contentId: contentKey, found };
 }

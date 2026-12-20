@@ -245,9 +245,10 @@ describe('ReinsertScanner', () => {
         ])
       );
 
-      // Nothing is left behind, and the video is let go.
-      expect(cleanup).toHaveBeenCalledTimes(1);
-      expect(await leftovers(tempRoot)).toEqual([]);
+      // Nothing is left behind, and the video is let go — a moment after the answer is there:
+      // the scan says «done» and then clears up.
+      await vi.waitFor(() => expect(cleanup).toHaveBeenCalledTimes(1));
+      await vi.waitFor(async () => expect(await leftovers(tempRoot)).toEqual([]));
 
       // The same video again: answered at once, from memory, without a second download.
       const again = instance.start(request());
