@@ -14,5 +14,6 @@ export * from './totp.js';
 export * from './types.js';
 export * from './native-app-updates.js';
 export * from './native-activity.js';
+export * from './knowledge.js';
 export * from './reinsert-ask.js';
 export * from './reinsert/index.js';
