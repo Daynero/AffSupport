@@ -72,8 +72,10 @@ const renderRow = () =>
 
 // Click test of the beta, 2026-12-05: a catalog of a space on Soty storage is deleted at once and
 // for good (20261227220000), yet its row's menu said «До кошика» and warned in the words of R2.
+// 091: the menu names the action with one word everywhere, «Видалити»; «for good» is said by the
+// question that follows at once, before anything is deleted — never «До кошика».
 describe('deleting a catalog from its row', () => {
-  it('in a space on Soty storage the item says «for good» and asks at once, in plain words', async () => {
+  it('in a space on Soty storage the item is «Delete» and the question says «for good», in plain words', async () => {
     localStorage.setItem('language', 'en');
     rememberSpaceBackend(TEAM_ID, 'r2');
     // The row is a catalog: nothing is asked of the server before the question.
@@ -83,8 +85,8 @@ describe('deleting a catalog from its row', () => {
     renderRow();
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
     const names = (await screen.findAllByRole('menuitem')).map(item => item.textContent ?? '');
-    expect(names.some(name => name === 'Delete')).toBe(false);
-    await user.click(screen.getByRole('menuitem', { name: /^Delete for good/ }));
+    expect(names.some(name => /trash|for good/iu.test(name))).toBe(false);
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
     // The confirm is a `dialog` here, never an `alertdialog` (ui/patterns): waiting for the
     // other role first spent the whole query timeout, and with it the test's own.
     expect(
