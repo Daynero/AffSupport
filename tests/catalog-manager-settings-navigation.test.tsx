@@ -78,7 +78,7 @@ it.each(['updater=1', 'settings=1&tab=product-catalog&updater=1'])(
       })
     );
     const settings = await screen.findByRole('dialog', { name: 'Space settings' });
-    expect(within(settings).getByRole('tab', { name: 'Catalog', selected: true })).toBeTruthy();
+    expect(within(settings).getByRole('tab', { name: 'Catalogs', selected: true })).toBeTruthy();
     // Closing the settings comes back to the manager exactly as it was left.
     await user.click(within(settings).getByRole('button', { name: 'Back to space' }));
     await waitFor(() =>

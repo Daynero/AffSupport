@@ -211,22 +211,11 @@ it('finds a renamed manager catalog by a historical name and exposes the same ca
   } as CatalogRegistryRow;
   expect(filterCatalogRows([row], 'original')).toEqual([row]);
   expect(filterCatalogRows([row], 'new')).toEqual([row]);
-  const rename = vi.fn();
-  render(
-    <CatalogIdentity
-      name={row.name}
-      parts={[row.name, '']}
-      context="Video 24"
-      previousNames={row.nameAliases}
-      sheetUrl="https://example.invalid/catalog"
-      onConfigure={vi.fn()}
-      onRename={rename}
-    />
-  );
+  // 091: the name is one press to the catalog's card; the old names live there, and in the search.
+  const configure = vi.fn();
+  render(<CatalogIdentity name={row.name} parts={[row.name, '']} onConfigure={configure} />);
   fireEvent.click(screen.getByRole('button', { name: 'New catalog' }));
-  expect(screen.getByText('Previous names: Original catalog')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
-  expect(rename).toHaveBeenCalledOnce();
+  expect(configure).toHaveBeenCalledOnce();
 });
 it('copies canonical result names while preserving immutable links and legacy labels read-only', async () => {
   const config = launchConfig();

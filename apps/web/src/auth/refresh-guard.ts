@@ -41,7 +41,6 @@
  * A token handed over on purpose (the Agent's copy adopting a website pair) may
  * differ from what is stored by design. `trustRefreshToken` lets it through.
  */
-import { analytics } from '../analytics/service';
 import type { AuthRefreshGuardCode } from '@video-compressor/shared';
 
 /** How long a page that has just come back waits for its storage to catch up. */
@@ -193,15 +192,23 @@ let pageGuard: RefreshGuard | null = null;
 export function installPageRefreshGuard(inner: Fetch, storageKey: string): Fetch {
   pageGuard = createRefreshGuard(inner, {
     storageKey,
-    onWithheld: () =>
-      analytics.track('error_occurred', {
-        error_category: 'auth_session',
-        error_stage: 'library',
-        error_code: SUPERSEDED_REFRESH_TOKEN,
-        error_fingerprint: `auth:library:${SUPERSEDED_REFRESH_TOKEN}`,
-        outcome: 'cancelled',
-        recovered: true
-      })
+    // The analytics service is loaded on demand: it imports lib/supabase, which
+    // imports this module, and a static import here closes that cycle (the
+    // journal forwarder was then read before it had been initialised).
+    onWithheld: () => {
+      void import('../analytics/service')
+        .then(({ analytics }) =>
+          analytics.track('error_occurred', {
+            error_category: 'auth_session',
+            error_stage: 'library',
+            error_code: SUPERSEDED_REFRESH_TOKEN,
+            error_fingerprint: `auth:library:${SUPERSEDED_REFRESH_TOKEN}`,
+            outcome: 'cancelled',
+            recovered: true
+          })
+        )
+        .catch(() => undefined);
+    }
   });
   if (typeof window !== 'undefined' && window.document) pageGuard.watchPage(window);
   return pageGuard.fetch;
