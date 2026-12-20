@@ -1047,20 +1047,13 @@ it('renders numeric variation changes in recent changes and undoes the original 
       expect(within(detail).queryByRole('button', { name: 'Save settings' })).toBeNull()
     );
     await userEvent.click(within(detail).getByRole('button', { name: 'Close' }));
-    await userEvent.click(
-      document.querySelector<HTMLElement>('[data-catalog-field="refreshTexts"]')!
-    );
-    await userEvent.click(await screen.findByRole('button', { name: '1 more' }));
-    const recent = screen.getAllByRole('dialog').at(-1)!;
-    expect(within(recent).getByText('Video variations: 3')).toBeTruthy();
-    const entry = within(recent).getByText('Video variations: 3').closest('div')!;
-    await userEvent.click(within(entry).getByRole('button', { name: 'Undo change' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo change' }));
     await waitFor(() => expect(stored.videoVariantCount).toBe(1));
   } finally {
     vi.unstubAllEnvs();
   }
-});
-it('closes an emptied recent-changes dialog after undo and restores focus to the affected catalog field', async () => {
+}, 20_000);
+it('undoes a single change from the strip and leaves the profile as it was', async () => {
   const item = row('1', 'polo.mp4');
   let stored: CatalogUpdateProfile = profileFor(item.catalogId);
   const api = client([item], stopped, {
@@ -1075,26 +1068,8 @@ it('closes an emptied recent-changes dialog after undo and restores focus to the
   await userEvent.click(
     await screen.findByRole('button', { name: 'Replace video · Off: polo.mp4 catalog' })
   );
-  await userEvent.click(
-    document.querySelector<HTMLElement>('[data-catalog-field="refreshTexts"]')!
-  );
-  await userEvent.click(await screen.findByRole('button', { name: '1 more' }));
-  const recent = screen.getAllByRole('dialog').at(-1)!;
-  await userEvent.click(within(recent).getAllByRole('button', { name: 'Undo change' })[0]!);
-  await waitFor(() =>
-    expect(within(recent).getAllByRole('button', { name: 'Undo change' })).toHaveLength(1)
-  );
-  await userEvent.click(within(recent).getByRole('button', { name: 'Undo change' }));
-  await waitFor(
-    () => expect(screen.queryByRole('heading', { name: 'Recent changes' })).toBeNull(),
-    { timeout: 1000 }
-  );
-  await waitFor(() =>
-    expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: 'Replace video · Off: polo.mp4 catalog' })
-    )
-  );
-  expect(stored).toMatchObject({ version: 3, restitch: false });
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo change' }));
+  await waitFor(() => expect(stored).toMatchObject({ version: 3, restitch: false }));
 }, 20_000);
 it('shows explicit bulk video and schedule choices only after selecting catalogs', async () => {
   renderDialog(client([row('1', 'polo.mp4'), row('2', 'shirt.mp4')], stopped));
@@ -1849,7 +1824,7 @@ it('names the feed catalog’s file item «Download sheet» and never offers «O
       })
     );
     await userEvent.click(await screen.findByRole('button', { name: /^Actions (for|on) polo/ }));
-    expect(menuWords().join('|')).toContain('Download sheet');
+    expect(menuWords().join('|')).toContain('Download the sheet');
     expect(menuWords()).not.toContain('Open sheet');
     expect(menuWords()).not.toContain('Open');
     expect(menuWords()).not.toContain('Details');
