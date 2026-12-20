@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
@@ -265,7 +265,10 @@ describe('the keys act on the highlighted file (FR-022)', () => {
     key({ key: 'Escape' });
     await waitFor(() => expect(highlighted()).toBe(''));
     key({ key: 'Delete' });
-    await new Promise(resolve => setTimeout(resolve, 50));
+    // Let any handler the key started run to its end before saying nothing happened.
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(actions.trashMaterial).not.toHaveBeenCalled();
     key({ key: 'ArrowDown' });
     key({ key: 'ArrowDown' });

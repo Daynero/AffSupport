@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FolderPage, TeamFolderNode } from '@video-compressor/shared';
 import { AGENT_TOOL_CONTRACTS, DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
@@ -12,6 +12,7 @@ import {
   type ExplorerShellClient
 } from '../apps/web/src/team/explorer/ExplorerShell';
 import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
+import { SETTLE_MS } from '../apps/web/src/team/explorer/uploadBatch';
 import { batchSummary } from '../apps/web/src/team/explorer/pendingUploadState';
 import { translate } from '../apps/web/src/i18n';
 import { MATERIAL_ACTION_SURFACES } from '../apps/web/src/team/materials/materialActionAnalytics';
@@ -171,11 +172,18 @@ describe('placeholders', () => {
     expect(row.textContent).toContain('Uploading');
     // A folder with files coming is not "empty".
     expect(screen.queryByText('This folder is empty.')).toBeNull();
-    finish();
-    await waitFor(() => expect(document.querySelector('.team-explorer-pending-row')).toBeNull(), {
-      timeout: 5000
-    });
-  }, 10000);
+    // The placeholder waits its settle delay for the real row; the clock is moved, not waited for.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      finish();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SETTLE_MS);
+      });
+      await waitFor(() => expect(document.querySelector('.team-explorer-pending-row')).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('the batch summary', () => {

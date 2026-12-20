@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { type ReactNode } from 'react';
+import type { MenuItem } from '../apps/web/src/components/ui/index';
+import { materialMenuEntries } from '../apps/web/src/team/materials/MaterialActionMenu';
 import {
   resolveMaterialActions,
   type ActionHandlers
@@ -116,6 +118,28 @@ describe('«Replace inserts» in the registry', () => {
     const noProcess = context('explorer-row', { permissions: { ...permissions, process: false } });
     expect(idsOf(video, noProcess)).not.toContain('reinsert');
     expect(idsOf(video, context('selection', { selectionSize: 3 }))).not.toContain('reinsert');
+  });
+
+  it('stands in the Studio submenu of the video, under its full name', () => {
+    const list = resolveMaterialActions(video, context('explorer-row'), {
+      ...handlers,
+      studioInserts: () => undefined
+    });
+    const entries = materialMenuEntries(
+      list,
+      key => key,
+      () => undefined
+    );
+    const row = entries.find(
+      (entry): entry is MenuItem =>
+        typeof entry === 'object' && 'id' in entry && entry.id === 'fold:studio'
+    );
+    const inside = (row?.submenu ?? []).filter(
+      (entry): entry is MenuItem => typeof entry === 'object' && 'id' in entry
+    );
+    // The mocked dictionary here answers with keys; the full names are the two actions' own.
+    expect(row?.label).toBe('studioTitle');
+    expect(inside.map(item => item.label)).toEqual(['insertsPageTitle', 'materialActionReinsert']);
   });
 
   it('is there but locked while the Soty app is away', () => {

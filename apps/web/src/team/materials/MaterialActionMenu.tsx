@@ -1,4 +1,10 @@
-import { ArrowDownToLine, ListPlus, MoreHorizontal, type LucideIcon } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  Clapperboard,
+  ListPlus,
+  MoreHorizontal,
+  type LucideIcon
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   ContextMenu,
@@ -103,7 +109,8 @@ function toEntry(
 /** What the folded row is called, and the glyph it wears (090, FR-003). */
 const FOLD_ROW: Record<MaterialActionFold, { labelKey: TranslationKey; icon: LucideIcon }> = {
   download: { labelKey: 'materialActionDownload', icon: ArrowDownToLine },
-  task: { labelKey: 'materialActionToTask', icon: ListPlus }
+  task: { labelKey: 'materialActionToTask', icon: ListPlus },
+  studio: { labelKey: 'studioTitle', icon: Clapperboard }
 };
 
 /**

@@ -4,7 +4,6 @@ import { browserDownloadVerdict, type DownloadMetadata } from './download-materi
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowDownToLine,
-  Clapperboard,
   ClipboardPaste,
   ClipboardType,
   Copy,
@@ -12,6 +11,7 @@ import {
   FileDown,
   FilePenLine,
   FileText,
+  Film,
   FolderInput,
   FolderOpen,
   GitBranch,
@@ -248,7 +248,7 @@ export function isAgentLock(availability: Availability): boolean {
 const OK: Availability = { ok: true };
 const no = (reason: UnavailableReason): Availability => ({ ok: false, reason });
 
-export type MaterialActionFold = 'download' | 'task';
+export type MaterialActionFold = 'download' | 'task' | 'studio';
 
 export interface MaterialAction {
   id: MaterialActionId;
@@ -447,8 +447,10 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     group: 'open',
     order: 6.5,
     labelKey: 'insertsPageTitle',
-    icon: Clapperboard,
+    icon: Film,
     inlinePriority: null,
+    // The Studio's tools share one row in a menu (090): «Студія ▸» holds this and the re-stitch.
+    fold: { into: 'studio' },
     applies: (material, context) =>
       isVideo(material) &&
       !material.draft &&
@@ -470,6 +472,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     labelKey: 'materialActionReinsert',
     icon: Replace,
     inlinePriority: null,
+    fold: { into: 'studio' },
     applies: (material, context) =>
       isVideo(material) &&
       !material.draft &&
