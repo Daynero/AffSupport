@@ -50,7 +50,7 @@ import { spaceOnR2 } from '../storage/spaceSignals';
 import { useSpriteRebuilder } from '../storage/useSpriteRebuilder';
 import type { SpaceSettingsClient } from './SpaceSettings';
 import { SettingsDialog } from './SettingsDialog';
-import { CatalogUpdaterDialog } from '../catalog-updater/CatalogUpdaterDialog';
+import { LazyCatalogUpdaterDialog } from '../catalog-updater/LazyCatalogUpdaterDialog';
 import { useCatalogUpdater } from '../catalog-updater/useCatalogUpdater';
 import { TariffBanner } from '../tariffs/TariffBanner';
 import { DriveSpaceMovedBanner } from './DriveSpaceMovedBanner';
@@ -1575,7 +1575,7 @@ export function WorkspaceShell({
                   />
                 )}
                 {query?.updater && (
-                  <CatalogUpdaterDialog
+                  <LazyCatalogUpdaterDialog
                     teamId={teamId}
                     preparing={restitchPreparer.preparing}
                     onClose={() => moveTo(explorerRoute({ updater: false }))}
