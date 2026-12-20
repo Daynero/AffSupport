@@ -6,3 +6,4 @@ export * from './style.js';
 export * from './transplant.js';
 export * from './places.js';
 export * from './zoom-joins.js';
+export * from './lead.js';

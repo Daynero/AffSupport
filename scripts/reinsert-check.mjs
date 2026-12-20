@@ -25,7 +25,8 @@ const {
   captionCutFrames,
   createCaptionLayerer,
   doubtfulSlots,
-  joinZoomJumps
+  joinZoomJumps,
+  keepPresenterLead
 } = shared;
 
 const args = process.argv.slice(2).filter(a => !a.startsWith('--'));
@@ -133,7 +134,14 @@ const refined = refineSlots({
   frameAt: n => tiny[n]
 });
 // One clip with a zoom move jumps every second and the finder cuts it there: put it back together.
-const joined = joinZoomJumps(refined.slots, n => tiny[n], fps);
+const led = keepPresenterLead(
+  refined.slots,
+  cut.segments[0]?.end ?? 0,
+  n => tiny[n],
+  cut.frames,
+  fps
+);
+const joined = joinZoomJumps(led, n => tiny[n], fps);
 const slots = joined.slots;
 
 // 3. caption band from the cuts where the picture changes completely

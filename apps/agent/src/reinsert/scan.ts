@@ -33,6 +33,7 @@ import {
   createStyleLearner,
   doubtfulSlots,
   joinZoomJumps,
+  keepPresenterLead,
   inkSampleFrames,
   parseFoundInserts,
   persistenceCuts,
@@ -505,8 +506,16 @@ export class ReinsertScanner {
           labels,
           frameAt: n => small.at(n)
         });
+        // A few frames of the presenter before the first insert are not a part of it.
+        const led = keepPresenterLead(
+          refined.slots,
+          cut.segments[0]?.end ?? 0,
+          n => small.at(n),
+          cut.frames,
+          fps
+        );
         // One clip with a zoom move jumps every second: put its pieces back together.
-        return joinZoomJumps(refined.slots, n => small.at(n), fps);
+        return joinZoomJumps(led, n => small.at(n), fps);
       });
       const band = await this.#stage('band', () =>
         this.#findBand(downloaded.file, lead, grid, slots, cut, signal)
