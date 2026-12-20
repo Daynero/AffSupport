@@ -42,6 +42,8 @@ export const analyticsEventNames = [
   'feature_disabled',
   'feature_help_opened',
   'tooltip_opened',
+  // `screen_identifier` = space (a space's settings, any way in, once per opening) or me
+  // (/account). 092: sent from SettingsDialog and AccountPage.
   'settings_section_opened',
   'setting_changed',
   'preset_selected',

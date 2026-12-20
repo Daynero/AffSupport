@@ -2552,6 +2552,20 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: 'Emitted by the client queue (T005) once per session and on the next delivery after a loss.'
   },
   {
+    id: 'settings.opened',
+    tool: 'analytics',
+    title: 'Settings opened — a space’s or my own',
+    stages: ['open'],
+    stageEvents: { open: ['settings_section_opened'] },
+    start: [{ event: 'settings_section_opened', correlate: 'none' }],
+    terminal: [{ event: 'settings_section_opened', correlate: 'none' }],
+    platforms: BOTH,
+    unobservable: ['which tab was looked at, and for how long; a tab change is not an opening'],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: '092: screen_identifier = space (the space settings dialog, whichever way in: the space menu, ⌘K, an address) or me (/account). One per opening.'
+  },
+  {
     id: 'settings.theme',
     tool: 'analytics',
     title: 'Display theme preference',
@@ -2562,7 +2576,8 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     platforms: BOTH,
     unobservable: [
       'Users on builds predating this signal and users who do not open the app during the period have no observed preference.',
-      'Only the latest received signal in a period is counted; an absent signal is unknown.'
+      'Only the latest received signal in a period is counted; an absent signal is unknown.',
+      'Since 092 the signal is sent once per person and browser while the theme stays the same (and on every change): a person whose theme was reported before the period and never changed has no signal in it.'
     ],
     producerStatus: 'emitted',
     source: 'events',

@@ -1,4 +1,5 @@
-import { useCallback, useId, useRef } from 'react';
+import { useCallback, useEffect, useId, useRef } from 'react';
+import { analytics } from '../../analytics/service';
 import { useI18n } from '../../i18n';
 import { Modal } from '../../components/Modal';
 import { SpaceSettings, type SpaceSettingsClient } from './SpaceSettings';
@@ -32,6 +33,15 @@ export function SettingsDialog({
   const closeGuard = useRef<() => boolean>(() => true);
   const registerGuard = useCallback((guard: () => boolean) => {
     closeGuard.current = guard;
+  }, []);
+  // 092: one per opening of the space's settings, whichever way it came (the «Простір» menu,
+  // ⌘K, an address); a tab change is not an opening. «My settings» (/account) is `me`.
+  useEffect(() => {
+    try {
+      analytics.track('settings_section_opened', { screen_identifier: 'space' });
+    } catch {
+      /* Telemetry never stops the dialog. */
+    }
   }, []);
   return (
     <Modal
