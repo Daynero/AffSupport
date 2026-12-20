@@ -24,6 +24,12 @@ export interface MontageFrameProps {
   panel: ReactNode;
   stage: ReactNode;
   inspector: ReactNode;
+  /**
+   * The right column is there only while something is selected (a finished video: no captions
+   * to list). The picture then takes the column's room, and what is selected stands over its
+   * right edge, where the column would be: a selection moves nothing.
+   */
+  inspectorOnDemand?: boolean;
   /** Draws its own box (studio/timeline): the box carries the strip's scale and its states. */
   timeline: ReactNode;
 }
@@ -35,6 +41,7 @@ export function MontageFrame({
   panel,
   stage,
   inspector,
+  inspectorOnDemand = false,
   timeline
 }: MontageFrameProps) {
   const surface = useRef<HTMLDivElement>(null);
@@ -54,11 +61,14 @@ export function MontageFrame({
       aria-label={label}
       tabIndex={-1}
       hidden={!shown}
+      data-inspector={inspectorOnDemand ? 'on-demand' : undefined}
     >
       {bar}
       <aside className="montage-panel">{panel}</aside>
       <main className="montage-stage">{stage}</main>
-      <aside className="montage-inspector">{inspector}</aside>
+      {(!inspectorOnDemand || inspector) && (
+        <aside className="montage-inspector">{inspector}</aside>
+      )}
       {timeline}
     </div>,
     document.body

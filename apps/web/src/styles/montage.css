@@ -651,6 +651,21 @@
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
+/* A finished video has no captions to list: with nothing selected the column has nothing to show,
+   so the picture takes its room. What is selected then stands over the picture's right edge, as
+   tall as it needs, where the column would be — the picture does not move for a selection. */
+.montage[data-inspector='on-demand'] > .montage-stage {
+  grid-column: stage-start / inspector-end;
+}
+
+.montage[data-inspector='on-demand'] > .montage-inspector {
+  position: relative;
+  z-index: var(--layer-sticky);
+  align-self: start;
+  max-height: 100%;
+  box-shadow: var(--shadow-menu);
+}
+
 .montage-inspector-head {
   display: flex;
   align-items: center;

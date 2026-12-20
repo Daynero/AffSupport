@@ -17,7 +17,8 @@ import { ExportPopover } from '../apps/web/src/studio/export/ExportPopover';
 import type { ExportModel, ExportResult } from '../apps/web/src/studio/export/types';
 import { ClipsPanel, clipMatches } from '../apps/web/src/studio/montage/ClipsPanel';
 import { createClipDrag } from '../apps/web/src/studio/montage/clipDrag';
-import { Inspector } from '../apps/web/src/studio/montage/Inspector';
+import { Inspector, inspectorShows } from '../apps/web/src/studio/montage/Inspector';
+import { MontageFrame } from '../apps/web/src/studio/montage/MontageFrame';
 import type { MontageContext } from '../apps/web/src/studio/montage/document';
 import type { ClipFacts, MediaLibrary, MontageDoc } from '../apps/web/src/studio/montage/types';
 
@@ -324,6 +325,58 @@ describe('Inspector', () => {
       />
     );
     expect(screen.queryByLabelText('Size')).toBeNull();
+  });
+});
+
+describe('the right column', () => {
+  it('has something to show: the selected item, or the captions of a video that has its own', () => {
+    expect(inspectorShows(doc, null, false)).toBe(true);
+    expect(inspectorShows(doc, null, true)).toBe(false);
+    expect(inspectorShows(doc, 3, true)).toBe(true);
+    // A selection the document no longer has falls back to the captions, as the column does.
+    expect(inspectorShows(doc, 99, true)).toBe(false);
+    expect(inspectorShows(doc, 99, false)).toBe(true);
+  });
+
+  const frame = (inspector: React.ReactNode, inspectorOnDemand?: boolean) =>
+    render(
+      <MontageFrame
+        label="Montage"
+        shown
+        bar={null}
+        panel="panel"
+        stage="stage"
+        inspector={inspector}
+        {...(inspectorOnDemand === undefined ? {} : { inspectorOnDemand })}
+        timeline={null}
+      />
+    );
+
+  it('is always there in the usual layout, even before it has anything', () => {
+    frame(null);
+    const window = screen.getByRole('dialog', { name: 'Montage' });
+    expect(window.querySelector('.montage-inspector')).toBeTruthy();
+    expect(window.hasAttribute('data-inspector')).toBe(false);
+  });
+
+  it('is not there with nothing to show when it comes on demand, and is when something is selected', () => {
+    const { rerender } = frame(null, true);
+    const window = screen.getByRole('dialog', { name: 'Montage' });
+    expect(window.getAttribute('data-inspector')).toBe('on-demand');
+    expect(window.querySelector('.montage-inspector')).toBeNull();
+    rerender(
+      <MontageFrame
+        label="Montage"
+        shown
+        bar={null}
+        panel="panel"
+        stage="stage"
+        inspector={<p>insert</p>}
+        inspectorOnDemand
+        timeline={null}
+      />
+    );
+    expect(window.querySelector('.montage-inspector')?.textContent).toBe('insert');
   });
 });
 

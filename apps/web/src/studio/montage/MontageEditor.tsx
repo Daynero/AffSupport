@@ -41,7 +41,7 @@ import type { CaptionFocus, CaptionListProps } from './CaptionList';
 import { ClipsPanel } from './ClipsPanel';
 import { createClipDrag } from './clipDrag';
 import { filesOf, insertClipOf, previewSourceOf, type MontageContext } from './document';
-import { Inspector } from './Inspector';
+import { Inspector, inspectorShows } from './Inspector';
 import { MontageBar } from './MontageBar';
 import { MontageFrame } from './MontageFrame';
 import type { ClipFacts, MontageDoc, MontagePlayer, MontageSelection, SpaceMedia } from './types';
@@ -417,8 +417,10 @@ export function MontageEditor({
           )
         )
       }
+      inspectorOnDemand={finished}
       inspector={
-        player && (
+        player &&
+        inspectorShows(doc, selection, finished) && (
           <Inspector
             doc={doc}
             selection={selection}

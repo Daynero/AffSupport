@@ -85,6 +85,22 @@ const ZOOM_KEYS: Record<InsertPlacement['zoom'], TranslationKey> = {
 const tenths = (ms: number) => Math.round(ms / 100) / 10;
 const ms = (seconds: number) => Math.round(seconds * 1000);
 
+/**
+ * Whether the column has anything to show: the item selected, or else the captions. A finished
+ * video has no captions of its own, so with nothing selected its column is empty.
+ */
+export function inspectorShows(
+  doc: MontageDoc,
+  selection: MontageSelection,
+  finished: boolean
+): boolean {
+  if (typeof selection === 'number' && doc.placements.some(item => item.slotIndex === selection))
+    return true;
+  if (selection === 'hook' && doc.hook) return true;
+  if (selection === 'music' && doc.music) return true;
+  return !finished;
+}
+
 export function Inspector(props: InspectorProps) {
   const { doc, selection, library, context } = props;
   const { t } = useI18n();
