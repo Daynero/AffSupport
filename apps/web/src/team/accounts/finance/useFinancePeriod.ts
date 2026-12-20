@@ -12,22 +12,43 @@ function dayAt(milliseconds: number, timezone: string): string {
   return `${p('year')}-${p('month')}-${p('day')}`;
 }
 /** A single local midnight alarm, including DST; no network polling. */
-export function useFinancePeriod(blocked: boolean, fixedTimezone?: string) {
+/** The day the space was last looking at, if it is a real day that has begun (092, US5). */
+function rememberedDay(key: string | undefined, today: string): string | null {
+  if (!key) return null;
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+    return typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw) && raw <= today ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `memoryKey` keeps the chosen day through a reload, the way the board's other choices stay. */
+export function useFinancePeriod(blocked: boolean, fixedTimezone?: string, memoryKey?: string) {
   const [timezone, setTimezone] = useState(
     fixedTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   );
   const [today, setToday] = useState(() => financeToday(timezone));
   const [observedTimezone, setObservedTimezone] = useState(timezone);
-  const [selected, setSelected] = useState(today);
-  const following = useRef(true);
+  const remembered = useRef<string | null | undefined>(undefined);
+  if (remembered.current === undefined) remembered.current = rememberedDay(memoryKey, today);
+  const [selected, setSelected] = useState(remembered.current ?? today);
+  const following = useRef(remembered.current === null || remembered.current === today);
   const blockedRef = useRef(blocked);
   blockedRef.current = blocked;
   const setDate = useCallback(
     (date: string) => {
       following.current = date === financeToday(timezone);
       setSelected(date);
+      if (memoryKey) {
+        try {
+          window.localStorage.setItem(memoryKey, JSON.stringify(date));
+        } catch {
+          // Storage full or blocked: the day still applies to this page.
+        }
+      }
     },
-    [timezone]
+    [timezone, memoryKey]
   );
   useEffect(() => {
     if (!blocked) {
