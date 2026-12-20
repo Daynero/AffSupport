@@ -33,6 +33,7 @@ import { personalCatalogTemplateFor } from '../team/product-catalog/catalogPrefe
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import type { Json } from '../lib/database.types';
 import { TeamApiError, invokeTeamFunction, throwRpc } from './team';
+import { cachedRpc } from './space-reads';
 import { profileValues } from '../team/launches/profileValues';
 function isJson(value: unknown): value is Json {
   return (
@@ -229,10 +230,8 @@ export const launchApi = {
     return data;
   },
   async accounts(teamId: string) {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_team_accounts', { p_team: teamId })
-    );
-    throwRpc(error);
+    // The same answer the Accounts section reads (`teamApi.listAccounts`), so one request serves both.
+    const data = await cachedRpc(teamId, 'list_team_accounts', { p_team: teamId }, ['accounts']);
     if (!Array.isArray(data)) throw new TeamApiError('INVALID_RESPONSE', false);
     return data.map(row => {
       const account = parseTeamAccount(row);
@@ -311,14 +310,14 @@ export const launchApi = {
     items: LaunchCardSummary[];
     nextCursor: { id: string; date: string | null; createdAt?: string } | null;
   }> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_launches', {
-        p_team: teamId,
-        p_filter: filter,
-        p_limit: limit
-      })
+    // Polled while a launch runs: only callers asking together share an answer.
+    const data = await cachedRpc(
+      teamId,
+      'list_launches',
+      { p_team: teamId, p_filter: filter, p_limit: limit },
+      ['launches'],
+      0
     );
-    throwRpc(error);
     if (!isRecord(data) || !Array.isArray(data.items))
       throw new TeamApiError('INVALID_RESPONSE', false);
     const items = data.items.map(raw => {
@@ -409,10 +408,9 @@ export const launchApi = {
     return source;
   },
   async dictionaries(teamId: string) {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_launch_dictionaries', { p_team: teamId })
-    );
-    throwRpc(error);
+    const data = await cachedRpc(teamId, 'list_launch_dictionaries', { p_team: teamId }, [
+      'launches'
+    ]);
     if (!isRecord(data)) throw new TeamApiError('INVALID_RESPONSE', false);
     return { offers: dictionary(data.offers), buyers: dictionary(data.buyers) };
   },
@@ -491,15 +489,11 @@ export const launchApi = {
     return { version: data.version };
   },
   async defaults(teamId: string, offerId?: string) {
-    const { data, error } = await withFreshSession(() =>
-      offerId
-        ? requireSupabaseClient().rpc('get_launch_offer_defaults', {
-            p_team: teamId,
-            p_offer: offerId
-          })
-        : requireSupabaseClient().rpc('get_launch_defaults', { p_team: teamId })
-    );
-    throwRpc(error);
+    const data = await (offerId
+      ? cachedRpc(teamId, 'get_launch_offer_defaults', { p_team: teamId, p_offer: offerId }, [
+          'launches'
+        ])
+      : cachedRpc(teamId, 'get_launch_defaults', { p_team: teamId }, ['launches']));
     if (data === null) return null;
     if (!isRecord(data) || typeof data.version !== 'string')
       throw new TeamApiError('INVALID_RESPONSE', false);

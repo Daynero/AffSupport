@@ -1,6 +1,7 @@
 import { isLaunchUuid, isRecord } from '@video-compressor/shared';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import { invokeTeamFunction, throwRpc, TeamApiError } from './team';
+import { cachedRpc } from './space-reads';
 
 type RowState = 'pending' | 'running' | 'ready' | 'failed' | 'canceled';
 interface QuickCatalogRowReceipt {
@@ -208,15 +209,20 @@ export const quickCatalogApi = {
   },
   /** The current user's quick catalog attempts, newest first (US1.9). */
   async list(teamId: string, before: QuickCatalogCursor | null = null, limit = 10) {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_quick_catalog_attempts', {
-        p_team: teamId,
-        p_limit: limit,
-        p_before: before?.createdAt ?? null,
-        p_before_id: before?.id ?? null
-      })
+    const args = {
+      p_team: teamId,
+      p_limit: limit,
+      p_before: before?.createdAt ?? null,
+      p_before_id: before?.id ?? null
+    };
+    // Polled while a batch is created: only callers asking together share an answer.
+    const data = await cachedRpc(
+      teamId,
+      'list_quick_catalog_attempts',
+      args,
+      ['catalogs', 'launches'],
+      0
     );
-    throwRpc(error);
     if (!isAttemptPage(data)) throw new TeamApiError('INVALID_RESPONSE', false);
     return {
       items: data.items.map(item => ({ ...item, names: item.names ?? [] })),

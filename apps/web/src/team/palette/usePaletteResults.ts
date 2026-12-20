@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TeamTaskStatus } from '@video-compressor/shared';
+import { spaceRead } from '../../api/space-reads';
 import { teamApi } from '../../api/team';
 import type { PaletteResult } from './WorkspacePalette';
 import { folderPathLabel, indexFolders, type FolderPathNode } from '../explorer/folderPath';
@@ -125,7 +126,10 @@ export function usePaletteResults(
     let active = true;
     void Promise.all([
       teamApi.listFolderTree(teamId).catch(() => []),
-      teamApi.listTasks({ teamId }).catch(() => []),
+      // Kept with the space's other reads (092): opening the palette again asks nothing new.
+      spaceRead(teamId, 'palette_tasks', null, ['tasks'], () =>
+        teamApi.listTasks({ teamId })
+      ).catch(() => []),
       teamApi.listAccounts(teamId).catch(() => [])
     ]).then(([folders, tasks, accounts]) => {
       if (!active) return;
