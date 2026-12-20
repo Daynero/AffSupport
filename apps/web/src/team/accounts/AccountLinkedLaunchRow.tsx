@@ -53,7 +53,10 @@ export function AccountLinkedLaunchRow({
     section: 'launches',
     query: { launchId: launch.id }
   });
-  const title = `${launch.creativeAlias || t('launchesTitle')} · ${launch.launchDate ?? launch.workStatus}`;
+  // Its date when it has one; never the launch's raw work status, which nothing sets (089).
+  const title = [launch.creativeAlias || t('launchesTitle'), launch.launchDate]
+    .filter(Boolean)
+    .join(' · ');
   const change = async (
     agentRowId: string | null,
     version = launch.assignmentVersion,

@@ -3,6 +3,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { LaunchSpace } from '../apps/web/src/team/launches/LaunchSpace';
+import { launchPeople } from '../apps/web/src/team/launches/launchPeople';
 import { teamApi } from '../apps/web/src/api/team';
 import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 import { quickRangeValue } from '../apps/web/src/team/tasks/useTasks';
@@ -325,6 +326,7 @@ beforeAll(async () => {
 beforeEach(resetSeams);
 afterEach(() => {
   cleanup();
+  launchPeople.filterShown = false;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   if (originalClipboardDescriptor)
@@ -964,7 +966,29 @@ it('saves a dirty Launch draft before completing browser history navigation', as
   }
 });
 
+it('keeps a launch’s own assignee out of the list’s filters', async () => {
+  // Hidden 2026-12-20: nothing ever set the field, so the filter answered any choice with an
+  // empty list. The two tests after this one keep the hidden filter working for its return.
+  seams.edit = true;
+  seams.members = [{ userId: 'member-a', displayName: 'Member A' }];
+  const directory = vi.spyOn(teamApi, 'listAssignees');
+  try {
+    render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Filters' }));
+    expect(screen.getByRole('button', { name: 'Offer' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Assignee' })).toBeNull();
+    expect(directory).not.toHaveBeenCalled();
+    await waitFor(() => expect(seams.list).toHaveBeenCalled());
+    for (const [, filters] of seams.list.mock.calls as [string, Record<string, unknown>][]) {
+      expect(filters).not.toHaveProperty('assigneeId');
+    }
+  } finally {
+    directory.mockRestore();
+  }
+});
+
 it('refreshes active assignee choices after a member is revoked in another session', async () => {
+  launchPeople.filterShown = true;
   seams.edit = true;
   seams.members = [{ userId: 'member-a', displayName: 'Member A' }];
   const listQuery = emptyTeamRouteQuery();
@@ -1902,6 +1926,7 @@ it('appends a cursor page and clears a filter that has no matching launches', as
 });
 
 it('loads an editor assignee filter without querying private member management data', async () => {
+  launchPeople.filterShown = true;
   seams.edit = true;
   seams.members = [{ userId: 'member-b', displayName: 'Editor B' }];
   const management = vi
