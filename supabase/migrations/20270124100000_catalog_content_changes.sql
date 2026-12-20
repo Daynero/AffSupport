@@ -971,7 +971,9 @@ begin
     for update skip locked
   loop
     begin
-      perform private.catalog_content_to_round(e.change_id, coalesce(e.error_code, 'PROCESS_RESULT_UNCERTAIN'));
+      -- The day's outcome, not the last attempt's word (a wait for a paused space, say): its feed
+      -- was never confirmed, so a round writes it.
+      perform private.catalog_content_to_round(e.change_id, 'PROCESS_RESULT_UNCERTAIN');
     exception when others then
       update private.catalog_content_changes
       set lease_until = clock_timestamp() + interval '5 minutes', attempts = attempts + 1,

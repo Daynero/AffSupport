@@ -599,3 +599,18 @@ describe('review fixes', () => {
       ).toBe(false);
   });
 });
+
+describe('second review', () => {
+  it('a change that waited for a paused space reaches a round without that old word', async () => {
+    const id = await catalog({ scheduled: true });
+    const change = randomUUID();
+    await db.root(
+      "insert into private.catalog_content_changes(change_id,batch_id,team_id,catalog_material_id,actor_id,kind,request_digest,params,before,after,counts,state,error_code,created_at) values($1,$2,$3,$4,$5,'link',repeat('b',64),'{}','{}','{}','{}','accepted','SPACE_BLOCKED',now()-interval '25 hours')",
+      [change, BATCH, TEAM, id, OWNER]
+    );
+    await db.root("select public.service_due_catalog_content_changes('pass',3)");
+    const receipt = (await db.root<{ v: Json }>('select private.catalog_content_receipt($1) v', [change]))[0]!.v;
+    expect(receipt.state).toBe('output_by_round');
+    expect(receipt.code).not.toBe('SPACE_BLOCKED');
+  });
+});

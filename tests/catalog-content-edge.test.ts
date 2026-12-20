@@ -555,3 +555,87 @@ describe('review fixes', () => {
     expect(seen).toEqual(['"held"', null]);
   });
 });
+
+describe('second review', () => {
+  const request = {
+    ...scope,
+    catalogId: CATALOG,
+    changeId: CHANGE,
+    batchId: BATCH,
+    revision: REVISION,
+    action: { kind: 'link', mode: 'replace', value: NEW }
+  };
+
+  it('a price or text action does not skip a catalog without a link', async () => {
+    const rpc = service({
+      service_catalog_content_context: contextOf([okEntry({ record: { ...record(OLD), sourceLink: null } })])
+    });
+    // Not «no_link»: the record is read as for any kind (source_link is NOT NULL in the table;
+    // a record without it is a broken answer, which 5b's price/text may revisit).
+    await expect(
+      handleCatalogContent(
+        'preview',
+        {
+          ...scope,
+          catalogIds: [CATALOG],
+          action: { kind: 'price', price: { from: 10, to: 20 }, discount: 'none' },
+          seed: BATCH
+        },
+        ACTOR,
+        { service: rpc as never, feeds: null }
+      )
+    ).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+  });
+
+  it('a first attempt that landed between the reads is answered, not refused', async () => {
+    let asked = 0;
+    const rpc = service({
+      service_catalog_content_status: () =>
+        ++asked === 1 ? { receipts: [] } : { receipts: [receipt('applied')] },
+      // The records already hold the new link: «replace» plans a problem (several links here).
+      service_catalog_content_context: contextOf([
+        okEntry({
+          record: {
+            ...record(NEW),
+            creatives: [
+              { k: 0, sourceLink: 'https://a.test/' },
+              { k: 1, sourceLink: 'https://b.test/' }
+            ],
+            rowCreatives: [0, 0, 1, 1]
+          }
+        })
+      ]),
+      service_begin_catalog_content_change: plan({ state: 'applied', receipt: receipt('applied') })
+    });
+    const result = await handleCatalogContent('apply', request, ACTOR, {
+      service: rpc as never,
+      feeds: null
+    });
+    expect(result).toMatchObject({ changeId: CHANGE, state: 'applied' });
+    expect(rpc.calls.map(c => c[0])).toEqual([
+      'service_catalog_content_status',
+      'service_catalog_content_context',
+      'service_catalog_content_status',
+      'service_begin_catalog_content_change'
+    ]);
+  });
+
+  it('a known change in a paused space or a trashed catalog answers with its receipt', async () => {
+    for (const code of ['SPACE_BLOCKED', 'NOT_FOUND']) {
+      const rpc = service({
+        service_catalog_content_status: { receipts: [receipt('output_by_round')] },
+        service_begin_catalog_content_change: new Error(code)
+      });
+      expect(
+        await handleCatalogContent('apply', request, ACTOR, { service: rpc as never, feeds: null })
+      ).toMatchObject({ changeId: CHANGE, state: 'output_by_round' });
+    }
+    const other = service({
+      service_catalog_content_status: { receipts: [receipt('output_by_round')] },
+      service_begin_catalog_content_change: new Error('PERMISSION_DENIED')
+    });
+    await expect(
+      handleCatalogContent('apply', request, ACTOR, { service: other as never, feeds: null })
+    ).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+  });
+});

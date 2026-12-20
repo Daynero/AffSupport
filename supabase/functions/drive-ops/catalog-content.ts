@@ -320,9 +320,13 @@ async function context(
   return value.catalogs.map((entry): ContextEntry => {
     if (!isRecord(entry) || !isLaunchUuid(entry.catalogId))
       throw new TeamFunctionError('INVALID_RESPONSE');
-    // A catalog without a link of its own is skipped, not a broken answer for all fifty.
+    // A catalog without a link of its own is skipped by a link action, not a broken answer for
+    // all fifty (price and text do not need the link).
     const noLink =
-      entry.state === 'ok' && isRecord(entry.record) && entry.record.sourceLink === null;
+      kind === 'link' &&
+      entry.state === 'ok' &&
+      isRecord(entry.record) &&
+      entry.record.sourceLink === null;
     if (entry.state === 'gone' || entry.state === 'drive' || noLink)
       return {
         catalogId: entry.catalogId,
@@ -473,15 +477,30 @@ async function apply(raw: unknown, actorId: string, deps: CatalogContentDeps) {
   // A repeat (the answer was lost): the change is already in the records, so it is never planned
   // again — a plan of the changed records may hold nothing, or a problem. The database answers it
   // by its id (the patch is not part of the request it compares).
-  const known = await rpc(deps.service, 'service_catalog_content_status', {
-    p_team: request.teamId,
-    p_actor: actorId,
-    p_changes: [request.changeId],
-    p_catalog: null
-  });
-  if (!isRecord(known) || !Array.isArray(known.receipts))
-    throw new TeamFunctionError('INVALID_RESPONSE');
-  if (known.receipts.length > 0) return settleAnswer(deps, await begin({}), owner, input);
+  const known = async () => {
+    const value = await rpc(deps.service, 'service_catalog_content_status', {
+      p_team: request.teamId,
+      p_actor: actorId,
+      p_changes: [request.changeId],
+      p_catalog: null
+    });
+    if (!isRecord(value) || !Array.isArray(value.receipts))
+      throw new TeamFunctionError('INVALID_RESPONSE');
+    return value.receipts.length > 0 ? receiptOf(value.receipts[0]) : null;
+  };
+  const replay = async (receipt: CatalogContentReceipt) => {
+    try {
+      return await settleAnswer(deps, await begin({}), owner, input);
+    } catch (error) {
+      // A paused space or a trashed catalog refuses the hold before the change is looked up: the
+      // change itself is what it was, and its receipt says so.
+      const code = mapUnknownError(error).code;
+      if (code === 'SPACE_BLOCKED' || code === 'NOT_FOUND') return receipt;
+      throw error;
+    }
+  };
+  const seen = await known();
+  if (seen) return replay(seen);
 
   const [entry] = await context(
     deps,
@@ -496,7 +515,12 @@ async function apply(raw: unknown, actorId: string, deps: CatalogContentDeps) {
   // The context reads the records as they are now: a plan of the revision asked is the preview's.
   // Another revision is SOURCE_CHANGED in the database, so the plan of the current one is what goes.
   const plan = planFor(entry, request.action, request.batchId);
-  if (plan.problems.length > 0) throw new TeamFunctionError('INVALID_INPUT');
+  if (plan.problems.length > 0) {
+    // A first attempt may have landed between the two reads: its records now plan a problem.
+    const landed = await known();
+    if (landed) return replay(landed);
+    throw new TeamFunctionError('INVALID_INPUT');
+  }
   return settleAnswer(deps, await begin(plan.patch), owner, input);
 }
 
