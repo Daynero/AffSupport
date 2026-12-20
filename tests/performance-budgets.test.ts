@@ -129,6 +129,16 @@ const FEATURE_087_LAUNCH_ALLOWANCE = 480;
 // rest of the 700 B is the noise between builds of one source named above (110 B by the commit
 // name, 80 B by the Node version) and no more. To be cut at the next re-baseline.
 const FEATURE_089_LAUNCH_ALLOWANCE = 700;
+// 086 (end videos), 2026-12-21: the tail pool's encoder, mediabunny, in a chunk of its own
+// (`tail-media`, 123 104 B). Lazy and off every first screen: ProtectedSoty -> AdminPage ->
+// admin/TailVideoPanel -> api/tail-pool.ts `prepareTailVideo` -> `await import('./tail-media')`,
+// which runs only when an administrator picks a video to upload to the pool; neither the space's
+// direct entry nor its section warm-up reaches it. The budget counts every chunk, so laziness
+// cannot buy it back; this allows that chunk and nothing else — the tail pool's admin panels in
+// ProtectedSoty (about 4.5 kB, loaded with every signed-in page) stay charged. Margin 396 B: the
+// chunk carries no commit name, but this machine's Node (Homebrew zlib) counts gzip a little
+// smaller than CI's. To be cut at the next re-baseline.
+const FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE = 123_500;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -332,7 +342,8 @@ describeRequiring(
       const measured = measure();
       const ceiling =
         Math.round(baseline.total_gzip_bytes * (1 + TOLERANCE_PERCENT / 100)) +
-        FEATURE_087_SHARED_ALLOWANCE;
+        FEATURE_087_SHARED_ALLOWANCE +
+        FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
       const launches = exclusiveLazyRouteAssets(manifest, LAUNCH_ROUTE);
@@ -432,7 +443,8 @@ describeRequiring(
           MATERIAL_TAGS_SHARED_ALLOWANCE +
           RELEASE_186_SHARED_ALLOWANCE +
           FEATURE_INSERTS_SHARED_ALLOWANCE +
-          FEATURE_087_SHARED_ALLOWANCE
+          FEATURE_087_SHARED_ALLOWANCE +
+          FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -469,7 +481,8 @@ describeRequiring(
           MATERIAL_TAGS_SHARED_ALLOWANCE +
           RELEASE_186_SHARED_ALLOWANCE +
           FEATURE_INSERTS_SHARED_ALLOWANCE +
-          FEATURE_087_SHARED_ALLOWANCE
+          FEATURE_087_SHARED_ALLOWANCE +
+          FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
@@ -478,7 +491,8 @@ describeRequiring(
       // ratchets by 143 kB, twice what the Studio needs.
       const existingCeiling =
         Math.round(baseline.existing_gzip_bytes * (1 + TOLERANCE_PERCENT / 100)) +
-        FEATURE_087_SHARED_ALLOWANCE;
+        FEATURE_087_SHARED_ALLOWANCE +
+        FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE;
       expect(
         existingBytes,
         `shared/existing assets: ${existingBytes}B; total ${measured.total}B minus Launch graph ${launchBytes}B and explicit038increment ${accountsIncrement}B; recalculated ratchet ${existingCeiling}B (total ${ceiling}B)`
