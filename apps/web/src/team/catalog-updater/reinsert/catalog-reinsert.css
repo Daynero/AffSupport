@@ -78,6 +78,19 @@
   white-space: nowrap;
 }
 
+/* A name cut in the middle, as the manager's row cuts a catalog's (CatalogNameText). */
+.catalog-reinsert-cut-name {
+  display: flex;
+  min-width: 0;
+  /* Whatever does not fit is cut at the edge, never drawn over the neighbour. */
+  overflow: hidden;
+}
+
+/* In the queue the name takes the room the badge leaves. */
+.catalog-reinsert-queue-item .catalog-reinsert-cut-name {
+  flex: 1;
+}
+
 .catalog-reinsert-folders li .catalog-reinsert-name {
   flex: 1;
 }
@@ -164,8 +177,10 @@
   font-size: var(--text-caption);
 }
 
-/* Two different videos: each side says which file it is, in the colour of a name. */
-.catalog-reinsert-player figcaption .catalog-reinsert-name {
+/* Two different videos: each side says which file it is, in the colour of a name — cut in the
+   middle, because two takes of one video differ at the end of the name. */
+.catalog-reinsert-player figcaption .file-name {
+  flex: 1;
   color: var(--color-neutral-text);
 }
 

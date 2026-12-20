@@ -65,7 +65,7 @@ describe('a link replaced whole', () => {
     for (const [value, code] of [
       ['http://shop.test/', 'not_https'],
       ['javascript:alert(1)', 'not_https'],
-      ['https://shop.test/a b', 'line_break'],
+      ['https://shop.test/a b', 'whitespace'],
       ['https://shop.test/a\nb', 'line_break'],
       [`https://shop.test/${'x'.repeat(1983)}`, 'too_long'],
       ['', 'empty']
@@ -233,7 +233,7 @@ describe('the rest of the contract', () => {
 
   it('keeps the link rule as strict as the database', () => {
     expect(catalogContentLinkProblem('https://shop.test/p')).toBeNull();
-    expect(catalogContentLinkProblem('https://shop.test/p\u00a0q')).toBe('line_break');
+    expect(catalogContentLinkProblem('https://shop.test/p\u00a0q')).toBe('whitespace');
   });
 
   it('parses the wire', () => {

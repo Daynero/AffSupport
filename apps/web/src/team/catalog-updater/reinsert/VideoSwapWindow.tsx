@@ -32,6 +32,7 @@ import {
   reinsertBlockerOf,
   useReinsertSnapshot
 } from './useCatalogReinsert';
+import { CatalogName } from './CatalogName';
 import { ReinsertCompare } from './ReinsertCompare';
 import { useMediaAddress } from './useMediaAddress';
 import './catalog-reinsert.css';
@@ -165,9 +166,11 @@ export function VideoSwapWindow({
                         className="catalog-reinsert-queue-item"
                         onClick={() => setChosen(item.catalogId)}
                       >
-                        <span className="catalog-reinsert-name">
-                          {catalogName(item.catalogId) ?? '—'}
-                        </span>
+                        <CatalogName
+                          name={catalogName(item.catalogId) ?? '—'}
+                          hint={false}
+                          compact
+                        />
                         <StandingBadge standing={standing} />
                       </Button>
                     </li>
@@ -234,9 +237,7 @@ function SwapPane({
   return (
     <section className="catalog-reinsert-main" aria-label={name}>
       <header className="catalog-reinsert-head">
-        <h3 className="catalog-reinsert-name" title={name}>
-          {name}
-        </h3>
+        <CatalogName name={name} heading />
       </header>
       {before.missing ? (
         // The old video's file is gone: the new one alone, across the width.
