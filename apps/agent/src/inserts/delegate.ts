@@ -160,6 +160,35 @@ async function clipFittedInserts(
 const REINSERT_MIN_CLIP_MS = 100;
 /** The measured frame rate may differ this much from the one the page found (a share, not percent). */
 const REINSERT_FPS_TOLERANCE = 0.01;
+/** Bits per second taken for the sound of a file whose own figure is unknown, when the picture's is worked out. */
+const GUESSED_AUDIO_BITRATE = 128_000;
+
+/** The replaced video's settings with the source's bitrate added, when it is known. */
+async function withSourceBitrate<T extends object>(
+  reinsert: T,
+  main: MediaInfo,
+  file: string
+): Promise<T & { sourceBitrate?: number }> {
+  const sourceBitrate = await sourceVideoBitrate(main, file);
+  return sourceBitrate === null ? reinsert : { ...reinsert, sourceBitrate };
+}
+
+/**
+ * Bits per second of the source's picture. The probe's figure when it has one; else the file's size
+ * over its length, less the sound. Null when neither can be had: the render then keeps its usual quality.
+ */
+export async function sourceVideoBitrate(main: MediaInfo, file: string): Promise<number | null> {
+  if (main.bitrate && main.bitrate > 0) return main.bitrate;
+  if (!main.duration || main.duration <= 0) return null;
+  try {
+    const { size } = await stat(file);
+    const sound = main.hasAudio ? (main.audioBitrate ?? GUESSED_AUDIO_BITRATE) : 0;
+    const picture = (size * 8) / main.duration - sound;
+    return picture > 0 ? Math.round(picture) : null;
+  } catch {
+    return null;
+  }
+}
 
 const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
 
@@ -240,6 +269,6 @@ export async function renderRequest(
     voiceVolume: options.voiceVolume,
     crf: options.crf,
     totalMs,
-    ...(reinsert ? { reinsert } : {})
+    ...(reinsert ? { reinsert: await withSourceBitrate(reinsert, main, input.sourceFile) } : {})
   };
 }

@@ -3,9 +3,10 @@
 // through the agent's own `renderInsertsVariation`, then checks the file frame by frame.
 //
 // usage: npx tsx scripts/reinsert-render-live.mjs [--seconds 20 | --full] [--style style.json]
-//          [--video <main.mp4>] [--slots <slots.json>] [--clips <clip.mp4>] [--out <dir>]
+//          [--no-bitrate] [--crf 18] [--x264] [--video <main.mp4>] [--slots <slots.json>] [--clips <clip.mp4>] [--out <dir>]
 //   style.json: what `scripts/reinsert-check.mjs` prints (its `captions`), or just that object.
 //   Without it the style is learned by running reinsert-check on the video (slow, once).
+// --no-bitrate renders at the old fixed quality, for the before-and-after of the file size.
 // Needs `npm run build -w @video-compressor/shared` and `ffmpeg`/`ffprobe` on PATH.
 // Prints one JSON report; the frames it looked at are written to ~/Downloads/reinsert-render-check-*.png.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -27,10 +28,21 @@ const outDir = arg('--out', path.join(os.tmpdir(), 'reinsert-render-live'));
 const downloads = path.join(os.homedir(), 'Downloads');
 mkdirSync(outDir, { recursive: true });
 
+// --x264: the agent picks VideoToolbox on arm64 only; say x64 so it takes the software encoder.
+if (process.argv.includes('--x264')) Object.defineProperty(process, 'arch', { value: 'x64' });
+
 const { frameMs } = await import(new URL('../packages/shared/dist/index.js', import.meta.url).href);
 const { renderInsertsVariation } = await import(
   new URL('../apps/agent/src/inserts/render.ts', import.meta.url).href
 );
+
+const { sourceVideoBitrate } = await import(
+  new URL('../apps/agent/src/inserts/delegate.ts', import.meta.url).href
+);
+const { probeMedia } = await import(
+  new URL('../apps/agent/src/ffmpeg/tools.ts', import.meta.url).href
+);
+const { statSync } = await import('node:fs');
 
 const run = (cmd, args) => execFileSync(cmd, args, { maxBuffer: 1 << 28 });
 const probe = (file, entries, select) =>
@@ -77,6 +89,10 @@ const countFrames = file =>
       .trim()
   );
 const mainFrames = countFrames(mainPath);
+// The bitrate the delegate would hand the render: the source's own, read the way the agent reads it.
+const sourceBitrate = process.argv.includes('--no-bitrate')
+  ? null
+  : await sourceVideoBitrate(await probeMedia(mainPath), mainPath);
 
 // 2. the caption style
 let captions;
@@ -138,9 +154,9 @@ const rendered = await renderInsertsVariation({
   hook: null,
   music: null,
   voiceVolume: 1,
-  crf: 18,
+  crf: Number(arg('--crf', '18')),
   totalMs: Math.round((mainFrames / fps) * 1000),
-  reinsert: { fps, captions },
+  reinsert: { fps, captions, ...(sourceBitrate ? { sourceBitrate } : {}) },
   onProgress: f => process.stderr.write(`\r${Math.round(f * 100)}%`)
 });
 const renderMs = Date.now() - started;
@@ -262,10 +278,59 @@ for (const [i, [start, end]] of places.entries()) {
 if (places[0]) pngs.push(png(mainPath, places[0][0] + 20, 'old-video-inside-place0'));
 if (places[0]) pngs.push(png(output, places[0][0] + 20, 'new-video-inside-place0'));
 
+// 7. the quality of every frame outside the places (three frames of margin), against the input's,
+// from ffmpeg's own psnr filter: the whole frame, captions included.
+const statsFile = path.join(outDir, 'psnr.log');
+run('ffmpeg', [
+  '-v',
+  'error',
+  '-y',
+  '-i',
+  output,
+  '-i',
+  mainPath,
+  '-lavfi',
+  `psnr=stats_file=${statsFile}`,
+  '-f',
+  'null',
+  '-'
+]);
+const outsidePsnr = readFileSync(statsFile, 'utf8')
+  .trim()
+  .split('\n')
+  .map(line => Object.fromEntries(line.split(' ').map(part => part.split(':'))))
+  .filter(row => {
+    const n = Number(row.n) - 1;
+    return places.every(([start, end]) => n < start - 3 || n > end + 3);
+  })
+  .map(row => (row.psnr_avg === 'inf' ? 99 : Number(row.psnr_avg)))
+  .sort((a, b) => a - b);
+const videoBitrate = file =>
+  Number(probe(file, 'stream=bit_rate', 'v:0').streams[0].bit_rate) ||
+  Math.round(
+    ((statSync(file).size * 8) / Number(probe(file, 'format=duration').format.duration)) * 0.95
+  );
+const sizes = {
+  inputBytes: statSync(mainPath).size,
+  outputBytes: statSync(output).size,
+  ratio: +(statSync(output).size / statSync(mainPath).size).toFixed(3),
+  sourceBitrateUsed: sourceBitrate,
+  inputVideoBitrate: videoBitrate(mainPath),
+  outputVideoBitrate: videoBitrate(output)
+};
+const quality = {
+  framesLooked: outsidePsnr.length,
+  psnrOutsidePlacesMin: +outsidePsnr[0].toFixed(1),
+  psnrOutsidePlacesP5: +outsidePsnr[Math.floor(outsidePsnr.length / 20)].toFixed(1),
+  psnrOutsidePlacesMean: +(outsidePsnr.reduce((a, b) => a + b, 0) / outsidePsnr.length).toFixed(1)
+};
+
 console.log(
   JSON.stringify(
     {
       fps,
+      sizes,
+      quality,
       places: places.length,
       renderSeconds: +(renderMs / 1000).toFixed(1),
       videoSeconds: +(inCount.frames / fps).toFixed(2),

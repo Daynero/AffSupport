@@ -64,7 +64,15 @@ export interface InsertRenderOptions {
    * it, and the captions burned into the old inserts come in as a raw RGBA stream on stdin
    * (`captions`; see `reinsertBand` and `caption-pump.ts`). Absent: the command is what it was.
    */
-  reinsert?: { fps: number; captions: BurnedCaptions | null };
+  reinsert?: {
+    fps: number;
+    captions: BurnedCaptions | null;
+    /**
+     * Bits per second of the finished video's picture, when known. Only libx264 uses it, to fence its peak
+     * (see `reinsertTargetBitrate`).
+     */
+    sourceBitrate?: number | null;
+  };
   /** x264 preset. `medium` keeps a one-minute video around real time on a laptop. */
   preset?: string;
   threads?: number | null;
@@ -388,7 +396,61 @@ export function buildInsertsFilterGraph(rawOptions: InsertRenderOptions): {
 
 export type InsertEncoder = 'libx264' | 'h264_videotoolbox';
 
+/** The fixed VideoToolbox quality of a replaced video (the usual render uses 72): measured on two real videos, 60 is the lowest that keeps every frame outside the places at 40 dB or more. */
+export const REINSERT_VIDEOTOOLBOX_QUALITY = 60;
+/** libx264 only: the target bitrate of a replaced video is this much above its source's. */
+export const REINSERT_BITRATE_FACTOR = 1.25;
+/** The x264 fence never goes below this, bits per second: under it a picture falls apart. */
+export const REINSERT_BITRATE_MIN = 1_500_000;
+/** ...and never above this: more is weight for catalogs and storage that no eye can tell apart. */
+export const REINSERT_BITRATE_MAX = 16_000_000;
+/** The peak of libx264 may reach this many targets: 1.2 cost 2 dB on fast motion (38.5 dB), 3 costs nothing... */
+const REINSERT_MAXRATE_FACTOR = 3;
+/** ...and its rate buffer holds this many targets' worth of a second. */
+const REINSERT_BUFSIZE_FACTOR = 2.4;
+
+/** Bits per second x264 may peak around for a replaced video; null: the source's is not known. */
+export function reinsertTargetBitrate(sourceBitrate: number | null | undefined): number | null {
+  if (!sourceBitrate || !Number.isFinite(sourceBitrate) || sourceBitrate <= 0) return null;
+  const target = sourceBitrate * REINSERT_BITRATE_FACTOR;
+  return Math.round(Math.max(REINSERT_BITRATE_MIN, Math.min(REINSERT_BITRATE_MAX, target)));
+}
+
 function encoderArgs(options: InsertRenderOptions, encoder: InsertEncoder): string[] {
+  if (options.reinsert) {
+    if (encoder === 'libx264') {
+      const target = reinsertTargetBitrate(options.reinsert.sourceBitrate);
+      return [
+        '-c:v',
+        encoder,
+        '-preset',
+        options.preset ?? 'medium',
+        '-crf',
+        String(options.crf),
+        // x264 holds the quality on motion by itself; the fence only keeps a peak from running away.
+        ...(target === null
+          ? []
+          : [
+              '-maxrate',
+              String(Math.round(target * REINSERT_MAXRATE_FACTOR)),
+              '-bufsize',
+              String(Math.round(target * REINSERT_BUFSIZE_FACTOR))
+            ])
+      ];
+    }
+    // A fixed quality, never a bitrate: VideoToolbox's rate control starves fast motion (35 dB at
+    // +25 % size on a hands-and-money clip), where quality 60 keeps 40 dB and the file below the source's.
+    return [
+      '-c:v',
+      encoder,
+      '-allow_sw',
+      '0',
+      '-q:v',
+      String(REINSERT_VIDEOTOOLBOX_QUALITY),
+      '-g',
+      '240'
+    ];
+  }
   if (encoder === 'libx264') {
     return ['-c:v', encoder, '-preset', options.preset ?? 'medium', '-crf', String(options.crf)];
   }
