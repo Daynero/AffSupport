@@ -13445,7 +13445,6 @@ input[type='number'] {
   box-shadow: var(--shadow-lg);
 }
 .team-updater-header,
-.team-updater-toolbar,
 .team-updater-footer {
   display: flex;
   flex-wrap: wrap;
@@ -13585,10 +13584,6 @@ input[type='number'] {
   padding: var(--space-1) var(--space-2);
   font-size: var(--text-sm);
 }
-.team-updater-interval-custom .time-input {
-  width: 3.5rem;
-  height: 30px;
-}
 /* A phone: the name gets the width, its schedule and menu sit on the line under it. */
 .team-updater-bulk {
   display: flex;
@@ -13688,7 +13683,6 @@ input[type='number'] {
     border-radius: 0;
   }
   .team-updater-header,
-  .team-updater-toolbar,
   .team-updater-footer {
     padding: var(--space-3) var(--space-4);
   }
@@ -14971,16 +14965,6 @@ a.history-subject {
 .catalog-manager-dialog > .team-updater-header > div {
   flex: 1 1 auto;
 }
-.team-updater-toolbar {
-  padding: var(--space-3) var(--space-6) var(--space-4);
-  gap: var(--space-2);
-}
-.team-updater-toolbar .task-date-filter-trigger,
-.team-updater-toolbar .task-date-filter-clear {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: var(--leading-body);
-}
 .team-updater-search {
   max-width: 440px;
   border-radius: var(--radius-md);
@@ -15238,7 +15222,6 @@ a.history-subject {
 
 /* Result count never changes the dialog box; only the list scrolls. */
 .catalog-manager-dialog > .team-updater-header,
-.catalog-manager-dialog > .team-updater-toolbar,
 .catalog-manager-dialog > .team-updater-footer {
   flex-shrink: 0;
 }
