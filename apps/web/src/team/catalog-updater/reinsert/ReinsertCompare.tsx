@@ -15,7 +15,13 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Pause, Play, Volume2 } from 'lucide-react';
-import { IconButton, SegmentedControl, Slider, Spinner } from '../../../components/ui/index';
+import {
+  FileName,
+  IconButton,
+  SegmentedControl,
+  Slider,
+  Spinner
+} from '../../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
 import { useI18n } from '../../../i18n';
 
@@ -194,11 +200,7 @@ export function ReinsertCompare({
               {!alone && (
                 <figcaption>
                   {t(side === 'before' ? 'catalogReinsertBefore' : 'catalogReinsertAfter')}
-                  {names?.[side] && (
-                    <span className="catalog-reinsert-name" title={names[side]}>
-                      {names[side]}
-                    </span>
-                  )}
+                  {names?.[side] && <FileName name={names[side]} />}
                 </figcaption>
               )}
               <div className="catalog-reinsert-frame">
