@@ -12,7 +12,14 @@ import {
 import { AssistantWidget } from '../assistant/AssistantWidget';
 import { flushSync } from 'react-dom';
 import { useI18n, type TranslationKey } from '../../i18n';
-import { internalLink, leaveTo, navigateTo, registerRoutePreparer } from '../../lib/navigation';
+import {
+  internalLink,
+  leaveTo,
+  navigateTo,
+  registerRoutePreparer,
+  registerScrollPlaces,
+  scrollPageToTop
+} from '../../lib/navigation';
 import { crossfadePart } from '../../lib/auto-crossfade';
 import { screenOf, type MotionKind, type ScreenKind } from '../../lib/motion-registry';
 import { recoverableLazy } from '../../lib/recoverable-lazy';
@@ -29,6 +36,7 @@ import { useOptionalAgent } from '../../AgentContext';
 import { teamApi, type TeamMaterialSummary } from '../../api/team';
 import { useToasts } from '../../components/toast';
 import { useMyOpenTasks } from '../tasks/useMyOpenTasks';
+import { useNotFoundNotice } from '../notFoundNotice';
 import { teamErrorMessageFor } from '../errors';
 import { attachTaskMaterialsInChunks } from '../tasks/TaskAttachmentPicker';
 import type { TeamCatalogClient } from '../catalog/TeamCatalog';
@@ -501,7 +509,11 @@ export function WorkspaceShell({
   }, []);
   const openSection = useCallback(
     (next: TeamSection, route: string) => {
-      if (next === section) return;
+      if (next === section) {
+        // The tab you are on, pressed again: back to the top of it.
+        scrollPageToTop();
+        return;
+      }
       // Mounted before the navigation asks whether it is ready — and remembered from now on:
       // a second tab pressed before this one arrived must not throw away what it has built.
       flushSync(() => {
@@ -547,6 +559,18 @@ export function WorkspaceShell({
       });
     },
     [section]
+  );
+  // The page remembers where each section stood, for the way back by its tab (092, US5).
+  useEffect(
+    () =>
+      registerScrollPlaces(route => {
+        const parsed = parseTeamRoute(route);
+        if (parsed?.kind !== 'space' || parsed.spaceId !== teamId || parsed.query.itemId)
+          return null;
+        const folder = parsed.section === 'explorer' ? (parsed.query.folderId ?? '') : '';
+        return `${teamId}|${parsed.section}|${folder}`;
+      }),
+    [teamId]
   );
   // The other sections' code, fetched once the explorer is up, so a first visit does not wait on
   // a chunk with nothing on screen.
@@ -967,6 +991,36 @@ export function WorkspaceShell({
     [updateQuery]
   );
 
+  /*
+   * An address that names something that is gone (092, US5): said once, in one voice, and the
+   * address is rewritten to the section without it — a replacement, never an entry, so Back
+   * does not land on the dead link again.
+   */
+  const notFound = useNotFoundNotice();
+  const onTaskMissing = useStable(() => {
+    if (section !== 'tasks') return;
+    notFound('task');
+    navigateTo(
+      buildTeamRoute({
+        spaceId: teamId,
+        section: 'tasks',
+        query: { ...(query ?? {}), taskId: null }
+      }),
+      { replace: true, motion: 'none' }
+    );
+  });
+  const onAccountMissing = useStable(() => {
+    if (section !== 'accounts') return;
+    notFound('account');
+    navigateTo(
+      buildTeamRoute({
+        spaceId: teamId,
+        section: 'accounts',
+        query: { ...(query ?? {}), agentId: null }
+      }),
+      { replace: true, motion: 'none' }
+    );
+  });
   const stableOpenTask = useStable(onOpenTaskChange);
   const stableTaskScope = useStable(onTaskScopeChange);
   const openTaskId = section === 'tasks' ? (taskQuery?.taskId ?? null) : null;
@@ -1044,7 +1098,6 @@ export function WorkspaceShell({
     if (assets.length === 0) return;
     void createTaskFrom({ ids: assets.map(asset => asset.id), name: taskTitleFor(assets, t) });
   });
-  const onProcessLibrary = useStable(() => moveTo(hereRoute({ process: true })));
   /* The explorer's reports, each with one identity (092, W1C): built on `updateQuery` and
      `hereRoute`, they were new with every address, so every tab press — even between two other
      sections — re-drew the hidden Files board in full, a third of the press. */
@@ -1324,7 +1377,14 @@ export function WorkspaceShell({
                       <div hidden={section !== 'tasks' || trashOver} data-section-panel="tasks">
                         <Suspense fallback={<RouteSkeleton variant="board" label={t('loading')} />}>
                           <Keep
-                            deps={[teamId, openTaskId, stableOpenTask, scopeKey, stableTaskScope]}
+                            deps={[
+                              teamId,
+                              openTaskId,
+                              stableOpenTask,
+                              onTaskMissing,
+                              scopeKey,
+                              stableTaskScope
+                            ]}
                           >
                             <TaskSpace
                               key={`tasks:${teamId}`}
@@ -1336,6 +1396,7 @@ export function WorkspaceShell({
                       the tab or the way-back chip. */
                               openTaskId={openTaskId}
                               onOpenTaskChange={stableOpenTask}
+                              onOpenMissing={onTaskMissing}
                               scope={taskScope}
                               onScopeChange={stableTaskScope}
                             />
@@ -1403,11 +1464,12 @@ export function WorkspaceShell({
                         data-section-panel="accounts"
                       >
                         <Suspense fallback={<RouteSkeleton variant="list" label={t('loading')} />}>
-                          <Keep deps={[teamId, accountsFocus]}>
+                          <Keep deps={[teamId, accountsFocus, onAccountMissing]}>
                             <AccountSpace
                               key={`accounts:${teamId}`}
                               teamId={teamId}
                               focusAgentId={accountsFocus}
+                              onFocusMissing={onAccountMissing}
                             />
                           </Keep>
                         </Suspense>
@@ -1458,7 +1520,6 @@ export function WorkspaceShell({
                               stableOpenPreview,
                               stableCreateTask,
                               stableCreateTaskFromSelection,
-                              onProcessLibrary,
                               onExplorerChanged
                             ]}
                           >
@@ -1479,7 +1540,6 @@ export function WorkspaceShell({
                               /* Every door to processing opens the one dialog, on the
                      scope it came from (070, T062). */
                               onProcess={setProcessOrigin}
-                              onProcessLibrary={onProcessLibrary}
                               onChanged={onExplorerChanged}
                               readOnly={storageAttention}
                             />

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { analytics } from '../apps/web/src/analytics/service';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import {
   resetNotFoundNotice,
@@ -39,6 +40,7 @@ describe('useNotFoundNotice', () => {
         <Probe kind="task" />
       </ToastProvider>
     );
+    expect(screen.getAllByText(/not found|не знайдено/i)).toHaveLength(1);
     view.rerender(
       <ToastProvider>
         <Probe kind="task" />
@@ -61,5 +63,18 @@ describe('useNotFoundNotice', () => {
       </ToastProvider>
     );
     expect(screen.getAllByText(/not found|не знайдено/i)).toHaveLength(2);
+  });
+});
+
+describe('what is counted', () => {
+  it('says which kind of thing was gone, and nothing else', () => {
+    const track = vi.spyOn(analytics, 'track').mockImplementation(() => undefined as never);
+    render(
+      <ToastProvider>
+        <Probe kind="studio_project" />
+      </ToastProvider>
+    );
+    expect(track).toHaveBeenCalledWith('team_not_found', { source_kind: 'studio_project' });
+    track.mockRestore();
   });
 });

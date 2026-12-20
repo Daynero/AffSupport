@@ -139,6 +139,48 @@ function now(): number {
  * frame is painted and before a view transition takes its snapshot.
  * ------------------------------------------------------------------------- */
 
+/**
+ * Scroll memory by place (092, US5). An entry's own position serves Back and Forward; a tab
+ * pressed to come back is a new entry, so what it returns to is the place — a section of a
+ * space, and for the files its open folder. The workspace says which place a route stands in;
+ * a route that names a thing (`?item=`) stands in none, and the thing's own reveal decides.
+ */
+export type ScrollPlaceOf = (route: string) => string | null;
+let scrollPlaceOf: ScrollPlaceOf | null = null;
+const placeScrolls = new Map<string, number>();
+
+export function registerScrollPlaces(placeOf: ScrollPlaceOf): () => void {
+  scrollPlaceOf = placeOf;
+  return () => {
+    if (scrollPlaceOf === placeOf) scrollPlaceOf = null;
+  };
+}
+
+/** The top of the page, now — or, when motion is welcome, over `--motion-base`. */
+export function scrollPageToTop() {
+  if (typeof window === 'undefined') return;
+  const start = window.scrollY;
+  if (start <= 0) return;
+  const raw = getComputedStyle(document.documentElement).getPropertyValue('--motion-base').trim();
+  const duration = raw.endsWith('ms')
+    ? Number.parseFloat(raw)
+    : raw.endsWith('s')
+      ? Number.parseFloat(raw) * 1000
+      : Number.NaN;
+  if (prefersReducedMotion() || !Number.isFinite(duration) || duration <= 0) {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+    return;
+  }
+  const began = now();
+  const step = () => {
+    const progress = Math.min(1, (now() - began) / duration);
+    const eased = 1 - (1 - progress) ** 3;
+    window.scrollTo({ top: start * (1 - eased), left: 0, behavior: 'instant' as ScrollBehavior });
+    if (progress < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 const ENTRY_KEY_FIELD = 'wishlyEntry';
 const scrollPositions = new Map<string, number>();
 let entryCounter = 0;
@@ -514,13 +556,20 @@ function screenSettled(
 function commitRouteChange(
   apply: () => void,
   motion: MotionKind,
-  scrollTop: number,
+  entryScroll: number | null,
   attempt: NavigationAttempt | null,
   history: NavHistory = 'push'
 ) {
   const from = committedRoute ?? currentRoute();
   const to = currentRoute();
   lastCommitAt = now();
+  // Where the page stood is kept for its place before the screen changes under it; where it
+  // arrives is the entry's own record, else what the place last had, else the top.
+  const placeFrom = scrollPlaceOf?.(from) ?? null;
+  const placeTo = scrollPlaceOf?.(to) ?? null;
+  if (placeFrom && typeof window !== 'undefined') placeScrolls.set(placeFrom, window.scrollY);
+  const scrollTop =
+    entryScroll ?? (placeTo && placeTo !== placeFrom ? (placeScrolls.get(placeTo) ?? 0) : 0);
   if (motion === 'none' || typeof document === 'undefined') {
     apply();
     return;
@@ -988,7 +1037,7 @@ function onNavigationEvent(event: Event) {
   commitRouteChange(
     applyRouteToListeners,
     motion,
-    0,
+    null,
     detail.attempt ?? null,
     detail.history ?? 'push'
   );
@@ -1017,7 +1066,7 @@ function onPopStateEvent() {
           history: 'pop'
         });
   attempt?.prepared();
-  const scrollTop = scrollPositions.get(currentEntryKey()) ?? 0;
+  const scrollTop = scrollPositions.get(currentEntryKey()) ?? null;
   commitRouteChange(applyRouteToListeners, motion, scrollTop, attempt, 'pop');
 }
 
@@ -1086,6 +1135,8 @@ export function resetNavigationForTests() {
   lastCommitAt = Number.NEGATIVE_INFINITY;
   pendingArrival = null;
   scrollPositions.clear();
+  placeScrolls.clear();
+  scrollPlaceOf = null;
   if (fallbackEnterTimer) clearTimeout(fallbackEnterTimer);
   fallbackEnterTimer = null;
   if (navWaitedTimer) clearTimeout(navWaitedTimer);

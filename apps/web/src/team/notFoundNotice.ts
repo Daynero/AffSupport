@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { analytics } from '../analytics/service';
 import { useOptionalToasts } from '../components/toast';
 import { useI18n, type TranslationKey } from '../i18n';
 
@@ -29,6 +30,11 @@ export function useNotFoundNotice(): (kind: NotFoundKind) => void {
       shown.add(key);
       if (shown.size > MAX_SHOWN) shown.delete(shown.values().next().value as string);
       push({ tone: 'warning', text: t(KEYS[kind]) });
+      try {
+        analytics.track('team_not_found', { source_kind: kind });
+      } catch {
+        /* Telemetry is never what tells the person. */
+      }
     },
     [push, t]
   );
