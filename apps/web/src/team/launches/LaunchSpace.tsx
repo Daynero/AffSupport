@@ -13,7 +13,6 @@ import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { launchBatchLoading, launchMutation } from './analytics';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { readLaunchSeed, type LaunchSeed } from './launchSeed';
-import { launchPeople } from './launchPeople';
 import { launchChipLabel, launchUrl, rememberLaunchChipNames } from '../tasks/taskLaunchLinks';
 import {
   ChevronDown,
@@ -156,7 +155,6 @@ function LaunchSpaceContent({
   const [BatchComponent, setBatchComponent] = useState<typeof LaunchBatch | null>(null);
   const [batchLoading, setBatchLoading] = useState(false);
   const [accounts, setAccounts] = useState<TeamAccountSummary[]>([]);
-  const [assignees, setAssignees] = useState<Array<{ userId: string; label: string }>>([]);
   const [offers, setOffers] = useState<LaunchDictionaryItem[]>([]);
   const [buyers, setBuyers] = useState<LaunchDictionaryItem[]>([]);
   const [defaults, setDefaults] = useState<Awaited<ReturnType<typeof launchApi.defaults>>>(null);
@@ -213,15 +211,6 @@ function LaunchSpaceContent({
     '',
     boundedText()
   );
-  // Out of the interface (see launchPeople): a choice remembered from before is not applied —
-  // it would empty the list with nothing on screen to undo it.
-  const showPeople = launchPeople.filterShown;
-  const [storedAssigneeFilter, setAssigneeFilter] = usePersistedState(
-    viewKey('assignee'),
-    '',
-    boundedText()
-  );
-  const assigneeFilter = showPeople ? storedAssigneeFilter : '';
   const [offerFilter, setOfferFilter] = usePersistedState(viewKey('offer'), '', boundedText());
   const [dates, setDates] = usePersistedState<TaskDateFilter>(
     viewKey('date'),
@@ -230,8 +219,7 @@ function LaunchSpaceContent({
     encodeDateFilter
   );
   const filterHeadingId = useId();
-  const activeListFilterCount =
-    Number(Boolean(accountFilter)) + Number(Boolean(offerFilter)) + Number(Boolean(assigneeFilter));
+  const activeListFilterCount = Number(Boolean(accountFilter)) + Number(Boolean(offerFilter));
   const resetListCursor = () => {
     listRequest.current++;
     setCursor(null);
@@ -253,9 +241,7 @@ function LaunchSpaceContent({
       apply();
     }, answered);
   };
-  const otherFiltersActive = Boolean(
-    search.trim() || accountFilter || offerFilter || assigneeFilter
-  );
+  const otherFiltersActive = Boolean(search.trim() || accountFilter || offerFilter);
   const filtersActive = otherFiltersActive || dates.kind !== 'all';
   const [detail, setDetail] = useState<LaunchDetail | null>(null);
   const detailRead = useRef<{ id: string; revisionId: string | null } | null>(null);
@@ -427,7 +413,6 @@ function LaunchSpaceContent({
       const f: {
         search: string;
         accountId?: string;
-        assigneeId?: string;
         offerId?: string;
         from?: string;
         to?: string;
@@ -437,7 +422,6 @@ function LaunchSpaceContent({
         sort: string;
       } = { search, sort: 'created' };
       if (accountFilter) f.accountId = accountFilter;
-      if (assigneeFilter) f.assigneeId = assigneeFilter;
       if (offerFilter) f.offerId = offerFilter;
       if (dates.kind === 'range') {
         f.from = dates.from;
@@ -462,7 +446,7 @@ function LaunchSpaceContent({
       setItems(old => (next ? [...old, ...result.items] : result.items));
       setCursor(result.nextCursor);
     },
-    [teamId, search, accountFilter, assigneeFilter, offerFilter, dates]
+    [teamId, search, accountFilter, offerFilter, dates]
   );
   const refresh = useCallback(async () => {
     await readList();
@@ -471,25 +455,12 @@ function LaunchSpaceContent({
     let active = true;
     void Promise.all([
       launchApi.accounts(teamId),
-      showPeople ? teamApi.listAssignees(teamId) : Promise.resolve([]),
       launchApi.dictionaries(teamId),
       launchApi.defaults(teamId)
     ])
-      .then(([a, members, d, defs]) => {
+      .then(([a, d, defs]) => {
         if (!active) return;
         setAccounts(a);
-        setAssignees(
-          members.map(member => ({
-            userId: member.userId,
-            label: member.displayName ?? t('teamMemberUnnamed')
-          }))
-        );
-        setAssigneeFilter(current => {
-          if (!current || members.some(member => member.userId === current)) return current;
-          listRequest.current++;
-          setCursor(null);
-          return '';
-        });
         setOffers(d.offers);
         setBuyers(d.buyers);
         setDefaults(defs);
@@ -925,17 +896,6 @@ function LaunchSpaceContent({
                     .map(offer => ({ value: offer.id, label: offer.value }))
                     .sort((a, b) => a.label.localeCompare(b.label))}
                 />
-                {showPeople && (
-                  <LaunchListFilter
-                    label={t('launchesFilterAssignee')}
-                    allLabel={t('launchesFilterAllAssignees')}
-                    value={assigneeFilter}
-                    onChange={next => changeFilters(() => setAssigneeFilter(next))}
-                    options={assignees
-                      .map(member => ({ value: member.userId, label: member.label }))
-                      .sort((a, b) => a.label.localeCompare(b.label))}
-                  />
-                )}
               </div>
             </TaskFiltersButton>
           </TaskDateFilterControl>
@@ -1367,7 +1327,6 @@ function LaunchSpaceContent({
                     changeFilters(() => {
                       setSearch('');
                       setAccountFilter('');
-                      setAssigneeFilter('');
                       setOfferFilter('');
                       setDates({ kind: 'all' });
                     })

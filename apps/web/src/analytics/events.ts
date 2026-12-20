@@ -164,6 +164,9 @@ export const analyticsEventNames = [
   // four closed words in keys the database guard already admits (team/materials/
   // materialActionAnalytics.ts), no name, path or id.
   'team_material_action',
+  // 092 — a link to something that is gone (team/notFoundNotice.ts). One closed word in
+  // `source_kind`: file, folder, task, launch, studio_project or account. No id, name or address.
+  'team_not_found',
   ...TEAM_ANALYTICS_EVENT_NAMES
 ] as const;
 

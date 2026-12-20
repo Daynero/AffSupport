@@ -1,6 +1,7 @@
 import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { projectServer } from '../api/studio-projects';
 import { useToasts } from '../components/toast';
+import { useNotFoundNotice } from '../team/notFoundNotice';
 import { EmptyState, RouteSkeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { navigateTo } from '../lib/navigation';
@@ -265,13 +266,12 @@ const Opened = memo(function Opened({
   const { t } = useI18n();
   const open = useCallback((id: string) => navigateTo(routeFor(tool.id, id)), [routeFor, tool.id]);
   const close = useCallback(() => navigateTo(routeFor(null)), [routeFor]);
-  const { push } = useToasts();
+  const notFound = useNotFoundNotice();
   // An address of a project that is not there: back to the studio, and told once.
   const gone = useCallback(() => {
+    notFound('studio_project');
     navigateTo(routeFor(null), true);
-    // TODO(space-polish): useNotFoundNotice()('studio_project') from team/notFoundNotice.ts once it lands.
-    push({ tone: 'warning', text: t('studioProjectMissing') });
-  }, [routeFor, push, t]);
+  }, [routeFor, notFound]);
   return (
     <Suspense fallback={<RouteSkeleton variant="tool" label={t('loading')} />}>
       <tool.Component

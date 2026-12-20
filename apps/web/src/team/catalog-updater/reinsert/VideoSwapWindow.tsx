@@ -166,7 +166,11 @@ export function VideoSwapWindow({
                         className="catalog-reinsert-queue-item"
                         onClick={() => setChosen(item.catalogId)}
                       >
-                        <CatalogName name={catalogName(item.catalogId) ?? '—'} hint={false} />
+                        <CatalogName
+                          name={catalogName(item.catalogId) ?? '—'}
+                          hint={false}
+                          compact
+                        />
                         <StandingBadge standing={standing} />
                       </Button>
                     </li>
