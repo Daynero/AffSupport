@@ -601,7 +601,7 @@ begin
   if p_fields is null or p_fields not in ('link', 'price', 'text') or p_catalogs is null
      or array_position(p_catalogs, null) is not null
      or cardinality(p_catalogs) < 1
-     or cardinality(p_catalogs) > case p_fields when 'link' then 50 when 'price' then 20 else 5 end then
+     or cardinality(p_catalogs) > (case p_fields when 'link' then 50 when 'price' then 20 else 5 end) then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
   for v_id in select distinct x from unnest(p_catalogs) x order by x loop
