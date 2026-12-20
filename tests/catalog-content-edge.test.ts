@@ -326,9 +326,11 @@ describe('the routes', () => {
         { service: bad as never, feeds: null }
       )
     ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    // Asked twice: a first attempt that landed would be answered, not refused.
     expect(bad.calls.map(c => c[0])).toEqual([
       'service_catalog_content_status',
-      'service_catalog_content_context'
+      'service_catalog_content_context',
+      'service_catalog_content_status'
     ]);
     const drive = service({
       service_catalog_content_context: contextOf([{ catalogId: CATALOG, state: 'drive' }])

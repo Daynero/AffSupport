@@ -23,7 +23,7 @@ const TEAM_ONE = TEAM;
 const ROOT_ONE = ROOT;
 const OWNER_ONE = OWNER;
 
-type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Json = Record<string, any>;
 
 beforeAll(async () => {
   db = await createTeamTestDb({ throughMigration: '20270124100000_catalog_content_changes.sql' });
