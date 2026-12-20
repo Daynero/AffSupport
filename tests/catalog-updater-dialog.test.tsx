@@ -92,7 +92,7 @@ const wordOf = (scope: ParentNode = document) =>
   scope.querySelector('.catalog-word') as HTMLElement | null;
 const wordKind = (scope: ParentNode = document) => wordOf(scope)?.getAttribute('data-word');
 const wordTip = (scope: ParentNode = document) =>
-  scope.querySelector('.catalog-word-button')?.getAttribute('title') ?? '';
+  scope.querySelector('.catalog-word-button, .catalog-word-text')?.getAttribute('title') ?? '';
 
 function profileFor(catalogId: string) {
   return {
@@ -832,13 +832,14 @@ it('separates failed next-video preparation from the confirmed successful update
   renderDialog(client([item], running));
   const identity = await screen.findByLabelText('polo.mp4 catalog');
   const tableRow = identity.closest('tr')!;
-  // 091: the failed next video is the row's word; its button retries.
+  // 091: the failed next video is the row's word; a retry would meet the same refusal, so the
+  // button opens the settings.
   expect(wordKind(tableRow)).toBe('failed');
   expect(wordTip(tableRow)).toMatch(/could not be processed/);
-  expect(within(tableRow).getByRole('button', { name: 'Retry: polo.mp4 catalog' })).toHaveProperty(
-    'disabled',
-    false
-  );
+  expect(within(tableRow).queryByRole('button', { name: 'Retry: polo.mp4 catalog' })).toBeNull();
+  expect(
+    within(tableRow).getByRole('button', { name: 'Configure: polo.mp4 catalog' })
+  ).toHaveProperty('disabled', false);
 });
 it('shows one reconciliation status instead of running and stacked errors', async () => {
   const item = row('1', 'polo.mp4', {
@@ -951,10 +952,9 @@ it('drops the stop tooltip with the stop button once the run has ended (1.4.3)',
   const stop = await screen.findByRole('button', { name: 'Stop this update' });
   await userEvent.click(stop);
   const run = await screen.findByRole('button', { name: 'Update: polo.mp4 catalog' });
-  // A native tooltip already on screen keeps its text while the pointer stays: the run button is
-  // a new element, so the browser cannot go on showing "Stop this update" over it.
-  expect(run).not.toBe(stop);
-  expect(stop.isConnected).toBe(false);
+  // 091: one element for run and stop, so a press from the keyboard keeps its focus; its title
+  // and name change with it.
+  expect(run).toBe(stop);
   expect(run.getAttribute('title')).toBe('Update: polo.mp4 catalog');
 });
 it('shows the server refusal from a manual run', async () => {
@@ -1191,8 +1191,8 @@ it('keeps a genuinely unresolved write distinct from normal confirmation progres
 });
 
 it('does not count a catalog that kept its video while the next one is made as needing attention', async () => {
-  // Owner, 2026-12-05: a kept video is calm; only the failed catalog needs a look. 091: the row
-  // says «Partial» for it, in the attention colour, while the filter still counts one.
+  // Owner, 2026-12-05: a kept video is calm; only the failed catalog needs a look. The row says
+  // «Updated» in the quiet colour and the filter counts only the failed one.
   const kept = row('1', 'kept.mp4', {
     inUpdater: true,
     profile: {
@@ -1208,7 +1208,8 @@ it('does not count a catalog that kept its video while the next one is made as n
   });
   renderDialog(client([kept, failed], running));
   const keptRow = (await screen.findByLabelText('kept.mp4 catalog')).closest('tr')!;
-  expect(wordKind(keptRow)).toBe('partial');
+  expect(wordKind(keptRow)).toBe('updated');
+  expect(keptRow.querySelector('.catalog-word')?.getAttribute('data-tone')).toBe('quiet');
   expect(screen.getByRole('button', { name: /Needs attention/ }).textContent).toContain('(1)');
 });
 

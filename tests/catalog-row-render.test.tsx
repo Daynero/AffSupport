@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { renderHook } from '@testing-library/react';
 import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
 import type {
   CatalogRegistryRow,
@@ -24,6 +25,12 @@ vi.mock('../apps/web/src/auth/AuthContext', () => ({
  * catalog's address from the row, and keeps the toggles on fixed places.
  */
 
+const { useCatalogQueuedRows } =
+  await import('../apps/web/src/team/catalog-updater/useCatalogQueuedRows');
+const { copyCatalogAddress } =
+  await import('../apps/web/src/team/product-catalog/copyCatalogAddress');
+const { CatalogIconControls } =
+  await import('../apps/web/src/team/catalog-updater/CatalogIconControls');
 const { setPrivateCacheScope } = await import('../apps/web/src/team/private-cache-scope');
 const { TeamProvider } = await import('../apps/web/src/team/TeamContext');
 const { ToastProvider } = await import('../apps/web/src/components/toast');
@@ -209,8 +216,9 @@ it('answers «Update» at once with «Queued» and a stop that cannot act yet', 
   await waitFor(() =>
     expect(tableRow.querySelector('[data-word]')?.getAttribute('data-word')).toBe('queued')
   );
+  // Held, not disabled: a disabled button would drop the focus of the person who just pressed it.
   const stop = within(tableRow).getByRole('button', { name: /^Stop/ });
-  expect((stop as HTMLButtonElement).disabled).toBe(true);
+  expect(stop.getAttribute('aria-disabled')).toBe('true');
   await act(async () => release());
 });
 
@@ -267,4 +275,144 @@ it('keeps every toggle on its own place, empty where a catalog has none', async 
   expect(a.indexOf('refreshTexts')).toBe(b.indexOf('refreshTexts'));
   expect(a.indexOf('restitch')).toBe(0);
   expect(b.indexOf('restitch')).toBe(0);
+});
+
+it('keeps the focus on the row’s main button after «Update» is pressed from the keyboard', async () => {
+  let release: () => void = () => undefined;
+  const api = client([row('1', 'polo')], {
+    runCatalogUpdateNow: vi.fn().mockImplementation(
+      () =>
+        new Promise<number>(resolve => {
+          release = () => resolve(1);
+        })
+    )
+  });
+  renderDialog(api);
+  const tableRow = await rowOf('polo');
+  const main = within(tableRow).getByRole('button', { name: 'Update: polo' });
+  main.focus();
+  await userEvent.keyboard('{Enter}');
+  await waitFor(() =>
+    expect(tableRow.querySelector('[data-word]')?.getAttribute('data-word')).toBe('queued')
+  );
+  expect(document.activeElement).toBe(main);
+  await act(async () => release());
+  expect(document.activeElement).toBe(main);
+});
+
+it('shows a failed round at once instead of «Queued» when the first snapshot after the answer says so', async () => {
+  const quick = row('1', 'polo', { lastUpdateError: 'DRIVE_UNAVAILABLE' });
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce([row('1', 'polo')])
+    .mockResolvedValue([quick]);
+  renderDialog(client([row('1', 'polo')], { listTeamProductCatalogs: list }));
+  const tableRow = await rowOf('polo');
+  await userEvent.click(within(tableRow).getByRole('button', { name: 'Update: polo' }));
+  await waitFor(() =>
+    expect(tableRow.querySelector('[data-word]')?.getAttribute('data-word')).toBe('failed')
+  );
+});
+
+it('drops «Queued» for the rows the server left out, and for the rest with its next snapshot', () => {
+  let version: unknown = { n: 1 };
+  const { result, rerender } = renderHook(() =>
+    useCatalogQueuedRows({ version, isActive: () => false })
+  );
+  act(() => result.current.mark(['a', 'b', 'c']));
+  expect([...result.current.queued].sort()).toEqual(['a', 'b', 'c']);
+  act(() => {
+    result.current.clear(['c']);
+    result.current.confirm(['a', 'b']);
+  });
+  expect([...result.current.queued].sort()).toEqual(['a', 'b']);
+  // The same snapshot read again is not a new one…
+  rerender();
+  expect([...result.current.queued].sort()).toEqual(['a', 'b']);
+  // …the next one takes the mark off, active or not.
+  version = { n: 2 };
+  rerender();
+  expect([...result.current.queued]).toEqual([]);
+});
+
+it('keeps the reason of a word in a described, hidden sentence, and makes the word text without history', async () => {
+  renderDialog(client([row('1', 'polo', { lastUpdateError: 'DRIVE_UNAVAILABLE' })]));
+  const tableRow = await rowOf('polo');
+  const word = within(tableRow).getByRole('button', { name: /^Failed: polo/ });
+  const reason = tableRow.ownerDocument.getElementById(word.getAttribute('aria-describedby')!);
+  expect(reason?.classList.contains('sr-only')).toBe(true);
+  expect(reason?.textContent?.length).toBeGreaterThan(0);
+});
+
+it('says the word as text when the manager has no history to open', async () => {
+  renderDialog(client([row('1', 'polo')], { listCatalogUpdateAttempts: undefined }));
+  const tableRow = await rowOf('polo');
+  expect(tableRow.querySelector('.catalog-word-text')?.textContent).toBe('New');
+  expect(within(tableRow).queryByRole('button', { name: /^New: polo/ })).toBeNull();
+});
+
+it('sends a refused re-stitch to the settings, from the main button and from the word', async () => {
+  const id = '91000000-0000-4000-8000-000000000001';
+  const api = client([
+    row('1', 'polo', {
+      profile: profileFor(id, {
+        restitch: true,
+        restitchStatus: 'blocked'
+      }) as CatalogRegistryRow['profile']
+    })
+  ]);
+  renderDialog(api);
+  const tableRow = await rowOf('polo');
+  expect(within(tableRow).queryByRole('button', { name: 'Retry: polo' })).toBeNull();
+  expect(within(tableRow).getByRole('button', { name: 'Configure: polo' })).toBeTruthy();
+  await userEvent.click(within(tableRow).getByRole('button', { name: /^Failed: polo/ }));
+  expect(api.listCatalogUpdateAttempts).not.toHaveBeenCalled();
+});
+
+it('has nothing to copy for a catalog with no address, and says so instead of «copied»', async () => {
+  renderDialog(client([row('1', 'polo', { sheetUrl: '' })]));
+  const tableRow = await rowOf('polo');
+  expect(
+    (within(tableRow).getByRole('button', { name: 'Copy address: polo' }) as HTMLButtonElement)
+      .disabled
+  ).toBe(true);
+  const push = vi.fn();
+  const t = ((key: string) => key) as never;
+  expect(await copyCatalogAddress({ url: '', feed: true }, { push, t })).toBe(false);
+  expect(push).toHaveBeenCalledWith({ tone: 'error', text: 'teamToastLinkCopyFailed' });
+});
+
+it('thanks for the copied address in the words of its storage', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  const push = vi.fn();
+  const t = ((key: string) => key) as never;
+  await copyCatalogAddress({ url: 'https://feed.example/c.csv', feed: true }, { push, t });
+  await copyCatalogAddress({ url: 'https://docs.example/s', feed: false }, { push, t });
+  expect(push).toHaveBeenNthCalledWith(1, { tone: 'success', text: 'catalogFeedCopied' });
+  expect(push).toHaveBeenNthCalledWith(2, { tone: 'success', text: 'productCatalogLinkCopied' });
+});
+
+it('leaves the arrow keys of the growth field to its input', async () => {
+  const id = '91000000-0000-4000-8000-000000000001';
+  render(
+    <TeamProvider initialTeams={[owned]} realtime={false}>
+      <CatalogIconControls
+        profile={
+          profileFor(id, { growProducts: true, growCount: 3 }) as unknown as Parameters<
+            typeof CatalogIconControls
+          >[0]['profile']
+        }
+        name="polo"
+        onChange={vi.fn()}
+        onGrowCount={vi.fn(async () => {})}
+      />
+    </TeamProvider>
+  );
+  await userEvent.click(screen.getByRole('button', { name: /^How many products to add: 3/ }));
+  const field = screen.getByRole('textbox', { name: 'Number of products' });
+  field.focus();
+  for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End'])
+    expect(fireEvent.keyDown(field, { key })).toBe(true);
+  expect(document.activeElement).toBe(field);
 });
