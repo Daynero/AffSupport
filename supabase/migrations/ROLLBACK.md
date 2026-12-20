@@ -6618,13 +6618,21 @@ asks for a new one), a set taken off its round stays cancelled, a `confirmedAt` 
 person's «Update now».
 No edge change.
 
-## 20270122100000 — a task's brief may be 10 000 characters; my open tasks are counted (089)
+## 20270122100000 — a task's brief may be 10 000 characters (089)
 
 Widens `team_tasks_note_check` from 2 000 to 10 000 and re-creates `public.create_team_task` and
-`public.update_team_task` with the same figure and nothing else changed; adds
-`public.count_my_open_team_tasks(uuid)`.
-To go back: drop `public.count_my_open_team_tasks(uuid)`; re-run the bodies of `create_team_task`
-(20260916150000) and `update_team_task` (20260916140000). Keep the widened check: a brief longer than 2 000
-written meanwhile would fail a narrower one, and the old web never writes over 2 000 by itself. With the old
-functions back, such a brief stays readable and its other fields editable; only a new brief over 2 000 is refused.
+`public.update_team_task` with the same figure and nothing else changed.
+To go back: re-run the bodies of `create_team_task` (20260916150000) and `update_team_task` (20260916140000).
+Keep the widened check: a brief longer than 2 000 written meanwhile would fail a narrower one, and the old web
+never writes over 2 000 by itself. With the old functions back, such a brief stays readable and its other fields
+editable; only a new brief over 2 000 is refused.
+No edge change.
+
+## 20270122200000 — a task says who gave it and when; my open tasks (089)
+
+Additive: two nullable columns on `public.team_tasks` (`assigned_at`, `assigned_by`), the trigger
+`stamp_team_task_assignment` with `private.stamp_team_task_assignment()`, and `public.my_open_team_tasks(uuid)`.
+To go back: drop `public.my_open_team_tasks(uuid)`, the trigger and its function; keep the two columns (the old
+functions return the row with them and the old web ignores what it does not know). The old web never calls the
+new function.
 No edge change.

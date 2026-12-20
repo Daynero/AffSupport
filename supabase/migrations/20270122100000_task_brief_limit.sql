@@ -1,4 +1,4 @@
--- 089: a task's brief may be 10 000 characters, and a person's open tasks can be counted.
+-- 089: a task's brief may be 10 000 characters.
 --
 -- Production, thirty days to 2026-12-20: a brief is a launch order — the campaign's name, its
 -- settings, the ad's text and a tracking address of 600–800 characters. Two creatives' worth did not
@@ -6,9 +6,6 @@
 -- table and in the two functions that check it before the table does; nothing else in them changes
 -- (both bodies are the ones production runs, read back with pg_get_functiondef).
 --
--- `count_my_open_team_tasks` is what the Tasks tab shows the person the work is given to: tasks
--- that are theirs and not done. They had no way to learn a task had arrived but to open the board
--- and look.
 
 alter table public.team_tasks
   drop constraint team_tasks_note_check,
@@ -228,31 +225,3 @@ exception
     raise exception 'INVALID_INPUT' using errcode = '22023';
 end;
 $function$;
-
-create function public.count_my_open_team_tasks(p_team uuid)
-returns integer
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
-declare
-  actor uuid := auth.uid();
-begin
-  if actor is null or not private.can(p_team, 'view', actor) then
-    raise exception 'PERMISSION_DENIED' using errcode = '42501';
-  end if;
-  return (
-    select count(*)::integer
-    from public.team_tasks as task
-    where task.team_id = p_team
-      and task.assignee_id = actor
-      and task.status <> 'done'
-  );
-end;
-$$;
-
-revoke all on function public.count_my_open_team_tasks(uuid) from public, anon;
-grant execute on function public.count_my_open_team_tasks(uuid) to authenticated;
-
--- Read through team_tasks_assignee_idx (team_id, assignee_id), which 018 added for the same question.

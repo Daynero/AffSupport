@@ -418,3 +418,46 @@ export function parseTeamTaskAttachmentSummary(value: unknown): TeamTaskAttachme
     driveVersion: typeof value.driveVersion === 'string' ? value.driveVersion : null
   };
 }
+
+/** What is on one person in a space (089, `my_open_team_tasks`). */
+export interface MyOpenTeamTasks {
+  /** Tasks that are mine and not done. */
+  count: number;
+  /** The open task most recently given to me by somebody else; null when there is none. */
+  latest: {
+    id: string;
+    title: string;
+    assignedAt: string;
+    assignedBy: string | null;
+    /** Who gave it, as the space names them; null when they are gone. */
+    assignedByLabel: string | null;
+  } | null;
+}
+
+export function parseMyOpenTeamTasks(value: unknown): MyOpenTeamTasks | null {
+  if (!isRecord(value)) return null;
+  const { count, latest } = value;
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) return null;
+  if (latest === null || latest === undefined) return { count, latest: null };
+  if (
+    !isRecord(latest) ||
+    !isUuid(latest.id) ||
+    typeof latest.title !== 'string' ||
+    typeof latest.assignedAt !== 'string' ||
+    !Number.isFinite(Date.parse(latest.assignedAt)) ||
+    (latest.assignedBy !== null && !isUuid(latest.assignedBy)) ||
+    (latest.assignedByLabel !== null && typeof latest.assignedByLabel !== 'string')
+  ) {
+    return null;
+  }
+  return {
+    count,
+    latest: {
+      id: latest.id,
+      title: latest.title,
+      assignedAt: latest.assignedAt,
+      assignedBy: latest.assignedBy,
+      assignedByLabel: latest.assignedByLabel
+    }
+  };
+}
