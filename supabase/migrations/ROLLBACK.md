@@ -6626,3 +6626,33 @@ the latest scheduled publication) for every person who scheduled one before. To 
 `drop function public.set_catalog_publication_time(boolean, text); drop function
 public.get_catalog_publication_time(); drop table public.user_catalog_publication_time;` — the web
 then falls back to the time kept in the browser.
+
+## 20270122100000 — a task's brief may be 10 000 characters (089)
+
+Widens `team_tasks_note_check` from 2 000 to 10 000 and re-creates `public.create_team_task` and
+`public.update_team_task` with the same figure and nothing else changed.
+To go back: re-run the bodies of `create_team_task` (20260916150000) and `update_team_task` (20260916140000).
+Keep the widened check: a brief longer than 2 000 written meanwhile would fail a narrower one, and the old web
+never writes over 2 000 by itself. With the old functions back, such a brief stays readable and its other fields
+editable; only a new brief over 2 000 is refused.
+No edge change.
+
+## 20270122200000 — a task says who gave it and when; my open tasks (089)
+
+Additive: two nullable columns on `public.team_tasks` (`assigned_at`, `assigned_by`), the trigger
+`stamp_team_task_assignment` with `private.stamp_team_task_assignment()`, and `public.my_open_team_tasks(uuid)`.
+To go back: drop `public.my_open_team_tasks(uuid)`, the trigger and its function; keep the two columns (the old
+functions return the row with them and the old web ignores what it does not know). The old web never calls the
+new function.
+No edge change.
+
+## 20270122300000 — the work started from a task is written down against it (089)
+
+Additive: `public.team_task_quick_catalogs` and `public.team_task_launches` (both fenced by
+`task_cleanup_reference_fence`, no policies — read only through the functions), and
+`public.link_team_task_work(uuid, uuid, uuid, uuid)`, `public.list_team_task_work(uuid, uuid)`,
+`public.list_team_work_tasks(uuid, uuid[], uuid[])`.
+To go back: drop the three functions; the two tables may stay (nothing else reads them) or be dropped — they hold
+only links, and every row goes with its task, its attempt or its launch. The old web never calls the functions.
+A task moved to «in progress» by a link stays there.
+No edge change.

@@ -4,7 +4,11 @@ import {
   type QuickCatalogAttemptSummary,
   type QuickCatalogCursor
 } from '../../api/quick-catalogs';
-import { MoreHorizontal, Trash2 } from 'lucide-react';
+import { ListTodo, MoreHorizontal, Trash2 } from 'lucide-react';
+import type { TeamWorkTask } from '@video-compressor/shared';
+import { teamApi } from '../../api/team';
+import { navigateTo } from '../../lib/navigation';
+import { buildTeamRoute } from '../routes';
 import { isR2Space } from '../../api/space-storage';
 import {
   Button,
@@ -90,6 +94,25 @@ export function QuickCatalogList({
     }
   };
 
+  /**
+   * The task a batch was started from (089): named on the batch, and a way back to it. A server
+   * without the answer leaves the list as it was.
+   */
+  const [tasks, setTasks] = useState<ReadonlyMap<string, TeamWorkTask>>(new Map());
+  const attemptIds = readItems.map(item => item.id).join(',');
+  useEffect(() => {
+    if (!attemptIds) return;
+    const controller = new AbortController();
+    void teamApi
+      .listWorkTasks(teamId, { attemptIds: attemptIds.split(',') }, controller.signal)
+      .then(found => {
+        if (controller.signal.aborted) return;
+        setTasks(new Map(found.flatMap(task => (task.attemptId ? [[task.attemptId, task]] : []))));
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [teamId, attemptIds]);
+
   useEffect(() => {
     onCount?.(items.length);
   }, [items.length, onCount]);
@@ -166,10 +189,23 @@ export function QuickCatalogList({
                             `${t('quickCatalogBatchTitle', { count: item.total })} · ${t('quickCatalogBatchFailed')}`
                           : t('quickCatalogBatchTitle', { count: item.total })}
                   </span>
-                  <span className="text-caption text-ink-muted">
-                    {item.names.length
-                      ? `${t('quickCatalogBatchTitle', { count: item.total })} · ${stamp.format(new Date(item.createdAt))}`
-                      : stamp.format(new Date(item.createdAt))}
+                  <span className="flex min-w-0 items-center gap-1 text-caption text-ink-muted">
+                    <span className="shrink-0">
+                      {item.names.length
+                        ? `${t('quickCatalogBatchTitle', { count: item.total })} · ${stamp.format(new Date(item.createdAt))}`
+                        : stamp.format(new Date(item.createdAt))}
+                    </span>
+                    {tasks.get(item.id) && (
+                      <>
+                        <ListTodo
+                          className="shrink-0"
+                          size={ICON_SIZE}
+                          strokeWidth={ICON_STROKE}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{tasks.get(item.id)!.title}</span>
+                      </>
+                    )}
                   </span>
                 </span>
                 <span className="flex shrink-0 flex-col items-end gap-1 text-caption">
@@ -223,6 +259,27 @@ export function QuickCatalogList({
         placement="start-top"
         label={t('launchesCardActions')}
         items={[
+          ...(menuFor && tasks.get(menuFor)
+            ? [
+                {
+                  id: 'task',
+                  label: t('quickCatalogBatchOpenTask'),
+                  icon: <ListTodo size={ICON_SIZE} />,
+                  onSelect: () => {
+                    const task = tasks.get(menuFor);
+                    setMenuFor(null);
+                    if (task)
+                      navigateTo(
+                        buildTeamRoute({
+                          spaceId: teamId,
+                          section: 'tasks',
+                          query: { taskId: task.taskId }
+                        })
+                      );
+                  }
+                }
+              ]
+            : []),
           {
             id: 'delete',
             label: t('quickCatalogBatchDelete'),

@@ -724,6 +724,15 @@ export function QuickCatalogs({
       if (currentAttempt.current === key) {
         setReceipt(current => (current?.attemptKey === key ? current : confirmed));
       }
+      // Started from a task's file: the batch is that task's result, and the task is now in
+      // progress (089). A link that fails costs the task a line, never the batch.
+      if (seed?.taskId) {
+        const taskId = seed.taskId;
+        void teamApi
+          .linkTaskWork(teamId, taskId, { attemptKey: key })
+          .catch(() => teamApi.linkTaskWork(teamId, taskId, { attemptKey: key }))
+          .catch(() => undefined);
+      }
     } catch (cause) {
       if (active.current === key) {
         setError(cause);

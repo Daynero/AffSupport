@@ -1,10 +1,18 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { Check, Copy, Link2 } from 'lucide-react';
+import { IconButton } from '../../components/ui/index';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { navigateTo } from '../../lib/navigation';
 import {
+  copyText,
+  externalChipLabel,
+  isExternalLink,
+  isLaunchLink,
   launchChipLabel,
   launchPath,
   parseTaskNote,
+  partText,
   useLaunchChipNames,
   type LaunchChipName,
   type TaskLaunchLink
@@ -18,14 +26,71 @@ import {
  * What is edited is plain text: a chip is its address, and the brief is saved as written. The
  * field draws the text only when it comes from elsewhere (loaded, a newer version, undo); what
  * is typed is already on screen, and drawing it again would throw the caret away.
+ *
+ * A long address that is no launch of this space is a chip too (2026-12-20): its domain and the
+ * start of its path, a click copies the whole address, a double click turns it back into text
+ * until the field is left. Hovering a paragraph offers to copy that paragraph.
  */
 
 const CHIP = 'data-launch';
+const LINK = 'data-link';
+const CHIP_SELECTOR = `[${CHIP}],[${LINK}]`;
+const DONE_MS = 1_200;
 
 const clean = (value: string) => value.replace(/\u00a0/gu, ' ').replace(/\r\n?/gu, '\n');
 
 function isChip(node: Node): node is HTMLElement {
-  return node instanceof HTMLElement && node.hasAttribute(CHIP) && node.dataset.url !== undefined;
+  return (
+    node instanceof HTMLElement &&
+    (node.hasAttribute(CHIP) || node.hasAttribute(LINK)) &&
+    node.dataset.url !== undefined
+  );
+}
+
+const SVG =
+  '<svg class="task-link-chip-icon {c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+const ICONS = {
+  link: `${SVG.replace('{c}', 'is-link')}<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/></svg>`,
+  copy: `${SVG.replace('{c}', 'is-copy')}<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`,
+  done: `${SVG.replace('{c}', 'is-done')}<path d="M20 6 9 17l-5-5"/></svg>`
+};
+
+/** A long address drawn as a chip: its domain and start, and the copy mark. */
+function linkChipFor(url: string, copyLabel: string): HTMLElement {
+  const element = document.createElement('span');
+  element.setAttribute('contenteditable', 'false');
+  element.setAttribute('role', 'button');
+  element.setAttribute('aria-label', copyLabel);
+  element.draggable = true;
+  element.className = 'task-launch-chip task-link-chip';
+  element.setAttribute(LINK, '');
+  element.dataset.url = url;
+  element.title = url;
+  // Fixed markup only; the address itself goes in as text.
+  element.innerHTML = `${ICONS.link}<span class="task-link-chip-label"></span>${ICONS.copy}${ICONS.done}`;
+  element.querySelector('.task-link-chip-label')!.textContent = externalChipLabel(url);
+  return element;
+}
+
+/** The paragraphs of the field: runs of lines between empty lines, as groups of its nodes. */
+function paragraphsOf(root: HTMLElement): Node[][] {
+  const groups: Node[][] = [];
+  let current: Node[] = [];
+  let breaks: Node[] = [];
+  for (const node of root.childNodes) {
+    if (node instanceof HTMLBRElement) {
+      breaks.push(node);
+      continue;
+    }
+    if (breaks.length >= 2) {
+      if (current.length) groups.push(current);
+      current = [];
+    } else current.push(...breaks);
+    breaks = [];
+    current.push(node);
+  }
+  if (current.length) groups.push(current);
+  return groups;
 }
 
 /**
@@ -105,6 +170,13 @@ interface Snapshot {
   caret: number | undefined;
 }
 
+/** The share of the limit from which the counter is shown. */
+const LIMIT_NEAR = 0.9;
+
+function formatCount(count: number, language: string): string {
+  return new Intl.NumberFormat(language).format(count);
+}
+
 export function TaskNoteEditor({
   id,
   teamId,
@@ -131,7 +203,9 @@ export function TaskNoteEditor({
   /** Before the launch opens: what is typed is saved, not left behind with the closing task. */
   onOpenLaunch?: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  /** The last paste or keystroke that did not fit: the counter shows its limit state. */
+  const [hitLimit, setHitLimit] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const shown = useRef<string | null>(null);
   const past = useRef<Snapshot[]>([]);
@@ -142,28 +216,55 @@ export function TaskNoteEditor({
   const launchIds = useMemo(
     () =>
       parseTaskNote(value, teamId)
-        .filter((part): part is TaskLaunchLink => typeof part !== 'string')
+        .filter(isLaunchLink)
         .map(part => part.launchId),
     [value, teamId]
   );
   const nameOf = useLaunchChipNames(teamId, launchIds);
+  const unfolded = useRef(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const copyLabel = t('taskLinkChipCopy');
+  const [paragraph, setParagraph] = useState<{ top: number; text: string } | null>(null);
+  const [paragraphCopied, setParagraphCopied] = useState(false);
   const fallback = t('taskLaunchChip');
   const missing = t('taskLaunchChipMissing');
+
+  /** The brief's parts with where they stand; an address being edited stays text. */
+  const pieces = (text: string, caret: number | undefined) => {
+    let end = 0;
+    return parseTaskNote(text, teamId).map(part => {
+      const start = end;
+      end += partText(part).length;
+      const plain =
+        unfolded.current &&
+        isExternalLink(part) &&
+        caret !== undefined &&
+        caret >= start &&
+        caret <= end;
+      return { part, start, end, plain };
+    });
+  };
 
   /** Draw the text into the field; while it has focus, the caret comes back to `at`. */
   const draw = (text: string, at?: number) => {
     const element = root.current;
     if (!element) return;
     const nodes: Node[] = [];
-    for (const part of parseTaskNote(text, teamId)) {
-      if (typeof part !== 'string') {
+    for (const { part, plain } of pieces(text, at)) {
+      if (isLaunchLink(part)) {
         nodes.push(chipFor(part, teamId, nameOf(part.launchId), fallback, missing));
         continue;
       }
-      part.split('\n').forEach((line, index) => {
-        if (index > 0) nodes.push(document.createElement('br'));
-        if (line) nodes.push(document.createTextNode(line));
-      });
+      if (isExternalLink(part) && !plain) {
+        nodes.push(linkChipFor(part.external, copyLabel));
+        continue;
+      }
+      partText(part)
+        .split('\n')
+        .forEach((line, index) => {
+          if (index > 0) nodes.push(document.createElement('br'));
+          if (line) nodes.push(document.createTextNode(line));
+        });
     }
     // A last empty line is seen only with a line after it.
     if (text.endsWith('\n')) nodes.push(document.createElement('br'));
@@ -226,6 +327,7 @@ export function TaskNoteEditor({
     lastPush.current = now;
     future.current = [];
     shown.current = text;
+    if (text.length < maxLength) setHitLimit(false);
     onChange(text);
   };
 
@@ -236,11 +338,14 @@ export function TaskNoteEditor({
     const caret = caretIn(element);
     const { text, foreign, chips } = textOf(element, true);
     if (text.length > maxLength) {
-      // Longer than a brief may be: it stays as it was.
+      // Longer than a brief may be: it stays as it was, and the counter says why.
+      setHitLimit(true);
       draw(shown.current ?? '', Math.min(caret ?? 0, (shown.current ?? '').length));
       return;
     }
-    const links = parseTaskNote(text, teamId).filter(part => typeof part !== 'string').length;
+    const links = pieces(text, caret).filter(
+      piece => typeof piece.part !== 'string' && !piece.plain
+    ).length;
     // An address typed or dropped in becomes its chip; stray markup becomes text again.
     if (foreign || links !== chips || (!text && element.childNodes.length > 0)) draw(text, caret);
     commit(text, caret, joinTyping);
@@ -268,7 +373,9 @@ export function TaskNoteEditor({
     }
     const taken = textOf(range.cloneContents(), false).text.length;
     const room = maxLength - ((shown.current ?? '').length - taken);
-    const text = [...clean(raw)].slice(0, Math.max(0, room)).join('');
+    const whole = [...clean(raw)];
+    const text = whole.slice(0, Math.max(0, room)).join('');
+    const cut = whole.length > Math.max(0, room);
     const before = document.createRange();
     before.selectNodeContents(element);
     before.setEnd(range.startContainer, range.startOffset);
@@ -282,6 +389,8 @@ export function TaskNoteEditor({
     // Drawn again from the text: the addresses in what came in are chips, the caret after it.
     draw(next, start + text.length);
     commit(next, start, false);
+    // Part of what came in did not fit: said with the number, not by cutting it quietly.
+    if (cut) setHitLimit(true);
   };
 
   const open = (launchId: string, newTab: boolean) => {
@@ -294,112 +403,220 @@ export function TaskNoteEditor({
     navigateTo(path);
   };
 
+  /** Copies an address chip's whole address; the chip shows a tick for a moment. */
+  const copyLink = async (chip: HTMLElement) => {
+    if (await copyText(chip.dataset.url ?? '')) {
+      chip.setAttribute('data-copied', '');
+      window.setTimeout(() => chip.removeAttribute('data-copied'), DONE_MS);
+      // The press left the chip selected, blue, with a caret mark over it; the copy is done.
+      const selection = document.getSelection();
+      if (selection?.rangeCount && root.current?.contains(selection.anchorNode)) {
+        selection.removeAllRanges();
+      }
+      return;
+    }
+    // No clipboard for the page: the address is selected, ready for the keys.
+    const range = document.createRange();
+    range.selectNode(chip);
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  };
+
+  /** A double click turns an address back into text, for as long as the field is in use. */
+  const unfold = (chip: HTMLElement) => {
+    const element = root.current;
+    if (!element || disabled) return;
+    const before = document.createRange();
+    before.selectNodeContents(element);
+    before.setEndBefore(chip);
+    const end = textOf(before.cloneContents(), false).text.length + (chip.dataset.url ?? '').length;
+    unfolded.current = true;
+    element.focus();
+    draw(shown.current ?? '', end);
+  };
+
+  /** The paragraph under the pointer, and where its copy button goes. */
+  const track = (event: MouseEvent<HTMLElement>) => {
+    const element = root.current;
+    const frame = wrap.current;
+    if (!element || !frame || (event.target as Element).closest('.task-note-copy')) return;
+    const top = frame.getBoundingClientRect().top;
+    for (const group of paragraphsOf(element)) {
+      const range = document.createRange();
+      range.setStartBefore(group[0]!);
+      range.setEndAfter(group.at(-1)!);
+      const box = range.getBoundingClientRect?.();
+      if (!box || event.clientY < box.top || event.clientY > box.bottom) continue;
+      const text = textOf(range.cloneContents(), false).text;
+      setParagraph(current =>
+        current && current.text === text && current.top === box.top - top
+          ? current
+          : { top: box.top - top, text }
+      );
+      return;
+    }
+    setParagraph(null);
+  };
+
+  const counting = hitLimit || value.length >= maxLength * LIMIT_NEAR;
+  const atLimit = hitLimit || value.length >= maxLength;
   return (
     <div
-      ref={root}
-      id={id}
-      role="textbox"
-      aria-multiline="true"
-      aria-label={fieldLabel}
-      aria-readonly={disabled || undefined}
-      aria-disabled={disabled || undefined}
-      tabIndex={0}
-      contentEditable={!disabled}
-      suppressContentEditableWarning
-      className={['task-note-field', className].filter(Boolean).join(' ')}
-      data-placeholder={placeholder}
-      onInput={event => {
-        if (!(event.nativeEvent as InputEvent).isComposing) read(true);
-      }}
-      onCompositionEnd={() => read(true)}
-      onBlur={onBlur}
-      onKeyDown={event => {
-        if (event.nativeEvent.isComposing) return;
-        const mod = event.metaKey || event.ctrlKey;
-        if (mod && event.key.toLowerCase() === 'z') {
-          // The browser's own undo does not know the text drawn here; one history for both.
+      ref={wrap}
+      className="task-note-wrap"
+      onMouseMove={track}
+      onMouseLeave={() => setParagraph(null)}
+    >
+      <div
+        ref={root}
+        id={id}
+        role="textbox"
+        aria-multiline="true"
+        aria-label={fieldLabel}
+        aria-readonly={disabled || undefined}
+        aria-disabled={disabled || undefined}
+        tabIndex={0}
+        contentEditable={!disabled}
+        suppressContentEditableWarning
+        className={['task-note-field', className].filter(Boolean).join(' ')}
+        data-placeholder={placeholder}
+        onInput={event => {
+          if (!(event.nativeEvent as InputEvent).isComposing) read(true);
+        }}
+        onCompositionEnd={() => read(true)}
+        onBlur={() => {
+          if (unfolded.current) {
+            unfolded.current = false;
+            draw(shown.current ?? '');
+          }
+          onBlur?.();
+        }}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
+          const mod = event.metaKey || event.ctrlKey;
+          if (mod && event.key.toLowerCase() === 'z') {
+            // The browser's own undo does not know the text drawn here; one history for both.
+            event.preventDefault();
+            if (event.shiftKey) restore(future, past);
+            else restore(past, future);
+            return;
+          }
+          if (mod && event.key.toLowerCase() === 'y') {
+            event.preventDefault();
+            restore(future, past);
+            return;
+          }
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            insert('\n');
+          }
+        }}
+        onPaste={event => {
           event.preventDefault();
-          if (event.shiftKey) restore(future, past);
-          else restore(past, future);
-          return;
-        }
-        if (mod && event.key.toLowerCase() === 'y') {
+          insert(event.clipboardData.getData('text/plain'));
+        }}
+        onCopy={event => {
+          const selection = document.getSelection();
+          if (!selection?.rangeCount) return;
           event.preventDefault();
-          restore(future, past);
-          return;
-        }
-        if (event.key === 'Enter') {
+          event.clipboardData.setData(
+            'text/plain',
+            textOf(selection.getRangeAt(0).cloneContents(), false).text
+          );
+        }}
+        onCut={event => {
+          const selection = document.getSelection();
+          if (!selection?.rangeCount) return;
           event.preventDefault();
-          insert('\n');
-        }
-      }}
-      onPaste={event => {
-        event.preventDefault();
-        insert(event.clipboardData.getData('text/plain'));
-      }}
-      onCopy={event => {
-        const selection = document.getSelection();
-        if (!selection?.rangeCount) return;
-        event.preventDefault();
-        event.clipboardData.setData(
-          'text/plain',
-          textOf(selection.getRangeAt(0).cloneContents(), false).text
-        );
-      }}
-      onCut={event => {
-        const selection = document.getSelection();
-        if (!selection?.rangeCount) return;
-        event.preventDefault();
-        const range = selection.getRangeAt(0);
-        event.clipboardData.setData('text/plain', textOf(range.cloneContents(), false).text);
-        if (disabled) return;
-        range.deleteContents();
-        read();
-      }}
-      onClick={event => {
-        const chip = (event.target as Element).closest?.<HTMLElement>(`[${CHIP}]`);
-        if (!chip) return;
-        event.preventDefault();
-        open(chip.getAttribute(CHIP)!, event.metaKey || event.ctrlKey);
-      }}
-      onDragStart={event => {
-        if (disabled) return;
-        const chip = (event.target as Element).closest?.<HTMLElement>(`[${CHIP}]`);
-        const selection = document.getSelection();
-        if (chip) {
-          // A chip is moved, not copied as a link: it is the piece of text being dragged.
-          const range = document.createRange();
-          range.selectNode(chip);
-          dragged.current = range;
-          event.dataTransfer.setData('text/plain', chip.dataset.url ?? '');
-          event.dataTransfer.effectAllowed = 'move';
-        } else if (selection?.rangeCount) dragged.current = selection.getRangeAt(0).cloneRange();
-      }}
-      onDragEnd={() => {
-        dragged.current = null;
-      }}
-      onDragOver={event => {
-        if (!disabled) event.preventDefault();
-      }}
-      onDrop={event => {
-        event.preventDefault();
-        const element = root.current;
-        if (!element || disabled) return;
-        const at = rangeAt(event.clientX, event.clientY);
-        if (!at || !element.contains(at.startContainer)) return;
-        const moving = dragged.current;
-        dragged.current = null;
-        if (moving && element.contains(moving.commonAncestorContainer)) {
-          // Dropped inside what is moved: nothing moves.
-          if (moving.isPointInRange(at.startContainer, at.startOffset)) return;
-          const fragment = moving.extractContents();
-          at.insertNode(fragment);
+          const range = selection.getRangeAt(0);
+          event.clipboardData.setData('text/plain', textOf(range.cloneContents(), false).text);
+          if (disabled) return;
+          range.deleteContents();
           read();
-          return;
-        }
-        insert(event.dataTransfer.getData('text/plain'), at);
-      }}
-    />
+        }}
+        onClick={event => {
+          const link = (event.target as Element).closest?.<HTMLElement>(`[${LINK}]`);
+          if (link) {
+            event.preventDefault();
+            void copyLink(link);
+            return;
+          }
+          const chip = (event.target as Element).closest?.<HTMLElement>(`[${CHIP}]`);
+          if (!chip) return;
+          event.preventDefault();
+          open(chip.getAttribute(CHIP)!, event.metaKey || event.ctrlKey);
+        }}
+        onDoubleClick={event => {
+          const link = (event.target as Element).closest?.<HTMLElement>(`[${LINK}]`);
+          if (link) unfold(link);
+        }}
+        onDragStart={event => {
+          if (disabled) return;
+          const chip = (event.target as Element).closest?.<HTMLElement>(CHIP_SELECTOR);
+          const selection = document.getSelection();
+          if (chip) {
+            // A chip is moved, not copied as a link: it is the piece of text being dragged.
+            const range = document.createRange();
+            range.selectNode(chip);
+            dragged.current = range;
+            event.dataTransfer.setData('text/plain', chip.dataset.url ?? '');
+            event.dataTransfer.effectAllowed = 'move';
+          } else if (selection?.rangeCount) dragged.current = selection.getRangeAt(0).cloneRange();
+        }}
+        onDragEnd={() => {
+          dragged.current = null;
+        }}
+        onDragOver={event => {
+          if (!disabled) event.preventDefault();
+        }}
+        onDrop={event => {
+          event.preventDefault();
+          const element = root.current;
+          if (!element || disabled) return;
+          const at = rangeAt(event.clientX, event.clientY);
+          if (!at || !element.contains(at.startContainer)) return;
+          const moving = dragged.current;
+          dragged.current = null;
+          if (moving && element.contains(moving.commonAncestorContainer)) {
+            // Dropped inside what is moved: nothing moves.
+            if (moving.isPointInRange(at.startContainer, at.startOffset)) return;
+            const fragment = moving.extractContents();
+            at.insertNode(fragment);
+            read();
+            return;
+          }
+          insert(event.dataTransfer.getData('text/plain'), at);
+        }}
+      />
+      {/* The brief's length, only when it is near the limit (089): «9 240 / 10 000». */}
+      <p className="task-note-counter" aria-live="polite" data-limit={atLimit ? '' : undefined}>
+        {counting
+          ? `${formatCount(value.length, language)} / ${formatCount(maxLength, language)}`
+          : null}
+      </p>
+      {paragraph && (
+        <div className="task-note-copy" style={{ top: paragraph.top }}>
+          <IconButton
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            label={t('taskNoteCopyParagraph')}
+            onClick={async () => {
+              if (!(await copyText(paragraph.text))) return;
+              setParagraphCopied(true);
+              window.setTimeout(() => setParagraphCopied(false), DONE_MS);
+            }}
+          >
+            {paragraphCopied ? (
+              <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            ) : (
+              <Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            )}
+          </IconButton>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -423,20 +640,49 @@ function rangeAt(x: number, y: number): Range | null {
   return range;
 }
 
+/** An address's chip on a card: a click copies it and does not open the task. */
+function ExternalChip({ url }: { url: string }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return (
+    <button
+      type="button"
+      className="task-launch-chip task-link-chip"
+      data-copied={copied || undefined}
+      title={url}
+      aria-label={t('taskLinkChipCopy')}
+      onKeyDown={event => event.stopPropagation()}
+      onClick={async event => {
+        event.stopPropagation();
+        if (!(await copyText(url))) return;
+        setCopied(true);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => setCopied(false), DONE_MS);
+      }}
+    >
+      <Link2 className="task-link-chip-icon is-link" strokeWidth={ICON_STROKE} aria-hidden="true" />
+      <span className="task-link-chip-label">{externalChipLabel(url)}</span>
+      <Copy className="task-link-chip-icon is-copy" strokeWidth={ICON_STROKE} aria-hidden="true" />
+      <Check className="task-link-chip-icon is-done" strokeWidth={ICON_STROKE} aria-hidden="true" />
+    </button>
+  );
+}
+
 /** The brief as read on a card: its launches as chips that do not open anything themselves. */
 export function TaskNoteText({ teamId, text }: { teamId: string; text: string }) {
   const { t } = useI18n();
   const parts = useMemo(() => parseTaskNote(text, teamId), [text, teamId]);
   const nameOf = useLaunchChipNames(
     teamId,
-    parts
-      .filter((part): part is TaskLaunchLink => typeof part !== 'string')
-      .map(part => part.launchId)
+    parts.filter(isLaunchLink).map(part => part.launchId)
   );
   return (
     <>
       {parts.map((part, index) => {
         if (typeof part === 'string') return part;
+        if (isExternalLink(part)) return <ExternalChip key={index} url={part.external} />;
         const name = nameOf(part.launchId);
         return (
           <span

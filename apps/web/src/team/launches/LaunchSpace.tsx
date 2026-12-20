@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import {
   LAUNCH_BATCH_MAX_ITEMS,
+  TEAM_TASK_NOTE_MAX,
   type LaunchDetail,
   type DurableLaunchBatch,
   type LaunchBatchCommand,
@@ -581,7 +582,15 @@ function LaunchSpaceContent({
       return;
     // Adopting our just-saved draft is the same editing session. Copying or
     // opening another existing Launch gets a new session and fresh RAM state.
-    if (open === 'new') sessionIdentity.current.open = next.id;
+    if (open === 'new') {
+      sessionIdentity.current.open = next.id;
+      // A launch started from a task's file is that task's result (089).
+      if (seed?.mode === 'full' && seed.taskId) {
+        void teamApi
+          .linkTaskWork(teamId, seed.taskId, { launchId: next.id })
+          .catch(() => undefined);
+      }
+    }
     sessionRequest.current++;
     detailRead.current = { id: next.id, revisionId: null };
     setDetail(current => (isOlderLaunchDetail(next, current) ? current : next));
@@ -647,7 +656,7 @@ function LaunchSpaceContent({
     let fitted = 0;
     for (const launch of chosen) {
       const next = note ? `${note}\n${launchUrl(teamId, launch.id)}` : launchUrl(teamId, launch.id);
-      if (next.length > 2_000) break;
+      if (next.length > TEAM_TASK_NOTE_MAX) break;
       note = next;
       fitted += 1;
     }
@@ -1372,8 +1381,11 @@ function LaunchSpaceContent({
           onClose={({ unsent }) => {
             // Opened by Explorer's «Швидкий запуск» and closed before sending: back where the
             // user came from. A sent batch, or a form opened here, stays on the list.
+            // A batch sent from a task's file goes back to the task too: its catalogs are there.
             const returnTo =
-              unsent && showQuickCatalogs === true ? quickSeed?.seed.returnTo : undefined;
+              (unsent || quickSeed?.seed.taskId) && showQuickCatalogs === true
+                ? quickSeed?.seed.returnTo
+                : undefined;
             setShowQuickCatalogs(false);
             setQuickSeed(null);
             setQuickListEpoch(value => value + 1);

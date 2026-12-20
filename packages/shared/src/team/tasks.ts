@@ -30,7 +30,17 @@ function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[])
  * Here only the spaces *within* a line are folded; line breaks stay, runs of
  * blank lines are capped at one blank line, and the ends are trimmed.
  */
-export function normalizeTeamTaskNote(value: unknown, maxLength = 2_000): string | null {
+/**
+ * The longest brief a task keeps (089; it was 2 000). A brief is a launch order: the campaign's
+ * name, its settings, the ad's text and a tracking address of 600–800 characters, sometimes twice.
+ * The table and `create_team_task` / `update_team_task` hold the same figure (20270122100000).
+ */
+export const TEAM_TASK_NOTE_MAX = 10_000;
+
+export function normalizeTeamTaskNote(
+  value: unknown,
+  maxLength = TEAM_TASK_NOTE_MAX
+): string | null {
   if (typeof value !== 'string') return null;
   const note = value
     .normalize('NFC')
@@ -148,7 +158,7 @@ export function parseTeamTaskPatch(value: unknown): TeamTaskPatch | null {
     if (value.note === null || value.note === '') {
       output.note = null;
     } else {
-      const note = normalizeTeamTaskNote(value.note, 2_000);
+      const note = normalizeTeamTaskNote(value.note, TEAM_TASK_NOTE_MAX);
       if (!note) return null;
       output.note = note;
     }
@@ -407,4 +417,152 @@ export function parseTeamTaskAttachmentSummary(value: unknown): TeamTaskAttachme
     // Absent from an older server; the download simply does its own inspecting.
     driveVersion: typeof value.driveVersion === 'string' ? value.driveVersion : null
   };
+}
+
+/** What is on one person in a space (089, `my_open_team_tasks`). */
+export interface MyOpenTeamTasks {
+  /** Tasks that are mine and not done. */
+  count: number;
+  /** The open task most recently given to me by somebody else; null when there is none. */
+  latest: {
+    id: string;
+    title: string;
+    assignedAt: string;
+    assignedBy: string | null;
+    /** Who gave it, as the space names them; null when they are gone. */
+    assignedByLabel: string | null;
+  } | null;
+}
+
+export function parseMyOpenTeamTasks(value: unknown): MyOpenTeamTasks | null {
+  if (!isRecord(value)) return null;
+  const { count, latest } = value;
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) return null;
+  if (latest === null || latest === undefined) return { count, latest: null };
+  if (
+    !isRecord(latest) ||
+    !isUuid(latest.id) ||
+    typeof latest.title !== 'string' ||
+    typeof latest.assignedAt !== 'string' ||
+    !Number.isFinite(Date.parse(latest.assignedAt)) ||
+    (latest.assignedBy !== null && !isUuid(latest.assignedBy)) ||
+    (latest.assignedByLabel !== null && typeof latest.assignedByLabel !== 'string')
+  ) {
+    return null;
+  }
+  return {
+    count,
+    latest: {
+      id: latest.id,
+      title: latest.title,
+      assignedAt: latest.assignedAt,
+      assignedBy: latest.assignedBy,
+      assignedByLabel: latest.assignedByLabel
+    }
+  };
+}
+
+/**
+ * What a task has produced (089): the catalogs of the quick-catalog attempts started from its
+ * files, and the launches started the same way.
+ */
+export type TeamTaskCatalogState = 'pending' | 'running' | 'ready' | 'failed';
+
+export interface TeamTaskCatalog {
+  attemptId: string;
+  ordinal: number;
+  state: TeamTaskCatalogState;
+  /** Null until the catalog exists, and again once it is deleted. */
+  catalogId: string | null;
+  name: string | null;
+  /** The catalog's address, once it is ready. */
+  url: string | null;
+  startedAt: string;
+  startedBy: string;
+  startedByLabel: string | null;
+}
+
+export interface TeamTaskWork {
+  catalogs: TeamTaskCatalog[];
+  launches: string[];
+}
+
+const TASK_CATALOG_STATES: readonly string[] = ['pending', 'running', 'ready', 'failed'];
+
+export function parseTeamTaskWork(value: unknown): TeamTaskWork | null {
+  if (!isRecord(value) || !Array.isArray(value.catalogs) || !Array.isArray(value.launches)) {
+    return null;
+  }
+  const catalogs: TeamTaskCatalog[] = [];
+  for (const row of value.catalogs as unknown[]) {
+    if (
+      !isRecord(row) ||
+      !isUuid(row.attemptId) ||
+      typeof row.ordinal !== 'number' ||
+      !Number.isInteger(row.ordinal) ||
+      typeof row.state !== 'string' ||
+      !TASK_CATALOG_STATES.includes(row.state) ||
+      (row.catalogId != null && !isUuid(row.catalogId)) ||
+      (row.name != null && typeof row.name !== 'string') ||
+      (row.url != null && (typeof row.url !== 'string' || !/^https:\/\//iu.test(row.url))) ||
+      typeof row.startedAt !== 'string' ||
+      !Number.isFinite(Date.parse(row.startedAt)) ||
+      !isUuid(row.startedBy) ||
+      (row.startedByLabel != null && typeof row.startedByLabel !== 'string')
+    ) {
+      return null;
+    }
+    catalogs.push({
+      attemptId: row.attemptId,
+      ordinal: row.ordinal,
+      state: row.state as TeamTaskCatalogState,
+      catalogId: row.catalogId ?? null,
+      name: row.name ?? null,
+      url: row.url ?? null,
+      startedAt: row.startedAt,
+      startedBy: row.startedBy,
+      startedByLabel: row.startedByLabel ?? null
+    });
+  }
+  const launches: string[] = [];
+  for (const id of value.launches as unknown[]) {
+    if (!isUuid(id)) return null;
+    launches.push(id);
+  }
+  return { catalogs, launches };
+}
+
+/** The task a quick-catalog attempt or a launch was started from. */
+export interface TeamWorkTask {
+  attemptId: string | null;
+  launchId: string | null;
+  taskId: string;
+  title: string;
+  status: TeamTaskStatus;
+}
+
+export function parseTeamWorkTasks(value: unknown): TeamWorkTask[] | null {
+  if (!Array.isArray(value)) return null;
+  const found: TeamWorkTask[] = [];
+  for (const row of value as unknown[]) {
+    if (
+      !isRecord(row) ||
+      !isUuid(row.taskId) ||
+      typeof row.title !== 'string' ||
+      (row.status !== 'todo' && row.status !== 'in_progress' && row.status !== 'done') ||
+      (row.attemptId != null && !isUuid(row.attemptId)) ||
+      (row.launchId != null && !isUuid(row.launchId)) ||
+      (row.attemptId == null) === (row.launchId == null)
+    ) {
+      return null;
+    }
+    found.push({
+      attemptId: row.attemptId ?? null,
+      launchId: row.launchId ?? null,
+      taskId: row.taskId,
+      title: row.title,
+      status: row.status
+    });
+  }
+  return found;
 }

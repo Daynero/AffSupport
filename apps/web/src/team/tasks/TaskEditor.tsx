@@ -1,6 +1,7 @@
 import { taskAttempt, taskFlowFor } from './diagnostics';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  TEAM_TASK_NOTE_MAX,
   teamTaskDate,
   canOfferTaskDetachUndo,
   type TaskCleanupReceipt
@@ -35,7 +36,7 @@ import {
   Select
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { MoreHorizontal, Trash2 } from 'lucide-react';
+import { ArrowRight, MoreHorizontal, Trash2 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
   attachTaskMaterialsInChunks,
@@ -64,6 +65,7 @@ import { classifyMaterial } from '@video-compressor/shared';
 import { teamErrorMessageFor } from '../errors';
 import { PermissionState, Skeleton } from '../../components/ui/index';
 import { TaskNoteEditor } from './TaskNoteEditor';
+import { TaskWork, type TaskWorkClient } from './TaskWork';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { ProductCatalogMenuDialog } from '../product-catalog/ProductCatalogMenuDialog';
 import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
@@ -83,7 +85,8 @@ export interface TaskEditorClient
     TaskAttachmentPickerClient,
     TaskAttachmentPreviewClient,
     TaskAgentTagsClient,
-    TaskLabelsEditorClient {
+    TaskLabelsEditorClient,
+    Partial<TaskWorkClient> {
   getTask(input: {
     teamId: string;
     taskId: string;
@@ -368,9 +371,15 @@ export function TaskEditor({
   const relationRevision = useRef({ agents: 0, labels: 0 });
   const readRevision = useRef(0);
   const [title, setTitle] = useState(initialTask.title);
+  const opensInTitle = useRef(initialTask.title === t('teamTaskUntitled'));
   const [note, setNote] = useState(initialTask.note ?? '');
   const [status, setStatus] = useState(initialTask.status);
   const [assigneeId, setAssigneeId] = useState(initialTask.assigneeId ?? '');
+  // Who made it (089): named from the space's members, and not shown when they are who has it.
+  const editorAuthor =
+    initialTask.createdBy && initialTask.createdBy !== assigneeId
+      ? (members.find(member => member.userId === initialTask.createdBy)?.displayName ?? null)
+      : null;
   /** The day the task is for; null is "the day it was created". */
   const [dateOn, setDateOn] = useState<string | null>(initialTask.dateOn);
   const [progressMax, setProgressMax] = useState(initialTask.progressMax);
@@ -1252,12 +1261,14 @@ export function TaskEditor({
         labelledBy="team-task-editor-title"
         onClose={requestClose}
         closeLabel={t('teamCancel')}
-        initialFocus="#team-task-title"
+        /* A task that exists is opened to be read (089): the person who does the work used to
+           land in its name and could retype it by accident. A new one still opens in its name. */
+        initialFocus={opensInTitle.current ? '#team-task-title' : '#team-task-editor-title'}
         size="xl"
       >
         <div className="team-task-editor-frame">
           <div className="team-task-editor">
-            <h2 id="team-task-editor-title" className="visually-hidden">
+            <h2 id="team-task-editor-title" className="visually-hidden" tabIndex={-1}>
               {t('teamTaskEditTitle')}
             </h2>
             <form
@@ -1291,10 +1302,18 @@ export function TaskEditor({
                       if (event.target.value === t('teamTaskUntitled')) event.target.select();
                     }}
                     onChange={event => {
-                      setTitle(event.target.value);
-                      if (canEdit) autosave.saveSoon({ title: event.target.value });
+                      const next = event.target.value;
+                      setTitle(next);
+                      if (!canEdit) return;
+                      // A name cleared to be typed again is not a name to save (089): sent as
+                      // it was, it failed, and every edit after it was lost with the dialog.
+                      if (next.trim()) autosave.saveSoon({ title: next });
+                      else autosave.forget('title');
                     }}
-                    onBlur={autosave.flush}
+                    onBlur={() => {
+                      if (!title.trim()) setTitle(confirmedTask.current.title);
+                      autosave.flush();
+                    }}
                   />
                 </FormField>
                 <div className="team-task-editor-heading">
@@ -1310,14 +1329,6 @@ export function TaskEditor({
                   {canEdit && autosave.state === 'saved' && (
                     <small className="team-task-saved" aria-live="polite">
                       {t('teamTaskSaved')}
-                    </small>
-                  )}
-                  {canEdit && autosave.state === 'failed' && (
-                    <small className="team-task-save-failed" role="alert">
-                      {t('teamTaskSaveFailed')}
-                      <Button size="sm" color="error" variant="ghost" onClick={autosave.overwrite}>
-                        {t('teamTaskRetrySave')}
-                      </Button>
                     </small>
                   )}
                   {/* Deleting lives in the editor's own menu (024, FR-088): a red
@@ -1366,6 +1377,16 @@ export function TaskEditor({
                   )}
                 </div>
               </div>
+              {/* Under the name, not beside it (089): beside it the words took the name's room
+                  and left one word of it on screen. */}
+              {canEdit && autosave.state === 'failed' && (
+                <small className="team-task-save-failed" role="alert">
+                  {t('teamTaskSaveFailed')}
+                  <Button size="sm" color="error" variant="ghost" onClick={autosave.overwrite}>
+                    {t('teamTaskRetrySave')}
+                  </Button>
+                </small>
+              )}
               {/* What the task is, read across one line (024, FR-085): its state,
                 who has it, when it is for. */}
               <div className="team-task-editor-facts">
@@ -1383,42 +1404,64 @@ export function TaskEditor({
                     caption beside it, and the person you want may not be in the space yet —
                     inviting them is the list's last line rather than a second button (024,
                     FR-031, US14). */}
-                  <Select
-                    id="team-task-assignee"
-                    className="team-task-assignee-select"
-                    aria-label={t('teamTaskAssignee')}
-                    value={assigneeId}
-                    disabled={!canEdit}
-                    placeholder={t('teamTaskUnassigned')}
-                    options={[
-                      ...(assigneeId && !members.some(member => member.userId === assigneeId)
-                        ? [
-                            {
-                              value: assigneeId,
-                              label:
-                                task.assigneeId === assigneeId
-                                  ? (task.assigneeLabelSnapshot ?? t('teamFormerMember'))
-                                  : t('teamFormerMember')
-                            }
-                          ]
-                        : []),
-                      ...members.map(member => ({
-                        value: member.userId,
-                        label: member.displayName ?? t('teamMemberUnnamed')
-                      })),
-                      ...(canEdit && can('manage_members') && client.createInvitation
-                        ? [{ value: INVITE_OPTION, label: `+ ${t('teamTaskInviteSomeone')}` }]
-                        : [])
-                    ]}
-                    onChange={next => {
-                      if (next === INVITE_OPTION) {
-                        setInviting(true);
-                        return;
-                      }
-                      setAssigneeId(next);
-                      if (canEdit) autosave.save({ assigneeId: next || null });
-                    }}
-                  />
+                  {(() => {
+                    const assignee = (
+                      <Select
+                        id="team-task-assignee"
+                        className="team-task-assignee-select"
+                        aria-label={t('teamTaskAssignee')}
+                        value={assigneeId}
+                        disabled={!canEdit}
+                        placeholder={t('teamTaskUnassigned')}
+                        options={[
+                          ...(assigneeId && !members.some(member => member.userId === assigneeId)
+                            ? [
+                                {
+                                  value: assigneeId,
+                                  label:
+                                    task.assigneeId === assigneeId
+                                      ? (task.assigneeLabelSnapshot ?? t('teamFormerMember'))
+                                      : t('teamFormerMember')
+                                }
+                              ]
+                            : []),
+                          ...members.map(member => ({
+                            value: member.userId,
+                            label: member.displayName ?? t('teamMemberUnnamed')
+                          })),
+                          ...(canEdit && can('manage_members') && client.createInvitation
+                            ? [{ value: INVITE_OPTION, label: `+ ${t('teamTaskInviteSomeone')}` }]
+                            : [])
+                        ]}
+                        onChange={next => {
+                          if (next === INVITE_OPTION) {
+                            setInviting(true);
+                            return;
+                          }
+                          setAssigneeId(next);
+                          if (canEdit) autosave.save({ assigneeId: next || null });
+                        }}
+                      />
+                    );
+                    // Who made the task, muted and before who has it: the arrow says the rest.
+                    // One group, so the name never stays on a line the field has left.
+                    return editorAuthor ? (
+                      <span className="team-task-editor-who">
+                        <span className="team-task-editor-author">
+                          <span className="team-task-author">{editorAuthor}</span>
+                          <ArrowRight
+                            className="team-task-people-arrow"
+                            size={ICON_SIZE}
+                            strokeWidth={ICON_STROKE}
+                            aria-hidden="true"
+                          />
+                        </span>
+                        {assignee}
+                      </span>
+                    ) : (
+                      assignee
+                    );
+                  })()}
                 </>
                 <TaskDateField
                   value={teamTaskDate({ dateOn, createdAt: task.createdAt })}
@@ -1487,11 +1530,12 @@ export function TaskEditor({
                   label={t('teamTaskDescription')}
                   placeholder={t('teamTaskDescriptionPlaceholder')}
                   value={note}
-                  maxLength={2_000}
+                  maxLength={TEAM_TASK_NOTE_MAX}
                   disabled={!canEdit}
                   onChange={value => {
                     setNote(value);
-                    if (canEdit) autosave.saveSoon({ note: value || null });
+                    // A brief of spaces alone is no brief (089); sent as text it was refused.
+                    if (canEdit) autosave.saveSoon({ note: value.trim() ? value : null });
                   }}
                   onBlur={autosave.flush}
                   onOpenLaunch={autosave.flush}
@@ -1832,6 +1876,15 @@ export function TaskEditor({
                   </Button>
                 )}
               </section>
+              {/* What «Quick launch» on these files has made: the catalogs and their addresses
+                  (089). A client without the list — a test's, an older server's — shows none. */}
+              {client.listTaskWork && (
+                <TaskWork
+                  teamId={teamId}
+                  taskId={task.id}
+                  client={{ listTaskWork: client.listTaskWork }}
+                />
+              )}
             </div>
           </div>
         </div>

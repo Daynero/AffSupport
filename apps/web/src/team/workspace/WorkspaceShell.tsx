@@ -26,6 +26,7 @@ import { useTeam } from '../TeamContext';
 import { useOptionalAgent } from '../../AgentContext';
 import { teamApi, type TeamMaterialSummary } from '../../api/team';
 import { useToasts } from '../../components/toast';
+import { useMyOpenTasks } from '../tasks/useMyOpenTasks';
 import { teamErrorMessageFor } from '../errors';
 import { attachTaskMaterialsInChunks } from '../tasks/TaskAttachmentPicker';
 import type { TeamCatalogClient } from '../catalog/TeamCatalog';
@@ -74,7 +75,14 @@ import {
   type TeamSection
 } from '../routes';
 import type { CatalogSearchFilters } from '@video-compressor/shared';
-import { IconButton, Progress, RouteSkeleton, Spinner, Tabs } from '../../components/ui/index';
+import {
+  Badge,
+  IconButton,
+  Progress,
+  RouteSkeleton,
+  Spinner,
+  Tabs
+} from '../../components/ui/index';
 
 /**
  * The sections loaded on demand (024, 058).
@@ -367,6 +375,27 @@ export function WorkspaceShell({
    * address is the truth. A tool the studio does not have is none.
    */
   const studioActivity = useStudioActivity(teamId);
+  // 089: what is on me goes on the Tasks tab, and a task given to me is said once — the person
+  // the work is given to used to learn of it from a messenger.
+  const myOpenTasks = useMyOpenTasks({
+    teamId,
+    userId: user?.id ?? null,
+    client: teamApi,
+    onArrived: task =>
+      push({
+        tone: 'info',
+        text: task.assignedByLabel
+          ? t('teamTaskGivenToYouBy', { who: task.assignedByLabel, name: task.title })
+          : t('teamTaskGivenToYou', { name: task.title }),
+        action: {
+          label: t('teamTaskOpenCreated'),
+          run: () =>
+            navigateTo(
+              buildTeamRoute({ spaceId: teamId, section: 'tasks', query: { taskId: task.id } })
+            )
+        }
+      })
+  });
   const studioLocked = useFeatureLock('studio');
   // A project is named by its tool as well: a tool with no project is the home.
   const addressedTool = studioToolById(query?.studioTool)?.id ?? null;
@@ -1136,9 +1165,17 @@ export function WorkspaceShell({
                         label: t(tab.label),
                         // A montage that is still working, told without moving the other tabs.
                         badge:
-                          tab.section !== 'studio' ||
-                          section === 'studio' ||
-                          !studioActivity.label ? undefined : studioActivity.percent === null ? (
+                          tab.section === 'tasks' && myOpenTasks > 0 ? (
+                            <Badge
+                              size="xs"
+                              color="secondary"
+                              aria-label={t('teamTasksMineCount', { count: myOpenTasks })}
+                            >
+                              {myOpenTasks}
+                            </Badge>
+                          ) : tab.section !== 'studio' ||
+                            section === 'studio' ||
+                            !studioActivity.label ? undefined : studioActivity.percent === null ? (
                             <Spinner label={studioActivity.label} />
                           ) : (
                             <Progress
