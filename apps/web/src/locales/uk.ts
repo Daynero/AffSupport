@@ -243,6 +243,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogPublicationUnknown:
     'Результат збереження ще не підтверджено. Перевірка читає початковий запит без повторного запису.',
   catalogPublicationCheck: 'Перевірити стан',
+  catalogPublicationRememberTime: 'Запам’ятати час',
   catalogPublicationDelayed: 'Додати відео пізніше',
   catalogPublicationDelayedImages: 'Відкласти підстановку зображень',
   catalogPublicationDay: 'Дата',

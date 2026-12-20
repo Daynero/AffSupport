@@ -6617,3 +6617,12 @@ What already happened stays: a spare an accept set aside is retired and cleaned 
 asks for a new one), a set taken off its round stays cancelled, a `confirmedAt` or `roundAskedAt` in `targets` is ignored by the old settle, a round it opened runs as any
 person's «Update now».
 No edge change.
+
+## 20270121100000 — «Запам'ятати час» for a deferred video link, per person (owner 2026-12-20)
+
+Additive. Adds `public.user_catalog_publication_time` and `public.get_catalog_publication_time()` /
+`public.set_catalog_publication_time(boolean, text)`, and fills one row (remember on, the time of
+the latest scheduled publication) for every person who scheduled one before. To go back:
+`drop function public.set_catalog_publication_time(boolean, text); drop function
+public.get_catalog_publication_time(); drop table public.user_catalog_publication_time;` — the web
+then falls back to the time kept in the browser.

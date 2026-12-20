@@ -8296,6 +8296,7 @@ export type GeneratedDatabase = {
       };
       assistant_launch_marks: { Args: { p_team: string; p_ids: string[] }; Returns: string[] };
       assistant_review_launched: { Args: { p_card: string; p_batch_key: string }; Returns: Json };
+      get_catalog_publication_time: { Args: Record<PropertyKey, never>; Returns: Json };
       save_launch_offer_defaults_masked: {
         Args: {
           p_team: string;
@@ -9451,6 +9452,10 @@ export type GeneratedDatabase = {
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean };
       is_release_tester: { Args: Record<PropertyKey, never>; Returns: boolean };
       is_storage_r2_pilot: { Args: Record<PropertyKey, never>; Returns: boolean };
+      set_catalog_publication_time: {
+        Args: { p_remember: boolean; p_time: string | null };
+        Returns: Json;
+      };
       storage_r2_space_allowance: { Args: Record<PropertyKey, never>; Returns: Json };
       issue_landing_preview_grant: {
         Args: {

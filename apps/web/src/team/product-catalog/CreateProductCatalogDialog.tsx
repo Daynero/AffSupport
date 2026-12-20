@@ -85,6 +85,7 @@ import {
   saveRememberedProductCount,
   saveRememberedPublication
 } from './catalogPreferences';
+import { readPublicationTime } from './publicationTimeStore';
 import { ProductCatalogProgress } from './ProductCatalogProgress';
 import { CatalogRestitchProgress } from './CatalogRestitchProgress';
 import { RestitchModeControl, useDefaultRestitchMode } from '../launches/RestitchModeControl';
@@ -407,7 +408,11 @@ export function CreateProductCatalogDialog({
   const [videoDraft, setVideoDraft] = useState<CatalogCreationVideoDraft>(() => ({
     variationCount: '1',
     // The time and zone used last; the day is today, or tomorrow once that time has passed.
-    ...(rememberedPublicationDraft(readRememberedPublication(publicationKey)) ?? {
+    ...(rememberedPublicationDraft(
+      readRememberedPublication(publicationKey),
+      Date.now(),
+      readPublicationTime(userId)
+    ) ?? {
       delayed: false,
       date: '',
       time: '12:00',
