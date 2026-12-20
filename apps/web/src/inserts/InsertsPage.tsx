@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
-import { Button, EmptyState, IconButton } from '../components/ui/index';
+import { Button, EmptyState } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { MontageFrame } from '../studio/montage/MontageFrame';
 import { useProject } from '../studio/project/useProject';
@@ -70,9 +70,16 @@ export default function InsertsPage({
       bar={
         <header className="montage-bar">
           <div className="montage-bar-side">
-            <IconButton label={t('montageBack')} onClick={close}>
-              <ArrowLeft size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            </IconButton>
+            <Button
+              size="sm"
+              variant="ghost"
+              color="neutral"
+              aria-label={t('montageBack')}
+              leading={<ArrowLeft size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+              onClick={close}
+            >
+              {t('studioShelfProjects')}
+            </Button>
           </div>
         </header>
       }
