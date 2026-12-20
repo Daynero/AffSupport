@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { MyOpenTeamTasks } from '@video-compressor/shared';
 import { parseMyOpenTeamTasks } from '@video-compressor/shared';
 import { useMyOpenTasks } from '../apps/web/src/team/tasks/useMyOpenTasks';
+import { announceTasksWritten } from '../apps/web/src/team/tasks/taskChangeEvents';
 
 /**
  * 089, US4 — the Tasks tab says how much is on me, and a task given to me is said once.
@@ -85,6 +86,18 @@ it('says a task given while the space was open', async () => {
   await becomeVisible(myOpenTasks);
   await waitFor(() => expect(result.current).toBe(1));
   expect(onArrived).toHaveBeenCalledOnce();
+});
+
+it('counts again after a task is written in this browser', async () => {
+  localStorage.setItem(KEY, '2026-12-20T09:00:00.000Z');
+  const { result, myOpenTasks } = mount([
+    { count: 3, latest: null },
+    { count: 2, latest: null }
+  ]);
+  await waitFor(() => expect(result.current).toBe(3));
+  act(() => announceTasksWritten());
+  await waitFor(() => expect(result.current).toBe(2), { timeout: 4_000 });
+  expect(myOpenTasks).toHaveBeenCalledTimes(2);
 });
 
 it('keeps the last count when a read fails', async () => {

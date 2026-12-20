@@ -3,6 +3,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { MyOpenTeamTasks } from '@video-compressor/shared';
 import { getSupabaseClient } from '../../lib/supabase';
 import { realtimeTopic } from '../../lib/realtimeTopic';
+import { onTasksWritten } from './taskChangeEvents';
 
 /**
  * What is on me in this space, kept current (089).
@@ -103,6 +104,8 @@ export function useMyOpenTasks(input: {
       if (document.visibilityState === 'visible') soon();
     };
     document.addEventListener('visibilitychange', visible);
+    // This browser's own writes: no round trip through Realtime, and no dependence on it.
+    const offWritten = onTasksWritten(soon);
 
     const supabase = live ? getSupabaseClient() : null;
     const channel: RealtimeChannel | null = supabase
@@ -121,6 +124,7 @@ export function useMyOpenTasks(input: {
       if (timer) clearTimeout(timer);
       controller?.abort();
       document.removeEventListener('visibilitychange', visible);
+      offWritten();
       if (channel) void supabase?.removeChannel(channel);
     };
   }, [teamId, userId, live]);

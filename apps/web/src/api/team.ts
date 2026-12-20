@@ -33,6 +33,7 @@ import {
 import { catalogImageClient, getGlobalCatalogImageReadiness } from './team-catalog-images';
 import { catalogVideoR2Client } from './team-catalog-video-r2';
 import { taskRpc } from '../team/tasks/diagnostics';
+import { announceTasksWritten } from '../team/tasks/taskChangeEvents';
 import {
   SPACE_TASK_DROP_FOLDER_NAME,
   SPACE_TILE_VARIANT,
@@ -2953,6 +2954,7 @@ export const teamApi = {
       })
     );
     throwRpc(error);
+    announceTasksWritten();
   },
 
   /** What a task has produced: its catalogs with state and address, its launches (089). */
@@ -6056,6 +6058,7 @@ export const teamApi = {
     if (!Array.isArray(data) || data.some(id => typeof id !== 'string')) {
       throw new TeamApiError('INVALID_RESPONSE', false);
     }
+    announceTasksWritten();
     return data;
   },
 
@@ -6087,6 +6090,7 @@ export const teamApi = {
       throwRpc(error);
       const task = mapTeamTask(data);
       if (!task) throw new TeamApiError('INVALID_RESPONSE', false);
+      announceTasksWritten();
       return task;
     });
   },
@@ -6204,6 +6208,7 @@ export const teamApi = {
         throwRpc(error);
         const task = mapTeamTask(data);
         if (!task) throw new TeamApiError('INVALID_RESPONSE', false);
+        announceTasksWritten();
         return task;
       },
       taskId
@@ -6655,6 +6660,7 @@ export const teamApi = {
     );
     throwRpc(error);
     if (data?.[0]?.ok !== true) throw new TeamApiError('INVALID_RESPONSE', false);
+    announceTasksWritten();
     return true;
   },
 
