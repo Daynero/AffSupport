@@ -331,7 +331,12 @@ describe('the window in «Swap video»', () => {
     expect(swap).toHaveBeenCalledTimes(1);
     expect(swap.mock.calls[0]![0]).toMatchObject({ catalogId: OTHER });
 
-    await userEvent.click(within(dialog).getByRole('button', { name: /^TR 7 catalog/u }));
+    // The name is drawn in parts, cut in the middle: the line is found by its text.
+    await userEvent.click(
+      [...dialog.querySelectorAll<HTMLElement>('.catalog-reinsert-queue-item')].find(line =>
+        line.textContent?.startsWith('TR 7 catalog')
+      )!
+    );
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Decline' }));
     // The declined line is gone, and with one catalog left there is no queue.
     await waitFor(() => expect(lines()).toEqual([]));

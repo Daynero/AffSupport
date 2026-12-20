@@ -82,6 +82,8 @@
 .catalog-reinsert-cut-name {
   display: flex;
   min-width: 0;
+  /* Whatever does not fit is cut at the edge, never drawn over the neighbour. */
+  overflow: hidden;
 }
 
 /* In the queue the name takes the room the badge leaves. */

@@ -393,6 +393,33 @@ async function call(rpc: Rpc, name: string, args: Record<string, unknown>): Prom
   }
 }
 
+/** PostgreSQL's «query_canceled»: the statement ran out of the role's time. */
+const STATEMENT_CANCELLED = '57014';
+
+/**
+ * A call the database cancelled for running out of time is asked once more.
+ *
+ * It wrote nothing — the cancelled statement is the whole transaction — so the second call is the
+ * first again, not a repeat. And it is the one that answers: what took the time was reading pages
+ * nobody had read for hours, and the second call finds them read (beta, 2026-12-20: two of three
+ * «Replace» presses were told «the storage does not answer», and the third did the same work in
+ * two seconds).
+ */
+async function callAgainWhenCancelled(
+  rpc: Rpc,
+  name: string,
+  args: Record<string, unknown>
+): Promise<unknown> {
+  try {
+    return await rpc(name, args);
+  } catch (cause) {
+    if (cause instanceof TeamFunctionError) throw cause;
+    const failure = cause as { message?: unknown; code?: unknown };
+    if (failure.code !== STATEMENT_CANCELLED) throw spaceRpcError(failure);
+  }
+  return call(rpc, name, args);
+}
+
 const space = (deps: CatalogReinsertDeps, teamId: string) =>
   requireSpaceRequest(deps.rpc, { teamId, actorId: deps.actorId, permission: 'process' });
 
@@ -433,7 +460,7 @@ export async function acceptCatalogReinsert(
 ): Promise<CatalogReinsertAccepted> {
   await space(deps, command.teamId);
   return parseCatalogReinsertAccepted(
-    await call(deps.rpc, 'service_accept_catalog_reinsert', {
+    await callAgainWhenCancelled(deps.rpc, 'service_accept_catalog_reinsert', {
       p_team: command.teamId,
       p_actor: deps.actorId,
       p_candidate: command.candidateId,
@@ -448,7 +475,7 @@ export async function swapCatalogVideo(
 ): Promise<CatalogVideoSwapped> {
   await space(deps, command.teamId);
   return parseCatalogVideoSwapped(
-    await call(deps.rpc, 'service_swap_catalog_video', {
+    await callAgainWhenCancelled(deps.rpc, 'service_swap_catalog_video', {
       p_team: command.teamId,
       p_actor: deps.actorId,
       p_catalog: command.catalogId,
