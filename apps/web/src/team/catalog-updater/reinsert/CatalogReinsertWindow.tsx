@@ -56,6 +56,7 @@ import {
   useReinsertSnapshot,
   type ReinsertVideoState
 } from './useCatalogReinsert';
+import { CatalogName, VideoName } from './CatalogName';
 import { ReinsertCompare } from './ReinsertCompare';
 import { useMediaAddress } from './useMediaAddress';
 import { VideoSwapWindow, type VideoSwapTarget } from './VideoSwapWindow';
@@ -403,7 +404,7 @@ function InsertsWindow({
                     >
                       {/* No hint: it opened over the next line, and the chosen video's whole
                           name is the right column's heading. */}
-                      <span className="catalog-reinsert-name">{item.videoName}</span>
+                      <VideoName name={item.videoName} hint={false} />
                       {job?.phase === 'waiting' ? (
                         <Badge color="neutral">{t('catalogReinsertWaiting')}</Badge>
                       ) : failed ? (
@@ -552,9 +553,7 @@ function VideoPane({
   return (
     <section className="catalog-reinsert-main" aria-label={target.videoName}>
       <header className="catalog-reinsert-head">
-        <h3 className="catalog-reinsert-name" title={target.videoName}>
-          {target.videoName}
-        </h3>
+        <VideoName name={target.videoName} heading />
         <ul className="catalog-reinsert-catalogs">
           {videoHeld && (
             <li>
@@ -565,9 +564,7 @@ function VideoPane({
             const waits = heldBy(catalog.catalogId);
             return (
               <li key={catalog.catalogId}>
-                <span className="catalog-reinsert-name">
-                  {catalogName(catalog.catalogId) ?? '—'}
-                </span>
+                <CatalogName name={catalogName(catalog.catalogId) ?? '—'} />
                 {waits && <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[waits])}</Badge>}
               </li>
             );
