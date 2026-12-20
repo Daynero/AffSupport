@@ -6055,6 +6055,11 @@ a.task-launch-chip:hover {
   vertical-align: baseline;
   cursor: pointer;
 }
+/* A chip is a word in a line of text: as tall as the line, like the Soty chips beside it —
+   not the height every control with the role of a button is given. */
+.task-launch-chip.task-link-chip {
+  min-height: 0;
+}
 .task-link-chip:hover {
   background-color: var(--color-secondary-soft);
 }
