@@ -325,7 +325,8 @@ select lives_ok($$select public.service_save_catalog_publication(pg_temp.team(),
   jsonb_build_object('kind','source','materialId',pg_temp.v('w'),'sourceVersion','space-v1:'||pg_temp.cid('c')))$$, '(c) a person points cu''s publication at W');
 update private.catalog_video_publication_jobs set state='published', verified_at=now() where id=(pg_temp.job(pg_temp.v('cu'))).id;
 select public.service_settle_catalog_video_swaps(50);
-select is(pg_temp.used(pg_temp.v('cu')), pg_temp.cid('c'), '(c) the use is now W''s copy');
+-- X's use alone is dropped: the use of Y (the swap's) is the publisher's to replace, with its set.
+select is(pg_temp.used(pg_temp.v('cu')), pg_temp.cid('b')||','||pg_temp.cid('c'), '(c) W''s copy is used and X''s is not');
 select is((pg_temp.sw(pg_temp.v('cu'))).hold_material_id, null, '(c) and the hold on X is let go');
 
 select * from finish();

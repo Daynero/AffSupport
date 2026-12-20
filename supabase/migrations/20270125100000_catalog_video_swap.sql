@@ -60,7 +60,8 @@ create table private.catalog_video_swaps (
   -- Y, the video it shows from the accept on.
   to_material_id uuid not null references public.team_materials(id) on delete cascade,
   -- X again, while the catalog still uses X's public copy (the feed links it until a round):
-  -- the file cannot be deleted for good meanwhile. Cleared by the cron once that use is gone.
+  -- the file cannot be deleted for good meanwhile. Cleared by the cron once that use is gone,
+  -- or once the catalog shows X again.
   hold_material_id uuid references public.team_materials(id),
   -- Y's content at the accept: the copy the catalog must end up on.
   to_content_id text not null check (char_length(to_content_id) between 1 and 256),
@@ -300,9 +301,17 @@ begin
    where id = p_catalog and team_id = p_team and connection_id is null and lifecycle = 'active'
      and companion_kind = 'product_catalog'
    for update;
+  if sheet.id is null then raise exception 'NOT_FOUND' using errcode = 'P0002'; end if;
+  -- The record without waiting: a save of the table holds it and then asks for the file this
+  -- transaction holds. A record that is held is a catalog being written — `updating`.
   select * into c from public.team_product_catalogs
-   where material_id = p_catalog and team_id = p_team for update;
-  if sheet.id is null or c.material_id is null then raise exception 'NOT_FOUND' using errcode = 'P0002'; end if;
+   where material_id = p_catalog and team_id = p_team for update skip locked;
+  if c.material_id is null then
+    if exists (select 1 from public.team_product_catalogs where material_id = p_catalog and team_id = p_team) then
+      return jsonb_build_object('state', 'blocked', 'blocker', 'updating');
+    end if;
+    raise exception 'NOT_FOUND' using errcode = 'P0002';
+  end if;
   perform 1 from public.team_catalog_updater_items item
    where item.catalog_material_id = p_catalog and item.team_id = p_team for update skip locked;
   v_held := not found and exists (select 1 from public.team_catalog_updater_items item
@@ -493,11 +502,12 @@ $$;
 -- and opened again if that round changed nothing (`private.catalog_reinsert_round_due`).
 --
 -- A catalog that is gone, or that shows another video again, is not this swap's any more: the
--- swap is closed as given up (`lapsed`), not as done.
+-- swap is closed as given up (`lapsed`), not as done. So is one whose round a person stopped:
+-- the next round is theirs to start, and the catalog is free for it, and for a swap back.
 --
 -- Locks: the catalog's file, then the swap — the order of the swap itself. A round is opened
 -- only when nobody else is at the space's updater or the catalog's row of it
--- (`private.catalog_reinsert_round_free`), and never after a person stopped one.
+-- (`private.catalog_reinsert_round_free`).
 create function private.catalog_video_swap_settle(p_swap uuid) returns boolean
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -563,6 +573,18 @@ begin
                    where use.catalog_material_id = s.catalog_material_id and use.source_material_id = s.to_material_id
                      and copy.source_version is distinct from s.to_content_id)) then
     v_done := false;
+    -- A person stopped the catalog's round: the next one is theirs to start, and the swap does
+    -- not hold the catalog for a day waiting for it. It closes as a swap that ran out of time
+    -- does: the catalog is on its new video, and its next round writes it.
+    if t ->> 'lane' = 'round' and private.catalog_reinsert_round_stopped(s.catalog_material_id, s.accepted_at) then
+      for v_set in select jsonb_array_elements_text(coalesce(t -> 'sets', '[]'::jsonb)) loop
+        perform private.try_trash_catalog_variant_set_outputs(v_set::uuid);
+      end loop;
+      update private.catalog_video_swaps
+         set state = 'lapsed', closed_at = clock_timestamp(), updated_at = clock_timestamp()
+       where id = s.id;
+      return false;
+    end if;
     -- The same «a round is open» as the blocker `updating`: one open now takes the copy itself.
     if t ->> 'lane' = 'round' and v_copy.id is not null and private.catalog_reinsert_round_due(t)
        and not exists (select 1 from public.team_catalog_updater_items item where item.catalog_material_id = s.catalog_material_id
@@ -570,7 +592,6 @@ begin
                             or item.lease_expires_at > clock_timestamp()))
        and not exists (select 1 from private.catalog_update_reconciliations reconciliation
                        where reconciliation.catalog_material_id = s.catalog_material_id)
-       and not private.catalog_reinsert_round_stopped(s.catalog_material_id, s.accepted_at)
        and private.catalog_reinsert_round_free(s.team_id, s.catalog_material_id)
        and private.catalog_reinsert_open_round(s.team_id, s.actor_id, s.catalog_material_id) then
       t := t || jsonb_build_object('roundAskedAt', clock_timestamp(),
@@ -592,6 +613,62 @@ end;
 $$;
 revoke all on function private.catalog_video_swap_settle(uuid) from public, anon, authenticated, service_role;
 
+-- The copy a catalog with a publication shows now, when that is not the held video's: its latest
+-- publication is out, is of one video, that video is another one, and its copy is ready. Null
+-- while a swap of the catalog is under way (its own settle confirms the use), while the
+-- publication is not out, or when the catalog publishes several videos or a set.
+create function private.catalog_video_swap_published_copy(p_team uuid, p_catalog uuid, p_held uuid) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select copy.id
+    from (select latest.* from private.catalog_video_publication_jobs latest
+           where latest.catalog_material_id = p_catalog and latest.state <> 'superseded'
+           order by latest.revision desc limit 1) job
+    join private.catalog_publication_targets target on target.id = job.target_id
+    join private.catalog_video_r2_copies copy
+      on copy.team_id = p_team and copy.source_material_id = target.source_material_id
+     -- A target names its video's content as `space-v1:<content>`; a copy by the content alone.
+     and 'space-v1:' || copy.source_version = target.source_version and copy.state = 'ready'
+   where job.state = 'published' and target.kind = 'source'
+     and target.source_material_id is distinct from p_held
+     and not exists (select 1 from private.catalog_video_swaps swap
+                      where swap.catalog_material_id = p_catalog and swap.state = 'accepted')
+   limit 1;
+$$;
+revoke all on function private.catalog_video_swap_published_copy(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- The use of the held video's copy is dropped — that one use and no other: the catalog's other
+-- uses (a set's outputs, the video a swap accepted this moment brought) are not this step's to
+-- touch, which a confirm of the whole set would. Under the lock every writer of uses takes, and
+-- with the publication read again under it. The use of the copy the table shows is made first
+-- if the publisher did not leave one; the copy that lost its last use retires by the trigger.
+create function private.catalog_video_swap_drop_held_use(p_team uuid, p_catalog uuid, p_held uuid) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_copy private.catalog_video_r2_copies%rowtype;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('catalog-video-r2:' || p_team::text, 0));
+  select copy.* into v_copy from private.catalog_video_r2_copies copy
+   where copy.id = private.catalog_video_swap_published_copy(p_team, p_catalog, p_held) and copy.state = 'ready'
+   for update;
+  if v_copy.id is null then return false; end if;
+  insert into private.catalog_video_r2_uses (catalog_material_id, source_material_id, copy_id, team_id)
+  values (p_catalog, v_copy.source_material_id, v_copy.id, p_team)
+  on conflict (catalog_material_id, source_material_id) do nothing;
+  -- The reason before the delete, so the use trigger retires the copy with it.
+  update private.catalog_video_r2_copies copy set retire_reason = 'replaced'
+   where copy.state = 'ready'
+     and copy.id in (select use.copy_id from private.catalog_video_r2_uses use
+                      where use.catalog_material_id = p_catalog and use.source_material_id = p_held)
+     and not exists (select 1 from private.catalog_video_r2_uses other
+                      where other.copy_id = copy.id
+                        and (other.catalog_material_id, other.source_material_id) is distinct from (p_catalog, p_held));
+  delete from private.catalog_video_r2_uses use
+   where use.catalog_material_id = p_catalog and use.source_material_id = p_held;
+  return found;
+end;
+$$;
+revoke all on function private.catalog_video_swap_drop_held_use(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
 -- The cron's entry, as `public.service_settle_catalog_reinserts`. A swap older than a day lapses
 -- (it no longer holds the catalog; the sets it took off go to the trash when nothing links them;
 -- the catalog stays on its new video, and its next round writes it). Then each swap, the one
@@ -599,10 +676,12 @@ revoke all on function private.catalog_video_swap_settle(uuid) from public, anon
 --
 -- A swap, open or closed, holds the video the catalog left only while the catalog still uses that
 -- video's copy. A round drops that use; a catalog with a publication has no round that does, so
--- for a closed swap of one this function does what the settle would have: once the catalog's
--- latest publication is out and is of another video, that video's use is confirmed, which drops
--- the old one. The rows are taken without waiting (a swap being asked again holds its row and the
--- catalog's file), so a busy one is let go on a later pass.
+-- for a closed swap of one this function drops it: once the catalog's latest publication is out
+-- and is of another video, the use of the held video's copy goes, and that use alone
+-- (`private.catalog_video_swap_drop_held_use`). Only rows this pass can act on count against the
+-- limit, and one that fails waits its turn as a failing swap does. The rows are taken without
+-- waiting (a swap being asked again holds its row and the catalog's file), so a busy one is let
+-- go on a later pass.
 create function public.service_settle_catalog_video_swaps(p_limit integer default 50) returns integer
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -639,41 +718,35 @@ begin
     end;
   end loop;
   for held in
-    select swap.id, swap.team_id, swap.catalog_material_id, swap.hold_material_id,
-           job.state as job_state, target.kind as target_kind,
-           target.source_material_id as target_video, target.source_version as target_version
+    select swap.id, swap.team_id, swap.catalog_material_id, swap.hold_material_id
       from private.catalog_video_swaps swap
-      join lateral (select latest.* from private.catalog_video_publication_jobs latest
-                     where latest.catalog_material_id = swap.catalog_material_id and latest.state <> 'superseded'
-                     order by latest.revision desc limit 1) job on true
-      join private.catalog_publication_targets target on target.id = job.target_id
      where swap.hold_material_id is not null and swap.state <> 'accepted'
+       and not private.settle_row_deferred('catalog_video_swap_hold', swap.id)
        and exists (select 1 from private.catalog_video_r2_uses use
                     where use.catalog_material_id = swap.catalog_material_id
                       and use.source_material_id = swap.hold_material_id)
+       and private.catalog_video_swap_published_copy(swap.team_id, swap.catalog_material_id, swap.hold_material_id) is not null
      order by swap.updated_at, swap.id limit p_limit
   loop
-    continue when held.job_state <> 'published' or held.target_kind <> 'source'
-               or held.target_video is null or held.target_video = held.hold_material_id;
     begin
-      perform public.service_catalog_video_r2_confirm_use(held.catalog_material_id, 'r2',
-        jsonb_build_array(jsonb_build_object('sourceMaterialId', held.target_video, 'copyId', copy.id)), null)
-         from private.catalog_video_r2_copies copy
-        -- A target names its video's content as `space-v1:<content>`; a copy by the content alone.
-        where copy.team_id = held.team_id and 'space-v1:' || copy.source_version = held.target_version
-          and copy.source_material_id = held.target_video and copy.state = 'ready'
-        limit 1;
+      perform private.catalog_video_swap_drop_held_use(held.team_id, held.catalog_material_id, held.hold_material_id);
+      perform private.clear_settle_row_failure('catalog_video_swap_hold', held.id);
     exception when others then
       perform private.note_settle_row_failure('catalog_video_swap_hold', held.id, sqlstate, sqlerrm);
     end;
   end loop;
+  -- Let go: no row of the table points at the held video's copy any more — or the catalog shows
+  -- that video again (it was swapped back), and a catalog's own video needs no hold of a swap.
   update private.catalog_video_swaps
      set hold_material_id = null
    where id in (select swap.id from private.catalog_video_swaps swap
                  where swap.hold_material_id is not null
-                   and not exists (select 1 from private.catalog_video_r2_uses use
-                                    where use.catalog_material_id = swap.catalog_material_id
-                                      and use.source_material_id = swap.hold_material_id)
+                   and (not exists (select 1 from private.catalog_video_r2_uses use
+                                     where use.catalog_material_id = swap.catalog_material_id
+                                       and use.source_material_id = swap.hold_material_id)
+                        or exists (select 1 from public.team_product_catalogs catalog
+                                    where catalog.material_id = swap.catalog_material_id
+                                      and catalog.video_material_id = swap.hold_material_id))
                  for update skip locked);
   return n;
 end;
@@ -696,7 +769,8 @@ create trigger catalog_video_swaps_release_team before delete on public.teams
 -- The settle of «Replace inserts», as 20270120300000 has it, with one change: a round-lane
 -- catalog's round is asked for again when the one asked for changed nothing
 -- (`private.catalog_reinsert_round_due`), where it was asked for once — unless a person stopped
--- a round of the catalog since the accept (`private.catalog_reinsert_round_stopped`).
+-- a round of the catalog since the accept (`private.catalog_reinsert_round_stopped`): that
+-- catalog is marked `stoppedAt` and the candidate no longer waits for it.
 create or replace function private.catalog_reinsert_settle(p_candidate uuid) returns boolean
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -750,18 +824,24 @@ begin
                     join private.catalog_video_r2_copies copy on copy.id = use.copy_id
                    where use.catalog_material_id = v_catalog and use.source_material_id = c.video_material_id
                      and copy.source_version is distinct from c.accepted_content_id) then
-      v_done := false;
-      -- The same «a round is open» as the blocker `updating`: one open now takes the copy itself.
-      if t ->> 'lane' = 'round' and v_copy.id is not null and private.catalog_reinsert_round_due(t)
-         and not exists (select 1 from public.team_catalog_updater_items item where item.catalog_material_id = v_catalog
-                         and (item.round_due_at is not null or item.reconciliation_required
-                              or item.lease_expires_at > clock_timestamp()))
-         and not exists (select 1 from private.catalog_update_reconciliations reconciliation
-                         where reconciliation.catalog_material_id = v_catalog)
-         and not private.catalog_reinsert_round_stopped(v_catalog, c.accepted_at)
-         and private.catalog_reinsert_open_round(c.team_id, c.accepted_by, v_catalog) then
-        t := t || jsonb_build_object('roundAskedAt', clock_timestamp(),
-          'roundAsks', coalesce((t ->> 'roundAsks')::integer, case when t ? 'roundAskedAt' then 1 else 0 end) + 1);
+      if t ->> 'lane' = 'round'
+         and (t ? 'stoppedAt' or private.catalog_reinsert_round_stopped(v_catalog, c.accepted_at)) then
+        -- A person stopped this catalog's round: its next one is theirs to start. The candidate
+        -- does not wait for it, or one stopped catalog would hold the video's others for a day.
+        if not (t ? 'stoppedAt') then t := t || jsonb_build_object('stoppedAt', clock_timestamp()); end if;
+      else
+        v_done := false;
+        -- The same «a round is open» as the blocker `updating`: one open now takes the copy itself.
+        if t ->> 'lane' = 'round' and v_copy.id is not null and private.catalog_reinsert_round_due(t)
+           and not exists (select 1 from public.team_catalog_updater_items item where item.catalog_material_id = v_catalog
+                           and (item.round_due_at is not null or item.reconciliation_required
+                                or item.lease_expires_at > clock_timestamp()))
+           and not exists (select 1 from private.catalog_update_reconciliations reconciliation
+                           where reconciliation.catalog_material_id = v_catalog)
+           and private.catalog_reinsert_open_round(c.team_id, c.accepted_by, v_catalog) then
+          t := t || jsonb_build_object('roundAskedAt', clock_timestamp(),
+            'roundAsks', coalesce((t ->> 'roundAsks')::integer, case when t ? 'roundAskedAt' then 1 else 0 end) + 1);
+        end if;
       end if;
     end if;
     v_targets := v_targets || jsonb_build_array(t);

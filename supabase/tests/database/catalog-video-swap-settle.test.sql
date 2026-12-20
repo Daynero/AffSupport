@@ -1,5 +1,5 @@
 begin;
-select plan(111);
+select plan(115);
 
 -- 088 (20270125100000): the settle of a swap in the round lane. A catalog is done when a round
 -- wrote it after the accept: its use of the video it left is gone, its use of Y names Y's content.
@@ -419,7 +419,7 @@ select is(public.service_settle_catalog_video_swaps(50), 1, 'the round wrote Y: 
 select is((pg_temp.sw(pg_temp.v('c9'))).hold_material_id, null, 'the hold is let go');
 select is(coalesce(pg_temp.del_error(pg_temp.v('x9')), '') ~ 'catalog_video_swaps_hold_material_id_fkey', false, 'and the hold no longer stops the delete');
 
--- 7b. A round a person stopped is not asked for again ----------------------------------------------
+-- 7b. A round a person stopped closes the swap: no other round, and the catalog is free ------------
 select pg_temp.catalog('c12', pg_temp.v('x'), false);
 select is(pg_temp.swap(pg_temp.v('c12'), pg_temp.v('y'), pg_temp.v('x'))->>'state', 'accepted', 'c12 is accepted');
 select pg_temp.earlier_swap(pg_temp.v('c12'));
@@ -430,8 +430,15 @@ select is(pg_temp.last_attempt(pg_temp.v('c12')), 'cancelled', 'a person takes t
 update private.catalog_video_swaps set target = target || jsonb_build_object('roundAskedAt', pg_temp.minutes_ago(6)) where catalog_material_id=pg_temp.v('c12') and state='accepted';
 select public.service_settle_catalog_video_swaps(50);
 select ok(pg_temp.due(pg_temp.v('c12')) is null and (pg_temp.sw(pg_temp.v('c12'))).target->>'roundAsks' = '1', 'the settle opens no other round: the count stays');
-select is((pg_temp.sw(pg_temp.v('c12'))).state, 'accepted', 'the swap waits, accepted');
+select is((pg_temp.sw(pg_temp.v('c12'))).state, 'lapsed', 'the swap closes at once: the next round is the person''s to start');
+select is(private.catalog_reinsert_catalog_blocker(pg_temp.team(), pg_temp.v('c12'), pg_temp.v('y')), null, 'and the catalog is held by nothing: a swap back can be asked');
+select is((select count(*)::integer from private.catalog_video_swaps where catalog_material_id=pg_temp.v('c12') and hold_material_id=pg_temp.v('x')), 1, 'X is still held: the table links its copy');
+select is(pg_temp.swap(pg_temp.v('c12'), pg_temp.v('x'), pg_temp.v('y'))->>'state', 'accepted', 'the swap back is accepted');
+select public.service_settle_catalog_video_swaps(50);
+select is((select count(*)::integer from private.catalog_video_swaps where catalog_material_id=pg_temp.v('c12') and hold_material_id=pg_temp.v('x')), 0, 'the catalog shows X again: no swap holds X');
 update private.catalog_video_swaps set state='lapsed', closed_at=now() where catalog_material_id=pg_temp.v('c12') and state='accepted';
+-- c12 is on X again and unwritten: out of the way of what follows.
+update public.team_materials set lifecycle='trashed', trashed_at=now() where id=pg_temp.v('c12');
 
 -- 7c. Two closed swaps in a row: the catalog is under none of the videos it left --------------------
 select pg_temp.catalog('c11', pg_temp.v('x'), false);
