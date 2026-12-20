@@ -1,7 +1,7 @@
 import { isLaunchUuid, isRecord } from '@video-compressor/shared';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
-import { spaceRead } from './space-reads';
 import { invokeTeamFunction, throwRpc, TeamApiError } from './team';
+import { cachedRpc } from './space-reads';
 
 type RowState = 'pending' | 'running' | 'ready' | 'failed' | 'canceled';
 interface QuickCatalogRowReceipt {
@@ -216,19 +216,12 @@ export const quickCatalogApi = {
       p_before_id: before?.id ?? null
     };
     // Polled while a batch is created: only callers asking together share an answer.
-    const data: unknown = await spaceRead(
+    const data = await cachedRpc(
       teamId,
       'list_quick_catalog_attempts',
       args,
       ['catalogs', 'launches'],
-      async () => {
-        const { data, error } = await withFreshSession(() =>
-          requireSupabaseClient().rpc('list_quick_catalog_attempts', args)
-        );
-        throwRpc(error);
-        return data;
-      },
-      { fresh: 0 }
+      0
     );
     if (!isAttemptPage(data)) throw new TeamApiError('INVALID_RESPONSE', false);
     return {

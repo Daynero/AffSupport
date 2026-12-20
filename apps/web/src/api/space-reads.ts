@@ -1,5 +1,7 @@
 import { privateCacheActor, registerPrivateCache } from '../team/private-cache-scope';
 import { onPageWrite } from '../lib/fetch-activity';
+import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
+import { throwRpc } from './team';
 
 /**
  * One read cache for a space (092, FR-002).
@@ -167,6 +169,36 @@ export function spaceRead<T>(
       }
     );
   });
+}
+
+type UntypedRpc = {
+  rpc: (
+    name: string,
+    args: Record<string, unknown>
+  ) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
+};
+
+/** One RPC read through the cache: its raw answer, with the errors every RPC read has. */
+export function cachedRpc(
+  team: string,
+  name: string,
+  args: Record<string, unknown>,
+  domains: readonly SpaceReadDomain[],
+  fresh?: number
+): Promise<unknown> {
+  return spaceRead(
+    team,
+    name,
+    args,
+    domains,
+    async () => {
+      const client = requireSupabaseClient() as unknown as UntypedRpc;
+      const { data, error } = await withFreshSession(() => client.rpc(name, args));
+      throwRpc(error);
+      return data;
+    },
+    { fresh }
+  );
 }
 
 /*

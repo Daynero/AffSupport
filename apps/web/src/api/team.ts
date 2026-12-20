@@ -6964,7 +6964,7 @@ export const teamApi = {
     const data = await spaceRead(
       teamId,
       'list_team_accounts',
-      null,
+      { p_team: teamId },
       ['accounts'],
       async signal => {
         const { data, error } = await withFreshSession(() =>
