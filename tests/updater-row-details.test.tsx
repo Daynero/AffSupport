@@ -72,8 +72,10 @@ const renderRow = () =>
 
 // Click test of the beta, 2026-12-05: a catalog of a space on Soty storage is deleted at once and
 // for good (20261227220000), yet its row's menu said «До кошика» and warned in the words of R2.
+// 091: the menu names the action with one word everywhere, «Видалити»; «for good» is said by the
+// question that follows at once, before anything is deleted — never «До кошика».
 describe('deleting a catalog from its row', () => {
-  it('in a space on Soty storage the item says «for good» and asks at once, in plain words', async () => {
+  it('in a space on Soty storage the item is «Delete» and the question says «for good», in plain words', async () => {
     localStorage.setItem('language', 'en');
     rememberSpaceBackend(TEAM_ID, 'r2');
     // The row is a catalog: nothing is asked of the server before the question.
@@ -83,8 +85,8 @@ describe('deleting a catalog from its row', () => {
     renderRow();
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
     const names = (await screen.findAllByRole('menuitem')).map(item => item.textContent ?? '');
-    expect(names.some(name => name === 'Delete')).toBe(false);
-    await user.click(screen.getByRole('menuitem', { name: /^Delete for good/ }));
+    expect(names.some(name => /trash|for good/iu.test(name))).toBe(false);
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
     // The confirm is a `dialog` here, never an `alertdialog` (ui/patterns): waiting for the
     // other role first spent the whole query timeout, and with it the test's own.
     expect(
@@ -126,7 +128,7 @@ describe('a catalog in the updater', () => {
       </ToastProvider>
     );
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Details/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Catalog card/ }));
     const card = await screen.findByRole('dialog', { name: 'Details' });
     expect(card.querySelector('.team-material-detail-name')?.textContent).toContain('TR 7 catalog');
     expect(card.textContent).toContain('Polo');
@@ -197,7 +199,7 @@ describe('copy link on a catalog row', () => {
       </ToastProvider>
     );
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Details/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Catalog card/ }));
     const card = await screen.findByRole('dialog', { name: 'Details' });
     expect((within(card).getByDisplayValue(FEED) as HTMLInputElement).readOnly).toBe(true);
   }, 20_000);
@@ -290,9 +292,9 @@ describe('what the catalog manager hands the row menu', () => {
     renderActions({ row: waiting, ...handlers });
 
     await pick(user, /^Scheduled video link/);
-    await pick(user, /^Configure/);
+    await pick(user, /^Catalog card/);
     await pick(user, /^History/);
-    await pick(user, /^Catalogs of “TR 7.mp4”/);
+    await pick(user, /^This video/);
     await pick(user, /^Rename/);
     await pick(user, /^Show in folder/);
 
@@ -320,7 +322,9 @@ describe('what the catalog manager hands the row menu', () => {
     const user = userEvent.setup();
     renderActions({ lockedReason: 'Updating right now', onConfigure, onPublication });
     await openMenu(user);
-    for (const name of [/^Scheduled video link/, /^Edit table/, /^Configure/]) {
+    // «When to add the video» is not offered at all while the catalog is busy (091).
+    expect(screen.queryByRole('menuitem', { name: /^Scheduled video link/ })).toBeNull();
+    for (const name of [/^Edit table/, /^Catalog card/]) {
       const item = await screen.findByRole('menuitem', { name });
       expect(item.getAttribute('aria-disabled')).toBe('true');
       expect(item.textContent).toContain('Updating right now');
@@ -332,16 +336,15 @@ describe('what the catalog manager hands the row menu', () => {
     const user = userEvent.setup();
     renderActions({ onPublication: vi.fn() });
     await openMenu(user);
-    const item = await screen.findByRole('menuitem', { name: /^Scheduled video link/ });
-    expect(item.getAttribute('aria-disabled')).toBe('true');
-    expect(item.textContent).toContain('The video link is already in the catalog.');
+    await screen.findByRole('menuitem', { name: /^Edit table/ });
+    expect(screen.queryByRole('menuitem', { name: /^Scheduled video link/ })).toBeNull();
   });
 
   it('opens the table editor and the details card, and each closes', async () => {
     localStorage.setItem('language', 'en');
     const user = userEvent.setup();
     renderActions();
-    for (const name of [/^Edit table/, /^Details/]) {
+    for (const name of [/^Edit table/, /^Catalog card/]) {
       await pick(user, name);
       await screen.findByRole('dialog');
       await user.keyboard('{Escape}');

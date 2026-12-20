@@ -60,6 +60,7 @@ export const CATALOG_CONTENT_PROBLEM_CODES = [
   'not_https',
   'too_long',
   'line_break',
+  'whitespace',
   'empty',
   'no_match',
   'price_range',
@@ -88,6 +89,7 @@ const PROBLEM_VALUE_MAX = 200;
 // eslint-disable-next-line no-control-regex -- control characters are refused, not stored.
 const CONTROL = /[\u0000-\u001f\u007f]/u;
 const WHITESPACE = /\s/u;
+const LINE_BREAK = /[\n\r\u0085\u2028\u2029]/u;
 
 /**
  * Why a link cannot be written, or null. As strict as the database (`private.catalog_content_link_ok`:
@@ -95,7 +97,11 @@ const WHITESPACE = /\s/u;
  */
 export function catalogContentLinkProblem(value: string): CatalogContentProblemCode | null {
   if (value.length === 0) return 'empty';
-  if (CONTROL.test(value) || WHITESPACE.test(value)) return 'line_break';
+  // A line break (or another invisible control character) and a space are told apart: the
+  // person fixes them differently.
+  if (LINE_BREAK.test(value)) return 'line_break';
+  if (WHITESPACE.test(value)) return 'whitespace';
+  if (CONTROL.test(value)) return 'line_break';
   if (value.length > CATALOG_CONTENT_LINK_MAX) return 'too_long';
   if (!/^https:\/\/\S+$/iu.test(value)) return 'not_https';
   return null;
@@ -442,7 +448,14 @@ export interface CatalogContentReceipt {
   /** From the journal (not on a skipped receipt): when it was made, and the change it gave back. */
   createdAt?: string;
   undoOf?: string | null;
+  /**
+   * Why an otherwise open change cannot be given back now (then `undoable` is false): the catalog
+   * is gone (deleted or in the trash), or a later change replaced what this one wrote.
+   */
+  undoBlocked?: CatalogContentUndoBlocked;
 }
+export const CATALOG_CONTENT_UNDO_BLOCKED = ['gone', 'changed_later'] as const;
+export type CatalogContentUndoBlocked = (typeof CATALOG_CONTENT_UNDO_BLOCKED)[number];
 
 const uuid = (value: unknown): value is string => isLaunchUuid(value);
 const scope = (value: Record<string, unknown>) =>
@@ -563,7 +576,10 @@ export function parseCatalogContentReceipt(value: unknown): CatalogContentReceip
     (value.undoUntil !== null && typeof value.undoUntil !== 'string') ||
     (value.reason !== undefined &&
       !CATALOG_CONTENT_BUSY_REASONS.includes(value.reason as CatalogContentBusyReason)) ||
-    (value.code !== undefined && value.code !== null && typeof value.code !== 'string')
+    (value.code !== undefined && value.code !== null && typeof value.code !== 'string') ||
+    (value.undoBlocked !== undefined &&
+      value.undoBlocked !== null &&
+      !CATALOG_CONTENT_UNDO_BLOCKED.includes(value.undoBlocked as CatalogContentUndoBlocked))
   )
     return null;
   return {
@@ -578,7 +594,10 @@ export function parseCatalogContentReceipt(value: unknown): CatalogContentReceip
     undoUntil: (value.undoUntil as string | null) ?? null,
     undoable: value.undoable,
     ...(typeof value.createdAt === 'string' ? { createdAt: value.createdAt } : {}),
-    ...(value.undoOf === null || uuid(value.undoOf) ? { undoOf: value.undoOf as string | null } : {})
+    ...(value.undoOf === null || uuid(value.undoOf) ? { undoOf: value.undoOf as string | null } : {}),
+    ...(typeof value.undoBlocked === 'string'
+      ? { undoBlocked: value.undoBlocked as CatalogContentUndoBlocked }
+      : {})
   };
 }
 

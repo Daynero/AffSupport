@@ -66,7 +66,7 @@ it.each(CATALOG_PERFORMANCE_SIZES)(
     });
     const initialReads = reads();
     if (size === 0) {
-      expect(screen.getByText('No catalogs yet. Create one from a video.')).toBeTruthy();
+      expect(screen.getByText('No catalogs yet')).toBeTruthy();
       expect(harness.counts.writes).toBe(0);
       return;
     }
@@ -90,7 +90,6 @@ it.each(CATALOG_PERFORMANCE_SIZES)(
     expect(renderedRows()[0]!.dataset.catalogId).toBe(target.catalogId);
     const beforeDetails = harness.counts.commits;
     fireEvent.click(within(renderedRows()[0]!).getByRole('button', { name: target.name }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Configure' }));
     const details = await waitFor(() => {
       const node = document.querySelector<HTMLElement>('.team-updater-detail');
       expect(node).not.toBeNull();

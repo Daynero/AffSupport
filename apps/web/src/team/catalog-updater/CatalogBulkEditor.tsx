@@ -73,6 +73,7 @@ export function CatalogBulkEditor({
   clockOffsetMs = 0,
   mode = 'all'
 }: {
+  /** 'restitch' has no way in since 091: wave 2b removes it. */
   mode?: 'all' | 'restitch' | 'schedule';
   clockOffsetMs?: number;
   items: Item[];

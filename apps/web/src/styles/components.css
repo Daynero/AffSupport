@@ -5327,11 +5327,6 @@
 .catalog-manager-dialog .ui-button[data-setting-save='true'] {
   opacity: 1;
 }
-.catalog-recent-count {
-  display: inline-block;
-  min-width: 4ch;
-  text-align: start;
-}
 /* The undo strip lies over the foot of the list instead of reserving a band under it (091): the
    list does not jump when an undo appears, and with nothing to undo there is no empty bar — it
    had taken the list its tenth row. */
@@ -5350,17 +5345,9 @@
 }
 /* While the strip is up it covers the foot of the list: the list scrolls past it, so the last row
    and its buttons can still be reached. */
-.catalog-manager-dialog:has(> .catalog-undo-notice:not(:empty)) > .team-updater-list {
+.catalog-manager-dialog:has(> .catalog-undo-notice) > .team-updater-list {
   padding-block-end: var(--control-height-xl);
   scroll-padding-block-end: var(--control-height-xl);
-}
-/* Nothing to undo: the live region stays in the tree and takes no room. */
-.catalog-manager-dialog > .catalog-undo-notice:empty {
-  height: 0;
-  min-height: 0;
-  padding: 0;
-  border-top-width: 0;
-  background: transparent;
 }
 /* Re-stitching off in the space (2026-11-25): the warning over the list keeps the toolbar's
    inset instead of running into the dialog's edges; the row's own note sits under the name. */

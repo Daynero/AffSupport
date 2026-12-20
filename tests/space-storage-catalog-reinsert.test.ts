@@ -408,8 +408,10 @@ describe('routes', () => {
     }
   });
 
-  it('a «Replace» the database cancelled for time is asked once more, and only once', async () => {
-    const cancelled = { message: 'canceling statement due to statement timeout', code: '57014' };
+  it('a «Replace» the database did not answer is asked once more, and only once', async () => {
+    // What the entry's `rpc` throws for a cancelled statement, and what PostgREST itself says.
+    const mapped = new TeamFunctionError('STORAGE_UNAVAILABLE', { retryable: true });
+    const raw = { message: 'canceling statement due to statement timeout', code: '57014' };
     const swap = {
       teamId: TEAM,
       catalogId: CATALOG,
@@ -427,26 +429,28 @@ describe('routes', () => {
         : acceptCatalogReinsert(accept, db.deps);
 
     for (const name of Object.keys(answers) as (keyof typeof answers)[]) {
-      // Once cancelled: the second call answers, with the same arguments.
-      let asked = 0;
-      const second = fakeDatabase(() => {
-        asked += 1;
-        if (asked === 1) throw cancelled;
-        return answers[name];
-      });
-      await expect(press(second, name), name).resolves.toMatchObject({ state: 'accepted' });
-      expect(second.calls.map(call => call.name)).toEqual([name, name]);
-      expect(second.calls[1]!.args).toEqual(second.calls[0]!.args);
+      for (const cancelled of [mapped, raw]) {
+        // Once unanswered: the second call answers, with the same arguments.
+        let asked = 0;
+        const second = fakeDatabase(() => {
+          asked += 1;
+          if (asked === 1) throw cancelled;
+          return answers[name];
+        });
+        await expect(press(second, name), name).resolves.toMatchObject({ state: 'accepted' });
+        expect(second.calls.map(call => call.name)).toEqual([name, name]);
+        expect(second.calls[1]!.args).toEqual(second.calls[0]!.args);
 
-      // Cancelled twice: the person is told, and may press again.
-      const never = fakeDatabase(() => {
-        throw cancelled;
-      });
-      await expect(press(never, name), name).rejects.toMatchObject({
-        code: 'STORAGE_UNAVAILABLE',
-        retryable: true
-      });
-      expect(never.calls).toHaveLength(2);
+        // Unanswered twice: the person is told, and may press again.
+        const never = fakeDatabase(() => {
+          throw cancelled;
+        });
+        await expect(press(never, name), name).rejects.toMatchObject({
+          code: 'STORAGE_UNAVAILABLE',
+          retryable: true
+        });
+        expect(never.calls).toHaveLength(2);
+      }
 
       // A refusal is an answer: nothing is asked twice.
       const refused = fakeDatabase(() => {

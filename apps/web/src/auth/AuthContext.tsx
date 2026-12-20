@@ -29,7 +29,8 @@ import { beginGoogleSignIn, finishGoogleSignIn, isDirectGoogleCallback } from '.
 import { observeSessionLogout } from './session-mutation-analytics';
 import { confirmSessionAlive, SESSION_LIVENESS_ACTIVATION_MS } from './session-liveness';
 import { trustRefreshToken } from './refresh-guard';
-import { observeProfileSync } from './profile-sync-analytics';
+import { beginReadProbe, readProbeClock } from '../lib/read-probe';
+import { observeProfileSync, seeProfileRead, type ProfileReadSeen } from './profile-sync-analytics';
 import { subscribeProfileInvalidation, type ProfileRefreshSource } from './profile-invalidation';
 import { syncProfileLanguage } from '../i18n';
 import {
@@ -406,7 +407,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         revision === profileRevision.current;
       const request = new AbortController();
       controller = request;
-      const timeout = window.setTimeout(() => request.abort(), 10_000);
+      // What the read was waiting for at its deadline (Vady a5cc743b), taken before the abort.
+      const began = readProbeClock();
+      const probe = beginReadProbe();
+      probe.step('request');
+      let seen: ProfileReadSeen | null = null;
+      const timeout = window.setTimeout(() => {
+        seen = seeProfileRead(began);
+        request.abort();
+      }, 10_000);
       const observation = observeProfileSync(actor, 'refresh', source);
       try {
         const profile = await fetchProfile(actor, request.signal);
@@ -423,12 +432,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         else {
           failed = true;
           observation.failed(
-            request.signal.aborted ? 'PROFILE_REFRESH_TIMEOUT' : 'PROFILE_REFRESH_FAILED'
+            request.signal.aborted ? 'PROFILE_REFRESH_TIMEOUT' : 'PROFILE_REFRESH_FAILED',
+            request.signal.aborted ? seen : null
           );
         }
         // Keep the last known profile usable. A later activation retries the read.
       } finally {
         window.clearTimeout(timeout);
+        probe.end();
         controller = null;
         const next = pending;
         pending = null;
