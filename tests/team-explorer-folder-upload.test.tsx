@@ -170,8 +170,10 @@ describe('folder intake in Explorer', () => {
     driveSync.on = false;
     testClient = client();
     render(shell(null));
-    fireEvent.click(await screen.findByRole('button', { name: 'More actions' }));
-    await screen.findAllByRole('menuitem');
+    // 090: at the root, with sync off, «…» has nothing to offer and is not drawn at all (the
+    // trash is a row under the folder tree) — so there is no menu for a sync item to be in.
+    expect(await screen.findByRole('button', { name: 'Trash' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /Sync with Drive/ })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /Sync this folder with Drive/ })).toBeNull();
   });
@@ -622,8 +624,9 @@ describe('who may sync, and where the space scan shows (028)', () => {
       </ToastProvider>
     );
     expect(await screen.findByRole('button', { name: 'Upload' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    await screen.findByRole('menuitem', { name: 'Trash' });
+    // 090: sync was the only thing «…» could hold at the root; without the role there is no «…».
+    expect(await screen.findByRole('button', { name: 'Trash' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /Sync/ })).toBeNull();
   });
 
