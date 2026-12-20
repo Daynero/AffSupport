@@ -81,7 +81,9 @@ $$;
 create function private.catalog_content_link_ok(p_value text)
 returns boolean language sql immutable set search_path = '' as $$
   select p_value is not null and char_length(p_value) <= 2000
-    and p_value ~* '^https://' and private.catalog_sheet_value_ok('link', p_value);
+    and p_value ~* '^https://' and private.catalog_sheet_value_ok('link', p_value)
+    -- No control character (as the preview's rule): [[:cntrl:]] for 0–31, chr(127) by name.
+    and p_value !~ '[[:cntrl:]]' and strpos(p_value, chr(127)) = 0;
 $$;
 
 -- What the action reads of one catalog. Always the link part (cheap); the rows only for the kind
@@ -131,7 +133,9 @@ end $$;
 -- `private.catalog_reinsert_targets`. `creating` is the predicate of `guard_launch_catalog_updater`
 -- (20261206145000) plus an open creation that replaces the catalog: that trigger clears a lease
 -- of a catalog still being created, so a lease taken now would vanish without a word.
-create function private.catalog_content_blocker(p_team uuid, p_catalog uuid)
+-- `p_self`: the change asking (its own open change and its own lease are not a blocker), so a
+-- repeat and the background pass see every other reason a fresh change would.
+create function private.catalog_content_blocker(p_team uuid, p_catalog uuid, p_self uuid default null)
 returns text language sql stable security definer set search_path = '' as $$
   select case
     when exists (
@@ -151,7 +155,8 @@ returns text language sql stable security definer set search_path = '' as $$
                  where rename.team_id = p_team and rename.material_id = p_catalog and rename.state = 'pending')
       then 'renaming'
     when exists (select 1 from private.catalog_content_changes change
-                 where change.catalog_material_id = p_catalog and change.state = 'accepted')
+                 where change.catalog_material_id = p_catalog and change.state = 'accepted'
+                   and change.change_id is distinct from p_self)
       then 'editing'
     -- A variants pass keeps its lease past its expiry while its request lives; taking the item
     -- over it would cancel the request (private.cancel_displaced_catalog_variants).
@@ -161,7 +166,9 @@ returns text language sql stable security definer set search_path = '' as $$
       then 'restitch'
     when exists (select 1 from public.team_catalog_updater_items item
                  where item.catalog_material_id = p_catalog
-                   and (item.reconciliation_required or item.lease_expires_at > clock_timestamp()))
+                   and (item.reconciliation_required
+                        or (item.lease_expires_at > clock_timestamp()
+                            and item.lease_owner is distinct from 'catalog-content:' || p_self::text)))
       or exists (select 1 from private.catalog_update_reconciliations reconciliation
                  where reconciliation.catalog_material_id = p_catalog)
       then 'updating'
@@ -195,7 +202,8 @@ returns text language sql stable security definer set search_path = '' as $$
                  where variant_set.round_catalog_id = p_catalog and variant_set.state = 'preparing')
       then 'restitch'
     -- Whatever the editor's own test sees that the cases above do not name.
-    when private.catalog_sheet_busy(p_catalog) then 'updating'
+    -- (Every part of it is named above; asked only without `p_self`, as it sees the own lease.)
+    when p_self is null and private.catalog_sheet_busy(p_catalog) then 'updating'
     else null end;
 $$;
 
@@ -218,8 +226,8 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     'state', case e.state when 'accepted' then 'output_pending' when 'failed' then 'refused' else e.state end,
     'code', e.error_code,
     'rows', coalesce((e.counts ->> 'changed')::integer, 0),
-    'undoable', e.kind <> 'undo' and e.state in ('applied', 'output_by_round') and e.expires_at > clock_timestamp(),
-    'undoUntil', case when e.kind <> 'undo' and e.state in ('applied', 'output_by_round')
+    'undoable', e.kind <> 'undo' and e.state in ('applied', 'output_by_round', 'failed') and e.expires_at > clock_timestamp(),
+    'undoUntil', case when e.kind <> 'undo' and e.state in ('applied', 'output_by_round', 'failed')
                       and e.expires_at > clock_timestamp() then e.expires_at end,
     'createdAt', e.created_at)
   from private.catalog_content_changes e where e.change_id = p_change;
@@ -262,18 +270,23 @@ begin
     select 1 from public.team_catalog_updater_items where catalog_material_id = p_catalog);
 end $$;
 
+-- Never fails its caller: the item's guards (a paused space, a video replacement) may refuse the
+-- update; the lease then simply runs out (90 s) and the change's own state is still settled.
 create function private.catalog_content_release_lease(p_change uuid, p_catalog uuid)
-returns void language sql security definer set search_path = '' as $$
+returns void language plpgsql security definer set search_path = '' as $$
+begin
   update public.team_catalog_updater_items
   set lease_owner = null, lease_expires_at = null
   where catalog_material_id = p_catalog and lease_owner = 'catalog-content:' || p_change::text;
-$$;
+exception when others then
+  null;
+end $$;
 
 -- Holds one catalog for a change, in the editor's order: the catalog (waited for), then the
 -- profile, the item and the material NOWAIT. Raises NOT_FOUND (gone, trashed, another space),
 -- WRONG_STATE (a Drive space: the action is R2-only), SPACE_BLOCKED (a paused space: the item's
 -- own guard would refuse the lease); returns a busy reason, or null when the catalog is held.
-create function private.catalog_content_hold(p_team uuid, p_catalog uuid)
+create function private.catalog_content_hold(p_team uuid, p_catalog uuid, p_self uuid default null)
 returns text language plpgsql security definer set search_path = '' as $$
 declare c public.team_product_catalogs%rowtype; m public.team_materials%rowtype;
 begin
@@ -298,7 +311,7 @@ begin
              where catalog_material_id = p_catalog and tariff_pause_id is not null) then
     raise exception 'SPACE_BLOCKED' using errcode = '42501';
   end if;
-  return private.catalog_content_blocker(p_team, p_catalog);
+  return private.catalog_content_blocker(p_team, p_catalog, p_self);
 end $$;
 
 -- The record's current value of every field `p_after` names equals it (what an undo requires).
@@ -310,7 +323,7 @@ begin
   snap := coalesce(c.settings_snapshot, '{}'::jsonb);
   select profile.refresh_texts into refresh from public.team_catalog_update_profiles profile
   where profile.catalog_material_id = p_catalog;
-  return (not (p_after ? 'sourceLink') or c.source_link = p_after ->> 'sourceLink')
+  return (not (p_after ? 'sourceLink') or c.source_link is not distinct from p_after ->> 'sourceLink')
     and not exists (
       select 1 from jsonb_array_elements(coalesce(p_after -> 'creatives', '[]'::jsonb)) x
       where coalesce(snap -> '_catalogCreatives' -> ((x ->> 'k')::integer) -> 'sourceLink', 'null'::jsonb)
@@ -394,7 +407,15 @@ begin
   end if;
 
   -- The catalog's link.
-  if p_patch ? 'sourceLink' and p_patch -> 'sourceLink' <> 'null'::jsonb then
+  -- Only an undo writes a missing link back (a change «null → X» undone).
+  if p_patch -> 'sourceLink' = 'null'::jsonb then
+    if p_kind <> 'undo' then raise exception 'INVALID_INPUT' using errcode = '22023'; end if;
+    if c.source_link is not null then
+      new_link := null;
+      b := b || jsonb_build_object('sourceLink', c.source_link);
+      a := a || jsonb_build_object('sourceLink', null);
+    end if;
+  elsif p_patch ? 'sourceLink' then
     if jsonb_typeof(p_patch -> 'sourceLink') <> 'string'
        or (p_validate and not private.catalog_content_link_ok(p_patch ->> 'sourceLink')) then
       raise exception 'INVALID_INPUT' using errcode = '22023';
@@ -662,7 +683,7 @@ begin
     'catalog', p_catalog, 'batch', p_batch, 'kind', p_request -> 'kind',
     'params', p_request -> 'params', 'revision', p_request -> 'revision')::text, 'UTF8')), 'hex');
 
-  reason := private.catalog_content_hold(p_team, p_catalog);
+  reason := private.catalog_content_hold(p_team, p_catalog, p_change);
 
   -- The same change again.
   select * into e from private.catalog_content_changes where change_id = p_change;
@@ -675,15 +696,17 @@ begin
     end if;
     begin
       perform 1 from private.catalog_content_changes where change_id = p_change for update nowait;
+      -- Taken over only when nothing else holds the catalog now (a round, a publication, a
+      -- variants pass…): else the plan comes back unleased and the background pass tries later.
       if e.state = 'accepted' and (e.lease_until is null or e.lease_until <= clock_timestamp())
-         and reason is distinct from 'updating'
+         and reason is null
          and private.catalog_content_take_lease(p_change, p_catalog) then
         update private.catalog_content_changes
         set lease_owner = p_owner, lease_until = clock_timestamp() + interval '90 seconds',
             attempts = attempts + 1
         where change_id = p_change;
       end if;
-    exception when lock_not_available then null;
+    exception when others then null;  -- busy (NOWAIT) or the item's guard: not taken now
     end;
     return private.catalog_content_plan(p_change);
   end if;
@@ -751,7 +774,7 @@ begin
   if o.change_id is null then raise exception 'NOT_FOUND' using errcode = 'P0002'; end if;
   if o.kind = 'undo' then raise exception 'INVALID_INPUT' using errcode = '22023'; end if;
 
-  reason := private.catalog_content_hold(p_team, o.catalog_material_id);
+  reason := private.catalog_content_hold(p_team, o.catalog_material_id, p_undo);
 
   select * into e from private.catalog_content_changes where change_id = p_undo;
   if e.change_id is not null then
@@ -764,14 +787,14 @@ begin
     begin
       perform 1 from private.catalog_content_changes where change_id = p_undo for update nowait;
       if e.state = 'accepted' and (e.lease_until is null or e.lease_until <= clock_timestamp())
-         and reason is distinct from 'updating'
+         and reason is null
          and private.catalog_content_take_lease(p_undo, e.catalog_material_id) then
         update private.catalog_content_changes
         set lease_owner = p_owner, lease_until = clock_timestamp() + interval '90 seconds',
             attempts = attempts + 1
         where change_id = p_undo;
       end if;
-    exception when lock_not_available then null;
+    exception when others then null;
     end;
     return private.catalog_content_plan(p_undo);
   end if;
@@ -781,7 +804,8 @@ begin
   end if;
   if o.expires_at <= clock_timestamp() then raise exception 'NOT_FOUND' using errcode = 'P0002'; end if;
   if o.state = 'accepted' then return jsonb_build_object('state', 'busy', 'reason', 'editing'); end if;
-  if o.state not in ('applied', 'output_by_round') then
+  -- A failed change (two days without its output) still sits in the records: it may be given back.
+  if o.state not in ('applied', 'output_by_round', 'failed') then
     raise exception 'WRONG_STATE' using errcode = 'PT409';
   end if;
   if reason is not null then return jsonb_build_object('state', 'busy', 'reason', reason); end if;
@@ -925,12 +949,20 @@ end $$;
 -- failed here; one open for a day is left to a round.
 create function public.service_due_catalog_content_changes(p_owner text, p_limit integer default 3)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare e private.catalog_content_changes%rowtype; result jsonb := '[]'::jsonb;
+declare
+  e private.catalog_content_changes%rowtype;
+  result jsonb := '[]'::jsonb;
+  code text;
+  wait interval;
 begin
   if p_owner is null or p_owner !~ '^[A-Za-z0-9:_-]{1,128}$' or p_limit is null or p_limit not between 1 and 10 then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
-  perform private.expire_catalog_content_changes(500);
+  -- Each step and each row on its own: one bad change never stops the pass for the others.
+  begin
+    perform private.expire_catalog_content_changes(500);
+  exception when others then null;
+  end;
   for e in
     select * from private.catalog_content_changes
     where state = 'accepted' and created_at < clock_timestamp() - interval '24 hours'
@@ -938,9 +970,16 @@ begin
     order by created_at limit 10
     for update skip locked
   loop
-    perform private.catalog_content_to_round(e.change_id, coalesce(e.error_code, 'PROCESS_RESULT_UNCERTAIN'));
+    begin
+      perform private.catalog_content_to_round(e.change_id, coalesce(e.error_code, 'PROCESS_RESULT_UNCERTAIN'));
+    exception when others then
+      update private.catalog_content_changes
+      set lease_until = clock_timestamp() + interval '5 minutes', attempts = attempts + 1,
+          error_code = case when sqlerrm ~ '^[A-Z_]{2,64}$' then sqlerrm else 'INTERNAL_ERROR' end
+      where change_id = e.change_id;
+    end;
     -- Two days without a round: the change stops holding the catalog (the records keep it; the
-    -- next round writes it).
+    -- next round writes it). Whatever the round step did.
     update private.catalog_content_changes
     set state = 'failed', error_code = coalesce(error_code, 'PROCESS_RESULT_UNCERTAIN'),
         settled_at = clock_timestamp(), lease_owner = null, lease_until = null
@@ -949,37 +988,62 @@ begin
   for e in
     select * from private.catalog_content_changes
     where state = 'accepted' and (lease_until is null or lease_until <= clock_timestamp())
-    order by created_at limit p_limit
+    order by lease_until nulls first, created_at limit p_limit
     for update skip locked
   loop
-    if not exists (select 1 from public.team_materials m join public.team_product_catalogs c on c.material_id = m.id
-                   where m.id = e.catalog_material_id and m.lifecycle = 'active'
-                     and m.connection_id is null and c.feed_id is not null) then
+    begin
+      code := null;
+      if not exists (select 1 from public.team_materials m join public.team_product_catalogs c on c.material_id = m.id
+                     where m.id = e.catalog_material_id and m.lifecycle = 'active'
+                       and m.connection_id is null and c.feed_id is not null) then
+        update private.catalog_content_changes
+        set state = 'failed', error_code = 'NOT_FOUND', settled_at = clock_timestamp(),
+            lease_owner = null, lease_until = null
+        where change_id = e.change_id;
+        perform private.catalog_content_release_lease(e.change_id, e.catalog_material_id);
+        continue;
+      end if;
+      -- Not now: a paused or closed space, a video replacement, anything that holds the catalog.
+      -- The row waits (it does not starve the others: the oldest wait goes last).
+      if not private.team_workspace_allowed(e.team_id)
+         or exists (select 1 from public.team_catalog_updater_items item
+                    where item.catalog_material_id = e.catalog_material_id and item.tariff_pause_id is not null) then
+        code := 'SPACE_BLOCKED'; wait := interval '5 minutes';
+      elsif exists (select 1 from private.catalog_video_replacements replacement
+                    where replacement.catalog_material_id = e.catalog_material_id and replacement.state <> 'confirmed')
+         or private.catalog_content_blocker(e.team_id, e.catalog_material_id, e.change_id) is not null
+         or not private.catalog_content_take_lease(e.change_id, e.catalog_material_id) then
+        wait := interval '1 minute';
+      end if;
+      if wait is not null then
+        update private.catalog_content_changes
+        set lease_until = clock_timestamp() + wait, error_code = coalesce(code, error_code)
+        where change_id = e.change_id;
+        wait := null;
+        continue;
+      end if;
       update private.catalog_content_changes
-      set state = 'failed', error_code = 'NOT_FOUND', settled_at = clock_timestamp(),
-          lease_owner = null, lease_until = null
+      set lease_owner = p_owner, lease_until = clock_timestamp() + interval '90 seconds',
+          attempts = attempts + 1
       where change_id = e.change_id;
-      perform private.catalog_content_release_lease(e.change_id, e.catalog_material_id);
-      continue;
-    end if;
-    if not private.catalog_content_take_lease(e.change_id, e.catalog_material_id) then
-      continue;
-    end if;
-    update private.catalog_content_changes
-    set lease_owner = p_owner, lease_until = clock_timestamp() + interval '90 seconds',
-        attempts = attempts + 1
-    where change_id = e.change_id;
-    result := result || jsonb_build_array(private.catalog_content_plan(e.change_id));
+      result := result || jsonb_build_array(private.catalog_content_plan(e.change_id));
+    exception when others then
+      wait := null;
+      update private.catalog_content_changes
+      set lease_until = clock_timestamp() + interval '5 minutes', attempts = attempts + 1,
+          error_code = case when sqlerrm ~ '^[A-Z_]{2,64}$' then sqlerrm else 'INTERNAL_ERROR' end
+      where change_id = e.change_id;
+    end;
   end loop;
   return result;
 end $$;
 
 revoke all on function
   private.catalog_content_revision(text, jsonb, boolean), private.catalog_content_link_ok(text),
-  private.catalog_content_projection(uuid, text), private.catalog_content_blocker(uuid, uuid),
+  private.catalog_content_projection(uuid, text), private.catalog_content_blocker(uuid, uuid, uuid),
   private.catalog_content_require(uuid, uuid), private.catalog_content_receipt(uuid),
   private.catalog_content_plan(uuid), private.catalog_content_take_lease(uuid, uuid),
-  private.catalog_content_release_lease(uuid, uuid), private.catalog_content_hold(uuid, uuid),
+  private.catalog_content_release_lease(uuid, uuid), private.catalog_content_hold(uuid, uuid, uuid),
   private.catalog_content_holds(uuid, jsonb), private.catalog_content_patch_of(jsonb),
   private.catalog_content_write(uuid, text, jsonb, uuid, boolean),
   private.catalog_content_to_round(uuid, text), private.expire_catalog_content_changes(integer)
