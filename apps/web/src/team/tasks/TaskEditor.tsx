@@ -1,6 +1,7 @@
 import { taskAttempt, taskFlowFor } from './diagnostics';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  TEAM_TASK_NOTE_MAX,
   teamTaskDate,
   canOfferTaskDetachUndo,
   type TaskCleanupReceipt
@@ -1500,7 +1501,7 @@ export function TaskEditor({
                   label={t('teamTaskDescription')}
                   placeholder={t('teamTaskDescriptionPlaceholder')}
                   value={note}
-                  maxLength={2_000}
+                  maxLength={TEAM_TASK_NOTE_MAX}
                   disabled={!canEdit}
                   onChange={value => {
                     setNote(value);

@@ -30,7 +30,17 @@ function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[])
  * Here only the spaces *within* a line are folded; line breaks stay, runs of
  * blank lines are capped at one blank line, and the ends are trimmed.
  */
-export function normalizeTeamTaskNote(value: unknown, maxLength = 2_000): string | null {
+/**
+ * The longest brief a task keeps (089; it was 2 000). A brief is a launch order: the campaign's
+ * name, its settings, the ad's text and a tracking address of 600–800 characters, sometimes twice.
+ * The table and `create_team_task` / `update_team_task` hold the same figure (20270121100000).
+ */
+export const TEAM_TASK_NOTE_MAX = 10_000;
+
+export function normalizeTeamTaskNote(
+  value: unknown,
+  maxLength = TEAM_TASK_NOTE_MAX
+): string | null {
   if (typeof value !== 'string') return null;
   const note = value
     .normalize('NFC')
@@ -148,7 +158,7 @@ export function parseTeamTaskPatch(value: unknown): TeamTaskPatch | null {
     if (value.note === null || value.note === '') {
       output.note = null;
     } else {
-      const note = normalizeTeamTaskNote(value.note, 2_000);
+      const note = normalizeTeamTaskNote(value.note, TEAM_TASK_NOTE_MAX);
       if (!note) return null;
       output.note = note;
     }

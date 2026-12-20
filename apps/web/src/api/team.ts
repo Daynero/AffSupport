@@ -85,6 +85,7 @@ import {
   parseTeamTaskAgentTags,
   parseTeamTaskLabel,
   TEAM_TASK_LABEL_FILTER_MAX,
+  TEAM_TASK_NOTE_MAX,
   type TeamLabelScope,
   type TeamMaterialLabelsResult,
   parseTeamMaterialLabelsResult,
@@ -2911,6 +2912,22 @@ export const teamApi = {
       })
     );
     throwRpc(error);
+  },
+
+  /**
+   * How many tasks of this space are mine and not done (089): the figure on the Tasks tab. The
+   * person the work is given to had no way to learn a task had arrived but to open the board.
+   */
+  async countMyOpenTasks(teamId: string, signal?: AbortSignal): Promise<number> {
+    const { data, error } = await withFreshSession(() => {
+      const query = requireSupabaseClient().rpc('count_my_open_team_tasks', { p_team: teamId });
+      return signal ? query.abortSignal(signal) : query;
+    });
+    throwRpc(error);
+    if (typeof data !== 'number' || !Number.isInteger(data) || data < 0) {
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    }
+    return data;
   },
 
   /** The space's starting "Maximum" for a new task — the same for whoever creates it. */
@@ -5988,7 +6005,11 @@ export const teamApi = {
   }): Promise<TeamTaskSummary> {
     return taskRpc('task_create', async () => {
       const title = input.title.normalize('NFC').trim().replace(/\s+/g, ' ');
-      if (title.length < 1 || title.length > 160 || (input.note?.length ?? 0) > 2_000) {
+      if (
+        title.length < 1 ||
+        title.length > 160 ||
+        (input.note?.length ?? 0) > TEAM_TASK_NOTE_MAX
+      ) {
         throw new TeamApiError('INVALID_INPUT', false);
       }
       const { data, error } = await withFreshSession(() =>
@@ -6024,6 +6045,10 @@ export const teamApi = {
     labelIds?: readonly string[] | null;
     /** How the board is ordered (018): by date, or by tag. */
     sort?: TeamTaskSort | null;
+    /** Only this person's tasks (018; the board asks again from 089). */
+    assigneeId?: string | null;
+    /** Only the tasks nobody is on. Never together with `assigneeId`. */
+    unassigned?: boolean;
     cursor?: string | null;
     pageSize?: number;
     signal?: AbortSignal;
@@ -6035,6 +6060,7 @@ export const teamApi = {
       }
       const sort = input.sort ?? 'date';
       if (!isTeamTaskSort(sort)) throw new TeamApiError('INVALID_INPUT', false);
+      if (input.assigneeId && input.unassigned) throw new TeamApiError('INVALID_INPUT', false);
       const { data, error } = await withFreshSession(() => {
         const query = requireSupabaseClient().rpc('list_team_tasks', {
           p_team: input.teamId,
@@ -6047,6 +6073,8 @@ export const teamApi = {
           p_account: input.accountId ?? undefined,
           p_labels: labelIds,
           p_sort: sort,
+          p_assignee: input.assigneeId ?? undefined,
+          p_unassigned: input.unassigned ? true : undefined,
           p_cursor: input.cursor ?? undefined,
           p_page_size: input.pageSize ?? 50
         });
