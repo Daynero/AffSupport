@@ -170,6 +170,13 @@ interface Snapshot {
   caret: number | undefined;
 }
 
+/** The share of the limit from which the counter is shown. */
+const LIMIT_NEAR = 0.9;
+
+function formatCount(count: number, language: string): string {
+  return new Intl.NumberFormat(language).format(count);
+}
+
 export function TaskNoteEditor({
   id,
   teamId,
@@ -196,7 +203,9 @@ export function TaskNoteEditor({
   /** Before the launch opens: what is typed is saved, not left behind with the closing task. */
   onOpenLaunch?: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  /** The last paste or keystroke that did not fit: the counter shows its limit state. */
+  const [hitLimit, setHitLimit] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const shown = useRef<string | null>(null);
   const past = useRef<Snapshot[]>([]);
@@ -318,6 +327,7 @@ export function TaskNoteEditor({
     lastPush.current = now;
     future.current = [];
     shown.current = text;
+    if (text.length < maxLength) setHitLimit(false);
     onChange(text);
   };
 
@@ -328,7 +338,8 @@ export function TaskNoteEditor({
     const caret = caretIn(element);
     const { text, foreign, chips } = textOf(element, true);
     if (text.length > maxLength) {
-      // Longer than a brief may be: it stays as it was.
+      // Longer than a brief may be: it stays as it was, and the counter says why.
+      setHitLimit(true);
       draw(shown.current ?? '', Math.min(caret ?? 0, (shown.current ?? '').length));
       return;
     }
@@ -362,7 +373,9 @@ export function TaskNoteEditor({
     }
     const taken = textOf(range.cloneContents(), false).text.length;
     const room = maxLength - ((shown.current ?? '').length - taken);
-    const text = [...clean(raw)].slice(0, Math.max(0, room)).join('');
+    const whole = [...clean(raw)];
+    const text = whole.slice(0, Math.max(0, room)).join('');
+    const cut = whole.length > Math.max(0, room);
     const before = document.createRange();
     before.selectNodeContents(element);
     before.setEnd(range.startContainer, range.startOffset);
@@ -376,6 +389,8 @@ export function TaskNoteEditor({
     // Drawn again from the text: the addresses in what came in are chips, the caret after it.
     draw(next, start + text.length);
     commit(next, start, false);
+    // Part of what came in did not fit: said with the number, not by cutting it quietly.
+    if (cut) setHitLimit(true);
   };
 
   const open = (launchId: string, newTab: boolean) => {
@@ -393,6 +408,11 @@ export function TaskNoteEditor({
     if (await copyText(chip.dataset.url ?? '')) {
       chip.setAttribute('data-copied', '');
       window.setTimeout(() => chip.removeAttribute('data-copied'), DONE_MS);
+      // The press left the chip selected, blue, with a caret mark over it; the copy is done.
+      const selection = document.getSelection();
+      if (selection?.rangeCount && root.current?.contains(selection.anchorNode)) {
+        selection.removeAllRanges();
+      }
       return;
     }
     // No clipboard for the page: the address is selected, ready for the keys.
@@ -439,6 +459,8 @@ export function TaskNoteEditor({
     setParagraph(null);
   };
 
+  const counting = hitLimit || value.length >= maxLength * LIMIT_NEAR;
+  const atLimit = hitLimit || value.length >= maxLength;
   return (
     <div
       ref={wrap}
@@ -567,6 +589,12 @@ export function TaskNoteEditor({
           insert(event.dataTransfer.getData('text/plain'), at);
         }}
       />
+      {/* The brief's length, only when it is near the limit (089): «9 240 / 10 000». */}
+      <p className="task-note-counter" aria-live="polite" data-limit={atLimit ? '' : undefined}>
+        {counting
+          ? `${formatCount(value.length, language)} / ${formatCount(maxLength, language)}`
+          : null}
+      </p>
       {paragraph && (
         <div className="task-note-copy" style={{ top: paragraph.top }}>
           <IconButton

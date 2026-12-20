@@ -25,6 +25,25 @@ import { getSupabaseClient } from '../../lib/supabase';
 export type TaskDateFilter = { kind: 'all' } | { kind: 'range'; from: string; to: string };
 export type TaskStatusFilter = 'all' | TeamTaskStatus;
 /**
+ * Whose tasks the board shows (089): everyone's, the signed-in person's, one member's, or the
+ * pile nobody is on. The server narrows it, page by page.
+ */
+export type TaskAssigneeFilter =
+  { kind: 'all' } | { kind: 'mine' } | { kind: 'member'; userId: string } | { kind: 'unassigned' };
+
+export function parseTaskAssigneeFilter(value: unknown): TaskAssigneeFilter | null {
+  if (typeof value !== 'string') return null;
+  if (value === 'all' || value === 'mine' || value === 'unassigned') return { kind: value };
+  if (value.startsWith('member:') && value.length > 'member:'.length) {
+    return { kind: 'member', userId: value.slice('member:'.length) };
+  }
+  return null;
+}
+
+export function encodeTaskAssigneeFilter(value: TaskAssigneeFilter): string {
+  return value.kind === 'member' ? `member:${value.userId}` : value.kind;
+}
+/**
  * Which accounts' tasks the list shows (017): everything, one account's, or
  * one agent's. Carried by the address, so the Accounts tab can link to it.
  */
@@ -114,6 +133,10 @@ export interface TasksClient {
     status?: TeamTaskStatus | null;
     agentRowId?: string | null;
     accountId?: string | null;
+    /** Only this person's tasks (089). */
+    assigneeId?: string | null;
+    /** Only the tasks nobody is on (089). Never together with `assigneeId`. */
+    unassigned?: boolean;
     /** Only tasks carrying any of these tags (018). */
     labelIds?: readonly string[] | null;
     /** How the server orders the page (018). */
@@ -226,6 +249,20 @@ export function useTasks({
     '',
     value => (typeof value === 'string' ? value : null)
   );
+  /*
+   * Whose tasks (089). Kept per space and per person: what "mine" means is the signed-in
+   * person's, and a browser two people share must not hand one the other's narrowing.
+   */
+  const myId = auth?.user?.id ?? null;
+  const [assignee, setAssignee] = usePersistedState<TaskAssigneeFilter>(
+    persistedViewKey(teamId, `tasks.assignee:${myId ?? ''}`),
+    { kind: 'all' },
+    parseTaskAssigneeFilter,
+    encodeTaskAssigneeFilter
+  );
+  const assigneeId =
+    assignee.kind === 'mine' ? myId : assignee.kind === 'member' ? assignee.userId : null;
+  const unassigned = assignee.kind === 'unassigned';
   const bounds = useMemo(() => taskFilterBounds(filter), [filter]);
   const status = statusFilter === 'all' ? null : statusFilter;
   const agentRowId = scope.kind === 'agent' ? scope.agentRowId : null;
@@ -243,6 +280,8 @@ export function useTasks({
     status ?? '',
     agentRowId ?? '',
     accountId ?? '',
+    assigneeId ?? '',
+    unassigned ? 'nobody' : '',
     labelKey,
     sort
   ].join('|');
@@ -302,6 +341,8 @@ export function useTasks({
               status,
               agentRowId,
               accountId,
+              ...(assigneeId ? { assigneeId } : {}),
+              ...(unassigned ? { unassigned } : {}),
               labelIds: labelFilter,
               sort,
               pageSize: PAGE_SIZE,
@@ -337,6 +378,8 @@ export function useTasks({
     [
       accountId,
       agentRowId,
+      assigneeId,
+      unassigned,
       bounds?.from,
       bounds?.to,
       cacheKey,
@@ -481,6 +524,8 @@ export function useTasks({
             status,
             agentRowId,
             accountId,
+            ...(assigneeId ? { assigneeId } : {}),
+            ...(unassigned ? { unassigned } : {}),
             labelIds: labelFilter,
             sort,
             cursor,
@@ -503,6 +548,8 @@ export function useTasks({
   }, [
     accountId,
     agentRowId,
+    assigneeId,
+    unassigned,
     bounds?.from,
     bounds?.to,
     client,
@@ -549,7 +596,11 @@ export function useTasks({
           };
         },
         next => {
-          const stillShown = status === null || next.status === status;
+          const stillShown =
+            (status === null || next.status === status) &&
+            (unassigned
+              ? next.assigneeId === null
+              : assigneeId === null || next.assigneeId === assigneeId);
           setTasks(current =>
             current
               .flatMap(item => {
@@ -570,7 +621,7 @@ export function useTasks({
         },
         refetch
       ),
-    [client, commit, refetch, sort, status, teamId]
+    [assigneeId, client, commit, refetch, sort, status, teamId, unassigned]
   );
 
   /** The editor hung or removed a tag (018); the card follows at once. */
@@ -610,7 +661,7 @@ export function useTasks({
    * away from the press that changed it.
    */
   const placedDone = useRef(new Map<string, boolean>());
-  const boardKey = `${teamId}|${JSON.stringify(filter)}|${statusFilter}|${sort}|${agentRowId}|${accountId}|${labelIds.join(',')}`;
+  const boardKey = `${teamId}|${JSON.stringify(filter)}|${statusFilter}|${sort}|${agentRowId}|${accountId}|${encodeTaskAssigneeFilter(assignee)}|${labelIds.join(',')}`;
   const placedFor = useRef(boardKey);
   if (placedFor.current !== boardKey) {
     placedFor.current = boardKey;
@@ -644,6 +695,9 @@ export function useTasks({
     setFilter,
     statusFilter,
     setStatusFilter,
+    assignee,
+    setAssignee,
+    myId,
     labelIds,
     setLabelIds,
     sort,

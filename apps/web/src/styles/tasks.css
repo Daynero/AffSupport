@@ -2210,3 +2210,184 @@ button.team-task-label-chip:hover:not(:disabled),
 .team-task-grid[data-status-filter='all'] .team-task-card[data-status='done'] {
   box-shadow: var(--shadow-sm);
 }
+
+/* ============================================================
+   Who made it, and the list view (089).
+   ============================================================ */
+
+/* «Author → assignee»: both names are cut by the line, never wrapped; the arrow is a glyph. */
+.team-task-assignee {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.team-task-assignee > svg {
+  flex: none;
+}
+.team-task-author,
+.team-task-people-assignee {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-task-people-arrow {
+  opacity: 0.7;
+}
+
+/* The editor's row of facts leads with the author, muted, before the assignee's select. */
+.team-task-editor-author {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 10rem;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+
+/* The view's switch sits at the row's right edge, after the statuses. */
+.task-view-toggle {
+  flex: none;
+  margin-inline-start: var(--space-1);
+}
+
+.team-task-list {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* One line a task: a tick, the status, the title, the chips, the files, who, when, the "…". */
+.team-task-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--control-height-md);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--control-height-xl);
+}
+.team-task-row:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.team-task-row > * {
+  min-width: 0;
+}
+.team-task-row-select {
+  display: inline-flex;
+  flex: none;
+  width: var(--space-6);
+  opacity: 0.55;
+}
+.team-task-row:hover .team-task-row-select,
+.team-task-row:focus-within .team-task-row-select,
+.team-task-row-select:has(input:checked) {
+  opacity: 1;
+}
+.team-task-row .team-task-status-control {
+  flex: none;
+}
+.team-task-row-title {
+  flex: 1 1 0;
+  min-width: 8rem;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-body);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The chips are cut at the edge of their column, not wrapped under it. */
+.team-task-row-chips {
+  display: flex;
+  flex: 0 1 16rem;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-1);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.team-task-row-chips .team-task-agent-tags,
+.team-task-row-chips .team-task-label-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+}
+.team-task-row-chips .team-task-agent-chip,
+.team-task-row-chips .team-task-label-chip {
+  flex: none;
+  min-height: var(--control-height-xs);
+}
+.team-task-row-files {
+  display: inline-flex;
+  flex: 0 0 3rem;
+  justify-content: flex-end;
+}
+.team-task-row-people {
+  display: inline-flex;
+  flex: 0 1 12rem;
+  overflow: hidden;
+}
+.team-task-row-date {
+  flex: 0 0 4.5rem;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.team-task-row-menu-slot {
+  display: inline-flex;
+  flex: none;
+  width: var(--control-height-xs);
+}
+.team-task-row-menu {
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+.team-task-row:hover .team-task-row-menu,
+.team-task-row:focus-within .team-task-row-menu {
+  opacity: 1;
+}
+/* A finished task is quieter than an open one on the list of everything, as on the cards. */
+.team-task-list[data-status-filter='all'] .team-task-row[data-status='done'] :is(h3, time) {
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 768px) {
+  .team-task-row-chips,
+  .team-task-row-people,
+  .team-task-row-files {
+    display: none;
+  }
+}
+
+/* "Mine" takes the row's spare width, so it and the statuses sit together at the right. */
+.task-date-filter > .task-mine-toggle {
+  margin-inline-start: auto;
+}
+.task-date-filter > .task-mine-toggle + .task-status-filter {
+  margin-inline-start: 0;
+}
+
+/* The brief's length under its field, from nine tenths of the limit (089). Empty, it takes no room. */
+.task-note-counter {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.task-note-counter:empty {
+  margin: 0;
+}
+.task-note-counter[data-limit] {
+  color: var(--color-error-text);
+}

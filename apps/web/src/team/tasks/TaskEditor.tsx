@@ -36,7 +36,7 @@ import {
   Select
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { MoreHorizontal, Trash2 } from 'lucide-react';
+import { ArrowRight, MoreHorizontal, Trash2 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
   attachTaskMaterialsInChunks,
@@ -373,6 +373,11 @@ export function TaskEditor({
   const [note, setNote] = useState(initialTask.note ?? '');
   const [status, setStatus] = useState(initialTask.status);
   const [assigneeId, setAssigneeId] = useState(initialTask.assigneeId ?? '');
+  // Who made it (089): named from the space's members, and not shown when they are who has it.
+  const editorAuthor =
+    initialTask.createdBy && initialTask.createdBy !== assigneeId
+      ? (members.find(member => member.userId === initialTask.createdBy)?.displayName ?? null)
+      : null;
   /** The day the task is for; null is "the day it was created". */
   const [dateOn, setDateOn] = useState<string | null>(initialTask.dateOn);
   const [progressMax, setProgressMax] = useState(initialTask.progressMax);
@@ -1397,6 +1402,18 @@ export function TaskEditor({
                     caption beside it, and the person you want may not be in the space yet —
                     inviting them is the list's last line rather than a second button (024,
                     FR-031, US14). */}
+                  {editorAuthor && (
+                    /* Who made the task, muted and before who has it: the arrow says the rest. */
+                    <span className="team-task-editor-author">
+                      <span className="team-task-author">{editorAuthor}</span>
+                      <ArrowRight
+                        className="team-task-people-arrow"
+                        size={14}
+                        strokeWidth={ICON_STROKE}
+                        aria-hidden="true"
+                      />
+                    </span>
+                  )}
                   <Select
                     id="team-task-assignee"
                     className="team-task-assignee-select"

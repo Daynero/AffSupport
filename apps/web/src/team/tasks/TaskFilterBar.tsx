@@ -1,13 +1,25 @@
 import { useId, useMemo, type ReactNode } from 'react';
+import { LayoutGrid, List } from 'lucide-react';
 import type { TeamAccountSummary, TeamTaskLabel } from '@video-compressor/shared';
+import type { TeamAssigneeSummary } from '../../api/team';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
-import { Chip, SearchField } from '../../components/ui/index';
+import { Button, Chip, SearchField, SegmentedControl } from '../../components/ui/index';
+import { TaskAssigneeFilter, taskAssigneeLabel } from './TaskAssigneeFilter';
 import { TaskFiltersButton } from './TaskFiltersButton';
 import { TaskAccountFilter, taskScopeLabel } from './TaskAccountFilter';
 import { TaskLabelFilter } from './TaskLabelFilter';
 import { TaskSortControl } from './TaskSortControl';
 import { TaskDateFilterControl } from './TaskDateFilter';
-import type { TaskAccountScope, TaskDateFilter, TaskStatusFilter } from './useTasks';
+import type {
+  TaskAccountScope,
+  TaskAssigneeFilter as AssigneeFilter,
+  TaskDateFilter,
+  TaskStatusFilter
+} from './useTasks';
+
+/** How the board draws its tasks (089): a card each, or one line each. */
+export type TaskBoardView = 'cards' | 'list';
 import type { TeamTaskSort } from '@video-compressor/shared';
 
 /**
@@ -40,6 +52,12 @@ export function TaskFilterBar({
   accounts,
   scope,
   onScopeChange,
+  assignee,
+  onAssigneeChange,
+  members,
+  myId,
+  view,
+  onViewChange,
   labels,
   labelIds,
   onLabelIdsChange,
@@ -58,6 +76,14 @@ export function TaskFilterBar({
   accounts: TeamAccountSummary[];
   scope: TaskAccountScope;
   onScopeChange: (value: TaskAccountScope) => void;
+  /** Whose tasks (089): the filter row's "Mine" and the panel's list are this one state. */
+  assignee: AssigneeFilter;
+  onAssigneeChange: (value: AssigneeFilter) => void;
+  members: readonly TeamAssigneeSummary[];
+  /** The signed-in person; without one there is no "Mine". */
+  myId: string | null;
+  view: TaskBoardView;
+  onViewChange: (value: TaskBoardView) => void;
   labels: readonly TeamTaskLabel[];
   labelIds: readonly string[];
   onLabelIdsChange: (value: string[]) => void;
@@ -93,6 +119,19 @@ export function TaskFilterBar({
         clear: () => onScopeChange({ kind: 'all' })
       });
     }
+    // "Mine" has its own pressed button in the row; every other person gets a chip.
+    if (assignee.kind === 'member' || assignee.kind === 'unassigned') {
+      active.push({
+        id: 'assignee',
+        label: taskAssigneeLabel(members, assignee, {
+          mine: t('teamTasksMine'),
+          nobody: t('teamTasksNobody'),
+          everyone: t('teamTasksAssigneeAll'),
+          unnamed: t('teamMemberUnnamed')
+        }),
+        clear: () => onAssigneeChange({ kind: 'all' })
+      });
+    }
     for (const id of labelIds) {
       const label = labels.find(item => item.id === id);
       if (!label) continue;
@@ -103,7 +142,18 @@ export function TaskFilterBar({
       });
     }
     return active;
-  }, [accounts, labelIds, labels, onLabelIdsChange, onScopeChange, scope, t]);
+  }, [
+    accounts,
+    assignee,
+    labelIds,
+    labels,
+    members,
+    onAssigneeChange,
+    onLabelIdsChange,
+    onScopeChange,
+    scope,
+    t
+  ]);
 
   return (
     <div className="task-filter-bar">
@@ -133,6 +183,8 @@ export function TaskFilterBar({
                   are drawn. One column, every control the panel's full width,
                   a hairline between the sections. */}
               {(accounts.length > 0 ||
+                members.length > 0 ||
+                assignee.kind !== 'all' ||
                 scope.kind !== 'all' ||
                 labels.length > 0 ||
                 labelIds.length > 0) && (
@@ -146,6 +198,14 @@ export function TaskFilterBar({
                   </span>
                   {(accounts.length > 0 || scope.kind !== 'all') && (
                     <TaskAccountFilter accounts={accounts} scope={scope} onChange={onScopeChange} />
+                  )}
+                  {(members.length > 0 || assignee.kind !== 'all') && (
+                    <TaskAssigneeFilter
+                      members={members}
+                      myId={myId}
+                      value={assignee}
+                      onChange={onAssigneeChange}
+                    />
                   )}
                   {(labels.length > 0 || labelIds.length > 0) && (
                     <TaskLabelFilter
@@ -183,8 +243,44 @@ export function TaskFilterBar({
                 </div>
               )}
             </TaskFiltersButton>
+            {/* The one person who is always asking: "Mine", beside the statuses (089). */}
+            {myId && (
+              <Button
+                size="sm"
+                {...(assignee.kind === 'mine'
+                  ? ({ variant: 'soft', color: 'secondary' } as const)
+                  : ({ variant: 'ghost' } as const))}
+                className="task-mine-toggle"
+                aria-pressed={assignee.kind === 'mine'}
+                onClick={() =>
+                  onAssigneeChange(assignee.kind === 'mine' ? { kind: 'all' } : { kind: 'mine' })
+                }
+              >
+                {t('teamTasksMine')}
+              </Button>
+            )}
             {trailing}
           </TaskDateFilterControl>
+          {/* A choice of two, told as one — the explorer's switch, same glyphs (089). */}
+          <SegmentedControl<TaskBoardView>
+            className="task-view-toggle"
+            size="sm"
+            label={t('teamTasksViewLabel')}
+            value={view}
+            onChange={onViewChange}
+            options={[
+              {
+                value: 'cards',
+                label: <LayoutGrid size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+                title: t('teamTasksViewCards')
+              },
+              {
+                value: 'list',
+                label: <List size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+                title: t('teamTasksViewList')
+              }
+            ]}
+          />
         </div>
         {selection}
       </div>

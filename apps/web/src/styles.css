@@ -8832,7 +8832,6 @@ body {
 .team-task-card:hover {
   border-color: color-mix(in oklab, var(--color-accent) 42%, var(--color-border));
   box-shadow: var(--shadow-md);
-  transform: translateY(-1px);
 }
 .team-task-card:focus-visible {
   outline: 2px solid var(--color-accent);

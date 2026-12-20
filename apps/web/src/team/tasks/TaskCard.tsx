@@ -10,29 +10,25 @@
  * rest.
  */
 
-import { TaskAttachmentsPeek } from './TaskAttachmentsPeek';
 import { TaskNoteText } from './TaskNoteEditor';
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent
-} from 'react';
-import { ChevronDown, CopyPlus, MoreHorizontal, Paperclip, UserRound } from 'lucide-react';
-import { teamTaskDate } from '@video-compressor/shared';
-import type { TeamTaskPatch, TeamTaskStatus, TeamTaskSummary } from '@video-compressor/shared';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { ChevronDown, CopyPlus } from 'lucide-react';
+import type { TeamTaskPatch, TeamTaskSummary } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { TaskProgressScale } from './TaskProgressScale';
-import { useCoalescedWrite } from './useCoalescedWrite';
 import { TaskStatusControl } from './TaskStatusControl';
 import { TaskAgentTagList } from './TaskAgentTags';
 import { TaskLabelChips } from '../labels/TaskLabelChip';
-import { formatTaskDate } from './TaskDateField';
-import { Button, Card, Checkbox, DropdownMenu, IconButton } from '../../components/ui/index';
-import { useTaskActions, type TaskActionHandlers } from './useTaskActions';
+import {
+  TaskActionsMenu,
+  TaskDateStamp,
+  TaskFilesCount,
+  TaskPeople,
+  useTaskWrites
+} from './TaskCardParts';
+import { Button, Card, Checkbox, IconButton } from '../../components/ui/index';
+import type { TaskActionHandlers } from './useTaskActions';
 import type { TeamAssigneeSummary } from '../../api/team';
 import type { TeamTaskLabel } from '@video-compressor/shared';
 
@@ -101,44 +97,9 @@ export function TaskCard({
   selected?: boolean;
   onSelectedChange?: (next: boolean, modifiers?: { shiftKey: boolean }) => void;
 }) {
-  const { t, language } = useI18n();
-  const menuAnchor = useRef<HTMLButtonElement>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [status, setStatus] = useState<TeamTaskStatus>(task.status);
-  const [progressValue, setProgressValue] = useState(task.progressValue);
-  const [failed, setFailed] = useState(false);
-  const latestTask = useRef(task);
-  latestTask.current = task;
-  /*
-   * Progress and status are written as they change, and a change made while a write is out is sent
-   * right after it — never dropped. A failure shows the task as the server has it.
-   */
-  const writer = useCoalescedWrite<TeamTaskPatch>({
-    write: async patch => {
-      setFailed(false);
-      await onUpdate(patch);
-    },
-    merge: (held, next) => ({ ...held, ...next }),
-    onError: () => {
-      setStatus(latestTask.current.status);
-      setProgressValue(latestTask.current.progressValue);
-      setFailed(true);
-    }
-  });
-  /**
-   * The description is clamped to what fits a card; when there is more, a
-   * "more" unfolds it in place — reading the whole brief must not cost
-   * opening the editor. Whether there *is* more is measured, not guessed.
-   */
-  const menuItems = useTaskActions({
-    tasks: [task],
-    canEdit,
-    members,
-    labels,
-    handlers: actions ?? { patch: () => undefined }
-  });
-  const dateValue = teamTaskDate(task);
-  const createdOn = teamTaskDate({ dateOn: null, createdAt: task.createdAt });
+  const { t } = useI18n();
+  const { status, changeStatus, progressValue, setProgressValue, commitProgress, failed } =
+    useTaskWrites(task, onUpdate, canEdit);
   const [localExpanded, setLocalExpanded] = useState(false);
   const expanded = onExpandedChange ? (expandedProp ?? false) : localExpanded;
   const setExpanded = (next: boolean) =>
@@ -147,18 +108,6 @@ export function TaskCard({
   const [titleClamped, setTitleClamped] = useState(false);
   const noteRef = useRef<HTMLParagraphElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    setStatus(task.status);
-  }, [task.status]);
-  // The progress marker is manual: it follows a genuine change to its own value
-  // (or a different task), never a status flip or any other edit. Re-syncing on
-  // every updatedAt let a status change snap the marker back to the stored value.
-  useEffect(() => {
-    // While a write is out the knob shows what was chosen, not the reply to an earlier one.
-    if (!writer.savingRef.current) setProgressValue(task.progressValue);
-    // The reply to the last write arrives as a new progressValue and syncs then.
-  }, [task.id, task.progressValue, writer.savingRef]);
 
   useLayoutEffect(() => {
     const node = noteRef.current;
@@ -235,16 +184,7 @@ export function TaskCard({
             onChange={next => onSelectedChange(next)}
           />
         )}
-        <TaskStatusControl
-          compact
-          value={status}
-          disabled={!canEdit}
-          onChange={next => {
-            if (next === status || !canEdit) return;
-            setStatus(next);
-            writer.send({ status: next });
-          }}
-        />
+        <TaskStatusControl compact value={status} disabled={!canEdit} onChange={changeStatus} />
         <TaskAgentTagList tags={task.agents} limit={2} />
         {/* The team's own tags (018), in the same strip and the same shape as
             the agent tags — their colour is what tells the two apart. */}
@@ -263,32 +203,14 @@ export function TaskCard({
           </IconButton>
         )}
         {/* The duplicate shortcut sits beside the remaining actions. */}
-        {actions && menuItems.length > 0 && (
-          <>
-            <IconButton
-              title=""
-              ref={menuAnchor}
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              className="team-task-card-menu"
-              label={t('teamTaskCardActions', { name: task.title })}
-              onClick={() => setMenuOpen(current => !current)}
-            >
-              <MoreHorizontal size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            </IconButton>
-            <DropdownMenu
-              open={menuOpen}
-              onClose={() => setMenuOpen(false)}
-              anchor={menuAnchor}
-              /* Beside the "…", so the whole menu shows when the window is tall enough. */
-              placement="start-top"
-              selection="single"
-              items={menuItems}
-              label={t('teamTaskCardActions', { name: task.title })}
-            />
-          </>
-        )}
+        <TaskActionsMenu
+          task={task}
+          canEdit={canEdit}
+          members={members}
+          labels={labels}
+          actions={actions}
+          className="team-task-card-menu"
+        />
       </div>
 
       {/* The task itself: the title, and the brief in full colour. The title's
@@ -329,40 +251,13 @@ export function TaskCard({
           quiet
           disabled={!canEdit}
           onChange={setProgressValue}
-          onCommit={next => {
-            if (canEdit) writer.send({ progressValue: next });
-          }}
+          onCommit={commitProgress}
         />
       )}
 
       <div className="team-task-card-footer">
-        {/* A zero is not information here: the footer says what the task has. */}
-        {task.attachmentCount > 0 && (
-          <TaskAttachmentsPeek
-            teamId={task.teamId}
-            taskId={task.id}
-            count={task.attachmentCount}
-            trigger={
-              <span
-                className="team-task-card-attachments"
-                tabIndex={0}
-                aria-label={t('teamTaskAttachmentsCount', { count: task.attachmentCount })}
-              >
-                <Paperclip size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                {task.attachmentCount}
-              </span>
-            }
-          />
-        )}
-        {task.assigneeLabelSnapshot && (
-          /* A person's name beside a person icon needs no hint saying "assignee" (058); the
-             word stays for a reader who cannot see the icon. */
-          <span className="team-task-assignee">
-            <UserRound size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            <span className="visually-hidden">{t('teamTaskAssignee')}: </span>
-            {task.assigneeLabelSnapshot}
-          </span>
-        )}
+        <TaskFilesCount task={task} />
+        <TaskPeople task={task} members={members} />
         {failed && (
           <span className="team-task-card-error ui-color-error" role="alert">
             {t('teamTaskSaveFailed')}
@@ -371,17 +266,7 @@ export function TaskCard({
         {/* The day the task is for — its own date once someone sets one, the
             day it was made until then. In the footer (024): in the strip it
             wrapped onto a line of its own whenever the chips did. */}
-        <time
-          className="team-task-card-date"
-          dateTime={dateValue}
-          title={
-            task.dateOn
-              ? `${t('teamTaskDateOn', { date: formatTaskDate(language, dateValue, true) })}\n${t('teamTaskCreatedAt', { date: formatTaskDate(language, createdOn, true) })}`
-              : t('teamTaskCreatedAt', { date: formatTaskDate(language, createdOn, true) })
-          }
-        >
-          {formatTaskDate(language, dateValue)}
-        </time>
+        <TaskDateStamp task={task} />
       </div>
     </Card>
   );

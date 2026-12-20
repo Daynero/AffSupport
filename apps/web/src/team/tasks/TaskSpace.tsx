@@ -1,7 +1,7 @@
 import { withReadDeadline } from '../readCoordinator';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ListChecks } from 'lucide-react';
-import type { TeamAccountSummary, TeamTaskSummary } from '@video-compressor/shared';
+import type { TeamAccountSummary, TeamTaskPatch, TeamTaskSummary } from '@video-compressor/shared';
 import { teamApi, type TeamMemberSummary, type TeamAssigneeSummary } from '../../api/team';
 import { taskDeleteTitleKey, useI18n } from '../../i18n';
 import { crossfadeLayout } from '../../lib/navigation';
@@ -11,11 +11,12 @@ import { useVisibleSerialRead } from '../catalog/useVisibleSerialRead';
 import { useTeam } from '../TeamContext';
 import { attachTaskMaterialsInChunks } from './TaskAttachmentPicker';
 import { TaskCard } from './TaskCard';
-import { TaskFilterBar } from './TaskFilterBar';
+import { TaskRow } from './TaskRow';
+import { TaskFilterBar, type TaskBoardView } from './TaskFilterBar';
 import { rememberRecent } from '../palette/recent';
 import { TaskEditor, type TaskEditorClient } from './TaskEditor';
 import { useTasks, type TaskAccountScope, type TasksClient } from './useTasks';
-import { persistedViewKey, usePersistedState } from '../persistedView';
+import { oneOf, persistedViewKey, usePersistedState } from '../persistedView';
 import { useTaskLabels, type TaskLabelsClient } from '../labels/useTaskLabels';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
@@ -161,7 +162,32 @@ export function TaskSpace({
     true,
     value => (typeof value === 'boolean' ? value : null)
   );
+  /**
+   * Cards or one line a task (089). Kept per space and per person, like the filters: a person who
+   * runs a day of fifteen briefs from the list keeps it on the next visit.
+   */
+  const [view, setView] = usePersistedState<TaskBoardView>(
+    persistedViewKey(teamId, `tasks.view:${tasks.myId ?? ''}`),
+    'cards',
+    oneOf<TaskBoardView>(['cards', 'list'])
+  );
   const [members, setMembers] = useState<TeamAssigneeSummary[]>([]);
+  /*
+   * A person picked on the board who has left the space is not a filter anyone can still see in
+   * the list, so it quietly goes back to everyone. Only once the directory has been read: an
+   * empty list while it loads is not a reason to drop the choice.
+   */
+  const setAssignee = tasks.setAssignee;
+  const assigneeFilter = tasks.assignee;
+  useEffect(() => {
+    if (
+      assigneeFilter.kind === 'member' &&
+      members.length > 0 &&
+      !members.some(member => member.userId === assigneeFilter.userId)
+    ) {
+      setAssignee({ kind: 'all' });
+    }
+  }, [assigneeFilter, members, setAssignee]);
   const [accounts, setAccounts] = useState<TeamAccountSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -299,6 +325,7 @@ export function TaskSpace({
     tasks.statusFilter !== 'all' ||
     tasks.filter.kind !== 'all' ||
     scope.kind !== 'all' ||
+    tasks.assignee.kind !== 'all' ||
     tasks.labelIds.length > 0;
 
   /**
@@ -613,6 +640,12 @@ export function TaskSpace({
         accounts={accounts}
         scope={scope}
         onScopeChange={next => crossfadeLayout(() => setScope(next), true)}
+        assignee={tasks.assignee}
+        onAssigneeChange={next => crossfadeLayout(() => tasks.setAssignee(next), true)}
+        members={members}
+        myId={tasks.myId}
+        view={view}
+        onViewChange={setView}
         labels={labels.labels}
         labelIds={tasks.labelIds}
         onLabelIdsChange={next => crossfadeLayout(() => tasks.setLabelIds(next), true)}
@@ -741,41 +774,50 @@ export function TaskSpace({
           />
         }
       >
-        <div className="team-task-grid" data-status-filter={tasks.statusFilter}>
-          {tasks.tasks.map(task => (
-            <TaskCard
-              key={task.id}
-              task={task}
-              canEdit={can('edit')}
-              showProgress={progressShown}
-              expanded={expandedIds.has(task.id)}
-              onExpandedChange={next =>
-                setExpandedIds(current => {
-                  const ids = new Set(current);
-                  if (next) ids.add(task.id);
-                  else ids.delete(task.id);
-                  return ids;
-                })
-              }
-              onDuplicate={
+        <div
+          className={view === 'list' ? 'team-task-list' : 'team-task-grid'}
+          data-status-filter={tasks.statusFilter}
+        >
+          {tasks.tasks.map(task => {
+            const shared = {
+              task,
+              canEdit: can('edit'),
+              onDuplicate:
                 can('edit') && client.copyTasks
                   ? () => taskClipboard.duplicate([task.id])
-                  : undefined
-              }
-              duplicating={taskClipboard.copying}
-              onOpen={() => setOpenTask(task)}
-              onUpdate={patch => tasks.update(task, patch, { checkVersion: false })}
-              members={members}
-              labels={labels.labels}
-              actions={can('edit') ? cardActions(task) : undefined}
-              selected={can('edit') ? selectedIds.has(task.id) : undefined}
-              onSelectedChange={
-                can('edit')
-                  ? (next, modifiers) => listSelection.select(task.id, next, modifiers?.shiftKey)
-                  : undefined
-              }
-            />
-          ))}
+                  : undefined,
+              duplicating: taskClipboard.copying,
+              onOpen: () => setOpenTask(task),
+              onUpdate: (patch: TeamTaskPatch) =>
+                tasks.update(task, patch, { checkVersion: false }),
+              members,
+              labels: labels.labels,
+              actions: can('edit') ? cardActions(task) : undefined,
+              selected: can('edit') ? selectedIds.has(task.id) : undefined,
+              onSelectedChange: can('edit')
+                ? (next: boolean, modifiers?: { shiftKey: boolean }) =>
+                    listSelection.select(task.id, next, modifiers?.shiftKey)
+                : undefined
+            };
+            return view === 'list' ? (
+              <TaskRow key={task.id} {...shared} />
+            ) : (
+              <TaskCard
+                key={task.id}
+                {...shared}
+                showProgress={progressShown}
+                expanded={expandedIds.has(task.id)}
+                onExpandedChange={next =>
+                  setExpandedIds(current => {
+                    const ids = new Set(current);
+                    if (next) ids.add(task.id);
+                    else ids.delete(task.id);
+                    return ids;
+                  })
+                }
+              />
+            );
+          })}
         </div>
       </Reveal>
       {tasks.hasMore && (
