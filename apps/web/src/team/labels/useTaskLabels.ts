@@ -13,6 +13,7 @@ import {
   type TeamTaskLabelColor
 } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
+import { invalidateSpaceReads } from '../../api/space-reads';
 import { getSupabaseClient } from '../../lib/supabase';
 
 /**
@@ -143,6 +144,7 @@ export function useTaskLabels({
     let active = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const scheduleRefetch = () => {
+      invalidateSpaceReads(teamId, ['labels']);
       if (!active) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {

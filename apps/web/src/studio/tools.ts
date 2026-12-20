@@ -71,6 +71,11 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     icon: Clapperboard,
     Component: inserts.Component,
     preload: inserts.preload,
+    // The Explorer's «Auto inserts» on a video: a montage that starts with it as its voice.
+    fromVideo: (scope, video) =>
+      import('../inserts/project').then(m =>
+        m.projectWithVideo(m.newProjectData(scope).recipe, video)
+      ),
     copy: data => import('../inserts/project').then(m => m.copyProjectData(data)),
     merge: (was, ours, theirs) =>
       import('../inserts/project').then(m => m.mergeProjectData(was, ours, theirs)),

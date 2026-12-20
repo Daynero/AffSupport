@@ -1012,11 +1012,17 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     establish
   ]);
 
+  // One object while nothing in it changed: this provider renders with every address, and a
+  // fresh literal here re-drew every reader of the agent — the hidden Files board among them —
+  // on each tab press (092, W1C).
+  const value = useMemo(
+    () => ({ ...status, state, setState: applyState }),
+    [status, state, applyState]
+  );
+
   return (
     <AgentStatusContext.Provider value={status}>
-      <AgentContext.Provider value={{ ...status, state, setState: applyState }}>
-        {children}
-      </AgentContext.Provider>
+      <AgentContext.Provider value={value}>{children}</AgentContext.Provider>
     </AgentStatusContext.Provider>
   );
 }

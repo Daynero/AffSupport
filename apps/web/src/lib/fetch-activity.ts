@@ -53,6 +53,31 @@ const NAMED_KEEP_MAX = 64;
 let named: NamedFlight[] = [];
 let installed = false;
 let lastWriteDone = -Infinity;
+type WriteListener = (method: string, url: string, body: unknown) => void;
+const writeListeners = new Set<WriteListener>();
+
+/** Told when a request that is not a GET starts and again when it answers (092: space reads). */
+export function onPageWrite(listener: WriteListener): () => void {
+  writeListeners.add(listener);
+  return () => writeListeners.delete(listener);
+}
+function tellWrite(method: string, input: unknown, body: unknown) {
+  if (writeListeners.size === 0) return;
+  const url =
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+        ? input.href
+        : typeof input === 'object' && input !== null && 'url' in input
+          ? String((input as { url: unknown }).url)
+          : '';
+  for (const listener of writeListeners)
+    try {
+      listener(method, url, body);
+    } catch {
+      /* An observer never changes a request. */
+    }
+}
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -66,6 +91,7 @@ export function installFetchActivity() {
       init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET');
     const flight: Flight = { startedAt: now(), write: !/^(get|head|options)$/iu.test(method) };
     flights.add(flight);
+    if (flight.write) tellWrite(method, input, init?.body);
     const label = requestLabel(input);
     const mark: NamedFlight | null = label
       ? { label, startedAt: flight.startedAt, answeredAt: null, failed: false }
@@ -76,7 +102,9 @@ export function installFetchActivity() {
     }
     const done = () => {
       flights.delete(flight);
-      if (flight.write) lastWriteDone = now();
+      if (!flight.write) return;
+      lastWriteDone = now();
+      tellWrite(method, input, init?.body);
     };
     const response = original(...args);
     response.then(

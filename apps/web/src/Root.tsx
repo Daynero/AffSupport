@@ -27,6 +27,18 @@ import { installPointerGlow } from './lib/pointer-glow';
 import { useI18n } from './i18n';
 
 const ProtectedSoty = lazy(() => import('./ProtectedSoty'));
+
+/*
+ * A space opened by its address (092, FR-004): its code levels load side by side, not one after
+ * another (team/directEntryCode.ts). Dynamic only: nothing joins this chunk.
+ */
+if (typeof window !== 'undefined' && /^\/team\/[^/]/u.test(window.location.pathname))
+  void import('./team/directEntryCode')
+    .then(module => module.loadSpaceCode(window.location.pathname))
+    .catch(() => {
+      /* The lazy components ask again, and own the recovery when a chunk will not load. */
+    });
+
 /**
  * The inventory's demo surface (021). Development only: `import.meta.env.DEV`
  * is a compile-time constant, so the whole branch — and the module behind it —

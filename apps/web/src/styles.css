@@ -104,32 +104,6 @@
  * Expressed in rem against a 16px root, so the numbers are the same on a
  * default setting and grow with the reader's own.
  */
-:root {
-  --text-2xs: 0.5625rem;
-  --text-xs: 0.6875rem;
-  --text-sm: 0.75rem;
-  --text-base: 0.8413rem;
-  --text-md: 0.9344rem;
-  --text-lg: 1.0281rem;
-  --text-xl: 1.1213rem;
-  --text-2xl: 1.2144rem;
-  --text-3xl: 1.3081rem;
-  --text-4xl: 1.4019rem;
-  --text-5xl: 1.495rem;
-  --text-6xl: 1.5888rem;
-  --text-7xl: 1.6819rem;
-  --text-8xl: 1.8688rem;
-  --text-9xl: 1.9625rem;
-  --text-10xl: 2.0556rem;
-  --text-11xl: 2.1494rem;
-  --text-12xl: 2.2425rem;
-  --text-13xl: 2.4294rem;
-  --text-14xl: 2.5231rem;
-  --text-15xl: 2.6163rem;
-  --text-16xl: 2.8031rem;
-  --text-17xl: 2.99rem;
-}
-
 * {
   box-sizing: border-box;
 }
@@ -901,8 +875,7 @@ a {
 }
 
 .custom-column-primary > .segmented,
-.custom-column-secondary > .segmented,
-.custom-column-secondary .range-number-control {
+.custom-column-secondary > .segmented {
   width: 100%;
   max-width: none;
 }
@@ -1101,7 +1074,7 @@ a {
   overflow-wrap: anywhere;
 }
 
-.image-drop-zone:hover:not(.is-disabled):not(.has-image),
+.image-drop-zone:hover:not(.is-disabled),
 .image-drop-zone.is-dragging {
   border-color: var(--color-accent);
   background: var(--color-accent-softer);
@@ -1114,15 +1087,6 @@ a {
 .image-drop-zone.has-error {
   border-color: color-mix(in srgb, var(--color-error) 58%, var(--color-border));
   background: color-mix(in srgb, var(--color-error) 6%, var(--color-surface));
-}
-
-.image-drop-zone.has-image {
-  position: relative;
-  place-items: stretch;
-  overflow: hidden;
-  padding: 0;
-  border-style: solid;
-  cursor: default;
 }
 
 .image-drop-zone.is-disabled {
@@ -1367,11 +1331,6 @@ input.is-invalid {
 .soty-field-error {
   color: var(--color-error);
   font-size: var(--text-lg);
-}
-
-.range-number-control input[type='range'] {
-  width: 100%;
-  margin: 0;
 }
 
 .metadata-control {
