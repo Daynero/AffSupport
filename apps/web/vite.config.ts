@@ -58,7 +58,8 @@ function staticPublicPagesPlugin(): Plugin {
  * writes each one's file name into every chunk that has a dynamic import — the React, inventory
  * and Supabase chunks were named again in each of them, and most in the space's direct entry
  * (092), which asks for five levels at once. Only the lists get shorter; what loads, and when,
- * stays the same. With more than one entry, only the chunks every entry imports are left out.
+ * stays the same. The entry page's own <link rel="modulepreload"> tags are kept whole: they name the
+ * entry's static closure, and dropping them turns one parallel fetch into a waterfall. With more than one entry, only the chunks every entry imports are left out.
  */
 function entryPreloadPlugin() {
   let loadedWithEntry = new Set<string>();
@@ -87,8 +88,11 @@ function entryPreloadPlugin() {
   };
   return {
     plugin,
-    resolveDependencies: (_file: string, deps: string[]) =>
-      deps.filter(dep => !loadedWithEntry.has(dep))
+    // Only the lists inside chunks (hostType 'js', the __vite__mapDeps maps). index.html's own
+    // tags (hostType 'html') are the entry's static closure itself: they are what lets the browser
+    // fetch those chunks in parallel instead of finding each level after parsing the one above it.
+    resolveDependencies: (_file: string, deps: string[], context?: { hostType?: 'html' | 'js' }) =>
+      context?.hostType === 'html' ? deps : deps.filter(dep => !loadedWithEntry.has(dep))
   };
 }
 

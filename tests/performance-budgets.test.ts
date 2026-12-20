@@ -557,6 +557,22 @@ describeRequiring(
       ).toBeLessThanOrEqual(ceiling);
     });
 
+    it("names the entry's static chunks in index.html, so the browser fetches them in parallel", () => {
+      // The preload plugin may shorten the lists inside chunks, never the page's own tags: without
+      // them the browser finds each level only after parsing the one above (a waterfall).
+      const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
+        string,
+        { isEntry?: boolean; file: string; imports?: string[] }
+      >;
+      const entry = Object.values(manifest).find(item => item.isEntry);
+      const html = readFileSync(path.join(DIST, 'index.html'), 'utf8');
+      const tags = (html.match(/<link rel="modulepreload"/g) ?? []).length;
+      expect(
+        tags,
+        `index.html has ${tags} modulepreload tags for ${entry?.imports?.length ?? 0} static imports`
+      ).toBeGreaterThanOrEqual(Math.floor((entry?.imports?.length ?? 0) * 0.8));
+    });
+
     it('has not grown the largest single chunk beyond tolerance', () => {
       const measured = measure();
       const ceiling = Math.round(baseline.largest_gzip_bytes * (1 + TOLERANCE_PERCENT / 100));
