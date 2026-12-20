@@ -15271,7 +15271,7 @@ a.history-subject {
   align-items: center;
   justify-content: flex-start;
   gap: var(--space-2) var(--space-3);
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-4) var(--space-6) var(--space-2);
 }
 /* The stretch of the row is the search's: the rest keeps its size. */
 .catalog-manager-dialog > .team-updater-header > .team-updater-chips {
@@ -15292,8 +15292,20 @@ a.history-subject {
   max-width: none;
 }
 .team-updater-sort {
-  flex: 0 0 11.5rem;
-  width: 11.5rem;
+  flex: 0 0 auto;
+  width: 11rem;
+}
+.team-updater-total {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+/* A plate that is off must not turn into a dark spot on a ticked row. */
+.catalog-compact-table tbody tr.is-selected .catalog-icon-toolbar button:not([aria-pressed='true']):not(.is-selected),
+.catalog-compact-table tbody tr.is-selected .catalog-icon-toolbar .catalog-grow-count-button.ui-button {
+  background: transparent;
+  border: 1px solid var(--color-border-strong);
 }
 .catalog-manager-dialog > .team-updater-header > h2 {
   flex: 0 0 auto;

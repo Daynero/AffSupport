@@ -58,27 +58,36 @@ export function CatalogUpdaterHeader({
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  // A chip with nothing behind it is not shown, except «all» and the one that is on.
+  const shownChips = CATALOG_STATUS_FILTERS.filter(
+    value => value === 'all' || value === status || counts[value] > 0
+  );
   return (
     <header className="team-updater-header">
       <h2 id={titleId}>{t('catalogUpdaterTitle')}</h2>
-      {!loading && (
-        <div className="team-updater-chips" role="group" aria-label={t('catalogUpdaterFilters')}>
-          {CATALOG_STATUS_FILTERS.filter(
-            value => value === 'all' || value === status || counts[value] > 0
-          ).map(value => (
-            <Chip
-              key={value}
-              size="sm"
-              variant="outline"
-              color={value === 'failed' && counts.failed > 0 ? 'warning' : 'neutral'}
-              selected={status === value}
-              onSelect={() => onStatus(value)}
-            >
-              {t(CHIP_WORD[value])} <span className="team-updater-chip-count">{counts[value]}</span>
-            </Chip>
-          ))}
-        </div>
-      )}
+      {!loading &&
+        (shownChips.length > 1 ? (
+          <div className="team-updater-chips" role="group" aria-label={t('catalogUpdaterFilters')}>
+            {shownChips.map(value => (
+              <Chip
+                key={value}
+                size="sm"
+                variant="outline"
+                color={value === 'failed' && counts.failed > 0 ? 'warning' : 'neutral'}
+                selected={status === value}
+                onSelect={() => onStatus(value)}
+              >
+                {t(CHIP_WORD[value])}{' '}
+                <span className="team-updater-chip-count">{counts[value]}</span>
+              </Chip>
+            ))}
+          </div>
+        ) : (
+          // Nothing to tell apart: the number alone, quietly, not a pill that filters nothing.
+          <span className="team-updater-total" aria-label={`${t('catalogChipAll')}: ${counts.all}`}>
+            {counts.all}
+          </span>
+        ))}
       {/* Escape empties a field with words in it and lets an empty one close the manager. */}
       <SearchField
         id={searchId}
@@ -90,7 +99,7 @@ export function CatalogUpdaterHeader({
         onChange={onQuery}
       />
       <Select
-        size="sm"
+        size="md"
         className="team-updater-sort"
         aria-label={t('catalogUpdaterSort')}
         value={asCatalogSort(sortBy)}

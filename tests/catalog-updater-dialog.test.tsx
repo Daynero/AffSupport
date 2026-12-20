@@ -217,8 +217,9 @@ it('starts with compact controls, search and closed filters without loading defa
   await screen.findByLabelText('polo.mp4 catalog');
   expect(screen.getByRole('searchbox')).toBeTruthy();
   // 091: the filters are chips in the head, always there; there is no «Filters» button, no «?».
-  expect(screen.getByRole('group', { name: 'Filters' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: /^All/ }).getAttribute('aria-pressed')).toBe('true');
+  // With nothing to tell apart there is the number alone, not a chip that filters nothing.
+  expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
+  expect(screen.getByLabelText('All: 1')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Filters' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'What do the icons mean?' })).toBeNull();
   expect(screen.getAllByRole('toolbar')).toHaveLength(1);
