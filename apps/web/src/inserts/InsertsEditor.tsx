@@ -255,11 +255,14 @@ export function InsertsEditor({
 
   // ------------------------------------------------------------ the screen
 
+  // «Again» is for a montage that was paid for. The free fill of a replaced video also keeps a
+  // `composed` (FILLED) and puts inserts on the timeline, but «by the words» was not done yet.
+  const made = replacing ? data.composed !== null && data.composed !== FILLED : begun;
   const foot = {
     recipe,
     reading,
     plan,
-    made: begun,
+    made,
     agent: <AgentNote />,
     mode,
     ...(replacing ? { finding } : {})
@@ -319,7 +322,7 @@ export function InsertsEditor({
         }}
         start={
           <Button color="primary" onClick={() => pick('video')}>
-            {t('montageStart')}
+            {t(replacing ? 'reinsertStart' : 'montageStart')}
           </Button>
         }
         exporting={
@@ -345,7 +348,7 @@ export function InsertsEditor({
             onPickFolder={() => setPicking('destination')}
           />
         }
-        onPickMusic={() => setPicking('music')}
+        onPickMusic={replacing ? null : () => setPicking('music')}
         onListenAgain={
           reading.fromTranscript && reading.voice === 'ready'
             ? () => {
@@ -364,6 +367,7 @@ export function InsertsEditor({
           teamId={teamId}
           openVideo={openVideo}
           picking={picking}
+          replacing={replacing}
           onClose={() => setPicking(null)}
           onVideo={chooseVideo}
           onFolder={(what, folder, scan) => {

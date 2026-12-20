@@ -61,6 +61,8 @@ export interface TeamRouteQuery {
   studioProject?: string | null;
   /** The home's shelf (`?shelf=ready`): the finished videos. Absent is the montages. */
   studioShelf?: 'ready' | null;
+  /** A video waiting for the open tool, kept in this tab (studio/seed.ts); the Studio reads it once. */
+  studioSeed?: string | null;
   /** Tasks tagged with one agent (017) — how the Accounts tab links into the list. */
   agentId: string | null;
   /** Tasks tagged with any agent of one account (017). */
@@ -337,6 +339,9 @@ export function parseTeamRoute(route: string): TeamRoute | null {
     ...(params.has('revision') ? { revisionId: trimmedParam(params, 'revision') } : {}),
     ...(rawTool ? { studioTool: rawTool } : {}),
     ...(rawProject ? { studioProject: rawProject } : {}),
+    ...(rawSection === 'studio' && rawTool && !rawProject && params.has('seed')
+      ? { studioSeed: trimmedParam(params, 'seed') }
+      : {}),
     ...(rawSection === 'studio' && !rawTool && params.get('shelf') === 'ready'
       ? { studioShelf: 'ready' as const }
       : {}),
@@ -458,6 +463,8 @@ export function buildTeamRoute(input: TeamRouteInput): string {
    * they survive whatever section you were reading when you opened them, and
    * closing one puts you back where you were.
    */
+  if (section === 'studio' && query.studioTool && !query.studioProject && query.studioSeed)
+    params.set('seed', query.studioSeed);
   if (section === 'studio' && !query.studioTool && query.studioShelf === 'ready')
     params.set('shelf', 'ready');
   if (query.trash) params.set('trash', '1');

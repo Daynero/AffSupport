@@ -607,6 +607,8 @@ export function Timeline(props: TimelineProps) {
   };
 
   const { tracks, hook, music } = doc;
+  // No music and no way to add it (a finished video keeps its own sound): no lane, no empty row.
+  const musicless = !music && !actions.addMusic;
   const empty = !(totalMs > 0);
   const rootStyle = {
     '--montage-scale': view.scale,
@@ -617,7 +619,7 @@ export function Timeline(props: TimelineProps) {
   return (
     <section
       ref={view.root}
-      className={`montage-timeline${finished ? ' is-finished' : ''}${empty ? ' is-empty' : ''}${gestures.dragging ? ' is-dragging' : ''}`}
+      className={`montage-timeline${finished ? ' is-finished' : ''}${musicless ? ' is-musicless' : ''}${empty ? ' is-empty' : ''}${gestures.dragging ? ' is-dragging' : ''}`}
       style={rootStyle}
     >
       <TimelineTools
@@ -778,32 +780,34 @@ export function Timeline(props: TimelineProps) {
                     )
                   : null}
               </div>
-              <div className="montage-lane is-music">
-                {music && !empty ? (
-                  drawn(
-                    'music',
-                    'music',
-                    music.clipKey,
-                    0,
-                    totalMs,
-                    music.offsetMs,
-                    doc.musicVolume,
-                    tracks.musicMuted,
-                    { wrapMs: context.facts(music.clipKey)?.durationMs }
-                  )
-                ) : !music && actions.addMusic ? (
-                  <span className="montage-lane-action" onPointerDown={stop}>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      leading={icon(Plus, 16)}
-                      onClick={actions.addMusic}
-                    >
-                      {t('insertsLaneMusic')}
-                    </Button>
-                  </span>
-                ) : null}
-              </div>
+              {musicless ? null : (
+                <div className="montage-lane is-music">
+                  {music && !empty ? (
+                    drawn(
+                      'music',
+                      'music',
+                      music.clipKey,
+                      0,
+                      totalMs,
+                      music.offsetMs,
+                      doc.musicVolume,
+                      tracks.musicMuted,
+                      { wrapMs: context.facts(music.clipKey)?.durationMs }
+                    )
+                  ) : !music && actions.addMusic ? (
+                    <span className="montage-lane-action" onPointerDown={stop}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        leading={icon(Plus, 16)}
+                        onClick={actions.addMusic}
+                      >
+                        {t('insertsLaneMusic')}
+                      </Button>
+                    </span>
+                  ) : null}
+                </div>
+              )}
               <span ref={view.snapLine} className="montage-snap" aria-hidden="true" />
               <span ref={view.playhead} className="montage-playhead" aria-hidden="true" />
             </div>

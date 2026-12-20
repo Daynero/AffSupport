@@ -48,7 +48,11 @@ export function useFinding(options: FindingOptions): FindModel {
   const [error, setError] = useState<string | null>(null);
   const control = useRef<AbortController | null>(null);
 
-  const price = durationMs === null ? null : reinsertFindPrice(durationMs);
+  // The length the Soty app measured in this video, once it has: the price is charged by it, so
+  // it is the one source for the button too. Before that the length is the reader's estimate.
+  const [measured, setMeasured] = useState<{ videoId: string; durationMs: number } | null>(null);
+  const priced = measured && measured.videoId === video?.id ? measured.durationMs : durationMs;
+  const price = priced === null ? null : reinsertFindPrice(priced);
   const missing = useMissingCredits(price);
   const state: FindModel['state'] = running
     ? 'running'
@@ -59,8 +63,8 @@ export function useFinding(options: FindingOptions): FindModel {
         : 'idle';
 
   // What a press reads is what was drawn last; a press is an event, not a render.
-  const live = useRef({ ...options, t, state, pay });
-  live.current = { ...options, t, state, pay };
+  const live = useRef({ ...options, t, state, pay, price });
+  live.current = { ...options, t, state, pay, price };
 
   // The screen goes away: what the app is doing for it is stopped.
   useEffect(() => () => control.current?.abort(), []);
@@ -85,10 +89,20 @@ export function useFinding(options: FindingOptions): FindModel {
     const ask = (asking: ReinsertAsking) =>
       new Promise<ReturnType<typeof reinsertLabelsOf>>((resolve, reject) => {
         const asked = asking.frames.map(frame => frame.n);
+        const charged = reinsertFindPrice(asking.durationMs);
+        // The person agreed to the price on the button. If the app measured another length and
+        // the price moved with it, nothing is charged: the button shows the true price and the
+        // next press agrees to it.
+        if (charged !== live.current.price) {
+          setMeasured({ videoId: file.id, durationMs: asking.durationMs });
+          setError(live.current.t('reinsertPriceMoved'));
+          reject(new FindingStopped());
+          return;
+        }
         const started = live.current.pay.run({
           fn: 'reinsert-find',
           // The function counts the price from the length the app read; so does this.
-          price: reinsertFindPrice(asking.durationMs),
+          price: charged,
           body: {
             durationMs: asking.durationMs,
             frames: asking.frames.map(({ n, jpeg }) => ({ n, jpeg }))

@@ -129,7 +129,8 @@ export interface MontageEditorProps {
    * how far a video is changes every second, and nothing here is drawn again for that.
    */
   exporting: ReactNode;
-  onPickMusic(): void;
+  /** Null where the tool has no music (a finished video keeps its own sound): no lane for it. */
+  onPickMusic: (() => void) | null;
   /** Listens to the video anew when its words came from elsewhere; null when it cannot. */
   onListenAgain: (() => void) | null;
   /** Told of every settled edit. Opening a montage is not one. */
@@ -426,7 +427,7 @@ export function MontageEditor({
             edit={montage.edit}
             settle={montage.settle}
             onListenAgain={onListenAgain}
-            onReplace={target => (target === 'music' ? onPickMusic() : setTab('clips'))}
+            onReplace={target => (target === 'music' ? onPickMusic?.() : setTab('clips'))}
             onReroll={editing.reroll}
             words={words}
             clock={player}
@@ -462,7 +463,7 @@ export function MontageEditor({
               remove: editing.remove,
               split: editing.split,
               duplicate: editing.duplicate,
-              replace: target => (target === 'music' ? onPickMusic() : setTab('clips')),
+              replace: target => (target === 'music' ? onPickMusic?.() : setTab('clips')),
               clipOf: key => {
                 const clip = [...pool.clips, ...pool.hooks].find(entry => entry.key === key);
                 return clip ? insertClipOf(clip) : null;

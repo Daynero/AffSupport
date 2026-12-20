@@ -222,6 +222,27 @@ describe('finding the old inserts', () => {
     expect(onFound).not.toHaveBeenCalled();
   });
 
+  it('charges nothing when the program measured another length, and shows the true price', async () => {
+    // The button was drawn from an estimate of 100 s; the program measured 160 s.
+    mocks.scan.mockImplementation(async (_input: unknown, handlers: ReinsertScanHandlers) => {
+      await handlers.ask({ ...ASKING, durationMs: 160_000 });
+      return FOUND;
+    });
+    const onFound = vi.fn();
+    const { result } = renderHook(() => useFinding(options({ onFound })));
+    act(() => result.current.run());
+    await waitFor(() => expect(result.current.error).toBe('reinsertPriceMoved'));
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(onFound).not.toHaveBeenCalled();
+    expect(result.current.state).toBe('ready');
+    // The button now says what will be charged, and the next press agrees to it.
+    expect(result.current.price).toBe(reinsertFindPrice(160_000));
+    act(() => result.current.run());
+    await waitFor(() => expect(onFound).toHaveBeenCalled());
+    const body = mocks.invoke.mock.calls[0][1];
+    expect(body).toMatchObject({ durationMs: 160_000 });
+  });
+
   it('cannot be pressed twice', async () => {
     program(async () => undefined);
     const { result } = renderHook(() => useFinding(options()));

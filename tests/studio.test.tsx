@@ -318,7 +318,7 @@ describe('the studio tab, around the files', () => {
         new RegExp(`^/team/${SPACE}/studio/reinsert/[0-9a-f-]{36}$`)
       )
     );
-    expect(await screen.findByRole('button', { name: 'Choose a video with a voice' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Choose a finished video' })).toBeTruthy();
   }, 15_000);
 
   it('has one action on an empty home: the one that starts a montage', async () => {

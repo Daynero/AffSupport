@@ -951,6 +951,19 @@
     var(--montage-lane-music);
 }
 
+/* A tool with no music has no lane for it, and no row left empty under the main video. */
+.montage-timeline.is-musicless :is(.montage-heads, .montage-strip) {
+  grid-template-rows:
+    var(--montage-ruler-height) var(--montage-lane-captions) var(--montage-lane-inserts)
+    var(--montage-lane-main);
+}
+
+.montage-timeline.is-finished.is-musicless :is(.montage-heads, .montage-strip) {
+  grid-template-rows: var(--montage-ruler-height) var(--montage-lane-inserts) var(
+      --montage-lane-main
+    );
+}
+
 .montage-head:nth-child(1) {
   grid-row: 2;
 }

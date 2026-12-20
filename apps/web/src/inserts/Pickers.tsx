@@ -27,13 +27,23 @@ export interface PickersProps {
   /** Opens the video's window; the folders' one is open while `picking` names it. */
   openVideo: RefObject<(() => void) | null>;
   picking: Exclude<Picking, 'video'> | null;
+  /** The tool replaces the inserts of a finished video: the video is «Finished video», not «Main». */
+  replacing?: boolean;
   onClose(): void;
   onVideo(video: Picked): void;
   /** `scan`: what was counted under the folder while it was being looked at, if it was. */
   onFolder(what: Exclude<Picking, 'video'>, folder: Picked, scan: LibraryScan | null): void;
 }
 
-export function Pickers({ teamId, openVideo, picking, onClose, onVideo, onFolder }: PickersProps) {
+export function Pickers({
+  teamId,
+  openVideo,
+  picking,
+  replacing = false,
+  onClose,
+  onVideo,
+  onFolder
+}: PickersProps) {
   const { t } = useI18n();
   const scans = useRef(new Map<string, LibraryScan>());
   return (
@@ -45,7 +55,7 @@ export function Pickers({ teamId, openVideo, picking, onClose, onVideo, onFolder
         nested={false}
         showVideoDetails
         accept={isVideo}
-        title={t('insertsVoiceover')}
+        title={t(replacing ? 'reinsertVideoTitle' : 'insertsVoiceover')}
         confirmLabel={() => t('insertsPick')}
         onAdd={([video]) => video && onVideo({ id: video.id, name: video.name })}
         trigger={open => <Opener open={open} into={openVideo} />}

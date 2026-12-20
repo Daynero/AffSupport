@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useRef, useState, type ReactNode } from 'react';
 import { startLaunchWith } from '../launches/launchSeed';
+import { startStudioWith } from '../../studio/seed';
 import { recordOriginalResultDelivery } from '../library/original-result-analytics';
 import type { TeamAnalyticsStorage, TeamPermissions } from '@video-compressor/shared';
 import {
@@ -300,7 +301,9 @@ export function useMaterialActionHost({
     launchFull: () =>
       startLaunchWith(teamId, 'full', material.category === 'image' ? 'image' : 'video', [
         { id: material.id, name: material.name }
-      ])
+      ]),
+    reinsert: () =>
+      startStudioWith(teamId, { tool: 'reinsert', video: { id: material.id, name: material.name } })
   };
 
   const dialogs = (

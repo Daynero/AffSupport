@@ -11,10 +11,12 @@ import { studioDevice } from './device';
 import { studioAttempt } from './diagnostics';
 import { createSpaceMedia } from './media/library';
 import type { SpaceMedia } from './montage/types';
-import { projectStore, readyShelf } from './project/store';
+import { freeProjectName, projectStore, readyShelf } from './project/store';
 import { SyncedProjects } from './project/sync';
 import type { ProjectStore, StudioProjectSummary } from './project/types';
 import { renameProject } from './project/useProject';
+import { studioAvailable } from './availability';
+import { takeStudioSeed } from './seed';
 import { StudioHome, type VideoViewer } from './StudioHome';
 import type { StudioTool } from './tools';
 
@@ -35,6 +37,7 @@ export function StudioSection({
   tool,
   project,
   shelf = null,
+  seed = null,
   shown,
   routeFor
 }: {
@@ -44,6 +47,8 @@ export function StudioSection({
   /** The open project's tool and id from the address; null shows the home. */
   tool: string | null;
   project: string | null;
+  /** A video waiting for the tool in the address (studio/seed.ts): the project is made from it. */
+  seed?: string | null;
   /** The home's shelf from the address: the finished videos, or the montages for null. */
   shelf?: 'ready' | null;
   /** The studio is the tab on screen. */
@@ -58,7 +63,7 @@ export function StudioSection({
   // The space is the studio's. Projects read and write it through Soty storage and run tools,
   // so a space on other storage, or one where this person may not run tools, has none.
   const available = teams.some(
-    entry => entry.id === teamId && entry.storageBackend === 'r2' && entry.permissions.process
+    entry => entry.id === teamId && studioAvailable(entry.storageBackend, entry.permissions)
   );
 
   if (!available)
@@ -78,6 +83,7 @@ export function StudioSection({
       tool={tool}
       project={project}
       shelf={shelf}
+      seed={seed}
       shown={shown}
       routeFor={routeFor}
     />
@@ -98,6 +104,7 @@ function Studio({
   tool,
   project,
   shelf,
+  seed,
   shown,
   routeFor
 }: {
@@ -110,6 +117,7 @@ function Studio({
   tool: string | null;
   project: string | null;
   shelf: 'ready' | null;
+  seed: string | null;
   shown: boolean;
   routeFor: (tool: string | null, project?: string | null, shelf?: 'ready' | null) => string;
 }) {
@@ -147,6 +155,38 @@ function Studio({
     return () => made.dispose();
   }, [teamId]);
 
+  // A video that came with the address (the Explorer's «Replace inserts») becomes a project of
+  // the tool, once: the seed is erased by the read, and the address moves onto the project by a
+  // replace, so neither Back nor a reload makes a second one. A seed that is gone (another tab,
+  // an old link) is only the studio. While it is read the home is not drawn behind it.
+  const seeding = Boolean(seed) && !project;
+  const taken = useRef(new Set<string>());
+  useEffect(() => {
+    if (!seed || project || taken.current.has(seed)) return;
+    taken.current.add(seed);
+    const given = takeStudioSeed(teamId, seed);
+    const entry = given && given.tool === tool ? tools.find(item => item.id === tool) : null;
+    if (!given || !entry?.fromVideo) {
+      navigateTo(routeFor(null), true);
+      return;
+    }
+    const log = studioAttempt('project', 'home');
+    void entry
+      .fromVideo(scope, given.video)
+      .then(async made => {
+        const name = await freeProjectName(store, made.name, made.id);
+        const { state } = await store.save({ ...made, name });
+        if (state !== 'saved') throw new Error('NOT_SAVED');
+        log('created', 'success');
+        navigateTo(routeFor(entry.id, made.id), true);
+      })
+      .catch(() => {
+        log('created', 'failed');
+        push({ tone: 'error', text: t('studioActionFailed') });
+        navigateTo(routeFor(null), true);
+      });
+  }, [seed, project, tool, tools, teamId, scope, store, routeFor, push, t]);
+
   const open = project ? (tools.find(entry => entry.id === tool) ?? null) : null;
   const openKey = open && project ? `${open.id}/${project}` : null;
 
@@ -170,7 +210,9 @@ function Studio({
   return (
     <section className="team-panel flex min-w-0 flex-col gap-4" aria-label={t('studioTitle')}>
       {!openKey &&
-        (media ? (
+        (seeding || !media ? (
+          <RouteSkeleton variant="tiles" label={t('loading')} />
+        ) : (
           <Home
             teamId={teamId}
             shelf={shelf}
@@ -182,8 +224,6 @@ function Studio({
             work={work}
             routeFor={routeFor}
           />
-        ) : (
-          <RouteSkeleton variant="tiles" label={t('loading')} />
         ))}
       {media &&
         [...mounted].map(([key, entry]) => (

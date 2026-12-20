@@ -235,6 +235,31 @@ describe('the editor in replace-inserts mode', () => {
     expect(screen.queryByRole('button', { name: /^Find inserts/u })).toBeNull();
   }, 30_000);
 
+  it('has no music lane: nothing to add, and no empty row for it', async () => {
+    await open(project());
+    await screen.findByText('2 inserts');
+    expect(screen.queryByRole('button', { name: 'Music' })).toBeNull();
+    expect(document.body.querySelector('.montage-lane.is-music')).toBeNull();
+    expect(document.body.querySelector('.montage-timeline.is-musicless')).not.toBeNull();
+  }, 30_000);
+
+  it('says «again» only once «to the words» was done, not after the free fill', async () => {
+    await open(project());
+    await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 5_000 });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^To the words · / })).toBeTruthy()
+    );
+    expect(screen.queryByRole('button', { name: /again/u })).toBeNull();
+  }, 30_000);
+
+  it('asks for a finished video, not a main video, in an empty project', async () => {
+    await open(
+      project({ voice: null, found: null, facts: [], recipe: { ...RECIPE, voice: null } })
+    );
+    expect(await screen.findByRole('button', { name: 'Choose a finished video' })).toBeTruthy();
+    expect(screen.queryByText('Choose a video with a voice')).toBeNull();
+  }, 30_000);
+
   it('does not lay anything again on a montage that was made and then emptied', async () => {
     const store = await open(
       project({ composed: 'reinsert:filled', docs: [{ ...(await blank()), placements: [] }] })

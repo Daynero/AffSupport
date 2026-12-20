@@ -3,7 +3,7 @@ import type { ComponentType } from 'react';
 import type { TranslationKey } from '../i18n';
 import { recoverableLazy } from '../lib/recoverable-lazy';
 import type { SpaceMedia } from './montage/types';
-import type { ProjectStore } from './project/types';
+import type { ProjectStore, StudioProject } from './project/types';
 
 /**
  * The studio's tools: a space's tab for making creatives, which grows by one entry here per
@@ -40,6 +40,15 @@ export interface StudioTool {
     ours: unknown,
     theirs: unknown
   ) => Promise<{ side: 'ours' | 'theirs'; data: unknown } | null>;
+  /**
+   * A new project that starts on a video chosen outside the studio (studio/seed.ts), not yet
+   * saved; absent for a tool that cannot start from one. `scope` is the space's, for the recipe
+   * the tool last left its form in.
+   */
+  fromVideo?: (
+    scope: string,
+    video: { id: string; name: string }
+  ) => Promise<Omit<StudioProject, 'updatedAt'>>;
   /** Work saved before projects existed is moved into them, once. */
   adopt?: (store: ProjectStore, scope: string) => Promise<void>;
 }
@@ -73,6 +82,10 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     icon: Replace,
     Component: reinsert.Component,
     preload: reinsert.preload,
+    fromVideo: (scope, video) =>
+      import('../inserts/project').then(m =>
+        m.projectWithVideo(m.newProjectData(scope, m.REINSERT_TOOL).recipe, video, m.REINSERT_TOOL)
+      ),
     copy: data => import('../inserts/project').then(m => m.copyProjectData(data)),
     merge: (was, ours, theirs) =>
       import('../inserts/project').then(m => m.mergeProjectData(was, ours, theirs))

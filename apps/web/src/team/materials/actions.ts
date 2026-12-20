@@ -1,3 +1,4 @@
+import { studioAvailable } from '../../studio/availability';
 import { spaceOnR2 } from '../storage/spaceSignals';
 import { browserDownloadVerdict, type DownloadMetadata } from './download-material';
 import type { LucideIcon } from 'lucide-react';
@@ -14,6 +15,7 @@ import {
   Link2,
   ListPlus,
   PencilLine,
+  Replace,
   Scissors,
   Share2,
   Sparkles,
@@ -62,6 +64,7 @@ export const MATERIAL_ACTION_IDS = [
   'detail',
   'showInFolder',
   'provenance',
+  'reinsert',
   // get
   'copyLink',
   'share',
@@ -550,6 +553,29 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
         may(context, 'edit'),
         material.transcriptReady === false ? no('NOT_READY') : OK
       )
+  },
+  {
+    // A finished video opened in the Studio's «Replace inserts» as a project of its own (088).
+    // Offered where the Studio tab is (Soty storage, the right to run tools), for one video.
+    id: 'reinsert',
+    // In «open», not «make»: the make group is full (seven is the rule), and this opens the
+    // video in another tool of the app rather than making a file here.
+    group: 'open',
+    order: 5,
+    labelKey: 'materialActionReinsert',
+    icon: Replace,
+    inlinePriority: null,
+    applies: (material, context) =>
+      isVideo(material) &&
+      !material.draft &&
+      (context.selectionSize ?? 1) <= 1 &&
+      context.host !== 'palette' &&
+      studioAvailable(
+        context.storageBackend ?? (spaceOnR2(material.teamId) ? 'r2' : 'drive'),
+        context.permissions
+      ),
+    available: (material, context) =>
+      all(ready(material), may(context, 'process'), needsAgent(context))
   },
   // ── Organise ──────────────────────────────────────────────────────────────
   {

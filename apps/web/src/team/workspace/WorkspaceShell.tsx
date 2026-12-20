@@ -390,6 +390,8 @@ export function WorkspaceShell({
   const shownTool = section === 'studio' ? addressedTool : studioOpen.tool;
   const shownProject = section === 'studio' ? addressedProject : studioOpen.project;
   const shownShelf = section === 'studio' ? addressedShelf : studioOpen.shelf;
+  // A video waiting for the tool (studio/seed.ts) is read only while the address carries it.
+  const shownSeed = section === 'studio' && addressedTool ? (query?.studioSeed ?? null) : null;
 
   /**
    * Which sections have been opened at least once.
@@ -1252,6 +1254,7 @@ export function WorkspaceShell({
                               shownTool,
                               shownProject,
                               shownShelf,
+                              shownSeed,
                               section,
                               trashOver,
                               studioRoute
@@ -1265,6 +1268,7 @@ export function WorkspaceShell({
                               tool={shownTool}
                               project={shownProject}
                               shelf={shownShelf}
+                              seed={shownSeed}
                               shown={section === 'studio' && !trashOver}
                               routeFor={studioRoute}
                             />

@@ -311,6 +311,7 @@ export function TaskAttachmentTile({
       // registry dropped them and a task's videos could not be launched at all).
       launchQuick: host.handlers.launchQuick,
       launchFull: host.handlers.launchFull,
+      reinsert: host.handlers.reinsert,
       transcribe: onTranscribe,
       process: onProcess,
       // The viewer is where a transcript is read, and it carries the editor.
