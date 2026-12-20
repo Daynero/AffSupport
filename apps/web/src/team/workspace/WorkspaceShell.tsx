@@ -52,6 +52,8 @@ import { LibraryProcessingProvider } from '../library/LibraryProcessingProvider'
 import { AgentQueueProvider } from '../processing/AgentQueueProvider';
 import { AddToTaskProvider } from '../tasks/AddToTask';
 import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
+import { trackTaskCreated } from '../tasks/taskAnalytics';
+import { useAnnounceCreatedTask } from '../tasks/useCreateTaskForThing';
 import type { LibraryBatchScope } from '../library/ProcessLibraryDialog';
 import { ProcessScopeDialog } from '../processing/ProcessScopeDialog';
 import type { ProcessOrigin } from '../processing/processScope';
@@ -264,7 +266,7 @@ export function WorkspaceShell({
   const auth = useOptionalAuth();
   const user = auth?.user;
   usePrivateCacheEpoch();
-  const { activeTeam, teams, revision, updaterRevision, can, notifyStateChanged } = useTeam();
+  const { activeTeam, teams, revision, updaterRevision, can } = useTeam();
   const { push } = useToasts();
   const agent = useOptionalAgent();
   const connectedToDrive = activeTeam?.connectionState === 'connected';
@@ -912,6 +914,8 @@ export function WorkspaceShell({
     [updateQuery]
   );
 
+  const announceCreatedTask = useAnnounceCreatedTask(teamId);
+
   /**
    * Sending an asset to the task editor is a section change, so it goes through
    * the address like every other one. The shell stays mounted across it, which
@@ -943,28 +947,13 @@ export function WorkspaceShell({
           });
         }
         announceTaskAttachmentsChanged(created.id);
-        rememberRecent(teamId, { kind: 'task', id: created.id, name: created.title });
-        notifyStateChanged();
-        push({
-          tone: 'success',
-          text: t('teamTaskCreatedHere', { name: created.title }),
-          action: {
-            label: t('teamTaskOpenCreated'),
-            run: () =>
-              navigateTo(
-                buildTeamRoute({
-                  spaceId: teamId,
-                  section: 'tasks',
-                  query: { taskId: created.id }
-                })
-              )
-          }
-        });
+        trackTaskCreated(rest.length > 0 ? 'selection' : 'material');
+        announceCreatedTask(created);
       } catch (cause) {
         push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
       }
     },
-    [can, notifyStateChanged, push, t, teamId]
+    [announceCreatedTask, can, push, t, teamId]
   );
 
   /* The chrome sticks with only its tab strip showing: everything above the

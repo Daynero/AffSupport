@@ -1,5 +1,14 @@
 import { filterBySearchQuery } from '@video-compressor/shared';
-import { Copy, Film, FolderOpen, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  Copy,
+  Film,
+  FolderOpen,
+  ListTodo,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import {
@@ -68,6 +77,8 @@ interface HomeProps {
   onCreate: (tool: StudioTool) => void;
   onRename: (project: StudioProjectSummary, name: string) => void;
   onDuplicate: (project: StudioProjectSummary) => void;
+  /** «Створити завдання» on a project; absent for someone who may not edit (089). */
+  onCreateTask?: (project: StudioProjectSummary) => void;
   onRemove: (project: StudioProjectSummary) => void;
   onRetry: () => void;
 }
@@ -87,6 +98,7 @@ export function StudioHome({
   onCreate,
   onRename,
   onDuplicate,
+  onCreateTask,
   onRemove,
   onRetry
 }: HomeProps) {
@@ -252,6 +264,7 @@ export function StudioHome({
               href={routeFor(project.tool, project.id)}
               onRename={name => onRename(project, name)}
               onDuplicate={() => onDuplicate(project)}
+              onCreateTask={onCreateTask && (() => onCreateTask(project))}
               onRemove={() => setRemoving(project)}
             />
           ))}
@@ -404,6 +417,7 @@ function ProjectCard({
   href,
   onRename,
   onDuplicate,
+  onCreateTask,
   onRemove
 }: {
   project: StudioProjectSummary;
@@ -413,6 +427,7 @@ function ProjectCard({
   href: string;
   onRename: (name: string) => void;
   onDuplicate: () => void;
+  onCreateTask: (() => void) | undefined;
   onRemove: () => void;
 }) {
   const { t, language } = useI18n();
@@ -462,6 +477,16 @@ function ProjectCard({
           icon: <Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
           onSelect: onDuplicate
         },
+        ...(onCreateTask
+          ? [
+              {
+                id: 'create-task',
+                label: t('launchesCreateTask'),
+                icon: <ListTodo size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+                onSelect: onCreateTask
+              }
+            ]
+          : []),
         {
           id: 'remove',
           label: t('remove'),

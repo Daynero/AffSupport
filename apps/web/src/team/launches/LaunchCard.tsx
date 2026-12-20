@@ -14,6 +14,7 @@ import {
   AlertCircle,
   Square,
   Link2,
+  ListTodo,
   MoreHorizontal,
   Trash2
 } from 'lucide-react';
@@ -74,6 +75,7 @@ export function LaunchCard({
   value,
   onOpen,
   onCopyLink,
+  onCreateTask,
   onDelete,
   selected = false,
   onSelectedChange,
@@ -86,6 +88,8 @@ export function LaunchCard({
   value: LaunchCardSummary;
   onOpen: () => void;
   onCopyLink?: () => void;
+  /** «Створити завдання» on this launch; absent for someone who may not edit. */
+  onCreateTask?: () => void;
   onDelete?: () => void;
   selected?: boolean;
   onSelectedChange?: (selected: boolean, modifiers?: { shiftKey: boolean }) => void;
@@ -247,7 +251,7 @@ export function LaunchCard({
             <span className="launch-card-account-label">{accountChipLabel}</span>
           </span>
         )}
-        {(onCopyLink || onDelete) && (
+        {(onCopyLink || onCreateTask || onDelete) && (
           <>
             <IconButton
               ref={menuAnchor}
@@ -275,6 +279,16 @@ export function LaunchCard({
                         label: t('launchesCopyLink'),
                         icon: <Link2 size={ICON_SIZE} />,
                         onSelect: onCopyLink
+                      }
+                    ]
+                  : []),
+                ...(onCreateTask
+                  ? [
+                      {
+                        id: 'create-task',
+                        label: t('launchesCreateTask'),
+                        icon: <ListTodo size={ICON_SIZE} strokeWidth={ICON_STROKE} />,
+                        onSelect: onCreateTask
                       }
                     ]
                   : []),

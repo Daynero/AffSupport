@@ -41,7 +41,9 @@ vi.mock('../apps/web/src/studio/media/library', () => ({
 
 vi.mock('../apps/web/src/team/TeamContext', () => ({
   useTeam: () => ({
-    teams: [{ id: 'space', storageBackend: 'r2', permissions: { process: true } }]
+    teams: [{ id: 'space', storageBackend: 'r2', permissions: { process: true } }],
+    can: () => true,
+    notifyStateChanged: () => undefined
   })
 }));
 

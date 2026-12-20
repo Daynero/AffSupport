@@ -6,6 +6,7 @@ import { useI18n } from '../i18n';
 import { navigateTo } from '../lib/navigation';
 import { privateCacheActor, registerPrivateCache } from '../team/private-cache-scope';
 import { useTeam } from '../team/TeamContext';
+import { useCreateTaskForThing } from '../team/tasks/useCreateTaskForThing';
 import { useStudioWork } from './activity';
 import { studioDevice } from './device';
 import { studioAttempt } from './diagnostics';
@@ -429,6 +430,8 @@ function Home({
     }
   };
 
+  const { canCreate: canCreateTask, create: createTask } = useCreateTaskForThing(teamId, 'studio');
+
   return (
     <StudioHome
       teamId={teamId}
@@ -446,6 +449,15 @@ function Home({
       onRename={(summary, name) => void rename(summary, name)}
       onCreate={create}
       onDuplicate={summary => void duplicate(summary)}
+      onCreateTask={
+        canCreateTask
+          ? summary =>
+              void createTask({
+                name: summary.name,
+                address: new URL(routeFor(summary.tool, summary.id), window.location.origin).href
+              })
+          : undefined
+      }
       onRemove={summary => void remove(summary)}
     />
   );

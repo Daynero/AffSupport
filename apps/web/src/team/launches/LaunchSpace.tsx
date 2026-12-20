@@ -58,6 +58,8 @@ import { teamErrorMessageFor } from '../errors';
 import { buildTeamRoute, emptyTeamRouteQuery, type TeamRouteQuery } from '../routes';
 import { crossfadeLayout, navigateTo } from '../../lib/navigation';
 import { TaskDateFilterControl } from '../tasks/TaskDateFilter';
+import { trackTaskCreated } from '../tasks/taskAnalytics';
+import { useCreateTaskForThing } from '../tasks/useCreateTaskForThing';
 import { TaskFiltersButton } from '../tasks/TaskFiltersButton';
 import { encodeDateFilter, parseStoredDateFilter, type TaskDateFilter } from '../tasks/useTasks';
 import { boundedText, persistedViewKey, usePersistedState } from '../persistedView';
@@ -648,6 +650,7 @@ function LaunchSpaceContent({
    * so a selection longer than that keeps the launches that fit and says how many.
    */
   const [creatingTask, setCreatingTask] = useState(false);
+  const { create: createTaskForLaunch } = useCreateTaskForThing(teamId, 'launch');
   const createTaskFromSelected = async () => {
     const chosen = items.filter(item => selectedIds.has(item.id));
     if (!chosen.length || creatingTask) return;
@@ -670,6 +673,7 @@ function LaunchSpaceContent({
     setCreatingTask(true);
     try {
       const created = await teamApi.createTask({ teamId, title, note });
+      trackTaskCreated('launch');
       if (fitted < chosen.length)
         toasts?.push({
           tone: 'warning',
@@ -1256,6 +1260,22 @@ function LaunchSpaceContent({
                   .writeText(new URL(path, window.location.origin).href)
                   .catch(() => setError(t('launchesCopyFailed')));
               }}
+              onCreateTask={
+                can('edit')
+                  ? () =>
+                      void createTaskForLaunch({
+                        name: launchChipLabel(
+                          {
+                            offer: value.offer,
+                            social: value.social,
+                            alias: value.creativeAlias
+                          },
+                          t('taskLaunchChip')
+                        ),
+                        address: launchUrl(teamId, value.id)
+                      })
+                  : undefined
+              }
               onDelete={
                 can('delete')
                   ? () => {
