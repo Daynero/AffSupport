@@ -43,6 +43,9 @@ import {
 } from './CatalogUpdaterToolbar';
 import { CatalogUpdaterWindows } from './CatalogUpdaterWindows';
 import { CatalogUpdaterSideDialogs } from './CatalogUpdaterSideDialogs';
+import { LazyCatalogReinsertWindow } from './reinsert/LazyCatalogReinsertWindow';
+import type { CatalogReinsertTarget } from './reinsert/CatalogReinsertWindow';
+import { reinsertTargetsOf, useCatalogReinsert } from './reinsert/useCatalogReinsert';
 import { shownCatalogRows, useCatalogDates } from './catalogRowState';
 import { useCatalogManagerTrash } from './useCatalogManagerTrash';
 import { useCatalogStop } from './useCatalogStop';
@@ -312,6 +315,16 @@ function CatalogUpdaterDialogScope({
       : row;
   });
   const rowsById = new Map(rows.map(row => [row.catalogId, row]));
+  // 088: «Replace inserts» — a new version of a catalog's video, decided on in its own window.
+  const reinsert = useCatalogReinsert(teamId, rows, permissions);
+  const [reinsertWindow, setReinsertWindow] = useState<{
+    targets: CatalogReinsertTarget[];
+    focus: string | null;
+  } | null>(null);
+  const openReinsert = (chosen: readonly CatalogRegistryRow[], focus: string | null = null) => {
+    const targets = reinsertTargetsOf(chosen, reinsert.offers);
+    if (targets.length) setReinsertWindow({ targets, focus: focus ?? targets[0]!.videoId });
+  };
   const isRunning = (row: CatalogRegistryRow | undefined) =>
     Boolean(row && catalogSettingsLock(row, Date.now() + updater.offsetMs));
   // Re-stitching works out of the box; the one case it cannot is a space with both the start and
@@ -593,7 +606,15 @@ function CatalogUpdaterDialogScope({
       guard(() => navigateTo(spaceRouteFor(teamId, { kind: 'settings', tab: 'restitch' }))),
     run: row => void updateNow([row.catalogId]),
     stop: row => void cancelNow(row),
-    reload: registry.reload
+    reload: registry.reload,
+    reinsert: reinsert.available
+      ? {
+          offers: reinsert.offers,
+          blockerOf: reinsert.blockerOf,
+          stateOf: reinsert.stateOf,
+          open: row => openReinsert([row], row.videoId)
+        }
+      : undefined
   };
   const clearFilters = () => {
     setStatusFilter('all');
@@ -757,6 +778,18 @@ function CatalogUpdaterDialogScope({
         videoCatalogsRow={videoCatalogsRow}
         videoR2={videoR2}
       />
+      {reinsertWindow && (
+        <LazyCatalogReinsertWindow
+          teamId={teamId}
+          targets={reinsertWindow.targets}
+          focus={reinsertWindow.focus}
+          catalogName={catalogId => rowsById.get(catalogId)?.name}
+          onClose={() => {
+            setReinsertWindow(null);
+            registry.reload();
+          }}
+        />
+      )}
       <CatalogUpdaterBulkBar
         selected={liveSelected.length}
         hidden={liveSelected.length - shownChosen}
@@ -770,6 +803,9 @@ function CatalogUpdaterDialogScope({
           setBulkOpen(true);
         }}
         onRunNow={() => void updateNow(liveSelected.map(row => row.catalogId))}
+        onReinsert={
+          liveSelected.some(reinsert.offers) ? () => openReinsert(liveSelected) : undefined
+        }
         onDelete={
           can('delete') ? () => setConfirmDelete(liveSelected.map(row => row.catalogId)) : undefined
         }

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal, Replace } from 'lucide-react';
 import { ConfirmDialog, DropdownMenu, IconButton } from '../../components/ui/index';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
@@ -67,6 +67,8 @@ export function UpdaterRowActions({
   onConfigure,
   onRename,
   onVideoCatalogs,
+  onReinsert,
+  reinsertNote,
   lockedReason
 }: {
   row: CatalogRegistryRow;
@@ -82,6 +84,10 @@ export function UpdaterRowActions({
   onRename?: () => void;
   /** The catalog's video and its other catalogs (070, T057): the way from the manager to them. */
   onVideoCatalogs?: () => void;
+  /** 088: a new version of the catalog's video with other inserts, in its own window. */
+  onReinsert?: () => void;
+  /** What holds the catalog now, in a word («Оновлюється»): the item waits and says it. */
+  reinsertNote?: string;
   /** The catalog is updating: its settings wait, and the menu says why (072, П5). */
   lockedReason?: string;
 }) {
@@ -248,6 +254,18 @@ export function UpdaterRowActions({
             : []),
           ...(onHistory
             ? [{ id: 'update-history', label: t('catalogUpdaterHistory'), onSelect: onHistory }]
+            : []),
+          ...(onReinsert
+            ? [
+                {
+                  id: 'reinsert',
+                  label: t('catalogReinsertAction'),
+                  icon: <Replace size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+                  disabled: Boolean(reinsertNote),
+                  note: reinsertNote,
+                  onSelect: onReinsert
+                }
+              ]
             : []),
           ...(onVideoCatalogs
             ? [

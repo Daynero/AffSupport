@@ -1,0 +1,231 @@
+/*
+ * «Replace inserts» in the catalog manager (088). The smallest screen it has to fit is a MacBook
+ * Air at 1440×800: the two players side by side, their control and the three actions, with no
+ * scrolling. The players' height is what gives: a frame is never taller than half the screen,
+ * and its width follows the video's own shape, so a vertical or a square video stands centred
+ * in its column instead of in a wide black box.
+ */
+
+.catalog-reinsert-window {
+  align-content: start;
+}
+
+.catalog-reinsert-body {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: var(--space-5);
+  min-height: 0;
+}
+
+.catalog-reinsert-side {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  min-width: 0;
+  max-height: 64vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.catalog-reinsert-folders,
+.catalog-reinsert-queue {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.catalog-reinsert-folders h3 {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: var(--weight-heading);
+}
+
+.catalog-reinsert-folders ul,
+.catalog-reinsert-queue ul,
+.catalog-reinsert-catalogs {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.catalog-reinsert-folders li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.catalog-reinsert-folders > .ui-button {
+  justify-self: start;
+}
+
+.catalog-reinsert-queue-item {
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.catalog-reinsert-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog-reinsert-folders li .catalog-reinsert-name {
+  flex: 1;
+}
+
+.catalog-reinsert-muted {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+
+.catalog-reinsert-error {
+  margin: 0;
+  color: var(--color-error-text);
+  font-size: var(--text-caption);
+}
+
+.catalog-reinsert-main {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.catalog-reinsert-head {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.catalog-reinsert-head h3 {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: var(--weight-heading);
+}
+
+.catalog-reinsert-catalogs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+
+.catalog-reinsert-catalogs li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.catalog-reinsert-compare {
+  /* The shape of a clip until the new version says its own. */
+  --reinsert-aspect: 1.7778;
+  /* Half the screen: on 800 px the control and the actions still fit under it. */
+  --reinsert-frame-height: 50vh;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.catalog-reinsert-players {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.catalog-reinsert-player {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  container-type: inline-size;
+}
+
+.catalog-reinsert-player figcaption {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+
+.catalog-reinsert-frame {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: min(100cqi, calc(var(--reinsert-frame-height) * var(--reinsert-aspect)));
+  aspect-ratio: var(--reinsert-aspect);
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--grey-900);
+}
+
+.catalog-reinsert-frame > video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.catalog-reinsert-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.catalog-reinsert-timeline {
+  flex: 1;
+  min-width: 0;
+}
+
+.catalog-reinsert-time {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.catalog-reinsert-sound {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-neutral-text-muted);
+}
+
+.catalog-reinsert-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  /* One row of buttons, whether it holds them or a state: the players above do not move. */
+  min-height: calc(var(--space-6) + var(--space-4));
+}
+
+.catalog-reinsert-progress {
+  flex: 1;
+  min-width: 0;
+}
+
+.catalog-reinsert-foot .catalog-reinsert-error {
+  flex: 1;
+}
+
+.catalog-reinsert-foot > .ui-alert {
+  flex: 1;
+}
+
+@media (max-width: 1024px) {
+  .catalog-reinsert-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .catalog-reinsert-side {
+    max-height: none;
+  }
+}

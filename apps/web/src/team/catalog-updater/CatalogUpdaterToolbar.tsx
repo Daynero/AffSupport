@@ -289,6 +289,7 @@ export function CatalogUpdaterBulkBar({
   pending,
   onConfigure,
   onRunNow,
+  onReinsert,
   onDelete,
   onClear
 }: {
@@ -300,6 +301,8 @@ export function CatalogUpdaterBulkBar({
   pending: boolean;
   onConfigure: (mode: 'all' | 'restitch' | 'schedule') => void;
   onRunNow: () => void;
+  /** 088: new versions of the ticked catalogs' videos, when any of them offers it. */
+  onReinsert?: () => void;
   /**
    * Deleting the ticked catalogs, for someone who may. It was only in the «…» menu at the top of
    * the window, away from the selection it acts on (click test, 2026-12-05).
@@ -348,6 +351,11 @@ export function CatalogUpdaterBulkBar({
           {mayRun && (
             <Button size="sm" color="success" variant="soft" onClick={onRunNow}>
               {t('catalogUpdaterNow')}
+            </Button>
+          )}
+          {onReinsert && (
+            <Button size="sm" variant="secondary" onClick={onReinsert}>
+              {t('catalogReinsertAction')}
             </Button>
           )}
           <Button size="sm" variant="ghost" onClick={onClear}>

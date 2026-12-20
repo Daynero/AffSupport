@@ -208,8 +208,11 @@ export function CatalogUpdaterWindows({
                         {row.profile!.creatives!.map(creative => creative.alias).join(' · ')}
                       </p>
                     )}
+                    {/* The change goes through a Drive-only route: in a space on Soty storage it
+                        could only fail (088), so it is not offered there. */}
                     {permissions?.edit &&
                       mayRun &&
+                      !isR2Space(teamId) &&
                       (!row.profile || catalogHasOneVideo(row.profile)) && (
                         <Button
                           variant="outline"

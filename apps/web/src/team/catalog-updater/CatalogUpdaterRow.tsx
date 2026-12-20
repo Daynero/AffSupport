@@ -37,6 +37,12 @@ import {
 import { UpdaterIntervalPicker } from './UpdaterIntervalPicker';
 import { UpdaterRowActions } from './UpdaterRowActions';
 import type { CatalogField, useCatalogInlineChanges, Value } from './useCatalogInlineChanges';
+import type { CatalogReinsertBlocker } from '../../api/space-storage';
+import {
+  REINSERT_BLOCKER_WORDS,
+  REINSERT_ROW_WORDS,
+  type ReinsertRowState
+} from './reinsert/useCatalogReinsert';
 
 /** What every row of the manager shares, built once per render of the list (070, T056). */
 export interface CatalogRowContext {
@@ -78,6 +84,17 @@ export interface CatalogRowContext {
   restitchOff: (row: CatalogRegistryRow) => boolean;
   openRestitchSettings: () => void;
   reload: () => void;
+  /**
+   * 088 «Replace inserts», where this person may use it on this computer: which catalogs offer
+   * it, what holds one, the word the row shows while its video is made, reviewed or replaced,
+   * and the window on that video.
+   */
+  reinsert?: {
+    offers: (row: CatalogRegistryRow) => boolean;
+    blockerOf: (row: CatalogRegistryRow) => CatalogReinsertBlocker | null;
+    stateOf: (row: CatalogRegistryRow) => ReinsertRowState;
+    open: (row: CatalogRegistryRow) => void;
+  };
 }
 
 /**
@@ -192,6 +209,9 @@ export function CatalogUpdaterRow({
     catalogVideosStoppable(row) &&
     Boolean(ctx.client.cancelCatalogInitialVideo);
   const autoStopped = activity.active ? null : catalogVideosAutoStopped(row);
+  const reinsertOffered = ctx.reinsert?.offers(row) ?? false;
+  const reinsertState = reinsertOffered ? (ctx.reinsert?.stateOf(row) ?? null) : null;
+  const reinsertHeld = reinsertOffered ? (ctx.reinsert?.blockerOf(row) ?? null) : null;
   const computerGone = !activity.active && videoWaitsForComputer(row);
   return (
     <CatalogProgressRow
@@ -304,6 +324,13 @@ export function CatalogUpdaterRow({
                   : ''}
             </small>
           )}
+        {reinsertState && (
+          // The window can be closed while the video is made: the row says where it stands, and
+          // a press opens the window on it again.
+          <OutcomeButton quiet onClick={() => ctx.reinsert?.open(row)}>
+            {t(REINSERT_ROW_WORDS[reinsertState])}
+          </OutcomeButton>
+        )}
         {row.videoPublication && (
           <CatalogRowPublicationNote
             publication={row.videoPublication}
@@ -607,6 +634,10 @@ export function CatalogUpdaterRow({
               onConfigure={row.profile ? actions.configure : undefined}
               onHistory={ctx.client.listCatalogUpdateAttempts ? actions.history : undefined}
               onVideoCatalogs={actions.videoCatalogs}
+              onReinsert={reinsertOffered ? () => ctx.reinsert?.open(row) : undefined}
+              reinsertNote={
+                reinsertHeld && !reinsertState ? t(REINSERT_BLOCKER_WORDS[reinsertHeld]) : undefined
+              }
             />
           )}
         </div>

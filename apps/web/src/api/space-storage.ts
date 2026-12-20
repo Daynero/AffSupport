@@ -445,6 +445,240 @@ export function parseSpaceClipFacts(value: unknown): SpaceClipFacts | null {
 /** A server without `space_clip_facts` is asked once per page load, not once per folder. */
 let clipFactsMissing = false;
 
+// A catalog's video takes a new version with other inserts (088) ----------------------------
+
+/** How a catalog takes the new content: its next round, or its publication saved again. */
+export type CatalogReinsertLane = 'round' | 'publication';
+/** Why a catalog (or, with no catalog, the video itself) cannot take a new content now. */
+export type CatalogReinsertBlocker =
+  'creating' | 'restitch' | 'renaming' | 'several_creatives' | 'updating' | 'publication';
+/** `making/ready/failed` are an open candidate's run; the rest are the candidate's own state. */
+export type CatalogReinsertState = 'making' | 'ready' | 'failed' | 'accepted' | 'applied';
+
+const REINSERT_LANES: readonly string[] = ['round', 'publication'];
+const REINSERT_BLOCKERS: readonly string[] = [
+  'creating',
+  'restitch',
+  'renaming',
+  'several_creatives',
+  'updating',
+  'publication'
+];
+const REINSERT_STATES: readonly string[] = ['making', 'ready', 'failed', 'accepted', 'applied'];
+/** As the server bounds one read: a page of the catalogs window at most. */
+export const CATALOG_REINSERT_READ_MAX = 100;
+
+export interface CatalogReinsertCatalog {
+  catalogId: string;
+  lane: CatalogReinsertLane;
+  blocker: CatalogReinsertBlocker | null;
+}
+export interface CatalogReinsertCandidate {
+  id: string;
+  state: CatalogReinsertState;
+  resultMaterialId: string | null;
+  operationId: string;
+  originCatalogId: string | null;
+  createdAt: string;
+  /** The public copy of the accepted content is ready: a round can now write it. */
+  copyReady: boolean;
+}
+export interface CatalogReinsertVideo {
+  videoMaterialId: string;
+  /** A reason of the video itself, before any of its catalogs'. */
+  blocker: CatalogReinsertBlocker | null;
+  catalogs: CatalogReinsertCatalog[];
+  candidate: CatalogReinsertCandidate | null;
+}
+export type CatalogReinsertAccepted =
+  | { state: 'accepted'; lanes: { catalogId: string; lane: CatalogReinsertLane }[] }
+  /** Nothing was changed: these catalogs (or, with no id, the video) wait for something. */
+  | {
+      state: 'blocked';
+      blockers: { catalogId: string | null; blocker: CatalogReinsertBlocker }[];
+    };
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const oneOf = (list: readonly string[], value: unknown): value is string =>
+  typeof value === 'string' && list.includes(value);
+const blockerOrNull = (value: unknown): value is CatalogReinsertBlocker | null =>
+  value === null || oneOf(REINSERT_BLOCKERS, value);
+
+/** One catalog of a video as `/catalog-reinsert/read` answers it, or null if it is not one. */
+function parseReinsertCatalog(value: unknown): CatalogReinsertCatalog | null {
+  if (
+    !isObject(value) ||
+    !isSpaceUuid(value.catalogId) ||
+    !oneOf(REINSERT_LANES, value.lane) ||
+    !blockerOrNull(value.blocker)
+  )
+    return null;
+  return {
+    catalogId: value.catalogId,
+    lane: value.lane as CatalogReinsertLane,
+    blocker: value.blocker
+  };
+}
+
+/** A candidate, `null` for none, or `undefined` when the answer is not one. */
+function parseReinsertCandidate(value: unknown): CatalogReinsertCandidate | null | undefined {
+  if (value === null) return null;
+  if (
+    !isObject(value) ||
+    !isSpaceUuid(value.id) ||
+    !oneOf(REINSERT_STATES, value.state) ||
+    (value.resultMaterialId !== null && !isSpaceUuid(value.resultMaterialId)) ||
+    !isSpaceUuid(value.operationId) ||
+    (value.originCatalogId !== null && !isSpaceUuid(value.originCatalogId)) ||
+    typeof value.createdAt !== 'string' ||
+    Number.isNaN(Date.parse(value.createdAt)) ||
+    typeof value.copyReady !== 'boolean'
+  )
+    return undefined;
+  return {
+    id: value.id,
+    state: value.state as CatalogReinsertState,
+    resultMaterialId: value.resultMaterialId as string | null,
+    operationId: value.operationId,
+    originCatalogId: value.originCatalogId as string | null,
+    createdAt: value.createdAt,
+    copyReady: value.copyReady
+  };
+}
+
+/** The answer of `/catalog-reinsert/read`, strictly: one wrong field refuses all of it. */
+export function parseCatalogReinsertVideos(value: unknown): SpaceParsed<CatalogReinsertVideo[]> {
+  if (!isObject(value) || !Array.isArray(value.videos)) return { ok: false };
+  const videos: CatalogReinsertVideo[] = [];
+  for (const video of value.videos) {
+    if (
+      !isObject(video) ||
+      !isSpaceUuid(video.videoMaterialId) ||
+      !blockerOrNull(video.blocker) ||
+      !Array.isArray(video.catalogs)
+    )
+      return { ok: false };
+    const catalogs = video.catalogs.map(parseReinsertCatalog);
+    const candidate = parseReinsertCandidate(video.candidate);
+    if (catalogs.some(catalog => catalog === null) || candidate === undefined) return { ok: false };
+    videos.push({
+      videoMaterialId: video.videoMaterialId,
+      blocker: video.blocker,
+      catalogs: catalogs as CatalogReinsertCatalog[],
+      candidate
+    });
+  }
+  return { ok: true, value: videos };
+}
+
+/** The answer of `/catalog-reinsert/accept`: accepted with its lanes, or blocked with why. */
+export function parseCatalogReinsertAccepted(value: unknown): SpaceParsed<CatalogReinsertAccepted> {
+  if (!isObject(value)) return { ok: false };
+  if (value.state === 'accepted' && Array.isArray(value.lanes)) {
+    const lanes: { catalogId: string; lane: CatalogReinsertLane }[] = [];
+    for (const lane of value.lanes) {
+      if (!isObject(lane) || !isSpaceUuid(lane.catalogId) || !oneOf(REINSERT_LANES, lane.lane))
+        return { ok: false };
+      lanes.push({ catalogId: lane.catalogId, lane: lane.lane as CatalogReinsertLane });
+    }
+    return { ok: true, value: { state: 'accepted', lanes } };
+  }
+  if (value.state === 'blocked' && Array.isArray(value.blockers) && value.blockers.length > 0) {
+    const blockers: { catalogId: string | null; blocker: CatalogReinsertBlocker }[] = [];
+    for (const entry of value.blockers) {
+      if (
+        !isObject(entry) ||
+        (entry.catalogId !== null && !isSpaceUuid(entry.catalogId)) ||
+        !oneOf(REINSERT_BLOCKERS, entry.blocker)
+      )
+        return { ok: false };
+      blockers.push({
+        catalogId: entry.catalogId as string | null,
+        blocker: entry.blocker as CatalogReinsertBlocker
+      });
+    }
+    return { ok: true, value: { state: 'blocked', blockers } };
+  }
+  return { ok: false };
+}
+
+/**
+ * The four routes of a catalog's new video (088): the run that made the file is tied to the
+ * video («register»), the videos' catalogs and candidates are read, and the person's decision is
+ * sent. Every rule is the database's; the page only reads and asks.
+ */
+export const catalogReinsertApi = {
+  register(input: {
+    teamId: string;
+    videoMaterialId: string;
+    catalogId: string;
+    operationId: string;
+    /** «Make again»: the candidate this one takes the place of. */
+    replaces?: string;
+  }): Promise<{ candidateId: string }> {
+    return callSpaceStorage<{ candidateId: string }>(
+      'catalog-reinsert/register',
+      {
+        teamId: input.teamId,
+        videoMaterialId: input.videoMaterialId,
+        catalogId: input.catalogId,
+        operationId: input.operationId,
+        ...(input.replaces ? { replaces: input.replaces } : {})
+      },
+      value =>
+        isObject(value) && isSpaceUuid(value.candidateId)
+          ? { ok: true, value: { candidateId: value.candidateId } }
+          : { ok: false }
+    );
+  },
+
+  /** The videos' catalogs and latest candidates, in calls of at most a hundred videos. */
+  async read(
+    teamId: string,
+    videoMaterialIds: readonly string[],
+    signal?: AbortSignal
+  ): Promise<CatalogReinsertVideo[]> {
+    const unique = [...new Set(videoMaterialIds)];
+    const videos: CatalogReinsertVideo[] = [];
+    for (let at = 0; at < unique.length; at += CATALOG_REINSERT_READ_MAX) {
+      videos.push(
+        ...(await callSpaceStorage(
+          'catalog-reinsert/read',
+          { teamId, videoMaterialIds: unique.slice(at, at + CATALOG_REINSERT_READ_MAX) },
+          parseCatalogReinsertVideos,
+          signal
+        ))
+      );
+    }
+    return videos;
+  },
+
+  accept(input: {
+    teamId: string;
+    candidateId: string;
+    /** The old version's name in the trash. */
+    previousName: string;
+  }): Promise<CatalogReinsertAccepted> {
+    return callSpaceStorage(
+      'catalog-reinsert/accept',
+      { teamId: input.teamId, candidateId: input.candidateId, previousName: input.previousName },
+      parseCatalogReinsertAccepted
+    );
+  },
+
+  decline(teamId: string, candidateId: string): Promise<{ state: 'declined' }> {
+    return callSpaceStorage<{ state: 'declined' }>(
+      'catalog-reinsert/decline',
+      { teamId, candidateId },
+      value =>
+        isObject(value) && value.state === 'declined'
+          ? { ok: true, value: { state: 'declined' as const } }
+          : { ok: false }
+    );
+  }
+};
+
 export const spaceStorageApi = {
   /** 057 T053: the scale — capacity, used, reserved and the six segments (US9.1). */
   storageSummary(teamId: string): Promise<SpaceStorageSummary> {
