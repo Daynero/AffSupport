@@ -6743,3 +6743,12 @@ release the catalogs a change still holds —
 — then `select cron.unschedule('soty-catalog-content-expire')`, drop the view, the service functions, the
 private helpers and the table. Records a change wrote stay as written (they are ordinary records; the next round
 builds the feed from them). An undo is no longer possible once the journal is dropped.
+
+## 20270127700000 — ⌘K and the Studio as a screen in analytics (092 wave 3)
+
+Replaces `public.analytics_properties_are_safe_v2(jsonb)` with the body of 20261227600000 plus
+`team_studio` in `nav_from_screen` / `nav_to_screen` and the number `result_position` (1..100).
+To go back, run the guard block of 20261227600000 again (from `select pg_catalog.set_config(` to
+`end $guard$;`, with its own check removed — it expects the guard before that migration). Events
+already stored stay; a web build that still sends `team_studio` or `result_position` then has those
+events refused, so roll the web back first.

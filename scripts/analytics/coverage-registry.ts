@@ -1811,6 +1811,38 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: '092: one team_not_found per address that names something that is gone, once per kind and address in a session. source_kind = file, folder, task, launch, studio_project or account. Counts dead links; it does not say why the thing is gone.'
   },
   {
+    id: 'team.palette',
+    tool: 'team',
+    title: 'Team · ⌘K palette',
+    stages: ['open', 'choose'],
+    stageEvents: { open: ['team_palette_opened'], choose: ['team_palette_chosen'] },
+    start: [{ event: 'team_palette_opened', correlate: 'none' }],
+    terminal: [{ event: 'team_palette_chosen', correlate: 'none' }],
+    platforms: BOTH,
+    unobservable: [
+      'the words typed and the thing chosen (never sent); a palette closed without a choice is an open with no choose after it in the same session'
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: '092: team_palette_opened (source_kind = key, button or address) once per opening; team_palette_chosen (source_kind = section, surface, action, folder, file, task, launch, montage, account or member; result_position = its place from 1; input_method = typed or empty) once per row chosen. Counts how the palette is used and what people go to; it does not say what they searched for.'
+  },
+  {
+    id: 'team.section_shortcut',
+    tool: 'team',
+    title: 'Team · section keys (G then a letter)',
+    stages: ['go'],
+    stageEvents: { go: ['team_section_shortcut'] },
+    start: [{ event: 'team_section_shortcut', correlate: 'none' }],
+    terminal: [{ event: 'team_section_shortcut', correlate: 'none' }],
+    platforms: BOTH,
+    unobservable: [
+      'a G pressed without a second key; a sequence refused in a field or under a dialog'
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: '092: one team_section_shortcut per section opened by G then its letter; source_kind = explorer, tasks, launches, studio, accounts or members. The arrival itself is navigation_attempt_finished (nav_to_screen), as for a tab.'
+  },
+  {
     id: 'team.explorer.actions',
     tool: 'team',
     title: 'Team · explorer · action chosen',
