@@ -13,7 +13,7 @@
  * an insert cut to its own length instead ends a frame or two early, and the speaker blinks there.
  */
 
-import type { InsertFrame, InsertPlacement } from '@video-compressor/shared';
+import type { BurnedCaptions, InsertFrame, InsertPlacement } from '@video-compressor/shared';
 import { insertZoomExpression } from '@video-compressor/shared';
 import { threadArgs } from '../ffmpeg/presets.js';
 
@@ -58,6 +58,13 @@ export interface InsertRenderOptions {
   /** Gain on the voiceover; 1 leaves it as it is. */
   voiceVolume?: number;
   crf: number;
+  /**
+   * 088, replacing the inserts of a finished video. The grid is the video's own (`frameRate` is
+   * `fps`, never rounded), every clip is silent, the video's sound is copied when nothing touches
+   * it, and the captions burned into the old inserts come in as a raw RGBA stream on stdin
+   * (`captions`; see `reinsertBand` and `caption-pump.ts`). Absent: the command is what it was.
+   */
+  reinsert?: { fps: number; captions: BurnedCaptions | null };
   /** x264 preset. `medium` keeps a one-minute video around real time on a laptop. */
   preset?: string;
   threads?: number | null;
@@ -130,7 +137,7 @@ interface Laid {
 }
 
 /** The first frame of the output at or after a moment: the one a picture is first seen on. */
-const frameAt = (ms: number, fps: number) => Math.ceil((ms * fps) / 1000 - 1e-6);
+export const frameAt = (ms: number, fps: number) => Math.ceil((ms * fps) / 1000 - 1e-6);
 
 /** The size of the box a clip fills: the frame's, or the frame's scaled, and even either way. */
 function boxOf(width: number, height: number, frame?: InsertFrame): [number, number] {
@@ -171,6 +178,73 @@ function laidOver(width: number, height: number, fps: number, laid: Laid): strin
   return `overlay=${place}eof_action=repeat:enable='between(t,${from},${to})'`;
 }
 
+/**
+ * The output frames a picture is shown on: from the first at or after its start to the first at
+ * or after its end, which is not part of it. The same edges `laidOver` turns into `enable`.
+ */
+export function laidFrameSpan(
+  fps: number,
+  laid: Pick<Laid, 'startMs' | 'endMs'>
+): { first: number; last: number } {
+  return { first: frameAt(laid.startMs, fps), last: frameAt(laid.endMs, fps) };
+}
+
+/** The frame spans of every picture laid over the voiceover: inserts, then the hook. */
+export function laidFrameSpans(options: InsertRenderOptions): { first: number; last: number }[] {
+  const fps = gridRate(options);
+  const spans = options.inserts.map(insert => laidFrameSpan(fps, insert));
+  if (options.hook) spans.push(laidFrameSpan(fps, { startMs: 0, endMs: options.hook.durationMs }));
+  return spans;
+}
+
+/** The grid the graph runs on: the given rate as it is, 30 only when there is none. */
+const gridRate = (options: InsertRenderOptions) =>
+  Number.isFinite(options.frameRate) && options.frameRate > 0 ? options.frameRate : 30;
+
+/**
+ * The strip of the main video the caption layer is made of, and where it lies back: full width,
+ * rows `[top, top + height)`. The scale is the graph's own on `[0:v]`, so the rows are the same.
+ */
+export function reinsertBand(
+  options: InsertRenderOptions
+): { width: number; fullHeight: number; top: number; height: number } | null {
+  const captions = options.reinsert?.captions;
+  if (!captions) return null;
+  return {
+    width: even(options.width),
+    fullHeight: even(options.height),
+    top: captions.top,
+    height: captions.bottom - captions.top
+  };
+}
+
+/**
+ * The second FFmpeg, which only reads: the strip of the main video on the output's grid as raw
+ * RGB, frame after frame, to its stdout. The graph's own `scale` and `fps`, then the crop.
+ */
+export function buildCaptionReaderArgs(options: InsertRenderOptions): string[] {
+  const band = reinsertBand(options);
+  if (!band) throw new Error('no caption band to read');
+  return [
+    '-hide_banner',
+    '-nostdin',
+    '-v',
+    'error',
+    ...threadArgs(options.threads ?? null),
+    '-i',
+    options.mainPath,
+    '-an',
+    '-vf',
+    `scale=${band.width}:${band.fullHeight},fps=${gridRate(options)},` +
+      `crop=${band.width}:${band.height}:0:${band.top}`,
+    '-pix_fmt',
+    'rgb24',
+    '-f',
+    'rawvideo',
+    'pipe:1'
+  ];
+}
+
 /** Input index of the hook clip: after the main video and every insert. */
 const hookInput = (options: InsertRenderOptions) => options.inserts.length + 1;
 /** Input index of the music: after the hook, when there is one. */
@@ -179,13 +253,27 @@ const musicInput = (options: InsertRenderOptions) =>
 /** Input index of the caption pictures: the last input. */
 const captionsInput = (options: InsertRenderOptions) =>
   musicInput(options) + (options.music ? 1 : 0);
+/** Input index of the caption layer's stream (088): after the caption pictures, when there are any. */
+const layerInput = (options: InsertRenderOptions) =>
+  captionsInput(options) + (options.captionsScript ? 1 : 0);
 const gain = gainOf;
 
-export function buildInsertsFilterGraph(options: InsertRenderOptions): {
+/** In a replaced video every clip is silent: its sound is the video's own. */
+function silenced(options: InsertRenderOptions): InsertRenderOptions {
+  if (!options.reinsert) return options;
+  return {
+    ...options,
+    inserts: options.inserts.map(insert => ({ ...insert, hasAudio: false })),
+    hook: options.hook ? { ...options.hook, hasAudio: false } : options.hook
+  };
+}
+
+export function buildInsertsFilterGraph(rawOptions: InsertRenderOptions): {
   graph: string;
   videoLabel: string;
   audioLabel: string | null;
 } {
+  const options = silenced(rawOptions);
   const width = even(options.width);
   const height = even(options.height);
   const fps = Number.isFinite(options.frameRate) && options.frameRate > 0 ? options.frameRate : 30;
@@ -286,6 +374,15 @@ export function buildInsertsFilterGraph(options: InsertRenderOptions): {
     );
     current = 'captioned';
   }
+  const band = reinsertBand(options);
+  if (band) {
+    // The layer is as long as the video and clear outside the clips, so it needs no `enable`.
+    // Last of all, on top of the clips, the hook and the old pictures' captions alike.
+    chains.push(
+      `[${current}][${layerInput(options)}:v]overlay=0:${band.top}:format=auto,format=yuv420p[layered]`
+    );
+    current = 'layered';
+  }
   return { graph: chains.join(';'), videoLabel: current, audioLabel: audio };
 }
 
@@ -305,9 +402,10 @@ function encoderArgs(options: InsertRenderOptions, encoder: InsertEncoder): stri
 }
 
 export function buildInsertsFfmpegArgs(
-  options: InsertRenderOptions,
+  rawOptions: InsertRenderOptions,
   encoder: InsertEncoder = 'libx264'
 ): string[] {
+  const options = silenced(rawOptions);
   const inputs: string[] = ['-i', options.mainPath];
   for (const insert of options.inserts) {
     const length = insert.endMs - insert.startMs;
@@ -336,10 +434,28 @@ export function buildInsertsFfmpegArgs(
   if (options.captionsScript) {
     inputs.push('-f', 'concat', '-i', options.captionsScript);
   }
+  const band = reinsertBand(options);
+  if (band) {
+    inputs.push(
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgba',
+      '-video_size',
+      `${band.width}x${band.height}`,
+      '-framerate',
+      String(gridRate(options)),
+      '-i',
+      'pipe:0'
+    );
+  }
   const { graph, videoLabel, audioLabel } = buildInsertsFilterGraph(options);
+  // The voiceover untouched (no gain, no music, no clip sound) is copied, not encoded again.
+  const copyAudio = options.reinsert && audioLabel === '0:a:0';
   return [
     '-hide_banner',
-    '-nostdin',
+    // The caption layer arrives on stdin; with `-nostdin` the pipe would be closed at once.
+    ...(band ? [] : ['-nostdin']),
     '-y',
     ...threadArgs(options.threads ?? null),
     ...inputs,
@@ -347,7 +463,9 @@ export function buildInsertsFfmpegArgs(
     graph,
     '-map',
     `[${videoLabel}]`,
-    ...(audioLabel ? ['-map', audioLabel, '-c:a', 'aac', '-b:a', '128k'] : []),
+    ...(audioLabel
+      ? ['-map', audioLabel, ...(copyAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '128k'])]
+      : []),
     ...encoderArgs(options, encoder),
     '-pix_fmt',
     'yuv420p',

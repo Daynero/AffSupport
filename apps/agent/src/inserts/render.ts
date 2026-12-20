@@ -10,9 +10,11 @@
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type { Writable } from 'node:stream';
 import {
   CAPTION_FRAME_FILE,
   captionConcatScript,
+  createCaptionLayerer,
   encodeQoi,
   type CaptionFrameRef
 } from '@video-compressor/shared';
@@ -22,10 +24,14 @@ import { ffmpegPath } from '../ffmpeg/tools.js';
 import { runTool, toolSucceeded, type ToolResult } from '../stitcher/run.js';
 import { removeWorkDirectory } from './work-dir.js';
 import {
+  buildCaptionReaderArgs,
   buildInsertsFfmpegArgs,
+  laidFrameSpans,
+  reinsertBand,
   type InsertEncoder,
   type InsertRenderOptions
 } from './render-args.js';
+import { pumpCaptionLayers, spawnCaptionReader } from './caption-pump.js';
 
 const CAPTIONS_SCRIPT = 'captions.ffconcat';
 /** More pictures than this is not a caption track: a 3-hour karaoke video stays well under. */
@@ -131,6 +137,31 @@ function encodeFailure(result: ToolResult) {
   return 'ffmpeg_exit';
 }
 
+/**
+ * The caption layer's writer for one encoding attempt (088), or null when the run has none.
+ * A new reader is started for every attempt: the stream is consumed once.
+ */
+function captionLayerWriter(
+  options: InsertRenderOptions,
+  command: string,
+  cwd: string,
+  signal: AbortSignal
+): ((stream: Writable) => Promise<void>) | null {
+  const band = reinsertBand(options);
+  const captions = options.reinsert?.captions;
+  if (!band || !captions) return null;
+  const layerer = createCaptionLayerer(band.width, captions);
+  const spans = laidFrameSpans(options);
+  return stream =>
+    pumpCaptionLayers(spawnCaptionReader(command, buildCaptionReaderArgs(options), cwd), stream, {
+      width: band.width,
+      height: band.height,
+      covered: n => spans.some(span => n >= span.first && n < span.last),
+      layer: (strip, out) => void layerer.layer(strip, 3, out),
+      signal
+    });
+}
+
 export async function encodeInserts(
   options: InsertRenderOptions,
   request: Pick<
@@ -151,24 +182,44 @@ export async function encodeInserts(
       attempt: number
     };
     diagnostics.record('team', 'inserts_encode', { ...props, stage: 'started' });
-    const result = await run(
-      request.command ?? ffmpegPath,
-      buildInsertsFfmpegArgs(options, encoder),
-      {
-        toolId: 'inserts',
-        cwd,
-        captureStdout: false,
-        ...(request.signal ? { signal: request.signal } : {}),
-        onLine: line => {
-          const fraction = progressFraction(line, request.totalMs);
-          // A failed hardware pass can already have reached the final timestamp.
-          const next = Math.min(fraction ?? 0, 0.99);
-          if (next <= progress) return;
-          progress = next;
-          request.onProgress?.(progress);
-        }
+    const command = request.command ?? ffmpegPath;
+    const pumpStop = new AbortController();
+    const writer = captionLayerWriter(options, command, cwd, pumpStop.signal);
+    let pumped: Promise<void> = Promise.resolve();
+    let pumpFailure: string | null = null;
+    const ran = await run(command, buildInsertsFfmpegArgs(options, encoder), {
+      toolId: 'inserts',
+      cwd,
+      captureStdout: false,
+      ...(request.signal ? { signal: request.signal } : {}),
+      ...(writer
+        ? {
+            stdin: stream => {
+              pumped = writer(stream).catch(error => {
+                pumpFailure = error instanceof Error ? error.message : String(error);
+                throw error;
+              });
+              return pumped;
+            }
+          }
+        : {}),
+      onLine: line => {
+        const fraction = progressFraction(line, request.totalMs);
+        // A failed hardware pass can already have reached the final timestamp.
+        const next = Math.min(fraction ?? 0, 0.99);
+        if (next <= progress) return;
+        progress = next;
+        request.onProgress?.(progress);
       }
-    );
+    });
+    // Whatever ended the encoder, the reader ends with it, and is gone before the next attempt.
+    pumpStop.abort();
+    await pumped.catch(() => undefined);
+    // The pump's own reason is told only when it is what stopped the encoder.
+    const result =
+      pumpFailure && ran.code !== 0 && !ran.cancelled
+        ? { ...ran, stderr: `${ran.stderr}\n[caption layer] ${pumpFailure}`.slice(-4_000) }
+        : ran;
     const cancelled = result.cancelled || request.signal?.aborted;
     const reason = cancelled ? 'cancelled' : encodeFailure(result);
     const retry =

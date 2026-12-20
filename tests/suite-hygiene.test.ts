@@ -70,6 +70,8 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'inserts-state.test.tsx':
     'the save waits for the last change, so the delay is the assertion: nothing written before it, or by a drag, or by a tab left behind',
   'montage-player.test.ts': 'a zero-delay macrotask yield for the players’ own promises',
+  'reinsert-render.test.ts':
+    'an encoder that has not taken the last picture: the settle proves the reader is left unread meanwhile',
   'team-explorer-search.test.tsx':
     'a delay before asserting one letter started no search, and typing at a person’s pace',
   'transcription-media.manual.test.ts': 'a manual test that drives a real recording',

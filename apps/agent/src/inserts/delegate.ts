@@ -130,13 +130,22 @@ async function downloadClip(
 async function clipFittedInserts(
   placements: InsertsRunOptions['placements'],
   fileOf: (key: string) => string,
-  probe: (file: string) => Promise<MediaInfo>
+  probe: (file: string) => Promise<MediaInfo>,
+  keepSlots = false
 ): Promise<RenderVariationRequest['inserts']> {
   const inserts: Array<RenderVariationRequest['inserts'][number]> = [];
   for (const placement of placements) {
     const clipPath = fileOf(placement.clipKey);
     const media = await probe(clipPath);
     const clipMs = media.duration ? Math.round(media.duration * 1000) : Infinity;
+    if (keepSlots) {
+      // 088: a place of the old video is replaced whole. A clip that ends early stands on its
+      // last frame (the overlay repeats it); one with nothing left after its start cannot fill it.
+      if (clipMs - placement.clipOffsetMs < REINSERT_MIN_CLIP_MS)
+        throw new InsertsRunError('INSERTS_CLIP_UNAVAILABLE');
+      inserts.push({ ...placement, loop: false, clipPath, hasAudio: media.hasAudio });
+      continue;
+    }
     const endMs = Math.min(
       placement.endMs,
       placement.startMs + Math.max(0, clipMs - placement.clipOffsetMs)
@@ -146,6 +155,11 @@ async function clipFittedInserts(
   }
   return inserts;
 }
+
+/** How much of a clip must be left after its start to fill any place at all. */
+const REINSERT_MIN_CLIP_MS = 100;
+/** The measured frame rate may differ this much from the one the page found (a share, not percent). */
+const REINSERT_FPS_TOLERANCE = 0.01;
 
 const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
 
@@ -195,6 +209,15 @@ export async function renderRequest(
   }
   // The hook covers the voiceover's start and moves nothing: the output is the voiceover long.
   const totalMs = mainMs;
+  const reinsert = options.reinsert;
+  if (reinsert) {
+    // The grid is the one the places were counted on; a file that measures differently is not it.
+    const measured = main.frameRate;
+    if (!measured || Math.abs(measured - reinsert.fps) / reinsert.fps > REINSERT_FPS_TOLERANCE)
+      throw new InsertsRunError('INSERTS_OPTIONS_INVALID');
+    if (reinsert.captions && reinsert.captions.bottom > even(main.height!))
+      throw new InsertsRunError('INSERTS_OPTIONS_INVALID');
+  }
   for (const placement of options.placements)
     if (placement.endMs > mainMs + 50) throw new InsertsRunError('INSERTS_PLACEMENT_PAST_END');
   return {
@@ -202,9 +225,9 @@ export async function renderRequest(
     outputPath: path.join(input.workspace, 'inserts.mp4'),
     width: main.width!,
     height: main.height!,
-    frameRate: Math.round(main.frameRate || 30),
+    frameRate: reinsert ? reinsert.fps : Math.round(main.frameRate || 30),
     hasAudio: main.hasAudio,
-    inserts: await clipFittedInserts(options.placements, fileOf, clipMedia),
+    inserts: await clipFittedInserts(options.placements, fileOf, clipMedia, Boolean(reinsert)),
     hook,
     music: options.music
       ? {
@@ -216,6 +239,7 @@ export async function renderRequest(
       : null,
     voiceVolume: options.voiceVolume,
     crf: options.crf,
-    totalMs
+    totalMs,
+    ...(reinsert ? { reinsert } : {})
   };
 }

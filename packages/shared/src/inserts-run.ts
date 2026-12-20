@@ -24,6 +24,7 @@ import {
   type InsertPlacement
 } from './inserts.js';
 import { AGENT_TOOL_CONTRACTS } from './release.js';
+import { parseBurnedCaptions, type BurnedCaptions } from './reinsert/types.js';
 import { parseTeamTransferGrant, type TeamTransferGrant } from './team/transport.js';
 
 /** Revision of the `inserts` tool's run request; `AGENT_TOOL_CONTRACTS.inserts`. */
@@ -73,7 +74,17 @@ export interface InsertsRunOptions {
   crf: number;
   /** What `/api/inserts/captions` answered; null when there is nothing to lay over. */
   captionsId: string | null;
+  /**
+   * 088: the inserts of a finished video are replaced. The render then runs on the finished
+   * video's own frame grid (`fps`, not rounded), keeps its sound as it is, and carries the
+   * captions burned into the old inserts over the new ones (`captions`; null: none were found).
+   */
+  reinsert?: { fps: number; captions: BurnedCaptions | null };
 }
+
+/** The frame rates a replaced video may have. */
+const REINSERT_MIN_FPS = 1;
+const REINSERT_MAX_FPS = 240;
 
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/u;
 const CAPTIONS_ID = /^[a-f0-9]{32}$/u;
@@ -263,7 +274,34 @@ export function parseInsertsRunOptions(value: unknown): InsertsRunOptions | null
   const captionsId = row.captionsId ?? null;
   if (captionsId !== null && (typeof captionsId !== 'string' || !CAPTIONS_ID.test(captionsId)))
     return null;
-  return { placements, clips, hook, music, voiceVolume, musicVolume, crf, captionsId };
+  let reinsert: InsertsRunOptions['reinsert'];
+  if (row.reinsert !== undefined) {
+    const r = record(row.reinsert);
+    const fps = r?.fps;
+    if (
+      !r ||
+      typeof fps !== 'number' ||
+      !Number.isFinite(fps) ||
+      fps < REINSERT_MIN_FPS ||
+      fps > REINSERT_MAX_FPS
+    )
+      return null;
+    // A style that does not parse is no style: the whole request is refused, not run without it.
+    const captions = r.captions === null ? null : parseBurnedCaptions(r.captions);
+    if (r.captions !== null && !captions) return null;
+    reinsert = { fps, captions };
+  }
+  return {
+    placements,
+    clips,
+    hook,
+    music,
+    voiceVolume,
+    musicVolume,
+    crf,
+    captionsId,
+    ...(reinsert ? { reinsert } : {})
+  };
 }
 
 /**

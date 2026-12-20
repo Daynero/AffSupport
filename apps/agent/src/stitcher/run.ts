@@ -8,6 +8,7 @@
  */
 
 import type { ChildProcess } from 'node:child_process';
+import type { Writable } from 'node:stream';
 import { activeGovernorOrNull, spawnTracked } from '../power/spawn.js';
 import { processCpuSeconds, processMetricsSupported } from '../platform/platform.js';
 
@@ -63,6 +64,13 @@ export interface RunOptions {
    * unaffected by anyone watching it live.
    */
   onLine?: (line: string) => void;
+  /**
+   * Fed the child's stdin once it is spawned: the caller writes into it and ends it, for a tool
+   * whose input arrives as a stream (088: the caption layer). Without it stdin is left alone, as
+   * always. A broken pipe is not an error of the process: the child's own exit says what failed.
+   * If the function throws or rejects, the child is stopped; the caller keeps the reason.
+   */
+  stdin?: (stream: Writable) => void | Promise<void>;
   /** Diagnostics label for the shared budget; the stitcher's own runs leave it unset. */
   toolId?: string;
   /** 072: already-scaled stall budget; `null` turns the check off. Test seam. */
@@ -199,6 +207,13 @@ export function runTool(
     child.once('close', code => {
       finish({ code, stdout, stderr, spawnErrorCode, cancelled });
     });
+    if (options.stdin && child.stdin) {
+      // A child that dies leaves the pipe broken; writers learn of it from their own 'error'.
+      child.stdin.on('error', () => undefined);
+      void Promise.resolve()
+        .then(() => options.stdin!(child.stdin!))
+        .catch(() => terminate());
+    }
     // Install ownership/exit listeners before calling any external observer.
     try {
       options.onChild?.(child);
