@@ -70,6 +70,7 @@ export function UpdaterRowActions({
   onReveal,
   onHistory,
   onPublication,
+  onConfigure,
   detail,
   onRename,
   onVideoCatalogs,
@@ -92,6 +93,8 @@ export function UpdaterRowActions({
    * one place Details, Tags, Note, Move, Tasks and Share live.
    */
   detail?: { open: boolean; setOpen: (open: boolean) => void };
+  /** Where the item leads instead of the details card, when a caller has a card of its own. */
+  onConfigure?: () => void;
   onRename?: () => void;
   /** The catalog's video and its other catalogs (070, T057): the way from the manager to them. */
   onVideoCatalogs?: () => void;
@@ -245,7 +248,8 @@ export function UpdaterRowActions({
     {
       id: 'configure',
       label: t('catalogMenuCard'),
-      onSelect: () => setDetailOpen(true)
+      ...(onConfigure ? { disabled: Boolean(lockedReason), note: lockedReason } : {}),
+      onSelect: onConfigure ?? (() => setDetailOpen(true))
     },
     ...(permissions.edit
       ? [

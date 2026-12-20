@@ -1286,7 +1286,6 @@ it('keeps save feedback beside the name and reserves action/footer slots through
   const identity = await screen.findByRole('button', { name: 'polo.mp4 catalog' });
   const tableRow = identity.closest('tr')!;
   const indicator = tableRow.querySelector('.catalog-save-indicator')!;
-  let footer: Element | null = null;
   const run = screen.getByRole('button', { name: 'Update: polo.mp4 catalog' });
   await userEvent.click(
     within(tableRow).getByRole('button', { name: 'Replace video · Off: polo.mp4 catalog' })
@@ -1299,7 +1298,7 @@ it('keeps save feedback beside the name and reserves action/footer slots through
   });
   await waitFor(() => expect(indicator.getAttribute('data-phase')).toBe('saved'));
   expect(tableRow.querySelector('.catalog-save-indicator')).toBe(indicator);
-  footer = document.querySelector('.catalog-undo-notice');
+  const footer = document.querySelector('.catalog-undo-notice');
   expect(footer).not.toBeNull();
   const undo = screen.getByRole('button', { name: 'Undo change' });
   await userEvent.click(
