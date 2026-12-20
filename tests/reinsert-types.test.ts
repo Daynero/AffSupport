@@ -4,6 +4,7 @@ import {
   MAX_BURNED_INKS,
   MAX_BURNED_SHADOW,
   MAX_FOUND_SLOTS,
+  parseBurnedCaptions,
   parseFoundInserts,
   type FoundInserts
 } from '../packages/shared/src/reinsert/index.js';
@@ -18,11 +19,14 @@ const good = (): FoundInserts => ({
   captions: {
     top: 1300,
     bottom: 1400,
+    lineTop: 1318,
+    lineBottom: 1382,
     kind: 'over',
     inks: [
       [255, 255, 255],
       [255, 238, 0]
     ],
+    boxes: [[120, 60, 200]],
     shadow: [0.6, 0.9, 0.5, 0],
     ringLuma: 110
   },
@@ -56,7 +60,17 @@ describe('parseFoundInserts', () => {
     expect(parseFoundInserts({ ...good(), captions: null })?.captions).toBeNull();
     const bar = {
       ...good(),
-      captions: { top: 1700, bottom: 1920, kind: 'bar', inks: [], shadow: [], ringLuma: 110 }
+      captions: {
+        top: 1700,
+        bottom: 1920,
+        lineTop: 1700,
+        lineBottom: 1920,
+        kind: 'bar',
+        inks: [],
+        boxes: [],
+        shadow: [],
+        ringLuma: 110
+      }
     };
     expect(parseFoundInserts(bar)?.captions?.kind).toBe('bar');
   });
@@ -111,6 +125,13 @@ describe('parseFoundInserts', () => {
       r => (r.captions.shadow[0] = 1.5),
       r => (r.captions.shadow[0] = NaN),
       r => (r.captions.ringLuma = -1),
+      r => (r.captions.lineTop = r.captions.top - 1),
+      r => (r.captions.lineBottom = r.captions.bottom + 1),
+      r => (r.captions.lineBottom = r.captions.lineTop),
+      r => delete r.captions.lineTop,
+      r => delete r.captions.boxes,
+      r => (r.captions.boxes = Array.from({ length: MAX_BURNED_INKS + 1 }, () => [1, 2, 3])),
+      r => (r.captions.boxes[0] = [0, 0, 300]),
       r => (r.captions = 'x'),
       r => (r.doubtful = [2]),
       r => (r.doubtful = ['0']),
@@ -144,5 +165,16 @@ describe('parseFoundInserts', () => {
   it('sorts and de-duplicates the doubtful places', () => {
     const r = { ...good(), doubtful: [1, 0] };
     expect(parseFoundInserts(r)?.doubtful).toEqual([0, 1]);
+  });
+});
+
+describe('parseBurnedCaptions', () => {
+  it('reads a caption style on its own, within the frame height when it is given', () => {
+    const style = good().captions;
+    expect(parseBurnedCaptions(JSON.parse(JSON.stringify(style)))).toEqual(style);
+    expect(parseBurnedCaptions(style, 1920)).toEqual(style);
+    expect(parseBurnedCaptions(style, 1390)).toBeNull();
+    for (const junk of [undefined, null, 3, 'x', [], {}])
+      expect(parseBurnedCaptions(junk)).toBeNull();
   });
 });

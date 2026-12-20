@@ -19,7 +19,9 @@
  * frame as an RGB strip of the full width.
  */
 import type { BandRows, PaletteColor } from './band.js';
+import type { CutSegment } from './cuts.js';
 import {
+  BOX_DISTANCE,
   bandMargin,
   captionScale,
   createInkMasker,
@@ -27,6 +29,7 @@ import {
   LETTER,
   MIN_STYLE_FRAMES,
   PLATE,
+  PLATE_MIN_AREA,
   shadowReach,
   type InkMasker
 } from './transplant.js';
@@ -40,8 +43,22 @@ export const BAR_MIN_PERSISTENCE = 0.6;
 export const BAR_EDGE_ROWS = 2;
 /** Frames used to learn the ink colours, at most about this many. */
 export const INK_SAMPLE_FRAMES = 160;
-/** Frames spread over the video to learn the shadow, at most about this many. */
-export const SHADOW_SAMPLE_FRAMES = 90;
+/** Frames spread over the old inserts to learn the shadow, at most about this many. */
+export const SHADOW_SAMPLE_FRAMES = 120;
+/** A box colour (the box behind the active word) stays over cuts with at least this share, is not bright... */
+export const BOX_MAX_BRIGHT = 170;
+/** ...is at least this bright, so not black... */
+export const BOX_MIN_BRIGHT = 70;
+/** ...and is not grey: its channels spread by at least this. */
+export const BOX_MIN_SPREAD = 50;
+/** The cuts under a caption speak when the brightness way saw fewer frames than this... */
+export const SHADOW_CUT_BELOW = 8;
+/** ...and there are at least this many usable cuts. */
+export const SHADOW_CUT_MIN = 8;
+/** A cut says nothing when the two pictures around the text differ less than this (sum over channels). */
+export const SHADOW_CUT_MIN_FAR = 60;
+/** The picture must change completely at a cut for it to count: the jump is at least this. */
+export const SHADOW_CUT_JUMP = 30;
 /** Frames at the start and the end of a place that are not used for inks: a dissolve may still show. */
 export const INK_SAMPLE_EDGE = 2;
 /** A colour counts in a frame when it fills at least this many pixels (reference width, squared). */
@@ -65,8 +82,6 @@ export const SHADOW_MIN_FAR_LUMA = 110;
 /** The far background is read at these distances beyond the reach. */
 const FAR_FROM = 4;
 const FAR_TO = 10;
-/** A shadow weaker than this at the far end of the reach is cut off. */
-export const SHADOW_FLOOR = 0.04;
 
 const KEY_SIZE = 4096;
 
@@ -81,12 +96,33 @@ export function inkSampleFrames(slots: readonly FoundSlot[]): number[] {
   return out;
 }
 
-/** Frame numbers to read for `pushShadowSample`: spread over the whole video. */
-export function shadowSampleFrames(frames: number): number[] {
-  const step = Math.max(1, Math.floor(frames / SHADOW_SAMPLE_FRAMES));
+/**
+ * Frame numbers to read for `pushShadowSample`: inside the old inserts only. Behind the captions
+ * the presenter wears the same dark clothes in every frame, and that would read as a shadow;
+ * an insert puts something else there each time.
+ */
+export function shadowSampleFrames(slots: readonly FoundSlot[]): number[] {
+  const inside: number[] = [];
+  for (const s of slots)
+    for (let n = s.start + INK_SAMPLE_EDGE; n < s.end - INK_SAMPLE_EDGE; n++) inside.push(n);
+  const step = Math.max(1, Math.floor(inside.length / SHADOW_SAMPLE_FRAMES));
   const out: number[] = [];
-  for (let n = step; n < frames; n += step) out.push(n);
+  for (let i = 0; i < inside.length; i += step) out.push(inside[i]);
   return out;
+}
+
+/**
+ * First frames of the hard cuts, for `pushCutPair` (read frames n - 1 and n of each): the picture
+ * changes completely there, and a caption that stands across it is the surest way to see its shadow.
+ */
+export function captionCutFrames(
+  segments: readonly Pick<CutSegment, 'start' | 'jump'>[],
+  frames: number
+): number[] {
+  return segments
+    .slice(1)
+    .filter(s => s.jump >= SHADOW_CUT_JUMP && s.start > 0 && s.start < frames)
+    .map(s => s.start);
 }
 
 const bright = (rgb: readonly number[]) => Math.max(...rgb) >= INK_MIN_BRIGHT;
@@ -112,13 +148,15 @@ export interface StyleLearner {
   pushInkSample(band: Uint8Array | Uint8ClampedArray): void;
   /** Settles the inks; returns them. Call once, between the two passes. */
   finishInks(): [number, number, number][];
-  /** An RGB strip of the caption rows from a frame anywhere in the video. */
+  /** An RGB strip of the caption rows from a frame inside an old insert (`shadowSampleFrames`). */
   pushShadowSample(band: Uint8Array | Uint8ClampedArray): void;
+  /** Strips of frames n - 1 and n at a cut from `captionCutFrames`: the fallback when the first way saw too little. */
+  pushCutPair(before: Uint8Array | Uint8ClampedArray, after: Uint8Array | Uint8ClampedArray): void;
   /** null: no captions to carry over (no ink colour found). */
   finish(): BurnedCaptions | null;
   /** Frames the shadow was learned from. */
   readonly shadowFrames: number;
-  /** A bar needs no learning; otherwise the shadow needs at least `MIN_STYLE_FRAMES` frames. */
+  /** A bar needs no learning; captions on plates need none either (a plate is seen in `MIN_STYLE_FRAMES` frames); otherwise the shadow needs at least `MIN_STYLE_FRAMES` frames. */
   readonly learned: boolean;
 }
 
@@ -134,6 +172,22 @@ export function createStyleLearner(options: StyleLearnerOptions): StyleLearner {
   const bandBottom = isBar ? main.bottom : Math.min(height, main.bottom + margin);
   const bandHeight = bandBottom - bandTop;
   const n = width * bandHeight;
+  // Colours of the box behind the active word: stay over cuts, not bright, not black, not grey.
+  const boxes: [number, number, number][] = palette
+    .filter(
+      c =>
+        c.share >= INK_HELD_SHARE &&
+        Math.max(...c.rgb) < BOX_MAX_BRIGHT &&
+        Math.max(...c.rgb) >= BOX_MIN_BRIGHT &&
+        Math.max(...c.rgb) - Math.min(...c.rgb) >= BOX_MIN_SPREAD
+    )
+    .map((c): [number, number, number] => [c.rgb[0], c.rgb[1], c.rgb[2]])
+    .slice(0, MAX_BURNED_INKS);
+  const isBoxColor = (r: number, g: number, b: number) => {
+    for (const c of boxes)
+      if (Math.abs(r - c[0]) + Math.abs(g - c[1]) + Math.abs(b - c[2]) <= BOX_DISTANCE) return true;
+    return false;
+  };
   const core0 = main.top - bandTop;
   const core1 = main.bottom - bandTop;
 
@@ -151,6 +205,12 @@ export function createStyleLearner(options: StyleLearnerOptions): StyleLearner {
   const cnt = new Float64Array(reach + FAR_TO);
   const lum = new Float64Array(reach + FAR_TO);
   const lumN = new Float64Array(reach + FAR_TO);
+  // The cuts way.
+  const cutSum = new Float64Array(reach + FAR_TO);
+  const cutCnt = new Float64Array(reach + FAR_TO);
+  let cutsUsed = 0;
+  let plateFrames = 0;
+  const merged = new Uint8Array(isBar ? 0 : n);
 
   const learner: StyleLearner = {
     kind: isBar ? 'bar' : 'over',
@@ -214,6 +274,10 @@ export function createStyleLearner(options: StyleLearnerOptions): StyleLearner {
       if (isBar || !masker) return;
       masker.run(band, 3, RING_LUMA);
       const mask = masker.mask;
+      // Captions on plates have no shadow to learn: a plate is carried whole with its own edge.
+      let plate = 0;
+      for (let i = 0; i < n; i++) if (mask[i] === PLATE) plate++;
+      if (plate >= PLATE_MIN_AREA * k * k) plateFrames++;
       let ink = 0;
       for (let i = 0; i < n; i++) if (mask[i] === LETTER) ink++;
       if (ink < SHADOW_MIN_INK * k * k) return;
@@ -224,6 +288,7 @@ export function createStyleLearner(options: StyleLearnerOptions): StyleLearner {
       for (let i = 0, q = 0; i < n; i++, q += 3) {
         const d = dist[i];
         if (d === 0 || d >= reach + FAR_TO || mask[i] === PLATE) continue;
+        if (boxes.length && isBoxColor(band[q], band[q + 1], band[q + 2])) continue;
         lum[d] += 0.299 * band[q] + 0.587 * band[q + 1] + 0.114 * band[q + 2];
         lumN[d]++;
       }
@@ -242,38 +307,94 @@ export function createStyleLearner(options: StyleLearnerOptions): StyleLearner {
         }
       }
     },
+    pushCutPair(before, after) {
+      if (isBar || !masker) return;
+      const m1 = Uint8Array.from(masker.run(before, 3, RING_LUMA) && masker.mask);
+      const m2 = masker.mask;
+      masker.run(after, 3, RING_LUMA);
+      let both = 0;
+      let either = 0;
+      for (let i = 0; i < n; i++) {
+        const p = m1[i] === LETTER;
+        const q = m2[i] === LETTER;
+        if (p || q) either++;
+        if (p && q) both++;
+      }
+      if (either < SHADOW_MIN_INK * k * k || both / either < 0.85) return;
+      for (let i = 0; i < n; i++)
+        merged[i] =
+          m1[i] === PLATE || m2[i] === PLATE
+            ? PLATE
+            : m1[i] === LETTER || m2[i] === LETTER
+              ? LETTER
+              : 0;
+      distance(merged, width, bandHeight, dist);
+      lum.fill(0);
+      lumN.fill(0);
+      for (let i = 0, q = 0; i < n; i++, q += 3) {
+        const d = dist[i];
+        if (d === 0 || d >= reach + FAR_TO || merged[i] === PLATE) continue;
+        lum[d] +=
+          Math.abs(before[q] - after[q]) +
+          Math.abs(before[q + 1] - after[q + 1]) +
+          Math.abs(before[q + 2] - after[q + 2]);
+        lumN[d]++;
+      }
+      let far = 0;
+      let farN = 0;
+      for (let d = reach + FAR_FROM; d < reach + FAR_TO; d++) {
+        far += lum[d];
+        farN += lumN[d];
+      }
+      far /= Math.max(1, farN);
+      // The two pictures are too alike around the text to tell.
+      if (far < SHADOW_CUT_MIN_FAR) return;
+      for (let d = 1; d < reach + FAR_TO; d++) {
+        if (lumN[d]) {
+          cutSum[d] += lum[d] / lumN[d] / far;
+          cutCnt[d]++;
+        }
+      }
+      cutsUsed++;
+    },
     finish() {
-      if (isBar)
+      if (isBar) {
         return {
           top: main.top,
           bottom: main.bottom,
+          lineTop: main.top,
+          lineBottom: main.bottom,
           kind: 'bar',
           inks: [],
+          boxes: [],
           shadow: [],
           ringLuma: RING_LUMA
         };
+      }
       if (!inks.length) return null;
+      const viaCuts = cnt[1] < SHADOW_CUT_BELOW && cutsUsed >= SHADOW_CUT_MIN;
+      const [total, count] = viaCuts ? [cutSum, cutCnt] : [sum, cnt];
       const alpha: number[] = [];
       for (let d = 1; d <= reach; d++)
-        alpha.push(cnt[d] ? +Math.max(0, Math.min(1, 1 - sum[d] / cnt[d])).toFixed(3) : 0);
-      for (let d = reach; d >= 1; d--) {
-        if (alpha[d - 1] < SHADOW_FLOOR) alpha[d - 1] = 0;
-        else break;
-      }
+        alpha.push(count[d] ? +Math.max(0, Math.min(1, 1 - total[d] / count[d])).toFixed(3) : 0);
       return {
         top: bandTop,
         bottom: bandBottom,
+        lineTop: main.top,
+        lineBottom: main.bottom,
         kind: 'over',
         inks,
+        boxes,
         shadow: alpha,
         ringLuma: RING_LUMA
       };
     },
     get shadowFrames() {
-      return isBar ? 0 : cnt[1];
+      if (isBar) return 0;
+      return cnt[1] < SHADOW_CUT_BELOW && cutsUsed >= SHADOW_CUT_MIN ? cutsUsed : cnt[1];
     },
     get learned() {
-      return isBar || cnt[1] >= MIN_STYLE_FRAMES;
+      return isBar || learner.shadowFrames >= MIN_STYLE_FRAMES || plateFrames >= MIN_STYLE_FRAMES;
     }
   };
   return learner;

@@ -26,6 +26,12 @@ export const INK_STRONG = 55;
 export const INK_WEAK = 110;
 /** A piece smaller than this many pixels (at the reference width, squared) is noise. */
 export const MIN_PIECE_AREA = 6;
+/**
+ * A piece that comes this close to the top or the bottom of the band (reference width, at least 2 px)
+ * counts as touching it. The band's edge is only a few rows past the caption lines, and one row more
+ * or less of band must not turn a big shape of the old picture from "left out" into "a plate".
+ */
+export const EDGE_SLACK = 4;
 /** A piece at least this large (reference width, squared) that fills its box is a plate. */
 export const PLATE_MIN_AREA = 2500;
 /** The share of its bounding box a plate fills. */
@@ -46,10 +52,21 @@ export const LINE_SLACK = 4;
 export const LINE_SIDE_REACH = 1.2;
 /** When the shadow at distance 2 is at least this opaque, the ring at distance 1 is part of the fill. */
 export const SOLID_OUTLINE = 0.85;
-/** More than this share of dropped pieces in a place makes it doubtful. */
-export const DOUBTFUL_DROPPED_SHARE = 0.15;
+/** More than this share of unsure pieces (of kept + unsure) in a place makes it doubtful. */
+export const DOUBTFUL_UNSURE_SHARE = 0.15;
 /** A style learned from fewer frames than this is not trusted. */
 export const MIN_STYLE_FRAMES = 5;
+/** A pixel this close (sum of channel differences) to a box colour belongs to the box of the active word. */
+export const BOX_DISTANCE = 70;
+/** A box is at least this large (reference width, squared)... */
+export const BOX_MIN_AREA = 2500;
+/** ...fills at least this share of its bounding box... */
+export const BOX_MIN_FILL = 0.4;
+/** ...its outline row by row covers at least this share of the box... */
+export const BOX_MIN_SPAN = 0.85;
+/** ...with at least this many ink pixels (reference width, squared) inside, and no more than this share of its area. */
+export const BOX_MIN_INK = 30;
+export const BOX_MAX_INK_SHARE = 0.7;
 
 export const PLATE = 2;
 export const LETTER = 1;
@@ -65,13 +82,14 @@ export interface InkMasker {
   readonly mask: Uint8Array;
   /**
    * Finds the fill of the letters and plates in a band (`width × height`, RGB or RGBA).
-   * `kept` and `dropped` count pieces taken and refused.
+   * `kept` counts pieces taken, `unsure` pieces that are probably letters (a dark ring on at least
+   * 30 %) but stand outside any line of accepted letters, `dropped` all other pieces refused.
    */
   run(
     band: Uint8Array | Uint8ClampedArray,
     channels: 3 | 4,
     ringLuma: number
-  ): { kept: number; dropped: number };
+  ): { kept: number; dropped: number; unsure: number };
 }
 
 /**
@@ -82,7 +100,8 @@ export function createInkMasker(
   width: number,
   height: number,
   inks: readonly (readonly [number, number, number])[],
-  coreHeight: number
+  coreHeight: number,
+  boxes: readonly (readonly [number, number, number])[] = []
 ): InkMasker {
   const n = width * height;
   const k = captionScale(width);
@@ -100,6 +119,7 @@ export function createInkMasker(
   const inkG = Int32Array.from(inks, c => c[1]);
   const inkB = Int32Array.from(inks, c => c[2]);
   const maxLetterHeight = coreHeight + 2 * Math.round(LETTER_EXTRA_HEIGHT * k);
+  const edge = Math.max(2, Math.round(EDGE_SLACK * k));
   const minArea = MIN_PIECE_AREA * k * k;
   const plateArea = PLATE_MIN_AREA * k * k;
   const lineSlack = LINE_SLACK * k;
@@ -112,6 +132,98 @@ export function createInkMasker(
   const pY1: number[] = [];
   const lines: number[] = [];
   const maybe: number[] = [];
+  const isBox = new Uint8Array(boxes.length ? n : 0);
+  const seenBox = new Uint8Array(boxes.length ? n : 0);
+  const boxR = Int32Array.from(boxes, c => c[0]);
+  const boxG = Int32Array.from(boxes, c => c[1]);
+  const boxB = Int32Array.from(boxes, c => c[2]);
+
+  /** The box of the active word: a large filled shape of a box colour with ink inside it. */
+  function findBoxes(band: Uint8Array | Uint8ClampedArray, channels: 3 | 4): number {
+    isBox.fill(0);
+    seenBox.fill(0);
+    for (let i = 0, q = 0; i < n; i++, q += channels) {
+      if (weak[i]) continue;
+      for (let c = 0; c < boxes.length; c++) {
+        if (
+          Math.abs(band[q] - boxR[c]) +
+            Math.abs(band[q + 1] - boxG[c]) +
+            Math.abs(band[q + 2] - boxB[c]) <=
+          BOX_DISTANCE
+        ) {
+          isBox[i] = 1;
+          break;
+        }
+      }
+    }
+    let found = 0;
+    for (let s0 = 0; s0 < n; s0++) {
+      if (!isBox[s0] || seenBox[s0]) continue;
+      let x0 = width;
+      let x1 = 0;
+      let y0 = height;
+      let y1 = 0;
+      let used = 0;
+      let top = 0;
+      seenBox[s0] = 1;
+      stack[top++] = s0;
+      while (top > 0) {
+        const i = stack[--top];
+        const x = i % width;
+        const y = (i - x) / width;
+        order[used++] = i;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+        // Ink inside the box joins it, so the word does not cut the box into pieces.
+        for (let side = 0; side < 4; side++) {
+          const j = side === 0 ? i - 1 : side === 1 ? i + 1 : side === 2 ? i - width : i + width;
+          if (j < 0 || j >= n || seenBox[j]) continue;
+          if (Math.abs((j % width) - x) > 1) continue;
+          if (isBox[j] || weak[j]) {
+            seenBox[j] = 1;
+            stack[top++] = j;
+          }
+        }
+      }
+      const w = x1 - x0 + 1;
+      const h = y1 - y0 + 1;
+      if (
+        used < BOX_MIN_AREA * k * k ||
+        used / (w * h) < BOX_MIN_FILL ||
+        y0 === 0 ||
+        y1 === height - 1
+      )
+        continue;
+      rowLo.fill(width, 0, h);
+      rowHi.fill(-1, 0, h);
+      for (let p = 0; p < used; p++) {
+        const i = order[p];
+        const x = i % width;
+        const y = (i - x) / width - y0;
+        if (x < rowLo[y]) rowLo[y] = x;
+        if (x > rowHi[y]) rowHi[y] = x;
+      }
+      // The letters and their outlines are holes in it; its outline is a box all the same.
+      let span = 0;
+      let ink = 0;
+      for (let y = 0; y < h; y++) {
+        span += rowHi[y] - rowLo[y] + 1;
+        for (let x = rowLo[y]; x <= rowHi[y]; x++) if (weak[(y + y0) * width + x]) ink++;
+      }
+      if (
+        span / (w * h) < BOX_MIN_SPAN ||
+        ink < BOX_MIN_INK * k * k ||
+        ink / span > BOX_MAX_INK_SHARE
+      )
+        continue;
+      for (let y = 0; y < h; y++)
+        mask.fill(PLATE, (y + y0) * width + rowLo[y], (y + y0) * width + rowHi[y] + 1);
+      found++;
+    }
+    return found;
+  }
 
   function run(band: Uint8Array | Uint8ClampedArray, channels: 3 | 4, ringLuma: number) {
     strong.fill(0);
@@ -178,13 +290,14 @@ export function createInkMasker(
     }
     let kept = 0;
     let dropped = 0;
+    let unsure = 0;
     lines.length = maybe.length = 0;
     for (let id = 0; id < pStart.length; id++) {
       const area = pLen[id];
       const w = pX1[id] - pX0[id] + 1;
       const h = pY1[id] - pY0[id] + 1;
       if (area < minArea) continue;
-      const touchesEdge = pY0[id] === 0 || pY1[id] === height - 1;
+      const touchesEdge = pY0[id] <= edge || pY1[id] >= height - 1 - edge;
       const first = pStart[id];
       const stop = first + area;
       const plate =
@@ -270,9 +383,10 @@ export function createInkMasker(
         const first = pStart[id];
         for (let p = first; p < first + pLen[id]; p++) mask[order[p]] = LETTER;
         kept++;
-      } else dropped++;
+      } else unsure++;
     }
-    return { kept, dropped };
+    if (boxes.length) kept += findBoxes(band, channels);
+    return { kept, dropped, unsure };
   }
   return { mask, run };
 }
@@ -317,13 +431,13 @@ export interface CaptionLayerer {
    * The caption layer of one strip: RGBA into `out` (`width × height × 4`, set whole).
    * `band` is the strip of the old frame, RGB or RGBA. Fill and plates are opaque pixels of the
    * band; around the fill, black with the opacity of the learned shadow; the rest is clear.
-   * For a bar the whole strip is opaque. `kept` and `dropped` count pieces of text taken and refused.
+   * For a bar the whole strip is opaque. `kept`, `unsure` and `dropped`: see `InkMasker.run`.
    */
   layer(
     band: Uint8Array | Uint8ClampedArray,
     channels: 3 | 4,
     out: Uint8ClampedArray
-  ): { kept: number; dropped: number };
+  ): { kept: number; dropped: number; unsure: number };
 }
 
 export function createCaptionLayerer(width: number, captions: BurnedCaptions): CaptionLayerer {
@@ -334,8 +448,13 @@ export function createCaptionLayerer(width: number, captions: BurnedCaptions): C
   const opacity = new Uint8Array(reach + 1);
   for (let d = 1; d <= reach; d++) opacity[d] = Math.round(captions.shadow[d - 1] * 255);
   const solid = captions.shadow.length > 1 && captions.shadow[1] >= SOLID_OUTLINE ? 1 : 0;
-  const coreHeight = Math.max(1, height - 2 * bandMargin(width));
-  const masker = createInkMasker(width, height, captions.inks, coreHeight);
+  const masker = createInkMasker(
+    width,
+    height,
+    captions.inks,
+    captions.lineBottom - captions.lineTop,
+    captions.boxes
+  );
   const dist = new Uint8Array(n);
   return {
     height,
@@ -349,7 +468,7 @@ export function createCaptionLayerer(width: number, captions: BurnedCaptions): C
           out[o + 2] = band[q + 2];
           out[o + 3] = 255;
         }
-        return { kept: 0, dropped: 0 };
+        return { kept: 0, dropped: 0, unsure: 0 };
       }
       const found = masker.run(band, channels, captions.ringLuma);
       const mask = masker.mask;
@@ -371,18 +490,19 @@ export function createCaptionLayerer(width: number, captions: BurnedCaptions): C
 
 export interface SlotLetterStats {
   kept: number;
-  dropped: number;
+  unsure: number;
 }
 
 /**
- * Places where the captions may not carry over whole: many pieces were refused, or the style was
- * not learned from enough frames. `stats[i]` is the sum over the frames looked at in place i.
+ * Places where the captions may not carry over whole: many pieces look like letters but stand
+ * outside any line of letters, or the style was not learned from enough frames.
+ * `stats[i]` is the sum over the frames looked at in place i.
  */
 export function doubtfulSlots(stats: readonly SlotLetterStats[], styleLearned: boolean): number[] {
   const out: number[] = [];
   stats.forEach((s, i) => {
-    const total = s.kept + s.dropped;
-    if (!styleLearned || (total > 0 && s.dropped / total > DOUBTFUL_DROPPED_SHARE)) out.push(i);
+    const total = s.kept + s.unsure;
+    if (!styleLearned || (total > 0 && s.unsure / total > DOUBTFUL_UNSURE_SHARE)) out.push(i);
   });
   return out;
 }

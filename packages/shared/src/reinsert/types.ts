@@ -27,10 +27,15 @@ export interface BurnedCaptions {
   /** Rows of the full frame where the captions live: [top, bottom). */
   top: number;
   bottom: number;
+  /** The caption lines themselves, without the margins: top <= lineTop < lineBottom <= bottom. */
+  lineTop: number;
+  lineBottom: number;
   /** `over`: letters on the picture. `bar`: a strip of its own outside the picture, kept whole. */
   kind: 'over' | 'bar';
   /** Colours of the text fill and of plates, up to MAX_BURNED_INKS. */
   inks: [number, number, number][];
+  /** Colours of the box behind the active word ("karaoke"), up to MAX_BURNED_INKS; may be empty. */
+  boxes: [number, number, number][];
   /** Opacity of the shadow by distance from the fill, from 1 px on; 0..1; up to MAX_BURNED_SHADOW values. */
   shadow: number[];
   /** Darker than this around a letter means it is the letter's outline. */
@@ -88,32 +93,52 @@ function parseGrid(value: unknown): ReinsertGrid | null {
   return { fps, frames, width, height };
 }
 
-function parseCaptions(value: unknown, grid: ReinsertGrid): BurnedCaptions | null | undefined {
-  if (value === null) return null;
-  if (!isObject(value)) return undefined;
-  const top = intIn(value.top, 0, grid.height - 1);
-  const bottom = intIn(value.bottom, 1, grid.height);
-  const ringLuma = numIn(value.ringLuma, 0, 255);
-  if (top === null || bottom === null || ringLuma === null || bottom <= top) return undefined;
-  if (value.kind !== 'over' && value.kind !== 'bar') return undefined;
-  if (!Array.isArray(value.inks) || value.inks.length > MAX_BURNED_INKS) return undefined;
-  const inks: [number, number, number][] = [];
-  for (const ink of value.inks as unknown[]) {
-    if (!Array.isArray(ink) || ink.length !== 3) return undefined;
-    const r = intIn(ink[0], 0, 255);
-    const g = intIn(ink[1], 0, 255);
-    const b = intIn(ink[2], 0, 255);
-    if (r === null || g === null || b === null) return undefined;
-    inks.push([r, g, b]);
+function parseColors(value: unknown): [number, number, number][] | null {
+  if (!Array.isArray(value) || value.length > MAX_BURNED_INKS) return null;
+  const out: [number, number, number][] = [];
+  for (const c of value as unknown[]) {
+    if (!Array.isArray(c) || c.length !== 3) return null;
+    const r = intIn(c[0], 0, 255);
+    const g = intIn(c[1], 0, 255);
+    const b = intIn(c[2], 0, 255);
+    if (r === null || g === null || b === null) return null;
+    out.push([r, g, b]);
   }
-  if (!Array.isArray(value.shadow) || value.shadow.length > MAX_BURNED_SHADOW) return undefined;
+  return out;
+}
+
+/**
+ * Reads the caption style of a render's parameters or a saved record. `height` is the frame's
+ * height when known: the strip may not leave the frame.
+ */
+export function parseBurnedCaptions(value: unknown, height = MAX_SIDE): BurnedCaptions | null {
+  if (!isObject(value)) return null;
+  const top = intIn(value.top, 0, height - 1);
+  const bottom = intIn(value.bottom, 1, height);
+  const lineTop = intIn(value.lineTop, 0, height - 1);
+  const lineBottom = intIn(value.lineBottom, 1, height);
+  const ringLuma = numIn(value.ringLuma, 0, 255);
+  if (
+    top === null ||
+    bottom === null ||
+    lineTop === null ||
+    lineBottom === null ||
+    ringLuma === null
+  )
+    return null;
+  if (!(top <= lineTop && lineTop < lineBottom && lineBottom <= bottom)) return null;
+  if (value.kind !== 'over' && value.kind !== 'bar') return null;
+  const inks = parseColors(value.inks);
+  const boxes = parseColors(value.boxes);
+  if (!inks || !boxes) return null;
+  if (!Array.isArray(value.shadow) || value.shadow.length > MAX_BURNED_SHADOW) return null;
   const shadow: number[] = [];
   for (const step of value.shadow as unknown[]) {
     const alpha = numIn(step, 0, 1);
-    if (alpha === null) return undefined;
+    if (alpha === null) return null;
     shadow.push(alpha);
   }
-  return { top, bottom, kind: value.kind, inks, shadow, ringLuma };
+  return { top, bottom, lineTop, lineBottom, kind: value.kind, inks, boxes, shadow, ringLuma };
 }
 
 /**
@@ -136,8 +161,9 @@ export function parseFoundInserts(value: unknown): FoundInserts | null {
     slots.push({ start, end });
     previousEnd = end;
   }
-  const captions = parseCaptions(value.captions, grid);
-  if (captions === undefined) return null;
+  const captions =
+    value.captions === null ? null : parseBurnedCaptions(value.captions, grid.height);
+  if (value.captions !== null && captions === null) return null;
   if (!Array.isArray(value.doubtful) || value.doubtful.length > slots.length) return null;
   const doubtful: number[] = [];
   for (const raw of value.doubtful as unknown[]) {

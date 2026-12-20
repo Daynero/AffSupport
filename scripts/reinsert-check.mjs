@@ -12,7 +12,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-const shared = await import(new URL('../packages/shared/dist/index.js', import.meta.url));
+const shared = await import(new URL('../packages/shared/dist/index.js', import.meta.url).href);
 const {
   CUT_FRAME_BYTES,
   createCutFinder,
@@ -22,6 +22,7 @@ const {
   createStyleLearner,
   inkSampleFrames,
   shadowSampleFrames,
+  captionCutFrames,
   createCaptionLayerer,
   doubtfulSlots
 } = shared;
@@ -166,8 +167,16 @@ if (main) {
     if (ink.length)
       await read(`${lead}${select(ink)},${crop}`, bandSize, b => learner.pushInkSample(b));
     learner.finishInks();
-    const sh = shadowSampleFrames(cut.frames);
+    const sh = shadowSampleFrames(slots);
     await read(`${lead}${select(sh)},${crop}`, bandSize, b => learner.pushShadowSample(b));
+    const cutFrames = captionCutFrames(cut.segments, cut.frames);
+    if (cutFrames.length) {
+      const want = [...new Set(cutFrames.flatMap(n => [n - 1, n]))].sort((a, b) => a - b);
+      const got = new Map();
+      await read(`${lead}${select(want)},${crop}`, bandSize, (b, i) => got.set(want[i], b));
+      for (const n of cutFrames)
+        if (got.has(n - 1) && got.has(n)) learner.pushCutPair(got.get(n - 1), got.get(n));
+    }
   }
   captions = learner.finish();
   learned = learner.learned;
@@ -187,13 +196,14 @@ if (captions && captions.kind === 'over' && slots.length) {
   const flat = picks.flat();
   const layerer = createCaptionLayerer(W, captions);
   const out = new Uint8ClampedArray(W * layerer.height * 4);
-  const stats = slots.map(() => ({ kept: 0, dropped: 0 }));
+  const stats = slots.map(() => ({ kept: 0, unsure: 0, dropped: 0 }));
   const owner = picks.flatMap((p, i) => p.map(() => i));
   const crop = `crop=${W}:${layerer.height}:0:${captions.top}`;
   if (flat.length) {
     await read(`${lead}${select(flat)},${crop}`, W * layerer.height * 3, (b, i) => {
       const r = layerer.layer(b, 3, out);
       stats[owner[i]].kept += r.kept;
+      stats[owner[i]].unsure += r.unsure;
       stats[owner[i]].dropped += r.dropped;
     });
   }
@@ -211,15 +221,21 @@ if (existsSync(spikeSlots)) {
   const mine = slots.map(s => [s.start, s.end]);
   const same = (p, q) => p[0] === q[0] && p[1] === q[1];
   const exact = mine.filter(p => ref.slots.some(q => same(p, q))).length;
-  const edges = new Set(ref.slots.flat());
-  const offEdges = mine.flat().filter(n => !edges.has(n));
+  // Edge shift: each edge of a found place against the nearest edge of the spike's places.
+  const edges = ref.slots.flat();
+  const shifts = mine
+    .flat()
+    .map(n => edges.reduce((best, e) => (Math.abs(e - n) < Math.abs(best) ? e - n : best), 1e9));
+  const maxShift = shifts.reduce((m, d) => Math.max(m, Math.abs(d)), 0);
   compare.slots = {
     found: mine.length,
     spike: ref.slots.length,
     identical: exact,
+    edgesOff: shifts.filter(d => d !== 0).length,
+    edgesOffOver2: shifts.filter(d => Math.abs(d) > 2).length,
+    maxShift,
     framesFound: cut.frames,
-    framesSpike: ref.frames,
-    edgesNotInSpike: offEdges.length
+    framesSpike: ref.frames
   };
 }
 const spikeProfile = path.join(dir, `${name}.profile.json`);
