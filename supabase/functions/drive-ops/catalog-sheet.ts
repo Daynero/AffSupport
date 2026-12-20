@@ -144,7 +144,7 @@ export async function readFeed(
     PRODUCT_CATALOG_TEMPLATE.some((column, index) => rows[1]![index] !== column.key)
   )
     throw uncertain();
-  return { rows, marker: held.marker };
+  return { rows, marker: held.marker, etag: held.etag };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -334,7 +334,10 @@ export async function writeCatalogFeedCells(
     {
       feedId: location.feedId,
       rows: patched.map(row => row.map(value => ({ t: 'string' as const, v: value }))),
-      marker: current.marker
+      marker: current.marker,
+      // Only over the feed just read: a round (or anyone) writing in between is 412 →
+      // DELIVERY_UNAVAILABLE, a retry that reads the new feed. No etag: as before, unconditional.
+      ...(current.etag ? { ifMatch: current.etag } : {})
     },
     signal
   );
