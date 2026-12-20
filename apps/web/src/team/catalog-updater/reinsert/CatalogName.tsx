@@ -26,11 +26,25 @@ function CutName({ name, heading, hint = true, children }: CutNameProps & { chil
   );
 }
 
-/** A catalog's name: the end of the stem and the template's suffix stay. */
-export function CatalogName(props: CutNameProps) {
+/**
+ * A catalog's name: the end of the stem and the template's suffix stay. In a queue's row, beside
+ * a badge, the end is the stem's last word alone — the manager's fourteen characters and the
+ * suffix are wider than the room the badge leaves, and ran under it.
+ */
+export function CatalogName({ compact, ...props }: CutNameProps & { compact?: boolean }) {
+  const parts = catalogNameParts(props.name);
+  if (!compact)
+    return (
+      <CutName {...props}>
+        <CatalogNameText parts={parts} />
+      </CutName>
+    );
+  const { head, tail } = splitName(parts[0]);
   return (
     <CutName {...props}>
-      <CatalogNameText parts={catalogNameParts(props.name)} />
+      {head && <span className="catalog-name-head">{head}</span>}
+      <span className="catalog-name-tail">{tail}</span>
+      {parts[1] && <span className="catalog-name-suffix">{parts[1]}</span>}
     </CutName>
   );
 }

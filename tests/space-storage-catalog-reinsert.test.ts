@@ -408,6 +408,55 @@ describe('routes', () => {
     }
   });
 
+  it('a «Replace» the database cancelled for time is asked once more, and only once', async () => {
+    const cancelled = { message: 'canceling statement due to statement timeout', code: '57014' };
+    const swap = {
+      teamId: TEAM,
+      catalogId: CATALOG,
+      videoMaterialId: MADE,
+      expectedVideoMaterialId: VIDEO
+    };
+    const accept = { teamId: TEAM, candidateId: CANDIDATE, previousName: 'TR 7.mp4' };
+    const answers = {
+      service_swap_catalog_video: { state: 'accepted', lane: 'round' },
+      service_accept_catalog_reinsert: { state: 'accepted', lanes: [] }
+    } as const;
+    const press = (db: ReturnType<typeof fakeDatabase>, name: keyof typeof answers) =>
+      name === 'service_swap_catalog_video'
+        ? swapCatalogVideo(swap, db.deps)
+        : acceptCatalogReinsert(accept, db.deps);
+
+    for (const name of Object.keys(answers) as (keyof typeof answers)[]) {
+      // Once cancelled: the second call answers, with the same arguments.
+      let asked = 0;
+      const second = fakeDatabase(() => {
+        asked += 1;
+        if (asked === 1) throw cancelled;
+        return answers[name];
+      });
+      await expect(press(second, name), name).resolves.toMatchObject({ state: 'accepted' });
+      expect(second.calls.map(call => call.name)).toEqual([name, name]);
+      expect(second.calls[1]!.args).toEqual(second.calls[0]!.args);
+
+      // Cancelled twice: the person is told, and may press again.
+      const never = fakeDatabase(() => {
+        throw cancelled;
+      });
+      await expect(press(never, name), name).rejects.toMatchObject({
+        code: 'STORAGE_UNAVAILABLE',
+        retryable: true
+      });
+      expect(never.calls).toHaveLength(2);
+
+      // A refusal is an answer: nothing is asked twice.
+      const refused = fakeDatabase(() => {
+        throw { message: 'WRONG_STATE', code: 'P0001' };
+      });
+      await expect(press(refused, name), name).rejects.toMatchObject({ code: 'WRONG_STATE' });
+      expect(refused.calls).toHaveLength(1);
+    }
+  });
+
   it("reads the swap flag and each catalog's latest swap, strictly", async () => {
     const record = {
       id: '08820000-0000-4000-8000-000000000701',
