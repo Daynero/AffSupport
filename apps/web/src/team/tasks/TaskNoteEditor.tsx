@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Check, Copy, Link2 } from 'lucide-react';
+import { Check, Copy, File, Film, Folder, Link2 } from 'lucide-react';
 import { IconButton } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
@@ -9,14 +9,18 @@ import {
   externalChipLabel,
   isExternalLink,
   isLaunchLink,
+  isThingLink,
   launchChipLabel,
   launchPath,
   parseTaskNote,
   partText,
+  thingPath,
   useLaunchChipNames,
   type LaunchChipName,
-  type TaskLaunchLink
+  type TaskLaunchLink,
+  type TaskThingLink
 } from './taskLaunchLinks';
+import { useThingChipNames, type ThingChipName, type ThingIcon } from './taskThingNames';
 
 /*
  * A task's brief with the launches in it as chips (owner, 2026-12-05): a launch's address
@@ -34,7 +38,8 @@ import {
 
 const CHIP = 'data-launch';
 const LINK = 'data-link';
-const CHIP_SELECTOR = `[${CHIP}],[${LINK}]`;
+const THING = 'data-thing';
+const CHIP_SELECTOR = `[${CHIP}],[${LINK}],[${THING}]`;
 const DONE_MS = 1_200;
 
 const clean = (value: string) => value.replace(/\u00a0/gu, ' ').replace(/\r\n?/gu, '\n');
@@ -42,7 +47,7 @@ const clean = (value: string) => value.replace(/\u00a0/gu, ' ').replace(/\r\n?/g
 function isChip(node: Node): node is HTMLElement {
   return (
     node instanceof HTMLElement &&
-    (node.hasAttribute(CHIP) || node.hasAttribute(LINK)) &&
+    (node.hasAttribute(CHIP) || node.hasAttribute(LINK) || node.hasAttribute(THING)) &&
     node.dataset.url !== undefined
   );
 }
@@ -52,8 +57,47 @@ const SVG =
 const ICONS = {
   link: `${SVG.replace('{c}', 'is-link')}<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/></svg>`,
   copy: `${SVG.replace('{c}', 'is-copy')}<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`,
-  done: `${SVG.replace('{c}', 'is-done')}<path d="M20 6 9 17l-5-5"/></svg>`
+  done: `${SVG.replace('{c}', 'is-done')}<path d="M20 6 9 17l-5-5"/></svg>`,
+  file: `${SVG.replace('{c}', 'is-thing')}<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`,
+  folder: `${SVG.replace('{c}', 'is-thing')}<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>`,
+  project: `${SVG.replace('{c}', 'is-thing')}<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></svg>`
 };
+
+const THING_ICON: Record<TaskThingLink['thing'], ThingIcon> = {
+  item: 'file',
+  folder: 'folder',
+  project: 'project'
+};
+
+/** A file, folder or project of this space drawn as a chip: its kind's mark and its name. */
+function thingChipFor(link: TaskThingLink, name: ThingChipName | undefined): HTMLAnchorElement {
+  const element = document.createElement('a');
+  element.setAttribute('contenteditable', 'false');
+  element.className = 'task-launch-chip task-thing-chip';
+  element.href = thingPath(link);
+  element.setAttribute(THING, link.thing);
+  element.dataset.url = link.url;
+  element.title = link.url;
+  labelThing(element, name);
+  return element;
+}
+
+/** Writes the kind's mark and the name into a chip; a thing that is gone has the mark alone. */
+function labelThing(element: HTMLElement, name: ThingChipName | undefined) {
+  const icon =
+    name && name !== 'missing'
+      ? name.icon
+      : THING_ICON[element.getAttribute(THING) as TaskThingLink['thing']];
+  const text = name && name !== 'missing' ? name.label : '';
+  element.toggleAttribute('data-missing', name === 'missing');
+  if (element.dataset.icon !== icon) {
+    element.dataset.icon = icon;
+    // Fixed markup only; the name goes in as text.
+    element.innerHTML = `${ICONS[icon]}<span class="task-link-chip-label"></span>`;
+  }
+  const label = element.querySelector('.task-link-chip-label')!;
+  if (label.textContent !== text) label.textContent = text;
+}
 
 /** A long address drawn as a chip: its domain and start, and the copy mark. */
 function linkChipFor(url: string, copyLabel: string): HTMLElement {
@@ -221,6 +265,8 @@ export function TaskNoteEditor({
     [value, teamId]
   );
   const nameOf = useLaunchChipNames(teamId, launchIds);
+  const things = useMemo(() => parseTaskNote(value, teamId).filter(isThingLink), [value, teamId]);
+  const thingNameOf = useThingChipNames(teamId, things);
   const unfolded = useRef(false);
   const wrap = useRef<HTMLDivElement>(null);
   const copyLabel = t('taskLinkChipCopy');
@@ -253,6 +299,10 @@ export function TaskNoteEditor({
     for (const { part, plain } of pieces(text, at)) {
       if (isLaunchLink(part)) {
         nodes.push(chipFor(part, teamId, nameOf(part.launchId), fallback, missing));
+        continue;
+      }
+      if (isThingLink(part)) {
+        nodes.push(thingChipFor(part, thingNameOf(part)));
         continue;
       }
       if (isExternalLink(part) && !plain) {
@@ -307,6 +357,10 @@ export function TaskNoteEditor({
   useEffect(() => {
     for (const element of root.current?.querySelectorAll<HTMLElement>(`[${CHIP}]`) ?? [])
       label(element, nameOf(element.getAttribute(CHIP)!), fallback, missing);
+    for (const element of root.current?.querySelectorAll<HTMLElement>(`[${THING}]`) ?? []) {
+      const link = things.find(entry => entry.url === element.dataset.url);
+      if (link) labelThing(element, thingNameOf(link));
+    }
   });
 
   const commit = (text: string, caret: number | undefined, joinTyping: boolean) => {
@@ -393,8 +447,7 @@ export function TaskNoteEditor({
     if (cut) setHitLimit(true);
   };
 
-  const open = (launchId: string, newTab: boolean) => {
-    const path = launchPath(teamId, launchId);
+  const open = (path: string, newTab: boolean) => {
     if (newTab) {
       window.open(path, '_blank', 'noopener');
       return;
@@ -542,10 +595,16 @@ export function TaskNoteEditor({
             void copyLink(link);
             return;
           }
+          const thing = (event.target as Element).closest?.<HTMLAnchorElement>(`[${THING}]`);
+          if (thing) {
+            event.preventDefault();
+            open(thing.getAttribute('href') ?? '', event.metaKey || event.ctrlKey);
+            return;
+          }
           const chip = (event.target as Element).closest?.<HTMLElement>(`[${CHIP}]`);
           if (!chip) return;
           event.preventDefault();
-          open(chip.getAttribute(CHIP)!, event.metaKey || event.ctrlKey);
+          open(launchPath(teamId, chip.getAttribute(CHIP)!), event.metaKey || event.ctrlKey);
         }}
         onDoubleClick={event => {
           const link = (event.target as Element).closest?.<HTMLElement>(`[${LINK}]`);
@@ -670,6 +729,8 @@ function ExternalChip({ url }: { url: string }) {
   );
 }
 
+const THING_MARK = { file: File, folder: Folder, project: Film } as const;
+
 /** The brief as read on a card: its launches as chips that do not open anything themselves. */
 export function TaskNoteText({ teamId, text }: { teamId: string; text: string }) {
   const { t } = useI18n();
@@ -678,11 +739,33 @@ export function TaskNoteText({ teamId, text }: { teamId: string; text: string })
     teamId,
     parts.filter(isLaunchLink).map(part => part.launchId)
   );
+  const thingNameOf = useThingChipNames(teamId, parts.filter(isThingLink));
   return (
     <>
       {parts.map((part, index) => {
         if (typeof part === 'string') return part;
         if (isExternalLink(part)) return <ExternalChip key={index} url={part.external} />;
+        if (isThingLink(part)) {
+          const name = thingNameOf(part);
+          const Mark = THING_MARK[name && name !== 'missing' ? name.icon : THING_ICON[part.thing]];
+          return (
+            <span
+              key={index}
+              className="task-launch-chip task-thing-chip"
+              data-missing={name === 'missing' || undefined}
+              title={part.url}
+            >
+              <Mark
+                className="task-link-chip-icon is-thing"
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
+              <span className="task-link-chip-label">
+                {name && name !== 'missing' ? name.label : ''}
+              </span>
+            </span>
+          );
+        }
         const name = nameOf(part.launchId);
         return (
           <span
