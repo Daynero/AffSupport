@@ -98,6 +98,7 @@ import {
   writableUploadedOutputDir
 } from './files/output-destination.js';
 import { InsertsAnalyzer } from './inserts/analyze.js';
+import { ReinsertScanner } from './reinsert/scan.js';
 import { InsertsCaptionsStore } from './inserts/captions-store.js';
 import { createInsertsDelegate } from './inserts/delegate.js';
 import { TeamScreenCache } from './team-bridge/screen-cache.js';
@@ -692,6 +693,7 @@ const restitchDelegate = createRestitchDelegate({
    and the voiceover's words are read through the same cached transfer as the run. */
 const insertsCaptions = new InsertsCaptionsStore();
 const insertsAnalyzer = new InsertsAnalyzer({ transfer: teamCachedTransfer });
+const reinsertScanner = new ReinsertScanner({ transfer: teamCachedTransfer });
 const teamDelegates = {
   ...createTeamProcessDelegates({
     compressor: queue,
@@ -1160,6 +1162,7 @@ const modules = createToolModules({
     restitch: teamRestitchPrepareBridge,
     trimUpload: restitchDelegate,
     inserts: { local: localMovies, analyzer: insertsAnalyzer, captions: insertsCaptions },
+    reinsert: { scanner: reinsertScanner },
     events: teamEvents
   }
 });

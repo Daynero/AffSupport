@@ -70,6 +70,7 @@ export {
 export {
   imageSelectionSupported,
   insertsExportSupported,
+  reinsertSupported,
   cleanDeliverySupported,
   compareProductVersions,
   isPinnedReleaseArtifact,
@@ -124,6 +125,8 @@ export * from './inserts-captions.js';
 export * from './inserts-plan.js';
 export * from './inserts-run.js';
 export * from './inserts-zoom.js';
+export * from './reinsert-ask.js';
+export * from './reinsert/index.js';
 export * from './stitcher.js';
 export * from './totp.js';
 

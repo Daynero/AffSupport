@@ -185,7 +185,12 @@ export const AGENT_TOOL_CONTRACTS = {
   // this computer and puts the result back into the space. A capability read from the
   // contract (see `insertsExportSupported`), not a WEB_TOOL_REQUIREMENTS page: an older
   // agent keeps every other page and the inserts page asks it to update.
-  inserts: 1
+  inserts: 1,
+  // Finding the old inserts of a finished video (088, "replace the inserts"): the agent reads
+  // the video's frames, shows the page one picture per shot, and measures the places and the
+  // burned-in captions with what the page brings back. A capability read from the contract (see
+  // `reinsertSupported`): with an older agent that page asks to update, and nothing else changes.
+  reinsert: 1
 } as const;
 
 export const WEB_TOOL_REQUIREMENTS = {
@@ -405,6 +410,11 @@ export function teamProcessPauseSupported(contracts: ToolContracts | null): bool
  */
 export function teamRestitchParallelSupported(contracts: ToolContracts | null): boolean {
   return (contracts?.teamRestitchParallel ?? 0) >= AGENT_TOOL_CONTRACTS.teamRestitchParallel;
+}
+
+/** Whether the agent can find the old inserts of a finished video (`/api/reinsert/scan`). */
+export function reinsertSupported(contracts: ToolContracts | null): boolean {
+  return (contracts?.reinsert ?? 0) >= AGENT_TOOL_CONTRACTS.reinsert;
 }
 
 /**

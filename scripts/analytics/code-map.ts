@@ -1321,6 +1321,11 @@ function build(): Record<string, CodeLocation> {
     check:
       'One started and one terminal record per encoder attempt, correlated by operationId and attempt. Stage fallback means the VideoToolbox pass failed with encoder_unavailable or ffmpeg_exit and libx264 ran next as attempt 2; failed carries the closed reason (spawn_failed, stalled, interrupted, file_error, encoder_unavailable, ffmpeg_exit). A started record with no terminal after it is an unknown outcome, not a failure.'
   };
+  map['journal:team:reinsert_scan'] = {
+    files: ['apps/agent/src/reinsert/scan.ts', 'apps/web/src/inserts/useFinding.ts'],
+    check:
+      'One started record and one terminal record per search for inserts in a finished video. Stage asking means the page was handed frames to label and carries how many; done carries how many places were found, how many of them are doubtful and how long it took; failed carries the closed code (REINSERT_ASK_TIMEOUT is a page that never answered, not a broken video). A started record with no terminal after it is an unknown outcome, not a failure.'
+  };
   map['team:process:LEASE_EXPIRED'] = {
     files: [
       'supabase/migrations/20261206146000_catalog_expired_browser_handoff.sql',

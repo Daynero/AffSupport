@@ -41,6 +41,7 @@ import type { StitchQueue } from '../stitcher/queue.js';
 import { registerStitcherRoutes } from '../stitcher/routes.js';
 import { registerTeamBridgeRoutes } from '../team-bridge/routes.js';
 import { registerInsertsRoutes, type InsertsRoutesDeps } from '../inserts/routes.js';
+import { registerReinsertRoutes, type ReinsertRoutesDeps } from '../reinsert/routes.js';
 import { registerLandingRoutes } from '../landing/routes.js';
 import { DirectoryIntake, registerDirectoryIntakeRoutes } from '../files/directory-intake.js';
 import { registerTranscriptionRoutes } from '../transcription/routes.js';
@@ -134,6 +135,8 @@ export interface ToolModulesDeps {
     trimUpload?: import('../team-bridge/process.js').TeamProcessDelegate;
     /** The inserts page: reading a voiceover and taking caption pictures before an export. */
     inserts?: Omit<InsertsRoutesDeps, 'acceptingNewTasks'>;
+    /** The replace-inserts page (088): finding the old inserts of a finished video. */
+    reinsert?: Omit<ReinsertRoutesDeps, 'acceptingNewTasks'>;
     events: EventChannel<TeamOperationEvent>;
   };
   /**
@@ -167,6 +170,7 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
   /** Everything the team bridge runs on this computer, except the background worker's asking. */
   const teamWorkActive = () =>
     Boolean(teamWorkspace.inserts?.local?.busy()) ||
+    Boolean(teamWorkspace.reinsert?.scanner.busy()) ||
     teamWorkspace.preview.busy() ||
     teamWorkspace.process.busy() ||
     teamWorkspace.poster.busy() ||
@@ -312,6 +316,11 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
         if (teamWorkspace.inserts)
           registerInsertsRoutes(app, {
             ...teamWorkspace.inserts,
+            acceptingNewTasks: ctx.acceptingNewTasks
+          });
+        if (teamWorkspace.reinsert)
+          registerReinsertRoutes(app, {
+            ...teamWorkspace.reinsert,
             acceptingNewTasks: ctx.acceptingNewTasks
           });
       },
