@@ -151,6 +151,14 @@ const FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE = 123_500;
 // catalogRowState, the Studio seed) and 1.2 kB in the warm-up stay charged. Margin 437 B for
 // the split by share and the Node/zlib difference. To be cut at the next re-baseline.
 const FEATURE_088_LAZY_SHARED_ALLOWANCE = 22_800;
+// 086 (tail-video admin panels), 2026-12-21: 5 500 B measured against 087's base — tail-pool.ts
+// (api), TailVideoPanel and TailCopiesPanel, plus shared/tail-copies, each module's share of its
+// chunk's gzip. Since ProtectedSoty renders AdminPage through a `lazy()` import
+// (ProtectedSoty.tsx: `recoverableLazy(() => import('./pages/AdminPage'))`, shown only at /admin),
+// these modules are imported by nothing but AdminPage and load only when an admin opens /admin;
+// no first screen and no warm-up reaches them. Margin 500 B for the split by share and the
+// Node/zlib difference. To be cut at the next re-baseline.
+const FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE = 6_000;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -356,7 +364,8 @@ describeRequiring(
         Math.round(baseline.total_gzip_bytes * (1 + TOLERANCE_PERCENT / 100)) +
         FEATURE_087_SHARED_ALLOWANCE +
         FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
-        FEATURE_088_LAZY_SHARED_ALLOWANCE;
+        FEATURE_088_LAZY_SHARED_ALLOWANCE +
+        FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
       const launches = exclusiveLazyRouteAssets(manifest, LAUNCH_ROUTE);
@@ -458,7 +467,8 @@ describeRequiring(
           FEATURE_INSERTS_SHARED_ALLOWANCE +
           FEATURE_087_SHARED_ALLOWANCE +
           FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
-          FEATURE_088_LAZY_SHARED_ALLOWANCE
+          FEATURE_088_LAZY_SHARED_ALLOWANCE +
+          FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -497,7 +507,8 @@ describeRequiring(
           FEATURE_INSERTS_SHARED_ALLOWANCE +
           FEATURE_087_SHARED_ALLOWANCE +
           FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
-          FEATURE_088_LAZY_SHARED_ALLOWANCE
+          FEATURE_088_LAZY_SHARED_ALLOWANCE +
+          FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
@@ -508,7 +519,8 @@ describeRequiring(
         Math.round(baseline.existing_gzip_bytes * (1 + TOLERANCE_PERCENT / 100)) +
         FEATURE_087_SHARED_ALLOWANCE +
         FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
-        FEATURE_088_LAZY_SHARED_ALLOWANCE;
+        FEATURE_088_LAZY_SHARED_ALLOWANCE +
+        FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE;
       expect(
         existingBytes,
         `shared/existing assets: ${existingBytes}B; total ${measured.total}B minus Launch graph ${launchBytes}B and explicit038increment ${accountsIncrement}B; recalculated ratchet ${existingCeiling}B (total ${ceiling}B)`
