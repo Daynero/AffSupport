@@ -43,4 +43,20 @@ describe('useCatalogAddress', () => {
     const second = renderHook(() => useCatalogAddress(TEAM, 'cat-2', client));
     expect(second.result.current?.url).toBe('https://feed/2.csv');
   });
+
+  it('shares one read between many callers, and reads nothing while disabled', async () => {
+    const { client, listCatalogManagerSnapshot } = stub([
+      rowOf('cat-3', 'https://feed/3.csv'),
+      rowOf('cat-4', 'https://feed/4.csv')
+    ]);
+    const off = renderHook(() => useCatalogAddress(TEAM, 'cat-3', client, false));
+    await Promise.resolve();
+    expect(listCatalogManagerSnapshot).not.toHaveBeenCalled();
+    expect(off.result.current).toBeNull();
+    const a = renderHook(() => useCatalogAddress(TEAM, 'cat-3', client));
+    const b = renderHook(() => useCatalogAddress(TEAM, 'cat-4', client));
+    await waitFor(() => expect(a.result.current?.url).toBe('https://feed/3.csv'));
+    await waitFor(() => expect(b.result.current?.url).toBe('https://feed/4.csv'));
+    expect(listCatalogManagerSnapshot).toHaveBeenCalledTimes(1);
+  });
 });
