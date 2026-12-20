@@ -59,6 +59,7 @@ import { GalleryMoreMenu } from './GalleryMoreMenu';
 import { LandingSourceSwitcher } from './LandingSourceSwitcher';
 import { LandingRefreshControl } from './LandingRefreshControl';
 import { LandingViewerWelcome } from './LandingViewerWelcome';
+import '../styles/landing-viewer.lazy.css';
 
 const icon = { size: ICON_SIZE, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
 const menuIcon = { size: ICON_SIZE - 2, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;

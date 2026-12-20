@@ -6743,3 +6743,14 @@ release the catalogs a change still holds —
 — then `select cron.unschedule('soty-catalog-content-expire')`, drop the view, the service functions, the
 private helpers and the table. Records a change wrote stay as written (they are ordinary records; the next round
 builds the feed from them). An undo is no longer possible once the journal is dropped.
+
+## 20270127100000 — «Change content» after the live check: settled repeats answer at once; a truthful receipt (091 wave 5)
+
+Replaces four functions of 20270126100000 (anchored on lines only its bodies hold) and nothing else:
+`private.catalog_content_receipt` (`undoable` false with `undoBlocked` — `gone` / `changed_later` — when an
+undo would be refused), `private.catalog_content_hold` (waits at most 5 s for the catalog's row, then
+«updating»), `public.service_begin_catalog_content_change` and `public.service_begin_catalog_content_undo`
+(a settled change or undo answers `{state:'done', receipt}` from the journal before any lock).
+To go back: re-run those four bodies from 20270126100000. The edge of this wave reads both answers; an older
+edge treats `done` as an unknown answer (INVALID_RESPONSE) — deploy the edge with the migration.
+No table, grant or job changes.

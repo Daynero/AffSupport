@@ -415,12 +415,14 @@ async function preview(raw: unknown, actorId: string, deps: CatalogContentDeps) 
       for (const example of plan.examples)
         if (examples.length < CATALOG_CONTENT_EXAMPLES_MAX) examples.push(example);
     }
+    // One rule: a catalog with a problem changes nothing — every count of it is 0.
+    const clean = plan.problems.length === 0;
     catalogs.push({
       ...base,
-      state: ready ? 'ready' : 'nothing',
-      changedRows: plan.changedRows,
+      state: ready && clean ? 'ready' : 'nothing',
+      changedRows: clean ? plan.changedRows : 0,
       problems: plan.problems.length,
-      disablesRefreshTexts: plan.disablesRefreshTexts
+      disablesRefreshTexts: clean && plan.disablesRefreshTexts
     });
   }
   return { catalogs, totals, examples, problems, problemCount } satisfies CatalogContentPreview;
@@ -440,6 +442,8 @@ async function settleAnswer(
     return skipped(input, { reason });
   }
   if (answer.state === 'nothing') return skipped(input, { code: 'NO_CHANGE' });
+  // A settled change or undo, answered from the journal without a lock (20270127100000).
+  if (answer.state === 'done') return receiptOf(answer.receipt);
   if (answer.state === 'undone' && answer.changeId === undefined)
     return receiptOf(answer.receipt);
   const plan = planOf(answer);
@@ -500,6 +504,15 @@ async function apply(raw: unknown, actorId: string, deps: CatalogContentDeps) {
     }
   };
   const seen = await known();
+  // Settled: its receipt is the answer — no lock, no write, one request.
+  if (
+    seen &&
+    seen.state !== 'output_pending' &&
+    seen.catalogId === request.catalogId &&
+    seen.batchId === request.batchId &&
+    seen.kind === request.action.kind
+  )
+    return seen;
   if (seen) return replay(seen);
 
   const [entry] = await context(
@@ -528,18 +541,24 @@ async function undo(raw: unknown, actorId: string, deps: CatalogContentDeps) {
   actorScope(raw, actorId);
   const request = parseCatalogContentUndoRequest(raw);
   if (!request) throw new TeamFunctionError('INVALID_INPUT');
-  // The change given back names the catalog and the batch its undo's receipt belongs to.
+  // One read for both: the change given back (its catalog and batch name the undo's receipt) and
+  // the undo itself, if it was asked before.
   const known = await rpc(deps.service, 'service_catalog_content_status', {
     p_team: request.teamId,
     p_actor: actorId,
-    p_changes: [request.changeId],
+    p_changes: [request.changeId, request.undoId],
     p_catalog: null
   });
-  const original =
-    isRecord(known) && Array.isArray(known.receipts) && known.receipts.length === 1
-      ? receiptOf(known.receipts[0])
-      : null;
+  if (!isRecord(known) || !Array.isArray(known.receipts))
+    throw new TeamFunctionError('INVALID_RESPONSE');
+  const receipts = known.receipts.map(receiptOf);
+  const original = receipts.find(receipt => receipt.changeId === request.changeId);
+  const earlier = receipts.find(receipt => receipt.changeId === request.undoId);
   if (!original) throw new TeamFunctionError('NOT_FOUND');
+  // A repeat of a settled undo, or a change already given back: the receipt, nothing else.
+  if (earlier && earlier.undoOf === request.changeId && earlier.state !== 'output_pending')
+    return earlier;
+  if (!earlier && original.state === 'undone') return original;
   const owner = `content:${crypto.randomUUID()}`;
   const answer = await rpc(deps.service, 'service_begin_catalog_content_undo', {
     p_team: request.teamId,
