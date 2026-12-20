@@ -76,7 +76,7 @@ export const DEFAULT_TRACKS: MontageTracks = {
 };
 
 /** The montage before any inserts were made: the captions and the volumes only. */
-export function blankDoc(): MontageDoc {
+export function blankDoc(captions: MontageDoc['captions'] = DEFAULT_INSERT_CAPTIONS): MontageDoc {
   return {
     placements: [],
     hook: null,
@@ -84,7 +84,7 @@ export function blankDoc(): MontageDoc {
     music: null,
     voiceVolume: DEFAULT_VOICE_VOLUME,
     musicVolume: DEFAULT_MUSIC_VOLUME,
-    captions: DEFAULT_INSERT_CAPTIONS,
+    captions,
     captionLayout: DEFAULT_INSERT_CAPTION_LAYOUT,
     tracks: DEFAULT_TRACKS
   };
@@ -154,6 +154,11 @@ export interface MontageSource {
   words: readonly InsertWord[];
   durationMs: number;
   clips: readonly ClipFacts[];
+  /**
+   * Replace-inserts mode: where the inserts stand, given. Each one is as long as its place, and
+   * the rhythm is not asked.
+   */
+  fixed?: readonly { startMs: number; endMs: number }[];
 }
 
 /** What was exported before the montage was composed. Its own exports do not change it. */
@@ -175,7 +180,8 @@ export function insertsOf(
       timing: setup.timing,
       zoom: setup.zoom,
       at,
-      history: historyOf(source)
+      history: historyOf(source),
+      ...(source.fixed ? { fixed: source.fixed } : {})
     },
     docs.map(doc => doc.hook)
   );

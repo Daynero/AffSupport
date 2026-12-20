@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMontagePlayer, loopedMs } from '../apps/web/src/studio/preview/player';
+import type { BurnedCaptions } from '@video-compressor/shared';
 import type {
   ClipSprite,
   MediaLibrary,
@@ -17,12 +18,22 @@ interface Fake {
   ready: number;
   plays: number;
   rate: number;
+  /** What `crossorigin` said at the moment an address was given. */
+  crossAtSrc: string | null;
 }
 const fakes = new WeakMap<HTMLMediaElement, Fake>();
 const fake = (el: HTMLMediaElement): Fake => {
   let state = fakes.get(el);
   if (!state) {
-    state = { time: 0, paused: true, seeking: false, ready: 0, plays: 0, rate: 1 };
+    state = {
+      time: 0,
+      paused: true,
+      seeking: false,
+      ready: 0,
+      plays: 0,
+      rate: 1,
+      crossAtSrc: null
+    };
     fakes.set(el, state);
   }
   return state;
@@ -97,6 +108,7 @@ function installFakes() {
         return this.getAttribute('src') ?? '';
       },
       set(this: HTMLMediaElement, value: string) {
+        fake(this).crossAtSrc = this.getAttribute('crossorigin');
         this.setAttribute('src', value);
         Object.assign(fake(this), { time: 0, ready: 0, seeking: false, paused: true });
       }
@@ -482,6 +494,170 @@ describe('montage player', () => {
     setup.emit();
     loaded(main());
     expect(fake(main()).paused).toBe(false);
+  });
+});
+
+/** The old captions over an insert (088): a layer over every insert, read from the main video. */
+describe('burned captions', () => {
+  const strip: BurnedCaptions = {
+    top: 1_700,
+    bottom: 1_800,
+    lineTop: 1_720,
+    lineBottom: 1_780,
+    kind: 'bar',
+    inks: [[255, 255, 255]],
+    boxes: [],
+    shadow: [],
+    ringLuma: 40
+  };
+  const WIDTH = 1_080;
+  const HEIGHT = 1_920;
+  let player: MontagePlayer;
+  let host: HTMLElement;
+  let setup: ReturnType<typeof makeLibrary>;
+  const videos = () => [...host.querySelectorAll('video')];
+  const main = () => videos()[0]!;
+  const layer = () => host.querySelector<HTMLCanvasElement>('.montage-layer-burned')!;
+  let reads: number;
+  let fault: 'none' | 'secure';
+
+  beforeEach(() => {
+    installFakes();
+    reads = 0;
+    fault = 'none';
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    const band = strip.bottom - strip.top;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      clearRect: () => undefined,
+      drawImage: () => undefined,
+      putImageData: () => undefined,
+      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+      getImageData: () => {
+        if (fault === 'secure') throw new DOMException('tainted', 'SecurityError');
+        reads++;
+        return { data: new Uint8ClampedArray(WIDTH * band * 4) };
+      }
+    } as unknown as CanvasRenderingContext2D);
+    setup = makeLibrary();
+    player = createMontagePlayer(setup.library);
+    host = document.createElement('div');
+    document.body.append(host);
+    player.mount(host);
+  });
+  afterEach(() => {
+    player.dispose();
+    host.remove();
+    for (const name of Object.keys(saved)) {
+      const descriptor = saved[name as keyof typeof saved];
+      if (descriptor) Object.defineProperty(proto, name, descriptor);
+    }
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const loadWith = (burned?: BurnedCaptions | null) => {
+    Object.defineProperty(main(), 'videoWidth', { configurable: true, value: WIDTH });
+    Object.defineProperty(main(), 'videoHeight', { configurable: true, value: HEIGHT });
+    player.load({
+      ...sourceOf([overlay(0, 4000, 8000)]),
+      ...(burned !== undefined ? { burned } : {})
+    });
+    loaded(main());
+    seeked(main());
+  };
+
+  it('stands over every insert and under the Studio’s captions, not inside an insert’s box', () => {
+    loadWith(strip);
+    const root = host.querySelector('.montage-layers')!;
+    const order = [...root.children];
+    const burned = order.indexOf(layer());
+    expect(burned).toBeGreaterThan(
+      order.map(el => el.classList.contains('montage-layer')).lastIndexOf(true)
+    );
+    expect(burned).toBeLessThan(
+      order.findIndex(el => el.classList.contains('montage-layer-captions'))
+    );
+    expect(layer().closest('.montage-layer')).toBeNull();
+  });
+
+  it('asks for the picture to be readable before the first address, and keeps asking for new ones', () => {
+    loadWith(strip);
+    expect(main().getAttribute('crossorigin')).toBe('anonymous');
+    expect(fake(main()).crossAtSrc).toBe('anonymous');
+    setup.state.grant++;
+    player.seek(1000);
+    seeked(main());
+    setup.emit();
+    player.seek(2000);
+    expect(main().getAttribute('src')).toContain('g=2');
+    expect(fake(main()).crossAtSrc).toBe('anonymous');
+  });
+
+  it('leaves an ordinary montage as it was: no permission asked, nothing drawn', () => {
+    loadWith();
+    player.seek(4100);
+    seeked(main());
+    expect(main().hasAttribute('crossorigin')).toBe(false);
+    expect(fake(main()).crossAtSrc).toBeNull();
+    expect(layer().style.visibility).toBe('hidden');
+    expect(reads).toBe(0);
+  });
+
+  it('shows the layer over an insert on screen, placed by the strip, and hides it without one', () => {
+    loadWith(strip);
+    expect(layer().style.visibility).toBe('hidden');
+    player.seek(4100);
+    seeked(main());
+    expect(layer().style.visibility).toBe('visible');
+    expect(layer().width).toBe(WIDTH);
+    expect(layer().height).toBe(100);
+    expect(parseFloat(layer().style.top)).toBeCloseTo((1_700 / HEIGHT) * 100);
+    expect(parseFloat(layer().style.height)).toBeCloseTo((100 / HEIGHT) * 100);
+    expect(reads).toBeGreaterThan(0);
+    player.seek(9000);
+    seeked(main());
+    expect(layer().style.visibility).toBe('hidden');
+  });
+
+  it('draws nothing for a video with no captions found', () => {
+    loadWith(null);
+    player.seek(4100);
+    seeked(main());
+    expect(main().getAttribute('crossorigin')).toBe('anonymous');
+    expect(layer().style.visibility).toBe('hidden');
+    expect(reads).toBe(0);
+  });
+
+  it('hides the layer and goes on when the picture cannot be read', () => {
+    loadWith(strip);
+    fault = 'secure';
+    expect(() => {
+      player.seek(4100);
+      seeked(main());
+    }).not.toThrow();
+    expect(layer().style.visibility).toBe('hidden');
+    player.seek(4200);
+    seeked(main());
+    expect(player.now()).toBe(4200);
+  });
+
+  it('gives the main video its address again when the burned captions appear or go', () => {
+    loadWith();
+    const before = main().getAttribute('src');
+    player.load({ ...sourceOf([overlay(0, 4000, 8000)]), burned: strip });
+    expect(main().getAttribute('crossorigin')).toBe('anonymous');
+    expect(fake(main()).crossAtSrc).toBe('anonymous');
+    expect(main().getAttribute('src')).toBe(before);
+    player.load(sourceOf([overlay(0, 4000, 8000)]));
+    expect(main().hasAttribute('crossorigin')).toBe(false);
+  });
+
+  it('is gone with the player', () => {
+    loadWith(strip);
+    const element = layer();
+    player.dispose();
+    expect(element.isConnected).toBe(false);
   });
 });
 

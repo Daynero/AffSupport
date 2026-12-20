@@ -104,6 +104,13 @@ export function assistantDraftsKey(language: Language, count: number): Translati
   return category === 'few' ? 'assistantDraftsFew' : 'assistantDraftsMany';
 }
 
+/** 088 — «1 вставка», «3 вставки», «22 вставок»: the places found in a finished video. */
+export function reinsertFoundKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'reinsertFoundOne';
+  return category === 'few' ? 'reinsertFoundFew' : 'reinsertFoundMany';
+}
+
 /** 064 — «98 чарунок»: the AI balance, wherever it is shown. */
 export function creditsCountKey(language: Language, count: number): TranslationKey {
   const category = pluralCategory(language, count);

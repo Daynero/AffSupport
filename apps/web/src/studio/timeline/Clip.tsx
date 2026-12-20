@@ -38,6 +38,8 @@ export interface ClipProps {
   muted: boolean;
   selected: boolean;
   gone: boolean;
+  /** The burned captions under it may not carry over whole: marked by the warning colour. */
+  doubt?: boolean;
   /** A reading beside the volume line while it is dragged. */
   reading: number | null;
   library: MediaLibrary;
@@ -75,6 +77,7 @@ export const Clip = memo(function Clip({
   muted,
   selected,
   gone,
+  doubt = false,
   reading,
   library,
   controller
@@ -132,6 +135,7 @@ export const Clip = memo(function Clip({
       className={`montage-clip is-${kind}${selected ? ' is-selected' : ''}${gone ? ' is-gone' : ''}`}
       style={{ '--montage-start': startMs, '--montage-length': lengthMs } as CSSProperties}
       data-clip={String(id)}
+      data-doubt={doubt ? 'true' : undefined}
       title={title}
     >
       {kind !== 'music' ? (

@@ -1,4 +1,4 @@
-import { Clapperboard, type LucideIcon } from 'lucide-react';
+import { Clapperboard, Replace, type LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { TranslationKey } from '../i18n';
 import { recoverableLazy } from '../lib/recoverable-lazy';
@@ -48,6 +48,10 @@ const inserts = recoverableLazy<StudioToolProps>(() =>
   import('../inserts/InsertsPage').then(module => module.default)
 );
 
+const reinsert = recoverableLazy<StudioToolProps>(() =>
+  import('../inserts/ReinsertPage').then(module => module.default)
+);
+
 export const STUDIO_TOOLS: readonly StudioTool[] = [
   {
     id: 'inserts',
@@ -60,6 +64,18 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     merge: (was, ours, theirs) =>
       import('../inserts/project').then(m => m.mergeProjectData(was, ours, theirs)),
     adopt: (store, scope) => import('../inserts/adopt').then(m => m.adoptOldDraft(store, scope))
+  },
+  {
+    // The same project, merge and copy as auto inserts: only the mode of the page differs.
+    id: 'reinsert',
+    kind: 'video',
+    title: 'reinsertPageTitle',
+    icon: Replace,
+    Component: reinsert.Component,
+    preload: reinsert.preload,
+    copy: data => import('../inserts/project').then(m => m.copyProjectData(data)),
+    merge: (was, ours, theirs) =>
+      import('../inserts/project').then(m => m.mergeProjectData(was, ours, theirs))
   }
 ];
 

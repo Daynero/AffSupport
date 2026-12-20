@@ -8,6 +8,7 @@
  */
 
 import type {
+  BurnedCaptions,
   CaptionCue,
   CaptionFix,
   DrawnCaptionStyle,
@@ -239,6 +240,11 @@ export interface PreviewSource {
     width: number;
     height: number;
   } | null;
+  /**
+   * Set (even to null) when the main video is a finished one with its captions burned in: the
+   * player draws them over every insert. Left out for an ordinary montage.
+   */
+  burned?: BurnedCaptions | null;
 }
 
 /**

@@ -152,9 +152,13 @@ describe('the studio address', () => {
     expect(screenOf(`/team/${SPACE}/studio/inserts`)).toBe('other');
   });
 
-  it('has auto inserts as its one tool, and no tool for an unknown id', () => {
-    expect(STUDIO_TOOLS.map(tool => [tool.id, tool.kind])).toEqual([['inserts', 'video']]);
+  it('has auto inserts and replace inserts as its tools, and no tool for an unknown id', () => {
+    expect(STUDIO_TOOLS.map(tool => [tool.id, tool.kind])).toEqual([
+      ['inserts', 'video'],
+      ['reinsert', 'video']
+    ]);
     expect(studioToolById('inserts')?.title).toBe('insertsPageTitle');
+    expect(studioToolById('reinsert')?.title).toBe('reinsertPageTitle');
     expect(studioToolById('nope')).toBeNull();
     expect(studioToolById(null)).toBeNull();
   });
@@ -241,7 +245,9 @@ describe('the studio tab', () => {
     enter(`/team/${SPACE}/studio`);
     // While the list is read the button stands over it; on an empty home it is in the middle.
     await screen.findByText('Your projects will be here');
+    // With two tools the button opens a menu of them.
     await user.click(screen.getByRole('button', { name: 'New project' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Auto inserts' }));
     await waitFor(() =>
       expect(window.location.pathname).toMatch(
         new RegExp(`^/team/${SPACE}/studio/inserts/[0-9a-f-]{36}$`)
@@ -298,6 +304,21 @@ describe('the studio tab, around the files', () => {
     await screen.findByText('Your projects will be here');
     // Gone to and from, it is still there: what was built is not thrown away.
     expect(document.querySelector('[data-section-panel="explorer"]')).not.toBeNull();
+  }, 15_000);
+
+  it('starts a project of the second tool on its own address, from the same button', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(UNLOCK, 'true');
+    enter(`/team/${SPACE}/studio`);
+    await screen.findByText('Your projects will be here');
+    await user.click(screen.getByRole('button', { name: 'New project' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Replace inserts' }));
+    await waitFor(() =>
+      expect(window.location.pathname).toMatch(
+        new RegExp(`^/team/${SPACE}/studio/reinsert/[0-9a-f-]{36}$`)
+      )
+    );
+    expect(await screen.findByRole('button', { name: 'Choose a video with a voice' })).toBeTruthy();
   }, 15_000);
 
   it('has one action on an empty home: the one that starts a montage', async () => {

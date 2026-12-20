@@ -9,7 +9,9 @@
 
 import {
   DEFAULT_INSERT_HOOK,
+  parseFoundInserts,
   steadyTiming,
+  type FoundInserts,
   type InsertCaptionStyle,
   type InsertsAnswer,
   type InsertZoom
@@ -41,6 +43,16 @@ export interface ProjectVoice {
   analysis: VoiceoverAnalysis;
 }
 
+/**
+ * Where the old inserts of a finished video were found (088). It is kept with the file it was
+ * found in: a project that is given another video has no use for it.
+ */
+export interface ProjectFound {
+  videoId: string;
+  contentId: string | null;
+  found: FoundInserts;
+}
+
 export interface InsertsProjectData {
   version: 2;
   recipe: InsertsSetup;
@@ -60,9 +72,40 @@ export interface InsertsProjectData {
   at: number;
   job: MovieJob | null;
   results: MovieRecord[];
+  /** Replace-inserts mode only: what the search found. Absent in an auto-inserts project. */
+  found?: ProjectFound | null;
 }
 
-export const PROJECT_TOOL = 'inserts';
+/** The two tools that share this project: the same page in two modes. */
+export type InsertsMode = 'inserts' | 'reinsert';
+export const PROJECT_TOOL: InsertsMode = 'inserts';
+export const REINSERT_TOOL: InsertsMode = 'reinsert';
+
+/**
+ * Where a mode keeps the form it was last left in. The folders are the space's, but the hook,
+ * the music and the rhythm of one mode mean nothing in the other.
+ */
+export const recipeScopeOf = (scope: string, tool: InsertsMode): string =>
+  tool === REINSERT_TOOL ? `${scope}#${REINSERT_TOOL}` : scope;
+
+/** What stands in the recipe of a replaced video: no hook and no music, whatever was left. */
+const withoutOpening = (recipe: InsertsSetup): InsertsSetup => ({
+  ...recipe,
+  hook: { ...recipe.hook, source: 'none' },
+  music: null
+});
+
+/** What the search found, when it was found in this very video; null otherwise. */
+export function foundOf(
+  data: Pick<InsertsProjectData, 'found'> & { recipe: Pick<InsertsSetup, 'voice'> },
+  contentId?: string | null
+): FoundInserts | null {
+  const { found } = data;
+  if (!found || found.videoId !== data.recipe.voice?.id) return null;
+  // A file replaced in the space after the search is another video.
+  if (contentId && found.contentId && contentId !== found.contentId) return null;
+  return found.found;
+}
 /** The results a project remembers. */
 export const RESULTS_LIMIT = 50;
 
@@ -79,20 +122,25 @@ export function composeKey(setup: InsertsSetup): string {
 }
 
 /** The data of a project that has just been made, from the recipe last used in this space. */
-export function newProjectData(scope: string): InsertsProjectData {
+export function newProjectData(
+  scope: string,
+  tool: InsertsMode = PROJECT_TOOL
+): InsertsProjectData {
   // The video is chosen again for every montage; the folders and the rhythm carry over.
-  return blankData({ ...loadSetup(scope), voice: null, fresh: false });
+  const recipe = { ...loadSetup(recipeScopeOf(scope, tool)), voice: null, fresh: false };
+  return blankData(tool === REINSERT_TOOL ? withoutOpening(recipe) : recipe);
 }
 
 /** Another montage with the recipe of this one, on another video; not saved yet. */
 export function projectWithVideo(
   recipe: InsertsSetup,
-  voice: Picked
+  voice: Picked,
+  tool: InsertsMode = PROJECT_TOOL
 ): Omit<StudioProject<InsertsProjectData>, 'updatedAt'> {
   const data = blankData({ ...recipe, voice, fresh: false });
   return {
     id: crypto.randomUUID(),
-    tool: PROJECT_TOOL,
+    tool,
     name: withoutExtension(voice.name),
     ...summaryOf(data),
     createdAt: Date.now(),
@@ -200,19 +248,26 @@ export function mergeProjectData(
   // it; one that is news here was started in another tab.
   const news = !ownJob(there.job) || here.job?.id === before.job?.id;
   const job = going(ownJob(here.job)) ?? (news ? going(there.job) : null);
-  if (!more.length && job === kept.job) return { side, data: side === 'ours' ? ours : theirs };
+  // What was found grows by itself, like the finished videos: it comes from the side that has
+  // it for the video the project is on now.
+  const found = foundOf(kept) ? kept.found : foundOf(added) ? added.found : kept.found;
+  if (!more.length && job === kept.job && found === kept.found)
+    return { side, data: side === 'ours' ? ours : theirs };
   const ended = (result: MovieRecord) => result.finishedAt ?? result.started;
   const results = [...kept.results, ...more]
     .sort((a, b) => ended(b) - ended(a))
     .slice(0, RESULTS_LIMIT);
-  return { side, data: { ...kept, job, results } };
+  return { side, data: { ...kept, job, results, ...(found ? { found } : {}) } };
 }
 
 /** What the Studio needs to keep, name and list an inserts project. */
-export function insertsBlueprint(scope: string): ProjectBlueprint<InsertsProjectData> {
+export function insertsBlueprint(
+  scope: string,
+  tool: InsertsMode = PROJECT_TOOL
+): ProjectBlueprint<InsertsProjectData> {
   return {
-    tool: PROJECT_TOOL,
-    blank: () => newProjectData(scope),
+    tool,
+    blank: () => newProjectData(scope, tool),
     parse: parseProjectData,
     video: data => data.recipe.voice,
     summary: summaryOf,
@@ -407,6 +462,18 @@ function answer(value: unknown): InsertsAnswer | null {
     : null;
 }
 
+/** What the search found; null for anything that cannot be read, which only costs a new search. */
+function projectFound(value: unknown): ProjectFound | null {
+  if (!isObj(value) || !isStr(value.videoId)) return null;
+  const found = parseFoundInserts(value.found);
+  if (!found) return null;
+  return {
+    videoId: value.videoId,
+    contentId: isStr(value.contentId) ? value.contentId : null,
+    found
+  };
+}
+
 function voice(value: unknown): ProjectVoice | null | undefined {
   if (value === null || value === undefined) return null;
   if (!isObj(value) || !isStr(value.id) || !isObj(value.analysis)) return undefined;
@@ -441,6 +508,7 @@ export function parseProjectData(value: unknown): InsertsProjectData | null {
   if (!Array.isArray(docs) || !docs.every(doc)) return null;
   const count = docs.length;
   const variation = isNum(value.variation) ? Math.trunc(value.variation) : 0;
+  const found = projectFound(value.found);
   return {
     version: 2,
     recipe: parsedRecipe,
@@ -454,6 +522,7 @@ export function parseProjectData(value: unknown): InsertsProjectData | null {
     job: job(value.job) ? value.job : null,
     results: Array.isArray(value.results)
       ? value.results.filter(record).slice(0, RESULTS_LIMIT)
-      : []
+      : [],
+    ...(found ? { found } : {})
   };
 }

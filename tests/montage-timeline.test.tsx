@@ -584,6 +584,51 @@ describe('the timeline on a page', () => {
     expect(view.container.querySelector('[data-clip="hook"]')).not.toBeNull();
   });
 
+  const finishedView = (over: Partial<React.ComponentProps<typeof Timeline>> = {}) =>
+    render(
+      <Timeline
+        doc={start}
+        totalMs={TOTAL}
+        mainKey="main"
+        phrases={[]}
+        places={null}
+        context={context}
+        library={library}
+        clock={fakeClock()}
+        selection={null}
+        onSelect={() => undefined}
+        edit={() => undefined}
+        settle={() => undefined}
+        actions={actions}
+        clipDrag={createClipDrag()}
+        active
+        {...over}
+      />
+    );
+
+  it('marks only the inserts that share time with a stretch in doubt', () => {
+    const view = finishedView({ finished: true, doubts: [{ startMs: 6_000, endMs: 6_500 }] });
+    const doubt = (slot: number) =>
+      view.container.querySelector(`[data-clip="${slot}"]`)!.getAttribute('data-doubt');
+    expect(doubt(0)).toBe('true');
+    expect(doubt(1)).toBeNull();
+    expect(
+      view.container.querySelector('[data-clip="0"] .montage-clip-body')!.getAttribute('aria-label')
+    ).toContain('captions in doubt');
+    // Touching is not sharing: a stretch that ends where the insert starts does not mark it.
+    const edge = finishedView({ doubts: [{ startMs: 4_000, endMs: 5_000 }] });
+    expect(edge.container.querySelectorAll('[data-doubt]')).toHaveLength(0);
+  });
+
+  it('has no lane or switch of captions when they are burned into the video', () => {
+    const plain = finishedView();
+    expect(plain.container.querySelector('.montage-lane.is-captions')).not.toBeNull();
+    plain.unmount();
+    const burned = finishedView({ finished: true });
+    expect(burned.container.querySelector('.montage-lane.is-captions')).toBeNull();
+    expect(burned.container.querySelectorAll('.montage-head')).toHaveLength(2);
+  });
+
   it('draws a block’s wave in the microtask after it is drawn, not before', async () => {
     const bars = vi.fn();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({

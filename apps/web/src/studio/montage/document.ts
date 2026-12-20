@@ -6,6 +6,7 @@
 
 import {
   captionCues,
+  type BurnedCaptions,
   type CaptionCue,
   fixedWords,
   clipVolume,
@@ -615,6 +616,8 @@ export function previewSourceOf(
     words: readonly InsertWord[];
     /** The language that is spoken, when it is known: the captions' capitals are its own. */
     language?: string | null;
+    /** The captions burned into the main video (a finished one); null: none found; left out: ordinary. */
+    burned?: BurnedCaptions | null;
     facts: (key: string) => ClipFacts | null;
   }
 ): PreviewSource {
@@ -669,7 +672,8 @@ export function previewSourceOf(
           width: input.width,
           height: input.height
         }
-      : null
+      : null,
+    ...(input.burned !== undefined ? { burned: input.burned } : {})
   };
 }
 

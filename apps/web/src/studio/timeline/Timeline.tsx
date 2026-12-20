@@ -80,6 +80,10 @@ export interface TimelineProps {
   mainKey: string | null;
   /** What is said, in lines. */
   phrases: readonly CaptionCue[];
+  /** The video's captions are burned in: no lane or switch of captions of its own. */
+  finished?: boolean;
+  /** Stretches where the burned captions may not carry over; an insert over one is marked. */
+  doubts?: readonly { startMs: number; endMs: number }[];
   /** Where inserts would stand while there is no montage yet; null once there is one. */
   places: readonly { startMs: number; endMs: number }[] | null;
   context: MontageContext;
@@ -132,12 +136,19 @@ const ONCE: ReadonlySet<TimelineKey['kind']> = new Set([
   'deselect'
 ]);
 
+/** Does a block over [startMs, endMs) share any time with a stretch in doubt? */
+function overlapsDoubt(startMs: number, endMs: number, doubts: TimelineProps['doubts']): boolean {
+  return doubts?.some(stretch => stretch.startMs < endMs && startMs < stretch.endMs) === true;
+}
+
 export function Timeline(props: TimelineProps) {
   const {
     doc,
     totalMs,
     mainKey,
     phrases,
+    finished = false,
+    doubts,
     places,
     context,
     library,
@@ -556,7 +567,7 @@ export function Timeline(props: TimelineProps) {
     offsetMs: number,
     volume: number,
     muted: boolean,
-    extra: { reused?: boolean; wrapMs?: number } = {}
+    extra: { reused?: boolean; wrapMs?: number; doubt?: boolean } = {}
   ) => {
     const facts = context.facts(clipKey);
     const name = facts?.name ?? clipKey;
@@ -566,7 +577,13 @@ export function Timeline(props: TimelineProps) {
         id={id}
         kind={kind}
         clipKey={clipKey}
-        label={`${name}, ${words.span({ startMs, endMs })}`}
+        label={[
+          `${name}, ${words.span({ startMs, endMs })}`,
+          extra.doubt ? t('reinsertDoubt') : null
+        ]
+          .filter(Boolean)
+          .join(', ')}
+        doubt={extra.doubt === true}
         title={
           facts?.gone
             ? t('montageGone')
@@ -600,7 +617,7 @@ export function Timeline(props: TimelineProps) {
   return (
     <section
       ref={view.root}
-      className={`montage-timeline${empty ? ' is-empty' : ''}${gestures.dragging ? ' is-dragging' : ''}`}
+      className={`montage-timeline${finished ? ' is-finished' : ''}${empty ? ' is-empty' : ''}${gestures.dragging ? ' is-dragging' : ''}`}
       style={rootStyle}
     >
       <TimelineTools
@@ -627,15 +644,17 @@ export function Timeline(props: TimelineProps) {
       />
       <div className="montage-tracks">
         <div className="montage-heads">
-          <div className="montage-head">
-            <IconButton
-              size="xs"
-              label={t(doc.captions === 'none' ? 'montageShowCaptions' : 'montageHideCaptions')}
-              onClick={toggleCaptions}
-            >
-              {icon(doc.captions === 'none' ? CaptionsOff : Captions)}
-            </IconButton>
-          </div>
+          {finished ? null : (
+            <div className="montage-head">
+              <IconButton
+                size="xs"
+                label={t(doc.captions === 'none' ? 'montageShowCaptions' : 'montageHideCaptions')}
+                onClick={toggleCaptions}
+              >
+                {icon(doc.captions === 'none' ? CaptionsOff : Captions)}
+              </IconButton>
+            </div>
+          )}
           <div className="montage-head">
             {speaker(tracks.insertsMuted, t('insertsMuteInserts'), 'insertsMuted')}
             <IconButton
@@ -688,11 +707,13 @@ export function Timeline(props: TimelineProps) {
                   </span>
                 ))}
               </div>
-              <div
-                className={`montage-lane is-captions${doc.captions === 'none' ? ' is-off' : ''}`}
-              >
-                <PhraseLane phrases={phrases} clock={clock} onPick={pickPhrase} />
-              </div>
+              {finished ? null : (
+                <div
+                  className={`montage-lane is-captions${doc.captions === 'none' ? ' is-off' : ''}`}
+                >
+                  <PhraseLane phrases={phrases} clock={clock} onPick={pickPhrase} />
+                </div>
+              )}
               <div className="montage-lane is-inserts">
                 {places?.map(({ startMs, endMs }) => (
                   <div
@@ -732,7 +753,14 @@ export function Timeline(props: TimelineProps) {
                         item.clipOffsetMs,
                         item.volume ?? 1,
                         tracks.insertsMuted,
-                        { reused: item.reused }
+                        {
+                          reused: item.reused,
+                          doubt: overlapsDoubt(
+                            item.startMs,
+                            shownEndMs(item, context.facts(item.clipKey)?.durationMs),
+                            doubts
+                          )
+                        }
                       )
                     )}
               </div>

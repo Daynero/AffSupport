@@ -33,14 +33,15 @@ import {
   Spinner,
   Textarea
 } from '../components/ui/index';
-import { useI18n, type TranslationKey } from '../i18n';
+import { reinsertFoundKey, useI18n, type TranslationKey } from '../i18n';
 import { PaidButton } from '../studio/ai/PaidButton';
 import { useFacts, useTile } from '../studio/media/hooks';
 import { MenuValue, PanelValue, SettingRow } from '../studio/montage/settings';
 import type { MediaLibrary } from '../studio/montage/types';
 import { formatTimelineMs } from '../studio/time';
 import type { InsertsGroup, InsertsRoot } from './job';
-import type { PlanModel, ReadingModel, RecipeModel } from './model';
+import type { FindModel, PlanModel, ReadingModel, RecipeModel } from './model';
+import { REINSERT_TOOL, type InsertsMode } from './project';
 
 const TIMING: Record<InsertTimingMode, TranslationKey> = {
   fixed: 'insertsTimingFixed',
@@ -71,6 +72,10 @@ export interface RecipeFootInput {
   plan: PlanModel;
   /** Inserts stand on the timeline: the button says «again» and steps back. */
   made: boolean;
+  /** `reinsert`: the inserts of a finished video are replaced. */
+  mode?: InsertsMode;
+  /** Replace-inserts mode: the search for the old inserts. */
+  finding?: FindModel;
 }
 
 /** What the panel's foot says; the same for every state it can be in, so a test can read it. */
@@ -100,15 +105,18 @@ export function recipeFoot({
   recipe,
   reading,
   plan,
-  made
+  made,
+  finding
 }: RecipeFootInput): RecipeFootState | null {
+  // The search leaves its own words in its own place, under its button.
   const error = recipe.error ?? reading.error ?? plan.error;
   const retry = recipe.error === null && reading.error !== null;
   const done = (body: RecipeFootState['body']): RecipeFootState | null =>
     body || error ? { body, error, retry } : null;
 
   const fresh = plan.state === 'fresh';
-  if (reading.needsAgent) return done({ kind: 'agent' });
+  if (reading.needsAgent || (finding?.needsAgent && recipe.setup.voice))
+    return done({ kind: 'agent' });
   // A reading the person stopped: nothing can be composed until it goes on.
   if (reading.stopped && !fresh) return done({ kind: 'stopped' });
   if (reading.voice === 'running' || (reading.clips === 'running' && !fresh))
@@ -186,7 +194,15 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
       )}
       {body?.kind === 'compose' && (
         <PaidButton
-          label={body.again ? 'montageComposeAgain' : 'montageCompose'}
+          label={
+            input.mode === REINSERT_TOOL
+              ? body.again
+                ? 'reinsertComposeAgain'
+                : 'reinsertCompose'
+              : body.again
+                ? 'montageComposeAgain'
+                : 'montageCompose'
+          }
           price={body.price}
           missing={body.missing}
           quiet={body.again}
@@ -207,7 +223,8 @@ export interface RecipePanelProps extends RecipeFootProps {
 
 export function RecipePanel({ library, onPick, ...foot }: RecipePanelProps) {
   const { t } = useI18n();
-  const { recipe, reading } = foot;
+  const { recipe, reading, mode, finding } = foot;
+  const replacing = mode === REINSERT_TOOL;
   const { setup } = recipe;
   return (
     <>
@@ -220,6 +237,11 @@ export function RecipePanel({ library, onPick, ...foot }: RecipePanelProps) {
             onPick={() => onPick('video')}
           />
         </section>
+        {replacing && finding && (
+          <section className="montage-section">
+            <Finding finding={finding} />
+          </section>
+        )}
         <section className="montage-section">
           <Folders recipe={recipe} reading={reading} onAdd={() => onPick('folder')} />
           <Checkbox
@@ -240,10 +262,56 @@ export function RecipePanel({ library, onPick, ...foot }: RecipePanelProps) {
             aria-label={t('montageWish')}
             onChange={event => recipe.change({ wish: event.target.value })}
           />
-          <Settings recipe={recipe} onPick={onPick} />
+          <Settings recipe={recipe} onPick={onPick} replacing={replacing} />
         </section>
       </div>
       <RecipeFoot {...foot} />
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- the search
+
+/** The button that looks for the old inserts of a finished video, and what it says after. */
+function Finding({ finding }: { finding: FindModel }) {
+  const { t, language } = useI18n();
+  const { state, price, error } = finding;
+  return (
+    <>
+      {state === 'running' && (
+        <div className="montage-foot-run">
+          <span className="montage-source-copy">
+            <span>{t(finding.stage === 'downloading' ? 'montageLoading' : 'reinsertFinding')}</span>
+            <Progress
+              value={finding.fraction === null ? undefined : Math.round(finding.fraction * 100)}
+              size="xs"
+              color="primary"
+              decorative
+            />
+          </span>
+          <IconButton size="sm" label={t('cancel')} onClick={finding.cancel}>
+            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
+        </div>
+      )}
+      {state === 'done' && (
+        <p className="montage-muted">
+          {t(reinsertFoundKey(language, finding.count), { count: finding.count })}
+        </p>
+      )}
+      {state === 'ready' && price !== null && (
+        <PaidButton
+          label="reinsertFind"
+          price={price}
+          missing={finding.missing}
+          onPress={finding.run}
+        />
+      )}
+      {error && (
+        <p className="montage-foot-error" role="alert">
+          {error}
+        </p>
+      )}
     </>
   );
 }
@@ -645,10 +713,13 @@ function leadInAsked(value: number, before: number): number {
 
 function Settings({
   recipe,
-  onPick
+  onPick,
+  replacing
 }: {
   recipe: RecipeModel;
   onPick(what: 'hook' | 'music'): void;
+  /** The inserts of a finished video are replaced: no rhythm, no opening, no music. */
+  replacing: boolean;
 }) {
   const { t, language } = useI18n();
   const { setup } = recipe;
@@ -667,48 +738,50 @@ function Settings({
 
   return (
     <ul className="montage-rows">
-      <SettingRow label={t('montageRhythm')}>
-        <PanelValue label={t('montageRhythm')} value={rhythm}>
-          <div className="montage-fields">
-            <SegmentedControl<InsertTimingMode>
-              size="sm"
-              label={t('insertsTiming')}
-              value={timing.mode}
-              options={(Object.keys(TIMING) as InsertTimingMode[]).map(value => ({
-                value,
-                label: t(TIMING[value])
-              }))}
-              onChange={mode => changeTiming({ mode })}
-            />
-            <Field label={t('insertsEvery')}>
-              <InputNumber
+      {!replacing && (
+        <SettingRow label={t('montageRhythm')}>
+          <PanelValue label={t('montageRhythm')} value={rhythm}>
+            <div className="montage-fields">
+              <SegmentedControl<InsertTimingMode>
                 size="sm"
-                aria-label={t('insertsEvery')}
-                suffix={seconds}
-                value={timing.everySeconds}
-                min={quickest}
-                max={slowest}
-                step={HALF_SECOND}
-                onChange={everySeconds => changeTiming({ everySeconds })}
+                label={t('insertsTiming')}
+                value={timing.mode}
+                options={(Object.keys(TIMING) as InsertTimingMode[]).map(value => ({
+                  value,
+                  label: t(TIMING[value])
+                }))}
+                onChange={mode => changeTiming({ mode })}
               />
-            </Field>
-            <Field label={t('insertsLeadIn')}>
-              <InputNumber
-                size="sm"
-                aria-label={t('insertsLeadIn')}
-                suffix={seconds}
-                value={timing.leadInSeconds}
-                min={0}
-                max={INSERT_LEAD_IN_SECONDS[1]}
-                step={HALF_SECOND}
-                onChange={value =>
-                  changeTiming({ leadInSeconds: leadInAsked(value, timing.leadInSeconds) })
-                }
-              />
-            </Field>
-          </div>
-        </PanelValue>
-      </SettingRow>
+              <Field label={t('insertsEvery')}>
+                <InputNumber
+                  size="sm"
+                  aria-label={t('insertsEvery')}
+                  suffix={seconds}
+                  value={timing.everySeconds}
+                  min={quickest}
+                  max={slowest}
+                  step={HALF_SECOND}
+                  onChange={everySeconds => changeTiming({ everySeconds })}
+                />
+              </Field>
+              <Field label={t('insertsLeadIn')}>
+                <InputNumber
+                  size="sm"
+                  aria-label={t('insertsLeadIn')}
+                  suffix={seconds}
+                  value={timing.leadInSeconds}
+                  min={0}
+                  max={INSERT_LEAD_IN_SECONDS[1]}
+                  step={HALF_SECOND}
+                  onChange={value =>
+                    changeTiming({ leadInSeconds: leadInAsked(value, timing.leadInSeconds) })
+                  }
+                />
+              </Field>
+            </div>
+          </PanelValue>
+        </SettingRow>
+      )}
       <SettingRow label={t('montageMotion')}>
         <MenuValue
           label={t('montageMotion')}
@@ -721,93 +794,97 @@ function Settings({
           }))}
         />
       </SettingRow>
-      <SettingRow label={t('insertsHook')}>
-        <PanelValue
-          label={t('insertsHook')}
-          value={fromFolder ? hook.folder!.name : t('insertsHookNone')}
-        >
-          <div className="montage-fields">
-            <SegmentedControl<'none' | 'folder'>
-              size="sm"
-              label={t('insertsHook')}
-              value={fromFolder ? 'folder' : 'none'}
-              options={[
-                { value: 'none', label: t('insertsHookNone') },
-                { value: 'folder', label: t('insertsHookFolder') }
-              ]}
-              // A hook from a folder begins with the folder; backing out of it leaves no hook.
-              onChange={source =>
-                source === 'folder' && !hook.folder
-                  ? onPick('hook')
-                  : recipe.change({ hook: { ...hook, source } })
+      {!replacing && (
+        <SettingRow label={t('insertsHook')}>
+          <PanelValue
+            label={t('insertsHook')}
+            value={fromFolder ? hook.folder!.name : t('insertsHookNone')}
+          >
+            <div className="montage-fields">
+              <SegmentedControl<'none' | 'folder'>
+                size="sm"
+                label={t('insertsHook')}
+                value={fromFolder ? 'folder' : 'none'}
+                options={[
+                  { value: 'none', label: t('insertsHookNone') },
+                  { value: 'folder', label: t('insertsHookFolder') }
+                ]}
+                // A hook from a folder begins with the folder; backing out of it leaves no hook.
+                onChange={source =>
+                  source === 'folder' && !hook.folder
+                    ? onPick('hook')
+                    : recipe.change({ hook: { ...hook, source } })
+                }
+              />
+              {fromFolder && (
+                <>
+                  <Field label={t('montageFolder')}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      block
+                      className="montage-pick"
+                      aria-label={`${t('insertsHookFolderLabel')}: ${hook.folder!.name}`}
+                      onClick={() => onPick('hook')}
+                    >
+                      {hook.folder!.name}
+                    </Button>
+                  </Field>
+                  <Field label={t('montageLength')}>
+                    <InputNumber
+                      size="sm"
+                      aria-label={t('insertsHookSeconds')}
+                      suffix={seconds}
+                      value={hook.durationSeconds}
+                      min={INSERT_HOOK_MIN_SECONDS}
+                      max={INSERT_HOOK_MAX_SECONDS}
+                      step={HALF_SECOND}
+                      onChange={value =>
+                        recipe.change({
+                          hook: { ...hook, durationSeconds: value || INSERT_HOOK_MIN_SECONDS }
+                        })
+                      }
+                    />
+                  </Field>
+                  <Field label={t('montageText')}>
+                    <Input
+                      size="sm"
+                      value={hook.text}
+                      maxLength={120}
+                      aria-label={t('insertsHookText')}
+                      placeholder={t('insertsHookTextPlaceholder')}
+                      onChange={event =>
+                        recipe.change({ hook: { ...hook, text: event.target.value } })
+                      }
+                    />
+                  </Field>
+                </>
+              )}
+            </div>
+          </PanelValue>
+        </SettingRow>
+      )}
+      {!replacing && (
+        <SettingRow label={t('insertsLaneMusic')}>
+          <MenuValue
+            label={t('insertsLaneMusic')}
+            value={setup.music?.name ?? t('insertsNoMusic')}
+            items={[
+              {
+                id: 'pick',
+                label: t('insertsChooseFolder'),
+                onSelect: () => onPick('music')
+              },
+              {
+                id: 'none',
+                label: t('insertsNoMusic'),
+                disabled: !setup.music,
+                onSelect: () => recipe.change({ music: null })
               }
-            />
-            {fromFolder && (
-              <>
-                <Field label={t('montageFolder')}>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    block
-                    className="montage-pick"
-                    aria-label={`${t('insertsHookFolderLabel')}: ${hook.folder!.name}`}
-                    onClick={() => onPick('hook')}
-                  >
-                    {hook.folder!.name}
-                  </Button>
-                </Field>
-                <Field label={t('montageLength')}>
-                  <InputNumber
-                    size="sm"
-                    aria-label={t('insertsHookSeconds')}
-                    suffix={seconds}
-                    value={hook.durationSeconds}
-                    min={INSERT_HOOK_MIN_SECONDS}
-                    max={INSERT_HOOK_MAX_SECONDS}
-                    step={HALF_SECOND}
-                    onChange={value =>
-                      recipe.change({
-                        hook: { ...hook, durationSeconds: value || INSERT_HOOK_MIN_SECONDS }
-                      })
-                    }
-                  />
-                </Field>
-                <Field label={t('montageText')}>
-                  <Input
-                    size="sm"
-                    value={hook.text}
-                    maxLength={120}
-                    aria-label={t('insertsHookText')}
-                    placeholder={t('insertsHookTextPlaceholder')}
-                    onChange={event =>
-                      recipe.change({ hook: { ...hook, text: event.target.value } })
-                    }
-                  />
-                </Field>
-              </>
-            )}
-          </div>
-        </PanelValue>
-      </SettingRow>
-      <SettingRow label={t('insertsLaneMusic')}>
-        <MenuValue
-          label={t('insertsLaneMusic')}
-          value={setup.music?.name ?? t('insertsNoMusic')}
-          items={[
-            {
-              id: 'pick',
-              label: t('insertsChooseFolder'),
-              onSelect: () => onPick('music')
-            },
-            {
-              id: 'none',
-              label: t('insertsNoMusic'),
-              disabled: !setup.music,
-              onSelect: () => recipe.change({ music: null })
-            }
-          ]}
-        />
-      </SettingRow>
+            ]}
+          />
+        </SettingRow>
+      )}
       <SettingRow label={t('insertsVariations')}>
         <InputNumber
           size="sm"

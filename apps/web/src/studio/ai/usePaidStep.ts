@@ -20,6 +20,12 @@ export interface PaidRun<Result> extends PaidJob {
   stands(): boolean;
   /** Lays the result down. */
   done(result: Result): void;
+  /**
+   * The job ended without a result: it failed, or what it was asked about changed meanwhile. For
+   * a caller that waits for the result (the search waits for its labels); the words are said by
+   * the step itself.
+   */
+  failed?(): void;
 }
 
 export interface PaidStepHandle {
@@ -62,11 +68,15 @@ export function usePaidStep(action: StudioAction, flow: string): PaidStepHandle 
         try {
           const answer = await askPaid(job, salt.current);
           void refreshCredits();
-          if (!job.stands()) return trace('source_changed', 'failed');
+          if (!job.stands()) {
+            job.failed?.();
+            return trace('source_changed', 'failed');
+          }
           job.done(job.read(answer));
           trace(answer.reused ? 'reused' : 'charged', 'success');
         } catch (caught) {
           void refreshCredits();
+          job.failed?.();
           const details = (caught as { details?: Record<string, unknown> } | null)?.details;
           const { copy, freshKey } = paidFailure(teamErrorCodeOf(caught), details);
           trace(details?.refunded ? 'refunded' : 'uncertain', 'failed');

@@ -417,6 +417,12 @@ export interface PickClipsOptions {
   now: number;
   /** The piece the video opens with (its hook): shown in it already. */
   opening?: { key: string; startMs: number; endMs: number } | null;
+  /**
+   * Every insert is as long as its place, to the millisecond. A clip whose usable part covers
+   * the place is preferred; when none does, the longest one is taken and the insert is still
+   * the place's length (the clip is held on its last frame, never looped).
+   */
+  keepLength?: boolean;
 }
 
 const overlaps = (a: { startMs: number; endMs: number }, b: { startMs: number; endMs: number }) =>
@@ -471,7 +477,12 @@ export function pickInsertClips(
     if (!offered) offers.set(offer, (offered = clipsOffered(clips, folders, place.without)));
     const wanted = place.endMs - place.startMs;
     const long = offered.filter(clip => clipRoomMs(clip) >= wanted);
-    const pool = long.length ? long : offered;
+    const longest = options.keepLength ? Math.max(...offered.map(clipRoomMs)) : 0;
+    const pool = long.length
+      ? long
+      : options.keepLength
+        ? offered.filter(clip => clipRoomMs(clip) === longest)
+        : offered;
     if (!pool.length) continue;
 
     const { clip } = pool
@@ -496,8 +507,11 @@ export function pickInsertClips(
 
     const window = usableWindow(clip);
     const usable = window.endMs - window.startMs;
-    const length = Math.max(INSERTS_MIN_SLOT_MS, Math.min(wanted, usable));
-    const loop = usable < length;
+    // A kept length is the place's; the piece taken from the clip is as much of it as there is.
+    const length = options.keepLength
+      ? Math.min(wanted, usable)
+      : Math.max(INSERTS_MIN_SLOT_MS, Math.min(wanted, usable));
+    const loop = !options.keepLength && usable < length;
     const room = Math.max(0, usable - length);
 
     // A piece that has not been shown yet, when the clip is long enough to have one.
@@ -532,7 +546,7 @@ export function pickInsertClips(
     placements.push({
       slotIndex: place.index,
       startMs: place.startMs,
-      endMs: place.startMs + length,
+      endMs: options.keepLength ? place.endMs : place.startMs + length,
       folder: place.folder,
       ...(place.also?.length ? { also: place.also } : {}),
       kind: place.kind,

@@ -15,6 +15,7 @@ import {
   withHook,
   withHookLength,
   withVolume,
+  previewSourceOf,
   without,
   type MontageContext
 } from '../apps/web/src/studio/montage/document';
@@ -321,5 +322,44 @@ describe('split and duplicate', () => {
     expect(freeSlot([placement(0, 0, 1_000), placement(4, 2_000, 3_000)])).toBe(5);
     const top = placement(1_599, 0, 1_000);
     expect(freeSlot([placement(0, 2_000, 3_000), top])).toBe(1);
+  });
+});
+
+describe('the preview of a finished video', () => {
+  const input = {
+    main: 'main',
+    totalMs: TOTAL,
+    width: 1080,
+    height: 1920,
+    words: [],
+    facts: () => null
+  };
+  const burned = {
+    top: 1700,
+    bottom: 1800,
+    lineTop: 1720,
+    lineBottom: 1780,
+    kind: 'over' as const,
+    inks: [[255, 255, 255]] as [number, number, number][],
+    boxes: [],
+    shadow: [],
+    ringLuma: 40
+  };
+  const plain = {
+    placements: [],
+    hook: null,
+    hookText: '',
+    music: null,
+    voiceVolume: 1,
+    musicVolume: 1,
+    captions: 'none',
+    captionLayout: { scale: 1, y: null },
+    tracks: { voiceMuted: false, insertsMuted: false, musicMuted: false, insertsHidden: false }
+  } as MontageDoc;
+
+  it('carries the burned captions, even when none were found, and only then', () => {
+    expect(previewSourceOf(plain, { ...input, burned }).burned).toBe(burned);
+    expect(previewSourceOf(plain, { ...input, burned: null }).burned).toBeNull();
+    expect(previewSourceOf(plain, input)).not.toHaveProperty('burned');
   });
 });

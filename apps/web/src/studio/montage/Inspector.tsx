@@ -61,6 +61,8 @@ export interface InspectorProps {
   clock: MontageClock;
   /** The line the lane asked to show. */
   captionFocus: CaptionFocus | null;
+  /** The video's captions are burned in: there are none to choose or write. */
+  finished?: boolean;
   onCaptionText: CaptionListProps['onText'];
 }
 
@@ -222,7 +224,7 @@ export function Inspector(props: InspectorProps) {
       </>
     );
 
-  return <Captions {...props} />;
+  return props.finished ? null : <Captions {...props} />;
 }
 
 // ---------------------------------------------------------------- the captions

@@ -4,7 +4,13 @@
  * `toolId: 'inserts'`); the paid call is the Studio's own (studio/ai).
  */
 
-import type { InsertWord, TeamTransferGrant } from '@video-compressor/shared';
+import type {
+  FoundInserts,
+  InsertWord,
+  ReinsertGrid,
+  ReinsertLabel,
+  TeamTransferGrant
+} from '@video-compressor/shared';
 import { request, requestBody, uploadForm } from '../api/client';
 import type { PackedCaptionTrack } from '../studio/preview/captionDraw';
 
@@ -90,4 +96,77 @@ export async function uploadCaptions(
   form.append('pictures', new Blob([pictures]), 'captions');
   const { id } = await uploadForm<{ id: string }>('/api/inserts/captions', form);
   return id;
+}
+
+// ---------------------------------------------------------------- finding the old inserts (088)
+
+/** A shot of the finished video, as the agent hands it over to be asked about. */
+export interface ReinsertFrame {
+  n: number;
+  jpeg: string;
+}
+
+export type ReinsertStage = 'downloading' | 'looking' | 'measuring';
+
+export interface ReinsertAsking {
+  grid: ReinsertGrid;
+  durationMs: number;
+  frames: ReinsertFrame[];
+}
+
+export type ReinsertScanState =
+  | { state: 'running'; stage: ReinsertStage; progress: number }
+  | ({ state: 'asking' } & ReinsertAsking)
+  | { state: 'done'; found: FoundInserts }
+  | { state: 'failed'; errorCode: string };
+
+export interface ReinsertScanHandlers {
+  onProgress(stage: ReinsertStage | 'asking', progress: number | null): void;
+  /** The agent has the shots; whoever answers says what each one is (the paid step). */
+  ask(asking: ReinsertAsking): Promise<ReinsertLabel[]>;
+}
+
+/**
+ * Looks for the old inserts of a finished video on this computer: the agent reads the video, the
+ * shots it cannot tell apart are asked about (the one paid step, on the caller's side), and the
+ * places come back. The same file is answered from the agent's cache.
+ */
+export async function scanReinsert(
+  input: { contentKey: string; transfer: AgentTransfer },
+  handlers: ReinsertScanHandlers,
+  signal: AbortSignal
+): Promise<FoundInserts> {
+  const { id } = await requestBody<{ id: string }>(
+    '/api/reinsert/scan',
+    {
+      contentKey: input.contentKey,
+      transferUrl: input.transfer.transferUrl,
+      grant: input.transfer.grant
+    },
+    'POST',
+    signal
+  );
+  const stop = () => void requestBody(`/api/reinsert/scan/${id}/cancel`, {}).catch(() => undefined);
+  signal.addEventListener('abort', stop, { once: true });
+  let answered = false;
+  try {
+    for (;;) {
+      const state = await request<ReinsertScanState>(`/api/reinsert/scan/${id}`, 'GET', signal);
+      if (state.state === 'done') return state.found;
+      if (state.state === 'failed') throw new Error(state.errorCode);
+      if (state.state === 'asking') {
+        // The agent keeps asking until it is answered; one answer is enough.
+        if (!answered) {
+          answered = true;
+          handlers.onProgress('asking', null);
+          const labels = await handlers.ask(state);
+          signal.throwIfAborted();
+          await requestBody(`/api/reinsert/scan/${id}/labels`, { labels }, 'POST', signal);
+        }
+      } else handlers.onProgress(state.stage, state.progress);
+      await sleep(700, signal);
+    }
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
 }

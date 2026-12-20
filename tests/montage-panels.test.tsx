@@ -288,6 +288,26 @@ describe('Inspector', () => {
     expect(screen.getByRole('button', { name: 'Recognize again' })).toBeTruthy();
   });
 
+  it('offers no captions to choose when they are burned into the video', () => {
+    render(
+      <Inspector
+        doc={doc}
+        selection={null}
+        context={context}
+        library={library}
+        edit={vi.fn()}
+        settle={vi.fn()}
+        onListenAgain={vi.fn()}
+        onReplace={vi.fn()}
+        onReroll={vi.fn()}
+        finished
+        {...captionProps()}
+      />
+    );
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(screen.queryByLabelText('Size')).toBeNull();
+  });
+
   it('hides the size and height of captions that are off', () => {
     render(
       <Inspector

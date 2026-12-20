@@ -621,7 +621,9 @@ function libraryOf(clips: readonly InsertClip[], answer: InsertsAnswer): Library
 function placesOf(
   laid: readonly LaidInsert[],
   answer: InsertsAnswer,
-  { room, names, wish }: Library
+  { room, names, wish }: Library,
+  /** The places are given: one stays even where no folder has a clip as long as it. */
+  given = false
 ): InsertPlace[] {
   const counts = apportion(
     wish.map(entry => entry.share),
@@ -658,12 +660,43 @@ function placesOf(
       suggested(startMs, endMs),
       ...names.map((_, offset) => ({ folder: names[(at + offset) % names.length] }))
     ];
-    const pool = pools.find(entry => entry && room(entry, without).longestMs >= endMs - startMs);
+    const pool =
+      pools.find(entry => entry && room(entry, without).longestMs >= endMs - startMs) ??
+      (given ? pools.find(entry => entry) : undefined);
     return pool ? [placeIn(pool, pool === pools[0] ? 'wish' : 'fill')] : [];
   });
 }
 
 // ---------------------------------------------------------------- the inserts of every variation
+
+/**
+ * Given places as laid inserts. A place takes the folders of the phrase that is said most under
+ * it, when that says what to show; any other place is left to the folders in turn.
+ */
+function laidOnFixed(
+  fixed: NonNullable<InsertsCut['fixed']>,
+  answer: Pick<InsertsAnswer, 'themes'>
+): LaidInsert[] {
+  return fixed.map(({ startMs, endMs }): LaidInsert => {
+    const best = answer.themes
+      .filter(
+        theme =>
+          theme.folder && theme.kind !== 'fill' && theme.startMs < endMs && theme.endMs > startMs
+      )
+      .map(theme => ({
+        theme,
+        ms: Math.min(endMs, theme.endMs) - Math.max(startMs, theme.startMs)
+      }))
+      .sort((a, b) => b.ms - a.ms)[0]?.theme;
+    if (!best || best.kind === 'near') return { startMs, endMs, pool: null, kind: 'fill' };
+    return {
+      startMs,
+      endMs,
+      pool: { folder: best.folder, ...(best.also ? { also: best.also } : {}) },
+      kind: best.kind === 'placed' ? 'placed' : 'theme'
+    };
+  });
+}
 
 /** The hook of one variation, laid over the voiceover's first `durationMs`. */
 export interface InsertHook {
@@ -685,6 +718,12 @@ export interface InsertsCut {
   at: number;
   /** Earlier uses to keep away from; empty when the montage is not to remember others. */
   history: readonly InsertClipUse[];
+  /**
+   * Places that are given, not laid by the rhythm (a replaced video's old inserts). Each insert
+   * stands exactly on one, and is as long as it: the clip is held on its last frame when it is
+   * shorter.
+   */
+  fixed?: readonly { startMs: number; endMs: number }[];
 }
 
 /** A seed of its own for every variation. */
@@ -692,14 +731,18 @@ const seedOf = (at: number, variation: number) => (at % 1_000_000) + variation *
 
 /** Where inserts would stand by the rhythm alone: before anything was asked about the words. */
 export const insertsByRhythm = (
-  input: Pick<LayInsertsInput, 'openMs' | 'durationMs' | 'words' | 'timing' | 'longestFillMs'>
+  input: Pick<LayInsertsInput, 'openMs' | 'durationMs' | 'words' | 'timing' | 'longestFillMs'> & {
+    fixed?: InsertsCut['fixed'];
+  }
 ): LaidInsert[] =>
-  layInserts({
-    ...input,
-    answer: { themes: [], without: [] },
-    room: () => ({ longestMs: 0, footageMs: 0 }),
-    seed: 0
-  });
+  input.fixed
+    ? input.fixed.map(({ startMs, endMs }) => ({ startMs, endMs, pool: null, kind: 'fill' }))
+    : layInserts({
+        ...input,
+        answer: { themes: [], without: [] },
+        room: () => ({ longestMs: 0, footageMs: 0 }),
+        seed: 0
+      });
 
 /**
  * The inserts of every variation of a montage, from one answer; `hooks` is what each opens with.
@@ -713,24 +756,28 @@ export function cutInserts(
   hooks: readonly (InsertHook | null)[]
 ): InsertPlacement[][] {
   let { history } = cut;
+  const { fixed } = cut;
   const library = libraryOf(clips, answer);
   return hooks.map((hook, variation) => {
     const seed = seedOf(at, variation);
-    const laid = layInserts({
-      openMs: hook?.durationMs ?? 0,
-      durationMs,
-      words,
-      answer,
-      timing,
-      room: library.room,
-      longestFillMs: library.longestFillMs,
-      seed
-    });
-    const { placements, uses } = pickInsertClips(placesOf(laid, answer, library), clips, {
+    const laid = fixed
+      ? laidOnFixed(fixed, answer)
+      : layInserts({
+          openMs: hook?.durationMs ?? 0,
+          durationMs,
+          words,
+          answer,
+          timing,
+          room: library.room,
+          longestFillMs: library.longestFillMs,
+          seed
+        });
+    const { placements, uses } = pickInsertClips(placesOf(laid, answer, library, !!fixed), clips, {
       seed,
       zoom,
       history,
       now: at + variation,
+      ...(fixed ? { keepLength: true } : {}),
       opening: hook && {
         key: hook.clipKey,
         startMs: hook.offsetMs,

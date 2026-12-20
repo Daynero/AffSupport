@@ -18,6 +18,7 @@ import {
 } from 'react';
 import {
   captionCues,
+  type BurnedCaptions,
   captionTexts,
   fixedWords,
   insertHookPool,
@@ -67,6 +68,14 @@ export interface MainVideo {
     words: readonly InsertWord[];
     language: string | null;
   } | null;
+  /**
+   * Set (even to null) when the video is a finished one with its captions burned in: they are
+   * drawn over every insert, and the montage has no captions of its own. Left out for an
+   * ordinary video.
+   */
+  burned?: BurnedCaptions | null;
+  /** Where the burned captions may not carry over whole; an insert over one is marked. */
+  doubts?: readonly { startMs: number; endMs: number }[];
 }
 
 /** The files clips are taken from. */
@@ -152,7 +161,8 @@ export function MontageEditor({
   const { t } = useI18n();
   const { revision } = useTeam();
   const { doc, docs, index, live } = montage;
-  const { key: mainKey, heard } = video;
+  const { key: mainKey, heard, burned, doubts } = video;
+  const finished = burned !== undefined;
 
   // ------------------------------------------------------------ the files
 
@@ -239,9 +249,10 @@ export function MontageEditor({
         height,
         words,
         language,
+        burned,
         facts: context.facts
       }),
-    [doc, mainKey, totalMs, width, height, words, language, context]
+    [doc, mainKey, totalMs, width, height, words, language, burned, context]
   );
   const phrases = useMemo(
     () => captionCues(fixedWords(words, doc.captionFixes), 'classic'),
@@ -421,6 +432,7 @@ export function MontageEditor({
             clock={player}
             captionFocus={captionFocus}
             onCaptionText={writeCaption}
+            finished={finished}
           />
         )
       }
@@ -431,6 +443,8 @@ export function MontageEditor({
             totalMs={totalMs}
             mainKey={mainKey}
             phrases={phrases}
+            finished={finished}
+            doubts={doubts}
             places={doc.placements.length === 0 ? places : null}
             context={context}
             library={media}

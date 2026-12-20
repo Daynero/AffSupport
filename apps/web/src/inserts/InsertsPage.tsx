@@ -14,8 +14,9 @@ import { useProject } from '../studio/project/useProject';
 import type { StudioToolProps } from '../studio/tools';
 import { privateCacheActor } from '../team/private-cache-scope';
 import { InsertsEditor } from './InsertsEditor';
-import { insertsBlueprint } from './project';
+import { insertsBlueprint, REINSERT_TOOL, type InsertsMode } from './project';
 
+/** `mode`: the same project and editor for the two tools; `reinsert` replaces a video's inserts. */
 export default function InsertsPage({
   teamId,
   projectId,
@@ -23,11 +24,12 @@ export default function InsertsPage({
   store,
   media,
   open,
-  close
-}: StudioToolProps) {
+  close,
+  mode = 'inserts'
+}: StudioToolProps & { mode?: InsertsMode }) {
   const { t } = useI18n();
   const scope = JSON.stringify([privateCacheActor(), teamId]);
-  const blueprint = useMemo(() => insertsBlueprint(scope), [scope]);
+  const blueprint = useMemo(() => insertsBlueprint(scope, mode), [scope, mode]);
   const model = useProject(store, projectId, blueprint);
   const place = useRef(0);
 
@@ -45,6 +47,7 @@ export default function InsertsPage({
         media={media}
         shown={shown}
         place={place}
+        mode={mode}
         open={open}
         close={close}
       />
@@ -53,7 +56,7 @@ export default function InsertsPage({
   // The moment a project takes to open is the editor without its contents, not another screen.
   return (
     <MontageFrame
-      label={t('insertsPageTitle')}
+      label={t(mode === REINSERT_TOOL ? 'reinsertPageTitle' : 'insertsPageTitle')}
       shown={shown}
       bar={
         <header className="montage-bar">

@@ -14,7 +14,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { clipVolume } from '@video-compressor/shared';
+import { clipVolume, type BurnedCaptions } from '@video-compressor/shared';
 import { requestBody, startTeamAgentProcess } from '../api/client';
 import { spaceStorageApi } from '../api/space-storage';
 import { teamApi } from '../api/team';
@@ -54,6 +54,7 @@ import {
   exportOutputName,
   exportRunOptions,
   exportUses,
+  REINSERT_EXPORT_CRF,
   type RenderedHook
 } from './job';
 import { exportFailure } from './plan';
@@ -85,6 +86,12 @@ export interface MovieExportOptions {
   ledger: Ledger;
   /** The agent's contract for the inserts tool. */
   toolContract: number;
+  /**
+   * Replace-inserts mode: the frame rate of the finished video and the captions burned into it.
+   * The render keeps its grid and its sound, and carries those captions over the new inserts;
+   * the Studio's own captions are not drawn.
+   */
+  reinsert?: { fps: number; captions: BurnedCaptions | null } | null;
   /** The space is told that its files changed. */
   notifyStateChanged(): void;
   flow?: string;
@@ -325,7 +332,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       const width = evenSide(analysis.width);
       const height = evenSide(analysis.height);
       // The same lines the preview shows, the person's own among them.
-      const cues = cuesOfDoc({ ...doc, hook }, analysis);
+      const cues = now.reinsert ? [] : cuesOfDoc({ ...doc, hook }, analysis);
       const style = doc.captions === 'none' ? 'classic' : doc.captions;
       const options = { style, layout: doc.captionLayout, width, height };
       const track = cues.length
@@ -347,7 +354,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         voiceVolume: doc.tracks.voiceMuted ? 0 : doc.voiceVolume,
         musicVolume: doc.tracks.musicMuted ? 0 : doc.musicVolume,
         captionsId,
-        transfers
+        transfers,
+        ...(now.reinsert ? { reinsert: now.reinsert, crf: REINSERT_EXPORT_CRF } : {})
       });
       const outputName = exportOutputName(
         voice.name,

@@ -1,0 +1,256 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FoundInserts } from '@video-compressor/shared';
+import { ToastProvider } from '../apps/web/src/components/toast';
+import ReinsertPage from '../apps/web/src/inserts/ReinsertPage';
+import { INITIAL_SETUP, type InsertsSetup } from '../apps/web/src/inserts/job';
+import { blankData, type InsertsProjectData } from '../apps/web/src/inserts/project';
+import { STUDIO_TOOLS } from '../apps/web/src/studio/tools';
+import type { ClipFacts, SpaceMedia } from '../apps/web/src/studio/montage/types';
+import { projectStore } from '../apps/web/src/studio/project/store';
+import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
+import { privateCacheActor } from '../apps/web/src/team/private-cache-scope';
+
+/*
+ * The replace-inserts mode as a person meets it (088): the same editor, with the places of the
+ * old inserts on the timeline, filled for nothing from the folders, and a panel that has no
+ * rhythm, hook or music.
+ */
+
+const mocks = vi.hoisted(() => ({
+  folder: vi.fn(),
+  contracts: { inserts: 99, transcription: 7, reinsert: 99 } as Record<string, number>
+}));
+
+vi.mock('../apps/web/src/AgentContext', async original => ({
+  ...(await original<typeof import('../apps/web/src/AgentContext')>()),
+  useAgentStatus: () => ({
+    connection: 'connected',
+    connectedOnce: true,
+    toolContracts: mocks.contracts
+  })
+}));
+vi.mock('../apps/web/src/team/TeamContext', async original => ({
+  ...(await original<typeof import('../apps/web/src/team/TeamContext')>()),
+  useTeam: () => ({ teams: [], revision: 0, notifyStateChanged: vi.fn() })
+}));
+vi.mock('../apps/web/src/credits/store', () => ({
+  useCredits: () => ({ status: { available: 100 } }),
+  refreshCredits: vi.fn(async () => undefined)
+}));
+vi.mock('../apps/web/src/inserts/Pickers', () => ({ Pickers: () => null }));
+vi.mock('../apps/web/src/studio/diagnostics', () => ({ studioAttempt: () => vi.fn() }));
+vi.mock('../apps/web/src/inserts/library', async original => ({
+  ...(await original<typeof import('../apps/web/src/inserts/library')>()),
+  loadLibraryFolder: (...args: unknown[]) => mocks.folder(...args),
+  scanLibraryTree: vi.fn(async () => ({ groups: [], capped: false }))
+}));
+
+const SPACE = 'space';
+const PROJECT = 'project-1';
+const SCOPE = JSON.stringify([privateCacheActor(), SPACE]);
+
+const fact = (key: string, durationMs = 20_000): ClipFacts => ({
+  key,
+  contentId: key,
+  name: `${key}.mp4`,
+  folder: 'Money',
+  durationMs,
+  width: 1080,
+  height: 1920
+});
+const CLIPS = [fact('a0'), fact('a1'), fact('a2')];
+
+const RECIPE: InsertsSetup = {
+  ...INITIAL_SETUP,
+  voice: { id: 'voice', name: 'voice.mp4' },
+  folders: [
+    {
+      id: 'money',
+      name: 'Money',
+      capped: false,
+      groups: [{ id: 'money', path: ['Money'], clips: 3, description: '', off: false }]
+    }
+  ]
+};
+const FOUND: FoundInserts = {
+  version: 1,
+  grid: { fps: 30, frames: 1200, width: 1080, height: 1920 },
+  slots: [
+    { start: 30, end: 120 },
+    { start: 300, end: 420 }
+  ],
+  captions: null,
+  doubtful: []
+};
+const analysis = {
+  durationMs: 40_000,
+  width: 1080,
+  height: 1920,
+  frameRate: 30,
+  hasAudio: true,
+  language: 'en',
+  words: Array.from({ length: 40 }, (_, at) => ({
+    text: `w${at}`,
+    startMs: at * 1000,
+    endMs: at * 1000 + 800
+  }))
+};
+
+function project(over: Partial<InsertsProjectData> = {}): InsertsProjectData {
+  return {
+    ...blankData(RECIPE),
+    voice: { id: 'voice', contentId: null, fromTranscript: false, analysis },
+    facts: [fact('voice', 40_000), ...CLIPS],
+    found: { videoId: 'voice', contentId: null, found: FOUND },
+    ...over
+  };
+}
+
+function fakeMedia(): SpaceMedia {
+  const known = new Map<string, ClipFacts>();
+  return {
+    facts: key => known.get(key) ?? null,
+    url: () => null,
+    tile: () => null,
+    sprite: () => null,
+    peaks: async () => null,
+    hold: () => undefined,
+    renew: async () => undefined,
+    subscribe: () => () => undefined,
+    remember: list => list.forEach(entry => known.set(entry.key, entry)),
+    refresh: async () => undefined,
+    dispose: () => undefined
+  };
+}
+
+let restore = () => {};
+beforeEach(() => {
+  restore = replaceStudioDatabase(new MemoryStudioDatabase());
+  localStorage.setItem('language', 'en');
+  mocks.contracts = { inserts: 99, transcription: 7, reinsert: 99 };
+  mocks.folder.mockResolvedValue({ clips: CLIPS, truncated: false, unreadable: 0 });
+  vi.stubGlobal('PointerEvent', MouseEvent);
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1_000);
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+});
+afterEach(() => {
+  cleanup();
+  restore();
+  localStorage.clear();
+  mocks.folder.mockReset();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function open(data: InsertsProjectData) {
+  const store = projectStore(SCOPE);
+  await store.save({
+    id: PROJECT,
+    tool: 'reinsert',
+    name: 'voice',
+    cover: null,
+    variations: data.docs.length,
+    durationMs: null,
+    ready: [],
+    createdAt: 1,
+    revision: 0,
+    data
+  });
+  render(
+    <ToastProvider>
+      <ReinsertPage
+        teamId={SPACE}
+        projectId={PROJECT}
+        shown
+        store={store}
+        media={fakeMedia()}
+        open={vi.fn()}
+        close={vi.fn()}
+      />
+    </ToastProvider>
+  );
+  await screen.findByText('Variations');
+  return store;
+}
+
+const blocks = () =>
+  document.body.querySelectorAll<HTMLElement>('.montage-clip[data-clip]:not([data-clip="main"])');
+
+describe('the replace-inserts tool', () => {
+  it('is a second tool of the Studio, with its own title', () => {
+    expect(STUDIO_TOOLS.map(tool => tool.id)).toEqual(['inserts', 'reinsert']);
+    expect(STUDIO_TOOLS[1].title).toBe('reinsertPageTitle');
+  });
+});
+
+describe('the editor in replace-inserts mode', () => {
+  it('lays the folders’ clips on the old places for nothing, as long as the places', async () => {
+    const store = await open(project());
+    await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 5_000 });
+    await waitFor(
+      async () => {
+        const saved = (await store.open(PROJECT))!.data as InsertsProjectData;
+        expect(saved.composed).not.toBeNull();
+        for (const doc of saved.docs) {
+          expect(doc.captions).toBe('none');
+          expect(doc.placements.map(p => [p.startMs, p.endMs])).toEqual([
+            [1000, 4000],
+            [10000, 14000]
+          ]);
+        }
+      },
+      { timeout: 5_000 }
+    );
+  }, 30_000);
+
+  it('says how many places were found, and has no rhythm, hook or music', async () => {
+    await open(project());
+    expect(await screen.findByText('2 inserts')).toBeTruthy();
+    // The settings list of the panel (the timeline has a lane of its own for music).
+    const rows = within(document.body.querySelector<HTMLElement>('.montage-rows')!);
+    for (const word of ['Rhythm', 'Hook', 'Music']) expect(rows.queryByText(word)).toBeNull();
+    expect(rows.getByText('Motion')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Find inserts/u })).toBeNull();
+  }, 30_000);
+
+  it('offers to find the places, with the price, before they were found', async () => {
+    await open(project({ found: null }));
+    const button = await screen.findByRole('button', { name: /^Find inserts/u });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    expect(blocks()).toHaveLength(0);
+    // Nothing can be exported before there are places to put the inserts on.
+    expect((screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+  }, 30_000);
+
+  it('asks the person to update the app when it cannot look for inserts', async () => {
+    mocks.contracts = { inserts: 99, transcription: 7 };
+    await open(project({ found: null }));
+    expect(screen.queryByRole('button', { name: /^Find inserts/u })).toBeNull();
+  }, 30_000);
+
+  it('does not lay anything again on a montage that was made and then emptied', async () => {
+    const store = await open(
+      project({ composed: 'reinsert:filled', docs: [{ ...(await blank()), placements: [] }] })
+    );
+    // The folders are read, and the clips are there: this is the moment a fill would be laid.
+    await waitFor(() => expect(mocks.folder).toHaveBeenCalled());
+    await act(async () => undefined);
+    await act(async () => undefined);
+    expect(blocks()).toHaveLength(0);
+    expect(((await store.open(PROJECT))!.data as InsertsProjectData).docs[0].placements).toEqual(
+      []
+    );
+  }, 30_000);
+});
+
+async function blank() {
+  const { blankDoc } = await import('../apps/web/src/inserts/plan');
+  return blankDoc('none');
+}

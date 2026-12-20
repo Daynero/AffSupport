@@ -21,6 +21,7 @@
 import { cuesAt } from '@video-compressor/shared';
 import { cuesKey, drawCaptionCues, type CaptionContext } from './captionDraw';
 import { overlayFrameAt } from '../montage/document';
+import { studioAttempt } from '../diagnostics';
 import type {
   ClipSprite,
   HeldFile,
@@ -30,6 +31,7 @@ import type {
   PreviewSource
 } from '../montage/types';
 import { spriteBackground, spriteFrameAt } from '../media/sprites';
+import { createBurnedLayer } from './burned';
 
 /** Music this far off is sought; closer than this it is left to play. */
 const MUSIC_DRIFT_MS = 250;
@@ -152,7 +154,12 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
   music.loop = true;
   const canvas = document.createElement('canvas');
   canvas.className = 'montage-layer-captions';
-  root.append(canvas, music);
+  // Over every insert and under the Studio's own captions: the order of these three is the order
+  // of the picture, and a box of an insert must never cut or scale the burned captions.
+  const burned = createBurnedLayer(main.video, () => {
+    studioAttempt('edit', 'burned-captions')('failed', 'failed');
+  });
+  root.append(burned.canvas, canvas, music);
   const surface = (): CaptionContext | null =>
     canvas.getContext('2d') as unknown as CaptionContext | null;
 
@@ -176,6 +183,23 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
   const notify = () => {
     for (const listener of [...listeners]) listener();
   };
+
+  // ------------------------------------------------------------ reading the main picture
+
+  /**
+   * The picture of a video can be read back only when it came with permission, and the element
+   * must say so before it is given an address. Only the main video of a montage over a finished
+   * video (`burned` is set, even to null) does; every other player is left exactly as it was.
+   * Returns true when the setting changed.
+   */
+  function allowReading(layer: Layer): boolean {
+    if (layer !== main) return false;
+    const want = source?.burned !== undefined ? 'anonymous' : null;
+    if (main.video.getAttribute('crossorigin') === want) return false;
+    if (want === null) main.video.removeAttribute('crossorigin');
+    else main.video.crossOrigin = want;
+    return true;
+  }
 
   // ------------------------------------------------------------ seeking
 
@@ -250,6 +274,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       layer.pending = Math.max(0, atMs / 1000);
       return;
     }
+    allowReading(layer);
     layer.video.src = url;
     layer.pending = Math.max(0, atMs / 1000);
     layer.seekedAt = performance.now();
@@ -279,6 +304,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
   /** The same file from another address, from the moment `ms` on. */
   function change(layer: Layer, url: string, ms: number): void {
     keepPicture(layer, ms);
+    allowReading(layer);
     layer.video.src = url;
     layer.pending = Math.max(0, ms / 1000);
     layer.seekedAt = performance.now();
@@ -322,6 +348,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       if ((unseen && !document.hidden) || waits(layer)) refresh(layer);
       return;
     }
+    allowReading(layer);
     layer.video.src = url;
     layer.seekedAt = performance.now();
     if (layer === main && wantPlay) void layer.video.play().catch(() => undefined);
@@ -645,6 +672,15 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       });
   }
 
+  /** The old captions stand over an insert that is on screen, and nowhere else. */
+  function updateBurned(playing: boolean): void {
+    burned.set(source?.burned);
+    burned.update(
+      source?.burned != null && overlays.some(layer => layer.shown && layer.overlay !== null),
+      playing
+    );
+  }
+
   // ------------------------------------------------------------ the clock
 
   const totalMs = () => source?.totalMs ?? 0;
@@ -669,6 +705,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     updateOverlays(ms, playing, jumped);
     updateMusic(ms, playing, jumped);
     updateCaptions(ms);
+    updateBurned(playing);
     if (!playing) prepareFrames();
   }
 
@@ -830,6 +867,8 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       for (const key of [...failures.keys()]) if (!named.has(key)) failures.delete(key);
 
       const at = wantPlay ? lastNow : target;
+      const heldBefore = main.video.getAttribute('src');
+      const toggled = allowReading(main);
       if (next.main !== (previous?.main ?? null)) {
         if (next.main) {
           main.key = null;
@@ -838,6 +877,9 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       } else if (main.key === null && next.main) {
         point(main, next.main, at);
       }
+      // The video was loaded the other way: it is given its address again, from where it stands.
+      if (toggled && heldBefore && main.video.getAttribute('src') === heldBefore)
+        change(main, heldBefore, at);
       // Overlays whose file or place changed are re-aimed by `assign`; a player holding an
       // overlay that is gone is freed there too.
       if (target > totalMs()) target = totalMs();
@@ -918,6 +960,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       music.pause();
       music.removeAttribute('src');
       music.load();
+      burned.dispose();
       root.remove();
       listeners.clear();
       source = null;

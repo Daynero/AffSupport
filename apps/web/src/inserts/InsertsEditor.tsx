@@ -12,7 +12,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { insertsExportSupported } from '@video-compressor/shared';
+import {
+  frameMs,
+  insertsExportSupported,
+  reinsertSupported,
+  type FoundInserts
+} from '@video-compressor/shared';
 import { Clapperboard } from 'lucide-react';
 import { useAgentStatus } from '../AgentContext';
 import { useToasts } from '../components/toast';
@@ -23,8 +28,9 @@ import {
   type KeptMontage,
   type MontageEditorProps
 } from '../studio/montage/MontageEditor';
-import type { Picked, SpaceMedia } from '../studio/montage/types';
+import type { MontageDoc, Picked, SpaceMedia } from '../studio/montage/types';
 import { isLaid, useMontage } from '../studio/montage/useMontage';
+import { useFacts } from '../studio/media/hooks';
 import { freeProjectName } from '../studio/project/store';
 import type { ProjectStore, StudioProject } from '../studio/project/types';
 import type { ProjectModel } from '../studio/project/useProject';
@@ -34,9 +40,20 @@ import { InsertsExport } from './InsertsExport';
 import type { InsertsSetup } from './job';
 import { Pickers, type Picking } from './Pickers';
 import { blankDoc } from './plan';
-import { ownJob, projectWithVideo, type InsertsProjectData, type ProjectVoice } from './project';
+import {
+  foundOf,
+  ownJob,
+  projectWithVideo,
+  recipeScopeOf,
+  REINSERT_TOOL,
+  type InsertsMode,
+  type InsertsProjectData,
+  type ProjectFound,
+  type ProjectVoice
+} from './project';
 import { RecipeFoot, RecipePanel } from './RecipePanel';
-import { useFreeChanges } from './useFreeChanges';
+import { FILLED, useFreeChanges } from './useFreeChanges';
+import { useFinding } from './useFinding';
 import type { Ledger } from './useMovieExport';
 import { usePlan } from './usePlan';
 import { useReading } from './useReading';
@@ -51,6 +68,8 @@ export interface InsertsEditorProps {
   media: SpaceMedia;
   shown: boolean;
   place: MontageEditorProps['place'];
+  /** `reinsert`: the inserts of a finished video are replaced; the same editor, another mode. */
+  mode?: InsertsMode;
   open(projectId: string): void;
   close(): void;
 }
@@ -64,9 +83,11 @@ export function InsertsEditor({
   media,
   shown,
   place,
+  mode = 'inserts',
   open,
   close
 }: InsertsEditorProps) {
+  const replacing = mode === REINSERT_TOOL;
   const { t } = useI18n();
   const { push } = useToasts();
   const { revision, notifyStateChanged } = useTeam();
@@ -75,14 +96,24 @@ export function InsertsEditor({
   const { data } = project;
   const { recipe: setup } = data;
   const { update } = model;
-  const agentReady = connection === 'connected' && insertsExportSupported(toolContracts);
+  const agentReady =
+    connection === 'connected' &&
+    insertsExportSupported(toolContracts) &&
+    (!replacing || reinsertSupported(toolContracts));
+  const voiceId = setup.voice?.id ?? null;
+  const spaceFacts = useFacts(media, voiceId);
+  /** What the search found in this very video, if it did. */
+  const found: FoundInserts | null = replacing
+    ? foundOf(data, spaceFacts?.contentId ?? null)
+    : null;
 
   // What the project knows of its files stands until the space was asked about them.
   useState(() => media.remember(data.facts));
 
   // ------------------------------------------------------------ the montage
 
-  const [blank] = useState(blankDoc);
+  // A finished video has its captions in the picture: the montage has none of its own.
+  const [blank] = useState(() => blankDoc(replacing ? 'none' : undefined));
   const montage = useMontage({
     docs: data.docs,
     blank,
@@ -90,12 +121,25 @@ export function InsertsEditor({
     index: data.variation
   });
   const { answer, at } = data;
+  const untouched = data.composed === null && !data.docs.some(isLaid);
   const free = useFreeChanges({
     montage,
     scope,
     composition: useMemo(() => answer && { answer, at }, [answer, at]),
-    untouched: data.composed === null && !data.docs.some(isLaid) ? setup : null,
-    flow
+    // A replaced video opens with no hook and no music, whatever the space's last recipe says.
+    untouched: untouched && !replacing ? setup : null,
+    flow,
+    ...(replacing
+      ? {
+          replacing: {
+            found,
+            fillable: untouched,
+            setup,
+            onFilled: (docs: MontageDoc[], filledAt: number) =>
+              update({ data: { composed: FILLED, at: filledAt, docs, variation: 0 } })
+          }
+        }
+      : {})
   });
   // Inserts stand on the timeline, or were made: the montage is past its first step.
   const begun = data.composed !== null || montage.docs.some(entry => entry.placements.length > 0);
@@ -111,7 +155,14 @@ export function InsertsEditor({
       update({ data: current => ({ ...current, recipe: make(current.recipe) }) }),
     [update]
   );
-  const recipe = useRecipe({ teamId, scope, setup, apply, revision, free });
+  const recipe = useRecipe({
+    teamId,
+    scope: recipeScopeOf(scope, mode),
+    setup,
+    apply,
+    revision,
+    free
+  });
   const reading = useReading({
     teamId,
     setup,
@@ -132,6 +183,20 @@ export function InsertsEditor({
     // A montage whose answer was not kept can be made again, not laid by another rhythm.
     composed: answer && data.composed,
     onComposed: made => update({ data: made }),
+    flow,
+    mode,
+    found
+  });
+  const finding = useFinding({
+    teamId,
+    video: replacing ? setup.voice : null,
+    durationMs: analysis?.durationMs ?? spaceFacts?.durationMs ?? null,
+    found,
+    agentReady: connection === 'connected' && reinsertSupported(toolContracts),
+    onFound: (made: ProjectFound) => {
+      update({ data: { found: made } });
+      free.found(made.found);
+    },
     flow
   });
   const job = ownJob(data.job);
@@ -156,7 +221,6 @@ export function InsertsEditor({
     else setPicking(what);
   }, []);
 
-  const voiceId = setup.voice?.id ?? null;
   const chooseVideo = (voice: Picked) => {
     if (voice.id === voiceId) return;
     // Inserts stand where this video's words are. Another video starts a montage of its own with
@@ -165,7 +229,7 @@ export function InsertsEditor({
       recipe.change({ voice, fresh: false });
       return;
     }
-    const next = projectWithVideo(setup, voice);
+    const next = projectWithVideo(setup, voice, mode);
     void freeProjectName(store, next.name, next.id)
       .then(name => store.save({ ...next, name }))
       .then(({ state }) => {
@@ -179,9 +243,11 @@ export function InsertsEditor({
   const doing =
     plan.state === 'running'
       ? t('montageComposing')
-      : reading.voice === 'running'
-        ? t(reading.step === 'listening' ? 'montageListening' : 'montageLoading')
-        : '';
+      : finding.state === 'running'
+        ? t(finding.stage === 'downloading' ? 'montageLoading' : 'reinsertFinding')
+        : reading.voice === 'running'
+          ? t(reading.step === 'listening' ? 'montageListening' : 'montageLoading')
+          : '';
   const { notSaved } = reading;
   useEffect(() => {
     if (notSaved) push({ tone: 'warning', text: t('insertsTranscriptNotSaved') });
@@ -189,7 +255,33 @@ export function InsertsEditor({
 
   // ------------------------------------------------------------ the screen
 
-  const foot = { recipe, reading, plan, made: begun, agent: <AgentNote /> };
+  const foot = {
+    recipe,
+    reading,
+    plan,
+    made: begun,
+    agent: <AgentNote />,
+    mode,
+    ...(replacing ? { finding } : {})
+  };
+  // Where the captions may not carry over whole, in the video's own time.
+  const doubts = useMemo(
+    () =>
+      found
+        ? found.doubtful.flatMap(at => {
+            const slot = found.slots[at];
+            return slot
+              ? [
+                  {
+                    startMs: frameMs(found.grid, slot.start),
+                    endMs: frameMs(found.grid, slot.end)
+                  }
+                ]
+              : [];
+          })
+        : [],
+    [found]
+  );
 
   return (
     <>
@@ -204,7 +296,12 @@ export function InsertsEditor({
         covered={picking !== null}
         montage={montage}
         media={media}
-        video={{ key: voiceId, heard: analysis }}
+        video={{
+          key: voiceId,
+          heard: analysis,
+          // Set even when nothing was found: it says the captions are in the picture.
+          ...(replacing ? { burned: found?.captions ?? null, doubts } : {})
+        }}
         pool={{
           clips: library.clips,
           hooks: library.hooks,
@@ -238,10 +335,11 @@ export function InsertsEditor({
             setDestination={destination => recipe.change({ destination })}
             ledger={ledger}
             toolContract={toolContracts.inserts ?? 0}
+            reinsert={replacing && found ? { fps: found.grid.fps, captions: found.captions } : null}
             notifyStateChanged={notifyStateChanged}
             flow={flow}
             doing={doing}
-            disabled={!analysis || !montage.made}
+            disabled={!analysis || !montage.made || (replacing && !found)}
             quiet={!begun}
             agent={agentReady ? null : <AgentNote />}
             onPickFolder={() => setPicking('destination')}

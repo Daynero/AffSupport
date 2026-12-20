@@ -94,3 +94,31 @@ export interface PlanModel {
   /** Where inserts would stand by the rhythm alone; drawn while there are none. */
   places: readonly { startMs: number; endMs: number }[];
 }
+
+/**
+ * Finding the old inserts of a finished video (088): the other paid step of the tool, in the
+ * replace-inserts mode. The video is read on this computer, and the shots it cannot tell apart
+ * by itself are asked about.
+ */
+export interface FindModel {
+  /**
+   * `idle`: nothing to look in yet; `ready`: the button with its price; `running`; `done`: this
+   * very video was searched, and `count` places were found.
+   */
+  state: 'idle' | 'ready' | 'running' | 'done';
+  /** What the search is doing now; null outside a run. */
+  stage: 'downloading' | 'looking' | 'asking' | 'measuring' | null;
+  /** How far that stage is, 0 to 1; null when it cannot be told. */
+  fraction: number | null;
+  /** In чарунки; null until the video's length is known. */
+  price: number | null;
+  /** How many чарунки are missing; 0 when there are enough. */
+  missing: number;
+  /** Places found; 0 outside `done`. */
+  count: number;
+  /** Looking needs the Soty app, and it is not there or is too old. */
+  needsAgent: boolean;
+  error: string | null;
+  run(): void;
+  cancel(): void;
+}

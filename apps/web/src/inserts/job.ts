@@ -193,6 +193,11 @@ export const INSERTS_JOB_CLIP_LIMIT = 400;
 export const INSERTS_JOURNAL_LIMIT = 3000;
 /** The render's default quality; the compressor's own default. */
 export const INSERTS_EXPORT_CRF = 23;
+/**
+ * A replaced video is already a finished file: it is made again at a quality that does not
+ * show a second pass of compression.
+ */
+export const REINSERT_EXPORT_CRF = 18;
 
 /** x264 wants even sides; the captions are drawn at the size the render will have. */
 export function evenSide(value: number): number {
@@ -296,6 +301,8 @@ export function exportRunOptions(input: {
   captionsId: string | null;
   transfers: ReadonlyMap<string, AgentTransfer>;
   crf?: number;
+  /** Replace-inserts mode (088): the finished video's frame rate and burned captions. */
+  reinsert?: NonNullable<InsertsRunOptions['reinsert']>;
 }): InsertsRunOptions {
   const keys = clipsOfExport(input);
   const clips = keys.map(key => {
@@ -311,7 +318,8 @@ export function exportRunOptions(input: {
     voiceVolume: input.voiceVolume,
     musicVolume: input.musicVolume,
     crf: input.crf ?? INSERTS_EXPORT_CRF,
-    captionsId: input.captionsId
+    captionsId: input.captionsId,
+    ...(input.reinsert ? { reinsert: input.reinsert } : {})
   };
   const parsed = parseInsertsRunOptions(candidate);
   if (!parsed) throw new Error('INSERTS_OPTIONS_INVALID');

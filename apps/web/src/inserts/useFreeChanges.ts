@@ -16,8 +16,11 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  fixedPlaces,
   insertHookPool,
+  longestInsert,
   pickOpenings,
+  type FoundInserts,
   type InsertClip,
   type InsertsAnswer,
   type InsertWord
@@ -34,6 +37,12 @@ import type { ClipFacts, MontageDoc } from '../studio/montage/types';
 import { studioAttempt } from '../studio/diagnostics';
 import type { InsertsSetup } from './job';
 import { insertsOf } from './plan';
+
+/** What the project's `composed` says when the inserts were laid on the found places for nothing. */
+export const FILLED = 'reinsert:filled';
+
+/** The answer nothing was asked for: no theme, no wish, nothing kept out. */
+const NO_ANSWER: InsertsAnswer = { themes: [], wish: [], without: [] };
 
 /** A pool that was read, and the folder it came from. */
 interface Pool {
@@ -58,10 +67,12 @@ export interface FreeChanges {
   recipeEdited(before: InsertsSetup, after: InsertsSetup): void;
   /** What is known of the video and the pools now; null until the video's length is known. */
   known(context: FreeContext | null): void;
+  /** The old inserts of the video were found (replace-inserts mode). */
+  found(found: FoundInserts): void;
 }
 
 export interface FreeChangesOptions {
-  montage: Pick<MontageHandle, 'editAll' | 'settle' | 'snapshot'>;
+  montage: Pick<MontageHandle, 'editAll' | 'settle' | 'snapshot' | 'replace'>;
   /** The key the clip journal («do not repeat») is kept under. */
   scope: string;
   /** What was paid for, and when: another rhythm is laid from it. Null: nothing was yet. */
@@ -69,6 +80,18 @@ export interface FreeChangesOptions {
   /** The recipe of a montage nothing was laid on yet; null for any other. Read once. */
   untouched: InsertsSetup | null;
   flow?: string;
+  /**
+   * Replace-inserts mode: the old inserts are the places, and the first thing laid on them costs
+   * nothing. `found` and `fillable` are read once; `setup` is the recipe as it is now.
+   */
+  replacing?: {
+    found: FoundInserts | null;
+    /** Nothing was ever laid on this montage: the fill is still to be made. */
+    fillable: boolean;
+    setup: InsertsSetup;
+    /** The fill was made: the project keeps the documents and says so. */
+    onFilled(docs: MontageDoc[], at: number): void;
+  };
 }
 
 /** A line being typed, or a number being stepped, is one step once it has been still this long. */
@@ -81,6 +104,10 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
   const kept = useRef(options);
   kept.current = options;
   const [start] = useState(options.untouched);
+  const [first] = useState(() => ({
+    found: options.replacing?.found ?? null,
+    pending: options.replacing?.fillable ?? false
+  }));
 
   // A change that goes on (letters, steps of a number) is live until it has been still.
   const still = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -97,6 +124,8 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
       rhythm: false
     };
     let going: 'line' | 'rhythm' | null = null;
+    /** Replace-inserts: the places, and whether the montage still waits for its first fill. */
+    const fill = { ...first };
 
     const applied = () =>
       studioAttempt('edit', kept.current.flow ?? crypto.randomUUID())('applied', 'success');
@@ -122,8 +151,51 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
       still.current = setTimeout(settle, TYPING_SETTLE_MS);
     };
 
+    /**
+     * The first montage of a replaced video: the folders' clips on the old inserts' places, as
+     * long as the places, with nothing asked of the model. One step to undo; nothing the person
+     * does afterwards is laid again.
+     */
+    const fillFound = () => {
+      const { montage, scope, replacing } = kept.current;
+      const known = context;
+      if (!fill.pending || !fill.found || !known || !replacing || !known.clips.length) return;
+      // Something lies on the timeline already: it is the person's.
+      if (montage.snapshot().some(doc => doc.placements.length > 0)) {
+        fill.pending = false;
+        return;
+      }
+      const { setup } = replacing;
+      const clips = known.clips.map(insertClipOf);
+      const fixed = fixedPlaces(fill.found, longestInsert(clips));
+      if (!fixed.length) return;
+      fill.pending = false;
+      const at = Date.now();
+      const base = montage.snapshot();
+      const count = Math.max(1, Math.trunc(setup.variations));
+      const inserts = insertsOf(
+        {
+          scope,
+          setup,
+          answer: NO_ANSWER,
+          at,
+          words: known.words ?? [],
+          durationMs: known.totalMs,
+          clips: known.clips,
+          fixed
+        },
+        Array.from({ length: count }, () => ({ hook: null }))
+      );
+      montage.replace(
+        inserts.map((placements, index) => ({ ...(base[index] ?? base[0]), placements }))
+      );
+      applied();
+      replacing.onFilled(montage.snapshot(), at);
+    };
+
     /** Lays on what was asked for and is here. The wish is spent before it is carried out. */
     const layAsked = () => {
+      fillFound();
       const { composition, montage, scope } = kept.current;
       const setup = recipe;
       const known = context;
@@ -226,6 +298,11 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
       known(next) {
         context = next;
         layAsked();
+      },
+
+      found(next) {
+        fill.found = next;
+        fillFound();
       }
     };
   }, [start]);

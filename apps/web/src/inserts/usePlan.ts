@@ -18,6 +18,8 @@ import {
   longestInsert,
   parseInsertsAiPlan,
   speechPhrases,
+  fixedPlaces,
+  type FoundInserts,
   type InsertsAnswer
 } from '@video-compressor/shared';
 import { TeamApiError } from '../api/team';
@@ -28,7 +30,7 @@ import type { MontageHandle } from '../studio/montage/useMontage';
 import type { InsertsSetup } from './job';
 import type { PlanModel } from './model';
 import { composedDocs, planRequest } from './plan';
-import { composeKey } from './project';
+import { composeKey, REINSERT_TOOL, type InsertsMode } from './project';
 import type { ReadingHandle } from './useReading';
 
 export interface PlanOptions {
@@ -37,7 +39,7 @@ export interface PlanOptions {
   scope: string;
   setup: InsertsSetup;
   reading: ReadingHandle;
-  montage: Pick<MontageHandle, 'snapshot' | 'replace'>;
+  montage: Pick<MontageHandle, 'snapshot' | 'replace' | 'index'>;
   /** The `composeKey` the answer the project has was paid for; null when it has none. */
   composed: string | null;
   /** The montage was made: the project keeps these. */
@@ -48,10 +50,15 @@ export interface PlanOptions {
     docs: MontageDoc[];
   }): void;
   flow?: string;
+  /** `reinsert`: the places are the old inserts of a finished video, and stay where they are. */
+  mode?: InsertsMode;
+  /** The old inserts that were found in this very video; null before they were. */
+  found?: FoundInserts | null;
 }
 
 export function usePlan(options: PlanOptions): PlanModel {
-  const { setup, reading, composed } = options;
+  const { setup, reading, composed, found = null } = options;
+  const replacing = options.mode === REINSERT_TOOL;
   const [flow] = useState(() => options.flow ?? crypto.randomUUID());
   const { running, error, run: pay } = usePaidStep('plan', flow);
 
@@ -69,16 +76,20 @@ export function usePlan(options: PlanOptions): PlanModel {
   const openMs = setup.hook.source === 'folder' ? setup.hook.durationSeconds * 1000 : 0;
   const places = useMemo(
     () =>
-      analysis
-        ? insertsByRhythm({
-            words: analysis.words,
-            durationMs: analysis.durationMs,
-            timing,
-            openMs,
-            longestFillMs
-          })
-        : [],
-    [analysis, timing, openMs, longestFillMs]
+      replacing
+        ? found
+          ? fixedPlaces(found, longestFillMs)
+          : []
+        : analysis
+          ? insertsByRhythm({
+              words: analysis.words,
+              durationMs: analysis.durationMs,
+              timing,
+              openMs,
+              longestFillMs
+            })
+          : [],
+    [replacing, found, analysis, timing, openMs, longestFillMs]
   );
 
   const read = reading.voice === 'ready' && reading.clips === 'ready' && clips.length > 0;
@@ -87,26 +98,36 @@ export function usePlan(options: PlanOptions): PlanModel {
     ? null
     : longestFillMs === 0
       ? 'short-clips'
-      : roomMs < INSERT_SHOWN_MIN_MS
+      : !replacing && roomMs < INSERT_SHOWN_MIN_MS
         ? 'no-room'
         : null;
   const state: PlanModel['state'] = running
     ? 'running'
     : composed !== null && composeKey(setup) === composed
       ? 'fresh'
-      : read && problem === null && price !== null
+      : read && problem === null && price !== null && (!replacing || places.length > 0)
         ? 'ready'
         : 'waiting';
 
   // What a press reads is what was drawn last; a press is an event, not a render.
-  const live = useRef({ ...options, state, price });
-  live.current = { ...options, state, price };
+  const live = useRef({ ...options, state, price, places });
+  live.current = { ...options, state, price, places };
 
   const run = useCallback(() => {
     const { teamId, setup: asked, reading: press, state: can, price: cost } = live.current;
     const heard = press.analysis;
     if (can !== 'ready' || !heard || cost === null) return;
     const phrases = speechPhrases(heard.words);
+    // Where the clips stand now, when the person has moved them; else where the old inserts were.
+    const { montage: shown, places: original } = live.current;
+    const laid = shown.snapshot()[shown.index]?.placements ?? [];
+    const fixed = replacing
+      ? laid.length
+        ? laid
+            .map(({ startMs, endMs }) => ({ startMs, endMs }))
+            .sort((a, b) => a.startMs - b.startMs)
+        : original
+      : undefined;
     const request = planRequest({
       setup: asked,
       folders: press.folders,
@@ -139,6 +160,7 @@ export function usePlan(options: PlanOptions): PlanModel {
             durationMs: heard.durationMs,
             // The answer names the folders as they were read then.
             clips: press.library.clips,
+            ...(fixed ? { fixed } : {}),
             setup: { ...now, variations: asked.variations },
             hooks: latest.library.hooks,
             music: latest.library.music,
@@ -151,7 +173,7 @@ export function usePlan(options: PlanOptions): PlanModel {
     // The transcript goes into the space now that the person has chosen to go on; a failure of
     // that is its own small note, never this montage's.
     if (started) press.saveTranscript();
-  }, [pay]);
+  }, [pay, replacing]);
 
   return { state, problem, price, missing, error, run, places };
 }

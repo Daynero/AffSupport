@@ -606,6 +606,13 @@
   cursor: nesw-resize;
 }
 
+.montage-layer-burned {
+  position: absolute;
+  inset-inline: 0;
+  width: 100%;
+  pointer-events: none;
+}
+
 .montage-layer-captions {
   position: absolute;
   inset: 0;
@@ -937,6 +944,13 @@
   padding-inline-end: var(--space-2);
 }
 
+/* A finished video's captions are in its picture: no lane for them, so the rest move up. */
+.montage-timeline.is-finished :is(.montage-heads, .montage-strip) {
+  grid-template-rows:
+    var(--montage-ruler-height) var(--montage-lane-inserts) var(--montage-lane-main)
+    var(--montage-lane-music);
+}
+
 .montage-head:nth-child(1) {
   grid-row: 2;
 }
@@ -1194,6 +1208,17 @@
 
 .montage-drag-image[data-shown] {
   display: block;
+}
+
+/* The captions under this insert may not carry over whole: a band of the warning colour on top. */
+.montage-clip[data-doubt='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: var(--space-1);
+  background: var(--color-warning-solid);
+  pointer-events: none;
 }
 
 /* Selected: an outline of the page's own ink and two grips, over the frames. */
