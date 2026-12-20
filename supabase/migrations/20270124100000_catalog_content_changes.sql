@@ -93,7 +93,8 @@ declare c public.team_product_catalogs%rowtype; snap jsonb; usable boolean;
 begin
   select * into c from public.team_product_catalogs where material_id = p_catalog;
   snap := coalesce(c.settings_snapshot, '{}'::jsonb);
-  usable := jsonb_typeof(snap -> 'rows') = 'array'
+  -- coalesce: with no rows at all the test is null, not false.
+  usable := coalesce(jsonb_typeof(snap -> 'rows') = 'array'
     and jsonb_array_length(snap -> 'rows') = c.product_count
     and not exists (
       select 1 from jsonb_array_elements(snap -> 'rows') r
@@ -102,7 +103,7 @@ begin
          or jsonb_typeof(r -> 'description') is distinct from 'string'
          or jsonb_typeof(r -> 'imageLink') is distinct from 'string'
          or jsonb_typeof(r -> 'price') is distinct from 'number'
-         or (r ->> 'price') !~ '^-?[0-9]+$');
+         or (r ->> 'price') !~ '^-?[0-9]+$'), false);
   return jsonb_build_object(
     'sourceLink', c.source_link,
     'creatives', case when jsonb_typeof(snap -> '_catalogCreatives') = 'array' then (
