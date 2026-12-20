@@ -3329,7 +3329,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterDefaultsSaved: 'Типові налаштування збережено',
 
   catalogUpdaterClose: 'Закрити',
-  catalogUpdaterSearch: 'Пошук за відео або каталогом',
+  catalogUpdaterSearch: 'Відео або каталог',
   catalogUpdaterClearSearch: 'Очистити пошук',
   catalogUpdaterUnavailable: 'Каталоги недоступні',
   catalogUpdaterCurrentProblem: 'Поточна проблема:',

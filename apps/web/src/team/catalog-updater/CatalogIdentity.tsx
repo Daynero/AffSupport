@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Button } from '../../components/ui/index';
 
 /** How much of the end of the stem always stays visible when the name has to be cut (091). */
@@ -37,21 +38,30 @@ export function CatalogIdentity({
   /** Why the card cannot open now: the catalog is updating (072, П5). */
   configureLocked?: string;
 }) {
+  const reasonId = useId();
   return (
-    <Button
-      color="neutral"
-      variant="ghost"
-      size="sm"
-      className="catalog-identity"
-      aria-label={name}
-      title={configureLocked ? `${name} · ${configureLocked}` : name}
-      aria-haspopup="dialog"
-      aria-disabled={configureLocked ? true : undefined}
-      onClick={() => {
-        if (!configureLocked) onConfigure();
-      }}
-    >
-      <CatalogNameText parts={parts} />
-    </Button>
+    <>
+      <Button
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        className="catalog-identity"
+        aria-label={name}
+        title={configureLocked ? `${name} · ${configureLocked}` : name}
+        aria-haspopup="dialog"
+        aria-disabled={configureLocked ? true : undefined}
+        aria-describedby={configureLocked ? reasonId : undefined}
+        onClick={() => {
+          if (!configureLocked) onConfigure();
+        }}
+      >
+        <CatalogNameText parts={parts} />
+      </Button>
+      {configureLocked && (
+        <span id={reasonId} className="sr-only">
+          {configureLocked}
+        </span>
+      )}
+    </>
   );
 }

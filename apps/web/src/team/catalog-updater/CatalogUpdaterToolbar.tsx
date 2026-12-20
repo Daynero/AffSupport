@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { MoreHorizontal, Settings, X } from 'lucide-react';
 import {
   Button,
@@ -12,11 +12,7 @@ import {
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { catalogSelectedCountKey, useI18n, type TranslationKey } from '../../i18n';
 import { CatalogCreatedFilter } from './CatalogCreatedFilter';
-import {
-  CATALOG_STATUS_FILTERS,
-  asCatalogSort,
-  type CatalogStatusFilter
-} from './catalogRowState';
+import { CATALOG_STATUS_FILTERS, asCatalogSort, type CatalogStatusFilter } from './catalogRowState';
 
 /**
  * The catalog manager's head and its bottom strip (070, T056; 091): one row — the window's name,
@@ -184,6 +180,7 @@ export function CatalogUpdaterFooter({
   const { t, language } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
+  const waitingId = useId();
   if (selected === 0) {
     if (!undo) return null;
     return (
@@ -209,12 +206,19 @@ export function CatalogUpdaterFooter({
     );
   }
   const waiting = pending ? t('catalogIconsPendingRun') : undefined;
+  // The reason is a tooltip for a mouse and a description for everyone else.
+  const reason = waiting ? { title: waiting, 'aria-describedby': waitingId } : {};
   return (
     <footer className="team-updater-footer" role="group" aria-label={t('catalogUpdaterBulkLabel')}>
       <span aria-live="polite">
         {t(catalogSelectedCountKey(language, selected), { count: selected })}
         {hidden > 0 && ` · ${t('catalogUpdaterHiddenSelected', { count: hidden })}`}
       </span>
+      {waiting && (
+        <span id={waitingId} className="sr-only">
+          {waiting}
+        </span>
+      )}
       <div className="team-updater-bulk">
         {mayRun && (
           <Button size="sm" variant="secondary" onClick={onRunNow}>
@@ -227,7 +231,7 @@ export function CatalogUpdaterFooter({
               size="sm"
               variant="secondary"
               disabled={pending}
-              title={waiting}
+              {...reason}
               onClick={() => onConfigure('schedule')}
             >
               {t('catalogIconsSchedule')}
@@ -236,7 +240,7 @@ export function CatalogUpdaterFooter({
               size="sm"
               variant="secondary"
               disabled={pending}
-              title={waiting}
+              {...reason}
               onClick={() => onConfigure('all')}
             >
               {t('catalogUpdaterConfigure')}
@@ -278,7 +282,12 @@ export function CatalogUpdaterFooter({
             />
           </>
         )}
-        <IconButton size="sm" variant="ghost" label={t('catalogUpdaterClearSelection')} onClick={onClear}>
+        <IconButton
+          size="sm"
+          variant="ghost"
+          label={t('catalogUpdaterClearSelection')}
+          onClick={onClear}
+        >
           <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </IconButton>
       </div>

@@ -57,7 +57,11 @@ describe('the manager head (091)', () => {
   });
 
   it('the chip filters show exactly the counted rows', () => {
-    const rows = [row('a'), row('b', { updateInterval: 'daily' as never }), row('c', { lastUpdateError: 'X' })];
+    const rows = [
+      row('a'),
+      row('b', { updateInterval: 'daily' as never }),
+      row('c', { lastUpdateError: 'X' })
+    ];
     const ids = (status: string) =>
       shownCatalogRows(rows, { ...VIEW, status }, NOW).map(item => item.catalogId);
     expect(ids('all')).toHaveLength(3);
@@ -76,9 +80,15 @@ describe('the manager head (091)', () => {
 
   it('«not updated for long» puts never-updated first, then the oldest success', () => {
     const rows = [
-      row('fresh', { profile: { lastSuccessfulAt: at(1), lastResult: 'success' } as never, lastUpdatedAt: at(1) }),
+      row('fresh', {
+        profile: { lastSuccessfulAt: at(1), lastResult: 'success' } as never,
+        lastUpdatedAt: at(1)
+      }),
       row('never'),
-      row('old', { profile: { lastSuccessfulAt: at(30), lastResult: 'success' } as never, lastUpdatedAt: at(30) })
+      row('old', {
+        profile: { lastSuccessfulAt: at(30), lastResult: 'success' } as never,
+        lastUpdatedAt: at(30)
+      })
     ];
     expect(
       shownCatalogRows(rows, { ...VIEW, sortBy: 'last' }, NOW).map(item => item.catalogId)

@@ -1057,11 +1057,15 @@ it('closes an emptied recent-changes dialog after undo and restores focus to the
   await userEvent.click(
     await screen.findByRole('button', { name: 'Replace video · Off: polo.mp4 catalog' })
   );
-  await userEvent.click(await screen.findByRole('button', { name: 'Images · On: polo.mp4 catalog' }));
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Images · On: polo.mp4 catalog' })
+  );
   await userEvent.click(await screen.findByRole('button', { name: '1 more' }));
   const recent = screen.getAllByRole('dialog').at(-1)!;
   await userEvent.click(within(recent).getAllByRole('button', { name: 'Undo change' })[0]!);
-  await waitFor(() => expect(within(recent).getAllByRole('button', { name: 'Undo change' })).toHaveLength(1));
+  await waitFor(() =>
+    expect(within(recent).getAllByRole('button', { name: 'Undo change' })).toHaveLength(1)
+  );
   await userEvent.click(within(recent).getByRole('button', { name: 'Undo change' }));
   await waitFor(
     () => expect(screen.queryByRole('heading', { name: 'Recent changes' })).toBeNull(),
@@ -1841,7 +1845,9 @@ it('shows «When to add the video» only while the video can still be put off', 
   renderDialog(client([waiting], stopped));
   await userEvent.click(await screen.findByRole('button', { name: /^Actions (for|on) polo/ }));
   expect(menuWords()).toContain(en.catalogPublicationTitle);
-  expect(screen.getByRole('menuitem', { name: en.catalogPublicationTitle }).getAttribute('aria-disabled')).not.toBe('true');
+  expect(
+    screen.getByRole('menuitem', { name: en.catalogPublicationTitle }).getAttribute('aria-disabled')
+  ).not.toBe('true');
 });
 
 it('puts the selection panel on the strip in order, with deleting behind «…»', async () => {
@@ -1885,14 +1891,18 @@ it('lets Escape close the top layer first and the manager only when nothing is o
 });
 
 it('opens on the catalog named by the address and takes the parameter out of it', async () => {
-  window.history.replaceState(null, '', `/team/${TEAM_ID}?updater=1&catalog=${row('2', '').catalogId}`);
+  window.history.replaceState(
+    null,
+    '',
+    `/team/${TEAM_ID}?updater=1&catalog=${row('2', '').catalogId}`
+  );
   try {
     renderDialog(client([row('1', 'first'), row('2', 'second')], stopped));
     await screen.findByLabelText('second catalog');
     await waitFor(() =>
-      expect(
-        (document.activeElement as HTMLElement | null)?.closest('tr')?.dataset.catalogId
-      ).toBe(row('2', '').catalogId)
+      expect((document.activeElement as HTMLElement | null)?.closest('tr')?.dataset.catalogId).toBe(
+        row('2', '').catalogId
+      )
     );
     expect(window.location.search).toBe('?updater=1');
   } finally {

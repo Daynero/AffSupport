@@ -15288,12 +15288,16 @@ a.history-subject {
 }
 .catalog-manager-dialog > .team-updater-header > .team-updater-search {
   flex: 1 1 18rem;
-  min-width: 10rem;
+  min-width: 8rem;
   max-width: none;
 }
 .team-updater-sort {
-  flex: 0 0 13rem;
-  width: 13rem;
+  flex: 0 0 11.5rem;
+  width: 11.5rem;
+}
+.catalog-manager-dialog > .team-updater-header > h2 {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .team-updater-chips .ui-chip {
   flex: 0 0 auto;

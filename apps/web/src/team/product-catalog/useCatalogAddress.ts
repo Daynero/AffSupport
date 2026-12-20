@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { teamApi } from '../../api/team';
-import { registryKey, registryOf, type CatalogUpdaterClient } from '../catalog-updater/useCatalogUpdater';
+import {
+  registryKey,
+  registryOf,
+  type CatalogUpdaterClient
+} from '../catalog-updater/useCatalogUpdater';
 import { useCatalogFeedSpace } from './CatalogFeedAddress';
 
 /**

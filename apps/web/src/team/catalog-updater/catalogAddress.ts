@@ -10,7 +10,11 @@ export function consumeCatalogAddress(): string | null {
   const id = url.searchParams.get('catalog')?.trim() || null;
   if (url.searchParams.has('catalog')) {
     url.searchParams.delete('catalog');
-    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${url.pathname}${url.search}${url.hash}`
+    );
   }
   return id;
 }

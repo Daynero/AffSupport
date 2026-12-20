@@ -273,7 +273,13 @@ export function UpdaterRowActions({
         ]
       : []),
     ...(onVideoCatalogs
-      ? [{ id: 'video-catalogs', label: t('catalogUpdaterVideoCatalogs'), onSelect: onVideoCatalogs }]
+      ? [
+          {
+            id: 'video-catalogs',
+            label: t('catalogUpdaterVideoCatalogs'),
+            onSelect: onVideoCatalogs
+          }
+        ]
       : []),
     'separator',
     ...pick('rename', t('catalogMenuRename')),

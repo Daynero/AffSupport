@@ -3346,7 +3346,7 @@ export const en = {
   catalogUpdaterDefaultsSaved: 'Defaults saved',
 
   catalogUpdaterClose: 'Close',
-  catalogUpdaterSearch: 'Search by video or catalog',
+  catalogUpdaterSearch: 'Video or catalog',
   catalogUpdaterClearSearch: 'Clear search',
   catalogUpdaterUnavailable: 'Catalogs unavailable',
   catalogUpdaterCurrentProblem: 'Current problem:',
