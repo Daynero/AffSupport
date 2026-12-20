@@ -302,6 +302,7 @@ function Finding({ finding }: { finding: FindModel }) {
       {state === 'ready' && price !== null && (
         <PaidButton
           label="reinsertFind"
+          free="reinsertFindFree"
           price={price}
           missing={finding.missing}
           onPress={finding.run}

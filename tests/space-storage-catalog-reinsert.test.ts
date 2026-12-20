@@ -10,8 +10,11 @@ import {
   parseCatalogReinsertRead,
   parseCatalogReinsertRegister,
   parseCatalogReinsertVideos,
+  parseCatalogVideoSwap,
+  parseCatalogVideoSwapped,
   readCatalogReinserts,
   registerCatalogReinsert,
+  swapCatalogVideo,
   type CatalogReinsertDeps
 } from '../supabase/functions/space-storage/catalog-reinsert';
 import { spaceStorageRouteMatch } from '../supabase/functions/space-storage/handler';
@@ -30,6 +33,7 @@ const CATALOG = '08820000-0000-4000-8000-000000000201';
 const OPERATION = '08820000-0000-4000-8000-000000000301';
 const CANDIDATE = '08820000-0000-4000-8000-000000000401';
 const MADE = '08820000-0000-4000-8000-000000000501';
+const OLD_VIDEO = '08820000-0000-4000-8000-000000000601';
 
 interface Context {
   member?: boolean;
@@ -136,7 +140,7 @@ describe('commands', () => {
     expect(() => parseCatalogReinsertDecline({ teamId: TEAM })).toThrow('INVALID_INPUT');
   });
 
-  it('is four routes of the function', () => {
+  it('is five routes of the function', () => {
     for (const route of CATALOG_REINSERT_ROUTES)
       expect(spaceStorageRouteMatch(route)).toEqual({ route, uploadId: null });
     expect(() => spaceStorageRouteMatch('/catalog-reinsert/apply')).toThrow('NOT_FOUND');
@@ -204,17 +208,21 @@ describe('routes', () => {
         {
           videoMaterialId: VIDEO,
           blocker: null,
-          catalogs: [{ catalogId: CATALOG, lane: 'publication', blocker: 'updating' }],
+          catalogs: [{ catalogId: CATALOG, lane: 'publication', blocker: 'updating', swap: null }],
           candidate: { ...candidate, createdAt: '2026-12-20T01:56:03.238Z' }
         }
-      ]
+      ],
+      swap: false
     });
     expect(db.calls[0]!.args).toEqual({ p_team: TEAM, p_actor: ACTOR, p_videos: [VIDEO] });
   });
 
   it('reads an answer it does not know as INVALID_RESPONSE, never passes it on', () => {
     const video = { videoMaterialId: VIDEO, blocker: null, catalogs: [], candidate: null };
-    expect(parseCatalogReinsertVideos({ videos: [video] })).toEqual({ videos: [video] });
+    expect(parseCatalogReinsertVideos({ videos: [video] })).toEqual({
+      videos: [video],
+      swap: false
+    });
     for (const bad of [
       null,
       { videos: [{ ...video, blocker: 'busy' }] },
@@ -289,6 +297,170 @@ describe('routes', () => {
       expect(failure, message).toBeInstanceOf(TeamFunctionError);
       expect(failure).toMatchObject({ code, retryable });
     }
+  });
+
+  it('reads swap commands strictly', () => {
+    const body = {
+      teamId: TEAM,
+      catalogId: CATALOG,
+      videoMaterialId: VIDEO,
+      expectedVideoMaterialId: OLD_VIDEO
+    };
+    expect(parseCatalogVideoSwap(body)).toEqual(body);
+    for (const bad of [
+      null,
+      { ...body, teamId: 'team' },
+      { ...body, catalogId: undefined },
+      { ...body, videoMaterialId: 'x' },
+      { ...body, expectedVideoMaterialId: null },
+      { ...body, expectedVideoMaterialId: VIDEO },
+      { ...body, catalogId: VIDEO },
+      { ...body, catalogId: OLD_VIDEO },
+      { ...body, extra: true }
+    ])
+      expect(() => parseCatalogVideoSwap(bad), JSON.stringify(bad)).toThrow('INVALID_INPUT');
+  });
+
+  it('swaps through the database with the acting person, after the process right', async () => {
+    const db = fakeDatabase(() => ({ state: 'accepted', lane: 'publication' }));
+    await expect(
+      catalogReinsertRoute(
+        '/catalog-reinsert/swap',
+        {
+          teamId: TEAM,
+          catalogId: CATALOG,
+          videoMaterialId: VIDEO,
+          expectedVideoMaterialId: OLD_VIDEO
+        },
+        db.deps
+      )
+    ).resolves.toEqual({ state: 'accepted', lane: 'publication' });
+    expect(db.permissions).toEqual(['process']);
+    expect(db.calls).toEqual([
+      {
+        name: 'service_swap_catalog_video',
+        args: {
+          p_team: TEAM,
+          p_actor: ACTOR,
+          p_catalog: CATALOG,
+          p_video: VIDEO,
+          p_expected_video: OLD_VIDEO
+        }
+      }
+    ]);
+  });
+
+  it('answers a blocked swap as a value, and reads nothing else', async () => {
+    const command = {
+      teamId: TEAM,
+      catalogId: CATALOG,
+      videoMaterialId: VIDEO,
+      expectedVideoMaterialId: OLD_VIDEO
+    };
+    const blocked = fakeDatabase(() => ({ state: 'blocked', blocker: 'updating' }));
+    await expect(swapCatalogVideo(command, blocked.deps)).resolves.toEqual({
+      state: 'blocked',
+      blocker: 'updating'
+    });
+    expect(parseCatalogVideoSwapped({ state: 'accepted', lane: 'round' })).toEqual({
+      state: 'accepted',
+      lane: 'round'
+    });
+    for (const bad of [
+      null,
+      {},
+      { state: 'accepted' },
+      { state: 'accepted', lane: 'now' },
+      { state: 'blocked' },
+      { state: 'blocked', blocker: 'busy' },
+      { state: 'blocked', blockers: [{ catalogId: null, blocker: 'updating' }] },
+      { state: 'applied', lane: 'round' }
+    ]) {
+      const db = fakeDatabase(() => bad);
+      await expect(swapCatalogVideo(command, db.deps), JSON.stringify(bad)).rejects.toMatchObject({
+        code: 'INVALID_RESPONSE'
+      });
+    }
+  });
+
+  it("turns the database's swap refusals into the same codes as accept", async () => {
+    const command = {
+      teamId: TEAM,
+      catalogId: CATALOG,
+      videoMaterialId: VIDEO,
+      expectedVideoMaterialId: OLD_VIDEO
+    };
+    for (const [message, code, retryable] of [
+      ['NOT_FOUND', 'NOT_FOUND', false],
+      ['SOURCE_CHANGED', 'SOURCE_CHANGED', false],
+      ['WRONG_STATE', 'WRONG_STATE', false],
+      ['INVALID_INPUT', 'INVALID_INPUT', false],
+      ['VIDEO_R2_DISABLED', 'VIDEO_R2_DISABLED', false],
+      ['STORAGE_QUOTA_EXCEEDED', 'STORAGE_QUOTA_EXCEEDED', false],
+      ['canceling statement due to statement timeout', 'STORAGE_UNAVAILABLE', true]
+    ] as const) {
+      const db = fakeDatabase(() => {
+        throw { message, code: 'P0001' };
+      });
+      const failure = await swapCatalogVideo(command, db.deps).catch((error: unknown) => error);
+      expect(failure, message).toBeInstanceOf(TeamFunctionError);
+      expect(failure).toMatchObject({ code, retryable });
+    }
+  });
+
+  it("reads the swap flag and each catalog's latest swap, strictly", async () => {
+    const record = {
+      id: '08820000-0000-4000-8000-000000000701',
+      state: 'accepted',
+      fromMaterialId: OLD_VIDEO,
+      fromName: 'Old.mp4',
+      toMaterialId: VIDEO,
+      acceptedAt: '2026-12-20T01:56:03.238788+00:00'
+    };
+    const entry = (swap?: unknown) => ({
+      videoMaterialId: VIDEO,
+      blocker: null,
+      catalogs: [
+        {
+          catalogId: CATALOG,
+          lane: 'round',
+          blocker: null,
+          ...(swap === undefined ? {} : { swap })
+        }
+      ],
+      candidate: null
+    });
+    const read = (value: unknown) => parseCatalogReinsertVideos(value);
+    const withRecord = read({ videos: [entry(record)], swap: true });
+    expect(withRecord.swap).toBe(true);
+    expect(withRecord.videos[0]!.catalogs[0]!.swap).toEqual({
+      ...record,
+      acceptedAt: '2026-12-20T01:56:03.238Z'
+    });
+    expect(
+      read({
+        videos: [entry({ ...record, fromMaterialId: null, fromName: null, state: 'lapsed' })],
+        swap: true
+      }).videos[0]!.catalogs[0]!.swap
+    ).toMatchObject({ fromMaterialId: null, fromName: null, state: 'lapsed' });
+    // An older database sends neither the flag nor the field.
+    const older = read({ videos: [entry()] });
+    expect(older.swap).toBe(false);
+    expect(older.videos[0]!.catalogs[0]!.swap).toBeNull();
+    expect(read({ videos: [entry(null)], swap: true }).videos[0]!.catalogs[0]!.swap).toBeNull();
+    expect(read({ videos: [entry()], swap: 'yes' }).swap).toBe(false);
+    for (const bad of [
+      'swap',
+      { ...record, state: 'done' },
+      { ...record, id: 'x' },
+      { ...record, fromMaterialId: 'x' },
+      { ...record, fromName: 7 },
+      { ...record, toMaterialId: null },
+      { ...record, acceptedAt: 'yesterday' }
+    ])
+      expect(() => read({ videos: [entry(bad)], swap: true }), JSON.stringify(bad)).toThrow(
+        'INVALID_RESPONSE'
+      );
   });
 
   it('answers decline only as declined', async () => {
