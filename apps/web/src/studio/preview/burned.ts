@@ -161,6 +161,8 @@ export function createBurnedLayer(video: HTMLVideoElement, fault: BurnedFault): 
     handle = video.requestVideoFrameCallback(() => {
       handle = 0;
       if (!wanted || disposed) return;
+      // A frame was put on screen: whatever was drawn for this moment before it is old.
+      drawnAt = null;
       draw();
       if (playing) next();
     });
@@ -213,6 +215,9 @@ export function createBurnedLayer(video: HTMLVideoElement, fault: BurnedFault): 
       // Standing, or no frame callbacks: the clock's own steps are the frames.
       cancel();
       draw();
+      // After a seek the video says it has arrived before the new picture is on screen, and what
+      // is read then is still the old frame. The frame that follows is the one to draw.
+      next();
     },
 
     dispose() {
