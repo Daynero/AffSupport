@@ -246,6 +246,7 @@ export const en = {
   catalogPublicationUnknown:
     'The save result is not confirmed. Check reads the original request without another write.',
   catalogPublicationCheck: 'Check status',
+  catalogPublicationRememberTime: 'Remember the time',
   catalogPublicationDelayed: 'Schedule the video link',
   catalogPublicationDelayedImages: 'Schedule the images',
   catalogPublicationDay: 'Date',

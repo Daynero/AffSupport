@@ -6456,3 +6456,12 @@ helper may stay (nothing else calls it). Nothing in the creation path changes.
 Forward-only. Adds `private.cancel_waiting_creation_video(uuid, integer)` and one call to it in
 `public.cancel_quick_catalog_row`. To go back, re-create that function from
 `20261226650000_quick_catalog_row_cancel_and_list.sql`; the helper may stay (nothing else calls it).
+
+## 20270121100000 — «Запам'ятати час» for a deferred video link, per person (owner 2026-12-20)
+
+Additive. Adds `public.user_catalog_publication_time` and `public.get_catalog_publication_time()` /
+`public.set_catalog_publication_time(boolean, text)`, and fills one row (remember on, the time of
+the latest scheduled publication) for every person who scheduled one before. To go back:
+`drop function public.set_catalog_publication_time(boolean, text); drop function
+public.get_catalog_publication_time(); drop table public.user_catalog_publication_time;` — the web
+then falls back to the time kept in the browser.
