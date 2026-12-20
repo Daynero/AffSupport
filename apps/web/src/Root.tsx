@@ -25,6 +25,7 @@ import { navigateTo, useBrowserRoute } from './lib/navigation';
 import { installAutoCrossfade } from './lib/auto-crossfade';
 import { installPointerGlow } from './lib/pointer-glow';
 import { useI18n } from './i18n';
+import { useHolidayEnabled } from './lib/holiday-gate';
 
 const ProtectedSoty = lazy(() => import('./ProtectedSoty'));
 
@@ -67,6 +68,22 @@ const HoneycombField = lazy(() =>
   import('./components/HoneycombField').then(module => ({ default: module.HoneycombField }))
 );
 
+/**
+ * The holiday's decorations (lib/holiday-gate.ts): a chunk of their own, fetched
+ * only inside a holiday's season with the decorations on. Like the honeycomb, the
+ * page is complete without them.
+ */
+const HolidayLayer = lazy(() => import('./holiday/HolidayLayer'));
+
+function HolidayDecorations() {
+  const { active } = useHolidayEnabled();
+  return active ? (
+    <Suspense fallback={null}>
+      <HolidayLayer holiday={active} />
+    </Suspense>
+  ) : null;
+}
+
 export default function Root() {
   /*
    * The library's locale, tied to the product's own (024).
@@ -83,6 +100,7 @@ export default function Root() {
         <Suspense fallback={null}>
           <HoneycombField />
         </Suspense>
+        <HolidayDecorations />
         <EnvironmentBadge />
         <Routes />
       </AuthProvider>

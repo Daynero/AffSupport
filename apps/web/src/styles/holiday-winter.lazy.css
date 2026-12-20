@@ -1,0 +1,3 @@
+/* The winter holidays' sheet, in the soty layer like every other sheet, loaded with the
+   lazy holiday layer (holiday/HolidayLayer.tsx) and never with the page. */
+@import './holiday-winter.css' layer(soty);
