@@ -1,5 +1,11 @@
 import { captureAuthSessionOwner, sameAuthSession } from '../auth/session-mutations';
-import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import {
+  createClient,
+  navigatorLock,
+  type Session,
+  type SupabaseClient
+} from '@supabase/supabase-js';
+import { installPageRefreshGuard } from '../auth/refresh-guard';
 import { publicConfig } from './config';
 import { beginReadProbe } from './read-probe';
 import { createMockSupabaseClient } from '../dev/mock-supabase';
@@ -20,20 +26,42 @@ export function getSupabaseClient(): SupabaseClient<Database> | null {
     return client;
   }
   if (!client) {
-    client = createClient<Database>(
-      publicConfig.value.supabaseUrl,
-      publicConfig.value.supabasePublishableKey,
-      {
-        auth: {
-          flowType: 'pkce',
-          persistSession: true,
-          autoRefreshToken: true,
-          detectSessionInUrl: false
-        }
+    const url = publicConfig.value.supabaseUrl;
+    client = createClient<Database>(url, publicConfig.value.supabasePublishableKey, {
+      auth: {
+        flowType: 'pkce',
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false,
+        // One renewal at a time across every page of the origin. Without it
+        // the library coordinates only inside one page (incident 2026-12-20,
+        // see auth/refresh-guard).
+        ...(pageLocksAvailable() ? { lock: navigatorLock } : {})
+      },
+      // The last check before a renewal leaves the page: never spend a token
+      // another page has already replaced.
+      global: {
+        fetch: installPageRefreshGuard(
+          (input, init) => globalThis.fetch(input, init),
+          authStorageKey(url)
+        )
       }
-    );
+    });
   }
   return client;
+}
+
+/** The library's default storage key: `sb-<first host label>-auth-token`. */
+export function authStorageKey(supabaseUrl: string): string {
+  return `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`;
+}
+
+function pageLocksAvailable(): boolean {
+  try {
+    return typeof globalThis.navigator?.locks?.request === 'function';
+  } catch {
+    return false;
+  }
 }
 
 export function requireSupabaseClient(): SupabaseClient<Database> {
