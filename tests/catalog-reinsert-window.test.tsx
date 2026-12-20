@@ -170,6 +170,16 @@ afterEach(() => {
   make.mockReset();
 });
 
+/** A line of the queue by its video's name: the name is drawn in two parts, cut in the middle. */
+const queueLine = (name: string) =>
+  waitFor(() => {
+    const line = [...document.querySelectorAll<HTMLElement>('.catalog-reinsert-queue-item')].find(
+      item => item.textContent?.startsWith(name)
+    );
+    if (!line) throw new Error(`no line of the queue is «${name}»`);
+    return line;
+  });
+
 const open = (
   targets = [{ videoId: VIDEO, videoName: 'TR 7.mp4', catalogId: CATALOG_1 }],
   onClose: () => void = vi.fn()
@@ -493,7 +503,7 @@ describe('the window after «Replace»', () => {
       ids.map(id => video(null, undefined, id))
     );
     open(two);
-    await screen.findByRole('button', { name: /^TR 8\.mp4/ });
+    await queueLine('TR 8.mp4');
     const lines = [...document.querySelectorAll<HTMLElement>('.catalog-reinsert-queue-item')];
     expect(lines).toHaveLength(2);
     for (const line of lines) {
@@ -520,7 +530,7 @@ describe('the window and money (review)', () => {
     vi.mocked(spaceStorageApi.clipFacts).mockRejectedValue(new Error('offline'));
     open(two);
     await chooseFolder();
-    await screen.findByText('TR 8.mp4');
+    await queueLine('TR 8.mp4');
     await waitFor(() => expect(spaceStorageApi.clipFacts).toHaveBeenCalled());
     // The space has answered about the videos, and could not tell their lengths.
     await waitFor(() => expect(catalogReinsertApi.read).toHaveBeenCalled());
@@ -566,7 +576,7 @@ describe('the window and money (review)', () => {
     open(two);
     await chooseFolder();
     await screen.findByRole('button', { name: /^Make · 2/ });
-    const line = screen.getByRole('button', { name: /^TR 7\.mp4/ });
+    const line = await queueLine('TR 7.mp4');
     expect(line.textContent).toContain('Updating');
   });
 

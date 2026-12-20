@@ -19,6 +19,7 @@ import {
   runCatalogContentOutput
 } from '../supabase/functions/drive-ops/catalog-content';
 import { writeCatalogFeedCells } from '../supabase/functions/drive-ops/catalog-sheet';
+import { parseCatalogContentReceipt } from '../packages/shared/src/team/catalog-content-change';
 
 /**
  * 091 wave 5: the content change's server. The feed's own columns are rebuilt from the records by
@@ -625,19 +626,133 @@ describe('second review', () => {
   it('a known change in a paused space or a trashed catalog answers with its receipt', async () => {
     for (const code of ['SPACE_BLOCKED', 'NOT_FOUND']) {
       const rpc = service({
-        service_catalog_content_status: { receipts: [receipt('output_by_round')] },
+        service_catalog_content_status: { receipts: [receipt('output_pending')] },
         service_begin_catalog_content_change: new Error(code)
       });
       expect(
         await handleCatalogContent('apply', request, ACTOR, { service: rpc as never, feeds: null })
-      ).toMatchObject({ changeId: CHANGE, state: 'output_by_round' });
+      ).toMatchObject({ changeId: CHANGE, state: 'output_pending' });
     }
     const other = service({
-      service_catalog_content_status: { receipts: [receipt('output_by_round')] },
+      service_catalog_content_status: { receipts: [receipt('output_pending')] },
       service_begin_catalog_content_change: new Error('PERMISSION_DENIED')
     });
     await expect(
       handleCatalogContent('apply', request, ACTOR, { service: other as never, feeds: null })
     ).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+  });
+});
+
+describe('after the live check', () => {
+  const UNDO = '88888888-8888-4888-8888-888888888888';
+  const counted = () => {
+    const held = bucket();
+    const reads = vi.mocked(held.store.readFeed);
+    return { held, io: () => reads.mock.calls.length + held.puts.length };
+  };
+
+  it('a repeated undo that was settled is one read of the journal, nothing else', async () => {
+    const { held, io } = counted();
+    const rpc = service({
+      service_catalog_content_status: {
+        receipts: [
+          receipt('applied', { changeId: UNDO, kind: 'undo', undoOf: CHANGE, undoable: false, undoUntil: null }),
+          receipt('undone', { undoable: false, undoUntil: null })
+        ]
+      }
+    });
+    expect(
+      await handleCatalogContent('undo', { ...scope, changeId: CHANGE, undoId: UNDO }, ACTOR, {
+        service: rpc as never,
+        feeds: held.store
+      })
+    ).toMatchObject({ changeId: UNDO, state: 'applied' });
+    expect(rpc.calls.map(c => c[0])).toEqual(['service_catalog_content_status']);
+    expect(rpc.calls[0]![1]).toMatchObject({ p_changes: [CHANGE, UNDO] });
+    expect(io()).toBe(0);
+  });
+
+  it('a new undo of a change already given back is its receipt, one read', async () => {
+    const { held, io } = counted();
+    const rpc = service({
+      service_catalog_content_status: { receipts: [receipt('undone', { undoable: false, undoUntil: null })] }
+    });
+    expect(
+      await handleCatalogContent('undo', { ...scope, changeId: CHANGE, undoId: UNDO }, ACTOR, {
+        service: rpc as never,
+        feeds: held.store
+      })
+    ).toMatchObject({ changeId: CHANGE, state: 'undone' });
+    expect(rpc.calls).toHaveLength(1);
+    expect(io()).toBe(0);
+  });
+
+  it('a repeated apply that was settled is one read of the journal, nothing else', async () => {
+    const { held, io } = counted();
+    const rpc = service({ service_catalog_content_status: { receipts: [receipt('applied')] } });
+    expect(
+      await handleCatalogContent(
+        'apply',
+        {
+          ...scope,
+          catalogId: CATALOG,
+          changeId: CHANGE,
+          batchId: BATCH,
+          revision: REVISION,
+          action: { kind: 'link', mode: 'replace', value: NEW }
+        },
+        ACTOR,
+        { service: rpc as never, feeds: held.store }
+      )
+    ).toMatchObject({ changeId: CHANGE, state: 'applied' });
+    expect(rpc.calls).toHaveLength(1);
+    expect(io()).toBe(0);
+  });
+
+  it('the database answering «done» is the receipt, no write', async () => {
+    const { held, io } = counted();
+    const rpc = service({
+      service_catalog_content_status: { receipts: [receipt('applied', { undoable: true })] },
+      service_begin_catalog_content_undo: {
+        state: 'done',
+        receipt: receipt('output_by_round', { changeId: UNDO, kind: 'undo', undoOf: CHANGE })
+      }
+    });
+    expect(
+      await handleCatalogContent('undo', { ...scope, changeId: CHANGE, undoId: UNDO }, ACTOR, {
+        service: rpc as never,
+        feeds: held.store
+      })
+    ).toMatchObject({ changeId: UNDO, state: 'output_by_round' });
+    expect(io()).toBe(0);
+  });
+
+  it('a catalog with a problem changes nothing in the preview: every count 0, no example', async () => {
+    const rpc = service({ service_catalog_content_context: contextOf([okEntry()]) });
+    const preview = await handleCatalogContent(
+      'preview',
+      {
+        ...scope,
+        catalogIds: [CATALOG],
+        action: { kind: 'link', mode: 'replace', value: 'https://bad link.test/' },
+        seed: BATCH
+      },
+      ACTOR,
+      { service: rpc as never, feeds: null }
+    );
+    expect(preview).toMatchObject({
+      totals: { catalogs: 0, rows: 0 },
+      examples: [],
+      problemCount: 1,
+      problems: [{ code: 'whitespace' }],
+      catalogs: [{ catalogId: CATALOG, state: 'nothing', changedRows: 0, problems: 1 }]
+    });
+  });
+
+  it('a receipt carries why it cannot be undone', () => {
+    expect(
+      parseCatalogContentReceipt({ ...receipt('applied'), undoable: false, undoUntil: null, undoBlocked: 'changed_later' })
+    ).toMatchObject({ undoable: false, undoBlocked: 'changed_later' });
+    expect(parseCatalogContentReceipt({ ...receipt('applied'), undoBlocked: 'nope' })).toBeNull();
   });
 });

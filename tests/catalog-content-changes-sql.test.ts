@@ -26,7 +26,7 @@ const OWNER_ONE = OWNER;
 type Json = Record<string, any>;
 
 beforeAll(async () => {
-  db = await createTeamTestDb({ throughMigration: '20270126100000_catalog_content_changes.sql' });
+  db = await createTeamTestDb({ throughMigration: '20270127100000_catalog_content_followup.sql' });
   await createUser(db, { id: OWNER, email: 'content-owner@example.invalid' });
   await createUser(db, { id: STRANGER, email: 'content-stranger@example.invalid' });
   await db.root('insert into public.storage_r2_pilots(user_id,max_space_bytes) values($1,1000000000)', [
@@ -247,8 +247,9 @@ describe('a link change', () => {
     expect(await sheetBusy(id)).toBe(false);
 
     // The same change again: its receipt; the same id with another action: a conflict.
+    // (20270127100000: a settled one answers from the journal, before any lock.)
     expect(await begin(id, change, request)).toMatchObject({
-      state: 'applied',
+      state: 'done',
       receipt: { state: 'applied' }
     });
     await expect(
@@ -665,5 +666,50 @@ describe('an accepted reinsert naming the catalog (088)', () => {
     await db.root("update private.catalog_reinsert_candidates set state='applied',applied_at=now() where id=$1", [candidate]);
     await db.root("set session_replication_role = 'origin'");
     expect((await context([id]))[0]!.busy).toBeNull();
+  });
+});
+
+describe('after the live check (20270127100000)', () => {
+  it('a repeat of a settled undo, and a new undo of an undone change, answer from the journal', async () => {
+    const id = await catalog({});
+    const change = randomUUID();
+    await begin(id, change, { kind: 'link', revision: await revision(id), patch: { sourceLink: 'https://l.test/1' } });
+    await settle(change, 'applied');
+    const back = randomUUID();
+    await undo(change, back);
+    await settle(back, 'applied', 'u1');
+    // A long holder of the catalog's row would not delay these: they take no lock (the hold's own
+    // wait is bounded by lock_timeout, which one PGlite connection cannot show).
+    expect(await undo(change, back)).toMatchObject({ state: 'done', receipt: { changeId: back, state: 'applied' } });
+    expect(await undo(change, randomUUID())).toMatchObject({
+      state: 'undone',
+      receipt: { changeId: change, state: 'undone' }
+    });
+  });
+
+  it('the receipt says an undo would be refused: changed later, or the catalog gone', async () => {
+    const id = await catalog({});
+    const first = randomUUID();
+    await begin(id, first, { kind: 'link', revision: await revision(id), patch: { sourceLink: 'https://l.test/a' } });
+    await settle(first, 'applied');
+    const receiptOf = async (change: string) =>
+      (await db.root<{ v: Json }>('select private.catalog_content_receipt($1) v', [change]))[0]!.v;
+    expect(await receiptOf(first)).toMatchObject({ undoable: true });
+    expect((await receiptOf(first)).undoBlocked).toBeUndefined();
+    const second = randomUUID();
+    await begin(id, second, { kind: 'link', revision: await revision(id), patch: { sourceLink: 'https://l.test/b' } });
+    await settle(second, 'applied');
+    expect(await receiptOf(first)).toMatchObject({ undoable: false, undoUntil: null, undoBlocked: 'changed_later' });
+    await expect(undo(first, randomUUID())).rejects.toThrow('SOURCE_CHANGED');
+    expect(await receiptOf(second)).toMatchObject({ undoable: true });
+    await db.root("update public.team_materials set lifecycle='trashed',trashed_at=now() where id=$1", [id]);
+    expect(await receiptOf(second)).toMatchObject({ undoable: false, undoBlocked: 'gone' });
+  });
+
+  it('«Update now» makes the context say «queued» at once (the preview asks the same blocker)', async () => {
+    const id = await catalog({ scheduled: true });
+    expect((await context([id]))[0]!.busy).toBeNull();
+    await db.asUser(OWNER, 'select public.run_team_catalog_update_now($1,$2::uuid[])', [TEAM, [id]]);
+    expect((await context([id]))[0]!.busy).toBe('queued');
   });
 });

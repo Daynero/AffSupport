@@ -101,12 +101,15 @@ type AppliedProof =
 export function AccountSpace({
   teamId,
   client,
-  focusAgentId = null
+  focusAgentId = null,
+  onFocusMissing
 }: {
   teamId: string;
   client?: AccountSpaceClient;
   /** An agent to bring into view and mark — where a task's chip leads (070, T048). */
   focusAgentId?: string | null;
+  /** The list was read and the agent is not in it: the address names something that is gone. */
+  onFocusMissing?: () => void;
 }) {
   const { can, accountsRevision, revision: generalRevision } = useTeam();
   const revision = accountsRevision ?? generalRevision;
@@ -120,7 +123,12 @@ export function AccountSpace({
       canEdit={can('edit')}
       revision={revision}
     >
-      <AccountSpaceContent teamId={teamId} client={client} focusAgentId={focusAgentId} />
+      <AccountSpaceContent
+        teamId={teamId}
+        client={client}
+        focusAgentId={focusAgentId}
+        onFocusMissing={onFocusMissing}
+      />
     </UnifiedFinanceProvider>
   );
 }
@@ -128,11 +136,13 @@ export function AccountSpace({
 function AccountSpaceContent({
   teamId,
   client,
-  focusAgentId
+  focusAgentId,
+  onFocusMissing
 }: {
   teamId: string;
   client?: AccountSpaceClient;
   focusAgentId: string | null;
+  onFocusMissing?: () => void;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -705,12 +715,20 @@ function AccountSpaceContent({
    */
   const [focusedAgent, setFocusedAgent] = useState<string | null>(null);
   const focusHandled = useRef<string | null>(null);
+  const missingTold = useRef<string | null>(null);
   useEffect(() => {
     if (!focusAgentId || focusHandled.current === focusAgentId) return;
     const owner = accounts.accounts.find(account =>
       account.agents.some(agent => agent.id === focusAgentId)
     );
-    if (!owner) return;
+    if (!owner) {
+      // Read to the end and not there: said once, by whoever owns the address.
+      if (!accounts.loading && !accounts.error && missingTold.current !== focusAgentId) {
+        missingTold.current = focusAgentId;
+        onFocusMissing?.();
+      }
+      return;
+    }
     focusHandled.current = focusAgentId;
     if (!visible.some(account => account.agents.some(agent => agent.id === focusAgentId))) {
       setSearch('');
@@ -723,6 +741,9 @@ function AccountSpaceContent({
   }, [
     focusAgentId,
     accounts.accounts,
+    accounts.error,
+    accounts.loading,
+    onFocusMissing,
     visible,
     setSearch,
     setOccupancy,

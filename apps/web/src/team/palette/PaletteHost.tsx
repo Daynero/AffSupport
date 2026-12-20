@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { navigateTo } from '../../lib/navigation';
+import { currentRoute, navigateTo } from '../../lib/navigation';
+import { motionBetween } from '../../lib/motion-registry';
 import { useI18n } from '../../i18n';
 import { Button } from '../../components/ui/index';
 import { buildTeamRoute } from '../routes';
@@ -14,6 +15,9 @@ import { formatShortcut } from './shortcuts';
  * the palette a way of *getting somewhere* rather than a second copy of every
  * screen — a file opens in its folder with the file selected, a task opens its
  * editor, an account opens the tab narrowed to it, exactly as a link would.
+ *
+ * The result takes the palette's own entry in the history (092, FR-005): ⌘K is a layer,
+ * so Back from where it led goes to where it was opened, not into the palette again.
  *
  * Kept apart from `WorkspacePalette` so the surface can be rendered by a test,
  * or one day by the lobby, without dragging routing in with it.
@@ -30,12 +34,14 @@ export function PaletteHost({
 }) {
   const { t, language } = useI18n();
   const [query, setQuery] = useState('');
+  const go = (path: string) =>
+    navigateTo(path, { replace: true, motion: motionBetween(currentRoute(), path) });
 
   const { results, loading } = usePaletteResults(query, {
     teamId,
     language,
     openMaterial: material =>
-      navigateTo(
+      go(
         buildTeamRoute({
           spaceId: teamId,
           section: 'explorer',
@@ -43,13 +49,13 @@ export function PaletteHost({
         })
       ),
     openFolder: driveFileId =>
-      navigateTo(
+      go(
         buildTeamRoute({ spaceId: teamId, section: 'explorer', query: { folderId: driveFileId } })
       ),
     openTask: taskId =>
-      navigateTo(buildTeamRoute({ spaceId: teamId, section: 'tasks', query: { taskId } })),
+      go(buildTeamRoute({ spaceId: teamId, section: 'tasks', query: { taskId } })),
     openAccount: accountId =>
-      navigateTo(buildTeamRoute({ spaceId: teamId, section: 'accounts', query: { accountId } }))
+      go(buildTeamRoute({ spaceId: teamId, section: 'accounts', query: { accountId } }))
   });
 
   return (

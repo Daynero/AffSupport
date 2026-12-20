@@ -393,6 +393,35 @@ async function call(rpc: Rpc, name: string, args: Record<string, unknown>): Prom
   }
 }
 
+/**
+ * A «Replace» the database did not answer is asked once more.
+ *
+ * Unanswered, here, is in practice a statement cancelled for running out of the role's time. It
+ * wrote nothing — the cancelled statement is the whole transaction — and the second call is the
+ * one that answers: what took the time was reading pages nobody had read for hours, and now they
+ * are read (beta, 2026-12-20: two of three presses were told «the storage does not answer», and
+ * the third did the same work in two seconds). Where the first call did write and only its answer
+ * was lost, the second is refused by the state the first left — which is what pressing the button
+ * again would get.
+ *
+ * The entry's `rpc` has already turned the database's error into the one the person is told, so
+ * that is what is recognised; a refusal is an answer and is not asked twice.
+ */
+async function callAgainWhenUnanswered(
+  rpc: Rpc,
+  name: string,
+  args: Record<string, unknown>
+): Promise<unknown> {
+  try {
+    return await call(rpc, name, args);
+  } catch (cause) {
+    const unanswered =
+      cause instanceof TeamFunctionError && cause.code === 'STORAGE_UNAVAILABLE' && cause.retryable;
+    if (!unanswered) throw cause;
+  }
+  return call(rpc, name, args);
+}
+
 const space = (deps: CatalogReinsertDeps, teamId: string) =>
   requireSpaceRequest(deps.rpc, { teamId, actorId: deps.actorId, permission: 'process' });
 
@@ -433,7 +462,7 @@ export async function acceptCatalogReinsert(
 ): Promise<CatalogReinsertAccepted> {
   await space(deps, command.teamId);
   return parseCatalogReinsertAccepted(
-    await call(deps.rpc, 'service_accept_catalog_reinsert', {
+    await callAgainWhenUnanswered(deps.rpc, 'service_accept_catalog_reinsert', {
       p_team: command.teamId,
       p_actor: deps.actorId,
       p_candidate: command.candidateId,
@@ -448,7 +477,7 @@ export async function swapCatalogVideo(
 ): Promise<CatalogVideoSwapped> {
   await space(deps, command.teamId);
   return parseCatalogVideoSwapped(
-    await call(deps.rpc, 'service_swap_catalog_video', {
+    await callAgainWhenUnanswered(deps.rpc, 'service_swap_catalog_video', {
       p_team: command.teamId,
       p_actor: deps.actorId,
       p_catalog: command.catalogId,

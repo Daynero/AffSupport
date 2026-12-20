@@ -12,7 +12,14 @@ import {
 import { AssistantWidget } from '../assistant/AssistantWidget';
 import { flushSync } from 'react-dom';
 import { useI18n, type TranslationKey } from '../../i18n';
-import { internalLink, navigateTo, registerRoutePreparer } from '../../lib/navigation';
+import {
+  internalLink,
+  leaveTo,
+  navigateTo,
+  registerRoutePreparer,
+  registerScrollPlaces,
+  scrollPageToTop
+} from '../../lib/navigation';
 import { crossfadePart } from '../../lib/auto-crossfade';
 import { screenOf, type MotionKind, type ScreenKind } from '../../lib/motion-registry';
 import { recoverableLazy } from '../../lib/recoverable-lazy';
@@ -29,6 +36,7 @@ import { useOptionalAgent } from '../../AgentContext';
 import { teamApi, type TeamMaterialSummary } from '../../api/team';
 import { useToasts } from '../../components/toast';
 import { useMyOpenTasks } from '../tasks/useMyOpenTasks';
+import { useNotFoundNotice } from '../notFoundNotice';
 import { teamErrorMessageFor } from '../errors';
 import { attachTaskMaterialsInChunks } from '../tasks/TaskAttachmentPicker';
 import type { TeamCatalogClient } from '../catalog/TeamCatalog';
@@ -75,9 +83,11 @@ import { renderTeamLanding } from '../../api/client';
 import {
   buildTeamRoute,
   emptyTeamRouteQuery,
+  parseTeamRoute,
   type TeamRouteQuery,
   type TeamSection
 } from '../routes';
+import { closedParts, spaceHistoryMove, steppedBackTo } from './history-rules';
 import type { CatalogSearchFilters } from '@video-compressor/shared';
 import {
   Badge,
@@ -153,6 +163,13 @@ const SECTION_WARM_DELAY_MS = 1_800;
 const SECTION_WARM_STEP_MS = 700;
 /** How long a tab press waits for its section to fill, out of sight, before going anyway. */
 const PENDING_SECTION_MAX_MS = 1_200;
+/**
+ * Entering a folder is an entry in the browser's history (092, FR-005), so Back from a
+ * folder walks up the folders before it leaves the space. One switch, here, so it can land
+ * together with the explorer's arrows moving onto the same history (`useSpaceHistory`).
+ */
+const FOLDER_ENTRY_PUSHES = true;
+const HISTORY_OPTIONS = { folderEntryPushes: FOLDER_ENTRY_PUSHES };
 /** What a section that is still reading shows (Reveal, Skeleton, RouteSkeleton). */
 const SECTION_BUSY = '[aria-busy="true"], .ui-skeleton, .ui-route-skeleton';
 
@@ -492,7 +509,11 @@ export function WorkspaceShell({
   }, []);
   const openSection = useCallback(
     (next: TeamSection, route: string) => {
-      if (next === section) return;
+      if (next === section) {
+        // The tab you are on, pressed again: back to the top of it.
+        scrollPageToTop();
+        return;
+      }
       // Mounted before the navigation asks whether it is ready — and remembered from now on:
       // a second tab pressed before this one arrived must not throw away what it has built.
       flushSync(() => {
@@ -538,6 +559,18 @@ export function WorkspaceShell({
       });
     },
     [section]
+  );
+  // The page remembers where each section stood, for the way back by its tab (092, US5).
+  useEffect(
+    () =>
+      registerScrollPlaces(route => {
+        const parsed = parseTeamRoute(route);
+        if (parsed?.kind !== 'space' || parsed.spaceId !== teamId || parsed.query.itemId)
+          return null;
+        const folder = parsed.section === 'explorer' ? (parsed.query.folderId ?? '') : '';
+        return `${teamId}|${parsed.section}|${folder}`;
+      }),
+    [teamId]
   );
   // The other sections' code, fetched once the explorer is up, so a first visit does not wait on
   // a chunk with nothing on screen.
@@ -709,7 +742,7 @@ export function WorkspaceShell({
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (matches(event, 'mod+k')) {
         event.preventDefault();
-        navigateTo(explorerRouteRef.current({ palette: true }), true);
+        openPaletteRef.current();
         return;
       }
       if (matches(event, 'mod+/')) {
@@ -791,6 +824,36 @@ export function WorkspaceShell({
     [query, section, teamId]
   );
 
+  /**
+   * Every move within the space goes through here, and the history it writes is read from
+   * one table (history-rules.ts): a folder or a thing opened is an entry, a view of the same
+   * place replaces the address, and a surface or thing closed steps back to the entry it was
+   * opened over — or, opened by a deep link, replaces the address. Never an entry on close:
+   * Back would open again what was just closed.
+   */
+  const moveTo = useCallback(
+    (route: string, motion?: MotionKind) => {
+      const target = parseTeamRoute(route);
+      const motionOption = motion ? { motion } : {};
+      if (target?.kind !== 'space') {
+        navigateTo(route, motionOption);
+        return;
+      }
+      const here = { spaceId: teamId, section, query: query ?? emptyTeamRouteQuery() };
+      const move = spaceHistoryMove(here, target, HISTORY_OPTIONS);
+      if (move === 'close') {
+        const closing = closedParts(here.query, target.query, HISTORY_OPTIONS);
+        leaveTo(route, {
+          ...motionOption,
+          cameFrom: previous => steppedBackTo(parseTeamRoute(previous), here, closing)
+        });
+        return;
+      }
+      navigateTo(route, { replace: move === 'replace', ...motionOption });
+    },
+    [query, section, teamId]
+  );
+
   /*
    * The preview is in the address too (024, FR-050): `item` names the file and
    * `open` says it is being looked at, so a reload or a pasted link reopens it.
@@ -808,34 +871,40 @@ export function WorkspaceShell({
         parentFolderId: material.parentFolderId ?? null
       });
       if (query?.open && query.itemId === material.id) return;
-      navigateTo(hereRoute({ itemId: material.id, open: true }));
+      // The entry the preview opens over has the file selected, so closing it (a step back)
+      // leaves the file selected where it was opened.
+      if (!query?.open && query?.itemId !== material.id)
+        navigateTo(hereRoute({ itemId: material.id, open: false }), {
+          replace: true,
+          motion: 'none'
+        });
+      moveTo(hereRoute({ itemId: material.id, open: true }));
     },
-    [hereRoute, query?.itemId, query?.open, teamId]
+    [hereRoute, moveTo, query?.itemId, query?.open, teamId]
   );
-  // Replaced, not pushed: Back after closing goes to where the file was opened
-  // from, not to the preview that was just closed.
+  // A close (moveTo): Back after closing goes to where the file was opened from,
+  // not to the preview that was just closed.
   const closePreview = useCallback(() => {
     setPreviewing(null);
-    navigateTo(hereRoute({ open: false }), true);
-  }, [hereRoute]);
+    moveTo(hereRoute({ open: false }));
+  }, [hereRoute, moveTo]);
   // Back out of an open preview closes it.
   useEffect(() => {
     if (!query?.open) setPreviewing(null);
   }, [query?.open]);
 
-  /* The document-level handler is bound once; the route builder is not, so it
-     is read through a ref rather than making the listener churn on every
-     folder change. */
-  const explorerRouteRef = useRef(explorerRoute);
-  explorerRouteRef.current = explorerRoute;
+  /* ⌘K is a layer over wherever you are (092): what is open under it stays in the address, and
+     Esc steps back to exactly that. The document-level handler is bound once and reads it
+     through a ref. */
+  const openPalette = useStable(() => moveTo(hereRoute({ palette: true })));
+  const openPaletteRef = useRef(openPalette);
 
   /**
    * Write a piece of view state into the address.
    *
-   * `replace` throughout: moving through folders, refining a search or opening
-   * a task are adjustments to where you already are, and pushing each one would
-   * make Back a slow rewind of your own typing instead of a way out of the
-   * section (SC-003).
+   * Written as the history table says (moveTo, 092): refining a search or a
+   * filter replaces the address — pushing each one would make Back a slow rewind
+   * of your own typing (SC-003) — while a folder or a task opened is an entry.
    */
   const updateQuery = useCallback(
     (target: TeamSection, patch: Partial<TeamRouteQuery>, motion: MotionKind = 'none') => {
@@ -852,22 +921,19 @@ export function WorkspaceShell({
       const visible = trashOver ? 'explorer' : section;
       if (target !== visible) return;
       const toFiles = trashOver && patch.trash !== false && 'folderId' in patch;
-      navigateTo(
+      moveTo(
         buildTeamRoute({
           spaceId: teamId,
           section: toFiles ? 'explorer' : section,
           query: { ...query, ...patch, ...(toFiles ? { trash: false } : {}) }
         }),
-        {
-          replace: !toFiles,
-          // The trash is another place: it crossfades like a section. Tiles or rows, another
-          // kind of file — those are pressed on a control, and the press already crossfades
-          // what it changes (lib/auto-crossfade.ts) without holding the screen still (058).
-          motion: motion === 'none' && 'trash' in patch ? 'section' : motion
-        }
+        // The trash is another place: it crossfades like a section. Tiles or rows, another
+        // kind of file — those are pressed on a control, and the press already crossfades
+        // what it changes (lib/auto-crossfade.ts) without holding the screen still (058).
+        motion === 'none' && 'trash' in patch ? 'section' : motion
       );
     },
-    [query, section, teamId, trashOver]
+    [moveTo, query, section, teamId, trashOver]
   );
 
   const onExplorerFolderChange = useCallback(
@@ -925,6 +991,36 @@ export function WorkspaceShell({
     [updateQuery]
   );
 
+  /*
+   * An address that names something that is gone (092, US5): said once, in one voice, and the
+   * address is rewritten to the section without it — a replacement, never an entry, so Back
+   * does not land on the dead link again.
+   */
+  const notFound = useNotFoundNotice();
+  const onTaskMissing = useStable(() => {
+    if (section !== 'tasks') return;
+    notFound('task');
+    navigateTo(
+      buildTeamRoute({
+        spaceId: teamId,
+        section: 'tasks',
+        query: { ...(query ?? {}), taskId: null }
+      }),
+      { replace: true, motion: 'none' }
+    );
+  });
+  const onAccountMissing = useStable(() => {
+    if (section !== 'accounts') return;
+    notFound('account');
+    navigateTo(
+      buildTeamRoute({
+        spaceId: teamId,
+        section: 'accounts',
+        query: { ...(query ?? {}), agentId: null }
+      }),
+      { replace: true, motion: 'none' }
+    );
+  });
   const stableOpenTask = useStable(onOpenTaskChange);
   const stableTaskScope = useStable(onTaskScopeChange);
   const openTaskId = section === 'tasks' ? (taskQuery?.taskId ?? null) : null;
@@ -1002,7 +1098,6 @@ export function WorkspaceShell({
     if (assets.length === 0) return;
     void createTaskFrom({ ids: assets.map(asset => asset.id), name: taskTitleFor(assets, t) });
   });
-  const onProcessLibrary = useStable(() => navigateTo(hereRoute({ process: true })));
   /* The explorer's reports, each with one identity (092, W1C): built on `updateQuery` and
      `hereRoute`, they were new with every address, so every tab press — even between two other
      sections — re-drew the hidden Files board in full, a third of the press. */
@@ -1121,8 +1216,7 @@ export function WorkspaceShell({
                             canManage: activeTeam.role === 'owner' || activeTeam.role === 'admin',
                             settingsHref: explorerRoute({ settings: true }),
                             storageOpen: Boolean(query?.storage),
-                            onStorageOpenChange: next =>
-                              navigateTo(hereRoute({ storage: next }), !next),
+                            onStorageOpenChange: next => moveTo(hereRoute({ storage: next })),
                             updater: catalogUpdater.state,
                             updaterOffsetMs: catalogUpdater.offsetMs,
                             background: {
@@ -1135,23 +1229,23 @@ export function WorkspaceShell({
                             /* The chip only appears while a batch is running, so opening it
                                must show *that* batch: resetting the scope here retitled a
                                folder run "the whole space". */
-                            onOpenProcess: () => navigateTo(hereRoute({ process: true }))
+                            onOpenProcess: () => moveTo(hereRoute({ process: true }))
                           }
                         : null
                     }
-                    onFind={() => navigateTo(explorerRoute({ palette: true }), true)}
+                    onFind={openPalette}
                     menu={{
-                      onSettings: () => navigateTo(explorerRoute({ settings: true })),
-                      onUpdater: () => navigateTo(explorerRoute({ updater: true })),
+                      onSettings: () => moveTo(explorerRoute({ settings: true })),
+                      onUpdater: () => moveTo(explorerRoute({ updater: true })),
                       onProcessSpace:
                         can('process') && browsable
-                          ? () => navigateTo(hereRoute({ process: true }))
+                          ? () => moveTo(hereRoute({ process: true }))
                           : undefined,
                       onHistory:
                         activeTeam?.role === 'owner' || activeTeam?.role === 'admin'
-                          ? () => navigateTo(explorerRoute({ history: true }))
+                          ? () => moveTo(explorerRoute({ history: true }))
                           : undefined,
-                      onTrash: () => navigateTo(explorerRoute({ trash: true })),
+                      onTrash: () => moveTo(explorerRoute({ trash: true })),
                       onShortcuts: () => setShortcutsOpen(true)
                     }}
                   />
@@ -1283,7 +1377,14 @@ export function WorkspaceShell({
                       <div hidden={section !== 'tasks' || trashOver} data-section-panel="tasks">
                         <Suspense fallback={<RouteSkeleton variant="board" label={t('loading')} />}>
                           <Keep
-                            deps={[teamId, openTaskId, stableOpenTask, scopeKey, stableTaskScope]}
+                            deps={[
+                              teamId,
+                              openTaskId,
+                              stableOpenTask,
+                              onTaskMissing,
+                              scopeKey,
+                              stableTaskScope
+                            ]}
                           >
                             <TaskSpace
                               key={`tasks:${teamId}`}
@@ -1295,6 +1396,7 @@ export function WorkspaceShell({
                       the tab or the way-back chip. */
                               openTaskId={openTaskId}
                               onOpenTaskChange={stableOpenTask}
+                              onOpenMissing={onTaskMissing}
                               scope={taskScope}
                               onScopeChange={stableTaskScope}
                             />
@@ -1362,11 +1464,12 @@ export function WorkspaceShell({
                         data-section-panel="accounts"
                       >
                         <Suspense fallback={<RouteSkeleton variant="list" label={t('loading')} />}>
-                          <Keep deps={[teamId, accountsFocus]}>
+                          <Keep deps={[teamId, accountsFocus, onAccountMissing]}>
                             <AccountSpace
                               key={`accounts:${teamId}`}
                               teamId={teamId}
                               focusAgentId={accountsFocus}
+                              onFocusMissing={onAccountMissing}
                             />
                           </Keep>
                         </Suspense>
@@ -1417,7 +1520,6 @@ export function WorkspaceShell({
                               stableOpenPreview,
                               stableCreateTask,
                               stableCreateTaskFromSelection,
-                              onProcessLibrary,
                               onExplorerChanged
                             ]}
                           >
@@ -1438,7 +1540,6 @@ export function WorkspaceShell({
                               /* Every door to processing opens the one dialog, on the
                      scope it came from (070, T062). */
                               onProcess={setProcessOrigin}
-                              onProcessLibrary={onProcessLibrary}
                               onChanged={onExplorerChanged}
                               readOnly={storageAttention}
                             />
@@ -1457,9 +1558,9 @@ export function WorkspaceShell({
                 {query?.palette && (
                   <PaletteHost
                     teamId={teamId}
-                    onClose={() => navigateTo(explorerRoute({ palette: false }), true)}
+                    onClose={() => moveTo(hereRoute({ palette: false }))}
                     onShortcuts={() => {
-                      navigateTo(explorerRoute({ palette: false }), true);
+                      moveTo(hereRoute({ palette: false }));
                       setShortcutsOpen(true);
                     }}
                   />
@@ -1470,14 +1571,14 @@ export function WorkspaceShell({
                   <HistoryDialog
                     teamId={teamId}
                     client={client}
-                    onClose={() => navigateTo(explorerRoute({ history: false }))}
+                    onClose={() => moveTo(explorerRoute({ history: false }))}
                   />
                 )}
                 {query?.updater && (
                   <CatalogUpdaterDialog
                     teamId={teamId}
                     preparing={restitchPreparer.preparing}
-                    onClose={() => navigateTo(explorerRoute({ updater: false }))}
+                    onClose={() => moveTo(explorerRoute({ updater: false }))}
                     onChanged={catalogUpdater.reload}
                     notice={
                       <UpdaterResumeNotice
@@ -1507,14 +1608,13 @@ export function WorkspaceShell({
                     nested={Boolean(query.updater)}
                     initialTab={query.settingsTab}
                     onTabChange={tab =>
-                      navigateTo(
+                      moveTo(
                         explorerRoute({ settings: true, settingsTab: tab, updater: query.updater }),
-                        true,
-                        false
+                        'none'
                       )
                     }
                     onClose={() =>
-                      navigateTo(
+                      moveTo(
                         explorerRoute({
                           settings: false,
                           settingsTab: null,
@@ -1539,7 +1639,7 @@ export function WorkspaceShell({
                     }}
                     onClose={() => {
                       if (processOrigin) setProcessOrigin(null);
-                      else navigateTo(hereRoute({ process: false }), true);
+                      else moveTo(hereRoute({ process: false }));
                     }}
                   />
                 )}
