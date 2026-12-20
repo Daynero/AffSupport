@@ -1,6 +1,12 @@
 import { useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
-import { ConfirmDialog, DropdownMenu, IconButton } from '../../components/ui/index';
+import {
+  ConfirmDialog,
+  DropdownMenu,
+  IconButton,
+  type MenuEntry,
+  type MenuItem
+} from '../../components/ui/index';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -65,6 +71,7 @@ export function UpdaterRowActions({
   onHistory,
   onPublication,
   onConfigure,
+  detail,
   onRename,
   onVideoCatalogs,
   onReinsert,
@@ -80,6 +87,13 @@ export function UpdaterRowActions({
   onReveal?: (row: CatalogRegistryRow) => void;
   onHistory?: () => void;
   onPublication?: () => void;
+  /**
+   * The details card (070, T025) — held by the row, so that the name opens the same card as the
+   * menu does. Until 091's wave 2b brings its actions into the catalog's own card, this is the
+   * one place Details, Tags, Note, Move, Tasks and Share live.
+   */
+  detail?: { open: boolean; setOpen: (open: boolean) => void };
+  /** Where the item leads instead of the details card, when a caller has a card of its own. */
   onConfigure?: () => void;
   onRename?: () => void;
   /** The catalog's video and its other catalogs (070, T057): the way from the manager to them. */
@@ -95,7 +109,9 @@ export function UpdaterRowActions({
   const agentLock = useAgentLock();
   const [open, setOpen] = useState(false);
   /* The sheet's details card (070, T025), the one the explorer's pane shows, over the updater. */
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [ownDetailOpen, setOwnDetailOpen] = useState(false);
+  const detailOpen = detail?.open ?? ownDetailOpen;
+  const setDetailOpen = detail?.setOpen ?? setOwnDetailOpen;
   /* 081: the catalog sheet editor, over the updater like the details card. */
   const [sheetOpen, setSheetOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -186,8 +202,7 @@ export function UpdaterRowActions({
 
   /**
    * A catalog whose video link is already in it has nothing left to schedule (owner,
-   * 2026-12-05): the window offered a delay, a «verify existing links» and an error nobody could
-   * read. The item stays in the menu, greyed, so the option is known; it opens for a new catalog.
+   * 2026-12-05): «When to add the video» is not offered for it, nor for a busy one (091).
    */
   const linksLive =
     !row.videoPublication ||
@@ -201,6 +216,81 @@ export function UpdaterRowActions({
       : row.videoPublication?.jobState && PUBLICATION_WRITING.has(row.videoPublication.jobState)
         ? t('catalogSheetPublishing')
         : undefined);
+
+  /*
+   * The menu holds what the row does not (091): four groups, the same for every row. An item of
+   * the file's own registry is taken from the resolved list, so its availability and its lock
+   * stay the registry's; the rest are the catalog's.
+   */
+  const registry = new Map<string, MenuItem>();
+  for (const entry of materialMenuEntries(list, t, subject => agentLock.explain({ subject })))
+    if (typeof entry === 'object' && 'id' in entry) registry.set(entry.id, entry);
+  const pick = (id: string, label?: string): MenuItem[] => {
+    const entry = registry.get(id);
+    return entry ? [{ ...entry, icon: undefined, ...(label ? { label } : {}) }] : [];
+  };
+  const canAddVideo = Boolean(onPublication) && !lockedReason && !linksLive;
+  const menuItems: MenuEntry[] = [
+    ...pick('copyLink', t('productCatalogCopyLink')),
+    ...(feed
+      ? pick('download', t('catalogIconsDownloadSheet'))
+      : [
+          {
+            id: 'open_sheet',
+            label: t('catalogIconsOpenSheet'),
+            onSelect: () => window.open(row.sheetUrl, '_blank', 'noopener,noreferrer')
+          }
+        ]),
+    ...(onHistory
+      ? [{ id: 'update-history', label: t('catalogUpdaterHistory'), onSelect: onHistory }]
+      : []),
+    'separator',
+    {
+      id: 'configure',
+      label: t('catalogMenuCard'),
+      ...(onConfigure ? { disabled: Boolean(lockedReason), note: lockedReason } : {}),
+      onSelect: onConfigure ?? (() => setDetailOpen(true))
+    },
+    ...(permissions.edit
+      ? [
+          {
+            id: 'edit_sheet',
+            label: t('catalogSheetEdit'),
+            disabled: Boolean(sheetNote),
+            note: sheetNote,
+            onSelect: () => setSheetOpen(true)
+          }
+        ]
+      : []),
+    ...(canAddVideo && onPublication
+      ? [{ id: 'publication', label: t('catalogPublicationTitle'), onSelect: onPublication }]
+      : []),
+    ...(onReinsert
+      ? [
+          {
+            id: 'reinsert',
+            label: t('catalogReinsertAction'),
+            disabled: Boolean(reinsertNote),
+            note: reinsertNote,
+            onSelect: onReinsert
+          }
+        ]
+      : []),
+    ...(onVideoCatalogs
+      ? [
+          {
+            id: 'video-catalogs',
+            label: t('catalogUpdaterVideoCatalogs'),
+            onSelect: onVideoCatalogs
+          }
+        ]
+      : []),
+    'separator',
+    ...pick('rename', t('catalogMenuRename')),
+    ...pick('showInFolder', t('catalogMenuShowInFolder')),
+    'separator',
+    ...pick('trash', t('catalogMenuDelete'))
+  ];
 
   return (
     <div className="team-updater-row-actions">
@@ -218,70 +308,8 @@ export function UpdaterRowActions({
         anchor={anchor}
         onClose={() => setOpen(false)}
         label={t('materialActionsFor', { name: row.name })}
-        items={[
-          ...(onPublication
-            ? [
-                {
-                  id: 'publication',
-                  label: t('catalogPublicationTitle'),
-                  disabled: Boolean(lockedReason) || linksLive,
-                  note: lockedReason ?? (linksLive ? t('catalogPublicationLinksLive') : undefined),
-                  onSelect: onPublication
-                }
-              ]
-            : []),
-          ...(permissions.edit
-            ? [
-                {
-                  id: 'edit_sheet',
-                  label: t('catalogSheetEdit'),
-                  disabled: Boolean(sheetNote),
-                  note: sheetNote,
-                  onSelect: () => setSheetOpen(true)
-                }
-              ]
-            : []),
-          ...(onConfigure
-            ? [
-                {
-                  id: 'configure',
-                  label: t('catalogUpdaterConfigure'),
-                  disabled: Boolean(lockedReason),
-                  note: lockedReason,
-                  onSelect: onConfigure
-                }
-              ]
-            : []),
-          ...(onHistory
-            ? [{ id: 'update-history', label: t('catalogUpdaterHistory'), onSelect: onHistory }]
-            : []),
-          ...(onReinsert
-            ? [
-                {
-                  id: 'reinsert',
-                  // No icon: the catalog's own actions in this group have none.
-                  label: t('catalogReinsertAction'),
-                  disabled: Boolean(reinsertNote),
-                  note: reinsertNote,
-                  onSelect: onReinsert
-                }
-              ]
-            : []),
-          ...(onVideoCatalogs
-            ? [
-                {
-                  id: 'video-catalogs',
-                  label: t('catalogUpdaterVideoCatalogs', { name: row.videoName }),
-                  onSelect: onVideoCatalogs
-                }
-              ]
-            : []),
-          ...materialMenuEntries(list, t, subject => agentLock.explain({ subject })).map(entry =>
-            foreverDelete && typeof entry === 'object' && 'id' in entry && entry.id === 'trash'
-              ? { ...entry, label: t('catalogVideoR2DeleteConfirm') }
-              : entry
-          )
-        ]}
+        placement="bottom-end"
+        items={menuItems}
       />
       {host.dialogs}
       {confirmForget && (

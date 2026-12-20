@@ -9,6 +9,11 @@ vi.mock('../apps/web/src/lib/supabase', () => ({
   withFreshSession: <T,>(run: () => PromiseLike<T>) => run(),
   requireSupabaseClient: () => ({ rpc })
 }));
+// The panel also hosts the ready-copies card, which keeps the agent's pool session fresh.
+vi.mock('../apps/web/src/lib/end-video-pool-session', () => ({
+  sendEndVideoPoolSession: vi.fn(async () => undefined),
+  useEndVideoPoolSession: vi.fn()
+}));
 vi.mock('../apps/web/src/api/tail-pool', async importOriginal => {
   const real = await importOriginal<typeof import('../apps/web/src/api/tail-pool')>();
   return { ...real, uploadTailVideo: upload, abortTailUpload: vi.fn(async () => undefined) };

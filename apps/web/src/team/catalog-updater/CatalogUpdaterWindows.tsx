@@ -60,8 +60,6 @@ export interface CatalogUpdaterWindowsProps {
   when: (iso: string) => string;
   shortWhen: (iso: string) => string;
   guard: (action: () => void) => void;
-  legendOpen: boolean;
-  setLegendOpen: Setter<boolean>;
   expandedCatalogId: string | null;
   setExpandedCatalogId: Setter<string | null>;
   historyCatalogId: string | null;
@@ -107,8 +105,6 @@ export function CatalogUpdaterWindows({
   when,
   shortWhen,
   guard,
-  legendOpen,
-  setLegendOpen,
   expandedCatalogId,
   setExpandedCatalogId,
   historyCatalogId,
@@ -136,30 +132,6 @@ export function CatalogUpdaterWindows({
   const bulkRunning = liveSelected.filter(row => lockOf(row));
   return (
     <>
-      {legendOpen && (
-        <Modal
-          nested
-          labelledBy={`${titleId}-icon-help`}
-          onClose={() => setLegendOpen(false)}
-          size="md"
-          className="catalog-icon-help"
-          closeLabel={t('catalogUpdaterClose')}
-        >
-          <h2 id={`${titleId}-icon-help`}>{t('catalogIconsHelp')}</h2>
-          <CatalogIconLegend
-            teamId={teamId}
-            videoR2={videoR2.available}
-            ids={rows.some(row => row.profile?.changeIds !== undefined)}
-            onOpenSettings={href =>
-              guard(() => {
-                setLegendOpen(false);
-                setExpandedCatalogId(null);
-                navigateTo(href);
-              })
-            }
-          />
-        </Modal>
-      )}
       {rows
         .filter(row => row.catalogId === expandedCatalogId || row.catalogId === historyCatalogId)
         .map(row => (
@@ -322,7 +294,6 @@ export function CatalogUpdaterWindows({
                       ids={row.profile.changeIds !== undefined}
                       onOpenSettings={href =>
                         guard(() => {
-                          setLegendOpen(false);
                           setExpandedCatalogId(null);
                           navigateTo(href);
                         })
