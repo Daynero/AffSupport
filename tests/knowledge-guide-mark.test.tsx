@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const api = vi.hoisted(() => ({
+  state: vi.fn(),
+  mark: vi.fn(),
+  setEnabled: vi.fn()
+}));
+vi.mock('../apps/web/src/api/knowledge', () => ({ knowledgeApi: api }));
+vi.mock('../apps/web/src/analytics/service', () => ({
+  analytics: { track: vi.fn(), setLocale: vi.fn() }
+}));
+
+import { Modal } from '../apps/web/src/components/ui';
+import { GuideMark } from '../apps/web/src/knowledge/GuideMark';
+import {
+  KnowledgeLayer,
+  findPinSpots,
+  resetKnowledgeLayerForTests
+} from '../apps/web/src/knowledge/KnowledgeLayer';
+import {
+  ensureKnowledgeLoaded,
+  knowledgeSnapshot,
+  resetKnowledgeStore
+} from '../apps/web/src/knowledge/knowledge-store';
+
+const READY = {
+  enabled: true,
+  videos: [
+    { place: 'catalogs', youtubeId: 'M7lc1UVf-VE', durationSeconds: 60, version: 1 },
+    { place: 'launches', youtubeId: 'aaaaaaaaaaa', durationSeconds: 45, version: 1 }
+  ],
+  progress: []
+};
+
+/* jsdom lays nothing out: every element is 100×20 at the origin, so "on screen" holds. */
+const realRect = Element.prototype.getBoundingClientRect;
+beforeAll(() => {
+  Element.prototype.getBoundingClientRect = function () {
+    return {
+      x: 10,
+      y: 40,
+      left: 10,
+      top: 40,
+      right: 110,
+      bottom: 60,
+      width: 100,
+      height: 20,
+      toJSON() {}
+    } as DOMRect;
+  };
+});
+afterAll(() => {
+  Element.prototype.getBoundingClientRect = realRect;
+});
+
+async function seed(state = READY) {
+  api.state.mockResolvedValue(structuredClone(state));
+  ensureKnowledgeLoaded('user-1', { immediate: true });
+  await waitFor(() => expect(knowledgeSnapshot().status).toBe('ready'));
+}
+
+beforeEach(() => {
+  window.localStorage.setItem('wishly-language', 'uk');
+  window.localStorage.removeItem('soty.knowledge.pin-offsets.v1');
+  api.state.mockReset();
+  api.mark.mockReset().mockResolvedValue(undefined);
+  resetKnowledgeStore();
+  resetKnowledgeLayerForTests();
+});
+afterEach(() => {
+  cleanup();
+  document.body.innerHTML = '';
+  window.history.replaceState(null, '', '/');
+});
+
+describe('GuideMark', () => {
+  it('is named «Відеопідказка: {place}» and wears its state', () => {
+    render(<GuideMark placeLabel="Каталоги" state="new" onPress={() => {}} />);
+    const button = screen.getByRole('button', { name: 'Відеопідказка: Каталоги' });
+    expect(button.querySelector('svg.kg.is-new')).not.toBeNull();
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
+    cleanup();
+    render(<GuideMark placeLabel="Каталоги" state="seen" onPress={() => {}} />);
+    expect(document.querySelector('svg.kg.is-seen')).not.toBeNull();
+  });
+});
+
+describe('where the pins stand', () => {
+  function shell(extra = '') {
+    document.body.innerHTML = `
+      <div class="team-space-shell-chrome">
+        <nav class="team-space-tabs">
+          <a class="ui-tab" href="/team/s1">Провідник</a>
+          <a class="ui-tab is-selected" aria-current="page" href="/team/s1/launches">Запуски</a>
+        </nav>
+      </div>${extra}`;
+  }
+  const all = () => true;
+
+  it('stands the section\u2019s pin by the active tab, found by its ARIA state', () => {
+    shell();
+    const spots = findPinSpots(document, '/team/s1/launches', all);
+    expect(spots).toHaveLength(1);
+    expect(spots[0]).toMatchObject({ place: 'launches', kind: 'section', dialog: null });
+    expect(spots[0]!.anchor.getAttribute('aria-current')).toBe('page');
+  });
+
+  it('draws no section pin while something of the space is open over it', () => {
+    shell();
+    expect(findPinSpots(document, '/team/s1/launches?settings=1', all)).toHaveLength(0);
+    expect(findPinSpots(document, '/team/s1/launches?knowledge=1', all)).toHaveLength(0);
+    shell('<div role="dialog" aria-modal="true"></div>');
+    expect(findPinSpots(document, '/team/s1/launches', all)).toHaveLength(0);
+  });
+
+  it('draws no pin for a place without a video or a dismissed one', () => {
+    shell();
+    expect(findPinSpots(document, '/team/s1/launches', () => false)).toHaveLength(0);
+  });
+
+  it('stands a window\u2019s pin by its anchor, inside that window', () => {
+    shell(
+      '<div role="dialog" aria-modal="true"><h2 data-knowledge-place="catalogs">Каталоги</h2></div>'
+    );
+    const spots = findPinSpots(document, '/team/s1/launches?updater=1', all);
+    expect(spots).toHaveLength(1);
+    expect(spots[0]).toMatchObject({ place: 'catalogs', kind: 'surface' });
+    expect(spots[0]!.dialog?.getAttribute('role')).toBe('dialog');
+  });
+});
+
+describe('the window pin, live in a modal', () => {
+  it('is portalled into the window, reachable by Tab, and Esc closes its popover before the window', async () => {
+    await seed();
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <>
+        <Modal onClose={onClose} title={<span data-knowledge-place="catalogs">Каталоги</span>}>
+          <button type="button">Усередині</button>
+        </Modal>
+        <KnowledgeLayer />
+      </>
+    );
+    const pin = await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.contains(pin)).toBe(true);
+
+    // Tab walks the window and reaches the pin.
+    let reached = false;
+    for (let step = 0; step < 6 && !reached; step++) {
+      await user.tab();
+      reached = document.activeElement === pin;
+    }
+    expect(reached).toBe(true);
+
+    // A press opens the popover and does not close the window.
+    await user.click(pin);
+    expect(onClose).not.toHaveBeenCalled();
+    await screen.findByRole('checkbox', { name: 'Більше не показувати' });
+    expect(api.mark).toHaveBeenCalledWith('catalogs', 1, 'opened');
+
+    // Esc: the popover first, focus back on the pin; the window stays.
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('checkbox', { name: 'Більше не показувати' })).toBeNull()
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(pin);
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws nothing for a dismissed place', async () => {
+    await seed({
+      ...READY,
+      progress: [
+        { place: 'catalogs', videoVersion: 1, opened: true, completed: false, dismissed: true }
+      ]
+    } as typeof READY);
+    render(
+      <>
+        <Modal onClose={() => {}} title={<span data-knowledge-place="catalogs">Каталоги</span>}>
+          <p>…</p>
+        </Modal>
+        <KnowledgeLayer />
+      </>
+    );
+    await act(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+    });
+    expect(screen.queryByRole('button', { name: /Відеопідказка/ })).toBeNull();
+  });
+});

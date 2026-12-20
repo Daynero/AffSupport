@@ -102,6 +102,7 @@ import { InvitationList, type InvitationListClient } from '../team/lobby/Invitat
 import { buildTeamRoute } from '../team/routes';
 import { useOptionalTeam } from '../team/TeamContext';
 import { useCoalescedWrite } from '../team/tasks/useCoalescedWrite';
+import { KnowledgeGuidesSwitch } from '../knowledge/KnowledgeGuidesSwitch';
 import { SettingsSection } from '../team/workspace/SettingsSection';
 
 type Translator = ReturnType<typeof useI18n>['t'];
@@ -440,6 +441,7 @@ function AppearanceSection() {
           ]}
         />
       </div>
+      <KnowledgeGuidesSwitch className="account-knowledge-guides" />
     </SettingsSection>
   );
 }

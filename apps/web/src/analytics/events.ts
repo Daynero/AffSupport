@@ -167,6 +167,17 @@ export const analyticsEventNames = [
   // 092 — a link to something that is gone (team/notFoundNotice.ts). One closed word in
   // `source_kind`: file, folder, task, launch, studio_project or account. No id, name or address.
   'team_not_found',
+  // 094 — video hints and the atlas. Until the guard learns `guide_place` / `guide_state` /
+  // `video_version` (a later migration), the place rides in `feature_identifier` (a knowledge
+  // place id), where it came from in `source_kind` (section | window for a pin shown; mark for a
+  // popover; popover | atlas for a video; menu | popover | palette | help | link for the atlas),
+  // the watched time in `duration_ms`, the switch's new state in `success`.
+  'knowledge_guide_shown',
+  'knowledge_guide_opened',
+  'knowledge_video_started',
+  'knowledge_video_completed',
+  'knowledge_almanac_opened',
+  'knowledge_guides_toggled',
   ...TEAM_ANALYTICS_EVENT_NAMES
 ] as const;
 

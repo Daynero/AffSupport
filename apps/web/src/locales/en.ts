@@ -3488,7 +3488,7 @@ export const en = {
   catalogUpdaterFilterInterval: 'Frequency',
   catalogUpdaterHiddenSelected: '{count} selected outside this filter',
   catalogUpdaterHistory: 'History',
-  catalogUpdaterVideoCatalogs: 'This video\'s catalogs',
+  catalogUpdaterVideoCatalogs: "This video's catalogs",
   catalogUpdaterHistoryFailed: 'Could not load update history.',
   catalogUpdaterHistoryEmpty: 'No update attempts yet.',
   // 081: the catalog sheet editor.
@@ -6231,5 +6231,140 @@ export const en = {
   teamNotFoundTask: 'Task not found',
   teamNotFoundLaunch: 'Launch not found',
   teamNotFoundStudioProject: 'Montage not found',
-  teamNotFoundAccount: 'Account not found'
+  teamNotFoundAccount: 'Account not found',
+  // 094 — video hints and the atlas. The atlas's name is one key: knowledgeAtlas.
+  knowledgeAtlas: 'Atlas',
+  knowledgeMarkLabel: 'Video hint: {place}',
+  knowledgePlay: 'Play: {title}',
+  knowledgeOpenOnYouTube: 'Open on YouTube',
+  knowledgeDontShow: 'Don’t show again',
+  knowledgeAllVideos: 'All videos — {atlas}',
+  knowledgeClose: 'Close',
+  knowledgeSearch: 'Search',
+  knowledgeSearchClear: 'Clear search',
+  knowledgeContents: 'Contents',
+  knowledgeNewGroup: 'New',
+  knowledgeNew: 'New video',
+  knowledgeWatched: 'Watched',
+  knowledgeWatchedCount: '{watched} of {total} watched',
+  knowledgeNothingFound: 'Nothing found',
+  knowledgeWhere: 'Where to find it',
+  knowledgeGroupSpace: 'Space',
+  knowledgeGroupLaunches: 'Launches and catalogs',
+  knowledgeGroupStudio: 'Studio',
+  knowledgeGroupTeam: 'Team',
+  knowledgeGroupTools: 'Tools',
+  knowledgeGuidesSwitch: 'Video hints',
+  knowledgeGuidesSaveFailed: 'Could not save. Try again.',
+  adminKnowledgeTitle: 'Video hints',
+  adminKnowledgePlace: 'Place',
+  adminKnowledgeLink: 'YouTube link',
+  adminKnowledgeDuration: 'Length, s',
+  adminKnowledgeVersion: 'Version',
+  adminKnowledgeChanged: 'Changed',
+  adminKnowledgePreview: 'Preview',
+  adminKnowledgeSave: 'Save',
+  adminKnowledgeClear: 'Clear',
+  adminKnowledgeBadLink: 'Not a YouTube video link',
+  adminKnowledgeBadDuration: 'From 1 to 900 s',
+  adminKnowledgeLoadFailed: 'Could not load the video hints.',
+  adminKnowledgeSaveFailed: 'Could not save. Try again.',
+  adminKnowledgeSaved: 'Saved',
+  adminKnowledgeRefresh: 'Refresh',
+  knowledgePlaceSpace: 'Space',
+  knowledgePlaceSpacePath: 'Space',
+  knowledgePlaceSpaceSummary:
+    'A space keeps a team’s files, tasks, launches and accounts in one place. The tabs at the top are its sections; the Space menu holds the settings and the trash.',
+  knowledgePlaceSpaceFind: 'Go to… (⌘K)',
+  knowledgePlaceSpaceFindPath: 'Space → Go to…',
+  knowledgePlaceSpaceFindSummary:
+    '⌘K searches the whole space: files, sections and actions. Type a few letters and press Enter.',
+  knowledgePlaceExplorer: 'Explorer',
+  knowledgePlaceExplorerPath: 'Space → Explorer',
+  knowledgePlaceExplorerSummary:
+    'Explorer holds the space’s files. Drag videos in to upload them, make folders and search by name.',
+  knowledgePlaceExplorerActions: 'File actions',
+  knowledgePlaceExplorerActionsPath: 'Space → Explorer → selection',
+  knowledgePlaceExplorerActionsSummary:
+    'Select several files and the actions appear at the bottom and on right-click: quick launch, processing, tags.',
+  knowledgePlaceExplorerTrash: 'Trash',
+  knowledgePlaceExplorerTrashPath: 'Space → Space menu → Trash',
+  knowledgePlaceExplorerTrashSummary:
+    'Deleted files wait in the trash, where one click restores them.',
+  knowledgePlaceTasks: 'Tasks',
+  knowledgePlaceTasksPath: 'Space → Tasks',
+  knowledgePlaceTasksSummary:
+    'Tasks are the team’s work. A name and Enter make one; then add an assignee, a date and files.',
+  knowledgePlaceLaunches: 'Launches',
+  knowledgePlaceLaunchesPath: 'Space → Launches',
+  knowledgePlaceLaunchesSummary:
+    'Launches lists every campaign of the space: drafts, ready and archived. A new launch is full or quick.',
+  knowledgePlaceLaunchEditor: 'Launch window',
+  knowledgePlaceLaunchEditorPath: 'Space → Launches → a launch',
+  knowledgePlaceLaunchEditorSummary:
+    'The launch window goes step by step: offer, ad account, creatives, budget. The result has its own tab.',
+  knowledgePlaceLaunchNames: 'Name templates',
+  knowledgePlaceLaunchNamesPath: 'Space → Launches → Name templates',
+  knowledgePlaceLaunchNamesSummary:
+    'A template names the campaigns. Variables such as the date or the offer fill themselves in.',
+  knowledgePlaceQuickLaunch: 'Quick launch',
+  knowledgePlaceQuickLaunchPath: 'Space → Explorer → Quick launch',
+  knowledgePlaceQuickLaunchSummary:
+    'Quick launch takes several videos and several catalogs in one step and shows the progress.',
+  knowledgePlaceCatalogs: 'Catalogs',
+  knowledgePlaceCatalogsPath: 'Space → Catalogs',
+  knowledgePlaceCatalogsSummary:
+    'Catalogs lists every product catalog of the space: its state, the next update and its settings.',
+  knowledgePlaceCatalogSheet: 'Edit the sheet',
+  knowledgePlaceCatalogSheetPath: 'Space → Catalogs → sheet',
+  knowledgePlaceCatalogSheetSummary:
+    'The sheet is what Facebook sees. Edit it here, not by hand in Google.',
+  knowledgePlaceCatalogImages: 'Catalog images',
+  knowledgePlaceCatalogImagesPath: 'Space → Catalogs → Add images',
+  knowledgePlaceCatalogImagesSummary:
+    'Product images go in as a batch, and the upload state shows right here.',
+  knowledgePlaceCatalogSwap: 'Swap a video',
+  knowledgePlaceCatalogSwapPath: 'Space → Catalogs → row → Swap video',
+  knowledgePlaceCatalogSwapSummary:
+    'A swap puts another video in a catalog without making a new catalog.',
+  knowledgePlaceStudio: 'Studio',
+  knowledgePlaceStudioPath: 'Space → Studio',
+  knowledgePlaceStudioSummary:
+    'Studio edits videos out of your own. Finished ones wait on the shelf.',
+  knowledgePlaceStudioInserts: 'Auto inserts',
+  knowledgePlaceStudioInsertsPath: 'Space → Studio → New montage',
+  knowledgePlaceStudioInsertsSummary:
+    'Auto inserts put clips from your folders under the words of a voiced video. Any clip changes with a click.',
+  knowledgePlaceStudioReinsert: 'Replace inserts',
+  knowledgePlaceStudioReinsertPath: 'Space → Studio → a finished video',
+  knowledgePlaceStudioReinsertSummary:
+    'A finished video can be rebuilt with new inserts, several variations at a time.',
+  knowledgePlaceStudioExport: 'Export',
+  knowledgePlaceStudioExportPath: 'Space → Studio → Export',
+  knowledgePlaceStudioExportSummary:
+    'Export renders the variations and puts them in the space or on your computer.',
+  knowledgePlaceAccounts: 'Accounts',
+  knowledgePlaceAccountsPath: 'Space → Accounts',
+  knowledgePlaceAccountsSummary:
+    'Accounts lists the space’s profiles, ad accounts and agents. A 2FA code copies with one click.',
+  knowledgePlaceMembers: 'Members',
+  knowledgePlaceMembersPath: 'Space → Members',
+  knowledgePlaceMembersSummary:
+    'Members are the space’s people. Invite someone and give them a role and permissions.',
+  knowledgePlaceSettings: 'Space settings',
+  knowledgePlaceSettingsPath: 'Space → Space menu → Settings',
+  knowledgePlaceSettingsSummary:
+    'Settings hold the space’s rules: general, tags, restitching and catalogs.',
+  knowledgePlaceTranscription: 'Transcription',
+  knowledgePlaceTranscriptionPath: 'Tools → Transcription',
+  knowledgePlaceTranscriptionSummary:
+    'Transcription turns a video into text. A click on a word jumps to that moment.',
+  knowledgePlaceCompressor: 'Video compressor',
+  knowledgePlaceCompressorPath: 'Tools → Video compressor',
+  knowledgePlaceCompressorSummary:
+    'The compressor makes videos smaller. Drop a file, pick the quality, and the result is beside it.',
+  knowledgePlaceStitcher: 'Video stitching',
+  knowledgePlaceStitcherPath: 'Tools → Video stitching',
+  knowledgePlaceStitcherSummary:
+    'Stitching adds a start or an end to a video without re-encoding it.'
 } as const;

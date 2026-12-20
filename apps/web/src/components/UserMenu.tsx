@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import {
+  BookOpen,
   ChevronDown,
   CircleUserRound,
   Languages,
@@ -24,6 +25,7 @@ import { NARROW_SM_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import { analytics } from '../analytics/service';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
+import { openKnowledgeAtlas } from '../knowledge/atlas';
 
 /**
  * The account menu (024, US27).
@@ -146,6 +148,13 @@ export function UserMenu() {
       label: t('technicalSupport'),
       icon: icon(LifeBuoy),
       onSelect: openTechnicalSupport
+    },
+    /* 094 — the atlas of the product's places, one entry. */
+    {
+      id: 'knowledge',
+      label: t('knowledgeAtlas'),
+      icon: icon(BookOpen),
+      onSelect: () => openKnowledgeAtlas({ source: 'menu' })
     },
     ...(isAdmin
       ? [
