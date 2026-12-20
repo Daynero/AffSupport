@@ -371,6 +371,8 @@ function ExplorerBody({
     teamId,
     currentFolderId,
     elsewhere: query.trash || searching,
+    inTrash: query.trash,
+    onOpenTrash: () => onQueryChange({ trash: true }),
     onDropMaterials: dropMaterials,
     onReset
   });

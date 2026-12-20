@@ -240,6 +240,24 @@ export function ExplorerToolbar({
     </div>
   );
 
+  // Nothing to put behind the "…" means no "…": a button that opens an empty menu is noise.
+  const moreItems = withoutTrailingLine([
+    ...collapsedActions({
+      t,
+      history: arrowsInRow ? null : history,
+      view: viewInRow ? null : { value: view, onChange: onViewChange }
+    }),
+    ...moreActions({
+      t,
+      searching,
+      resync,
+      process,
+      canUpload,
+      trashHere: treeAsDrawer,
+      onOpenTrash
+    })
+  ]);
+
   return (
     <div ref={row} className="team-explorer-toolbar" data-fit={fit}>
       {treeAsDrawer && (
@@ -455,25 +473,7 @@ export function ExplorerToolbar({
             ]}
           />
         )}
-        {!trash && (
-          <MoreMenu
-            items={[
-              ...collapsedActions({
-                t,
-                history: arrowsInRow ? null : history,
-                view: viewInRow ? null : { value: view, onChange: onViewChange }
-              }),
-              ...moreActions({
-                t,
-                searching,
-                resync,
-                process,
-                canUpload,
-                onOpenTrash
-              })
-            ]}
-          />
-        )}
+        {!trash && moreItems.length > 0 && <MoreMenu items={moreItems} />}
       </div>
     </div>
   );
@@ -539,11 +539,18 @@ function collapsedActions({
   return entries;
 }
 
+/** The collapsed controls end with a line for what follows; with nothing following, drop it. */
+function withoutTrailingLine(entries: MenuEntry[]): MenuEntry[] {
+  const out = [...entries];
+  while (out[out.length - 1] === 'separator') out.pop();
+  return out;
+}
+
 /**
  * What the "…" holds (070, FR-004): the work that is rare here, each with its name. The Drive
  * scan says when one is already running instead of starting a second; processing takes this
  * folder (at the root there is no folder, and the whole space is the space menu's to process);
- * the trash is always one press away.
+ * the trash stands under the folder tree, and is here only while the tree is a drawer.
  */
 function moreActions({
   t,
@@ -551,6 +558,7 @@ function moreActions({
   resync,
   process,
   canUpload,
+  trashHere,
   onOpenTrash
 }: {
   t: Translate;
@@ -558,6 +566,8 @@ function moreActions({
   resync: ExplorerToolbarResync | null;
   process: ExplorerToolbarProcess | null;
   canUpload: boolean;
+  /** The tree is out of sight (a drawer), so its «Кошик» row is too: the trash lives here. */
+  trashHere: boolean;
   onOpenTrash: () => void;
 }): MenuEntry[] {
   const work: MenuEntry[] = [];
@@ -587,16 +597,16 @@ function moreActions({
       });
     }
   }
-  return [
-    ...work,
-    ...(work.length > 0 ? (['separator'] as const) : []),
-    {
+  if (trashHere) {
+    if (work.length > 0) work.push('separator');
+    work.push({
       id: 'trash',
       label: t('teamTrashEntry'),
       icon: <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
       onSelect: onOpenTrash
-    }
-  ];
+    });
+  }
+  return work;
 }
 
 /** The row's "…": an icon with a name, opening the inventory's menu. */

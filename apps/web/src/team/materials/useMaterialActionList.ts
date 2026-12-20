@@ -40,6 +40,10 @@ export interface MaterialActionList {
   count: number;
   /** Where the list was resolved: the menu shows a key beside an action only in the explorer. */
   host?: ActionHost;
+  /** The material's space: only so a choice from the list can say R2 or Drive (090, FR-017). */
+  teamId?: string;
+  /** Where the surface knows the files live, when it says so (`context.storageBackend`). */
+  storage?: 'r2' | 'drive';
 }
 
 export type ActionHandlers = Partial<Record<MaterialActionId, () => void>>;
@@ -96,7 +100,14 @@ export function resolveMaterialActions(
     .sort((a, b) => (b.action.inlinePriority ?? 0) - (a.action.inlinePriority ?? 0))
     .slice(0, Math.min(maxInline, MAX_INLINE));
 
-  return { inline, groups, count: resolved.length, host: context.host };
+  return {
+    inline,
+    groups,
+    count: resolved.length,
+    host: context.host,
+    teamId: material.teamId,
+    storage: context.storageBackend
+  };
 }
 
 export function useMaterialActionList(

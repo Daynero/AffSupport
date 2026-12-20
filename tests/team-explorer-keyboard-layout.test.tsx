@@ -464,18 +464,17 @@ describe('the batch entry points', () => {
     await user.keyboard('{Enter}');
     const items = await screen.findAllByRole('menuitem');
     // Compressing is one of Process's answers now (owner, 2026-12-04), not its own item.
-    expect(items.map(item => item.textContent?.trim())).toEqual(['Process this folder…', 'Trash']);
+    expect(items.map(item => item.textContent?.trim())).toEqual(['Process this folder…']);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(button));
   });
 
-  it('leaves the whole space to the space menu: the "…" at the root only holds the trash (090, FR-014)', async () => {
-    const user = userEvent.setup();
+  it('leaves the whole space to the space menu: at the root there is no "…" at all (090, FR-014)', async () => {
     const { onProcessLibrary } = renderInFolder([row(1)], null);
-    await user.click(await screen.findByRole('button', { name: 'More actions' }));
-    const items = await screen.findAllByRole('menuitem');
-    expect(items.map(item => item.textContent?.trim())).toEqual(['Trash']);
+    await screen.findByText('file-1.png');
+    // The trash moved under the folder tree, so nothing is left to put behind the button.
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
     expect(onProcessLibrary).not.toHaveBeenCalled();
   });
 

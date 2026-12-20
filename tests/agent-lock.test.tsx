@@ -121,7 +121,13 @@ describe('a file menu without Soty', () => {
     expect(ran).not.toHaveBeenCalled();
 
     // What the browser does in an R2 space is not locked, and still runs.
-    const download = rows.find(row => row.id === 'download')!;
+    // Since 090 the downloads are folded into one row; the real one is inside its submenu.
+    const folded = rows.find(row => row.id === 'fold:download')!;
+    expect(folded.disabled).toBe(false);
+    const download = folded.submenu!.find(
+      (row): row is Extract<typeof row, { onSelect?: unknown }> =>
+        typeof row === 'object' && 'id' in row && row.id === 'download'
+    )! as Extract<(typeof rows)[number], { id: string }>;
     expect(download.locked).toBe(false);
     expect(download.disabled).toBe(false);
     download.onSelect?.();

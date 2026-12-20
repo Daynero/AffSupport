@@ -19,6 +19,7 @@ import {
   type MaterialRef
 } from '../materials/actions';
 import type { ProcessOrigin, ProcessableFolder, ScopeFile } from '../processing/processScope';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import { launchChoice, LAUNCH_MODE_ROW } from './SelectionLaunch';
 import type { ExplorerClipboard } from './useExplorerClipboard';
 import { useSelectionDownload } from './useSelectionDownload';
@@ -95,6 +96,29 @@ export interface SelectionActionList {
   /** The same acts as rows of a menu opened at a point, headed by the count. */
   menuEntries: (at: { x: number; y: number }) => MenuEntry[];
 }
+
+/**
+ * What each row of the selection's acts is called in the analytics event (090, FR-017): the
+ * registry's word where the act is one of the registry's, the folder's own word for «Вибрати все».
+ * A row not named here sends nothing.
+ */
+const EVENT_ACTION_OF_ROW: Record<string, string> = {
+  'launch:quick': 'launchQuick',
+  'launch:full': 'launchFull',
+  process: 'process',
+  'task:create': 'createTask',
+  'task:add': 'addToTask',
+  tags: 'tags',
+  move: 'move',
+  download: 'download',
+  'download:clean': 'download',
+  'download:original': 'downloadWithMetadata',
+  'download:restitched': 'downloadRestitched',
+  trash: 'trash',
+  'select-all': 'select_all',
+  copy: 'copyToClipboard',
+  cut: 'cutToClipboard'
+};
 
 const iconOf = (id: MaterialActionId): ReactNode => {
   const Icon = MATERIAL_ACTION_BY_ID.get(id)!.icon;
@@ -223,6 +247,60 @@ export function useSelectionActions<T extends SelectedMaterial>({
       : undefined;
 
   const list: SelectionAction[] = [];
+
+  /**
+   * One choice made on the selection, told once (090, FR-017). The bar and the right-click menu
+   * draw the same acts; what tells them apart is the surface they are drawn on, so the wrapping
+   * happens where each is handed out and the acts above stay as they were.
+   */
+  const say = (row: string, surface: 'selection_bar' | 'selection_menu', blocked: boolean) => {
+    const action = EVENT_ACTION_OF_ROW[row];
+    if (action)
+      trackMaterialAction({
+        action,
+        surface,
+        count: items.length,
+        teamId: items[0]?.teamId,
+        blocked
+      });
+  };
+  const trackedRow = (item: MenuItem, surface: 'selection_bar' | 'selection_menu'): MenuItem => {
+    if (item.submenu)
+      return {
+        ...item,
+        submenu: item.submenu.map(sub =>
+          typeof sub === 'object' && 'id' in sub ? trackedRow(sub, surface) : sub
+        )
+      };
+    const { onSelect } = item;
+    if (!onSelect) return item;
+    return {
+      ...item,
+      onSelect: () => {
+        say(item.id, surface, Boolean(item.locked));
+        onSelect();
+      }
+    };
+  };
+  const trackedAct = (
+    action: SelectionAction,
+    surface: 'selection_bar' | 'selection_menu',
+    row: string = action.id
+  ): SelectionAction => {
+    const { run } = action;
+    return {
+      ...action,
+      ...(action.submenu ? { submenu: action.submenu.map(item => trackedRow(item, surface)) } : {}),
+      ...(run
+        ? {
+            run: () => {
+              say(row, surface, Boolean(action.locked));
+              run();
+            }
+          }
+        : {})
+    };
+  };
 
   // Запуск ▾ — the checked videos (or pictures) as the creatives of a new launch.
   const launch = launchChoice(items, permissions);
@@ -551,38 +629,48 @@ export function useSelectionActions<T extends SelectedMaterial>({
           })
         );
 
+  /** The one «До завдання» without a submenu is whichever of the two it stands for. */
+  const rowOf = (action: SelectionAction) =>
+    action.id === 'task' && !action.submenu ? (createTask ? 'task:create' : 'task:add') : action.id;
+  const barActions = list.map(action => trackedAct(action, 'selection_bar', rowOf(action)));
+  const barMore = more.map(item => trackedRow(item, 'selection_bar'));
+
   const menuEntries = (at: { x: number; y: number }): MenuEntry[] => {
-    const row = (action: SelectionAction): MenuItem => ({
-      id: action.id,
-      label: action.taken ? `${action.label} · ${action.taken}` : action.label,
-      icon: action.icon,
-      destructive: action.destructive,
-      locked: action.locked,
-      note: action.locked ? t('agentLockNote') : undefined,
-      ...(action.submenu
-        ? { submenu: action.submenu }
-        : {
-            onSelect:
-              action.id === 'tags'
-                ? () => {
-                    setTagsAt(at);
-                    setTagsOpen(true);
-                  }
-                : action.run
-          })
-    });
+    const row = (raw: SelectionAction): MenuItem => {
+      const action = trackedAct(raw, 'selection_menu', rowOf(raw));
+      return {
+        id: action.id,
+        label: action.taken ? `${action.label} · ${action.taken}` : action.label,
+        icon: action.icon,
+        destructive: action.destructive,
+        locked: action.locked,
+        note: action.locked ? t('agentLockNote') : undefined,
+        ...(action.submenu
+          ? { submenu: action.submenu }
+          : {
+              onSelect:
+                action.id === 'tags'
+                  ? () => {
+                      say('tags', 'selection_menu', false);
+                      setTagsAt(at);
+                      setTagsOpen(true);
+                    }
+                  : action.run
+            })
+      };
+    };
     return [
       { heading: t('teamExplorerSelectedCount', { count: items.length }) },
       ...list.map(row),
       ...(more.length > 0 ? (['separator'] as const) : []),
-      ...more
+      ...more.map(item => trackedRow(item, 'selection_menu'))
     ];
   };
 
   return {
     heading: t('teamExplorerSelectedCount', { count: items.length }),
-    actions: list,
-    more,
+    actions: barActions,
+    more: barMore,
     dialogs,
     tagsAnchor,
     menuEntries

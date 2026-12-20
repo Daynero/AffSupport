@@ -19,6 +19,11 @@ import {
 } from './actions';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import type { MaterialActionList, ResolvedAction } from './useMaterialActionList';
+import {
+  surfaceOfHost,
+  trackMaterialAction,
+  type MaterialActionHow
+} from './materialActionAnalytics';
 
 /**
  * Everything that can be done to a material, in one menu, everywhere.
@@ -66,6 +71,8 @@ function toEntry(
   t: (key: TranslationKey) => string,
   explain: (subject: string) => void,
   host: ActionHost | undefined,
+  /** Says a choice was made (090, FR-017); the row's own action runs after it. */
+  choose: (id: MaterialActionId, blocked: boolean) => void,
   /** The name the row wears: the submenu's rows use the short one. */
   labelKey: TranslationKey = entry.action.labelKey
 ): MenuItem {
@@ -81,7 +88,15 @@ function toEntry(
     locked,
     note: availability.ok ? undefined : materialUnavailableMessage(availability.reason, t),
     shortcut: shortcutFor(action.id, host),
-    onSelect: locked ? () => explain(t(labelKey)) : run
+    onSelect: locked
+      ? () => {
+          choose(action.id, true);
+          explain(t(labelKey));
+        }
+      : () => {
+          choose(action.id, false);
+          run();
+        }
   };
 }
 
@@ -102,7 +117,8 @@ function blockEntries(
   actions: readonly ResolvedAction[],
   t: (key: TranslationKey) => string,
   explain: (subject: string) => void,
-  host: ActionHost | undefined
+  host: ActionHost | undefined,
+  choose: (id: MaterialActionId, blocked: boolean) => void
 ): MenuItem[] {
   const folds = new Map<MaterialActionFold, ResolvedAction[]>();
   for (const entry of actions) {
@@ -115,13 +131,20 @@ function blockEntries(
     const into = entry.action.fold?.into;
     const members = into ? folds.get(into) : undefined;
     if (!into || !members || members.length < 2) {
-      rows.push(toEntry(entry, t, explain, host));
+      rows.push(toEntry(entry, t, explain, host, choose));
       continue;
     }
     if (placed.has(into)) continue;
     placed.add(into);
     const items = members.map(member =>
-      toEntry(member, t, explain, host, member.action.shortLabelKey ?? member.action.labelKey)
+      toEntry(
+        member,
+        t,
+        explain,
+        host,
+        choose,
+        member.action.shortLabelKey ?? member.action.labelKey
+      )
     );
     const stuck = items.every(item => item.disabled);
     const Icon = FOLD_ROW[into].icon;
@@ -146,11 +169,24 @@ function blockEntries(
 export function materialMenuEntries(
   list: MaterialActionList,
   t: (key: TranslationKey) => string,
-  explain: (subject: string) => void
+  explain: (subject: string) => void,
+  /** How this copy of the menu is opened: the «…» button or a right-click (090, FR-017). */
+  how: MaterialActionHow = 'menu'
 ): MenuEntry[] {
+  const surface = surfaceOfHost(list.host, how);
+  const choose = (id: MaterialActionId, blocked: boolean) => {
+    if (surface)
+      trackMaterialAction({
+        action: id,
+        surface,
+        teamId: list.teamId,
+        storage: list.storage,
+        blocked
+      });
+  };
   const entries: MenuEntry[] = [];
   for (const group of list.groups) {
-    const rows = blockEntries(group.actions, t, explain, list.host);
+    const rows = blockEntries(group.actions, t, explain, list.host, choose);
     if (rows.length === 0) continue;
     if (entries.length > 0) entries.push('separator');
     entries.push(...rows);
@@ -202,7 +238,10 @@ export function MaterialActionMenu({
   }, [contextTarget, list.count]);
 
   if (list.count === 0) return null;
-  const entries = materialMenuEntries(list, t, subject => agentLock.explain({ subject }));
+  const explain = (subject: string) => agentLock.explain({ subject });
+  const entries = materialMenuEntries(list, t, explain);
+  // The right-click copy is told apart from the «…» one only in what it says about itself.
+  const contextEntries = contextTarget ? materialMenuEntries(list, t, explain, 'context') : entries;
 
   return (
     <>
@@ -234,7 +273,7 @@ export function MaterialActionMenu({
         label={label}
         minWidth={224}
         placement="end-top"
-        items={entries}
+        items={contextEntries}
       />
     </>
   );

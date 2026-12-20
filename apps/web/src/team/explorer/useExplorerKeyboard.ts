@@ -6,6 +6,7 @@ import { useToasts } from '../../components/toast';
 import type { ExplorerView, TeamRouteQuery } from '../routes';
 import type { useExplorer } from './ExplorerProvider';
 import type { useExplorerClipboard } from './useExplorerClipboard';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import { summaryOf } from './summary';
 import { EXPLORER_SEARCH_ATTRIBUTE } from './ExplorerToolbar';
 
@@ -61,6 +62,9 @@ export function useExplorerKeyboard({
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
+  /** One key that did something to files, told once (090, FR-017). */
+  const pressed = (action: string, count = 1) =>
+    trackMaterialAction({ action, surface: 'keyboard', count, teamId: explorer.teamId });
   /**
    * Keyboard on the content area (FR-027): arrows move, Enter opens, Escape
    * clears, Delete trashes with undo. Keys typed into a field — the rename
@@ -92,6 +96,7 @@ export function useExplorerKeyboard({
         break;
       case 'Enter':
         if (!focused) return;
+        pressed('open');
         if (focused.kind === 'folder') explorer.openFolder(focused.driveFileId);
         else onPreview?.(summaryOf(focused));
         break;
@@ -106,6 +111,7 @@ export function useExplorerKeyboard({
       case 'Backspace': {
         const rows = selectedRows.length > 0 ? selectedRows : focused ? [focused] : [];
         if (rows.length === 0 || !permissions?.delete) return;
+        pressed('trash', rows.length);
         void trashRows(rows);
         break;
       }
@@ -171,6 +177,7 @@ export function useExplorerKeyboard({
       if (key === 'c' || key === 'x') {
         const rows = selectedRows.length > 0 ? selectedRows : focused ? [focused] : [];
         if (rows.length === 0) return;
+        pressed(key === 'c' ? 'copyToClipboard' : 'cutToClipboard', rows.length);
         clipboard.take(
           key === 'c' ? 'copy' : 'cut',
           rows.map(row => ({
@@ -192,6 +199,7 @@ export function useExplorerKeyboard({
       }
       if (key === 'v' && clipboard.has()) {
         event.preventDefault();
+        pressed('paste');
         void clipboard.paste();
       }
     };
@@ -201,7 +209,7 @@ export function useExplorerKeyboard({
        component re-renders on every toast and every page. With no dependency
        list at all a document-level listener was torn down and rebuilt on each
        of those. */
-  }, [clipboard, focused, push, readOnly, searching, selectedRows, t, trash]);
+  }, [clipboard, explorer.teamId, focused, push, readOnly, searching, selectedRows, t, trash]);
 
   // Cmd/Ctrl+A checks every loaded row of the open folder, as the bar's Select all does — the
   // page's own select-all would only have painted the text of the screen blue.
@@ -229,6 +237,7 @@ export function useExplorerKeyboard({
       if (isEditableTarget(target) || target?.closest('[role="dialog"], [role="menu"]')) return;
       if (sortedRows.length === 0) return;
       event.preventDefault();
+      pressed('select_all', sortedRows.length);
       explorer.selectRows(sortedRows);
     };
     document.addEventListener('keydown', onKeyDown);

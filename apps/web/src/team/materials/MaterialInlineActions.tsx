@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n';
 import { MaterialActionMenu } from './MaterialActionMenu';
 import type { MaterialActionId } from './actions';
 import type { MaterialActionList } from './useMaterialActionList';
+import { surfaceOfHost, trackMaterialAction } from './materialActionAnalytics';
 
 /**
  * The two or three things this surface is for, and one door to the rest.
@@ -47,6 +48,7 @@ export function MaterialInlineActions({
   // Everything inline is also in the menu. A shortcut that removes its own
   // long way round is a shortcut that has to be found before it can be used.
   const hasMore = list.count > list.inline.length;
+  const surface = surfaceOfHost(list.host, 'inline');
 
   return (
     <div className={['ui-material-actions', className].filter(Boolean).join(' ')}>
@@ -61,7 +63,16 @@ export function MaterialInlineActions({
             variant="ghost"
             color={succeeded ? 'success' : action.destructive ? 'error' : 'neutral'}
             loading={busy === action.id}
-            onClick={run}
+            onClick={() => {
+              if (surface)
+                trackMaterialAction({
+                  action: action.id,
+                  surface,
+                  teamId: list.teamId,
+                  storage: list.storage
+                });
+              run();
+            }}
           >
             <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
           </IconButton>

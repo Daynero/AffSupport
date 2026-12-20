@@ -12,6 +12,8 @@ import { ContextMenu, type MenuEntry } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n, type Translate } from '../../i18n';
 import { formatShortcut } from '../palette/shortcuts';
+import { useOptionalTeam } from '../TeamContext';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
 
 /** What the empty place of a folder can offer; each is absent when it cannot be done. */
 export interface BackgroundMenuActs {
@@ -38,7 +40,16 @@ const glyph = (Icon: LucideIcon) => (
  * Завантажити папку… | Вставити | Вибрати все». The blocks are told apart by a line and nothing
  * else; an act that cannot be done here is not in it.
  */
-export function backgroundMenuEntries(acts: BackgroundMenuActs, t: Translate): MenuEntry[] {
+export function backgroundMenuEntries(
+  acts: BackgroundMenuActs,
+  t: Translate,
+  /** The open space, so a choice can say R2 or Drive (090, FR-017); the count check needs none. */
+  teamId?: string | null
+): MenuEntry[] {
+  const chosen = (action: string, run: () => void) => () => {
+    trackMaterialAction({ action, surface: 'background_menu', teamId });
+    run();
+  };
   const blocks: MenuEntry[][] = [];
   if (acts.canUpload) {
     blocks.push([
@@ -46,19 +57,19 @@ export function backgroundMenuEntries(acts: BackgroundMenuActs, t: Translate): M
         id: 'create-folder',
         label: t('teamExplorerCreateFolder'),
         icon: glyph(FolderPlus),
-        onSelect: acts.onCreateFolder
+        onSelect: chosen('new_folder', acts.onCreateFolder)
       },
       {
         id: 'upload-files',
         label: t('teamExplorerBackgroundUploadFiles'),
         icon: glyph(Upload),
-        onSelect: acts.onUploadFiles
+        onSelect: chosen('upload_files', acts.onUploadFiles)
       },
       {
         id: 'upload-folder',
         label: t('teamExplorerBackgroundUploadFolder'),
         icon: glyph(FolderUp),
-        onSelect: acts.onUploadFolder
+        onSelect: chosen('upload_folder', acts.onUploadFolder)
       }
     ]);
   }
@@ -69,7 +80,7 @@ export function backgroundMenuEntries(acts: BackgroundMenuActs, t: Translate): M
         label: t('materialActionPasteInto'),
         icon: glyph(ClipboardPaste),
         shortcut: formatShortcut('mod+v'),
-        onSelect: acts.onPaste
+        onSelect: chosen('paste', acts.onPaste)
       }
     ]);
   }
@@ -80,7 +91,7 @@ export function backgroundMenuEntries(acts: BackgroundMenuActs, t: Translate): M
         label: t('selectAll'),
         icon: glyph(ListChecks),
         shortcut: formatShortcut('mod+a'),
-        onSelect: acts.onSelectAll
+        onSelect: chosen('select_all', acts.onSelectAll)
       }
     ]);
   }
@@ -97,13 +108,14 @@ export function ExplorerBackgroundMenu({
   acts: BackgroundMenuActs;
 }) {
   const { t } = useI18n();
+  const teamId = useOptionalTeam()?.activeTeamId;
   return (
     <ContextMenu
       at={at}
       onClose={onClose}
       label={t('teamExplorerBackgroundMenu')}
       minWidth={224}
-      items={at ? backgroundMenuEntries(acts, t) : []}
+      items={at ? backgroundMenuEntries(acts, t, teamId) : []}
     />
   );
 }

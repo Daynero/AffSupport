@@ -62,6 +62,7 @@ npm run analytics -- sync <team-id|owner-email> [--limit N] [--json]
 npm run analytics -- global-images [--image <uuid>] [--at-least 5000] [--sort id|uses] [--cleanup] [--json]
 npm run analytics -- catalog-trends [user-email|user-id] [--period ...] [--as-of <iso>] [--limit N] [--html <path>] [--json]
 npm run analytics -- ai-usage   [--period ...] [--as-of <iso>] [--json]
+npm run analytics -- actions    [--period ...] [--as-of <iso>] [--json]
 npm run analytics -- connection [--period ...] [--json]
 npm run analytics -- navigation [--period ...] [--limit N] [--json]
 npm run analytics -- audit      [--period ...] [--as-of <iso>] [--write] [--json]
@@ -108,6 +109,7 @@ means no client emits that event today — treat it as unknown, never as zero.
 | Що записав агент на комп'ютері користувача?               | `journal <email\|installation_id\|agent_instance_id> --json` → `data.records`                       |
 | Які вади знайшов детектор? Що сказано фіксити?            | `vady --json` → `data.findings`, `data.detector`; `vady --approved --json`; `vady --id <uuid>`      |
 | Пул відео для хвоста перескладання і чим зроблено хвіст   | `tail-videos --json` → `data.pool.summary`, `data.runs.summary`, `data.blind_spots`                 |
+| Які дії над файлами й папками обирають і звідки?          | `actions --json` → `data.by_action`, `data.by_surface`, `data.by_action_surface`, `data.blind_spots` |
 
 ### Vady — the detector of silent failures
 
