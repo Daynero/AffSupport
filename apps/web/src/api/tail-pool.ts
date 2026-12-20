@@ -380,8 +380,11 @@ export async function prepareTailVideo(
   file: File,
   options: { signal: AbortSignal; onProgress: (ratio: number) => void }
 ): Promise<{ blob: Blob; poster: string | null }> {
-  const media = await import('mediabunny');
-  const input = new media.Input({ source: new media.BlobSource(file), formats: media.ALL_FORMATS });
+  const media = await import('./tail-media');
+  const input = new media.Input({
+    source: new media.BlobSource(file),
+    formats: media.TAIL_FORMATS
+  });
   try {
     const track = await input.getPrimaryVideoTrack().catch(() => null);
     if (!track) throw new TailUploadError('NOT_VIDEO');
@@ -439,8 +442,11 @@ export async function prepareTailVideo(
 }
 
 /** A JPEG of a frame a second or so in, at most 320 pixels wide; null when none can be drawn. */
-async function posterOf(media: typeof import('mediabunny'), blob: Blob): Promise<string | null> {
-  const input = new media.Input({ source: new media.BlobSource(blob), formats: media.ALL_FORMATS });
+async function posterOf(media: typeof import('./tail-media'), blob: Blob): Promise<string | null> {
+  const input = new media.Input({
+    source: new media.BlobSource(blob),
+    formats: media.TAIL_FORMATS
+  });
   try {
     const track = await input.getPrimaryVideoTrack();
     if (!track) return null;
