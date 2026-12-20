@@ -1,5 +1,5 @@
 begin;
-select plan(31);
+select plan(40);
 
 -- 20270129400000: video hints. Places are a closed list, people read only videos that have an id and
 -- their own marks, marks follow the video version, and the admin RPCs are admin only.
@@ -53,8 +53,8 @@ select is(public.knowledge_guide_state() #>> '{videos,0}',
   '{"place": "explorer", "version": 1, "youtube_id": "M7lc1UVf-VE", "duration_seconds": 75}', 'the video shape');
 
 -- Marks.
-select is(public.knowledge_guide_mark('explorer', 1, 'completed'), '{"place": "explorer", "opened": true, "completed": true, "video_version": 1}'::jsonb, 'completed also opens');
-select is(public.knowledge_guide_mark('tasks', 1, 'opened'), '{"place": "tasks", "opened": true, "completed": false, "video_version": 1}'::jsonb, 'opened alone');
+select is(public.knowledge_guide_mark('explorer', 1, 'completed'), '{"place": "explorer", "opened": true, "completed": true, "dismissed": true, "video_version": 1}'::jsonb, 'completed also opens');
+select is(public.knowledge_guide_mark('tasks', 1, 'opened'), '{"place": "tasks", "opened": true, "completed": false, "dismissed": false, "video_version": 1}'::jsonb, 'opened alone');
 select is(public.knowledge_guide_mark('tasks', 2, 'opened'), null, 'a version the video does not have does nothing');
 select throws_ok($$select public.knowledge_guide_mark('tasks', 1, 'bogus')$$, '22023', null, 'an unknown event is refused');
 select is(jsonb_array_length(public.knowledge_guide_state() -> 'progress'), 2, 'the person sees their two rows');
@@ -70,7 +70,24 @@ select pg_temp.as_user('09400000-0000-4000-8000-000000000001');
 select is(public.admin_set_knowledge_video('explorer','ZZZZZZZZZZZ',60) ->> 'version', '2', 'a new id raises the version');
 select pg_temp.as_user('09400000-0000-4000-8000-000000000002');
 select is(public.knowledge_guide_mark('explorer', 1, 'opened'), null, 'the old version does nothing');
-select is(public.knowledge_guide_mark('explorer', 2, 'opened'), '{"place": "explorer", "opened": true, "completed": false, "video_version": 2}'::jsonb, 'the new version starts clean');
+select is(public.knowledge_guide_mark('explorer', 2, 'opened'), '{"place": "explorer", "opened": true, "completed": false, "dismissed": false, "video_version": 2}'::jsonb, 'the new version starts clean');
+
+-- 20270129410000: dismissing one sign.
+select is(public.knowledge_guide_mark('explorer', 2, 'dismissed'), '{"place": "explorer", "opened": true, "completed": false, "dismissed": true, "video_version": 2}'::jsonb, 'dismissed hides the sign');
+select is((public.knowledge_guide_state() #>> '{progress,0}')::jsonb ->> 'dismissed', 'true', 'the state carries dismissed');
+select is(public.knowledge_guide_mark('explorer', 2, 'restored'), '{"place": "explorer", "opened": true, "completed": false, "dismissed": false, "video_version": 2}'::jsonb, 'restored brings it back');
+select is(public.knowledge_guide_mark('explorer', 2, 'restored') ->> 'dismissed', 'false', 'restored twice is harmless');
+select is(public.knowledge_guide_mark('tasks', 1, 'restored') ->> 'opened', 'true', 'restored keeps opened');
+select pg_temp.as_user('09400000-0000-4000-8000-000000000001');
+select public.admin_set_knowledge_video('tasks', 'abcdefghijk', 30);
+select pg_temp.as_user('09400000-0000-4000-8000-000000000002');
+select is(public.knowledge_guide_mark('tasks', 1, 'dismissed'), '{"place": "tasks", "opened": true, "completed": false, "dismissed": true, "video_version": 1}'::jsonb, 'dismissed needs no new open');
+select is(public.knowledge_guide_mark('tasks', 1, 'restored') ->> 'dismissed', 'false', 'a dismissed sign is restored');
+select is(public.knowledge_guide_mark('tasks', 1, 'completed') ->> 'dismissed', 'true', 'completed also dismisses');
+select pg_temp.as_user('09400000-0000-4000-8000-000000000001');
+select public.admin_set_knowledge_video('tasks', 'kkkkkkkkkkk', 30);
+select pg_temp.as_user('09400000-0000-4000-8000-000000000002');
+select is(public.knowledge_guide_mark('tasks', 2, 'dismissed') ->> 'opened', 'false', 'a new version reset everything, dismissed without opened is fine');
 
 -- Off switch and a place without a video.
 select is(public.set_knowledge_guides_enabled(false), false, 'hints switched off');

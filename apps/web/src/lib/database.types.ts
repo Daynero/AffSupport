@@ -261,6 +261,7 @@ export type GeneratedDatabase = {
       knowledge_guide_progress: {
         Row: {
           completed_at: string | null;
+          dismissed_at: string | null;
           opened_at: string | null;
           place: string;
           user_id: string;
@@ -269,6 +270,7 @@ export type GeneratedDatabase = {
         ComputedFields: never;
         Insert: {
           completed_at?: string | null;
+          dismissed_at?: string | null;
           opened_at?: string | null;
           place: string;
           user_id: string;
@@ -276,6 +278,7 @@ export type GeneratedDatabase = {
         };
         Update: {
           completed_at?: string | null;
+          dismissed_at?: string | null;
           opened_at?: string | null;
           place?: string;
           user_id?: string;
