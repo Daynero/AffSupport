@@ -23,14 +23,13 @@ import {
 import { crossfadePart } from '../../lib/auto-crossfade';
 import { screenOf, type MotionKind, type ScreenKind } from '../../lib/motion-registry';
 import { recoverableLazy } from '../../lib/recoverable-lazy';
-import { PaletteHost } from '../palette/PaletteHost';
+import type { PaletteOpenedBy } from '../palette/PaletteHost';
 import { HistoryDialog } from './HistoryDialog';
 import { rememberRecent } from '../palette/recent';
-import { ShortcutSheet } from '../palette/ShortcutSheet';
-import { matches } from '../palette/shortcuts';
+import { PALETTE_KEYS, SHEET_KEYS, matches, sectionSequence } from '../palette/keys';
 import { ChevronRight } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { trackTeamWorkspaceSession } from '../../analytics/service';
+import { analytics, trackTeamWorkspaceSession } from '../../analytics/service';
 import { useTeam } from '../TeamContext';
 import { useOptionalAgent } from '../../AgentContext';
 import { teamApi, type TeamMaterialSummary } from '../../api/team';
@@ -126,6 +125,16 @@ const explorerSection = recoverableLazy(() =>
 const studioSection = recoverableLazy(() =>
   import('../../studio/StudioSection').then(module => module.StudioSection)
 );
+/* ⌘K and the shortcut sheet (092, FR-007/008): one chunk, fetched in idle time once the space
+   is up, so the shell holds only the keys that open them. */
+const paletteChunk = recoverableLazy(() =>
+  import('../palette/PaletteHost').then(module => module.PaletteHost)
+);
+const sheetChunk = recoverableLazy(() =>
+  import('../palette/PaletteHost').then(module => module.ShortcutSheet)
+);
+const PaletteHost = paletteChunk.Component;
+const ShortcutSheet = sheetChunk.Component;
 const TaskSpace = taskSection.Component;
 const AccountSpace = accountSection.Component;
 const LaunchSpace = launchSection.Component;
@@ -145,6 +154,7 @@ const SCREEN_SECTION: Partial<Record<ScreenKind, TeamSection>> = {
   team_trash: 'explorer',
   team_tasks: 'tasks',
   team_launches: 'launches',
+  team_studio: 'studio',
   team_accounts: 'accounts'
 };
 
@@ -578,6 +588,7 @@ export function WorkspaceShell({
     const idle = window.setTimeout(() => {
       for (const [target, preload] of Object.entries(SECTION_PRELOAD))
         if (target !== 'studio' || !isLocked('studio')) void preload?.();
+      void paletteChunk.preload();
     }, SECTION_PRELOAD_DELAY_MS);
     return () => window.clearTimeout(idle);
   }, []);
@@ -734,24 +745,46 @@ export function WorkspaceShell({
 
   /** An explorer address that keeps the current folder and view. */
   /*
-   * The two keystrokes the whole workspace answers (024, FR-099). Read from
-   * the shortcut registry rather than spelled here, so the sheet that lists
-   * them and the handler that serves them cannot disagree.
+   * The keystrokes the whole space answers (024, FR-099; 092, FR-008): ⌘K, ⌘/, and `G` then a
+   * section's letter. Read from `palette/keys.ts`, which the shortcut registry reads too, so the
+   * sheet that lists them and the handler that serves them cannot disagree.
+   *
+   * The sequence is read before the page sees the key (capture on the window), so a section's own
+   * letter keys never get the second key of a `G` sequence. Not in the Studio's montage editor,
+   * whose letters are its own (studio/timeline/keys.ts).
    */
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (matches(event, 'mod+k')) {
+      if (matches(event, PALETTE_KEYS)) {
         event.preventDefault();
-        openPaletteRef.current();
+        openPaletteRef.current('key');
         return;
       }
-      if (matches(event, 'mod+/')) {
+      if (matches(event, SHEET_KEYS)) {
         event.preventDefault();
         setShortcutsOpen(current => !current);
       }
     };
+    const sequence = sectionSequence();
+    const onSequence = (event: globalThis.KeyboardEvent) => {
+      if (sectionKeysRef.current.blocked) return;
+      const target = sequence(event);
+      if (!target) return;
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        analytics.track('team_section_shortcut', { source_kind: target });
+      } catch {
+        /* Telemetry is never what moves the person. */
+      }
+      sectionKeysRef.current.go(target);
+    };
     document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onSequence, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onSequence, true);
+    };
   }, []);
 
   /**
@@ -896,8 +929,25 @@ export function WorkspaceShell({
   /* ⌘K is a layer over wherever you are (092): what is open under it stays in the address, and
      Esc steps back to exactly that. The document-level handler is bound once and reads it
      through a ref. */
-  const openPalette = useStable(() => moveTo(hereRoute({ palette: true })));
+  const paletteOpenedBy = useRef<PaletteOpenedBy>('address');
+  const openPalette = useStable((by: PaletteOpenedBy) => {
+    paletteOpenedBy.current = by;
+    moveTo(hereRoute({ palette: true }));
+  });
   const openPaletteRef = useRef(openPalette);
+  const findFromHeader = useStable(() => openPalette('button'));
+  const sectionKeysRef = useRef({ go: goToSection, blocked: false });
+  sectionKeysRef.current = {
+    go: goToSection,
+    blocked: section === 'studio' && Boolean(shownTool && shownProject)
+  };
+  /* What the palette needs from the shell, each with one identity (useStable). */
+  const paletteSectionHref = useStable(sectionRoute);
+  const paletteSurfaceHref = useStable(explorerRoute);
+  const paletteHereHref = useStable((patch: Partial<TeamRouteQuery>) =>
+    hereRoute({ ...patch, palette: false })
+  );
+  const openSheet = useStable(() => setShortcutsOpen(true));
 
   /**
    * Write a piece of view state into the address.
@@ -1233,7 +1283,7 @@ export function WorkspaceShell({
                           }
                         : null
                     }
-                    onFind={openPalette}
+                    onFind={findFromHeader}
                     menu={{
                       onSettings: () => moveTo(explorerRoute({ settings: true })),
                       onUpdater: () => moveTo(explorerRoute({ updater: true })),
@@ -1556,16 +1606,36 @@ export function WorkspaceShell({
                  * history does not know about is a surface Back throws you out of.
                  */}
                 {query?.palette && (
-                  <PaletteHost
-                    teamId={teamId}
-                    onClose={() => moveTo(hereRoute({ palette: false }))}
-                    onShortcuts={() => {
-                      moveTo(hereRoute({ palette: false }));
-                      setShortcutsOpen(true);
-                    }}
-                  />
+                  <Suspense fallback={null}>
+                    <PaletteHost
+                      teamId={teamId}
+                      openedBy={paletteOpenedBy.current}
+                      space={{
+                        sectionHref: paletteSectionHref,
+                        surfaceHref: paletteSurfaceHref,
+                        hereHref: paletteHereHref,
+                        browsable,
+                        readOnly: storageAttention,
+                        // An R2 space's storage is its own dialog, open whatever the chip says.
+                        storage: Boolean(health) || activeTeam?.storageBackend === 'r2'
+                      }}
+                      onClose={() => {
+                        paletteOpenedBy.current = 'address';
+                        moveTo(hereRoute({ palette: false }));
+                      }}
+                      onShortcuts={() => {
+                        moveTo(hereRoute({ palette: false }));
+                        setShortcutsOpen(true);
+                      }}
+                      onSheet={openSheet}
+                    />
+                  </Suspense>
                 )}
-                {shortcutsOpen && <ShortcutSheet onClose={() => setShortcutsOpen(false)} />}
+                {shortcutsOpen && (
+                  <Suspense fallback={null}>
+                    <ShortcutSheet onClose={() => setShortcutsOpen(false)} />
+                  </Suspense>
+                )}
 
                 {query?.history && (
                   <HistoryDialog

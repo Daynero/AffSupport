@@ -77,7 +77,7 @@ describe('the workspace palette', () => {
     ['folder', /^Creatives/, `/team/${TEAM_ID}?folder=drive-f1`],
     ['task', /Creative for TR/, `/team/${TEAM_ID}/tasks?task=t1`],
     ['account', /Creative Team/, `/team/${TEAM_ID}/accounts`]
-  ])('opens the selected %s after closing the palette', async (_kind, name, destination) => {
+  ])('opens the selected %s in the palette’s own place', async (_kind, name, destination) => {
     const user = userEvent.setup();
     window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks?palette=1`);
     const onClose = vi.fn(() => window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks`));
@@ -85,7 +85,9 @@ describe('the workspace palette', () => {
     await user.type(screen.getByRole('combobox'), 'creative');
     await user.click(await screen.findByRole('option', { name }));
 
-    expect(onClose).toHaveBeenCalledOnce();
+    // The row replaces the palette's address (092, FR-005); closing first stepped Back, and the
+    // step landed after the move and undid it — a pushed ⌘K led nowhere.
+    expect(onClose).not.toHaveBeenCalled();
     expect(window.location.pathname + window.location.search).toBe(destination);
   });
 
@@ -188,9 +190,10 @@ describe('the workspace palette', () => {
     expect(translate('uk', 'paletteTitle')).toBe('Перейти до…');
   });
 
-  it('says what to do before anything is typed', () => {
+  it('offers the way to every section before anything is typed (092)', () => {
     palette();
-    expect(screen.getByText('Type to search the space')).toBeTruthy();
+    expect(screen.getByText('Sections')).toBeTruthy();
+    expect(screen.getAllByRole('option')).toHaveLength(6);
   });
 });
 
