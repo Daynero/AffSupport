@@ -139,6 +139,18 @@ const FEATURE_089_LAUNCH_ALLOWANCE = 700;
 // chunk carries no commit name, but this machine's Node (Homebrew zlib) counts gzip a little
 // smaller than CI's. To be cut at the next re-baseline.
 const FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE = 123_500;
+// 088 (replace inserts), 2026-12-21: its lazy part, 22 363 B measured on eaa32b27d against the
+// 087 allowance's base (3bd7ae521) — each module's share of its chunk's gzip; the window's
+// stylesheet counted whole. The «Replace inserts» window (catalog-updater/CatalogUpdaterDialog
+// renders LazyCatalogReinsertWindow, a `lazy()` import, only once the window is opened: 4.5 kB
+// and its 938 B sheet), the version maker (reinsertQueue.ts imports inserts/reinsertVersion,
+// which imports reinsert/version, only while a version is being made: 2.9 kB), and the Studio's
+// inserts tool (InsertsPage, clips, job, foundMemory, project, usePaidStep, ReinsertPage: about
+// 12 kB, loaded by studio/tools.ts when the tool is opened). None of it is on a first screen or
+// in the section warm-up; 088's 6.2 kB on the space's first screen (the reinsert queue in
+// catalogRowState, the Studio seed) and 1.2 kB in the warm-up stay charged. Margin 437 B for
+// the split by share and the Node/zlib difference. To be cut at the next re-baseline.
+const FEATURE_088_LAZY_SHARED_ALLOWANCE = 22_800;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -343,7 +355,8 @@ describeRequiring(
       const ceiling =
         Math.round(baseline.total_gzip_bytes * (1 + TOLERANCE_PERCENT / 100)) +
         FEATURE_087_SHARED_ALLOWANCE +
-        FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE;
+        FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
+        FEATURE_088_LAZY_SHARED_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
       const launches = exclusiveLazyRouteAssets(manifest, LAUNCH_ROUTE);
@@ -444,7 +457,8 @@ describeRequiring(
           RELEASE_186_SHARED_ALLOWANCE +
           FEATURE_INSERTS_SHARED_ALLOWANCE +
           FEATURE_087_SHARED_ALLOWANCE +
-          FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE
+          FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
+          FEATURE_088_LAZY_SHARED_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -482,7 +496,8 @@ describeRequiring(
           RELEASE_186_SHARED_ALLOWANCE +
           FEATURE_INSERTS_SHARED_ALLOWANCE +
           FEATURE_087_SHARED_ALLOWANCE +
-          FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE
+          FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
+          FEATURE_088_LAZY_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
@@ -492,7 +507,8 @@ describeRequiring(
       const existingCeiling =
         Math.round(baseline.existing_gzip_bytes * (1 + TOLERANCE_PERCENT / 100)) +
         FEATURE_087_SHARED_ALLOWANCE +
-        FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE;
+        FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
+        FEATURE_088_LAZY_SHARED_ALLOWANCE;
       expect(
         existingBytes,
         `shared/existing assets: ${existingBytes}B; total ${measured.total}B minus Launch graph ${launchBytes}B and explicit038increment ${accountsIncrement}B; recalculated ratchet ${existingCeiling}B (total ${ceiling}B)`
