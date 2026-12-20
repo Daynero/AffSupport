@@ -19,6 +19,7 @@ import { useReading, type ReadingHandle } from '../apps/web/src/inserts/useReadi
 import type { MovieJob, MovieRecord } from '../apps/web/src/studio/export/types';
 import { useMontage } from '../apps/web/src/studio/montage/useMontage';
 import type { ClipFacts, MontageDoc, SpaceMedia } from '../apps/web/src/studio/montage/types';
+import { rememberBegun } from '../apps/web/src/studio/project/begun';
 import { projectStore } from '../apps/web/src/studio/project/store';
 import {
   renameProject,
@@ -237,6 +238,7 @@ describe('useProject', () => {
   // One store for the screen, as the page has: a new one at every draw would reopen the project.
   const kept = projectStore('scope');
   const store = () => kept;
+  beforeEach(() => rememberBegun('p'));
 
   it('keeps nothing until the project has a video, then saves after the last change', async () => {
     const { result } = renderHook(() => useProject(store(), 'p', blueprint));

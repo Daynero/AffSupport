@@ -171,6 +171,7 @@ async function open(data: InsertsProjectData) {
         media={fakeMedia()}
         open={vi.fn()}
         close={vi.fn()}
+        gone={vi.fn()}
       />
     </ToastProvider>
   );

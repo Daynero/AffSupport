@@ -23,6 +23,7 @@ import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
 import { teamApi } from '../../api/team';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
+import { copyCatalogAddress } from '../product-catalog/copyCatalogAddress';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import { useMaterialActions, type MaterialActionsClient } from '../catalog/useMaterialActions';
 import type { ActionHandlers } from './useMaterialActionList';
@@ -284,22 +285,13 @@ export function useMaterialActionHost({
   };
 
   /** A catalog's address, as the person means «the link»: what they paste into Meta. */
-  const copyCatalogAddress = async (address: NonNullable<typeof catalogAddress>) => {
-    try {
-      await navigator.clipboard.writeText(address.url);
-      push({
-        tone: 'success',
-        text: t(address.feed ? 'catalogFeedCopied' : 'productCatalogLinkCopied')
-      });
-    } catch {
-      push({ tone: 'error', text: t('teamToastLinkCopyFailed') });
-    }
-  };
+  const copyAddress = (address: NonNullable<typeof catalogAddress>) =>
+    void copyCatalogAddress(address, { push, t });
 
   const handlers: ActionHandlers = {
     copyLink: () =>
       void (catalogAddress
-        ? copyCatalogAddress(catalogAddress)
+        ? copyAddress(catalogAddress)
         : isR2Space(teamId)
           ? material.kind === 'file'
             ? copyShareLink()

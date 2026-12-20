@@ -162,9 +162,9 @@ describe('copy link on a catalog row', () => {
       </ToastProvider>
     );
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Copy catalog link' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy address' }));
     expect(write).toHaveBeenCalledWith(FEED);
-    expect(await screen.findByText('Feed address copied')).toBeTruthy();
+    expect(await screen.findByText('Address copied')).toBeTruthy();
   }, 20_000);
 
   it('copies the sheet address on Drive, without opening the sharing dialog', async () => {
@@ -174,10 +174,10 @@ describe('copy link on a catalog row', () => {
     const link = vi.spyOn(teamApi, 'shareLibraryMaterial').mockRejectedValue(new Error('not used'));
     renderRow();
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Copy catalog link' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy address' }));
     expect(write).toHaveBeenCalledWith(row.sheetUrl);
     expect(link).not.toHaveBeenCalled();
-    expect(await screen.findByText('Catalog link copied')).toBeTruthy();
+    expect(await screen.findByText('Address copied')).toBeTruthy();
   });
 
   it('shows the feed address in the details of a catalog in a space on Soty storage', async () => {
@@ -291,7 +291,7 @@ describe('what the catalog manager hands the row menu', () => {
 
     await pick(user, /^Scheduled video link/);
     await pick(user, /^Configure/);
-    await pick(user, /^Update history/);
+    await pick(user, /^History/);
     await pick(user, /^Catalogs of “TR 7.mp4”/);
     await pick(user, /^Rename/);
     await pick(user, /^Show in folder/);

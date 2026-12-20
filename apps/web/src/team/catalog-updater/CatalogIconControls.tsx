@@ -1,7 +1,7 @@
 import { isR2Space } from '../../api/space-storage';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
 import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
-import { useRef, useState } from 'react';
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Clapperboard, CloudUpload, Link, Image, Type, ListPlus, LoaderCircle } from 'lucide-react';
 import type { CatalogUpdateProfile } from '@video-compressor/shared';
 import { IdLettersIcon } from './IdLettersIcon';
@@ -46,16 +46,16 @@ export const CATALOG_FIELDS = [
     effect: 'catalogUpdaterRestitchEffect'
   },
   {
-    field: 'randomLinkVariation',
-    icon: Link,
-    label: 'catalogRandomLinkVariation',
-    effect: 'catalogUpdaterLinkVariationEffect'
-  },
-  {
     field: 'refreshImages',
     icon: Image,
     label: 'catalogUpdaterRefreshImages',
     effect: 'catalogUpdaterImagesEffect'
+  },
+  {
+    field: 'randomLinkVariation',
+    icon: Link,
+    label: 'catalogRandomLinkVariation',
+    effect: 'catalogUpdaterLinkVariationEffect'
   },
   // Owner, 2026-12-05: its own button between the video and the texts. On is «change», the
   // default; off keeps the IDs the products carry.
@@ -78,6 +78,40 @@ export const CATALOG_FIELDS = [
     effect: 'catalogUpdaterGrowEffect'
   }
 ] as const;
+
+/**
+ * The places of the row's toggles, in order (091): the same toggle stands on the same vertical in
+ * every row. A toggle the catalog does not have leaves its place empty; one the space never has
+ * (the link variation in R2) has no place at all. The images' place is kept while the space's
+ * picture policy is still unread, so the set does not jump when it arrives.
+ */
+export type CatalogToggleSlot = (typeof CATALOG_FIELDS)[number]['field'] | 'growCount' | 'videoR2';
+
+/**
+ * Whether the list keeps a place for the growth value's tile: only when some catalog in it has
+ * one, so a space where none does has no empty place between the toggles and the schedule.
+ */
+export const CatalogGrowSlotContext = createContext(true);
+
+export function useCatalogToggleSlots(own?: boolean): readonly CatalogToggleSlot[] {
+  const fromList = useContext(CatalogGrowSlotContext);
+  const growSlot = own ?? fromList;
+  const activeTeamId = useOptionalTeam()?.activeTeamId;
+  const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
+  const legacyImages = useLegacyCatalogImageSettings();
+  return useMemo(
+    () => [
+      ...CATALOG_FIELDS.map(({ field }) => field).filter(
+        field =>
+          (legacyImages || field !== 'refreshImages') &&
+          (!spaceR2 || field !== 'randomLinkVariation')
+      ),
+      ...(growSlot ? ['growCount' as const] : []),
+      ...(spaceR2 ? [] : ['videoR2' as const])
+    ],
+    [legacyImages, spaceR2, growSlot]
+  );
+}
 
 export function CatalogIconControls({
   profile,
@@ -118,20 +152,26 @@ export function CatalogIconControls({
 }) {
   const activeTeamId = useOptionalTeam()?.activeTeamId;
   const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
-  const legacyImages = useLegacyCatalogImageSettings();
+  const slots = useCatalogToggleSlots();
   // 062: several videos keep restitch and texts; images keep texts (R2 is separate).
   // In an R2 space several videos also add products, while they re-stitch.
-  const fields = CATALOG_FIELDS.filter(
-    ({ field }) =>
-      (legacyImages || field !== 'refreshImages') &&
-      (!spaceR2 || field !== 'randomLinkVariation') &&
-      catalogFieldAllowed(profile, field, { r2: spaceR2 })
+  const fieldsHere = new Set(
+    CATALOG_FIELDS.filter(({ field }) => catalogFieldAllowed(profile, field, { r2: spaceR2 })).map(
+      ({ field }) => field
+    )
+  );
+  const hasGrowCount = Boolean(
+    onGrowCount && profile.growProducts && profile.growCount !== undefined
+  );
+  /** What this catalog actually shows, in the order of its places: the arrow keys walk these. */
+  const present = slots.filter(slot =>
+    slot === 'videoR2' ? Boolean(videoR2) : slot === 'growCount' ? false : fieldsHere.has(slot)
   );
   const { t } = useI18n();
-  const count = fields.length + (videoR2 ? 1 : 0);
+  const count = present.length;
   const group = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
-  const activeIndex = Math.min(active, count - 1);
+  const activeIndex = Math.min(active, Math.max(0, count - 1));
   const pending = state?.phase === 'pending';
   const reported = !profile.restitch ? 'off' : (profile.restitchStatus ?? 'waiting');
   const videoState = reported === 'waiting' && restitching ? 'preparing' : reported;
@@ -161,6 +201,120 @@ export function CatalogIconControls({
             ? t(stitchedOnUpdate ? 'catalogRunVideoOnUpdate' : 'catalogRunVideoNotPrepared')
             : t('catalogRunVideoWaiting');
 
+  const empty = (key: string) => (
+    <span key={key} className="catalog-icon-slot" aria-hidden="true" />
+  );
+
+  const renderField = (field: (typeof CATALOG_FIELDS)[number]['field']): ReactNode => {
+    const entry = CATALOG_FIELDS.find(candidate => candidate.field === field)!;
+    const Icon = entry.icon;
+    const index = present.indexOf(field);
+    const selected = profile[field] === true;
+    const waiting = pending && state.field === field;
+    // The growth icon says the catalog's own number when it has one.
+    const fieldLabel = field === 'growProducts' ? growLabel(t, profile.growCount) : t(entry.label);
+    const description = `${fieldLabel} · ${t(selected ? 'catalogUpdaterBulkOn' : 'catalogUpdaterBulkOff')}${field === 'restitch' && selected ? ` · ${videoLabel}` : ''}${disabledReason ? ` · ${disabledReason}` : ''}`;
+    return (
+      <div
+        key={field}
+        className={`fit-mode-pictos is-single${field === 'restitch' ? ' catalog-video-toggle' : ''}`}
+      >
+        <Tooltip asChild label={description} disabled={pending}>
+          <PictoToggle
+            pressed={selected}
+            unavailable={Boolean(disabledReason)}
+            busy={waiting}
+            fill={field === 'restitch' ? percent / 100 : undefined}
+            data-video-state={field === 'restitch' ? videoState : undefined}
+            tabIndex={activeIndex === index ? 0 : -1}
+            aria-label={`${description}: ${name}`}
+            data-catalog-field={field}
+            onFocus={() => setActive(index)}
+            onClick={() => {
+              if (!disabledReason) onChange(field, !selected);
+              else onReadiness?.();
+            }}
+          >
+            {waiting ? (
+              <LoaderCircle
+                size={ICON_SIZE}
+                strokeWidth={ICON_STROKE}
+                className="is-spinning"
+                aria-hidden="true"
+              />
+            ) : (
+              <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            )}
+          </PictoToggle>
+        </Tooltip>
+        {field === 'restitch' && videoState === 'preparing' && (
+          <span
+            className="sr-only"
+            role="progressbar"
+            aria-label={`${t('catalogRunPreparingVideo')}: ${name}`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={measured ? percent : undefined}
+            aria-valuetext={videoLabel}
+          />
+        )}
+      </div>
+    );
+  };
+
+  const renderVideoR2 = (): ReactNode => {
+    if (!videoR2) return empty('videoR2');
+    const { row, disabledReason: r2Disabled, onToggle } = videoR2;
+    const index = present.indexOf('videoR2');
+    const error = row.error ? teamErrorMessageFor(row.error, t) : null;
+    const description = [
+      t('catalogVideoR2Toggle'),
+      t(row.enabled ? 'catalogUpdaterBulkOn' : 'catalogUpdaterBulkOff'),
+      catalogVideoR2Status(row, t),
+      ...(error ? [error] : []),
+      ...(r2Disabled ? [r2Disabled] : [])
+    ].join(' · ');
+    return (
+      <div key="videoR2" className="fit-mode-pictos is-single catalog-video-r2-toggle">
+        <Tooltip asChild label={description} disabled={row.pending}>
+          <PictoToggle
+            pressed={row.enabled}
+            unavailable={Boolean(r2Disabled) || row.pending}
+            busy={row.pending}
+            data-video-r2-state={
+              !row.enabled
+                ? 'off'
+                : row.link === 'r2'
+                  ? 'ready'
+                  : row.reason
+                    ? 'blocked'
+                    : 'preparing'
+            }
+            tabIndex={activeIndex === index ? 0 : -1}
+            aria-invalid={error ? true : undefined}
+            aria-label={`${description}: ${name}`}
+            data-catalog-field="copyVideoToR2"
+            onFocus={() => setActive(index)}
+            onClick={() => {
+              if (!r2Disabled && !row.pending) onToggle(!row.enabled);
+            }}
+          >
+            {row.pending ? (
+              <LoaderCircle
+                size={ICON_SIZE}
+                strokeWidth={ICON_STROKE}
+                className="is-spinning"
+                aria-hidden="true"
+              />
+            ) : (
+              <CloudUpload size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            )}
+          </PictoToggle>
+        </Tooltip>
+      </div>
+    );
+  };
+
   return (
     <div className="catalog-icon-group">
       <div
@@ -170,6 +324,15 @@ export function CatalogIconControls({
         ref={group}
         onKeyDown={event => {
           if (event.altKey || event.ctrlKey || event.metaKey) return;
+          // Only the toggles move along the row. The growth field's popover is rendered in a
+          // portal but its events still reach this handler: its arrows belong to its input.
+          const from = event.target as HTMLElement;
+          if (
+            !event.currentTarget.contains(from) ||
+            from.closest('input, textarea, [role="radiogroup"]') ||
+            !from.closest('button')
+          )
+            return;
           const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
           if (!delta && event.key !== 'Home' && event.key !== 'End') return;
           event.preventDefault();
@@ -180,122 +343,28 @@ export function CatalogIconControls({
                 ? count - 1
                 : (activeIndex + delta + count) % count;
           setActive(next);
-          group.current?.querySelectorAll<HTMLButtonElement>('button')[next]?.focus();
+          const toggles = group.current?.querySelectorAll<HTMLButtonElement>(
+            'button[data-catalog-field]'
+          );
+          toggles?.[next]?.focus();
         }}
       >
-        {fields.map(({ field, icon: Icon, label }, index) => {
-          const selected = profile[field] === true;
-          const waiting = pending && state.field === field;
-          // The growth icon says the catalog's own number when it has one.
-          const fieldLabel = field === 'growProducts' ? growLabel(t, profile.growCount) : t(label);
-          const description = `${fieldLabel} · ${t(selected ? 'catalogUpdaterBulkOn' : 'catalogUpdaterBulkOff')}${field === 'restitch' && selected ? ` · ${videoLabel}` : ''}${disabledReason ? ` · ${disabledReason}` : ''}`;
-          return (
-            <div
-              key={field}
-              className={`fit-mode-pictos is-single${index === 0 ? ' catalog-video-toggle' : ''}`}
-            >
-              <Tooltip asChild label={description} disabled={pending}>
-                <PictoToggle
-                  pressed={selected}
-                  unavailable={Boolean(disabledReason)}
-                  busy={waiting}
-                  fill={field === 'restitch' ? percent / 100 : undefined}
-                  data-video-state={field === 'restitch' ? videoState : undefined}
-                  tabIndex={activeIndex === index ? 0 : -1}
-                  aria-label={`${description}: ${name}`}
-                  data-catalog-field={field}
-                  onFocus={() => setActive(index)}
-                  onClick={() => {
-                    if (!disabledReason) onChange(field, !selected);
-                    else onReadiness?.();
-                  }}
-                >
-                  {waiting ? (
-                    <LoaderCircle
-                      size={ICON_SIZE}
-                      strokeWidth={ICON_STROKE}
-                      className="is-spinning"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  )}
-                </PictoToggle>
-              </Tooltip>
-              {field === 'restitch' && videoState === 'preparing' && (
-                <span
-                  className="sr-only"
-                  role="progressbar"
-                  aria-label={`${t('catalogRunPreparingVideo')}: ${name}`}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={measured ? percent : undefined}
-                  aria-valuetext={videoLabel}
-                />
-              )}
-            </div>
-          );
-        })}
-        {videoR2 &&
-          (() => {
-            const { row, disabledReason: r2Disabled, onToggle } = videoR2;
-            const index = fields.length;
-            const error = row.error ? teamErrorMessageFor(row.error, t) : null;
-            const description = [
-              t('catalogVideoR2Toggle'),
-              t(row.enabled ? 'catalogUpdaterBulkOn' : 'catalogUpdaterBulkOff'),
-              catalogVideoR2Status(row, t),
-              ...(error ? [error] : []),
-              ...(r2Disabled ? [r2Disabled] : [])
-            ].join(' · ');
-            return (
-              <div key="videoR2" className="fit-mode-pictos is-single catalog-video-r2-toggle">
-                <Tooltip asChild label={description} disabled={row.pending}>
-                  <PictoToggle
-                    pressed={row.enabled}
-                    unavailable={Boolean(r2Disabled) || row.pending}
-                    busy={row.pending}
-                    data-video-r2-state={
-                      !row.enabled
-                        ? 'off'
-                        : row.link === 'r2'
-                          ? 'ready'
-                          : row.reason
-                            ? 'blocked'
-                            : 'preparing'
-                    }
-                    tabIndex={activeIndex === index ? 0 : -1}
-                    aria-invalid={error ? true : undefined}
-                    aria-label={`${description}: ${name}`}
-                    data-catalog-field="copyVideoToR2"
-                    onFocus={() => setActive(index)}
-                    onClick={() => {
-                      if (!r2Disabled && !row.pending) onToggle(!row.enabled);
-                    }}
-                  >
-                    {row.pending ? (
-                      <LoaderCircle
-                        size={ICON_SIZE}
-                        strokeWidth={ICON_STROKE}
-                        className="is-spinning"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <CloudUpload size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                    )}
-                  </PictoToggle>
-                </Tooltip>
-              </div>
+        {slots.map(slot => {
+          if (slot === 'videoR2') return renderVideoR2();
+          if (slot === 'growCount')
+            return hasGrowCount && onGrowCount ? (
+              <CatalogGrowCountButton
+                key="growCount"
+                value={profile.growCount ?? null}
+                disabled={Boolean(disabledReason)}
+                onSave={onGrowCount}
+              />
+            ) : (
+              empty('growCount')
             );
-          })()}
+          return fieldsHere.has(slot) ? renderField(slot) : empty(slot);
+        })}
       </div>
-      {onGrowCount && profile.growProducts && profile.growCount !== undefined && (
-        <CatalogGrowCountButton
-          value={profile.growCount}
-          disabled={Boolean(disabledReason)}
-          onSave={onGrowCount}
-        />
-      )}
     </div>
   );
 }
