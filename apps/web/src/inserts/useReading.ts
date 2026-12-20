@@ -16,20 +16,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { spaceMaterialOf, spaceMaterialUrl } from '../api/space-storage';
 import { teamApi } from '../api/team';
 import { useI18n } from '../i18n';
-import { mapLimited } from '../lib/map-limited';
 import { useFacts } from '../studio/media/hooks';
 import type { ClipFacts, Picked, SpaceMedia } from '../studio/montage/types';
 import { studioAttempt } from '../studio/diagnostics';
 import { analyzeVoiceover, type VoiceoverAnalysis } from './api';
-import {
-  clipBudgets,
-  INSERTS_FOLDER_CLIP_LIMIT,
-  INSERTS_JOB_CLIP_LIMIT,
-  isClipRow,
-  isMusicRow,
-  type InsertsSetup
-} from './job';
-import { loadLibraryFolder, loadLibraryTree } from './library';
+import { readInsertClips } from './clips';
+import { isClipRow, isMusicRow, type InsertsSetup } from './job';
+import { loadLibraryTree } from './library';
 import type { ReadingModel } from './model';
 import { readFolders, readingFailure } from './plan';
 import type { ProjectVoice } from './project';
@@ -431,38 +424,14 @@ export function useReading(options: ReadingOptions): ReadingHandle {
       found.folders.map(folder => folder.id).join() ===
       latest.current.folders.map(f => f.id).join(),
     run: async ({ folders: groups }, { signal, report }) => {
-      const budgets = clipBudgets(
-        groups.map(group => group.clips),
-        INSERTS_JOB_CLIP_LIMIT,
-        INSERTS_FOLDER_CLIP_LIMIT
-      );
-      const total = budgets.reduce((sum, count) => sum + count, 0);
-      let done = 0;
       report('clips', 0);
-      const read = await mapLimited(groups, 4, (group, index) =>
-        loadLibraryFolder({
-          client: libraryClient,
-          teamId,
-          signal,
-          folderId: group.id,
-          folderName: group.name,
-          accept: isClipRow,
-          limit: budgets[index],
-          onClip: () => {
-            if (signal.aborted) return;
-            done += 1;
-            report('clips', total ? Math.min(1, done / total) : null);
-          }
-        })
-      );
-      const found = read.flatMap(folder => folder.clips);
-      if (found.length === 0) throw new Error('INSERTS_NO_CLIPS');
-      return {
-        clips: found,
-        folders: groups.map(({ id, name }) => ({ id, name })),
-        truncated: read.some(folder => folder.truncated),
-        unreadable: read.reduce((sum, folder) => sum + folder.unreadable, 0)
-      };
+      return readInsertClips({
+        client: libraryClient,
+        teamId,
+        groups,
+        signal,
+        onClip: (done, total) => report('clips', total ? Math.min(1, done / total) : null)
+      });
     },
     commit: found => media.remember(found.clips)
   });

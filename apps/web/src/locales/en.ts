@@ -5986,6 +5986,7 @@ export const en = {
   reinsertCompose: 'To the words · {price}',
   reinsertComposeAgain: 'To the words again · {price}',
   reinsertErrorFind: 'Could not find the inserts in this video.',
+  reinsertNoInserts: 'No inserts were found in this video.',
   insertsUnavailable: 'Auto inserts are not available here',
   insertsUnavailableHelp:
     'Auto inserts work in spaces on Soty storage where you may run tools. Ask the owner for that permission or to move the space.',

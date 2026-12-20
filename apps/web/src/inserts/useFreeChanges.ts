@@ -16,9 +16,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  fixedPlaces,
   insertHookPool,
-  longestInsert,
   pickOpenings,
   type FoundInserts,
   type InsertClip,
@@ -37,12 +35,10 @@ import type { ClipFacts, MontageDoc } from '../studio/montage/types';
 import { studioAttempt } from '../studio/diagnostics';
 import type { InsertsSetup } from './job';
 import { insertsOf } from './plan';
+import { filledDocs, reinsertPlaces } from './reinsert/fill';
 
 /** What the project's `composed` says when the inserts were laid on the found places for nothing. */
 export const FILLED = 'reinsert:filled';
-
-/** The answer nothing was asked for: no theme, no wish, nothing kept out. */
-const NO_ANSWER: InsertsAnswer = { themes: [], wish: [], without: [] };
 
 /** A pool that was read, and the folder it came from. */
 interface Pool {
@@ -166,28 +162,24 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
         return;
       }
       const { setup } = replacing;
-      const clips = known.clips.map(insertClipOf);
-      const fixed = fixedPlaces(fill.found, longestInsert(clips));
+      const fixed = reinsertPlaces(fill.found, known.clips);
       if (!fixed.length) return;
       fill.pending = false;
       const at = Date.now();
       const base = montage.snapshot();
-      const count = Math.max(1, Math.trunc(setup.variations));
-      const inserts = insertsOf(
-        {
-          scope,
-          setup,
-          answer: NO_ANSWER,
-          at,
-          words: known.words ?? [],
-          durationMs: known.totalMs,
-          clips: known.clips,
-          fixed
-        },
-        Array.from({ length: count }, () => ({ hook: null }))
-      );
       montage.replace(
-        inserts.map((placements, index) => ({ ...(base[index] ?? base[0]), placements }))
+        filledDocs(
+          {
+            scope,
+            setup,
+            at,
+            words: known.words ?? [],
+            durationMs: known.totalMs,
+            clips: known.clips,
+            fixed
+          },
+          base
+        )
       );
       applied();
       replacing.onFilled(montage.snapshot(), at);

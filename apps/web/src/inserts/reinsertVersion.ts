@@ -1,9 +1,15 @@
 /**
  * A new version of a finished video with other inserts, made without the editor (088): the
  * inserts are found, the places are filled from the folders, the file is rendered beside the
- * video. The catalogs' «Replace inserts» window is its caller; the steps are the editor's own.
+ * video. The catalogs' «Replace inserts» window is its caller; the steps are the editor's own
+ * (`reinsert/find.ts`, `reinsert/fill.ts`, `clips.ts`, `render.ts`), joined in `reinsert/version.ts`.
+ *
+ * This module is what the window reads at once: the types, the price and the words. The maker
+ * itself is the Studio's code and is loaded when a video is made.
  */
+import { reinsertFindPrice } from '@video-compressor/shared';
 import type { TranslationKey } from '../i18n';
+import { teamErrorMessageFor } from '../team/errors';
 import type { InsertsRoot } from './job';
 
 export interface ReinsertVersionInput {
@@ -70,21 +76,48 @@ export class ReinsertVersionError extends Error {
   }
 }
 
+/** The editor's word for each failure, when nothing more is known of it. */
+const FAILURE_KEYS: Record<ReinsertVersionFailure, TranslationKey> = {
+  canceled: 'studioCanceled',
+  app_old: 'insertsAgentUpdate',
+  app_offline: 'insertsAgentNeeded',
+  no_inserts: 'reinsertNoInserts',
+  no_clips: 'insertsNoClips',
+  no_credits: 'aiInsufficientCredits',
+  find_failed: 'reinsertErrorFind',
+  render_failed: 'insertsErrorRender'
+};
+
+/** The failures whose sentence depends on what went wrong: the editor's own words for it. */
+const TOLD_BY_CAUSE: ReadonlySet<ReinsertVersionFailure> = new Set([
+  'find_failed',
+  'render_failed'
+]);
+
 /** What the search of a video of this length costs: the number on the editor's own button. */
-export function reinsertVersionPrice(_durationMs: number): number {
-  throw new Error('reinsertVersionPrice: not written yet');
+export function reinsertVersionPrice(durationMs: number): number {
+  return reinsertFindPrice(durationMs);
 }
 
 /** The word for a failure. */
 export function reinsertVersionFailure(
-  _caught: unknown,
-  _t: (key: TranslationKey) => string
+  caught: unknown,
+  t: (key: TranslationKey) => string
 ): string {
-  throw new Error('reinsertVersionFailure: not written yet');
+  if (!(caught instanceof ReinsertVersionError)) return teamErrorMessageFor(caught, t);
+  // A failure whose words come from its cause was told when it happened; the rest are said in
+  // the language the window speaks now.
+  if (TOLD_BY_CAUSE.has(caught.failure) && caught.sentence) return caught.sentence;
+  return t(FAILURE_KEYS[caught.failure]);
 }
 
+/**
+ * Finds the inserts of `video`, fills their places from `folders`, renders the file into
+ * `destinationFolderId` and waits until it is a file of the space. Throws `ReinsertVersionError`.
+ */
 export async function makeReinsertVersion(
-  _input: ReinsertVersionInput
+  input: ReinsertVersionInput
 ): Promise<ReinsertVersionResult> {
-  throw new Error('makeReinsertVersion: not written yet');
+  const { makeVersion } = await import('./reinsert/version');
+  return makeVersion(input);
 }

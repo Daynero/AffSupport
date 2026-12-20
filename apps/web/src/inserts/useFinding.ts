@@ -11,16 +11,15 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { reinsertFindPrice } from '@video-compressor/shared';
-import { spaceMaterialUrl } from '../api/space-storage';
-import { teamApi } from '../api/team';
 import { useI18n } from '../i18n';
 import { studioAttempt } from '../studio/diagnostics';
 import { useMissingCredits, usePaidStep } from '../studio/ai/usePaidStep';
 import type { Picked } from '../studio/montage/types';
-import { scanReinsert, type ReinsertAsking } from './api';
+import type { ReinsertAsking } from './api';
 import { FindingStopped, findingFailure, reinsertLabelsOf } from './finding';
 import type { FindModel } from './model';
 import type { ProjectFound } from './project';
+import { findInserts, reinsertFindJob } from './reinsert/find';
 
 export interface FindingOptions {
   teamId: string;
@@ -89,7 +88,8 @@ export function useFinding(options: FindingOptions): FindModel {
     const ask = (asking: ReinsertAsking) =>
       new Promise<ReturnType<typeof reinsertLabelsOf>>((resolve, reject) => {
         const asked = asking.frames.map(frame => frame.n);
-        const charged = reinsertFindPrice(asking.durationMs);
+        const job = reinsertFindJob(press.teamId, file.id, asking);
+        const charged = job.price;
         // The person agreed to the price on the button. If the app measured another length and
         // the price moved with it, nothing is charged: the button shows the true price and the
         // next press agrees to it.
@@ -100,14 +100,7 @@ export function useFinding(options: FindingOptions): FindModel {
           return;
         }
         const started = live.current.pay.run({
-          fn: 'reinsert-find',
-          // The function counts the price from the length the app read; so does this.
-          price: charged,
-          body: {
-            durationMs: asking.durationMs,
-            frames: asking.frames.map(({ n, jpeg }) => ({ n, jpeg }))
-          },
-          about: [press.teamId, file.id],
+          ...job,
           read: answer => reinsertLabelsOf(answer, asked),
           stands,
           done: resolve,
@@ -118,24 +111,16 @@ export function useFinding(options: FindingOptions): FindModel {
 
     void (async () => {
       try {
-        const address = await spaceMaterialUrl({ teamId: press.teamId, materialId: file.id });
-        const contentKey = address.facts.contentId;
-        if (!contentKey) throw new Error('NOT_FOUND');
-        const grant = await teamApi.requestDownload(press.teamId, file.id, 'agent');
-        if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
-        signal.throwIfAborted();
-        const result = await scanReinsert(
-          { contentKey, transfer: { transferUrl: grant.transferUrl, grant: grant.grant } },
-          {
-            onProgress: (stage, progress) =>
-              stands() &&
-              setRunning({ stage, fraction: progress === null ? null : progress / 100 }),
-            ask
-          },
+        const { contentId, found: result } = await findInserts({
+          teamId: press.teamId,
+          videoId: file.id,
+          onProgress: (stage, progress) =>
+            stands() && setRunning({ stage, fraction: progress === null ? null : progress / 100 }),
+          ask,
           signal
-        );
+        });
         if (!stands()) return trace('source_changed', 'failed');
-        live.current.onFound({ videoId: file.id, contentId: contentKey, found: result });
+        live.current.onFound({ videoId: file.id, contentId, found: result });
         trace('analysis_ready', 'success');
       } catch (caught) {
         if (signal.aborted) return trace('cancelled', 'cancelled');

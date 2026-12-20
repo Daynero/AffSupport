@@ -14,11 +14,10 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { clipVolume, type BurnedCaptions } from '@video-compressor/shared';
-import { requestBody, startTeamAgentProcess } from '../api/client';
+import type { BurnedCaptions } from '@video-compressor/shared';
+import { requestBody } from '../api/client';
 import { spaceStorageApi } from '../api/space-storage';
 import { teamApi } from '../api/team';
-import { mapLimited } from '../lib/map-limited';
 import { useToasts } from '../components/toast';
 import { useI18n } from '../i18n';
 import type {
@@ -29,7 +28,6 @@ import type {
   MovieOutcome,
   MovieRecord
 } from '../studio/export/types';
-import { cuesOfDoc } from '../studio/montage/document';
 import { neverBack, overallPercent } from '../studio/export/progress';
 import {
   chooseExportFolder,
@@ -45,20 +43,11 @@ import { buildTeamRoute } from '../team/routes';
 import { teamErrorCodeOf } from '../team/errors';
 import { studioDevice } from '../studio/device';
 import { studioAttempt } from '../studio/diagnostics';
-import { uploadCaptions, type AgentTransfer, type VoiceoverAnalysis } from './api';
-import { drawCaptionTrack } from '../studio/preview/captionTrack';
-import {
-  appendJournal,
-  clipsOfExport,
-  evenSide,
-  exportOutputName,
-  exportRunOptions,
-  exportUses,
-  REINSERT_EXPORT_CRF,
-  type RenderedHook
-} from './job';
+import type { VoiceoverAnalysis } from './api';
+import { appendJournal, exportOutputName, exportUses } from './job';
 import { exportFailure } from './plan';
 import { RESULTS_LIMIT } from './project';
+import { handOverRender, renderRunOf, startSpaceRender } from './render';
 
 /** What the project remembers of the exports: the one that runs and the ones that ended. */
 export interface Ledger {
@@ -302,60 +291,14 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
 
     let handedOver = false;
     try {
-      const { doc } = item;
-      // A lane without sound is rendered at zero, and a hidden lane is not rendered at all; the
-      // clips keep their own lines for when the lane is on again.
-      const lane = doc.tracks.insertsMuted ? 0 : 1;
-      const shown = !doc.tracks.insertsHidden;
-      const placements = shown
-        ? doc.placements.map(entry => ({ ...entry, volume: lane * clipVolume(entry.volume) }))
-        : [];
-      const hook: RenderedHook | null =
-        shown && doc.hook ? { ...doc.hook, volume: lane * clipVolume(doc.hook.volume) } : null;
-      const music = doc.music ? { clipKey: doc.music.clipKey, offsetMs: doc.music.offsetMs } : null;
-      const keys = clipsOfExport({ placements, hook, music });
-      // A clip the space no longer has is a sentence, not a crash.
-      if (keys.some(key => now.media.facts(key)?.gone)) throw new Error('INSERTS_CLIP_UNAVAILABLE');
-
-      const transfers = new Map<string, AgentTransfer>();
-      progress({ total: keys.length });
-      await mapLimited(keys, 3, async key => {
-        controller.signal.throwIfAborted();
-        const grant = await teamApi.requestDownload(now.teamId, key, 'agent');
-        if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
-        transfers.set(key, { transferUrl: grant.transferUrl, grant: grant.grant });
-        progress({ count: transfers.size });
-      });
-      controller.signal.throwIfAborted();
-
-      // The captions are drawn here, by the same code that draws them in the preview.
-      const width = evenSide(analysis.width);
-      const height = evenSide(analysis.height);
-      // The same lines the preview shows, the person's own among them.
-      const cues = now.reinsert ? [] : cuesOfDoc({ ...doc, hook }, analysis);
-      const style = doc.captions === 'none' ? 'classic' : doc.captions;
-      const options = { style, layout: doc.captionLayout, width, height };
-      const track = cues.length
-        ? await drawCaptionTrack(
-            { cues, totalMs: analysis.durationMs, options },
-            controller.signal
-          ).catch(() => {
-            controller.signal.throwIfAborted();
-            throw new Error('INSERTS_CAPTIONS_FAILED');
-          })
-        : null;
-      const captionsId = track ? await uploadCaptions(track, width, height) : null;
-      controller.signal.throwIfAborted();
-
-      const run = exportRunOptions({
-        placements,
-        hook,
-        music,
-        voiceVolume: doc.tracks.voiceMuted ? 0 : doc.voiceVolume,
-        musicVolume: doc.tracks.musicMuted ? 0 : doc.musicVolume,
-        captionsId,
-        transfers,
-        ...(now.reinsert ? { reinsert: now.reinsert, crf: REINSERT_EXPORT_CRF } : {})
+      const { placements, hook, music, run } = await renderRunOf({
+        teamId: now.teamId,
+        doc: item.doc,
+        analysis,
+        reinsert: now.reinsert,
+        facts: key => now.media.facts(key),
+        signal: controller.signal,
+        onGrants: (count, total) => progress({ count, total })
       });
       const outputName = exportOutputName(
         voice.name,
@@ -390,30 +333,22 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       const destinationId =
         destination.id === 'root' ? await teamApi.spaceRoot(now.teamId) : destination.id;
       if (!destinationId) throw new Error('INSERTS_DESTINATION_MISSING');
-      const started = await teamApi.startProcess({
+      const started = await startSpaceRender({
         teamId: now.teamId,
-        materialId: voice.id,
-        toolId: 'inserts',
-        optionsSummary: { inserts: placements.length, variation: item.variation + 1 },
+        videoId: voice.id,
         destinationFolderId: destinationId,
         outputName,
-        conflictMode: 'keep_both',
+        inserts: placements.length,
+        variation: item.variation,
         idempotencyKey: attempt.id,
-        agentContractVersion: 1,
-        toolContractVersion: now.toolContract
+        toolContract: now.toolContract
       });
       const active: MovieJob = { ...attempt, id: started.operationId };
       uses.current.set(active.id, used);
       handedOver = true;
       accepted(active);
       // The reply comes when the job ends, or is lost: the observer tells the end either way.
-      void startTeamAgentProcess({
-        operationId: started.operationId,
-        toolId: 'inserts',
-        options: run,
-        sourceGrant: started.sourceGrant,
-        finalizeGrant: started.finalizeGrant
-      }).then(
+      void handOverRender(started, run).then(
         outcome =>
           finish(
             active,

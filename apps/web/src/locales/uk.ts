@@ -5954,6 +5954,7 @@ export const uk: Record<keyof typeof en, string> = {
   reinsertCompose: 'Під слова · {price}',
   reinsertComposeAgain: 'Під слова заново · {price}',
   reinsertErrorFind: 'Не вдалося знайти вставки в цьому відео.',
+  reinsertNoInserts: 'У цьому відео не знайдено вставок.',
   insertsUnavailable: 'Авто-вставки тут недоступні',
   insertsUnavailableHelp:
     'Авто-вставки працюють у просторах на сховищі Soty, де вам дозволено запускати інструменти. Попросіть власника дати це право або перенести простір.',

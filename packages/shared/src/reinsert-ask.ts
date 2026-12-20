@@ -17,6 +17,12 @@ export const REINSERT_FRAME_MAX_CHARS = 48 * 1024;
 export const REINSERT_MAX_FRAME_NUMBER = 100_000;
 /** The longest video one question is priced for: six hours. */
 export const REINSERT_MAX_DURATION_MS = 6 * 3_600_000;
+/**
+ * The prompt's version, part of what a search is paid for: an answer the server kept for an
+ * older prompt is not given back for this one. 2: a hook or an ending with a headline of its own
+ * is a `card`.
+ */
+export const REINSERT_PROMPT_VERSION = 2;
 
 export const REINSERT_KINDS = ['main', 'insert', 'card'] as const;
 export type ReinsertKind = (typeof REINSERT_KINDS)[number];
