@@ -9,6 +9,8 @@ import { creditsCountKey, useI18n, type TranslationKey } from '../../i18n';
 export interface PaidButtonProps {
   /** The action's words, with `{price}` in them. */
   label: TranslationKey;
+  /** The action's words when it costs nothing (it was paid for before): no price is shown. */
+  free?: TranslationKey;
   /** In чарунки. */
   price: number;
   /** `useMissingCredits`. */
@@ -18,7 +20,14 @@ export interface PaidButtonProps {
   onPress(): void;
 }
 
-export function PaidButton({ label, price, missing, quiet = false, onPress }: PaidButtonProps) {
+export function PaidButton({
+  label,
+  free,
+  price,
+  missing,
+  quiet = false,
+  onPress
+}: PaidButtonProps) {
   const { t, language } = useI18n();
   return (
     <>
@@ -29,7 +38,9 @@ export function PaidButton({ label, price, missing, quiet = false, onPress }: Pa
         disabled={missing > 0}
         onClick={onPress}
       >
-        {t(label, { price: t(creditsCountKey(language, price), { count: price }) })}
+        {price === 0 && free
+          ? t(free)
+          : t(label, { price: t(creditsCountKey(language, price), { count: price }) })}
       </Button>
       {missing > 0 && (
         <p className="montage-muted montage-foot-short">{t('studioShort', { count: missing })}</p>

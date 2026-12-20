@@ -41,6 +41,7 @@ import type { CatalogReinsertBlocker } from '../../api/space-storage';
 import {
   REINSERT_BLOCKER_WORDS,
   REINSERT_ROW_WORDS,
+  type CatalogPreviousVideo,
   type ReinsertRowState
 } from './reinsert/useCatalogReinsert';
 
@@ -87,13 +88,22 @@ export interface CatalogRowContext {
   /**
    * 088 «Replace inserts», where this person may use it on this computer: which catalogs offer
    * it, what holds one, the word the row shows while its video is made, reviewed or replaced,
-   * and the window on that video.
+   * and the window on that video. And «Swap video» (088 / 091), which needs no app on this
+   * computer: whether the space has it, which catalogs offer it, the video a catalog showed
+   * before, and the window on these catalogs taking another video.
    */
   reinsert?: {
     offers: (row: CatalogRegistryRow) => boolean;
     blockerOf: (row: CatalogRegistryRow) => CatalogReinsertBlocker | null;
     stateOf: (row: CatalogRegistryRow) => ReinsertRowState;
     open: (row: CatalogRegistryRow) => void;
+    swapAvailable: boolean;
+    swapOffers: (row: CatalogRegistryRow) => boolean;
+    previousVideoOf: (row: CatalogRegistryRow) => CatalogPreviousVideo | null;
+    openSwap: (
+      rows: readonly CatalogRegistryRow[],
+      replacement: { materialId: string; name: string }
+    ) => void;
   };
 }
 
@@ -210,7 +220,9 @@ export function CatalogUpdaterRow({
     Boolean(ctx.client.cancelCatalogInitialVideo);
   const autoStopped = activity.active ? null : catalogVideosAutoStopped(row);
   const reinsertOffered = ctx.reinsert?.offers(row) ?? false;
-  const reinsertState = reinsertOffered ? (ctx.reinsert?.stateOf(row) ?? null) : null;
+  // A swap's state is the server's: the row says it with or without the app on this computer.
+  const reinsertState =
+    reinsertOffered || ctx.reinsert?.swapOffers(row) ? (ctx.reinsert?.stateOf(row) ?? null) : null;
   const reinsertHeld = reinsertOffered ? (ctx.reinsert?.blockerOf(row) ?? null) : null;
   const computerGone = !activity.active && videoWaitsForComputer(row);
   return (
