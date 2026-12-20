@@ -30,6 +30,10 @@ const ALL: readonly SpaceReadDomain[] = [
   'storage'
 ];
 export const SPACE_READ_FRESH_MS = 30_000;
+/** A request still open after this long is not joined: a hung one must not hold every retry. */
+const JOIN_MAX_AGE_MS = 10_000;
+/** After a write that only queues work, its domains are not kept: the work is still moving. */
+const HOT_MS = 10_000;
 
 interface Entry {
   team: string;
@@ -39,14 +43,17 @@ interface Entry {
   /** Callers still waiting that can leave; a caller without a signal never leaves. */
   users: number;
   settledAt: number | null;
+  startedAt: number;
   fresh: number;
 }
 
 const entries = new Map<string, Entry>();
+const hot: Array<{ team: string | null; domains: readonly SpaceReadDomain[]; until: number }> = [];
 let entriesActor: string | null = null;
 
 function dropAll() {
   entries.clear();
+  hot.length = 0;
 }
 registerPrivateCache(dropAll);
 
@@ -118,6 +125,11 @@ export function spaceRead<T>(
   for (const [stale, entry] of entries)
     if (entry.settledAt !== null && now - entry.settledAt >= entry.fresh) entries.delete(stale);
   let entry = entries.get(key);
+  if (entry && entry.settledAt === null && now - entry.startedAt >= JOIN_MAX_AGE_MS) {
+    entries.delete(key);
+    if (!(entry.users > 0 && Number.isFinite(entry.users))) entry.controller.abort();
+    entry = undefined;
+  }
   if (!entry) {
     const controller = new AbortController();
     const created: Entry = {
@@ -126,13 +138,24 @@ export function spaceRead<T>(
       controller,
       users: 0,
       settledAt: null,
+      startedAt: now,
       fresh: options.fresh ?? SPACE_READ_FRESH_MS,
-      promise: whenVisible(controller.signal).then(() => run(controller.signal))
+      promise: whenVisible(controller.signal).then(() => {
+        // The person changed while the tab was hidden: this answer is not for the new one.
+        if (privateCacheActor() !== actor) throw aborted();
+        return run(controller.signal);
+      })
     };
     created.promise.then(
       () => {
         created.settledAt = Date.now();
-        if (created.fresh <= 0 && entries.get(key) === created) entries.delete(key);
+        const cold = hot.some(
+          h =>
+            h.until > created.settledAt! &&
+            (h.team === null || h.team === created.team || created.team === '') &&
+            h.domains.some(domain => created.domains.includes(domain))
+        );
+        if ((created.fresh <= 0 || cold) && entries.get(key) === created) entries.delete(key);
       },
       () => {
         if (entries.get(key) === created) entries.delete(key);
@@ -207,6 +230,10 @@ export function cachedRpc(
  */
 const NEUTRAL =
   /^(?:ingest_|touch_|assistant_(?:open|new)_dialog$)|space-storage\/(?:read-grant|sprites\/)/u;
+/** Writes that answer before their work is done (queued trash, restitch, catalog refresh). */
+const ASYNC = /bulk_trash|restitch|empty_trash|catalog-(?:updater|sync)|space-copy/u;
+/** Reads by name that still write: it claims tariffs, so the tariff reads are older than it. */
+const CLAIMING = /^get_my_space_access$/u;
 const READ = /^(?:list|get|is|has|count|search|my|read|find|check|preview)_|^ai_credits_status$/u;
 const WRITE_DOMAINS: Array<[RegExp, SpaceReadDomain[]]> = [
   [
@@ -217,7 +244,7 @@ const WRITE_DOMAINS: Array<[RegExp, SpaceReadDomain[]]> = [
   [/label|tag/u, ['labels', 'files', 'tasks']],
   [/account|agent|social|two_factor|finance/u, ['accounts', 'tasks']],
   [/member|invit|role|permission|access|profile/u, ['members', 'tasks', 'storage']],
-  [/launch/u, ['launches', 'accounts', 'catalogs']],
+  [/launch/u, ['launches', 'accounts', 'catalogs', 'files', 'storage']],
   [/catalog|updater/u, ['catalogs', 'files']],
   [/tariff|quota|plan/u, ['storage', 'members']]
 ];
@@ -236,16 +263,23 @@ function teamOf(body: unknown): string | null {
 
 /** For tests and for the page's fetch observer: what a sent request makes stale. */
 export function spaceWriteSeen(method: string, url: string, body: unknown): void {
-  if (entries.size === 0) return;
   const rpc = /\/rest\/v1\/rpc\/([a-z0-9_]+)/iu.exec(url)?.[1]?.toLowerCase();
   const path = rpc ?? /\/(?:functions|rest)\/v1\/([^?#]+)/iu.exec(url)?.[1]?.toLowerCase();
   if (!path) return;
+  if (rpc && CLAIMING.test(rpc)) return invalidateSpaceReads(teamOf(body), ['storage', 'members']);
   if (rpc ? READ.test(rpc) : /^(?:get|head|options)$/iu.test(method)) return;
   if (NEUTRAL.test(path)) return;
   const touched = new Set<SpaceReadDomain>();
   for (const [pattern, domains] of WRITE_DOMAINS)
     if (pattern.test(path)) domains.forEach(domain => touched.add(domain));
-  invalidateSpaceReads(teamOf(body), touched.size > 0 ? [...touched] : ALL);
+  const team = teamOf(body);
+  const set = touched.size > 0 ? [...touched] : ALL;
+  if (ASYNC.test(path)) {
+    const now = Date.now();
+    hot.splice(0, hot.length, ...hot.filter(h => h.until > now));
+    hot.push({ team, domains: set, until: now + HOT_MS });
+  }
+  if (entries.size > 0) invalidateSpaceReads(team, set);
 }
 
 onPageWrite(spaceWriteSeen);

@@ -215,3 +215,60 @@ it('a read asked in a hidden tab waits for the tab to come back, then asks once'
   expect(await Promise.all([a, b])).toEqual([1, 1]);
   expect(run).toHaveBeenCalledTimes(1);
 });
+
+it('a read older than the join limit is not joined: a retry asks again while the first hangs', async () => {
+  vi.useFakeTimers();
+  const hung = deferred<string>();
+  const run = vi
+    .fn<(signal: AbortSignal) => Promise<string>>()
+    .mockReturnValueOnce(hung.promise)
+    .mockResolvedValue('fresh');
+  const read = () => spaceRead('team', 'list_team_accounts', null, ['accounts'], run);
+  void read().catch(() => undefined);
+  vi.advanceTimersByTime(10_000);
+  expect(await read()).toBe('fresh');
+  // The old answer arrives late: it neither replaces nor is kept.
+  hung.resolve('old');
+  await Promise.resolve();
+  expect(await read()).toBe('fresh');
+  expect(run).toHaveBeenCalledTimes(2);
+});
+
+it('a write that only queues work leaves its domains uncached for a moment after it answers', async () => {
+  vi.useFakeTimers();
+  const { run, read } = counter();
+  spaceWriteSeen('POST', `${SITE}/rest/v1/rpc/start_team_bulk_trash_as_actor`, '{"p_team":"team"}');
+  expect(await read()).toBe(1);
+  expect(await read()).toBe(2);
+  vi.advanceTimersByTime(10_001);
+  expect(await read()).toBe(3);
+  expect(await read()).toBe(3);
+  expect(run).toHaveBeenCalledTimes(3);
+});
+
+it('get_my_space_access claims tariffs, so the tariff reads are dropped; a launch drops the tree', async () => {
+  const tariff = vi.fn(async () => 'tariff');
+  const readTariff = () =>
+    spaceRead('team', 'get_team_tariff', null, ['storage', 'members'], tariff);
+  await readTariff();
+  spaceWriteSeen('POST', `${SITE}/rest/v1/rpc/get_my_space_access`, '{}');
+  await readTariff();
+  expect(tariff).toHaveBeenCalledTimes(2);
+  const tree = counter();
+  await tree.read();
+  spaceWriteSeen('POST', `${SITE}/rest/v1/rpc/create_launch`, '{"p_team":"team"}');
+  await tree.read();
+  expect(tree.run).toHaveBeenCalledTimes(2);
+});
+
+it('a read that waited in a hidden tab is dropped when the person changed meanwhile', async () => {
+  visibility = 'hidden';
+  const { run, read } = counter();
+  const pending = read();
+  const outcome = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  setPrivateCacheScope('person-b', 'access');
+  visibility = 'visible';
+  document.dispatchEvent(new Event('visibilitychange'));
+  await outcome;
+  expect(run).not.toHaveBeenCalled();
+});
