@@ -29,29 +29,16 @@ import { useI18n } from './i18n';
 const ProtectedSoty = lazy(() => import('./ProtectedSoty'));
 
 /*
- * A space opened by its address (092, FR-004). Its code arrives in five levels — this page, the
- * protected app, the space, the workspace shell, the section — and each level used to ask for the
- * next only once it had run. Asked for together here, the chunks load side by side; the lazy
- * components below then find them in the module cache. Dynamic only: nothing joins this chunk.
+ * A space opened by its address (092, FR-004): its code levels load side by side, not one after
+ * another (team/directEntryCode.ts). Dynamic only: nothing joins this chunk.
  */
-const SECTION_CODE: Record<string, () => Promise<unknown>> = {
-  '': () => import('./team/explorer/ExplorerShell'),
-  tasks: () => import('./team/tasks/TaskSpace'),
-  launches: () => import('./team/launches/LaunchSpace'),
-  accounts: () => import('./team/accounts/AccountSpace'),
-  studio: () => import('./studio/StudioSection')
-};
-if (typeof window !== 'undefined' && /^\/team\/[^/]/u.test(window.location.pathname)) {
-  const segment = window.location.pathname.split('/')[3] ?? '';
-  void Promise.all([
-    import('./ProtectedSoty'),
-    import('./team/TeamSpace'),
-    import('./team/workspace/WorkspaceShell'),
-    segment === 'members' ? null : (SECTION_CODE[segment] ?? SECTION_CODE[''])!()
-  ]).catch(() => {
-    /* The lazy components ask again, and own the recovery when a chunk will not load. */
-  });
-}
+if (typeof window !== 'undefined' && /^\/team\/[^/]/u.test(window.location.pathname))
+  void import('./team/directEntryCode')
+    .then(module => module.loadSpaceCode(window.location.pathname))
+    .catch(() => {
+      /* The lazy components ask again, and own the recovery when a chunk will not load. */
+    });
+
 /**
  * The inventory's demo surface (021). Development only: `import.meta.env.DEV`
  * is a compile-time constant, so the whole branch — and the module behind it —
