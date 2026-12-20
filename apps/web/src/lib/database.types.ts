@@ -258,6 +258,66 @@ export type GeneratedDatabase = {
         };
         Relationships: [];
       };
+      knowledge_guide_progress: {
+        Row: {
+          completed_at: string | null;
+          opened_at: string | null;
+          place: string;
+          user_id: string;
+          video_version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          completed_at?: string | null;
+          opened_at?: string | null;
+          place: string;
+          user_id: string;
+          video_version: number;
+        };
+        Update: {
+          completed_at?: string | null;
+          opened_at?: string | null;
+          place?: string;
+          user_id?: string;
+          video_version?: number;
+        };
+        Relationships: [];
+      };
+      knowledge_places: {
+        Row: { place: string };
+        ComputedFields: never;
+        Insert: { place: string };
+        Update: { place?: string };
+        Relationships: [];
+      };
+      knowledge_videos: {
+        Row: {
+          duration_seconds: number | null;
+          place: string;
+          updated_at: string;
+          updated_by: string | null;
+          version: number;
+          youtube_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          duration_seconds?: number | null;
+          place: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+          youtube_id?: string | null;
+        };
+        Update: {
+          duration_seconds?: number | null;
+          place?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+          youtube_id?: string | null;
+        };
+        Relationships: [];
+      };
       language_options: {
         Row: {
           code: string;
@@ -279,6 +339,7 @@ export type GeneratedDatabase = {
           display_name: string | null;
           email: string | null;
           id: string;
+          knowledge_guides_enabled: boolean;
           language: string;
           last_seen_at: string | null;
           marketing_consent: boolean;
@@ -297,6 +358,7 @@ export type GeneratedDatabase = {
           display_name?: string | null;
           email?: string | null;
           id: string;
+          knowledge_guides_enabled?: boolean;
           language?: string;
           last_seen_at?: string | null;
           marketing_consent?: boolean;
@@ -314,6 +376,7 @@ export type GeneratedDatabase = {
           display_name?: string | null;
           email?: string | null;
           id?: string;
+          knowledge_guides_enabled?: boolean;
           language?: string;
           last_seen_at?: string | null;
           marketing_consent?: boolean;
@@ -8436,6 +8499,27 @@ export type GeneratedDatabase = {
       admin_list_space_requests: { Args: Record<PropertyKey, never>; Returns: Json };
       admin_list_space_tariff_events: { Args: { p_id: string }; Returns: Json };
       admin_list_space_tariffs: { Args: Record<PropertyKey, never>; Returns: Json };
+      admin_list_knowledge_videos: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          duration_seconds: number | null;
+          place: string;
+          updated_at: string | null;
+          updated_by_email: string | null;
+          version: number;
+          youtube_id: string | null;
+        }[];
+      };
+      admin_set_knowledge_video: {
+        Args: { p_duration_seconds: number | null; p_place: string; p_youtube_id: string | null };
+        Returns: Json;
+      };
+      knowledge_guide_mark: {
+        Args: { p_event: string; p_place: string; p_version: number };
+        Returns: Json;
+      };
+      knowledge_guide_state: { Args: Record<PropertyKey, never>; Returns: Json };
+      set_knowledge_guides_enabled: { Args: { p_enabled: boolean }; Returns: boolean };
       admin_list_storage_r2_pilots: {
         Args: Record<PropertyKey, never>;
         Returns: {
