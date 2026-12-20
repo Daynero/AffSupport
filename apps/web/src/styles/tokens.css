@@ -124,7 +124,6 @@
   --honey-600: #d98508;
   --honey-700: #b36a06;
   --honey-800: #8a5205;
-  --honey-900: #5c3603;
   --honey-950: #2d1a05;
 
   --grey-50: #f7f4fa;
@@ -154,12 +153,8 @@
   --green-950: #06301a;
 
   --red-300: #ff9b9b;
-  --red-350: #ff7a6b;
   --red-400: #ff6b6b;
-  --red-450: #ff5f56;
   --red-500: #ef4444;
-  --red-550: #ff4d4d;
-  --red-600: #dc2626;
   --red-700: #b34343;
   --red-950: #360a0a;
 
@@ -167,7 +162,6 @@
   --amber-200: #ffebac;
   --amber-300: #ffd780;
   --amber-400: #ff9a33;
-  --amber-450: #ffa023;
   --amber-500: #eab308;
   --amber-550: #fb8b1e;
   --amber-600: #ff8c1a;
@@ -453,7 +447,6 @@
      customer's own artefact, not our surface: they stay on paper in both
      themes, because inverting someone else's page is lying about it. */
   --color-paper: var(--color-white);
-  --color-on-paper: #10111a;
 
   /* ---- Account identity ---------------------------------------------------
      An account's colour is derived from its id (`teamAccountHue`), so the hue
@@ -602,7 +595,6 @@
      plate — never shrink the icon. */
   --icon-size: 20px;
   --icon-size-sm: 16px;
-  --icon-stroke: 1.75;
   --icon-plate-tile: 34px;
   --icon-plate-row-width: 44px;
   --icon-plate-row-height: 38px;
@@ -911,7 +903,6 @@
   --color-action: var(--color-primary-solid);
   --color-action-hover: var(--color-primary-hover);
   --color-action-active: var(--color-primary-active);
-  --color-action-soft: var(--color-primary-soft);
   --color-on-action: var(--color-primary-on-solid);
 
   /* Status: the old names carried both the solid and the text role */
@@ -967,13 +958,11 @@
 }
 
 :root {
-  --account-unified-width: 1380px;
   --account-finance-cell: 96px;
   --account-row-height: 44px;
   --account-input-height: 30px;
   --account-actions-width: 98px;
   --account-status-width: 112px;
-  --account-finance-action: 44px;
 }
 
 :root {
