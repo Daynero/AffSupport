@@ -1,4 +1,5 @@
 import type { CatalogRegistryRow } from '../../api/team';
+import type { CatalogRestitchCount } from '../../api/catalog-manager-runtime';
 
 /**
  * What a catalog in the manager is doing right now, in one answer (072, П5).
@@ -217,4 +218,28 @@ export function catalogDriveStanding(row: CatalogRegistryRow): CatalogDriveStand
   if (state === 'connected' && row.lastUpdateError && DRIVE_CODES.has(row.lastUpdateError))
     return 'restored';
   return null;
+}
+
+const BEFORE_TABLE = new Set(['preparing', 'waiting_video', 'restitching']);
+
+/**
+ * How many of the round's re-stitched videos are ready, while the round re-stitches them: an R2
+ * round's re-stitch sets (`restitchRound`, 20261231890000), else a Drive round's video set. Null
+ * once the round has moved on to the table, and for a catalog that does not re-stitch.
+ */
+export function catalogRestitchCount(row: CatalogRegistryRow): CatalogRestitchCount | null {
+  if (!row.updatePending || row.profile?.restitch === false) return null;
+  if (row.updateStage && !BEFORE_TABLE.has(row.updateStage)) return null;
+  if (row.restitchRound) return row.restitchRound;
+  const generation = row.videoGeneration;
+  if (
+    !generation ||
+    (generation.state !== 'accepted' && generation.state !== 'preparing') ||
+    generation.requestedCount < 1
+  )
+    return null;
+  return {
+    ready: Math.min(generation.registeredCount, generation.requestedCount),
+    total: generation.requestedCount
+  };
 }
