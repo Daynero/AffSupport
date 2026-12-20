@@ -4,6 +4,7 @@ import { browserDownloadVerdict, type DownloadMetadata } from './download-materi
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowDownToLine,
+  Clapperboard,
   ClipboardPaste,
   ClipboardType,
   Copy,
@@ -73,6 +74,7 @@ export const MATERIAL_ACTION_IDS = [
   'detail',
   'showInFolder',
   'provenance',
+  'studioInserts',
   'reinsert',
   // get
   'copyLink',
@@ -435,6 +437,28 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     applies: (material, context) =>
       isCreative(material) && context.host !== 'selection' && context.host !== 'explorer-detail',
     available: (material, context) => all(ready(material), may(context, 'edit'))
+  },
+  {
+    // A video opened in the Studio's «Auto inserts» as the montage's main video, the one with
+    // the voice (087). The same terms as «Replace inserts» below: where the Studio tab is, for
+    // one video — the Studio has no tool for a picture yet, and for anything else its editor
+    // says «this is gone».
+    id: 'studioInserts',
+    group: 'open',
+    order: 6.5,
+    labelKey: 'insertsPageTitle',
+    icon: Clapperboard,
+    inlinePriority: null,
+    applies: (material, context) =>
+      isVideo(material) &&
+      !material.draft &&
+      (context.selectionSize ?? 1) <= 1 &&
+      studioAvailable(
+        context.storageBackend ?? (spaceOnR2(material.teamId) ? 'r2' : 'drive'),
+        context.permissions
+      ),
+    available: (material, context) =>
+      all(ready(material), may(context, 'process'), needsAgent(context))
   },
   {
     // A finished video opened in the Studio's «Replace inserts» as a project of its own (088).

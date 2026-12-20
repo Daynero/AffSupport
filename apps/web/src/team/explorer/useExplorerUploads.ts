@@ -5,7 +5,7 @@ import { selectNativeDirectory } from '../../api/client';
 import { useAgentMode } from '../../lib/agent-mode';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useToasts } from '../../components/toast';
-import { teamErrorMessageFor } from '../errors';
+import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
 import { uploadTeamFile } from '../catalog/material-actions-client';
 import { isR2Space } from '../../api/space-storage';
 import type { UploadConflictChoice, UploadConflictRequest } from './UploadConflictDialog';
@@ -805,7 +805,10 @@ export function useExplorerUploads({
         onFolderCreated();
         changed();
       } catch (cause) {
-        push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+        // A name that is taken is said in the dialog's own field (090, FR-026); a toast beside
+        // it would say the same thing twice.
+        if (teamErrorCodeOf(cause) !== 'NAME_CONFLICT')
+          push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
         throw cause;
       }
     },

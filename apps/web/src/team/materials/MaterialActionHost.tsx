@@ -339,6 +339,8 @@ export function useMaterialActionHost({
       startLaunchWith(teamId, 'full', material.category === 'image' ? 'image' : 'video', [
         { id: material.id, name: material.name }
       ]),
+    studioInserts: () =>
+      startStudioWith(teamId, { tool: 'inserts', video: { id: material.id, name: material.name } }),
     reinsert: () =>
       startStudioWith(teamId, { tool: 'reinsert', video: { id: material.id, name: material.name } })
   };
