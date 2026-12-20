@@ -126,7 +126,7 @@ describe('a catalog in the updater', () => {
       </ToastProvider>
     );
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Details/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Catalog card/ }));
     const card = await screen.findByRole('dialog', { name: 'Details' });
     expect(card.querySelector('.team-material-detail-name')?.textContent).toContain('TR 7 catalog');
     expect(card.textContent).toContain('Polo');
@@ -197,7 +197,7 @@ describe('copy link on a catalog row', () => {
       </ToastProvider>
     );
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Details/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Catalog card/ }));
     const card = await screen.findByRole('dialog', { name: 'Details' });
     expect((within(card).getByDisplayValue(FEED) as HTMLInputElement).readOnly).toBe(true);
   }, 20_000);
@@ -290,7 +290,7 @@ describe('what the catalog manager hands the row menu', () => {
     renderActions({ row: waiting, ...handlers });
 
     await pick(user, /^Scheduled video link/);
-    await pick(user, /^Configure/);
+    await pick(user, /^Catalog card/);
     await pick(user, /^History/);
     await pick(user, /^Catalogs of “TR 7.mp4”/);
     await pick(user, /^Rename/);
@@ -320,7 +320,7 @@ describe('what the catalog manager hands the row menu', () => {
     const user = userEvent.setup();
     renderActions({ lockedReason: 'Updating right now', onConfigure, onPublication });
     await openMenu(user);
-    for (const name of [/^Scheduled video link/, /^Edit table/, /^Configure/]) {
+    for (const name of [/^Scheduled video link/, /^Edit table/, /^Catalog card/]) {
       const item = await screen.findByRole('menuitem', { name });
       expect(item.getAttribute('aria-disabled')).toBe('true');
       expect(item.textContent).toContain('Updating right now');
@@ -341,7 +341,7 @@ describe('what the catalog manager hands the row menu', () => {
     localStorage.setItem('language', 'en');
     const user = userEvent.setup();
     renderActions();
-    for (const name of [/^Edit table/, /^Details/]) {
+    for (const name of [/^Edit table/, /^Catalog card/]) {
       await pick(user, name);
       await screen.findByRole('dialog');
       await user.keyboard('{Escape}');

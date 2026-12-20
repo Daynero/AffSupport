@@ -289,7 +289,7 @@ export function UpdaterRowActions({
     ...pick('rename', t('catalogMenuRename')),
     ...pick('showInFolder', t('catalogMenuShowInFolder')),
     'separator',
-    ...pick('trash', t('catalogMenuDelete'))
+    ...pick('trash')
   ];
 
   return (
