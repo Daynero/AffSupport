@@ -1,6 +1,7 @@
 import {
   CATALOG_FILTER_KEYS,
   TEAM_MATERIAL_ROW_KINDS,
+  isKnowledgePlace,
   normalizeCatalogSearchRequest,
   type CatalogFilterKey,
   type CatalogSearchFilters,
@@ -125,6 +126,12 @@ export interface TeamRouteQuery {
    * drops it, because by then Files is where you are working.
    */
   back: string | null;
+  /**
+   * The atlas is open over the space (094): `'1'` on its first page, or the id of the place
+   * whose article it shows. A surface like ⌘K: opening it is an entry, moving between
+   * articles inside it replaces the address, closing it steps back.
+   */
+  knowledge?: string | null;
 }
 
 export type TeamRoute =
@@ -369,7 +376,8 @@ export function parseTeamRoute(route: string): TeamRoute | null {
     open: params.get('open') === '1' && Boolean(trimmedParam(params, 'item')),
     process: params.get('process') === '1',
     storage: params.get('storage') === '1',
-    back: trimmedParam(params, 'back')
+    back: trimmedParam(params, 'back'),
+    ...readKnowledge(params)
   };
   const { section, query } = aliasSection(rawSection, base);
   /*
@@ -395,6 +403,14 @@ export function parseTeamRoute(route: string): TeamRoute | null {
     };
   }
   return { kind: 'space', spaceId, section, query };
+}
+
+/** `?knowledge=1` or `?knowledge=<place>` (094); anything else opens nothing. */
+function readKnowledge(params: URLSearchParams): Pick<TeamRouteQuery, 'knowledge'> {
+  const raw = params.get('knowledge')?.trim();
+  if (!raw) return {};
+  if (raw === '1' || isKnowledgePlace(raw)) return { knowledge: raw };
+  return {};
 }
 
 function readSettingsTab(params: URLSearchParams): TeamSettingsTab | null {
@@ -475,6 +491,7 @@ export function buildTeamRoute(input: TeamRouteInput): string {
   if (query.palette) params.set('palette', '1');
   if (query.process) params.set('process', '1');
   if (query.storage) params.set('storage', '1');
+  if (query.knowledge) params.set('knowledge', query.knowledge);
   if (section === 'launches') {
     if (query.launchId) params.set('launch', query.launchId);
     if (query.launchId === 'new' && query.launchMaterialId) {

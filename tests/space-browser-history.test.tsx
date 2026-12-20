@@ -16,6 +16,7 @@ import {
   useSpaceHistory
 } from '../apps/web/src/lib/navigation';
 import {
+  buildTeamRoute,
   emptyTeamRouteQuery,
   parseTeamRoute,
   type TeamRouteQuery
@@ -64,9 +65,37 @@ describe('the history table of a space', () => {
     ['a kind chip', {}, { kinds: ['video'] }, 'replace'],
     ['tiles to rows', {}, { view: 'list' }, 'replace'],
     ['a selection', {}, { itemId: 'm' }, 'replace'],
-    ['the trash left for a folder of its tree', { trash: true }, { folderId: 'a' }, 'push']
+    ['the trash left for a folder of its tree', { trash: true }, { folderId: 'a' }, 'push'],
+    ['the atlas opened', {}, { knowledge: '1' }, 'push'],
+    [
+      'the atlas opened on a place',
+      { folderId: 'a' },
+      { folderId: 'a', knowledge: 'tasks' },
+      'push'
+    ],
+    ['another article of the atlas', { knowledge: '1' }, { knowledge: 'explorer' }, 'replace'],
+    ['and another', { knowledge: 'explorer' }, { knowledge: 'launches' }, 'replace'],
+    ['the atlas closed', { knowledge: 'launches' }, {}, 'close']
   ])('%s', (_name, from, to, move) => {
     expect(spaceHistoryMove(at(from), at(to), ON)).toBe(move);
+  });
+
+  it('reads and writes the atlas in the address, and nothing it does not know (094)', () => {
+    const route = (path: string) => parseTeamRoute(path);
+    const read = (path: string) => {
+      const parsed = route(path);
+      return parsed?.kind === 'space' ? (parsed.query.knowledge ?? null) : 'not a space';
+    };
+    expect(read('/team/space-1?knowledge=1')).toBe('1');
+    expect(read('/team/space-1/launches?knowledge=quick-launch')).toBe('quick-launch');
+    expect(read('/team/space-1?knowledge=nowhere')).toBeNull();
+    expect(read('/team/space-1')).toBeNull();
+    expect(
+      buildTeamRoute({ spaceId: 'space-1', section: 'tasks', query: { knowledge: 'tasks' } })
+    ).toBe('/team/space-1/tasks?knowledge=tasks');
+    const here = at({ knowledge: 'explorer', folderId: 'a' });
+    expect(closedParts(here.query, at({ folderId: 'a' }).query, ON)).toEqual(['knowledge']);
+    expect(steppedBackTo(route('/team/space-1?folder=a'), here, ['knowledge'])).toBe(true);
   });
 
   it('writes a folder in place while the switch is off', () => {

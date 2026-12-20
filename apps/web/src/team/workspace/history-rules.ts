@@ -10,13 +10,18 @@ import type { TeamRoute, TeamRouteQuery } from '../routes';
  *   its place, is an entry; closing it steps back to the entry it was opened over when
  *   this tab opened it there, and otherwise replaces the address (a deep link in a new
  *   tab). Closing never writes an entry — Back would reopen what was just closed.
+ * - `surface` — a window with pages of its own (the atlas, 094): opening it is an entry, like
+ *   `open`; moving from one page of it to another replaces the address, so Back closes the
+ *   window rather than leafing back through it; closing it is a close.
  * - `view` — how you look at where you are (search, filters, sort, tiles or rows, the
  *   selection, a dialog's tab): replaces the address, so Back is not a rewind of typing.
  *
  * A move to another section or another space is always an entry; that is not decided here.
  * The record names every field of the query, so a new one cannot arrive without a rule.
  */
-export const SPACE_HISTORY_RULES: Record<keyof TeamRouteQuery, 'place' | 'open' | 'view'> = {
+export type SpaceHistoryRule = 'place' | 'open' | 'surface' | 'view';
+
+export const SPACE_HISTORY_RULES: Record<keyof TeamRouteQuery, SpaceHistoryRule> = {
   folderId: 'place',
   taskId: 'open',
   launchId: 'open',
@@ -30,6 +35,7 @@ export const SPACE_HISTORY_RULES: Record<keyof TeamRouteQuery, 'place' | 'open' 
   storage: 'open',
   process: 'open',
   trash: 'open',
+  knowledge: 'surface',
   q: 'view',
   filters: 'view',
   scope: 'view',
@@ -71,7 +77,10 @@ export function closedParts(
   options: { folderEntryPushes: boolean }
 ): Array<keyof TeamRouteQuery> {
   return rulesFor(options.folderEntryPushes)
-    .filter(([key, rule]) => rule === 'open' && present(from[key]) && !present(to[key]))
+    .filter(
+      ([key, rule]) =>
+        (rule === 'open' || rule === 'surface') && present(from[key]) && !present(to[key])
+    )
     .map(([key]) => key);
 }
 
@@ -92,6 +101,8 @@ export function spaceHistoryMove(
     const before = from.query[key] ?? null;
     const after = to.query[key] ?? null;
     if (before === after || (!present(before) && !present(after))) continue;
+    // Another page of a window that stays open.
+    if (rule === 'surface' && present(before) && present(after)) continue;
     if (rule === 'place' || present(after)) return 'push';
     closed = true;
   }
