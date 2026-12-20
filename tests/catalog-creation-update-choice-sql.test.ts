@@ -269,23 +269,82 @@ describe('an old snapshot (no updateRequested) seeds exactly as the previous tri
 
 describe('several videos in an R2 space', () => {
   it('grow when asked, with re-stitching on; not without it', async () => {
-    await inNewSpace('r2multi', async space => {
-      await harness.root(`update public.teams set storage_backend = 'r2' where id = $1`, [space]);
-      const a = await material('a.mp4', 'video', 'video/mp4');
-      const b = await material('b.mp4', 'video', 'video/mp4');
-      const creatives = [
-        { ordinal: 0, materialId: a, alias: 'A', kind: 'video' },
-        { ordinal: 1, materialId: b, alias: 'B', kind: 'video' }
-      ];
-      const snapshot = { _catalogCreatives: creatives, _catalogRowCreatives: ['0', '1', '0'] };
-      const grown = await profile(
-        await catalog({ ...snapshot, updateRequested: { growProducts: true, growCount: 5, restitch: true } })
+    const owner = '91000000-0000-4000-8000-000000000201';
+    await createUser(harness, { id: owner, email: 'r2multi@choice.test', displayName: 'R2' });
+    await harness.root('insert into public.admin_users(user_id) values($1)', [owner]);
+    await harness.root(
+      'insert into public.storage_r2_pilots(user_id,max_space_bytes) values($1,100000000000)',
+      [owner]
+    );
+    // A space is R2 from the start: its backend cannot be changed later.
+    await harness.root('begin');
+    const space = (
+      await harness.root<{ id: string }>(
+        "insert into public.teams(name,owner_id,storage_backend,storage_pilot) values('R2 multi',$1,'r2',true) returning id",
+        [owner]
+      )
+    )[0]!.id;
+    await harness.root(
+      "insert into public.team_members(team_id,user_id,base_role) values($1,$2,'admin')",
+      [space, owner]
+    );
+    const folder = (
+      await harness.root<{ id: string }>(
+        "insert into public.team_materials(team_id,name,kind) values($1,'R2 multi','folder') returning id",
+        [space]
+      )
+    )[0]!.id;
+    await harness.root('update public.teams set storage_root_material_id=$2 where id=$1', [space, folder]);
+    await harness.root('commit');
+    const r2material = async (category: string, mime: string) => {
+      const n = ++seq;
+      const object = (
+        await harness.root<{ id: string }>(
+          "insert into public.space_objects(team_id,content_id,byte_size,content_type,r2_key) values($1::uuid,$2::text,9000000,$3,'t/'||($1::uuid)::text||'/o/'||$2::text) returning id",
+          [space, String(n).padStart(64, '0'), mime]
+        )
+      )[0]!.id;
+      return (
+        await harness.root<{ id: string }>(
+          "insert into public.team_materials(team_id,space_object_id,name,kind,category,mime_type,size_bytes,parent_folder_id) values($1,$2,$3,'file',$4,$5,9000000,$6) returning id",
+          [space, object, `r2-${n}`, category, mime, folder]
+        )
+      )[0]!.id;
+    };
+    const a = await r2material('video', 'video/mp4');
+    const b = await r2material('video', 'video/mp4');
+    const made = async (updateRequested: Record<string, unknown>) => {
+      const sheet = await r2material('other', 'text/csv');
+      await harness.root(
+        `insert into public.team_product_catalogs
+           (material_id,team_id,video_material_id,source_link,product_count,sheet_url,video_link,settings_snapshot,created_by,variant,feed_id)
+         values($1,$2,$3,'https://example.test/source',3,'https://example.test/feed','https://videos.test/x.mp4',$4,$5,1,$6)`,
+        [
+          sheet,
+          space,
+          a,
+          JSON.stringify({
+            _catalogCreatives: [
+              { ordinal: 0, materialId: a, alias: 'A', kind: 'video' },
+              { ordinal: 1, materialId: b, alias: 'B', kind: 'video' }
+            ],
+            _catalogRowCreatives: ['0', '1', '0'],
+            updateRequested
+          }),
+          owner,
+          String(seq).padStart(32, 'f')
+        ]
       );
-      expect(grown).toMatchObject({ grow_products: true, grow_count: 5, restitch: true });
-      const noRestitch = await profile(
-        await catalog({ ...snapshot, updateRequested: { growProducts: true, restitch: false } })
-      );
-      expect(noRestitch).toMatchObject({ grow_products: false, restitch: false });
+      return profile(sheet);
+    };
+    expect(await made({ growProducts: true, growCount: 5, restitch: true })).toMatchObject({
+      grow_products: true,
+      grow_count: 5,
+      restitch: true
+    });
+    expect(await made({ growProducts: true, restitch: false })).toMatchObject({
+      grow_products: false,
+      restitch: false
     });
   });
 });
