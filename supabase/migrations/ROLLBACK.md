@@ -6757,9 +6757,33 @@ No table, grant or job changes.
 
 ## 20270127700000 — ⌘K and the Studio as a screen in analytics (092 wave 3)
 
-Replaces `public.analytics_properties_are_safe_v2(jsonb)` with the body of 20261227600000 plus
-`team_studio` in `nav_from_screen` / `nav_to_screen` and the number `result_position` (1..100).
-To go back, run the guard block of 20261227600000 again (from `select pg_catalog.set_config(` to
-`end $guard$;`, with its own check removed — it expects the guard before that migration). Events
-already stored stay; a web build that still sends `team_studio` or `result_position` then has those
-events refused, so roll the web back first.
+Replaces `public.analytics_properties_are_safe_v2(jsonb)`: `team_studio` joins `nav_from_screen` /
+`nav_to_screen`, and the number `result_position` (1..100) is allowed. Two bases are known, and each
+keeps its own screens:
+
+- **plain** — the body of 20261227600000 (a database without 087 Meta uploads);
+- **uploads** — that body with `team_uploads` in both screen lists (beta and production, from
+  `20270118100000_meta_catalog_uploads.sql` on `prod/087-meta-uploads`, recorded on beta as
+  `20270113103700`). This base keeps `team_uploads`.
+
+Any other guard raises `ANALYTICS_GUARD_CHANGED` and nothing changes. Running it again changes nothing.
+
+To go back, roll the web back first (a build that sends `team_studio` or `result_position` would
+then have those events refused). Then, in one transaction, rebuild the guard from its current
+definition with the three edits undone. This works on either base:
+
+```sql
+do $x$ begin execute replace(replace(replace(
+  pg_get_functiondef('public.analytics_properties_are_safe_v2(jsonb)'::regprocedure),
+  $q$,'team_studio'$q$, ''),
+  $q$,
+        'result_position'
+      ])$q$, $q$
+      ])$q$),
+  $q$,
+        ('result_position', 1, 100)
+      ) as bound$q$, $q$
+      ) as bound$q$); end $x$;
+```
+
+Events already stored keep their values.
