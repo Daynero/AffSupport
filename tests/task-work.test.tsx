@@ -70,7 +70,8 @@ it('lists the catalogs with who started them, and copies the address of a ready 
   render(<TaskWork teamId={TEAM} taskId={TASK} client={{ listTaskWork }} />);
   expect(await screen.findByText('Pro Caps TR 1')).toBeTruthy();
   expect(screen.getByText('Pro Caps TR 2')).toBeTruthy();
-  expect(screen.getAllByText('Oleksii')).toHaveLength(2);
+  // Who started the batch is said once, on its first catalog.
+  expect(screen.getAllByText('Oleksii')).toHaveLength(1);
   const copy = screen.getAllByRole('button', { name: 'Copy link' });
   expect(copy).toHaveLength(1);
   fireEvent.click(copy[0]!);

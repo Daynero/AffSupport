@@ -167,11 +167,11 @@
 
 ## Дані й міграції (лише додавання)
 
-| Міграція | Що |
-| --- | --- |
-| `20270122100000_task_brief_limit_and_my_open_count.sql` | `team_tasks_note_check` → 10 000; `create_team_task`, `update_team_task`, копіювання — та сама межа |
-| `(не потрібна)` | `list_team_tasks` з `p_assignee` (uuid) і `p_unassigned` (bool) новим перевантаженням; `count_my_open_team_tasks(p_team)`; автор у JSON завдання (`createdBy`, `createdByLabel`) |
-| `20270122200000_task_launch_links.sql` | `team_task_launches`; `link_team_task_launch(p_team,p_task,p_launch)` (ставить «У роботі» з «Треба зробити»); запуски в JSON завдання; `list_launch_tasks(p_team,p_launches)` |
+| Міграція                                                | Що                                                                                                                                                                               |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `20270122100000_task_brief_limit_and_my_open_count.sql` | `team_tasks_note_check` → 10 000; `create_team_task`, `update_team_task`, копіювання — та сама межа                                                                              |
+| `(не потрібна)`                                         | `list_team_tasks` з `p_assignee` (uuid) і `p_unassigned` (bool) новим перевантаженням; `count_my_open_team_tasks(p_team)`; автор у JSON завдання (`createdBy`, `createdByLabel`) |
+| `20270122200000_task_launch_links.sql`                  | `team_task_launches`; `link_team_task_launch(p_team,p_task,p_launch)` (ставить «У роботі» з «Треба зробити»); запуски в JSON завдання; `list_launch_tasks(p_team,p_launches)`    |
 
 Правила: номери від `20270122100000` (20270121100000 зайняла інша гілка); на беті — `psql` + запис у `schema_migrations`; кожна
 таблиця з `team_id` проходить `task_cleanup_reference_fence` (пам'ять «cleanup fence»); RLS —

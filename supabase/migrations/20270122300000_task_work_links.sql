@@ -155,6 +155,8 @@ begin
         on m.team_id = r.team_id and m.id = c.material_id and m.lifecycle = 'active'
       where link.team_id = p_team and link.task_id = p_task
         and a.canceled_at is null and r.state <> 'canceled'
+        -- A catalog that was made and later deleted is no longer a result of the task.
+        and not (r.state = 'ready' and m.id is null)
     ), '[]'::jsonb),
     'launches', coalesce((
       select jsonb_agg(link.launch_id order by link.attached_at, link.launch_id)

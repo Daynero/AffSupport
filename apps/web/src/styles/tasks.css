@@ -2263,11 +2263,14 @@ button.team-task-label-chip:hover:not(:disabled),
 /* One line a task: a tick, the status, the title, the chips, the files, who, when, the "…". */
 .team-task-row {
   display: flex;
+  /* A card stacks its parts; a row lays them along one line. */
+  flex-direction: row;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
   min-height: var(--control-height-md);
-  padding: var(--space-1) var(--space-3);
+  /* Ten briefs and more on a 1440×800 screen: the line is as tall as its status control. */
+  padding: 0 var(--space-3);
   border-radius: var(--radius-md);
   cursor: pointer;
   content-visibility: auto;
@@ -2334,6 +2337,10 @@ button.team-task-label-chip:hover:not(:disabled),
   display: inline-flex;
   flex: 0 1 12rem;
   overflow: hidden;
+}
+/* On a card the names share the footer with the date; in a row the column is theirs. */
+.team-task-row-people .team-task-assignee {
+  max-width: 100%;
 }
 .team-task-row-date {
   flex: 0 0 4.5rem;

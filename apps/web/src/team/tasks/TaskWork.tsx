@@ -83,8 +83,11 @@ export function TaskWork({
       <h3 id="team-task-work-title">{t('teamTaskWork')}</h3>
       {work.catalogs.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
-          {work.catalogs.map(row => {
+          {work.catalogs.map((row, index) => {
             const key = `${row.attemptId}:${row.ordinal}`;
+            // Who started the batch, said once — on its first catalog.
+            const starter =
+              work.catalogs[index - 1]?.attemptId === row.attemptId ? null : row.startedByLabel;
             const name = row.name ?? t('teamTaskWorkCatalog', { n: row.ordinal });
             return (
               <li key={key} className="flex min-w-0 items-center gap-2" data-state={row.state}>
@@ -107,16 +110,12 @@ export function TaskWork({
                     />
                   )}
                 </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate" title={name}>
-                    {name}
-                  </span>
-                  {row.startedByLabel && (
-                    <span className="truncate text-caption text-ink-muted">
-                      {row.startedByLabel}
-                    </span>
-                  )}
+                <span className="min-w-0 flex-1 truncate" title={name}>
+                  {name}
                 </span>
+                {starter && (
+                  <span className="shrink-0 truncate text-caption text-ink-muted">{starter}</span>
+                )}
                 {row.state === 'ready' && row.url && (
                   <IconButton
                     size="sm"

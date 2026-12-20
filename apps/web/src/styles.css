@@ -8590,6 +8590,23 @@ body {
   width: auto;
   min-width: 10rem;
 }
+/* Who made it → who has it: one group that wraps as one (089). */
+.team-task-editor-who {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.team-task-editor-who > .team-task-assignee-select {
+  flex: 0 1 15rem;
+  width: auto;
+  min-width: 10rem;
+}
+/* The field gives way before the name does: a name cut to a letter says nothing. */
+.team-task-editor-who > .team-task-editor-author {
+  flex: none;
+}
 /* The pills or the select, never both, never a word broken in two. */
 .team-task-status-adaptive {
   display: contents;

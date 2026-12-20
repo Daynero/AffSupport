@@ -1404,54 +1404,64 @@ export function TaskEditor({
                     caption beside it, and the person you want may not be in the space yet —
                     inviting them is the list's last line rather than a second button (024,
                     FR-031, US14). */}
-                  {editorAuthor && (
-                    /* Who made the task, muted and before who has it: the arrow says the rest. */
-                    <span className="team-task-editor-author">
-                      <span className="team-task-author">{editorAuthor}</span>
-                      <ArrowRight
-                        className="team-task-people-arrow"
-                        size={14}
-                        strokeWidth={ICON_STROKE}
-                        aria-hidden="true"
+                  {(() => {
+                    const assignee = (
+                      <Select
+                        id="team-task-assignee"
+                        className="team-task-assignee-select"
+                        aria-label={t('teamTaskAssignee')}
+                        value={assigneeId}
+                        disabled={!canEdit}
+                        placeholder={t('teamTaskUnassigned')}
+                        options={[
+                          ...(assigneeId && !members.some(member => member.userId === assigneeId)
+                            ? [
+                                {
+                                  value: assigneeId,
+                                  label:
+                                    task.assigneeId === assigneeId
+                                      ? (task.assigneeLabelSnapshot ?? t('teamFormerMember'))
+                                      : t('teamFormerMember')
+                                }
+                              ]
+                            : []),
+                          ...members.map(member => ({
+                            value: member.userId,
+                            label: member.displayName ?? t('teamMemberUnnamed')
+                          })),
+                          ...(canEdit && can('manage_members') && client.createInvitation
+                            ? [{ value: INVITE_OPTION, label: `+ ${t('teamTaskInviteSomeone')}` }]
+                            : [])
+                        ]}
+                        onChange={next => {
+                          if (next === INVITE_OPTION) {
+                            setInviting(true);
+                            return;
+                          }
+                          setAssigneeId(next);
+                          if (canEdit) autosave.save({ assigneeId: next || null });
+                        }}
                       />
-                    </span>
-                  )}
-                  <Select
-                    id="team-task-assignee"
-                    className="team-task-assignee-select"
-                    aria-label={t('teamTaskAssignee')}
-                    value={assigneeId}
-                    disabled={!canEdit}
-                    placeholder={t('teamTaskUnassigned')}
-                    options={[
-                      ...(assigneeId && !members.some(member => member.userId === assigneeId)
-                        ? [
-                            {
-                              value: assigneeId,
-                              label:
-                                task.assigneeId === assigneeId
-                                  ? (task.assigneeLabelSnapshot ?? t('teamFormerMember'))
-                                  : t('teamFormerMember')
-                            }
-                          ]
-                        : []),
-                      ...members.map(member => ({
-                        value: member.userId,
-                        label: member.displayName ?? t('teamMemberUnnamed')
-                      })),
-                      ...(canEdit && can('manage_members') && client.createInvitation
-                        ? [{ value: INVITE_OPTION, label: `+ ${t('teamTaskInviteSomeone')}` }]
-                        : [])
-                    ]}
-                    onChange={next => {
-                      if (next === INVITE_OPTION) {
-                        setInviting(true);
-                        return;
-                      }
-                      setAssigneeId(next);
-                      if (canEdit) autosave.save({ assigneeId: next || null });
-                    }}
-                  />
+                    );
+                    // Who made the task, muted and before who has it: the arrow says the rest.
+                    // One group, so the name never stays on a line the field has left.
+                    return editorAuthor ? (
+                      <span className="team-task-editor-who">
+                        <span className="team-task-editor-author">
+                          <span className="team-task-author">{editorAuthor}</span>
+                          <ArrowRight
+                            className="team-task-people-arrow"
+                            size={ICON_SIZE}
+                            strokeWidth={ICON_STROKE}
+                            aria-hidden="true"
+                          />
+                        </span>
+                        {assignee}
+                      </span>
+                    ) : (
+                      assignee
+                    );
+                  })()}
                 </>
                 <TaskDateField
                   value={teamTaskDate({ dateOn, createdAt: task.createdAt })}
