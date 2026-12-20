@@ -87,7 +87,11 @@ import {
   TEAM_TASK_LABEL_FILTER_MAX,
   TEAM_TASK_NOTE_MAX,
   parseMyOpenTeamTasks,
+  parseTeamTaskWork,
+  parseTeamWorkTasks,
   type MyOpenTeamTasks,
+  type TeamTaskWork,
+  type TeamWorkTask,
   type TeamLabelScope,
   type TeamMaterialLabelsResult,
   parseTeamMaterialLabelsResult,
@@ -2928,6 +2932,63 @@ export const teamApi = {
     });
     throwRpc(error);
     const parsed = parseMyOpenTeamTasks(data);
+    if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
+    return parsed;
+  },
+
+  /**
+   * The work started from a task's file is written against the task (089); a task that was
+   * «to do» becomes «in progress» by it.
+   */
+  async linkTaskWork(
+    teamId: string,
+    taskId: string,
+    work: { attemptKey: string } | { launchId: string }
+  ): Promise<void> {
+    const { error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('link_team_task_work', {
+        p_team: teamId,
+        p_task: taskId,
+        ...('attemptKey' in work ? { p_attempt_key: work.attemptKey } : { p_launch: work.launchId })
+      })
+    );
+    throwRpc(error);
+  },
+
+  /** What a task has produced: its catalogs with state and address, its launches (089). */
+  async listTaskWork(teamId: string, taskId: string, signal?: AbortSignal): Promise<TeamTaskWork> {
+    const { data, error } = await withFreshSession(() => {
+      const query = requireSupabaseClient().rpc('list_team_task_work', {
+        p_team: teamId,
+        p_task: taskId
+      });
+      return signal ? query.abortSignal(signal) : query;
+    });
+    throwRpc(error);
+    const parsed = parseTeamTaskWork(data);
+    if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
+    return parsed;
+  },
+
+  /** The tasks that quick-catalog attempts and launches were started from (089). */
+  async listWorkTasks(
+    teamId: string,
+    work: { attemptIds?: readonly string[]; launchIds?: readonly string[] },
+    signal?: AbortSignal
+  ): Promise<TeamWorkTask[]> {
+    const attempts = [...(work.attemptIds ?? [])].slice(0, 200);
+    const launches = [...(work.launchIds ?? [])].slice(0, 200);
+    if (attempts.length === 0 && launches.length === 0) return [];
+    const { data, error } = await withFreshSession(() => {
+      const query = requireSupabaseClient().rpc('list_team_work_tasks', {
+        p_team: teamId,
+        p_attempts: attempts,
+        p_launches: launches
+      });
+      return signal ? query.abortSignal(signal) : query;
+    });
+    throwRpc(error);
+    const parsed = parseTeamWorkTasks(data);
     if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
     return parsed;
   },

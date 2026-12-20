@@ -9407,6 +9407,15 @@ export type GeneratedDatabase = {
       };
       get_team_task_progress_max_default: { Args: { p_team: string }; Returns: number };
       my_open_team_tasks: { Args: { p_team: string }; Returns: Json };
+      link_team_task_work: {
+        Args: { p_team: string; p_task: string; p_attempt_key?: string; p_launch?: string };
+        Returns: Json;
+      };
+      list_team_task_work: { Args: { p_team: string; p_task: string }; Returns: Json };
+      list_team_work_tasks: {
+        Args: { p_team: string; p_attempts?: string[]; p_launches?: string[] };
+        Returns: Json;
+      };
       get_team_vocab_and_facets: { Args: { p_team: string }; Returns: Json };
       get_transcript_delete_pref: { Args: Record<PropertyKey, never>; Returns: string };
       get_transcript_translation: { Args: { p_id: string }; Returns: Json };

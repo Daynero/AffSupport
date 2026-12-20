@@ -6636,3 +6636,14 @@ To go back: drop `public.my_open_team_tasks(uuid)`, the trigger and its function
 functions return the row with them and the old web ignores what it does not know). The old web never calls the
 new function.
 No edge change.
+
+## 20270122300000 — the work started from a task is written down against it (089)
+
+Additive: `public.team_task_quick_catalogs` and `public.team_task_launches` (both fenced by
+`task_cleanup_reference_fence`, no policies — read only through the functions), and
+`public.link_team_task_work(uuid, uuid, uuid, uuid)`, `public.list_team_task_work(uuid, uuid)`,
+`public.list_team_work_tasks(uuid, uuid[], uuid[])`.
+To go back: drop the three functions; the two tables may stay (nothing else reads them) or be dropped — they hold
+only links, and every row goes with its task, its attempt or its launch. The old web never calls the functions.
+A task moved to «in progress» by a link stays there.
+No edge change.

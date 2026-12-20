@@ -126,7 +126,9 @@ describe("a task's attachment", () => {
       kind: 'video',
       materials: [{ id: video.materialId, name: 'hook.mp4' }],
       // Closing the quick launch unsent comes back to this task (1.8.2).
-      returnTo: TASK_ROUTE
+      returnTo: TASK_ROUTE,
+      // What it makes is written against the task (089).
+      taskId: TASK_ID
     });
   });
 
@@ -242,7 +244,8 @@ describe("a task's heading", () => {
         { id: first.materialId, name: 'hook.mp4' },
         { id: second.materialId, name: 'body.mp4' }
       ],
-      returnTo: TASK_ROUTE
+      returnTo: TASK_ROUTE,
+      taskId: TASK_ID
     });
   });
 
