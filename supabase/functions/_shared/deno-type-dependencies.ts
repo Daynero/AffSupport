@@ -39,3 +39,7 @@ import '../../../packages/shared/dist/team/catalog-video-set.d.ts';
 // Auto-inserts: the folder plan.
 import '../../../packages/shared/dist/inserts.d.ts';
 import '../../../packages/shared/dist/inserts-ask.d.ts';
+// 086/088: the shared tail video pool and its ready copies; the re-insert search question.
+import '../../../packages/shared/dist/team/tail-pool.d.ts';
+import '../../../packages/shared/dist/team/tail-copies.d.ts';
+import '../../../packages/shared/dist/reinsert-ask.d.ts';
