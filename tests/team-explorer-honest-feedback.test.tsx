@@ -24,6 +24,7 @@ import { FolderTree } from '../apps/web/src/team/explorer/FolderTree';
 import { Breadcrumb } from '../apps/web/src/team/explorer/Breadcrumb';
 import { ROOT_DROP, TRASH_DROP } from '../apps/web/src/team/explorer/materialDrag';
 import { DRAG_TYPE } from '../apps/web/src/team/explorer/rowKinds';
+import { moveWorkspaceMaterials } from '../apps/web/src/team/explorer/moveCoordinator';
 import { useBulkTrash, type BulkTrashClient } from '../apps/web/src/team/explorer/useBulkTrash';
 import { TaskLabelMenu } from '../apps/web/src/team/labels/TaskLabelMenu';
 
@@ -138,6 +139,54 @@ describe('a delete tells the truth', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Go' }));
     await waitFor(() => expect(api.trashMaterial).toHaveBeenCalled());
     await act(async () => undefined);
+    expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe('a move tells the truth', () => {
+  const timeout = () => Promise.reject(new TeamApiError('STORAGE_UNAVAILABLE', true));
+  const item = { id: MATERIAL.id, name: MATERIAL.name, category: null, sourceFolderId: 'from' };
+  const move = (destinationFolderId: string | null, moveMaterial = vi.fn(timeout)) =>
+    moveWorkspaceMaterials({
+      teamId: TEAM,
+      items: [item],
+      destinationFolderId,
+      conflictMode: 'keep_both',
+      client: { moveMaterial }
+    });
+
+  it('counts a move the timeout hid: the file is alive and in the folder it was sent to', async () => {
+    vi.spyOn(spaceStorageApi, 'readMaterials').mockResolvedValue([
+      { ...snapshot('active'), parentMaterialId: 'to' }
+    ]);
+    const outcome = await move('to');
+    expect(outcome).toMatchObject({ completed: 1, failed: 0, error: null });
+    expect(outcome.affectedFolderIds).toEqual(['from', 'to']);
+  });
+
+  it('a move to the root counts once the file has left its folder', async () => {
+    vi.spyOn(spaceStorageApi, 'readMaterials').mockResolvedValue([
+      { ...snapshot('active'), parentMaterialId: 'root-record' }
+    ]);
+    expect(await move(null)).toMatchObject({ completed: 1, error: null });
+  });
+
+  it('keeps the failure while the file is where it was, in the trash, or unread', async () => {
+    const read = vi.spyOn(spaceStorageApi, 'readMaterials');
+    read.mockResolvedValueOnce([{ ...snapshot('active'), parentMaterialId: 'from' }]);
+    expect(await move('to')).toMatchObject({ completed: 0, failed: 1 });
+    read.mockResolvedValueOnce([{ ...snapshot('active'), parentMaterialId: 'from' }]);
+    expect(await move(null)).toMatchObject({ completed: 0, failed: 1 });
+    read.mockResolvedValueOnce([{ ...snapshot('trashed'), parentMaterialId: 'to' }]);
+    expect(await move('to')).toMatchObject({ completed: 0, failed: 1 });
+    read.mockRejectedValueOnce(new TeamApiError('STORAGE_UNAVAILABLE', true));
+    expect(await move('to')).toMatchObject({ completed: 0, failed: 1 });
+  });
+
+  it('a refusal that is not a timeout is not second-guessed', async () => {
+    const read = vi.spyOn(spaceStorageApi, 'readMaterials');
+    const refused = vi.fn(() => Promise.reject(new TeamApiError('FORBIDDEN', false)));
+    expect(await move('to', refused)).toMatchObject({ completed: 0, failed: 1 });
     expect(read).not.toHaveBeenCalled();
   });
 });

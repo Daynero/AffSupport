@@ -41,3 +41,30 @@ export async function trashAppliedDespite(
     return false;
   }
 }
+
+/**
+ * Whether a move went through although its answer was an error — the same doubt, the same
+ * second read (seen on the beta, 2026-12-21: «Сховище не відповідає» over a file that had
+ * moved). The item has to be alive, out of the folder it was taken from, and — when the
+ * destination is a folder — in that folder. A move to the root is told by the first two alone:
+ * the root has no id of its own on this side.
+ */
+export async function moveAppliedDespite(
+  teamId: string,
+  item: { id: string; sourceFolderId?: string | null },
+  destinationFolderId: string | null,
+  cause: unknown
+): Promise<boolean> {
+  if (!isUncertainTrashFailure(cause) || !isR2Space(teamId)) return false;
+  const source = item.sourceFolderId ?? null;
+  // Root to root is not a move, and a move to the root from nowhere known cannot be told.
+  if (destinationFolderId === null && source === null) return false;
+  try {
+    const [found] = await spaceStorageApi.readMaterials(teamId, [item.id]);
+    if (!found || found.id !== item.id || found.lifecycle !== 'active') return false;
+    if (destinationFolderId !== null) return found.parentMaterialId === destinationFolderId;
+    return found.parentMaterialId !== source;
+  } catch {
+    return false;
+  }
+}
