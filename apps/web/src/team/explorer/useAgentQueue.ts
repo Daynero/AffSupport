@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TeamApiError, teamApi } from '../../api/team';
 import { cancelUntilHeard } from './cancel-until-heard';
 import {
@@ -749,22 +749,59 @@ export function useAgentQueue({
         activeOperation.localProgress?.progress ?? 0
       );
 
-  return {
-    enqueue: enqueueJobs,
-    enqueueTranscriptions,
-    active: tActive,
-    queued: tQueue,
-    done: tDone,
-    total: tTotal,
-    paused: tPaused,
-    held: tHeld,
-    pause: pauseQueue,
-    clearQueued: all => {
+  // The two enqueue functions close over much of this hook; calling the latest through a ref
+  // keeps what is handed out stable, so a hidden Explorer is not repainted by every render (092).
+  const enqueueRef = useRef(enqueueJobs);
+  enqueueRef.current = enqueueJobs;
+  const enqueueTranscriptionsRef = useRef(enqueueTranscriptions);
+  enqueueTranscriptionsRef.current = enqueueTranscriptions;
+  const stableEnqueue = useCallback(
+    (...args: Parameters<typeof enqueueJobs>) => enqueueRef.current(...args),
+    []
+  );
+  const stableEnqueueTranscriptions = useCallback(
+    (...args: Parameters<typeof enqueueTranscriptions>) =>
+      enqueueTranscriptionsRef.current(...args),
+    []
+  );
+  const clearQueued = useCallback(
+    (all?: boolean) => {
       setTQueue(all ? [] : current => current.slice(0, 1));
       setTTotal(tDone + 1);
     },
-    stopNow,
-    activeProgress,
-    finished: tFinished
-  };
+    [tDone]
+  );
+
+  return useMemo(
+    () => ({
+      enqueue: stableEnqueue,
+      enqueueTranscriptions: stableEnqueueTranscriptions,
+      active: tActive,
+      queued: tQueue,
+      done: tDone,
+      total: tTotal,
+      paused: tPaused,
+      held: tHeld,
+      pause: pauseQueue,
+      clearQueued,
+      stopNow,
+      activeProgress,
+      finished: tFinished
+    }),
+    [
+      stableEnqueue,
+      stableEnqueueTranscriptions,
+      tActive,
+      tQueue,
+      tDone,
+      tTotal,
+      tPaused,
+      tHeld,
+      pauseQueue,
+      clearQueued,
+      stopNow,
+      activeProgress,
+      tFinished
+    ]
+  );
 }

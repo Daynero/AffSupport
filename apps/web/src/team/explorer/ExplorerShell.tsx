@@ -35,6 +35,13 @@ import {
   type ExplorerSort
 } from './sort';
 import { ExplorerFolderPane } from './ExplorerFolderPane';
+import { DetailsSummary } from './DetailsSummary';
+import {
+  NO_DETAILS,
+  useExplorerDetails,
+  useDetailsState,
+  ExplorerDetailsContext
+} from './detailsPane';
 import { useAgentQueue } from './useAgentQueue';
 import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
 import { useOptionalAddToTask } from '../tasks/AddToTask';
@@ -148,21 +155,26 @@ export function ExplorerShell(props: ExplorerShellProps) {
     actionsClient = defaultMaterialActionsClient,
     readOnly = false
   } = props;
+  /* The pane's switch is the shell's, above the explorer's provider: the toolbar draws its
+     button and the body its pane from the same one. */
+  const details = useDetailsState();
   return (
-    <ExplorerProvider
-      teamId={teamId}
-      client={client}
-      revision={revision}
-      folderId={query.folderId}
-      onFolderChange={onFolderChange}
-    >
-      <ExplorerBody
-        {...props}
+    <ExplorerDetailsContext.Provider value={details}>
+      <ExplorerProvider
+        teamId={teamId}
+        client={client}
         revision={revision}
-        actionsClient={actionsClient}
-        readOnly={readOnly}
-      />
-    </ExplorerProvider>
+        folderId={query.folderId}
+        onFolderChange={onFolderChange}
+      >
+        <ExplorerBody
+          {...props}
+          revision={revision}
+          actionsClient={actionsClient}
+          readOnly={readOnly}
+        />
+      </ExplorerProvider>
+    </ExplorerDetailsContext.Provider>
   );
 }
 
@@ -393,23 +405,31 @@ function ExplorerBody({
   };
 
   const canTrim = useCanTrimUpload(permissions);
-  const { upload, uploadDrop, pickFolder, createFolder, uploading, conflict, videoQuestion } =
-    useExplorerUploads({
-      teamId,
-      client,
-      currentFolderId,
-      nodeOf,
-      explorer,
-      page,
-      permissions,
-      workspaceOperations,
-      retryGroupId,
-      onRetryComplete,
-      onChanged,
-      changed,
-      onFolderCreated: closeCreateFolder,
-      canTrim
-    });
+  const {
+    upload,
+    uploadDrop,
+    pickFolder,
+    createFolder,
+    uploading,
+    conflict,
+    videoQuestion,
+    pending
+  } = useExplorerUploads({
+    teamId,
+    client,
+    currentFolderId,
+    nodeOf,
+    explorer,
+    page,
+    permissions,
+    workspaceOperations,
+    retryGroupId,
+    onRetryComplete,
+    onChanged,
+    changed,
+    onFolderCreated: closeCreateFolder,
+    canTrim
+  });
 
   const actions = explorerRowActions({
     teamId,
@@ -439,7 +459,20 @@ function ExplorerBody({
   const selectedRows = useMemo(() => Array.from(selectedRowsMap.values()), [selectedRowsMap]);
   const focused = page.rows.find(row => row.id === selectedId) ?? null;
   const mainRef = useRef<HTMLDivElement | null>(null);
-  const paneShown = usePaneArrival(!query.trash && (searching ? resultPane : focused !== null));
+  /* The details pane is opened by its button or `I`, never by a click (090, FR-021); what a
+     search's results show beside them is still theirs, and arrives with a selection. */
+  const { open: detailsOpen, toggle: toggleDetails } = useExplorerDetails() ?? NO_DETAILS;
+  const resultPaneShown = usePaneArrival(!query.trash && searching && resultPane);
+  const paneShown = searching ? resultPaneShown : !query.trash && detailsOpen;
+  /* What the open pane describes: one file in full; several as a summary; none, the folder. */
+  const described =
+    selectedRows.length > 1
+      ? selectedRows
+      : focused
+        ? [focused]
+        : selectedRows.length === 1
+          ? selectedRows
+          : [];
   // The pane narrows the list by a third, and the read-only note above it wraps to a second
   // line: every tile and row is somewhere else in the next frame. They travel there (058) —
   // the list used to dissolve and come back lower, and the eye lost the file it was on.
@@ -529,15 +562,15 @@ function ExplorerBody({
     readOnly,
     onQueryChange,
     clipboard,
-    currentFolderId
+    currentFolderId,
+    onToggleDetails: toggleDetails
   });
 
   return (
-    /* `team-panel`, like Accounts and Tasks: this was the one tab in the space
-       with no card under it, so the marketing honeycomb showed through every
-       gutter — and then a card appeared out of nowhere the moment somebody
-       pressed Search, because that view brought its own. One card now, and the
-       views inside it no longer carry their own. */
+    /* `team-panel`, like Accounts and Tasks: this was the one tab in the space with no card under
+      it, so the marketing honeycomb showed through every gutter — and then a card appeared out of
+      nowhere the moment somebody pressed Search, because that view brought its own. One card now,
+      and the views inside it no longer carry their own. */
     <div
       ref={explorerSurfaceRef}
       /* A rectangle starts anywhere in the panel's empty space — the gutters around the tiles
@@ -677,6 +710,7 @@ function ExplorerBody({
               emptyState,
               expectedCount
             }}
+            pending={pending}
             grid={{ companionRows: folded.children }}
             list={{
               companionCounts: folded.counts,
@@ -688,9 +722,19 @@ function ExplorerBody({
           />
         )}
       </ExplorerDropZone>
-      {paneShown && focused && !searching && (
+      {paneShown && !searching && described.length !== 1 && (
+        <DetailsSummary
+          rows={described}
+          folderName={
+            currentFolderId ? (nodeOf(currentFolderId)?.name ?? '') : t('teamExplorerRootLabel')
+          }
+          folderCount={page.rows.length}
+          onClose={toggleDetails}
+        />
+      )}
+      {paneShown && !searching && described.length === 1 && (
         <ExplorerFolderPane
-          row={focused}
+          row={described[0]!}
           client={client}
           revision={revision}
           permissions={permissions}
@@ -702,7 +746,7 @@ function ExplorerBody({
           onDownload={row => void downloadOriginal(row)}
           onDeliverRestitched={rows => void deliverRestitched(rows)}
           onTrash={askTrash}
-          onClose={() => select(null)}
+          onClose={toggleDetails}
         />
       )}
       {/* The search's details pane lands here (070, T023); it takes the same column. */}

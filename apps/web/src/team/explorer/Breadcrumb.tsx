@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n';
 import { useExplorer } from './ExplorerProvider';
 import { Button, DropdownMenu, IconButton } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { dropZoneProps, ROOT_DROP } from './materialDrag';
 
 /**
  * How deep a path is shown in full before the middle folds away.
@@ -92,7 +93,14 @@ export function FolderHistoryButtons({ history }: { history: FolderHistory }) {
  * like its other controls. The folded middle is the inventory's menu, which brings the arrows,
  * typeahead and focus return its hand-written popover was re-deriving.
  */
-export function Breadcrumb({ before }: { before?: ReactNode } = {}) {
+export function Breadcrumb({
+  before,
+  onDropMaterials
+}: {
+  before?: ReactNode;
+  /** Where dragged files go when let go on a crumb; absent where nothing may be moved. */
+  onDropMaterials?: (target: string, materialIds: string[]) => void;
+} = {}) {
   const { t } = useI18n();
   const { currentFolderId, pathTo, openFolder } = useExplorer();
   const path = pathTo(currentFolderId);
@@ -133,7 +141,12 @@ export function Breadcrumb({ before }: { before?: ReactNode } = {}) {
                 {t('teamExplorerRootLabel')}
               </span>
             ) : (
-              <Crumb name={t('teamExplorerRootLabel')} onOpen={() => openFolder(null)} />
+              <Crumb
+                name={t('teamExplorerRootLabel')}
+                onOpen={() => openFolder(null)}
+                dropTarget={ROOT_DROP}
+                onDropMaterials={onDropMaterials}
+              />
             )}
           </li>
           {folded.length > 0 && (
@@ -161,7 +174,12 @@ export function Breadcrumb({ before }: { before?: ReactNode } = {}) {
                   {node.name}
                 </span>
               ) : (
-                <Crumb name={node.name} onOpen={() => openFolder(node.driveFileId)} />
+                <Crumb
+                  name={node.name}
+                  onOpen={() => openFolder(node.driveFileId)}
+                  dropTarget={node.driveFileId}
+                  onDropMaterials={onDropMaterials}
+                />
               )}
             </li>
           ))}
@@ -171,18 +189,41 @@ export function Breadcrumb({ before }: { before?: ReactNode } = {}) {
   );
 }
 
-function Crumb({ name, onOpen }: { name: string; onOpen: () => void }) {
+function Crumb({
+  name,
+  onOpen,
+  dropTarget,
+  onDropMaterials
+}: {
+  name: string;
+  onOpen: () => void;
+  dropTarget?: string;
+  onDropMaterials?: (target: string, materialIds: string[]) => void;
+}) {
+  const [over, setOver] = useState(false);
+  const zone = dropZoneProps({
+    target: dropTarget ?? ROOT_DROP,
+    onDropMaterials: dropTarget === undefined ? undefined : onDropMaterials,
+    active: over,
+    setActive: setOver
+  });
+  // The drop handlers sit on a wrapper: the button's own press handling does not pass them on.
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="team-explorer-crumb"
-      /* A name cut by the ellipsis is still readable on hover. */
-      title={name}
-      onClick={onOpen}
+    <span
+      {...zone}
+      className={`team-explorer-crumb-drop${zone.className ? ` ${zone.className}` : ''}`}
     >
-      {name}
-    </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="team-explorer-crumb"
+        /* A name cut by the ellipsis is still readable on hover. */
+        title={name}
+        onClick={onOpen}
+      >
+        {name}
+      </Button>
+    </span>
   );
 }
 

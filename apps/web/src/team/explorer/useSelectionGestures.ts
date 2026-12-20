@@ -27,8 +27,9 @@ import {
 } from './selectionGestures';
 
 /**
- * A press on a row or a tile, in the file manager's grammar (see `applyPress`): plain focuses,
- * ⌘/Ctrl toggles, Shift takes the run from the anchor in the order the rows are drawn.
+ * A press on a row or a tile, in the file manager's grammar (see `applyPress`): plain chooses the
+ * file (a folder too: two presses enter it), ⌘/Ctrl toggles, Shift takes the run from the anchor in the order the
+ * rows are drawn.
  */
 export function useRowPress(rows: readonly TeamMaterialRow[]) {
   const { selectedId, select, selectedRows, replaceSelection } = useExplorer();
@@ -43,6 +44,7 @@ export function useRowPress(rows: readonly TeamMaterialRow[]) {
       const result = applyPress({
         kind,
         clickedId: row.id,
+        clickedIsFolder: row.kind === 'folder',
         order: current.map(item => item.id),
         checked: new Set(checkedRows.keys()),
         focusedId,
@@ -51,6 +53,11 @@ export function useRowPress(rows: readonly TeamMaterialRow[]) {
       anchor.current = result.anchor;
       if (kind === 'range') window.getSelection?.()?.removeAllRanges();
       select(result.focusId);
+      /* The list's own keys act on the highlighted file; a press that left focus on the tile's
+         button would hand Space and Enter to that button instead (090, FR-022). */
+      const origin = event.currentTarget;
+      if (origin instanceof Element)
+        origin.closest<HTMLElement>('.team-explorer-content-keys')?.focus({ preventScroll: true });
       if (!sameSet(result.checked, new Set(checkedRows.keys()))) {
         const byId = new Map(current.map(item => [item.id, item]));
         replaceSelection(

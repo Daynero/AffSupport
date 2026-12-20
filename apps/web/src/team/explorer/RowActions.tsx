@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import type {
   TeamAnalyticsStorage,
   TeamMaterialRow,
@@ -6,6 +7,7 @@ import type {
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 import type { MaterialActionsClient } from '../catalog/useMaterialActions';
 import { useExplorer } from './ExplorerProvider';
+import { EXPLORER_RENAME_EVENT } from './detailsPane';
 import { useSelectionDownload } from './useSelectionDownload';
 import { teamApi } from '../../api/team';
 import { useOptionalAgent } from '../../AgentContext';
@@ -166,6 +168,21 @@ export function RowActions({
           }
         : undefined
   });
+
+  // F2 on the highlighted file opens this row's own rename dialog (090, FR-022). Whether the
+  // member may rename, and whether a folder can be, is the registry's: the entry is run only
+  // when it is available.
+  useEffect(() => {
+    const onRename = (event: Event) => {
+      if ((event as CustomEvent<{ materialId?: string }>).detail?.materialId !== row.id) return;
+      const entry = list.groups
+        .flatMap(group => group.actions)
+        .find(candidate => candidate.action.id === 'rename');
+      if (entry?.availability.ok) entry.run();
+    };
+    document.addEventListener(EXPLORER_RENAME_EVENT, onRename);
+    return () => document.removeEventListener(EXPLORER_RENAME_EVENT, onRename);
+  }, [list, row.id]);
 
   // The one shortcut a file carries in the explorer (owner, 2026-12-05: «зроби швидкий запуск чи
   // детальний»): «Швидкий запуск» beside the «…», where «Каталог товарів» once stood; the

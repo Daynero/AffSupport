@@ -401,6 +401,8 @@ function Tile({
       <Button
         variant="ghost"
         className="team-explorer-tile-visual"
+        /* The list's own keys walk the files; a tab stop on each name would take Space and Enter. */
+        tabIndex={-1}
         aria-label={t('teamExplorerOpenNamed', { name: row.name })}
         /*
          * One press chooses, two open — a folder as much as a file (the owner,

@@ -4,6 +4,54 @@ import { fileCountKey, useI18n } from '../../i18n';
 import { DRAG_TYPE } from './rowKinds';
 
 /**
+ * The two places a drop can land that are not a folder: the root («Усі файли», in the tree and
+ * the first crumb) and the trash. They travel through the one drop callback as these words, so
+ * the tree, the crumbs and the list need no second door (FR-029).
+ */
+export const ROOT_DROP = '__root__';
+export const TRASH_DROP = '__trash__';
+
+/**
+ * The handlers of a place that takes a drop but is not a row: highlight while a drag is over it,
+ * and hand the dragged ids to the callback. The same on the tree's rows and the crumbs.
+ */
+export function dropZoneProps({
+  target,
+  onDropMaterials,
+  active,
+  setActive
+}: {
+  target: string;
+  onDropMaterials: ((target: string, ids: string[]) => void) | undefined;
+  active: boolean;
+  setActive: (active: boolean) => void;
+}) {
+  if (!onDropMaterials) return { className: undefined };
+  return {
+    className: active ? 'is-drop-target' : undefined,
+    onDragOver: (event: DragEvent<HTMLElement>) => {
+      if (!event.dataTransfer.types.includes(DRAG_TYPE)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = 'move';
+      setActive(true);
+    },
+    onDragLeave: (event: DragEvent<HTMLElement>) => {
+      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+      setActive(false);
+    },
+    onDrop: (event: DragEvent<HTMLElement>) => {
+      const raw = event.dataTransfer.getData(DRAG_TYPE);
+      setActive(false);
+      if (!raw) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onDropMaterials(target, raw.split(',').filter(Boolean));
+    }
+  };
+}
+
+/**
  * Dragging files onto a folder moves them there (011, 024) — the way Drive does it, with the move's
  * Undo on the toast. It was there and nobody could tell: the browser drew the whole row as the
  * ghost, only the one row under the pointer went even when forty were ticked, and only the tree on

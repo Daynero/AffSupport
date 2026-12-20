@@ -1810,7 +1810,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     ],
     producerStatus: 'emitted',
     source: 'events',
-    note: '090: one team_material_action per choice of an action over a file or folder. action_identifier = which action (registry id, or new_folder/upload_files/upload_folder/paste/select_all/move_drag/upload_drop), screen_identifier = which surface (row_menu/context_menu/inline/selection_bar/selection_menu/detail_pane/keyboard/drag/background_menu/search_result/task_attachment/updater_row/preview), input_method = how many things (1, 2_5, 6_20, 21_plus), source_kind = r2|drive, outcome=blocked when the press only opened the explanation of a lock. Counts usage; it does not prove the action worked. Read with `npm run analytics -- actions`.'
+    note: '090: one team_material_action per choice of an action over a file or folder. action_identifier = which action (registry id, or new_folder/upload_files/upload_folder/paste/select_all/move_drag/upload_drop), screen_identifier = which surface (row_menu/context_menu/inline/selection_bar/selection_menu/detail_pane/keyboard/drag/background_menu/search_result/task_attachment/updater_row/toolbar/preview), input_method = how many things (1, 2_5, 6_20, 21_plus), source_kind = r2|drive, outcome=blocked when the press only opened the explanation of a lock. Counts usage; it does not prove the action worked. Read with `npm run analytics -- actions`.'
   },
   ...(['create', 'list', 'read', 'update', 'editor_refresh', 'editor_preserve_draft'] as const).map(
     action => ({

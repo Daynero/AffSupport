@@ -98,6 +98,8 @@ describe('a video’s card', () => {
     renderShell([video(1)]);
     await screen.findByText('clip-1.mp4');
     fireEvent.click(document.querySelector('.team-explorer-row')!);
+    // A click chooses; the card is behind the toolbar's Details (090, FR-021).
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const card = await screen.findByRole('complementary', { name: 'Selected item' });
     await waitFor(() => expect(card.textContent).toContain('clip-1.mp4'));
 
@@ -130,7 +132,9 @@ describe('a folder’s actions', () => {
       }
     ]);
     await screen.findByText('Campaign');
-    fireEvent.click(document.querySelector('.team-explorer-row')!);
+    // A press on a folder goes into it; it is chosen with its box (090, FR-020).
+    fireEvent.click(document.querySelector('.team-explorer-row input[type="checkbox"]')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const card = await screen.findByRole('complementary', { name: 'Selected item' });
     await userEvent.setup().click(within(card).getByRole('button', { name: /^Actions for/ }));
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeTruthy();

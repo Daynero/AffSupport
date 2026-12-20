@@ -142,32 +142,23 @@ describe('explorer keyboard', () => {
     expect(fireEvent.keyDown(document.body, { key: 'c', metaKey: true })).toBe(false);
   });
 
-  it('follows the selected row in the pane', async () => {
+  it('follows the highlighted row in the pane once the pane is open (090, FR-021)', async () => {
     renderShell(makeClient([row(1)]));
     await screen.findByText('file-1.png');
-    // Nothing selected, no pane: the list has the width (024, FR-091).
+    // Nothing asked for it, no pane: the list has the width (024, FR-091).
     expect(screen.queryByRole('complementary', { name: 'Selected item' })).toBeNull();
-    fireEvent.click(document.querySelector('.team-explorer-row')!);
-    await waitFor(() =>
-      expect(screen.getByRole('complementary', { name: 'Selected item' }).textContent).toContain(
-        'file-1.png'
-      )
-    );
-  });
-
-  it('waits out a double-click before the pane narrows the list', async () => {
-    renderShell(makeClient([row(1)]));
-    await screen.findByText('file-1.png');
     fireEvent.click(document.querySelector('.team-explorer-row')!);
     await waitFor(() =>
       expect(document.querySelector('.team-explorer-row.is-selected')).not.toBeNull()
     );
-    // next QA 2026-11-17: the pane used to arrive with the first press, the list
-    // reflowed, and the second press of a double-click landed on the pane.
+    // A click chooses; it no longer brings the pane in, so nothing reflows under a double-click.
     expect(document.querySelector('.team-explorer.has-pane')).toBeNull();
     expect(screen.queryByRole('complementary', { name: 'Selected item' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     await waitFor(() =>
-      expect(screen.getByRole('complementary', { name: 'Selected item' })).toBeTruthy()
+      expect(screen.getByRole('complementary', { name: 'Selected item' }).textContent).toContain(
+        'file-1.png'
+      )
     );
   });
 });
@@ -320,7 +311,7 @@ describe('explorer keyboard, second pass', () => {
         expect.objectContaining({ teamId: TEAM.id, materialId: 'id-1' })
       )
     );
-    await screen.findByText('Moved to trash');
+    await screen.findByText('Deleted');
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() =>
       expect(actions.restoreMaterial).toHaveBeenCalledWith(
@@ -561,6 +552,7 @@ describe('the batch entry points', () => {
     await user.click(screen.getByRole('button', { name: 'Show more' }));
     const later = await screen.findByText('file-110.png');
     await user.click(later);
+    await user.click(screen.getByRole('button', { name: 'Details' }));
     await waitFor(() =>
       expect(screen.getByRole('complementary', { name: 'Selected item' }).textContent).toContain(
         'file-110.png'

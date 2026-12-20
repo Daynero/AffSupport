@@ -108,7 +108,7 @@ describe('trashing a file', () => {
     }
     render(<Workspace />);
     await userEvent.click(screen.getByRole('button', { name: 'Trash row' }));
-    await screen.findByText('Moved to trash');
+    await screen.findByText('Deleted');
     expect(screen.queryByRole('button', { name: 'Trash row' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Restored')).toBeTruthy();
@@ -223,7 +223,7 @@ describe('trashing a file', () => {
     // No dialog stood between the press and the action.
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(client.trashMaterial).toHaveBeenCalledOnce());
-    expect(await screen.findByText('Moved to trash')).toBeTruthy();
+    expect(await screen.findByText('Deleted')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
   });
 
