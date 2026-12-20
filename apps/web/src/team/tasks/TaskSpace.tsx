@@ -2,7 +2,12 @@ import { withReadDeadline } from '../readCoordinator';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ListChecks } from 'lucide-react';
 import type { TeamAccountSummary, TeamTaskPatch, TeamTaskSummary } from '@video-compressor/shared';
-import { teamApi, type TeamMemberSummary, type TeamAssigneeSummary } from '../../api/team';
+import {
+  teamApi,
+  TeamApiError,
+  type TeamMemberSummary,
+  type TeamAssigneeSummary
+} from '../../api/team';
 import { taskDeleteTitleKey, useI18n } from '../../i18n';
 import { crossfadeLayout } from '../../lib/navigation';
 import { Empty, Input, Reveal, Switch } from '../../components/ui/index';
@@ -85,6 +90,7 @@ export function TaskSpace({
   onConsumedCreateFromAsset,
   openTaskId = null,
   onOpenTaskChange,
+  onOpenMissing,
   scope: scopeProp,
   onScopeChange
 }: {
@@ -96,6 +102,8 @@ export function TaskSpace({
   openTaskId?: string | null;
   /** Reports which task is open so the address can follow it. */
   onOpenTaskChange?: (taskId: string | null) => void;
+  /** The address names a task that is gone: told once, and the address is cleaned by the owner. */
+  onOpenMissing?: () => void;
   /** Which account's or agent's tasks the address asks for (017). */
   scope?: TaskAccountScope;
   onScopeChange?: (scope: TaskAccountScope) => void;
@@ -255,6 +263,8 @@ export function TaskSpace({
       ? effectiveOpenId
       : null;
   const refetchTasks = tasks.refetch;
+  const openMissing = useRef(onOpenMissing);
+  openMissing.current = onOpenMissing;
   useEffect(() => {
     if (!missingOpenId) return;
     let live = true;
@@ -263,8 +273,11 @@ export function TaskSpace({
       .then(({ task }) => {
         if (live && task.id === missingOpenId) setUnlistedOpen(task);
       })
-      // Gone or not this person's: the board stays as it is, as before.
-      .catch(() => {});
+      // Gone or not this person's: told, and the board stays as it is.
+      .catch(cause => {
+        if (live && cause instanceof TeamApiError && cause.code === 'NOT_FOUND')
+          openMissing.current?.();
+      });
     void refetchTasks();
     return () => {
       live = false;
@@ -744,7 +757,6 @@ export function TaskSpace({
       {!tasks.loading && !tasks.error && tasks.tasks.length === 0 && (
         <Empty
           title={t(filtered ? 'teamTasksEmptyFiltered' : 'teamTasksEmpty')}
-          description={filtered ? undefined : t('teamTasksEmptyBody')}
           action={
             !filtered &&
             can('edit') && (

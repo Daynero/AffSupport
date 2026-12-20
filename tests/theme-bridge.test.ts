@@ -129,7 +129,6 @@ describe('the stylesheet entry', () => {
       './accounts.css',
       './tasks.css',
       './transcription.css',
-      './landing-viewer.css',
       './skin.css'
     ];
     for (const sheet of sheets) {
@@ -137,6 +136,17 @@ describe('the stylesheet entry', () => {
         `@import '${sheet}' layer(soty);`
       );
     }
+  });
+
+  it('keeps a sheet moved out of the entry in the same rung', () => {
+    // A sheet that loads with its lazy chunk must not land unlayered, which
+    // would beat every layered rule; its wrapper imports it into the layer.
+    const lazy = readFileSync(
+      path.join(root, 'apps/web/src/styles/landing-viewer.lazy.css'),
+      'utf8'
+    );
+    expect(lazy).toContain("@import './landing-viewer.css' layer(soty);");
+    expect(entry).not.toContain('landing-viewer.css');
   });
 
   it('leaves the token layer unlayered, which is what gives it the last word', () => {

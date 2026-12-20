@@ -1795,6 +1795,22 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: '089: team_task_created (source_kind: where it was made), team_task_assigned (self/other/cleared), team_task_completed (who closed: assignee/author/other), team_task_brief_copied (chip/paragraph), team_task_view_changed (cards/list) and team_task_filter_person (mine/member/unassigned/all) carry one closed word and no text. They count usage; they do not reconstruct a task journey. Current036 API and visible editor attempts are inventoried separately under team.tasks.create/list/read/update/editor_refresh/editor_preserve_draft.'
   },
   {
+    id: 'team.not_found',
+    tool: 'team',
+    title: 'Team · link to something that is gone',
+    stages: ['show'],
+    stageEvents: { show: ['team_not_found'] },
+    start: [{ event: 'team_not_found', correlate: 'none' }],
+    terminal: [{ event: 'team_not_found', correlate: 'none' }],
+    platforms: BOTH,
+    unobservable: [
+      'which file, folder, task, launch, montage or account it was; who sent the link'
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: '092: one team_not_found per address that names something that is gone, once per kind and address in a session. source_kind = file, folder, task, launch, studio_project or account. Counts dead links; it does not say why the thing is gone.'
+  },
+  {
     id: 'team.explorer.actions',
     tool: 'team',
     title: 'Team · explorer · action chosen',
