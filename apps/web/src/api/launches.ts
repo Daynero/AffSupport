@@ -31,6 +31,7 @@ import {
 import { privateCacheActor } from '../team/private-cache-scope';
 import { personalCatalogTemplateFor } from '../team/product-catalog/catalogPreferences';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
+import { spaceRead } from './space-reads';
 import type { Json } from '../lib/database.types';
 import { TeamApiError, invokeTeamFunction, throwRpc } from './team';
 import { profileValues } from '../team/launches/profileValues';
@@ -229,10 +230,20 @@ export const launchApi = {
     return data;
   },
   async accounts(teamId: string) {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_team_accounts', { p_team: teamId })
+    // The same answer the Accounts section reads (`teamApi.listAccounts`), so one request serves both.
+    const data: unknown = await spaceRead(
+      teamId,
+      'list_team_accounts',
+      null,
+      ['accounts'],
+      async () => {
+        const { data, error } = await withFreshSession(() =>
+          requireSupabaseClient().rpc('list_team_accounts', { p_team: teamId })
+        );
+        throwRpc(error);
+        return data;
+      }
     );
-    throwRpc(error);
     if (!Array.isArray(data)) throw new TeamApiError('INVALID_RESPONSE', false);
     return data.map(row => {
       const account = parseTeamAccount(row);
@@ -311,14 +322,22 @@ export const launchApi = {
     items: LaunchCardSummary[];
     nextCursor: { id: string; date: string | null; createdAt?: string } | null;
   }> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_launches', {
-        p_team: teamId,
-        p_filter: filter,
-        p_limit: limit
-      })
+    const args = { p_team: teamId, p_filter: filter, p_limit: limit };
+    // Polled while a launch runs: only callers asking together share an answer.
+    const data: unknown = await spaceRead(
+      teamId,
+      'list_launches',
+      args,
+      ['launches'],
+      async () => {
+        const { data, error } = await withFreshSession(() =>
+          requireSupabaseClient().rpc('list_launches', args)
+        );
+        throwRpc(error);
+        return data;
+      },
+      { fresh: 0 }
     );
-    throwRpc(error);
     if (!isRecord(data) || !Array.isArray(data.items))
       throw new TeamApiError('INVALID_RESPONSE', false);
     const items = data.items.map(raw => {
@@ -409,10 +428,19 @@ export const launchApi = {
     return source;
   },
   async dictionaries(teamId: string) {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_launch_dictionaries', { p_team: teamId })
+    const data: unknown = await spaceRead(
+      teamId,
+      'list_launch_dictionaries',
+      null,
+      ['launches'],
+      async () => {
+        const { data, error } = await withFreshSession(() =>
+          requireSupabaseClient().rpc('list_launch_dictionaries', { p_team: teamId })
+        );
+        throwRpc(error);
+        return data;
+      }
     );
-    throwRpc(error);
     if (!isRecord(data)) throw new TeamApiError('INVALID_RESPONSE', false);
     return { offers: dictionary(data.offers), buyers: dictionary(data.buyers) };
   },
@@ -491,15 +519,24 @@ export const launchApi = {
     return { version: data.version };
   },
   async defaults(teamId: string, offerId?: string) {
-    const { data, error } = await withFreshSession(() =>
-      offerId
-        ? requireSupabaseClient().rpc('get_launch_offer_defaults', {
-            p_team: teamId,
-            p_offer: offerId
-          })
-        : requireSupabaseClient().rpc('get_launch_defaults', { p_team: teamId })
+    const data: unknown = await spaceRead(
+      teamId,
+      offerId ? 'get_launch_offer_defaults' : 'get_launch_defaults',
+      offerId ?? null,
+      ['launches'],
+      async () => {
+        const { data, error } = await withFreshSession(() =>
+          offerId
+            ? requireSupabaseClient().rpc('get_launch_offer_defaults', {
+                p_team: teamId,
+                p_offer: offerId
+              })
+            : requireSupabaseClient().rpc('get_launch_defaults', { p_team: teamId })
+        );
+        throwRpc(error);
+        return data;
+      }
     );
-    throwRpc(error);
     if (data === null) return null;
     if (!isRecord(data) || typeof data.version !== 'string')
       throw new TeamApiError('INVALID_RESPONSE', false);

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { isR2Space } from '../../api/space-storage';
+import { invalidateSpaceReads } from '../../api/space-reads';
 
 /**
  * 057 (FR-040, R7): an R2 space's changes, as `team_space_storage_signals` announces them on
@@ -51,6 +52,7 @@ type Listener = (signal: SpaceStorageSignal) => void;
 const listeners = new Map<string, Set<Listener>>();
 
 export function publishSpaceStorageSignal(signal: SpaceStorageSignal): void {
+  invalidateSpaceReads(signal.teamId, ['files', 'storage']);
   for (const listener of [...(listeners.get(signal.teamId) ?? [])]) {
     try {
       listener(signal);

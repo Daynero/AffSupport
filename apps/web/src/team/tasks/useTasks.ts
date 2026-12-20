@@ -19,6 +19,7 @@ import {
   type TeamTaskSummary
 } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
+import { invalidateSpaceReads } from '../../api/space-reads';
 import { oneOf, persistedViewKey, stringList, usePersistedState } from '../persistedView';
 import { getSupabaseClient } from '../../lib/supabase';
 import { trackTaskCreated, trackTaskWrite } from './taskAnalytics';
@@ -466,6 +467,7 @@ export function useTasks({
     let active = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const scheduleRefetch = () => {
+      invalidateSpaceReads(teamId, ['tasks']);
       if (!active) return;
       // Coalesce bursts (e.g. a peer attaching many materials at once).
       if (timer) clearTimeout(timer);

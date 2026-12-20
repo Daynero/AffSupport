@@ -242,6 +242,7 @@ import {
 } from './space-storage';
 import { rememberSpaceRun, spaceStorageAgentEndpoints } from './space-operations';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
+import { spaceRead } from './space-reads';
 import { memberAttempt } from '../team/members/diagnostics';
 import {
   CreativeRankDemoteError,
@@ -1941,7 +1942,17 @@ let teamListV2Missing = false;
  * spaces with their backend; on it, and against a database without v2 (PGRST202), the old list
  * returns Drive spaces only — the same answer as before 057.
  */
-async function listTeamRows(options: { signal?: AbortSignal }): Promise<unknown> {
+function listTeamRows(options: { signal?: AbortSignal }): Promise<unknown> {
+  return spaceRead(
+    '',
+    'list_my_teams',
+    null,
+    ['members'],
+    signal => listTeamRowsNow({ signal: options.signal && signal }),
+    { signal: options.signal, fresh: 0 }
+  );
+}
+async function listTeamRowsNow(options: { signal?: AbortSignal }): Promise<unknown> {
   if (!teamListV2Missing && listsR2Spaces(siteChannel())) {
     const { data, error } = await withFreshSession(
       () => abortable(requireSupabaseClient().rpc('list_my_teams_v2', {}), options),
@@ -2630,13 +2641,22 @@ export const teamApi = {
     teamId: string,
     options?: { signal?: AbortSignal }
   ): Promise<TeamMemberSummary[]> {
-    const { data, error } = await withFreshSession(() => {
-      const query = requireSupabaseClient().rpc('list_team_members', {
-        p_team: teamId
-      });
-      return options?.signal ? query.abortSignal(options.signal) : query;
-    });
-    throwRpc(error);
+    const data = await spaceRead(
+      teamId,
+      'list_team_members',
+      null,
+      ['members'],
+      async signal => {
+        const { data, error } = await withFreshSession(() =>
+          abortable(requireSupabaseClient().rpc('list_team_members', { p_team: teamId }), {
+            signal: options?.signal && signal
+          })
+        );
+        throwRpc(error);
+        return data;
+      },
+      { signal: options?.signal }
+    );
     const members = (data ?? []).map(mapMember);
     if (members.some(member => member === null)) {
       throw new TeamApiError('INVALID_RESPONSE', false);
@@ -2720,12 +2740,13 @@ export const teamApi = {
   },
 
   async listInvitations(teamId: string): Promise<TeamInvitationSummary[]> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_team_invitations', {
-        p_team: teamId
-      })
-    );
-    throwRpc(error);
+    const data = await spaceRead(teamId, 'list_team_invitations', null, ['members'], async () => {
+      const { data, error } = await withFreshSession(() =>
+        requireSupabaseClient().rpc('list_team_invitations', { p_team: teamId })
+      );
+      throwRpc(error);
+      return data;
+    });
     const invitations = (data ?? []).map(mapInvitation);
     if (invitations.some(invitation => invitation === null)) {
       throw new TeamApiError('INVALID_RESPONSE', false);
@@ -2781,10 +2802,13 @@ export const teamApi = {
   },
 
   async listMyInvitations(): Promise<TeamInvitationSummary[]> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_my_invitations')
-    );
-    throwRpc(error);
+    const data = await spaceRead('', 'list_my_invitations', null, ['members'], async () => {
+      const { data, error } = await withFreshSession(() =>
+        requireSupabaseClient().rpc('list_my_invitations')
+      );
+      throwRpc(error);
+      return data;
+    });
     const invitations = (data ?? []).map(mapInvitation);
     if (invitations.some(invitation => invitation === null)) {
       throw new TeamApiError('INVALID_RESPONSE', false);
@@ -2876,12 +2900,20 @@ export const teamApi = {
   },
 
   async getConnectionStatus(teamId: string): Promise<DriveConnectionStatus> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('get_drive_connection_status', {
-        p_team: teamId
-      })
+    const data = await spaceRead(
+      teamId,
+      'get_drive_connection_status',
+      null,
+      ['files'],
+      async () => {
+        const { data, error } = await withFreshSession(() =>
+          requireSupabaseClient().rpc('get_drive_connection_status', { p_team: teamId })
+        );
+        throwRpc(error);
+        return data;
+      },
+      { fresh: 0 }
     );
-    throwRpc(error);
     const row = data?.[0] as Record<string, unknown> | undefined;
     if (!row || typeof row.state !== 'string') {
       throw new TeamApiError('INVALID_RESPONSE', false);
@@ -2927,11 +2959,22 @@ export const teamApi = {
    * once. The person the work is given to had no way to learn a task had arrived but to look.
    */
   async myOpenTasks(teamId: string, signal?: AbortSignal): Promise<MyOpenTeamTasks> {
-    const { data, error } = await withFreshSession(() => {
-      const query = requireSupabaseClient().rpc('my_open_team_tasks', { p_team: teamId });
-      return signal ? query.abortSignal(signal) : query;
-    });
-    throwRpc(error);
+    const data = await spaceRead(
+      teamId,
+      'my_open_team_tasks',
+      null,
+      ['tasks'],
+      async child => {
+        const { data, error } = await withFreshSession(() =>
+          abortable(requireSupabaseClient().rpc('my_open_team_tasks', { p_team: teamId }), {
+            signal: signal && child
+          })
+        );
+        throwRpc(error);
+        return data;
+      },
+      { signal, fresh: 0 }
+    );
     const parsed = parseMyOpenTeamTasks(data);
     if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
     return parsed;
@@ -3420,13 +3463,22 @@ export const teamApi = {
     teamId: string,
     options: { signal?: AbortSignal } = {}
   ): Promise<CatalogUpdaterState> {
-    const { data, error } = await withFreshSession(() =>
-      abortable(
-        requireSupabaseClient().rpc('get_team_catalog_updater', { p_team: teamId }),
-        options
-      )
+    const data = await spaceRead(
+      teamId,
+      'get_team_catalog_updater',
+      null,
+      ['catalogs'],
+      async signal => {
+        const { data, error } = await withFreshSession(() =>
+          abortable(requireSupabaseClient().rpc('get_team_catalog_updater', { p_team: teamId }), {
+            signal: options.signal && signal
+          })
+        );
+        throwRpc(error);
+        return data;
+      },
+      { signal: options.signal, fresh: 0 }
     );
-    throwRpc(error);
     const parsed = catalogUpdaterStateFrom(data);
     if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
     return parsed;
@@ -4767,12 +4819,13 @@ export const teamApi = {
   },
 
   async listFolderTree(teamId: string): Promise<TeamFolderNode[]> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_team_folder_tree', {
-        p_team: teamId
-      })
-    );
-    throwRpc(error);
+    const data = await spaceRead(teamId, 'list_team_folder_tree', null, ['files'], async () => {
+      const { data, error } = await withFreshSession(() =>
+        requireSupabaseClient().rpc('list_team_folder_tree', { p_team: teamId })
+      );
+      throwRpc(error);
+      return data;
+    });
     const nodes = (data ?? []).map(folderNode);
     if (!nodes.every(isTeamFolderNode)) throw new TeamApiError('INVALID_RESPONSE', false);
     return nodes;
@@ -4835,21 +4888,30 @@ export const teamApi = {
       signal?: AbortSignal;
     }
   ): Promise<FolderPage> {
-    const { data, error } = await withFreshSession(() =>
-      abortable(
-        requireSupabaseClient().rpc('list_team_folder_page', {
-          p_team: teamId,
-          ...(input.parentFolderId ? { p_parent_folder_id: input.parentFolderId } : {}),
-          ...(input.kinds && input.kinds.length > 0 ? { p_kind: input.kinds } : {}),
-          ...(input.after
-            ? { p_after_sort_key: input.after.sortKey, p_after_id: input.after.id }
-            : {}),
-          p_limit: input.limit ?? 100
-        }),
-        input
-      )
+    const args = {
+      p_team: teamId,
+      ...(input.parentFolderId ? { p_parent_folder_id: input.parentFolderId } : {}),
+      ...(input.kinds && input.kinds.length > 0 ? { p_kind: input.kinds } : {}),
+      ...(input.after ? { p_after_sort_key: input.after.sortKey, p_after_id: input.after.id } : {}),
+      p_limit: input.limit ?? 100
+    };
+    // Pages are only joined, never kept: a page is the list a person is looking at.
+    const data = await spaceRead(
+      teamId,
+      'list_team_folder_page',
+      args,
+      ['files'],
+      async signal => {
+        const { data, error } = await withFreshSession(() =>
+          abortable(requireSupabaseClient().rpc('list_team_folder_page', args), {
+            signal: input.signal && signal
+          })
+        );
+        throwRpc(error);
+        return data;
+      },
+      { signal: input.signal, fresh: 0 }
     );
-    throwRpc(error);
     if (!isFolderPage(data)) throw new TeamApiError('INVALID_RESPONSE', false);
     if (isR2Space(teamId)) rememberR2Rows(teamId, data.rows, input.parentFolderId);
     return data;
@@ -6006,7 +6068,19 @@ export const teamApi = {
     teamId: string,
     options: { signal?: AbortSignal } = {}
   ): Promise<BulkTrashGroup[]> {
-    const candidate = await invokeTeamRpc('list_team_bulk_trash', { p_team: teamId }, options);
+    const candidate = await spaceRead(
+      teamId,
+      'list_team_bulk_trash',
+      null,
+      ['files'],
+      signal =>
+        invokeTeamRpc(
+          'list_team_bulk_trash',
+          { p_team: teamId },
+          { signal: options.signal && signal }
+        ),
+      { signal: options.signal, fresh: 0 }
+    );
     const parsed = parseBulkTrashGroups(candidate);
     if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
     // One malformed group (1.4.3: an old receipt's `+00:00` instant) used to make
@@ -6755,14 +6829,25 @@ export const teamApi = {
     scope: TeamLabelScope = 'task',
     options?: { signal?: AbortSignal }
   ): Promise<TeamTaskLabel[]> {
-    const { data, error } = await withFreshSession(() => {
-      const query = requireSupabaseClient().rpc('list_team_labels', {
-        p_team: teamId,
-        p_scope: scope
-      });
-      return options?.signal ? query.abortSignal(options.signal) : query;
-    });
-    throwRpc(error);
+    const data = await spaceRead(
+      teamId,
+      'list_team_labels',
+      scope,
+      ['labels'],
+      async signal => {
+        const { data, error } = await withFreshSession(() =>
+          abortable(
+            requireSupabaseClient().rpc('list_team_labels', { p_team: teamId, p_scope: scope }),
+            {
+              signal: options?.signal && signal
+            }
+          )
+        );
+        throwRpc(error);
+        return data;
+      },
+      { signal: options?.signal }
+    );
     const labels = (data ?? []).map(parseTeamTaskLabel);
     if (labels.some(label => label === null)) throw new TeamApiError('INVALID_RESPONSE', false);
     return labels.filter((label): label is TeamTaskLabel => label !== null);
@@ -6876,15 +6961,22 @@ export const teamApi = {
     teamId: string,
     options: { signal?: AbortSignal } = {}
   ): Promise<TeamAccountSummary[]> {
-    const { data, error } = await withFreshSession(() =>
-      abortable(
-        requireSupabaseClient().rpc('list_team_accounts', {
-          p_team: teamId
-        }),
-        options
-      )
+    const data = await spaceRead(
+      teamId,
+      'list_team_accounts',
+      null,
+      ['accounts'],
+      async signal => {
+        const { data, error } = await withFreshSession(() =>
+          abortable(requireSupabaseClient().rpc('list_team_accounts', { p_team: teamId }), {
+            signal: options.signal && signal
+          })
+        );
+        throwRpc(error);
+        return data;
+      },
+      { signal: options.signal }
     );
-    throwRpc(error);
     const accounts = (data ?? []).map(parseTeamAccount);
     if (accounts.some(account => account === null)) {
       throw new TeamApiError('INVALID_RESPONSE', false);
@@ -7825,9 +7917,10 @@ export const spaceTariffApi = {
   },
 
   async getTeamTariff(teamId: string): Promise<TeamTariff> {
-    return parsedOrThrow(
-      parseTeamTariff(single(await tariffRpc('get_team_tariff', { p_team: teamId })))
+    const data = await spaceRead(teamId, 'get_team_tariff', null, ['storage', 'members'], () =>
+      tariffRpc('get_team_tariff', { p_team: teamId })
     );
+    return parsedOrThrow(parseTeamTariff(single(data)));
   },
 
   async ackToast(eventId: string): Promise<boolean> {
