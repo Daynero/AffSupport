@@ -7,6 +7,7 @@ import { downloadTeamFileWithAgent } from '../../api/client';
 import { deletedManyKey, useI18n } from '../../i18n';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
+import { isR2Space, spaceStorageApi } from '../../api/space-storage';
 import { trashAppliedDespite } from './trashTruth';
 import { downloadMaterial } from '../materials/download-material';
 import { createRestoreBatch } from '../materials/restore-batch';
@@ -203,6 +204,45 @@ export function useExplorerFileOps({
           : t(deletedManyKey(language, count), { count }),
     [language, t]
   );
+  /**
+   * How a delete of several ends: the same words and the same way back as a delete of one
+   * (090, FR-023). The group's panel shows the work; when it is over the state is read, and what
+   * is in the trash is told once, with «Скасувати». What did not go stays in the panel.
+   */
+  const tellDeleted = useCallback(
+    async (ids: readonly string[]) => {
+      if (!isR2Space(teamId) || ids.length === 0) return;
+      const owner = captureCatalogMutationOwner(() => true);
+      let gone: string[];
+      try {
+        const found = await spaceStorageApi.readMaterials(teamId, ids);
+        gone = found.filter(item => item.lifecycle === 'trashed').map(item => item.id);
+      } catch {
+        return;
+      }
+      if (gone.length === 0 || !owner.current()) return;
+      const restore = createRestoreBatch({
+        materialIds: gone,
+        current: owner.current,
+        restore: (materialId, idempotencyKey) =>
+          actionsClient.restoreMaterial({ teamId, materialId, idempotencyKey, ...owner.options() }),
+        failed: cause => {
+          changed();
+          push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+        },
+        completed: () => {
+          changed();
+          push({ tone: 'success', text: t('teamToastRestored') });
+        }
+      });
+      push({
+        tone: 'success',
+        text: deletedText(gone.length, false),
+        action: { label: t('teamUndo'), run: () => void restore.run() }
+      });
+    },
+    [actionsClient, changed, deletedText, push, t, teamId]
+  );
   const trashRows = useCallback(
     async (rows: readonly TrashableMaterial[], options?: { permanent?: boolean }) => {
       if (!permissions?.delete) return;
@@ -210,11 +250,13 @@ export function useExplorerFileOps({
       // Deleted for good is one atomic call per row, with nothing to undo: the durable trash
       // group (receipts, retry) is for the trash.
       if (workspaceOperations?.bulkTrash && !permanent) {
+        const ids = rows.map(row => row.id);
         await workspaceOperations.bulkTrash
           .start(rows, tailClient, () => {
             select(null);
             clearSelection();
             changed();
+            void tellDeleted(ids);
           })
           .catch(async cause => {
             // The start may have been applied although its answer was an error: say what is true.
@@ -330,7 +372,8 @@ export function useExplorerFileOps({
       select,
       t,
       tailClient,
-      teamId
+      teamId,
+      tellDeleted
     ]
   );
 

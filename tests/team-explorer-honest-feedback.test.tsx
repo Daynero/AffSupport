@@ -25,6 +25,7 @@ import { Breadcrumb } from '../apps/web/src/team/explorer/Breadcrumb';
 import { ROOT_DROP, TRASH_DROP } from '../apps/web/src/team/explorer/materialDrag';
 import { DRAG_TYPE } from '../apps/web/src/team/explorer/rowKinds';
 import { moveWorkspaceMaterials } from '../apps/web/src/team/explorer/moveCoordinator';
+import { useExplorerFileOps } from '../apps/web/src/team/explorer/useExplorerFileOps';
 import { useBulkTrash, type BulkTrashClient } from '../apps/web/src/team/explorer/useBulkTrash';
 import { TaskLabelMenu } from '../apps/web/src/team/labels/TaskLabelMenu';
 
@@ -140,6 +141,88 @@ describe('a delete tells the truth', () => {
     await waitFor(() => expect(api.trashMaterial).toHaveBeenCalled());
     await act(async () => undefined);
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe('a delete of several ends like a delete of one', () => {
+  const rows = [
+    { id: 'a', name: 'a.txt', category: null, kind: 'document' },
+    { id: 'b', name: 'b.txt', category: null, kind: 'document' }
+  ];
+  const item = (id: string, lifecycle: 'active' | 'trashed') => ({ ...snapshot(lifecycle), id });
+
+  function Deleter({ restoreMaterial }: { restoreMaterial: ReturnType<typeof vi.fn> }) {
+    const ops = useExplorerFileOps({
+      teamId: TEAM,
+      actionsClient: { ...client(vi.fn()), restoreMaterial } as MaterialActionsClient,
+      page: { rows: [] } as never,
+      currentFolderId: null,
+      permissions: { delete: true, edit: true } as never,
+      // The group's work is the panel's; here it is accepted and settles at once.
+      workspaceOperations: {
+        bulkTrash: {
+          start: async (_rows: unknown, _tail: unknown, settled?: () => void) => {
+            settled?.();
+            return { id: 'group' };
+          }
+        }
+      } as never,
+      changed: vi.fn(),
+      clearSelection: vi.fn(),
+      select: vi.fn(),
+      nodeOf: () => undefined,
+      pathTo: () => []
+    });
+    return <button onClick={() => void ops.trashRows(rows)}>Go</button>;
+  }
+
+  it('says how many went and offers the way back for exactly those', async () => {
+    vi.spyOn(spaceStorageApi, 'readMaterials').mockResolvedValue([
+      item('a', 'trashed'),
+      item('b', 'trashed')
+    ]);
+    const restoreMaterial = vi.fn(async (input: { materialId: string }) => ({
+      operationId: `op-${input.materialId}`,
+      state: 'succeeded' as const,
+      materialId: input.materialId,
+      reused: false
+    }));
+    render(
+      <ToastProvider>
+        <Deleter restoreMaterial={restoreMaterial} />
+      </ToastProvider>
+    );
+    await userEvent.click(screen.getByText('Go'));
+    expect(await screen.findByText('Deleted 2 items')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(restoreMaterial).toHaveBeenCalledTimes(2));
+    expect(restoreMaterial.mock.calls.map(([input]) => input.materialId).sort()).toEqual([
+      'a',
+      'b'
+    ]);
+    expect(await screen.findByText('Restored')).toBeTruthy();
+  });
+
+  it('counts only what is in the trash, and says nothing when nothing is', async () => {
+    const read = vi.spyOn(spaceStorageApi, 'readMaterials');
+    read.mockResolvedValueOnce([item('a', 'trashed'), item('b', 'active')]);
+    render(
+      <ToastProvider>
+        <Deleter restoreMaterial={vi.fn()} />
+      </ToastProvider>
+    );
+    await userEvent.click(screen.getByText('Go'));
+    expect(await screen.findByText('Deleted')).toBeTruthy();
+    cleanup();
+    read.mockResolvedValueOnce([item('a', 'active'), item('b', 'active')]);
+    render(
+      <ToastProvider>
+        <Deleter restoreMaterial={vi.fn()} />
+      </ToastProvider>
+    );
+    await userEvent.click(screen.getByText('Go'));
+    await act(async () => undefined);
+    expect(screen.queryByText(/deleted/i)).toBeNull();
   });
 });
 
