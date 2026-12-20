@@ -241,7 +241,7 @@ it('places video first and moves focus without changing data', async () => {
   expect(document.activeElement).toBe(buttons[1]);
   expect(onChange).not.toHaveBeenCalled();
   fireEvent.click(buttons[1]!);
-  await waitFor(() => expect(onChange).toHaveBeenCalledWith('randomLinkVariation', false));
+  await waitFor(() => expect(onChange).toHaveBeenCalledWith('refreshImages', false));
 });
 it('accepts fresh runtime facts from the registry when the profile version is unchanged', async () => {
   const patch = vi

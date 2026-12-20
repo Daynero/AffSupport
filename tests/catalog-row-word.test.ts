@@ -115,7 +115,7 @@ const CASES: Case[] = [
     name: 'a round that kept the old video because the computer is silent',
     row: row({
       profile: profile({ lastResult: 'partial', restitch: true, restitchStatus: 'waiting' }),
-      videoKept: { reason: 'COMPUTER_SILENT', computerSeenAt: null } as CatalogRegistryRow['videoKept']
+      videoKept: { reason: 'COMPUTER_SILENT' } as CatalogRegistryRow['videoKept']
     }),
     expected: { word: 'waitsComputer', tone: 'attention', action: 'run' }
   },
@@ -230,7 +230,9 @@ const CASES: Case[] = [
   },
   {
     name: 'a sheet updated while its next video is made',
-    row: row({ profile: profile({ lastResult: 'partial', restitch: true, restitchStatus: 'waiting' }) }),
+    row: row({
+      profile: profile({ lastResult: 'partial', restitch: true, restitchStatus: 'waiting' })
+    }),
     expected: { word: 'partial', tone: 'attention', action: 'run' }
   },
   {

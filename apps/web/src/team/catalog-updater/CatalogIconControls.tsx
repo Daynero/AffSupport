@@ -326,9 +326,10 @@ export function CatalogIconControls({
                 ? count - 1
                 : (activeIndex + delta + count) % count;
           setActive(next);
-          group.current
-            ?.querySelectorAll<HTMLButtonElement>('button[data-catalog-field]')
-            [next]?.focus();
+          const toggles = group.current?.querySelectorAll<HTMLButtonElement>(
+            'button[data-catalog-field]'
+          );
+          toggles?.[next]?.focus();
         }}
       >
         {slots.map(slot => {

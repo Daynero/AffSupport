@@ -106,12 +106,17 @@ export function catalogRowWord(
   const confirming =
     profile?.reconciliationRequired === true &&
     (profile.lastResult === 'running' || now - Date.parse(profile.updatedAt) < CONFIRMING_MS);
-  if (catalogVerifying(row) || confirming) return { word: 'verifying', tone: 'neutral', action: null };
+  if (catalogVerifying(row) || confirming)
+    return { word: 'verifying', tone: 'neutral', action: null };
 
   if (active) {
     const videoWork =
-      (row.updateStage !== undefined && row.updateStage !== null && VIDEO_STAGES.has(row.updateStage)) ||
-      (!row.updatePending && generation !== undefined && VIDEO_STATES.has(generation.state));
+      (row.updateStage !== undefined &&
+        row.updateStage !== null &&
+        VIDEO_STAGES.has(row.updateStage)) ||
+      // The round's own re-stitch sets (an R2 round) and its video set are work on video.
+      catalogRestitchCount(row) !== null ||
+      (!row.updatePending && generation != null && VIDEO_STATES.has(generation.state));
     if (videoWork) {
       const count = catalogRestitchCount(row) ?? undefined;
       const fromSet =
@@ -140,12 +145,21 @@ export function catalogRowWord(
     return { word: 'updating', tone: 'accent', action: 'stop', retryAt: activity.retryAt };
   }
 
+  // A video set whose outcome nobody confirmed: not work to stop, a result to look at.
+  if (generation?.state === 'unknown')
+    return { word: 'unconfirmed', tone: 'attention', action: 'run', code: 'VIDEO_UNKNOWN' };
+
   if (
     profile?.reconciliationRequired ||
     row.lastUpdateError === 'CATALOG_ATTEMPT_STATE_INCONSISTENT' ||
     profile?.lastResult === 'unknown'
   )
-    return { word: 'unconfirmed', tone: 'attention', action: null, code: row.lastUpdateError ?? null };
+    return {
+      word: 'unconfirmed',
+      tone: 'attention',
+      action: null,
+      code: row.lastUpdateError ?? null
+    };
 
   const autoStopped = catalogVideosAutoStopped(row);
   if (

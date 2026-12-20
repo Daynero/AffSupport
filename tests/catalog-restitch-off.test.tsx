@@ -175,7 +175,7 @@ const OFF = /Re-stitching is off in this workspace/;
 it('refuses a re-stitching run in a space with both screens off and opens the setting', async () => {
   const api = client([row('1', 'polo.mp4')], null);
   renderDialog(api);
-  await userEvent.click(await screen.findByRole('button', { name: 'Update polo.mp4 catalog now' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Update: polo.mp4 catalog' }));
   const alert = await screen.findByText(OFF);
   expect(api.runCatalogUpdateNow).not.toHaveBeenCalled();
   const container = alert.closest('[role="alert"]') as HTMLElement;
@@ -192,7 +192,7 @@ it('refuses a re-stitching run in a space with both screens off and opens the se
 it('runs re-stitching out of the box when the effective settings exist', async () => {
   const api = client([row('1', 'polo.mp4')], saved);
   renderDialog(api);
-  await userEvent.click(await screen.findByRole('button', { name: 'Update polo.mp4 catalog now' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Update: polo.mp4 catalog' }));
   await waitFor(() => expect(api.runCatalogUpdateNow).toHaveBeenCalledTimes(1));
   expect(screen.queryByText(OFF)).toBeNull();
 });
@@ -205,7 +205,7 @@ it('reads the settings again before refusing, so a stale answer never blocks', a
   const api = client([row('1', 'polo.mp4')], null, { getRestitchDefaults });
   renderDialog(api);
   await waitFor(() => expect(getRestitchDefaults).toHaveBeenCalled());
-  await userEvent.click(await screen.findByRole('button', { name: 'Update polo.mp4 catalog now' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Update: polo.mp4 catalog' }));
   await waitFor(() => expect(api.runCatalogUpdateNow).toHaveBeenCalledTimes(1));
 });
 
@@ -213,7 +213,7 @@ it('lets a catalog without re-stitching run whatever the settings say', async ()
   const plain = row('1', 'polo.mp4');
   const api = client([{ ...plain, profile: { ...plain.profile, restitch: false } }], null);
   renderDialog(api);
-  await userEvent.click(await screen.findByRole('button', { name: 'Update polo.mp4 catalog now' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Update: polo.mp4 catalog' }));
   await waitFor(() => expect(api.runCatalogUpdateNow).toHaveBeenCalledTimes(1));
 });
 
@@ -224,7 +224,8 @@ it('says why the server ended a round instead of «preparing», until the settin
   expect(screen.queryByText('Preparing the replacement video…')).toBeNull();
   cleanup();
   renderDialog(client([failed], saved));
-  await screen.findByRole('button', { name: 'Update polo.mp4 catalog now' });
+  // 091: a catalog whose last update failed offers «Retry» in place of «Update».
+  await screen.findByRole('button', { name: 'Retry: polo.mp4 catalog' });
   await waitFor(() => expect(screen.queryByText(OFF)).toBeNull());
 });
 

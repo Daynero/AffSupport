@@ -5303,16 +5303,29 @@
   min-width: 4ch;
   text-align: start;
 }
+/* The undo strip lies over the foot of the list instead of reserving a band under it (091): the
+   list does not jump when an undo appears, and with nothing to undo there is no empty bar — it
+   had taken the list its tenth row. */
+.catalog-manager-dialog {
+  position: relative;
+}
 .catalog-manager-dialog > .catalog-undo-notice {
-  flex: 0 0 var(--control-height-xl);
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: 2;
   height: var(--control-height-xl);
   min-height: var(--control-height-xl);
   overflow: hidden;
+  background: var(--color-surface);
 }
-/* Nothing to undo: the slot keeps its place (the list does not jump when an undo appears) but
-   draws no rule — an empty bar with a border read as a footer with nothing in it (070, T056). */
+/* Nothing to undo: the live region stays in the tree and takes no room. */
 .catalog-manager-dialog > .catalog-undo-notice:empty {
-  border-top-color: transparent;
+  height: 0;
+  min-height: 0;
+  padding: 0;
+  border-top-width: 0;
+  background: transparent;
 }
 /* Re-stitching off in the space (2026-11-25): the warning over the list keeps the toolbar's
    inset instead of running into the dialog's edges; the row's own note sits under the name. */

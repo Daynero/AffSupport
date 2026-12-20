@@ -1,8 +1,9 @@
-import type { KeyboardEvent, RefObject } from 'react';
+import type { CSSProperties, KeyboardEvent, RefObject } from 'react';
 import type { CatalogRegistryRow } from '../../api/team';
 import { Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { CatalogUpdaterRow, type CatalogRowContext } from './CatalogUpdaterRow';
+import { useCatalogToggleSlots } from './CatalogIconControls';
 
 /** Alt+↑/↓ on a row's control moves to the same control a row up or down. */
 function moveAlongColumn(event: KeyboardEvent<HTMLTableElement>) {
@@ -64,6 +65,7 @@ export function CatalogUpdaterList({
   onClearFilters: () => void;
 }) {
   const { t } = useI18n();
+  const toggleSlots = useCatalogToggleSlots();
   return (
     <div className="team-updater-list">
       {loading && !failed && <p className="team-updater-empty">{t('catalogUpdaterLoading')}</p>}
@@ -92,23 +94,25 @@ export function CatalogUpdaterList({
         </div>
       )}
       {shown.length > 0 && (
-        <table className="catalog-compact-table" ref={listRef} onKeyDown={moveAlongColumn}>
+        <table
+          className="catalog-compact-table"
+          ref={listRef}
+          onKeyDown={moveAlongColumn}
+          style={{ '--catalog-toggle-slots': toggleSlots.length } as CSSProperties}
+        >
           <thead>
             <tr>
               <th aria-label={t('catalogUpdaterSelectAll')} />
               <th>
                 <div className="catalog-name-heading">
                   <span>{t('catalogIconsCatalog')}</span>
-                  <span>{t('catalogCreatedFilter')}</span>
+                  <span>{t('catalogColCreated')}</span>
                 </div>
               </th>
-              <th>
-                <span className="catalog-video-heading">{t('catalogIconsVideo')}</span>
-                {t('catalogIconsChanges')}
-              </th>
+              <th>{t('catalogColState')}</th>
+              <th>{t('catalogColWhat')}</th>
               <th>{t('catalogIconsSchedule')}</th>
-              <th>{t('catalogIconsLastSuccess')}</th>
-              <th>{t('catalogIconsActions')}</th>
+              <th aria-label={t('catalogIconsActions')} />
             </tr>
           </thead>
           <tbody>

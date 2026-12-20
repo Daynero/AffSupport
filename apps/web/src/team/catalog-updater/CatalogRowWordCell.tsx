@@ -1,0 +1,149 @@
+import type { CatalogRegistryRow } from '../../api/team';
+import { Button } from '../../components/ui/index';
+import { useI18n, type TranslationKey } from '../../i18n';
+import { teamErrorMessageFor } from '../errors';
+import { catalogCodeMessage } from '../catalogFixActions';
+import { catalogRowProgress, catalogStageText } from './CatalogProgressRow';
+import { roundReportsStage } from './CatalogRowStage';
+import { needsVideo } from './catalogRowActivity';
+import type { CatalogRowWord, CatalogWord } from './catalogRowWord';
+
+const WORD_KEYS: Record<CatalogWord, TranslationKey> = {
+  new: 'catalogWordNew',
+  queued: 'catalogWordQueued',
+  updating: 'catalogWordUpdating',
+  restitching: 'catalogWordRestitching',
+  verifying: 'catalogWordVerifying',
+  stopping: 'catalogWordStopping',
+  updated: 'catalogWordUpdated',
+  partial: 'catalogWordPartial',
+  failed: 'catalogWordFailed',
+  unconfirmed: 'catalogWordUnconfirmed',
+  waitsComputer: 'catalogWordWaitsComputer',
+  detached: 'catalogWordDetached'
+};
+
+export const catalogWordKey = (word: CatalogWord): TranslationKey => WORD_KEYS[word];
+
+/**
+ * The sentence behind the word (091): the stage, the reason, the hint the row used to write out
+ * under the name. It lives in the word's tooltip and in the history, not in the row.
+ */
+export function catalogWordTitle(
+  row: CatalogRegistryRow,
+  word: CatalogRowWord,
+  t: ReturnType<typeof useI18n>['t'],
+  when: (iso: string) => string,
+  shortWhen: (iso: string) => string
+): string | undefined {
+  const profile = row.profile;
+  const nextTry = word.retryAt ? t('catalogNextTryAt', { time: shortWhen(word.retryAt) }) : null;
+  switch (word.word) {
+    case 'updated':
+      return word.at ? when(word.at) : undefined;
+    case 'new':
+      return undefined;
+    case 'queued':
+    case 'updating':
+    case 'restitching': {
+      // The stage the round is at, as the row used to write it under the name; the profile's own
+      // wording only stands in until the round has reported one.
+      const live = catalogRowProgress(row);
+      const fallback: TranslationKey = profile?.reconciliationRequired
+        ? 'catalogUpdaterStageVerifying'
+        : needsVideo(row) && profile?.restitchStatus !== 'ready'
+          ? profile?.restitchStatus === 'preparing'
+            ? 'catalogRunPreparingVideo'
+            : 'catalogRunVideoWaiting'
+          : 'catalogUpdaterUpdatingNow';
+      const stage = catalogStageText(
+        t,
+        live.active && roundReportsStage(row) ? live.label : fallback,
+        live.active ? live.count : null
+      );
+      const tail = nextTry ?? (word.word === 'queued' ? t('catalogWorkQueued') : null) ?? null;
+      const unknown =
+        row.videoGeneration?.state === 'unknown' ? t('catalogUpdaterVideoUnknownStop') : null;
+      return [stage, tail, unknown].filter(Boolean).join(' · ');
+    }
+    case 'verifying':
+      return t('catalogDeliveryCheckingHint');
+    case 'stopping':
+      return t('catalogVideoCreationCanceling');
+    case 'detached':
+      return t('catalogOtherFolderRunHint', { folder: row.driveConnection?.folderName ?? '' });
+    case 'unconfirmed':
+      return word.code === 'VIDEO_UNKNOWN'
+        ? t('catalogUpdaterVideoUnknownStop')
+        : row.lastUpdateError === 'CATALOG_ATTEMPT_STATE_INCONSISTENT'
+          ? teamErrorMessageFor({ code: row.lastUpdateError }, t)
+          : profile?.reconciliationRequired
+            ? t('catalogDeliveryUncertainHint')
+            : t('catalogUpdaterResult_unknown');
+    case 'waitsComputer': {
+      if (word.code && word.code !== 'COMPUTER_SILENT') {
+        const reason = catalogCodeMessage(word.code, t);
+        return nextTry ? `${reason} · ${nextTry}` : reason;
+      }
+      return row.videoKept?.computerSeenAt
+        ? `${t('catalogVideoComputerSilentSince', { date: when(row.videoKept.computerSeenAt) })} ${t('computerWaiting')}`
+        : `${t('catalogVideoComputerSilent')} ${t('computerWaiting')}`;
+    }
+    case 'partial':
+      return t(
+        profile?.restitch && !row.lastUpdateError
+          ? 'catalogUpdaterResult_videoKept'
+          : 'catalogUpdaterResult_partial'
+      );
+    case 'failed': {
+      if (row.videoGeneration?.state === 'unknown') return t('catalogUpdaterVideoUnknownStop');
+      const reason = word.code
+        ? catalogCodeMessage(word.code, t)
+        : t('catalogUpdaterResult_failed');
+      return nextTry ? `${reason} · ${nextTry}` : reason;
+    }
+  }
+}
+
+/**
+ * One word for the catalog's state, in the colour of its role (091). A press opens the catalog's
+ * history. The word is text, never only a colour; the figure beside it is quiet.
+ */
+export function CatalogRowWordCell({
+  row,
+  word,
+  when,
+  shortWhen,
+  onHistory
+}: {
+  row: CatalogRegistryRow;
+  word: CatalogRowWord;
+  when: (iso: string) => string;
+  shortWhen: (iso: string) => string;
+  onHistory?: () => void;
+}) {
+  const { t } = useI18n();
+  const label = t(WORD_KEYS[word.word]);
+  const figure = word.count
+    ? t('catalogWordCount', { ready: word.count.ready, total: word.count.total })
+    : word.word === 'updated' && word.at
+      ? shortWhen(word.at)
+      : null;
+  const title = catalogWordTitle(row, word, t, when, shortWhen);
+  return (
+    <span className="catalog-word" role="status" data-word={word.word} data-tone={word.tone}>
+      <Button
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        className="catalog-word-button"
+        title={title}
+        aria-label={`${t('catalogWordFor', { word: label, name: row.name })}${figure ? ` · ${figure}` : ''}`}
+        onClick={onHistory}
+      >
+        {label}
+      </Button>
+      {figure && <span className="catalog-word-figure">{figure}</span>}
+    </span>
+  );
+}
