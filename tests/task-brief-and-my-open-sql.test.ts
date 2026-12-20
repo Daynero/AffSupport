@@ -3,7 +3,8 @@ import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db
 
 /**
  * 089 — a brief of 10 000 characters, and a person's open tasks counted
- * (supabase/migrations/20270122100000_task_brief_limit_and_my_open_count.sql).
+ * (supabase/migrations/20270122100000_task_brief_limit.sql,
+ * 20270122200000_task_assignment_stamp_and_my_open.sql).
  *
  * A brief is a launch order with a tracking address of 600–800 characters in it; two creatives'
  * worth did not fit 2 000. The count is what the Tasks tab shows the person the work is given to.
@@ -53,14 +54,17 @@ async function create(as: string, title: string, note: string | null, assignee: 
   return rows[0]!;
 }
 
-const count = async (as: string) =>
-  Number(
-    (
-      await harness.asUser<{ n: number }>(as, 'select public.count_my_open_team_tasks($1) as n', [
-        teamId
-      ])
-    )[0]!.n
-  );
+interface Mine {
+  count: number;
+  latest: { id: string; title: string; assignedBy: string | null; assignedByLabel: string } | null;
+}
+const mine = async (as: string) =>
+  (
+    await harness.asUser<{ value: Mine }>(as, 'select public.my_open_team_tasks($1) as value', [
+      teamId
+    ])
+  )[0]!.value;
+const count = async (as: string) => Number((await mine(as)).count);
 
 describe('a brief', () => {
   it('is kept whole at 10 000 characters and refused one character over, on create', async () => {
@@ -131,6 +135,57 @@ describe('my open tasks', () => {
       JSON.stringify({ status: 'done' })
     ]);
     expect(await count(EDITOR)).toBe(before + 1);
+  });
+
+  it('names the task most recently given to me by somebody else, and who gave it', async () => {
+    await create(EDITOR, 'Took it myself', null, EDITOR);
+    const given = await create(OWNER, 'Given by the owner', null, EDITOR);
+    expect((await mine(EDITOR)).latest).toMatchObject({
+      id: given.id,
+      title: 'Given by the owner',
+      assignedBy: OWNER,
+      assignedByLabel: 'Owner'
+    });
+
+    // A task handed over later by an edit is newer than one created with its assignee.
+    const later = await create(OWNER, 'Handed over later', null, null);
+    await harness.asUser(OWNER, 'select public.update_team_task($1, $2, $3::jsonb)', [
+      teamId,
+      later.id,
+      JSON.stringify({ assigneeId: EDITOR })
+    ]);
+    expect((await mine(EDITOR)).latest?.id).toBe(later.id);
+
+    // Editing the task does not hand it over again.
+    const stamped = await harness.root<{ at: string }>(
+      'select assigned_at::text as at from public.team_tasks where id = $1',
+      [later.id]
+    );
+    await harness.asUser(OWNER, 'select public.update_team_task($1, $2, $3::jsonb)', [
+      teamId,
+      later.id,
+      JSON.stringify({ title: 'Renamed' })
+    ]);
+    const after = await harness.root<{ at: string; by: string }>(
+      'select assigned_at::text as at, assigned_by::text as by from public.team_tasks where id = $1',
+      [later.id]
+    );
+    expect(after[0]!.at).toBe(stamped[0]!.at);
+    expect(after[0]!.by).toBe(OWNER);
+
+    // Nobody on it: no stamp. Done: no longer on me.
+    await harness.asUser(OWNER, 'select public.update_team_task($1, $2, $3::jsonb)', [
+      teamId,
+      later.id,
+      JSON.stringify({ assigneeId: null })
+    ]);
+    const cleared = await harness.root<{ at: string | null }>(
+      'select assigned_at::text as at from public.team_tasks where id = $1',
+      [later.id]
+    );
+    expect(cleared[0]!.at).toBeNull();
+    expect((await mine(EDITOR)).latest?.id).toBe(given.id);
+    expect((await mine(OWNER)).latest).toBeNull();
   });
 
   it('is not told to someone outside the space', async () => {

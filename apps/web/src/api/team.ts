@@ -86,6 +86,8 @@ import {
   parseTeamTaskLabel,
   TEAM_TASK_LABEL_FILTER_MAX,
   TEAM_TASK_NOTE_MAX,
+  parseMyOpenTeamTasks,
+  type MyOpenTeamTasks,
   type TeamLabelScope,
   type TeamMaterialLabelsResult,
   parseTeamMaterialLabelsResult,
@@ -2915,19 +2917,19 @@ export const teamApi = {
   },
 
   /**
-   * How many tasks of this space are mine and not done (089): the figure on the Tasks tab. The
-   * person the work is given to had no way to learn a task had arrived but to open the board.
+   * What is on me in this space (089): how many tasks are mine and not done — the figure on the
+   * Tasks tab — and the one most recently given to me by somebody else, which the web announces
+   * once. The person the work is given to had no way to learn a task had arrived but to look.
    */
-  async countMyOpenTasks(teamId: string, signal?: AbortSignal): Promise<number> {
+  async myOpenTasks(teamId: string, signal?: AbortSignal): Promise<MyOpenTeamTasks> {
     const { data, error } = await withFreshSession(() => {
-      const query = requireSupabaseClient().rpc('count_my_open_team_tasks', { p_team: teamId });
+      const query = requireSupabaseClient().rpc('my_open_team_tasks', { p_team: teamId });
       return signal ? query.abortSignal(signal) : query;
     });
     throwRpc(error);
-    if (typeof data !== 'number' || !Number.isInteger(data) || data < 0) {
-      throw new TeamApiError('INVALID_RESPONSE', false);
-    }
-    return data;
+    const parsed = parseMyOpenTeamTasks(data);
+    if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
+    return parsed;
   },
 
   /** The space's starting "Maximum" for a new task — the same for whoever creates it. */
