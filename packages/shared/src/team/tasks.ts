@@ -461,3 +461,108 @@ export function parseMyOpenTeamTasks(value: unknown): MyOpenTeamTasks | null {
     }
   };
 }
+
+/**
+ * What a task has produced (089): the catalogs of the quick-catalog attempts started from its
+ * files, and the launches started the same way.
+ */
+export type TeamTaskCatalogState = 'pending' | 'running' | 'ready' | 'failed';
+
+export interface TeamTaskCatalog {
+  attemptId: string;
+  ordinal: number;
+  state: TeamTaskCatalogState;
+  /** Null until the catalog exists, and again once it is deleted. */
+  catalogId: string | null;
+  name: string | null;
+  /** The catalog's address, once it is ready. */
+  url: string | null;
+  startedAt: string;
+  startedBy: string;
+  startedByLabel: string | null;
+}
+
+export interface TeamTaskWork {
+  catalogs: TeamTaskCatalog[];
+  launches: string[];
+}
+
+const TASK_CATALOG_STATES: readonly string[] = ['pending', 'running', 'ready', 'failed'];
+
+export function parseTeamTaskWork(value: unknown): TeamTaskWork | null {
+  if (!isRecord(value) || !Array.isArray(value.catalogs) || !Array.isArray(value.launches)) {
+    return null;
+  }
+  const catalogs: TeamTaskCatalog[] = [];
+  for (const row of value.catalogs as unknown[]) {
+    if (
+      !isRecord(row) ||
+      !isUuid(row.attemptId) ||
+      typeof row.ordinal !== 'number' ||
+      !Number.isInteger(row.ordinal) ||
+      typeof row.state !== 'string' ||
+      !TASK_CATALOG_STATES.includes(row.state) ||
+      (row.catalogId != null && !isUuid(row.catalogId)) ||
+      (row.name != null && typeof row.name !== 'string') ||
+      (row.url != null && (typeof row.url !== 'string' || !/^https:\/\//iu.test(row.url))) ||
+      typeof row.startedAt !== 'string' ||
+      !Number.isFinite(Date.parse(row.startedAt)) ||
+      !isUuid(row.startedBy) ||
+      (row.startedByLabel != null && typeof row.startedByLabel !== 'string')
+    ) {
+      return null;
+    }
+    catalogs.push({
+      attemptId: row.attemptId,
+      ordinal: row.ordinal,
+      state: row.state as TeamTaskCatalogState,
+      catalogId: row.catalogId ?? null,
+      name: row.name ?? null,
+      url: row.url ?? null,
+      startedAt: row.startedAt,
+      startedBy: row.startedBy,
+      startedByLabel: row.startedByLabel ?? null
+    });
+  }
+  const launches: string[] = [];
+  for (const id of value.launches as unknown[]) {
+    if (!isUuid(id)) return null;
+    launches.push(id);
+  }
+  return { catalogs, launches };
+}
+
+/** The task a quick-catalog attempt or a launch was started from. */
+export interface TeamWorkTask {
+  attemptId: string | null;
+  launchId: string | null;
+  taskId: string;
+  title: string;
+  status: TeamTaskStatus;
+}
+
+export function parseTeamWorkTasks(value: unknown): TeamWorkTask[] | null {
+  if (!Array.isArray(value)) return null;
+  const found: TeamWorkTask[] = [];
+  for (const row of value as unknown[]) {
+    if (
+      !isRecord(row) ||
+      !isUuid(row.taskId) ||
+      typeof row.title !== 'string' ||
+      (row.status !== 'todo' && row.status !== 'in_progress' && row.status !== 'done') ||
+      (row.attemptId != null && !isUuid(row.attemptId)) ||
+      (row.launchId != null && !isUuid(row.launchId)) ||
+      (row.attemptId == null) === (row.launchId == null)
+    ) {
+      return null;
+    }
+    found.push({
+      attemptId: row.attemptId ?? null,
+      launchId: row.launchId ?? null,
+      taskId: row.taskId,
+      title: row.title,
+      status: row.status
+    });
+  }
+  return found;
+}

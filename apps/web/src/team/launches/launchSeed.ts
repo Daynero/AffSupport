@@ -35,12 +35,25 @@ export interface LaunchSeed {
    * anywhere else.
    */
   returnTo?: string;
+  /** The task whose file started this (089): what comes out is written against it. */
+  taskId?: string;
 }
 /** What a new launch starts with: a selection, or the preview's one file of unknown kind. */
 export type LaunchSeedCreatives = Pick<LaunchSeed, 'materials'> & { kind?: LaunchCreativeKind };
 
 const PREFIX = 'soty.launch-seed.';
 const KEY_PATTERN = /^[A-Za-z0-9-]{8,64}$/u;
+const TASK_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/** The task that stands open at this address of the space, if one does. */
+export function launchOriginTask(teamId: string, route: string): string | null {
+  const parsed = parseTeamRoute(route);
+  const taskId =
+    parsed?.kind === 'space' && parsed.spaceId === teamId && parsed.section === 'tasks'
+      ? parsed.query.taskId
+      : null;
+  return taskId && TASK_ID_PATTERN.test(taskId) ? taskId : null;
+}
 
 /** Keeps the selection for the Launches page and returns the key its address carries. */
 export function stashLaunchSeed(teamId: string, seed: LaunchSeed): string | null {
@@ -54,7 +67,8 @@ export function stashLaunchSeed(teamId: string, seed: LaunchSeed): string | null
         mode: seed.mode,
         kind: seed.kind,
         materials,
-        ...(seed.returnTo ? { returnTo: seed.returnTo } : {})
+        ...(seed.returnTo ? { returnTo: seed.returnTo } : {}),
+        ...(seed.taskId ? { taskId: seed.taskId } : {})
       })
     );
   } catch {
@@ -90,7 +104,15 @@ export function readLaunchSeed(teamId: string, key: string | null | undefined): 
   }
   if (!materials.length) return null;
   const returnTo = launchReturnTarget(teamId, stored.returnTo);
-  return { mode: stored.mode, kind: stored.kind, materials, ...(returnTo ? { returnTo } : {}) };
+  const taskId =
+    typeof stored.taskId === 'string' && TASK_ID_PATTERN.test(stored.taskId) ? stored.taskId : null;
+  return {
+    mode: stored.mode,
+    kind: stored.kind,
+    materials,
+    ...(returnTo ? { returnTo } : {}),
+    ...(taskId ? { taskId } : {})
+  };
 }
 
 /**
@@ -146,11 +168,14 @@ export function startLaunchWith(
   // A quick launch started in Explorer or from a task goes back there when closed unsent (1.8.2).
   const returnTo =
     mode === 'quick' ? (launchReturnTarget(teamId, currentRoute()) ?? undefined) : undefined;
+  // Started from a file of an open task: the catalog or the launch is the task's result (089).
+  const taskId = launchOriginTask(teamId, currentRoute());
   const key = stashLaunchSeed(teamId, {
     mode,
     kind,
     materials: [...materials],
-    ...(returnTo ? { returnTo } : {})
+    ...(returnTo ? { returnTo } : {}),
+    ...(taskId ? { taskId } : {})
   });
   navigateTo(
     buildTeamRoute({
