@@ -6188,5 +6188,11 @@ export const uk: Record<keyof typeof en, string> = {
   vadyErrorAuth: 'Увійдіть ще раз.',
   vadyErrorPermission: 'Немає доступу.',
   vadyErrorNotConfigured: 'Telegram ще не налаштовано.',
-  vadyErrorUnavailable: 'Telegram не відповідає. Спробуйте ще раз.'
+  vadyErrorUnavailable: 'Telegram не відповідає. Спробуйте ще раз.',
+  teamNotFoundFile: 'Файл не знайдено',
+  teamNotFoundFolder: 'Папку не знайдено',
+  teamNotFoundTask: 'Завдання не знайдено',
+  teamNotFoundLaunch: 'Запуск не знайдено',
+  teamNotFoundStudioProject: 'Монтаж не знайдено',
+  teamNotFoundAccount: 'Акаунт не знайдено'
 };
