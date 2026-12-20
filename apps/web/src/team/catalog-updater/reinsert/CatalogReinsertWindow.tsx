@@ -26,7 +26,11 @@ import {
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
 import { useI18n, type TranslationKey } from '../../../i18n';
 import { teamApi } from '../../../api/team';
-import { spaceStorageApi, type CatalogReinsertVideo } from '../../../api/space-storage';
+import {
+  spaceStorageApi,
+  type CatalogReinsertBlocker,
+  type CatalogReinsertVideo
+} from '../../../api/space-storage';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../../errors';
 import { useTeam } from '../../TeamContext';
 import { privateCacheActor } from '../../private-cache-scope';
@@ -36,6 +40,7 @@ import { loadSetup, type InsertsSetup } from '../../../inserts/job';
 import { recipeScopeOf, REINSERT_TOOL } from '../../../inserts/project';
 import { useRecipe } from '../../../inserts/useRecipe';
 import {
+  ReinsertVersionError,
   reinsertVersionFailure,
   reinsertVersionPrice,
   type ReinsertVersionStage
@@ -73,14 +78,28 @@ export interface CatalogReinsertWindowProps {
 /** A file name without its extension: «TR 7.mp4» → «TR 7». */
 const baseName = (name: string) => name.replace(/\.[^./\\]{1,8}$/u, '') || name;
 
-/** What the search of each video costs; a price that cannot be told counts as nothing. */
-function priceOf(durationMs: number | null | undefined): number {
-  if (durationMs === null || durationMs === undefined) return 0;
+/** What the search of a video costs; null when it cannot be told (no length, or a bad one). */
+function priceOf(durationMs: number | null | undefined): number | null {
+  if (durationMs === null || durationMs === undefined) return null;
   try {
     return reinsertVersionPrice(durationMs);
   } catch {
-    return 0;
+    return null;
   }
+}
+
+/** The price the app measured when it refused the one on the button, if that is why it failed. */
+function measuredPrice(job: ReinsertJob | undefined): number | null {
+  const error = job?.phase === 'failed' ? job.error : null;
+  return error instanceof ReinsertVersionError && error.failure === 'price_changed'
+    ? error.price
+    : null;
+}
+
+/** What holds a video from being replaced: its own reason, or any of its catalogs'. */
+function blockerOf(video: CatalogReinsertVideo | undefined): CatalogReinsertBlocker | null {
+  if (!video) return null;
+  return video.blocker ?? video.catalogs.find(catalog => catalog.blocker)?.blocker ?? null;
 }
 
 const STEPS: readonly { id: ReinsertVersionStage['step']; label: TranslationKey }[] = [
@@ -119,31 +138,59 @@ const STATE_WORDS: Record<Exclude<ReinsertRowState, null>, TranslationKey> = {
   replacing: 'catalogReinsertReplacing'
 };
 
-/** A file's address for a player, renewed when it runs out. */
+/**
+ * A file's address for a player, renewed when it runs out. `missing`: the space has no such file
+ * to play (the old version's file was emptied from the trash).
+ *
+ * The file is read from the space before its address is built: «Replace» swaps the contents of
+ * the video and of the candidate's file under the same ids, and an address built from what this
+ * page remembered of them would play the other version.
+ */
 function useMediaAddress(teamId: string, materialId: string | null) {
-  const [media, setMedia] = useState<{ id: string; src: string; expiresAt: string } | null>(null);
+  const [media, setMedia] = useState<{
+    id: string;
+    src: string | null;
+    expiresAt: string;
+    missing: boolean;
+  } | null>(null);
   useEffect(() => {
     if (!materialId) return;
     let live = true;
-    void teamApi.previewMaterial(teamId, materialId, 'media').then(
-      result => {
-        if (live && result.kind === 'media')
-          setMedia({ id: materialId, src: result.rangeUrl, expiresAt: result.expiresAt });
-      },
-      () => undefined
-    );
+    void spaceStorageApi
+      .readMaterials(teamId, [materialId])
+      .then(() => teamApi.previewMaterial(teamId, materialId, 'media'))
+      .then(
+        result => {
+          if (live && result.kind === 'media')
+            setMedia({
+              id: materialId,
+              src: result.rangeUrl,
+              expiresAt: result.expiresAt,
+              missing: false
+            });
+        },
+        error => {
+          if (live && teamErrorCodeOf(error) === 'NOT_FOUND')
+            setMedia({ id: materialId, src: null, expiresAt: '', missing: true });
+        }
+      );
     return () => {
       live = false;
     };
   }, [teamId, materialId]);
   const shown = media && media.id === materialId ? media : null;
   const renew = useFreshAddress(
-    shown,
+    shown?.src ? shown : null,
     () => teamApi.previewMaterial(teamId, materialId ?? '', 'media', { fresh: true }),
     next =>
-      materialId && setMedia({ id: materialId, src: next.rangeUrl, expiresAt: next.expiresAt })
+      materialId &&
+      setMedia({ id: materialId, src: next.rangeUrl, expiresAt: next.expiresAt, missing: false })
   );
-  return { src: shown?.src ?? null, onFailed: () => void renew() };
+  return {
+    src: shown?.src ?? null,
+    missing: shown?.missing ?? false,
+    onFailed: () => void renew()
+  };
 }
 
 export function CatalogReinsertWindow({
@@ -195,8 +242,8 @@ export function CatalogReinsertWindow({
   const folders = setup.folders;
   const searching = folders.some(root => root.groups === null);
 
-  // The lengths of the videos, for the price.
-  const [lengths, setLengths] = useState<ReadonlyMap<string, number | null>>(new Map());
+  // The lengths of the videos, for the price; null until the space has answered.
+  const [lengths, setLengths] = useState<ReadonlyMap<string, number | null> | null>(null);
   const ids = items.map(item => item.videoId).join(',');
   useEffect(() => {
     if (!ids) return;
@@ -211,16 +258,48 @@ export function CatalogReinsertWindow({
     return () => controller.abort();
   }, [teamId, ids]);
 
-  const askOf = (item: CatalogReinsertTarget): ReinsertAsk => ({
-    ...item,
-    outputName: t('catalogReinsertOutputName', { name: baseName(item.videoName) })
-  });
+  /*
+   * Videos replaced while this window is open. Paid for and replaced a moment ago, a video next
+   * to a yellow button with a price reads as a request to pay again: it is not offered here until
+   * the window is opened anew from the catalog's row. A video seen replacing counts; one that is
+   * already replaced counts only if this window saw its candidate before.
+   */
+  const watched = useRef(new Set<string>());
+  const [replacedHere, setReplacedHere] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    const fresh: string[] = [];
+    for (const item of items) {
+      const candidate = snapshot.videos.get(item.videoId)?.candidate;
+      if (!candidate) continue;
+      const replaced =
+        candidate.state === 'accepted' ||
+        (candidate.state === 'applied' && watched.current.has(candidate.id));
+      if (candidate.state !== 'applied') watched.current.add(candidate.id);
+      if (replaced && !replacedHere.has(item.videoId)) fresh.push(item.videoId);
+    }
+    if (fresh.length) setReplacedHere(known => new Set([...known, ...fresh]));
+  }, [items, snapshot.videos, replacedHere]);
+
+  /** The price on the button for this video: the app's own measure once it gave one. */
+  const priceFor = (videoId: string) =>
+    measuredPrice(snapshot.jobs.get(videoId)) ?? priceOf(lengths?.get(videoId));
+  const askOf = (item: CatalogReinsertTarget): ReinsertAsk => {
+    const expectedPrice = priceFor(item.videoId);
+    return {
+      ...item,
+      outputName: t('catalogReinsertOutputName', { name: baseName(item.videoName) }),
+      ...(expectedPrice !== null ? { expectedPrice } : {})
+    };
+  };
   /**
    * Videos with nothing made, being made or waiting for a decision. Only those the server has
    * answered about: before its answer a ready candidate looks like nothing, and would be paid
-   * for twice.
+   * for twice. A video replaced in this window is not among them.
    */
   const toMake = items.filter(item => {
+    if (replacedHere.has(item.videoId)) return false;
+    // A video a catalog holds could be paid for and made, and then not be replaced.
+    if (blockerOf(snapshot.videos.get(item.videoId))) return false;
     const job = snapshot.jobs.get(item.videoId);
     const known = snapshot.videos.get(item.videoId);
     const candidate = known?.candidate;
@@ -229,7 +308,14 @@ export function CatalogReinsertWindow({
       (!candidate || candidate.state === 'applied')
     );
   });
-  const price = toMake.reduce((sum, item) => sum + priceOf(lengths.get(item.videoId)), 0);
+  /*
+   * Money: the button is there only with every price known. Until the space has said the
+   * lengths there is none; a video whose length it cannot tell is not offered, for its price
+   * could not be shown.
+   */
+  const lengthsKnown = lengths !== null && toMake.every(item => lengths.has(item.videoId));
+  const priced = lengthsKnown ? toMake.filter(item => priceFor(item.videoId) !== null) : [];
+  const price = priced.reduce((sum, item) => sum + (priceFor(item.videoId) ?? 0), 0);
   const missing = useMissingCredits(price);
 
   return (
@@ -237,6 +323,12 @@ export function CatalogReinsertWindow({
       nested
       size="xl"
       title={t('catalogReinsertAction')}
+      // Its own close, as the manager under it has: the manager's cross is not this window's.
+      headerAction={
+        <IconButton variant="ghost" title="" label={t('catalogUpdaterClose')} onClick={onClose}>
+          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        </IconButton>
+      }
       className="catalog-reinsert-window"
       onClose={onClose}
     >
@@ -284,12 +376,12 @@ export function CatalogReinsertWindow({
               {t('insertsAddFolder')}
             </Button>
             {recipe.error && <p className="catalog-reinsert-error">{recipe.error}</p>}
-            {folders.length > 0 && !searching && toMake.length > 0 && (
+            {folders.length > 0 && !searching && priced.length > 0 && (
               <PaidButton
                 label="catalogReinsertMake"
                 price={price}
                 missing={missing}
-                onPress={() => queue.enqueue(toMake.map(askOf), folders)}
+                onPress={() => queue.enqueue(priced.map(askOf), folders)}
               />
             )}
           </section>
@@ -303,6 +395,7 @@ export function CatalogReinsertWindow({
                 const failed =
                   job?.phase === 'failed' ||
                   snapshot.videos.get(item.videoId)?.candidate?.state === 'failed';
+                const held = blockerOf(snapshot.videos.get(item.videoId));
                 return (
                   <li key={item.videoId}>
                     <Button
@@ -314,9 +407,9 @@ export function CatalogReinsertWindow({
                       className="catalog-reinsert-queue-item"
                       onClick={() => setChosen(item.videoId)}
                     >
-                      <span className="catalog-reinsert-name" title={item.videoName}>
-                        {item.videoName}
-                      </span>
+                      {/* No hint: it opened over the next line, and the chosen video's whole
+                          name is the right column's heading. */}
+                      <span className="catalog-reinsert-name">{item.videoName}</span>
                       {job?.phase === 'waiting' ? (
                         <Badge color="neutral">{t('catalogReinsertWaiting')}</Badge>
                       ) : failed ? (
@@ -327,6 +420,8 @@ export function CatalogReinsertWindow({
                         <Badge color={state === 'review' ? 'secondary' : 'info'}>
                           {t(STATE_WORDS[state])}
                         </Badge>
+                      ) : held ? (
+                        <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[held])}</Badge>
                       ) : null}
                     </Button>
                   </li>
@@ -349,6 +444,11 @@ export function CatalogReinsertWindow({
             canRemake={folders.length > 0 && !searching}
             onCancel={() => queue.cancel(current.videoId)}
             onRemake={() => queue.remake(askOf(current), folders)}
+            onRetry={() => {
+              const again = priceFor(current.videoId);
+              queue.retry(current.videoId, again ?? undefined);
+            }}
+            onDismiss={() => queue.dismiss(current.videoId)}
             onAccept={() =>
               void queue.accept(
                 current.videoId,
@@ -387,6 +487,8 @@ function VideoPane({
   canRemake,
   onCancel,
   onRemake,
+  onRetry,
+  onDismiss,
   onAccept,
   onDecline
 }: {
@@ -401,14 +503,30 @@ function VideoPane({
   canRemake: boolean;
   onCancel(): void;
   onRemake(): void;
+  /** A failed try: made again, or put away (back to the candidate it was to replace). */
+  onRetry(): void;
+  onDismiss(): void;
   onAccept(): void;
   onDecline(): void;
 }) {
   const { t } = useI18n();
   const candidate = job ? null : (video?.candidate ?? null);
   const review = candidate?.state === 'ready';
-  const before = useMediaAddress(teamId, target.videoId);
-  const after = useMediaAddress(teamId, review ? candidate.resultMaterialId : null);
+  /*
+   * Once replaced, the video holds the new version and the candidate's file — in the trash —
+   * the old one. «Before» stays the old version and «After» is what the catalogs show now.
+   */
+  const swapped = candidate?.state === 'accepted' || candidate?.state === 'applied';
+  const before = useMediaAddress(
+    teamId,
+    swapped ? (candidate.resultMaterialId ?? null) : target.videoId
+  );
+  const after = useMediaAddress(
+    teamId,
+    review ? candidate.resultMaterialId : swapped ? target.videoId : null
+  );
+  // The old version can no longer be played (its file left the trash): the video alone.
+  const alone = swapped && (!candidate.resultMaterialId || before.missing);
 
   // The catalogs that show this video, each with what holds it, if anything.
   const catalogs = video?.catalogs.length
@@ -457,7 +575,11 @@ function VideoPane({
           })}
         </ul>
       </header>
-      <ReinsertCompare before={before} after={review ? after : null} />
+      {alone ? (
+        <ReinsertCompare alone before={after} after={null} />
+      ) : (
+        <ReinsertCompare before={before} after={review || swapped ? after : null} />
+      )}
       <div className="catalog-reinsert-foot">
         {job?.phase === 'waiting' ? (
           <>
@@ -482,9 +604,24 @@ function VideoPane({
             )}
           </>
         ) : job?.phase === 'failed' ? (
-          <Alert color="error" title={t('catalogReinsertFailed')}>
-            {failure}
-          </Alert>
+          <>
+            <Alert color="error" title={t('catalogReinsertFailed')}>
+              {failure}
+            </Alert>
+            {/* A way out of every failure: back to what the server has, or the same try again. */}
+            <Button size="md" variant="ghost" color="neutral" onClick={onDismiss}>
+              {t('catalogUpdaterClose')}
+            </Button>
+            <Button
+              size="md"
+              variant="soft"
+              color="neutral"
+              disabled={!canRemake}
+              onClick={onRetry}
+            >
+              {t('tryAgain')}
+            </Button>
+          </>
         ) : candidate?.state === 'failed' ? (
           <>
             <Badge color="error">{t('catalogReinsertFailed')}</Badge>

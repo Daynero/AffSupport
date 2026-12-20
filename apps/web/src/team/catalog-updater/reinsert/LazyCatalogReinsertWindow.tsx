@@ -4,7 +4,9 @@
  */
 
 import { lazy, Suspense } from 'react';
-import { LoadingState, Modal } from '../../../components/ui/index';
+import { X } from 'lucide-react';
+import { IconButton, LoadingState, Modal } from '../../../components/ui/index';
+import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
 import { useI18n } from '../../../i18n';
 import type { CatalogReinsertWindowProps } from './CatalogReinsertWindow';
 
@@ -17,7 +19,22 @@ export function LazyCatalogReinsertWindow(props: CatalogReinsertWindowProps) {
   return (
     <Suspense
       fallback={
-        <Modal nested size="xl" title={t('catalogReinsertAction')} onClose={props.onClose}>
+        <Modal
+          nested
+          size="xl"
+          title={t('catalogReinsertAction')}
+          headerAction={
+            <IconButton
+              variant="ghost"
+              title=""
+              label={t('catalogUpdaterClose')}
+              onClick={props.onClose}
+            >
+              <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            </IconButton>
+          }
+          onClose={props.onClose}
+        >
           <LoadingState count={1} label={t('catalogSettingsLoading')} />
         </Modal>
       }

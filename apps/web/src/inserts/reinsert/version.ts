@@ -171,6 +171,10 @@ export async function makeVersion(input: ReinsertVersionInput): Promise<Reinsert
     const salted = `${teamId}\u0000${video.id}`;
     const ask = async (asking: ReinsertAsking): Promise<ReinsertLabel[]> => {
       const job = reinsertFindJob(teamId, video.id, asking);
+      // The person agreed to the price on the button. If the app measured another length and the
+      // price moved with it, nothing is charged, as in the editor (`useFinding`).
+      if (input.expectedPrice !== undefined && job.price !== input.expectedPrice)
+        throw new ReinsertVersionError('price_changed', null, job.price);
       const answer = await askPaid(job, salts.get(salted) ?? '').catch((caught: unknown) => {
         void refreshCredits();
         const details = (caught as { details?: Record<string, unknown> } | null)?.details;
@@ -269,6 +273,7 @@ export async function makeVersion(input: ReinsertVersionInput): Promise<Reinsert
     });
     opened = started.operationId;
     trace('accepted', undefined, opened);
+    input.onStarted?.(opened);
     signal.throwIfAborted();
     const materialId = await watchRun({
       teamId,

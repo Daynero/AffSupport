@@ -218,6 +218,9 @@ describe('the action on a row', () => {
     const held = screen.getByRole('menuitem', { name: /^Replace inserts/ });
     expect(held.getAttribute('aria-disabled')).toBe('true');
     expect(held.textContent).toContain('Updating');
+    // Like the catalog's other actions in its group: a name, no icon.
+    expect(held.querySelector('svg')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: /^Configure/ }).querySelector('svg')).toBeNull();
   });
 
   it('a video under review keeps the way to its window, whatever holds a catalog', async () => {

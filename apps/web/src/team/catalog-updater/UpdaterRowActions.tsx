@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { MoreHorizontal, Replace } from 'lucide-react';
+import { MoreHorizontal } from 'lucide-react';
 import { ConfirmDialog, DropdownMenu, IconButton } from '../../components/ui/index';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
@@ -259,8 +259,8 @@ export function UpdaterRowActions({
             ? [
                 {
                   id: 'reinsert',
+                  // No icon: the catalog's own actions in this group have none.
                   label: t('catalogReinsertAction'),
-                  icon: <Replace size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
                   disabled: Boolean(reinsertNote),
                   note: reinsertNote,
                   onSelect: onReinsert

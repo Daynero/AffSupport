@@ -23,8 +23,9 @@ vi.mock('../apps/web/src/team/preview-url-cache', async original => ({
 
 const { catalogReinsertApi, spaceStorageApi } = await import('../apps/web/src/api/space-storage');
 const { teamApi, TeamApiError } = await import('../apps/web/src/api/team');
+const { teamErrorCodeOf: teamErrorCode } = await import('../apps/web/src/team/errors');
 const { setPrivateCacheScope } = await import('../apps/web/src/team/private-cache-scope');
-const { ReinsertQueue, REINSERT_POLL_MS } =
+const { ReinsertQueue, REINSERT_POLL_MS, REINSERT_POLL_MAX_MS, REINSERT_WATCH_MS } =
   await import('../apps/web/src/team/catalog-updater/reinsert/reinsertQueue');
 
 const TEAM = '88000000-0000-4000-8000-000000000001';
@@ -78,6 +79,23 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
+
+/** The server's receipt of an update asked for: every catalog taken, or each already pending. */
+const receipt = (catalogIds: string[], taken: boolean) =>
+  ({
+    commandId: '88000000-0000-4000-8000-0000000000ff',
+    kind: 'run',
+    status: 'accepted',
+    sourceAttemptId: null,
+    requestedCount: catalogIds.length,
+    acceptedCount: taken ? catalogIds.length : 0,
+    items: catalogIds.map(catalogId => ({
+      catalogId,
+      accepted: taken,
+      attemptId: null,
+      reason: taken ? 'accepted' : 'already_pending'
+    }))
+  }) as Awaited<ReturnType<typeof teamApi.requestCatalogUpdateCommand>>;
 
 const made = (operationId: string) => ({
   operationId,
@@ -220,7 +238,7 @@ describe('deciding', () => {
     });
     const request = vi
       .spyOn(teamApi, 'requestCatalogUpdateCommand')
-      .mockResolvedValue({} as Awaited<ReturnType<typeof teamApi.requestCatalogUpdateCommand>>);
+      .mockImplementation(async (_team, _actor, input) => receipt(input.catalogIds, true));
 
     await queue.refresh([VIDEO_A]);
     await queue.accept(VIDEO_A, 'a — before replacement.mp4');
@@ -235,17 +253,19 @@ describe('deciding', () => {
 
     await vi.advanceTimersByTimeAsync(REINSERT_POLL_MS);
     expect(request).toHaveBeenCalledTimes(1);
-    // Only the catalog of the `round` lane; the publication lane waits by itself.
+    // Only the catalog of the `round` lane; the publication lane waits by itself. Each try is a
+    // command of its own.
     expect(request).toHaveBeenCalledWith(TEAM, ACTOR, {
-      commandId: CANDIDATE,
+      commandId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
       catalogIds: [CATALOG_1]
     });
-    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MS);
-    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MS);
+    expect(request.mock.calls[0]![2].commandId).not.toBe(CANDIDATE);
+    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MAX_MS);
+    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MAX_MS);
     expect(queue.snapshot().videos.get(VIDEO_A)?.candidate?.state).toBe('applied');
     expect(request).toHaveBeenCalledTimes(1);
     const reads = read.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MS * 3);
+    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MAX_MS * 3);
     // Applied: nothing left to wait for, nothing more is asked.
     expect(read.mock.calls.length).toBe(reads);
   });
@@ -296,5 +316,172 @@ describe('deciding', () => {
     await queue.decline(VIDEO_A);
     expect(decline).toHaveBeenCalledWith(TEAM, CANDIDATE);
     expect(queue.snapshot().videos.get(VIDEO_A)?.candidate).toBeNull();
+  });
+});
+
+describe('review fixes', () => {
+  const accepted = (copyReady = true) =>
+    video(VIDEO_A, { state: 'accepted', copyReady }, [
+      { catalogId: CATALOG_1, lane: 'round', blocker: null }
+    ]);
+
+  it('C4: a round not taken (already pending, no app) is asked again with a new command', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([accepted()]);
+    const request = vi
+      .spyOn(teamApi, 'requestCatalogUpdateCommand')
+      .mockResolvedValueOnce(receipt([CATALOG_1], false))
+      .mockRejectedValueOnce(new TeamApiError('AGENT_REQUIRED', false))
+      .mockImplementation(async () => receipt([CATALOG_1], true));
+    await queue.refresh([VIDEO_A]);
+    expect(request).toHaveBeenCalledTimes(1);
+    for (let at = 0; at < 8; at += 1) await vi.advanceTimersByTimeAsync(REINSERT_POLL_MAX_MS);
+    expect(request).toHaveBeenCalledTimes(3);
+    const commands = new Set(request.mock.calls.map(call => call[2].commandId));
+    expect(commands.size).toBe(3);
+    // Taken: not asked again.
+    for (let at = 0; at < 4; at += 1) await vi.advanceTimersByTimeAsync(REINSERT_POLL_MAX_MS);
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it('C8: the candidate is registered as soon as the run opens, before the file is made', async () => {
+    const file = deferred<ReturnType<typeof made>>();
+    make.mockImplementation((input: { onStarted?: (id: string) => void }) => {
+      input.onStarted?.('88000000-0000-4000-8000-0000000000a1');
+      return file.promise;
+    });
+    const register = vi
+      .spyOn(catalogReinsertApi, 'register')
+      .mockResolvedValue({ candidateId: CANDIDATE });
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([]);
+    queue.enqueue([{ ...ask(VIDEO_A), expectedPrice: 2 }], folders);
+    await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+    expect(make.mock.calls[0]![0]).toMatchObject({ expectedPrice: 2 });
+    expect(queue.snapshot().jobs.get(VIDEO_A)?.phase).toBe('making');
+    file.resolve(made('88000000-0000-4000-8000-0000000000a1'));
+    await vi.waitFor(() => expect(queue.snapshot().jobs.size).toBe(0));
+    // Registered once: the end of the run asks nothing new.
+    expect(register).toHaveBeenCalledTimes(1);
+  });
+
+  it('C8: a lost answer of register is asked again; a refusal stops the run and fails the video', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([]);
+    const register = vi
+      .spyOn(catalogReinsertApi, 'register')
+      .mockRejectedValueOnce(new Error('network'))
+      .mockRejectedValue(new TeamApiError('WRONG_STATE', false));
+    make.mockImplementation(
+      (input: { onStarted?: (id: string) => void; signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          input.signal.addEventListener('abort', () =>
+            reject(new DOMException('stopped', 'AbortError'))
+          );
+          input.onStarted?.('88000000-0000-4000-8000-0000000000a1');
+        })
+    );
+    queue.enqueue([ask(VIDEO_A)], folders);
+    await vi.waitFor(() => expect(queue.snapshot().jobs.get(VIDEO_A)?.phase).toBe('failed'), {
+      timeout: 5_000
+    });
+    expect(register).toHaveBeenCalledTimes(2);
+    expect(teamErrorCode(queue.snapshot().jobs.get(VIDEO_A)?.error)).toBe('WRONG_STATE');
+  });
+
+  it('C8: a made «Make again» the server refuses is not left beside the video', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video(VIDEO_A, { state: 'ready' })]);
+    await queue.refresh([VIDEO_A]);
+    make.mockResolvedValue(made('88000000-0000-4000-8000-0000000000a3'));
+    vi.spyOn(catalogReinsertApi, 'register').mockRejectedValue(
+      new TeamApiError('SOURCE_CHANGED', false)
+    );
+    const trash = vi.spyOn(teamApi, 'trashMaterials').mockResolvedValue(undefined);
+    queue.remake(ask(VIDEO_A), folders);
+    await vi.waitFor(() => expect(queue.snapshot().jobs.get(VIDEO_A)?.phase).toBe('failed'));
+    // «Make again» registers at the end: the candidate it replaces stays until then.
+    expect(make.mock.calls[0]![0].onStarted).toBeUndefined();
+    expect(trash).toHaveBeenCalledWith(TEAM, [RESULT]);
+    // Put away, the video is back at its ready candidate.
+    queue.dismiss(VIDEO_A);
+    expect(queue.snapshot().jobs.has(VIDEO_A)).toBe(false);
+    expect(queue.snapshot().videos.get(VIDEO_A)?.candidate?.state).toBe('ready');
+  });
+
+  it('C9: a failed try is made again at the price agreed to now', async () => {
+    make.mockRejectedValueOnce(new Error('render')).mockReturnValue(new Promise(() => undefined));
+    queue.enqueue([{ ...ask(VIDEO_A), expectedPrice: 2 }], folders);
+    await vi.waitFor(() => expect(queue.snapshot().jobs.get(VIDEO_A)?.phase).toBe('failed'));
+    queue.retry(VIDEO_A, 3);
+    await vi.waitFor(() => expect(make).toHaveBeenCalledTimes(2));
+    expect(make.mock.calls[1]![0]).toMatchObject({ expectedPrice: 3 });
+  });
+
+  it('C9: a refusal of «Replace» gives way to what the server says next', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video(VIDEO_A, { state: 'ready' })]);
+    vi.spyOn(catalogReinsertApi, 'accept').mockResolvedValue({
+      state: 'blocked',
+      blockers: [{ catalogId: CATALOG_1, blocker: 'updating' }]
+    });
+    await queue.refresh([VIDEO_A]);
+    await queue.accept(VIDEO_A, 'a — before replacement.mp4');
+    expect(queue.snapshot().blocked.has(VIDEO_A)).toBe(true);
+    await queue.refresh([VIDEO_A]);
+    expect(queue.snapshot().blocked.has(VIDEO_A)).toBe(false);
+  });
+
+  it('C9: the poll slows down to its most, waits while the page is hidden, and stops after a while', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.spyOn(teamApi, 'requestCatalogUpdateCommand').mockImplementation(async (_t, _a, input) =>
+      receipt(input.catalogIds, true)
+    );
+    const read = vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([accepted(false)]);
+    await queue.refresh([VIDEO_A]);
+    const at = () => read.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MS);
+    expect(at()).toBe(2);
+    // The next one waits longer than the first.
+    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MS);
+    expect(at()).toBe(2);
+    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MS);
+    expect(at()).toBe(3);
+
+    // Hidden: nothing is asked; seen again: asked.
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MAX_MS * 2);
+    const hidden = at();
+    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MAX_MS * 2);
+    expect(at()).toBe(hidden);
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MAX_MS);
+    expect(at()).toBeGreaterThan(hidden);
+
+    // Past the watch, the server is left to finish by itself.
+    await vi.advanceTimersByTimeAsync(REINSERT_WATCH_MS);
+    const stopped = at();
+    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MAX_MS * 4);
+    expect(at()).toBe(stopped);
+    // The window opened again reads, and watches anew.
+    await queue.refresh([VIDEO_A]);
+    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MS);
+    expect(at()).toBe(stopped + 2);
+  });
+
+  it('C10: at rest (manager closed) nothing is asked, and the work under way goes on', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const read = vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([accepted(false)]);
+    await queue.refresh([VIDEO_A]);
+    queue.rest();
+    const reads = read.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(REINSERT_POLL_MAX_MS * 4);
+    expect(read.mock.calls.length).toBe(reads);
+
+    const running = new Promise(() => undefined);
+    make.mockReturnValue(running);
+    queue.enqueue([ask(VIDEO_B)], folders);
+    await vi.waitFor(() => expect(make).toHaveBeenCalledTimes(1));
+    queue.rest();
+    const signal = make.mock.calls[0]![0].signal as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    expect(queue.snapshot().jobs.get(VIDEO_B)?.phase).toBe('making');
   });
 });

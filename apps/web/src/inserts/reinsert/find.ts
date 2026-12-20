@@ -4,9 +4,10 @@
  * `reinsert-find`), and the places come back. The editor's search (`useFinding`) and the new
  * version made without the editor (`reinsertVersion`) both go this way.
  *
- * What is paid for is one job per video and per prompt: its key is made of the shots the app
- * hands over, the video and the prompt's version, and of nothing a caller chooses, so asking
- * again about the same video is answered with what the server kept, for nothing.
+ * What is paid for is one job per person, video and prompt: its key is made of the shots the app
+ * hands over, the person, the video and the prompt's version, and of nothing a caller chooses,
+ * so the same person asking again about the same video is answered with what the server kept,
+ * for nothing.
  */
 
 import {
@@ -17,6 +18,7 @@ import {
 } from '@video-compressor/shared';
 import { spaceMaterialUrl } from '../../api/space-storage';
 import { teamApi } from '../../api/team';
+import { privateCacheActor } from '../../team/private-cache-scope';
 import type { PaidJob } from '../../studio/ai/paidStep';
 import { scanReinsert, type ReinsertAsking, type ReinsertScanHandlers } from '../api';
 
@@ -34,7 +36,9 @@ export function reinsertFindJob(
       durationMs: asking.durationMs,
       frames: asking.frames.map(({ n, jpeg }) => ({ n, jpeg }))
     },
-    about: [teamId, videoId, REINSERT_PROMPT_VERSION]
+    // The person too: the server keeps a key for the person who paid for it, and a colleague
+    // asking about the same video would be refused with it (`KEY_REUSED`) and pay again.
+    about: [teamId, privateCacheActor(), videoId, REINSERT_PROMPT_VERSION]
   };
 }
 

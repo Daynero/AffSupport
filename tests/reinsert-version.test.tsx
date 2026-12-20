@@ -22,7 +22,8 @@ import {
 } from '../apps/web/src/inserts/reinsertVersion';
 import { useFreeChanges } from '../apps/web/src/inserts/useFreeChanges';
 import type { ClipFacts, MontageDoc } from '../apps/web/src/studio/montage/types';
-import { privateCacheActor } from '../apps/web/src/team/private-cache-scope';
+import { paidJobKey } from '../apps/web/src/studio/ai/paidStep';
+import { privateCacheActor, setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
 
 /*
  * The new version of a finished video made without the editor (088), with the Soty app, the
@@ -341,10 +342,39 @@ describe('the search is paid for once', () => {
     const { reinsertFindJob } = await import('../apps/web/src/inserts/reinsert/find');
     expect(reinsertFindJob(SPACE, 'video', ASKING).about).toEqual([
       SPACE,
+      privateCacheActor(),
       'video',
       REINSERT_PROMPT_VERSION
     ]);
     expect(REINSERT_PROMPT_VERSION).toBe(2);
+  });
+
+  it('is a key of each person: a colleague asking about the same video is another job', async () => {
+    const { reinsertFindJob } = await import('../apps/web/src/inserts/reinsert/find');
+    const before = privateCacheActor();
+    try {
+      setPrivateCacheScope('88000000-0000-4000-8000-0000000000a1', 'owner');
+      const mine = await paidJobKey(reinsertFindJob(SPACE, 'video', ASKING));
+      // «Make again» by the same person asks the same job: the server answers it for nothing.
+      expect(await paidJobKey(reinsertFindJob(SPACE, 'video', ASKING))).toBe(mine);
+      setPrivateCacheScope('88000000-0000-4000-8000-0000000000b2', 'editor');
+      const theirs = await paidJobKey(reinsertFindJob(SPACE, 'video', ASKING));
+      expect(theirs).not.toBe(mine);
+    } finally {
+      setPrivateCacheScope(before, 'owner');
+    }
+  });
+
+  it('«Make again» by the same person is not charged again', async () => {
+    setPrivateCacheScope('88000000-0000-4000-8000-0000000000a1', 'owner');
+    try {
+      const first = await makeReinsertVersion(input({ expectedPrice: reinsertFindPrice(60_000) }));
+      const again = await makeReinsertVersion(input({ seed: crypto.randomUUID() }));
+      expect(first).toMatchObject({ reused: false });
+      expect(again).toMatchObject({ reused: true, price: 0 });
+    } finally {
+      setPrivateCacheScope(null, 'owner');
+    }
   });
 
   it('is not asked at all when the app has the places of this video already', async () => {
@@ -357,6 +387,38 @@ describe('the search is paid for once', () => {
 
 describe('a version that cannot be made says why', () => {
   const t = (key: string) => `«${key}»`;
+
+  it('price_changed: the app measured another length; nothing is paid', async () => {
+    const agreed = reinsertFindPrice(ASKING.durationMs) + 1;
+    const error = await failureOf(makeReinsertVersion(input({ expectedPrice: agreed })));
+    expect(error.failure).toBe('price_changed');
+    // The price for the length the app measured, for the button to show.
+    expect(error.price).toBe(reinsertFindPrice(ASKING.durationMs));
+    expect(reinsertVersionFailure(error, t)).toBe('«reinsertPriceMoved»');
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(mocks.start).not.toHaveBeenCalled();
+  });
+
+  it('the price agreed to is the price charged: the version is made', async () => {
+    const made = await makeReinsertVersion(
+      input({ expectedPrice: reinsertFindPrice(ASKING.durationMs) })
+    );
+    expect(made.operationId).toBe('op-1');
+    expect(mocks.invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the run as soon as it is opened, before the file is made', async () => {
+    const started: string[] = [];
+    let handOverSeen = false;
+    mocks.handOver.mockImplementation(async () => {
+      handOverSeen = true;
+      expect(started).toEqual(['op-1']);
+      return { operationId: 'op-1', state: 'succeeded', materialId: 'new-file', reused: false };
+    });
+    await makeReinsertVersion(input({ onStarted: id => started.push(id) }));
+    expect(handOverSeen).toBe(true);
+    expect(started).toEqual(['op-1']);
+  });
 
   it('app_offline: the app does not answer', async () => {
     mocks.health.mockRejectedValue(new Error('CONNECTION_FAILED'));

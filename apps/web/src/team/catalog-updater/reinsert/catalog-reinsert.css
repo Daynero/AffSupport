@@ -137,6 +137,11 @@
   gap: var(--space-3);
 }
 
+/* One video and nothing to compare it with: it takes the whole width, centred as a pair would be. */
+.catalog-reinsert-players[data-alone] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .catalog-reinsert-player {
   display: grid;
   align-content: start;

@@ -17,7 +17,16 @@ const make = vi.hoisted(() => vi.fn());
 vi.mock('../apps/web/src/inserts/reinsertVersion', () => ({
   makeReinsertVersion: make,
   reinsertVersionPrice: (ms: number) => Math.ceil(ms / 60_000),
-  reinsertVersionFailure: () => 'No inserts in this video.'
+  reinsertVersionFailure: () => 'No inserts in this video.',
+  ReinsertVersionError: class extends Error {
+    constructor(
+      readonly failure: string,
+      readonly sentence: string | null = null,
+      readonly price: number | null = null
+    ) {
+      super(failure);
+    }
+  }
 }));
 vi.mock('../apps/web/src/studio/ai/usePaidStep', () => ({ useMissingCredits: () => 0 }));
 // The space's pickers are their own tests'; here a folder is chosen with one press.
@@ -151,7 +160,10 @@ afterEach(() => {
   make.mockReset();
 });
 
-const open = (targets = [{ videoId: VIDEO, videoName: 'TR 7.mp4', catalogId: CATALOG_1 }]) =>
+const open = (
+  targets = [{ videoId: VIDEO, videoName: 'TR 7.mp4', catalogId: CATALOG_1 }],
+  onClose: () => void = vi.fn()
+) =>
   render(
     <TeamProvider realtime={false} initialTeams={[space]}>
       <ToastProvider>
@@ -159,7 +171,7 @@ const open = (targets = [{ videoId: VIDEO, videoName: 'TR 7.mp4', catalogId: CAT
           teamId={TEAM}
           targets={targets}
           catalogName={id => names[id]}
-          onClose={vi.fn()}
+          onClose={onClose}
         />
       </ToastProvider>
     </TeamProvider>
@@ -270,6 +282,217 @@ describe('the window', () => {
     await waitFor(() => expect(make).toHaveBeenCalledTimes(2));
     expect(reinsertQueueOf(TEAM).snapshot().jobs.get(OTHER)?.phase).toBe('making');
   }, 15_000);
+});
+
+describe('the window after «Replace»', () => {
+  const sources = (dialog: HTMLElement) =>
+    [...dialog.querySelectorAll('video')].map(element => element.getAttribute('src'));
+  const two = [
+    { videoId: VIDEO, videoName: 'TR 7.mp4', catalogId: CATALOG_1 },
+    { videoId: OTHER, videoName: 'TR 8.mp4', catalogId: CATALOG_2 }
+  ];
+  const chooseFolder = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a folder' }));
+    await userEvent.click(screen.getByRole('button', { name: 'pick Clips' }));
+  };
+
+  it('has its own close, in its own title row', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video(null)]);
+    const onClose = vi.fn();
+    open(undefined, onClose);
+    const dialog = await screen.findByRole('dialog', { name: 'Replace inserts' });
+    const close = within(dialog).getByRole('button', { name: 'Close' });
+    expect(close.closest('.ui-modal-header')).toBeTruthy();
+    await userEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a replaced video keeps the old version as «Before» and the catalogs’ one as «After»', async () => {
+    // The server swapped the contents: the video holds the new one, the candidate's file the old.
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video({ state: 'applied' })]);
+    open();
+    const dialog = await screen.findByRole('dialog', { name: 'Replace inserts' });
+    await waitFor(() =>
+      expect(sources(dialog)).toEqual([
+        `https://files.test/${RESULT}.mp4`,
+        `https://files.test/${VIDEO}.mp4`
+      ])
+    );
+    const foot = dialog.querySelector('.catalog-reinsert-foot')!;
+    expect(foot.textContent).toBe('Replaced');
+    expect(within(dialog).queryByRole('button', { name: 'Replace' })).toBeNull();
+    expect(within(dialog).getByRole('radio', { name: 'Before' })).toBeTruthy();
+  });
+
+  it('while replacing, «Before» stays the old version', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video({ state: 'accepted' })]);
+    open();
+    const dialog = await screen.findByRole('dialog', { name: 'Replace inserts' });
+    await waitFor(() =>
+      expect(sources(dialog)).toEqual([
+        `https://files.test/${RESULT}.mp4`,
+        `https://files.test/${VIDEO}.mp4`
+      ])
+    );
+  });
+
+  it('with the old version gone from the trash, the video plays alone across the width', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video({ state: 'applied' })]);
+    vi.mocked(teamApi.previewMaterial).mockImplementation(async (_team, id) => {
+      if (id === RESULT) throw new TeamApiError('NOT_FOUND', false);
+      return {
+        kind: 'media',
+        rangeUrl: `https://files.test/${id}.mp4`,
+        mimeType: 'video/mp4',
+        expiresAt: new Date(Date.now() + 600_000).toISOString()
+      };
+    });
+    open();
+    const dialog = await screen.findByRole('dialog', { name: 'Replace inserts' });
+    await waitFor(() => expect(sources(dialog)).toEqual([`https://files.test/${VIDEO}.mp4`]));
+    expect(dialog.querySelector('figcaption')).toBeNull();
+    expect(within(dialog).queryByRole('radio', { name: 'Before' })).toBeNull();
+    expect(dialog.querySelector('.catalog-reinsert-foot')!.textContent).toBe('Replaced');
+  });
+
+  it('a video replaced in this window is not offered again until it is opened anew', async () => {
+    let state: 'ready' | 'accepted' | 'applied' = 'ready';
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async (_team, ids) =>
+      ids.map(id => (id === VIDEO ? video({ state }) : video(null, undefined, id)))
+    );
+    vi.spyOn(catalogReinsertApi, 'accept').mockImplementation(async () => {
+      state = 'applied';
+      return { state: 'accepted', lanes: [] };
+    });
+    open(two);
+    await chooseFolder();
+    // The ready one waits for a decision: only the other one is offered.
+    await screen.findByRole('button', { name: /^Make · 2/ });
+    await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    await waitFor(() =>
+      expect(document.querySelector('.catalog-reinsert-foot')!.textContent).toBe('Replaced')
+    );
+    expect(screen.getByRole('button', { name: /^Make · 2/ })).toBeTruthy();
+    cleanup();
+
+    // Opened anew from the catalog's row, the replaced video can be made again.
+    open(two);
+    await chooseFolder();
+    await screen.findByRole('button', { name: /^Make · 4/ });
+  });
+
+  it('a declined video comes back into the sum', async () => {
+    let candidate: 'ready' | null = 'ready';
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async (_team, ids) =>
+      ids.map(id =>
+        id === VIDEO && candidate ? video({ state: candidate }) : video(null, undefined, id)
+      )
+    );
+    vi.spyOn(catalogReinsertApi, 'decline').mockImplementation(async () => {
+      candidate = null;
+      return { state: 'declined' };
+    });
+    open(two);
+    await chooseFolder();
+    await screen.findByRole('button', { name: /^Make · 2/ });
+    await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    await screen.findByRole('button', { name: /^Make · 4/ });
+  });
+
+  it('a line of the queue carries no hint over the next one', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async (_team, ids) =>
+      ids.map(id => video(null, undefined, id))
+    );
+    open(two);
+    await screen.findByRole('button', { name: /^TR 8\.mp4/ });
+    const lines = [...document.querySelectorAll<HTMLElement>('.catalog-reinsert-queue-item')];
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.hasAttribute('title')).toBe(false);
+      expect(line.querySelector('[title]')).toBeNull();
+    }
+  });
+});
+
+describe('the window and money (review)', () => {
+  const two = [
+    { videoId: VIDEO, videoName: 'TR 7.mp4', catalogId: CATALOG_1 },
+    { videoId: OTHER, videoName: 'TR 8.mp4', catalogId: CATALOG_2 }
+  ];
+  const chooseFolder = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a folder' }));
+    await userEvent.click(screen.getByRole('button', { name: 'pick Clips' }));
+  };
+
+  it('C6: no button while the lengths are not known, or when the space cannot tell them', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async (_team, ids) =>
+      ids.map(id => video(null, undefined, id))
+    );
+    vi.mocked(spaceStorageApi.clipFacts).mockRejectedValue(new Error('offline'));
+    open(two);
+    await chooseFolder();
+    await screen.findByText('TR 8.mp4');
+    await waitFor(() => expect(spaceStorageApi.clipFacts).toHaveBeenCalled());
+    // The space has answered about the videos, and could not tell their lengths.
+    await waitFor(() => expect(catalogReinsertApi.read).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: /^Make/ })).toBeNull();
+  });
+
+  it('C6: a video without a length is not offered; the others are, at their price', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async (_team, ids) =>
+      ids.map(id => video(null, undefined, id))
+    );
+    vi.mocked(spaceStorageApi.clipFacts).mockImplementation(async (_team, ids) =>
+      ids.map(id => ({
+        id,
+        contentId: null,
+        name: 'v.mp4',
+        durationMs: id === VIDEO ? null : 90_000,
+        width: 1080,
+        height: 1920,
+        note: null
+      }))
+    );
+    make.mockReturnValue(new Promise(() => undefined));
+    open(two);
+    await chooseFolder();
+    await userEvent.click(await screen.findByRole('button', { name: /^Make · 2/ }));
+    await waitFor(() => expect(make).toHaveBeenCalledTimes(1));
+    // The price agreed to goes with the video, and only the priced one is made.
+    expect(make.mock.calls[0]![0]).toMatchObject({ video: { id: OTHER }, expectedPrice: 2 });
+    expect(reinsertQueueOf(TEAM).snapshot().jobs.has(VIDEO)).toBe(false);
+  });
+
+  it('C5: a video a catalog holds is not in the sum, and says what holds it', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async (_team, ids) =>
+      ids.map(id =>
+        id === VIDEO
+          ? video(null, [
+              { catalogId: CATALOG_1, lane: 'round', blocker: null },
+              { catalogId: CATALOG_2, lane: 'round', blocker: 'updating' }
+            ])
+          : video(null, undefined, id)
+      )
+    );
+    open(two);
+    await chooseFolder();
+    await screen.findByRole('button', { name: /^Make · 2/ });
+    const line = screen.getByRole('button', { name: /^TR 7\.mp4/ });
+    expect(line.textContent).toContain('Updating');
+  });
+
+  it('C9: a failed «Make again» can go back to the ready candidate', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video({ state: 'ready' })]);
+    make.mockRejectedValue(new Error('render'));
+    open();
+    await chooseFolder();
+    await userEvent.click(await screen.findByRole('button', { name: 'Make again' }));
+    await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
+    const foot = document.querySelector<HTMLElement>('.catalog-reinsert-foot')!;
+    await userEvent.click(within(foot).getByRole('button', { name: 'Close' }));
+    await screen.findByRole('button', { name: 'Replace' });
+  });
 });
 
 describe('the catalog side', () => {

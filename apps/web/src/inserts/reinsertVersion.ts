@@ -26,6 +26,17 @@ export interface ReinsertVersionInput {
   avoid?: 'journal' | 'none';
   /** Another seed is another choice of clips («make again»); the search is not paid twice. */
   seed?: string;
+  /**
+   * The price the person agreed to on the button. When the app measures another length and the
+   * search would cost another price, nothing is paid: `price_changed`, as the editor does.
+   */
+  expectedPrice?: number;
+  /**
+   * The run in the space is opened (its id is what the server registers): the caller registers
+   * the version at once, so a page closed before the end leaves a known candidate, not an
+   * unknown file. The app finishes the file without the page.
+   */
+  onStarted?(operationId: string): void;
   signal: AbortSignal;
   onStage(stage: ReinsertVersionStage): void;
 }
@@ -62,6 +73,7 @@ export type ReinsertVersionFailure =
   | 'no_inserts'
   | 'no_clips'
   | 'no_credits'
+  | 'price_changed'
   | 'find_failed'
   | 'render_failed';
 
@@ -69,7 +81,9 @@ export class ReinsertVersionError extends Error {
   constructor(
     readonly failure: ReinsertVersionFailure,
     /** The sentence the editor shows for the same failure, when it has one. */
-    readonly sentence: string | null = null
+    readonly sentence: string | null = null,
+    /** `price_changed`: what the search costs for the length the app measured. */
+    readonly price: number | null = null
   ) {
     super(failure);
     this.name = 'ReinsertVersionError';
@@ -84,6 +98,7 @@ const FAILURE_KEYS: Record<ReinsertVersionFailure, TranslationKey> = {
   no_inserts: 'reinsertNoInserts',
   no_clips: 'insertsNoClips',
   no_credits: 'aiInsufficientCredits',
+  price_changed: 'reinsertPriceMoved',
   find_failed: 'reinsertErrorFind',
   render_failed: 'insertsErrorRender'
 };

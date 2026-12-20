@@ -113,6 +113,9 @@ export function useCatalogReinsert(
     if (!videoIds) return;
     void reinsertQueueOf(teamId).refresh(videoIds.split(','));
   }, [teamId, videoIds]);
+  // The manager closed or another space opened: the space's queue asks the server nothing more
+  // until it is read again. A video being made goes on.
+  useEffect(() => () => reinsertQueueOf(teamId).rest(), [teamId]);
   return {
     available,
     offers: row => available && isVideoCatalog(row),

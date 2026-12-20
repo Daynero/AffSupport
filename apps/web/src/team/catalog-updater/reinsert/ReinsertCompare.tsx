@@ -32,11 +32,17 @@ export interface CompareSource {
 
 export function ReinsertCompare({
   before,
-  after
+  after,
+  alone = false
 }: {
   before: CompareSource;
   /** Null while there is no new version: «Before» plays alone and «After» stands empty. */
   after: CompareSource | null;
+  /**
+   * One video and nothing to compare it with (the old version is gone): `before` plays across
+   * the whole width, without the «Before» and «After» names and without the sound switch.
+   */
+  alone?: boolean;
 }) {
   const { t } = useI18n();
   const left = useRef<HTMLVideoElement | null>(null);
@@ -137,57 +143,62 @@ export function ReinsertCompare({
       className="catalog-reinsert-compare"
       style={{ '--reinsert-aspect': String(aspect) } as CSSProperties}
     >
-      <div className="catalog-reinsert-players">
+      <div className="catalog-reinsert-players" data-alone={alone || undefined}>
         {(
           [
             ['before', before, left],
             ['after', after, right]
           ] as const
-        ).map(([side, source, ref]) => (
-          <figure key={side} className="catalog-reinsert-player" data-side={side}>
-            <figcaption>
-              {t(side === 'before' ? 'catalogReinsertBefore' : 'catalogReinsertAfter')}
-            </figcaption>
-            <div className="catalog-reinsert-frame">
-              {!source ? null : source.src ? (
-                <video
-                  ref={element => {
-                    ref.current = element;
-                    element?.setAttribute('referrerpolicy', 'no-referrer');
-                  }}
-                  src={source.src}
-                  playsInline
-                  preload="auto"
-                  disablePictureInPicture
-                  muted={heard !== side}
-                  aria-label={t(
-                    side === 'before' ? 'catalogReinsertBefore' : 'catalogReinsertAfter'
-                  )}
-                  onLoadedMetadata={event => {
-                    const { videoWidth, videoHeight, duration: length } = event.currentTarget;
-                    if (side === clockSide) {
-                      if (videoWidth > 0 && videoHeight > 0) setAspect(videoWidth / videoHeight);
-                      if (Number.isFinite(length)) setDuration(length);
-                    }
-                    // A new address of the same video goes on from the same second.
-                    const other = side === 'after' ? left.current : right.current;
-                    if (other && other.currentTime > 0)
-                      event.currentTarget.currentTime = other.currentTime;
-                  }}
-                  onTimeUpdate={
-                    side === clockSide && !playing
-                      ? event => setAt(event.currentTarget.currentTime)
-                      : undefined
-                  }
-                  onEnded={side === clockSide ? ended : undefined}
-                  onError={source.onFailed}
-                />
-              ) : (
-                <Spinner />
+        )
+          .filter(([side]) => !alone || side === 'before')
+          .map(([side, source, ref]) => (
+            <figure key={side} className="catalog-reinsert-player" data-side={side}>
+              {!alone && (
+                <figcaption>
+                  {t(side === 'before' ? 'catalogReinsertBefore' : 'catalogReinsertAfter')}
+                </figcaption>
               )}
-            </div>
-          </figure>
-        ))}
+              <div className="catalog-reinsert-frame">
+                {!source ? null : source.src ? (
+                  <video
+                    ref={element => {
+                      ref.current = element;
+                      element?.setAttribute('referrerpolicy', 'no-referrer');
+                    }}
+                    src={source.src}
+                    playsInline
+                    preload="auto"
+                    disablePictureInPicture
+                    muted={heard !== side}
+                    // Alone, it is the version the catalogs show now.
+                    aria-label={t(
+                      side === 'after' || alone ? 'catalogReinsertAfter' : 'catalogReinsertBefore'
+                    )}
+                    onLoadedMetadata={event => {
+                      const { videoWidth, videoHeight, duration: length } = event.currentTarget;
+                      if (side === clockSide) {
+                        if (videoWidth > 0 && videoHeight > 0) setAspect(videoWidth / videoHeight);
+                        if (Number.isFinite(length)) setDuration(length);
+                      }
+                      // A new address of the same video goes on from the same second.
+                      const other = side === 'after' ? left.current : right.current;
+                      if (other && other.currentTime > 0)
+                        event.currentTarget.currentTime = other.currentTime;
+                    }}
+                    onTimeUpdate={
+                      side === clockSide && !playing
+                        ? event => setAt(event.currentTarget.currentTime)
+                        : undefined
+                    }
+                    onEnded={side === clockSide ? ended : undefined}
+                    onError={source.onFailed}
+                  />
+                ) : (
+                  <Spinner />
+                )}
+              </div>
+            </figure>
+          ))}
       </div>
       <div className="catalog-reinsert-controls">
         <IconButton
@@ -217,20 +228,22 @@ export function ReinsertCompare({
           {waiting ? <Spinner /> : null}
           {clock(at)} / {clock(duration)}
         </span>
-        <span className="catalog-reinsert-sound">
-          <Volume2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          <SegmentedControl<CompareSide>
-            size="sm"
-            label={t('catalogReinsertSound')}
-            value={heard}
-            disabled={!after}
-            onChange={setSound}
-            options={[
-              { value: 'before', label: t('catalogReinsertBefore') },
-              { value: 'after', label: t('catalogReinsertAfter') }
-            ]}
-          />
-        </span>
+        {!alone && (
+          <span className="catalog-reinsert-sound">
+            <Volume2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <SegmentedControl<CompareSide>
+              size="sm"
+              label={t('catalogReinsertSound')}
+              value={heard}
+              disabled={!after}
+              onChange={setSound}
+              options={[
+                { value: 'before', label: t('catalogReinsertBefore') },
+                { value: 'after', label: t('catalogReinsertAfter') }
+              ]}
+            />
+          </span>
+        )}
       </div>
     </div>
   );
