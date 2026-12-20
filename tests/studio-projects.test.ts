@@ -166,7 +166,6 @@ describe('a project that is not there', () => {
     expect(session.get()).toMatchObject({ state: 'missing', project: null });
     session.update({ data: { video: 'Clip.mp4' } });
     session.flush();
-    await new Promise(resolve => setTimeout(resolve, 50));
     expect(await store.list()).toEqual([]);
     session.dispose();
   });
