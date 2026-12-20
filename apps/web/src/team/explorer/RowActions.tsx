@@ -49,18 +49,10 @@ export interface RowActionsProps {
   actionsClient?: MaterialActionsClient;
   storageKind: TeamAnalyticsStorage | null;
   onChanged: () => void;
-  onEditText?: (row: TeamMaterialRow) => void;
   onProcess?: (row: TeamMaterialRow) => void;
-  /** Compress this video with the compressor's own settings (024, FR-041). */
-  onCompress?: (row: TeamMaterialRow) => void;
+  /** Queue this video's transcription — the same call as the card's «Транскрипція» block. */
+  onTranscribe?: (row: TeamMaterialRow) => void;
   onProcessFolder?: (row: TeamMaterialRow) => void;
-  /**
-   * A video that was trashed — the shell decides what to do with its transcript
-   * companion (012, T012). Kept out of this per-row component because it
-   * unmounts the instant the row leaves the list, which would take its own
-   * dialog with it.
-   */
-  onVideoTrashed?: (videoId: string) => void;
   /**
    * 015 — offered on videos only. The shell owns the running delivery, because a delivery
    * outlives the menu that started it and the row that scrolled past.
@@ -72,11 +64,6 @@ export interface RowActionsProps {
    * pays for the looking first.
    */
   preparedIds?: ReadonlySet<string>;
-  /**
-   * 022 — a video's product catalog. Like the transcript prompt, its dialog belongs to the shell:
-   * this component unmounts with its menu.
-   */
-  onProductCatalog?: (row: TeamMaterialRow) => void;
   /** Open the row: a folder is entered, a file is previewed. */
   onOpen?: (row: TeamMaterialRow) => void;
   /** Start a task pointing at this file. */
@@ -91,10 +78,9 @@ export function RowActions({
   actionsClient,
   storageKind,
   onChanged,
-  onEditText,
   onProcess,
+  onTranscribe,
   onProcessFolder,
-  onVideoTrashed,
   onDownloadRestitched,
   onOpen,
   onCreateTask,
@@ -140,9 +126,9 @@ export function RowActions({
     actionsClient,
     storageKind,
     destinationFolderId: row.kind === 'folder' ? row.id : currentFolderId,
-    replaceMaterialId: row.id,
-    onChanged,
-    onTrashed: row.category === 'video' && onVideoTrashed ? () => onVideoTrashed(row.id) : undefined
+    // A folder is never replaced by a file: «Завантажити сюди» on it only adds (090, FR-012).
+    replaceMaterialId: row.kind === 'folder' ? null : row.id,
+    onChanged
   });
 
   const addToTask = useOptionalAddToTask();
@@ -159,8 +145,8 @@ export function RowActions({
     open: onOpen ? () => onOpen(row) : undefined,
     createTask: onCreateTask ? () => onCreateTask(row) : undefined,
     addToTask: addToTask ? () => addToTask([{ id: row.id, name: row.name }]) : undefined,
-    editText: row.kind === 'transcript' && onEditText ? () => onEditText(row) : undefined,
     process: onProcess ? () => onProcess(row) : undefined,
+    transcribe: row.kind === 'video' && onTranscribe ? () => onTranscribe(row) : undefined,
     processInside:
       row.kind === 'folder' && onProcessFolder ? () => onProcessFolder(row) : undefined,
     downloadRestitched:

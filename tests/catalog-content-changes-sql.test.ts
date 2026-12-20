@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
 
 /**
- * 091 wave 5 (20270124100000): «Change a catalog's content» in the database. A change writes the
+ * 091 wave 5 (20270126100000): «Change a catalog's content» in the database. A change writes the
  * records under the catalog's lock and keeps only the fields it changed; an undo writes them back
  * through the same path; the catalog is leased to the change the way the 081 editor leases it.
  */
@@ -26,7 +26,7 @@ const OWNER_ONE = OWNER;
 type Json = Record<string, any>;
 
 beforeAll(async () => {
-  db = await createTeamTestDb({ throughMigration: '20270124100000_catalog_content_changes.sql' });
+  db = await createTeamTestDb({ throughMigration: '20270126100000_catalog_content_changes.sql' });
   await createUser(db, { id: OWNER, email: 'content-owner@example.invalid' });
   await createUser(db, { id: STRANGER, email: 'content-stranger@example.invalid' });
   await db.root('insert into public.storage_r2_pilots(user_id,max_space_bytes) values($1,1000000000)', [
@@ -612,5 +612,31 @@ describe('second review', () => {
     const receipt = (await db.root<{ v: Json }>('select private.catalog_content_receipt($1) v', [change]))[0]!.v;
     expect(receipt.state).toBe('output_by_round');
     expect(receipt.code).not.toBe('SPACE_BLOCKED');
+  });
+});
+
+describe('a video swap in progress (20270125100000)', () => {
+  it('holds the catalog as «updating» until it is applied', async () => {
+    const id = await catalog({ scheduled: true });
+    const video = (
+      await db.root<{ v: string }>('select video_material_id v from public.team_product_catalogs where material_id=$1', [id])
+    )[0]!.v;
+    const swap = randomUUID();
+    await db.root(
+      "insert into private.catalog_video_swaps(id,team_id,actor_id,catalog_material_id,to_material_id,to_content_id,target) values($1,$2,$3,$4,$5,'content','{}')",
+      [swap, TEAM, OWNER, id, video]
+    );
+    expect((await context([id]))[0]!.busy).toBe('updating');
+    const rev = await revision(id);
+    expect(
+      await begin(id, randomUUID(), { kind: 'link', revision: rev, patch: { sourceLink: 'https://swap.test/' } })
+    ).toEqual({ state: 'busy', reason: 'updating' });
+    expect((await record(id)).source_link).toBe('https://offer.test/?s=1');
+
+    await db.root("update private.catalog_video_swaps set state='applied',applied_at=now() where id=$1", [swap]);
+    expect((await context([id]))[0]!.busy).toBeNull();
+    expect(
+      (await begin(id, randomUUID(), { kind: 'link', revision: rev, patch: { sourceLink: 'https://swap.test/' } })).state
+    ).toBe('accepted');
   });
 });

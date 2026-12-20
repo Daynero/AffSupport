@@ -1,7 +1,7 @@
 begin;
 select plan(27);
 
--- 091 wave 5 (20270124100000): «Change a catalog's content». A change needs edit and process,
+-- 091 wave 5 (20270126100000): «Change a catalog's content». A change needs edit and process,
 -- answers a busy catalog with its word, holds the catalog the way the 081 editor does (so the
 -- editor does not enter), keeps only what it changed and can be given back.
 

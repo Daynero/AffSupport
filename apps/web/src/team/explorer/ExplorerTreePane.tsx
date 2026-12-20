@@ -24,12 +24,16 @@ export function useExplorerTreePane({
   teamId,
   currentFolderId,
   elsewhere,
+  inTrash,
+  onOpenTrash,
   onDropMaterials,
   onReset
 }: {
   teamId: string;
   currentFolderId: string | null;
   elsewhere: boolean;
+  inTrash: boolean;
+  onOpenTrash: () => void;
   onDropMaterials?: (folderDriveId: string, materialIds: string[]) => void;
   onReset?: () => void;
 }): {
@@ -64,7 +68,16 @@ export function useExplorerTreePane({
   }, [asDrawer]);
 
   const folders = (
-    <FolderTree elsewhere={elsewhere} onDropMaterials={onDropMaterials} onReset={onReset} />
+    <FolderTree
+      elsewhere={elsewhere}
+      inTrash={inTrash}
+      onOpenTrash={() => {
+        setOpen(false);
+        onOpenTrash();
+      }}
+      onDropMaterials={onDropMaterials}
+      onReset={onReset}
+    />
   );
   const tree = asDrawer ? (
     <Drawer

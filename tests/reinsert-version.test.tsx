@@ -21,6 +21,13 @@ import {
   type ReinsertVersionStage
 } from '../apps/web/src/inserts/reinsertVersion';
 import { useFreeChanges } from '../apps/web/src/inserts/useFreeChanges';
+import { findInserts } from '../apps/web/src/inserts/reinsert/find';
+import {
+  foundKnown,
+  recalledFound,
+  rememberFound,
+  resetFoundMemory
+} from '../apps/web/src/inserts/reinsert/foundMemory';
 import type { ClipFacts, MontageDoc } from '../apps/web/src/studio/montage/types';
 import { paidJobKey } from '../apps/web/src/studio/ai/paidStep';
 import { privateCacheActor, setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
@@ -203,6 +210,7 @@ async function failureOf(promise: Promise<unknown>): Promise<ReinsertVersionErro
 
 beforeEach(() => {
   localStorage.clear();
+  resetFoundMemory();
   paidKeys.length = 0;
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
   mocks.health.mockResolvedValue({
@@ -235,6 +243,8 @@ beforeEach(() => {
   mocks.spaceRoot.mockResolvedValue('root-id');
 });
 afterEach(() => {
+  setPrivateCacheScope(null, 'owner');
+  resetFoundMemory();
   vi.useRealTimers();
   vi.restoreAllMocks();
   for (const mock of Object.values(mocks)) mock.mockReset();
@@ -382,6 +392,102 @@ describe('the search is paid for once', () => {
     const made = await makeReinsertVersion(input());
     expect(mocks.invoke).not.toHaveBeenCalled();
     expect(made).toMatchObject({ price: 0, reused: true });
+  });
+});
+
+describe('the search kept on this device', () => {
+  const ME = '88000000-0000-4000-8000-0000000000a1';
+  const TRUE_PRICE = reinsertFindPrice(ASKING.durationMs);
+  beforeEach(() => setPrivateCacheScope(ME, 'owner'));
+
+  it('answers the same content again without reading, asking or paying', async () => {
+    const ask = vi.fn();
+    const signal = new AbortController().signal;
+    program();
+    const first = await findInserts({
+      teamId: SPACE,
+      videoId: 'video',
+      onProgress: vi.fn(),
+      ask,
+      signal
+    });
+    expect(first).toEqual({ contentId: 'c1', found: FOUND });
+    expect(mocks.scan).toHaveBeenCalledTimes(1);
+    const again = await findInserts({
+      teamId: SPACE,
+      videoId: 'video',
+      onProgress: vi.fn(),
+      ask,
+      signal
+    });
+    expect(again).toEqual({ contentId: 'c1', found: FOUND });
+    expect(mocks.scan).toHaveBeenCalledTimes(1);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(mocks.download).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads again for another content, and forgets what was kept of the old one', async () => {
+    rememberFound(SPACE, 'video', 'c0', { ...FOUND, doubtful: [] });
+    expect(foundKnown(SPACE, 'video')).toBe(true);
+    await findInserts({
+      teamId: SPACE,
+      videoId: 'video',
+      onProgress: vi.fn(),
+      ask: async () => LABELS as never,
+      signal: new AbortController().signal
+    });
+    expect(mocks.scan).toHaveBeenCalledTimes(1);
+    expect(recalledFound(SPACE, 'video', 'c0')).toBeNull();
+    expect(recalledFound(SPACE, 'video', 'c1')).toEqual(FOUND);
+  });
+
+  it('does not keep a search that found no places', async () => {
+    program({ ...FOUND, slots: [], doubtful: [] });
+    await findInserts({
+      teamId: SPACE,
+      videoId: 'video',
+      onProgress: vi.fn(),
+      ask: async () => LABELS as never,
+      signal: new AbortController().signal
+    });
+    expect(foundKnown(SPACE, 'video')).toBe(false);
+  });
+
+  it('makes a version at price 0 from the kept search: no scan, no paid step', async () => {
+    rememberFound(SPACE, 'video', 'c1', FOUND);
+    const made = await makeReinsertVersion(input({ expectedPrice: 0 }));
+    expect(made).toMatchObject({ places: 3, price: 0, reused: true, operationId: 'op-1' });
+    expect(mocks.scan).not.toHaveBeenCalled();
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps what a paid version found for the next one', async () => {
+    await makeReinsertVersion(input({ expectedPrice: TRUE_PRICE }));
+    expect(mocks.invoke).toHaveBeenCalledTimes(1);
+    const again = await makeReinsertVersion(input({ expectedPrice: 0, seed: 'another' }));
+    expect(again).toMatchObject({ price: 0, reused: true });
+    expect(mocks.scan).toHaveBeenCalledTimes(1);
+    expect(mocks.invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('charges nothing when the button showed no price but nothing is kept', async () => {
+    const error = await failureOf(makeReinsertVersion(input({ expectedPrice: 0 })));
+    expect(error.failure).toBe('price_changed');
+    expect(error.price).toBe(TRUE_PRICE);
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(mocks.start).not.toHaveBeenCalled();
+  });
+
+  it('charges nothing when what is kept is of another content (the video was replaced)', async () => {
+    rememberFound(SPACE, 'video', 'c0', FOUND);
+    const error = await failureOf(makeReinsertVersion(input({ expectedPrice: 0 })));
+    expect(error.failure).toBe('price_changed');
+    expect(error.price).toBe(TRUE_PRICE);
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(mocks.start).not.toHaveBeenCalled();
+    // The stale memory is gone: the next button shows the price.
+    expect(foundKnown(SPACE, 'video')).toBe(false);
   });
 });
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import {
   CATALOG_FILTER_KEYS,
   MATERIAL_CATEGORIES,
@@ -10,6 +11,7 @@ import {
 import { CATEGORY_LABEL } from '../explorer/rowKinds';
 import { useMaterialTagDictionary } from '../labels/materialTagStore';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, Select } from '../../components/ui/index';
 
 /** The filters' own names, in the reader's language — they label the chips too. */
@@ -191,6 +193,11 @@ export function CatalogFilters({
         {selections.length > 0
           ? t('teamCatalogFiltersActive', { count: selections.length })
           : t('teamCatalogFiltersIdle')}
+        {open ? (
+          <ChevronUp size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        ) : (
+          <ChevronDown size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        )}
       </summary>
       <div className="team-catalog-filters">
         {/* Only what the space's files carry (024): a filter offering every

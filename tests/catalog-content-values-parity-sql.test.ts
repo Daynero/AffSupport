@@ -36,7 +36,7 @@ const SAMPLES = [
 let db: TeamTestDb;
 
 beforeAll(async () => {
-  db = await createTeamTestDb({ throughMigration: '20270124100000_catalog_content_changes.sql' });
+  db = await createTeamTestDb({ throughMigration: '20270126100000_catalog_content_changes.sql' });
 }, 300_000);
 afterAll(async () => {
   await db?.close();

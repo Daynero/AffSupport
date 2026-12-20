@@ -1,13 +1,29 @@
-import { MoreHorizontal } from 'lucide-react';
+import { ArrowDownToLine, ListPlus, MoreHorizontal, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ContextMenu, DropdownMenu, IconButton, type MenuEntry } from '../../components/ui/index';
+import {
+  ContextMenu,
+  DropdownMenu,
+  IconButton,
+  type MenuEntry,
+  type MenuItem
+} from '../../components/ui/index';
+import { formatShortcut } from '../palette/shortcuts';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { materialUnavailableMessage } from '../errors';
-import { isAgentLock } from './actions';
+import {
+  isAgentLock,
+  type ActionHost,
+  type MaterialActionFold,
+  type MaterialActionId
+} from './actions';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import type { MaterialActionGroup } from './actions';
 import type { MaterialActionList, ResolvedAction } from './useMaterialActionList';
+import {
+  surfaceOfHost,
+  trackMaterialAction,
+  type MaterialActionHow
+} from './materialActionAnalytics';
 
 /**
  * Everything that can be done to a material, in one menu, everywhere.
@@ -17,19 +33,31 @@ import type { MaterialActionList, ResolvedAction } from './useMaterialActionList
  * against "Rename" with nothing between them. A reader could not tell at a
  * glance which of the eleven were safe.
  *
- * Here they are grouped by what the reader wants — open it, get it, make
- * something from it, tidy it, remove it — with the destructive group last,
+ * Here they are grouped by what the reader wants — open it, make something
+ * from it, take it, file it, move it, remove it — with the destructive group last,
  * separated, and never the item the keyboard lands on first.
  */
 
-const GROUP_HEADINGS: Record<MaterialActionGroup, TranslationKey> = {
-  open: 'materialGroupOpen',
-  get: 'materialGroupGet',
-  make: 'materialGroupMake',
-  organise: 'materialGroupOrganise',
-  place: 'materialGroupPlace',
-  remove: 'materialGroupRemove'
+/**
+ * The key an action answers to in the explorer's own rows and tiles (090, FR-004).
+ *
+ * Only there: the keyboard acts on the folder the explorer is showing, so a task's attachment or
+ * a search result that wore «⌘C» would promise something nothing listens for. F2 waits for the
+ * keyboard wave; paste carries none, because ⌘V pastes into the open folder and this row pastes
+ * into this one.
+ */
+const EXPLORER_KEYS: Partial<Record<MaterialActionId, string>> = {
+  open: 'enter',
+  copyToClipboard: 'mod+c',
+  cutToClipboard: 'mod+x',
+  trash: 'delete'
 };
+
+function shortcutFor(id: MaterialActionId, host: ActionHost | undefined): string | undefined {
+  if (host !== 'explorer-row' && host !== 'explorer-tile') return undefined;
+  const keys = EXPLORER_KEYS[id];
+  return keys ? formatShortcut(keys) : undefined;
+}
 
 /**
  * One resolved action as a menu row, carrying its reason when it has one.
@@ -41,35 +69,127 @@ const GROUP_HEADINGS: Record<MaterialActionGroup, TranslationKey> = {
 function toEntry(
   entry: ResolvedAction,
   t: (key: TranslationKey) => string,
-  explain: (subject: string) => void
-): MenuEntry {
+  explain: (subject: string) => void,
+  host: ActionHost | undefined,
+  /** Says a choice was made (090, FR-017); the row's own action runs after it. */
+  choose: (id: MaterialActionId, blocked: boolean) => void,
+  /** The name the row wears: the submenu's rows use the short one. */
+  labelKey: TranslationKey = entry.action.labelKey
+): MenuItem {
   const { action, availability, run } = entry;
   const Icon = action.icon;
   const locked = isAgentLock(availability);
   return {
     id: action.id,
-    label: t(action.labelKey),
+    label: t(labelKey),
     icon: <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
     destructive: action.destructive,
     disabled: !availability.ok && !locked,
     locked,
     note: availability.ok ? undefined : materialUnavailableMessage(availability.reason, t),
-    onSelect: locked ? () => explain(t(action.labelKey)) : run
+    shortcut: shortcutFor(action.id, host),
+    onSelect: locked
+      ? () => {
+          choose(action.id, true);
+          explain(t(labelKey));
+        }
+      : () => {
+          choose(action.id, false);
+          run();
+        }
   };
 }
 
+/** What the folded row is called, and the glyph it wears (090, FR-003). */
+const FOLD_ROW: Record<MaterialActionFold, { labelKey: TranslationKey; icon: LucideIcon }> = {
+  download: { labelKey: 'materialActionDownload', icon: ArrowDownToLine },
+  task: { labelKey: 'materialActionToTask', icon: ListPlus }
+};
+
+/**
+ * One block of actions as menu rows, with the actions that fold into one place gathered into a
+ * single row that opens a submenu.
+ *
+ * The folded row stands where its first member stood. When only one member applies to this
+ * material there is nothing to open: the row is that action, under its own full name.
+ */
+function blockEntries(
+  actions: readonly ResolvedAction[],
+  t: (key: TranslationKey) => string,
+  explain: (subject: string) => void,
+  host: ActionHost | undefined,
+  choose: (id: MaterialActionId, blocked: boolean) => void
+): MenuItem[] {
+  const folds = new Map<MaterialActionFold, ResolvedAction[]>();
+  for (const entry of actions) {
+    const into = entry.action.fold?.into;
+    if (into) folds.set(into, [...(folds.get(into) ?? []), entry]);
+  }
+  const rows: MenuItem[] = [];
+  const placed = new Set<MaterialActionFold>();
+  for (const entry of actions) {
+    const into = entry.action.fold?.into;
+    const members = into ? folds.get(into) : undefined;
+    if (!into || !members || members.length < 2) {
+      rows.push(toEntry(entry, t, explain, host, choose));
+      continue;
+    }
+    if (placed.has(into)) continue;
+    placed.add(into);
+    const items = members.map(member =>
+      toEntry(
+        member,
+        t,
+        explain,
+        host,
+        choose,
+        member.action.shortLabelKey ?? member.action.labelKey
+      )
+    );
+    const stuck = items.every(item => item.disabled);
+    const Icon = FOLD_ROW[into].icon;
+    rows.push({
+      id: `fold:${into}`,
+      label: t(FOLD_ROW[into].labelKey),
+      icon: <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+      // Nothing inside can run and nothing here can change that: say so on the row.
+      disabled: stuck,
+      note: stuck ? items[0]?.note : undefined,
+      submenu: items
+    });
+  }
+  return rows;
+}
+
+/**
+ * The menu of one material: its blocks, told apart by a line and nothing else (090, FR-002).
+ * A heading over a block of two earned its keep only as a name for the block, and the order
+ * of the blocks is the same on every screen, so a name for it says nothing new.
+ */
 export function materialMenuEntries(
   list: MaterialActionList,
   t: (key: TranslationKey) => string,
-  explain: (subject: string) => void
+  explain: (subject: string) => void,
+  /** How this copy of the menu is opened: the «…» button or a right-click (090, FR-017). */
+  how: MaterialActionHow = 'menu'
 ): MenuEntry[] {
+  const surface = surfaceOfHost(list.host, how);
+  const choose = (id: MaterialActionId, blocked: boolean) => {
+    if (surface)
+      trackMaterialAction({
+        action: id,
+        surface,
+        teamId: list.teamId,
+        storage: list.storage,
+        blocked
+      });
+  };
   const entries: MenuEntry[] = [];
   for (const group of list.groups) {
+    const rows = blockEntries(group.actions, t, explain, list.host, choose);
+    if (rows.length === 0) continue;
     if (entries.length > 0) entries.push('separator');
-    // A heading on a group of one still earns its line: it is what makes the
-    // list scannable rather than a column of words.
-    entries.push({ heading: t(GROUP_HEADINGS[group.group]) });
-    for (const action of group.actions) entries.push(toEntry(action, t, explain));
+    entries.push(...rows);
   }
   return entries;
 }
@@ -118,7 +238,10 @@ export function MaterialActionMenu({
   }, [contextTarget, list.count]);
 
   if (list.count === 0) return null;
-  const entries = materialMenuEntries(list, t, subject => agentLock.explain({ subject }));
+  const explain = (subject: string) => agentLock.explain({ subject });
+  const entries = materialMenuEntries(list, t, explain);
+  // The right-click copy is told apart from the «…» one only in what it says about itself.
+  const contextEntries = contextTarget ? materialMenuEntries(list, t, explain, 'context') : entries;
 
   return (
     <>
@@ -141,6 +264,7 @@ export function MaterialActionMenu({
         anchor={trigger}
         label={label}
         minWidth={224}
+        placement="end-top"
         items={entries}
       />
       <ContextMenu
@@ -148,7 +272,8 @@ export function MaterialActionMenu({
         onClose={() => setAt(null)}
         label={label}
         minWidth={224}
-        items={entries}
+        placement="end-top"
+        items={contextEntries}
       />
     </>
   );

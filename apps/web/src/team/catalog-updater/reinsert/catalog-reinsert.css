@@ -17,6 +17,11 @@
   min-height: 0;
 }
 
+/* «Swap video» of one catalog: there is no queue to show beside it. */
+.catalog-reinsert-body[data-single] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .catalog-reinsert-side {
   display: grid;
   align-content: start;
@@ -152,8 +157,16 @@
 }
 
 .catalog-reinsert-player figcaption {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
+}
+
+/* Two different videos: each side says which file it is, in the colour of a name. */
+.catalog-reinsert-player figcaption .catalog-reinsert-name {
+  color: var(--color-neutral-text);
 }
 
 .catalog-reinsert-frame {

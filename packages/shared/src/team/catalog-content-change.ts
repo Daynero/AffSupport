@@ -10,7 +10,7 @@ import { isLaunchUuid } from './launches.js';
  * not pass) and the apply writes exactly that: both run `planCatalogContentChange` (FR-010), the
  * web for the preview it shows and drive-ops for the patch it writes.
  *
- * Server: supabase/functions/drive-ops/catalog-content.ts; SQL: 20270124100000. (Not `catalog-content.ts`
+ * Server: supabase/functions/drive-ops/catalog-content.ts; SQL: 20270126100000. (Not `catalog-content.ts`
  * here: that is the automatic wording of rows, 024.)
  */
 

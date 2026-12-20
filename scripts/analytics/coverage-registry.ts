@@ -1794,6 +1794,24 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     source: 'events',
     note: '089: team_task_created (source_kind: where it was made), team_task_assigned (self/other/cleared), team_task_completed (who closed: assignee/author/other), team_task_brief_copied (chip/paragraph), team_task_view_changed (cards/list) and team_task_filter_person (mine/member/unassigned/all) carry one closed word and no text. They count usage; they do not reconstruct a task journey. Current036 API and visible editor attempts are inventoried separately under team.tasks.create/list/read/update/editor_refresh/editor_preserve_draft.'
   },
+  {
+    id: 'team.explorer.actions',
+    tool: 'team',
+    title: 'Team · explorer · action chosen',
+    stages: ['choose'],
+    stageEvents: { choose: ['team_material_action'] },
+    start: [{ event: 'team_material_action', correlate: 'none' }],
+    terminal: [{ event: 'team_material_action', correlate: 'none' }],
+    platforms: BOTH,
+    unobservable: [
+      'file names, paths and ids',
+      "whether the chosen action then succeeded (the feature's own events say that)",
+      "the file preview window, the launch button on a file's pane, dropping files from the computer and the toolbar's own buttons"
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: '090: one team_material_action per choice of an action over a file or folder. action_identifier = which action (registry id, or new_folder/upload_files/upload_folder/paste/select_all/move_drag/upload_drop), screen_identifier = which surface (row_menu/context_menu/inline/selection_bar/selection_menu/detail_pane/keyboard/drag/background_menu/search_result/task_attachment/updater_row/preview), input_method = how many things (1, 2_5, 6_20, 21_plus), source_kind = r2|drive, outcome=blocked when the press only opened the explanation of a lock. Counts usage; it does not prove the action worked. Read with `npm run analytics -- actions`.'
+  },
   ...(['create', 'list', 'read', 'update', 'editor_refresh', 'editor_preserve_draft'] as const).map(
     action => ({
       id: `team.tasks.${action}`,

@@ -41,7 +41,7 @@ import { locationOf, writeCatalogFeedCells, type FeedCell } from './catalog-shee
  *   (`planCatalogContentChange`, the function the web runs too), totals, three examples, problems.
  *   Nothing is written; the feed is not read.
  * - apply: ONE catalog. The context again (fresh), the same plan, then `begin` writes the records,
- *   the profile and the catalog's lease in one transaction (20270124100000). Then the feed's own
+ *   the profile and the catalog's lease in one transaction (20270126100000). Then the feed's own
  *   columns are rebuilt from the records with the round's cell builder and patched in place — the
  *   marker kept — read back, settled. A writer that goes away is finished by the updater's pass;
  *   after ten tries, or a feed this cannot patch, a round rebuilds it from the records.

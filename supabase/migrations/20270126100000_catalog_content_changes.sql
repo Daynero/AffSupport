@@ -191,6 +191,10 @@ returns text language sql stable security definer set search_path = '' as $$
       or exists (select 1 from private.catalog_video_replacements replacement
                  where replacement.team_id = p_team and replacement.catalog_material_id = p_catalog
                    and replacement.state <> 'confirmed')
+      -- 20270125100000: a video swap in progress (its accept rewrote the record; a round or a
+      -- publication has not brought its output yet).
+      or exists (select 1 from private.catalog_video_swaps swap
+                 where swap.catalog_material_id = p_catalog and swap.state = 'accepted')
       then 'updating'
     when exists (select 1 from private.catalog_restitch_jobs job
                  where job.catalog_material_id = p_catalog and job.state = 'leased'
@@ -1013,6 +1017,8 @@ begin
         code := 'SPACE_BLOCKED'; wait := interval '5 minutes';
       elsif exists (select 1 from private.catalog_video_replacements replacement
                     where replacement.catalog_material_id = e.catalog_material_id and replacement.state <> 'confirmed')
+         or exists (select 1 from private.catalog_video_swaps swap
+                    where swap.catalog_material_id = e.catalog_material_id and swap.state = 'accepted')
          or private.catalog_content_blocker(e.team_id, e.catalog_material_id, e.change_id) is not null
          or not private.catalog_content_take_lease(e.change_id, e.catalog_material_id) then
         wait := interval '1 minute';
