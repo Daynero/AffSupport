@@ -3,6 +3,8 @@ import {
   startTransition,
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode
@@ -165,10 +167,11 @@ const SECTION_BUSY = '[aria-busy="true"], .ui-skeleton, .ui-route-skeleton';
  * not on screen costs a tab press nothing. Its own state, its context and its
  * live updates still reach it; only the shell's re-render does not.
  *
- * A section on screen passes `LIVE()` and is always rendered. The first
- * render after it leaves the screen still goes through — that is the one that
- * tells it so (an open task closes, a board stops its clock) — and from then
- * on it is kept.
+ * A section re-renders only when something it is handed changes: its deps are
+ * its own props, and callbacks go through `useStable` so they keep one identity.
+ * The render after it leaves the screen still goes through — its `shown`,
+ * `openTaskId` or query change, and that tells it so — and from then on it is
+ * kept.
  */
 function Keep({ deps, children }: { deps: readonly unknown[]; children: ReactNode }) {
   const kept = useRef<{ deps: readonly unknown[]; node: ReactNode } | null>(null);
@@ -182,8 +185,14 @@ function Keep({ deps, children }: { deps: readonly unknown[]; children: ReactNod
   return kept.current!.node;
 }
 
-/** Deps that never equal the last ones: the section is on screen and always rendered. */
-const LIVE = (): readonly unknown[] => [{}];
+/** A callback with one identity for the life of the shell that always calls the latest closure. */
+function useStable<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  const latest = useRef(fn);
+  useLayoutEffect(() => {
+    latest.current = fn;
+  });
+  return useCallback((...args: A) => latest.current(...args), []);
+}
 
 export type WorkspaceShellClient = TeamCatalogClient &
   SpaceSettingsClient &
@@ -914,6 +923,24 @@ export function WorkspaceShell({
     [updateQuery]
   );
 
+  const stableOpenTask = useStable(onOpenTaskChange);
+  const stableTaskScope = useStable(onTaskScopeChange);
+  const openTaskId = section === 'tasks' ? (taskQuery?.taskId ?? null) : null;
+  const scopeKey = `${taskScope.kind}:${
+    taskScope.kind === 'agent'
+      ? taskScope.agentRowId
+      : taskScope.kind === 'account'
+        ? taskScope.accountId
+        : ''
+  }`;
+  const launchesShown = section === 'launches' && !trashOver;
+  const idleLaunchesQuery = useMemo(() => emptyTeamRouteQuery(), []);
+  const launchesQuery = section === 'launches' ? (query ?? idleLaunchesQuery) : idleLaunchesQuery;
+  const explorerShownQuery =
+    (section === 'explorer' || query?.trash) && query ? query : explorerQuery;
+  const trashReturnLabel = trashOver
+    ? t(CONTENT_TABS.find(tab => tab.section === section)!.label)
+    : undefined;
   const announceCreatedTask = useAnnounceCreatedTask(teamId);
 
   /**
@@ -955,6 +982,16 @@ export function WorkspaceShell({
     },
     [announceCreatedTask, can, push, t, teamId]
   );
+
+  const stableCreateTask = useStable((asset: { id: string; name: string }) => {
+    void createTaskFrom({ ids: [asset.id], name: taskTitleFor([asset], t) });
+  });
+  const stableCreateTaskFromSelection = useStable((assets: Array<{ id: string; name: string }>) => {
+    if (assets.length === 0) return;
+    void createTaskFrom({ ids: assets.map(asset => asset.id), name: taskTitleFor(assets, t) });
+  });
+  const onProcessLibrary = useStable(() => navigateTo(hereRoute({ process: true })));
+  const onExplorerChanged = useCallback(() => setBrowserRevision(value => value + 1), []);
 
   /* The chrome sticks with only its tab strip showing: everything above the
      strip slides under the topbar, and each section's own sticky header sits
@@ -1226,7 +1263,9 @@ export function WorkspaceShell({
                     {visited.has('tasks') && (
                       <div hidden={section !== 'tasks' || trashOver} data-section-panel="tasks">
                         <Suspense fallback={<RouteSkeleton variant="board" label={t('loading')} />}>
-                          <Keep deps={section === 'tasks' ? LIVE() : [teamId]}>
+                          <Keep
+                            deps={[teamId, openTaskId, stableOpenTask, scopeKey, stableTaskScope]}
+                          >
                             <TaskSpace
                               key={`tasks:${teamId}`}
                               teamId={teamId}
@@ -1235,10 +1274,10 @@ export function WorkspaceShell({
                       in folder" opened Files under a task that stayed on top of it.
                       The open task is remembered either way, and comes back with
                       the tab or the way-back chip. */
-                              openTaskId={section === 'tasks' ? (taskQuery?.taskId ?? null) : null}
-                              onOpenTaskChange={onOpenTaskChange}
+                              openTaskId={openTaskId}
+                              onOpenTaskChange={stableOpenTask}
                               scope={taskScope}
-                              onScopeChange={onTaskScopeChange}
+                              onScopeChange={stableTaskScope}
                             />
                           </Keep>
                         </Suspense>
@@ -1256,16 +1295,12 @@ export function WorkspaceShell({
                         data-section-panel="launches"
                       >
                         <Suspense fallback={<RouteSkeleton variant="list" label={t('loading')} />}>
-                          <Keep deps={section === 'launches' ? LIVE() : [teamId]}>
+                          <Keep deps={[teamId, launchesShown, launchesQuery]}>
                             <LaunchSpace
                               key={`launches:${teamId}`}
                               teamId={teamId}
-                              shown={section === 'launches' && !trashOver}
-                              query={
-                                section === 'launches'
-                                  ? (query ?? emptyTeamRouteQuery())
-                                  : emptyTeamRouteQuery()
-                              }
+                              shown={launchesShown}
+                              query={launchesQuery}
                             />
                           </Keep>
                         </Suspense>
@@ -1349,50 +1384,43 @@ export function WorkspaceShell({
                               one thing it takes from this shell rather than from context — so
                               it is up to date when it is shown, not a moment after. */}
                           <Keep
-                            deps={
-                              section === 'explorer' || query?.trash
-                                ? LIVE()
-                                : [teamId, client, revision + browserRevision]
-                            }
+                            deps={[
+                              teamId,
+                              client,
+                              revision + browserRevision,
+                              explorerShownQuery,
+                              trashReturnLabel,
+                              storageAttention,
+                              onExplorerQuery,
+                              onExplorerFolderChange,
+                              onSearched,
+                              resetExplorer,
+                              openPreview,
+                              stableCreateTask,
+                              stableCreateTaskFromSelection,
+                              onProcessLibrary,
+                              onExplorerChanged
+                            ]}
                           >
                             <ExplorerShell
                               key={`explorer:${teamId}`}
                               teamId={teamId}
                               client={client}
                               revision={revision + browserRevision}
-                              query={
-                                (section === 'explorer' || query?.trash) && query
-                                  ? query
-                                  : explorerQuery
-                              }
+                              query={explorerShownQuery}
                               onQueryChange={onExplorerQuery}
                               onFolderChange={onExplorerFolderChange}
                               onSearched={onSearched}
                               onReset={resetExplorer}
-                              trashReturnLabel={
-                                trashOver
-                                  ? t(CONTENT_TABS.find(tab => tab.section === section)!.label)
-                                  : undefined
-                              }
+                              trashReturnLabel={trashReturnLabel}
                               onPreview={openPreview}
-                              onCreateTask={asset =>
-                                void createTaskFrom({
-                                  ids: [asset.id],
-                                  name: taskTitleFor([asset], t)
-                                })
-                              }
-                              onCreateTaskFromSelection={assets => {
-                                if (assets.length === 0) return;
-                                void createTaskFrom({
-                                  ids: assets.map(asset => asset.id),
-                                  name: taskTitleFor(assets, t)
-                                });
-                              }}
+                              onCreateTask={stableCreateTask}
+                              onCreateTaskFromSelection={stableCreateTaskFromSelection}
                               /* Every door to processing opens the one dialog, on the
                      scope it came from (070, T062). */
                               onProcess={setProcessOrigin}
-                              onProcessLibrary={() => navigateTo(hereRoute({ process: true }))}
-                              onChanged={() => setBrowserRevision(value => value + 1)}
+                              onProcessLibrary={onProcessLibrary}
+                              onChanged={onExplorerChanged}
                               readOnly={storageAttention}
                             />
                           </Keep>
