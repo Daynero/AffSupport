@@ -234,6 +234,13 @@ function CatalogUpdaterDialogScope({
                   ? t('catalogUpdaterNoWorkAccepted')
                   : t('catalogUpdaterNowStarted', { count: receipt.acceptedCount })
       });
+      if (mode === 'request' && receipt.status === 'accepted') {
+        const took = receipt.items.filter(item => item.accepted).map(item => item.catalogId);
+        const left = receipt.items.filter(item => !item.accepted).map(item => item.catalogId);
+        // Rows the server left out stop saying «У черзі» now; the rest, with its next snapshot.
+        queuedRows.clear(left);
+        queuedRows.confirm(took);
+      }
       updater.reload();
       onChanged?.();
     }
@@ -330,7 +337,7 @@ function CatalogUpdaterDialogScope({
     Boolean(row && catalogSettingsLock(row, Date.now() + updater.offsetMs));
   // 091: a press on «Оновити» is answered at once with «У черзі», before the server says a word.
   const queuedRows = useCatalogQueuedRows({
-    version: rows,
+    version: registry.rows,
     isActive: id => {
       const row = rowsById.get(id);
       return Boolean(row && catalogRowActivity(row, Date.now() + updater.offsetMs).active);
