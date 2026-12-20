@@ -42,6 +42,7 @@ import {
   type StudioProject,
   type StudioProjectSummary
 } from './types';
+import { begunId, wasBegun } from './begun';
 import { projectAtRest } from './useProject';
 
 /** A change is sent this long after it was made, and then at most this often while work goes on. */
@@ -58,6 +59,8 @@ const LIST_WAIT_MS = 25_000;
 const TAB_WAIT_MS = 30_000;
 /** The newest projects of other computers are read before they are asked for. */
 const READ_AHEAD = 12;
+/** How many of them are read at the same moment: the first visit is not one read after another. */
+const READ_TOGETHER = 4;
 
 export interface ProjectSyncOptions {
   server: ProjectServer;
@@ -184,7 +187,7 @@ export class SyncedProjects implements ProjectStore {
     const found = await this.#kept.get(id);
     const behind = found
       ? found.newer !== undefined && !found.removed && !unsent(found)
-      : !this.#begun.has(id);
+      : !this.begun(id);
     if (behind && !this.#missing) {
       try {
         await within(OPEN_WAIT_MS, this.#read(id));
@@ -223,9 +226,13 @@ export class SyncedProjects implements ProjectStore {
   }
 
   begin() {
-    const id = crypto.randomUUID();
+    const id = begunId();
     this.#begun.add(id);
     return id;
+  }
+
+  begun(id: string) {
+    return this.#begun.has(id) || wasBegun(id);
   }
 
   refresh(): void {
@@ -345,9 +352,16 @@ export class SyncedProjects implements ProjectStore {
         studioAttempt('project', 'server')('failed', 'failed');
       }
     const behind = projects.filter(project => project.newer !== undefined && !unsent(project));
-    for (const { id } of behind.slice(0, READ_AHEAD))
-      if (atRest(id)) await this.#read(id);
-      else this.#touch(id, SEND_EVERY_MS);
+    const ahead = behind.slice(0, READ_AHEAD);
+    // In turns of a few, the newest first; one that fails ends the round, as it did.
+    for (let from = 0; from < ahead.length; from += READ_TOGETHER)
+      await Promise.all(
+        ahead.slice(from, from + READ_TOGETHER).map(({ id }) => {
+          if (atRest(id)) return this.#read(id);
+          this.#touch(id, SEND_EVERY_MS);
+          return undefined;
+        })
+      );
   }
 
   /** Hears what changed on the server since the last time, all of it the first time. */

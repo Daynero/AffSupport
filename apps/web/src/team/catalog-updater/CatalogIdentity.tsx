@@ -4,6 +4,27 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, Popover } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 
+/** How much of the end of the stem always stays visible when the name has to be cut (091). */
+export const CATALOG_NAME_TAIL = 14;
+
+/**
+ * A name cut in the middle: the head of the stem gives way with an ellipsis, its last
+ * {@link CATALOG_NAME_TAIL} characters and the template's suffix («_v1_catalog») never do — five
+ * catalogs of one video differ only at the end, and cutting there made them look the same. CSS
+ * alone: three spans in a flex row, no measuring.
+ */
+export function CatalogNameText({ parts }: { parts: readonly string[] }) {
+  const stem = parts[0] ?? '';
+  const cut = stem.length > CATALOG_NAME_TAIL ? stem.length - CATALOG_NAME_TAIL : 0;
+  return (
+    <>
+      {cut > 0 && <span className="catalog-name-head">{stem.slice(0, cut)}</span>}
+      <span className="catalog-name-tail">{stem.slice(cut)}</span>
+      {parts[1] && <span className="catalog-name-suffix">{parts[1]}</span>}
+    </>
+  );
+}
+
 /** Full identity is available before a mutation, including keyboard and touch. */
 export function CatalogIdentity({
   name,
@@ -40,12 +61,12 @@ export function CatalogIdentity({
         className="catalog-identity"
         ref={anchor}
         aria-label={name}
+        title={name}
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen(value => !value)}
       >
-        <span className="catalog-name-prefix">{parts[0]}</span>
-        {parts[1] && <span className="catalog-name-suffix">{parts[1]}</span>}
+        <CatalogNameText parts={parts} />
       </Button>
       <Popover
         anchor={anchor}

@@ -2,55 +2,23 @@ import { useMemo } from 'react';
 import type { CatalogRegistryRow } from '../../api/team';
 import { matchesCatalogCreatedAt } from './catalogCreatedDate';
 import { filterCatalogRows } from './useCatalogUpdater';
-import { catalogRowActivity, needsVideo } from './catalogRowActivity';
+import { lastSuccess, needsVideo, videoKept, videoWaitsForComputer } from './catalogRowActivity';
+import { catalogRowWord } from './catalogRowWord';
 
 /**
  * What a row of the catalog manager says about itself, out of the dialog (070, T056) so the
  * list, its filters and its rows read the same answers.
  */
 
-export function lastSuccess(row: CatalogRegistryRow): string | null {
-  return row.profile?.lastSuccessfulAt === undefined
-    ? row.lastUpdatedAt
-    : row.profile.lastSuccessfulAt;
-}
-
-export { needsVideo };
+export { needsVideo, lastSuccess, videoKept, videoWaitsForComputer };
 
 /**
- * The sheet is updated and the video stayed while the next one is made: calm, not a problem to
- * fix (owner, 2026-12-05). The row says «Відео попереднє», and nothing counts it as attention.
+ * Whether the catalog needs a person: exactly the rows whose word says attention or an error
+ * (091), so the «Needs attention» filter and the row can never disagree.
  */
-export function videoKept(row: CatalogRegistryRow): boolean {
-  return (
-    !row.lastUpdateError &&
-    row.profile?.lastResult === 'partial' &&
-    Boolean(row.profile.restitch) &&
-    row.profile.restitchStatus !== 'blocked'
-  );
-}
-
-/**
- * The sheet is updated and the video stayed because the computer that makes it does not answer
- * (20261231934500). Not calm: nothing will make the video until a person opens Soty, so the row
- * says it and the catalog counts as needing attention.
- */
-export function videoWaitsForComputer(row: CatalogRegistryRow): boolean {
-  return videoKept(row) && row.videoKept?.reason === 'COMPUTER_SILENT';
-}
-
 export function needsAttention(row: CatalogRegistryRow, now = Date.now()) {
-  if (row.profile?.reconciliationRequired) return row.profile.lastResult !== 'running';
-  // Work under way needs a person only when it stands on something (072, П5: an error between
-  // retries, a computer that never took the round, a refused re-stitch).
-  const activity = catalogRowActivity(row, now);
-  if (activity.active) return activity.motion === 'problem' || activity.motion === 'stalled';
-  return Boolean(
-    row.lastUpdateError ||
-    (['failed', 'partial', 'unknown'].includes(row.profile?.lastResult ?? '') && !videoKept(row)) ||
-    videoWaitsForComputer(row) ||
-    (needsVideo(row) && row.profile?.restitchStatus === 'blocked')
-  );
+  const tone = catalogRowWord(row, now, { queued: false }).tone;
+  return tone === 'attention' || tone === 'danger';
 }
 
 export type CatalogStatusFilter = 'all' | 'scheduled' | 'off' | 'updating' | 'failed' | 'never';

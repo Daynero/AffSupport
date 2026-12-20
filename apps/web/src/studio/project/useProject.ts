@@ -78,8 +78,9 @@ export interface ProjectModel<Data> {
   /**
    * `unreadable`: the stored project is not one this version can open; nothing is written.
    * `unreachable`: it was made on another computer and could not be read from the server.
+   * `missing`: there is no such project and none was begun here; nothing is made or written.
    */
-  state: 'opening' | 'ready' | 'unreadable' | 'unreachable';
+  state: 'opening' | 'ready' | 'unreadable' | 'unreachable' | 'missing';
   project: StudioProject<Data> | null;
   saved: ProjectSaveState;
   /**
@@ -221,6 +222,9 @@ export class ProjectSession<Data> {
       }
       this.#committed = { ...record, data };
       this.#from(record);
+    } else if (!broken && !this.store.begun(this.id)) {
+      this.#publish('missing', null);
+      return;
     } else {
       const now = Date.now();
       const data = this.blueprint.blank();

@@ -21,6 +21,7 @@ import { blankData, composeKey } from '../apps/web/src/inserts/project';
 import { usePublishStudioActivity } from '../apps/web/src/studio/activity';
 import { AGENT_TOOL_CONTRACTS } from '@video-compressor/shared';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
+import { rememberBegun } from '../apps/web/src/studio/project/begun';
 import { projectStore } from '../apps/web/src/studio/project/store';
 
 // The space's files are another helper's module; the studio only needs one that answers nothing.
@@ -381,6 +382,8 @@ describe('auto inserts inside the studio', () => {
 
   it('work on the space of the tab, with no space of their own to choose', async () => {
     localStorage.setItem(UNLOCK, 'true');
+    // A montage that was just begun here: an empty one, not a link to a project that is gone.
+    rememberBegun(PROJECT);
     enter(OPEN);
     expect(await screen.findByRole('button', { name: 'Choose a video with a voice' })).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'Space' })).toBeNull();

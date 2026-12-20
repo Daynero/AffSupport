@@ -42,7 +42,7 @@ export function CatalogUpdaterHeader({
   const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuAnchor = useRef<HTMLButtonElement>(null);
-  const attention = rows.filter(needsAttention).length;
+  const attention = rows.filter(row => needsAttention(row)).length;
   return (
     <header className="team-updater-header">
       <div>
