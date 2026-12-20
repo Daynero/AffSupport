@@ -156,7 +156,7 @@ insert into seen select 'revision', to_jsonb((pg_temp.policy()).revision);
 select pg_temp.run('run1', pg_temp.v('clip'), pg_temp.cid('b'), 1200, 'Clip (reinsert).mp4');
 insert into seen select 'c1', jsonb_build_object('id', pg_temp.register('run1', pg_temp.v('clip'), pg_temp.v('feed')));
 select is(public.service_read_catalog_reinserts(pg_temp.team(), pg_temp.editor(), array[pg_temp.v('clip')])->'videos'->0->'catalogs',
- jsonb_build_array(jsonb_build_object('catalogId', pg_temp.v('feed'), 'lane', 'publication', 'blocker', null)),
+ jsonb_build_array(jsonb_build_object('catalogId', pg_temp.v('feed'), 'lane', 'publication', 'blocker', null, 'swap', null)),
  'the catalog is read in the publication lane');
 insert into seen select 'accepted', pg_temp.accept(pg_temp.v('c1'));
 select is(pg_temp.j('accepted')->'lanes', jsonb_build_array(jsonb_build_object('catalogId', pg_temp.v('feed'), 'lane', 'publication')),

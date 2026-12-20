@@ -9,6 +9,9 @@
  * The left column is the preparation (the folders of clips and the one paid button) and the
  * queue; the right one is the chosen video: «Before» and «After» with one control, and under
  * them what can be done now. Only names, states and actions — nothing to read.
+ *
+ * Opened with targets that name a `replacement`, it is the other window, «Swap video»
+ * (VideoSwapWindow.tsx): a catalog is shown another finished file, and nothing is made.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -25,7 +28,6 @@ import {
 } from '../../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
 import { useI18n, type TranslationKey } from '../../../i18n';
-import { teamApi } from '../../../api/team';
 import {
   spaceStorageApi,
   type CatalogReinsertBlocker,
@@ -34,7 +36,6 @@ import {
 import { teamErrorCodeOf, teamErrorMessageFor } from '../../errors';
 import { useTeam } from '../../TeamContext';
 import { privateCacheActor } from '../../private-cache-scope';
-import { useFreshAddress } from '../../preview/useFreshAddress';
 import { Pickers, type Picking } from '../../../inserts/Pickers';
 import { loadSetup, type InsertsSetup } from '../../../inserts/job';
 import { recipeScopeOf, REINSERT_TOOL } from '../../../inserts/project';
@@ -45,6 +46,7 @@ import {
   reinsertVersionPrice,
   type ReinsertVersionStage
 } from '../../../inserts/reinsertVersion';
+import { forgetFound, useFoundKnown } from '../../../inserts/reinsert/foundMemory';
 import { PaidButton } from '../../../studio/ai/PaidButton';
 import { useMissingCredits } from '../../../studio/ai/usePaidStep';
 import { reinsertQueueOf, type ReinsertAsk, type ReinsertJob } from './reinsertQueue';
@@ -52,9 +54,11 @@ import {
   REINSERT_BLOCKER_WORDS,
   reinsertStateOf,
   useReinsertSnapshot,
-  type ReinsertRowState
+  type ReinsertVideoState
 } from './useCatalogReinsert';
 import { ReinsertCompare } from './ReinsertCompare';
+import { useMediaAddress } from './useMediaAddress';
+import { VideoSwapWindow, type VideoSwapTarget } from './VideoSwapWindow';
 import './catalog-reinsert.css';
 
 /** One video asked of the window, with the catalog it was asked from. */
@@ -62,17 +66,31 @@ export interface CatalogReinsertTarget {
   videoId: string;
   videoName: string;
   catalogId: string;
+  /**
+   * The other mode of the window, «Swap video» (specs/088-reinsert/video-swap.md): this catalog
+   * is to show this finished file of the space instead of `videoId`. The unit is then the
+   * catalog, and nothing is made or paid for.
+   */
+  replacement?: { materialId: string; name: string };
 }
 
 export interface CatalogReinsertWindowProps {
   teamId: string;
-  /** The videos asked, in the list's order. */
+  /**
+   * The videos asked, in the list's order. One opening is one mode — the first target's: a
+   * target of the other mode is left out.
+   */
   targets: readonly CatalogReinsertTarget[];
-  /** The video shown first; the first one when absent. */
+  /** The video shown first (in «Swap video», the catalog); the first one when absent. */
   focus?: string | null;
   /** A catalog's name, for the line under the video. */
   catalogName(catalogId: string): string | undefined;
   onClose(): void;
+  /**
+   * «Swap video» only: the server took a catalog's swap (`replacing` — the catalog's video is
+   * already the new one), and the table shows it (`replaced`).
+   */
+  onChanged?(event: { catalogId: string; state: 'replacing' | 'replaced' }): void;
 }
 
 /** A file name without its extension: «TR 7.mp4» → «TR 7». */
@@ -138,68 +156,32 @@ function stagesOf(
 }
 
 /** The words of the window's state of a video. */
-const STATE_WORDS: Record<Exclude<ReinsertRowState, null>, TranslationKey> = {
+const STATE_WORDS: Record<Exclude<ReinsertVideoState, null>, TranslationKey> = {
   making: 'catalogReinsertMaking',
   review: 'catalogReinsertReview',
   replacing: 'catalogReinsertReplacing'
 };
 
-/**
- * A file's address for a player, renewed when it runs out. `missing`: the space has no such file
- * to play (the old version's file was emptied from the trash).
- *
- * The file is read from the space before its address is built: «Replace» swaps the contents of
- * the video and of the candidate's file under the same ids, and an address built from what this
- * page remembered of them would play the other version.
- */
-function useMediaAddress(teamId: string, materialId: string | null) {
-  const [media, setMedia] = useState<{
-    id: string;
-    src: string | null;
-    expiresAt: string;
-    missing: boolean;
-  } | null>(null);
-  useEffect(() => {
-    if (!materialId) return;
-    let live = true;
-    void spaceStorageApi
-      .readMaterials(teamId, [materialId])
-      .then(() => teamApi.previewMaterial(teamId, materialId, 'media'))
-      .then(
-        result => {
-          if (live && result.kind === 'media')
-            setMedia({
-              id: materialId,
-              src: result.rangeUrl,
-              expiresAt: result.expiresAt,
-              missing: false
-            });
-        },
-        error => {
-          if (live && teamErrorCodeOf(error) === 'NOT_FOUND')
-            setMedia({ id: materialId, src: null, expiresAt: '', missing: true });
-        }
-      );
-    return () => {
-      live = false;
-    };
-  }, [teamId, materialId]);
-  const shown = media && media.id === materialId ? media : null;
-  const renew = useFreshAddress(
-    shown?.src ? shown : null,
-    () => teamApi.previewMaterial(teamId, materialId ?? '', 'media', { fresh: true }),
-    next =>
-      materialId &&
-      setMedia({ id: materialId, src: next.rangeUrl, expiresAt: next.expiresAt, missing: false })
+const swaps = (target: CatalogReinsertTarget): target is VideoSwapTarget =>
+  Boolean(target.replacement);
+
+export function CatalogReinsertWindow(props: CatalogReinsertWindowProps) {
+  const swapping = props.targets[0] ? swaps(props.targets[0]) : false;
+  const asked = useMemo(
+    () => ({
+      inserts: props.targets.filter(target => !swaps(target)),
+      swaps: props.targets.filter(swaps)
+    }),
+    [props.targets]
   );
-  return {
-    src: shown?.src ?? null,
-    missing: shown?.missing ?? false,
-    onFailed: () => void renew()
-  };
+  return swapping ? (
+    <VideoSwapWindow {...props} targets={asked.swaps} />
+  ) : (
+    <InsertsWindow {...props} targets={asked.inserts} />
+  );
 }
 
-export function CatalogReinsertWindow({
+function InsertsWindow({
   teamId,
   targets,
   focus = null,
@@ -286,9 +268,14 @@ export function CatalogReinsertWindow({
     if (fresh.length) setReplacedHere(known => new Set([...known, ...fresh]));
   }, [items, snapshot.videos, replacedHere]);
 
-  /** The price on the button for this video: the app's own measure once it gave one. */
+  /**
+   * The price on the button for this video: the app's own measure once it gave one; nothing
+   * for a video whose search is kept on this device (it is not searched again).
+   */
+  const kept = useFoundKnown();
   const priceFor = (videoId: string) =>
-    measuredPrice(snapshot.jobs.get(videoId)) ?? priceOf(lengths?.get(videoId));
+    measuredPrice(snapshot.jobs.get(videoId)) ??
+    (kept(teamId, videoId) ? 0 : priceOf(lengths?.get(videoId)));
   const askOf = (item: CatalogReinsertTarget): ReinsertAsk => {
     const expectedPrice = priceFor(item.videoId);
     return {
@@ -385,6 +372,7 @@ export function CatalogReinsertWindow({
             {folders.length > 0 && !searching && priced.length > 0 && (
               <PaidButton
                 label="catalogReinsertMake"
+                free="catalogReinsertMakeFree"
                 price={price}
                 missing={missing}
                 onPress={() => queue.enqueue(priced.map(askOf), folders)}
@@ -456,10 +444,15 @@ export function CatalogReinsertWindow({
             }}
             onDismiss={() => queue.dismiss(current.videoId)}
             onAccept={() =>
-              void queue.accept(
-                current.videoId,
-                t('catalogReinsertPreviousName', { name: baseName(current.videoName) })
-              )
+              void queue
+                .accept(
+                  current.videoId,
+                  t('catalogReinsertPreviousName', { name: baseName(current.videoName) })
+                )
+                // The video has another content from now on: its kept search is of the old one.
+                .then(accepted => {
+                  if (accepted) forgetFound(teamId, current.videoId);
+                })
             }
             onDecline={() => void queue.decline(current.videoId)}
           />

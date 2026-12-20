@@ -13,7 +13,9 @@
  *   the trash) or refuses as a whole: a blocker is an answer, `{ state: 'blocked', blockers }`, not
  *   an error, because the page shows which catalog waits for what, and an error's details carry
  *   no ids (`sanitizeErrorDetails` drops them);
- * - `decline` closes the candidate; its file goes to the trash.
+ * - `decline` closes the candidate; its file goes to the trash;
+ * - `swap` (20270125100000) points one catalog at another file of the space; the files themselves
+ *   are not changed, so it needs no candidate. Like accept, a blocker is an answer, not an error.
  *
  * Every route asks the `process` right of the space first (`requireSpaceRequest`); accept asks
  * `edit` too, in the database.
@@ -28,7 +30,8 @@ export const CATALOG_REINSERT_ROUTES = [
   '/catalog-reinsert/register',
   '/catalog-reinsert/read',
   '/catalog-reinsert/accept',
-  '/catalog-reinsert/decline'
+  '/catalog-reinsert/decline',
+  '/catalog-reinsert/swap'
 ] as const;
 export type CatalogReinsertRoute = (typeof CATALOG_REINSERT_ROUTES)[number];
 
@@ -83,10 +86,32 @@ export interface CatalogReinsertDecline {
   candidateId: string;
 }
 
+/** A swap's own state: `lapsed` is one the database let go (the catalog moved on, or a day passed). */
+export const CATALOG_VIDEO_SWAP_STATES = ['accepted', 'applied', 'lapsed'] as const;
+export type CatalogVideoSwapState = (typeof CATALOG_VIDEO_SWAP_STATES)[number];
+
+export interface CatalogVideoSwap {
+  teamId: string;
+  catalogId: string;
+  videoMaterialId: string;
+  expectedVideoMaterialId: string;
+}
+
+/** The catalog's latest swap onto the video asked about; `fromName` is null once the old file is gone. */
+export interface CatalogVideoSwapRecord {
+  id: string;
+  state: CatalogVideoSwapState;
+  fromMaterialId: string | null;
+  fromName: string | null;
+  toMaterialId: string;
+  acceptedAt: string;
+}
+
 export interface CatalogReinsertCatalog {
   catalogId: string;
   lane: CatalogReinsertLane;
   blocker: CatalogReinsertBlocker | null;
+  swap: CatalogVideoSwapRecord | null;
 }
 export interface CatalogReinsertCandidate {
   id: string;
@@ -110,6 +135,10 @@ export type CatalogReinsertAccepted =
       state: 'blocked';
       blockers: { catalogId: string | null; blocker: CatalogReinsertBlocker }[];
     };
+
+export type CatalogVideoSwapped =
+  | { state: 'accepted'; lane: CatalogReinsertLane }
+  | { state: 'blocked'; blocker: CatalogReinsertBlocker };
 
 export interface CatalogReinsertDeps {
   actorId: string;
@@ -195,7 +224,53 @@ export function parseCatalogReinsertDecline(body: unknown): CatalogReinsertDecli
   return { teamId: body.teamId, candidateId: body.candidateId };
 }
 
+export function parseCatalogVideoSwap(body: unknown): CatalogVideoSwap {
+  if (
+    !isRecord(body) ||
+    !only(body, ['teamId', 'catalogId', 'videoMaterialId', 'expectedVideoMaterialId']) ||
+    !isSpaceUuid(body.teamId) ||
+    !isSpaceUuid(body.catalogId) ||
+    !isSpaceUuid(body.videoMaterialId) ||
+    !isSpaceUuid(body.expectedVideoMaterialId) ||
+    // Swapping a video for itself changes nothing; a catalog id is never a video id.
+    body.videoMaterialId === body.expectedVideoMaterialId ||
+    body.catalogId === body.videoMaterialId ||
+    body.catalogId === body.expectedVideoMaterialId
+  )
+    return refuse('INVALID_INPUT');
+  return {
+    teamId: body.teamId,
+    catalogId: body.catalogId,
+    videoMaterialId: body.videoMaterialId,
+    expectedVideoMaterialId: body.expectedVideoMaterialId
+  };
+}
+
 // Answers ------------------------------------------------------------------------------------------
+
+/** A database that predates swaps sends no field: that is `null`. A field that is there is strict. */
+function parseSwapRecord(value: unknown): CatalogVideoSwapRecord | null {
+  if (value === undefined || value === null) return null;
+  if (
+    !isRecord(value) ||
+    !isSpaceUuid(value.id) ||
+    !has(CATALOG_VIDEO_SWAP_STATES, value.state) ||
+    (value.fromMaterialId !== null && !isSpaceUuid(value.fromMaterialId)) ||
+    (value.fromName !== null && typeof value.fromName !== 'string') ||
+    !isSpaceUuid(value.toMaterialId) ||
+    typeof value.acceptedAt !== 'string' ||
+    Number.isNaN(Date.parse(value.acceptedAt))
+  )
+    return refuse('INVALID_RESPONSE');
+  return {
+    id: value.id,
+    state: value.state,
+    fromMaterialId: value.fromMaterialId as string | null,
+    fromName: value.fromName as string | null,
+    toMaterialId: value.toMaterialId,
+    acceptedAt: new Date(value.acceptedAt).toISOString()
+  };
+}
 
 function parseCatalog(value: unknown): CatalogReinsertCatalog {
   if (
@@ -208,7 +283,8 @@ function parseCatalog(value: unknown): CatalogReinsertCatalog {
   return {
     catalogId: value.catalogId,
     lane: value.lane,
-    blocker: value.blocker as CatalogReinsertBlocker | null
+    blocker: value.blocker as CatalogReinsertBlocker | null,
+    swap: parseSwapRecord(value.swap)
   };
 }
 
@@ -237,9 +313,14 @@ function parseCandidate(value: unknown): CatalogReinsertCandidate | null {
   };
 }
 
-export function parseCatalogReinsertVideos(value: unknown): { videos: CatalogReinsertVideo[] } {
+export function parseCatalogReinsertVideos(value: unknown): {
+  videos: CatalogReinsertVideo[];
+  swap: boolean;
+} {
   if (!isRecord(value) || !Array.isArray(value.videos)) return refuse('INVALID_RESPONSE');
   return {
+    // Only an explicit `true` says the database swaps; an older one sends nothing.
+    swap: value.swap === true,
     videos: value.videos.map(video => {
       if (
         !isRecord(video) ||
@@ -291,6 +372,16 @@ export function parseCatalogReinsertAccepted(value: unknown): CatalogReinsertAcc
   return refuse('INVALID_RESPONSE');
 }
 
+export function parseCatalogVideoSwapped(value: unknown): CatalogVideoSwapped {
+  if (isRecord(value)) {
+    if (value.state === 'accepted' && has(CATALOG_REINSERT_LANES, value.lane))
+      return { state: 'accepted', lane: value.lane };
+    if (value.state === 'blocked' && has(CATALOG_REINSERT_BLOCKERS, value.blocker))
+      return { state: 'blocked', blocker: value.blocker };
+  }
+  return refuse('INVALID_RESPONSE');
+}
+
 // Routes -------------------------------------------------------------------------------------------
 
 async function call(rpc: Rpc, name: string, args: Record<string, unknown>): Promise<unknown> {
@@ -325,7 +416,7 @@ export async function registerCatalogReinsert(
 export async function readCatalogReinserts(
   command: CatalogReinsertRead,
   deps: CatalogReinsertDeps
-): Promise<{ videos: CatalogReinsertVideo[] }> {
+): Promise<{ videos: CatalogReinsertVideo[]; swap: boolean }> {
   await space(deps, command.teamId);
   return parseCatalogReinsertVideos(
     await call(deps.rpc, 'service_read_catalog_reinserts', {
@@ -347,6 +438,22 @@ export async function acceptCatalogReinsert(
       p_actor: deps.actorId,
       p_candidate: command.candidateId,
       p_previous_name: command.previousName
+    })
+  );
+}
+
+export async function swapCatalogVideo(
+  command: CatalogVideoSwap,
+  deps: CatalogReinsertDeps
+): Promise<CatalogVideoSwapped> {
+  await space(deps, command.teamId);
+  return parseCatalogVideoSwapped(
+    await call(deps.rpc, 'service_swap_catalog_video', {
+      p_team: command.teamId,
+      p_actor: deps.actorId,
+      p_catalog: command.catalogId,
+      p_video: command.videoMaterialId,
+      p_expected_video: command.expectedVideoMaterialId
     })
   );
 }
@@ -380,5 +487,7 @@ export async function catalogReinsertRoute(
       return acceptCatalogReinsert(parseCatalogReinsertAccept(body), deps);
     case '/catalog-reinsert/decline':
       return declineCatalogReinsert(parseCatalogReinsertDecline(body), deps);
+    case '/catalog-reinsert/swap':
+      return swapCatalogVideo(parseCatalogVideoSwap(body), deps);
   }
 }

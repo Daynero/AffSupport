@@ -43,7 +43,7 @@ vi.mock('../apps/web/src/team/catalog-updater/reinsert/LazyCatalogReinsertWindow
   )
 }));
 
-const { catalogReinsertApi, rememberSpaceBackend } =
+const { catalogReinsertApi, rememberCatalogVideoSwap, rememberSpaceBackend } =
   await import('../apps/web/src/api/space-storage');
 const { setPrivateCacheScope } = await import('../apps/web/src/team/private-cache-scope');
 const { TeamProvider } = await import('../apps/web/src/team/TeamContext');
@@ -272,6 +272,56 @@ describe('the action on a row', () => {
     const window = await screen.findByRole('dialog', { name: 'Replace inserts window' });
     expect(window.textContent?.match(new RegExp(VIDEO, 'g'))).toHaveLength(2); // target + focus
     expect(window.textContent).not.toContain(PICTURES);
+  });
+});
+
+describe('a catalog whose video is being swapped (088 / 091)', () => {
+  const BEFORE = '88200000-0000-4000-8000-00000000000f';
+
+  it('says so on its row without the app on this computer, and opens the window on the swap', async () => {
+    // No app that can replace inserts: the swap needs none, and its state is the server's.
+    agent.reinsert = 0;
+    rememberCatalogVideoSwap(true);
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async (_team, ids) =>
+      ids
+        .filter(id => id === VIDEO)
+        .map(id => ({
+          videoMaterialId: id,
+          blocker: null,
+          catalogs: [
+            {
+              catalogId: C1,
+              lane: 'round' as const,
+              blocker: 'updating' as const,
+              swap: {
+                id: '88200000-0000-4000-8000-0000000000f1',
+                state: 'accepted' as const,
+                fromMaterialId: BEFORE,
+                fromName: 'TR 6.mp4',
+                toMaterialId: VIDEO,
+                acceptedAt: '2026-12-20T10:00:00.000Z'
+              }
+            },
+            { catalogId: C2, lane: 'round' as const, blocker: null, swap: null }
+          ],
+          candidate: null
+        }))
+    );
+    try {
+      renderManager('r2');
+      const states = await screen.findAllByRole('button', { name: 'Video: replacing' });
+      // Only the catalog that is leaving its video says so.
+      expect(states).toHaveLength(1);
+      await userEvent.click(states[0]!);
+      const window = await screen.findByRole('dialog', { name: 'Replace inserts window' });
+      expect(window.textContent).toContain(`${BEFORE}@${C1}`);
+      expect(window.textContent).toContain(`· ${C1}`);
+      // «Replace inserts» itself stays off without the app.
+      const menu = await menuOf('TR 7 copy');
+      expect(menu.some(label => label.startsWith('Replace inserts'))).toBe(false);
+    } finally {
+      rememberCatalogVideoSwap(false);
+    }
   });
 });
 

@@ -334,6 +334,21 @@ function CatalogUpdaterDialogScope({
     const targets = reinsertTargetsOf(chosen, reinsert.offers);
     if (targets.length) setReinsertWindow({ targets, focus: focus ?? targets[0]!.videoId });
   };
+  // «Swap video» (088 / 091): these catalogs take another video of the space. One line a catalog.
+  const openSwap = (
+    chosen: readonly CatalogRegistryRow[],
+    replacement: { materialId: string; name: string }
+  ) => {
+    const targets = chosen
+      .filter(row => reinsert.swapOffers(row) && row.videoId !== replacement.materialId)
+      .map(row => ({
+        videoId: row.videoId,
+        videoName: row.videoName,
+        catalogId: row.catalogId,
+        replacement
+      }));
+    if (targets.length) setReinsertWindow({ targets, focus: targets[0]!.catalogId });
+  };
   const isRunning = (row: CatalogRegistryRow | undefined) =>
     Boolean(row && catalogSettingsLock(row, Date.now() + updater.offsetMs));
   // 091: a press on «Оновити» is answered at once with «У черзі», before the server says a word.
@@ -641,14 +656,24 @@ function CatalogUpdaterDialogScope({
     run: row => void updateNow([row.catalogId]),
     stop: row => void cancelNow(row),
     reload: registry.reload,
-    reinsert: reinsert.available
-      ? {
-          offers: reinsert.offers,
-          blockerOf: reinsert.blockerOf,
-          stateOf: reinsert.stateOf,
-          open: row => openReinsert([row], row.videoId)
-        }
-      : undefined
+    reinsert:
+      reinsert.available || reinsert.swapAvailable
+        ? {
+            offers: reinsert.offers,
+            blockerOf: reinsert.blockerOf,
+            stateOf: reinsert.stateOf,
+            // A catalog whose video is being swapped opens the window on that swap.
+            open: row => {
+              const swap = reinsert.swapTargetOf(row);
+              if (swap) setReinsertWindow({ targets: [swap], focus: swap.catalogId });
+              else openReinsert([row], row.videoId);
+            },
+            swapAvailable: reinsert.swapAvailable,
+            swapOffers: reinsert.swapOffers,
+            previousVideoOf: reinsert.previousVideoOf,
+            openSwap
+          }
+        : undefined
   };
   const resetView = () => {
     setQuery('');
@@ -818,6 +843,8 @@ function CatalogUpdaterDialogScope({
           targets={reinsertWindow.targets}
           focus={reinsertWindow.focus}
           catalogName={catalogId => rowsById.get(catalogId)?.name}
+          // A swapped catalog is another video's row from now on.
+          onChanged={() => registry.reload()}
           onClose={() => {
             setReinsertWindow(null);
             registry.reload();
