@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { CatalogRegistryRow } from '../../api/team';
 import { Button } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
@@ -40,7 +41,14 @@ export function catalogWordTitle(
   const nextTry = word.retryAt ? t('catalogNextTryAt', { time: shortWhen(word.retryAt) }) : null;
   switch (word.word) {
     case 'updated':
-      return word.at ? when(word.at) : undefined;
+      return (
+        [
+          word.at ? when(word.at) : null,
+          word.keptVideo ? t('catalogUpdaterResult_videoKept') : null
+        ]
+          .filter(Boolean)
+          .join(' · ') || undefined
+      );
     case 'new':
       return undefined;
     case 'queued':
@@ -114,13 +122,14 @@ export function CatalogRowWordCell({
   word,
   when,
   shortWhen,
-  onHistory
+  onPress
 }: {
   row: CatalogRegistryRow;
   word: CatalogRowWord;
   when: (iso: string) => string;
   shortWhen: (iso: string) => string;
-  onHistory?: () => void;
+  /** What a press does: the history, or the settings for a refused re-stitch. */
+  onPress?: () => void;
 }) {
   const { t } = useI18n();
   const label = t(WORD_KEYS[word.word]);
@@ -130,19 +139,33 @@ export function CatalogRowWordCell({
       ? shortWhen(word.at)
       : null;
   const title = catalogWordTitle(row, word, t, when, shortWhen);
+  const reasonId = useId();
+  const name = `${t('catalogWordFor', { word: label, name: row.name })}${figure ? ` · ${figure}` : ''}`;
   return (
     <span className="catalog-word" role="status" data-word={word.word} data-tone={word.tone}>
-      <Button
-        color="neutral"
-        variant="ghost"
-        size="sm"
-        className="catalog-word-button"
-        title={title}
-        aria-label={`${t('catalogWordFor', { word: label, name: row.name })}${figure ? ` · ${figure}` : ''}`}
-        onClick={onHistory}
-      >
-        {label}
-      </Button>
+      {onPress ? (
+        <Button
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          className="catalog-word-button"
+          title={title}
+          aria-label={name}
+          aria-describedby={title ? reasonId : undefined}
+          onClick={onPress}
+        >
+          {label}
+        </Button>
+      ) : (
+        <span className="catalog-word-text" title={title} aria-label={name}>
+          {label}
+        </span>
+      )}
+      {title && (
+        <span id={reasonId} className="sr-only">
+          {title}
+        </span>
+      )}
       {figure && <span className="catalog-word-figure">{figure}</span>}
     </span>
   );

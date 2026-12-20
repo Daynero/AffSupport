@@ -1,6 +1,6 @@
 import { TeamApiError } from '../../api/team';
 import type { ReactNode } from 'react';
-import { Check, LoaderCircle, RefreshCw, RotateCcw, Square } from 'lucide-react';
+import { Check, LoaderCircle, RefreshCw, RotateCcw, Settings, Square } from 'lucide-react';
 import type {
   CatalogUpdateSchedule,
   TeamAnalyticsStorage,
@@ -372,7 +372,13 @@ export function CatalogUpdaterRow({
           word={word}
           when={ctx.when}
           shortWhen={ctx.shortWhen}
-          onHistory={ctx.client.listCatalogUpdateAttempts ? actions.history : undefined}
+          onPress={
+            word.action === 'configure'
+              ? actions.configure
+              : ctx.client.listCatalogUpdateAttempts
+                ? actions.history
+                : undefined
+          }
         />
       </td>
       <td>
@@ -424,7 +430,7 @@ export function CatalogUpdaterRow({
               // screen would go on saying "Stop this update" over the run button.
               // Stop shows for any work the row shows (072, П5): a catalog whose videos or
               // delivery check were under way showed progress beside «run».
-              key={showStop ? 'stop' : word.action === 'retry' ? 'retry' : 'run'}
+              // One element for run, retry and stop: a press that swaps it would drop the focus.
               color={showStop ? 'error' : 'neutral'}
               variant={showStop ? 'soft' : 'ghost'}
               data-setting-save={
@@ -438,9 +444,14 @@ export function CatalogUpdaterRow({
               label={
                 !showStop
                   ? (otherFolder ??
-                    t(word.action === 'retry' ? 'catalogRetryFor' : 'catalogUpdaterNowFor', {
-                      name: row.name
-                    }))
+                    t(
+                      word.action === 'retry'
+                        ? 'catalogRetryFor'
+                        : word.action === 'configure'
+                          ? 'catalogConfigureFor'
+                          : 'catalogUpdaterNowFor',
+                      { name: row.name }
+                    ))
                   : queuedOnly
                     ? t('catalogUpdaterCancelUpdate', { name: row.name })
                     : activity.stop === 'round'
@@ -454,20 +465,30 @@ export function CatalogUpdaterRow({
                             : t('catalogStopVideosNotYours')
               }
               disabled={
-                busy ||
                 ctx.editorPending ||
+                ctx.inline.blocked(row.catalogId) ||
                 (showStop
                   ? queuedOnly
-                    ? true
+                    ? false
                     : activity.stop === 'round'
                       ? !ctx.client.cancelCatalogUpdate
                       : !stopsVideos
                   : Boolean(row.profile?.reconciliationRequired) || Boolean(otherFolder))
               }
-              onClick={() => (showStop ? void actions.stop() : void actions.run())}
+              // A press that is already being answered is held, not disabled: a disabled button
+              // drops the focus of the person who just pressed it.
+              aria-disabled={queuedOnly || ctx.busyIds.has(row.catalogId) || undefined}
+              onClick={() => {
+                if (queuedOnly || ctx.busyIds.has(row.catalogId)) return;
+                if (showStop) void actions.stop();
+                else if (word.action === 'configure') actions.configure();
+                else void actions.run();
+              }}
             >
               {showStop ? (
                 <Square size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              ) : word.action === 'configure' ? (
+                <Settings size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
               ) : word.action === 'retry' ? (
                 <RotateCcw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
               ) : (

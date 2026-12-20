@@ -3307,6 +3307,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogColState: 'Стан',
   catalogColWhat: 'Що оновлювати',
   catalogRetryFor: 'Повторити: {name}',
+  catalogConfigureFor: 'Налаштувати: {name}',
   catalogIconsActions: 'Дії',
   catalogUpdaterWhen: 'Коли оновлювати',
   catalogUpdaterWhat: 'Що оновлювати',

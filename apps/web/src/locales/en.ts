@@ -3324,6 +3324,7 @@ export const en = {
   catalogColState: 'State',
   catalogColWhat: 'What to update',
   catalogRetryFor: 'Retry: {name}',
+  catalogConfigureFor: 'Configure: {name}',
   catalogIconsActions: 'Actions',
   catalogUpdaterWhen: 'When to update',
   catalogUpdaterWhat: 'What to update',
