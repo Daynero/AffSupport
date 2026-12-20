@@ -364,9 +364,9 @@ export function WorkspaceShell({
   const [explorerQuery, setExplorerQuery] = useState<TeamRouteQuery>(
     () => query ?? emptyTeamRouteQuery()
   );
-  useEffect(() => {
-    if (section === 'explorer' && query) setExplorerQuery(query);
-  }, [section, query]);
+  // Remembered in the render that shows it, not in an effect after it: one shell commit fewer
+  // per arrival (092, W1C).
+  if (section === 'explorer' && query && explorerQuery !== query) setExplorerQuery(query);
 
   // The same memory for the task list: its account scope and open task live in
   // the address, so leaving the section used to drop the filter somebody had
@@ -374,9 +374,7 @@ export function WorkspaceShell({
   const [tasksQuery, setTasksQuery] = useState<TeamRouteQuery>(
     () => query ?? emptyTeamRouteQuery()
   );
-  useEffect(() => {
-    if (section === 'tasks' && query) setTasksQuery(query);
-  }, [section, query]);
+  if (section === 'tasks' && query && tasksQuery !== query) setTasksQuery(query);
 
   /*
    * The studio is still being finished (feature-flags.ts): until this browser has said it
@@ -458,9 +456,13 @@ export function WorkspaceShell({
    * meanwhile, which a transition holding the old picture could not offer.
    */
   const [pendingSection, setPendingSection] = useState<TeamSection | null>(null);
-  useEffect(() => {
-    setPendingSection(null);
-  }, [section]);
+  /* Arrived: the press is over in the render that shows the section, not in an effect after it —
+     that was a third render and commit of the whole shell on every tab press (092, W1C). */
+  const [pendingFrom, setPendingFrom] = useState(section);
+  if (pendingFrom !== section) {
+    setPendingFrom(section);
+    if (pendingSection !== null) setPendingSection(null);
+  }
   useEffect(() => {
     if (!pendingSection) return;
     // A navigation that was refused (unsaved work) leaves the mark where the screen is.
@@ -936,8 +938,18 @@ export function WorkspaceShell({
   const launchesShown = section === 'launches' && !trashOver;
   const idleLaunchesQuery = useMemo(() => emptyTeamRouteQuery(), []);
   const launchesQuery = section === 'launches' ? (query ?? idleLaunchesQuery) : idleLaunchesQuery;
-  const explorerShownQuery =
+  const addressedExplorerQuery =
     (section === 'explorer' || query?.trash) && query ? query : explorerQuery;
+  /* The same query as before while it says the same thing (092, W1C): coming back to Files
+     parses the address afresh, and a new object equal to the one it had re-drew the whole
+     board — every tile — on the press, for nothing. */
+  const explorerQueryKept = useRef(addressedExplorerQuery);
+  if (
+    explorerQueryKept.current !== addressedExplorerQuery &&
+    JSON.stringify(explorerQueryKept.current) !== JSON.stringify(addressedExplorerQuery)
+  )
+    explorerQueryKept.current = addressedExplorerQuery;
+  const explorerShownQuery = explorerQueryKept.current;
   const trashReturnLabel = trashOver
     ? t(CONTENT_TABS.find(tab => tab.section === section)!.label)
     : undefined;
@@ -991,6 +1003,13 @@ export function WorkspaceShell({
     void createTaskFrom({ ids: assets.map(asset => asset.id), name: taskTitleFor(assets, t) });
   });
   const onProcessLibrary = useStable(() => navigateTo(hereRoute({ process: true })));
+  /* The explorer's reports, each with one identity (092, W1C): built on `updateQuery` and
+     `hereRoute`, they were new with every address, so every tab press — even between two other
+     sections — re-drew the hidden Files board in full, a third of the press. */
+  const stableExplorerQuery = useStable(onExplorerQuery);
+  const stableFolderChange = useStable(onExplorerFolderChange);
+  const stableSearched = useStable(onSearched);
+  const stableOpenPreview = useStable(openPreview);
   const onExplorerChanged = useCallback(() => setBrowserRevision(value => value + 1), []);
 
   /* The chrome sticks with only its tab strip showing: everything above the
@@ -1391,11 +1410,11 @@ export function WorkspaceShell({
                               explorerShownQuery,
                               trashReturnLabel,
                               storageAttention,
-                              onExplorerQuery,
-                              onExplorerFolderChange,
-                              onSearched,
+                              stableExplorerQuery,
+                              stableFolderChange,
+                              stableSearched,
                               resetExplorer,
-                              openPreview,
+                              stableOpenPreview,
                               stableCreateTask,
                               stableCreateTaskFromSelection,
                               onProcessLibrary,
@@ -1408,12 +1427,12 @@ export function WorkspaceShell({
                               client={client}
                               revision={revision + browserRevision}
                               query={explorerShownQuery}
-                              onQueryChange={onExplorerQuery}
-                              onFolderChange={onExplorerFolderChange}
-                              onSearched={onSearched}
+                              onQueryChange={stableExplorerQuery}
+                              onFolderChange={stableFolderChange}
+                              onSearched={stableSearched}
                               onReset={resetExplorer}
                               trashReturnLabel={trashReturnLabel}
-                              onPreview={openPreview}
+                              onPreview={stableOpenPreview}
                               onCreateTask={stableCreateTask}
                               onCreateTaskFromSelection={stableCreateTaskFromSelection}
                               /* Every door to processing opens the one dialog, on the
