@@ -1022,3 +1022,31 @@
   --hex-honey: var(--color-primary-solid);
   --hex-done: var(--grey-600);
 }
+
+/* ---- Holiday decorations (lib/holiday-gate.ts) -----------------------------------------
+   Only the lazy holiday sheets read these; outside a holiday's season nothing names them.
+   Winter: the bee's red hat with its white fur, settled snow and falling flakes. */
+:root {
+  --holiday-hat-light: #ff7a8a;
+  --holiday-hat: #d7263d;
+  --holiday-hat-deep: #a3182e;
+  --holiday-hat-shadow: #6a0e1e;
+  --holiday-hat-fold: rgba(60, 0, 10, 0.45);
+  --holiday-fur: #ffffff;
+  --holiday-fur-shade: #dfe3ee;
+  --holiday-fur-deep: #b8bfd0;
+  /* On a white card the drift needs its blue-grey underside to be seen at all. */
+  --holiday-snow: #ffffff;
+  --holiday-snow-shade: #c3d1e8;
+  --holiday-flake: #9fb3da;
+  --holiday-flake-opacity: 0.55;
+  --holiday-fall-near: 16s;
+  --holiday-fall-far: 28s;
+}
+
+:root[data-theme='dark'] {
+  --holiday-snow: #f1f5fc;
+  --holiday-snow-shade: #b4c2da;
+  --holiday-flake: #ffffff;
+  --holiday-flake-opacity: 0.32;
+}

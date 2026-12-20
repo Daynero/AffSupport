@@ -66,6 +66,7 @@ import {
   MonitorSmartphone,
   Moon,
   Palette,
+  Snowflake,
   Sun,
   SunMoon,
   UserRound,
@@ -96,6 +97,7 @@ import { useI18n, type Language, type TranslationKey } from '../i18n';
 import { configuredEnvironment } from '../lib/config';
 import type { Profile } from '../lib/database.types';
 import { internalLink, usePageEntrance } from '../lib/navigation';
+import { useHolidayEnabled } from '../lib/holiday-gate';
 import { useTheme, type Theme } from '../lib/theme';
 import { installedReleaseStatus } from '../release-manifest';
 import { InvitationList, type InvitationListClient } from '../team/lobby/InvitationList';
@@ -399,6 +401,7 @@ function ProfileSection({ profile, provider }: { profile: Profile; provider: str
 function AppearanceSection() {
   const { t } = useI18n();
   const { theme, setTheme } = useTheme();
+  const holiday = useHolidayEnabled();
   return (
     <SettingsSection
       icon={Palette}
@@ -440,6 +443,21 @@ function AppearanceSection() {
           ]}
         />
       </div>
+      {/* Only in a holiday's season: outside it there is nothing to switch. */}
+      {holiday.holiday && (
+        <div className="account-preference">
+          <span className="account-preference-label" id="account-holiday-label">
+            <Snowflake size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            {t('accountHolidayDecorations')}
+          </span>
+          <Switch
+            size="sm"
+            aria-labelledby="account-holiday-label"
+            checked={holiday.enabled}
+            onChange={holiday.setEnabled}
+          />
+        </div>
+      )}
     </SettingsSection>
   );
 }
