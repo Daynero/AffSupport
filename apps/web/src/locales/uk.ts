@@ -6075,6 +6075,7 @@ export const uk: Record<keyof typeof en, string> = {
   studioCopyName: 'Копія {name}',
   studioActionFailed: 'Не вийшло. Спробуйте ще раз.',
   studioUnreadable: 'Цей монтаж зроблено в новішій версії Soty',
+  studioProjectMissing: 'Монтаж не знайдено',
   studioUnreachable: 'Не вдалося відкрити монтаж',
   studioBeside: 'Монтаж змінено у двох місцях. Друга версія — «{name}»',
   studioShelfProjects: 'Монтажі',

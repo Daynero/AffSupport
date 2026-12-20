@@ -6,7 +6,7 @@
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { Button, IconButton, Input, SegmentedControl } from '../../components/ui/index';
+import { Button, Input, SegmentedControl } from '../../components/ui/index';
 import { CreditsButton } from '../../credits/CreditsButton';
 import { useI18n } from '../../i18n';
 
@@ -41,9 +41,16 @@ export function MontageBar({
   return (
     <header className="montage-bar">
       <div className="montage-bar-side">
-        <IconButton label={t('montageBack')} onClick={onBack}>
-          <ArrowLeft size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </IconButton>
+        <Button
+          size="sm"
+          variant="ghost"
+          color="neutral"
+          aria-label={t('montageBack')}
+          leading={<ArrowLeft size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+          onClick={onBack}
+        >
+          {t('studioShelfProjects')}
+        </Button>
         <MontageName name={name} onRename={onRename} />
       </div>
       {variations > 1 ? (

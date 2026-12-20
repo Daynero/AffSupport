@@ -134,18 +134,65 @@ describe('the name of a new project', () => {
       video: data => (data.video ? { name: data.video } : null),
       summary: () => ({ cover: null, variations: 0, durationMs: null, ready: [] })
     };
-    const session = new ProjectSession(store, 'second', blueprint);
+    const second = store.begin();
+    const session = new ProjectSession(store, second, blueprint);
     await session.start();
     session.update({ data: { video: 'Clip.mp4' } });
     session.flush();
-    await vi.waitFor(async () => expect((await store.open('second'))?.name).toBe('Clip (2)'));
+    await vi.waitFor(async () => expect((await store.open(second))?.name).toBe('Clip (2)'));
     expect(session.get().project?.name).toBe('Clip (2)');
     // A later save does not look again: the name is now the project's own.
     session.update({ data: { video: 'Clip.mp4' } });
     session.flush();
-    await vi.waitFor(async () => expect((await store.open('second'))?.revision).toBe(2));
-    expect((await store.open('second'))?.name).toBe('Clip (2)');
+    await vi.waitFor(async () => expect((await store.open(second))?.revision).toBe(2));
+    expect((await store.open(second))?.name).toBe('Clip (2)');
     session.dispose();
+  });
+});
+
+describe('a project that is not there', () => {
+  const blueprint: ProjectBlueprint<{ video: string }> = {
+    tool: 'inserts',
+    blank: () => ({ video: '' }),
+    parse: raw => raw as { video: string },
+    video: data => (data.video ? { name: data.video } : null),
+    summary: () => ({ cover: null, variations: 0, durationMs: null, ready: [] })
+  };
+
+  it('is missing when nobody began it, and nothing is made or saved', async () => {
+    const store = projectStore('a');
+    const session = new ProjectSession(store, 'stale-link', blueprint);
+    await session.start();
+    expect(session.get()).toMatchObject({ state: 'missing', project: null });
+    session.update({ data: { video: 'Clip.mp4' } });
+    session.flush();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(await store.list()).toEqual([]);
+    session.dispose();
+  });
+
+  it('is an empty project, ready, when this store began it', async () => {
+    const store = projectStore('a');
+    const session = new ProjectSession(store, store.begin(), blueprint);
+    await session.start();
+    expect(session.get().state).toBe('ready');
+    expect(session.get().project?.data).toEqual({ video: '' });
+    session.dispose();
+  });
+
+  it('stays begun for a new store of the same tab, through the session storage', () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value)
+    });
+    try {
+      const id = projectStore('a').begin();
+      expect(projectStore('a').begun(id)).toBe(true);
+      expect(projectStore('a').begun('another')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

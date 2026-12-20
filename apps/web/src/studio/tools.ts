@@ -21,6 +21,8 @@ export interface StudioToolProps {
   /** Opens another project of this tool: the address `/studio/<tool>/<projectId>`. */
   open(projectId: string): void;
   close(): void;
+  /** The project does not exist: the studio leaves it and says so. */
+  gone(): void;
 }
 
 export type StudioToolKind = 'video' | 'image' | 'text';
