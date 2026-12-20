@@ -62,6 +62,7 @@ create index catalog_content_changes_undo_of on private.catalog_content_changes 
 create unique index catalog_content_one_open
   on private.catalog_content_changes (catalog_material_id) where state = 'accepted';
 alter table private.catalog_content_changes enable row level security;
+alter table private.catalog_content_changes force row level security;
 revoke all on table private.catalog_content_changes from public, anon, authenticated;
 create trigger task_cleanup_reference_fence
   before insert or update on private.catalog_content_changes
@@ -373,7 +374,21 @@ begin
   where profile.catalog_material_id = p_catalog;
   if jsonb_typeof(p_patch) <> 'object'
      or exists (select 1 from jsonb_object_keys(p_patch) k
-                where k not in ('sourceLink', 'creatives', 'flat', 'rows', 'profile')) then
+                where k not in ('sourceLink', 'creatives', 'flat', 'rows', 'profile'))
+     -- A change touches only its own kind's fields; only an undo restores the profile.
+     or (p_kind = 'link' and (p_patch ?| array['flat', 'rows', 'profile']))
+     or (p_kind in ('price', 'text') and (p_patch ?| array['sourceLink', 'creatives', 'profile']))
+     or (p_kind in ('price', 'text') and exists (
+           select 1
+           from (select case when jsonb_typeof(p_patch -> 'flat') = 'object' then p_patch -> 'flat'
+                             else '{}'::jsonb end v
+                 union all
+                 select case when jsonb_typeof(e -> 1) = 'object' then e -> 1 else '{}'::jsonb end
+                 from jsonb_array_elements(case when jsonb_typeof(p_patch -> 'rows') = 'array'
+                                                then p_patch -> 'rows' else '[]'::jsonb end) e) f,
+                jsonb_object_keys(f.v) k
+           where (p_kind = 'price' and k in ('title', 'description'))
+              or (p_kind = 'text' and k in ('price', 'salePrice', 'saleWindow')))) then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
 
