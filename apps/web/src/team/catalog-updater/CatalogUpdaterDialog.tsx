@@ -49,8 +49,9 @@ import { reinsertTargetsOf, useCatalogReinsert } from './reinsert/useCatalogRein
 import { shownCatalogRows, useCatalogDates } from './catalogRowState';
 import { useCatalogManagerTrash } from './useCatalogManagerTrash';
 import { useCatalogStop } from './useCatalogStop';
+import { useCatalogQueuedRows } from './useCatalogQueuedRows';
 import { useCatalogListFocus } from './useCatalogListFocus';
-import { catalogSettingsLock } from './catalogRowActivity';
+import { catalogRowActivity, catalogSettingsLock } from './catalogRowActivity';
 import {
   restitchSettingsFailed,
   useRestitchSettingsReady,
@@ -233,6 +234,13 @@ function CatalogUpdaterDialogScope({
                   ? t('catalogUpdaterNoWorkAccepted')
                   : t('catalogUpdaterNowStarted', { count: receipt.acceptedCount })
       });
+      if (mode === 'request' && receipt.status === 'accepted') {
+        const took = receipt.items.filter(item => item.accepted).map(item => item.catalogId);
+        const left = receipt.items.filter(item => !item.accepted).map(item => item.catalogId);
+        // Rows the server left out stop saying «У черзі» now; the rest, with its next snapshot.
+        queuedRows.clear(left);
+        queuedRows.confirm(took);
+      }
       updater.reload();
       onChanged?.();
     }
@@ -342,6 +350,14 @@ function CatalogUpdaterDialogScope({
   };
   const isRunning = (row: CatalogRegistryRow | undefined) =>
     Boolean(row && catalogSettingsLock(row, Date.now() + updater.offsetMs));
+  // 091: a press on «Оновити» is answered at once with «У черзі», before the server says a word.
+  const queuedRows = useCatalogQueuedRows({
+    version: registry.rows,
+    isActive: id => {
+      const row = rowsById.get(id);
+      return Boolean(row && catalogRowActivity(row, Date.now() + updater.offsetMs).active);
+    }
+  });
   // Re-stitching works out of the box; the one case it cannot is a space with both the start and
   // the end turned off. Such a run is refused where it was pressed, with the way to the setting,
   // instead of a round that waits «Готуємо відео…» for ever (production 2026-11-25).
@@ -491,24 +507,37 @@ function CatalogUpdaterDialogScope({
 
   const executeNow = (ids: string[]) => {
     if (!owner.current()) return;
-    if (ids.some(id => inline.blocked(id) || commands.blocked(id) || busyRef.current.has(id)))
+    if (ids.some(id => inline.blocked(id) || commands.blocked(id) || busyRef.current.has(id))) {
+      queuedRows.clear(ids);
       return;
+    }
     if (ids.some(id => rowsById.get(id)?.profile?.reconciliationRequired)) {
+      queuedRows.clear(ids);
       push({ tone: 'error', text: t('catalogUpdaterReconciliationHold') });
       return;
     }
     return commands.submit(ids).then(outcome => {
+      // The server's answer replaces the guess: a refusal or a failure takes «У черзі» back (and
+      // says why); an accepted run stands until the row itself shows it running.
+      if (
+        outcome.kind !== 'confirmed' ||
+        outcome.receipt.status !== 'accepted' ||
+        outcome.receipt.acceptedCount === 0
+      )
+        queuedRows.clear(ids);
       if (owner.current() && outcome.kind === 'rejected')
         push({ tone: 'error', text: catalogErrorMessageFor(outcome.error, t) });
     });
   };
 
   const updateNow = async (requested: string[]) => {
+    queuedRows.mark(requested);
     const refused = await refuseWithoutRestitch(requested);
     if (!owner.current()) return;
     // A row says it in place; a selection may hide some rows, so it is also said once here.
     if (refused.length && requested.length > 1)
       push({ tone: 'error', text: t('catalogRestitchOff') });
+    queuedRows.clear(refused);
     const ids = requested.filter(id => !refused.includes(id));
     if (!ids.length) return;
     const excluded = ids.filter(
@@ -519,6 +548,7 @@ function CatalogUpdaterDialogScope({
         isRunning(rowsById.get(id))
     );
     if (excluded.length) {
+      queuedRows.clear(requested);
       setExcludedRuns(ids);
       return;
     }
@@ -592,6 +622,7 @@ function CatalogUpdaterDialogScope({
     clockOffsetMs: updater.offsetMs,
     editorPending,
     busyIds,
+    queuedIds: queuedRows.queued,
     inline,
     when,
     shortWhen,

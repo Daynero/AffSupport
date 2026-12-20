@@ -879,7 +879,7 @@ describe('creating a catalog', () => {
     );
     const open = screen.getByRole('link', { name: 'Open catalog' }) as HTMLAnchorElement;
     expect(open.href).toBe(catalog.sheetUrl);
-    await user.click(screen.getByRole('button', { name: 'Copy catalog link' }));
+    await user.click(screen.getByRole('button', { name: 'Copy address' }));
     expect(writeText).toHaveBeenCalledWith(catalog.sheetUrl);
   });
 
@@ -1150,7 +1150,7 @@ describe('a video’s catalogs (024, US15)', () => {
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
     await user.click(screen.getByRole('button', { name: 'Copy the name clip_v2_catalog' }));
     expect(writeText).toHaveBeenLastCalledWith('clip_v2_catalog');
-    await user.click(screen.getByRole('button', { name: 'Copy the link of clip_v2_catalog' }));
+    await user.click(screen.getByRole('button', { name: 'Copy address: clip_v2_catalog' }));
     expect(writeText).toHaveBeenLastCalledWith(second.sheetUrl);
     expect(
       (screen.getByRole('link', { name: 'Open clip_v2_catalog' }) as HTMLAnchorElement).href

@@ -34,6 +34,13 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   'apps/web/src/team/launches/LaunchNameSettings.tsx': {
     count: 1,
     reason: 'a sortable name-template block dragged by dnd-kit (079, name templates)'
+  },
+  // An address chip inside a brief's text on a task card: it sits in a line of running text
+  // and is as tall as that line (089, b111ff5a7); the inventory `Button` brings its own
+  // height and would push the line apart. The same chip in the editor is a DOM node, not JSX.
+  'apps/web/src/team/tasks/TaskNoteEditor.tsx': {
+    count: 1,
+    reason: "an inline address chip as tall as the brief's text line (089)"
   }
 };
 

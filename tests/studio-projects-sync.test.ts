@@ -40,6 +40,9 @@ class Cloud {
   /** The next save is written, and its answer does not come back. */
   loses = false;
   refuses = new Set<string>();
+  /** Reads under way now, and the most there were at one moment. */
+  reading = 0;
+  peak = 0;
 
   server(device: string): ProjectServer {
     const reached = () => {
@@ -60,6 +63,11 @@ class Cloud {
       },
       open: async id => {
         reached();
+        this.reading += 1;
+        this.peak = Math.max(this.peak, this.reading);
+        // Another read can start while this one is answered.
+        for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+        this.reading -= 1;
         const row = this.rows.get(id);
         if (!row || row.removed) return null;
         const { tool, revision, seq, device, summary, data } = row;
@@ -221,6 +229,22 @@ describe('a person’s projects on two computers', () => {
     await expect(b.store.open('p0')).rejects.toBeInstanceOf(ProjectUnreachable);
     cloud.down = false;
     expect((await b.store.open<Work>('p0'))?.data.text).toBe('0');
+  });
+
+  it('reads what it has not read in turns of four, all of them', async () => {
+    const [a, b] = [computer('a'), computer('b')];
+    for (let index = 0; index < 9; index += 1) {
+      vi.setSystemTime(1_000 + index);
+      await a.store.save(project(`p${index}`, `${index}`));
+    }
+    await a.store.sync();
+    cloud.peak = 0;
+    await b.store.sync(true);
+    expect(cloud.peak).toBe(4);
+    cloud.down = true;
+    expect(await texts(b.store)).toEqual(
+      Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`p${index}`, `${index}`]))
+    );
   });
 
   it('takes one project out of two changes when one side changed only what is not the work', async () => {
