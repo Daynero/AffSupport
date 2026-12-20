@@ -1,5 +1,5 @@
 begin;
-select plan(14);
+select plan(13);
 
 -- 20270123100000: the update choice made in the creation window (snapshot key updateRequested) seeds the
 -- catalog's update profile and schedule; a snapshot without it seeds as before.
@@ -19,10 +19,6 @@ insert into private.google_drive_credentials(id,connected_by,google_permission_i
 insert into public.team_drive_connections(id,team_id,credential_id,root_folder_id,root_folder_name,drive_kind,state,connected_at) values
  ('c2310000-0000-4000-8000-000000000031','c2310000-0000-4000-8000-000000000011','c2310000-0000-4000-8000-000000000021','choice-root-a','Root','my_drive','connected',now()),
  ('c2310000-0000-4000-8000-000000000032','c2310000-0000-4000-8000-000000000012','c2310000-0000-4000-8000-000000000021','choice-root-b','Root','my_drive','connected',now());
--- Space B is on a tariff pause.
-insert into public.team_catalog_updaters(team_id,paused_by_tariff_at) values
- ('c2310000-0000-4000-8000-000000000012',now()) on conflict (team_id) do update set paused_by_tariff_at=excluded.paused_by_tariff_at;
-
 create function pg_temp.catalog(p_name text,p_team uuid,p_conn uuid,p_snapshot jsonb,p_by uuid default 'c2310000-0000-4000-8000-000000000001',p_image boolean default false) returns uuid language plpgsql as $$
 declare video uuid:=gen_random_uuid();sheet uuid:=gen_random_uuid();
 begin
@@ -45,15 +41,14 @@ create temp table c as select
  pg_temp.a('off','{"updateRequested":{"refreshImages":false,"refreshTexts":false,"changeIds":false,"randomLinkVariation":false}}') as off,
  pg_temp.a('on','{"updateRequested":{"growProducts":true,"growCount":7,"restitch":true}}') as grown,
  pg_temp.a('null','{"updateRequested":{"growProducts":true,"growCount":null}}') as grow_null,
- pg_temp.a('range','{"updateRequested":{"growProducts":true,"growCount":99}}') as grow_range,
+ pg_temp.a('range','{"updateRequested":{"growProducts":true,"growCount":2501}}') as grow_range,
  pg_temp.a('norestitch','{"restitchRequested":true,"updateRequested":{"restitch":false}}') as no_restitch,
  pg_temp.a('viewer','{"updateRequested":{"growProducts":true,"updateInterval":"1d"}}','c2310000-0000-4000-8000-000000000002') as viewer,
  pg_temp.a('image','{"_catalogCreativeKind":"image","updateRequested":{"refreshImages":true,"growProducts":true,"restitch":true}}','c2310000-0000-4000-8000-000000000001',true) as image,
  pg_temp.a('multi','{"_catalogCreatives":[{"ordinal":0},{"ordinal":1}],"updateRequested":{"growProducts":true,"restitch":true}}') as multi,
  pg_temp.a('sched','{"updateRequested":{"updateInterval":"6h"}}') as sched,
  pg_temp.a('badint','{"updateRequested":{"updateInterval":"2d"}}') as badint,
- pg_temp.a('junk','{"updateRequested":{"growProducts":"yes","growCount":"x","updateInterval":5}}') as junk,
- pg_temp.catalog('paused','c2310000-0000-4000-8000-000000000012','c2310000-0000-4000-8000-000000000032','{"updateRequested":{"updateInterval":"1d"}}') as paused;
+ pg_temp.a('junk','{"updateRequested":{"growProducts":"yes","growCount":"x","updateInterval":5}}') as junk;
 
 select ok((select refresh_images and refresh_texts and not grow_products and change_ids and not restitch from c, lateral pg_temp.p(plain)),
  'no key: the profile is as before');
@@ -75,8 +70,7 @@ select ok((select i.update_interval='6h' and i.next_run_at between now()+interva
 select ok((select count(*)=0 from c join public.team_catalog_updater_items i on i.catalog_material_id=c.badint), 'an invalid interval makes no item');
 select ok((select not grow_products from c, lateral pg_temp.p(junk)) and (select count(*)=0 from c join public.team_catalog_updater_items i on i.catalog_material_id=c.junk),
  'values of the wrong type are ignored and the catalog is still made');
-select ok((select i.update_interval is null and i.paused_interval='1d' from c join public.team_catalog_updater_items i on i.catalog_material_id=c.paused),
- 'a space on a tariff pause keeps the interval aside');
+-- The tariff-pause case (a pause item the recovery restores) is covered by tests/catalog-creation-update-choice-sql.test.ts.
 select ok(pg_get_functiondef('private.seed_catalog_update_profile()'::regprocedure) like '%20270123100000%',
  'the trigger function carries the migration marker');
 

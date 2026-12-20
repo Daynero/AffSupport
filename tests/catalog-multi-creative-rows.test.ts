@@ -481,6 +481,12 @@ describe('createProductCatalog and the update choice of the creation window (091
     expect('updateRequested' in (await snapshotOf({ updateProfile: {} }))).toBe(false);
   });
 
+  it('accepts a count up to the product limit', () => {
+    expect(
+      parseCreateProductCatalogRequest(body({ updateProfile: { growCount: 2500 } })).updateProfile
+    ).toEqual({ growCount: 2500 });
+  });
+
   it('keeps explicit nulls: no schedule, the 1–5 draw', () => {
     const parsed = parseCreateProductCatalogRequest(
       body({ updateProfile: { growCount: null, updateInterval: null } })
@@ -492,7 +498,7 @@ describe('createProductCatalog and the update choice of the creation window (091
     ['an unknown sub-key', { grow: true }],
     ['a string for a switch', { growProducts: 'true' }],
     ['a count of zero', { growCount: 0 }],
-    ['a count over 50', { growCount: 51 }],
+    ['a count over the limit', { growCount: 2501 }],
     ['a fractional count', { growCount: 1.5 }],
     ['an unknown interval', { updateInterval: '2d' }],
     ['an interval over 720 hours', { updateInterval: '721h' }],

@@ -19,6 +19,7 @@ import { createCatalogImageSharer } from '../_shared/catalog-image-sharing.ts';
 import type { OperationAuthority } from '../_shared/operations.ts';
 import {
   PRODUCT_CATALOG_SHEET_NAME,
+  PRODUCT_COUNT_MAX,
   SOURCE_LINK_MAX,
   SPREADSHEET_MIME_TYPE,
   buildProductCatalogRows,
@@ -376,7 +377,7 @@ export interface CatalogCreationUpdateProfile {
   changeIds?: boolean;
   randomLinkVariation?: boolean;
   restitch?: boolean;
-  /** 1–50, or null for the 1–5 draw. */
+  /** 1–2 500 (the database CHECK, 20261229200000), or null for the 1–5 draw. */
   growCount?: number | null;
   /** '1h' | '1d' | '1w' | '<1..720>h', or null for no schedule. */
   updateInterval?: string | null;
@@ -392,7 +393,6 @@ const UPDATE_PROFILE_BOOLEANS = [
 ] as const;
 /** Same set as `private.catalog_updater_interval` in the database. */
 const UPDATE_INTERVAL = /^(?:1h|1d|1w|[1-9][0-9]{0,2}h)$/u;
-const UPDATE_GROW_COUNT_MAX = 50;
 
 function parseUpdateProfile(value: unknown): CatalogCreationUpdateProfile | null {
   if (value === undefined) return null;
@@ -412,7 +412,7 @@ function parseUpdateProfile(value: unknown): CatalogCreationUpdateProfile | null
       (typeof count !== 'number' ||
         !Number.isInteger(count) ||
         count < 1 ||
-        count > UPDATE_GROW_COUNT_MAX)
+        count > PRODUCT_COUNT_MAX)
     )
       invalid();
     out.growCount = count as number | null;

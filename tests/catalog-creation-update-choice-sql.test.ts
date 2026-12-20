@@ -141,7 +141,8 @@ describe('the trigger seeds the profile from the creation choice', () => {
   it('growCount: a number, an explicit null, out of range, and only with growth on', async () => {
     expect((await profile(await catalog({ updateRequested: { growProducts: true, growCount: 7 } }))).grow_count).toBe(7);
     expect((await profile(await catalog({ updateRequested: { growProducts: true, growCount: null } }))).grow_count).toBeNull();
-    expect((await profile(await catalog({ updateRequested: { growProducts: true, growCount: 99 } }))).grow_count).toBeNull();
+    expect((await profile(await catalog({ updateRequested: { growProducts: true, growCount: 2501 } }))).grow_count).toBeNull();
+    expect((await profile(await catalog({ updateRequested: { growProducts: true, growCount: 2500 } }))).grow_count).toBe(2500);
     expect((await profile(await catalog({ updateRequested: { growProducts: false, growCount: 7 } }))).grow_count).toBeNull();
   });
 
@@ -211,16 +212,69 @@ describe('the trigger writes the schedule', () => {
     expect(await item(await catalog({ updateRequested: { updateInterval: null } }))).toBeUndefined();
   });
 
-  it('a space on a tariff pause keeps the interval aside', async () => {
+  it('a space on a tariff pause: the schedule is restored when the pause ends', async () => {
+    const pausedOwner = '91000000-0000-4000-8000-000000000003';
+    await createUser(harness, { id: pausedOwner, email: 'paused@choice.test', displayName: 'Paused' });
+    const paused = (
+      await harness.root<{ id: string }>(
+        `insert into public.teams (name, owner_id) values ('Paused', $1) returning id`,
+        [pausedOwner]
+      )
+    )[0]!.id;
     await harness.root(
-      `insert into public.team_catalog_updaters (team_id, paused_by_tariff_at) values ($1, now())
-       on conflict (team_id) do update set paused_by_tariff_at = excluded.paused_by_tariff_at`,
-      [teamId]
+      `insert into public.team_members (team_id, user_id, base_role) values ($1, $2, 'admin')`,
+      [paused, pausedOwner]
     );
-    const row = await item(await catalog({ updateRequested: { updateInterval: '1d' } }));
-    expect(row).toMatchObject({ update_interval: null, paused_interval: '1d' });
-    await harness.root('update public.team_catalog_updaters set paused_by_tariff_at = null where team_id = $1', [teamId]);
-    await harness.root('update public.team_catalog_updater_items set paused_interval = null where team_id = $1', [teamId]);
+    const credential = await harness.root<{ id: string }>(
+      `insert into private.google_drive_credentials
+         (google_permission_id, google_account_email, scope, vault_secret_id, connected_by)
+       values ('perm-paused', 'paused@example.test', 'https://www.googleapis.com/auth/drive.file',
+               gen_random_uuid(), $1) returning id`,
+      [pausedOwner]
+    );
+    const conn = (
+      await harness.root<{ id: string }>(
+        `insert into public.team_drive_connections
+           (team_id, credential_id, root_folder_id, root_folder_name, drive_kind, state, connected_at)
+         values ($1, $2, 'root', 'Root', 'my_drive', 'connected', now()) returning id`,
+        [paused, credential[0]!.id]
+      )
+    )[0]!.id;
+    const allowed = (
+      await harness.root<{ ok: boolean }>('select private.team_workspace_allowed($1) as ok', [paused])
+    )[0]!.ok;
+    expect(allowed).toBe(false);
+    await harness.root('select private.apply_tariff_pauses($1)', [paused]);
+    // A catalog made while the space is paused, with a schedule asked.
+    const saved = teamId;
+    const savedConnection = connectionId;
+    teamId = paused;
+    connectionId = conn;
+    let id: string;
+    try {
+      id = await catalog({ updateRequested: { updateInterval: '1d' } }, pausedOwner);
+    } finally {
+      teamId = saved;
+      connectionId = savedConnection;
+    }
+    const held = await harness.root<{ paused_interval: string; update_interval: string | null; pause_ok: boolean }>(
+      `select item.paused_interval, item.update_interval,
+              exists (select 1 from private.workspace_pause_items pi
+                       where pi.pause_id = item.tariff_pause_id and pi.resource_id = item.catalog_material_id
+                         and pi.kind = 'catalog_schedule' and pi.previous_interval = '1d') as pause_ok
+         from public.team_catalog_updater_items item where item.catalog_material_id = $1`,
+      [id]
+    );
+    expect(held[0]).toMatchObject({ paused_interval: '1d', update_interval: null, pause_ok: true });
+    // The pause ends: the recovery brings the schedule back.
+    await harness.root(`insert into public.admin_users (user_id) values ($1)`, [pausedOwner]);
+    await harness.root('select private.register_workspace_recovery($1)', [paused]);
+    await harness.root('select private.dispatch_workspace_recovery($1)', [paused]);
+    const back = await harness.root<{ update_interval: string | null; tariff_pause_id: string | null }>(
+      'select update_interval, tariff_pause_id from public.team_catalog_updater_items where catalog_material_id = $1',
+      [id]
+    );
+    expect(back[0]).toMatchObject({ update_interval: '1d', tariff_pause_id: null });
   });
 
   it('a catalog with an interval opens a round when it comes due', async () => {

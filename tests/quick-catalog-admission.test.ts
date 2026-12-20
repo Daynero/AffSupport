@@ -154,7 +154,7 @@ it('keeps the update choice through admission and a second parse, and refuses a 
     admitQuickCatalogs({ rpc }, actorId, {
       teamId,
       attemptKey,
-      rows: [{ ...request, updateProfile: { growCount: 99 } }]
+      rows: [{ ...request, updateProfile: { growCount: 2501 } }]
     })
   ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
 });
