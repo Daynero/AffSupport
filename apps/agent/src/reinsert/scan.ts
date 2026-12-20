@@ -32,6 +32,7 @@ import {
   createCutFinder,
   createStyleLearner,
   doubtfulSlots,
+  joinZoomJumps,
   inkSampleFrames,
   parseFoundInserts,
   persistenceCuts,
@@ -497,15 +498,17 @@ export class ReinsertScanner {
 
       // 3. Places, caption band, style, doubtful places.
       job.state = { state: 'running', stage: 'measuring', progress: 60 };
-      const { slots } = await this.#stage('refine', () =>
-        refineSlots({
+      const { slots } = await this.#stage('refine', () => {
+        const refined = refineSlots({
           fps,
           frames: cut.frames,
           segments: cut.segments,
           labels,
           frameAt: n => small.at(n)
-        })
-      );
+        });
+        // One clip with a zoom move jumps every second: put its pieces back together.
+        return joinZoomJumps(refined.slots, n => small.at(n), fps);
+      });
       const band = await this.#stage('band', () =>
         this.#findBand(downloaded.file, lead, grid, slots, cut, signal)
       );

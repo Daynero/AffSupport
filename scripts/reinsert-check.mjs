@@ -24,7 +24,8 @@ const {
   shadowSampleFrames,
   captionCutFrames,
   createCaptionLayerer,
-  doubtfulSlots
+  doubtfulSlots,
+  joinZoomJumps
 } = shared;
 
 const args = process.argv.slice(2).filter(a => !a.startsWith('--'));
@@ -131,7 +132,9 @@ const refined = refineSlots({
   labels,
   frameAt: n => tiny[n]
 });
-const slots = refined.slots;
+// One clip with a zoom move jumps every second and the finder cuts it there: put it back together.
+const joined = joinZoomJumps(refined.slots, n => tiny[n], fps);
+const slots = joined.slots;
 
 // 3. caption band from the cuts where the picture changes completely
 let main = null;
@@ -262,6 +265,20 @@ console.log(
       doubtful,
       letterStats,
       band: main,
+      joins: joined.joins.map(j => ({
+        at: j.at,
+        diff: +j.match.diff.toFixed(2),
+        zoom: +j.match.zoom.toFixed(3),
+        color: +j.match.color.toFixed(2)
+      })),
+      keptSeams: joined.kept.map(j => ({
+        at: j.at,
+        why: j.why,
+        cutAt: j.cutAt,
+        diff: +j.match.diff.toFixed(2),
+        color: +j.match.color.toFixed(2)
+      })),
+      slotsBeforeJoin: refined.slots.length,
       compare
     },
     null,
