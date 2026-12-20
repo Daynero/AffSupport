@@ -58,6 +58,8 @@ const LIST_WAIT_MS = 25_000;
 const TAB_WAIT_MS = 30_000;
 /** The newest projects of other computers are read before they are asked for. */
 const READ_AHEAD = 12;
+/** How many of them are read at the same moment: the first visit is not one read after another. */
+const READ_TOGETHER = 4;
 
 export interface ProjectSyncOptions {
   server: ProjectServer;
@@ -345,9 +347,16 @@ export class SyncedProjects implements ProjectStore {
         studioAttempt('project', 'server')('failed', 'failed');
       }
     const behind = projects.filter(project => project.newer !== undefined && !unsent(project));
-    for (const { id } of behind.slice(0, READ_AHEAD))
-      if (atRest(id)) await this.#read(id);
-      else this.#touch(id, SEND_EVERY_MS);
+    const ahead = behind.slice(0, READ_AHEAD);
+    // In turns of a few, the newest first; one that fails ends the round, as it did.
+    for (let from = 0; from < ahead.length; from += READ_TOGETHER)
+      await Promise.all(
+        ahead.slice(from, from + READ_TOGETHER).map(({ id }) => {
+          if (atRest(id)) return this.#read(id);
+          this.#touch(id, SEND_EVERY_MS);
+          return undefined;
+        })
+      );
   }
 
   /** Hears what changed on the server since the last time, all of it the first time. */
