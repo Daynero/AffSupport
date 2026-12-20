@@ -6662,8 +6662,8 @@ No edge change.
 Replaces the body of the trigger function `private.seed_catalog_update_profile()` (same signature, security
 definer, `search_path = ''`). New: a catalog whose settings snapshot carries `updateRequested` (written by the
 drive-ops edge from the request's `updateProfile`) is seeded from that choice — only when its creator may
-`process` — and `updateInterval` writes the catalog's `team_catalog_updater_items` row (`paused_interval` while the
-space is on a tariff pause). A snapshot without the key seeds exactly as before.
+`process` — and `updateInterval` writes the catalog's `team_catalog_updater_items` row. In a space on a tariff pause
+`private.can` is false, so the choice is ignored there. A snapshot without the key seeds exactly as before.
 To go back: `create or replace` the function with the previous body (md5 of `pg_get_functiondef` on the beta before
 this migration: `43f6cba9d81adca883dc31df8921368b`):
 
@@ -6691,6 +6691,8 @@ begin
 end;
 ```
 
-Profiles and schedule rows already written keep their values. The edge keeps sending `updateRequested` harmlessly
-(nothing else reads it). The edge change must go out after the migration (an edge that sends the key to an old
-trigger is harmless too: the key is ignored).
+Profiles and schedule rows already written keep their values. Order of rollout: migration → edge → web.
+An edge that sends the key to an old trigger is harmless (the key is ignored). Roll the edge back only together
+with the web, and only after the queue of quick catalogs is empty: saved requests carrying `updateProfile`
+(`private.quick_catalog_rows.request`, and the payload of launch intents) are parsed again by the worker, and
+the old parser refuses the unknown key with `INVALID_INPUT`, so those rows would fail for good.

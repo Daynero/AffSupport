@@ -50,6 +50,38 @@ async function catalog(snapshot: Record<string, unknown>, createdBy: string | nu
   return sheet;
 }
 
+/** A second space (its owner an admin, so it is open), with a Drive connection; runs `fn` against it. */
+async function inNewSpace<T>(name: string, fn: (teamId: string) => Promise<T>): Promise<T> {
+  const owner = `91000000-0000-4000-8000-0000000001${String(++seq).padStart(2, '0')}`;
+  await createUser(harness, { id: owner, email: `${name}@choice.test`, displayName: name });
+  await harness.root(`insert into public.admin_users (user_id) values ($1)`, [owner]);
+  const space = (
+    await harness.asUser<{ id: string }>(owner, 'select id from public.create_team($1)', [name])
+  )[0]!.id;
+  const credential = await harness.root<{ id: string }>(
+    `insert into private.google_drive_credentials
+       (google_permission_id, google_account_email, scope, vault_secret_id, connected_by)
+     values ($2, $3, 'https://www.googleapis.com/auth/drive.file', gen_random_uuid(), $1) returning id`,
+    [owner, `perm-${name}`, `${name}@example.test`]
+  );
+  const conn = (
+    await harness.root<{ id: string }>(
+      `insert into public.team_drive_connections
+         (team_id, credential_id, root_folder_id, root_folder_name, drive_kind, state, connected_at)
+       values ($1, $2, 'root', 'Root', 'my_drive', 'connected', now()) returning id`,
+      [space, credential[0]!.id]
+    )
+  )[0]!.id;
+  const saved = [teamId, connectionId];
+  teamId = space;
+  connectionId = conn;
+  try {
+    return await fn(space);
+  } finally {
+    [teamId, connectionId] = saved as [string, string];
+  }
+}
+
 const profile = async (id: string) =>
   (
     await harness.root<Record<string, unknown>>(
@@ -186,6 +218,75 @@ describe('the trigger seeds the profile from the creation choice', () => {
       })
     );
     expect(p).toMatchObject({ grow_products: false, restitch: true });
+  });
+});
+
+describe('an old snapshot (no updateRequested) seeds exactly as the previous trigger body did', () => {
+  // Previous body: refresh_images = default and kind null; refresh_texts = default; grow = default and kind
+  // null; grow_count = space.grow_count when growing; change_ids = default; random_link_variation =
+  // coalesce(space value, snapshot randomLinkVariation <> false, true) and kind null;
+  // restitch = (default_restitch or restitchRequested) and kind is distinct from image.
+  const old = { randomLinkVariation: false, restitchRequested: true };
+
+  it('in a space with a space row', async () => {
+    await inNewSpace('oldrow', async space => {
+      await harness.root(
+        `insert into public.team_catalog_updaters
+           (team_id, refresh_images, refresh_texts, grow_products, grow_count, change_ids, default_restitch)
+         values ($1, false, false, true, 9, false, false)
+         on conflict (team_id) do update set refresh_images = false, refresh_texts = false,
+           grow_products = true, grow_count = 9, change_ids = false, default_restitch = false,
+           random_link_variation = null`,
+        [space]
+      );
+      expect(await profile(await catalog(old))).toMatchObject({
+        refresh_images: false,
+        refresh_texts: false,
+        grow_products: true,
+        grow_count: 9,
+        change_ids: false,
+        random_link_variation: false,
+        restitch: true
+      });
+    });
+  });
+
+  it('in a space without a space row', async () => {
+    await inNewSpace('oldnorow', async space => {
+      await harness.root('delete from public.team_catalog_updaters where team_id = $1', [space]);
+      expect(await profile(await catalog(old))).toMatchObject({
+        refresh_images: true,
+        refresh_texts: true,
+        grow_products: false,
+        grow_count: null,
+        change_ids: true,
+        random_link_variation: false,
+        restitch: true
+      });
+    });
+  });
+});
+
+describe('several videos in an R2 space', () => {
+  it('grow when asked, with re-stitching on; not without it', async () => {
+    await inNewSpace('r2multi', async space => {
+      await harness.root(`update public.teams set storage_backend = 'r2' where id = $1`, [space]);
+      const a = await material('a.mp4', 'video', 'video/mp4');
+      const b = await material('b.mp4', 'video', 'video/mp4');
+      const creatives = [
+        { ordinal: 0, materialId: a, alias: 'A', kind: 'video' },
+        { ordinal: 1, materialId: b, alias: 'B', kind: 'video' }
+      ];
+      const snapshot = { _catalogCreatives: creatives, _catalogRowCreatives: ['0', '1', '0'] };
+      const grown = await profile(
+        await catalog({ ...snapshot, updateRequested: { growProducts: true, growCount: 5, restitch: true } })
+      );
+      expect(grown).toMatchObject({ grow_products: true, grow_count: 5, restitch: true });
+      const noRestitch = await profile(
+        await catalog({ ...snapshot, updateRequested: { growProducts: true, restitch: false } })
+      );
+      expect(noRestitch).toMatchObject({ grow_products: false, restitch: false });
+    });
   });
 });
 

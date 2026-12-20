@@ -395,7 +395,8 @@ const UPDATE_PROFILE_BOOLEANS = [
 const UPDATE_INTERVAL = /^(?:1h|1d|1w|[1-9][0-9]{0,2}h)$/u;
 
 function parseUpdateProfile(value: unknown): CatalogCreationUpdateProfile | null {
-  if (value === undefined) return null;
+  // null, undefined and {} all mean «no choice made».
+  if (value === undefined || value === null) return null;
   if (!isRecord(value)) invalid();
   const allowed = new Set<string>([...UPDATE_PROFILE_BOOLEANS, 'growCount', 'updateInterval']);
   if (Object.keys(value).some(key => !allowed.has(key))) invalid();

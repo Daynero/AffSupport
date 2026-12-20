@@ -487,6 +487,13 @@ describe('createProductCatalog and the update choice of the creation window (091
     ).toEqual({ growCount: 2500 });
   });
 
+  it('reads null as no choice, like a missing key', async () => {
+    expect(parseCreateProductCatalogRequest(body({ updateProfile: null }))).not.toHaveProperty(
+      'updateProfile'
+    );
+    expect('updateRequested' in (await snapshotOf({ updateProfile: null }))).toBe(false);
+  });
+
   it('keeps explicit nulls: no schedule, the 1–5 draw', () => {
     const parsed = parseCreateProductCatalogRequest(
       body({ updateProfile: { growCount: null, updateInterval: null } })
@@ -510,7 +517,7 @@ describe('createProductCatalog and the update choice of the creation window (091
   });
 
   it('refuses a profile that is not an object', () => {
-    for (const updateProfile of [null, 'yes', [], 3])
+    for (const updateProfile of ['yes', [], 3])
       expect(() => parseCreateProductCatalogRequest(body({ updateProfile }))).toThrow(
         expect.objectContaining({ code: 'INVALID_INPUT' })
       );

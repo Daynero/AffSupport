@@ -122,6 +122,7 @@ begin
       values (new.material_id, new.team_id, v_interval,
               clock_timestamp() + private.catalog_updater_interval(v_interval))
       on conflict (catalog_material_id) do nothing;
+      perform private.clear_tariff_pause_mark(new.team_id);
       perform private.sync_catalog_updater(new.team_id);
     exception when others then
       -- Leaves a trace in the database log and never fails the catalog; the person sets the schedule
