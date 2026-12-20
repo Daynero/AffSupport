@@ -9,6 +9,7 @@ import {
   AUTH_SESSION_MUTATION_CODES,
   MACOS_STARTUP_CODES,
   PROFILE_SYNC_CODES,
+  AUTH_REFRESH_GUARD_CODES,
   WORKSPACE_READ_CODES
 } from '../../packages/shared/src/types.js';
 import { RECOVERY_REASONS } from '../../packages/shared/src/team/recovery.js';
@@ -2201,6 +2202,20 @@ export const CODE_MAP: Readonly<Record<string, CodeLocation>> = Object.freeze({
         ],
         check:
           'Check cooperative session ownership and lock availability. A refused or timed-out lane must not clear a replacement session; an absent terminal after SDK signout remains unknown.'
+      }
+    ])
+  ),
+  ...Object.fromEntries(
+    AUTH_REFRESH_GUARD_CODES.map(code => [
+      `auth:library:${code}`,
+      {
+        files: [
+          'apps/web/src/auth/refresh-guard.ts',
+          'apps/web/src/lib/supabase.ts',
+          'packages/shared/src/types.ts'
+        ],
+        check:
+          'A page woke and tried to renew the session with a credential another page of the origin had already replaced; the renewal was withheld and the stored session handed back. The session survives. Frequent repeats mean pages wake with stale storage; without the guard the server would revoke the session for every page.'
       }
     ])
   ),
