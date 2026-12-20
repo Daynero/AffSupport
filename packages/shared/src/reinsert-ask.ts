@@ -2,10 +2,11 @@
  * What the AI is asked when a finished video's inserts are looked for, and how its answer is read (088).
  *
  * The page cuts the video where the picture jumps and sends one small picture per piece. The model
- * says which pieces show the presenter in the main place, which are inserts and which is a closing
- * card. The prompt and the schema are the ones the spike checked on 345 pieces (345 of 345 right);
- * change them only with a new run. The Edge Function sends this and the web reads it, so the
- * contract between them is one file.
+ * says which pieces show the presenter in the main place, which are inserts and which are cards: a
+ * hook or a closing picture with a headline of its own, which a new insert would wipe out, so it is
+ * left as it is. The prompt and the schema were checked on nine videos, 397 pieces (397 of 397
+ * right, the hook among them); change them only with a new run. The Edge Function sends this and
+ * the web reads it, so the contract between them is one file.
  */
 
 /** Most pictures one question carries. */
@@ -43,9 +44,11 @@ The video has a main track: one presenter who talks to the camera in one place. 
 
 Over the main track the editor put inserts (b-roll): other footage, stock clips, illustrations, 3D animations, other people, other places. A person in an insert is not the presenter, even when that person also looks at the camera.
 
-A video can also end with a card: a still picture with a call to action.
+Some pieces are cards. A card carries a large headline of its own besides the subtitles: a hook line across the middle of the picture at the very start (for example "WATCH TO THE END" over stock footage), or a closing picture with a call to action. The headline is bigger than the subtitles, stands in another place, and is there only on that piece.
 
-First say in a few words who the presenter is and where they are. Then label each frame: "main" when it shows that presenter in that place, "insert" for anything else, "card" for a closing card. Ignore subtitle text drawn over the picture.`;
+The running subtitles are not a headline. They stand in the same place and in the same style on most frames of the video, whatever is behind them: ignore them.
+
+First say in a few words who the presenter is and where they are. Then label each frame: "main" when it shows that presenter in that place; "card" when it is not the presenter and carries a headline of its own; "insert" for anything else.`;
 
 export const REINSERT_LABELS_SCHEMA = {
   type: 'object',
