@@ -13,6 +13,10 @@ export async function copyCatalogAddress(
     t: ReturnType<typeof useI18n>['t'];
   }
 ): Promise<boolean> {
+  if (!address.url.trim()) {
+    say.push({ tone: 'error', text: say.t('teamToastLinkCopyFailed') });
+    return false;
+  }
   try {
     await navigator.clipboard.writeText(address.url);
     say.push({

@@ -39,7 +39,10 @@ export function CatalogCopyAddressButton({
       variant="ghost"
       size="sm"
       data-catalog-copy-address
-      label={copied ? t('productCatalogLinkCopied') : t('productCatalogCopyLinkOf', { name: row.name })}
+      disabled={!row.sheetUrl?.trim()}
+      label={
+        copied ? t('productCatalogLinkCopied') : t('productCatalogCopyLinkOf', { name: row.name })
+      }
       // The tooltip is the action; the name it is for is in the accessible name.
       title={copied ? t('productCatalogLinkCopied') : t('productCatalogCopyLink')}
       onClick={() => {
