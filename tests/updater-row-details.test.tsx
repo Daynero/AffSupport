@@ -83,7 +83,7 @@ describe('deleting a catalog from its row', () => {
     renderRow();
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
     const names = (await screen.findAllByRole('menuitem')).map(item => item.textContent ?? '');
-    expect(names.some(name => name.startsWith('Move to trash'))).toBe(false);
+    expect(names.some(name => name === 'Delete')).toBe(false);
     await user.click(screen.getByRole('menuitem', { name: /^Delete for good/ }));
     // The confirm is a `dialog` here, never an `alertdialog` (ui/patterns): waiting for the
     // other role first spent the whole query timeout, and with it the test's own.
@@ -98,13 +98,13 @@ describe('deleting a catalog from its row', () => {
     expect(trash).not.toHaveBeenCalled();
   });
 
-  it('a Drive space keeps «Move to trash»', async () => {
+  it('a Drive space keeps «Delete»', async () => {
     localStorage.setItem('language', 'en');
     const user = userEvent.setup();
     renderRow();
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
     const names = (await screen.findAllByRole('menuitem')).map(item => item.textContent ?? '');
-    expect(names.some(name => name.startsWith('Move to trash'))).toBe(true);
+    expect(names.some(name => name === 'Delete')).toBe(true);
     expect(names.some(name => name.startsWith('Delete for good'))).toBe(false);
   });
 });
@@ -359,7 +359,7 @@ describe('a catalog in the previous Drive folder', () => {
   } as unknown as CatalogRegistryRow;
 
   const askToDelete = async (user: ReturnType<typeof userEvent.setup>) => {
-    await pick(user, /^Move to trash/);
+    await pick(user, /^Delete$/);
     return screen.findByRole('dialog', { name: 'Delete selected' });
   };
 

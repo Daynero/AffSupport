@@ -91,6 +91,9 @@ export function readDeadlineContext(): string {
   return `read_${visible ? 'visible' : 'hidden'}_${online ? 'online' : 'offline'}`;
 }
 
+/** A term that fires this much past its time was asleep, not waiting on the server. */
+const SLEPT_MS = 5_000;
+
 /** Bounds token acquisition as well as HTTP; a late transport result cannot win. */
 export function withReadDeadline<T>(
   read: (signal: AbortSignal) => Promise<T>,
@@ -105,7 +108,31 @@ export function withReadDeadline<T>(
   } catch {
     /* optional diagnostics */
   }
-  let timer: ReturnType<typeof setTimeout>;
+  /*
+   * The term runs only while the page is on screen (092, FR-003). 61% of these timeouts came
+   * from tabs out of sight: a read already under way when the tab was hidden, or a laptop that
+   * slept, ran out its 15 s in the background. Hidden, the clock stops; shown, it goes on. A
+   * term that ends much later than it should (the computer slept) still ends the read, but is
+   * not reported: nothing about the server is known from it.
+   */
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let remaining = milliseconds;
+  let armedAt = 0;
+  const onScreen = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
+  let expire: () => void = () => {};
+  const arm = () => {
+    armedAt = Date.now();
+    timer = setTimeout(expire, Math.max(0, remaining));
+  };
+  const visibility = () => {
+    if (onScreen()) {
+      if (timer === undefined) arm();
+    } else if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+      remaining -= Date.now() - armedAt;
+    }
+  };
   let cancel: () => void = () => {};
   const cancelled = new Promise<never>((_, reject) => {
     cancel = () => {
@@ -116,7 +143,9 @@ export function withReadDeadline<T>(
     if (parent.aborted) cancel();
   });
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
+    expire = () => {
+      timer = undefined;
+      const late = Date.now() - armedAt - remaining > SLEPT_MS;
       // Before the abort: it ends the calls, and with them what they were waiting for.
       let seen: ReturnType<typeof readProbeReport> | null = null;
       try {
@@ -127,7 +156,7 @@ export function withReadDeadline<T>(
       controller.abort();
       const code = WORKSPACE_READ_CODES[0];
       try {
-        if (analytics.journalContext?.()?.userId === actor)
+        if (!late && onScreen() && analytics.journalContext?.()?.userId === actor)
           analytics.track('error_occurred', {
             error_code: code,
             error_stage: 'library',
@@ -151,7 +180,9 @@ export function withReadDeadline<T>(
         /* Diagnostics cannot change read settlement. */
       }
       reject(Object.assign(new Error(code), { code }));
-    }, milliseconds);
+    };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visibility);
+    if (onScreen()) arm();
   });
   return Promise.race([
     parent.aborted
@@ -164,6 +195,8 @@ export function withReadDeadline<T>(
     deadline
   ]).finally(() => {
     clearTimeout(timer);
+    if (typeof document !== 'undefined')
+      document.removeEventListener('visibilitychange', visibility);
     parent.removeEventListener('abort', cancel);
   });
 }

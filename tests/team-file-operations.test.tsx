@@ -191,8 +191,8 @@ describe('team file operations', () => {
     );
     expect(materialActionState('Download')).toBe('ready');
     expect(materialActionState('Rename')).toBe('blocked');
-    expect(materialActionState('Move')).toBe('blocked');
-    expect(materialActionState('Move to trash')).toBe('blocked');
+    expect(materialActionState('Move to…')).toBe('blocked');
+    expect(materialActionState('Delete')).toBe('blocked');
     expect(materialActionState('Process')).toBe('blocked');
     // And it says why, rather than leaving a dead control to puzzle over.
     expect(screen.getAllByText('Your role cannot do this').length).toBeGreaterThan(0);
@@ -211,8 +211,8 @@ describe('team file operations', () => {
       </ToastProvider>
     );
     expect(materialActionState('Rename')).toBe('ready');
-    expect(materialActionState('Move')).toBe('ready');
-    expect(materialActionState('Move to trash')).toBe('ready');
+    expect(materialActionState('Move to…')).toBe('ready');
+    expect(materialActionState('Delete')).toBe('ready');
     expect(materialActionState('Process')).toBe('ready');
   });
 
@@ -282,7 +282,7 @@ describe('team file operations', () => {
         onChanged={vi.fn()}
       />
     );
-    await clickMaterialAction('Download with metadata');
+    await clickMaterialAction('With metadata');
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(fetchMock).toHaveBeenCalledWith(
       'https://project.supabase.co/download',
@@ -318,7 +318,7 @@ describe('team file operations', () => {
         onChanged={vi.fn()}
       />
     );
-    await clickMaterialAction('Download with metadata');
+    await clickMaterialAction('With metadata');
     await waitFor(() => expect(client.downloadWithAgent).toHaveBeenCalledOnce());
     expect(client.downloadWithAgent).toHaveBeenCalledWith(
       expect.objectContaining({ fileName: 'creative.mp4', metadata: 'original' })

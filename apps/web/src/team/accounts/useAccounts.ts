@@ -17,7 +17,17 @@ import { teamApi } from '../../api/team';
 import { accountsWorkspaceApi } from '../../api/team-accounts-workspace';
 
 /** Pauses before each automatic re-read of a failed account list. */
-const ACCOUNT_READ_RETRY_MS = [1_500, 4_000, 10_000] as const;
+// 092: the first re-read goes at once — a cut read is usually gone by the next request.
+const ACCOUNT_READ_RETRY_MS = [0, 1_500, 4_000, 10_000] as const;
+
+function isReadTimeout(cause: unknown): boolean {
+  return (
+    cause !== null &&
+    typeof cause === 'object' &&
+    'code' in cause &&
+    cause.code === WORKSPACE_READ_CODES[0]
+  );
+}
 
 /** A dropped connection or a slow answer may pass; a refusal will not. */
 function retryableAccountRead(cause: unknown): boolean {
@@ -350,10 +360,15 @@ export function useAccounts({
             retrying = true;
             stopRetry(false);
             retry.current.attempts = attempt + 1;
-            retry.current.timer = setTimeout(() => {
-              retry.current.timer = null;
-              void readAgain.current();
-            }, ACCOUNT_READ_RETRY_MS[attempt]);
+            // A read that already waited out its whole term is re-read at once too: 1.5–4 s more
+            // on top of the 15 s held the skeleton for 19–23 s (092, PERF finding 7).
+            retry.current.timer = setTimeout(
+              () => {
+                retry.current.timer = null;
+                void readAgain.current();
+              },
+              isReadTimeout(cause) ? 0 : ACCOUNT_READ_RETRY_MS[attempt]
+            );
           } else {
             setError(cause instanceof Error ? cause.message : 'INVALID_RESPONSE');
           }

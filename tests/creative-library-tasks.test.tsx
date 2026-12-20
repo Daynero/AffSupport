@@ -170,6 +170,16 @@ function client(): TaskSpaceClient {
  * The tile shows the few actions it is for and keeps the rest behind one door
  * (024): six unlabelled icons in 158 pixels is a puzzle, not a shortcut.
  */
+/** The downloads are one folded row (090): open it so its members are on screen. */
+async function openDownloadSubmenu() {
+  const folded = screen
+    .getAllByRole('menuitem')
+    .find(
+      row => row.getAttribute('aria-haspopup') === 'menu' && /Download/.test(row.textContent ?? '')
+    );
+  if (folded) await userEvent.setup().click(folded);
+}
+
 async function openTileMenu() {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: /^Actions for/ }));
@@ -278,7 +288,9 @@ describe('Creative Library task workflows', () => {
     // Offered, and honest about what it is waiting for: with no Soty on this
     // computer there is nothing to re-cut the file with. 077: the item is locked,
     // not disabled — it says who does it, and a press explains instead of running.
-    const restitched = screen.getByRole('menuitem', { name: 'Download re-stitched' });
+    await openDownloadSubmenu();
+    // Inside «Download ▸» the row wears its short name.
+    const restitched = screen.getByRole('menuitem', { name: 'Re-stitched' });
     expect(restitched.getAttribute('aria-disabled')).not.toBe('true');
     expect(restitched.classList.contains('is-locked')).toBe(true);
     const reason = restitched.getAttribute('aria-describedby');

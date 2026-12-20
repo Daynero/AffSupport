@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { useOptionalAuth } from '../auth/AuthContext';
 import { createReadCoordinator, withReadDeadline } from './readCoordinator';
+import { invalidateSpaceReads } from '../api/space-reads';
 import { privateCacheEpoch, privateClientId, setPrivateCacheScope } from './private-cache-scope';
 import type { TeamPermissionFlag, TeamPermissions } from '@video-compressor/shared';
 import { requestSpaceAccessRecheck, type TeamContextSnapshot } from '../api/team';
@@ -169,6 +170,9 @@ export function TeamProvider({
   const [realtimeRetryNonce, setRealtimeRetryNonce] = useState(0);
   const [activeTeamId, setActiveTeamIdState] = useState<string | null>(() => persistedTeamId());
   const activeTeamIdRef = useRef(activeTeamId);
+  // Leaving a space drops what was read in it (092): coming back reads it afresh.
+  if (activeTeamIdRef.current && activeTeamIdRef.current !== activeTeamId)
+    invalidateSpaceReads(activeTeamIdRef.current);
   activeTeamIdRef.current = activeTeamId;
 
   // No implicit `teams[0]` fallback: "no space entered" is a first-class state
@@ -295,6 +299,22 @@ export function TeamProvider({
       const broad = domains.includes('all') || domains.includes('membership');
       const catalog = broad || domains.includes('catalog') || domains.includes('launches');
       const accounts = broad || domains.includes('accounts') || domains.includes('launches');
+      // Before any revision moves: a section that reads again on it must reach the server (092).
+      const stale = activeTeamIdRef.current;
+      if (stale)
+        invalidateSpaceReads(
+          stale,
+          broad
+            ? undefined
+            : [
+                ...(catalog ? (['catalogs', 'files', 'launches'] as const) : []),
+                ...(accounts ? (['accounts', 'tasks'] as const) : []),
+                ...(domains.includes('updater') ? (['catalogs'] as const) : []),
+                ...(domains.includes('storage') ? (['storage', 'files'] as const) : []),
+                ...(domains.includes('ranks') ? (['files'] as const) : []),
+                ...(domains.includes('teams') ? (['members'] as const) : [])
+              ]
+        );
       if (broad || domains.includes('updater') || domains.includes('launches'))
         setUpdaterRevision(value => value + 1);
       if (broad || domains.includes('storage') || domains.includes('launches'))
