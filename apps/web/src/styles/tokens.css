@@ -1041,7 +1041,7 @@
      as wide as the places the space has (set on the table by --catalog-toggle-slots). What they
      give up goes to the catalog's name. */
   --catalog-schedule-column: 160px;
-  --catalog-state-column: 192px;
+  --catalog-state-column: 184px;
   --catalog-actions-column: 152px;
   --catalog-row-height: 48px;
   --duration-spinner: 900ms;
