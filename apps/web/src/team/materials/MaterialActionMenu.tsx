@@ -206,7 +206,8 @@ export function MaterialActionMenu({
   label,
   size = 'sm',
   className,
-  contextTarget
+  contextTarget,
+  onOpenChange
 }: {
   list: MaterialActionList;
   /** Names the menu — "Actions on <file>" — for assistive technology. */
@@ -224,12 +225,16 @@ export function MaterialActionMenu({
    * starts feeling like it is holding you hostage.
    */
   contextTarget?: string;
+  /** Told when either copy of the menu opens or closes — for what is read only on demand. */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useI18n();
   const agentLock = useAgentLock();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const shown = open || at !== null;
+  useEffect(() => onOpenChange?.(shown), [onOpenChange, shown]);
 
   useEffect(() => {
     if (!contextTarget) return;

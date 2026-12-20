@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type {
   TeamAnalyticsStorage,
   TeamMaterialRow,
@@ -19,9 +19,17 @@ import { teamErrorMessageFor } from '../errors';
 import { useTeam } from '../TeamContext';
 import { MaterialActionMenu } from '../materials/MaterialActionMenu';
 import { useMaterialActionHost } from '../materials/MaterialActionHost';
-import { useMaterialActionList } from '../materials/useMaterialActionList';
+import {
+  useMaterialActionList,
+  withActionAfter,
+  withActionLabel
+} from '../materials/useMaterialActionList';
+import { useCatalogAddress } from '../product-catalog/useCatalogAddress';
 import { useOptionalAddToTask } from '../tasks/AddToTask';
 import { spaceOf, type ActionContext, type MaterialRef } from '../materials/actions';
+
+/** A catalog file carries its video's name and this ending; an extension may follow. */
+const CATALOG_NAME = /_catalog(\.[a-z0-9]+)?$/iu;
 
 /**
  * The per-row actions of the explorer (011 FR-025, on the shared surface in 024).
@@ -120,6 +128,17 @@ export function RowActions({
     catalogSettingsReady: true
   };
 
+  // A catalog's «link» is its address — what is pasted into Meta (091). Only the catalog
+  // manager's list knows which file is a catalog and where it is served, so the row asks it, and
+  // only once its menu is open; the name is just the reason to ask.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const catalogAddress = useCatalogAddress(
+    teamId,
+    row.id,
+    undefined,
+    menuOpen && row.kind !== 'folder' && CATALOG_NAME.test(row.name.trim())
+  );
+
   const host = useMaterialActionHost({
     teamId,
     material,
@@ -127,6 +146,7 @@ export function RowActions({
     browseClient,
     actionsClient,
     storageKind,
+    ...(catalogAddress ? { catalogAddress } : {}),
     destinationFolderId: row.kind === 'folder' ? row.id : currentFolderId,
     // A folder is never replaced by a file: «Завантажити сюди» on it only adds (090, FR-012).
     replaceMaterialId: row.kind === 'folder' ? null : row.id,
@@ -135,7 +155,7 @@ export function RowActions({
 
   const addToTask = useOptionalAddToTask();
   const selectionDownload = useSelectionDownload({});
-  const list = useMaterialActionList(material, context, {
+  const registryList = useMaterialActionList(material, context, {
     ...host.handlers,
     download:
       row.kind === 'folder'
@@ -168,6 +188,15 @@ export function RowActions({
           }
         : undefined
   });
+
+  // The address is the catalog's most used action: second, right under «Відкрити» (091).
+  const list = catalogAddress
+    ? withActionAfter(
+        withActionLabel(registryList, 'copyLink', 'productCatalogCopyLink'),
+        'copyLink',
+        'open'
+      )
+    : registryList;
 
   // F2 on the highlighted file opens this row's own rename dialog (090, FR-022). Whether the
   // member may rename, and whether a folder can be, is the registry's: the entry is run only
@@ -209,6 +238,7 @@ export function RowActions({
         list={list}
         label={t('materialActionsFor', { name: row.name })}
         contextTarget=".team-explorer-row, .team-explorer-tile"
+        onOpenChange={setMenuOpen}
       />
       {host.dialogs}
     </>
