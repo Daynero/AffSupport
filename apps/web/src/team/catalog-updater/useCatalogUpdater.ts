@@ -118,7 +118,7 @@ type RegistrySnapshot = { rows: CatalogRegistryRow[]; invalidRowCount: number };
 // Per client: one in the app; each test brings its own, so no list leaks from one to the next.
 const registries = new WeakMap<CatalogUpdaterClient, Map<string, RegistrySnapshot>>();
 const warmings = new WeakMap<CatalogUpdaterClient, Set<string>>();
-const registryOf = (client: CatalogUpdaterClient) => {
+export const registryOf = (client: CatalogUpdaterClient) => {
   let map = registries.get(client);
   if (!map) registries.set(client, (map = new Map()));
   return map;
@@ -128,7 +128,7 @@ const warmingOf = (client: CatalogUpdaterClient) => {
   if (!set) warmings.set(client, (set = new Set()));
   return set;
 };
-const registryKey = (teamId: string) => `${privateCacheActor() ?? ''}:${teamId}`;
+export const registryKey = (teamId: string) => `${privateCacheActor() ?? ''}:${teamId}`;
 
 export function warmCatalogRegistry(teamId: string, client: CatalogUpdaterClient = defaultClient) {
   const key = registryKey(teamId);
