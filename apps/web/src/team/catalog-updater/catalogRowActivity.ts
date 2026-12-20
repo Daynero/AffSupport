@@ -243,3 +243,31 @@ export function catalogRestitchCount(row: CatalogRegistryRow): CatalogRestitchCo
     total: generation.requestedCount
   };
 }
+
+export function lastSuccess(row: CatalogRegistryRow): string | null {
+  return row.profile?.lastSuccessfulAt === undefined
+    ? row.lastUpdatedAt
+    : row.profile.lastSuccessfulAt;
+}
+
+/**
+ * The sheet is updated and the video stayed while the next one is made: calm, not a problem to
+ * fix (owner, 2026-12-05). The row says «Відео попереднє», and nothing counts it as attention.
+ */
+export function videoKept(row: CatalogRegistryRow): boolean {
+  return (
+    !row.lastUpdateError &&
+    row.profile?.lastResult === 'partial' &&
+    Boolean(row.profile.restitch) &&
+    row.profile.restitchStatus !== 'blocked'
+  );
+}
+
+/**
+ * The sheet is updated and the video stayed because the computer that makes it does not answer
+ * (20261231934500). Not calm: nothing will make the video until a person opens Soty, so the row
+ * says it and the catalog counts as needing attention.
+ */
+export function videoWaitsForComputer(row: CatalogRegistryRow): boolean {
+  return videoKept(row) && row.videoKept?.reason === 'COMPUTER_SILENT';
+}
