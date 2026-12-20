@@ -6656,3 +6656,41 @@ To go back: drop the three functions; the two tables may stay (nothing else read
 only links, and every row goes with its task, its attempt or its launch. The old web never calls the functions.
 A task moved to «in progress» by a link stays there.
 No edge change.
+
+## 20270123100000 — the update choice of the creation window seeds the profile and the schedule (091)
+
+Replaces the body of the trigger function `private.seed_catalog_update_profile()` (same signature, security
+definer, `search_path = ''`). New: a catalog whose settings snapshot carries `updateRequested` (written by the
+drive-ops edge from the request's `updateProfile`) is seeded from that choice — only when its creator may
+`process` — and `updateInterval` writes the catalog's `team_catalog_updater_items` row (`paused_interval` while the
+space is on a tariff pause). A snapshot without the key seeds exactly as before.
+To go back: `create or replace` the function with the previous body (md5 of `pg_get_functiondef` on the beta before
+this migration: `43f6cba9d81adca883dc31df8921368b`):
+
+```sql
+begin
+  insert into public.team_catalog_update_profiles (
+    catalog_material_id, team_id, refresh_images, refresh_texts, grow_products, grow_count, change_ids,
+    random_link_variation, restitch
+  )
+  select new.material_id, new.team_id,
+         coalesce(updater.refresh_images, true) and private.catalog_multi_creative_kind(new.material_id) is null,
+         coalesce(updater.refresh_texts, true),
+         coalesce(updater.grow_products, false) and private.catalog_multi_creative_kind(new.material_id) is null,
+         case when coalesce(updater.grow_products, false) and private.catalog_multi_creative_kind(new.material_id) is null
+              then updater.grow_count end,
+         coalesce(updater.change_ids, true),
+         coalesce(updater.random_link_variation,
+                  new.settings_snapshot -> 'randomLinkVariation' <> 'false'::jsonb, true) and private.catalog_multi_creative_kind(new.material_id) is null,
+         (coalesce(updater.default_restitch, false)
+           or coalesce(new.settings_snapshot -> 'restitchRequested' = 'true'::jsonb, false)) -- 20261231850000
+         and private.catalog_multi_creative_kind(new.material_id) is distinct from 'image'
+  from (select 1) as seed
+  left join public.team_catalog_updaters as updater on updater.team_id = new.team_id;
+  return new;
+end;
+```
+
+Profiles and schedule rows already written keep their values. The edge keeps sending `updateRequested` harmlessly
+(nothing else reads it). The edge change must go out after the migration (an edge that sends the key to an old
+trigger is harmless too: the key is ignored).

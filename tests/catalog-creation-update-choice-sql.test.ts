@@ -29,13 +29,16 @@ async function material(name: string, category: string | null, mime: string) {
 
 /** A catalog the way creation leaves it; `snapshot` is what the edge wrote. */
 async function catalog(snapshot: Record<string, unknown>, createdBy: string | null = OWNER) {
-  const video = await material(`v${seq}.mp4`, 'video', 'video/mp4');
+  const image = snapshot._catalogCreativeKind === 'image';
+  const video = image
+    ? await material(`i${seq}.png`, 'image', 'image/png')
+    : await material(`v${seq}.mp4`, 'video', 'video/mp4');
   const sheet = await material(`sheet ${seq}`, 'other', SHEET_MIME);
   const record = {
     sourceLink: 'https://offer.example.test/?sub=1',
     productCount: 3,
     sheetUrl: `https://docs.google.com/spreadsheets/d/${sheet}/edit`,
-    videoLink: 'https://drive.google.com/file/d/video/view?usp=sharing',
+    videoLink: image ? null : 'https://drive.google.com/file/d/video/view?usp=sharing',
     settingsSnapshot: { title: 'T', description: 'D', price: 10, imageLink: 'https://i.test/a.png', ...snapshot },
     createdBy
   };
