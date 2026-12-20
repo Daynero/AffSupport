@@ -1,7 +1,7 @@
 import { isR2Space } from '../../api/space-storage';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
 import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Clapperboard, CloudUpload, Link, Image, Type, ListPlus, LoaderCircle } from 'lucide-react';
 import type { CatalogUpdateProfile } from '@video-compressor/shared';
 import { IdLettersIcon } from './IdLettersIcon';
@@ -87,7 +87,15 @@ export const CATALOG_FIELDS = [
  */
 export type CatalogToggleSlot = (typeof CATALOG_FIELDS)[number]['field'] | 'growCount' | 'videoR2';
 
-export function useCatalogToggleSlots(): readonly CatalogToggleSlot[] {
+/**
+ * Whether the list keeps a place for the growth value's tile: only when some catalog in it has
+ * one, so a space where none does has no empty place between the toggles and the schedule.
+ */
+export const CatalogGrowSlotContext = createContext(true);
+
+export function useCatalogToggleSlots(own?: boolean): readonly CatalogToggleSlot[] {
+  const fromList = useContext(CatalogGrowSlotContext);
+  const growSlot = own ?? fromList;
   const activeTeamId = useOptionalTeam()?.activeTeamId;
   const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
   const legacyImages = useLegacyCatalogImageSettings();
@@ -98,10 +106,10 @@ export function useCatalogToggleSlots(): readonly CatalogToggleSlot[] {
           (legacyImages || field !== 'refreshImages') &&
           (!spaceR2 || field !== 'randomLinkVariation')
       ),
-      'growCount' as const,
+      ...(growSlot ? ['growCount' as const] : []),
       ...(spaceR2 ? [] : ['videoR2' as const])
     ],
-    [legacyImages, spaceR2]
+    [legacyImages, spaceR2, growSlot]
   );
 }
 
@@ -316,6 +324,15 @@ export function CatalogIconControls({
         ref={group}
         onKeyDown={event => {
           if (event.altKey || event.ctrlKey || event.metaKey) return;
+          // Only the toggles move along the row. The growth field's popover is rendered in a
+          // portal but its events still reach this handler: its arrows belong to its input.
+          const from = event.target as HTMLElement;
+          if (
+            !event.currentTarget.contains(from) ||
+            from.closest('input, textarea, [role="radiogroup"]') ||
+            !from.closest('button')
+          )
+            return;
           const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
           if (!delta && event.key !== 'Home' && event.key !== 'End') return;
           event.preventDefault();
