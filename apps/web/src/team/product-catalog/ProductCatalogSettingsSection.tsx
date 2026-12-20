@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useId, useState, type ComponentProps } from 'react';
+import {
+  createContext,
+  Suspense,
+  useContext,
+  useEffect,
+  useId,
+  useState,
+  type ComponentProps
+} from 'react';
 import { DollarSign, FileSpreadsheet, Folder, Image, Search, Sparkles, X } from 'lucide-react';
 import type {
   ProductCatalogImageSource,
@@ -30,7 +38,8 @@ import './catalog-settings-layout.css';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import type { CatalogImageClient } from '../../api/team-catalog-images';
-import { CatalogImageImport } from './CatalogImageImport';
+import type { CatalogImageImport as CatalogImageImportType } from './CatalogImageImport';
+import { recoverableLazy } from '../../lib/recoverable-lazy';
 import {
   TaskAttachmentPicker,
   type TaskAttachmentPickerClient
@@ -99,6 +108,13 @@ export type CatalogImagesSettingsClient = Pick<
   'catalogImages' | 'listProductCatalogImageSources' | 'setProductCatalogImageSources'
 > &
   Partial<TaskAttachmentPickerClient & FolderPickerClient>;
+
+/* The image import is a screen of its own (091): the settings tab «Catalogs» is opened rarely, and
+   its reader, its folders and its job log are code for the moment it is. */
+const imageImport = recoverableLazy<ComponentProps<typeof CatalogImageImportType>>(() =>
+  import('./CatalogImageImport').then(module => module.CatalogImageImport)
+);
+const CatalogImageImport = imageImport.Component;
 
 const EditorContext = createContext({ open: '', toggle: (_id: string) => {} });
 /**
@@ -381,6 +397,7 @@ function CatalogImagesSection({
   // How many Drive sources the legacy reader found: 'loading' while it reads, null when it
   // could not. A space without any keeps the R2 surface alone.
   const [legacySourceCount, setLegacySourceCount] = useState<number | null | 'loading'>('loading');
+  const { t } = useI18n();
   if (!client.catalogImages)
     return (
       <LegacyCatalogImagesSection
@@ -391,33 +408,35 @@ function CatalogImagesSection({
       />
     );
   return (
-    <CatalogImageImport
-      teamId={teamId}
-      client={client.catalogImages}
-      section={CatalogSection}
-      onBusyChange={onBusyChange}
-      onPool={onPool}
-      legacySourceCount={legacySourceCount}
-      folderClient={client.listMaterials ? { listMaterials: client.listMaterials } : undefined}
-      legacySources={
-        client.listProductCatalogImageSources
-          ? async () =>
-              (await client.listProductCatalogImageSources!(teamId)).sources.map(
-                source => source.materialId
-              )
-          : undefined
-      }
-      legacy={
-        <LegacyCatalogImagesSection
-          section={SettingsSection}
-          teamId={teamId}
-          client={client}
-          onPool={onPool}
-          onSources={setLegacySourceCount}
-          onBusyChange={onBusyChange}
-        />
-      }
-    />
+    <Suspense fallback={<LoadingState count={2} label={t('catalogSettingsLoading')} />}>
+      <CatalogImageImport
+        teamId={teamId}
+        client={client.catalogImages}
+        section={CatalogSection}
+        onBusyChange={onBusyChange}
+        onPool={onPool}
+        legacySourceCount={legacySourceCount}
+        folderClient={client.listMaterials ? { listMaterials: client.listMaterials } : undefined}
+        legacySources={
+          client.listProductCatalogImageSources
+            ? async () =>
+                (await client.listProductCatalogImageSources!(teamId)).sources.map(
+                  source => source.materialId
+                )
+            : undefined
+        }
+        legacy={
+          <LegacyCatalogImagesSection
+            section={SettingsSection}
+            teamId={teamId}
+            client={client}
+            onPool={onPool}
+            onSources={setLegacySourceCount}
+            onBusyChange={onBusyChange}
+          />
+        }
+      />
+    </Suspense>
   );
 }
 
