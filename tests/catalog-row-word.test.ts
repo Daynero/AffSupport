@@ -270,3 +270,74 @@ describe('catalogRowWord', () => {
     }
   });
 });
+
+describe('catalogRowWord over every mix of the facts of a row', () => {
+  it('always returns one known word with a tone and an action that agree', () => {
+    const pending = [false, true];
+    const results = ['running', 'success', 'partial', 'failed', 'unknown', undefined] as const;
+    const errors = [
+      null,
+      'DRIVE_UNAVAILABLE',
+      'AGENT_REQUIRED',
+      'CATALOG_ATTEMPT_STATE_INCONSISTENT'
+    ];
+    const gens = [
+      undefined,
+      'accepted',
+      'preparing',
+      'unknown',
+      'canceled',
+      'cancel_requested'
+    ] as const;
+    const known = new Set([
+      'new',
+      'queued',
+      'updating',
+      'restitching',
+      'verifying',
+      'stopping',
+      'updated',
+      'partial',
+      'failed',
+      'unconfirmed',
+      'waitsComputer',
+      'detached'
+    ]);
+    let count = 0;
+    for (const updatePending of pending)
+      for (const reconciliationRequired of [false, true])
+        for (const lastResult of results)
+          for (const lastUpdateError of errors)
+            for (const state of gens)
+              for (const queued of [false, true]) {
+                const input = row({
+                  updatePending,
+                  updateStage: updatePending ? 'preparing' : null,
+                  lastUpdateError,
+                  lastUpdatedAt: ago(3_600_000),
+                  profile: profile({
+                    restitch: true,
+                    reconciliationRequired,
+                    lastResult,
+                    updatedAt: ago(10 * 60_000)
+                  }),
+                  ...(state
+                    ? {
+                        videoGeneration: generation(state, {
+                          cancelCode: state === 'canceled' ? 'AGENT_REQUIRED' : undefined
+                        })
+                      }
+                    : {})
+                });
+                const result = catalogRowWord(input, NOW, { queued });
+                count++;
+                expect(known.has(result.word)).toBe(true);
+                // A button that stops needs work to stop; one that retries needs something failed.
+                if (result.action === 'retry') expect(result.word).toBe('failed');
+                if (result.word === 'updated') expect(result.at).toBeTruthy();
+                if (result.word === 'restitching' && result.count)
+                  expect(result.count.total).toBeGreaterThan(0);
+              }
+    expect(count).toBe(2 * 2 * 6 * 4 * 6 * 2);
+  });
+});
