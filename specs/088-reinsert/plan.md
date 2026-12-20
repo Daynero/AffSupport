@@ -47,13 +47,18 @@ export interface FoundSlot { start: number; end: number }
 
 /** Вшиті субтитри ролика: де вони і з чого зроблені. Вивчено з самого ролика. */
 export interface BurnedCaptions {
-  /** Рядки повного кадру, де живуть субтитри: [top, bottom). */
+  /** Рядки повного кадру, де живуть субтитри, з полем на тінь: [top, bottom). */
   top: number;
   bottom: number;
+  /** Рядки самого тексту всередині смуги: top ≤ lineTop < lineBottom ≤ bottom. */
+  lineTop: number;
+  lineBottom: number;
   /** `over` — літери поверх картинки; `bar` — окрема планка поза картинкою, лишається цілою. */
   kind: 'over' | 'bar';
   /** Кольори заливки тексту й плашок, до 4. */
   inks: [number, number, number][];
+  /** Кольори рамки під активним словом («караоке»), до 4; буває порожнім. */
+  boxes: [number, number, number][];
   /** Прозорість тіні за відстанню від заливки, від 1 px; 0..1; до 14 значень. */
   shadow: number[];
   /** Темніше за це навколо літери — це її обвідка. */
@@ -89,8 +94,11 @@ export const frameMs = (grid: Pick<ReinsertGrid, 'fps'>, frame: number) =>
 export function captionLayer(
   band: Uint8Array | Uint8ClampedArray, channels: 3 | 4, width: number,
   captions: BurnedCaptions, out: Uint8ClampedArray
-): { kept: number; dropped: number };
+): { kept: number; dropped: number; unsure: number };
 ```
+
+`unsure` — шматки тексту, схожі на літеру, але не прийняті. Місце сумнівне, коли за його кадри
+`unsure / (kept + unsure) > 0.15` або стиль не вивчено (`doubtfulSlots`).
 
 Одна функція для сторінки й програми. Жодних алокацій на кадр, які можна винести (буфери — у
 `createCaptionLayerer(width, captions)`).
@@ -131,13 +139,14 @@ export function captionLayer(
 ### Сервер (`supabase/functions/reinsert-find/`)
 
 Тіло `{ durationMs, frames: [{ n, jpeg }] }` (≤ 120 кадрів, кожен ≤ 48 КБ base64, `maxBodyBytes`
-6 МБ) → `{ labels: [{ n, kind }], presenter }`. Модель `claude-haiku-5-5`, зусилля `medium`,
+6 МБ; `jobKey`, `expectedPrice`, `priceVersion` додає платний крок) → `{ labels: [{ n, kind }], presenter }`. Модель `claude-haiku-5-5`, зусилля `medium`,
 відповідь за схемою. Кожен надісланий `n` має мітку — інакше відповідь не приймається. Ціна:
 `reinsertFindPrice(durationMs) = 1 + max(1, ceil(хвилин))`. Функція — `reinsert_find` у
 `private.ai_features`, `AI_CREDIT_FEATURES`, `credits/features.ts`.
 
-`ClaudeRequest` дістає `images?: { mediaType: 'image/jpeg'; data: string }[]`: вони йдуть у `content`
-перед текстом.
+`ClaudeRequest` дістає `images?: { mediaType: 'image/jpeg'; data: string; label?: string }[]`: у
+`content` перед кожною картинкою йде її `label` («Frame N»), після всіх — текст. Саме цей порядок
+міряв спайк (345 з 345).
 
 ### Сторінка
 
