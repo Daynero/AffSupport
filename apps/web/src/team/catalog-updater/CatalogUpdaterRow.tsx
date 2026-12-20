@@ -1,5 +1,5 @@
 import { TeamApiError } from '../../api/team';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Check, LoaderCircle, RefreshCw, RotateCcw, Settings, Square } from 'lucide-react';
 import type {
   CatalogUpdateSchedule,
@@ -24,7 +24,7 @@ import { CatalogIconControls } from './CatalogIconControls';
 import { CatalogIdentity } from './CatalogIdentity';
 import { CatalogProgressRow } from './CatalogProgressRow';
 import { CatalogCopyAddressButton } from './CatalogCopyAddressButton';
-import { CatalogRowWordCell } from './CatalogRowWordCell';
+import { CatalogRowWordCell, catalogWordKey } from './CatalogRowWordCell';
 import { catalogRowWord } from './catalogRowWord';
 import { CatalogRowPublicationNote } from './CatalogRowPublicationNote';
 import type { CatalogUpdaterDialogClient } from './CatalogUpdaterDialog';
@@ -149,6 +149,7 @@ export function CatalogUpdaterRow({
   onToggle: () => void;
 }) {
   const { t } = useI18n();
+  const [detailOpen, setDetailOpen] = useState(false);
   const actions = {
     configure: () => ctx.open('configure', row),
     history: () => ctx.open('history', row),
@@ -206,6 +207,7 @@ export function CatalogUpdaterRow({
       row={row}
       motion={activity.motion}
       data-catalog-id={row.catalogId}
+      tabIndex={-1}
       onClick={event => {
         if (!ctx.mayRun || !(event.target instanceof Element)) return;
         if (!event.currentTarget.contains(event.target)) return;
@@ -234,13 +236,9 @@ export function CatalogUpdaterRow({
           <span className="catalog-name-primary">
             <CatalogIdentity
               name={row.name}
-              previousNames={row.nameAliases}
               parts={catalogNameParts(row.name)}
-              context={`${row.videoName} · ${row.folderName ?? t('catalogUpdaterSpaceRoot')}`}
-              sheetUrl={row.sheetUrl}
               onConfigure={actions.configure}
               configureLocked={runningLock}
-              onRename={ctx.permissions?.edit ? actions.rename : undefined}
             />
             <span
               className="catalog-save-indicator"
@@ -514,12 +512,12 @@ export function CatalogUpdaterRow({
               row={row}
               teamId={ctx.teamId}
               permissions={ctx.permissions}
-              lockedReason={runningLock}
+              lockedReason={runningLock ? t(catalogWordKey(word.word)) : undefined}
               onPublication={ctx.mayRun ? actions.publication : undefined}
               onChanged={actions.reload}
               onRename={ctx.permissions.edit ? actions.rename : undefined}
               onReveal={ctx.onReveal}
-              onConfigure={row.profile ? actions.configure : undefined}
+              detail={{ open: detailOpen, setOpen: setDetailOpen }}
               onHistory={ctx.client.listCatalogUpdateAttempts ? actions.history : undefined}
               onVideoCatalogs={actions.videoCatalogs}
               onReinsert={reinsertOffered ? () => ctx.reinsert?.open(row) : undefined}

@@ -501,6 +501,16 @@ export function buildTeamRoute(input: TeamRouteInput): string {
 }
 
 /**
+ * The address of one catalog in the catalog manager (091): the manager opens, the list shows
+ * every catalog and the row of this one is scrolled to and focused. A catalog nobody knows leaves
+ * the manager simply open. The manager takes `catalog` out of the address once it has shown it.
+ */
+export function catalogManagerRoute(spaceId: string, catalogId: string): string {
+  const base = buildTeamRoute({ spaceId, query: { updater: true } });
+  return `${base}${base.includes('?') ? '&' : '?'}catalog=${encodeURIComponent(catalogId)}`;
+}
+
+/**
  * The resolver address (`/team`), where entry decisions are made.
  *
  * `showAll` puts the intent in the address rather than in component state,

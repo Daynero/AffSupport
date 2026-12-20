@@ -405,7 +405,7 @@ it('keeps linked launch identities after a rename and does not list launches wit
   const view = start(initial);
   const linked = await screen.findByRole('link', { name: 'Alpha · 2026-10-18' }, { timeout: 750 });
   expect(linked.getAttribute('href')).toContain('launch-a');
-  expect(screen.getByRole('link', { name: 'Beta · running' }).getAttribute('href')).toContain(
+  expect(screen.getByRole('link', { name: 'Beta' }).getAttribute('href')).toContain(
     'launch-b'
   );
   // A launch that lost its ad account is not listed under the accounts (owner, 2026-11-22).

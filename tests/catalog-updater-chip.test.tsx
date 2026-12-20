@@ -79,7 +79,7 @@ describe('the updater chip', () => {
     'keeps the manager accessible without scheduled or active work (%j)',
     state => {
       const { onNavigate } = renderChip(state);
-      const link = screen.getByRole('link', { name: 'Catalog Manager' });
+      const link = screen.getByRole('link', { name: 'Catalogs' });
       expect(link.getAttribute('href')).toBe('/team/s?updater=1');
       expect(link.textContent).not.toContain('Updating');
       expect(link.querySelector('.ui-chip-spinner')).toBeNull();
@@ -91,7 +91,7 @@ describe('the updater chip', () => {
   it('shows the countdown and the number of catalogs while running', () => {
     renderChip(running);
     const link = screen.getByRole('link', {
-      name: /Open the catalog manager: Scheduled catalogs: 3/
+      name: /Catalogs: Scheduled catalogs: 3/
     });
     expect(link.className).not.toContain('ui-chip-busy');
     expect(link.querySelector('.ui-chip-spinner')).toBeNull();

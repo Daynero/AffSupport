@@ -13445,7 +13445,6 @@ input[type='number'] {
   box-shadow: var(--shadow-lg);
 }
 .team-updater-header,
-.team-updater-toolbar,
 .team-updater-footer {
   display: flex;
   flex-wrap: wrap;
@@ -13460,19 +13459,12 @@ input[type='number'] {
 .team-updater-header h2 {
   margin: 0;
 }
-.team-updater-status {
-  margin: var(--space-1) 0 0;
-  color: var(--color-text-muted);
-}
 .team-updater-countdown {
   font-variant-numeric: tabular-nums;
 }
 .team-updater-search {
   flex: 1 1 24rem;
   min-width: 0;
-}
-.team-updater-select-all {
-  display: inline-flex;
 }
 .team-updater-list {
   flex: 1 1 auto;
@@ -13494,21 +13486,6 @@ input[type='number'] {
 .team-updater-filter-field > span {
   font-size: var(--text-sm);
   color: var(--color-text-muted);
-}
-.team-updater-filters {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-5);
-  max-height: 35dvh;
-  overflow: auto;
-}
-.team-updater-active-filters {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-5) var(--space-2);
-  font-size: var(--text-sm);
 }
 .team-updater-detail-backdrop {
   justify-items: end;
@@ -13606,10 +13583,6 @@ input[type='number'] {
   gap: var(--space-2);
   padding: var(--space-1) var(--space-2);
   font-size: var(--text-sm);
-}
-.team-updater-interval-custom .time-input {
-  width: 3.5rem;
-  height: 30px;
 }
 /* A phone: the name gets the width, its schedule and menu sit on the line under it. */
 .team-updater-bulk {
@@ -13710,7 +13683,6 @@ input[type='number'] {
     border-radius: 0;
   }
   .team-updater-header,
-  .team-updater-toolbar,
   .team-updater-footer {
     padding: var(--space-3) var(--space-4);
   }
@@ -13720,9 +13692,6 @@ input[type='number'] {
 }
 
 @media (max-width: 768px) {
-  .team-updater-filters {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .team-updater-detail {
     height: 100dvh;
     max-height: 100dvh;
@@ -14708,15 +14677,6 @@ a.history-subject {
 .catalog-result-attention {
   color: var(--color-warning-text);
 }
-.catalog-icon-help h2 {
-  margin: 0 0 var(--space-5);
-  font-size: var(--text-lg);
-}
-.catalog-icon-help .catalog-icon-legend {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--space-4);
-}
 .catalog-icon-legend {
   display: flex;
   flex-wrap: wrap;
@@ -14973,62 +14933,8 @@ a.history-subject {
 .catalog-identity:hover {
   color: var(--color-accent);
 }
-.catalog-identity-popover {
-  width: min(22rem, calc(100vw - var(--space-5) * 2));
-  max-width: calc(100vw - var(--space-5) * 2);
-  padding: var(--space-2);
-  overflow-wrap: anywhere;
-  font-size: var(--text-sm);
-}
-.catalog-identity-heading {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-2);
-}
-.catalog-identity-heading strong {
-  font-size: var(--text-sm);
-  font-weight: var(--weight-label);
-  line-height: var(--leading-body);
-}
-.catalog-identity-heading small {
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
-  line-height: var(--leading-body);
-}
-.catalog-identity-actions {
-  display: grid;
-  gap: var(--space-1);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--color-border);
-}
-.catalog-identity-actions .catalog-identity-action {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: var(--control-height-md);
-  padding: var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--color-text);
-  background: transparent;
-  text-decoration: none;
-  font-size: var(--text-sm);
-  font-weight: var(--weight-body);
-}
-.catalog-identity-action svg {
-  flex: 0 0 auto;
-  color: var(--color-text-muted);
-}
-.catalog-identity-action:hover {
-  background: var(--color-surface-subtle);
-}
 .catalog-name-line {
   justify-content: space-between;
-}
-.catalog-attention-filter {
-  margin: 0;
 }
 
 .catalog-name-cell {
@@ -15049,18 +14955,7 @@ a.history-subject {
   font-size: var(--text-lg);
   font-weight: var(--weight-label);
 }
-.team-updater-status {
-  font-size: var(--text-sm);
-  line-height: var(--leading-body);
-  margin-top: var(--space-2);
-}
 /* Two facts and the "needs attention" filter on one line, wrapping as a line of words does. */
-.catalog-manager-dialog .team-updater-status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-}
 /* The title block shrinks; "…" and × stay on its row at every width (070, T056: on a phone the
    × used to drop to a row of its own). */
 .catalog-manager-dialog > .team-updater-header {
@@ -15070,30 +14965,12 @@ a.history-subject {
 .catalog-manager-dialog > .team-updater-header > div {
   flex: 1 1 auto;
 }
-.team-updater-toolbar {
-  padding: var(--space-3) var(--space-6) var(--space-4);
-  gap: var(--space-2);
-}
-.team-updater-toolbar .task-date-filter-trigger,
-.team-updater-toolbar .task-date-filter-clear {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: var(--leading-body);
-}
 .team-updater-search {
   max-width: 440px;
   border-radius: var(--radius-md);
   background: transparent;
 }
 .team-updater-search input {
-  font-size: var(--text-sm);
-}
-.team-updater-select-all {
-  margin-inline-start: auto;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-.team-updater-select-all label {
   font-size: var(--text-sm);
 }
 .team-updater-list {
@@ -15270,9 +15147,81 @@ a.history-subject {
   padding-inline-end: var(--space-2);
 }
 
+/* 091: the head is one row — name, chips, search, order, dates, settings, close. */
+.catalog-manager-dialog > .team-updater-header {
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-4) var(--space-6) var(--space-2);
+}
+/* The stretch of the row is the search's: the rest keeps its size. */
+.catalog-manager-dialog > .team-updater-header > .team-updater-chips {
+  flex: 0 0 auto;
+}
+.team-updater-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.team-updater-chip-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+.catalog-manager-dialog > .team-updater-header > .team-updater-search {
+  flex: 1 1 18rem;
+  min-width: 8rem;
+  max-width: none;
+}
+.team-updater-sort {
+  flex: 0 0 auto;
+  width: 11rem;
+}
+.team-updater-total {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+/* A plate that is off must not turn into a dark spot on a ticked row. */
+.catalog-compact-table tbody tr.is-selected .catalog-icon-toolbar button:not([aria-pressed='true']):not(.is-selected),
+.catalog-compact-table tbody tr.is-selected .catalog-icon-toolbar .catalog-grow-count-button.ui-button {
+  background: transparent;
+  border: 1px solid var(--color-border-strong);
+}
+.catalog-manager-dialog > .team-updater-header > h2 {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.team-updater-chips .ui-chip {
+  flex: 0 0 auto;
+  min-height: var(--control-height-sm);
+  padding-inline: var(--space-3);
+}
+/* A phone has no room for one row: the head wraps and the search takes a line. */
+@media (max-width: 1024px) {
+  .catalog-manager-dialog > .team-updater-header {
+    flex-wrap: wrap;
+  }
+}
+/* One strip at the foot, always the same height: the change just made, or the selection's actions. */
+.catalog-manager-dialog > .team-updater-footer {
+  min-height: var(--catalog-footer-height);
+  box-sizing: border-box;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  padding-block: var(--space-2);
+  padding-inline: var(--space-6);
+}
+.catalog-manager-dialog > .team-updater-footer.catalog-undo-notice {
+  justify-content: flex-start;
+}
+.catalog-manager-dialog .catalog-compact-table th .catalog-selection-check {
+  height: var(--control-height-sm);
+}
+
 /* Result count never changes the dialog box; only the list scrolls. */
 .catalog-manager-dialog > .team-updater-header,
-.catalog-manager-dialog > .team-updater-toolbar,
 .catalog-manager-dialog > .team-updater-footer {
   flex-shrink: 0;
 }

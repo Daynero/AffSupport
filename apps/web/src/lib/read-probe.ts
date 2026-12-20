@@ -103,6 +103,13 @@ function wait(milliseconds: number): number {
   return Math.max(0, Math.round(milliseconds));
 }
 
+/** Where the page was: in front or not, online or not. `visible_online`, `hidden_offline`, … */
+export function pageContext(): string {
+  const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
+  const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+  return `${visible ? 'visible' : 'hidden'}_${online ? 'online' : 'offline'}`;
+}
+
 /** For tests. */
 export function resetReadProbe(): void {
   calls.clear();
