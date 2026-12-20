@@ -10,6 +10,7 @@ import {
   type RememberedCatalog
 } from './catalogPreferences';
 import { launchBrowserTimezone } from '../launches/launchTimezone';
+import { readPublicationTime } from './publicationTimeStore';
 import type { LaunchDraft } from '@video-compressor/shared';
 
 /**
@@ -24,9 +25,10 @@ export function useRememberedCatalog(teamId: string) {
   const read = useCallback(
     (): RememberedCatalog => ({
       count: readRememberedProductCount(countKey),
-      publication: readRememberedPublication(publicationKey)
+      publication: readRememberedPublication(publicationKey),
+      time: readPublicationTime(userId)
     }),
-    [countKey, publicationKey]
+    [countKey, publicationKey, userId]
   );
   const saveCount = useCallback(
     (count: number) => saveRememberedProductCount(countKey, count),

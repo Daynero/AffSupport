@@ -164,7 +164,9 @@ describe('the product count', () => {
 describe('the «add video later» time', () => {
   it('is today while the time is still ahead, tomorrow once it has come', () => {
     expect(rememberedPublicationDay('23:30', KYIV, AFTERNOON)).toBe('2026-12-10');
-    expect(rememberedPublicationDay('14:01', KYIV, AFTERNOON)).toBe('2026-12-10');
+    expect(rememberedPublicationDay('14:02', KYIV, AFTERNOON)).toBe('2026-12-10');
+    // Within the server's one-minute lead counts as passed (it would refuse 14:01 at 14:00).
+    expect(rememberedPublicationDay('14:01', KYIV, AFTERNOON)).toBe('2026-12-11');
     expect(rememberedPublicationDay('14:00', KYIV, AFTERNOON)).toBe('2026-12-11');
     expect(rememberedPublicationDay('09:00', KYIV, AFTERNOON)).toBe('2026-12-11');
     // The day is the zone's: past midnight in Kyiv while it is still the 10th in UTC.

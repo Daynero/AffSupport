@@ -15696,6 +15696,10 @@ a.history-subject {
   flex: 0 1 auto;
   min-width: 0;
 }
+/* «Запам'ятати час» belongs to the time, on its own line under the fields. */
+.catalog-publication-controls > .catalog-publication-remember {
+  flex-basis: 100%;
+}
 .catalog-time-input {
   width: 8.5rem;
   max-width: 100%;

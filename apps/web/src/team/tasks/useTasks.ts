@@ -158,6 +158,15 @@ export interface TasksClient {
 
 const defaultClient: TasksClient = teamApi;
 const PAGE_SIZE = 50;
+/** How long the list waits before it asks again by itself after a failed read. */
+const LIST_RETRY_PAUSES_MS = [1_500, 5_000];
+/** Answers that asking again does not change. */
+const LIST_REFUSALS: ReadonlySet<string> = new Set([
+  'PERMISSION_DENIED',
+  'NOT_FOUND',
+  'UNAUTHENTICATED',
+  'INVALID_INPUT'
+]);
 
 export function localDateValue(date: Date): string {
   const year = date.getFullYear();
@@ -319,6 +328,8 @@ export function useTasks({
     };
   }, [identityScope, cacheKey]);
 
+  /** Counts the first page's failed reads, so each one starts its own quiet retry. */
+  const [failedReads, setFailedReads] = useState(0);
   const read = useCallback(
     async (signal: AbortSignal, deferFresh: () => void) => {
       pageRead.current?.abort();
@@ -370,6 +381,7 @@ export function useTasks({
       } catch (cause) {
         if (!signal.aborted && requestGeneration === generation.current) {
           setError(cause instanceof Error ? cause.message : 'INVALID_RESPONSE');
+          setFailedReads(count => count + 1);
         }
       } finally {
         if (requestGeneration === generation.current) readingFirstPage.current = false;
@@ -410,6 +422,39 @@ export function useTasks({
   useEffect(() => {
     refetchRef.current = refetch;
   }, [refetch]);
+
+  /*
+   * A list that failed to load asks again by itself (089). In production the most frequent
+   * error of Tasks was this read failing in transport — 225 times for 25 people in thirty days —
+   * and the board then stood under «could not load» until something else made it read. Two
+   * quiet tries, and one more whenever the network comes back; the error is said only once
+   * they are spent. A refusal is not asked again: the answer would be the same.
+   */
+  const autoRetries = useRef(0);
+  const retryable = error !== null && !LIST_REFUSALS.has(error);
+  useEffect(() => {
+    if (error === null) {
+      autoRetries.current = 0;
+      return;
+    }
+    if (!retryable) return;
+    const again = () => void refetchRef.current();
+    window.addEventListener('online', again);
+    const pause = LIST_RETRY_PAUSES_MS[autoRetries.current];
+    const timer =
+      pause === undefined
+        ? null
+        : setTimeout(() => {
+            autoRetries.current += 1;
+            again();
+          }, pause);
+    return () => {
+      window.removeEventListener('online', again);
+      if (timer) clearTimeout(timer);
+    };
+  }, [error, retryable, failedReads]);
+  /** Still trying by itself: the board waits instead of saying it failed. */
+  const settling = retryable && autoRetries.current < LIST_RETRY_PAUSES_MS.length;
 
   useEffect(() => {
     // A custom client is normally an isolated/test data source, so it cannot
@@ -708,10 +753,10 @@ export function useTasks({
     setLabelIds,
     sort,
     setSort,
-    loading,
+    loading: loading || (settling && tasks.length === 0),
     loadingMore,
     hasMore,
-    error,
+    error: settling ? null : error,
     refetch,
     loadMore,
     create,

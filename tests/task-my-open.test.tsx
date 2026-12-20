@@ -33,11 +33,13 @@ function mount(answers: MyOpenTeamTasks[]) {
   return { ...hook, myOpenTasks, onArrived };
 }
 
-const becomeVisible = async () => {
-  await act(async () => {
+/** The person comes back to the tab; the watch asks again after its pause. */
+const becomeVisible = async (read: { mock: { calls: unknown[] } }) => {
+  const before = read.mock.calls.length;
+  act(() => {
     document.dispatchEvent(new Event('visibilitychange'));
-    await new Promise(resolve => setTimeout(resolve, 900));
   });
+  await waitFor(() => expect(read.mock.calls.length).toBe(before + 1), { timeout: 4_000 });
 };
 
 beforeEach(() => localStorage.clear());
@@ -61,12 +63,13 @@ it('does not greet a browser that has never seen the space with an old task', as
 it('says a task given since the last one it said, once', async () => {
   localStorage.setItem(KEY, '2026-12-20T09:00:00.000Z');
   const newer = given('2026-12-20T10:00:00.000Z');
-  const { result, onArrived } = mount([{ count: 2, latest: newer }]);
+  const { result, onArrived, myOpenTasks } = mount([{ count: 2, latest: newer }]);
   await waitFor(() => expect(result.current).toBe(2));
   expect(onArrived).toHaveBeenCalledOnce();
   expect(onArrived).toHaveBeenCalledWith(newer);
 
-  await becomeVisible();
+  await becomeVisible(myOpenTasks);
+  await waitFor(() => expect(result.current).toBe(2));
   expect(onArrived).toHaveBeenCalledOnce();
 });
 
@@ -79,8 +82,8 @@ it('says a task given while the space was open', async () => {
   await waitFor(() => expect(myOpenTasks).toHaveBeenCalledOnce());
   expect(onArrived).not.toHaveBeenCalled();
 
-  await becomeVisible();
-  expect(result.current).toBe(1);
+  await becomeVisible(myOpenTasks);
+  await waitFor(() => expect(result.current).toBe(1));
   expect(onArrived).toHaveBeenCalledOnce();
 });
 
@@ -99,7 +102,11 @@ it('keeps the last count when a read fails', async () => {
     })
   );
   await waitFor(() => expect(result.current).toBe(4));
-  await becomeVisible();
+  await becomeVisible(myOpenTasks);
+  // The refusal is swallowed a tick after the call; the figure must still be the last one.
+  await act(async () => {
+    await Promise.resolve();
+  });
   expect(result.current).toBe(4);
 });
 

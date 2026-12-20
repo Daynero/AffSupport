@@ -6618,6 +6618,15 @@ asks for a new one), a set taken off its round stays cancelled, a `confirmedAt` 
 person's «Update now».
 No edge change.
 
+## 20270121100000 — «Запам'ятати час» for a deferred video link, per person (owner 2026-12-20)
+
+Additive. Adds `public.user_catalog_publication_time` and `public.get_catalog_publication_time()` /
+`public.set_catalog_publication_time(boolean, text)`, and fills one row (remember on, the time of
+the latest scheduled publication) for every person who scheduled one before. To go back:
+`drop function public.set_catalog_publication_time(boolean, text); drop function
+public.get_catalog_publication_time(); drop table public.user_catalog_publication_time;` — the web
+then falls back to the time kept in the browser.
+
 ## 20270122100000 — a task's brief may be 10 000 characters (089)
 
 Widens `team_tasks_note_check` from 2 000 to 10 000 and re-creates `public.create_team_task` and

@@ -111,6 +111,12 @@ function open(api: ReturnType<typeof client>, initialTask = task()) {
 const titleField = () => document.querySelector('#team-task-title') as HTMLInputElement;
 const FAILED = 'Could not save the latest task changes.';
 
+/** Past the autosave's pause, on the clock the test owns: what follows asserts nothing was sent. */
+const debouncePasses = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(900);
+  });
+
 beforeEach(() => localStorage.setItem('language', 'en'));
 afterEach(() => {
   cleanup();
@@ -120,17 +126,18 @@ afterEach(() => {
 
 describe('the editor', () => {
   it('does not send a name cleared to be typed again, and saves the one typed after it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const api = client();
     open(api);
     await screen.findByRole('heading', { name: 'Task details' });
 
     fireEvent.change(titleField(), { target: { value: '' } });
-    await new Promise(resolve => setTimeout(resolve, 900));
+    await debouncePasses();
     expect(api.updateTask).not.toHaveBeenCalled();
     expect(screen.queryByText(FAILED)).toBeNull();
 
     fireEvent.change(titleField(), { target: { value: '   ' } });
-    await new Promise(resolve => setTimeout(resolve, 900));
+    await debouncePasses();
     expect(api.updateTask).not.toHaveBeenCalled();
 
     fireEvent.change(titleField(), { target: { value: 'Urofarm MA f62' } });
@@ -158,6 +165,7 @@ describe('the editor', () => {
   });
 
   it('drops the half-typed name from a write that was waiting when it is cleared', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const api = client();
     open(api);
     await screen.findByRole('heading', { name: 'Task details' });
@@ -165,7 +173,7 @@ describe('the editor', () => {
     fireEvent.change(titleField(), { target: { value: 'Half a na' } });
     fireEvent.change(titleField(), { target: { value: '' } });
     fireEvent.blur(titleField());
-    await new Promise(resolve => setTimeout(resolve, 900));
+    await debouncePasses();
 
     expect(api.updateTask).not.toHaveBeenCalled();
   });
