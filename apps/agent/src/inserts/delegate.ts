@@ -18,7 +18,7 @@ import {
   type InsertsRunOptions,
   type TeamTransferGrant
 } from '@video-compressor/shared';
-import { probeMedia, type MediaInfo } from '../ffmpeg/tools.js';
+import { gridFrameRate, probeMedia, type MediaInfo } from '../ffmpeg/tools.js';
 import type {
   TeamProcessDelegate,
   TeamProcessDelegateInput,
@@ -163,14 +163,28 @@ const REINSERT_FPS_TOLERANCE = 0.01;
 /** Bits per second taken for the sound of a file whose own figure is unknown, when the picture's is worked out. */
 const GUESSED_AUDIO_BITRATE = 128_000;
 
-/** The replaced video's settings with the source's bitrate added, when it is known. */
-async function withSourceBitrate<T extends object>(
+/**
+ * The whole frames of the grid before the video's first picture: the render's `fps` puts that
+ * picture on the frame nearest its time, so the frames the places were counted on begin there.
+ */
+function startFrames(main: MediaInfo, fps: number): number {
+  const start = main.videoStartTime;
+  return start && start > 0 ? Math.round(start * fps) : 0;
+}
+
+/** The replaced video's settings with what is known of its source added: bitrate, sound codec, first frame. */
+async function withSourceBitrate<T extends { fps: number }>(
   reinsert: T,
   main: MediaInfo,
   file: string
-): Promise<T & { sourceBitrate?: number }> {
+): Promise<T & { sourceBitrate?: number; audioCodec?: string; startFrames?: number }> {
   const sourceBitrate = await sourceVideoBitrate(main, file);
-  return sourceBitrate === null ? reinsert : { ...reinsert, sourceBitrate };
+  return {
+    ...reinsert,
+    ...(sourceBitrate === null ? {} : { sourceBitrate }),
+    ...(main.audioCodec ? { audioCodec: main.audioCodec } : {}),
+    ...(startFrames(main, reinsert.fps) > 0 ? { startFrames: startFrames(main, reinsert.fps) } : {})
+  };
 }
 
 /**
@@ -241,7 +255,8 @@ export async function renderRequest(
   const reinsert = options.reinsert;
   if (reinsert) {
     // The grid is the one the places were counted on; a file that measures differently is not it.
-    const measured = main.frameRate;
+    // Read the way the scan reads it: a phone's variable-rate file has an average of its own.
+    const measured = gridFrameRate(main);
     if (!measured || Math.abs(measured - reinsert.fps) / reinsert.fps > REINSERT_FPS_TOLERANCE)
       throw new InsertsRunError('INSERTS_OPTIONS_INVALID');
     if (reinsert.captions && reinsert.captions.bottom > even(main.height!))
@@ -249,6 +264,15 @@ export async function renderRequest(
   }
   for (const placement of options.placements)
     if (placement.endMs > mainMs + 50) throw new InsertsRunError('INSERTS_PLACEMENT_PAST_END');
+  // 088: the places are frames counted from the first picture; the render's clock starts at 0.
+  const shiftMs = reinsert ? (startFrames(main, reinsert.fps) * 1000) / reinsert.fps : 0;
+  const placements = shiftMs
+    ? options.placements.map(p => ({
+        ...p,
+        startMs: p.startMs + shiftMs,
+        endMs: p.endMs + shiftMs
+      }))
+    : options.placements;
   return {
     mainPath: input.sourceFile,
     outputPath: path.join(input.workspace, 'inserts.mp4'),
@@ -256,7 +280,7 @@ export async function renderRequest(
     height: main.height!,
     frameRate: reinsert ? reinsert.fps : Math.round(main.frameRate || 30),
     hasAudio: main.hasAudio,
-    inserts: await clipFittedInserts(options.placements, fileOf, clipMedia, Boolean(reinsert)),
+    inserts: await clipFittedInserts(placements, fileOf, clipMedia, Boolean(reinsert)),
     hook,
     music: options.music
       ? {

@@ -28,6 +28,7 @@ import {
   buildInsertsFfmpegArgs,
   laidFrameSpans,
   reinsertBand,
+  reinsertFirstFrame,
   type InsertEncoder,
   type InsertRenderOptions
 } from './render-args.js';
@@ -152,11 +153,12 @@ function captionLayerWriter(
   if (!band || !captions) return null;
   const layerer = createCaptionLayerer(band.width, captions);
   const spans = laidFrameSpans(options);
+  const first = reinsertFirstFrame(options);
   return stream =>
     pumpCaptionLayers(spawnCaptionReader(command, buildCaptionReaderArgs(options), cwd), stream, {
       width: band.width,
       height: band.height,
-      covered: n => spans.some(span => n >= span.first && n < span.last),
+      covered: n => spans.some(span => n + first >= span.first && n + first < span.last),
       layer: (strip, out) => void layerer.layer(strip, 3, out),
       signal
     });

@@ -304,6 +304,28 @@ describe('band and style', () => {
     expect(createBandFinder(w, h).finish().main).toBeNull();
   });
 
+  it('does not take the flat bars of a letterbox or a pillarbox for the caption band', () => {
+    const w = 120;
+    const h = 100;
+    const finder = createBandFinder(w, h);
+    for (let pair = 0; pair < 6; pair++) {
+      // Black bars at the sides (columns 0-29 and 90-119); a picture in the middle that changes;
+      // a white caption at rows 70-80 that stays.
+      const frames = [30 + pair * 10, 150 + pair * 10].map(grey => {
+        const f = new Uint8Array(w * h * 3);
+        for (let y = 0; y < h; y++)
+          for (let x = 30; x < 90; x++) f.set([grey, grey, (x * 3 + y) % 255], (y * w + x) * 3);
+        for (let y = 70; y < 80; y++)
+          for (let x = 40; x < 80; x += 2) f.set([255, 255, 255], (y * w + x) * 3);
+        return f;
+      });
+      finder.push(frames[0], frames[1]);
+    }
+    const r = finder.finish();
+    expect(r.main).toMatchObject({ top: 70, bottom: 80 });
+    expect(r.palette[0].rgb).toEqual([255, 255, 255]);
+  });
+
   it('reads only cuts where the picture changed completely and that are the edge of a place', () => {
     const segments = [
       { start: 0, jump: 0 },

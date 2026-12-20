@@ -138,6 +138,28 @@ describe('reinsert scan contract', () => {
     expect(gridRate(media({ nominalFrameRate: null, frameRate: null }))).toBeNull();
   });
 
+  it('keeps a declared 30000/1001 to the last digit, in every way it can be reached', () => {
+    const exact = 30000 / 1001;
+    expect(gridRate(media({ nominalFrameRate: 29.97, exactFrameRate: exact }))).toBe(exact);
+    expect(
+      gridRate(media({ frameRate: 29.97, nominalFrameRate: 29.97, exactFrameRate: exact }))
+    ).toBe(exact);
+    // A cadence measured as a share of the declared rate (a 60 header over a 30 body)
+    expect(
+      gridRate(
+        media({
+          measuredBodyFrameRate: 29.97,
+          nominalFrameRate: 59.94,
+          exactFrameRate: 60000 / 1001
+        })
+      )
+    ).toBe(exact);
+    // ...but a rate that only looks close is left alone: 29.97 is not 30.
+    expect(
+      gridRate(media({ measuredBodyFrameRate: 29.97, nominalFrameRate: 30, exactFrameRate: 30 }))
+    ).toBe(29.97);
+  });
+
   it('looks at a few frames inside each place, never at its edges', () => {
     const picks = doubtFrames([
       { start: 10, end: 13 },

@@ -9,7 +9,9 @@ import {
   buildInsertsFfmpegArgs,
   buildInsertsFilterGraph,
   frameAt,
+  audioCopies,
   laidFrameSpans,
+  reinsertFirstFrame,
   type InsertRenderOptions
 } from '../apps/agent/src/inserts/render-args.js';
 import { runTool } from '../apps/agent/src/stitcher/run.js';
@@ -104,6 +106,46 @@ describe('render arguments of a replaced video', () => {
     expect(buildInsertsFfmpegArgs({ ...base, voiceVolume: 0.5 })).toContain('aac');
     const music = { path: '/m.mp3', volume: 0.2, offsetMs: 0, outputMs: 9000 };
     expect(buildInsertsFfmpegArgs({ ...base, music })).toContain('aac');
+  });
+
+  it('copies the sound a mp4 holds as it is, and encodes the rest to AAC', () => {
+    const withCodec = (audioCodec: string | null) =>
+      buildInsertsFfmpegArgs({ ...base, reinsert: { fps: base.frameRate, captions, audioCodec } });
+    for (const kept of ['aac', 'mp3', 'AAC', null]) {
+      const out = withCodec(kept);
+      expect(out).toContain('copy');
+      expect(out).not.toContain('aac');
+    }
+    for (const changed of ['pcm_s16le', 'opus', 'vorbis', 'flac']) {
+      const out = withCodec(changed);
+      expect(out.slice(out.indexOf('-c:a'), out.indexOf('-c:a') + 4)).toEqual([
+        '-c:a',
+        'aac',
+        '-b:a',
+        '128k'
+      ]);
+    }
+    expect(audioCopies(undefined)).toBe(true);
+  });
+
+  it('makes no sound stream for a video without one', () => {
+    const silent = buildInsertsFfmpegArgs({ ...base, hasAudio: false });
+    expect(silent).not.toContain('0:a:0');
+    expect(silent).not.toContain('-c:a');
+  });
+
+  it('delays the layer when the first picture of the video is shown later', () => {
+    const plain = buildInsertsFfmpegArgs(base);
+    expect(plain).not.toContain('-itsoffset');
+    expect(buildInsertsFilterGraph(base).graph).not.toContain('shortest');
+    const late = { ...base, reinsert: { fps: base.frameRate, captions, startFrames: 2 } };
+    const lateArgs = buildInsertsFfmpegArgs(late);
+    const at = lateArgs.indexOf('-itsoffset');
+    expect(lateArgs[at + 1]).toBe((2 / base.frameRate).toFixed(6));
+    expect(lateArgs[at + 2]).toBe('-f');
+    expect(buildInsertsFilterGraph(late).graph).toContain(':shortest=1,format=yuv420p[layered]');
+    expect(reinsertFirstFrame(late)).toBe(2);
+    expect(reinsertFirstFrame(base)).toBe(0);
   });
 
   it('uses the crf it is given', () => {
@@ -286,6 +328,44 @@ describe('the delegate of a replaced video', () => {
       probe
     );
     expect(request.frameRate).toBe(fps);
+  });
+
+  it('takes the grid rate of a variable-rate file, not its average', async () => {
+    // A phone's file: 28.7 on average, 30 where it moves.
+    const moving = media({ frameRate: 28.703, nominalFrameRate: 30, measuredBodyFrameRate: 30 });
+    const request = await renderRequest(
+      options({ fps: 30, captions: null }),
+      files,
+      moving,
+      input,
+      probe
+    );
+    expect(request.frameRate).toBe(30);
+  });
+
+  it('hands on what is known of the source: its sound codec, and where its first picture is', async () => {
+    const request = await renderRequest(
+      options({ fps: 30, captions: null }),
+      files,
+      media({ frameRate: 30, audioCodec: 'pcm_s16le', videoStartTime: 0.0333 }),
+      input,
+      probe
+    );
+    expect(request.reinsert).toMatchObject({ audioCodec: 'pcm_s16le', startFrames: 1 });
+    // The places are counted from the first picture; the render's clock starts at 0.
+    expect(request.inserts[0]).toMatchObject({
+      startMs: 1000 + 1000 / 30,
+      endMs: 4000 + 1000 / 30
+    });
+    const early = await renderRequest(
+      options({ fps: 30, captions: null }),
+      files,
+      media({ frameRate: 30, videoStartTime: 0 }),
+      input,
+      probe
+    );
+    expect(early.reinsert).toEqual({ fps: 30, captions: null });
+    expect(early.inserts[0]).toMatchObject({ startMs: 1000, endMs: 4000 });
   });
 
   it('refuses a rate more than a hundredth off the measured one', async () => {

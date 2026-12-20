@@ -72,6 +72,18 @@ export interface InsertRenderOptions {
      * (see `reinsertTargetBitrate`).
      */
     sourceBitrate?: number | null;
+    /**
+     * The video's sound codec, when known. What an mp4 cannot hold as it is (PCM, Vorbis...) is
+     * encoded to AAC; absent or unknown, the sound is copied as before (see `audioCopies`).
+     */
+    audioCodec?: string | null;
+    /**
+     * Whole frames of the grid the finished video's first picture is shown at (a cut file or a
+     * phone's does not start at 0). The places were counted from that first picture, so the
+     * run has moved every placement by this much; the caption reader, which counts from the
+     * first picture too, takes it back (see `reinsertFirstFrame`).
+     */
+    startFrames?: number | null;
   };
   /** x264 preset. `medium` keeps a one-minute video around real time on a laptop. */
   preset?: string;
@@ -203,6 +215,12 @@ export function laidFrameSpans(options: InsertRenderOptions): { first: number; l
   const spans = options.inserts.map(insert => laidFrameSpan(fps, insert));
   if (options.hook) spans.push(laidFrameSpan(fps, { startMs: 0, endMs: options.hook.durationMs }));
   return spans;
+}
+
+/** The output frame the first picture of the finished video lands on (0 for most files). */
+export function reinsertFirstFrame(options: InsertRenderOptions): number {
+  const frames = options.reinsert?.startFrames;
+  return frames && Number.isFinite(frames) && frames > 0 ? Math.round(frames) : 0;
 }
 
 /** The grid the graph runs on: the given rate as it is, 30 only when there is none. */
@@ -387,11 +405,21 @@ export function buildInsertsFilterGraph(rawOptions: InsertRenderOptions): {
     // The layer is as long as the video and clear outside the clips, so it needs no `enable`.
     // Last of all, on top of the clips, the hook and the old pictures' captions alike.
     chains.push(
-      `[${current}][${layerInput(options)}:v]overlay=0:${band.top}:format=auto,format=yuv420p[layered]`
+      `[${current}][${layerInput(options)}:v]overlay=0:${band.top}:format=auto` +
+        // Its first picture is delayed when the video's is: the video then ends with the layer, not a frame after.
+        `${reinsertFirstFrame(options) > 0 ? ':shortest=1' : ''},format=yuv420p[layered]`
     );
     current = 'layered';
   }
   return { graph: chains.join(';'), videoLabel: current, audioLabel: audio };
+}
+
+/** Sound codecs an mp4 holds and every player plays, so a replaced video keeps them as they are. */
+const MP4_COPYABLE_AUDIO = new Set(['aac', 'mp3']);
+
+/** Whether the video's sound can go into the new mp4 untouched; unknown is taken to be yes. */
+export function audioCopies(codec: string | null | undefined): boolean {
+  return !codec || MP4_COPYABLE_AUDIO.has(codec.toLowerCase());
 }
 
 export type InsertEncoder = 'libx264' | 'h264_videotoolbox';
@@ -498,6 +526,9 @@ export function buildInsertsFfmpegArgs(
   }
   const band = reinsertBand(options);
   if (band) {
+    // The layer's first picture is the video's first, which may be shown some frames in.
+    const first = reinsertFirstFrame(options);
+    if (first > 0) inputs.push('-itsoffset', (first / gridRate(options)).toFixed(6));
     inputs.push(
       '-f',
       'rawvideo',
@@ -513,7 +544,8 @@ export function buildInsertsFfmpegArgs(
   }
   const { graph, videoLabel, audioLabel } = buildInsertsFilterGraph(options);
   // The voiceover untouched (no gain, no music, no clip sound) is copied, not encoded again.
-  const copyAudio = options.reinsert && audioLabel === '0:a:0';
+  const copyAudio =
+    options.reinsert && audioLabel === '0:a:0' && audioCopies(options.reinsert.audioCodec);
   return [
     '-hide_banner',
     // The caption layer arrives on stdin; with `-nostdin` the pipe would be closed at once.

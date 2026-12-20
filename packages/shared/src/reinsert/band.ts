@@ -22,6 +22,10 @@ export const BAND_ROW_SHARE = 0.04;
 export const BAND_MIN_ROWS = 8;
 /** A pixel persisting in more than this share of the cuts is "chrome" (a logo, a frame, a bar). */
 export const CHROME_SHARE = 0.9;
+/** Two pixels of a bar are one colour when every channel is within this much (a flat bar is not quite flat after encoding). */
+export const BAR_TOLERANCE = 12;
+/** A flat run of rows (columns) is a bar of the picture, not a part of a caption plate, from this share of the height (width) up. */
+export const BAR_MIN_SHARE = 0.08;
 /** Colours kept in the palette. */
 export const PALETTE_SIZE = 10;
 /** The palette counts colours at this many bits per channel dropped. */
@@ -105,10 +109,49 @@ export function createBandFinder(width: number, height: number): BandFinder {
   const count = new Uint16Array(pixels);
   const at = growable(n => new Uint32Array(n));
   const key = growable(n => new Uint16Array(n));
+  // A bar of one flat colour (the black of a letterbox, the side of a pillarbox) stays put at every
+  // cut, so it would outweigh any caption. A row (a column) that is one colour in every frame read
+  // is such a bar: it is no caption band, and does not count in the width the share is taken of.
+  const rowVaries = new Uint8Array(height);
+  const colVaries = new Uint8Array(width);
+  const markBars = (frame: Uint8Array | Uint8ClampedArray) => {
+    for (let y = 0; y < height; y++) {
+      if (rowVaries[y]) continue;
+      const row = y * width * 3;
+      for (let x = 1; x < width; x++) {
+        const q = row + x * 3;
+        if (
+          Math.abs(frame[q] - frame[row]) > BAR_TOLERANCE ||
+          Math.abs(frame[q + 1] - frame[row + 1]) > BAR_TOLERANCE ||
+          Math.abs(frame[q + 2] - frame[row + 2]) > BAR_TOLERANCE
+        ) {
+          rowVaries[y] = 1;
+          break;
+        }
+      }
+    }
+    for (let x = 0; x < width; x++) {
+      if (colVaries[x]) continue;
+      const top = x * 3;
+      for (let y = 1; y < height; y++) {
+        const q = (y * width + x) * 3;
+        if (
+          Math.abs(frame[q] - frame[top]) > BAR_TOLERANCE ||
+          Math.abs(frame[q + 1] - frame[top + 1]) > BAR_TOLERANCE ||
+          Math.abs(frame[q + 2] - frame[top + 2]) > BAR_TOLERANCE
+        ) {
+          colVaries[x] = 1;
+          break;
+        }
+      }
+    }
+  };
   let used = 0;
   return {
     push(before, after) {
       used++;
+      markBars(before);
+      markBars(after);
       for (let i = 0, q = 0; i < pixels; i++, q += 3) {
         const dr = Math.abs(after[q] - before[q]);
         const dg = Math.abs(after[q + 1] - before[q + 1]);
@@ -127,14 +170,36 @@ export function createBandFinder(width: number, height: number): BandFinder {
     finish() {
       if (used === 0)
         return { width, height, used, chromeShare: 0, bands: [], main: null, palette: [] };
+      // Only a long flat run counts as a bar: a thin flat edge may well be a plate of the captions.
+      const flatRuns = (varies: Uint8Array, minLength: number) => {
+        const bar = new Uint8Array(varies.length);
+        for (let a = 0; a < varies.length;) {
+          if (varies[a]) {
+            a++;
+            continue;
+          }
+          let b = a;
+          while (b < varies.length && !varies[b]) b++;
+          if (b - a >= minLength) bar.fill(1, a, b);
+          a = b;
+        }
+        return bar;
+      };
+      const barRow = flatRuns(rowVaries, Math.ceil(height * BAR_MIN_SHARE));
+      const barCol = flatRuns(colVaries, Math.ceil(width * BAR_MIN_SHARE));
       const rows = new Float64Array(height);
       let chrome = 0;
+      let live = 0;
+      for (let x = 0; x < width; x++) if (!barCol[x]) live++;
       for (let i = 0; i < pixels; i++) {
         const share = count[i] / used;
-        rows[Math.floor(i / width)] += share;
+        const y = Math.floor(i / width);
         if (share > CHROME_SHARE) chrome++;
+        if (!barRow[y] && !barCol[i - y * width]) rows[y] += share;
       }
-      const rowShare = Array.from(rows, x => x / width);
+      // A picture with no varying column at all has no bars to tell from it: count the whole width.
+      const across = live || width;
+      const rowShare = Array.from(rows, (x, y) => (barRow[y] ? 0 : x / across));
       const bands: BandRows[] = [];
       let s = -1;
       for (let y = 0; y <= height; y++) {
@@ -162,7 +227,7 @@ export function createBandFinder(width: number, height: number): BandFinder {
       if (main) {
         for (let k = 0; k < at.length; k++) {
           const y = Math.floor(at.at(k) / width);
-          if (y < main.top || y >= main.bottom) continue;
+          if (y < main.top || y >= main.bottom || barCol[at.at(k) - y * width]) continue;
           const c = key.at(k);
           bins.set(c, (bins.get(c) ?? 0) + 1);
           total++;

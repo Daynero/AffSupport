@@ -49,7 +49,7 @@ import {
   type SlotLetterStats,
   type TeamTransferGrant
 } from '@video-compressor/shared';
-import { ffmpegPath, probeMedia, type MediaInfo } from '../ffmpeg/tools.js';
+import { ffmpegPath, gridFrameRate, probeMedia, type MediaInfo } from '../ffmpeg/tools.js';
 import { diagnostics, durationBucket } from '../server/diagnostics-log.js';
 import { runTool } from '../stitcher/run.js';
 import type { TeamProcessTransfer } from '../team-bridge/process.js';
@@ -182,8 +182,7 @@ export function selectFrames(frames: readonly number[]): string {
  * average a held tail drags down, and not rounded. The render reads the same value.
  */
 export function gridRate(media: MediaInfo): number | null {
-  const rate = media.measuredBodyFrameRate ?? media.nominalFrameRate ?? media.frameRate;
-  return rate && Number.isFinite(rate) && rate > 0 ? rate : null;
+  return gridFrameRate(media);
 }
 
 /** A few frames of each place, spread inside it and away from its edges. */
