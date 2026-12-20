@@ -16,6 +16,8 @@ const SAMPLES = [
   'https://shop.test/p q',
   'https://shop.test/p\nq',
   'https://shop.test/p\u0001q',
+  'https://shop.test/p\u007fq',
+  'https://shop.test/p\u001fq',
   'https://shop.test/p\u00a0q',
   'https://shop.test/p\u2028q',
   'http://shop.test/p',
@@ -58,6 +60,8 @@ it('refuses what the rules name, as the database does', async () => {
     ['javascript:alert(1)', 'not_https'],
     ['https://shop.test/p q', 'line_break'],
     ['https://shop.test/p\tq', 'line_break'],
+    ['https://shop.test/p\u0001q', 'line_break'],
+    ['https://shop.test/p\u007fq', 'line_break'],
     [`https://shop.test/${'x'.repeat(1983)}`, 'too_long'],
     ['', 'empty']
   ] as const) {

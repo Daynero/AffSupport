@@ -1,5 +1,5 @@
 begin;
-select plan(24);
+select plan(27);
 
 -- 091 wave 5 (20270124100000): «Change a catalog's content». A change needs edit and process,
 -- answers a busy catalog with its word, holds the catalog the way the 081 editor does (so the
@@ -95,6 +95,8 @@ select is((select refresh_texts from public.team_catalog_update_profiles where c
   false, 'refresh texts is switched off');
 select ok(private.catalog_sheet_busy('09100000-0000-4000-8000-000000000102'), 'the editor sees the catalog busy under the change''s lease');
 select is(pg_temp.blocker(), 'editing', 'a second change is «editing»');
+select is(private.catalog_content_blocker('09100000-0000-4000-8000-000000000011','09100000-0000-4000-8000-000000000102',
+  '09100000-0000-4000-8000-0000000c0001'), null, 'the change itself (its repeat, the background pass) is not blocked by itself');
 select throws_ok($$select pg_temp.begin('09100000-0000-4000-8000-0000000c0001','price','{"rows":[[1,{"price":16}]]}')$$,
   'PT409','REQUEST_REUSE_CONFLICT','the same change id with another action is a conflict');
 select is(public.service_settle_catalog_content_change('09100000-0000-4000-8000-0000000c0001','w1','applied',null) ->> 'state',
@@ -113,6 +115,10 @@ select is((select refresh_texts from public.team_catalog_update_profiles where c
 select is(public.service_begin_catalog_content_undo('09100000-0000-4000-8000-000000000011','09100000-0000-4000-8000-000000000001',
   '09100000-0000-4000-8000-0000000c0001','09100000-0000-4000-8000-0000000c0008','u2') ->> 'state', 'undone',
   'a second undo answers that it is undone');
+
+-- Control characters: refused as the preview refuses them.
+select ok(not private.catalog_content_link_ok('https://a.test/' || chr(1)), 'a link with \x01 is refused');
+select ok(not private.catalog_content_link_ok('https://a.test/' || chr(127)), 'a link with \x7f is refused');
 
 -- The fence and the journal's own protection.
 select ok(private.task_cleanup_coverage_verified()

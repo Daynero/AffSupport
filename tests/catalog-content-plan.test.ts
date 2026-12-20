@@ -94,6 +94,26 @@ describe('a link replaced whole', () => {
     expect(p.problems.map(problem => problem.code)).toEqual(['several_links']);
   });
 
+  it('replaces whole when the blocks keep no link of their own, or all the same one', () => {
+    for (const links of [
+      [null, null],
+      ['https://same.test/', 'https://same.test/'],
+      ['https://same.test/', null]
+    ]) {
+      const p = plan(
+        {
+          sourceLink: 'https://base.test/',
+          creatives: links.map((sourceLink, k) => ({ k, sourceLink })),
+          rowCreatives: [0, 0, 1, 1],
+          rowsUsable: true
+        },
+        { kind: 'link', mode: 'replace', value: 'https://new.test/' }
+      );
+      expect(p.problems, JSON.stringify(links)).toEqual([]);
+      expect(p.changedRows).toBe(4);
+    }
+  });
+
   it('carries a single creative that keeps its own link along', () => {
     const p = plan(
       {

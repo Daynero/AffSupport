@@ -7,6 +7,7 @@ import {
   type CatalogFeedStore
 } from '../supabase/functions/_shared/catalog-feed';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors';
+import { CatalogVideoR2 } from '../supabase/functions/_shared/r2-catalog-video';
 import {
   PRODUCT_CATALOG_TEMPLATE,
   buildProductCatalogRows
@@ -71,7 +72,9 @@ function bucket(marker: string | null = 'round-1', rows = built()) {
   return { store, puts, rowsNow, objects };
 }
 
-function service(responses: Record<string, unknown>) {
+function service(input: Record<string, unknown>) {
+  // A change not seen before, unless the test says otherwise.
+  const responses: Record<string, unknown> = { service_catalog_content_status: { receipts: [] }, ...input };
   const calls: Array<[string, Record<string, unknown>]> = [];
   return {
     calls,
@@ -281,11 +284,12 @@ describe('the routes', () => {
     );
     expect(result).toMatchObject({ state: 'applied', undoable: true });
     expect(rpc.calls.map(c => c[0])).toEqual([
+      'service_catalog_content_status',
       'service_catalog_content_context',
       'service_begin_catalog_content_change',
       'service_settle_catalog_content_change'
     ]);
-    expect(rpc.calls[2]![1]).toMatchObject({ p_owner: owner, p_outcome: 'applied' });
+    expect(rpc.calls[3]![1]).toMatchObject({ p_owner: owner, p_outcome: 'applied' });
     expect(rowsNow()[3]![column('link')]).toBe(NEW);
   });
 
@@ -322,7 +326,10 @@ describe('the routes', () => {
         { service: bad as never, feeds: null }
       )
     ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-    expect(bad.calls.map(c => c[0])).toEqual(['service_catalog_content_context']);
+    expect(bad.calls.map(c => c[0])).toEqual([
+      'service_catalog_content_status',
+      'service_catalog_content_context'
+    ]);
     const drive = service({
       service_catalog_content_context: contextOf([{ catalogId: CATALOG, state: 'drive' }])
     });
@@ -441,5 +448,110 @@ describe('the background pass', () => {
     expect(
       await recoverCatalogContentChanges({ service: rpc as never, feeds: null, owner: 'pass' })
     ).toEqual({ attempted: 0, applied: 0 });
+  });
+});
+
+describe('review fixes', () => {
+  it('a repeated apply answers from the journal and never plans the changed records again', async () => {
+    const { store } = bucket('round-1', built(NEW));
+    const rpc = service({
+      service_catalog_content_status: { receipts: [receipt('output_pending')] },
+      service_begin_catalog_content_change: (args: { p_request: { patch: unknown } }) => {
+        expect(args.p_request.patch).toEqual({});
+        return plan({ leaseOwner: 'someone-else' });
+      }
+    });
+    const result = await handleCatalogContent(
+      'apply',
+      {
+        ...scope,
+        catalogId: CATALOG,
+        changeId: CHANGE,
+        batchId: BATCH,
+        revision: REVISION,
+        // The same action: on the changed records its plan would be nothing.
+        action: { kind: 'link', mode: 'replace', value: NEW }
+      },
+      ACTOR,
+      { service: rpc as never, feeds: store }
+    );
+    expect(result).toMatchObject({ changeId: CHANGE, state: 'output_pending' });
+    expect(rpc.calls.map(c => c[0])).toEqual([
+      'service_catalog_content_status',
+      'service_begin_catalog_content_change'
+    ]);
+  });
+
+  it('a catalog without a link of its own is skipped, the others previewed', async () => {
+    const other = '66666666-6666-4666-8666-666666666666';
+    const rpc = service({
+      service_catalog_content_context: contextOf([
+        okEntry({ catalogId: other, record: { ...record(OLD), sourceLink: null } }),
+        okEntry()
+      ])
+    });
+    const preview = await handleCatalogContent(
+      'preview',
+      {
+        ...scope,
+        catalogIds: [CATALOG, other],
+        action: { kind: 'link', mode: 'replace', value: NEW },
+        seed: BATCH
+      },
+      ACTOR,
+      { service: rpc as never, feeds: null }
+    );
+    expect(preview).toMatchObject({
+      totals: { catalogs: 1 },
+      catalogs: [
+        { catalogId: CATALOG, state: 'ready' },
+        { catalogId: other, state: 'skipped', reason: 'no_link' }
+      ]
+    });
+  });
+
+  it('a feed another writer replaced in between is 412: a retry that reads it again', async () => {
+    const held = bucket();
+    const conditional: Array<string | undefined> = [];
+    held.store.putFeed = vi.fn(async (_key, _bytes, _marker, _signal, ifMatch?: string) => {
+      conditional.push(ifMatch);
+      throw new TeamFunctionError('DELIVERY_UNAVAILABLE', { retryable: true });
+    });
+    const rpc = service({ service_settle_catalog_content_change: receipt('output_pending') });
+    await runCatalogContentOutput({ service: rpc as never, feeds: held.store }, planOf(), 'owner');
+    expect(conditional).toEqual(['e']);
+    expect(rpc.calls[0]![1]).toMatchObject({ p_outcome: 'retry', p_code: 'DELIVERY_UNAVAILABLE' });
+  });
+
+  it('the R2 adapter sends If-Match only when asked, and reads 412 as a retryable miss', async () => {
+    const seen: Array<string | null> = [];
+    let status = 412;
+    const fetcher: typeof fetch = async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      seen.push(request.headers.get('if-match'));
+      return new Response(null, { status, headers: { etag: '"new"' } });
+    };
+    const r2 = new CatalogVideoR2(
+      {
+        accountId: 'a'.repeat(32),
+        stagingBucket: 'soty-catalog-videos-dev-staging',
+        publicBucket: 'soty-catalog-videos-dev-public',
+        publicOrigin: 'https://catalog-videos-dev.test',
+        zoneId: 'b'.repeat(32),
+        purgeToken: 'not-a-real-token',
+        partVerification: 'readback'
+      },
+      { sign: async (request: Request) => request },
+      fetcher
+    );
+    const key = catalogFeedKey(FEED);
+    await expect(
+      r2.putFeed(key, new Uint8Array([1]), 'round-1', signal, '"held"')
+    ).rejects.toMatchObject({ code: 'DELIVERY_UNAVAILABLE', retryable: true });
+    status = 200;
+    await expect(r2.putFeed(key, new Uint8Array([1]), 'round-1', signal)).resolves.toEqual({
+      etag: '"new"'
+    });
+    expect(seen).toEqual(['"held"', null]);
   });
 });

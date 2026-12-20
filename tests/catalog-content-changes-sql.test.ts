@@ -13,8 +13,15 @@ const STRANGER = '09100000-0000-4000-8000-000000000002';
 const TEAM = '09100000-0000-4000-8000-000000000011';
 const ROOT = '09100000-0000-4000-8000-000000000101';
 const BATCH = '09100000-0000-4000-8000-0000000b0001';
+// A second space, whose owner stops being an R2 pilot: its space is no longer allowed.
+const OTHER = '09100000-0000-4000-8000-000000000003';
+const TEAM2 = '09100000-0000-4000-8000-000000000012';
+const ROOT2 = '09100000-0000-4000-8000-000000000102';
 
 let db: TeamTestDb;
+const TEAM_ONE = TEAM;
+const ROOT_ONE = ROOT;
+const OWNER_ONE = OWNER;
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -41,6 +48,26 @@ beforeAll(async () => {
   await db.root('update public.teams set storage_root_material_id=$2 where id=$1', [TEAM, ROOT]);
   await db.root('commit');
   await db.root('insert into public.team_catalog_updaters(team_id) values($1) on conflict do nothing', [TEAM]);
+  await createUser(db, { id: OTHER, email: 'content-other@example.invalid' });
+  await db.root('insert into public.storage_r2_pilots(user_id,max_space_bytes) values($1,1000000000)', [
+    OTHER
+  ]);
+  await db.root('begin');
+  await db.root(
+    "insert into public.teams(id,name,owner_id,storage_backend,storage_pilot) values($1,'Other R2',$2,'r2',true)",
+    [TEAM2, OTHER]
+  );
+  await db.root(
+    "insert into public.team_members(team_id,user_id,base_role) values($1,$2,'admin') on conflict do nothing",
+    [TEAM2, OTHER]
+  );
+  await db.root("insert into public.team_materials(id,team_id,name,kind) values($1,$2,'Other R2','folder')", [
+    ROOT2,
+    TEAM2
+  ]);
+  await db.root('update public.teams set storage_root_material_id=$2 where id=$1', [TEAM2, ROOT2]);
+  await db.root('commit');
+  await db.root('insert into public.team_catalog_updaters(team_id) values($1) on conflict do nothing', [TEAM2]);
 }, 300_000);
 afterAll(async () => {
   await db?.close();
@@ -54,7 +81,11 @@ async function catalog(input: {
   count?: number;
   snapshot?: Json;
   scheduled?: boolean;
+  team?: string;
 }): Promise<string> {
+  const TEAM = input.team ?? TEAM_ONE;
+  const ROOT = TEAM === TEAM_ONE ? ROOT_ONE : ROOT2;
+  const OWNER = TEAM === TEAM_ONE ? OWNER_ONE : OTHER;
   const object = randomUUID();
   const video = randomUUID();
   const id = randomUUID();
@@ -474,5 +505,97 @@ describe('busy and the background pass', () => {
     expect(columns).not.toContain('before');
     expect(columns).not.toContain('after');
     expect(columns).not.toContain('params');
+  });
+});
+
+describe('review fixes', () => {
+  const due = async (limit = 3) =>
+    (await db.root<{ v: Json[] }>('select public.service_due_catalog_content_changes($1,$2) v', ['pass', limit]))[0]!.v;
+  const writerGone = async (change: string, id: string) => {
+    await db.root("update private.catalog_content_changes set lease_until=now()-interval '1 second' where change_id=$1", [change]);
+    await db.root(
+      "update public.team_catalog_updater_items set lease_expires_at=now()-interval '1 second' where catalog_material_id=$1",
+      [id]
+    );
+  };
+
+  it('a repeat or the pass during a video publication takes nothing and writes nothing', async () => {
+    const id = await catalog({ scheduled: true });
+    const change = randomUUID();
+    const request = { kind: 'link', revision: await revision(id), patch: { sourceLink: 'https://pub.test/' } };
+    await begin(id, change, request);
+    await writerGone(change, id);
+    // A publication job of the catalog (its policy and target are not this suite's: FKs off).
+    await db.root("set session_replication_role = 'replica'");
+    await db.root(
+      "insert into private.catalog_video_publication_jobs(catalog_material_id,team_id,revision,command_id,target_id,actor_id,state) values($1,$2,1,gen_random_uuid(),gen_random_uuid(),$3,'applying')",
+      [id, TEAM, OWNER]
+    );
+    await db.root("set session_replication_role = 'origin'");
+    expect((await context([id]))[0]!.busy).toBe('editing');
+    expect(await db.root<{ b: string }>('select private.catalog_content_blocker($1,$2,$3) b', [TEAM, id, change])).toEqual([
+      { b: 'publication' }
+    ]);
+    const repeat = await begin(id, change, request, 'w2');
+    expect(repeat.leaseOwner).not.toBe('w2');
+    expect(new Date((await item(id))!.lease_expires_at).getTime()).toBeLessThan(Date.now());
+    expect((await due()).map(p => p.changeId)).not.toContain(change);
+    expect(new Date((await journal(change)).lease_until).getTime()).toBeGreaterThan(Date.now());
+
+    // The publication done: the pass takes it.
+    await db.root('delete from private.catalog_video_publication_jobs where catalog_material_id=$1', [id]);
+    await writerGone(change, id);
+    expect((await due()).map(p => p.changeId)).toContain(change);
+  });
+
+  it('one change in a space that is not allowed does not stop the pass for the others', async () => {
+    const blocked = await catalog({ team: TEAM2, scheduled: true });
+    const free = await catalog({ scheduled: true });
+    const stuck = randomUUID();
+    const other = randomUUID();
+    const old = randomUUID();
+    const insert = (change: string, team: string, id: string, state: string, created: string, expires: string) =>
+      db.root(
+        "insert into private.catalog_content_changes(change_id,batch_id,team_id,catalog_material_id,actor_id,kind,request_digest,params,before,after,counts,state,created_at,expires_at) values($1,$2,$3,$4,$5,'link',repeat('a',64),'{}','{}','{}','{}',$6,now()-$7::interval,now()+$8::interval)",
+        [change, BATCH, team, id, team === TEAM ? OWNER : OTHER, state, created, expires]
+      );
+    await insert(stuck, TEAM2, blocked, 'accepted', '2 hours', '30 days');
+    await insert(other, TEAM, free, 'accepted', '1 hour', '30 days');
+    await insert(old, TEAM, free, 'applied', '31 days', '-1 day');
+    await db.root('delete from public.storage_r2_pilots where user_id=$1', [OTHER]);
+    expect((await db.root<{ ok: boolean }>('select private.team_workspace_allowed($1) ok', [TEAM2]))[0]!.ok).toBe(false);
+
+    // Oldest first: the stuck one is asked first and waits; the pass goes on to the other.
+    const plans = (await due(10)).map(p => p.changeId);
+    expect(plans).toContain(other);
+    expect(plans).not.toContain(stuck);
+    const row = await journal(stuck);
+    expect(row.state).toBe('accepted');
+    expect(row.error_code).toBe('SPACE_BLOCKED');
+    expect(new Date(row.lease_until).getTime()).toBeGreaterThan(Date.now());
+    expect(await db.root('select 1 from private.catalog_content_changes where change_id=$1', [old])).toEqual([]);
+  });
+
+  it('a failed change still in the records may be given back', async () => {
+    const id = await catalog({});
+    const change = randomUUID();
+    await begin(id, change, { kind: 'link', revision: await revision(id), patch: { sourceLink: 'https://failed.test/' } });
+    await db.root(
+      "update private.catalog_content_changes set state='failed',error_code='PROCESS_RESULT_UNCERTAIN',lease_owner=null,lease_until=null where change_id=$1",
+      [change]
+    );
+    const receipt = (
+      await db.root<{ v: Json }>('select private.catalog_content_receipt($1) v', [change])
+    )[0]!.v;
+    expect(receipt).toMatchObject({ state: 'refused', undoable: true });
+    await undo(change, randomUUID());
+    expect((await record(id)).source_link).toBe('https://offer.test/?s=1');
+  });
+
+  it('refuses a link with a control character', async () => {
+    for (const code of [1, 31, 127])
+      expect(
+        (await db.root<{ ok: boolean }>('select private.catalog_content_link_ok($1) ok', [`https://a.test/${String.fromCharCode(code)}`]))[0]!.ok
+      ).toBe(false);
   });
 });
