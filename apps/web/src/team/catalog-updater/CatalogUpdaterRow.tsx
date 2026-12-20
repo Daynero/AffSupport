@@ -24,7 +24,7 @@ import { CatalogIconControls } from './CatalogIconControls';
 import { CatalogIdentity } from './CatalogIdentity';
 import { CatalogProgressRow } from './CatalogProgressRow';
 import { CatalogCopyAddressButton } from './CatalogCopyAddressButton';
-import { CatalogRowWordCell } from './CatalogRowWordCell';
+import { CatalogRowWordCell, catalogWordKey } from './CatalogRowWordCell';
 import { catalogRowWord } from './catalogRowWord';
 import { CatalogRowPublicationNote } from './CatalogRowPublicationNote';
 import type { CatalogUpdaterDialogClient } from './CatalogUpdaterDialog';
@@ -194,6 +194,7 @@ export function CatalogUpdaterRow({
       row={row}
       motion={activity.motion}
       data-catalog-id={row.catalogId}
+      tabIndex={-1}
       onClick={event => {
         if (!ctx.mayRun || !(event.target instanceof Element)) return;
         if (!event.currentTarget.contains(event.target)) return;
@@ -222,13 +223,9 @@ export function CatalogUpdaterRow({
           <span className="catalog-name-primary">
             <CatalogIdentity
               name={row.name}
-              previousNames={row.nameAliases}
               parts={catalogNameParts(row.name)}
-              context={`${row.videoName} · ${row.folderName ?? t('catalogUpdaterSpaceRoot')}`}
-              sheetUrl={row.sheetUrl}
               onConfigure={actions.configure}
               configureLocked={runningLock}
-              onRename={ctx.permissions?.edit ? actions.rename : undefined}
             />
             <span
               className="catalog-save-indicator"
@@ -502,7 +499,7 @@ export function CatalogUpdaterRow({
               row={row}
               teamId={ctx.teamId}
               permissions={ctx.permissions}
-              lockedReason={runningLock}
+              lockedReason={runningLock ? t(catalogWordKey(word.word)) : undefined}
               onPublication={ctx.mayRun ? actions.publication : undefined}
               onChanged={actions.reload}
               onRename={ctx.permissions.edit ? actions.rename : undefined}

@@ -1,6 +1,12 @@
 import { useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
-import { ConfirmDialog, DropdownMenu, IconButton } from '../../components/ui/index';
+import {
+  ConfirmDialog,
+  DropdownMenu,
+  IconButton,
+  type MenuEntry,
+  type MenuItem
+} from '../../components/ui/index';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -202,6 +208,80 @@ export function UpdaterRowActions({
         ? t('catalogSheetPublishing')
         : undefined);
 
+  /*
+   * The menu holds what the row does not (091): four groups, the same for every row. An item of
+   * the file's own registry is taken from the resolved list, so its availability and its lock
+   * stay the registry's; the rest are the catalog's.
+   */
+  const registry = new Map<string, MenuItem>();
+  for (const entry of materialMenuEntries(list, t, subject => agentLock.explain({ subject })))
+    if (typeof entry === 'object' && 'id' in entry) registry.set(entry.id, entry);
+  const pick = (id: string, label?: string): MenuItem[] => {
+    const entry = registry.get(id);
+    return entry ? [{ ...entry, icon: undefined, ...(label ? { label } : {}) }] : [];
+  };
+  const canAddVideo = Boolean(onPublication) && !lockedReason && !linksLive;
+  const menuItems: MenuEntry[] = [
+    ...pick('copyLink', t('productCatalogCopyLink')),
+    ...(feed
+      ? pick('download', t('catalogIconsDownloadSheet'))
+      : [
+          {
+            id: 'open_sheet',
+            label: t('catalogIconsOpenSheet'),
+            onSelect: () => window.open(row.sheetUrl, '_blank', 'noopener,noreferrer')
+          }
+        ]),
+    ...(onHistory
+      ? [{ id: 'update-history', label: t('catalogUpdaterHistory'), onSelect: onHistory }]
+      : []),
+    'separator',
+    ...(onConfigure
+      ? [
+          {
+            id: 'configure',
+            label: t('catalogMenuCard'),
+            disabled: Boolean(lockedReason),
+            note: lockedReason,
+            onSelect: onConfigure
+          }
+        ]
+      : []),
+    ...(permissions.edit
+      ? [
+          {
+            id: 'edit_sheet',
+            label: t('catalogSheetEdit'),
+            disabled: Boolean(sheetNote),
+            note: sheetNote,
+            onSelect: () => setSheetOpen(true)
+          }
+        ]
+      : []),
+    ...(canAddVideo && onPublication
+      ? [{ id: 'publication', label: t('catalogPublicationTitle'), onSelect: onPublication }]
+      : []),
+    ...(onReinsert
+      ? [
+          {
+            id: 'reinsert',
+            label: t('catalogReinsertAction'),
+            disabled: Boolean(reinsertNote),
+            note: reinsertNote,
+            onSelect: onReinsert
+          }
+        ]
+      : []),
+    ...(onVideoCatalogs
+      ? [{ id: 'video-catalogs', label: t('catalogUpdaterVideoCatalogs'), onSelect: onVideoCatalogs }]
+      : []),
+    'separator',
+    ...pick('rename', t('catalogMenuRename')),
+    ...pick('showInFolder', t('catalogMenuShowInFolder')),
+    'separator',
+    ...pick('trash', t('catalogMenuDelete'))
+  ];
+
   return (
     <div className="team-updater-row-actions">
       <IconButton
@@ -218,70 +298,8 @@ export function UpdaterRowActions({
         anchor={anchor}
         onClose={() => setOpen(false)}
         label={t('materialActionsFor', { name: row.name })}
-        items={[
-          ...(onPublication
-            ? [
-                {
-                  id: 'publication',
-                  label: t('catalogPublicationTitle'),
-                  disabled: Boolean(lockedReason) || linksLive,
-                  note: lockedReason ?? (linksLive ? t('catalogPublicationLinksLive') : undefined),
-                  onSelect: onPublication
-                }
-              ]
-            : []),
-          ...(permissions.edit
-            ? [
-                {
-                  id: 'edit_sheet',
-                  label: t('catalogSheetEdit'),
-                  disabled: Boolean(sheetNote),
-                  note: sheetNote,
-                  onSelect: () => setSheetOpen(true)
-                }
-              ]
-            : []),
-          ...(onConfigure
-            ? [
-                {
-                  id: 'configure',
-                  label: t('catalogUpdaterConfigure'),
-                  disabled: Boolean(lockedReason),
-                  note: lockedReason,
-                  onSelect: onConfigure
-                }
-              ]
-            : []),
-          ...(onHistory
-            ? [{ id: 'update-history', label: t('catalogUpdaterHistory'), onSelect: onHistory }]
-            : []),
-          ...(onReinsert
-            ? [
-                {
-                  id: 'reinsert',
-                  // No icon: the catalog's own actions in this group have none.
-                  label: t('catalogReinsertAction'),
-                  disabled: Boolean(reinsertNote),
-                  note: reinsertNote,
-                  onSelect: onReinsert
-                }
-              ]
-            : []),
-          ...(onVideoCatalogs
-            ? [
-                {
-                  id: 'video-catalogs',
-                  label: t('catalogUpdaterVideoCatalogs', { name: row.videoName }),
-                  onSelect: onVideoCatalogs
-                }
-              ]
-            : []),
-          ...materialMenuEntries(list, t, subject => agentLock.explain({ subject })).map(entry =>
-            foreverDelete && typeof entry === 'object' && 'id' in entry && entry.id === 'trash'
-              ? { ...entry, label: t('catalogVideoR2DeleteConfirm') }
-              : entry
-          )
-        ]}
+        placement="bottom-end"
+        items={menuItems}
       />
       {host.dialogs}
       {confirmForget && (

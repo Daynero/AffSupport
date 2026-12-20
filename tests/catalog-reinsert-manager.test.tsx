@@ -220,7 +220,7 @@ describe('the action on a row', () => {
     expect(held.textContent).toContain('Updating');
     // Like the catalog's other actions in its group: a name, no icon.
     expect(held.querySelector('svg')).toBeNull();
-    expect(screen.getByRole('menuitem', { name: /^Configure/ }).querySelector('svg')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: /^Catalog card/ }).querySelector('svg')).toBeNull();
   });
 
   it('a video under review keeps the way to its window, whatever holds a catalog', async () => {
@@ -278,7 +278,7 @@ describe('the action on a row', () => {
 describe('«Change video» in a catalog’s settings', () => {
   const settings = async () => {
     await menuOf('TR 7 catalog');
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Configure' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Catalog card' }));
     return screen.getAllByRole('dialog').at(-1)!;
   };
 

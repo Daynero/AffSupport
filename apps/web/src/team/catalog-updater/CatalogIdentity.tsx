@@ -1,8 +1,4 @@
-import { useRef, useState } from 'react';
-import { Download, ExternalLink, Settings2, Pencil } from 'lucide-react';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { Button, Popover } from '../../components/ui/index';
-import { useI18n } from '../../i18n';
+import { Button } from '../../components/ui/index';
 
 /** How much of the end of the stem always stays visible when the name has to be cut (091). */
 export const CATALOG_NAME_TAIL = 14;
@@ -25,112 +21,37 @@ export function CatalogNameText({ parts }: { parts: readonly string[] }) {
   );
 }
 
-/** Full identity is available before a mutation, including keyboard and touch. */
+/**
+ * The name is the way to the catalog's card (091): one press, no menu of its own. While the
+ * catalog is updating its card waits, and the button says so instead of opening.
+ */
 export function CatalogIdentity({
   name,
   parts,
-  context,
-  sheetUrl,
   onConfigure,
-  configureLocked,
-  onRename,
-  previousNames = []
+  configureLocked
 }: {
   name: string;
   parts: string[];
-  context: string;
-  sheetUrl: string;
   onConfigure: () => void;
-  /** Why the settings cannot open now: the catalog is updating (072, П5). */
+  /** Why the card cannot open now: the catalog is updating (072, П5). */
   configureLocked?: string;
-  onRename?: () => void;
-  previousNames?: string[];
 }) {
-  const { t } = useI18n();
-  const feed = !/^https:\/\/docs\.google\.com\//u.test(sheetUrl);
-  const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
   return (
-    <>
-      {/* The name is the way to everything about the catalog: the inventory's button, worded
-          by the name (070, T056). */}
-      <Button
-        color="neutral"
-        variant="ghost"
-        size="sm"
-        className="catalog-identity"
-        ref={anchor}
-        aria-label={name}
-        title={name}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(value => !value)}
-      >
-        <CatalogNameText parts={parts} />
-      </Button>
-      <Popover
-        anchor={anchor}
-        open={open}
-        onClose={() => setOpen(false)}
-        label={name}
-        frequent
-        placement="bottom-start"
-        className="catalog-identity-popover"
-      >
-        <div className="catalog-identity-heading">
-          <strong>{name}</strong>
-          <small>{context}</small>
-          {previousNames.length > 0 && (
-            <small>{t('launchCatalogRenameAliases', { names: previousNames.join(' · ') })}</small>
-          )}
-        </div>
-        <div className="catalog-identity-actions">
-          {/* A feed (an R2 space's catalog) is a CSV file: a browser has no way to open it, only
-              to save it, so it says so (owner, 2026-12-05). A Google sheet still opens. */}
-          <a
-            className="catalog-identity-action"
-            href={sheetUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            {...(feed ? { download: '' } : {})}
-          >
-            {feed ? (
-              <Download size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            ) : (
-              <ExternalLink size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            )}
-            <span>{t(feed ? 'catalogIconsDownloadSheet' : 'catalogIconsOpenSheet')}</span>
-          </a>
-          {onRename && (
-            <Button
-              className="catalog-identity-action"
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setOpen(false);
-                onRename();
-              }}
-            >
-              <Pencil size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-              <span>{t('teamFileRename')}</span>
-            </Button>
-          )}
-          <Button
-            className="catalog-identity-action"
-            size="sm"
-            variant="ghost"
-            disabled={Boolean(configureLocked)}
-            title={configureLocked}
-            onClick={() => {
-              setOpen(false);
-              onConfigure();
-            }}
-          >
-            <Settings2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            <span>{t('catalogUpdaterConfigure')}</span>
-          </Button>
-        </div>
-      </Popover>
-    </>
+    <Button
+      color="neutral"
+      variant="ghost"
+      size="sm"
+      className="catalog-identity"
+      aria-label={name}
+      title={configureLocked ? `${name} · ${configureLocked}` : name}
+      aria-haspopup="dialog"
+      aria-disabled={configureLocked ? true : undefined}
+      onClick={() => {
+        if (!configureLocked) onConfigure();
+      }}
+    >
+      <CatalogNameText parts={parts} />
+    </Button>
   );
 }
