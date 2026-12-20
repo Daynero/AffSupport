@@ -2158,6 +2158,10 @@ export const PROFILE_SYNC_CODES = [
 ] as const;
 export type ProfileSyncCode = (typeof PROFILE_SYNC_CODES)[number];
 
+/** A renewal withheld because another page of the origin already spent its token. */
+export const AUTH_REFRESH_GUARD_CODES = ['AUTH_REFRESH_TOKEN_SUPERSEDED'] as const;
+export type AuthRefreshGuardCode = (typeof AUTH_REFRESH_GUARD_CODES)[number];
+
 /** Historical diagnostics only; never produced by the original-only runtime. */
 export const HISTORICAL_TRANSCRIPTION_ERROR_CODES = [
   'TRANSLATION_FAILED',

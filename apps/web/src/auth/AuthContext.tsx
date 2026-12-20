@@ -28,6 +28,7 @@ import {
 import { beginGoogleSignIn, finishGoogleSignIn, isDirectGoogleCallback } from './google-sign-in';
 import { observeSessionLogout } from './session-mutation-analytics';
 import { confirmSessionAlive, SESSION_LIVENESS_ACTIVATION_MS } from './session-liveness';
+import { trustRefreshToken } from './refresh-guard';
 import { observeProfileSync } from './profile-sync-analytics';
 import { subscribeProfileInvalidation, type ProfileRefreshSource } from './profile-invalidation';
 import { syncProfileLanguage } from '../i18n';
@@ -566,6 +567,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const supabase = getSupabaseClient();
     if (!supabase) throw new Error('SUPABASE_CONFIGURATION_MISSING');
     setSnapshot(current => ({ ...current, status: 'initializing', error: null }));
+    // Handed over on purpose: it may differ from whatever this origin stores.
+    trustRefreshToken(refreshToken);
     const { error } = await mutateSession(() =>
       supabase.auth.setSession({
         access_token: accessToken,
