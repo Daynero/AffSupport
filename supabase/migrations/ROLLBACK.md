@@ -6618,7 +6618,7 @@ asks for a new one), a set taken off its round stays cancelled, a `confirmedAt` 
 person's «Update now».
 No edge change.
 
-## 20270121100000 — a task's brief may be 10 000 characters; my open tasks are counted (089)
+## 20270122100000 — a task's brief may be 10 000 characters; my open tasks are counted (089)
 
 Widens `team_tasks_note_check` from 2 000 to 10 000 and re-creates `public.create_team_task` and
 `public.update_team_task` with the same figure and nothing else changed; adds

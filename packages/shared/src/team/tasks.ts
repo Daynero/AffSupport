@@ -33,7 +33,7 @@ function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[])
 /**
  * The longest brief a task keeps (089; it was 2 000). A brief is a launch order: the campaign's
  * name, its settings, the ad's text and a tracking address of 600–800 characters, sometimes twice.
- * The table and `create_team_task` / `update_team_task` hold the same figure (20270121100000).
+ * The table and `create_team_task` / `update_team_task` hold the same figure (20270122100000).
  */
 export const TEAM_TASK_NOTE_MAX = 10_000;
 

@@ -3,7 +3,7 @@ import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db
 
 /**
  * 089 — a brief of 10 000 characters, and a person's open tasks counted
- * (supabase/migrations/20270121100000_task_brief_limit_and_my_open_count.sql).
+ * (supabase/migrations/20270122100000_task_brief_limit_and_my_open_count.sql).
  *
  * A brief is a launch order with a tracking address of 600–800 characters in it; two creatives'
  * worth did not fit 2 000. The count is what the Tasks tab shows the person the work is given to.
