@@ -35,6 +35,14 @@ import { useCoalescedWrite } from './useCoalescedWrite';
  * the reader decides whether to take it or send theirs anyway. Snapping the
  * field back to the server's value — the usual answer — throws away the thing
  * the person was in the middle of writing.
+ *
+ * ## A failed write is not a question
+ *
+ * A conflict waits for the person, because only they can choose. Any other
+ * failure (089) does not: the write is kept and goes again with the next edit,
+ * by itself after a pause when the failure is one that passes, and once more on
+ * close. It used to wait for «Try again» like a conflict did, and every edit
+ * made after it was held and then lost with the dialog.
  */
 
 export type AutosaveState = 'idle' | 'saving' | 'saved' | 'failed' | 'conflict';
@@ -46,6 +54,8 @@ export interface TaskAutosave {
   saveSoon: (patch: TeamTaskPatch) => void;
   /** Send anything pending at once — a blur, a close, an unmount. */
   flush: () => void;
+  /** Drop a field that was typed but is not worth a write: a title cleared to be retyped. */
+  forget: (field: keyof TeamTaskPatch) => void;
   state: AutosaveState;
   /** The task as the server has it, when a write was refused as stale. */
   conflict: TeamTaskSummary | null;
@@ -56,6 +66,11 @@ export interface TaskAutosave {
 }
 
 const TYPING_PAUSE_MS = 700;
+/** A failure that passes (the network, the server) is tried again after these pauses, then waits. */
+const RETRY_PAUSES_MS = [4_000, 15_000, 45_000];
+
+const isRetryable = (error: unknown): boolean =>
+  !!error && typeof error === 'object' && (error as { retryable?: unknown }).retryable === true;
 
 export function useTaskAutosave({
   write,
@@ -75,6 +90,11 @@ export function useTaskAutosave({
   const timer = useRef<number | null>(null);
   const savedFor = useRef<number | null>(null);
   const blocked = useRef(false);
+  /** A write failed for a reason that is not a conflict; what it carried is in `refused`. */
+  const failed = useRef(false);
+  const retryTimer = useRef<number | null>(null);
+  const retries = useRef(0);
+  const retryRef = useRef<() => void>(() => undefined);
   const readEpoch = useRef(0);
   const live = useRef(true);
 
@@ -98,6 +118,7 @@ export function useTaskAutosave({
         refused.current = Object.keys(remaining).length ? remaining : null;
       }
       savedRef.current(updated);
+      retries.current = 0;
       if (!live.current) return;
       setState('saved');
       // "Saved" is a receipt, not a status: it says so and then gets out of
@@ -106,7 +127,6 @@ export function useTaskAutosave({
       savedFor.current = window.setTimeout(() => setState('idle'), 2_500);
     },
     onError: async error => {
-      blocked.current = true;
       const epoch = ++readEpoch.current;
       refused.current = { ...refused.current, ...pending.current };
       pending.current = null;
@@ -116,9 +136,19 @@ export function useTaskAutosave({
       savedFor.current = null;
       setConflict(null);
       if (teamErrorCodeOf(error) !== 'SOURCE_CHANGED') {
+        failed.current = true;
         setState('failed');
+        const pause = isRetryable(error) ? RETRY_PAUSES_MS[retries.current] : undefined;
+        if (pause !== undefined) {
+          retries.current += 1;
+          retryTimer.current = window.setTimeout(() => {
+            retryTimer.current = null;
+            retryRef.current();
+          }, pause);
+        }
         return;
       }
+      blocked.current = true;
       setState('conflict');
       const newer = await readRef.current().catch(() => null);
       if (live.current && readEpoch.current === epoch && blocked.current) setConflict(newer);
@@ -131,11 +161,43 @@ export function useTaskAutosave({
       if (blocked.current) return;
       if (savedFor.current !== null) window.clearTimeout(savedFor.current);
       savedFor.current = null;
+      if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
+      retryTimer.current = null;
+      // What an earlier write failed to deliver goes with this one.
+      const all = failed.current ? refused.current : patch;
+      failed.current = false;
+      if (!Object.keys(all).length) {
+        setState('idle');
+        return;
+      }
       setState('saving');
-      writer.send(patch);
+      writer.send(all);
     },
     [writer]
   );
+  retryRef.current = () => {
+    if (live.current && failed.current && !blocked.current) send({});
+  };
+
+  const forget = useCallback((field: keyof TeamTaskPatch) => {
+    for (const held of [pending, refused]) {
+      if (!held.current || !(field in held.current)) continue;
+      const rest = { ...held.current };
+      delete rest[field];
+      held.current = Object.keys(rest).length ? rest : null;
+    }
+    if (pending.current === null && timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+    // Nothing left of the failed write: there is no failure to show any more.
+    if (failed.current && refused.current === null) {
+      failed.current = false;
+      if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
+      retryTimer.current = null;
+      setState('idle');
+    }
+  }, []);
 
   const flush = useCallback(() => {
     if (timer.current !== null) {
@@ -190,9 +252,13 @@ export function useTaskAutosave({
       readEpoch.current += 1;
       if (timer.current !== null) window.clearTimeout(timer.current);
       if (savedFor.current !== null) window.clearTimeout(savedFor.current);
+      if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
       const held = pending.current;
       pending.current = null;
-      if (held && !blocked.current) void writeRef.current(held).catch(() => undefined);
+      if (blocked.current) return;
+      // A write that failed gets its last chance here, with whatever was typed after it.
+      const last = failed.current ? { ...refused.current, ...held } : held;
+      if (last && Object.keys(last).length) void writeRef.current(last).catch(() => undefined);
     };
   }, []);
 
@@ -218,6 +284,7 @@ export function useTaskAutosave({
           : conflict;
       readEpoch.current += 1;
       blocked.current = false;
+      failed.current = false;
       refused.current = null;
       pending.current = null;
       if (timer.current !== null) window.clearTimeout(timer.current);
@@ -229,5 +296,5 @@ export function useTaskAutosave({
     [conflict]
   );
 
-  return { save, saveSoon, flush, state, conflict, overwrite, takeNewer };
+  return { save, saveSoon, flush, forget, state, conflict, overwrite, takeNewer };
 }

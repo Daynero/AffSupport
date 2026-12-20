@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import {
   LAUNCH_BATCH_MAX_ITEMS,
+  TEAM_TASK_NOTE_MAX,
   type LaunchDetail,
   type DurableLaunchBatch,
   type LaunchBatchCommand,
@@ -647,7 +648,7 @@ function LaunchSpaceContent({
     let fitted = 0;
     for (const launch of chosen) {
       const next = note ? `${note}\n${launchUrl(teamId, launch.id)}` : launchUrl(teamId, launch.id);
-      if (next.length > 2_000) break;
+      if (next.length > TEAM_TASK_NOTE_MAX) break;
       note = next;
       fitted += 1;
     }

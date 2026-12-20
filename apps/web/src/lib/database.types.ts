@@ -9405,6 +9405,7 @@ export type GeneratedDatabase = {
         };
         Returns: Json;
       };
+      count_my_open_team_tasks: { Args: { p_team: string }; Returns: number };
       get_team_task_progress_max_default: { Args: { p_team: string }; Returns: number };
       get_team_vocab_and_facets: { Args: { p_team: string }; Returns: Json };
       get_transcript_delete_pref: { Args: Record<PropertyKey, never>; Returns: string };
