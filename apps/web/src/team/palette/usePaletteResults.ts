@@ -8,6 +8,7 @@ import { projectStore } from '../../studio/project/store';
 import type { PaletteResult } from './WorkspacePalette';
 import { folderPathLabel, indexFolders, type FolderPathNode } from '../explorer/folderPath';
 import { translate, type Language } from '../../i18n';
+import { formatDayValue } from '../../format';
 import { privateCacheActor, registerPrivateCache } from '../private-cache-scope';
 import {
   readRecent,
@@ -39,6 +40,7 @@ import { searchWithLayoutFallback } from '../../lib/layoutFallback';
 
 const PAUSE_MS = 220;
 const PER_GROUP = 6;
+const RECENT_SHOWN = 5;
 /** How many launches the palette knows by name: the newest, which is what people go back to. */
 const LAUNCHES_KNOWN = 50;
 /**
@@ -63,7 +65,7 @@ export interface PaletteCommand {
   /** Its key in the shortcut registry's notation ("g e", "mod+/"). */
   shortcut?: string;
   icon?: PaletteResult['icon'];
-  /** Offered on an empty field too (the sections); every other command only when asked for. */
+  /** Offered on an empty field too (the sections; every action is too); the rest only when asked. */
   idle?: boolean;
   run: () => void;
 }
@@ -171,17 +173,18 @@ function find<T>(
   items: readonly T[],
   term: string,
   fields: (item: T) => ReadonlyArray<string | null | undefined>,
-  nameOf: (item: T) => string
+  nameOf: (item: T) => string,
+  byOtherLayout?: Set<unknown>
 ): T[] {
   const hits = filterBySearchQuery(items, term, fields);
   const swapped = convertKeyboardLayout(term);
   const other = swapped && !hits.converted ? filterBySearchQuery(items, swapped, fields) : null;
-  return [
-    ...rankByName(hits.items, hits.query, nameOf),
-    ...(other
-      ? rankByName(other.items, other.query, nameOf).filter(item => !hits.items.includes(item))
-      : [])
-  ];
+  const others = other
+    ? rankByName(other.items, other.query, nameOf).filter(item => !hits.items.includes(item))
+    : [];
+  // A group with no literal answer is answered by the shared filter in the other layout itself.
+  for (const item of hits.converted ? [...hits.items, ...others] : others) byOtherLayout?.add(item);
+  return [...rankByName(hits.items, hits.query, nameOf), ...others];
 }
 
 /** «Офер · Креатив», as the launch's card is headed. */
@@ -459,8 +462,11 @@ export function usePaletteResults(
   if (term === '') {
     // An empty field is where you left off (024): the searches used lately, the last things
     // opened, most recent first, and the way to every section.
+    // Up to five remembered, things before searches (092): the rest of the field is the way
+    // to every section and every action.
+    const lately = readRecent(teamId).slice(0, RECENT_SHOWN);
     const searches: PaletteResult[] = readRecentQueries(teamId)
-      .slice(0, PER_GROUP)
+      .slice(0, RECENT_SHOWN - lately.length)
       .map(entry => ({
         id: `query:${entry.query}`,
         kind: 'query' as const,
@@ -472,8 +478,9 @@ export function usePaletteResults(
     return {
       results: [
         ...searches,
-        ...readRecent(teamId).map(entry => recentRow(entry)),
-        ...commands.filter(command => command.idle).map(commandRow)
+        ...lately.map(entry => recentRow(entry)),
+        // The sections and the actions (as far as the rights go); surfaces and things on asking.
+        ...commands.filter(command => command.idle || command.kind === 'action').map(commandRow)
       ],
       loading: false
     };
@@ -484,120 +491,147 @@ export function usePaletteResults(
     rememberRecent(teamId, entry);
   };
   const open = at.current.open;
+  /* What answers only in the other keyboard layout («bc» → «ис»): after the literal answers in
+     its group, and its group after the groups that answer literally (092). */
+  const byOtherLayout = new Set<unknown>();
+  const mark = (source: unknown, row: PaletteResult): PaletteResult =>
+    byOtherLayout.has(source) ? { ...row, otherLayout: true } : row;
   const local: PaletteResult[] = [
     ...find(
       commands,
       term,
       command => [command.name, ...(command.keywords ?? [])],
-      command => command.name
-    ).map(commandRow),
+      command => command.name,
+      byOtherLayout
+    ).map(command => mark(command, commandRow(command))),
     ...find(
       things.folders,
       term,
       folder => [folder.name],
-      folder => folder.name
+      folder => folder.name,
+      byOtherLayout
     )
       .slice(0, PER_GROUP)
-      .map(folder => ({
-        id: `folder:${folder.id}`,
-        kind: 'folder' as const,
-        name: folder.name,
-        tagged: { teamId, materialId: folder.id, labels: folder.labels },
-        // Where it is (owner, 2026-12-05): six «vid» folders read the same without their parents.
-        hint: folderPathLabel(folder.parentFolderId, foldersRef.current, rootLabel),
-        run: () => {
-          remember({
-            kind: 'folder',
-            id: folder.id,
-            name: folder.name,
-            driveFileId: folder.driveFileId
-          });
-          open.folder(folder.driveFileId);
-        }
-      })),
+      .map(folder =>
+        mark(folder, {
+          id: `folder:${folder.id}`,
+          kind: 'folder' as const,
+          name: folder.name,
+          tagged: { teamId, materialId: folder.id, labels: folder.labels },
+          // Where it is (owner, 2026-12-05): six «vid» folders read the same without their parents.
+          hint: folderPathLabel(folder.parentFolderId, foldersRef.current, rootLabel),
+          run: () => {
+            remember({
+              kind: 'folder',
+              id: folder.id,
+              name: folder.name,
+              driveFileId: folder.driveFileId
+            });
+            open.folder(folder.driveFileId);
+          }
+        })
+      ),
     ...find(
       things.tasks,
       term,
       task => [task.title, task.note],
-      task => task.title
+      task => task.title,
+      byOtherLayout
     )
       .slice(0, PER_GROUP)
-      .map(task => ({
-        id: `task:${task.id}`,
-        kind: 'task' as const,
-        name: task.title,
-        facts: { status: task.status },
-        run: () => {
-          remember({ kind: 'task', id: task.id, name: task.title });
-          open.task(task.id);
-        }
-      })),
+      .map(task =>
+        mark(task, {
+          id: `task:${task.id}`,
+          kind: 'task' as const,
+          name: task.title,
+          facts: { status: task.status },
+          run: () => {
+            remember({ kind: 'task', id: task.id, name: task.title });
+            open.task(task.id);
+          }
+        })
+      ),
     ...find(
       things.launches,
       term,
       launch => launch.words,
-      launch => launch.name
+      launch => launch.name,
+      byOtherLayout
     )
       .slice(0, PER_GROUP)
-      .map(launch => ({
-        id: `launch:${launch.id}`,
-        kind: 'launch' as const,
-        name: launch.name,
-        hint: launch.date ?? undefined,
-        run: () => {
-          remember({ kind: 'launch', id: launch.id, name: launch.name });
-          open.launch(launch.id);
-        }
-      })),
+      .map(launch =>
+        mark(launch, {
+          id: `launch:${launch.id}`,
+          kind: 'launch' as const,
+          name: launch.name,
+          // The day as the launches' cards say it (LaunchCard → formatTaskDate, short).
+          hint: launch.date
+            ? formatDayValue(launch.date, language === 'uk' ? 'uk-UA' : 'en-US')
+            : undefined,
+          run: () => {
+            remember({ kind: 'launch', id: launch.id, name: launch.name });
+            open.launch(launch.id);
+          }
+        })
+      ),
     ...find(
       things.montages,
       term,
       montage => [montage.name],
-      montage => montage.name
+      montage => montage.name,
+      byOtherLayout
     )
       .slice(0, PER_GROUP)
-      .map(montage => ({
-        id: `montage:${montage.id}`,
-        kind: 'montage' as const,
-        name: montage.name,
-        run: () => {
-          remember({ kind: 'montage', id: montage.id, name: montage.name, tool: montage.tool });
-          open.montage({ id: montage.id, tool: montage.tool });
-        }
-      })),
+      .map(montage =>
+        mark(montage, {
+          id: `montage:${montage.id}`,
+          kind: 'montage' as const,
+          name: montage.name,
+          run: () => {
+            remember({ kind: 'montage', id: montage.id, name: montage.name, tool: montage.tool });
+            open.montage({ id: montage.id, tool: montage.tool });
+          }
+        })
+      ),
     ...find(
       things.accounts,
       term,
       account => [account.name],
-      account => account.name
+      account => account.name,
+      byOtherLayout
     )
       .slice(0, PER_GROUP)
-      .map(account => ({
-        id: `account:${account.id}`,
-        kind: 'account' as const,
-        name: account.name,
-        run: () => {
-          remember({ kind: 'account', id: account.id, name: account.name });
-          open.account(account.id);
-        }
-      })),
+      .map(account =>
+        mark(account, {
+          id: `account:${account.id}`,
+          kind: 'account' as const,
+          name: account.name,
+          run: () => {
+            remember({ kind: 'account', id: account.id, name: account.name });
+            open.account(account.id);
+          }
+        })
+      ),
     ...find(
       things.members,
       term,
       member => [member.name, member.email],
-      member => member.name
+      member => member.name,
+      byOtherLayout
     )
       .slice(0, PER_GROUP)
-      .map(member => ({
-        id: `member:${member.id}`,
-        kind: 'member' as const,
-        name: member.name,
-        hint: member.email ?? undefined,
-        run: () => {
-          remember({ kind: 'member', id: member.id, name: member.name });
-          open.member(member.id);
-        }
-      }))
+      .map(member =>
+        mark(member, {
+          id: `member:${member.id}`,
+          kind: 'member' as const,
+          name: member.name,
+          hint: member.email ?? undefined,
+          run: () => {
+            remember({ kind: 'member', id: member.id, name: member.name });
+            open.member(member.id);
+          }
+        })
+      )
   ];
   /* The files found for the words before these stay while they still answer them: typing one
      more letter narrows the list instead of emptying it until the server has spoken. */

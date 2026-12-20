@@ -8,6 +8,7 @@ import { teamApi, type TeamContextSnapshot } from '../apps/web/src/api/team';
 import { launchApi } from '../apps/web/src/api/launches';
 import { analytics } from '../apps/web/src/analytics/service';
 import { TeamContextOverride, type TeamContextValue } from '../apps/web/src/team/TeamContext';
+import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
 import { PaletteHost } from '../apps/web/src/team/palette/PaletteHost';
 import {
   WorkspacePalette,
@@ -16,6 +17,7 @@ import {
 import { SEQUENCE_MS, keyIsFree, sectionSequence } from '../apps/web/src/team/palette/keys';
 import { WORKSPACE_SHORTCUTS, shortcutKeys } from '../apps/web/src/team/palette/shortcuts';
 import { timelineKey } from '../apps/web/src/studio/timeline/keys';
+import { formatDayValue } from '../apps/web/src/format';
 import type { TeamPermissionFlag } from '@video-compressor/shared';
 
 /**
@@ -86,7 +88,9 @@ const VIEWER = space('member', ['view', 'download']);
 beforeEach(() => {
   localStorage.setItem('language', 'en');
   vi.spyOn(teamApi, 'listFolderTree').mockResolvedValue([
-    { id: 'f1', driveFileId: 'drive-f1', name: 'Creatives', parentFolderId: null } as never
+    { id: 'f1', driveFileId: 'drive-f1', name: 'Creatives', parentFolderId: null } as never,
+    // «bc» typed on a Ukrainian layout is «ис»: this folder answers only that way.
+    { id: 'f2', driveFileId: 'drive-f2', name: 'судини-система', parentFolderId: null } as never
   ]);
   vi.spyOn(teamApi, 'listTasks').mockResolvedValue([
     { id: 't1', title: 'Creative for TR', note: null, status: 'todo' } as never
@@ -103,6 +107,13 @@ beforeEach(() => {
         creativeAlias: 'clip',
         social: 'fb',
         launchDate: '2026-12-20'
+      } as never,
+      {
+        id: 'l2',
+        offer: 'TR',
+        creativeAlias: 'bc-clip-b',
+        social: 'fb',
+        launchDate: '2026-12-12'
       } as never
     ],
     nextCursor: null
@@ -135,7 +146,13 @@ function palette(value: TeamContextValue | null = OWNER, openedBy?: 'key' | 'but
       <PaletteHost teamId={TEAM_ID} onClose={vi.fn()} onShortcuts={vi.fn()} openedBy={openedBy} />
     </ToastProvider>
   );
-  return render(value ? <TeamContextOverride value={value}>{host}</TeamContextOverride> : host);
+  // Signed in: «Quick launch» is offered only to someone who is (it names its sender).
+  const signedIn = (
+    <AuthContextOverride value={{ user: { id: 'user-092' } } as never}>{host}</AuthContextOverride>
+  );
+  return render(
+    value ? <TeamContextOverride value={value}>{signedIn}</TeamContextOverride> : signedIn
+  );
 }
 
 const headings = () =>
@@ -146,15 +163,57 @@ const names = () =>
     .map(node => node.querySelector('.workspace-palette-name')?.textContent);
 
 describe('what the palette reaches (092, FR-007)', () => {
-  it('offers the sections, each with its key, on an empty field', () => {
+  it('offers the sections, each with its key, then the actions, on an empty field', () => {
     palette();
-    expect(headings()).toEqual(['Sections']);
-    expect(names()).toEqual(['Explorer', 'Tasks', 'Launches', 'Studio', 'Accounts', 'Members']);
+    expect(headings()).toEqual(['Sections', 'Actions']);
+    expect(names().slice(0, 6)).toEqual([
+      'Explorer',
+      'Tasks',
+      'Launches',
+      'Studio',
+      'Accounts',
+      'Members'
+    ]);
+    expect(names()).toContain('New task');
+    // Surfaces wait to be asked for.
+    expect(names()).not.toContain('Space settings');
     const tasks = screen.getByRole('option', { name: /Tasks/ });
     expect(Array.from(tasks.querySelectorAll('kbd')).map(cap => cap.textContent)).toEqual([
       'G',
       'T'
     ]);
+  });
+
+  it('puts up to five things opened lately first on an empty field (092)', () => {
+    const recent = Array.from({ length: 7 }, (_, index) => ({
+      kind: 'task',
+      id: `r${index}`,
+      name: `Remembered ${index}`,
+      at: Date.now() - index
+    }));
+    localStorage.setItem(`soty.palette.recent.${TEAM_ID}`, JSON.stringify(recent));
+    palette();
+    const shown = names().filter(name => name?.startsWith('Remembered'));
+    expect(shown).toHaveLength(5);
+    expect(headings()[0]).not.toBe('Sections');
+  });
+
+  it('says a launch’s day as the launches’ cards do', async () => {
+    const user = userEvent.setup();
+    palette();
+    await user.type(screen.getByRole('combobox'), 'bc-clip-b');
+    const row = await screen.findByRole('option', { name: /TR · bc-clip-b/ });
+    expect(row.querySelector('small')?.textContent).toBe(formatDayValue('2026-12-12', 'en-US'));
+  });
+
+  it('puts what answers only in the other layout after the literal answers (bc → ис)', async () => {
+    const user = userEvent.setup();
+    palette();
+    await user.type(screen.getByRole('combobox'), 'bc');
+    await screen.findByRole('option', { name: /bc-clip-b/ });
+    const order = headings();
+    expect(order[0]).toBe('Launches');
+    expect(order.indexOf('Folders')).toBeGreaterThan(order.indexOf('Launches'));
   });
 
   it('groups what it finds, the server’s files last, below everything already known', async () => {
@@ -242,6 +301,40 @@ describe('what the palette reaches (092, FR-007)', () => {
     await user.keyboard('{Enter}');
     expect(window.location.pathname).toBe(`/team/${TEAM_ID}/launches`);
     expect(window.location.search).toContain('launch=new');
+  });
+});
+
+describe('an action whose button is not there (092)', () => {
+  // «Upload», «New folder» and «Quick launch» press the section's own button, found by its
+  // label. A section drawn without it (another layout, renamed words) must leave the person in
+  // the section with nothing done — no throw, no click on something else.
+  it.each([
+    ['Upload', 'explorer'],
+    ['New folder', 'explorer'],
+    ['Quick launch', 'launches']
+  ])('%s does nothing, quietly, when the button is missing', async (action, section) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const errors = vi.spyOn(console, 'error');
+    const panel = document.createElement('div');
+    panel.dataset.sectionPanel = section;
+    const other = document.createElement('button');
+    other.textContent = 'Something else';
+    const pressed = vi.fn();
+    other.addEventListener('click', pressed);
+    panel.append(other);
+    document.body.append(panel);
+    window.history.replaceState(null, '', `/team/${TEAM_ID}?palette=1`);
+    palette();
+    await user.type(screen.getByRole('combobox'), action.toLowerCase());
+    await user.click(screen.getByRole('option', { name: new RegExp(action) }));
+    expect(() => vi.advanceTimersByTime(5_000)).not.toThrow();
+    expect(window.location.pathname).toContain(
+      section === 'explorer' ? `/team/${TEAM_ID}` : '/launches'
+    );
+    expect(pressed).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
+    panel.remove();
   });
 });
 

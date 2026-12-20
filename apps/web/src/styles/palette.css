@@ -135,16 +135,25 @@
   border-radius: var(--radius-sm);
 }
 
-.workspace-palette-option > svg {
+.workspace-palette-icon {
+  display: inline-grid;
   flex: none;
+  place-items: center;
+  inline-size: var(--icon-size);
+  block-size: var(--icon-size);
   color: var(--color-neutral-text-muted);
+}
+
+.workspace-palette-icon > svg {
+  inline-size: var(--icon-size);
+  block-size: var(--icon-size);
 }
 
 .workspace-palette-option[data-active='true'] {
   background: var(--color-neutral-surface-subtle);
 }
 
-.workspace-palette-option[data-active='true'] > svg {
+.workspace-palette-option[data-active='true'] > .workspace-palette-icon {
   color: var(--color-secondary-solid);
 }
 
@@ -200,4 +209,23 @@
   .modal-backdrop:has(> .modal-search > .workspace-palette) {
     padding-top: var(--space-3);
   }
+}
+
+/* The shortcut sheet's groups: one column, two side by side when the sheet is wide (092). */
+.workspace-shortcuts-groups {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* Two columns that fill top to bottom, a group never split: the sheet balances its own height,
+   and the Studio's long group starts the second column instead of the bottom of the first. */
+.workspace-shortcuts-groups.is-wide {
+  display: block;
+  columns: 2;
+  column-gap: var(--space-6);
+}
+
+.workspace-shortcuts-groups.is-wide > section {
+  break-inside: avoid;
+  padding-block-end: var(--space-4);
 }

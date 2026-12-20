@@ -1,5 +1,6 @@
 import { Modal } from '../../components/Modal';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import {
   SHORTCUT_SCOPES,
   WORKSPACE_SHORTCUTS,
@@ -28,37 +29,42 @@ const SCOPE_LABEL: Record<ShortcutScope, TranslationKey> = {
 
 export function ShortcutSheet({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
+  // Wide enough for two columns of groups (092): the Studio's keys no longer wait at the end of
+  // a long scroll. The design system's widest narrow step is 1024 px.
+  const wide = useMediaQuery('(width > 1024px)');
 
   return (
     <Modal
       labelledBy="workspace-shortcuts-title"
       onClose={onClose}
       closeLabel={t('teamCancel')}
-      size="sm"
+      size={wide ? 'xl' : 'sm'}
     >
       <div className="workspace-shortcuts">
         <h2 id="workspace-shortcuts-title">{t('shortcutSheetTitle')}</h2>
-        {SHORTCUT_SCOPES.map(scope => {
-          const rows = WORKSPACE_SHORTCUTS.filter(shortcut => shortcut.scope === scope);
-          if (rows.length === 0) return null;
-          return (
-            <section key={scope}>
-              <h3>{t(SCOPE_LABEL[scope])}</h3>
-              <dl>
-                {rows.map(shortcut => (
-                  <div key={shortcut.id}>
-                    <dt>{t(shortcut.labelKey)}</dt>
-                    <dd>
-                      {shortcutKeys(shortcut.keys).map((key, index) => (
-                        <kbd key={index}>{key}</kbd>
-                      ))}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          );
-        })}
+        <div className={wide ? 'workspace-shortcuts-groups is-wide' : 'workspace-shortcuts-groups'}>
+          {SHORTCUT_SCOPES.map(scope => {
+            const rows = WORKSPACE_SHORTCUTS.filter(shortcut => shortcut.scope === scope);
+            if (rows.length === 0) return null;
+            return (
+              <section key={scope}>
+                <h3>{t(SCOPE_LABEL[scope])}</h3>
+                <dl>
+                  {rows.map(shortcut => (
+                    <div key={shortcut.id}>
+                      <dt>{t(shortcut.labelKey)}</dt>
+                      <dd>
+                        {shortcutKeys(shortcut.keys).map((key, index) => (
+                          <kbd key={index}>{key}</kbd>
+                        ))}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            );
+          })}
+        </div>
       </div>
     </Modal>
   );

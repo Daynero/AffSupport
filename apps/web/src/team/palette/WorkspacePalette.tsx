@@ -73,6 +73,8 @@ export interface PaletteResult {
   kind: PaletteKind;
   /** Offered because it was opened lately, not because it matched (024). */
   recent?: boolean;
+  /** Found only in the other keyboard layout's words: drawn after the literal answers (092). */
+  otherLayout?: boolean;
   /**
    * A remembered search (search rework, 2026-10): choosing it fills the field
    * with these words instead of going anywhere.
@@ -213,7 +215,12 @@ function useSteadyGroups(results: readonly PaletteResult[], query: string): Draw
       byGroup.set(group, list);
     }
     const previous = kept.current.query === query ? kept.current : null;
-    const present = GROUP_ORDER.filter(group => byGroup.has(group));
+    // A group found only in the other layout's words follows the groups that answer literally.
+    const literal = (group: PaletteGroup) => byGroup.get(group)!.some(item => !item.otherLayout);
+    const present = [
+      ...GROUP_ORDER.filter(group => byGroup.has(group) && literal(group)),
+      ...GROUP_ORDER.filter(group => byGroup.has(group) && !literal(group))
+    ];
     const groups = previous
       ? [
           ...previous.groups.filter(group => byGroup.has(group)),
@@ -417,17 +424,21 @@ export function WorkspacePalette({
                     onMouseMove={() => index !== active && walk(index)}
                     onClick={() => choose(item)}
                   >
-                    {item.facts?.catalog ? (
-                      <ClipboardList
-                        size={ICON_SIZE}
-                        strokeWidth={ICON_STROKE}
-                        aria-hidden="true"
-                      />
-                    ) : item.kind === 'material' && item.facts?.category ? (
-                      <KindIcon kind={rowKindOf(item.facts.category)} />
-                    ) : (
-                      <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                    )}
+                    {/* One box for every kind's mark (092): a file's drawn kind and a lucide
+                        glyph start their words at the same place. */}
+                    <span className="workspace-palette-icon" aria-hidden="true">
+                      {item.facts?.catalog ? (
+                        <ClipboardList
+                          size={ICON_SIZE}
+                          strokeWidth={ICON_STROKE}
+                          aria-hidden="true"
+                        />
+                      ) : item.kind === 'material' && item.facts?.category ? (
+                        <KindIcon kind={rowKindOf(item.facts.category)} />
+                      ) : (
+                        <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      )}
+                    </span>
                     <span className="workspace-palette-name">{item.name}</span>
                     {item.tagged && <MaterialTagChips {...item.tagged} />}
                     {hint && <small>{hint}</small>}
