@@ -3,6 +3,7 @@ import { useI18n } from '../../i18n';
 import { defaultMaterialActionsClient } from '../catalog/material-actions-client';
 import { ProcessPanel } from '../explorer/ProcessPanel';
 import { useAgentQueue, type AgentQueue, type AgentQueueItem } from '../explorer/useAgentQueue';
+import { useSettled } from '../workspace/useSettled';
 
 interface SpaceAgentQueue {
   queue: AgentQueue;
@@ -42,12 +43,18 @@ export function AgentQueueProvider({
   children: ReactNode;
 }) {
   const { t } = useI18n();
-  const queue = useAgentQueue({
-    teamId,
-    actionsClient: defaultMaterialActionsClient,
-    onChanged
-  });
+  // Settled: the hook's result is a fresh object with inline `enqueue…` and `clearQueued` every render, and
+  // this provider renders with the shell — every tab press re-drew every reader of the queue (092).
+  const queue = useSettled(
+    useAgentQueue({
+      teamId,
+      actionsClient: defaultMaterialActionsClient,
+      onChanged
+    }),
+    ['enqueue', 'enqueueTranscriptions', 'clearQueued']
+  );
   const [stack, setStack] = useState<HTMLElement | null>(null);
+  const value = useMemo(() => ({ queue, stack }), [queue, stack]);
   const activeKey = queue.active ? `${queue.active.tool}:${queue.active.id}` : null;
   const marks = useMemo<AgentQueueMarks>(() => {
     const map = new Map<string, { tool: AgentQueueItem['tool']; running: boolean }>();
@@ -58,7 +65,7 @@ export function AgentQueueProvider({
   }, [queue.queued, activeKey]);
 
   return (
-    <AgentQueueContext.Provider value={{ queue, stack }}>
+    <AgentQueueContext.Provider value={value}>
       <AgentQueueMarksContext.Provider value={marks}>{children}</AgentQueueMarksContext.Provider>
       {/* One corner, one stack: the queue and any other long job share it. */}
       <div className="team-process-stack" ref={setStack}>
