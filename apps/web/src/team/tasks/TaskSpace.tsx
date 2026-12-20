@@ -34,6 +34,7 @@ import { useTaskListSelection } from './useTaskListSelection';
 import { useCardMarqueeSelection } from '../useCardMarqueeSelection';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { trackTaskPersonFilter, trackTaskViewChanged } from './taskAnalytics';
 
 export type TaskSpaceClient = TaskCopyClient &
   TasksClient &
@@ -641,11 +642,17 @@ export function TaskSpace({
         scope={scope}
         onScopeChange={next => crossfadeLayout(() => setScope(next), true)}
         assignee={tasks.assignee}
-        onAssigneeChange={next => crossfadeLayout(() => tasks.setAssignee(next), true)}
+        onAssigneeChange={next => {
+          trackTaskPersonFilter(next.kind);
+          crossfadeLayout(() => tasks.setAssignee(next), true);
+        }}
         members={members}
         myId={tasks.myId}
         view={view}
-        onViewChange={setView}
+        onViewChange={next => {
+          if (next !== view) trackTaskViewChanged(next);
+          setView(next);
+        }}
         labels={labels.labels}
         labelIds={tasks.labelIds}
         onLabelIdsChange={next => crossfadeLayout(() => tasks.setLabelIds(next), true)}

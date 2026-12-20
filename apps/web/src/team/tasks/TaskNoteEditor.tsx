@@ -20,6 +20,7 @@ import {
   type TaskLaunchLink,
   type TaskThingLink
 } from './taskLaunchLinks';
+import { trackTaskBriefCopied } from './taskAnalytics';
 import { useThingChipNames, type ThingChipName, type ThingIcon } from './taskThingNames';
 
 /*
@@ -459,6 +460,7 @@ export function TaskNoteEditor({
   /** Copies an address chip's whole address; the chip shows a tick for a moment. */
   const copyLink = async (chip: HTMLElement) => {
     if (await copyText(chip.dataset.url ?? '')) {
+      trackTaskBriefCopied('chip');
       chip.setAttribute('data-copied', '');
       window.setTimeout(() => chip.removeAttribute('data-copied'), DONE_MS);
       // The press left the chip selected, blue, with a caret mark over it; the copy is done.
@@ -663,6 +665,7 @@ export function TaskNoteEditor({
             label={t('taskNoteCopyParagraph')}
             onClick={async () => {
               if (!(await copyText(paragraph.text))) return;
+              trackTaskBriefCopied('paragraph');
               setParagraphCopied(true);
               window.setTimeout(() => setParagraphCopied(false), DONE_MS);
             }}
@@ -716,6 +719,7 @@ function ExternalChip({ url }: { url: string }) {
       onClick={async event => {
         event.stopPropagation();
         if (!(await copyText(url))) return;
+        trackTaskBriefCopied('chip');
         setCopied(true);
         window.clearTimeout(timer.current);
         timer.current = window.setTimeout(() => setCopied(false), DONE_MS);

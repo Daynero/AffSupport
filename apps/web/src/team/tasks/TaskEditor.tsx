@@ -78,6 +78,7 @@ import {
 import { attachResultToTask } from '../explorer/useAgentQueue';
 import { onTaskAttachmentsChanged } from './taskAttachmentEvents';
 import { spaceRouteFor } from '../SpaceSettingsLink';
+import { trackTaskWrite } from './taskAnalytics';
 
 export interface TaskEditorClient
   extends
@@ -1128,6 +1129,7 @@ export function TaskEditor({
         ...patch,
         expectedUpdatedAt: versionRef.current
       });
+      trackTaskWrite(patch, response);
       // The update RPC returns only the physical row. Keep derived relations
       // from the latest state, including changes made while this write awaited.
       const current = taskRef.current;

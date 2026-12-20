@@ -21,6 +21,7 @@ import {
 import { teamApi } from '../../api/team';
 import { oneOf, persistedViewKey, stringList, usePersistedState } from '../persistedView';
 import { getSupabaseClient } from '../../lib/supabase';
+import { trackTaskCreated, trackTaskWrite } from './taskAnalytics';
 
 export type TaskDateFilter = { kind: 'all' } | { kind: 'range'; from: string; to: string };
 export type TaskStatusFilter = 'all' | TeamTaskStatus;
@@ -572,7 +573,11 @@ export function useTasks({
       initialMaterialId?: string | null;
     }) =>
       commit(
-        () => client.createTask({ teamId, ...input }),
+        async () => {
+          const created = await client.createTask({ teamId, ...input });
+          trackTaskCreated('board');
+          return created;
+        },
         created => setTasks(current => mergeTasks(current, [created], sort)),
         refetch
       ),
@@ -587,6 +592,7 @@ export function useTasks({
             ...patch,
             ...(options.checkVersion === false ? {} : { expectedUpdatedAt: task.updatedAt })
           });
+          trackTaskWrite(patch, updated);
           // The bare write row does not include derived counts, agents or labels.
           return {
             ...updated,

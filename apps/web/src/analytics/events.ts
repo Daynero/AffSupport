@@ -151,6 +151,15 @@ export const analyticsEventNames = [
   // 058 — one event per route change: how it moved, how long the content took,
   // whether a skeleton or a blank stood in, and how steady the result was.
   'navigation_attempt_finished',
+  // 089 — how tasks are used. Each carries one closed word in `source_kind`
+  // (team/tasks/taskAnalytics.ts) and nothing a person wrote. `team_task_completed` moved here
+  // from the team list, whose sanitizer has no slot for who closed the task.
+  'team_task_created',
+  'team_task_assigned',
+  'team_task_completed',
+  'team_task_brief_copied',
+  'team_task_view_changed',
+  'team_task_filter_person',
   ...TEAM_ANALYTICS_EVENT_NAMES
 ] as const;
 
@@ -531,10 +540,7 @@ type TeamEventProperties<Event extends TeamAnalyticsEventName> =
         ? TeamWorkflowStartedProperties
         : Event extends 'team_workflow_completed'
           ? TeamWorkflowCompletedProperties
-          : Event extends
-                | 'team_library_batch_completed'
-                | 'team_library_processing_completed'
-                | 'team_task_completed'
+          : Event extends 'team_library_batch_completed' | 'team_library_processing_completed'
             ? CreativeLibraryContributionEventProperties
             : Event extends 'team_storage_connected'
               ? TeamStorageConnectedProperties

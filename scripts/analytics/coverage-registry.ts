@@ -1785,14 +1785,14 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     tool: 'team',
     title: 'Team · tasks',
     stages: ['create', 'complete'],
-    stageEvents: { complete: ['team_task_completed'] },
-    start: [],
+    stageEvents: { create: ['team_task_created'], complete: ['team_task_completed'] },
+    start: [{ event: 'team_task_created', correlate: 'none' }],
     terminal: [{ event: 'team_task_completed', correlate: 'none' }],
     platforms: BOTH,
     unobservable: ['task text and attachments'],
-    producerStatus: 'unsupported_by_producer',
+    producerStatus: 'emitted',
     source: 'events',
-    note: 'Legacy team_task_completed remains unsupported and cannot reconstruct historical journeys. Current036 API and visible editor attempts are inventoried separately under team.tasks.create/list/read/update/editor_refresh/editor_preserve_draft.'
+    note: '089: team_task_created (source_kind: where it was made), team_task_assigned (self/other/cleared), team_task_completed (who closed: assignee/author/other), team_task_brief_copied (chip/paragraph), team_task_view_changed (cards/list) and team_task_filter_person (mine/member/unassigned/all) carry one closed word and no text. They count usage; they do not reconstruct a task journey. Current036 API and visible editor attempts are inventoried separately under team.tasks.create/list/read/update/editor_refresh/editor_preserve_draft.'
   },
   ...(['create', 'list', 'read', 'update', 'editor_refresh', 'editor_preserve_draft'] as const).map(
     action => ({
