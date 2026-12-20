@@ -6755,7 +6755,7 @@ To go back: re-run those four bodies from 20270126100000. The edge of this wave 
 edge treats `done` as an unknown answer (INVALID_RESPONSE) — deploy the edge with the migration.
 No table, grant or job changes.
 
-## 20270127700000 — ⌘K and the Studio as a screen in analytics (092 wave 3)
+## 20270128700000 — ⌘K and the Studio as a screen in analytics (092 wave 3)
 
 Replaces `public.analytics_properties_are_safe_v2(jsonb)`: `team_studio` joins `nav_from_screen` /
 `nav_to_screen`, and the number `result_position` (1..100) is allowed. Two bases are known, and each

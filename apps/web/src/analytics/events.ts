@@ -645,7 +645,7 @@ export const ANALYTICS_PROPERTY_RULES: Readonly<
   variation_count: { kind: 'number', range: [0, 400] },
   custom_distribution: { kind: 'boolean' },
   creative_ordinal: { kind: 'number', range: [0, 399] },
-  // 092: the guard holds the same bound (20270127100000).
+  // 092: the guard holds the same bound (20270128700000).
   result_position: { kind: 'number', range: [1, 100] },
   failed_ordinal: { kind: 'number', range: [0, 399] },
   tool_identifier: { kind: 'enum', values: ANALYTICS_TOOLS },

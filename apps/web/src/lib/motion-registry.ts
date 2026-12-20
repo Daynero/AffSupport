@@ -112,7 +112,7 @@ const TEAM_SECTION_SCREENS: Record<string, ScreenKind> = {
   members: 'team_members',
   trash: 'team_trash',
   /* The studio's list and its tools are one screen (092, FR-010); the database guard names it
-     since 20270127100000. */
+     since 20270128700000. */
   studio: 'team_studio'
 };
 

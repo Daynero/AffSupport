@@ -25,7 +25,7 @@ describe('transition registry (058, FR-001/FR-026)', () => {
     for (const tool of webTools) expect(screenOf(tool.path)).toBe('tool');
     for (const section of TEAM_SECTIONS) {
       const route = buildTeamRoute({ spaceId: 'space-1', section, query: emptyTeamRouteQuery() });
-      // The studio is a screen of its own since 092 (migration 20270127700000).
+      // The studio is a screen of its own since 092 (migration 20270128700000).
       expect(screenOf(route)).toBe(`team_${section}`);
     }
     expect(screenOf('/')).toBe('tools_home');
