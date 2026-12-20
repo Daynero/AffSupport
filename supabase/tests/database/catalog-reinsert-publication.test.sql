@@ -50,7 +50,7 @@ returns jsonb language sql as $$
   select pg_temp.complete((pg_temp.admit(p_key, p_content, p_bytes, p_name, 'explorer')->>'uploadId')::uuid, p_content) $$;
 -- The Studio's run: a finished process operation of the video, its result an ordinary new file.
 create function pg_temp.run(p_label text, p_video uuid, p_content text, p_bytes bigint, p_name text,
-  p_state text default 'succeeded') returns uuid language plpgsql as $$
+  p_state text default 'succeeded', p_tool text default 'inserts') returns uuid language plpgsql as $$
 declare v_made uuid; v_op uuid := gen_random_uuid();
 begin
   insert into seen select p_label||'-file', pg_temp.upload(p_label||'-key-000000001', p_content, p_bytes, p_name);
@@ -61,6 +61,9 @@ begin
     case when p_state='succeeded' then v_made end,
     p_label||'-run-key',p_label||'-run-nonce',case when p_state='succeeded' then 100 else 0 end,
     case when p_state in ('pending','running') then null else now() end);
+  -- The run's intent names its tool, as /process/start records it (service_set_team_operation_intent).
+  insert into private.team_operation_intents(operation_id,team_id,expected_name,mime_type,relation,tool_id,tool_contract_version)
+  values (v_op,pg_temp.team(),p_name,'video/mp4','processed_from',p_tool,1);
   insert into seen values (p_label, jsonb_build_object('operationId', v_op, 'resultId', v_made));
   return v_op;
 end $$;

@@ -1,5 +1,5 @@
 begin;
-select plan(27);
+select plan(30);
 
 -- 088 (20270120200000): what stops an accept (7). Each blocker of the video or of any of its
 -- catalogs refuses the whole accept with the list, before anything is written: the video keeps its
@@ -47,7 +47,7 @@ returns jsonb language sql as $$
   select pg_temp.complete((pg_temp.admit(p_key, p_content, p_bytes, p_name, 'explorer')->>'uploadId')::uuid, p_content) $$;
 -- The Studio's run: a finished process operation of the video, its result an ordinary new file.
 create function pg_temp.run(p_label text, p_video uuid, p_content text, p_bytes bigint, p_name text,
-  p_state text default 'succeeded') returns uuid language plpgsql as $$
+  p_state text default 'succeeded', p_tool text default 'inserts') returns uuid language plpgsql as $$
 declare v_made uuid; v_op uuid := gen_random_uuid();
 begin
   insert into seen select p_label||'-file', pg_temp.upload(p_label||'-key-000000001', p_content, p_bytes, p_name);
@@ -58,6 +58,9 @@ begin
     case when p_state='succeeded' then v_made end,
     p_label||'-run-key',p_label||'-run-nonce',case when p_state='succeeded' then 100 else 0 end,
     case when p_state in ('pending','running') then null else now() end);
+  -- The run's intent names its tool, as /process/start records it (service_set_team_operation_intent).
+  insert into private.team_operation_intents(operation_id,team_id,expected_name,mime_type,relation,tool_id,tool_contract_version)
+  values (v_op,pg_temp.team(),p_name,'video/mp4','processed_from',p_tool,1);
   insert into seen values (p_label, jsonb_build_object('operationId', v_op, 'resultId', v_made));
   return v_op;
 end $$;
@@ -162,7 +165,8 @@ values (pg_temp.team(),pg_temp.v('clip'),pg_temp.editor(),'reinsert-creating-1',
 select ok(pg_temp.refused('creating', null), 'a creation from the video refuses');
 update private.catalog_generation_intents set state='canceled' where request_key='reinsert-creating-1';
 
--- restitch: variations of the video in the making; a catalog's spare of the old content.
+-- restitch: variations of the video in the making; a catalog's re-stitch being made now. A spare
+-- made ahead is no blocker (20270120300000): the accept sets it aside.
 insert into private.space_catalog_variant_sets(id,team_id,actor_id,source_material_id,source_content_id,settings,settings_digest,variant_count,state)
 values (gen_random_uuid(),pg_temp.team(),pg_temp.editor(),pg_temp.v('clip'),pg_temp.cid('a'),'{}',repeat('2',64),1,'preparing');
 select ok(pg_temp.refused('restitch', null), 'variations of the video in the making refuse');
@@ -170,8 +174,24 @@ delete from private.space_catalog_variant_sets where settings_digest=repeat('2',
 insert into seen select 'spare', pg_temp.upload('spare-key-00000001', pg_temp.cid('5'), 900, 'Clip spare.mp4');
 insert into public.team_catalog_restitch_copies(material_id,catalog_material_id,team_id,role,drive_file_id,shared_link)
 values (pg_temp.v('spare'),pg_temp.v('feed-round'),pg_temp.team(),'spare','space-spare','https://catalog-videos.test/v/spare.mp4');
-select ok(pg_temp.refused('restitch', pg_temp.v('feed-round')), 'a spare re-stitched from the old content refuses');
+select is((select e->>'blocker' from jsonb_array_elements(public.service_read_catalog_reinserts(pg_temp.team(), pg_temp.editor(),
+  array[pg_temp.v('clip')])->'videos'->0->'catalogs') e where (e->>'catalogId')::uuid=pg_temp.v('feed-round')), null,
+ 'a spare made ahead does not refuse');
 delete from public.team_catalog_restitch_copies where material_id=pg_temp.v('spare');
+insert into private.catalog_restitch_jobs(catalog_material_id,team_id,state,lease_owner,lease_token_hash,lease_expires_at)
+values (pg_temp.v('feed-round'),pg_temp.team(),'leased',pg_temp.editor(),'\x00',now()+interval '5 minutes');
+select ok(pg_temp.refused('restitch', pg_temp.v('feed-round')), 'a re-stitch job under a live lease refuses');
+update private.catalog_restitch_jobs set lease_expires_at=now()-interval '1 minute' where catalog_material_id=pg_temp.v('feed-round');
+select is((select e->>'blocker' from jsonb_array_elements(public.service_read_catalog_reinserts(pg_temp.team(), pg_temp.editor(),
+  array[pg_temp.v('clip')])->'videos'->0->'catalogs') e where (e->>'catalogId')::uuid=pg_temp.v('feed-round')), null,
+ 'a lapsed lease does not (its output would be recorded as retired)');
+delete from private.catalog_restitch_jobs where catalog_material_id=pg_temp.v('feed-round');
+insert into public.team_operations(id,team_id,actor_id,kind,state,source_material_id,idempotency_key,request_nonce)
+values ('08820000-0000-4000-8000-0000000007e1',pg_temp.team(),pg_temp.editor(),'process','running',pg_temp.v('clip'),'reinsert-restitch-1','reinsert-restitch-1');
+insert into private.catalog_restitch_operations(operation_id,catalog_material_id,team_id)
+values ('08820000-0000-4000-8000-0000000007e1',pg_temp.v('feed-round'),pg_temp.team());
+select ok(pg_temp.refused('restitch', pg_temp.v('feed-round')), 'a re-stitch run of the catalog in progress refuses');
+update public.team_operations set state='canceled', finished_at=now() where id='08820000-0000-4000-8000-0000000007e1';
 
 -- renaming
 insert into private.catalog_rename_requests(team_id,material_id,actor_id,request_key,request,old_name,new_name,material_version,impact_version,drive_file_id,parent_folder_id)

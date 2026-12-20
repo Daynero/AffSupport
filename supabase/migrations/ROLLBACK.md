@@ -6602,3 +6602,18 @@ content), the old version stays in the trash (restorable as any trashed file), a
 link. A candidate still `accepted` at that moment has its publication already saved; only the confirmation of its copy
 (the settle) is lost, and the copy is kept by `private.catalog_video_r2_awaits_round` until a round or the reconcile
 lane confirms it. Edge: drop the four `/catalog-reinsert/*` routes (`space-storage/catalog-reinsert.ts`) first.
+
+## 20270120300000 — the reinsert settle and catalogs that re-stitch (088, after review)
+
+Replaces only the 088 functions of 20270120200000 (`private.catalog_reinsert_targets`, register, read, accept, decline,
+`private.catalog_reinsert_settle`, `public.service_settle_catalog_reinserts`), widens two checks of
+`private.catalog_reinsert_candidates` by the state `lapsed`, adds the column `accepted_by`, the index
+`catalog_reinsert_candidates_settle_order` and `private.catalog_reinsert_open_round(uuid,uuid,uuid)` (the settle opens a
+round-lane catalog's round through `public.run_team_catalog_update_now` for the person who accepted).
+To go back: re-run the function bodies of sections 3–8 of 20270120200000 as `create or replace` (unchanged), then drop
+`private.catalog_reinsert_open_round(uuid,uuid,uuid)`; keep the column `accepted_by`, the two widened checks and the index: the old functions never write `lapsed` and the old read does not select it, so a lapsed
+candidate stays closed and invisible (the old checks could not hold it — an accepted candidate has no other closed state).
+What already happened stays: a spare an accept set aside is retired and cleaned up as any retired spare (the next round
+asks for a new one), a set taken off its round stays cancelled, a `confirmedAt` or `roundAskedAt` in `targets` is ignored by the old settle, a round it opened runs as any
+person's «Update now».
+No edge change.
