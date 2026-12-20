@@ -109,6 +109,12 @@ const STEPS: readonly { id: ReinsertVersionStage['step']; label: TranslationKey 
   { id: 'saving', label: 'catalogReinsertStepSaving' }
 ];
 
+/**
+ * A video the server says is being made, with no work of this page behind it (the page was opened
+ * again mid-way): a candidate is registered as its run opens, so the search and the clips are done.
+ */
+const RUN_OPEN: ReinsertVersionStage = { step: 'rendering', progress: null };
+
 /** The four steps of one video as one bar: done, under way (with its share when known), next. */
 function stagesOf(
   stage: ReinsertVersionStage | null,
@@ -592,7 +598,7 @@ function VideoPane({
           <>
             <div className="catalog-reinsert-progress">
               <StageProgress
-                stages={stagesOf(job?.stage ?? null, t)}
+                stages={stagesOf(job ? job.stage : RUN_OPEN, t)}
                 label={t('catalogReinsertMaking')}
                 stepsLabel={t('catalogReinsertSteps')}
               />

@@ -217,6 +217,21 @@ describe('the window', () => {
     );
   });
 
+  it('a video the server says is being made stands at the render, not at the search', async () => {
+    // The page was opened again mid-way: the candidate exists, so its run is already open.
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video({ state: 'making' })]);
+    open();
+    const dialog = await screen.findByRole('dialog', { name: 'Replace inserts' });
+    await waitFor(() => expect(dialog.querySelector('[aria-current="step"]')).toBeTruthy());
+    const steps = [...dialog.querySelectorAll('[data-state]')].map(step =>
+      step.getAttribute('data-state')
+    );
+    expect(steps).toEqual(['complete', 'complete', 'active', 'pending']);
+    // Nothing of this page to cancel, and nothing to pay for again.
+    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /^Make/u })).toBeNull();
+  });
+
   it('a stale candidate offers only «Make again»', async () => {
     vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video({ state: 'ready' })]);
     vi.spyOn(catalogReinsertApi, 'accept').mockRejectedValue(
@@ -569,6 +584,27 @@ describe('one control for two players', () => {
     fireEvent.keyDown(slider, { key: 'End' });
     await waitFor(() => expect(after.currentTime).toBe(30));
     expect(before.currentTime).toBe(30);
+  });
+
+  it('new addresses of both go on from the second the timeline shows', async () => {
+    localStorage.setItem('language', 'en');
+    const view = compare();
+    const { before, after } = players();
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Playhead position' }), { key: 'End' });
+    await waitFor(() => expect(after.currentTime).toBe(30));
+    // After a replace both sides play other files: the players start from zero.
+    view.rerender(
+      <ReinsertCompare
+        before={{ src: 'https://files.test/old.mp4', onFailed: vi.fn() }}
+        after={{ src: 'https://files.test/new.mp4', onFailed: vi.fn() }}
+      />
+    );
+    before.currentTime = 0;
+    after.currentTime = 0;
+    fireEvent.loadedMetadata(before);
+    fireEvent.loadedMetadata(after);
+    expect(before.currentTime).toBe(30);
+    expect(after.currentTime).toBe(30);
   });
 
   it('puts «Before» back on «After» when they part by more than a frame', async () => {

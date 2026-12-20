@@ -180,14 +180,18 @@ export function ReinsertCompare({
                         if (videoWidth > 0 && videoHeight > 0) setAspect(videoWidth / videoHeight);
                         if (Number.isFinite(length)) setDuration(length);
                       }
-                      // A new address of the same video goes on from the same second.
-                      const other = side === 'after' ? left.current : right.current;
-                      if (other && other.currentTime > 0)
-                        event.currentTarget.currentTime = other.currentTime;
+                      // A new address goes on from the second the timeline shows: after a
+                      // replace both sides get new addresses at once, so neither can be asked.
+                      if (at > 0 && Number.isFinite(length))
+                        event.currentTarget.currentTime = Math.min(at, length);
                     }}
                     onTimeUpdate={
                       side === clockSide && !playing
-                        ? event => setAt(event.currentTarget.currentTime)
+                        ? event => {
+                            // A player emptied for a new address says zero: that is not a seek.
+                            if (event.currentTarget.readyState > 0)
+                              setAt(event.currentTarget.currentTime);
+                          }
                         : undefined
                     }
                     onEnded={side === clockSide ? ended : undefined}
