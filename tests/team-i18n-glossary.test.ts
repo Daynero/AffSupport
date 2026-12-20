@@ -120,7 +120,7 @@ describe('canonical section labels', () => {
     ['teamSectionMembers', 'Members', 'Учасники'],
     ['teamSpaceSettings', 'Space settings', 'Налаштування простору'],
     ['catalogUpdaterEntry', 'Catalogs', 'Каталоги'],
-    ['catalogUpdaterTitle', 'Catalog Manager', 'Менеджер каталогів']
+    ['catalogUpdaterTitle', 'Catalogs', 'Каталоги']
   ] as const)('%s is the agreed label in both locales', (key, en, uk) => {
     expect(translate('en', key)).toBe(en);
     expect(translate('uk', key)).toBe(uk);
