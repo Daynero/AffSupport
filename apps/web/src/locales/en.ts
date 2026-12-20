@@ -927,8 +927,6 @@ export const en = {
   launchesAccount: 'Ad account',
   launchesFilterAccount: 'Account',
   launchesFilterAllAccounts: 'All',
-  launchesFilterAssignee: 'Assignee',
-  launchesFilterAllAssignees: 'All',
   launchesAllOffers: 'All',
   launchesFilterClear: 'Clear {filter} filter',
   launchesFilterEmpty: 'No launches match these filters.',

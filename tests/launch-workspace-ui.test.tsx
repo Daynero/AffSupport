@@ -3,7 +3,6 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { LaunchSpace } from '../apps/web/src/team/launches/LaunchSpace';
-import { launchPeople } from '../apps/web/src/team/launches/launchPeople';
 import { teamApi } from '../apps/web/src/api/team';
 import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 import { quickRangeValue } from '../apps/web/src/team/tasks/useTasks';
@@ -326,7 +325,6 @@ beforeAll(async () => {
 beforeEach(resetSeams);
 afterEach(() => {
   cleanup();
-  launchPeople.filterShown = false;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   if (originalClipboardDescriptor)
@@ -968,7 +966,7 @@ it('saves a dirty Launch draft before completing browser history navigation', as
 
 it('keeps a launch’s own assignee out of the list’s filters', async () => {
   // Hidden 2026-12-20: nothing ever set the field, so the filter answered any choice with an
-  // empty list. The two tests after this one keep the hidden filter working for its return.
+  // empty list.
   seams.edit = true;
   seams.members = [{ userId: 'member-a', displayName: 'Member A' }];
   const directory = vi.spyOn(teamApi, 'listAssignees');
@@ -985,36 +983,6 @@ it('keeps a launch’s own assignee out of the list’s filters', async () => {
   } finally {
     directory.mockRestore();
   }
-});
-
-it('refreshes active assignee choices after a member is revoked in another session', async () => {
-  launchPeople.filterShown = true;
-  seams.edit = true;
-  seams.members = [{ userId: 'member-a', displayName: 'Member A' }];
-  const listQuery = emptyTeamRouteQuery();
-  const view = render(<LaunchSpace teamId={TEAM} query={listQuery} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Filters' }));
-  const filter = screen.getByRole('button', { name: 'Assignee' });
-  fireEvent.click(filter);
-  // The list filters are the inventory's menu (070, T080): one ticked answer.
-  expect(await screen.findByRole('menuitemradio', { name: 'Member A' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Member A' }));
-  await waitFor(() =>
-    expect(seams.list).toHaveBeenCalledWith(
-      TEAM,
-      expect.objectContaining({ assigneeId: 'member-a' })
-    )
-  );
-  seams.members = [];
-  seams.revision++;
-  view.rerender(<LaunchSpace teamId={TEAM} query={listQuery} />);
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Assignee' }).textContent).toContain('All')
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Assignee' }));
-  expect(await screen.findByRole('menu')).toBeTruthy();
-  expect(screen.queryByRole('menuitemradio', { name: 'Member A' })).toBeNull();
-  expect(seams.metadata).not.toHaveBeenCalled();
 });
 
 it('does not show an assignee field in Launch settings', async () => {
@@ -1923,27 +1891,6 @@ it('appends a cursor page and clears a filter that has no matching launches', as
   await waitFor(() =>
     expect(seams.list).toHaveBeenLastCalledWith(TEAM, { sort: 'created', search: '' })
   );
-});
-
-it('loads an editor assignee filter without querying private member management data', async () => {
-  launchPeople.filterShown = true;
-  seams.edit = true;
-  seams.members = [{ userId: 'member-b', displayName: 'Editor B' }];
-  const management = vi
-    .spyOn(teamApi, 'listMembers')
-    .mockRejectedValue(new Error('PERMISSION_DENIED'));
-  const directory = vi.spyOn(teamApi, 'listAssignees');
-  try {
-    render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
-    await waitFor(() => expect(directory).toHaveBeenCalledWith(TEAM));
-    expect(management).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole('button', { name: 'Filters' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Assignee' }));
-    expect(await screen.findByRole('menuitemradio', { name: 'Editor B' })).toBeTruthy();
-  } finally {
-    management.mockRestore();
-    directory.mockRestore();
-  }
 });
 
 it('saves an offer with its own version, clears the old proposal, and preserves an uncertain request for an identical retry without locking the launch', async () => {
