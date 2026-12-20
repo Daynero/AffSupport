@@ -65,6 +65,7 @@ import { classifyMaterial } from '@video-compressor/shared';
 import { teamErrorMessageFor } from '../errors';
 import { PermissionState, Skeleton } from '../../components/ui/index';
 import { TaskNoteEditor } from './TaskNoteEditor';
+import { TaskWork, type TaskWorkClient } from './TaskWork';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { ProductCatalogMenuDialog } from '../product-catalog/ProductCatalogMenuDialog';
 import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
@@ -84,7 +85,8 @@ export interface TaskEditorClient
     TaskAttachmentPickerClient,
     TaskAttachmentPreviewClient,
     TaskAgentTagsClient,
-    TaskLabelsEditorClient {
+    TaskLabelsEditorClient,
+    Partial<TaskWorkClient> {
   getTask(input: {
     teamId: string;
     taskId: string;
@@ -1847,6 +1849,15 @@ export function TaskEditor({
                   </Button>
                 )}
               </section>
+              {/* What «Quick launch» on these files has made: the catalogs and their addresses
+                  (089). A client without the list — a test's, an older server's — shows none. */}
+              {client.listTaskWork && (
+                <TaskWork
+                  teamId={teamId}
+                  taskId={task.id}
+                  client={{ listTaskWork: client.listTaskWork }}
+                />
+              )}
             </div>
           </div>
         </div>
