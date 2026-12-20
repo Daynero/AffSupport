@@ -866,6 +866,8 @@ export const uk: Record<keyof typeof en, string> = {
   launchesTaskNoteCut: 'В опис завдання вмістилось {count} з {total} запусків',
   taskLaunchChip: 'Запуск',
   taskLaunchChipMissing: 'Запуск недоступний',
+  taskLinkChipCopy: 'Копіювати посилання',
+  taskNoteCopyParagraph: 'Копіювати абзац',
   launchesArchiveSelected: 'Видалити вибрані запуски ({count})',
   launchesRequired: 'Потрібно заповнити',
   launchesOffer: 'Офер',

@@ -23,19 +23,10 @@
    ============================================================ */
 
 .team-task-grid {
-  /* No floor (024, benchmarked on Linear's board): a card is as tall as its
-     task. Not stretched to the row either: one long brief made every card
-     beside it a tall empty frame, and the board showed half the tasks. */
-  grid-auto-rows: min-content;
-  align-items: start;
-}
-
-/* One column: a card is as tall as its task, no floor — an empty description
-   must not be 300px of nothing on a phone. */
-@media (max-width: 768px) {
-  .team-task-grid {
-    grid-auto-rows: auto;
-  }
+  /* Cards of one row are one height (089), the foot of each — the assignee, the date — at the
+     bottom of it. The brief is clamped, so a row is as tall as its tallest clamped card. */
+  grid-auto-rows: auto;
+  align-items: stretch;
 }
 
 /* "+2": the rest of the accounts, folded. */
@@ -45,8 +36,7 @@
 }
 
 .team-task-card {
-  /* As tall as the task, not as the row (024). */
-  height: auto;
+  height: 100%;
   grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-3) 10px;
@@ -77,11 +67,26 @@
  */
 .team-task-card-menu,
 .team-task-card-duplicate {
-  margin-left: auto;
   opacity: 0;
   transition: opacity var(--motion-fast) var(--ease-standard);
 }
-.team-task-card-duplicate + .team-task-card-menu {
+/* The actions hang over the end of the strip instead of taking room in it: coming up on hover
+   must not move the words beside them (089). */
+.team-task-card:not(.launch-card) .team-task-card-menu,
+.team-task-card:not(.launch-card) .team-task-card-duplicate {
+  position: absolute;
+  top: var(--space-3);
+  inset-inline-end: var(--space-3);
+  background-color: var(--color-surface);
+}
+.team-task-card:not(.launch-card) .team-task-card-duplicate {
+  inset-inline-end: calc(var(--space-3) + var(--space-6) + var(--space-2));
+}
+.launch-card .team-task-card-menu,
+.launch-card .team-task-card-duplicate {
+  margin-left: auto;
+}
+.launch-card .team-task-card-duplicate + .team-task-card-menu {
   margin-left: 0;
 }
 .team-task-card:hover .team-task-card-duplicate,
@@ -2195,4 +2200,13 @@ button.team-task-label-chip:hover:not(:disabled),
     gap: var(--space-1);
     padding-inline: var(--space-2);
   }
+}
+
+/* A finished task is quieter than an open one on the board of everything (089): its words go
+   to the muted role, which is still a readable contrast. */
+.team-task-grid[data-status-filter='all'] .team-task-card[data-status='done'] :is(h3, p) {
+  color: var(--color-text-muted);
+}
+.team-task-grid[data-status-filter='all'] .team-task-card[data-status='done'] {
+  box-shadow: var(--shadow-sm);
 }

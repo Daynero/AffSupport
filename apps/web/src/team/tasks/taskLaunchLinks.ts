@@ -26,21 +26,71 @@ export interface TaskLaunchLink {
   /** The address as written in the brief; it is what the brief keeps. */
   url: string;
 }
-export type TaskNotePart = string | TaskLaunchLink;
+/** An address that is not this space's launch and is too long to read as text. */
+export interface TaskExternalLink {
+  external: string;
+}
+export type TaskNotePart = string | TaskLaunchLink | TaskExternalLink;
 
-/** The brief as text and the launches of this space named in it, in order. */
+/** Addresses up to this long stay words in the brief. */
+export const EXTERNAL_LINK_MIN = 60;
+const ANY_URL = /https?:\/\/[^\s]+/giu;
+const TRAILING = /[.,;:!?)»"']+$/u;
+
+export const isLaunchLink = (part: TaskNotePart): part is TaskLaunchLink =>
+  typeof part === 'object' && 'launchId' in part;
+export const isExternalLink = (part: TaskNotePart): part is TaskExternalLink =>
+  typeof part === 'object' && 'external' in part;
+/** What a part of the brief spells, as it is kept. */
+export const partText = (part: TaskNotePart): string =>
+  typeof part === 'string' ? part : isLaunchLink(part) ? part.url : part.external;
+
+/** Plain text between launches: the long addresses in it are links of their own. */
+function pushText(parts: TaskNotePart[], text: string) {
+  let last = 0;
+  for (const match of text.matchAll(ANY_URL)) {
+    const url = match[0].replace(TRAILING, '');
+    if (url.length <= EXTERNAL_LINK_MIN) continue;
+    if (match.index > last) parts.push(text.slice(last, match.index));
+    parts.push({ external: url });
+    last = match.index + url.length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+}
+
+/**
+ * The brief as text, the launches of this space named in it, and the long addresses, in order.
+ * A launch of this space wins over the address it is written as.
+ */
 export function parseTaskNote(text: string, teamId: string): TaskNotePart[] {
   const parts: TaskNotePart[] = [];
   let last = 0;
   for (const match of text.matchAll(LAUNCH_URL)) {
     // Another space's launch stays its address: its name is not this space's to read.
     if (match[1]!.toLowerCase() !== teamId.toLowerCase()) continue;
-    if (match.index > last) parts.push(text.slice(last, match.index));
+    if (match.index > last) pushText(parts, text.slice(last, match.index));
     parts.push({ launchId: match[2]!.toLowerCase(), url: match[0] });
     last = match.index + match[0].length;
   }
-  if (last < text.length) parts.push(text.slice(last));
+  if (last < text.length) pushText(parts, text.slice(last));
   return parts;
+}
+
+/** «example.com/path?utm=…»: the domain and the start of the rest, about thirty characters. */
+export function externalChipLabel(url: string, limit = 30): string {
+  const rest = /^https?:\/\/(?:www\.)?(.*)$/iu.exec(url)?.[1] ?? url;
+  const chars = [...rest];
+  return chars.length <= limit ? rest : `${chars.slice(0, limit - 1).join('')}…`;
+}
+
+/** Puts text on the clipboard; `false` when the browser will not let the page. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Where a launch opens on this site; the launch itself picks its settings or its result. */

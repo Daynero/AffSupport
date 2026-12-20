@@ -741,7 +741,7 @@ export function TaskSpace({
           />
         }
       >
-        <div className="team-task-grid">
+        <div className="team-task-grid" data-status-filter={tasks.statusFilter}>
           {tasks.tasks.map(task => (
             <TaskCard
               key={task.id}

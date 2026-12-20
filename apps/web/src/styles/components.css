@@ -6044,6 +6044,50 @@ a.task-launch-chip:hover {
   color: var(--color-neutral-text-muted);
 }
 
+/* A long address as a chip: domain and the start of the path, a mark to copy it (089). It is the
+   launch chip's own shape; only the glyphs differ. */
+.task-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: 0;
+  font: inherit;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+.task-link-chip:hover {
+  background-color: var(--color-secondary-soft);
+}
+.task-link-chip-icon {
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+.task-link-chip-icon.is-done,
+.task-link-chip[data-copied] .task-link-chip-icon.is-copy {
+  display: none;
+}
+.task-link-chip[data-copied] .task-link-chip-icon.is-done {
+  display: block;
+}
+.task-link-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The editor's frame: it holds the copy button of the paragraph under the pointer, on top of
+   the field and out of its text flow. */
+.task-note-wrap {
+  position: relative;
+}
+.task-note-copy {
+  position: absolute;
+  inset-inline-end: var(--space-1);
+  z-index: 1;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+}
+
 /* «1–5» or «+N» beside the products toggle; its choice opens under it. */
 .catalog-grow-count-button {
   font-variant-numeric: tabular-nums;

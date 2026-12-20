@@ -871,6 +871,8 @@ export const en = {
   launchesTaskNoteCut: '{count} of {total} launches fit into the task brief',
   taskLaunchChip: 'Launch',
   taskLaunchChipMissing: 'Launch unavailable',
+  taskLinkChipCopy: 'Copy link',
+  taskNoteCopyParagraph: 'Copy paragraph',
   launchesArchiveSelected: 'Delete selected launches ({count})',
   launchesRequired: 'Required',
   launchesOffer: 'Offer',
