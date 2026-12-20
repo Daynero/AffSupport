@@ -1,0 +1,393 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createBandFinder,
+  createCaptionLayerer,
+  createInkMasker,
+  createStyleLearner,
+  distance,
+  doubtfulSlots,
+  inkSampleFrames,
+  persistenceCuts,
+  shadowSampleFrames,
+  LETTER,
+  PLATE,
+  type BurnedCaptions
+} from '../packages/shared/src/reinsert/index.js';
+
+const W = 1080;
+const BAND = 80;
+const WHITE: [number, number, number] = [255, 255, 255];
+
+/** An RGB strip (W × h) of one colour. */
+function strip(h: number, rgb: [number, number, number]): Uint8Array {
+  const out = new Uint8Array(W * h * 3);
+  for (let i = 0; i < out.length; i += 3) out.set(rgb, i);
+  return out;
+}
+const put = (s: Uint8Array, x: number, y: number, rgb: readonly number[]) =>
+  s.set(rgb, (y * W + x) * 3);
+function rect(s: Uint8Array, x0: number, y0: number, w: number, h: number, rgb: readonly number[]) {
+  for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) put(s, x, y, rgb);
+}
+/** A letter: a white bar with a black outline of `ring` pixels (city-block), drawn over whatever is there. */
+function letter(s: Uint8Array, x0: number, y0: number, w: number, h: number, ring = 3) {
+  for (let y = y0 - ring; y < y0 + h + ring; y++) {
+    for (let x = x0 - ring; x < x0 + w + ring; x++) {
+      const dx = Math.max(x0 - x, 0, x - (x0 + w - 1));
+      const dy = Math.max(y0 - y, 0, y - (y0 + h - 1));
+      if (dx + dy > 0 && dx + dy <= ring) put(s, x, y, [0, 0, 0]);
+    }
+  }
+  rect(s, x0, y0, w, h, WHITE);
+}
+const lightPicture = (): Uint8Array => {
+  const s = strip(BAND, [200, 180, 160]);
+  for (let y = 0; y < BAND; y++)
+    for (let x = 0; x < W; x++) put(s, x, y, [190 + ((x + y) % 20), 180, 150 + (x % 30)]);
+  return s;
+};
+const alphaAt = (out: Uint8ClampedArray, x: number, y: number) => out[(y * W + x) * 4 + 3];
+
+const over = (shadow: number[]): BurnedCaptions => ({
+  top: 500,
+  bottom: 500 + BAND,
+  kind: 'over',
+  inks: [WHITE],
+  shadow,
+  ringLuma: 110
+});
+
+describe('ink mask', () => {
+  it('takes a letter with an outline and refuses a bright spot without one', () => {
+    const band = lightPicture();
+    letter(band, 100, 25, 6, 30);
+    rect(band, 300, 25, 8, 30, WHITE); // a white object of the old picture: no dark ring around it
+    const masker = createInkMasker(W, BAND, [WHITE], 44);
+    const found = masker.run(band, 3, 110);
+    expect(found).toEqual({ kept: 1, dropped: 1 });
+    expect(masker.mask[30 * W + 102]).toBe(LETTER);
+    expect(masker.mask[30 * W + 303]).toBe(0);
+  });
+
+  it('keeps a thin piece standing in a line of letters and refuses the same piece alone', () => {
+    const withLine = lightPicture();
+    letter(withLine, 100, 25, 6, 30);
+    // a thin stroke next to the letter with an outline too weak to pass alone: dark on one side only
+    rect(withLine, 130, 30, 2, 20, WHITE);
+    for (let y = 30; y < 50; y++) for (const x of [127, 128, 129]) put(withLine, x, y, [0, 0, 0]);
+    const masker = createInkMasker(W, BAND, [WHITE], 44);
+    expect(masker.run(withLine, 3, 110).dropped).toBe(0);
+    expect(masker.mask[40 * W + 130]).toBe(LETTER);
+
+    const alone = lightPicture();
+    rect(alone, 130, 30, 2, 20, WHITE);
+    for (let y = 30; y < 50; y++) for (const x of [127, 128, 129]) put(alone, x, y, [0, 0, 0]);
+    const second = createInkMasker(W, BAND, [WHITE], 44);
+    expect(second.run(alone, 3, 110)).toEqual({ kept: 0, dropped: 1 });
+  });
+
+  it('refuses a piece taller than the caption rows', () => {
+    const band = lightPicture();
+    letter(band, 100, 8, 6, 64, 3);
+    expect(createInkMasker(W, BAND, [WHITE], 30).run(band, 3, 110)).toEqual({
+      kept: 0,
+      dropped: 1
+    });
+  });
+
+  it('fills a plate row by row, whatever is written on it, and reads RGBA the same as RGB', () => {
+    const red: [number, number, number] = [200, 30, 30];
+    const band = lightPicture();
+    rect(band, 200, 20, 300, 40, red);
+    rect(band, 220, 30, 8, 20, [20, 20, 120]); // a dark letter on the plate: not an ink colour
+    const masker = createInkMasker(W, BAND, [WHITE, red], 44);
+    masker.run(band, 3, 110);
+    expect(masker.mask[40 * W + 224]).toBe(PLATE);
+    expect(masker.mask[40 * W + 199]).toBe(0);
+    const rgb = Uint8Array.from(masker.mask);
+    const rgba = new Uint8Array(W * BAND * 4);
+    for (let i = 0; i < W * BAND; i++) {
+      rgba.set(band.subarray(i * 3, i * 3 + 3), i * 4);
+      rgba[i * 4 + 3] = 255;
+    }
+    masker.run(rgba, 4, 110);
+    expect(masker.mask).toEqual(rgb);
+  });
+
+  it('measures city-block distance to the letters', () => {
+    const mask = new Uint8Array(10 * 5);
+    mask[2 * 10 + 4] = LETTER;
+    const d = distance(mask, 10, 5, new Uint8Array(50));
+    expect(d[2 * 10 + 4]).toBe(0);
+    expect(d[2 * 10 + 7]).toBe(3);
+    expect(d[0 * 10 + 5]).toBe(3);
+    expect(distance(new Uint8Array(50), 10, 5, new Uint8Array(50))[0]).toBe(255);
+  });
+});
+
+describe('caption layer', () => {
+  const SHADOW = [0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0, 0, 0, 0, 0, 0, 0, 0];
+
+  it('makes the fill opaque, the shadow black with the opacity of its distance, the rest clear', () => {
+    const band = lightPicture();
+    letter(band, 100, 25, 6, 30);
+    const layerer = createCaptionLayerer(W, over(SHADOW));
+    const out = new Uint8ClampedArray(W * BAND * 4).fill(7);
+    const stats = layerer.layer(band, 3, out);
+    expect(stats).toEqual({ kept: 1, dropped: 0 });
+    // fill
+    expect(Array.from(out.subarray((40 * W + 102) * 4, (40 * W + 102) * 4 + 4))).toEqual([
+      255, 255, 255, 255
+    ]);
+    // 1, 3 and 6 pixels to the left of the letter
+    expect(alphaAt(out, 99, 40)).toBe(Math.round(0.6 * 255));
+    expect(alphaAt(out, 97, 40)).toBe(Math.round(0.4 * 255));
+    expect(alphaAt(out, 94, 40)).toBe(Math.round(0.1 * 255));
+    // beyond the shadow, and far away: clear, with no colour left over from the last frame
+    expect(Array.from(out.subarray((40 * W + 93) * 4, (40 * W + 93) * 4 + 4))).toEqual([
+      0, 0, 0, 0
+    ]);
+    expect(Array.from(out.subarray(0, 4))).toEqual([0, 0, 0, 0]);
+    // the shadow is black
+    const shadowPixel = (40 * W + 97) * 4;
+    expect(Array.from(out.subarray(shadowPixel, shadowPixel + 3))).toEqual([0, 0, 0]);
+  });
+
+  it('copies the ring next to the fill when the outline is solid', () => {
+    const band = lightPicture();
+    letter(band, 100, 25, 6, 30);
+    const layerer = createCaptionLayerer(
+      W,
+      over([0.9, 0.95, 0.9, 0.5, 0.2, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    );
+    const out = new Uint8ClampedArray(W * BAND * 4);
+    layerer.layer(band, 3, out);
+    // distance 1 is copied from the band (the black outline of the old picture), opaque
+    expect(Array.from(out.subarray((40 * W + 99) * 4, (40 * W + 99) * 4 + 4))).toEqual([
+      0, 0, 0, 255
+    ]);
+    // distance 2 takes the second step of the shadow
+    expect(alphaAt(out, 98, 40)).toBe(Math.round(0.95 * 255));
+  });
+
+  it('carries a plate whole and leaves no shadow around it', () => {
+    const red: [number, number, number] = [200, 30, 30];
+    const band = lightPicture();
+    rect(band, 200, 20, 300, 40, red);
+    rect(band, 220, 30, 8, 20, [20, 20, 120]);
+    const captions: BurnedCaptions = { ...over(SHADOW), inks: [WHITE, red] };
+    const out = new Uint8ClampedArray(W * BAND * 4);
+    createCaptionLayerer(W, captions).layer(band, 3, out);
+    expect(Array.from(out.subarray((40 * W + 224) * 4, (40 * W + 224) * 4 + 4))).toEqual([
+      20, 20, 120, 255
+    ]);
+    expect(alphaAt(out, 199, 40)).toBe(0);
+    expect(alphaAt(out, 250, 19)).toBe(0);
+  });
+
+  it('draws nothing where there is no caption, and counts a refused piece', () => {
+    const band = lightPicture();
+    rect(band, 300, 25, 8, 30, WHITE);
+    const out = new Uint8ClampedArray(W * BAND * 4).fill(9);
+    const stats = createCaptionLayerer(W, over(SHADOW)).layer(band, 3, out);
+    expect(stats).toEqual({ kept: 0, dropped: 1 });
+    expect(out.every(v => v === 0)).toBe(true);
+  });
+
+  it('makes the whole strip opaque for a bar', () => {
+    const bar: BurnedCaptions = {
+      top: 900,
+      bottom: 900 + BAND,
+      kind: 'bar',
+      inks: [],
+      shadow: [],
+      ringLuma: 110
+    };
+    const band = lightPicture();
+    const out = new Uint8ClampedArray(W * BAND * 4);
+    expect(createCaptionLayerer(W, bar).layer(band, 3, out)).toEqual({ kept: 0, dropped: 0 });
+    let wrong = 0;
+    for (let i = 0; i < W * BAND; i++)
+      if (
+        out[i * 4 + 3] !== 255 ||
+        out[i * 4] !== band[i * 3] ||
+        out[i * 4 + 2] !== band[i * 3 + 2]
+      )
+        wrong++;
+    expect(wrong).toBe(0);
+  });
+
+  it('reuses its buffers: the same frame twice gives the same layer', () => {
+    const band = lightPicture();
+    letter(band, 100, 25, 6, 30);
+    letter(band, 140, 25, 6, 30);
+    const layerer = createCaptionLayerer(W, over(SHADOW));
+    const a = new Uint8ClampedArray(W * BAND * 4);
+    const b = new Uint8ClampedArray(W * BAND * 4);
+    layerer.layer(band, 3, a);
+    layerer.layer(lightPicture(), 3, b); // a different frame in between
+    layerer.layer(band, 3, b);
+    expect(b).toEqual(a);
+  });
+
+  it('refuses buffers that are too small', () => {
+    const layerer = createCaptionLayerer(W, over(SHADOW));
+    expect(() =>
+      layerer.layer(new Uint8Array(10), 3, new Uint8ClampedArray(W * BAND * 4))
+    ).toThrow();
+    expect(() => layerer.layer(lightPicture(), 3, new Uint8ClampedArray(10))).toThrow();
+  });
+});
+
+describe('doubtful places', () => {
+  it('marks a place with more than 15 % refused pieces, or all of them when the style is not learned', () => {
+    const stats = [
+      { kept: 90, dropped: 10 },
+      { kept: 80, dropped: 20 },
+      { kept: 0, dropped: 0 },
+      { kept: 85, dropped: 15 }
+    ];
+    expect(doubtfulSlots(stats, true)).toEqual([1]);
+    expect(doubtfulSlots(stats, false)).toEqual([0, 1, 2, 3]);
+  });
+});
+
+describe('band and style', () => {
+  it('finds the rows whose pixels stay put when the picture changes', () => {
+    const w = 40;
+    const h = 60;
+    const finder = createBandFinder(w, h);
+    for (let pair = 0; pair < 6; pair++) {
+      const before = new Uint8Array(w * h * 3).fill(0);
+      const after = new Uint8Array(w * h * 3).fill(255);
+      for (let y = 40; y < 52; y++)
+        for (let x = 5; x < 25; x++)
+          for (const f of [before, after]) f.set([255, 255, 255], (y * w + x) * 3);
+      finder.push(before, after);
+    }
+    const r = finder.finish();
+    expect(r.used).toBe(6);
+    expect(r.main).toMatchObject({ top: 40, bottom: 52 });
+    expect(r.palette[0]).toEqual({ rgb: [255, 255, 255], share: 1 });
+    expect(r.chromeShare).toBeCloseTo((12 * 20) / (w * h), 6);
+    expect(createBandFinder(w, h).finish().main).toBeNull();
+  });
+
+  it('reads only cuts where the picture changed completely and that are the edge of a place', () => {
+    const segments = [
+      { start: 0, jump: 0 },
+      { start: 100, jump: 80 },
+      { start: 200, jump: 12 },
+      { start: 300, jump: 40 }
+    ];
+    expect(
+      persistenceCuts(
+        [
+          { start: 100, end: 200 },
+          { start: 300, end: 400 }
+        ],
+        segments,
+        500
+      )
+    ).toEqual([100, 300]);
+  });
+
+  it('picks sample frames inside places and across the video', () => {
+    const frames = inkSampleFrames([
+      { start: 100, end: 110 },
+      { start: 500, end: 3000 }
+    ]);
+    expect(frames.every(n => (n >= 102 && n < 108) || (n >= 502 && n < 2998))).toBe(true);
+    expect(frames.length).toBeGreaterThan(100);
+    expect(frames.length).toBeLessThan(330);
+    expect(shadowSampleFrames(100)).toHaveLength(99);
+    expect(shadowSampleFrames(9000)).toHaveLength(89);
+  });
+
+  it('learns the ink and the outline from frames of old inserts', () => {
+    const H = 300;
+    const main = { top: 100, bottom: 160, persistence: 0.5 };
+    const learner = createStyleLearner({
+      width: W,
+      height: H,
+      main,
+      palette: [{ rgb: WHITE, share: 0.5 }]
+    });
+    expect(learner.kind).toBe('over');
+    expect([learner.bandTop, learner.bandBottom]).toEqual([82, 178]);
+    const height = learner.bandBottom - learner.bandTop;
+    const frame = (n: number) => {
+      const s = new Uint8Array(W * height * 3);
+      for (let y = 0; y < height; y++)
+        for (let x = 0; x < W; x++) put(s, x, y, [200 + (n % 5), 190, 170]);
+      for (let i = 0; i < 10; i++) letter(s, 60 + i * 90, 30 + (n % 3), 8, 36, 3);
+      return s;
+    };
+    for (let n = 0; n < 12; n++) learner.pushInkSample(frame(n));
+    expect(learner.finishInks()).toEqual([WHITE]);
+    expect(learner.learned).toBe(false);
+    for (let n = 0; n < 6; n++) learner.pushShadowSample(frame(n));
+    expect(learner.learned).toBe(true);
+    const captions = learner.finish()!;
+    expect(captions).toMatchObject({
+      kind: 'over',
+      top: 82,
+      bottom: 178,
+      inks: [WHITE],
+      ringLuma: 110
+    });
+    expect(captions.shadow).toHaveLength(14);
+    // black outline up to 3 px: fully dark there, nothing beyond
+    expect(captions.shadow.slice(0, 3).every(a => a > 0.95)).toBe(true);
+    expect(captions.shadow[3]).toBeLessThan(0.05);
+    expect(captions.shadow[8]).toBe(0);
+  });
+
+  it('finds no captions when no colour is steady', () => {
+    const learner = createStyleLearner({
+      width: W,
+      height: 300,
+      main: { top: 100, bottom: 160, persistence: 0.5 },
+      palette: []
+    });
+    expect(learner.finishInks()).toEqual([]);
+    expect(learner.finish()).toBeNull();
+  });
+
+  it('treats a strip that stays and touches the edge as a bar, with nothing to learn', () => {
+    const learner = createStyleLearner({
+      width: W,
+      height: 1080,
+      main: { top: 960, bottom: 1080, persistence: 0.9 },
+      palette: []
+    });
+    expect(learner.kind).toBe('bar');
+    expect(learner.learned).toBe(true);
+    expect(learner.finish()).toEqual({
+      top: 960,
+      bottom: 1080,
+      kind: 'bar',
+      inks: [],
+      shadow: [],
+      ringLuma: 110
+    });
+    // the same strip in the middle of the frame is not a bar
+    expect(
+      createStyleLearner({
+        width: W,
+        height: 1080,
+        main: { top: 500, bottom: 620, persistence: 0.9 },
+        palette: []
+      }).kind
+    ).toBe('over');
+    // and an edge strip that does not stay is not a bar
+    expect(
+      createStyleLearner({
+        width: W,
+        height: 1080,
+        main: { top: 960, bottom: 1080, persistence: 0.4 },
+        palette: []
+      }).kind
+    ).toBe('over');
+  });
+});

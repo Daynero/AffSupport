@@ -37,7 +37,29 @@ export function createClaudeClient(
                     }
                   ]
                 : request.system,
-              messages: [{ role: 'user', content: request.user }],
+              messages: [
+                {
+                  role: 'user',
+                  // With pictures the content is blocks: every picture in order, each under its
+                  // label when it has one, then the question.
+                  content: request.images?.length
+                    ? [
+                        ...request.images.flatMap(image => [
+                          ...(image.label ? [{ type: 'text' as const, text: image.label }] : []),
+                          {
+                            type: 'image' as const,
+                            source: {
+                              type: 'base64' as const,
+                              media_type: image.mediaType,
+                              data: image.data
+                            }
+                          }
+                        ]),
+                        { type: 'text' as const, text: request.user }
+                      ]
+                    : request.user
+                }
+              ],
               output_config: {
                 effort: request.effort,
                 format: { type: 'json_schema', schema: request.schema }

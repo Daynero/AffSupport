@@ -17,7 +17,8 @@ export const AI_PRICE_VERSION = 'v1';
 export const AI_CREDIT_FEATURES = [
   'transcript_translation',
   'launch_assistant',
-  'video_inserts'
+  'video_inserts',
+  'reinsert_find'
 ] as const;
 export type AiCreditFeature = (typeof AI_CREDIT_FEATURES)[number];
 

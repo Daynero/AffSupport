@@ -6583,3 +6583,8 @@ helper may stay (nothing else calls it). Nothing in the creation path changes.
 Forward-only. Adds `private.cancel_waiting_creation_video(uuid, integer)` and one call to it in
 `public.cancel_quick_catalog_row`. To go back, re-create that function from
 `20261226650000_quick_catalog_row_cancel_and_list.sql`; the helper may stay (nothing else calls it).
+
+## 20270120100000 — the paid step «find inserts» (088)
+
+Forward-only. Adds one row, `reinsert_find`, to `private.ai_features`. To go back, delete that row only while no
+`private.ai_credit_ledger` or `private.ai_jobs` row names it (the foreign key refuses otherwise); leaving it is harmless.

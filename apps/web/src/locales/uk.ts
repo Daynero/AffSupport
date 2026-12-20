@@ -5433,6 +5433,7 @@ export const uk: Record<keyof typeof en, string> = {
   creditsFeatureTranslation: 'Переклад',
   creditsFeatureAssistant: 'Помічник',
   creditsFeatureVideoInserts: 'Авто-вставки',
+  creditsFeatureReinsertFind: 'Пошук вставок',
   creditsOpenAssistant: 'Відкрити помічника',
   creditsPickSpace: 'Відкрий простір, щоб скористатися помічником.',
   creditsMonthClosed: 'Загальний ліміт місяця вичерпано.',

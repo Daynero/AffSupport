@@ -1,0 +1,254 @@
+/**
+ * From the model's labels of whole shots to the exact frames of the old inserts.
+ *
+ * The model only says what a shot is (the presenter, an insert, a closing card). Here every frame
+ * is compared with frames of the shots called "main": the distance to the nearest of them tells
+ * a frame of the presenter from a frame of something else. That finds a dissolve (the picture is
+ * between the two), a flash and a cut the first pass missed, to the frame.
+ *
+ * The frames come through `frameAt(n)`: 64×64 RGB frames of the whole video (see `cuts.ts`). One
+ * big buffer or a file read, the caller decides; the function gets a frame, uses it and lets go,
+ * except the few it keeps as references (those are copied). Ask for frames in any order, but
+ * expect `N` calls per pass, so a file-backed caller should cache.
+ *
+ * A card (a closing picture with a call to action) and a restitched tail are neither an insert nor
+ * the main track: they are left out of the places, so they are never replaced.
+ */
+import { CUT_FRAME_BYTES, CUT_SIDE, type CutSegment } from './cuts.js';
+import type { FoundSlot } from './types.js';
+
+export type SegmentLabel = 'main' | 'insert' | 'card';
+
+/** Rows of an analysis frame that are compared: above the caption band (40 of 64). */
+export const REFINE_ROWS = 40;
+/** Bytes of one frame that are compared. */
+const COMPARE_BYTES = CUT_SIDE * REFINE_ROWS * 3;
+/** References are taken from this share of a main shot's start... */
+const REF_FROM = 0.2;
+/** ...to this share of it, away from its edges where a dissolve may still show. */
+const REF_TO = 0.8;
+/** References per second of main footage. */
+const REFS_PER_SECOND = 4;
+/** Frames whose distance is below `LO_FLOOR`, and at least `LO_OF_P95` × p95 of the main footage, are calm. */
+const LO_FLOOR = 4;
+const LO_OF_P95 = 1.6;
+/** A frame in a main shot farther than this is an insert hiding in it. */
+const HI_FLOOR = 8;
+const HI_OF_P95 = 3;
+/** The p95 used when there is no main footage to measure. */
+const P95_FALLBACK = 3;
+/** Rounds of self-learning: frames found to be main join the references. */
+const LEARN_ROUNDS = 4;
+/** A calm stretch of an insert shot shorter than this many seconds stays an insert. */
+const MIN_MAIN_SECONDS = 0.3;
+/** An insert run shorter than this many seconds is a flash between two shots of the presenter: not touched. */
+const MIN_INSERT_SECONDS = 0.3;
+/** A dissolve is short: the edge grows by at most this many seconds. */
+const DISSOLVE_SECONDS = 0.6;
+/** While growing an edge, the distance may rise by this much and still count as steady. */
+const DISSOLVE_SLACK = 0.5;
+/** A run is cut at a hard cut when both parts are at least this many seconds. */
+const MIN_SPLIT_SECONDS = 1;
+
+const MAIN = 1;
+const INSERT = 2;
+const STILL = 3;
+
+export interface RefineInput {
+  fps: number;
+  /** Number of frames in the video. */
+  frames: number;
+  /** From `createCutFinder`. */
+  segments: readonly Pick<CutSegment, 'i' | 'start' | 'end' | 'frames' | 'tail'>[];
+  /** Label of a shot by its index in `segments`. A shot with no label (too short to ask about) is decided by its look. */
+  labels: ReadonlyMap<number, SegmentLabel>;
+  /** 64×64 RGB frame n (`CUT_FRAME_BYTES` bytes, only the first `REFINE_ROWS` rows are read). */
+  frameAt: (n: number) => Uint8Array | Uint8ClampedArray;
+}
+
+export interface RefineResult {
+  /** Places to fill: insert runs, split at hard cuts. */
+  slots: FoundSlot[];
+  /** Insert runs before the split. */
+  runs: FoundSlot[];
+  /** Thresholds the last round settled on. */
+  lo: number;
+  hi: number;
+  p95: number;
+}
+
+export function refineSlots(input: RefineInput): RefineResult {
+  const { fps, frames: N, segments, labels, frameAt } = input;
+  if (N <= 0) return { slots: [], runs: [], lo: 0, hi: 0, p95: P95_FALLBACK };
+  const hard = new Set(segments.map(s => s.start));
+  const kindOf = segments.map(s => (s.tail ? 'tail' : (labels.get(s.i) ?? null)));
+
+  // References: frames from the middle of what the model called main, four a second.
+  const refs: Uint8Array[] = [];
+  const held: number[] = [];
+  const step = Math.max(1, Math.round(fps / REFS_PER_SECOND));
+  segments.forEach((s, idx) => {
+    if (kindOf[idx] !== 'main') return;
+    const a = s.start + Math.floor(s.frames * REF_FROM);
+    const b = s.start + Math.ceil(s.frames * REF_TO);
+    for (let n = a; n < b; n += step)
+      refs.push(Uint8Array.from(frameAt(n).subarray(0, COMPARE_BYTES)));
+    for (let n = a + Math.floor(step / 2); n < b; n += step) held.push(n);
+  });
+
+  // m[n]: distance from frame n to the nearest reference. Float32 like the spike's numbers.
+  const m = new Float32Array(N).fill(1e9);
+  let seen = 0;
+  const measure = () => {
+    for (let n = 0; n < N; n++) {
+      const f = frameAt(n);
+      let best = m[n];
+      for (let k = seen; k < refs.length; k++) {
+        const r = refs[k];
+        let t = 0;
+        let i = 0;
+        // Stops as soon as the reference cannot beat the best so far: the same minimum, sooner.
+        while (i < COMPARE_BYTES) {
+          const end = Math.min(COMPARE_BYTES, i + 512);
+          for (; i < end; i++) {
+            const d = f[i] - r[i];
+            t += d < 0 ? -d : d;
+          }
+          if (t / COMPARE_BYTES >= best) break;
+        }
+        if (i >= COMPARE_BYTES) {
+          const x = t / COMPARE_BYTES;
+          if (x < best) best = x;
+        }
+      }
+      m[n] = best;
+    }
+    seen = refs.length;
+  };
+  measure();
+
+  const kind = new Uint8Array(N);
+  let lo = 0;
+  let hi = 0;
+  let p95 = P95_FALLBACK;
+  const reach = Math.round(fps * DISSOLVE_SECONDS);
+  for (let round = 0; round < LEARN_ROUNDS; round++) {
+    const base = held.map(n => m[n]).sort((x, y) => x - y);
+    p95 = base[Math.floor(base.length * 0.95)] ?? P95_FALLBACK;
+    lo = Math.max(LO_FLOOR, p95 * LO_OF_P95);
+    hi = Math.max(HI_FLOOR, p95 * HI_OF_P95);
+    kind.fill(0);
+    segments.forEach((s, idx) => {
+      const k = kindOf[idx];
+      if (k === 'tail' || k === 'card') {
+        kind.fill(STILL, s.start, s.end);
+      } else if (k === 'main') {
+        for (let n = s.start; n < s.end; n++) kind[n] = m[n] > hi ? INSERT : MAIN;
+      } else if (k === 'insert') {
+        kind.fill(INSERT, s.start, s.end);
+        // A calm stretch inside an insert shot is the presenter showing through.
+        let a = -1;
+        for (let n = s.start; n <= s.end; n++) {
+          const calm = n < s.end && m[n] < lo;
+          if (calm && a < 0) a = n;
+          if (!calm && a >= 0) {
+            if (n - a >= fps * MIN_MAIN_SECONDS) kind.fill(MAIN, a, n);
+            a = -1;
+          }
+        }
+      } else {
+        let t = 0;
+        for (let n = s.start; n < s.end; n++) t += m[n];
+        kind.fill(t / s.frames < lo ? MAIN : INSERT, s.start, s.end);
+      }
+    });
+    // A gradual edge: grow the insert while the picture is still not back to the baseline.
+    // Never across a hard cut: there the boundary is the cut itself.
+    for (let n = 1; n < N; n++) {
+      if (kind[n] === INSERT && kind[n - 1] === MAIN && !hard.has(n)) {
+        let a = n - 1;
+        let left = reach;
+        while (
+          a > 0 &&
+          left-- > 0 &&
+          kind[a] === MAIN &&
+          m[a] > lo &&
+          m[a] <= m[a + 1] + DISSOLVE_SLACK &&
+          !hard.has(a + 1)
+        )
+          kind[a--] = INSERT;
+      }
+    }
+    for (let n = N - 2; n >= 0; n--) {
+      if (kind[n] === INSERT && kind[n + 1] === MAIN && !hard.has(n + 1)) {
+        let a = n + 1;
+        let left = reach;
+        while (
+          a < N &&
+          left-- > 0 &&
+          kind[a] === MAIN &&
+          m[a] > lo &&
+          m[a] <= m[a - 1] + DISSOLVE_SLACK &&
+          !hard.has(a)
+        )
+          kind[a++] = INSERT;
+      }
+    }
+    // Main runs shorter than 0.3 s between inserts are not a shot of the presenter.
+    {
+      let a = -1;
+      for (let n = 0; n <= N; n++) {
+        const isMain = n < N && kind[n] === MAIN;
+        if (isMain && a < 0) a = n;
+        if (!isMain && a >= 0) {
+          if (n - a < fps * MIN_MAIN_SECONDS && a > 0 && n < N) kind.fill(INSERT, a, n);
+          a = -1;
+        }
+      }
+    }
+    // Frames found to be main join the references: a pose the model never saw is known next round.
+    let added = 0;
+    for (let n = 0; n < N; n += step) {
+      if (kind[n] === MAIN && m[n] > p95 && m[n] < lo) {
+        refs.push(Uint8Array.from(frameAt(n).subarray(0, COMPARE_BYTES)));
+        added++;
+      }
+    }
+    if (!added) break;
+    measure();
+  }
+
+  // An insert run under 0.3 s is a flash between two shots of the presenter: it stays as it is.
+  const runs: FoundSlot[] = [];
+  {
+    let a = -1;
+    for (let n = 0; n <= N; n++) {
+      const ins = n < N && kind[n] === INSERT;
+      if (ins && a < 0) a = n;
+      if (!ins && a >= 0) {
+        if (n - a >= fps * MIN_INSERT_SECONDS) runs.push({ start: a, end: n });
+        a = -1;
+      }
+    }
+  }
+  // Split a run at a detected cut when both parts are at least a second.
+  const slots: FoundSlot[] = [];
+  for (const { start, end } of runs) {
+    let from = start;
+    for (let n = start + 1; n < end; n++) {
+      if (
+        hard.has(n) &&
+        n - from >= fps * MIN_SPLIT_SECONDS &&
+        end - n >= fps * MIN_SPLIT_SECONDS
+      ) {
+        slots.push({ start: from, end: n });
+        from = n;
+      }
+    }
+    slots.push({ start: from, end });
+  }
+  return { slots, runs, lo, hi, p95 };
+}
+
+/** Bytes a caller must keep per frame to feed `refineSlots`. */
+export const REFINE_FRAME_BYTES = CUT_FRAME_BYTES;

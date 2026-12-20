@@ -19,6 +19,13 @@ export interface ClaudeRequest {
   user: string;
   schema: Record<string, unknown>;
   maxTokens: number;
+  /**
+   * Pictures that go before `user`, in this order (088). Base64 without a prefix. A picture's
+   * `label` is a line of text put right before it, so the model can name the picture and does not
+   * have to count. Never written to the journal: `UsageRecord` carries figures only, so a request's
+   * content is not kept anywhere.
+   */
+  images?: readonly { mediaType: 'image/jpeg'; data: string; label?: string }[];
   /** Marks the system prompt as a cache prefix, shared between calls that repeat it. */
   cacheSystem?: boolean;
 }

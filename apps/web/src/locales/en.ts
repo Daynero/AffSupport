@@ -5469,6 +5469,7 @@ export const en = {
   creditsFeatureTranslation: 'Translation',
   creditsFeatureAssistant: 'Assistant',
   creditsFeatureVideoInserts: 'Auto inserts',
+  creditsFeatureReinsertFind: 'Find inserts',
   creditsOpenAssistant: 'Open the assistant',
   creditsPickSpace: 'Open a space to use the assistant.',
   creditsMonthClosed: 'The monthly budget is used up.',

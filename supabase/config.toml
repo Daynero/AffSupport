@@ -59,6 +59,10 @@ verify_jwt = false
 [functions.inserts-plan]
 verify_jwt = false
 
+# Replace inserts: which pieces of a finished video are inserts; verifies the caller's JWT itself.
+[functions.reinsert-find]
+verify_jwt = false
+
 [functions.preview-warm]
 verify_jwt = false
 
