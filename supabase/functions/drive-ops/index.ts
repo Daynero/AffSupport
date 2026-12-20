@@ -96,6 +96,7 @@ import {
   recoverCatalogRenames,
   type CatalogRenameDeps
 } from './catalog-rename.ts';
+import { handleCatalogContent } from './catalog-content.ts';
 import { handleCatalogSheet } from './catalog-sheet.ts';
 import { executeLaunchCatalog } from './launch-catalog.ts';
 import {
@@ -4741,6 +4742,22 @@ Deno.serve(async request => {
           service,
           feeds: catalogFeedStoreFromEnv(key => Deno.env.get(key)),
           driveFor: credentialId => driveClient(service, credentialId, request)
+        }
+      );
+    } else if (
+      path === '/catalogs/content/preview' ||
+      path === '/catalogs/content/apply' ||
+      path === '/catalogs/content/undo' ||
+      path === '/catalogs/content/status'
+    ) {
+      // 091 wave 5: «Change a catalog's content» (catalog-content.ts), R2 spaces.
+      value = await handleCatalogContent(
+        path.slice('/catalogs/content/'.length) as 'preview' | 'apply' | 'undo' | 'status',
+        body,
+        userId,
+        {
+          service: configured.service,
+          feeds: catalogFeedStoreFromEnv(key => Deno.env.get(key))
         }
       );
     } else if (
