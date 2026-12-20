@@ -485,6 +485,11 @@ export function useMaterialActionHost({
             className="team-material-inline-form"
             onSubmit={event => {
               event.preventDefault();
+              // The same name is not a change: nothing to ask the storage, nothing to leave open.
+              if (newName.trim() === material.name) {
+                setPrompt(null);
+                return;
+              }
               void actions.rename(newName).then(code => {
                 if (!code) setPrompt(null);
               });
