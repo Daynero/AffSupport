@@ -292,7 +292,7 @@ describe('what the catalog manager hands the row menu', () => {
     await pick(user, /^Scheduled video link/);
     await pick(user, /^Catalog card/);
     await pick(user, /^History/);
-    await pick(user, /^Catalogs of “TR 7.mp4”/);
+    await pick(user, /^This video/);
     await pick(user, /^Rename/);
     await pick(user, /^Show in folder/);
 
@@ -320,7 +320,9 @@ describe('what the catalog manager hands the row menu', () => {
     const user = userEvent.setup();
     renderActions({ lockedReason: 'Updating right now', onConfigure, onPublication });
     await openMenu(user);
-    for (const name of [/^Scheduled video link/, /^Edit table/, /^Catalog card/]) {
+    // «When to add the video» is not offered at all while the catalog is busy (091).
+    expect(screen.queryByRole('menuitem', { name: /^Scheduled video link/ })).toBeNull();
+    for (const name of [/^Edit table/, /^Catalog card/]) {
       const item = await screen.findByRole('menuitem', { name });
       expect(item.getAttribute('aria-disabled')).toBe('true');
       expect(item.textContent).toContain('Updating right now');
@@ -332,9 +334,8 @@ describe('what the catalog manager hands the row menu', () => {
     const user = userEvent.setup();
     renderActions({ onPublication: vi.fn() });
     await openMenu(user);
-    const item = await screen.findByRole('menuitem', { name: /^Scheduled video link/ });
-    expect(item.getAttribute('aria-disabled')).toBe('true');
-    expect(item.textContent).toContain('The video link is already in the catalog.');
+    await screen.findByRole('menuitem', { name: /^Edit table/ });
+    expect(screen.queryByRole('menuitem', { name: /^Scheduled video link/ })).toBeNull();
   });
 
   it('opens the table editor and the details card, and each closes', async () => {
