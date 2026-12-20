@@ -5298,11 +5298,6 @@
 .catalog-manager-dialog .ui-button[data-setting-save='true'] {
   opacity: 1;
 }
-.catalog-recent-count {
-  display: inline-block;
-  min-width: 4ch;
-  text-align: start;
-}
 /* The undo strip lies over the foot of the list instead of reserving a band under it (091): the
    list does not jump when an undo appears, and with nothing to undo there is no empty bar — it
    had taken the list its tenth row. */

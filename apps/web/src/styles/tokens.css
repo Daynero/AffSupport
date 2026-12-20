@@ -1029,6 +1029,8 @@
 :root {
   --catalog-disabled-opacity: 0.55;
   --catalog-manager-width: 1240px;
+  /* The manager's one bottom strip: the undo line and the selection panel share its height. */
+  --catalog-footer-height: var(--control-height-xl);
   /* 063: transcript translation surfaces. */
   --translation-launcher-width: 380px;
   --video-text-viewer-width: 760px;

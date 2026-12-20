@@ -35,18 +35,20 @@ import {
 import { CatalogCommandNotices } from './CatalogCommandNotices';
 import type { CatalogRowContext } from './CatalogUpdaterRow';
 import { CatalogUpdaterList } from './CatalogUpdaterList';
-import {
-  CatalogUpdaterBulkBar,
-  CatalogUpdaterFilters,
-  CatalogUpdaterHeader,
-  CatalogUpdaterToolbar
-} from './CatalogUpdaterToolbar';
+import { CatalogUpdaterFooter, CatalogUpdaterHeader } from './CatalogUpdaterToolbar';
 import { CatalogUpdaterWindows } from './CatalogUpdaterWindows';
 import { CatalogUpdaterSideDialogs } from './CatalogUpdaterSideDialogs';
 import { LazyCatalogReinsertWindow } from './reinsert/LazyCatalogReinsertWindow';
 import type { CatalogReinsertTarget } from './reinsert/CatalogReinsertWindow';
 import { reinsertTargetsOf, useCatalogReinsert } from './reinsert/useCatalogReinsert';
-import { shownCatalogRows, useCatalogDates } from './catalogRowState';
+import {
+  asCatalogSort,
+  asCatalogStatusFilter,
+  catalogChipCounts,
+  shownCatalogRows,
+  useCatalogDates
+} from './catalogRowState';
+import { consumeCatalogAddress } from './catalogAddress';
 import { useCatalogManagerTrash } from './useCatalogManagerTrash';
 import { useCatalogStop } from './useCatalogStop';
 import { useCatalogQueuedRows } from './useCatalogQueuedRows';
@@ -199,15 +201,15 @@ function CatalogUpdaterDialogScope({
     onChanged,
     clockOffsetMs: updater.offsetMs
   });
-  const [legendOpen, setLegendOpen] = useState(false);
   const [recentOpen, setRecentOpen] = useState(false);
   const recentReturnTarget = useRef<{ catalogId?: string; field?: CatalogField } | null>(null);
   const [excludedRuns, setExcludedRuns] = useState<string[] | null>(null);
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [recencyFilter, setRecencyFilter] = useState('all');
+  const [statusFilter, setStatusFilterRaw] = useState('all');
+  const setStatusFilter = (value: string) => setStatusFilterRaw(asCatalogStatusFilter(value));
   const [createdRange, setCreatedRange] = useState({ from: '', to: '' });
-  const [sortBy, setSortBy] = useState('created');
+  const [sortBy, setSortByRaw] = useState('created');
+  const setSortBy = (value: string) => setSortByRaw(asCatalogSort(value));
   const [visibleCount, setVisibleCount] = useState(60);
   const [confirmDelete, setConfirmDelete] = useState<string[]>([]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -250,7 +252,6 @@ function CatalogUpdaterDialogScope({
     ...commands.refreshing,
     ...commands.states.flatMap(state => state.intent.catalogIds)
   ]);
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkMode, setBulkMode] = useState<'all' | 'restitch' | 'schedule'>('all');
   const [undoToast, setUndoToast] = useState<
@@ -395,9 +396,9 @@ function CatalogUpdaterDialogScope({
       // had started meanwhile).
       shownCatalogRows(
         rows.map(row => heldRows.current.get(row.catalogId) ?? row),
-        { query, status: statusFilter, recency: recencyFilter, sortBy, createdRange }
+        { query, status: statusFilter, sortBy, createdRange }
       ).map(row => rowsById.get(row.catalogId) ?? row),
-    [rows, rowsById, query, statusFilter, recencyFilter, sortBy, heldRevision, createdRange]
+    [rows, rowsById, query, statusFilter, sortBy, heldRevision, createdRange]
   );
   const filterMounted = useRef(false);
   const previousCreatedRange = useRef(createdRange);
@@ -415,10 +416,10 @@ function CatalogUpdaterDialogScope({
     });
     flow.stage('result_visible');
     flow.complete();
-  }, [query, statusFilter, recencyFilter, sortBy, createdRange, shown.length]);
+  }, [query, statusFilter, sortBy, createdRange, shown.length]);
   const liveSelected = rows.filter(row => selected.has(row.catalogId));
   const shownChosen = shown.filter(row => selected.has(row.catalogId)).length;
-  useEffect(() => setVisibleCount(60), [query, statusFilter, recencyFilter, sortBy, createdRange]);
+  useEffect(() => setVisibleCount(60), [query, statusFilter, sortBy, createdRange]);
   const allShownChosen = shown.length > 0 && shownChosen === shown.length;
 
   useEffect(() => {
@@ -428,6 +429,8 @@ function CatalogUpdaterDialogScope({
       return;
     }
     setUndoToast(latest);
+    // One change stands for ten seconds; with several, the strip stays so «Ще N» stays reachable.
+    if (inline.undo.length > 1) return;
     const timer = window.setTimeout(() => setUndoToast(null), 10_000);
     return () => window.clearTimeout(timer);
   }, [inline.undo]);
@@ -647,12 +650,41 @@ function CatalogUpdaterDialogScope({
         }
       : undefined
   };
-  const clearFilters = () => {
+  const resetView = () => {
+    setQuery('');
     setStatusFilter('all');
-    setRecencyFilter('all');
     setCreatedRange({ from: '', to: '' });
-    setSortBy('created');
   };
+  // 091: an address with `catalog=<id>` opens on that catalog — every chip off, the search empty,
+  // the row scrolled to and focused. An id nobody knows leaves the manager as it opens.
+  const [addressId, setAddressId] = useState<string | null>(null);
+  useEffect(() => {
+    const id = consumeCatalogAddress();
+    if (id) setAddressId(id);
+  }, []);
+  useEffect(() => {
+    if (!addressId || registry.rows === null) return;
+    setAddressId(null);
+    if (!registry.rows.some(row => row.catalogId === addressId)) return;
+    resetView();
+    // Not cancelled by the re-render this very effect causes: the list needs a frame to draw.
+    requestAnimationFrame(() => {
+      if (!owner.current()) return;
+      const target = Array.from(
+        listRef.current?.querySelectorAll<HTMLElement>('[data-catalog-id]') ?? []
+      ).find(element => element.dataset.catalogId === addressId);
+      if (!target) return;
+      // Only the list moves: scrolling the row into view would carry the window with it.
+      const list = target.closest<HTMLElement>('.team-updater-list');
+      if (list)
+        list.scrollTop +=
+          target.getBoundingClientRect().top -
+          list.getBoundingClientRect().top -
+          list.clientHeight / 2;
+      target.focus({ preventScroll: true });
+    });
+  }, [registry.rows, addressId]);
+  const chipCounts = catalogChipCounts(rows, Date.now() + updater.offsetMs);
 
   return (
     <Modal
@@ -665,23 +697,23 @@ function CatalogUpdaterDialogScope({
     >
       <CatalogUpdaterHeader
         titleId={titleId}
-        rows={rows}
+        searchId={searchId}
         loading={registry.rows === null}
-        unavailable={Boolean(registry.error)}
-        onAttention={() => setStatusFilter('failed')}
+        query={query}
+        onQuery={setQuery}
+        status={asCatalogStatusFilter(statusFilter)}
+        onStatus={setStatusFilter}
+        counts={chipCounts}
+        sortBy={sortBy}
+        onSortBy={setSortBy}
+        createdRange={createdRange}
+        onCreatedRange={setCreatedRange}
+        onSettings={() =>
+          guard(() =>
+            navigateTo(spaceRouteFor(teamId, { kind: 'settings', tab: 'product-catalog' }))
+          )
+        }
         onClose={() => guard(onClose)}
-        menuItems={[
-          {
-            id: 'settings',
-            label: t('catalogUpdaterSpaceSettings'),
-            onSelect: () =>
-              guard(() =>
-                navigateTo(spaceRouteFor(teamId, { kind: 'settings', tab: 'product-catalog' }))
-              )
-          }
-          // «Видалити вибрані» lives in the selection bar at the bottom right, beside the other
-          // actions on the selection (owner, 2026-12-05), not in the window's menu.
-        ]}
       />
 
       {notice}
@@ -700,45 +732,9 @@ function CatalogUpdaterDialogScope({
         </Alert>
       )}
 
-      <CatalogUpdaterToolbar
-        searchId={searchId}
-        query={query}
-        onQuery={setQuery}
-        filtersOpen={filtersOpen}
-        onToggleFilters={() => setFiltersOpen(value => !value)}
-        activeFilters={[statusFilter, recencyFilter].filter(value => value !== 'all').length}
-        createdRange={createdRange}
-        onCreatedRange={setCreatedRange}
-        legendOpen={legendOpen}
-        onLegend={() => {
-          setLegendOpen(value => !value);
-          localStorage.setItem('catalog-icon-legend-seen', '1');
-        }}
-        recentCount={inline.undo.length}
-        onRecent={() => setRecentOpen(true)}
-        selectAll={
-          mayRun
-            ? {
-                checked: allShownChosen,
-                indeterminate: shownChosen > 0 && !allShownChosen,
-                disabled: shown.length === 0,
-                onToggle: toggleShown
-              }
-            : undefined
-        }
-      />
       <span className="sr-only" role="status">
         {changeNotice}
       </span>
-      <CatalogUpdaterFilters
-        open={filtersOpen}
-        status={statusFilter}
-        recency={recencyFilter}
-        sortBy={sortBy}
-        onRecency={setRecencyFilter}
-        onSortBy={setSortBy}
-        onClear={clearFilters}
-      />
       <CatalogCommandNotices
         titleId={titleId}
         commands={commands}
@@ -769,12 +765,19 @@ function CatalogUpdaterDialogScope({
         onShowMore={() => setVisibleCount(count => count + 60)}
         onReload={registry.reload}
         onBrowseFiles={() => guard(onClose)}
-        onClearFilters={() => {
-          setQuery('');
-          setStatusFilter('all');
-          setRecencyFilter('all');
-          setCreatedRange({ from: '', to: '' });
-        }}
+        hasQuery={query.trim() !== ''}
+        onClearSearch={() => setQuery('')}
+        onClearFilters={resetView}
+        selectAll={
+          mayRun
+            ? {
+                checked: allShownChosen,
+                indeterminate: shownChosen > 0 && !allShownChosen,
+                disabled: shown.length === 0,
+                onToggle: toggleShown
+              }
+            : undefined
+        }
       />
 
       <CatalogUpdaterSideDialogs
@@ -821,7 +824,7 @@ function CatalogUpdaterDialogScope({
           }}
         />
       )}
-      <CatalogUpdaterBulkBar
+      <CatalogUpdaterFooter
         selected={liveSelected.length}
         hidden={liveSelected.length - shownChosen}
         mayRun={mayRun}
@@ -841,6 +844,21 @@ function CatalogUpdaterDialogScope({
           can('delete') ? () => setConfirmDelete(liveSelected.map(row => row.catalogId)) : undefined
         }
         onClear={() => setSelected(new Set())}
+        undo={
+          undoToast
+            ? {
+                name: rowsById.get(undoToast.catalogId)?.name ?? '',
+                disabled:
+                  !mayRun ||
+                  inline.blocked(undoToast.catalogId) ||
+                  inline.snapshotFor(undoToast.catalogId)?.profile.version !== undoToast.version,
+                saving: inline.states[undoToast.catalogId]?.phase === 'pending',
+                more: inline.undo.length - 1,
+                onUndo: () => void inline.undoChange(undoToast),
+                onMore: () => setRecentOpen(true)
+              }
+            : null
+        }
       />
       <CatalogUpdaterWindows
         titleId={titleId}
@@ -864,8 +882,6 @@ function CatalogUpdaterDialogScope({
         when={when}
         shortWhen={shortWhen}
         guard={guard}
-        legendOpen={legendOpen}
-        setLegendOpen={setLegendOpen}
         expandedCatalogId={expandedCatalogId}
         setExpandedCatalogId={setExpandedCatalogId}
         historyCatalogId={historyCatalogId}
@@ -886,30 +902,6 @@ function CatalogUpdaterDialogScope({
         refuseWithoutRestitch={refuseWithoutRestitch}
         stopRow={row => void cancelNow(row)}
       />
-      <div className="catalog-undo-notice" role="status">
-        {undoToast && (
-          <>
-            <span>
-              {rowsById.get(undoToast.catalogId)?.name} · {t('catalogIconsSaved')}
-            </span>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={
-                !mayRun ||
-                inline.blocked(undoToast.catalogId) ||
-                inline.snapshotFor(undoToast.catalogId)?.profile.version !== undoToast.version
-              }
-              data-setting-save={
-                inline.states[undoToast.catalogId]?.phase === 'pending' ? 'true' : undefined
-              }
-              onClick={() => void inline.undoChange(undoToast)}
-            >
-              {t('catalogIconsUndo')}
-            </Button>
-          </>
-        )}
-      </div>
       {/* In the space's corner stack, which sits above dialogs: inside the
           dialog it was a second copy of the same panel, in the wrong corner. */}
       {managerTrash &&
