@@ -66,14 +66,14 @@ const OFFSETS_KEY = 'soty.knowledge.pin-offsets.v1';
 
 /**
  * The section's pin has one place for every section (Sirius, 21.12): in the tab row, 12 px
- * past the last visible tab, centred on the row, 28 px. Only what it says follows the active
+ * past the last visible tab, centred on the row, 34 px. Only what it says follows the active
  * section. Nothing is put into the frame — the frame measures its width for «more».
  */
 const TABS_FRAME = '.team-space-tabs-frame';
 /** The strip's tabs are links (components/ui/Navigation.tsx). */
 const TABS = '.team-space-tabs a[href]';
 /** `--space-6` + `--space-1`: the row pin's plate (guide-mark.css, `.kg-pin-body--row`). */
-const ROW_PIN = 28;
+const ROW_PIN = 34;
 /** `--space-3`: from the last tab to the row pin. */
 const ROW_GAP = 12;
 const ANCHOR = '[data-knowledge-place]';
@@ -315,6 +315,30 @@ export function resetKnowledgeLayerForTests() {
   shownThisSession.clear();
 }
 
+/**
+ * A finite animation running on the window, inside it, or on anything that holds it (the
+ * overlay, the backdrop). The pins' own motion and a spinner that never ends do not count.
+ */
+function settling(dialog: HTMLElement): boolean {
+  const moving = (animation: Animation) => {
+    if (animation.playState !== 'running') return false;
+    const effect = animation.effect;
+    const end = effect?.getComputedTiming().endTime;
+    if (typeof end !== 'number' || !Number.isFinite(end)) return false;
+    const target = effect && 'target' in effect ? (effect as KeyframeEffect).target : null;
+    return !target?.closest('.kg-layer');
+  };
+  const own =
+    typeof dialog.getAnimations === 'function' ? dialog.getAnimations({ subtree: true }) : [];
+  if (own.some(moving)) return true;
+  const all = typeof document.getAnimations === 'function' ? document.getAnimations() : [];
+  return all.some(animation => {
+    const effect = animation.effect;
+    const target = effect && 'target' in effect ? (effect as KeyframeEffect).target : null;
+    return target !== null && target !== dialog && target.contains(dialog) && moving(animation);
+  });
+}
+
 export function KnowledgeLayer() {
   const route = useBrowserRoute();
   const snapshot = useKnowledgeSnapshot();
@@ -334,6 +358,7 @@ export function KnowledgeLayer() {
     return state === 'new' || state === 'seen';
   };
 
+  const settlingFrames = useRef(0);
   const measure = useCallback(() => {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
@@ -345,6 +370,13 @@ export function KnowledgeLayer() {
         opened.current
       );
       setSpots(previous => (sameSpots(previous, next) ? previous : next));
+      // A window still settling — it grows in from the centre, its backdrop or its tabs slide
+      // into place — moves its title by transform, which no observer sees: read again on the
+      // next frame until it rests (at most ~2 s of frames).
+      if (next.some(spot => spot.dialog && settling(spot.dialog)) && settlingFrames.current < 120) {
+        settlingFrames.current += 1;
+        measure();
+      } else settlingFrames.current = 0;
     });
   }, []);
 
@@ -419,28 +451,6 @@ export function KnowledgeLayer() {
     return () => {
       observer.disconnect();
       more?.disconnect();
-    };
-  }, [measure, spots]);
-
-  // A window still settling — it grows in from the centre, its tabs slide into place — moves
-  // its title by transform, which no observer sees: read again as each finite animation in it
-  // ends (a spinner that never ends is passed over).
-  useEffect(() => {
-    let live = true;
-    const again = () => {
-      if (live) measure();
-    };
-    for (const dialog of new Set(spots.map(spot => spot.dialog))) {
-      if (!dialog || typeof dialog.getAnimations !== 'function') continue;
-      for (const animation of dialog.getAnimations({ subtree: true })) {
-        if (animation.playState === 'finished') continue;
-        const end = animation.effect?.getComputedTiming().endTime;
-        if (typeof end !== 'number' || !Number.isFinite(end)) continue;
-        animation.finished.then(again, again);
-      }
-    }
-    return () => {
-      live = false;
     };
   }, [measure, spots]);
 
@@ -551,13 +561,15 @@ function PinPortal({
 
   if (!layer) return null;
   const origin = layer.getBoundingClientRect();
-  const x = spot.x - origin.left + offset.x;
-  const y = spot.y - origin.top + offset.y;
+  // Whole pixels on the screen, not in the layer: a layer at a fractional origin would
+  // otherwise put the ring between pixels and soften its edge.
+  const x = Math.round(spot.x + offset.x) - origin.left;
+  const y = Math.round(spot.y + offset.y) - origin.top;
   return createPortal(
     <span
       className="kg-pin"
       data-knowledge-pin={spot.place}
-      style={{ transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)` }}
+      style={{ transform: `translate(${x}px, ${y}px)` }}
       onPointerDownCapture={onPointerDown}
     >
       <GuideMark

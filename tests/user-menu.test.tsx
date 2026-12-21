@@ -93,24 +93,20 @@ describe('user menu', () => {
     expect(screen.queryByRole('menuitem', { name: 'Soty updates' })).toBeNull();
   });
 
-  it('holds theme and language as two rows, each saying its value now (092, W4)', () => {
-    document.documentElement.dataset.theme = 'dark';
+  it('has no theme row, only the language one saying its value now (dark only)', () => {
     render(<UserMenu />);
     fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
-    expect(screen.getByRole('menuitem', { name: 'Theme: Dark' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /^Theme/u })).toBeNull();
     expect(screen.getByRole('menuitem', { name: 'Language: English' })).toBeTruthy();
   });
 
-  it('switches the theme and the language from their rows', () => {
-    document.documentElement.dataset.theme = 'dark';
+  it('switches the language from its row and writes no theme', () => {
+    localStorage.setItem('theme', 'light');
     render(<UserMenu />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Theme: Dark' }));
-    expect(localStorage.getItem('theme')).toBe('light');
-
     fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Language: English' }));
     expect(localStorage.getItem('language')).toBe('uk');
+    expect(localStorage.getItem('theme')).toBe('light');
   });
 
   it('offers the holiday switch in a season only, and one event per press (092, W5)', async () => {
