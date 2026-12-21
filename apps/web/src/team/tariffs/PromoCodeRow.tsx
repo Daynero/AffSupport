@@ -44,9 +44,12 @@ const FAILURE_REASON: Record<PromoErrorCode | 'FAILED', string> = {
 
 export function PromoCodeRow({
   redeem = redeemPromoCode,
-  defaultOpen = false
+  defaultOpen = false,
+  onPlanGranted
 }: {
   redeem?: typeof redeemPromoCode;
+  /** A code turned a plan on: the screen behind the row re-reads the person's access. */
+  onPlanGranted?: () => void;
   /** Starts with the field showing; otherwise a quiet «I have a code» link opens it. */
   defaultOpen?: boolean;
 }) {
@@ -87,6 +90,7 @@ export function PromoCodeRow({
         } else {
           analytics.track('promo_code_redeemed', { feature_identifier: result.planCode });
           push({ tone: 'success', text: t('promoCodeSuccess') });
+          onPlanGranted?.();
         }
         setCode('');
         setOpen(false);
