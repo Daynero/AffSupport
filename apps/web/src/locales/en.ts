@@ -6213,7 +6213,8 @@ export const en = {
   agentLockSizeNote: 'Files over 32 MB from Google Drive are downloaded by Soty on a computer',
   agentLockCleanNote: 'A cleaned copy of this file is made by Soty on a computer',
   agentLockDialogTitle: 'Install the Soty app',
-  agentLockDialogBody: 'It processes video on your own computer. You install it once.',
+  agentLockDialogBody:
+    'It processes video on your own computer. Spaces, files, tasks and launches work without it. You install it once.',
   agentLockOpenBody:
     'Soty is already installed on this computer. Open the app — the locked actions open by themselves.',
   agentLockMobileTitle: 'Soty on a computer does this',

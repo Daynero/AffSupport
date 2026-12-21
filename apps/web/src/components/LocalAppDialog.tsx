@@ -308,7 +308,13 @@ export default function LocalAppDialog({
             <ReconnectAction
               surface="home"
               size="md"
-              label={needsUpdate ? undefined : t('installAlreadyInstalled')}
+              // A link that dropped is reconnected by its own name; «already installed» is for
+              // a person the page has never seen the app with.
+              label={
+                needsUpdate || connection === 'disconnected'
+                  ? undefined
+                  : t('installAlreadyInstalled')
+              }
             />
           )}
         </div>

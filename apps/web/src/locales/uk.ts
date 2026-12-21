@@ -6185,7 +6185,8 @@ export const uk: Record<keyof typeof en, string> = {
   agentLockSizeNote: 'Файли понад 32 МБ з Google Drive скачує Soty на комп’ютері',
   agentLockCleanNote: 'Очищену копію цього файлу робить Soty на комп’ютері',
   agentLockDialogTitle: 'Встановіть застосунок Soty',
-  agentLockDialogBody: 'Він обробляє відео на вашому комп’ютері. Встановити потрібно один раз.',
+  agentLockDialogBody:
+    'Він обробляє відео на вашому комп’ютері. Простори, файли, завдання й запуски працюють і без нього. Встановити потрібно один раз.',
   agentLockOpenBody:
     'Soty вже встановлено на цьому комп’ютері. Відкрийте застосунок — замкнені дії відкриються самі.',
   agentLockMobileTitle: 'Це робить Soty на комп’ютері',
