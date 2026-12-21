@@ -3,6 +3,7 @@ import { AgentProvider, useAgent, useAgentStatus } from './AgentContext';
 import { AgentLockProvider } from './agent-lock/AgentLockProvider';
 import { Header } from './App';
 import { ProfileOnboarding } from './auth/AuthScreens';
+import { afterSignIn } from './auth/promo-after-sign-in';
 import HomePage from './HomePage';
 import FeatureLockDialog, { FeatureLockQuestion } from './components/FeatureLockDialog';
 import { useFeatureLock, type FeatureId } from './lib/feature-flags';
@@ -69,6 +70,12 @@ function HolidayDecorations() {
 }
 
 export default function ProtectedSoty({ path, route = path }: { path: string; route?: string }) {
+  // Once for each sign-in (this shell mounts only for an active account): the code the person
+  // brought is activated and the source of the account is recorded (093). Kept here, not in Root,
+  // so that the entry chunk does not carry it.
+  useEffect(() => {
+    void afterSignIn();
+  }, []);
   return (
     <AgentProvider>
       <AutoReload />
