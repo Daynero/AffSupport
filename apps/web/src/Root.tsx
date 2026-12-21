@@ -27,6 +27,9 @@ import { authStorageKey } from './lib/supabase';
 import { installAutoCrossfade } from './lib/auto-crossfade';
 import { installPointerGlow } from './lib/pointer-glow';
 import { useI18n } from './i18n';
+// Remembers, as it loads, where the visitor came from (a code, a friend, a source in the address).
+// The sign-in screen already brings this module into the entry; the import says so out loud.
+import './lib/acquisition';
 
 const ProtectedSoty = lazy(() => import('./ProtectedSoty'));
 
@@ -66,9 +69,6 @@ if (typeof window !== 'undefined') {
   if (open === '/pricing') void import('./public/PricingPage');
   else if (open === '/install') void import('./public/InstallPage');
   else if (open === '/' && likelyGuest()) void import('./PublicHomePage');
-  // A link that says where the visitor came from (a code, a friend, a source) is remembered by
-  // lib/acquisition as it loads. Only such an address asks for it: the entry stays without it.
-  if (/[?&](?:code|ref|src)=/u.test(window.location.search)) void import('./lib/acquisition');
 }
 
 /**
