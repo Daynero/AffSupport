@@ -276,11 +276,11 @@ describe('a long video (2026-12-21: the program stood still for minutes)', () =>
     ).toBeLessThanOrEqual(20);
   });
 
-  it('leaves a video of a few minutes as it was, and bounds an hour', () => {
-    // Three minutes at 30 fps with the presenter all the way: 432 references of the 1 481 allowed.
-    expect(0.6 * Math.floor(REFINE_MAX_PAIRS / 5400)).toBeGreaterThan((5400 * 0.6) / 8);
-    // An hour: the floor of references, whatever the length.
-    expect(Math.max(REFINE_MIN_REFS, Math.floor(REFINE_MAX_PAIRS / 108_000))).toBe(REFINE_MIN_REFS);
+  it('leaves a video of eight minutes as it was, and bounds the longest', () => {
+    // Eight minutes at 30 fps with the presenter all the way: 1 080 references, fewer than allowed.
+    expect(0.6 * Math.floor(REFINE_MAX_PAIRS / 14_400)).toBeGreaterThan((14_400 * 0.6) / 8);
+    // Six hours, the longest video taken: the floor of references, whatever the length.
+    expect(Math.max(REFINE_MIN_REFS, Math.floor(REFINE_MAX_PAIRS / 648_000))).toBe(REFINE_MIN_REFS);
   });
 
   it('in steps gives the same result as at once, and gives way after every frame', () => {
@@ -297,4 +297,99 @@ describe('a long video (2026-12-21: the program stood still for minutes)', () =>
     expect(whole.slots).toHaveLength(5);
     expect(gaveWay).toBeGreaterThanOrEqual(input.frames);
   });
+});
+
+describe('the shortcuts of the comparison', () => {
+  /** A small generator of the same numbers every run. */
+  function numbers(seed: number) {
+    let s = (seed * 2654435761) >>> 0 || 1;
+    return () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  /** A video of everything the rules look at, different for every seed. */
+  function mixed(seed: number) {
+    const next = numbers(seed);
+    const whole = (to: number) => Math.floor(next() * to);
+    const presenter = picture(1000 + seed);
+    /** The presenter in a pose: a patch of the picture is shifted in brightness, plus noise. */
+    const pose = (p: number, noise: number, n: number) => {
+      const f = Uint8Array.from(presenter);
+      for (let i = (p * 389) % 2000; i < f.length; i += 5 + (p % 7))
+        f[i] = Math.min(255, f[i] + p * 3);
+      if (noise)
+        for (let i = n % 3; i < f.length; i += 3) f[i] = Math.min(255, f[i] + whole(noise));
+      return f;
+    };
+    const shots: Shot[] = [];
+    const count = 8 + whole(6);
+    for (let i = 0; i < count; i++) {
+      const what = i === 0 ? 0 : whole(8);
+      const length = 12 + whole(40);
+      const p = whole(6);
+      const noise = [0, 2, 6, 14, 30][whole(5)];
+      if (what <= 1) {
+        shots.push(shot('main', length, n => pose(p, noise, n)));
+      } else if (what === 2) {
+        // An insert hides in the middle of a shot the model called the presenter.
+        const other = insert(seed * 50 + i);
+        shots.push(shot('main', length + 24, n => (n >= 14 && n < 30 ? other : pose(p, noise, n))));
+      } else if (what === 3) {
+        // An insert that dissolves into the presenter at its end.
+        const other = insert(seed * 50 + i);
+        const back = pose(p, 0, 0);
+        shots.push(
+          shot('insert', length + 10, n =>
+            n < length ? other : blend(other, back, (n - length + 1) / 11)
+          )
+        );
+      } else if (what === 4) {
+        // Nobody labelled it: the presenter, with a flash of something else.
+        const other = insert(seed * 50 + i);
+        const flashes = whole(4);
+        shots.push(shot(null, length, n => (n < flashes ? other : pose(p, noise, n))));
+      } else if (what === 5) {
+        // Nobody labelled it: an insert, or the presenter in a pose nobody saw.
+        const other = insert(seed * 50 + i);
+        const mine = whole(2) === 0;
+        shots.push(shot(null, length, n => (mine ? pose(p + 9, noise, n) : other)));
+      } else if (what === 6) {
+        shots.push(shot('card', length, () => insert(seed * 50 + i)));
+      } else {
+        const other = insert(seed * 50 + i);
+        // The presenter shows through for a while inside an insert.
+        shots.push(shot('insert', length + 16, n => (n >= 8 && n < 22 ? pose(p, 0, n) : other)));
+      }
+    }
+    return shots;
+  }
+
+  it('give the result of comparing everything with everything, on twenty different videos', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const shots = mixed(seed);
+      const all = shots.flatMap(s => s.frames);
+      let at = 0;
+      const segments = shots.map((s, i) => {
+        const start = at;
+        at += s.frames.length;
+        return { i, start, end: at, frames: s.frames.length, tail: false };
+      });
+      const labels = new Map<number, SegmentLabel>();
+      shots.forEach((s, i) => {
+        if (s.label) labels.set(i, s.label);
+      });
+      const input = {
+        fps: 24,
+        frames: all.length,
+        segments,
+        labels,
+        frameAt: (n: number) => all[n]
+      };
+      const quick = refineSlots(input);
+      const slow = refineSlots({ ...input, plain: true });
+      expect(quick, `seed ${seed}`).toEqual(slow);
+    }
+  }, 60_000);
 });
