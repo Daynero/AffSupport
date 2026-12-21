@@ -153,16 +153,21 @@ export function LaunchEditor({
   // The form arrives after its window, and the window had already put the caret on «×»: the
   // first field takes it, so typing starts at once (096, beta walk). A caret the person has
   // already placed somewhere is left where it is.
+  // The window focuses its «×» after this form's own effects ran (a parent's effects come
+  // last), so the look is taken a frame later, once the window has done it.
   useEffect(() => {
-    const active = document.activeElement;
-    const root = editorRef.current;
-    if (!root || !(active instanceof HTMLElement) || root.contains(active)) return;
-    if (!active.closest('.ui-modal') || active.matches('input, textarea, select')) return;
-    root
-      .querySelector<HTMLElement>(
-        'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled), [role="combobox"]'
-      )
-      ?.focus({ preventScroll: true });
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      const root = editorRef.current;
+      if (!root || !(active instanceof HTMLElement) || root.contains(active)) return;
+      if (!active.closest('.ui-modal') || active.matches('input, textarea, select')) return;
+      root
+        .querySelector<HTMLElement>(
+          'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled), [role="combobox"]'
+        )
+        ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
   }, []);
   useEffect(() => {
     if (config.budgetMode === 'manual' && config.budgets) setManualBudgetDraft([...config.budgets]);
