@@ -6507,3 +6507,12 @@ drop function private.process_operation_abandonment(uuid);
 ```
 
 Rows it already closed (state `canceled` with `ABANDONED_BEFORE_AGENT` / `ABANDONED_DURING_UPLOAD`, or, for a catalog re-stitch, `failed` with `LEASE_EXPIRED`) stay closed: they were not running anything.
+
+## 20270203110000 — revoking background work closes its open operations
+
+Re-creates `public.revoke_team_recovery(uuid, uuid)` (same signature, grants and answer) so that it
+retires each live delegation through `private.retire_team_recovery_delegation`, the path the
+agent's `disconnect` already takes: the delegation's pending/running `process` operations are
+canceled at once instead of waiting for the agent. No data or contract changes. To go back: re-run
+the function body from `20261206100000_team_recovery_delegation.sql` as `create or replace function`
+with the same `revoke`/`grant` lines. Operations already canceled stay canceled, as after a disconnect.
