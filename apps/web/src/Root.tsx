@@ -75,6 +75,13 @@ if (typeof window !== 'undefined') {
  * is dropped from a production bundle rather than merely unreachable in it.
  */
 const DesignSystemPage = import.meta.env.DEV ? lazy(() => import('./dev/DesignSystemPage')) : null;
+/**
+ * Navigation prototypes on mock data. Development only, by the same compile-time
+ * constant: a production bundle carries neither the route nor the module.
+ */
+const NavPrototypesPage = import.meta.env.DEV
+  ? lazy(() => import('./dev/nav/NavPrototypesPage'))
+  : null;
 const MetaConnectPage = lazy(() =>
   import('./team/uploads/MetaConnectPage').then(module => ({ default: module.MetaConnectPage }))
 );
@@ -175,6 +182,13 @@ function Routes() {
     return (
       <Suspense fallback={<AuthLoadingScreen />}>
         <DesignSystemPage />
+      </Suspense>
+    );
+  }
+  if ((path === '/design/nav' || path.startsWith('/design/nav-')) && NavPrototypesPage) {
+    return (
+      <Suspense fallback={<AuthLoadingScreen />}>
+        <NavPrototypesPage />
       </Suspense>
     );
   }

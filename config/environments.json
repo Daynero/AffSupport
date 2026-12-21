@@ -380,6 +380,22 @@
       "note": "Vady's own Claude key, with its own spend limit. Absent, the detector still works and its reports are templates."
     },
     {
+      "name": "META_APP_ID",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "087 meta-uploads. Optional and public (the id of the Meta app, not a secret): absent, the function uses the SOTY value built into the code (supabase/functions/meta-uploads/index.ts). Not set in production as of 2026-12-21."
+    },
+    {
+      "name": "META_LOGIN_CONFIG_ID",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "087 meta-uploads. Optional and public (the id of the Facebook Login for Business configuration, not a secret): absent, the function uses the SOTY value built into the code (supabase/functions/meta-uploads/index.ts). Not set in production as of 2026-12-21."
+    },
+    {
       "name": "VADY_TELEGRAM_BOT_TOKEN",
       "surface": "functions",
       "required": [],
