@@ -10,7 +10,10 @@
   pointer-events: none;
   z-index: calc(var(--layer-header) + 6);
 }
-.kg-layer--window {
+/* A window's layer, and the section's: inside the space's chrome, out of its grid
+   (absolute), so the chrome keeps its height and the tab frame its width. */
+.kg-layer--window,
+.kg-layer--section {
   position: absolute;
   z-index: var(--layer-raised);
 }
