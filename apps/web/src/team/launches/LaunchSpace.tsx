@@ -10,7 +10,16 @@ import { useLaunchListSelection } from './useLaunchListSelection.js';
 import { useOptionalToasts } from '../../components/toast';
 import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { launchBatchLoading, launchMutation } from './analytics';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode
+} from 'react';
 import { readLaunchSeed, type LaunchSeed } from './launchSeed';
 import { launchChipLabel, launchUrl, rememberLaunchChipNames } from '../tasks/taskLaunchLinks';
 import {
@@ -23,7 +32,8 @@ import {
   Play,
   Plus,
   Settings2,
-  Trash2
+  Trash2,
+  type LucideIcon
 } from 'lucide-react';
 import {
   LAUNCH_BATCH_MAX_ITEMS,
@@ -112,6 +122,8 @@ const LIST_PAGE = 50;
 const DETAIL_WARM_MS = 8_000;
 /** How long the pointer rests on a card before its launch is read ahead. */
 const DETAIL_DWELL_MS = 110;
+/** The batch block's code: read on entry to restore server-owned batches, and again to start one. */
+const loadBatch = () => import('./LaunchBatch.js');
 export function LaunchSpace({
   teamId,
   query,
@@ -368,6 +380,12 @@ function LaunchSpaceContent({
       listRequest.current++;
     };
   }, []);
+  const listPath = (query?: Partial<TeamRouteQuery>) =>
+    buildTeamRoute({
+      spaceId: teamId,
+      section: 'launches',
+      query: { ...emptyTeamRouteQuery(), ...query }
+    });
   const route = (
     id: string | null,
     tab?: 'result' | 'settings',
@@ -375,33 +393,22 @@ function LaunchSpaceContent({
     replace = false
   ) =>
     navigateTo(
-      buildTeamRoute({
-        spaceId: teamId,
-        section: 'launches',
-        query: {
-          ...emptyTeamRouteQuery(),
-          launchId: id,
-          launchTab: tab ?? null,
-          revisionId: revisionId ?? null
-        }
-      }),
+      listPath({ launchId: id, launchTab: tab ?? null, revisionId: revisionId ?? null }),
       replace,
       false
     );
-  const listPath = () =>
-    buildTeamRoute({ spaceId: teamId, section: 'launches', query: emptyTeamRouteQuery() });
   /*
-   * Closing a launch is a step back to the list it was opened from, not a new entry: «Назад»
-   * after closing opened the closed launch again (096, shell 092). Opened by a direct link, the
-   * address is replaced instead.
+   * Closing a launch — or the quick window — is a step back to the list it was opened from, not
+   * a new entry: «Назад» after closing opened the closed launch again (096, shell 092). Opened by
+   * a direct link, the address is replaced instead.
    */
-  const closeLaunch = () => {
+  const backToList = (opened: 'launch' | 'quick') => {
     const list = new URL(listPath(), window.location.origin);
     leaveTo(listPath(), {
       motion: 'none',
       cameFrom: previous => {
         const from = new URL(previous, window.location.origin);
-        return from.pathname === list.pathname && !from.searchParams.has('launch');
+        return from.pathname === list.pathname && !from.searchParams.has(opened);
       }
     });
   };
@@ -412,25 +419,10 @@ function LaunchSpaceContent({
    * the space, and ⌘K opens it by its address. Opening is an entry; closing steps back.
    */
   const mayQuick = Boolean(actorId) && can('upload');
-  const quickPath = () =>
-    buildTeamRoute({
-      spaceId: teamId,
-      section: 'launches',
-      query: { ...emptyTeamRouteQuery(), quick: true }
-    });
+  const quickPath = () => listPath({ quick: true });
   const openQuick = (target: true | string) => {
     setQuickTarget(target);
     navigateTo(quickPath(), { motion: 'none' });
-  };
-  const closeQuick = () => {
-    const list = new URL(listPath(), window.location.origin);
-    leaveTo(listPath(), {
-      motion: 'none',
-      cameFrom: previous => {
-        const from = new URL(previous, window.location.origin);
-        return from.pathname === list.pathname && !from.searchParams.has('quick');
-      }
-    });
   };
   const quickShown = Boolean(query.quick) && !open && mayQuick;
   // Someone who may not make catalogs reached the address: it is taken away quietly.
@@ -563,6 +555,9 @@ function LaunchSpaceContent({
   const refresh = useCallback(async () => {
     await readList();
   }, [readList]);
+  /** An action's failure, said over the board. */
+  const fail = (cause: unknown) => setError(teamErrorMessageFor(cause, t));
+  const refreshOrFail = () => void refresh().catch(fail);
   useEffect(() => {
     let active = true;
     void Promise.all([
@@ -727,14 +722,13 @@ function LaunchSpaceContent({
           return next;
         });
         void refresh().catch(e => {
-          if (!scope.current.mounted) return;
-          setError(teamErrorMessageFor(e, t));
+          if (scope.current.mounted) fail(e);
         });
       })
       .catch(e => {
         if (!scope.current.mounted) return;
         setArchiveTarget({ ...target, suppress });
-        setError(teamErrorMessageFor(e, t));
+        fail(e);
       })
       .finally(() => {
         archiveRunning.current = false;
@@ -755,6 +749,12 @@ function LaunchSpaceContent({
    * so a selection longer than that keeps the launches that fit and says how many.
    */
   const [creatingTask, setCreatingTask] = useState(false);
+  /** A launch's name as its chip in a task reads it. */
+  const chipName = (launch: { offer: string; social: string; creativeAlias: string }) =>
+    launchChipLabel(
+      { offer: launch.offer, social: launch.social, alias: launch.creativeAlias },
+      t('taskLaunchChip')
+    );
   const { create: createTaskForLaunch } = useCreateTaskForThing(teamId, 'launch');
   const createTaskFromSelected = async () => {
     const chosen = items.filter(item => selectedIds.has(item.id));
@@ -768,10 +768,7 @@ function LaunchSpaceContent({
       note = next;
       fitted += 1;
     }
-    const first = launchChipLabel(
-      { offer: chosen[0]!.offer, social: chosen[0]!.social, alias: chosen[0]!.creativeAlias },
-      t('taskLaunchChip')
-    );
+    const first = chipName(chosen[0]!);
     const title = (
       fitted > 1 ? t('launchesTaskTitleMany', { first, count: fitted - 1 }) : first
     ).slice(0, 160);
@@ -793,26 +790,27 @@ function LaunchSpaceContent({
         })
       );
     } catch (cause) {
-      setError(teamErrorMessageFor(cause, t));
+      fail(cause);
     } finally {
       setCreatingTask(false);
     }
   };
 
+  /** A launch to archive, with what archiving it would take away (its catalog, its video). */
+  const archiveCandidate = async (item: {
+    id: string;
+    version: string;
+  }): Promise<ArchiveCandidate> => ({
+    id: item.id,
+    version: item.version,
+    requestKey: crypto.randomUUID(),
+    ...(await launchApi.archiveWarning(teamId, item.id))
+  });
   const deleteSelected = () => {
     if (!can('delete') || archiveBusy) return;
     const rows = items.filter(i => selectedIds.has(i.id));
     if (rows.some(i => launchDeleteLocked(i.generationState)) || rows.length === 0) return;
-    void Promise.all(
-      rows.map(async item => ({
-        id: item.id,
-        version: item.version,
-        requestKey: crypto.randomUUID(),
-        ...(await launchApi.archiveWarning(teamId, item.id))
-      }))
-    )
-      .then(requestArchive)
-      .catch(e => setError(teamErrorMessageFor(e, t)));
+    void Promise.all(rows.map(archiveCandidate)).then(requestArchive).catch(fail);
   };
   const selection = useLaunchListSelection({
     teamId,
@@ -822,10 +820,8 @@ function LaunchSpaceContent({
     open: Boolean(open),
     editable: can('edit'),
     onDelete: deleteSelected,
-    onChanged: () => {
-      void refresh().catch(e => setError(teamErrorMessageFor(e, t)));
-    },
-    onError: e => setError(teamErrorMessageFor(e, t)),
+    onChanged: refreshOrFail,
+    onError: fail,
     onCopied: () => toasts?.push({ tone: 'success', text: t('launchesBulkSelectedCopied') })
   });
   const eligible = items.filter(i => selectedIds.has(i.id) && batchEligible(i));
@@ -834,7 +830,7 @@ function LaunchSpaceContent({
     if (!actorId) return;
     let live = true;
     const epoch = privateCacheActorEpoch();
-    void import('./LaunchBatch.js')
+    void loadBatch()
       .then(module => {
         if (live && scope.current.mounted && epoch === privateCacheActorEpoch())
           setBatchComponent(() => module.LaunchBatch);
@@ -891,7 +887,7 @@ function LaunchSpaceContent({
           // The server validates it independently and retains affected items for recovery.
         }
       }
-      const module = await import('./LaunchBatch.js');
+      const module = await loadBatch();
       if (!current()) {
         launchBatchLoading(id, 'cancelled');
         batchRunning.current = false;
@@ -950,7 +946,7 @@ function LaunchSpaceContent({
   useEffect(
     () =>
       onLaunchesChanged(changed => {
-        if (changed === teamId) void refresh().catch(e => setError(teamErrorMessageFor(e, t)));
+        if (changed === teamId) refreshOrFail();
       }),
     [teamId, refresh, t]
   );
@@ -960,41 +956,42 @@ function LaunchSpaceContent({
     open: id => route(id),
     select: (id, selected, shiftKey) => selection.select(id, selected, shiftKey),
     copyLink: id => {
-      const path = buildTeamRoute({
-        spaceId: teamId,
-        section: 'launches',
-        query: { ...emptyTeamRouteQuery(), launchId: id }
-      });
       void navigator.clipboard
-        .writeText(new URL(path, window.location.origin).href)
+        .writeText(launchUrl(teamId, id))
         .catch(() => setError(t('launchesCopyFailed')));
     },
     createTask: value =>
       void createTaskForLaunch({
-        name: launchChipLabel(
-          { offer: value.offer, social: value.social, alias: value.creativeAlias },
-          t('taskLaunchChip')
-        ),
+        name: chipName(value),
         address: launchUrl(teamId, value.id)
       }),
     remove: value => {
-      void launchApi
-        .archiveWarning(teamId, value.id)
-        .then(warning => {
-          requestArchive([
-            {
-              id: value.id,
-              version: value.version,
-              requestKey: crypto.randomUUID(),
-              hasCatalog: warning.hasCatalog,
-              hasRestitch: warning.hasRestitch,
-              suppressed: warning.suppressed
-            }
-          ]);
-        })
-        .catch(e => setError(teamErrorMessageFor(e, t)));
+      void archiveCandidate(value)
+        .then(item => requestArchive([item]))
+        .catch(fail);
     }
   };
+  /** One act of the selection bar: its word hides on a narrow bar (CSS only); the name stays. */
+  const selectionAct = (
+    label: string,
+    Icon: LucideIcon,
+    onClick: () => void,
+    disabled: boolean,
+    props: Partial<ComponentProps<typeof Button>>
+  ) => (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="team-board-selection-act"
+      aria-label={label}
+      disabled={disabled}
+      leading={<Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+      onClick={onClick}
+      {...props}
+    >
+      <span className="team-board-selection-act-label ui-selection-act-label">{label}</span>
+    </Button>
+  );
   // Everything the board shows first, read before any of it is shown (058): the cards, the
   // dictionaries their labels come from, and the batch block above them.
   const busy =
@@ -1138,60 +1135,36 @@ function LaunchSpaceContent({
               /* The batch's three acts on the bar, the rarer ones under "…" — the explorer's
                  way. The words go on a narrow bar (CSS only); the names stay. */
               <div ref={bulkAnchor} className="team-task-bulk">
-                {can('edit') && (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    className="team-board-selection-act"
-                    aria-label={t('launchesBulkGenerate', { count: eligible.length })}
-                    disabled={!eligible.length || batchSubmissionPending || batchLoading}
-                    title={!eligible.length ? t('launchesBulkDraftsOnly') : undefined}
-                    loading={batchLoading}
-                    leading={<Play size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-                    onClick={() => void startBatch()}
-                  >
-                    <span className="team-board-selection-act-label ui-selection-act-label">
-                      {t('launchesBulkGenerate', { count: eligible.length })}
-                    </span>
-                  </Button>
+                {can('edit') &&
+                  selectionAct(
+                    t('launchesBulkGenerate', { count: eligible.length }),
+                    Play,
+                    () => void startBatch(),
+                    !eligible.length || batchSubmissionPending || batchLoading,
+                    {
+                      variant: 'primary',
+                      title: !eligible.length ? t('launchesBulkDraftsOnly') : undefined,
+                      loading: batchLoading
+                    }
+                  )}
+                {selectionAct(
+                  t('launchesBulkCopy', { count: selectedIds.size }),
+                  Copy,
+                  selection.copySelected,
+                  selection.busy,
+                  { color: 'neutral' }
                 )}
-                <Button
-                  size="sm"
-                  color="neutral"
-                  variant="ghost"
-                  className="team-board-selection-act"
-                  aria-label={t('launchesBulkCopy', { count: selectedIds.size })}
-                  disabled={selection.busy}
-                  leading={<Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-                  onClick={selection.copySelected}
-                >
-                  <span className="team-board-selection-act-label ui-selection-act-label">
-                    {t('launchesBulkCopy', { count: selectedIds.size })}
-                  </span>
-                </Button>
-                {can('delete') && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    color="error"
-                    className="team-board-selection-act"
-                    aria-label={t('launchesArchiveSelected', { count: selectedIds.size })}
-                    disabled={
-                      archiveBusy ||
+                {can('delete') &&
+                  selectionAct(
+                    t('launchesArchiveSelected', { count: selectedIds.size }),
+                    Trash2,
+                    deleteSelected,
+                    archiveBusy ||
                       items.some(
                         i => selectedIds.has(i.id) && launchDeleteLocked(i.generationState)
-                      )
-                    }
-                    leading={
-                      <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                    }
-                    onClick={deleteSelected}
-                  >
-                    <span className="team-board-selection-act-label ui-selection-act-label">
-                      {t('launchesArchiveSelected', { count: selectedIds.size })}
-                    </span>
-                  </Button>
-                )}
+                      ),
+                    { color: 'error' }
+                  )}
                 <IconButton
                   size="sm"
                   variant="ghost"
@@ -1257,14 +1230,7 @@ function LaunchSpaceContent({
                       onSelect: () => {
                         const links = items
                           .filter(item => selectedIds.has(item.id))
-                          .map(item => {
-                            const path = buildTeamRoute({
-                              spaceId: teamId,
-                              section: 'launches',
-                              query: { ...emptyTeamRouteQuery(), launchId: item.id }
-                            });
-                            return new URL(path, window.location.origin).href;
-                          });
+                          .map(item => launchUrl(teamId, item.id));
                         void navigator.clipboard.writeText(links.join('\n')).catch(() => {
                           setError(t('launchesCopyFailed'));
                         });
@@ -1334,9 +1300,7 @@ function LaunchSpaceContent({
               setBatch(current => (current?.requestKey === key ? null : current));
               batchRunning.current = false;
             }}
-            onChange={() => {
-              void refresh().catch(e => setError(teamErrorMessageFor(e, t)));
-            }}
+            onChange={refreshOrFail}
             onOpen={id => route(id, 'result')}
           />
         )}
@@ -1452,10 +1416,7 @@ function LaunchSpaceContent({
           />
         )}
         {cursor && (
-          <Button
-            color="neutral"
-            onClick={() => void readList(cursor).catch(e => setError(teamErrorMessageFor(e, t)))}
-          >
+          <Button color="neutral" onClick={() => void readList(cursor).catch(fail)}>
             {t('teamExplorerLoadMore')}
           </Button>
         )}
@@ -1486,7 +1447,7 @@ function LaunchSpaceContent({
                 ? quickSeed?.seed.returnTo
                 : undefined;
             if (returnTo) navigateTo(returnTo);
-            else closeQuick();
+            else backToList('quick');
           }}
         />
       )}
@@ -1568,7 +1529,7 @@ function LaunchSpaceContent({
                       onRevision={id => route(open, 'result', id)}
                       historical={Boolean(query.revisionId)}
                       onChange={changed}
-                      onClose={closeLaunch}
+                      onClose={() => backToList('launch')}
                       templateReadError={templateReadError}
                       campaignTemplate={campaignTemplate}
                       catalogTemplate={personalCatalogTemplate ?? catalogTemplate}
