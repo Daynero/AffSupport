@@ -156,13 +156,21 @@ describe('the workspace palette', () => {
       await waitFor(() => expect(document.querySelector('.ui-skeleton')).not.toBeNull());
       expect(screen.queryByText('Nothing found')).toBeNull();
 
-      // Past the wait the group is answered "none": the skeleton goes, the empty state says so.
+      // Past the wait the server did not answer — which is not «nothing found» (W4): the wait
+      // ends, the failure is said, and Retry asks the same words again.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(10_500);
       });
       expect(document.querySelector('.ui-skeleton')).toBeNull();
       expect(document.querySelector('.workspace-palette-wait')).toBeNull();
-      expect(screen.getByText('Nothing found')).toBeTruthy();
+      expect(screen.queryByText('Nothing found')).toBeNull();
+      expect(screen.getByText('Search did not respond')).toBeTruthy();
+      const asked = vi.mocked(teamApi.searchCatalog).mock.calls.length;
+      await user.click(screen.getByRole('button', { name: 'Repeat' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      expect(vi.mocked(teamApi.searchCatalog).mock.calls.length).toBeGreaterThan(asked);
     } finally {
       vi.useRealTimers();
     }

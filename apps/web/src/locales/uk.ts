@@ -1268,6 +1268,9 @@ export const uk: Record<keyof typeof en, string> = {
   language: 'Мова',
   themeToDark: 'Темна тема',
   themeToLight: 'Світла тема',
+  themeLabel: 'Тема',
+  themeValueDark: 'Темна',
+  themeValueLight: 'Світла',
   powerControl: 'Ліміт потужності Soty',
   powerPanelTitle: 'Потужність',
   powerLimitAt: 'Використовує до {percent}% цього комп’ютера',
@@ -2014,7 +2017,7 @@ export const uk: Record<keyof typeof en, string> = {
   sessionExpired: 'Сесія завершилася. Увійдіть знову перед запуском нового завдання.',
   signOut: 'Вийти',
   signOutError: 'Soty не зміг завершити вихід. Перевірте з’єднання та спробуйте ще раз.',
-  account: 'Акаунт',
+  account: 'Мої налаштування',
   adminPanel: 'Адмін-панель',
   userMenu: 'Відкрити меню користувача',
   userMenuHere: 'Ви тут',
@@ -2036,7 +2039,7 @@ export const uk: Record<keyof typeof en, string> = {
   marketingOptional: 'Необов’язково. Soty працює без маркетингової згоди.',
   continueSoty: 'Продовжити у Soty',
   saving: 'Зберігаємо…',
-  accountTitle: 'Акаунт',
+  accountTitle: 'Мої налаштування',
   accountSubtitle: 'Хто ви в Soty, ваші простори та застосунок на цьому комп’ютері.',
   accountProfileTitle: 'Профіль',
   accountSaved: 'Збережено',
@@ -2053,6 +2056,7 @@ export const uk: Record<keyof typeof en, string> = {
   accountTheme: 'Тема',
   accountThemeLight: 'Світла',
   accountThemeDark: 'Темна',
+  accountHolidayDecorations: 'Святкове оформлення',
   accountLocalAppTitle: 'На цьому комп’ютері',
   accountLocalAppDescription:
     'Програма Soty виконує тут інструменти — стискання, транскрибацію, перезшивку. Ця сторінка під’єднується до неї.',
@@ -2367,7 +2371,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamWorkspace: 'Простори',
   teamName: 'Назва простору',
   teamRenameTitle: 'Назва',
-  teamRenameDescription: 'Як простір називається в перемикачі, списку просторів і запрошеннях.',
   teamRenameSave: 'Зберегти назву',
   teamRenameSaved: 'Простір перейменовано',
   teamAuditTeamRenamed: 'Простір перейменовано',
@@ -2418,8 +2421,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamInvitationExpired: 'Прострочено',
   teamInvitationActionsFor: 'Ще для {email}',
   teamInvitationLinkTitle: 'Посилання-запрошення',
-  teamInvitationLinkHint:
-    'Це середовище не надсилає листи із запрошеннями. Скопіюйте посилання й передайте людині самостійно.',
   teamInvitationLinkCopy: 'Скопіювати посилання',
   teamInvitationLinkCopied: 'Посилання скопійовано',
   teamDriveTitle: 'Сховище Google Drive',
@@ -2578,10 +2579,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamMemberMetadataHint:
     'Змінювати відомості й нотатки файлів, налаштування каталогів, довідники запусків і спільні налаштування простору.',
   teamMemberDetails: 'Про дозвіл: {permission}',
-  teamInvitationBetaHint:
-    'Лист у беті не надсилається. Після створення скопіюйте посилання й передайте учаснику.',
-  teamInvitationPilotHint:
-    'Простір зі сховищем Soty у закритому пілоті. Прийняти запрошення зможе лише учасник пілоту: попросіть адміністратора Soty додати цю людину.',
   teamInvitationCreateLink: 'Створити запрошення',
   teamPermissionView: 'Перегляд вмісту простору',
   teamPermissionDownload: 'Скачувати на комп’ютер',
@@ -4027,6 +4024,7 @@ export const uk: Record<keyof typeof en, string> = {
   palettePlaceholder: 'Розділ, дія, файл, завдання, запуск…',
   paletteStart: 'Почніть вводити, щоб шукати у просторі',
   paletteNothing: 'Нічого не знайдено',
+  paletteSearchFailed: 'Пошук не відповів',
   paletteGroupMaterials: 'Файли',
   paletteGroupRecent: 'Недавні',
   materialCatalogOfVideo: 'Каталог для «{name}»',
@@ -4201,14 +4199,10 @@ export const uk: Record<keyof typeof en, string> = {
   teamTrashOrigin: 'Звідки',
   teamTrashSchedulePaused: 'Розклад на паузі',
   teamTrashLoadMore: 'Показати давніші',
-  teamTrashRetentionNoteR2:
-    'Кошик простору: файли лежать тут 7 днів, потім видаляються назавжди. «Очистити кошик» звільняє місце одразу.',
   teamTrashDeleteForeverBody: 'Місце звільниться одразу. Повернути не вийде.',
   teamTrashDeleteKept: '«{name}» ще використовує завдання чи каталог — лишається в кошику.',
   teamTrashEmptyBodyR2:
     'Усе з кошика буде видалено назавжди, місце звільниться одразу. Повернути не вийде; те, що ще використовує завдання чи каталог, лишиться в кошику.',
-  teamTrashRetentionNote:
-    'Ці файли — у кошику Google Drive. Скільки їх ще можна відновити, вирішує Drive: зазвичай 30 днів.',
   teamTaskCardActions: 'Дії для «{name}»',
   teamTaskBulkActions: 'Зробити з усіма',
   teamTaskBulkDone: 'Готово для {count}',
@@ -4678,7 +4672,6 @@ export const uk: Record<keyof typeof en, string> = {
   teamAccountsLoading: 'Завантажуємо акаунти…',
   teamAccountsLoadFailed: 'Не вдалося завантажити акаунти.',
   teamAccountsEmpty: 'Акаунтів ще немає',
-  teamAccountsEmptyBody: 'Додайте соц — наприклад v31 — і його рекламні кабінети.',
   teamAccountsEmptySearch: 'За запитом «{query}» нічого не знайдено.',
   teamAccountsEmptyFree: 'Зараз немає вільних РК.',
   teamAccountsEmptyBusy: 'Немає зайнятих РК.',
@@ -4850,9 +4843,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskAccountFilterClear: 'Показати всі акаунти',
   // Теги завдань (018): власний словник простору.
   teamTranscriptPreferencesTitle: 'Транскрипції',
-  teamTranscriptPreferencesDescription: 'Ваш особистий вибір.',
   teamTaskPreferencesTitle: 'Завдання',
-  teamTaskPreferencesDescription: 'Для всіх у просторі.',
   teamSettingsTabTags: 'Теги',
   teamTaskTagsTitle: 'Теги завдань',
   teamTaskTagsDescription:
@@ -4956,6 +4947,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Файл не вдалося прочитати — можливо, він пошкоджений або захищений.',
   teamErrorRateLimited: 'Забагато запитів. Зачекайте мить і спробуйте ще раз.',
   teamErrorDriveUnavailable: 'Google Drive не відповідає. Спробуйте трохи згодом.',
+  teamErrorStorageUnavailable: 'Сховище не відповідає. Спробуйте трохи згодом.',
   teamErrorBackendUnreachable:
     'Немає зв’язку із сервером Soty. Робота продовжиться, коли зв’язок повернеться.',
   teamErrorDriveStorageFull:

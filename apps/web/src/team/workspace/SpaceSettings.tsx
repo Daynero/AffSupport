@@ -2,6 +2,7 @@ import './space-settings.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link2 } from 'lucide-react';
 import { ICON_STROKE } from '../../components/icons';
+import { initials } from '../../components/UserAvatar';
 import { Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
@@ -207,6 +208,14 @@ export function SpaceSettings({
             {t('teamSpaceSettingsBack')}
           </Button>
         </header>
+        {activeTeam && (
+          <div className="team-space-settings-owner">
+            <span className="team-space-settings-tile" aria-hidden="true">
+              {initials(activeTeam.name, null)}
+            </span>
+            <span className="team-space-settings-owner-name">{activeTeam.name}</span>
+          </div>
+        )}
 
         {/*
          * Four focused rooms rather than one wall.

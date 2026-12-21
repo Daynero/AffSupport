@@ -20,7 +20,6 @@ import { openNativeAppUpdate } from '../updates/openNativeAppUpdate';
 import { useI18n } from '../i18n';
 import { navigateTo, useBrowserRoute } from '../lib/navigation';
 import { useTheme } from '../lib/theme';
-import { NARROW_SM_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import { analytics } from '../analytics/service';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
@@ -37,11 +36,8 @@ import { UserAvatar } from './UserAvatar';
  *
  * What a buyer wants from this corner, in the order they want it: get to
  * their space; manage the account; find help; sign out. That order is the
- * menu. Language and theme stay in the bar on a wider screen — offering them
- * here too made the menu twice as long to say nothing new. On a phone the bar
- * has room for the mark, the state and this button, and nothing else (070,
- * T077): there the two move in here, as the menu's last group before the way
- * out, and leave the bar.
+ * menu. Theme and language are two rows of it, before the way out (092, W4):
+ * the bar keeps the cells, the limit, the connection and this button.
  *
  * What changed and why.
  * - It is the inventory `DropdownMenu` — the space's menu in the workspace
@@ -64,7 +60,6 @@ export function UserMenu() {
   const { user, profile, isAdmin, signOut, status } = useAuth();
   const { t, language, setLanguage } = useI18n();
   const { theme, toggleTheme } = useTheme();
-  const narrow = useMediaQuery(NARROW_SM_QUERY);
   const route = useBrowserRoute();
   const agent = useOptionalAgentStatus();
   // The update dialog is otherwise reachable only while an update is under way: a
@@ -158,27 +153,28 @@ export function UserMenu() {
           } satisfies MenuEntry
         ]
       : []),
-    /* On a phone, the two the bar had to let go of (070, T077). Each row says what pressing it
-       does — the other theme, the other language, named in that language. */
-    ...(narrow
-      ? ([
-          'separator',
-          {
-            id: 'theme',
-            label: theme === 'dark' ? t('themeToLight') : t('themeToDark'),
-            icon: icon(theme === 'dark' ? Sun : Moon),
-            onSelect: () => toggleTheme()
-          },
-          {
-            id: 'language',
-            label: language === 'uk' ? 'English' : 'Українська',
-            icon: icon(Languages),
-            trailing: language === 'uk' ? 'EN' : 'UA',
-            ariaLabel: `${t('language')}: ${language === 'uk' ? 'English' : 'Українська'}`,
-            onSelect: () => setLanguage(language === 'uk' ? 'en' : 'uk')
-          }
-        ] satisfies MenuEntry[])
-      : []),
+    /* Theme and language live here, not in the bar (092, W4): one row each, naming the value
+       it has now; pressing it switches to the other. The bar keeps cells, limit, connection and
+       this menu.
+       NEIGHBOURS: two rows land in this group later — «Святкове оформлення» (useHolidayEnabled(),
+       lib/holiday-switch.ts) and «Атлас» (added by its own wave). Keep the group together. */
+    'separator',
+    {
+      id: 'theme',
+      label: t('themeLabel'),
+      icon: icon(theme === 'dark' ? Moon : Sun),
+      trailing: theme === 'dark' ? t('themeValueDark') : t('themeValueLight'),
+      ariaLabel: `${t('themeLabel')}: ${theme === 'dark' ? t('themeValueDark') : t('themeValueLight')}`,
+      onSelect: () => toggleTheme()
+    },
+    {
+      id: 'language',
+      label: t('language'),
+      icon: icon(Languages),
+      trailing: language === 'uk' ? 'Українська' : 'English',
+      ariaLabel: `${t('language')}: ${language === 'uk' ? 'Українська' : 'English'}`,
+      onSelect: () => setLanguage(language === 'uk' ? 'en' : 'uk')
+    },
     'separator',
     {
       id: 'sign-out',

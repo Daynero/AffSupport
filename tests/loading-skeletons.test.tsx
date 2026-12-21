@@ -71,7 +71,7 @@ describe('account page loading skeleton', () => {
     );
     // The static heading stays real; one placeholder stands in for each card
     // that is always there — profile, spaces, local app, session.
-    expect(screen.getByRole('heading', { name: 'Account' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'My settings' })).toBeTruthy();
     const status = screen.getByRole('status');
     expect(status.classList.contains('account-skeleton')).toBe(true);
     // The placeholder says what it is, for a reader who cannot see the shimmer.
