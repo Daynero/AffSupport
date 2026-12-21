@@ -114,6 +114,7 @@ import { pathGrants } from './files/path-grants.js';
 import { AgentUpdateCoordinator } from './update/coordinator.js';
 import { NativeAppUpdateService } from './update/service.js';
 import { syncUpdateStateFiles } from './update/receipt.js';
+import { loginItemServiceFromEnvironment } from './login-item/service.js';
 
 // Persisted across restarts on purpose: a per-boot token silently unpairs
 // every browser that already holds one (see server/session-token.ts).
@@ -144,6 +145,19 @@ const diagnosticsLog = new DiagnosticsLog({
 });
 await diagnosticsLog.load();
 setActiveDiagnosticsLog(diagnosticsLog);
+// «Запускати Soty під час входу»: the host applies it; the agent reads and relays the choice.
+const loginItem = loginItemServiceFromEnvironment(
+  applicationSupportRoot(),
+  hasCapability('login-item-v1'),
+  (state, change) =>
+    diagnosticsLog.record('boot', 'login_item_changed', {
+      enabled: change.enabled,
+      confirmed: change.confirmed,
+      status: state.status,
+      ...(state.detail ? { detail: state.detail } : {})
+    })
+);
+const loginItemAtBoot = await loginItem.observation();
 diagnosticsLog.record('boot', 'started', {
   version: config.version,
   buildId: config.buildId,
@@ -157,7 +171,11 @@ diagnosticsLog.record('boot', 'started', {
   // Whether the port is the one every client assumes, or one somebody configured.
   portRole: process.env.AGENT_PORT ? 'configured' : 'default',
   packaged: process.env.PACKAGED_APP === '1',
-  entitlementEnforced: entitlementGate.enforced
+  entitlementEnforced: entitlementGate.enforced,
+  // How this run began (login / manual / update / install / unknown) and whether the system
+  // starts Soty at sign-in: the two facts that say if the computer brings Soty back by itself.
+  startReason: loginItem.startReason,
+  loginItem: loginItem.supported ? (loginItemAtBoot?.status ?? 'unreported') : 'unsupported'
 });
 const bootProbes = {
   ffmpeg: await probeMediaTool(ffmpegPath),
@@ -1390,6 +1408,7 @@ const app = await buildServer({
   modules,
   power: powerGovernor,
   powerSampler,
+  loginItem,
   channelHub,
   webRoot: path.resolve(here, '../../web/dist'),
   diagnostics: diagnosticsLog

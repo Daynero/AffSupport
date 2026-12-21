@@ -52,8 +52,10 @@ OutputBaseFilename=Soty-v__PRODUCT_VERSION__-Windows-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-; Installing into {autopf} requires elevation; the Run key below is still
-; written to the installing user's HKCU.
+; Installing into {autopf} requires elevation. Nothing per-user is written from here:
+; an elevation with another account's credentials makes HKCU THAT account's, which is
+; how the Run value used to land with the administrator instead of the person who uses
+; Soty. The tray host writes it, as that person (LoginItem.cs).
 PrivilegesRequired=admin
 UninstallDisplayName=Soty
 CloseApplications=yes
@@ -75,16 +77,17 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"
 Name: "{group}\Soty"; Filename: "{app}\SotyAgentHost.exe"
 Name: "{autodesktop}\Soty"; Filename: "{app}\SotyAgentHost.exe"; Tasks: desktopicon
 
-[Registry]
-; Autostart for the current user; uninsdeletevalue removes it on uninstall.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
-  ValueType: string; ValueName: "Soty"; \
-  ValueData: """{app}\SotyAgentHost.exe"""; Flags: uninsdeletevalue
+; No [Registry] section. "Start Soty when I sign in" belongs to the tray host: it runs as
+; the signed-in person, writes HKCU\...\Run "Soty" = "<app>\SotyAgentHost.exe" --login on
+; its first start (on by default), and removes it when the person turns it off on the site
+; or in the tray. An installer that wrote the value itself would put it back on every
+; upgrade, over the person's choice.
 
 [Run]
-; Start the tray host right after installation finishes.
-Filename: "{app}\SotyAgentHost.exe"; Description: "Start Soty"; \
-  Flags: nowait postinstall skipifsilent
+; Start the tray host right after installation finishes - as the person who ran the
+; installer, not elevated: everything it writes (the Run value, Soty's data) is theirs.
+Filename: "{app}\SotyAgentHost.exe"; Parameters: "--after-install"; Description: "Start Soty"; \
+  Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
 ; Stop the tray host before files are removed. The host is responsible for
@@ -151,6 +154,15 @@ end;
 // An upgrade must not replace files under a running host — and must never
 // interrupt work in progress. If the agent reports a job in flight, the install
 // stops with an explanation instead of killing it.
+// The Run value is the host's, written as the person who uses Soty. On uninstall it is
+// removed for the account the uninstaller runs as; a value left for another account points
+// at a file that is gone and Windows skips it.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Soty');
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;

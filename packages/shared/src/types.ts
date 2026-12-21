@@ -1,5 +1,6 @@
 export { GLOBAL_CATALOG_IMAGE_ERROR_CODES } from './team/catalog-global-images.js';
 export * from './native-app-updates.js';
+export * from './login-item.js';
 export { STITCH_ERROR_CODES, type StitchErrorCode } from './stitch-errors.js';
 export {
   SPACE_LIMIT_ERROR_CODES,
@@ -920,6 +921,12 @@ export const AGENT_CAPABILITIES = [
    * costs nothing but the switch (2026-12-07).
    */
   'space-part-relay',
+  /**
+   * `GET`/`POST /api/login-item`: whether Soty starts when the person signs in, read from and
+   * changed through the native host (packages/shared/src/login-item.ts). Advertised only where
+   * the host passed the exchange files, so an older host is never offered a switch it ignores.
+   */
+  'login-item-v1',
   'transcription',
   /**
    * The compressor's final frame can be a video (086): the agent takes `/api/end-videos` and the

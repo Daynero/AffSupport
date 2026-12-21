@@ -314,6 +314,22 @@ export function setPowerKeepAwake(enabled: boolean): Promise<PowerState> {
   return requestBody<PowerState>('/api/power/keep-awake', { enabled });
 }
 
+/* ── Start at sign-in ─────────────────────────────────────────────────────── */
+
+/**
+ * Whether Soty starts when the person signs in to this computer. Only asked of a local app
+ * that advertises `login-item-v1`. Unparsed here: the lazy row narrows it
+ * (`parseLoginItemState`), so the parser stays out of the first screen.
+ */
+export function fetchLoginItemState(signal?: AbortSignal): Promise<unknown> {
+  return request<unknown>('/api/login-item', 'GET', signal);
+}
+
+/** The person's choice; the answer is the state after the host applied it (or `pending`). */
+export function setLoginItemEnabled(enabled: boolean): Promise<unknown> {
+  return requestBody<unknown>('/api/login-item', { enabled });
+}
+
 /* ── Diagnostics journal (031 FR-054) ─────────────────────────────────────── */
 
 /**

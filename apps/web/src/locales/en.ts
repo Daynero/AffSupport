@@ -2185,6 +2185,12 @@ export const en = {
   accountLocalAppUnknownHint:
     'The release channel did not answer. Soty checks again on its own when you come back to this tab.',
   accountLocalAppBetaHint: 'A beta build never asks the production release channel.',
+  accountStartAtSignIn: 'Start Soty when I sign in',
+  accountStartAtSignInBlockedWindows:
+    'Turned off in Task Manager → Startup apps. Turn Soty on there.',
+  accountStartAtSignInBlockedMac:
+    'Turned off in System Settings → General → Login Items. Turn Soty on there.',
+  accountStartAtSignInFailed: 'Could not change it. Try again.',
   accountLocalAppDownloadUpdate: 'Download the update',
   accountLocalAppDownload: 'Download the app',
   accountLocalAppLastSeen: 'Last seen version {version}',

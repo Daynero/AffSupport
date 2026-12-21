@@ -25,6 +25,8 @@ import type { EntitlementGate } from '../entitlement/entitlement.js';
 import type { JobQueue } from '../queue/queue.js';
 import type { PowerGovernor } from '../power/governor.js';
 import { registerPowerRoutes, type PowerSamplerHandle } from '../power/routes.js';
+import { registerLoginItemRoutes } from '../login-item/routes.js';
+import type { LoginItemService } from '../login-item/service.js';
 import type { ToolContext, ToolModule } from './tools.js';
 import { failureCode } from './failure-codes.js';
 import { DEFAULT_UPLOAD_BYTES } from './upload-limits.js';
@@ -124,6 +126,11 @@ export interface ServerDeps {
   power: PowerGovernor;
   /** Live consumption measurement; absent when the agent runs without it. */
   powerSampler?: PowerSamplerHandle;
+  /**
+   * «Запускати Soty під час входу», served through the native host. Absent in a bare assembly:
+   * the routes are then not registered and a client sees the same 404 an older agent gives.
+   */
+  loginItem?: LoginItemService;
   /** Directory with the built web bundle served as the local fallback UI. */
   webRoot: string;
   /**
@@ -739,6 +746,11 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     channelHub: deps.channelHub,
     onError: (error, message) => app.log.error(error, message)
   });
+  if (deps.loginItem)
+    registerLoginItemRoutes(app, {
+      service: deps.loginItem,
+      onError: (error, message) => app.log.error(error, message)
+    });
 
   const toolContext: ToolContext = {
     allowedOrigins,
