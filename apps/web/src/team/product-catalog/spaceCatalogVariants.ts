@@ -168,8 +168,8 @@ function stopOrphans() {
     void run.deps.stop?.(operationId).catch(() => undefined);
     void run.deps.cancel(run.teamId, operationId).catch(() => undefined);
   }
-  for (const setId of stopAsked)
-    if (![...inFlight.values()].some(run => run.setId === setId)) stopAsked.delete(setId);
+  // The ask stays until the set is wanted again (listSets): a run the server opens after it —
+  // its answer was on the way — is closed as it arrives, not handed to Soty.
 }
 
 function listSets(owner: object, setIds: readonly string[]) {
@@ -328,6 +328,10 @@ async function makeVariation(pass: Pass, setId: string, index: number): Promise<
       return 'ended';
     }
     const run = answer;
+    if (abandoned(setId)) {
+      await deps.cancel(pass.teamId, run.operationId).catch(() => undefined);
+      return 'ended';
+    }
     inFlight.set(run.operationId, { teamId: pass.teamId, setId, deps });
     try {
       await pass.made(() => makeOne(pass.teamId, run, deps));

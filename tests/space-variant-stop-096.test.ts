@@ -133,3 +133,25 @@ it('starts the same set clean when it is asked for again after a stop', async ()
   expect(again.deps.stop).not.toHaveBeenCalled();
   expect(b.onStopped).not.toHaveBeenCalled();
 });
+
+it('closes a run the server opens after the stop, without handing it to Soty', async () => {
+  const mine = fakes();
+  // The server's answer is on its way when the person cancels.
+  let answer: (() => void) | null = null;
+  const run = mine.deps.run;
+  mine.deps.run = vi.fn(
+    (request: Parameters<typeof run>[0]) =>
+      new Promise(resolve => {
+        answer = () => resolve(run(request));
+      })
+  ) as never;
+  const a = runner(mine.deps);
+  await waitFor(() => expect(answer).not.toBeNull());
+  a.hook.rerender({ on: false });
+  stopVariantRuns(TEAM, [SET]);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  answer!();
+  await waitFor(() => expect(mine.deps.cancel).toHaveBeenCalledWith(TEAM, 'op-0-1'));
+  expect(mine.deps.process).not.toHaveBeenCalled();
+  expect(a.onStopped).not.toHaveBeenCalled();
+});

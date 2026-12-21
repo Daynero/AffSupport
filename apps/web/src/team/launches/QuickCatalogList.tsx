@@ -6,7 +6,7 @@ import {
 } from '../../api/quick-catalogs';
 import { ListTodo, MoreHorizontal, Trash2 } from 'lucide-react';
 import type { TeamWorkTask } from '@video-compressor/shared';
-import { teamApi } from '../../api/team';
+import { TeamApiError, teamApi } from '../../api/team';
 import { navigateTo } from '../../lib/navigation';
 import { buildTeamRoute } from '../routes';
 import { isR2Space } from '../../api/space-storage';
@@ -21,6 +21,7 @@ import { useOptionalToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { teamErrorMessageFor } from '../errors';
+import { launchAction } from './analytics';
 import { batchDurationMs, formatBatchDuration } from './QuickCatalogTimer';
 import { localDateValue, type TaskDateFilter } from '../tasks/useTasks';
 
@@ -107,7 +108,14 @@ export function QuickCatalogList({
     leaving.current.add(item.id);
     try {
       await quickCatalogApi.cancel(teamId, actorId, item.attemptKey);
+      launchAction({ flowId: item.attemptKey }, 'cancel', 'success');
     } catch (cause) {
+      launchAction(
+        { flowId: item.attemptKey },
+        'cancel',
+        'failure',
+        cause instanceof TeamApiError ? cause.code : undefined
+      );
       leaving.current.delete(item.id);
       setItems(current =>
         current.some(known => known.id === item.id)

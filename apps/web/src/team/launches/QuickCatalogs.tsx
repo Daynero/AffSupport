@@ -44,6 +44,7 @@ import {
   type SpaceVariantSetWork
 } from '../product-catalog/spaceCatalogVariants';
 import { launchPublicationTimePassed } from './launchPublicationTiming';
+import { launchAction } from './analytics';
 import './quick-catalogs.css';
 import { LaunchRestitchDurationField } from './LaunchRestitchDurationField';
 import { quickCatalogCountKey, useI18n, type TranslationKey } from '../../i18n';
@@ -782,6 +783,8 @@ export function QuickCatalogs({
   /** Fence the attempt (R2 spaces), so a late admission is canceled, then forget it. */
   function cancelAttempt() {
     if (attempt) localStorage.setItem(cancelPrefix(teamId, actorId) + attempt, '1');
+    // When people cancel a quick batch, and how far it was (096): a flow without a launch id.
+    if (attempt) launchAction({ flowId: attempt }, 'cancel', 'success');
     // What this computer is making for the batch stops now, not after its 5–90 s run (096).
     stopVariantRuns(
       teamId,
@@ -821,8 +824,15 @@ export function QuickCatalogs({
     );
     try {
       const result = await quickCatalogApi.cancelRow(teamId, actorId, key, ordinal);
+      launchAction({ flowId: key }, 'cancel', 'success');
       if (currentAttempt.current === key) setReceipt(result);
     } catch (cause) {
+      launchAction(
+        { flowId: key },
+        'cancel',
+        'failure',
+        cause instanceof TeamApiError ? cause.code : undefined
+      );
       if (currentAttempt.current !== key) return;
       // NOT_FOUND: the row is gone already — nothing left to undo on screen.
       if (cause instanceof TeamApiError && cause.code === 'NOT_FOUND') return;
