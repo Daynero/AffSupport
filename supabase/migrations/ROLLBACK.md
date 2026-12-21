@@ -6844,3 +6844,12 @@ referral_requests`, drop the two settings columns and `referral_settings_min_pay
 `hold_days` back to 14 (and its default). Only do this while no request exists: a done request is a
 record of money sent or a plan switched on. The old web ignores the new fields, so leaving everything
 in place is safe.
+
+## 20270203110000 — revoking background work closes its open operations
+
+Re-creates `public.revoke_team_recovery(uuid, uuid)` (same signature, grants and answer) so that it
+retires each live delegation through `private.retire_team_recovery_delegation`, the path the
+agent's `disconnect` already takes: the delegation's pending/running `process` operations are
+canceled at once instead of waiting for the agent. No data or contract changes. To go back: re-run
+the function body from `20261206100000_team_recovery_delegation.sql` as `create or replace function`
+with the same `revoke`/`grant` lines. Operations already canceled stay canceled, as after a disconnect.
