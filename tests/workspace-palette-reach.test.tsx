@@ -379,14 +379,25 @@ describe('what the palette reaches (092, FR-007)', () => {
   });
 });
 
+describe('Quick launch has an address (096)', () => {
+  it('opens the quick form through the address, pressing no button', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/team/${TEAM_ID}?palette=1`);
+    palette();
+    await user.type(screen.getByRole('combobox'), 'quick launch');
+    await user.keyboard('{Enter}');
+    expect(window.location.pathname).toBe(`/team/${TEAM_ID}/launches`);
+    expect(window.location.search).toContain('quick=1');
+  });
+});
+
 describe('an action whose button is not there (092)', () => {
-  // «Upload», «New folder» and «Quick launch» press the section's own button, found by its
+  // «Upload» and «New folder» press the section's own button, found by its
   // label. A section drawn without it (another layout, renamed words) must leave the person in
   // the section with nothing done — no throw, no click on something else.
   it.each([
     ['Upload', 'explorer'],
-    ['New folder', 'explorer'],
-    ['Quick launch', 'launches']
+    ['New folder', 'explorer']
   ])('%s does nothing, quietly, when the button is missing', async (action, section) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

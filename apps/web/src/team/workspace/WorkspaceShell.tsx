@@ -1098,6 +1098,8 @@ export function WorkspaceShell({
    * does not land on the dead link again.
    */
   const notFound = useNotFoundNotice();
+  // LaunchSpace has already replaced the address with /launches; only the voice is ours.
+  const onLaunchMissing = useStable(() => notFound('launch'));
   const onTaskMissing = useStable(() => {
     if (section !== 'tasks') return;
     notFound('task');
@@ -1551,6 +1553,7 @@ export function WorkspaceShell({
                               teamId={teamId}
                               shown={launchesShown}
                               query={launchesQuery}
+                              onNotFound={onLaunchMissing}
                             />
                           </Keep>
                         </Suspense>

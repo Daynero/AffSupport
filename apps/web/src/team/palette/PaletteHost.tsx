@@ -330,18 +330,7 @@ export function PaletteHost({
         name: t('materialActionLaunchQuick'),
         keywords: [t('launchesTitle'), t('quickCatalogs')],
         icon: Rocket,
-        // The launches' «Новий запуск» menu, its «Швидкі каталоги» item: the window has no
-        // address of its own.
-        run: () => {
-          go(route('launches'));
-          press('launches', t('launchesNew'), () =>
-            whenShown(
-              'launches',
-              () => buttonNamed(document, t('quickCatalogs')),
-              item => item.click()
-            )
-          );
-        }
+        run: () => go(route('launches', { quick: true }))
       });
     if (withStudio)
       for (const tool of STUDIO_TOOLS)
