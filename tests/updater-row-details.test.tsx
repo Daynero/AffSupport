@@ -167,6 +167,83 @@ describe('copy link on a catalog row', () => {
     expect(await screen.findByText('Feed address copied')).toBeTruthy();
   }, 20_000);
 
+  const spyAnchorClicks = () => {
+    const clicked: Array<{ href: string; download: string; target: string; rel: string }> = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement
+    ) {
+      clicked.push({
+        href: this.href,
+        download: this.download,
+        target: this.target,
+        rel: this.rel
+      });
+    });
+    return clicked;
+  };
+
+  it('downloads the CSV feed from its address, not through the local app', async () => {
+    localStorage.setItem('language', 'en');
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    const grant = vi.spyOn(teamApi, 'requestDownload');
+    const clicked = spyAnchorClicks();
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <TeamProvider realtime={false} initialTeams={[owned]}>
+          <UpdaterRowActions
+            row={{ ...row, sheetUrl: FEED }}
+            teamId={TEAM_ID}
+            permissions={DEFAULT_ROLE_PERMISSIONS.owner}
+            onChanged={vi.fn()}
+          />
+        </TeamProvider>
+      </ToastProvider>
+    );
+    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Download' }));
+    expect(clicked).toEqual([
+      { href: FEED, download: 'TR 7 catalog.csv', target: '_blank', rel: 'noopener noreferrer' }
+    ]);
+    expect(grant).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it('does not double the extension of a name that already ends in .csv', async () => {
+    localStorage.setItem('language', 'en');
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    const clicked = spyAnchorClicks();
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <TeamProvider realtime={false} initialTeams={[owned]}>
+          <UpdaterRowActions
+            row={{ ...row, name: 'feed.CSV', sheetUrl: FEED }}
+            teamId={TEAM_ID}
+            permissions={DEFAULT_ROLE_PERMISSIONS.owner}
+            onChanged={vi.fn()}
+          />
+        </TeamProvider>
+      </ToastProvider>
+    );
+    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Download' }));
+    expect(clicked.map(item => item.download)).toEqual(['feed.CSV']);
+  }, 20_000);
+
+  it('keeps the generic download for a Drive catalog', async () => {
+    localStorage.setItem('language', 'en');
+    const grant = vi
+      .spyOn(teamApi, 'requestDownload')
+      .mockRejectedValue(new TeamApiError('NOT_FOUND', false));
+    const clicked = spyAnchorClicks();
+    const user = userEvent.setup();
+    renderRow();
+    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Download' }));
+    await waitFor(() => expect(grant).toHaveBeenCalled());
+    expect(clicked).toEqual([]);
+  }, 20_000);
+
   it('copies the sheet address on Drive, without opening the sharing dialog', async () => {
     localStorage.setItem('language', 'en');
     const user = userEvent.setup();

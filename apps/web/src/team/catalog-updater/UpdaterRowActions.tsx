@@ -55,6 +55,19 @@ const PUBLICATION_WRITING = new Set([
  *
  * `showInFolder` closes the updater and opens the sheet's folder with the sheet selected (024).
  */
+/**
+ * The feed lives on another origin, where `download` is only a hint: a browser that shows CSV
+ * instead of saving it (Safari) must do so in a tab of its own, not in place of the workspace.
+ */
+function saveFeed(url: string, fileName: string): void {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.target = '_blank';
+  anchor.rel = 'noopener noreferrer';
+  anchor.click();
+}
+
 export function UpdaterRowActions({
   row,
   teamId,
@@ -167,6 +180,17 @@ export function UpdaterRowActions({
       ...host.handlers,
       ...(detached ? { trash: () => setConfirmForget(true) } : {}),
       ...(onRename ? { rename: onRename } : {}),
+      /*
+       * A feed is one CSV at its own address, not a file the local app or the files host can read
+       * by the catalog's id: the generic download got «NOT_FOUND» («Цього вже немає»). Drive keeps
+       * the generic path (the sheet's export).
+       */
+      ...(feed
+        ? {
+            download: () =>
+              saveFeed(row.sheetUrl, /\.csv$/iu.test(row.name) ? row.name : `${row.name}.csv`)
+          }
+        : {}),
       open: () => window.open(row.sheetUrl, '_blank', 'noopener,noreferrer'),
       detail: () => setDetailOpen(true),
       showInFolder: onReveal ? () => onReveal(row) : undefined
