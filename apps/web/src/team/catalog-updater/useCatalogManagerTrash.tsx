@@ -4,7 +4,7 @@ import type { CatalogRegistryRow } from '../../api/team';
 import { isR2Space } from '../../api/space-storage';
 import { TeamApiError, teamApi } from '../../api/team';
 import type { useToasts } from '../../components/toast';
-import type { useI18n } from '../../i18n';
+import { deletedManyKey, useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { BulkTrashPanel } from '../explorer/BulkTrashPanel';
 import { useOptionalWorkspaceOperations } from '../explorer/WorkspaceOperationsProvider';
@@ -44,6 +44,7 @@ export function useCatalogManagerTrash({
   push: ReturnType<typeof useToasts>['push'];
   t: ReturnType<typeof useI18n>['t'];
 }) {
+  const { language } = useI18n();
   const workspaceOperations = useOptionalWorkspaceOperations();
   const [trashGroups, setTrashGroups] = useState<Set<string>>(() => new Set());
   const directTrashKeys = useRef(new Map<string, string>());
@@ -103,6 +104,20 @@ export function useCatalogManagerTrash({
     registry.reload();
     onChanged?.();
   }, [receiptFingerprint, registry.reload, onChanged]);
+  // A quick, clean delete is told once, here, and its panel stays away (090, FR-023): the toast
+  // is the whole answer. A catalog cannot be brought back from the trash here, so no «Undo».
+  const toasted = useRef(new Set<string>());
+  useEffect(() => {
+    for (const group of receipts) {
+      if (toasted.current.has(group.id)) continue;
+      if (!group.items.length || !group.items.every(item => item.state === 'confirmed')) continue;
+      toasted.current.add(group.id);
+      push({
+        tone: 'success',
+        text: t(deletedManyKey(language, group.items.length), { count: group.items.length })
+      });
+    }
+  }, [receiptFingerprint, language, push, t]);
   const deleteSelected = async () => {
     const detached = new Set(
       rows
@@ -179,6 +194,7 @@ export function useCatalogManagerTrash({
           names={managerTrash.names}
           executing={managerTrash.executing?.has(group.id)}
           forever={isR2Space(teamId)}
+          quietWhenShort
           uncertain={managerTrash.uncertain}
           onVisible={managerTrash.acknowledgeVisible}
           onDismiss={managerTrash.dismiss}

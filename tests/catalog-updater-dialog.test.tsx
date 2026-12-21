@@ -1461,6 +1461,50 @@ it('rediscovers an unfinished hosted catalog batch after reopening without unrel
   expect(hostedWorkspace.value?.bulkTrash?.start).not.toHaveBeenCalled();
 });
 
+describe('the panel of a catalog delete in the manager', () => {
+  const hosted = (state: 'confirmed' | 'failed') => {
+    const item = row('1', 'polo.mp4');
+    const group = {
+      id: '47000000-0000-4000-8000-000000000098',
+      teamId: TEAM_ID,
+      actorId: '47000000-0000-4000-8000-000000000001',
+      items: [{ materialId: item.catalogId, idempotencyKey: 'k', state, errorCode: null }]
+    };
+    hostedWorkspace.value = {
+      groups: [],
+      startUploadGroup: vi.fn(),
+      retryUploadGroup: vi.fn(),
+      cancelGroup: vi.fn(),
+      bulkTrash: {
+        groups: [group],
+        uncertain: false,
+        historicalReceipts: new Map(),
+        start: vi.fn(),
+        retry: vi.fn(),
+        refresh: vi.fn(),
+        dismiss: vi.fn(),
+        acknowledgeVisible: vi.fn(),
+        owns: () => true,
+        executing: new Set<string>(),
+        names: new Map<string, string>(),
+        claim: vi.fn(() => () => {}),
+        claimed: new Set<string>()
+      }
+    } as unknown as WorkspaceOperationsValue;
+    return item;
+  };
+  it('a short clean delete shows a toast and no panel', async () => {
+    renderDialog(client([hosted('confirmed')], stopped));
+    expect(await screen.findByText('Deleted 1 item')).toBeTruthy();
+    expect(screen.queryByText('Move files to trash')).toBeNull();
+  });
+  it('a failed one keeps the panel', async () => {
+    renderDialog(client([hosted('failed')], stopped));
+    expect(await screen.findByText('Move files to trash')).toBeTruthy();
+    expect(screen.queryByText('Deleted 1 item')).toBeNull();
+  });
+});
+
 it.each([
   { actor: 'new-actor', access: 'same-space-access' },
   { actor: null, access: 'changed-permissions' }
