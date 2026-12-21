@@ -2,7 +2,6 @@ import { useEffect, type ReactNode } from 'react';
 import { EnvironmentBadge } from '../components/EnvironmentBadge';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { SotyLogo } from '../components/SotyLogo';
-import { ThemeToggle } from '../components/ThemeToggle';
 import { uiClasses } from '../components/ui/index';
 import { useI18n, type TranslationKey } from '../i18n';
 import { internalLink } from '../lib/navigation';
@@ -70,7 +69,6 @@ export function PublicShell({ page, children }: { page: PublicPage; children: Re
           {link('/install', 'publicNavInstall', page === 'install')}
         </nav>
         <div className="public-nav-tools">
-          <ThemeToggle />
           <LanguageSwitch />
           <a
             className={uiClasses('button', { color: 'neutral', variant: 'outline', size: 'md' })}

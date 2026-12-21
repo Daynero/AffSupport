@@ -1,10 +1,17 @@
 import { useState } from 'react';
-import { ChevronDown, Moon, SlidersHorizontal, Sun } from 'lucide-react';
-import { buildRoute, followInApp, useProtoNav, VARIANTS } from '../model';
-import type { VariantId } from '../model';
-import { IconButton, SegmentedControl, Switch } from '../../../components/ui';
+import { ChevronDown, SlidersHorizontal } from 'lucide-react';
+import {
+  buildRoute,
+  followInApp,
+  PROTO_STATES,
+  routeHref,
+  STANDALONE,
+  useProtoNav,
+  VARIANTS
+} from '../model';
+import type { ProtoState, VariantId } from '../model';
+import { IconButton, SegmentedControl, Select, Switch } from '../../../components/ui';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
-import { useTheme } from '../../../lib/theme';
 
 const STORAGE_KEY = 'soty.nav-proto.bar';
 
@@ -27,7 +34,6 @@ function writeCollapsed(value: boolean) {
 /** The prototype's own control: not part of the design under test. */
 export function ProtoBar() {
   const nav = useProtoNav();
-  const { theme, toggleTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(readCollapsed);
 
   const toggle = (next: boolean) => {
@@ -43,9 +49,10 @@ export function ProtoBar() {
       place,
       sub: nav.sub,
       spaceId: nav.spaceId,
-      more: nav.more
+      more: nav.more,
+      state: nav.state
     });
-    window.history.pushState(null, '', target);
+    window.history.pushState(null, '', routeHref(target));
     window.dispatchEvent(new PopStateEvent('popstate'));
   };
 
@@ -65,37 +72,39 @@ export function ProtoBar() {
   }
   return (
     <div className="np-protobar" role="toolbar" aria-label="Панель прототипу">
-      <a
-        className="np-protobar-link"
-        href="/design/nav"
-        onClick={event => followInApp(event, () => nav.toVariant(null))}
-      >
-        Варіанти
-      </a>
-      <SegmentedControl<VariantId>
-        label="Варіант"
-        size="xs"
-        value={nav.variant ?? 'a'}
-        onChange={switchTo}
-        options={VARIANTS.map(variant => ({
-          value: variant.id,
-          label: variant.id.toUpperCase(),
-          title: variant.name
-        }))}
-      />
-      <Switch size="sm" label="+5 інструментів" checked={nav.more} onChange={nav.setMore} />
-      <IconButton
-        label={theme === 'dark' ? 'Світла тема' : 'Темна тема'}
-        variant="ghost"
-        size="sm"
-        onClick={() => toggleTheme()}
-      >
-        {theme === 'dark' ? (
-          <Sun size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        ) : (
-          <Moon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        )}
-      </IconButton>
+      {!STANDALONE && (
+        <>
+          <a
+            className="np-protobar-link"
+            href="/design/nav"
+            onClick={event => followInApp(event, () => nav.toVariant(null))}
+          >
+            Варіанти
+          </a>
+          <SegmentedControl<VariantId>
+            label="Варіант"
+            size="xs"
+            value={nav.variant ?? 'a'}
+            onChange={switchTo}
+            options={VARIANTS.map(variant => ({
+              value: variant.id,
+              label: variant.id.toUpperCase(),
+              title: variant.name
+            }))}
+          />
+        </>
+      )}
+      <Switch size="sm" label="11 інструментів" checked={nav.more} onChange={nav.setMore} />
+      {nav.variant === 'c' && (
+        <Select
+          size="sm"
+          className="np-protobar-state"
+          aria-label="Стан оболонки"
+          value={nav.state}
+          onChange={value => nav.setState(value as ProtoState)}
+          options={PROTO_STATES.map(item => ({ value: item.id, label: item.label }))}
+        />
+      )}
       <IconButton
         label="Згорнути панель прототипу"
         variant="ghost"

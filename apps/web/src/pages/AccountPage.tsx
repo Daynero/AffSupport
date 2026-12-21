@@ -34,8 +34,7 @@
  *                 Save: the state word on the title line says "Saving…",
  *                 "Saved" or "Could not save". The email is shown once, here,
  *                 with where it comes from, because it cannot be edited.
- *   Appearance    the theme (070, T032): the header's own choice, shown here
- *                 too, because a phone's header no longer carries it.
+ *   Appearance    this browser's own switches (the theme is not one: dark only).
  *   Spaces        every space with the person's role and a way in.
  *   This computer the local app — what it is, in a sentence; the version as a
  *                 value; the update check as a chip of its own; the download
@@ -64,11 +63,8 @@ import {
   Languages,
   LogOut,
   MonitorSmartphone,
-  Moon,
   Palette,
   Snowflake,
-  Sun,
-  SunMoon,
   UserRound,
   UsersRound
 } from 'lucide-react';
@@ -76,7 +72,7 @@ import { useAuth, type EditableProfilePatch } from '../auth/AuthContext';
 import { analytics } from '../analytics/service';
 import { useAgent } from '../AgentContext';
 import { teamApi, type TeamContextSnapshot } from '../api/team';
-import { ICON_SIZE, ICON_STROKE } from '../components/icons';
+import { ICON_STROKE } from '../components/icons';
 import { InstallerDownload } from '../components/InstallerDownload';
 import { ToastProvider } from '../components/toast';
 import { linkReasonText, ReconnectAction } from '../components/ReconnectAction';
@@ -98,7 +94,6 @@ import { configuredEnvironment } from '../lib/config';
 import type { Profile } from '../lib/database.types';
 import { internalLink, usePageEntrance } from '../lib/navigation';
 import { useHolidayEnabled } from '../lib/holiday-switch';
-import { useTheme, type Theme } from '../lib/theme';
 import { installedReleaseStatus } from '../release-manifest';
 import { InvitationList, type InvitationListClient } from '../team/lobby/InvitationList';
 import { buildTeamRoute } from '../team/routes';
@@ -416,17 +411,10 @@ function ProfileSection({ profile, provider }: { profile: Profile; provider: str
 // ---------------------------------------------------------------------------------------------
 
 /**
- * The theme, as the header's sun-and-moon sets it (070, T032). One hook, one
- * storage key: a choice made here is the header's state at once, and a choice
- * made in another tab arrives through `storage` and moves both.
- *
- * Kept apart from the profile on purpose: the language is the account's and
- * follows the person to another computer; the theme is this browser's and
- * does not. The description says so, so nobody waits for it to follow.
+ * The browser's own switches. The theme is not one of them: the product is dark only.
  */
 function AppearanceSection() {
   const { t } = useI18n();
-  const { theme, setTheme } = useTheme();
   const holiday = useHolidayEnabled();
   return (
     <SettingsSection
@@ -436,39 +424,6 @@ function AppearanceSection() {
       description={t('accountAppearanceDescription')}
       className="account-appearance"
     >
-      <div className="account-preference">
-        <span className="account-preference-label">
-          <SunMoon size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          {t('accountTheme')}
-        </span>
-        <SegmentedControl<Theme>
-          label={t('accountTheme')}
-          size="sm"
-          value={theme}
-          onChange={next => setTheme(next)}
-          // Each option shows its word, so none carries a tooltip repeating it.
-          options={[
-            {
-              value: 'light',
-              label: (
-                <>
-                  <Sun size={ICON_SIZE - 4} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  {t('accountThemeLight')}
-                </>
-              )
-            },
-            {
-              value: 'dark',
-              label: (
-                <>
-                  <Moon size={ICON_SIZE - 4} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  {t('accountThemeDark')}
-                </>
-              )
-            }
-          ]}
-        />
-      </div>
       <Suspense
         fallback={
           <Switch
