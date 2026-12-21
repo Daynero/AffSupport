@@ -101,7 +101,7 @@ select lives_ok($$select public.admin_record_tariff_payment(
   (select id from public.space_tariffs where lower(owner_email::text) = 'ref-q@test.invalid'), 5, private.kyiv_today(), 'second')$$,
   'Q''s second payment');
 select is((select confirm_after from public.referral_accruals where referred_id = '93600000-0000-4000-8000-000000000004' and amount_usd = 1.52),
-  private.kyiv_today() + 14, 'an accrual is held for the hold days');
+  private.kyiv_today() + 30, 'an accrual is held for the hold days');
 select is((select count(*)::integer from private.ai_credit_boosts where user_id = '93600000-0000-4000-8000-000000000004'), 1,
   'the boost is given once');
 select is((select starts_on || ':' || ends_on from private.ai_credit_boosts where user_id = '93600000-0000-4000-8000-000000000004'),

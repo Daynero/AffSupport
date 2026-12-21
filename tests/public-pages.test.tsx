@@ -186,6 +186,20 @@ describe('the open pages', () => {
     localStorage.clear();
   });
 
+  it('offers «Bring a friend» under the code field and opens the rules in a window', async () => {
+    const { default: Pricing } = await import('../apps/web/src/public/PricingPage');
+    const { container } = render(<Pricing />);
+    const banner = container.querySelector('.public-code-stack .public-referral-banner');
+    expect(banner?.textContent).toContain('15%');
+    fireEvent.click(banner as HTMLElement);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.querySelectorAll('.public-referral-rules li')).toHaveLength(6);
+    expect(dialog.textContent).toContain('$20');
+    // A guest is sent to sign in, and comes back to the account.
+    const cta = dialog.querySelector('a[href^="/login"]') as HTMLAnchorElement;
+    expect(decodeURIComponent(cta.getAttribute('href') ?? '')).toContain('/account');
+  });
+
   it('says the Studio places the person’s own inserts, not that it makes them', () => {
     expect(uk.publicFeatureStudioText).toContain('Ваші вставки');
     expect(en.publicFeatureStudioText).toContain('Your own inserts');
