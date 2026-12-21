@@ -219,8 +219,9 @@ const FEATURE_092_PALETTE_WARMUP_ALLOWANCE = 9_600;
 // gzip): the sum grows with new code, the screen does not wait for it. The reference is CI; this
 // machine's Homebrew Node reads about 2.5 kB more, so a local «red by about 1 kB» is not a regression.
 // Make-up (kB gzip, «estimate» = from line counts / BUDGET.md shares, not a module-level measurement):
-//   090 Explorer           ~18.7  estimate: 6.7 wave 1 (menu with submenu, selection panel) + ~12 wave 2
-//                                 (a click selects, keyboard, honest endings)
+//   090 Explorer           ~14.0  estimate: 6.7 wave 1 (menu with submenu, selection panel) + ~12 wave 2
+//                                 (a click selects, keyboard, honest endings), minus 4.7 moved to
+//                                 FEATURE_090_LAZY_ALLOWANCE on 2026-12-21
 //   092 shell               ~6.0  estimate: read cache, history, «not found», key listener
 //   089 Tasks                2.0  estimate: filters and links in the list
 //   088 reinsert             ~1.8 estimate: what stays on the first screen
@@ -231,7 +232,42 @@ const FEATURE_092_PALETTE_WARMUP_ALLOWANCE = 9_600;
 //   not attributed          ~7.0  estimate: shared chunks without module maps
 // Shrinks when 090 moves the selection panel and the background menu behind lazy(): move the bytes
 // to a lazy allowance then, do not keep both. To be cut at the next re-baseline.
-const FEATURE_088_092_FIRST_SCREEN_ALLOWANCE = 43_900;
+const FEATURE_088_092_FIRST_SCREEN_ALLOWANCE = 39_200;
+// 090 wave 3 (ff463f8ec), 2026-12-21: the Explorer's selection panel and the menu of the empty
+// place left the first screen — ExplorerSelection 3 924 B (fetched at the first pointerdown or
+// keydown in the Explorer) and ExplorerBackgroundMenu 842 B (at the first contextmenu or hover),
+// measured by their author, gzip. The same bytes, moved here from the first-screen allowance
+// above (43 900 -> 39 200), as its note asked: lazy bytes under a lazy name, not kept twice.
+const FEATURE_090_LAZY_ALLOWANCE = 4_800;
+// 093 (marketing polish: the open pages, tariffs, install, referral), 2026-12-21. Measured by its
+// author, two builds in a row in one tree, gzip (line 41d1d4533 -> b3f43a341, +21 732 B in all;
+// the table is fleur/marketing-polish/briefs/BUDGET-093.md):
+//   lazy, 12 679 B — fetched by a guest on /, /pricing, /install, by an admin, or on /account:
+//     PublicShell.css 2 028, PublicHomePage 1 313, InstallPage 1 036, PricingPage 351, tariff
+//     cards ~2 060, AdminPage +2 477, ReferralSection 1 178, WindowsInstallSteps 347, unnamed
+//     shared chunks outside the space's closure ~1 890
+//   not lazy, 9 053 B — the static closure of a space's route (entry + ProtectedSoty + TeamSpace
+//     + WorkspaceShell, JS and CSS) +4 314: the «I have a code» row, Google hints only in Drive
+//     spaces, the install window; dictionaries locale-uk +2 147, locale-en +1 703, keys +889
+//     (texts were cut once: four duplicates folded into shared keys; about two thirds of the
+//     dictionaries' growth is text only a guest reads)
+// The dictionaries cannot be lazy by page in this wave (fleur/space-polish/NEXT.md, «lazy
+// dictionaries by page»); the orchestrator approved a first-screen allowance of at most 10 kB for
+// the exact number after the cut (2026-12-21). To be cut when the dictionaries are split.
+const FEATURE_093_LAZY_ALLOWANCE = 12_800;
+const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
+// Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
+// line (8b3dd626e -> 7808e6035), gzip:
+//   lazy, fetched only when the theme is on and the date is inside its window:
+//     HolidayLayer 587 + holiday-winter.css 2 008 = 2 595 B (the hat and the snow, SVG masks inline)
+//   not lazy, about 0.85 kB:
+//     ProtectedSoty ~370 (the calendar check and the lazy wrapper; moved out of the entry chunk,
+//     which stays at 7 760), index.css +152 (theme tokens), AccountPage and dictionaries ~300
+//     (the switch and its two words)
+// The check cannot be lazy: it decides whether the lazy layer is fetched at all. Approved by the
+// orchestrator on 2026-12-21 ("a small allowance for what is left once it is out of the entry").
+const FEATURE_HOLIDAY_LAZY_ALLOWANCE = 2_700;
+const FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE = 900;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -443,6 +479,11 @@ describeRequiring(
         FEATURE_091_LAZY_SHARED_ALLOWANCE +
         FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
         FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+        FEATURE_HOLIDAY_LAZY_ALLOWANCE +
+        FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_090_LAZY_ALLOWANCE +
+        FEATURE_093_LAZY_ALLOWANCE +
+        FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -557,6 +598,11 @@ describeRequiring(
           FEATURE_091_LAZY_SHARED_ALLOWANCE +
           FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
           FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+          FEATURE_HOLIDAY_LAZY_ALLOWANCE +
+          FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+          FEATURE_090_LAZY_ALLOWANCE +
+          FEATURE_093_LAZY_ALLOWANCE +
+          FEATURE_093_FIRST_SCREEN_ALLOWANCE +
           FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
       );
       if (
@@ -602,6 +648,11 @@ describeRequiring(
           FEATURE_091_LAZY_SHARED_ALLOWANCE +
           FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
           FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+          FEATURE_HOLIDAY_LAZY_ALLOWANCE +
+          FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+          FEATURE_090_LAZY_ALLOWANCE +
+          FEATURE_093_LAZY_ALLOWANCE +
+          FEATURE_093_FIRST_SCREEN_ALLOWANCE +
           FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -619,6 +670,11 @@ describeRequiring(
         FEATURE_091_LAZY_SHARED_ALLOWANCE +
         FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
         FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+        FEATURE_HOLIDAY_LAZY_ALLOWANCE +
+        FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_090_LAZY_ALLOWANCE +
+        FEATURE_093_LAZY_ALLOWANCE +
+        FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect(
         existingBytes,

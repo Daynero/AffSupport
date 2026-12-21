@@ -8,7 +8,8 @@ import type { CatalogUpdaterState } from '../apps/web/src/api/team';
 
 const { CatalogUpdaterChip } =
   await import('../apps/web/src/team/catalog-updater/CatalogUpdaterChip');
-const { formatRemaining } = await import('../apps/web/src/team/catalog-updater/UpdaterCountdown');
+const { formatRemaining, useRemaining } =
+  await import('../apps/web/src/team/catalog-updater/UpdaterCountdown');
 
 const NOW = Date.parse('2026-09-15T12:00:00.000Z');
 
@@ -100,6 +101,38 @@ describe('the updater chip', () => {
       vi.advanceTimersByTime(5_000);
     });
     expect(link.textContent).toContain('Next update in 1 min');
+  });
+
+  // 092's profile: the header chip committed four times a second for a text that moves once a
+  // minute. A reader of minutes re-renders when the minute changes, and «due» still comes on time.
+  it('re-renders by the minute when its reader prints minutes', () => {
+    const seen: (number | null)[] = [];
+    function Probe() {
+      seen.push(useRemaining(new Date(NOW + 125_000).toISOString(), 0, 60_000));
+      return null;
+    }
+    render(<Probe />);
+    const mounted = seen.length;
+    expect(seen.at(-1)).toBe(180_000);
+    act(() => {
+      vi.advanceTimersByTime(4_000);
+    });
+    expect(seen.length).toBe(mounted);
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(seen.at(-1)).toBe(120_000);
+    expect(seen.length).toBe(mounted + 1);
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(seen.at(-1)).toBe(60_000);
+    expect(seen.length).toBe(mounted + 2);
+    act(() => {
+      vi.advanceTimersByTime(59_000);
+    });
+    expect(seen.at(-1)).toBe(0);
+    expect(seen.length).toBe(mounted + 3);
   });
 
   it('counts down on the server clock, not the local one', () => {

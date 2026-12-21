@@ -28,6 +28,7 @@ import { useI18n, type TranslationKey } from '../../i18n';
 import { memberCountKey } from '../accounts/plural';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
+import { spaceOnR2 } from '../storage/spaceSignals';
 import { useTeam } from '../TeamContext';
 import { MemberPermissionsDialog } from './MemberPermissionsDialog';
 import { OwnershipTransferDialog } from './OwnershipTransferDialog';
@@ -323,7 +324,9 @@ export function MemberList({
           <div className="team-dialog-form">
             <h2 id="remove-member-title">{t('teamMemberRemoveTitle')}</h2>
             <p>{t('teamMemberRemoveDescription', { name: memberName(removing, '') })}</p>
-            <p className="team-drive-warning">{t('teamMemberExternalDriveWarning')}</p>
+            {!spaceOnR2(teamId, activeTeam) && (
+              <p className="team-drive-warning">{t('teamMemberExternalDriveWarning')}</p>
+            )}
             <div className="team-dialog-actions">
               <Button
                 type="button"

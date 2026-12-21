@@ -2297,7 +2297,18 @@ input.is-invalid {
 .installation-help ol {
   margin: 0;
   padding-left: var(--space-5);
+}
+
+/* The steps are the point of the block: numbered, in the main text colour (the reset strips
+   list markers, so they are asked for here). The footnote under them stays muted. */
+.install-steps {
+  list-style: decimal;
+  color: var(--color-text);
+}
+
+.install-steps li::marker {
   color: var(--color-text-muted);
+  font-weight: var(--weight-label);
 }
 
 .release-update-notice {
@@ -2976,53 +2987,6 @@ input.is-invalid {
   padding: 32px 0;
 }
 
-.public-ambient-labels {
-  position: absolute;
-  z-index: var(--layer-base);
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.public-ambient-label {
-  position: absolute;
-  top: var(--ambient-y);
-  left: var(--ambient-x);
-  color: var(--color-text-muted);
-  font-size: var(--text-2xl);
-  font-weight: 650;
-  line-height: 1;
-  white-space: nowrap;
-  opacity: 0;
-  transform: translate(-50%, -50%) scale(1);
-  animation: public-ambient-label var(--ambient-duration) linear forwards;
-  will-change: opacity, transform;
-}
-
-/* In a short window the drifting words land on the headline; the hero alone is enough there. */
-@media (max-height: 640px) {
-  .public-ambient-labels {
-    display: none;
-  }
-}
-
-@keyframes public-ambient-label {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(1);
-  }
-  35% {
-    opacity: 0.18;
-  }
-  65% {
-    opacity: 0.18;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(3);
-  }
-}
-
 .public-hero {
   position: relative;
   z-index: var(--layer-raised);
@@ -3089,20 +3053,6 @@ input.is-invalid {
   border-radius: var(--radius-sm);
   font-size: var(--text-title);
   text-decoration: none;
-}
-
-.public-drive-note {
-  max-width: 62ch;
-  margin-top: var(--space-5);
-  color: var(--color-text-muted);
-  font-size: var(--text-body);
-  line-height: 1.6;
-}
-
-.public-drive-note a {
-  color: var(--color-text);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 .public-footer {
@@ -3613,6 +3563,12 @@ input.is-invalid {
   line-height: 1.45;
   color: var(--color-text-muted);
   text-align: center;
+}
+
+.install-figure {
+  display: block;
+  max-width: 100%;
+  height: auto;
 }
 
 .platform-download-button {
@@ -7760,6 +7716,32 @@ button,
   flex: none;
   color: var(--color-text-muted);
 }
+/* The way between files, the file's own actions and the way out, in one group on the right
+   (090, FR-035). The title shrinks first; this group keeps its size. */
+.team-preview-heading-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+.team-preview-stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.team-preview-position {
+  min-width: 5ch;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.team-preview-actions-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
 .team-preview-content {
   min-height: 220px;
   overflow: auto;
@@ -10571,6 +10553,35 @@ body {
 .team-folder-picker-trail button + button::before {
   content: '/ ';
   color: var(--color-text-muted);
+}
+
+/* The trail and «Нова папка» share a line; the name field opens under it. */
+.team-folder-picker-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.team-folder-picker-head .team-folder-picker-trail {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.team-folder-picker-create {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.team-folder-picker-new {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin-bottom: var(--space-3);
+}
+
+.team-folder-picker-new .ui-field,
+.team-folder-picker-new .ui-input {
+  flex: 1;
 }
 
 .team-folder-picker-list {

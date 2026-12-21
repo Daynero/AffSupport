@@ -9,6 +9,8 @@ import type { AssistantCard } from '@video-compressor/shared';
 import { Button } from '../../components/ui/index.js';
 import { ICON_STROKE } from '../../components/icons.js';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { spaceOnR2 } from '../storage/spaceSignals';
+import { useOptionalTeam } from '../TeamContext';
 
 const TABLE_TITLE: Readonly<Record<string, TranslationKey>> = {
   finance_report: 'assistantToolFinanceReport',
@@ -346,6 +348,9 @@ export function ToolReviewCard({
   onDismiss?: () => void;
 }) {
   const { t, language } = useI18n();
+  const team = useOptionalTeam();
+  // A Soty-storage space has its own trash and no Drive behind it: the note says so.
+  const onR2 = spaceOnR2(team?.activeTeamId, team?.activeTeam);
   // A long list (77 catalogs) shows its first rows; the button stays in sight.
   const [expanded, setExpanded] = useState(false);
   const usd = new Intl.NumberFormat(language, { style: 'currency', currency: 'USD' });
@@ -502,7 +507,12 @@ export function ToolReviewCard({
           </p>
         )}
       {danger && !done && !dismissed && (
-        <p className="assistant-note">{t(DANGER_NOTE[tool] ?? 'assistantToolTrashNote')}</p>
+        <p className="assistant-note">
+          {t(
+            (onR2 ? DANGER_NOTE_R2 : DANGER_NOTE)[tool] ??
+              (onR2 ? 'assistantToolTrashNoteR2' : 'assistantToolTrashNote')
+          )}
+        </p>
       )}
       {payload.truncated === true && (
         <p className="assistant-note">{t('assistantToolTruncated')}</p>
@@ -558,4 +568,11 @@ const DANGER_NOTE: Readonly<Record<string, TranslationKey>> = {
   trash_catalogs: 'assistantToolTrashNote',
   remove_members: 'assistantToolRemoveNote',
   delete_tasks: 'assistantToolDeleteTasksNote'
+};
+
+const DANGER_NOTE_R2: Readonly<Record<string, TranslationKey>> = {
+  ...DANGER_NOTE,
+  trash_materials: 'assistantToolTrashNoteR2',
+  trash_catalogs: 'assistantToolTrashNoteR2',
+  remove_members: 'assistantToolRemoveNoteR2'
 };

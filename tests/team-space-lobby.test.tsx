@@ -179,7 +179,7 @@ describe('team space lobby', () => {
 
     expect(await screen.findByRole('heading', { name: 'Your workspace' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Write to the administrator' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Get a plan' })).toBeTruthy();
     expect(screen.getAllByRole('radio')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Speed up development' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Create your first space' })).toBeNull();

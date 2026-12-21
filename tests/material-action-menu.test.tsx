@@ -25,6 +25,7 @@ const HOSTS: ActionHost[] = [
   'explorer-row',
   'explorer-tile',
   'explorer-detail',
+  'preview',
   'search-result',
   'task-attachment',
   'updater-row',

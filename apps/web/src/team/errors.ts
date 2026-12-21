@@ -271,10 +271,23 @@ function isTeamErrorCode(value: string): value is TeamErrorCode {
  * The codes whose sentence names Google Drive, and what a space on Soty storage (R2) is told
  * instead: such a space never mentions Drive, it has none (owner, 2026-12-04).
  */
-const R2_COPY: Partial<Record<TeamErrorCode, TranslationKey>> = {
+const R2_COPY: Partial<Record<string, TranslationKey>> = {
   RESTITCH_SOURCES_INVALID: 'teamRestitchSourcesInvalidR2',
-  VIDEO_R2_UNSUPPORTED_FORMAT: 'catalogVideoR2ErrorFormatR2'
+  VIDEO_R2_UNSUPPORTED_FORMAT: 'catalogVideoR2ErrorFormatR2',
+  DRIVE_UNAVAILABLE: 'teamErrorStorageUnavailable',
+  RETRY_EXHAUSTED: 'teamErrorStorageUnavailable',
+  CURSOR_PROVENANCE_RESET: 'teamErrorStorageUnavailable',
+  SYNC_UNAVAILABLE: 'teamErrorStorageUnavailable'
 };
+
+/**
+ * The space on screen, so the many callers that never pass `storage` still speak of the right
+ * storage. The workspace shell sets it while a space is open and clears it when it leaves.
+ */
+let ambientStorage: StorageBackend | undefined;
+export function setAmbientStorage(storage: StorageBackend | undefined): void {
+  ambientStorage = storage;
+}
 
 /**
  * Turn whatever came back from the boundary into a sentence.
@@ -290,10 +303,12 @@ export function teamErrorMessage(
   /** Where the space keeps its files, when the caller knows it (see R2_COPY). */
   storage?: StorageBackend
 ): string {
+  const r2Copy = code && (storage ?? ambientStorage) === 'r2' ? R2_COPY[code] : undefined;
+  if (r2Copy && (syncErrorCopy(code!) || isTeamErrorCode(code!))) return t(r2Copy);
   const syncCopy = code ? syncErrorCopy(code) : undefined;
   if (syncCopy) return t(syncCopy);
   if (!code || !isTeamErrorCode(code)) return t('teamErrorUnknown');
-  return t((storage === 'r2' ? R2_COPY[code] : undefined) ?? COPY[code]);
+  return t(COPY[code]);
 }
 
 /**

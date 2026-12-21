@@ -25,6 +25,7 @@ import {
 } from './api/client';
 import { useEndVideoPoolSession } from './lib/end-video-pool-session';
 import { InstallerDownload } from './components/InstallerDownload';
+import { InstallStepsMac } from './components/InstallStepsMac';
 import { type ConnectionState } from './connection';
 import { formatSize } from './format';
 import { useAgentLock } from './agent-lock/AgentLockProvider';
@@ -49,7 +50,6 @@ import { SotyLogo, SotyMark } from './components/SotyLogo';
 import { EnvironmentBadge } from './components/EnvironmentBadge';
 import { NARROW_SM_QUERY, useMediaQuery } from './lib/useMediaQuery';
 import { PowerThrottle } from './components/PowerThrottle';
-import { ThemeToggle } from './components/ThemeToggle';
 import { useAgent } from './AgentContext';
 import { internalLink, usePageEntrance } from './lib/navigation';
 import { UserMenu } from './components/UserMenu';
@@ -77,7 +77,6 @@ import {
   uiClasses,
   useCompactToolbar
 } from './components/ui/index';
-import { LanguageSwitch } from './components/LanguageSwitch';
 import { ReconnectAction } from './components/ReconnectAction';
 
 const COMPRESSOR_SELECTION_KEY = 'wishly.compressor.selection.v1';
@@ -992,14 +991,6 @@ export function Header({
       <div className="topbar-actions">
         <CreditsButton compact={narrow} />
         <PowerThrottle />
-        {!narrow && <ThemeToggle />}
-        {/* A group of two states where one is always chosen, which is what
-            `radiogroup` describes. Previously it was an unlabelled pair of
-            buttons: a screen reader announced "EN, button" with no indication
-            that a language was already selected, or which one. The active state
-            was carried by a class — visible, and invisible to anything that is
-            not looking at pixels. */}
-        {!narrow && <LanguageSwitch />}
         <ConnectionBadge state={connection} t={t} narrow={narrow} reconnect={reconnect} />
         <UserMenu />
       </div>
@@ -1275,11 +1266,7 @@ export function Onboarding({
       {help && (
         <div className="installation-help">
           <h3>{t('installTitle')}</h3>
-          <ol>
-            {(['install1', 'install2', 'install3', 'install4'] as TranslationKey[]).map(key => (
-              <li key={key}>{t(key)}</li>
-            ))}
-          </ol>
+          <InstallStepsMac />
         </div>
       )}
     </section>

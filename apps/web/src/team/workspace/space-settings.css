@@ -577,3 +577,33 @@
     padding: var(--space-4);
   }
 }
+
+/* Whose settings these are (092, W4): the space's square tile and its name, nothing more. */
+.team-space-settings-owner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-block: var(--space-2);
+}
+.team-space-settings-tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height-lg);
+  height: var(--control-height-lg);
+  border-radius: var(--radius-md);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+}
+.team-space-settings-owner-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-title);
+  font-weight: var(--weight-label);
+}

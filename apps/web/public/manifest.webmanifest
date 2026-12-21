@@ -1,7 +1,7 @@
 {
   "name": "Soty",
   "short_name": "Soty",
-  "description": "Local video compression, beautifully simple.",
+  "description": "Tools for media buyers: video, transcription, editing and team spaces.",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#f7f5ff",
