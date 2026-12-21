@@ -112,17 +112,15 @@ export default function ShellB() {
 
   const profile = (
     <>
-      <button
-        type="button"
+      <IconButton
         ref={meRef}
-        className="np-b-me"
-        aria-label={`Профіль: ${ME.name}`}
+        label={`Профіль: ${ME.name}`}
         aria-haspopup="dialog"
         aria-expanded={panel === 'me'}
         onClick={() => toggle('me')}
       >
         <PersonAvatar person={ME} size="md" />
-      </button>
+      </IconButton>
       <PanelPopover open={panel === 'me'} onClose={closePanel} anchor={meRef} label="Профіль">
         <ProfilePanel onClose={closePanel} />
       </PanelPopover>
