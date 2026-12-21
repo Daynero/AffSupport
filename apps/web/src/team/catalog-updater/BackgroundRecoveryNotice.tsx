@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { compareProductVersions } from '@video-compressor/shared';
 import { useOptionalAgent } from '../../AgentContext.js';
+import { windowsNeedsManualUpdate } from '../../components/ReleaseUpdateNotice.js';
 import { disableBackgroundRecovery, type BackgroundRecoveryStatus } from '../../api/recovery.js';
 import { analytics } from '../../analytics/service.js';
 import { Alert, Button } from '../../components/ui/index.js';
@@ -169,7 +170,10 @@ export function BackgroundRecoveryNotice({
   const { t } = useI18n();
   const tooOld = useAgentTooOldForSpace(teamId, onR2);
   const updateText = useUpdateSotyText();
-  const agentVersion = useOptionalAgent()?.agentVersion ?? null;
+  const agent = useOptionalAgent();
+  const agentVersion = agent?.agentVersion ?? null;
+  // A Windows Soty before 1.8.5 cannot update itself: quit it in the tray, then install (Fleur).
+  const manualUpdate = windowsNeedsManualUpdate(agent?.agentRuntime?.platform, agentVersion);
   const stuckRetiring =
     useStuckRetiring(status?.automaticSetup === 'retiring') &&
     agentVersion !== null &&
@@ -237,7 +241,7 @@ export function BackgroundRecoveryNotice({
   if (outdated || stuckRetiring)
     return (
       <Alert color="warning" variant="subtle" action={<UpdateSotyAction />}>
-        <span>{updateText}</span>
+        <span>{manualUpdate ? t('releaseManualInstruction') : updateText}</span>
       </Alert>
     );
 
