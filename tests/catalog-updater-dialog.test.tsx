@@ -2192,7 +2192,7 @@ describe('the toast of a delete in the manager (2b review)', () => {
   });
 });
 
-it('deletes from the card after confirming: the card closes, the row goes, the focus stays in the list', async () => {
+it('deletes from the card: the card closes, the row goes, the focus stays in the list', async () => {
   const { teamApi } = await import('../apps/web/src/api/team');
   const items = [row('1', 'polo.mp4'), row('2', 'shirt.mp4')];
   const trash = vi.spyOn(teamApi, 'trashMaterial').mockResolvedValue({
@@ -2201,18 +2201,14 @@ it('deletes from the card after confirming: the card closes, the row goes, the f
     materialId: items[0]!.catalogId,
     reused: false
   });
+  // A Drive catalog goes to the trash at once (its undo is the toast); none is asked about R2.
+  vi.spyOn(teamApi.catalogVideoR2, 'listSignals').mockResolvedValue([]);
   const api = client(items, stopped);
   renderDialog(api);
   await userEvent.click(await screen.findByRole('button', { name: 'polo.mp4 catalog' }));
   const card = screen.getAllByRole('dialog').at(-1)!;
-  await userEvent.click(within(card).getByRole('button', { name: 'Delete' }));
-  const confirmation = screen.getAllByRole('dialog').at(-1)!;
   vi.mocked(api.listTeamProductCatalogs).mockResolvedValue([items[1]!]);
-  await userEvent.click(
-    within(confirmation)
-      .getAllByRole('button', { name: /^Delete/ })
-      .at(-1)!
-  );
+  await userEvent.click(within(card).getByRole('button', { name: 'Delete' }));
   await waitFor(() => expect(trash).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(screen.queryByLabelText('polo.mp4 catalog')).toBeNull());
   expect(screen.queryByRole('dialog', { name: 'polo.mp4 catalog' })).toBeNull();
