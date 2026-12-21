@@ -96,7 +96,8 @@ export async function setKnowledgeGuidesEnabled(enabled: boolean): Promise<void>
   // root (its read had no pin to draw), so the pins' layer is not there to show them. Ask the
   // shell for the root — KNOWLEDGE_ATLAS_EVENT (knowledge-read.ts), spelled out for the same
   // reason as in atlas.ts; it only fetches the root, it opens nothing.
-  if (enabled) window.dispatchEvent(new Event('soty:knowledge-atlas'));
+  if (enabled && typeof window !== 'undefined')
+    window.dispatchEvent(new Event('soty:knowledge-atlas'));
   try {
     await knowledgeWrites.setEnabled(enabled);
   } catch (error) {

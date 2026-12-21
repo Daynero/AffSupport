@@ -145,6 +145,36 @@ describe('the way back', () => {
     expect((box as HTMLInputElement).checked).toBe(false);
     expect(guideMarkState(knowledgeSnapshot(), 'launches')).toBe('seen');
   });
+
+  it('the switch, off since the session began, turned on shows the pin; off hides it at once', async () => {
+    const off = { ...READY, enabled: false };
+    raw.read.mockResolvedValue(structuredClone(off));
+    api.state.mockResolvedValue(structuredClone(off));
+    const user = userEvent.setup();
+    render(
+      <>
+        <KnowledgeBoot />
+        <KnowledgeGuidesSwitch />
+      </>
+    );
+    const toggle = await screen.findByRole('switch', { name: 'Відеопідказки' });
+    await waitFor(() => expect((toggle as HTMLInputElement).disabled).toBe(false));
+    await act(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+    });
+    expect(screen.queryByRole('button', { name: 'Відеопідказка: Запуски' })).toBeNull();
+
+    await user.click(toggle);
+    expect(api.setEnabled).toHaveBeenCalledWith(true);
+    // The shell fetches the guide's root now: a lazy chunk, given time to arrive.
+    await screen.findByRole('button', { name: 'Відеопідказка: Запуски' }, { timeout: 8000 });
+
+    await user.click(toggle);
+    expect(api.setEnabled).toHaveBeenLastCalledWith(false);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Відеопідказка: Запуски' })).toBeNull()
+    );
+  }, 20000);
 });
 
 describe('the section pin in the Tab order', () => {
