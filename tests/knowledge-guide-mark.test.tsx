@@ -577,17 +577,18 @@ describe('an anchor that is not a window (useKnowledgeAnchor)', () => {
 describe('a window that moves after it opened: the pin follows its title', () => {
   const rect = (top: number) =>
     ({
-      x: 300,
+      x: titleLeft,
       y: top,
-      left: 300,
+      left: titleLeft,
       top,
-      right: 400,
+      right: titleLeft + 100,
       bottom: top + 20,
       width: 100,
       height: 20,
       toJSON() {}
     }) as DOMRect;
   let titleTop = 362;
+  let titleLeft = 300;
   function Window() {
     return (
       <LegacyModal labelledBy="moving" onClose={() => {}} knowledgePlace="catalogs">
@@ -613,6 +614,7 @@ describe('a window that moves after it opened: the pin follows its title', () =>
   afterEach(() => {
     globalThis.ResizeObserver = realObserver;
     titleTop = 362;
+    titleLeft = 300;
     delete (HTMLElement.prototype as { getAnimations?: unknown }).getAnimations;
   });
 
@@ -672,7 +674,8 @@ describe('a window that moves after it opened: the pin follows its title', () =>
   });
 
   it('keeps a pin read off its window unseen until a reading puts it back', async () => {
-    // The window is 40–60 (every box here); a title above it is a reading mid-move.
+    // The window is 10–110 × 40–60 (every box here); a title above it is a reading mid-move.
+    titleLeft = 10;
     titleTop = 0;
     await seed();
     // The layer is there first; then the window opens and says so.
