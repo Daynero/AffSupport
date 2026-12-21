@@ -97,7 +97,7 @@ import { useI18n, type Language, type TranslationKey } from '../i18n';
 import { configuredEnvironment } from '../lib/config';
 import type { Profile } from '../lib/database.types';
 import { internalLink, usePageEntrance } from '../lib/navigation';
-import { useHolidayEnabled } from '../lib/holiday-gate';
+import { useHolidayEnabled } from '../lib/holiday-switch';
 import { useTheme, type Theme } from '../lib/theme';
 import { installedReleaseStatus } from '../release-manifest';
 import { InvitationList, type InvitationListClient } from '../team/lobby/InvitationList';
