@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { TARIFF_ADDONS, TARIFF_PLANS, YEAR_MONTHS_CHARGED } from '../apps/web/src/lib/tariff-plans';
 
 vi.mock('../apps/web/src/auth/AuthContext', () => ({ useAuth: () => ({ session: null }) }));
-vi.mock('../apps/web/src/components/ThemeToggle', () => ({ ThemeToggle: () => null }));
 vi.mock('../apps/web/src/components/LanguageSwitch', () => ({ LanguageSwitch: () => null }));
 
 // Prices are written to two decimals, so the allowed set is too.

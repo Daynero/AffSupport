@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Soty — Твій помічник у медіабаїнгу</title>
     <meta name="description" content="Твій помічник у медіабаїнгу." />
-    <meta name="theme-color" content="#3d217f" />
+    <meta name="theme-color" content="#120e1f" />
     <link rel="icon" type="image/png" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -30,10 +30,10 @@
     <script>
       (function () {
         try {
-          var stored = localStorage.getItem('theme');
-          var theme = stored === 'light' || stored === 'dark' ? stored : 'dark';
-          document.documentElement.dataset.theme = theme;
-          document.documentElement.style.colorScheme = theme;
+          // Dark only. A stored `theme` (an old `light`) is never read and left where it is:
+          // removing it would be a write on every load for nothing, and the key is inert.
+          document.documentElement.dataset.theme = 'dark';
+          document.documentElement.style.colorScheme = 'dark';
 
           // The document declares its language before the bundle loads.
           //
@@ -58,10 +58,6 @@
             document.title = 'Soty — your media buying assistant';
             var description = document.querySelector('meta[name="description"]');
             if (description) description.setAttribute('content', 'Your media buying assistant.');
-          }
-          if (theme === 'dark') {
-            var meta = document.querySelector('meta[name="theme-color"]');
-            if (meta) meta.setAttribute('content', '#120e1f');
           }
         } catch (e) {}
       })();
@@ -156,7 +152,6 @@
             }
           } catch (e) {}
 
-          var dark = document.documentElement.dataset.theme === 'dark';
           var uk = (navigator.language || '').toLowerCase().indexOf('uk') === 0;
           var text = uk
             ? {
@@ -177,8 +172,8 @@
           main.style.padding = '24px';
           main.style.textAlign = 'center';
           main.style.font = '16px/1.5 system-ui, sans-serif';
-          main.style.background = dark ? '#120e1f' : '#ffffff';
-          main.style.color = dark ? '#ffffff' : '#1b102d';
+          main.style.background = '#120e1f';
+          main.style.color = '#ffffff';
 
           var box = document.createElement('div');
           var heading = document.createElement('h1');
@@ -189,7 +184,7 @@
           var body = document.createElement('p');
           body.textContent = text.body;
           body.style.margin = '0 0 20px';
-          body.style.color = dark ? '#c9c2dc' : '#4a4458';
+          body.style.color = '#c9c2dc';
 
           var button = document.createElement('button');
           button.type = 'button';

@@ -7,11 +7,9 @@ import {
   LayoutGrid,
   LifeBuoy,
   LogOut,
-  Moon,
   RefreshCw,
   ShieldCheck,
   Snowflake,
-  Sun,
   type LucideIcon
 } from 'lucide-react';
 import { Button, DropdownMenu, type MenuEntry } from './ui/index';
@@ -21,7 +19,6 @@ import { useOptionalAgentStatus } from '../AgentContext';
 import { openNativeAppUpdate } from '../updates/openNativeAppUpdate';
 import { useI18n } from '../i18n';
 import { navigateTo, useBrowserRoute } from '../lib/navigation';
-import { useTheme } from '../lib/theme';
 import { useHolidayEnabled } from '../lib/holiday-switch';
 import { analytics } from '../analytics/service';
 import { SupportDialog } from './SupportDialog';
@@ -62,7 +59,6 @@ import { UserAvatar } from './UserAvatar';
 export function UserMenu() {
   const { user, profile, isAdmin, signOut, status } = useAuth();
   const { t, language, setLanguage } = useI18n();
-  const { theme, toggleTheme } = useTheme();
   const holiday = useHolidayEnabled();
   const route = useBrowserRoute();
   const agent = useOptionalAgentStatus();
@@ -167,20 +163,12 @@ export function UserMenu() {
           } satisfies MenuEntry
         ]
       : []),
-    /* Theme and language live here, not in the bar (092, W4): one row each, naming the value
+    /* Language lives here, not in the bar (092, W4): one row, naming the value
        it has now; pressing it switches to the other. The bar keeps cells, limit, connection and
        this menu.
        The holiday decorations' switch sits here in a season only (the same hook as /account, so
        one event). NEIGHBOURS: «Атлас» lands in this group later (its own wave). Keep it together. */
     'separator',
-    {
-      id: 'theme',
-      label: t('themeLabel'),
-      icon: icon(theme === 'dark' ? Moon : Sun),
-      trailing: theme === 'dark' ? t('themeValueDark') : t('themeValueLight'),
-      ariaLabel: `${t('themeLabel')}: ${theme === 'dark' ? t('themeValueDark') : t('themeValueLight')}`,
-      onSelect: () => toggleTheme()
-    },
     {
       id: 'language',
       label: t('language'),
@@ -192,7 +180,7 @@ export function UserMenu() {
     ...(holiday.holiday
       ? [
           // Its own section: a ticked row turns the section it stands in into checkboxes, and
-          // theme and language are commands.
+          // language is a command.
           'separator' as const,
           {
             id: 'holiday',
