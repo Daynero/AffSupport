@@ -18,8 +18,6 @@ import { Header } from 'react-aria-components/Header';
 import { Text } from 'react-aria-components/Text';
 import { ChevronRight, Lock } from 'lucide-react';
 import { SubmenuTrigger } from 'react-aria-components/Menu';
-import type { KnowledgePlaceId } from '@video-compressor/shared';
-import { useKnowledgePlace } from '../../knowledge/useKnowledgePlace';
 import { ICON_STROKE } from '../icons';
 import { useAnchoredLayer } from './useAnchoredLayer';
 import { uiClasses, type UiSize } from './types';
@@ -410,11 +408,6 @@ export interface ModalProps {
   initialFocus?: string;
   /** The id of the sentence that says what the dialog is asking. */
   describedBy?: string;
-  /**
-   * 094 — the window's place in the knowledge guide: its title carries `data-knowledge-place`
-   * and the guide stands a pin by it (knowledge/useKnowledgePlace.ts). Without it nothing changes.
-   */
-  knowledgePlace?: KnowledgePlaceId;
 }
 
 export function Modal({
@@ -434,12 +427,10 @@ export function Modal({
   footer,
   headerAction,
   initialFocus,
-  describedBy,
-  knowledgePlace
+  describedBy
 }: ModalProps) {
   const surface = useRef<HTMLDivElement>(null);
   const generatedId = useId();
-  useKnowledgePlace(surface, open ? knowledgePlace : undefined);
   const close = useCallback(() => onClose(), [onClose]);
   useDialogBehaviour({
     surface,
