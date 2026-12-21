@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
-import { uiClasses } from './components/ui/index';
+import { Badge, uiClasses } from './components/ui/index';
 import { useI18n, type TranslationKey } from './i18n';
+import { isProtected } from './lib/feature-flags';
 import { internalLink } from './lib/navigation';
 import { CopyLinkButton } from './public/CopyLinkButton';
 import { PlanCardsCompact } from './public/PlanCards';
@@ -117,7 +118,16 @@ export default function PublicHomePage() {
                 alt={t(feature.alt)}
                 variant="card"
               />
-              <h3>{t(feature.title)}</h3>
+              <h3>
+                {t(feature.title)}
+                {/* The Studio still opens behind «still in development» (lib/feature-flags):
+                    while that gate stands, the page says so. The two go away together. */}
+                {feature.id === 'studio' && isProtected('studio') && (
+                  <Badge color="primary" variant="soft" size="xs">
+                    {t('betaBadge')}
+                  </Badge>
+                )}
+              </h3>
               <p>{t(feature.text)}</p>
             </li>
           ))}
