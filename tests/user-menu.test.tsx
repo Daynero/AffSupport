@@ -104,4 +104,35 @@ describe('user menu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Language: English' }));
     expect(localStorage.getItem('language')).toBe('uk');
   });
+
+  it('offers the holiday switch in a season only, and one event per press (092, W5)', async () => {
+    const { analytics } = await import('../apps/web/src/analytics/service');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2026, 5, 15));
+      const off = render(<UserMenu />);
+      fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+      expect(screen.queryByRole('menuitemcheckbox', { name: 'Holiday decorations' })).toBeNull();
+      off.unmount();
+
+      vi.setSystemTime(new Date(2026, 11, 21));
+      vi.mocked(analytics.track).mockClear();
+      render(<UserMenu />);
+      fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+      const row = screen.getByRole('menuitemcheckbox', { name: 'Holiday decorations' });
+      expect(row.getAttribute('aria-checked')).toBe('true');
+      fireEvent.click(row);
+      expect(localStorage.getItem('holiday-decorations')).toBe('off');
+      expect(
+        vi.mocked(analytics.track).mock.calls.filter(c => c[0] === 'setting_changed')
+      ).toHaveLength(1);
+      expect(
+        screen
+          .getByRole('menuitemcheckbox', { name: 'Holiday decorations' })
+          .getAttribute('aria-checked')
+      ).toBe('false');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
