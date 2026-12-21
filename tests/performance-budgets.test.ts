@@ -82,6 +82,13 @@ const RELEASE_182_SHARED_ALLOWANCE = 11_151;
 // settings block and the contract's decoders. Launch graph +72 B, inside its margin. Margin
 // 256 B, for the sha built into the web. To be cut at the next re-baseline.
 const MATERIAL_TAGS_SHARED_ALLOWANCE = 2_790;
+// Holiday themes hotfix on 1.8.5 (winter decorations, switchable), 2026-12-21: shared code
+// +3 666 B over v1.8.5 (measured locally 287 659 against the tag's 283 993, same build, same
+// Node). Lazy, fetched only in the season with the decorations on: HolidayLayer 586 + its sheet
+// 2 008. First screen of the signed-in shell: the season check and the account switch in
+// ProtectedSoty +792, theme tokens in index.css +157. Entry chunk unchanged (-9). The 1.8.6 line
+// carries the same bytes as FEATURE_HOLIDAY_LAZY_ALLOWANCE + FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE.
+const HOLIDAY_HOTFIX_SHARED_ALLOWANCE = 3_800;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -376,7 +383,8 @@ describeRequiring(
           BASE_A4CDEAF8_SHARED_ALLOWANCE +
           PERF_LAUNCH_UX_SHARED_ALLOWANCE +
           RELEASE_182_SHARED_ALLOWANCE +
-          MATERIAL_TAGS_SHARED_ALLOWANCE
+          MATERIAL_TAGS_SHARED_ALLOWANCE +
+          HOLIDAY_HOTFIX_SHARED_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -410,7 +418,8 @@ describeRequiring(
           BASE_A4CDEAF8_SHARED_ALLOWANCE +
           PERF_LAUNCH_UX_SHARED_ALLOWANCE +
           RELEASE_182_SHARED_ALLOWANCE +
-          MATERIAL_TAGS_SHARED_ALLOWANCE
+          MATERIAL_TAGS_SHARED_ALLOWANCE +
+          HOLIDAY_HOTFIX_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
