@@ -66,14 +66,14 @@ const OFFSETS_KEY = 'soty.knowledge.pin-offsets.v1';
 
 /**
  * The section's pin has one place for every section (Sirius, 21.12): in the tab row, 12 px
- * past the last visible tab, centred on the row, 28 px. Only what it says follows the active
+ * past the last visible tab, centred on the row, 34 px. Only what it says follows the active
  * section. Nothing is put into the frame — the frame measures its width for «more».
  */
 const TABS_FRAME = '.team-space-tabs-frame';
 /** The strip's tabs are links (components/ui/Navigation.tsx). */
 const TABS = '.team-space-tabs a[href]';
 /** `--space-6` + `--space-1`: the row pin's plate (guide-mark.css, `.kg-pin-body--row`). */
-const ROW_PIN = 28;
+const ROW_PIN = 34;
 /** `--space-3`: from the last tab to the row pin. */
 const ROW_GAP = 12;
 const ANCHOR = '[data-knowledge-place]';
@@ -551,13 +551,15 @@ function PinPortal({
 
   if (!layer) return null;
   const origin = layer.getBoundingClientRect();
-  const x = spot.x - origin.left + offset.x;
-  const y = spot.y - origin.top + offset.y;
+  // Whole pixels on the screen, not in the layer: a layer at a fractional origin would
+  // otherwise put the ring between pixels and soften its edge.
+  const x = Math.round(spot.x + offset.x) - origin.left;
+  const y = Math.round(spot.y + offset.y) - origin.top;
   return createPortal(
     <span
       className="kg-pin"
       data-knowledge-pin={spot.place}
-      style={{ transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)` }}
+      style={{ transform: `translate(${x}px, ${y}px)` }}
       onPointerDownCapture={onPointerDown}
     >
       <GuideMark

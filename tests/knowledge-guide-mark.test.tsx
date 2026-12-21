@@ -24,6 +24,7 @@ import { Modal as LegacyModal } from '../apps/web/src/components/Modal';
 import { Modal, Popover } from '../apps/web/src/components/ui';
 import { loadLanguage } from '../apps/web/src/i18n';
 import { GuideMark, formatVideoLength } from '../apps/web/src/knowledge/GuideMark';
+import { GLYPH_VARIANT, KnowledgeGlyph } from '../apps/web/src/knowledge/KnowledgeGlyph';
 import {
   KnowledgeLayer,
   findPinSpots,
@@ -108,6 +109,19 @@ describe('GuideMark', () => {
     render(<GuideMark placeLabel="Запуски" state="seen" length="0:45" onPress={() => {}} />);
     expect(document.querySelector('.kg-pin-caption')?.textContent).toBe('0:45');
     expect(document.querySelector('.kg-pin-dot')).toBeNull();
+  });
+});
+
+describe('KnowledgeGlyph', () => {
+  it('draws the question mark by the one switch, the lines only when asked', () => {
+    expect(GLYPH_VARIANT).toBe('question');
+    const { container, rerender } = render(<KnowledgeGlyph size={24} />);
+    expect(container.querySelector('.kg-line--question')).not.toBeNull();
+    expect(container.querySelector('.kg-fold')).not.toBeNull();
+    rerender(<KnowledgeGlyph size={24} variant="lines" />);
+    expect(container.querySelector('.kg-line--question')).toBeNull();
+    expect(container.querySelector('path.kg-line')).not.toBeNull();
+    expect(container.querySelector('.kg-fold')).not.toBeNull();
   });
 });
 
@@ -201,7 +215,7 @@ describe('the section pin: one place in the tab row (1440: tabs 64–611 in a fr
     expect(explorer).toMatchObject({ place: 'explorer', kind: 'section', side: 'row', x: 623 });
     expect(launches).toMatchObject({ place: 'launches', side: 'row', x: 623 });
     expect(launches!.y).toBe(explorer!.y);
-    expect(explorer!.y + 14).toBeCloseTo((153 + 192) / 2);
+    expect(explorer!.y + 17).toBeCloseTo((153 + 192) / 2);
     // The title row stays free.
     expect(explorer!.y).toBeGreaterThan(145);
   });
@@ -211,9 +225,9 @@ describe('the section pin: one place in the tab row (1440: tabs 64–611 in a fr
     expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
     layout('explorer', { more: 'has-before' });
     expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
-    layout('explorer', { frameRight: 611 + 39 });
+    layout('explorer', { frameRight: 611 + 45 });
     expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
-    layout('explorer', { frameRight: 611 + 40 });
+    layout('explorer', { frameRight: 611 + 46 });
     expect(findPinSpots(document, '/team/s1', all)).toHaveLength(1);
   });
 
