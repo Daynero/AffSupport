@@ -3,6 +3,14 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// The suite's setup hides the holiday season from every test; this file switches it by hand.
+const season = vi.hoisted(() => ({ on: null as 'winter' | null }));
+vi.mock('../apps/web/src/lib/holiday-gate', async importOriginal => ({
+  ...(await importOriginal<typeof import('../apps/web/src/lib/holiday-gate')>()),
+  holidayOn: () => season.on,
+  useActiveHoliday: () => season.on
+}));
+
 vi.mock('../apps/web/src/auth/AuthContext.js', () => ({
   useAuth: () => ({
     user: { email: 'owner@example.test' },
@@ -107,15 +115,14 @@ describe('user menu', () => {
 
   it('offers the holiday switch in a season only, and one event per press (092, W5)', async () => {
     const { analytics } = await import('../apps/web/src/analytics/service');
-    vi.useFakeTimers({ toFake: ['Date'] });
     try {
-      vi.setSystemTime(new Date(2026, 5, 15));
+      season.on = null;
       const off = render(<UserMenu />);
       fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
       expect(screen.queryByRole('menuitemcheckbox', { name: 'Holiday decorations' })).toBeNull();
       off.unmount();
 
-      vi.setSystemTime(new Date(2026, 11, 21));
+      season.on = 'winter';
       vi.mocked(analytics.track).mockClear();
       render(<UserMenu />);
       fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
@@ -132,7 +139,7 @@ describe('user menu', () => {
           .getAttribute('aria-checked')
       ).toBe('false');
     } finally {
-      vi.useRealTimers();
+      season.on = null;
     }
   });
 });
