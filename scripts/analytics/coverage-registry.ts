@@ -90,7 +90,7 @@ export interface CapabilitySignal {
     | 'member_permissions_save'
     | 'member_remove'
     | 'member_access_refresh'
-    | `catalog_manager_${'list' | 'filter' | 'profile' | 'bulk' | 'template' | 'run' | 'retry' | 'stop' | 'restitch_claim' | 'publication' | 'video_create' | 'replace_video' | 'sheet' | 'content'}`
+    | `catalog_manager_${'list' | 'filter' | 'profile' | 'bulk' | 'template' | 'run' | 'retry' | 'stop' | 'restitch_claim' | 'publication' | 'video_create' | 'replace_video' | 'content'}`
     | `material_link_${'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard'}`;
 }
 
@@ -613,7 +613,6 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'publication',
       'video_create',
       'replace_video',
-      'sheet',
       'content'
     ] as const
   ).map(action => ({
@@ -656,11 +655,6 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       ...(action === 'stop'
         ? [
             'Stop has its own flow_id, an observed target in parent_flow_id and an optional original request in workflow_id for read-only Check. catalog_stops keeps browser replies, readback and visible feedback separate from current target state; no causal server Stop receipt, native child termination or provider quiescence is inferred.'
-          ]
-        : []),
-      ...(action === 'sheet'
-        ? [
-            'The catalog sheet editor (081) records opened, result_visible after the read, save_requested with the edit id as run_id, save_confirmed and a closed cause on refusal (WRONG_STATE busy, SOURCE_CHANGED conflict, INVALID_INPUT). Cell values, product IDs and names never enter telemetry. The server journal private.catalog_sheet_edits (view analytics_catalog_sheet_edits) holds the authoritative outcome, counts per column and whether the background pass finished the write; a save finished in the background after the window closed has no UI completion.'
           ]
         : []),
       ...(action === 'content'

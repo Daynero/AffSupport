@@ -17,9 +17,7 @@ export type CatalogUiAction =
   | 'video_create'
   | 'replace_video'
   /** 091 wave 5: «Change content» — the window, its queue and the way back. */
-  | 'content'
-  /** 081: the catalog sheet editor; its save's id is the server journal's edit id. */
-  | 'sheet';
+  | 'content';
 export type CatalogUiStage =
   | 'baseline_check_requested'
   | 'baseline_confirmed'

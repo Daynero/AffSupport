@@ -12,13 +12,10 @@ function sources(dir: string): string[] {
 }
 
 describe('the catalog manager has one way to change content', () => {
-  it('keeps the cell editor out of the manager and the catalog menu', () => {
-    const offenders = [
-      ...sources(join(root, 'catalog-updater')),
-      ...sources(join(root, 'product-catalog'))
-    ]
-      .filter(path => !path.endsWith('CatalogSheetEditor.tsx'))
-      .filter(path => /CatalogSheetEditor/u.test(readFileSync(path, 'utf8')));
+  it('has no cell editor anywhere in the web app', () => {
+    const offenders = sources(join(root, '..')).filter(path =>
+      /CatalogSheetEditor/u.test(readFileSync(path, 'utf8'))
+    );
     expect(offenders).toEqual([]);
   });
 });
