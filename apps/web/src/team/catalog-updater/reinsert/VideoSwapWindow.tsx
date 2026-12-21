@@ -143,6 +143,7 @@ export function VideoSwapWindow({
         </IconButton>
       }
       className="catalog-reinsert-window"
+      knowledgePlace="catalog-swap"
       onClose={onClose}
     >
       <div className="catalog-reinsert-body" data-single={items.length < 2 || undefined}>
