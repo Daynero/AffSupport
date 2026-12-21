@@ -60,10 +60,12 @@
 
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  CirclePlay,
   Languages,
   LogOut,
   MonitorSmartphone,
   Palette,
+  Settings,
   Snowflake,
   UserRound,
   UsersRound
@@ -72,7 +74,7 @@ import { useAuth, type EditableProfilePatch } from '../auth/AuthContext';
 import { analytics } from '../analytics/service';
 import { useAgent } from '../AgentContext';
 import { teamApi, type TeamContextSnapshot } from '../api/team';
-import { ICON_STROKE } from '../components/icons';
+import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { InstallerDownload } from '../components/InstallerDownload';
 import { ToastProvider } from '../components/toast';
 import { linkReasonText, ReconnectAction } from '../components/ReconnectAction';
@@ -81,6 +83,7 @@ import {
   Card,
   Chip,
   FormField,
+  IconButton,
   Input,
   Link,
   SegmentedControl,
@@ -92,7 +95,7 @@ import { UserAvatar } from '../components/UserAvatar';
 import { useI18n, type Language, type TranslationKey } from '../i18n';
 import { configuredEnvironment } from '../lib/config';
 import type { Profile } from '../lib/database.types';
-import { internalLink, usePageEntrance } from '../lib/navigation';
+import { internalLink, navigateTo, usePageEntrance } from '../lib/navigation';
 import { useHolidayEnabled } from '../lib/holiday-switch';
 import { installedReleaseStatus } from '../release-manifest';
 import { InvitationList, type InvitationListClient } from '../team/lobby/InvitationList';
@@ -424,20 +427,26 @@ function AppearanceSection() {
       description={t('accountAppearanceDescription')}
       className="account-appearance"
     >
-      <Suspense
-        fallback={
-          <Switch
-            className="account-knowledge-guides"
-            size="sm"
-            checked
-            disabled
-            label={t('knowledgeGuidesSwitch')}
-            onChange={() => undefined}
-          />
-        }
-      >
-        <KnowledgeGuidesSwitch className="account-knowledge-guides" />
-      </Suspense>
+      {/* The same row as the holiday's: the word and its mark on the left, the switch on the right. */}
+      <div className="account-preference">
+        <span className="account-preference-label" id="account-knowledge-guides-label">
+          <CirclePlay size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          {t('knowledgeGuidesSwitch')}
+        </span>
+        <Suspense
+          fallback={
+            <Switch
+              size="sm"
+              aria-labelledby="account-knowledge-guides-label"
+              checked
+              disabled
+              onChange={() => undefined}
+            />
+          }
+        >
+          <KnowledgeGuidesSwitch aria-labelledby="account-knowledge-guides-label" />
+        </Suspense>
+      </div>
       {/* Only in a holiday's season: outside it there is nothing to switch. */}
       {holiday.holiday && (
         <div className="account-preference">
@@ -499,6 +508,7 @@ function SpacesSection({ invitationsEmpty }: { invitationsEmpty: boolean }) {
         <ul className="account-space-list">
           {teams.map(space => {
             const route = buildTeamRoute({ spaceId: space.id });
+            const settingsRoute = buildTeamRoute({ spaceId: space.id, query: { settings: true } });
             return (
               <li key={space.id}>
                 <span className="account-space-name" title={space.name}>
@@ -507,14 +517,26 @@ function SpacesSection({ invitationsEmpty }: { invitationsEmpty: boolean }) {
                 <Chip size="xs" color={space.role === 'owner' ? 'secondary' : 'neutral'}>
                   {t(ROLE_KEYS[space.role])}
                 </Chip>
-                <Link
-                  className="account-space-open"
-                  href={route}
-                  aria-label={`${t('accountSpaceOpen')}: ${space.name}`}
-                  onClick={event => internalLink(event, route)}
-                >
-                  {t('accountSpaceOpen')}
-                </Link>
+                <span className="account-space-actions">
+                  {/* The door to this space's settings (092): the same rule and the same label as
+                      the gear at the name in the space's header, which every member has. */}
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    label={`${t('teamSpaceSettings')}: ${space.name}`}
+                    onClick={() => navigateTo(settingsRoute)}
+                  >
+                    <Settings size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  </IconButton>
+                  <Link
+                    className="account-space-open"
+                    href={route}
+                    aria-label={`${t('accountSpaceOpen')}: ${space.name}`}
+                    onClick={event => internalLink(event, route)}
+                  >
+                    {t('accountSpaceOpen')}
+                  </Link>
+                </span>
               </li>
             );
           })}

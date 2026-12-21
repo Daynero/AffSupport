@@ -18,6 +18,7 @@ export function SettingsDialog({
   initialTab,
   nested = false,
   onTabChange,
+  onOpenAccount,
   onClose
 }: {
   teamId: string;
@@ -26,6 +27,7 @@ export function SettingsDialog({
   initialTab?: TeamSettingsTab | null;
   nested?: boolean;
   onTabChange?: (tab: TeamSettingsTab) => void;
+  onOpenAccount?: () => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -65,6 +67,7 @@ export function SettingsDialog({
         onTabChange={onTabChange}
         onBeforeCloseChange={registerGuard}
         onBack={onClose}
+        onOpenAccount={onOpenAccount}
       />
     </Modal>
   );

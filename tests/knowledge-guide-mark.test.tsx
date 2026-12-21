@@ -577,17 +577,18 @@ describe('an anchor that is not a window (useKnowledgeAnchor)', () => {
 describe('a window that moves after it opened: the pin follows its title', () => {
   const rect = (top: number) =>
     ({
-      x: 300,
+      x: titleLeft,
       y: top,
-      left: 300,
+      left: titleLeft,
       top,
-      right: 400,
+      right: titleLeft + 100,
       bottom: top + 20,
       width: 100,
       height: 20,
       toJSON() {}
     }) as DOMRect;
   let titleTop = 362;
+  let titleLeft = 300;
   function Window() {
     return (
       <LegacyModal labelledBy="moving" onClose={() => {}} knowledgePlace="catalogs">
@@ -613,6 +614,7 @@ describe('a window that moves after it opened: the pin follows its title', () =>
   afterEach(() => {
     globalThis.ResizeObserver = realObserver;
     titleTop = 362;
+    titleLeft = 300;
     delete (HTMLElement.prototype as { getAnimations?: unknown }).getAnimations;
   });
 
@@ -649,16 +651,92 @@ describe('a window that moves after it opened: the pin follows its title', () =>
     await waitFor(() => expect(pinY()).toBe(before - (362 - 158)));
   });
 
-  it('follows the title while something holding the window animates; a spinner alone does not move it', async () => {
+  it('reads again after the window opened even when no event says it moved (an animation that ended before anyone listened)', async () => {
+    await seed();
+    // The layer is there first; then the window opens and says so.
+    const { rerender } = render(
+      <>
+        <KnowledgeLayer />
+        {null}
+      </>
+    );
+    rerender(
+      <>
+        <KnowledgeLayer />
+        <Window />
+      </>
+    );
+    await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+    const before = pinY();
+    // No observer (jsdom has none), no animation: only the watch after opening sees it.
+    titleTop = 158;
+    await waitFor(() => expect(pinY()).toBe(before - (362 - 158)));
+  });
+
+  it('moves the pin when its window moves though the title stays put on screen', async () => {
+    await seed();
+    render(
+      <>
+        <Window />
+        <KnowledgeLayer />
+      </>
+    );
+    await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+    const before = pinY();
+    // The pins' layer (with its window) moves 200 px up; the title is read where it was.
+    const moved = (top: number) => () =>
+      ({
+        x: 10,
+        y: top,
+        left: 10,
+        top,
+        right: 110,
+        bottom: top + 20,
+        width: 100,
+        height: 20,
+        toJSON() {}
+      }) as DOMRect;
+    screen.getByRole('dialog').getBoundingClientRect = moved(-160);
+    document.querySelector<HTMLElement>('.kg-layer')!.getBoundingClientRect = moved(-160);
+    window.dispatchEvent(new Event('resize'));
+    await waitFor(() => expect(pinY()).toBe(before + 200));
+  });
+
+  it('keeps a pin read off its window unseen until a reading puts it back', async () => {
+    // The window is 10–110 × 40–60 (every box here); a title above it is a reading mid-move.
+    titleLeft = 10;
+    titleTop = 0;
+    await seed();
+    // The layer is there first; then the window opens and says so.
+    const { rerender } = render(
+      <>
+        <KnowledgeLayer />
+        {null}
+      </>
+    );
+    rerender(
+      <>
+        <KnowledgeLayer />
+        <Window />
+      </>
+    );
+    const pin = () => document.querySelector('[data-knowledge-pin="catalogs"]');
+    await waitFor(() => expect(pin()?.classList.contains('is-outside')).toBe(true));
+    // The next reading (here the window's resize) finds the title in the window.
+    titleTop = 40;
+    window.dispatchEvent(new Event('resize'));
+    await waitFor(() => expect(pin()?.classList.contains('is-outside')).toBe(false));
+  });
+
+  it('follows the title while something holding the window animates (a spinner inside it aside)', async () => {
     const running = (endTime: number, target: Element) => ({
       playState: 'running',
       effect: { target, getComputedTiming: () => ({ endTime }) }
     });
     const doc = document as { getAnimations?: unknown };
     const own = HTMLElement.prototype as { getAnimations?: unknown };
-    let opening = true;
     // The overlay's opening, on an ancestor of the window: only the document lists it.
-    doc.getAnimations = () => (opening ? [running(300, document.body)] : []);
+    doc.getAnimations = () => [running(300, document.body)];
     // Inside the window, a spinner that never ends.
     own.getAnimations = function (this: HTMLElement) {
       return [running(Infinity, this)];
@@ -677,19 +755,6 @@ describe('a window that moves after it opened: the pin follows its title', () =>
       // While the overlay opens, every frame reads again: the pin follows.
       titleTop = 158;
       await waitFor(() => expect(pinY()).toBe(before - (362 - 158)));
-
-      // At rest, with only the spinner, nothing reads again on its own.
-      opening = false;
-      await act(async () => {
-        for (let frame = 0; frame < 3; frame++)
-          await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
-      });
-      titleTop = 300;
-      await act(async () => {
-        for (let frame = 0; frame < 3; frame++)
-          await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
-      });
-      expect(pinY()).toBe(before - (362 - 158));
     } finally {
       delete doc.getAnimations;
     }
