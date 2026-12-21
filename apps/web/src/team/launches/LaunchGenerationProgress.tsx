@@ -279,7 +279,11 @@ export function LaunchGenerationProgress({
     teamId: teamId ?? '',
     pending: videosPending,
     made: `${videoGeneration?.setId ?? ''}:${videoGeneration?.registeredCount ?? 0}`,
-    presence
+    presence,
+    setIds: [
+      ...(videoGeneration?.setId ? [videoGeneration.setId] : []),
+      ...(videoGeneration?.spaceSets?.map(set => set.setId) ?? [])
+    ]
   });
   // The page's own passes are the first to know that Soty is not there (owner, 2026-12-07).
   const computerWait = videosPending && sotyAway ? (quietWait ?? 'waiting') : quietWait;
@@ -507,12 +511,15 @@ export function LaunchGenerationProgress({
         </p>
       )}
       {computerWait && teamId && (
-        <div className="flex flex-col items-start gap-2" role="status">
-          <p className="team-inline-note m-0">
-            {t(computerWait === 'silent' ? 'computerSilent' : 'computerWaiting')}
-          </p>
-          <CatalogFixButton teamId={teamId} code="AGENT_REQUIRED" />
-        </div>
+        // The person has to act, so it stands out as the quick launch's does: a quiet note under
+        // «0 з 2» was read as work going on (owner, prod 2026-12-21: «просто сидів чекав»).
+        <Alert
+          color="warning"
+          live="status"
+          action={<CatalogFixButton teamId={teamId} code="AGENT_REQUIRED" />}
+        >
+          {t(computerWait === 'silent' ? 'computerSilent' : 'computerWaiting')}
+        </Alert>
       )}
       {space && teamId && videoGeneration?.waitReason && videoGeneration.state === 'preparing' && (
         <div className="flex flex-col items-start gap-2" role="status">
