@@ -2,13 +2,71 @@ import { teamApi } from '../../api/team';
 import type { useToasts } from '../../components/toast';
 import type { useI18n } from '../../i18n';
 import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
-import type { AgentQueue, AgentQueueItem } from './useAgentQueue';
+import type { AgentQueue } from './useAgentQueue';
 
 /**
  * The agent queue's pure parts: where a file stands, the closing toast's words, the progress
  * bar's arithmetic, and the hand-off of a result to its task. Split out of `useAgentQueue.ts`
  * (the explorer keeps each file under 800 lines); that module re-exports every name here.
  */
+
+export type AgentQueueItem = {
+  id: string;
+  name: string;
+  folderId: string | null;
+  /**
+   * `restitch` is the space's re-stitch run with `unstitch`: the trim a drop asks about (070),
+   * with `versionOf` on storage backends that support versions.
+   */
+  tool: 'transcription' | 'compressor' | 'restitch' | 'download';
+  outputName: string;
+  /** Overwrite-the-original: upload as a new version of this material. */
+  versionOf?: string;
+  /**
+   * 013 (B5): compress on the agent and save to a folder on this computer — no team
+   * operation, nothing written to the space. `folder` null asks the app's picker once; the
+   * rest of the batch follows the answer.
+   */
+  local?: { embed: boolean; suffix: string; folder?: string | null };
+  /**
+   * 073: a plain download from the selection — the agent saves the file into
+   * The first job opens the destination picker; later jobs keep that batch's chosen directory.
+   */
+  deliver?: {
+    batch: { destination: string | null };
+    folders?: string[];
+    metadata: 'clean' | 'original';
+  };
+  /**
+   * The task this run was started from (024, FR-078). What it writes is put on
+   * that task when it finishes, so a performer never has to go and find the
+   * transcript they just asked for.
+   */
+  attachTo?: { taskId: string };
+  /**
+   * 012 (T007): a re-transcribe. Skips the reuse of another video's identical transcript,
+   * because the person asked for a new one.
+   */
+  fresh?: boolean;
+  /**
+   * Overwrite where the storage keeps no versions (an R2 space): once the result is in, this
+   * original goes to the trash, where it can be restored, and the result takes its name.
+   */
+  replaces?: string;
+  options?: Record<string, unknown>;
+};
+
+/**
+ * Was this the person stopping the work, rather than the work going wrong?
+ *
+ * The agent answers a cancelled run with the same shape as a failed one — a machine code on a
+ * rejected promise — so the only thing separating "I pressed stop" from "it broke" is which
+ * code it is.
+ */
+export function deliberateStop(cause: unknown): boolean {
+  const code = cause instanceof Error ? cause.message : String(cause);
+  return code === 'PROCESS_CANCELED' || code === 'DOWNLOAD_CANCELED' || code === 'PREVIEW_CANCELED';
+}
 
 /** Where one file stands in the queue for one tool: running, waiting (1 = next), or not in it. */
 export type AgentQueueFileState =

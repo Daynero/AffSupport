@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../apps/web/src/components/toast';
@@ -77,7 +77,7 @@ describe('the workspace palette', () => {
     ['folder', /^Creatives/, `/team/${TEAM_ID}?folder=drive-f1`],
     ['task', /Creative for TR/, `/team/${TEAM_ID}/tasks?task=t1`],
     ['account', /Creative Team/, `/team/${TEAM_ID}/accounts`]
-  ])('opens the selected %s after closing the palette', async (_kind, name, destination) => {
+  ])('opens the selected %s in the palette’s own place', async (_kind, name, destination) => {
     const user = userEvent.setup();
     window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks?palette=1`);
     const onClose = vi.fn(() => window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks`));
@@ -85,7 +85,9 @@ describe('the workspace palette', () => {
     await user.type(screen.getByRole('combobox'), 'creative');
     await user.click(await screen.findByRole('option', { name }));
 
-    expect(onClose).toHaveBeenCalledOnce();
+    // The row replaces the palette's address (092, FR-005); closing first stepped Back, and the
+    // step landed after the move and undid it — a pushed ⌘K led nowhere.
+    expect(onClose).not.toHaveBeenCalled();
     expect(window.location.pathname + window.location.search).toBe(destination);
   });
 
@@ -143,6 +145,29 @@ describe('the workspace palette', () => {
     expect(screen.getByRole('option', { name: /^Creatives/ })).toBeTruthy();
   });
 
+  it('shows the wait, not an empty list, while the only answer is the server’s — and ends it by the clock (W3.2)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      // The file search never answers.
+      vi.spyOn(teamApi, 'searchCatalog').mockReturnValue(new Promise(() => undefined));
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      palette();
+      await user.type(screen.getByRole('combobox'), 'zzzz');
+      await waitFor(() => expect(document.querySelector('.ui-skeleton')).not.toBeNull());
+      expect(screen.queryByText('Nothing found')).toBeNull();
+
+      // Past the wait the group is answered "none": the skeleton goes, the empty state says so.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_500);
+      });
+      expect(document.querySelector('.ui-skeleton')).toBeNull();
+      expect(document.querySelector('.workspace-palette-wait')).toBeNull();
+      expect(screen.getByText('Nothing found')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('walks the whole list with the arrows, across the group boundaries', async () => {
     const user = userEvent.setup();
     palette();
@@ -188,9 +213,10 @@ describe('the workspace palette', () => {
     expect(translate('uk', 'paletteTitle')).toBe('Перейти до…');
   });
 
-  it('says what to do before anything is typed', () => {
+  it('offers the way to every section before anything is typed (092)', () => {
     palette();
-    expect(screen.getByText('Type to search the space')).toBeTruthy();
+    expect(screen.getByText('Sections')).toBeTruthy();
+    expect(screen.getAllByRole('option')).toHaveLength(6);
   });
 });
 
@@ -198,7 +224,7 @@ describe('the shortcut sheet', () => {
   it('lists every binding the registry holds, and nothing else', () => {
     render(
       <ToastProvider>
-        <ShortcutSheet onClose={vi.fn()} />
+        <ShortcutSheet onClose={vi.fn()} uploads />
       </ToastProvider>
     );
     const terms = screen.getAllByRole('term').map(node => node.textContent);
@@ -215,11 +241,28 @@ describe('the shortcut sheet', () => {
     }
   });
 
+  it('leaves out the key to Uploads where its tab is not there (087)', () => {
+    render(
+      <ToastProvider>
+        <ShortcutSheet onClose={vi.fn()} />
+      </ToastProvider>
+    );
+    const terms = screen.getAllByRole('term').map(node => node.textContent);
+    expect(terms).toHaveLength(WORKSPACE_SHORTCUTS.length - 1);
+    expect(terms).not.toContain('Uploads');
+  });
+
   it('draws a chord as one cap per key', () => {
     expect(shortcutKeys('mod+k', true)).toEqual(['⌘', 'K']);
     expect(shortcutKeys('mod+k', false)).toEqual(['Ctrl', 'K']);
     expect(shortcutKeys('escape', true)).toEqual(['Esc']);
     expect(shortcutKeys('arrows', true)).toEqual(['↑', '↓', '←', '→']);
+    // 090's Explorer chords: a modifier and the arrows, a modifier and the click.
+    expect(shortcutKeys('shift+arrows', true)).toEqual(['⇧', '↑', '↓', '←', '→']);
+    expect(shortcutKeys('shift+arrows', false)).toEqual(['⇧', '↑', '↓', '←', '→']);
+    expect(shortcutKeys('mod+click', true)).toEqual(['⌘', '↖']);
+    expect(shortcutKeys('mod+click', false)).toEqual(['Ctrl', '↖']);
+    expect(shortcutKeys('shift+click', true)).toEqual(['⇧', '↖']);
   });
 
   it('has a sentence for every shortcut, in both languages', () => {

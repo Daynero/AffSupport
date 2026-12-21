@@ -346,6 +346,34 @@ it('closes on Escape from an empty search field', async () => {
   fireEvent.keyDown(search, { key: 'Escape' });
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+describe.each(['checkbox', 'search', 'bar'] as const)(
+  'Escape with a selection, focus on the %s',
+  place => {
+    it('drops the selection first and closes the manager only the second time', async () => {
+      const { onClose } = renderDialog(
+        client([row('1', 'polo.mp4'), row('2', 'shirt.mp4')], stopped)
+      );
+      const polo = (await screen.findByLabelText('Select polo.mp4 catalog')) as HTMLInputElement;
+      const shirt = screen.getByLabelText('Select shirt.mp4 catalog') as HTMLInputElement;
+      await userEvent.click(polo);
+      await userEvent.click(shirt);
+      expect(polo.checked && shirt.checked).toBe(true);
+      const historyLength = window.history.length;
+      const address = window.location.href;
+      if (place === 'checkbox') shirt.focus();
+      if (place === 'search') screen.getByRole('searchbox').focus();
+      if (place === 'bar') screen.getByRole('button', { name: /Clear selection/ }).focus();
+      await userEvent.keyboard('{Escape}');
+      expect(onClose).not.toHaveBeenCalled();
+      expect(polo.checked || shirt.checked).toBe(false);
+      expect(window.history.length).toBe(historyLength);
+      expect(window.location.href).toBe(address);
+      expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+      await userEvent.keyboard('{Escape}');
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  }
+);
 it('keeps each selection checkbox inside its own table cell', async () => {
   renderDialog(client([row('1', 'polo.mp4'), row('2', 'shirt.mp4')], stopped));
   const polo = await screen.findByLabelText('Select polo.mp4 catalog');
@@ -383,7 +411,8 @@ it('shows per-catalog frequency, next run and confirmed success without hovering
   });
   renderDialog(client([item], running));
   await screen.findByLabelText('polo.mp4 catalog');
-  expect(screen.getByText('Every 6 h')).toBeTruthy();
+  // 091: six hours is a ready choice of the schedule, said in full.
+  expect(screen.getByText('Every 6 hours')).toBeTruthy();
   expect(screen.getByText(/20\/11/)).toBeTruthy();
   // The last success is the word «Updated» with its time: there is no column for it.
   expect(wordKind()).toBe('updated');

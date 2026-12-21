@@ -84,6 +84,13 @@ export function deleteItemsManyTitleKey(language: Language, count: number): Tran
   return category === 'few' ? 'deleteItemsManyTitleFew' : 'deleteItemsManyTitleMany';
 }
 
+/** 090 — «Видалено 21 елемент», «…3 елементи», «…5 елементів»: the one summary of a delete. */
+export function deletedManyKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'teamToastDeletedManyOne';
+  return category === 'few' ? 'teamToastDeletedManyFew' : 'teamToastDeletedManyMany';
+}
+
 /** Ukrainian has three forms and the toolbar prints the number: "1 лендінгів" is not one. */
 export function landingCountKey(language: Language, count: number): TranslationKey {
   const category = pluralCategory(language, count);

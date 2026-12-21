@@ -152,6 +152,19 @@ describe('the space assistant', () => {
     expect(await screen.findByRole('textbox')).toBeTruthy();
   });
 
+  it('starts open when the ask to open came before its code had loaded', async () => {
+    sessionStorage.clear();
+    render(<AssistantWidget teamId="team" canEdit openOnMount />);
+    expect(await screen.findByRole('textbox')).toBeTruthy();
+  });
+
+  it('starts folded without that ask', async () => {
+    sessionStorage.clear();
+    render(<AssistantWidget teamId="team" canEdit />);
+    expect(await screen.findByRole('button', { name: 'Assistant' })).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
   it('starts a new dialog and sends in the open one', async () => {
     const user = userEvent.setup();
     api.newDialog.mockResolvedValue({

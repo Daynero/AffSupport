@@ -150,7 +150,7 @@ describe('the studio address', () => {
     expect(motionBetween(`/team/${SPACE}`, `/team/${SPACE}/studio`)).toBe('section');
     expect(motionBetween(`/team/${SPACE}/studio`, `/team/${SPACE}/members`)).toBe('section');
     expect(motionBetween(`/team/${SPACE}/studio`, `/team/${SPACE}/studio/inserts`)).toBe('none');
-    expect(screenOf(`/team/${SPACE}/studio/inserts`)).toBe('other');
+    expect(screenOf(`/team/${SPACE}/studio/inserts`)).toBe('team_studio');
   });
 
   it('has auto inserts and replace inserts as its tools, and no tool for an unknown id', () => {

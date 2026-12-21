@@ -9,7 +9,6 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { AssistantWidget } from '../assistant/AssistantWidget';
 import { flushSync } from 'react-dom';
 import { useI18n, type TranslationKey } from '../../i18n';
 import {
@@ -23,14 +22,13 @@ import {
 import { crossfadePart } from '../../lib/auto-crossfade';
 import { screenOf, type MotionKind, type ScreenKind } from '../../lib/motion-registry';
 import { recoverableLazy } from '../../lib/recoverable-lazy';
-import { PaletteHost } from '../palette/PaletteHost';
+import type { PaletteOpenedBy } from '../palette/PaletteHost';
 import { HistoryDialog } from './HistoryDialog';
 import { rememberRecent } from '../palette/recent';
-import { ShortcutSheet } from '../palette/ShortcutSheet';
-import { matches } from '../palette/shortcuts';
+import { PALETTE_KEYS, SHEET_KEYS, matches, sectionSequence } from '../palette/keys';
 import { ChevronRight } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { trackTeamWorkspaceSession } from '../../analytics/service';
+import { analytics, trackTeamWorkspaceSession } from '../../analytics/service';
 import { useTeam } from '../TeamContext';
 import { useOptionalAgent } from '../../AgentContext';
 import { teamApi, type TeamMaterialSummary } from '../../api/team';
@@ -50,7 +48,7 @@ import { spaceOnR2 } from '../storage/spaceSignals';
 import { useSpriteRebuilder } from '../storage/useSpriteRebuilder';
 import type { SpaceSettingsClient } from './SpaceSettings';
 import { SettingsDialog } from './SettingsDialog';
-import { CatalogUpdaterDialog } from '../catalog-updater/CatalogUpdaterDialog';
+import { LazyCatalogUpdaterDialog } from '../catalog-updater/LazyCatalogUpdaterDialog';
 import { useCatalogUpdater } from '../catalog-updater/useCatalogUpdater';
 import { TariffBanner } from '../tariffs/TariffBanner';
 import { DriveSpaceMovedBanner } from './DriveSpaceMovedBanner';
@@ -109,6 +107,11 @@ import {
  * chunk that will not load says so and offers to try again instead of leaving
  * the body empty.
  */
+// The assistant draws nothing until its own read answers, so its code need not block the first screen.
+const assistantWidget = recoverableLazy(() =>
+  import('../assistant/AssistantWidget').then(module => module.AssistantWidget)
+);
+const AssistantWidget = assistantWidget.Component;
 const taskSection = recoverableLazy(() =>
   import('../tasks/TaskSpace').then(module => module.TaskSpace)
 );
@@ -121,22 +124,38 @@ const launchSection = recoverableLazy(() =>
 const explorerSection = recoverableLazy(() =>
   import('../explorer/ExplorerShell').then(module => module.ExplorerShell)
 );
+/* Meta uploads (087): an owner's section while the space is in the pilot. */
+const uploadSection = recoverableLazy(() =>
+  import('../uploads/UploadSpace').then(module => module.UploadSpace)
+);
 /* The studio's list of tools. The list of what it has is here (studio/tools.ts); each
    tool is a chunk of its own, loaded when it is opened. */
 const studioSection = recoverableLazy(() =>
   import('../../studio/StudioSection').then(module => module.StudioSection)
 );
+/* ⌘K and the shortcut sheet (092, FR-007/008): one chunk, fetched in idle time once the space
+   is up, so the shell holds only the keys that open them. */
+const paletteChunk = recoverableLazy(() =>
+  import('../palette/PaletteHost').then(module => module.PaletteHost)
+);
+const sheetChunk = recoverableLazy(() =>
+  import('../palette/PaletteHost').then(module => module.ShortcutSheet)
+);
+const PaletteHost = paletteChunk.Component;
+const ShortcutSheet = sheetChunk.Component;
 const TaskSpace = taskSection.Component;
 const AccountSpace = accountSection.Component;
 const LaunchSpace = launchSection.Component;
 const ExplorerShell = explorerSection.Component;
 const StudioSection = studioSection.Component;
+const UploadSpace = uploadSection.Component;
 
 const SECTION_PRELOAD: Partial<Record<TeamSection, () => Promise<unknown> | void>> = {
   explorer: explorerSection.preload,
   tasks: taskSection.preload,
   launches: launchSection.preload,
   studio: studioSection.preload,
+  uploads: uploadSection.preload,
   accounts: accountSection.preload
 };
 
@@ -145,6 +164,8 @@ const SCREEN_SECTION: Partial<Record<ScreenKind, TeamSection>> = {
   team_trash: 'explorer',
   team_tasks: 'tasks',
   team_launches: 'launches',
+  team_studio: 'studio',
+  team_uploads: 'uploads',
   team_accounts: 'accounts'
 };
 
@@ -228,6 +249,7 @@ const CONTENT_TABS: { section: TeamSection; label: TranslationKey }[] = [
   { section: 'tasks', label: 'teamSectionTasks' },
   { section: 'launches', label: 'launchesTitle' },
   { section: 'studio', label: 'studioTitle' },
+  { section: 'uploads', label: 'uploadsTitle' },
   { section: 'accounts', label: 'teamSectionAccounts' },
   { section: 'members', label: 'teamSectionMembers' }
 ];
@@ -295,6 +317,32 @@ export function WorkspaceShell({
   const { activeTeam, teams, revision, updaterRevision, can } = useTeam();
   const { push } = useToasts();
   const agent = useOptionalAgent();
+  const [uploadsEnabled, setUploadsEnabled] = useState<string | null>(null);
+  /** The team whose pilot check has answered, so the panel waits instead of refusing. */
+  const [uploadsChecked, setUploadsChecked] = useState<string | null>(null);
+  /** The «Uploads» tab is there: its key and its palette row follow it (092). */
+  const uploadsShown = activeTeam?.role === 'owner' && uploadsEnabled === teamId;
+  useEffect(() => {
+    let active = true;
+    setUploadsEnabled(null);
+    setUploadsChecked(null);
+    if (activeTeam?.role === 'owner' && activeTeam.id === teamId) {
+      void import('../uploads/client')
+        .then(({ available }) => available(teamId))
+        .then(enabled => {
+          if (active && enabled) setUploadsEnabled(teamId);
+        })
+        .catch(() => {
+          /* Pilot is unavailable on older deployments. */
+        })
+        .finally(() => {
+          if (active) setUploadsChecked(teamId);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [activeTeam?.role, activeTeam?.id, teamId]);
   const connectedToDrive = activeTeam?.connectionState === 'connected';
   /**
    * A catalog that was indexed once stays browsable even when the connection
@@ -576,8 +624,12 @@ export function WorkspaceShell({
   // a chunk with nothing on screen.
   useEffect(() => {
     const idle = window.setTimeout(() => {
-      for (const [target, preload] of Object.entries(SECTION_PRELOAD))
+      for (const [target, preload] of Object.entries(SECTION_PRELOAD)) {
+        // Not the uploads: an owner's pilot section, fetched when its tab is pressed.
+        if (target === 'uploads') continue;
         if (target !== 'studio' || !isLocked('studio')) void preload?.();
+      }
+      void paletteChunk.preload();
     }, SECTION_PRELOAD_DELAY_MS);
     return () => window.clearTimeout(idle);
   }, []);
@@ -602,7 +654,10 @@ export function WorkspaceShell({
     let timer: number | null = null;
     // Not the studio: it is opened on purpose, and its tools load when they are opened. And not
     // while it is on screen: a montage plays there, and building a board behind it is a stutter.
-    const queue = CONTENT_TABS.map(tab => tab.section).filter(target => target !== 'studio');
+    // Nor the uploads (087): an owner's pilot, built when it is opened.
+    const queue = CONTENT_TABS.map(tab => tab.section).filter(
+      target => target !== 'studio' && target !== 'uploads'
+    );
     const next = () => {
       if (cancelled) return;
       const target = queue.shift();
@@ -734,24 +789,46 @@ export function WorkspaceShell({
 
   /** An explorer address that keeps the current folder and view. */
   /*
-   * The two keystrokes the whole workspace answers (024, FR-099). Read from
-   * the shortcut registry rather than spelled here, so the sheet that lists
-   * them and the handler that serves them cannot disagree.
+   * The keystrokes the whole space answers (024, FR-099; 092, FR-008): ⌘K, ⌘/, and `G` then a
+   * section's letter. Read from `palette/keys.ts`, which the shortcut registry reads too, so the
+   * sheet that lists them and the handler that serves them cannot disagree.
+   *
+   * The sequence is read before the page sees the key (capture on the window), so a section's own
+   * letter keys never get the second key of a `G` sequence. Not in the Studio's montage editor,
+   * whose letters are its own (studio/timeline/keys.ts).
    */
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (matches(event, 'mod+k')) {
+      if (matches(event, PALETTE_KEYS)) {
         event.preventDefault();
-        openPaletteRef.current();
+        openPaletteRef.current('key');
         return;
       }
-      if (matches(event, 'mod+/')) {
+      if (matches(event, SHEET_KEYS)) {
         event.preventDefault();
         setShortcutsOpen(current => !current);
       }
     };
+    const sequence = sectionSequence();
+    const onSequence = (event: globalThis.KeyboardEvent) => {
+      if (sectionKeysRef.current.blocked) return;
+      const target = sequence(event);
+      if (!target || (target === 'uploads' && !sectionKeysRef.current.uploads)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        analytics.track('team_section_shortcut', { source_kind: target });
+      } catch {
+        /* Telemetry is never what moves the person. */
+      }
+      sectionKeysRef.current.go(target);
+    };
     document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onSequence, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onSequence, true);
+    };
   }, []);
 
   /**
@@ -896,8 +973,26 @@ export function WorkspaceShell({
   /* ⌘K is a layer over wherever you are (092): what is open under it stays in the address, and
      Esc steps back to exactly that. The document-level handler is bound once and reads it
      through a ref. */
-  const openPalette = useStable(() => moveTo(hereRoute({ palette: true })));
+  const paletteOpenedBy = useRef<PaletteOpenedBy>('address');
+  const openPalette = useStable((by: PaletteOpenedBy) => {
+    paletteOpenedBy.current = by;
+    moveTo(hereRoute({ palette: true }));
+  });
   const openPaletteRef = useRef(openPalette);
+  const findFromHeader = useStable(() => openPalette('button'));
+  const sectionKeysRef = useRef({ go: goToSection, blocked: false, uploads: false });
+  sectionKeysRef.current = {
+    go: goToSection,
+    uploads: uploadsShown,
+    blocked: section === 'studio' && Boolean(shownTool && shownProject)
+  };
+  /* What the palette needs from the shell, each with one identity (useStable). */
+  const paletteSectionHref = useStable(sectionRoute);
+  const paletteSurfaceHref = useStable(explorerRoute);
+  const paletteHereHref = useStable((patch: Partial<TeamRouteQuery>) =>
+    hereRoute({ ...patch, palette: false })
+  );
+  const openSheet = useStable(() => setShortcutsOpen(true));
 
   /**
    * Write a piece of view state into the address.
@@ -1021,6 +1116,32 @@ export function WorkspaceShell({
       { replace: true, motion: 'none' }
     );
   });
+  // A folder that is gone goes to the space's root; a file that is gone, to the folder it was in.
+  const onExplorerMissing = useStable((kind: 'folder' | 'file') => {
+    if (section !== 'explorer') return;
+    notFound(kind);
+    navigateTo(
+      buildTeamRoute({
+        spaceId: teamId,
+        section: 'explorer',
+        query: {
+          ...(query ?? {}),
+          folderId: kind === 'folder' ? null : (query?.folderId ?? null),
+          itemId: null,
+          open: false
+        }
+      }),
+      { replace: true, motion: 'none' }
+    );
+  });
+  // The widget's code loads lazily and listens only once it is there; an ask to open it that came
+  // sooner is kept here and handed over as the widget's first state.
+  const [assistantAsked, setAssistantAsked] = useState(false);
+  useEffect(() => {
+    const ask = () => setAssistantAsked(true);
+    window.addEventListener('soty:open-assistant', ask);
+    return () => window.removeEventListener('soty:open-assistant', ask);
+  }, []);
   const stableOpenTask = useStable(onOpenTaskChange);
   const stableTaskScope = useStable(onTaskScopeChange);
   const openTaskId = section === 'tasks' ? (taskQuery?.taskId ?? null) : null;
@@ -1233,7 +1354,7 @@ export function WorkspaceShell({
                           }
                         : null
                     }
-                    onFind={openPalette}
+                    onFind={findFromHeader}
                     menu={{
                       onSettings: () => moveTo(explorerRoute({ settings: true })),
                       onUpdater: () => moveTo(explorerRoute({ updater: true })),
@@ -1299,7 +1420,9 @@ export function WorkspaceShell({
                         event.preventDefault();
                         goToSection(tab.id);
                       }}
-                      items={CONTENT_TABS.map(tab => ({
+                      items={CONTENT_TABS.filter(
+                        tab => tab.section !== 'uploads' || uploadsShown
+                      ).map(tab => ({
                         id: tab.section,
                         label: t(tab.label),
                         // A montage that is still working, told without moving the other tabs.
@@ -1458,6 +1581,25 @@ export function WorkspaceShell({
                         </Suspense>
                       </div>
                     )}
+                    {/* Uploads stays once opened, like the others (092): the form keeps what
+                        was chosen when another tab is looked at. Never warmed — see above. */}
+                    {visited.has('uploads') && (
+                      <div hidden={section !== 'uploads' || trashOver} data-section-panel="uploads">
+                        {activeTeam?.role === 'owner' && uploadsEnabled === teamId ? (
+                          <Suspense
+                            fallback={<RouteSkeleton variant="list" label={t('loading')} />}
+                          >
+                            <Keep deps={[teamId]}>
+                              <UploadSpace key={`uploads:${teamId}`} teamId={teamId} />
+                            </Keep>
+                          </Suspense>
+                        ) : activeTeam?.role === 'owner' && uploadsChecked !== teamId ? (
+                          <RouteSkeleton variant="list" label={t('loading')} />
+                        ) : (
+                          <p role="status">{t('uploadsForbidden')}</p>
+                        )}
+                      </div>
+                    )}
                     {visited.has('accounts') && (
                       <div
                         hidden={section !== 'accounts' || trashOver}
@@ -1531,6 +1673,7 @@ export function WorkspaceShell({
                               query={explorerShownQuery}
                               onQueryChange={stableExplorerQuery}
                               onFolderChange={stableFolderChange}
+                              onNotFound={onExplorerMissing}
                               onSearched={stableSearched}
                               onReset={resetExplorer}
                               trashReturnLabel={trashReturnLabel}
@@ -1556,16 +1699,37 @@ export function WorkspaceShell({
                  * history does not know about is a surface Back throws you out of.
                  */}
                 {query?.palette && (
-                  <PaletteHost
-                    teamId={teamId}
-                    onClose={() => moveTo(hereRoute({ palette: false }))}
-                    onShortcuts={() => {
-                      moveTo(hereRoute({ palette: false }));
-                      setShortcutsOpen(true);
-                    }}
-                  />
+                  <Suspense fallback={null}>
+                    <PaletteHost
+                      teamId={teamId}
+                      openedBy={paletteOpenedBy.current}
+                      space={{
+                        sectionHref: paletteSectionHref,
+                        surfaceHref: paletteSurfaceHref,
+                        hereHref: paletteHereHref,
+                        browsable,
+                        readOnly: storageAttention,
+                        // An R2 space's storage is its own dialog, open whatever the chip says.
+                        storage: Boolean(health) || activeTeam?.storageBackend === 'r2',
+                        uploads: uploadsShown
+                      }}
+                      onClose={() => {
+                        paletteOpenedBy.current = 'address';
+                        moveTo(hereRoute({ palette: false }));
+                      }}
+                      onShortcuts={() => {
+                        moveTo(hereRoute({ palette: false }));
+                        setShortcutsOpen(true);
+                      }}
+                      onSheet={openSheet}
+                    />
+                  </Suspense>
                 )}
-                {shortcutsOpen && <ShortcutSheet onClose={() => setShortcutsOpen(false)} />}
+                {shortcutsOpen && (
+                  <Suspense fallback={null}>
+                    <ShortcutSheet onClose={() => setShortcutsOpen(false)} uploads={uploadsShown} />
+                  </Suspense>
+                )}
 
                 {query?.history && (
                   <HistoryDialog
@@ -1575,7 +1739,7 @@ export function WorkspaceShell({
                   />
                 )}
                 {query?.updater && (
-                  <CatalogUpdaterDialog
+                  <LazyCatalogUpdaterDialog
                     teamId={teamId}
                     preparing={restitchPreparer.preparing}
                     onClose={() => moveTo(explorerRoute({ updater: false }))}
@@ -1657,7 +1821,13 @@ export function WorkspaceShell({
                     <MaterialPreview teamId={teamId} material={previewing} onClose={closePreview} />
                   ))}
                 {/* 064: the assistant belongs to the whole space, in the corner of every section. */}
-                <AssistantWidget teamId={teamId} canEdit={can('edit') && Boolean(user)} />
+                <Suspense fallback={null}>
+                  <AssistantWidget
+                    teamId={teamId}
+                    canEdit={can('edit') && Boolean(user)}
+                    openOnMount={assistantAsked}
+                  />
+                </Suspense>
               </section>
             </AgentQueueProvider>
           </AddToTaskProvider>

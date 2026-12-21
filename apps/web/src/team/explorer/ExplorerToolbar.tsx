@@ -9,6 +9,7 @@ import {
   LayoutGrid,
   List,
   MoreHorizontal,
+  PanelRight,
   Plus,
   RefreshCw,
   Search,
@@ -40,6 +41,14 @@ import {
   type FolderHistory
 } from './Breadcrumb';
 import { useToolbarFit } from './useToolbarFit';
+import { useExplorerDetails } from './detailsPane';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
+import {
+  rememberVideoChoice,
+  useCanTrimUpload,
+  useSavedVideoChoice,
+  type UploadVideoChoice
+} from './uploadVideoChoice';
 import type { ProcessableFolder } from '../processing/processScope';
 
 /**
@@ -114,9 +123,12 @@ export function ExplorerToolbar({
   view,
   onViewChange,
   inlineSearch,
-  backToResults
+  backToResults,
+  onDropMaterials
 }: {
   teamId: string;
+  /** Where files dragged onto a crumb go (FR-029). */
+  onDropMaterials?: (target: string, materialIds: string[]) => void;
   /** The tree is a drawer on this window (up to 1024 px), opened from here. */
   treeAsDrawer: boolean;
   treeOpen: boolean;
@@ -156,6 +168,16 @@ export function ExplorerToolbar({
 }) {
   const { t } = useI18n();
   const ownFilePicker = useRef<FileTriggerHandle>(null);
+  // Where the videos of a drop go (090, FR-024): kept per space, changed here. Without the local
+  // app there is nothing to choose, so the two lines are not drawn.
+  const canTrim = useCanTrimUpload(process ? { process: true } : null);
+  const videoChoice = useSavedVideoChoice(teamId) ?? 'original';
+  const videoChoiceItem = (choice: UploadVideoChoice, label: string) => ({
+    id: `video-${choice}`,
+    label,
+    checked: videoChoice === choice,
+    onSelect: () => rememberVideoChoice(teamId, choice)
+  });
   const filePicker = filePickerRef ?? ownFilePicker;
   const history = useFolderHistory();
   const [draft, setDraft] = useState('');
@@ -175,9 +197,14 @@ export function ExplorerToolbar({
     if (!searching && (inlineSearch?.value ?? '') === '' && !typingHere) setBoxOpen(false);
   }
   /* The controls that are there only sometimes take their room from the steps (T014). */
+  /* The details pane's button (090, FR-021): there wherever the folder is on show. */
+  const details = useExplorerDetails();
+  const detailsInRow = Boolean(details) && !trash && !searching;
   const fit = useToolbarFit(
     row,
-    (treeAsDrawer ? SOMETIMES_PX.treeToggle : 0) + (taskRoute ? SOMETIMES_PX.backToTask : 0)
+    (treeAsDrawer ? SOMETIMES_PX.treeToggle : 0) +
+      (taskRoute ? SOMETIMES_PX.backToTask : 0) +
+      (detailsInRow ? SOMETIMES_PX.details : 0)
   );
   const arrowsInRow = fit !== 'tight';
   const searchBox = fit === 'full';
@@ -289,6 +316,7 @@ export function ExplorerToolbar({
         </>
       ) : (
         <Breadcrumb
+          onDropMaterials={onDropMaterials}
           before={
             <>
               {arrowsInRow && <FolderHistoryButtons history={history} />}
@@ -394,7 +422,10 @@ export function ExplorerToolbar({
                 color="success"
                 variant="soft"
                 label={t('teamExplorerCreateFolder')}
-                onClick={onCreateFolder}
+                onClick={() => {
+                  trackMaterialAction({ action: 'new_folder', surface: 'toolbar', teamId });
+                  onCreateFolder();
+                }}
               >
                 <FolderPlus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
               </IconButton>
@@ -403,7 +434,10 @@ export function ExplorerToolbar({
                 color="success"
                 variant="soft"
                 leading={<FolderPlus size={16} strokeWidth={ICON_STROKE} />}
-                onClick={onCreateFolder}
+                onClick={() => {
+                  trackMaterialAction({ action: 'new_folder', surface: 'toolbar', teamId });
+                  onCreateFolder();
+                }}
               >
                 {t('teamExplorerCreateFolder')}
               </Button>
@@ -441,13 +475,26 @@ export function ExplorerToolbar({
                 {
                   id: 'files',
                   label: t('teamExplorerUploadFiles'),
-                  onSelect: () => filePicker.current?.open()
+                  onSelect: () => {
+                    trackMaterialAction({ action: 'upload_files', surface: 'toolbar', teamId });
+                    filePicker.current?.open();
+                  }
                 },
                 {
                   id: 'folder',
                   label: t('teamExplorerUploadFolder'),
-                  onSelect: onPickFolder
-                }
+                  onSelect: () => {
+                    trackMaterialAction({ action: 'upload_folder', surface: 'toolbar', teamId });
+                    onPickFolder();
+                  }
+                },
+                ...(canTrim
+                  ? [
+                      'separator' as const,
+                      videoChoiceItem('original', t('teamUploadVideoOriginal')),
+                      videoChoiceItem('trim', t('teamUploadVideoTrim'))
+                    ]
+                  : [])
               ]}
             />
           </>
@@ -473,6 +520,17 @@ export function ExplorerToolbar({
             ]}
           />
         )}
+        {details && detailsInRow && (
+          <IconButton
+            className="team-explorer-details-toggle"
+            label={t('teamExplorerDetails')}
+            title={`${t('teamExplorerDetails')} · ${formatShortcut(shortcutOf('details')!.keys)}`}
+            pressed={details.open}
+            onClick={details.toggle}
+          >
+            <PanelRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
+        )}
         {!trash && moreItems.length > 0 && <MoreMenu items={moreItems} />}
       </div>
     </div>
@@ -482,7 +540,7 @@ export function ExplorerToolbar({
 type Translate = ReturnType<typeof useI18n>['t'];
 
 /** The room, in pixels, of the controls the row holds only sometimes (T014). */
-const SOMETIMES_PX = { treeToggle: 52, backToTask: 128 };
+const SOMETIMES_PX = { treeToggle: 52, backToTask: 128, details: 44 };
 
 /**
  * What left the row for lack of room (T014), first in "…" and in words: the arrows (only the

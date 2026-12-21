@@ -3,7 +3,7 @@
  * carried marked, one press each way, and a new one made from the word typed.
  */
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { nextTeamTaskLabelColor, type TeamTaskLabelRef } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
 import { useOptionalToasts } from '../../components/toast';
@@ -54,7 +54,9 @@ export function MaterialTagMenu({
       toasts?.push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
     });
 
+  const [createError, setCreateError] = useState<string | null>(null);
   const create = async (name: string): Promise<TeamTaskLabelRef | null> => {
+    setCreateError(null);
     try {
       const made = await teamApi.createTaskLabel({
         teamId,
@@ -62,16 +64,15 @@ export function MaterialTagMenu({
         color: nextTeamTaskLabelColor(dictionary),
         scope: 'material'
       });
-      await refreshMaterialTagDictionary(teamId);
+      // The tag exists from here on: a failed re-read must not be told as a failed creation.
+      await refreshMaterialTagDictionary(teamId).catch(() => undefined);
       await apply({ add: [made.id] });
       return made;
     } catch (cause) {
       const code = (cause as { code?: string } | null)?.code ?? '';
       const refusal = CREATE_REFUSALS[code];
-      toasts?.push({
-        tone: 'error',
-        text: refusal ? t(refusal) : teamErrorMessageFor(cause, t)
-      });
+      // The refusal is told in the tag field itself, where the word was typed (FR-027).
+      setCreateError(refusal ? t(refusal) : null);
       return null;
     }
   };
@@ -86,6 +87,7 @@ export function MaterialTagMenu({
       searchLabel={t('materialTagName')}
       emptyText={t('teamTaskTagSearchEmpty')}
       onCreate={create}
+      createError={createError}
     />
   );
 }

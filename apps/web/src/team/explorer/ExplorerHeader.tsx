@@ -88,6 +88,7 @@ export function ExplorerHeader({
         treeAsDrawer={treePane.asDrawer}
         treeOpen={treePane.open}
         onToggleTree={treePane.toggle}
+        onDropMaterials={treePane.onDropMaterials}
         trash={trash}
         trashReturnLabel={trashReturnLabel}
         onLeaveTrash={() => onQueryChange({ trash: false })}

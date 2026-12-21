@@ -246,12 +246,14 @@ describe('the editor in replace-inserts mode', () => {
 
   it('says «again» only once «to the words» was done, not after the free fill', async () => {
     await open(project());
-    await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 5_000 });
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: /^To the words · / })).toBeTruthy()
+    // A wait, not a pause: a slow runner (Windows in CI) took more than five seconds to get here.
+    await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 20_000 });
+    await waitFor(
+      () => expect(screen.getByRole('button', { name: /^To the words · / })).toBeTruthy(),
+      { timeout: 20_000 }
     );
     expect(screen.queryByRole('button', { name: /again/u })).toBeNull();
-  }, 30_000);
+  }, 60_000);
 
   it('asks for a finished video, not a main video, in an empty project', async () => {
     await open(

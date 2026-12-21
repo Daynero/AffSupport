@@ -6,6 +6,7 @@ import { useI18n } from '../../i18n';
 import { KindIcon } from './KindIcon';
 import { useExplorer } from './ExplorerProvider';
 import { DRAG_TYPE } from './rowKinds';
+import { dropZoneProps, ROOT_DROP, TRASH_DROP } from './materialDrag';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/index';
 
 /**
@@ -34,6 +35,8 @@ export function FolderTree({
 } = {}) {
   const { t } = useI18n();
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [rootDrop, setRootDrop] = useState(false);
+  const [trashDrop, setTrashDrop] = useState(false);
   const {
     nodes,
     loading,
@@ -129,6 +132,20 @@ export function FolderTree({
     }
     event.preventDefault();
   };
+
+  // «Усі файли» and the trash take a drop like a folder does (FR-029).
+  const rootZone = dropZoneProps({
+    target: ROOT_DROP,
+    onDropMaterials,
+    active: rootDrop,
+    setActive: setRootDrop
+  });
+  const trashZone = dropZoneProps({
+    target: TRASH_DROP,
+    onDropMaterials,
+    active: trashDrop,
+    setActive: setTrashDrop
+  });
 
   const renderLevel = (ids: string[], depth: number) => (
     <ul role={depth === 0 ? 'tree' : 'group'} ref={depth === 0 ? listRef : undefined}>
@@ -234,7 +251,8 @@ export function FolderTree({
           /* Not "current" while the trash or a search is open: nothing in the
              tree is where you are then, and the filled root read as a text
              field somebody had clicked into. */
-          className={`team-explorer-tree-root${currentFolderId === null && !elsewhere ? ' is-current' : ''}`}
+          {...rootZone}
+          className={`team-explorer-tree-root${currentFolderId === null && !elsewhere ? ' is-current' : ''}${rootZone.className ? ` ${rootZone.className}` : ''}`}
           aria-current={currentFolderId === null && !elsewhere ? 'location' : undefined}
           onClick={() => openFolder(null)}
         >
@@ -279,7 +297,8 @@ export function FolderTree({
           <button
             ref={trashRef}
             type="button"
-            className={`team-explorer-tree-trash${inTrash ? ' is-current' : ''}`}
+            {...trashZone}
+            className={`team-explorer-tree-trash${inTrash ? ' is-current' : ''}${trashZone.className ? ` ${trashZone.className}` : ''}`}
             aria-current={inTrash ? 'location' : undefined}
             onClick={onOpenTrash}
             onKeyDown={event => {

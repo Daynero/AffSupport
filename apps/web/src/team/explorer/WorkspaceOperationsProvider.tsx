@@ -15,7 +15,6 @@ import type {
 } from '@video-compressor/shared';
 import { useOptionalTeam } from '../TeamContext';
 import { useBulkTrash } from './useBulkTrash';
-import { useSettled } from '../workspace/useSettled';
 import { teamApi } from '../../api/team';
 import { isR2Space } from '../../api/space-storage';
 import { useI18n, type TranslationKey } from '../../i18n';
@@ -139,11 +138,7 @@ export function WorkspaceOperationsProvider({
   children: ReactNode;
 }) {
   const team = useOptionalTeam();
-  // Settled: the hook re-filters its list and writes `owns` afresh each render, and this
-  // provider renders with the shell — every tab press used to re-draw every Files tile (092).
-  const bulkTrash = useSettled(useBulkTrash(teamId, team?.revision ?? 0, teamApi, actorId), [
-    'owns'
-  ]);
+  const bulkTrash = useBulkTrash(teamId, team?.revision ?? 0, teamApi, actorId);
   const [groups, setGroups] = useState<WorkspaceOperationGroup[]>([]);
   const [sessionOnly, setSessionOnly] = useState(false);
   const { t } = useI18n();
