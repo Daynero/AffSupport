@@ -1869,6 +1869,44 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: '092: one team_section_shortcut per section opened by G then its letter; source_kind = explorer, tasks, launches, studio, accounts or members. The arrival itself is navigation_attempt_finished (nav_to_screen), as for a tab.'
   },
   {
+    id: 'onboarding.knowledge_pin',
+    tool: 'onboarding',
+    title: 'Knowledge guide · a pin and its video',
+    stages: ['show', 'open', 'play', 'finish'],
+    stageEvents: {
+      show: ['knowledge_guide_shown'],
+      open: ['knowledge_guide_opened'],
+      play: ['knowledge_video_started'],
+      finish: ['knowledge_video_completed']
+    },
+    start: [{ event: 'knowledge_guide_shown', correlate: 'none' }],
+    terminal: [{ event: 'knowledge_video_completed', correlate: 'none' }],
+    platforms: BOTH,
+    unobservable: [
+      'how much of a video was watched before it was left; a video watched on YouTube from the fallback link'
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: "094: knowledge_guide_shown once per place a session (source_kind = section or window), knowledge_guide_opened per popover (source_kind = mark), knowledge_video_started and knowledge_video_completed per video (source_kind = popover or atlas; duration_ms = time from start to end). The place is feature_identifier, always a KnowledgePlaceId from the code's own list."
+  },
+  {
+    id: 'onboarding.knowledge_atlas',
+    tool: 'onboarding',
+    title: 'Knowledge guide · the atlas and the switch',
+    stages: ['open', 'toggle'],
+    stageEvents: {
+      open: ['knowledge_almanac_opened'],
+      toggle: ['knowledge_guides_toggled']
+    },
+    start: [{ event: 'knowledge_almanac_opened', correlate: 'none' }],
+    terminal: [{ event: 'knowledge_almanac_opened', correlate: 'none' }],
+    platforms: BOTH,
+    unobservable: ['an atlas opened from a pasted address (no event); which articles were read'],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: '094: knowledge_almanac_opened per opening (source_kind = menu, popover, palette, help or link; feature_identifier = the place it opened on, when one). knowledge_guides_toggled when the account switch is turned (success = the new state).'
+  },
+  {
     id: 'team.explorer.actions',
     tool: 'team',
     title: 'Team · explorer · action chosen',

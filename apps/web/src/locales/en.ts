@@ -6324,6 +6324,7 @@ export const en = {
   knowledgeOpenInAtlas: 'Open in the Atlas',
   knowledgeNearby: 'Nearby',
   knowledgeVideoMeta: 'Video {length}',
+  knowledgeAtlasKeywords: 'video help hints guide almanac',
   knowledgeMarkLabel: 'Video hint: {place}',
   knowledgePlay: 'Play: {title}',
   knowledgeOpenOnYouTube: 'Open on YouTube',

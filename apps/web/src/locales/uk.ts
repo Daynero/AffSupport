@@ -6293,6 +6293,7 @@ export const uk: Record<keyof typeof en, string> = {
   knowledgeOpenInAtlas: 'Відкрити в Атласі',
   knowledgeNearby: 'Поруч',
   knowledgeVideoMeta: 'Відео {length}',
+  knowledgeAtlasKeywords: 'відео довідка підказки альманах вулик',
   knowledgeMarkLabel: 'Відеопідказка: {place}',
   knowledgePlay: 'Відтворити: {title}',
   knowledgeOpenOnYouTube: 'Відкрити на YouTube',
