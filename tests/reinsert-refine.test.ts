@@ -371,10 +371,13 @@ describe('the shortcuts of the comparison', () => {
       const shots = mixed(seed);
       const all = shots.flatMap(s => s.frames);
       let at = 0;
+      // Every third video ends with a held tail, the way a catalog video does.
+      const tailed = seed % 3 === 0;
       const segments = shots.map((s, i) => {
         const start = at;
         at += s.frames.length;
-        return { i, start, end: at, frames: s.frames.length, tail: false };
+        const tail = tailed && i === shots.length - 1;
+        return { i, start, end: at, frames: s.frames.length, tail };
       });
       const labels = new Map<number, SegmentLabel>();
       shots.forEach((s, i) => {

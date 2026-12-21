@@ -20,6 +20,8 @@
  *   reference alike, so without the ceiling each of them cost a full comparison. The two places
  *   that do read a number as it is — the frames the thresholds are taken from, and a shot nobody
  *   labelled that a ceiling could turn into the presenter — get it measured in full.
+ * - A card and a restitched tail are not measured at all: nothing below reads their distances, and
+ *   the held tail of a catalog video is often half of its frames.
  * - Before two frames are compared byte by byte, their sums over 8×8 blocks are. The difference
  *   of the sums is never above the difference of the frames, so a reference those sums already put
  *   too far is left out.
@@ -188,6 +190,12 @@ export function* refineSlotsSteps(input: RefineInput): Generator<void, RefineRes
   const m = new Float32Array(N).fill(1e9);
   const whole = new Uint8Array(N);
   for (const n of held) whole[n] = 1;
+  /** Frames of a card or a tail: never the presenter, never an insert, so never measured. */
+  const still = new Uint8Array(N);
+  if (!plain)
+    segments.forEach((s, idx) => {
+      if (kindOf[idx] === 'tail' || kindOf[idx] === 'card') still.fill(1, s.start, s.end);
+    });
   let ceiling = Infinity;
   const sign = new Int32Array(SIGNS);
   /** The reference `nearer` found, or -1 when none came under `best`. */
@@ -242,6 +250,7 @@ export function* refineSlotsSteps(input: RefineInput): Generator<void, RefineRes
   function* measure(which: 'whole' | 'rest' | 'all'): Generator<void, void, void> {
     let near = -1;
     for (let n = 0; n < N; n++) {
+      if (still[n]) continue;
       if (which !== 'all' && (whole[n] === 1) !== (which === 'whole')) continue;
       m[n] = nearer(frameAt(n), seen, near, whole[n] ? m[n]! : Math.min(m[n]!, ceiling));
       if (nearest >= 0) near = nearest;
