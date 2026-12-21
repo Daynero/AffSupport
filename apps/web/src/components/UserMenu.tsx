@@ -154,8 +154,8 @@ export function UserMenu() {
       label: t('knowledgeAtlas'),
       icon: icon(BookOpen),
       onSelect: () =>
-        void import('../knowledge/atlas').then(atlas =>
-          atlas.openKnowledgeAtlas({ source: 'menu' })
+        void import('../knowledge/KnowledgeRoot').then(root =>
+          root.openKnowledgeAtlas({ source: 'menu' })
         )
     },
     ...(isAdmin

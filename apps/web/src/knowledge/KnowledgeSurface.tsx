@@ -21,9 +21,14 @@ import {
   showAtlasPlace,
   type AtlasRequest
 } from './atlas';
-import { formatVideoLength } from './GuideMark';
 import { KnowledgeGlyph } from './KnowledgeGlyph';
-import { isDismissed, isNewVideo, markKnowledge, watchedToEnd } from './knowledge-marks';
+import {
+  formatVideoLength,
+  isDismissed,
+  isNewVideo,
+  markKnowledge,
+  watchedToEnd
+} from './knowledge-marks';
 import { ensureKnowledgeLoaded, useKnowledgeSnapshot } from './knowledge-store';
 import './knowledge-surface.css';
 

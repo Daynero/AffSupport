@@ -7,6 +7,12 @@ import {
   type KnowledgeSnapshot
 } from './knowledge-store';
 
+/** A video's length as the pin and the atlas say it: `0:45`. */
+export function formatVideoLength(seconds: number | null | undefined): string | null {
+  if (!seconds) return null;
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 /**
  * 094 — what a person does with a place's video, written optimistically: the pin turns quiet
  * or goes away at once, and the database catches up. Imported only by the code a press

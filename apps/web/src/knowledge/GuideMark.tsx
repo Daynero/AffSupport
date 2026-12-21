@@ -4,11 +4,7 @@ import { useI18n } from '../i18n';
 import { KnowledgeGlyph } from './KnowledgeGlyph';
 import './guide-mark.css';
 
-/** A video's length as the pin and the atlas say it: `0:45`. */
-export function formatVideoLength(seconds: number | null | undefined): string | null {
-  if (!seconds) return null;
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-}
+export { formatVideoLength } from './knowledge-marks';
 
 export interface GuideMarkProps {
   /** The place's title, for the accessible name «Відеопідказка: {place}». */

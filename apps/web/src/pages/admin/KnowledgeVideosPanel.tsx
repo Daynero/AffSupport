@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { KNOWLEDGE_PLACES, parseYouTubeId, type KnowledgePlaceId } from '@video-compressor/shared';
-import type { AdminKnowledgeVideo } from '../../api/knowledge';
-import { knowledgeWrites } from '../../api/knowledge-writes';
+import { knowledgeAdmin, type AdminKnowledgeVideo } from '../../api/knowledge-admin';
 import {
   Alert,
   Button,
@@ -49,7 +48,7 @@ export function KnowledgeVideosPanel() {
 
   const load = useCallback(async () => {
     try {
-      const list = await knowledgeWrites.adminList();
+      const list = await knowledgeAdmin.list();
       setRows(new Map(list.map(row => [row.place, row])));
       setProblem(null);
     } catch {
@@ -80,7 +79,7 @@ export function KnowledgeVideosPanel() {
     setProblem(null);
     setSaved(null);
     try {
-      await knowledgeWrites.adminSet(place, youtubeId, seconds);
+      await knowledgeAdmin.set(place, youtubeId, seconds);
       setDrafts(current => {
         const next = { ...current };
         delete next[place];

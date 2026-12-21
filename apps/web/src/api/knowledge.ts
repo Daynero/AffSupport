@@ -5,7 +5,7 @@ import { readKnowledgeRaw } from '../knowledge/knowledge-read';
 /**
  * 094 — the knowledge guide's state as the web reads it (`knowledge_guide_state()`,
  * 20270129400000/20270129410000), parsed from the one raw read in `knowledge/knowledge-read.ts`.
- * The marks, the switch and the owner's table are in `knowledge-writes.ts`.
+ * The marks and the switch are in `knowledge-writes.ts`, the owner's table in `knowledge-admin.ts`.
  */
 
 export interface KnowledgeVideo {
@@ -32,15 +32,6 @@ export interface KnowledgeState {
 
 export type KnowledgeMarkEvent = 'opened' | 'completed' | 'dismissed' | 'restored';
 
-export interface AdminKnowledgeVideo {
-  place: string;
-  youtubeId: string | null;
-  durationSeconds: number | null;
-  version: number;
-  updatedAt: string | null;
-  updatedByEmail: string | null;
-}
-
 export async function settle<T>(
   run: () => PromiseLike<{ data: T; error: { message: string } | null }>
 ): Promise<T> {
@@ -51,10 +42,10 @@ export async function settle<T>(
 
 export const rpc = () => requireSupabaseClient();
 
-export const isObject = (value: unknown): value is Record<string, unknown> =>
+const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
-export const positive = (value: unknown): number | null =>
+const positive = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : null;
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/u;

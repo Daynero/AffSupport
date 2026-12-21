@@ -106,10 +106,11 @@ import { SettingsSection } from '../team/workspace/SettingsSection';
 
 /**
  * 094 — the switch brings the guide's store and its calls with it, so it arrives with the
- * section rather than in the first screens; until then a still switch holds its place.
+ * section rather than in the first screens; until then a still switch holds its place. It is
+ * taken from KnowledgeRoot, the guide's one chunk, so the store is not split out of it.
  */
 const KnowledgeGuidesSwitch = lazy(() =>
-  import('../knowledge/KnowledgeGuidesSwitch').then(module => ({
+  import('../knowledge/KnowledgeRoot').then(module => ({
     default: module.KnowledgeGuidesSwitch
   }))
 );

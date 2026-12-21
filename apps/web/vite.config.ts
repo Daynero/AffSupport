@@ -207,6 +207,19 @@ export default defineConfig(({ mode }) => ({
              * dictionary to get them.
              */
             { name: 'locale-keys', test: /soty:compact-locale-keys$/u, priority: 1 },
+            /*
+             * 094 — the knowledge guide's small modules, one chunk. Its lazy entries (the root,
+             * the pins' layer, the popover and atlas, the menu's atlas, the account switch)
+             * each share a different subset of them, and left alone every subset became a
+             * chunk of a few hundred bytes. Only these modules, not what they import: the read
+             * the shell makes (`knowledge-read.ts`) stays in the shell's chunk.
+             */
+            {
+              name: 'knowledge',
+              test: /[\\/](?:src[\\/]knowledge[\\/](?:knowledge-store|knowledge-marks|atlas-state|atlas|LazyKnowledge|KnowledgeRoot|KnowledgeGuidesSwitch|KnowledgeGlyph)\.tsx?|src[\\/]api[\\/]knowledge(?:-writes)?\.ts|shared[\\/](?:src|dist)[\\/]knowledge\.[jt]s)$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
             {
               name(id: string) {
                 // Dictionaries have no runtime dependencies. Keep their data separate so UI

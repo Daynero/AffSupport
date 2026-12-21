@@ -8,6 +8,17 @@ import {
 } from './knowledge-store';
 import { LazyAtlas, LazyKnowledgeLayer } from './LazyKnowledge';
 
+/*
+ * Every other way into the guide comes through this chunk too — the menu's atlas, the account
+ * page's switch — and it carries the glyph and the marks. A module two lazy entries shared would
+ * otherwise get a small chunk of its own; one chunk is one request and one wrapper. The layer
+ * and the surface, fetched only from here, find all of it already loaded.
+ */
+export { openKnowledgeAtlas } from './atlas';
+export { KnowledgeGuidesSwitch } from './KnowledgeGuidesSwitch';
+export { KnowledgeGlyph } from './KnowledgeGlyph';
+export { formatVideoLength } from './knowledge-marks';
+
 /**
  * 094 — the guide's lazy root: fetched by KnowledgeBoot only once the read says there is a pin
  * to draw, or the atlas is asked for. It holds the store, the places and the rule of what to
