@@ -247,7 +247,7 @@
 .team-explorer-breadcrumb li.team-explorer-breadcrumb-compact {
   display: none;
 }
-@container (max-width: 200px) {
+@container (max-width: 240px) {
   /* One name fits, and it has to be the folder you are standing in. Everything
      above it — the root included — is in the menu beside it. At 360 px (before 070) a
      one-row toolbar folded "Усі файли / Креативи" into "… / Креативи" with room to spare;
@@ -263,6 +263,21 @@
      space root it is the only item there is. Hiding it left the strip blank:
      no location, nothing to tab to, on the screen every session starts on. */
   .team-explorer-breadcrumb li.team-explorer-breadcrumb-step:last-child {
+    display: flex;
+  }
+}
+/* A deep path has more ancestors to carry than room: below this width they all go into the one
+   menu and the open folder keeps the strip, rather than every name being cut to a stub. */
+@container (max-width: 340px) {
+  .team-explorer-breadcrumb.is-deep li.team-explorer-breadcrumb-compact {
+    display: flex;
+  }
+  .team-explorer-breadcrumb.is-deep li.team-explorer-breadcrumb-step,
+  .team-explorer-breadcrumb.is-deep
+    .team-explorer-breadcrumb-separator.team-explorer-breadcrumb-step {
+    display: none;
+  }
+  .team-explorer-breadcrumb.is-deep li.team-explorer-breadcrumb-step:last-child {
     display: flex;
   }
 }
@@ -609,8 +624,27 @@
   min-width: 0;
   min-height: var(--control-height-md);
 }
+/* The crumbs shrink before anything else on the row does, and the open folder last (090,
+   FR-038). The ancestors give way down to a floor with an ellipsis; the folder you are in
+   loses room only after they have none to lose (its shrink factor is a hundredth of theirs),
+   and is cut with an ellipsis too. This used to be `flex: 0 0 auto` for every step, which
+   cut nothing: the strip just clipped the end of the path. */
 .team-explorer-breadcrumb li {
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  min-width: 3rem;
+}
+.team-explorer-breadcrumb li:last-child {
+  flex: 0.01 1 auto;
+  min-width: 3rem;
+}
+.team-explorer-breadcrumb li:has(.team-explorer-breadcrumb-folded),
+.team-explorer-breadcrumb li.team-explorer-breadcrumb-compact {
+  flex: none;
+  min-width: 0;
+}
+.team-explorer-breadcrumb .team-explorer-crumb-drop {
+  display: flex;
+  min-width: 0;
 }
 /* What you do here, at the far end of the row: the one primary, then how the list is shown. */
 .team-explorer-toolbar-actions {
@@ -623,10 +657,12 @@
 }
 /* The search box, between where you are and what you do. When the row is short it gives way
    before the path does — the folder you are in is the thing a person reads — but not below
-   its placeholder: a box narrower than its own words is a box nobody reads. */
+   its placeholder: a box narrower than its own words is a box nobody reads. The path takes
+   the room first (090, FR-038): the box's shrink factor is five times the path's, so a deep
+   folder with a long name is cut after the box has already given what it can. */
 .team-explorer-search {
-  flex: 0 4 18rem;
-  min-width: 11rem;
+  flex: 0 20 18rem;
+  min-width: 9rem;
 }
 /* The box is the row's height, like every control beside it — its input is 38 px and its
    frame added two more, so the row stood a pixel taller around it. */
@@ -685,8 +721,9 @@
   margin: 0 0 var(--space-3);
   padding: 0;
   display: grid;
-  /* The files' own tracks, so a folder is as wide as a file tile and the two strips line up. */
-  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+  /* Tracks of its own, wider than the files': a folder is one line, and its name needs the room
+     more than it needs to line up with the tiles below (the keys read the screen, not the tracks). */
+  grid-template-columns: repeat(auto-fill, minmax(var(--folder-tile-min), 1fr));
   gap: var(--space-3);
 }
 /* Long grids draw only what is near the window (090): a tile far off screen costs nothing until
@@ -773,11 +810,15 @@
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3) var(--space-1) 0;
 }
+/* The name takes every pixel the count leaves and is cut with an ellipsis only where it truly
+   does not fit: a clamped box sized itself to a guess and cut "Огляд UI …" with room to spare. */
 .team-explorer-tile.is-folder .team-explorer-tile-name {
-  -webkit-line-clamp: 1;
-  line-clamp: 1;
+  display: block;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .team-explorer-tile.is-folder .team-explorer-tile-meta {
   flex: none;
@@ -1732,6 +1773,21 @@
   }
 }
 .team-explorer-row-check .team-explorer-check > span {
+  transition: opacity var(--dur-control) var(--ease-standard);
+}
+/* The row's own actions («…», quick launch) show where a pointer or the keyboard is on the row
+   (090, FR-037), not on all of them at once. They are hidden by opacity, never display, so Tab
+   still reaches them — and focus on one shows it, with the rest of the row. A screen with no
+   hover (touch) keeps them always visible: the media query leaves them alone there. The trash
+   list keeps its own always-visible «Відновити». */
+@media (hover: hover) {
+  .team-explorer-rows:not(.team-trash-list)
+    .team-explorer-row:not(:hover):not(:focus-within):not(.is-checked):not([aria-selected='true'])
+    .team-explorer-row-actions {
+    opacity: 0;
+  }
+}
+.team-explorer-row-actions {
   transition: opacity var(--dur-control) var(--ease-standard);
 }
 /* A video's own files, on its picture (024, US25): a paperclip and a count where a version stack

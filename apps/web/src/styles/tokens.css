@@ -600,6 +600,9 @@
      its 4:3 picture at the narrowest track, plus a two-line caption. Only a guess for the
      scrollbar; the browser keeps the real height once the tile has been on screen. */
   --tile-intrinsic-size: 208px;
+  /* The narrowest a folder in the strip above the files may be: glyph, a name like "Огляд UI —
+     тест" and the count on one line. The strip has its own tracks, wider than the files'. */
+  --folder-tile-min: 232px;
   --icon-plate-row-width: 44px;
   --icon-plate-row-height: 38px;
   /* The picture that introduces a file's name in the explorer's list: about the tile's 4:3,

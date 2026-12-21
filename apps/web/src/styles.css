@@ -10599,6 +10599,35 @@ body {
   color: var(--color-text-muted);
 }
 
+/* The trail and «Нова папка» share a line; the name field opens under it. */
+.team-folder-picker-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.team-folder-picker-head .team-folder-picker-trail {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.team-folder-picker-create {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.team-folder-picker-new {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin-bottom: var(--space-3);
+}
+
+.team-folder-picker-new .ui-field,
+.team-folder-picker-new .ui-input {
+  flex: 1;
+}
+
 .team-folder-picker-list {
   display: grid;
   gap: 2px;

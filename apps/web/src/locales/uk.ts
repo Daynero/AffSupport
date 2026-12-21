@@ -4292,6 +4292,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamFileMoveManyTitle: 'Перемістити вибране ({count}) до…',
   teamFolderPickerChoose: 'Обрати теку…',
   teamFolderPickerCurrentFolder: 'Ця тека',
+  teamFolderPickerHere: 'Поточна',
   teamProcessDestinationTitle: 'Зберегти результат у…',
   teamFolderPickerTrailLabel: 'Шлях до теки',
   teamFolderPickerRoot: 'Корінь простору',

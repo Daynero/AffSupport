@@ -1,13 +1,25 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TeamMaterialRow } from '@video-compressor/shared';
 import {
   MaterialPreview,
   type MaterialPreviewClient
 } from '../apps/web/src/team/preview/MaterialPreview';
-import { setPreviewNeighborsForTest } from '../apps/web/src/team/preview/previewNeighbors';
+import {
+  setPreviewNeighborsForTest,
+  usePreviewNeighbors,
+  usePublishPreviewNeighbors
+} from '../apps/web/src/team/preview/previewNeighbors';
 import { forgetPreviewPosters } from '../apps/web/src/team/preview/previewPoster';
 
 // The header's «…» is the registry's list, covered by the registry and surface tests; here it is
@@ -34,13 +46,14 @@ function row(id: string, kind: TeamMaterialRow['kind'] = 'image'): TeamMaterialR
   } as unknown as TeamMaterialRow;
 }
 
-function publish(rows: TeamMaterialRow[]) {
+function publish(rows: TeamMaterialRow[], onStepped?: (id: string) => void) {
   act(() => {
     setPreviewNeighborsForTest({
       teamId: TEAM_ID,
       rows: rows.filter(item => item.kind !== 'folder'),
       browseClient: {} as never,
-      onChanged: vi.fn()
+      onChanged: vi.fn(),
+      onStepped
     });
   });
 }
@@ -96,6 +109,17 @@ describe('the viewer between files of a folder (090, FR-035)', () => {
       expect(previewClient.requestPreview).toHaveBeenLastCalledWith(TEAM_ID, 'c', 'media')
     );
     expect(screen.getByRole('heading', { name: 'c.png' })).toBeTruthy();
+  });
+
+  it('tells the explorer which file it stepped to, so the address follows', async () => {
+    const stepped = vi.fn();
+    publish([row('a'), row('b'), row('c')], stepped);
+    open('b');
+    fireEvent.click(screen.getByRole('button', { name: 'Next file' }));
+    expect(stepped).toHaveBeenLastCalledWith('c');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowLeft' });
+    expect(stepped).toHaveBeenLastCalledWith('b');
+    expect(stepped).toHaveBeenCalledTimes(2);
   });
 
   it('disables the arrow at each end', () => {
@@ -156,5 +180,50 @@ describe('the viewer between files of a folder (090, FR-035)', () => {
     act(() => gone.fire());
     publish([]);
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+});
+
+describe('what the explorer publishes to the viewer (090, FR-035)', () => {
+  it('drops the folders, and is not republished when only its callbacks are new', () => {
+    const browseClient = {} as never;
+    const rows = [row('a'), row('folder-x', 'folder'), row('b')];
+    const seen: Array<ReturnType<typeof usePreviewNeighbors>> = [];
+    const stepped = vi.fn();
+    const { rerender } = renderHook(
+      ({ onStepped }: { onStepped: (id: string) => void }) => {
+        usePublishPreviewNeighbors({
+          teamId: TEAM_ID,
+          rows,
+          browseClient,
+          onChanged: () => undefined,
+          onStepped
+        });
+        seen.push(usePreviewNeighbors(TEAM_ID));
+      },
+      { initialProps: { onStepped: () => undefined } }
+    );
+    const first = seen.at(-1);
+    expect(first?.rows.map(item => item.id)).toEqual(['a', 'b']);
+    // The explorer builds its callbacks inline on every render: the viewer must not redraw.
+    rerender({ onStepped: stepped });
+    expect(seen.at(-1)).toBe(first);
+    // And the newest callback is the one that runs.
+    first?.onStepped?.('b');
+    expect(stepped).toHaveBeenCalledWith('b');
+  });
+
+  it('is gone from the viewer when the explorer unmounts', () => {
+    const { unmount } = renderHook(() =>
+      usePublishPreviewNeighbors({
+        teamId: TEAM_ID,
+        rows: [row('a')],
+        browseClient: {} as never,
+        onChanged: () => undefined
+      })
+    );
+    const reader = renderHook(() => usePreviewNeighbors(TEAM_ID));
+    expect(reader.result.current?.rows).toHaveLength(1);
+    unmount();
+    expect(reader.result.current).toBeNull();
   });
 });

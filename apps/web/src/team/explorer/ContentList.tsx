@@ -15,7 +15,7 @@ import {
   TableRow
 } from '../../components/ui/index';
 import { ICON_STROKE } from '../../components/icons';
-import { ChevronDown, ChevronRight, FolderOpen } from 'lucide-react';
+import { FolderOpen, Paperclip } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { QueueMark } from './QueueMark';
 import { displayedSize, formatDate } from '../../format';
@@ -225,12 +225,12 @@ export function ContentList({
               </TableHeaderCell>
               {/* The honey league and its launch count, under a name of their own (070): an
                   unlabelled number mid-row was a guess, and the column sorts like the rest. */}
-              <TableHeaderCell
-                className="team-explorer-row-rank"
-                {...(rankColumn ? sortable('rank') : {})}
-              >
-                {rankColumn ? t('teamExplorerColumnRank') : null}
-              </TableHeaderCell>
+              {/* A column no row of this page has anything in takes no room (090, FR-037). */}
+              {rankColumn && (
+                <TableHeaderCell className="team-explorer-row-rank" {...sortable('rank')}>
+                  {t('teamExplorerColumnRank')}
+                </TableHeaderCell>
+              )}
               <TableHeaderCell className="team-explorer-row-kind" {...sortable('kind')}>
                 {t('teamExplorerPaneKind')}
               </TableHeaderCell>
@@ -267,6 +267,7 @@ export function ContentList({
                 onToggleCompanions={onToggleCompanions}
                 nested={Boolean(companionOf(row))}
                 expanderSlot={expanderSlot}
+                rankColumn={rankColumn}
                 rank={
                   ranks?.known && carriesRank(row)
                     ? (ranks.ranks.get(row.id) ?? emptyRank(row.id))
@@ -313,6 +314,7 @@ function Row({
   onToggleCompanions,
   nested = false,
   expanderSlot = false,
+  rankColumn = false,
   rank = null,
   rankNow = 0,
   client,
@@ -342,6 +344,8 @@ function Row({
   nested?: boolean;
   /** Some row of the list has an expander: this one keeps its slot, empty or not. */
   expanderSlot?: boolean;
+  /** The list has a rank column at all; without one the cell is not drawn. */
+  rankColumn?: boolean;
   rank?: CreativeRank | null;
   rankNow?: number;
 }) {
@@ -415,11 +419,9 @@ function Row({
               onToggleCompanions(row.id);
             }}
           >
-            {companionsOpen ? (
-              <ChevronDown size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            ) : (
-              <ChevronRight size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            )}
+            {/* The tile's own paperclip with its count (090, FR-037); the open state is
+                said by aria-expanded and the aria-label, not by a second glyph. */}
+            <Paperclip size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
             <span>{companions}</span>
           </Button>
         ) : expanderSlot ? (
@@ -465,19 +467,21 @@ function Row({
       {/* Its own column right after the names, so the combs line up down the list; the launch
           count sits beside the comb, the date on hover. A video with no rank (never launched) is left
           blank: that is every video's starting state. */}
-      <TableCell className="team-explorer-row-rank">
-        {rankLeague && rank && (
-          <span className="creative-rank-list-mark">
-            <RankEmblem
-              league={rankLeague}
-              freshness={freshnessOf(rank.lastLaunchedAt, rankNow)}
-              size="list"
-              facts={rankFactsText(rank, t, language, rankNow)}
-            />
-            <span className="creative-rank-list-count">{launchCountText(rank)}</span>
-          </span>
-        )}
-      </TableCell>
+      {rankColumn && (
+        <TableCell className="team-explorer-row-rank">
+          {rankLeague && rank && (
+            <span className="creative-rank-list-mark">
+              <RankEmblem
+                league={rankLeague}
+                freshness={freshnessOf(rank.lastLaunchedAt, rankNow)}
+                size="list"
+                facts={rankFactsText(rank, t, language, rankNow)}
+              />
+              <span className="creative-rank-list-count">{launchCountText(rank)}</span>
+            </span>
+          )}
+        </TableCell>
+      )}
       <TableCell className="team-explorer-row-kind">{t(KIND_LABEL[row.kind])}</TableCell>
       <TableCell className="team-explorer-row-date">
         {formatDate(row.modifiedAt, language)}

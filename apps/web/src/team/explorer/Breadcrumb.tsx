@@ -101,7 +101,12 @@ export function Breadcrumb({
   return (
     <div className="team-explorer-location">
       {before}
-      <nav className="team-explorer-breadcrumb" aria-label={t('teamExplorerBreadcrumbLabel')}>
+      <nav
+        // A path deep enough to fold its middle gives up its ancestors sooner than a short one
+        // (090, FR-038): see `.is-deep` in explorer.css.
+        className={`team-explorer-breadcrumb${folded.length > 0 ? ' is-deep' : ''}`}
+        aria-label={t('teamExplorerBreadcrumbLabel')}
+      >
         <ol>
           {path.length > 0 && (
             <li className="team-explorer-breadcrumb-compact">

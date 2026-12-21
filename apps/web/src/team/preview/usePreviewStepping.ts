@@ -73,8 +73,9 @@ export function usePreviewStepping({
       setChanged(false);
       setStepped({ from: requested.id, id: to.id });
       onStep?.(shown(to));
+      neighbors?.onStepped?.(to.id);
     },
-    [beforeStep, onStep, requested.id]
+    [beforeStep, neighbors, onStep, requested.id]
   );
   const step = useCallback(
     (delta: -1 | 1) => {

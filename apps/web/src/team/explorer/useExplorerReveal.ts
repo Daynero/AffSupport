@@ -77,11 +77,24 @@ export function useExplorerReveal({
       const row = page.rows.find(candidate => candidate.id === revealItemId);
       if (row && row.kind !== 'folder') onPreview?.(summaryOf(row));
     }
-    window.requestAnimationFrame(() => {
-      Array.from(document.querySelectorAll<HTMLElement>('[data-material-id]'))
-        .find(element => element.dataset.materialId === revealItemId)
-        ?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-    });
+    // Tiles far down a long folder are not drawn (content-visibility) and stand at a guessed
+    // height, so the first scroll lands short of the file by the guess's error. Scrolled again
+    // until the file stops moving, it ends up in the middle of the window, as it was meant to.
+    let frames = 0;
+    let lastTop = Number.NaN;
+    const settle = () => {
+      const element = Array.from(document.querySelectorAll<HTMLElement>('[data-material-id]')).find(
+        candidate => candidate.dataset.materialId === revealItemId
+      );
+      if (!element?.scrollIntoView) return;
+      const top = element.getBoundingClientRect().top;
+      if (Math.abs(top - lastTop) < 2 || frames >= 12) return;
+      lastTop = top;
+      frames += 1;
+      element.scrollIntoView({ block: 'center', behavior: 'auto' });
+      window.requestAnimationFrame(() => window.requestAnimationFrame(settle));
+    };
+    window.requestAnimationFrame(settle);
   }, [
     currentFolderId,
     explorer.nodes,

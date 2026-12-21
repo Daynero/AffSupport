@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { TeamMaterialRow } from '@video-compressor/shared';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 
@@ -19,6 +19,8 @@ export interface PreviewNeighbors {
   browseClient: FolderPickerClient;
   /** A change made from the viewer: the explorer reads its page again. */
   onChanged: () => void;
+  /** The viewer stepped to another file: the explorer follows in the address (a replacement). */
+  onStepped?: (materialId: string) => void;
 }
 
 let current: PreviewNeighbors | null = null;
@@ -54,9 +56,14 @@ export function usePublishPreviewNeighbors(input: PreviewNeighbors | null) {
   const rows = input?.rows;
   const teamId = input?.teamId;
   const browseClient = input?.browseClient;
-  const onChanged = input?.onChanged;
+  const present = Boolean(input);
+  /* The callbacks are read at call time: callers build them inline, and a new function on every
+     render of the explorer must not republish — the viewer would redraw each time. What is
+     published changes only with the files, the space and the client. */
+  const callbacks = useRef({ onChanged: input?.onChanged, onStepped: input?.onStepped });
+  callbacks.current = { onChanged: input?.onChanged, onStepped: input?.onStepped };
   useEffect(() => {
-    if (!rows || !teamId || !browseClient || !onChanged) {
+    if (!rows || !teamId || !browseClient || !present) {
       publish(null);
       return;
     }
@@ -64,9 +71,10 @@ export function usePublishPreviewNeighbors(input: PreviewNeighbors | null) {
       teamId,
       rows: rows.filter(row => row.kind !== 'folder'),
       browseClient,
-      onChanged
+      onChanged: () => callbacks.current.onChanged?.(),
+      onStepped: id => callbacks.current.onStepped?.(id)
     });
-  }, [rows, teamId, browseClient, onChanged]);
+  }, [rows, teamId, browseClient, present]);
   useEffect(() => () => publish(null), []);
 }
 

@@ -4320,6 +4320,7 @@ export const en = {
   teamFileMoveManyTitle: 'Move {count} selected to…',
   teamFolderPickerChoose: 'Choose a folder…',
   teamFolderPickerCurrentFolder: 'This folder',
+  teamFolderPickerHere: 'Current',
   teamProcessDestinationTitle: 'Save the result in…',
   teamFolderPickerTrailLabel: 'Folder path',
   teamFolderPickerRoot: 'Space root',

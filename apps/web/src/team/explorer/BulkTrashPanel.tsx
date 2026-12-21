@@ -7,6 +7,7 @@ import type {
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { ProcessPanel } from './ProcessPanel';
+import { useBulkTrashPanelShown } from './bulkTrashPanelShown';
 
 /** Delivery is acknowledged only by the mounted, visible result surface. */
 export function BulkTrashPanel({
@@ -17,6 +18,7 @@ export function BulkTrashPanel({
   names,
   executing = false,
   forever = false,
+  quietWhenShort = false,
   onRetry,
   onVisible,
   onDismiss
@@ -34,6 +36,12 @@ export function BulkTrashPanel({
    * (20261227220000), so the panel does not speak of a trash they never wait in.
    */
   forever?: boolean;
+  /**
+   * Show the panel only when the delete runs long or something did not go through
+   * (`bulkTrashPanelShown`); a short, clean one ends with the toast alone. Off by default, which
+   * is how the catalog manager still draws it.
+   */
+  quietWhenShort?: boolean;
   onRetry?: () => void;
   onVisible: (id: string, outcome?: 'unknown') => void;
   onDismiss?: (id: string) => void;
@@ -56,6 +64,7 @@ export function BulkTrashPanel({
     );
   };
   const hasNotes = group.items.some(noted);
+  const shown = useBulkTrashPanelShown(group, quietWhenShort, { hasNotes });
   const reportedHistorical = useRef<string | null>(null);
   const historicalFingerprint = historicalReceipts?.size
     ? JSON.stringify(
@@ -102,7 +111,15 @@ export function BulkTrashPanel({
       observer?.disconnect();
       document.removeEventListener('visibilitychange', foreground);
     };
-  }, [complete, hasNotes, historicalFingerprint, group.id, onVisible, onDismiss]);
+  }, [complete, hasNotes, historicalFingerprint, group.id, onVisible, onDismiss, shown]);
+  // A quiet delete that finished without ever being shown is acknowledged and closed here: the
+  // toast already told the person, and the group must not wait for a panel that never mounts.
+  useEffect(() => {
+    if (shown || !complete) return;
+    onVisible(group.id);
+    onDismiss?.(group.id);
+  }, [shown, complete, group.id, onVisible, onDismiss]);
+  if (!shown) return null;
   const confirmed = group.items.filter(item => item.state === 'confirmed').length;
   const unresolved =
     !executing && group.items.some(item => ['failed', 'unknown', 'queued'].includes(item.state));

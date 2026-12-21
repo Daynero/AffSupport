@@ -713,6 +713,8 @@ function ExplorerBody({
               expectedCount
             }}
             pending={pending}
+            browseClient={client}
+            onStepItem={itemId => onQueryChange({ itemId })}
             grid={{ companionRows: folded.children }}
             list={{
               companionCounts: folded.counts,
