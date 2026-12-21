@@ -17,6 +17,24 @@ function say(place: KnowledgePlaceId, element: HTMLElement, open: boolean) {
 const HEADING = 'h1,h2,h3';
 
 /**
+ * The first heading a person can see. A visually hidden one (the 1×1 px `sr-only` box, or
+ * clipped away) names the window for a screen reader, but a pin stood by it would point at
+ * nothing; it is passed over for the next visible heading, or the surface.
+ */
+function visibleHeading(surface: HTMLElement): HTMLElement | null {
+  for (const heading of surface.querySelectorAll<HTMLElement>(HEADING)) {
+    const { width, height } = heading.getBoundingClientRect();
+    const style = getComputedStyle(heading);
+    const tiny = (width > 0 || height > 0) && width <= 2 && height <= 2;
+    const clipped =
+      `${style.clipPath}`.startsWith('inset(50%') ||
+      /^rect\(0/u.test(`${style.clip}`.replace(/\s/gu, ''));
+    if (!tiny && !clipped) return heading;
+  }
+  return null;
+}
+
+/**
  * A window's place: its first heading carries it, or the surface itself until a heading
  * arrives. Without a place (or while the window is closed: pass `undefined`) nothing changes.
 
@@ -29,7 +47,7 @@ export function useKnowledgePlace(
   useEffect(() => {
     const surface = place && surfaceRef.current;
     if (!surface) return;
-    let element: HTMLElement = surface.querySelector<HTMLElement>(HEADING) ?? surface;
+    let element: HTMLElement = visibleHeading(surface) ?? surface;
     element.dataset.knowledgePlace = place;
     say(place, element, true);
     // A window whose content arrives later (Каталоги: a frame, then the manager) has no heading
@@ -38,7 +56,7 @@ export function useKnowledgePlace(
     let watch: MutationObserver | null = null;
     if (element === surface && typeof MutationObserver === 'function') {
       watch = new MutationObserver(() => {
-        const heading = surface.querySelector<HTMLElement>(HEADING);
+        const heading = visibleHeading(surface);
         if (!heading) return;
         watch?.disconnect();
         watch = null;

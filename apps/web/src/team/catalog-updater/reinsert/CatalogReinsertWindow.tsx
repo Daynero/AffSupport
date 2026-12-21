@@ -328,6 +328,7 @@ function InsertsWindow({
         </IconButton>
       }
       className="catalog-reinsert-window"
+      knowledgePlace="studio-reinsert"
       onClose={onClose}
     >
       <div className="catalog-reinsert-body">

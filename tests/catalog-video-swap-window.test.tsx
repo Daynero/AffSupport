@@ -196,6 +196,10 @@ describe('the window in «Swap video»', () => {
     expect(dialog.querySelector('.catalog-reinsert-queue-item')).toBeNull();
     // The server was asked about both videos of the catalog.
     expect(catalogReinsertApi.read).toHaveBeenCalledWith(TEAM, [OLD, NEW]);
+    // 094: the window's title is its place in the knowledge guide.
+    expect(within(dialog).getByRole('heading', { name: 'Swap video' }).dataset.knowledgePlace).toBe(
+      'catalog-swap'
+    );
   });
 
   it('«Replace» sends the old and the new video; replacing, then replaced, each told once', async () => {

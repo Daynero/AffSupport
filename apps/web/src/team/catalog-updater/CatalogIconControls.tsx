@@ -1,6 +1,10 @@
 import { isR2Space } from '../../api/space-storage';
 import { productCountMaxOf } from '../product-catalog/useProductCountMax';
-import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
+import {
+  useCatalogImagePolicyLoading,
+  useLegacyCatalogImageSettings,
+  useOptionalTeam
+} from '../TeamContext';
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Clapperboard, CloudUpload, Link, Image, Type, ListPlus, LoaderCircle } from 'lucide-react';
 import type { CatalogUpdateProfile } from '@video-compressor/shared';
@@ -87,7 +91,9 @@ export function useCatalogToggleSlots(own?: boolean): readonly CatalogToggleSlot
   const growSlot = own ?? fromList;
   const activeTeamId = useOptionalTeam()?.activeTeamId;
   const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
-  const legacyImages = useLegacyCatalogImageSettings();
+  // While the policy is read the images toggle keeps its place (drawn empty), so it does not
+  // appear late and push its neighbours (091, wave 2b).
+  const legacyImages = useLegacyCatalogImageSettings() || useCatalogImagePolicyLoading();
   return useMemo(
     () => [
       ...CATALOG_FIELDS.map(({ field }) => field).filter(
@@ -150,10 +156,13 @@ export function CatalogIconControls({
   const slots = useCatalogToggleSlots();
   // 062: several videos keep restitch and texts; images keep texts (R2 is separate).
   // In an R2 space several videos also add products, while they re-stitch.
+  const imagesPending = useCatalogImagePolicyLoading();
   const fieldsHere = new Set(
-    CATALOG_FIELDS.filter(({ field }) => catalogFieldAllowed(profile, field, { r2: spaceR2 })).map(
-      ({ field }) => field
-    )
+    CATALOG_FIELDS.filter(
+      ({ field }) =>
+        !(imagesPending && field === 'refreshImages') &&
+        catalogFieldAllowed(profile, field, { r2: spaceR2 })
+    ).map(({ field }) => field)
   );
   const hasGrowCount = Boolean(
     onGrowCount && profile.growProducts && profile.growCount !== undefined

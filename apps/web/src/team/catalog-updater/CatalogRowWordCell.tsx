@@ -105,9 +105,20 @@ export function catalogWordTitle(
       );
     case 'failed': {
       if (row.videoGeneration?.state === 'unknown') return t('catalogUpdaterVideoUnknownStop');
-      const reason = word.code
-        ? catalogCodeMessage(word.code, t)
-        : t('catalogUpdaterResult_failed');
+      // The word says «failed» once; the sentence says why — from the attempt, else from the
+      // space's connection, which is what the repair button is for. Neither: the word alone.
+      const state = row.driveConnection?.state;
+      const code =
+        word.code ??
+        (state === 'needs_reauth'
+          ? 'NEEDS_REAUTH'
+          : state === 'root_missing'
+            ? 'ROOT_MISSING'
+            : state === 'detached'
+              ? 'CONNECTION_DETACHED'
+              : null);
+      const reason = code ? catalogCodeMessage(code, t) : undefined;
+      if (!reason) return nextTry ?? undefined;
       return nextTry ? `${reason} · ${nextTry}` : reason;
     }
   }
