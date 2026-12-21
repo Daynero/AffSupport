@@ -12,7 +12,12 @@ import {
 } from '../apps/web/src/components/toast';
 import { INITIAL_SETUP } from '../apps/web/src/inserts/job';
 import { useExportNotice } from '../apps/web/src/studio/export/useExportNotice';
-import type { PlanModel, ReadingModel, RecipeModel } from '../apps/web/src/inserts/model';
+import type {
+  FindModel,
+  PlanModel,
+  ReadingModel,
+  RecipeModel
+} from '../apps/web/src/inserts/model';
 import { ExportPopover } from '../apps/web/src/studio/export/ExportPopover';
 import type { ExportModel, ExportResult } from '../apps/web/src/studio/export/types';
 import { ClipsPanel, clipMatches } from '../apps/web/src/studio/montage/ClipsPanel';
@@ -87,6 +92,33 @@ const foot = (over: {
   });
 
 describe('recipeFoot', () => {
+  it('says one wait in one line while the search and the reading fetch the same video', () => {
+    const finding = (over: Partial<FindModel>) =>
+      ({
+        state: 'running',
+        stage: 'downloading',
+        fraction: null,
+        needsAgent: false,
+        ...over
+      }) as FindModel;
+    const fetching = reading({ voice: 'running', step: 'downloading', fraction: 0.4 });
+    const at = (find: FindModel, read: ReadingModel) =>
+      recipeFoot({ recipe: recipe(), reading: read, plan: plan(), made: false, finding: find })
+        ?.body;
+    expect(at(finding({}), fetching)).toEqual({
+      kind: 'reading',
+      step: 'montageLoading',
+      fraction: 0.4,
+      search: true
+    });
+    expect(at(finding({ stage: 'looking', fraction: 0.2 }), fetching)).toEqual({
+      kind: 'reading',
+      step: 'reinsertFinding',
+      fraction: 0.2,
+      search: true
+    });
+  });
+
   it('has nothing to offer while the plan waits for something to compose from', () => {
     expect(foot({ plan: plan({ state: 'waiting' }) })).toBeNull();
     expect(foot({ reading: reading({ voice: 'idle', clips: 'idle' }) })).toBeNull();
