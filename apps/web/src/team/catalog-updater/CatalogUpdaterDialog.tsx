@@ -7,7 +7,15 @@ import type { TeamAnalyticsStorage } from '@video-compressor/shared';
 import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
 import { createPortal } from 'react-dom';
 import { TeamApiError } from '../../api/team';
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode
+} from 'react';
 import type {
   CatalogMutationOptions,
   CatalogRegistryRow,
@@ -125,9 +133,12 @@ function CatalogUpdaterDialogScope({
   onClose,
   onChanged,
   onReveal,
-  notice
+  notice,
+  returnFocus
 }: {
   teamId: string;
+  /** Where focus goes on close, when the opener was gone before this window mounted. */
+  returnFocus?: HTMLElement | null;
   /** 034 — a line above the list: the updater the pause left off, with its switch. */
   notice?: ReactNode;
   client?: CatalogUpdaterDialogClient;
@@ -737,6 +748,34 @@ function CatalogUpdaterDialogScope({
   }, [registry.rows, registry.lastLoadedAt, addressId]);
   const chipCounts = useMemo(() => catalogChipCounts(rows, now), [rows, now]);
 
+  /*
+   * The layers of Escape, innermost first: a menu, a popover or a window over this one, a search
+   * with words in it, the selection, and last the manager. The first three answer before the key
+   * gets here; this is the fourth. A key from outside the window's own elements (a menu in a
+   * portal) is not ours to take.
+   */
+  const releaseSelectionOnEscape = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || selected.size === 0) return;
+    const target = event.target as HTMLElement;
+    if (!event.currentTarget.contains(target)) return;
+    if (target.id === searchId && query !== '') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const chosen = Array.from(
+      listRef.current?.querySelectorAll<HTMLElement>('[data-catalog-id]') ?? []
+    ).filter(element => selected.has(element.dataset.catalogId ?? ''));
+    const inList = target.closest('[data-catalog-id]') !== null || target.id === searchId;
+    setSelected(new Set());
+    // The bulk bar goes with the selection; a focus that was in it would fall to the page.
+    if (!inList)
+      requestAnimationFrame(() =>
+        (
+          chosen.at(-1)?.querySelector<HTMLElement>('button, input, a[href]') ??
+          document.getElementById(searchId)
+        )?.focus()
+      );
+  };
+
   return (
     <Modal
       bare
@@ -745,6 +784,8 @@ function CatalogUpdaterDialogScope({
       backdropClassName="team-updater-backdrop"
       className="team-updater-dialog catalog-manager-dialog"
       initialFocus={`[id="${searchId}"]`}
+      returnFocus={returnFocus}
+      onKeyDown={releaseSelectionOnEscape}
     >
       <CatalogUpdaterHeader
         titleId={titleId}

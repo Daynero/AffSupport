@@ -2,9 +2,9 @@
  * The file manager's selection grammar, as pure functions (the owner, 2026-10: "select several
  * files by dragging a rectangle, the way Finder and Explorer do").
  *
- * Two states live side by side in the explorer: the focused row (the one the pane describes and
- * the arrows move from) and the checked set (what a batch acts on). A plain press focuses and
- * leaves the checked set alone; ⌘/Ctrl adds or removes one; Shift takes the run from the anchor;
+ * Two states live side by side in the explorer: the focused row (the one the arrows move from and
+ * the keys act on) and the checked set (what a batch acts on). A plain press on a file focuses it
+ * and makes it the only one checked; ⌘/Ctrl adds or removes one; Shift takes the run from the anchor;
  * a rectangle drawn over empty space checks what it touches; a press on empty space lets go.
  *
  * Nothing here touches the DOM: the hooks measure, these decide, and the tests read these.
@@ -55,6 +55,10 @@ export interface Modifiers {
   shiftKey: boolean;
   metaKey: boolean;
   ctrlKey: boolean;
+  /** Which press of a run this is (1 for the first, 2 for the second of a double-click). */
+  detail?: number;
+  /** The element the press landed on, so focus can return to the list's own keyboard. */
+  currentTarget?: EventTarget | null;
 }
 
 /** ⌘ on a Mac (where Ctrl+press is the context menu), Ctrl elsewhere. */
@@ -125,6 +129,8 @@ export function pressKind(modifiers: Modifiers, apple: boolean): PressKind {
 export interface PressInput {
   kind: PressKind;
   clickedId: string;
+  /** The pressed row is a folder: pressing it focuses it and leaves the checked set alone. */
+  clickedIsFolder?: boolean;
   /** The rows in the order the reader sees them — the order the arrow keys walk. */
   order: readonly string[];
   checked: ReadonlySet<string>;
@@ -141,12 +147,10 @@ export interface PressResult {
 /**
  * One press on a row or a tile.
  *
- * - plain: focuses it and leaves the checked set as it is. Finder would let go of the others here,
- *   and this explorer deliberately does not: the set is built across folders (a double-click on a
- *   folder is a plain press first, and must not drop what was gathered on the way in), and the
- *   selection bar above the list leaves with the set — the list jumped by the bar's height between
- *   the two presses of a double-click, and the second press landed on another row. Letting go is
- *   a press on empty space, Escape, or the bar's cross.
+ * - plain: the row becomes the one chosen — focused, checked, and the others let go — so a click
+ *   always leaves the selection bar with something to act on (090, FR-020). A folder is only
+ *   focused, and what was gathered stays: a press on one is the first half of the double-click
+ *   that goes in, and the set is built across folders. It is chosen with its box, ⌘-press or Space.
  * - toggle (⌘/Ctrl): adds or removes it. With nothing checked yet, the row focused by the previous
  *   plain press joins it, as Finder's ⌘-press keeps the item already selected.
  * - range (Shift): checks the run from the anchor to it, on top of what was checked before the
@@ -158,7 +162,7 @@ export function applyPress(input: PressInput): PressResult {
     Boolean(id) && order.includes(id as string);
 
   if (kind === 'plain') {
-    const next = new Set(checked);
+    const next = input.clickedIsFolder ? new Set(checked) : new Set([clickedId]);
     return { checked: next, focusId: clickedId, anchor: { id: clickedId, base: [...next] } };
   }
 

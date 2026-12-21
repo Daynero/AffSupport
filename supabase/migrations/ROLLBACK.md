@@ -6787,6 +6787,37 @@ Only adds indexes; no data, column, constraint or function changes. To reverse, 
 `drop index if exists <schema>.<table>_<column>_ix;`. The only effect is that deleting a material goes
 back to reading the referencing tables in full.
 
+## 20270128700000 — ⌘K and the Studio as a screen in analytics (092 wave 3)
+
+Replaces `public.analytics_properties_are_safe_v2(jsonb)`: `team_studio` joins `nav_from_screen` /
+`nav_to_screen`, and the number `result_position` (1..100) is allowed. One base: the guard every
+database holds since 087 — 20261227600000's body with `team_uploads` in both screen lists, from
+`20270118100000_meta_catalog_uploads.sql`. `team_uploads` stays.
+
+Any other guard raises `ANALYTICS_GUARD_CHANGED` and nothing changes. Running it again changes
+nothing. Apply the file in one transaction: it keeps the guard it ran over in a transaction-local
+setting.
+
+To go back, roll the web back first (a build that sends `team_studio` or `result_position` would
+then have those events refused). Then, in one transaction, rebuild the guard from its current
+definition with the three edits undone:
+
+```sql
+do $x$ begin execute replace(replace(replace(
+  pg_get_functiondef('public.analytics_properties_are_safe_v2(jsonb)'::regprocedure),
+  $q$,'team_studio'$q$, ''),
+  $q$,
+        'result_position'
+      ])$q$, $q$
+      ])$q$),
+  $q$,
+        ('result_position', 1, 100)
+      ) as bound$q$, $q$
+      ) as bound$q$); end $x$;
+```
+
+Events already stored keep their values.
+
 ## 20270129100000 — which stretch of a video its sprite covers (Studio, 087)
 
 Adds `public.space_objects.sprite_span_ms` and `public.space_uploads.media_sprite_span_ms` (nullable,

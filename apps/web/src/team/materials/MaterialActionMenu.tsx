@@ -1,4 +1,10 @@
-import { ArrowDownToLine, ListPlus, MoreHorizontal, type LucideIcon } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  Clapperboard,
+  ListPlus,
+  MoreHorizontal,
+  type LucideIcon
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   ContextMenu,
@@ -42,15 +48,15 @@ import {
  * The key an action answers to in the explorer's own rows and tiles (090, FR-004).
  *
  * Only there: the keyboard acts on the folder the explorer is showing, so a task's attachment or
- * a search result that wore «⌘C» would promise something nothing listens for. F2 waits for the
- * keyboard wave; paste carries none, because ⌘V pastes into the open folder and this row pastes
- * into this one.
+ * a search result that wore «⌘C» would promise something nothing listens for. Paste carries
+ * none, because ⌘V pastes into the open folder and this row pastes into this one.
  */
 const EXPLORER_KEYS: Partial<Record<MaterialActionId, string>> = {
   open: 'enter',
   copyToClipboard: 'mod+c',
   cutToClipboard: 'mod+x',
-  trash: 'delete'
+  trash: 'delete',
+  rename: 'f2'
 };
 
 function shortcutFor(id: MaterialActionId, host: ActionHost | undefined): string | undefined {
@@ -103,7 +109,8 @@ function toEntry(
 /** What the folded row is called, and the glyph it wears (090, FR-003). */
 const FOLD_ROW: Record<MaterialActionFold, { labelKey: TranslationKey; icon: LucideIcon }> = {
   download: { labelKey: 'materialActionDownload', icon: ArrowDownToLine },
-  task: { labelKey: 'materialActionToTask', icon: ListPlus }
+  task: { labelKey: 'materialActionToTask', icon: ListPlus },
+  studio: { labelKey: 'studioTitle', icon: Clapperboard }
 };
 
 /**
@@ -199,7 +206,8 @@ export function MaterialActionMenu({
   label,
   size = 'sm',
   className,
-  contextTarget
+  contextTarget,
+  onOpenChange
 }: {
   list: MaterialActionList;
   /** Names the menu — "Actions on <file>" — for assistive technology. */
@@ -217,12 +225,16 @@ export function MaterialActionMenu({
    * starts feeling like it is holding you hostage.
    */
   contextTarget?: string;
+  /** Told when either copy of the menu opens or closes — for what is read only on demand. */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useI18n();
   const agentLock = useAgentLock();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const shown = open || at !== null;
+  useEffect(() => onOpenChange?.(shown), [onOpenChange, shown]);
 
   useEffect(() => {
     if (!contextTarget) return;

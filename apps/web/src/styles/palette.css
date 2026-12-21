@@ -95,6 +95,13 @@
   overflow-y: auto;
 }
 
+/* One height whatever it holds (092, US6): the list does not jump as rows arrive or the words
+   change, and at 1440×800 it shows ten rows. A short window shrinks it, never the field. */
+.modal-search .workspace-palette > .workspace-palette-list {
+  flex: 0 1 auto;
+  block-size: calc(var(--control-height-md) * 11);
+}
+
 /* Nothing typed and nothing remembered: a quiet line, not a heading. */
 .workspace-palette-list > .ui-empty {
   justify-items: start;
@@ -108,10 +115,8 @@
   font-weight: var(--weight-body);
 }
 
-/* A list still on its way says nothing yet: the spinner in the field is the word. */
-.workspace-palette-list:empty {
-  display: none;
-}
+/* A list still on its way says nothing yet — the spinner in the field is the word — and keeps
+   its height, so the answer does not move the footer. */
 
 .workspace-palette-group {
   display: grid;
@@ -130,17 +135,59 @@
   border-radius: var(--radius-sm);
 }
 
-.workspace-palette-option > svg {
+.workspace-palette-icon {
+  display: inline-grid;
   flex: none;
+  place-items: center;
+  inline-size: var(--icon-size);
+  block-size: var(--icon-size);
   color: var(--color-neutral-text-muted);
+}
+
+.workspace-palette-icon > svg {
+  inline-size: var(--icon-size);
+  block-size: var(--icon-size);
 }
 
 .workspace-palette-option[data-active='true'] {
   background: var(--color-neutral-surface-subtle);
 }
 
-.workspace-palette-option[data-active='true'] > svg {
+.workspace-palette-option[data-active='true'] > .workspace-palette-icon {
   color: var(--color-secondary-solid);
+}
+
+/* A row's key, on its right, one cap per key — as the shortcut sheet draws it. */
+.workspace-palette-keys {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+}
+
+.workspace-palette-option small + .workspace-palette-keys {
+  margin-inline-start: 0;
+}
+
+.workspace-palette-keys kbd {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: var(--control-height-xs);
+  block-size: var(--control-height-xs);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-neutral-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-neutral-text-muted);
+  font-family: inherit;
+  font-size: var(--text-caption);
+  line-height: 1;
+}
+
+/* The server is still being asked: said only once the wait is long enough to see. */
+.workspace-palette-wait {
+  display: inline-flex;
+  animation: ui-route-skeleton-in var(--motion-fast) var(--ease-out-curve) var(--delay-skeleton)
+    both;
 }
 
 /* ---- The footer: the last row --------------------------------------------- */
@@ -162,4 +209,23 @@
   .modal-backdrop:has(> .modal-search > .workspace-palette) {
     padding-top: var(--space-3);
   }
+}
+
+/* The shortcut sheet's groups: one column, two side by side when the sheet is wide (092). */
+.workspace-shortcuts-groups {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* Two columns that fill top to bottom, a group never split: the sheet balances its own height,
+   and the Studio's long group starts the second column instead of the bottom of the first. */
+.workspace-shortcuts-groups.is-wide {
+  display: block;
+  columns: 2;
+  column-gap: var(--space-6);
+}
+
+.workspace-shortcuts-groups.is-wide > section {
+  break-inside: avoid;
+  padding-block-end: var(--space-4);
 }

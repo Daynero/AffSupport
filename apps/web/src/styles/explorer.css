@@ -1246,6 +1246,10 @@
 .team-explorer-pane-facts dd {
   margin: 0;
 }
+/* The summary's lines wrap each pair for the reader's sake; the grid still sees dt and dd. */
+.team-explorer-pane-fact {
+  display: contents;
+}
 @media (max-width: 1024px) {
   .team-explorer.has-pane {
     grid-template-columns: minmax(0, 1fr);
@@ -1395,6 +1399,14 @@
 }
 .team-explorer-tree [role='treeitem'].is-drop-target > .team-explorer-tree-row {
   outline: 2px dashed var(--color-accent);
+}
+/* The places that are not folders but take a drop: the root, the trash and the crumbs (090). */
+.team-explorer-tree-root.is-drop-target,
+.team-explorer-tree-trash.is-drop-target,
+.team-explorer-crumb-drop.is-drop-target {
+  outline: 2px dashed var(--color-accent);
+  outline-offset: -2px;
+  background: color-mix(in oklab, var(--color-accent) 12%, transparent);
 }
 /* A folder in the list or the grid, while files are held over it. */
 .team-explorer-row.is-drop-target,
@@ -2128,4 +2140,52 @@
 }
 .team-explorer-placeholder .ui-skeleton--row {
   height: var(--control-height-sm);
+}
+
+/* Files on their way into the open folder (090, FR-024): a quiet row each — glyph, name, the
+   state in a word, a thin bar — above the folder's own rows, which it never moves sideways. */
+.team-explorer-pending {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+}
+.team-explorer-pending-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(80px, 160px);
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+}
+.team-explorer-pending-icon {
+  width: 20px;
+  height: 20px;
+}
+.team-explorer-pending-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-explorer-pending-state {
+  white-space: nowrap;
+}
+
+/*
+ * The highlighted item says where the keyboard is (090, FR-022). A ring round the whole list
+ * beside it said the same thing twice, and at the list's full height it read as two stray
+ * lines down the sides. Where nothing is highlighted the list keeps its ring: the focus is
+ * still somewhere a person can see.
+ */
+.team-explorer-content-keys:focus-visible:has([aria-selected='true']) {
+  outline: none;
 }

@@ -15,6 +15,45 @@ export function trackThemePreference(theme: Theme) {
   });
 }
 
+/*
+ * The theme a person wears, reported once per person and browser while it stays the same.
+ * The snapshot was sent on every sign-in and token refresh — 32 495 events in a fortnight, a
+ * page load each (092). `person:theme` remembers what was last reported; private mode, where
+ * storage throws, reports and signs in as before.
+ */
+const SNAPSHOT_KEY = 'wishly.theme.analytics-snapshot.v1';
+
+function readSnapshot(): string | null {
+  try {
+    return localStorage.getItem(SNAPSHOT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSnapshot(value: string) {
+  try {
+    localStorage.setItem(SNAPSHOT_KEY, value);
+  } catch {
+    /* Private mode: the next load reports again, nothing breaks. */
+  }
+}
+
+/** On establishing who is signed in: the theme, unless already reported for them as it is. */
+export function snapshotThemePreference(userId: string, theme: Theme) {
+  const marker = `${userId}:${theme}`;
+  if (readSnapshot() === marker) return;
+  trackThemePreference(theme);
+  writeSnapshot(marker);
+}
+
+/** A person's own change: reported as ever, and remembered so the next load does not repeat it. */
+function rememberThemeChange(theme: Theme) {
+  const previous = readSnapshot();
+  const separator = previous?.lastIndexOf(':') ?? -1;
+  if (previous && separator > 0) writeSnapshot(`${previous.slice(0, separator)}:${theme}`);
+}
+
 /** Reads the theme the FOUC-prevention inline script already committed to <html>. */
 export function getInitialTheme(): Theme {
   if (typeof document !== 'undefined') {
@@ -97,6 +136,7 @@ export function useTheme() {
     if (themeRef.current === next) return;
     themeRef.current = next;
     trackThemePreference(next);
+    rememberThemeChange(next);
     setThemeState(next);
     localStorage.setItem(STORAGE_KEY, next);
     transitionTheme(next, origin ?? null);

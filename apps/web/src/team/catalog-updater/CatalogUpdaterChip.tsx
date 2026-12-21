@@ -5,6 +5,7 @@ import type { CatalogUpdaterState } from '../../api/team';
 import { useRemaining } from './UpdaterCountdown';
 import { WorkspaceChip } from '../workspace/WorkspaceChip';
 import { teamErrorMessageFor } from '../errors';
+import { preloadCatalogUpdater } from './LazyCatalogUpdaterDialog';
 import { Tooltip } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 
@@ -95,6 +96,8 @@ export function CatalogUpdaterChip({
         href={href}
         aria-label={t('catalogUpdaterEntry')}
         onClick={onNavigate}
+        onPointerEnter={preloadCatalogUpdater}
+        onFocus={preloadCatalogUpdater}
       >
         <RefreshCw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         {/* On a phone the header keeps one row: the word goes, the name stays. */}
@@ -113,6 +116,7 @@ export function CatalogUpdaterChip({
         className="team-updater-chip"
         href={href}
         onPress={onNavigate}
+        onPrefetch={preloadCatalogUpdater}
         label={`${t('catalogUpdaterChipOpen')}: ${scheduled ? `${scheduled}. ` : ''}${status}`}
       >
         {!(active || (oneOff && !attention)) && (
