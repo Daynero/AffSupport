@@ -4123,7 +4123,7 @@ export const en = {
   shortcutStudioPlay: 'Play or pause',
   shortcutStudioStep: 'A frame back or forward, nudge a clip',
   shortcutStudioStepSecond: 'The same by a second',
-  shortcutStudioEdge: 'Move the clip\'s end',
+  shortcutStudioEdge: "Move the clip's end",
   shortcutStudioJoin: 'To the previous or next cut',
   shortcutStudioSeek: 'To the start or the end',
   shortcutStudioDuplicate: 'Duplicate the clip',
