@@ -108,38 +108,47 @@ import {
  * the body empty.
  */
 // The assistant draws nothing until its own read answers, so its code need not block the first screen.
-const assistantWidget = recoverableLazy(() =>
-  import('../assistant/AssistantWidget').then(module => module.AssistantWidget)
+const assistantWidget = recoverableLazy(
+  () => import('../assistant/AssistantWidget'),
+  module => module.AssistantWidget
 );
 const AssistantWidget = assistantWidget.Component;
-const taskSection = recoverableLazy(() =>
-  import('../tasks/TaskSpace').then(module => module.TaskSpace)
+const taskSection = recoverableLazy(
+  () => import('../tasks/TaskSpace'),
+  module => module.TaskSpace
 );
-const accountSection = recoverableLazy(() =>
-  import('../accounts/AccountSpace').then(module => module.AccountSpace)
+const accountSection = recoverableLazy(
+  () => import('../accounts/AccountSpace'),
+  module => module.AccountSpace
 );
-const launchSection = recoverableLazy(() =>
-  import('../launches/LaunchSpace').then(module => module.LaunchSpace)
+const launchSection = recoverableLazy(
+  () => import('../launches/LaunchSpace'),
+  module => module.LaunchSpace
 );
-const explorerSection = recoverableLazy(() =>
-  import('../explorer/ExplorerShell').then(module => module.ExplorerShell)
+const explorerSection = recoverableLazy(
+  () => import('../explorer/ExplorerShell'),
+  module => module.ExplorerShell
 );
 /* Meta uploads (087): an owner's section while the space is in the pilot. */
-const uploadSection = recoverableLazy(() =>
-  import('../uploads/UploadSpace').then(module => module.UploadSpace)
+const uploadSection = recoverableLazy(
+  () => import('../uploads/UploadSpace'),
+  module => module.UploadSpace
 );
 /* The studio's list of tools. The list of what it has is here (studio/tools.ts); each
    tool is a chunk of its own, loaded when it is opened. */
-const studioSection = recoverableLazy(() =>
-  import('../../studio/StudioSection').then(module => module.StudioSection)
+const studioSection = recoverableLazy(
+  () => import('../../studio/StudioSection'),
+  module => module.StudioSection
 );
 /* ⌘K and the shortcut sheet (092, FR-007/008): one chunk, fetched in idle time once the space
    is up, so the shell holds only the keys that open them. */
-const paletteChunk = recoverableLazy(() =>
-  import('../palette/PaletteHost').then(module => module.PaletteHost)
+const paletteChunk = recoverableLazy(
+  () => import('../palette/PaletteHost'),
+  module => module.PaletteHost
 );
-const sheetChunk = recoverableLazy(() =>
-  import('../palette/PaletteHost').then(module => module.ShortcutSheet)
+const sheetChunk = recoverableLazy(
+  () => import('../palette/PaletteHost'),
+  module => module.ShortcutSheet
 );
 const PaletteHost = paletteChunk.Component;
 const ShortcutSheet = sheetChunk.Component;
