@@ -1,4 +1,11 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  type CSSProperties,
+  type KeyboardEventHandler,
+  type ReactNode,
+  type RefObject
+} from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { KnowledgePlaceId } from '@video-compressor/shared';
@@ -69,6 +76,8 @@ export interface ModalProps {
   /** Ref to the dialog surface for callers that need DOM access. */
   dialogRef?: RefObject<HTMLDivElement | null>;
   style?: CSSProperties;
+  /** Keys pressed inside the window, before the Escape that closes it is looked at. */
+  onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   /**
    * 094 — the window's place in the knowledge guide. Its heading gets `data-knowledge-place`,
    * and the window says it came and went (`soty:knowledge-place`), so the guide's layer can
@@ -113,6 +122,7 @@ export function Modal({
   returnFocus,
   dialogRef,
   style,
+  onKeyDown,
   knowledgePlace,
   children
 }: ModalProps) {
@@ -178,6 +188,7 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={labelledBy}
         style={style}
+        onKeyDown={onKeyDown}
         {...data}
       >
         {/* The inventory's icon button at the touch size, pinned to the corner by

@@ -41,6 +41,16 @@ export const privacy: Record<Language, LegalSection[]> = {
       ]
     },
     {
+      id: 'meta',
+      heading: 'Facebook catalogs (Meta)',
+      paragraphs: [
+        'The owner of a space can connect a Facebook account to it to publish product catalogs. The connection uses Facebook Login for Business: Meta shows its own dialog, and the person chooses which business portfolios Soty may access. Soty asks Meta only for two permissions: business_management, to list the business portfolios the person granted, and catalog_management, to create product catalogs and product feeds in them.',
+        'Soty stores the Meta user ID and name of the connected account, the access token, the ID of the business portfolio a catalog was published to, and the IDs of the catalogs and feeds Soty created. The access token is encrypted in Supabase Vault and used only by server-side Edge Functions. It is never sent to the browser, to other members of the space, to product analytics or to application logs. Only the owner who connected the account can use the connection.',
+        'Soty uses Meta data only to publish and update the catalogs the owner asks for. It does not sell Meta data, does not use it for advertising or profiling, and does not use it to train artificial intelligence models. Catalogs and feeds Soty creates belong to the business portfolio they were created in; Soty never deletes them.',
+        '“Disconnect” in the Uploads tab deletes the stored access token at once. Deleting the social account or the space deletes the connection as well. Records of the catalogs and feeds Soty created stay with the space for its history and are deleted with the space or at your request to Soty support. You can also remove Soty’s access at any time in Facebook: Settings → Business integrations. How to request deletion: https://soty.pp.ua/data-deletion'
+      ]
+    },
+    {
       heading: 'Local media processing',
       paragraphs: [
         'Videos and selected images are processed on your computer by Soty Agent. Private media files and thumbnails are not stored on Soty servers. When you explicitly publish catalog pictures, selected local or Google Drive images are copied to Cloudflare R2 and become publicly readable by link. The copies are retained until publication is revoked or the space is deleted; removing a source or leaving a space does not revoke issued catalog links. When a member turns on “Copy the video to R2” for a catalog, that catalog’s ready video is copied from Google Drive to Cloudflare R2 and the catalog links to the copy through a public link that contains no file name, folder or space details; only the active version is kept, the previous copy is deleted once the catalog is confirmed on a newer one, and the copy is removed when the option is turned off, the catalog is permanently deleted or the space is deleted. Previously downloaded copies and external caches cannot be recalled.',
@@ -97,6 +107,16 @@ export const privacy: Record<Language, LegalSection[]> = {
         'Soty використовує дані користувача Google лише для описаних вище функцій просторів. Soty не продає дані користувача Google, не використовує їх для реклами й не використовує для розробки, покращення чи навчання узагальнених моделей штучного інтелекту або машинного навчання. Люди в Soty не читають дані користувача Google, окрім як з вашого дозволу для підтримки, з міркувань безпеки або коли цього вимагає закон. Використання та передавання в інші застосунки інформації, отриманої Soty від Google APIs, відповідає Google API Services User Data Policy, зокрема вимогам Limited Use.',
         'Власник простору може від’єднати або замінити папку Google Drive. Від’єднання видаляє збережений Google credential, коли його більше не використовує інше активне підключення, і не видаляє файли з Google Drive. Кешовані метадані каталогу, provenance та audit records можуть залишатися після від’єднання для збереження історії простору й можливості відновлення. Щоб попросити про видалення цих даних, зверніться до підтримки Soty; можуть діяти обов’язкові строки зберігання для безпеки чи згідно із законом.',
         'Коли Soty видаляє об’єкт Drive, він переноситься до кошика Google Drive, а не стирається назавжди; остаточне видалення й відновлення визначаються правилами Google Drive та прямими діями користувача. Єдиний виняток — тимчасова перезашита копія відео, яку Soty сам робить для оновлення каталогу за розкладом: коли її замінює наступна копія, стара видаляється одразу, бо це робочий файл, який ніхто не відкриває.'
+      ]
+    },
+    {
+      id: 'meta',
+      heading: 'Каталоги Facebook (Meta)',
+      paragraphs: [
+        'Власник простору може підключити до нього акаунт Facebook, щоб публікувати каталоги товарів. Підключення йде через Facebook Login for Business: Meta показує своє вікно, і людина сама обирає, до яких бізнес-портфоліо Soty матиме доступ. Soty просить у Meta лише два дозволи: business_management — щоб показати список бізнес-портфоліо, які людина надала, і catalog_management — щоб створювати в них каталоги товарів і фіди.',
+        'Soty зберігає Meta user ID та ім’я підключеного акаунта, токен доступу, ID бізнес-портфоліо, куди опубліковано каталог, і ID каталогів та фідів, створених Soty. Токен доступу зашифрований у Supabase Vault і використовується лише серверними Edge Functions. Він ніколи не потрапляє в браузер, до інших учасників простору, у продуктову аналітику чи журнали застосунку. Користуватися підключенням може лише власник, який його зробив.',
+        'Soty використовує дані Meta лише для публікації й оновлення каталогів, які просить власник. Soty не продає дані Meta, не використовує їх для реклами чи профілювання і не навчає на них моделі штучного інтелекту. Каталоги й фіди, створені Soty, належать бізнес-портфоліо, де їх створено; Soty їх не видаляє.',
+        '«Відключити» у вкладці «Заливи» одразу видаляє збережений токен. Видалення соца чи простору теж видаляє підключення. Записи про створені Soty каталоги й фіди лишаються з простором для історії й видаляються разом із простором або на запит до підтримки Soty. Також доступ Soty можна забрати будь-коли у Facebook: Налаштування → Бізнес-інтеграції. Як попросити видалення: https://soty.pp.ua/data-deletion'
       ]
     },
     {
@@ -197,6 +217,56 @@ export const terms: Record<Language, LegalSection[]> = {
       heading: 'Контакт',
       paragraphs: [
         'З будь-яких питань щодо цих умов звертайтеся до підтримки Soty на пошту, вказану нижче.'
+      ]
+    }
+  ]
+};
+
+/** /data-deletion: Meta's «Data deletion instructions URL» (087). */
+export const dataDeletion: Record<Language, LegalSection[]> = {
+  en: [
+    {
+      id: 'facebook',
+      heading: 'Facebook (Meta) connection',
+      paragraphs: [
+        'In Soty, open your space → Uploads, choose the connected social account and click “Disconnect”. Soty deletes the stored Meta access token at once.',
+        'To remove Soty’s access on Facebook too: Facebook → Settings & privacy → Settings → Business integrations → SOTY → Remove.'
+      ]
+    },
+    {
+      heading: 'Everything else Soty keeps about the connection',
+      paragraphs: [
+        'Write to Soty support at the address below, from the email of your Soty account, with the subject “Delete my data”. Name the space and, if you want, the Facebook account. We delete the Meta user ID, name and the records of catalogs and feeds Soty created, and confirm by email within 30 days.',
+        'Catalogs already created in your business portfolio belong to you; delete them in Commerce Manager if you no longer need them.'
+      ]
+    },
+    {
+      heading: 'Your Soty account',
+      paragraphs: [
+        'To delete your whole Soty account, write to the same address with the subject “Delete my account”. What Soty stores is described in the Privacy Policy: https://soty.pp.ua/privacy'
+      ]
+    }
+  ],
+  uk: [
+    {
+      id: 'facebook',
+      heading: 'Підключення Facebook (Meta)',
+      paragraphs: [
+        'У Soty відкрийте простір → «Заливи», оберіть підключений соц і натисніть «Відключити». Soty одразу видаляє збережений токен Meta.',
+        'Щоб забрати доступ і у Facebook: Facebook → Налаштування та конфіденційність → Налаштування → Бізнес-інтеграції → SOTY → Видалити.'
+      ]
+    },
+    {
+      heading: 'Усе інше, що Soty зберігає про підключення',
+      paragraphs: [
+        'Напишіть до підтримки Soty на пошту, вказану нижче, з пошти вашого акаунта Soty, з темою «Delete my data». Вкажіть простір і, за бажанням, акаунт Facebook. Ми видалимо Meta user ID, ім’я та записи про каталоги й фіди, створені Soty, і підтвердимо листом протягом 30 днів.',
+        'Каталоги, вже створені у вашому бізнес-портфоліо, належать вам; видаліть їх у Commerce Manager, якщо вони не потрібні.'
+      ]
+    },
+    {
+      heading: 'Акаунт Soty',
+      paragraphs: [
+        'Щоб видалити весь акаунт Soty, напишіть на ту саму адресу з темою «Delete my account». Що зберігає Soty, описано в Політиці конфіденційності: https://soty.pp.ua/privacy'
       ]
     }
   ]

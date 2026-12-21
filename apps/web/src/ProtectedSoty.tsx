@@ -14,7 +14,6 @@ import { recoverableLazy } from './lib/recoverable-lazy';
 import { HintLayer, RouteSkeleton } from './components/ui/index';
 import { KnowledgeBoot } from './knowledge/KnowledgeBoot';
 import AccountPage from './pages/AccountPage';
-import AdminPage from './pages/AdminPage';
 import { ToolSetupState } from './components/ToolSetupState';
 import ReleaseUpdateNotice from './components/ReleaseUpdateNotice';
 import { NextChannelBadge } from './components/NextChannelBadge';
@@ -28,6 +27,9 @@ import { useSpaceOffersReconnect } from './components/ReconnectAction';
 
 const teamSpace = recoverableLazy(() => import('./team/TeamSpace').then(module => module.default));
 const TeamSpace = teamSpace.Component;
+
+const adminPage = recoverableLazy(() => import('./pages/AdminPage').then(module => module.default));
+const AdminPage = adminPage.Component;
 
 /*
  * Every navigation into a tool or a space waits for that screen's code (up to
@@ -107,7 +109,18 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
   const tool = toolByPath(path);
   if (tool) return <ToolRoute tool={tool} />;
   if (path === '/account') return <AccountPage />;
-  if (path === '/admin') return <AdminPage />;
+  if (path === '/admin')
+    return (
+      <Suspense
+        fallback={
+          <main className="page-container">
+            <RouteSkeleton variant="lobby" />
+          </main>
+        }
+      >
+        <AdminPage />
+      </Suspense>
+    );
   // Team mode owns everything under /team: the space id and section live in the
   // path, so an exact match would have made every addressable section a 404.
   // The full route (not just the pathname) is parsed because the query half —

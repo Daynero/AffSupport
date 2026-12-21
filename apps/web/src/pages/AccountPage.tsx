@@ -119,6 +119,15 @@ export default function AccountPage() {
     document.title = `${t('accountTitle')} — Soty`;
   }, [t]);
 
+  // 092: one per opening of «my settings»; `screen_identifier` = me (the space's are `space`).
+  useEffect(() => {
+    try {
+      analytics.track('settings_section_opened', { screen_identifier: 'me' });
+    } catch {
+      /* Telemetry never stops the page. */
+    }
+  }, []);
+
   if (!profile || !user) {
     sawSkeleton.current = true;
     return (

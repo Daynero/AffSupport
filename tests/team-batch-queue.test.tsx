@@ -213,6 +213,9 @@ function renderShell(rows: TeamMaterialRow[]) {
   // The space the person is in comes from the device, and the batch only exists
   // for someone allowed to process files.
   localStorage.setItem('wishly.active-team.v1', TEAM.id);
+  // Since 090 a click only chooses the file; its Transcribe button lives in the details pane,
+  // which is opened on demand — these tests start from a pane that is already open.
+  localStorage.setItem('soty.team.explorer.details', 'open');
   render(
     <ToastProvider>
       <TeamProvider realtime={false} initialTeams={[TEAM]}>

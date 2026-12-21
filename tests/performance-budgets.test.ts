@@ -129,6 +129,55 @@ const FEATURE_087_LAUNCH_ALLOWANCE = 480;
 // rest of the 700 B is the noise between builds of one source named above (110 B by the commit
 // name, 80 B by the Node version) and no more. To be cut at the next re-baseline.
 const FEATURE_089_LAUNCH_ALLOWANCE = 700;
+// 086 (end videos), 2026-12-21: the tail pool's encoder, mediabunny, in a chunk of its own
+// (`tail-media`, 123 104 B). Lazy and off every first screen: ProtectedSoty -> AdminPage ->
+// admin/TailVideoPanel -> api/tail-pool.ts `prepareTailVideo` -> `await import('./tail-media')`,
+// which runs only when an administrator picks a video to upload to the pool; neither the space's
+// direct entry nor its section warm-up reaches it. The budget counts every chunk, so laziness
+// cannot buy it back; this allows that chunk and nothing else — the tail pool's admin panels in
+// ProtectedSoty (about 4.5 kB, loaded with every signed-in page) stay charged. Margin 396 B: the
+// chunk carries no commit name, but this machine's Node (Homebrew zlib) counts gzip a little
+// smaller than CI's. To be cut at the next re-baseline.
+const FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE = 123_500;
+// 088 (replace inserts), 2026-12-21: its lazy part, 22 363 B measured on eaa32b27d against the
+// 087 allowance's base (3bd7ae521) — each module's share of its chunk's gzip; the window's
+// stylesheet counted whole. The «Replace inserts» window (catalog-updater/CatalogUpdaterDialog
+// renders LazyCatalogReinsertWindow, a `lazy()` import, only once the window is opened: 4.5 kB
+// and its 938 B sheet), the version maker (reinsertQueue.ts imports inserts/reinsertVersion,
+// which imports reinsert/version, only while a version is being made: 2.9 kB), and the Studio's
+// inserts tool (InsertsPage, clips, job, foundMemory, project, usePaidStep, ReinsertPage: about
+// 12 kB, loaded by studio/tools.ts when the tool is opened). None of it is on a first screen or
+// in the section warm-up; 088's 6.2 kB on the space's first screen (the reinsert queue in
+// catalogRowState, the Studio seed) and 1.2 kB in the warm-up stay charged. Margin 437 B for
+// the split by share and the Node/zlib difference. To be cut at the next re-baseline.
+// 088, 2026-12-21, after 0b9e81119: the reinsert queue left the first screen too. Its chunk
+// `reinsertQueue` (3 975 B gzip, the queue and useCatalogReinsert) is reached only through
+// `import()` in catalog-updater/reinsert/useCatalogReinsert.ts:30 (loaded when a replacement
+// starts) — and the Studio's seed chunk (`studio/seed`, 457 B) through `import()` in
+// materials/MaterialActionHost.tsx:323; neither is in the
+// static closure of index + ProtectedSoty + TeamSpace + WorkspaceShell + ExplorerShell (checked
+// in the build manifest: both are dynamic entries). 4 432 B measured as whole chunks, all of it
+// 088's own code; margin 468 B. To be cut at the next re-baseline.
+const FEATURE_088_LAZY_SHARED_ALLOWANCE = 27_700;
+// 086 (tail-video admin panels), 2026-12-21: 5 500 B measured against 087's base — tail-pool.ts
+// (api), TailVideoPanel and TailCopiesPanel, plus shared/tail-copies, each module's share of its
+// chunk's gzip. Since ProtectedSoty renders AdminPage through a `lazy()` import
+// (ProtectedSoty.tsx: `recoverableLazy(() => import('./pages/AdminPage'))`, shown only at /admin),
+// these modules are imported by nothing but AdminPage and load only when an admin opens /admin;
+// no first screen and no warm-up reaches them. Margin 500 B for the split by share and the
+// Node/zlib difference. To be cut at the next re-baseline.
+const FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE = 6_000;
+// Idle warm-up chunks (089 tasks, 088 inserts), 2026-12-21: about 7 600 B (089: TaskSpace,
+// TaskFilterField, TaskDateFilter 6.4 kB; 088: StudioSection and the inserts it pulls 1.2 kB —
+// each module's share of its chunk's gzip, measured against 087's base). They are the
+// section chunks WorkspaceShell fetches once the explorer is up: SECTION_PRELOAD (the
+// `recoverableLazy(...).preload` of taskSection and studioSection, WorkspaceShell.tsx:139) is
+// called from the 600 ms idle timer (:583) and from the hidden section warm-up that waits for
+// requestIdleCallback (:620-:639). The first screen does not wait for them: the explorer renders
+// without them and a press on the tab finds the code already loaded. Idle warm-up counts as
+// lazy — orchestrator's decision 21.12. Margin 400 B for the split by share and the Node/zlib
+// difference. To be cut at the next re-baseline.
+const FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE = 8_000;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -332,7 +381,11 @@ describeRequiring(
       const measured = measure();
       const ceiling =
         Math.round(baseline.total_gzip_bytes * (1 + TOLERANCE_PERCENT / 100)) +
-        FEATURE_087_SHARED_ALLOWANCE;
+        FEATURE_087_SHARED_ALLOWANCE +
+        FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
+        FEATURE_088_LAZY_SHARED_ALLOWANCE +
+        FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
+        FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
       const launches = exclusiveLazyRouteAssets(manifest, LAUNCH_ROUTE);
@@ -432,7 +485,11 @@ describeRequiring(
           MATERIAL_TAGS_SHARED_ALLOWANCE +
           RELEASE_186_SHARED_ALLOWANCE +
           FEATURE_INSERTS_SHARED_ALLOWANCE +
-          FEATURE_087_SHARED_ALLOWANCE
+          FEATURE_087_SHARED_ALLOWANCE +
+          FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
+          FEATURE_088_LAZY_SHARED_ALLOWANCE +
+          FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
+          FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -469,7 +526,11 @@ describeRequiring(
           MATERIAL_TAGS_SHARED_ALLOWANCE +
           RELEASE_186_SHARED_ALLOWANCE +
           FEATURE_INSERTS_SHARED_ALLOWANCE +
-          FEATURE_087_SHARED_ALLOWANCE
+          FEATURE_087_SHARED_ALLOWANCE +
+          FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
+          FEATURE_088_LAZY_SHARED_ALLOWANCE +
+          FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
+          FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
@@ -478,7 +539,11 @@ describeRequiring(
       // ratchets by 143 kB, twice what the Studio needs.
       const existingCeiling =
         Math.round(baseline.existing_gzip_bytes * (1 + TOLERANCE_PERCENT / 100)) +
-        FEATURE_087_SHARED_ALLOWANCE;
+        FEATURE_087_SHARED_ALLOWANCE +
+        FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
+        FEATURE_088_LAZY_SHARED_ALLOWANCE +
+        FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
+        FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE;
       expect(
         existingBytes,
         `shared/existing assets: ${existingBytes}B; total ${measured.total}B minus Launch graph ${launchBytes}B and explicit038increment ${accountsIncrement}B; recalculated ratchet ${existingCeiling}B (total ${ceiling}B)`
@@ -498,6 +563,22 @@ describeRequiring(
         measured.entry,
         `entry chunk grew from ${baseline.entry_gzip_bytes} to ${measured.entry} bytes`
       ).toBeLessThanOrEqual(ceiling);
+    });
+
+    it("names the entry's static chunks in index.html, so the browser fetches them in parallel", () => {
+      // The preload plugin may shorten the lists inside chunks, never the page's own tags: without
+      // them the browser finds each level only after parsing the one above (a waterfall).
+      const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
+        string,
+        { isEntry?: boolean; file: string; imports?: string[] }
+      >;
+      const entry = Object.values(manifest).find(item => item.isEntry);
+      const html = readFileSync(path.join(DIST, 'index.html'), 'utf8');
+      const tags = (html.match(/<link rel="modulepreload"/g) ?? []).length;
+      expect(
+        tags,
+        `index.html has ${tags} modulepreload tags for ${entry?.imports?.length ?? 0} static imports`
+      ).toBeGreaterThanOrEqual(Math.floor((entry?.imports?.length ?? 0) * 0.8));
     });
 
     it('has not grown the largest single chunk beyond tolerance', () => {

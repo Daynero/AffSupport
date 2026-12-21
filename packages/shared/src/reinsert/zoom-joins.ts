@@ -180,12 +180,12 @@ const compared = CUT_SIDE * REFINE_ROWS * 3;
  * The frame of a cut-like jump near the seam that is no zoom jump, or null: a few frames of another clip sit next
  * to the seam, so the seam's own match would say nothing about the rest of the place.
  */
-function hidesOtherScene(
+function* hidesOtherScene(
   frameAt: (n: number) => Frame,
   from: number,
   to: number,
   copy: Uint8Array
-): number | null {
+): Generator<void, number | null, void> {
   for (let n = from + 1; n < to; n += 1) {
     copy.set(frameAt(n - 1));
     const now = frameAt(n);
@@ -198,6 +198,8 @@ function hidesOtherScene(
       continue;
     const match = zoomMatch(copy, now);
     if (match.diff > JOIN_OTHER_SCENE_DIFF || match.color < ZOOM_COLOR_MIN) return n;
+    // A search over zooms is the dear part: give way after each.
+    yield;
   }
   return null;
 }
@@ -223,27 +225,55 @@ export function joinZoomJumps(
   frameAt: (n: number) => Frame,
   fps: number
 ): ZoomJoinResult {
+  const steps = joinZoomJumpsSteps(slots, frameAt, fps);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/**
+ * `joinZoomJumps` in steps: it gives way after every search over zooms, so whoever runs it can let
+ * other work through and stop it. No frame from `frameAt` is held across a step. The result is the same.
+ */
+export function* joinZoomJumpsSteps(
+  slots: readonly FoundSlot[],
+  frameAt: (n: number) => Frame,
+  fps: number
+): Generator<void, ZoomJoinResult, void> {
   const out: FoundSlot[] = [];
   const from: number[][] = [];
   const joins: ZoomJoinResult['joins'] = [];
   const kept: ZoomJoinResult['kept'] = [];
   const look = Math.max(1, Math.round(JOIN_LOOK_SECONDS * fps));
   const copy = new Uint8Array(CUT_FRAME_BYTES);
-  slots.forEach((slot, index) => {
+  for (let index = 0; index < slots.length; index += 1) {
+    const slot = slots[index]!;
     const last = out[out.length - 1];
     if (last && last.end === slot.start) {
       const before = Uint8Array.from(frameAt(slot.start - 1));
       const match = zoomMatch(before, frameAt(slot.start));
+      yield;
       const same = isZoomJump(match);
       const hidden = same
-        ? (hidesOtherScene(frameAt, slot.start, Math.min(slot.end, slot.start + look), copy) ??
-          hidesOtherScene(frameAt, Math.max(last.start, slot.start - look), slot.start - 1, copy))
+        ? ((yield* hidesOtherScene(
+            frameAt,
+            slot.start,
+            Math.min(slot.end, slot.start + look),
+            copy
+          )) ??
+          (yield* hidesOtherScene(
+            frameAt,
+            Math.max(last.start, slot.start - look),
+            slot.start - 1,
+            copy
+          )))
         : null;
       if (same && hidden === null) {
         last.end = slot.end;
         from[from.length - 1]!.push(index);
         joins.push({ at: slot.start, match });
-        return;
+        continue;
       }
       kept.push({
         at: slot.start,
@@ -254,6 +284,6 @@ export function joinZoomJumps(
     }
     out.push({ start: slot.start, end: slot.end });
     from.push([index]);
-  });
+  }
   return { slots: out, from, joins, kept };
 }
