@@ -66,6 +66,7 @@ function fakes(answer: 'run' | 'background' = 'run') {
 function runner(deps: SpaceCatalogVariantsDeps, active = true) {
   const onStopped = vi.fn();
   const onMade = vi.fn();
+  const owner = {};
   const hook = renderHook(
     ({ on }: { on: boolean }) =>
       useSpaceCatalogVariantRunner({
@@ -74,11 +75,12 @@ function runner(deps: SpaceCatalogVariantsDeps, active = true) {
         sets: on ? [{ setId: SET, count: 1 }] : [],
         onMade,
         onStopped,
-        deps
+        deps,
+        owner
       }),
     { initialProps: { on: active } }
   );
-  return { hook, onStopped, onMade };
+  return { hook, onStopped, onMade, owner };
 }
 
 afterEach(() => {
@@ -93,22 +95,48 @@ it('stops a canceled set’s run only once no other live session waits for that 
   const b = runner(neighbour.deps);
   await waitFor(() => expect(mine.held.size).toBe(1));
   // The quick window cancels its row and lets go of the set; the neighbour still lists it.
+  stopVariantRuns(TEAM, [SET], a.owner);
   a.hook.rerender({ on: false });
-  stopVariantRuns(TEAM, [SET]);
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(mine.deps.stop).not.toHaveBeenCalled();
-  // The neighbour leaves too: nobody waits, the run stops on this computer and on the server.
-  b.hook.rerender({ on: false });
+  // The neighbour cancels too: nobody waits, the run stops on this computer and on the server.
+  stopVariantRuns(TEAM, [SET], b.owner);
   await waitFor(() => expect(mine.deps.stop).toHaveBeenCalledWith('op-0-1'));
   expect(mine.deps.cancel).toHaveBeenCalledWith(TEAM, 'op-0-1');
+});
+
+it('leaves the run going when the neighbour that kept it is then closed in the ordinary way', async () => {
+  const mine = fakes();
+  const neighbour = fakes('background');
+  const a = runner(mine.deps);
+  const b = runner(neighbour.deps);
+  await waitFor(() => expect(mine.held.size).toBe(1));
+  stopVariantRuns(TEAM, [SET], a.owner);
+  a.hook.rerender({ on: false });
+  // B is closed, not canceled: the background goes on making what B was waiting for.
+  b.hook.rerender({ on: false });
+  b.hook.unmount();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(mine.deps.stop).not.toHaveBeenCalled();
+  expect(mine.deps.cancel).not.toHaveBeenCalled();
+});
+
+it('does not take a canceled set up again on a render that still lists it', async () => {
+  const mine = fakes();
+  const a = runner(mine.deps);
+  await waitFor(() => expect(mine.held.size).toBe(1));
+  stopVariantRuns(TEAM, [SET], a.owner);
+  // The window's list still names the set for a render before its row reads canceled.
+  a.hook.rerender({ on: true });
+  await waitFor(() => expect(mine.deps.stop).toHaveBeenCalledWith('op-0-1'));
 });
 
 it('says nothing of a stop: no stop code, no made, and no new run of the set', async () => {
   const mine = fakes();
   const a = runner(mine.deps);
   await waitFor(() => expect(mine.held.size).toBe(1));
+  stopVariantRuns(TEAM, [SET], a.owner);
   a.hook.rerender({ on: false });
-  stopVariantRuns(TEAM, [SET]);
   await waitFor(() => expect(mine.deps.stop).toHaveBeenCalledTimes(1));
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(a.onStopped).not.toHaveBeenCalled();
@@ -120,8 +148,8 @@ it('starts the same set clean when it is asked for again after a stop', async ()
   const first = fakes();
   const a = runner(first.deps);
   await waitFor(() => expect(first.held.size).toBe(1));
+  stopVariantRuns(TEAM, [SET], a.owner);
   a.hook.rerender({ on: false });
-  stopVariantRuns(TEAM, [SET]);
   await waitFor(() => expect(first.deps.stop).toHaveBeenCalledTimes(1));
   // Asked again: the server is asked anew, and the new run is not stopped by the old request.
   const again = fakes();
@@ -147,8 +175,8 @@ it('closes a run the server opens after the stop, without handing it to Soty', a
   ) as never;
   const a = runner(mine.deps);
   await waitFor(() => expect(answer).not.toBeNull());
+  stopVariantRuns(TEAM, [SET], a.owner);
   a.hook.rerender({ on: false });
-  stopVariantRuns(TEAM, [SET]);
   await new Promise(resolve => setTimeout(resolve, 10));
   answer!();
   await waitFor(() => expect(mine.deps.cancel).toHaveBeenCalledWith(TEAM, 'op-0-1'));

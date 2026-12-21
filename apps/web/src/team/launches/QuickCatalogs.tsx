@@ -585,6 +585,8 @@ export function QuickCatalogs({
   const r2Space = useCatalogFeedSpace(teamId);
   const [variantsRefused, setVariantsRefused] = useState<string | null>(null);
   const [readNudge, setReadNudge] = useState(0);
+  /** This window's runner, named to `stopVariantRuns` when the person cancels here. */
+  const [variantOwner] = useState(() => ({}));
   const variantSets =
     r2Space && receipt && !terminal && variantsRefused !== attempt
       ? quickCatalogVariantSets(receipt.rows, rowState)
@@ -600,6 +602,7 @@ export function QuickCatalogs({
     presence
   });
   const sotyAway = useSpaceCatalogVariantRunner({
+    owner: variantOwner,
     active: variantSets.length > 0,
     teamId,
     sets: variantSets,
@@ -788,7 +791,8 @@ export function QuickCatalogs({
     // What this computer is making for the batch stops now, not after its 5–90 s run (096).
     stopVariantRuns(
       teamId,
-      (receipt?.rows ?? []).flatMap(row => (row.videoSets ?? []).map(set => set.setId))
+      (receipt?.rows ?? []).flatMap(row => (row.videoSets ?? []).map(set => set.setId)),
+      variantOwner
     );
     window.dispatchEvent(new Event(CANCEL_WAKE));
     active.current = null;
@@ -817,7 +821,8 @@ export function QuickCatalogs({
     setCanceledRows(current => new Set(current).add(ordinal));
     stopVariantRuns(
       teamId,
-      (receipt?.rows[ordinal - 1]?.videoSets ?? []).map(set => set.setId)
+      (receipt?.rows[ordinal - 1]?.videoSets ?? []).map(set => set.setId),
+      variantOwner
     );
     setRename(current =>
       current && receipt?.rows[ordinal - 1]?.catalogId === current.id ? null : current

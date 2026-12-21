@@ -172,7 +172,12 @@ function stopOrphans() {
   // its answer was on the way — is closed as it arrives, not handed to Soty.
 }
 
-function listSets(owner: object, setIds: readonly string[]) {
+/** Sets a session canceled: it does not take them up again on a render that still lists them. */
+const released = new WeakMap<object, Set<string>>();
+
+function listSets(owner: object, listed: readonly string[]) {
+  const gone = released.get(owner);
+  const setIds = gone ? listed.filter(setId => !gone.has(setId)) : listed;
   for (const [setId, owners] of consumers) {
     if (setIds.includes(setId) || !owners.delete(owner) || owners.size) continue;
     consumers.delete(setId);
@@ -188,15 +193,24 @@ function listSets(owner: object, setIds: readonly string[]) {
 }
 
 /**
- * The person canceled the work these sets were for: this computer's runs of them stop now,
- * unless another live session still waits for the same set. A session that lists the set
- * later starts it over from the server, clean.
+ * The person canceled the work these sets were for, in the session `owner` names (the runner's
+ * `owner`): that session no longer waits for them. A set nobody else waits for is abandoned —
+ * this computer's runs of it stop now and none starts — and one another live session still
+ * lists is left alone, with nothing remembered: that session closing later is an ordinary
+ * close, and its runs go on. A session that lists an abandoned set later starts it clean.
  */
-export function stopVariantRuns(teamId: string, setIds: readonly string[]) {
-  for (const setId of setIds) stopAsked.add(setId);
-  // The asking window lets go of the sets in the same breath (its session drops them as it
-  // closes): the look waits for that render, so its own claim does not keep its runs alive.
-  setTimeout(stopOrphans, 0);
+export function stopVariantRuns(teamId: string, setIds: readonly string[], owner: object) {
+  let gone = released.get(owner);
+  if (!gone) released.set(owner, (gone = new Set()));
+  for (const setId of setIds) {
+    gone.add(setId);
+    const owners = consumers.get(setId);
+    owners?.delete(owner);
+    if (owners?.size) continue;
+    consumers.delete(setId);
+    stopAsked.add(setId);
+  }
+  stopOrphans();
   void teamId;
 }
 
@@ -611,6 +625,8 @@ export function useSpaceCatalogVariantRunner(input: {
   onStopped(code: string): void;
   /** Tests only: the pass's collaborators. */
   deps?: SpaceCatalogVariantsDeps;
+  /** Who this session is, for `stopVariantRuns`; a session of its own when not given. */
+  owner?: object;
 }): boolean {
   const running = useRef(false);
   const unreachable = useRef(0);
@@ -630,12 +646,13 @@ export function useSpaceCatalogVariantRunner(input: {
   }, [key]);
   // This session waits for the sets it lists while it is active (096): a canceled neighbour's
   // stop leaves them running.
-  const owner = useRef({});
+  const ownSession = useRef({});
+  const owner = input.owner ?? ownSession.current;
   const setIds = active ? input.sets.map(set => set.setId).join(',') : '';
   useEffect(() => {
-    listSets(owner.current, setIds ? setIds.split(',') : []);
-  }, [setIds]);
-  useEffect(() => () => listSets(owner.current, []), []);
+    listSets(owner, setIds ? setIds.split(',') : []);
+  }, [setIds, owner]);
+  useEffect(() => () => listSets(owner, []), [owner]);
 
   // Leaving (the creation is no longer shown, another space, the page closes) ends the session:
   // its pass opens no more runs, and its pending look is dropped.
