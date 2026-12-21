@@ -6,7 +6,8 @@ import { useProductCountMax } from '../product-catalog/useProductCountMax';
 import { saveCatalogProfile } from './saveCatalogProfile';
 import { profilePatchMatches } from './profilePatchMatches';
 import type { CatalogSnapshot } from './useCatalogInlineChanges';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
   CATALOG_PRODUCT_COUNT_MAX,
   CATALOG_VARIANT_COUNT_MAX,
@@ -14,23 +15,19 @@ import {
   type CatalogUpdateProfile,
   type CatalogUpdateProfilePatch
 } from '@video-compressor/shared';
-import { Button, SelectMenu, FormField, Input } from '../../components/ui/index';
-import { useI18n } from '../../i18n';
+import { Button, FormField, Input, SegmentedControl } from '../../components/ui/index';
+import { catalogBulkTitleKey, useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import type { CatalogUpdaterInterval } from '../../api/team';
 import { beginCatalogUiFlow } from './analytics';
-import { UpdaterIntervalPicker, intervalLabel } from './UpdaterIntervalPicker';
+import { UpdaterIntervalPicker } from './UpdaterIntervalPicker';
 import { CatalogBulkUndo, type CatalogBulkUndoReceipt } from './CatalogBulkUndo';
 import { catalogFieldAllowed } from './catalogFieldAllowed';
+import { CATALOG_FIELDS } from './CatalogIconControls';
+import { CatalogWindow } from './CatalogWindow';
 
-const FIELDS = [
-  ['randomLinkVariation', 'catalogRandomLinkVariation'],
-  ['refreshImages', 'catalogUpdaterRefreshImages'],
-  ['changeIds', 'catalogUpdaterIds'],
-  ['refreshTexts', 'catalogUpdaterRefreshTexts'],
-  ['growProducts', 'catalogUpdaterGrow'],
-  ['restitch', 'catalogUpdaterRestitch']
-] as const;
+/** The toggles in the order of the card and the row: the video first, the growth last. */
+const FIELDS = CATALOG_FIELDS.map(entry => [entry.field, entry.label] as const);
 
 /**
  * 062: a bulk change leaves out the fields a catalog of several creatives or of
@@ -71,10 +68,15 @@ export function CatalogBulkEditor({
   onPendingChange,
   onUncertainChange,
   clockOffsetMs = 0,
-  mode = 'all'
+  mode = 'all',
+  notice,
+  onClose
 }: {
-  /** 'restitch' has no way in since 091: wave 2b removes it. */
-  mode?: 'all' | 'restitch' | 'schedule';
+  /** `schedule`: only how often, from the selection bar's own button. */
+  mode?: 'all' | 'schedule';
+  /** Above the settings: what the selection skipped (a catalog that is updating now). */
+  notice?: ReactNode;
+  onClose: () => void;
   clockOffsetMs?: number;
   items: Item[];
   save: (
@@ -108,7 +110,8 @@ export function CatalogBulkEditor({
       mounted.current = false;
     };
   }, []);
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   // A Drive space's catalog holds 400, so it never grows by more (owner, 2026-12-05).
   const countMax = useProductCountMax(activeTeamId);
   const [draft, setDraft] = useState<CatalogUpdateProfilePatch>({});
@@ -299,13 +302,6 @@ export function CatalogBulkEditor({
     (!Number.isSafeInteger(draft.growCount) ||
       draft.growCount < 1 ||
       draft.growCount > countMax.max);
-  const currentGrowCount = items.every(
-    item => (item.profile.growCount ?? null) === (items[0]?.profile.growCount ?? null)
-  )
-    ? (items[0]?.profile.growCount ?? null) === null
-      ? t('catalogGrowCountRandom')
-      : String(items[0]!.profile.growCount)
-    : t('catalogUpdaterMixed');
   const currentInterval = items.every(item => item.interval === items[0]?.interval)
     ? (items[0]?.interval ?? null)
     : 'mixed';
@@ -435,259 +431,211 @@ export function CatalogBulkEditor({
       }
     }
   };
+  const canSave =
+    keys.length > 0 &&
+    affected > 0 &&
+    !invalidVideoCount &&
+    !invalidGrowCount &&
+    !pending &&
+    !undoActivity.pending &&
+    !undoActivity.uncertain;
+  const toggleFields = mode === 'all' ? fields : [];
+  const three = (field: (typeof FIELDS)[number][0]) =>
+    draft[field] === undefined ? 'keep' : draft[field] ? 'on' : 'off';
+  const threeOptions = [
+    { value: 'keep', label: t('catalogBulkKeep') },
+    { value: 'on', label: t('catalogBulkOn') },
+    { value: 'off', label: t('catalogBulkOff') }
+  ] as const;
+  const current = (field: (typeof FIELDS)[number][0]) =>
+    items.every(item => item.profile[field] === items[0]?.profile[field])
+      ? items[0]?.profile[field]
+        ? t('catalogUpdaterBulkOn')
+        : t('catalogUpdaterBulkOff')
+      : t('catalogUpdaterMixed');
+  const changeSchedule = scheduleOpen || draft.updateInterval !== undefined;
   return (
-    <div className="team-updater-profile" role="group" aria-label={t('catalogUpdaterBulkSettings')}>
-      <p className="field-hint">{t('catalogUpdaterBulkCount', { count: items.length })}</p>
-      {mode !== 'restitch' && (
+    <CatalogWindow
+      title={
+        mode === 'schedule'
+          ? t('catalogIconsSchedule')
+          : t(catalogBulkTitleKey(language, items.length), { count: items.length })
+      }
+      size="md"
+      onClose={onClose}
+      footer={
         <>
-          <div className="team-updater-filter-field">
-            <span>
-              {t('catalogUpdaterFilterInterval')} · {intervalLabel(currentInterval, t)}
-              {mixedSchedule ? ` · ${t('catalogUpdaterMixed')}` : ''} ·{' '}
-              {draft.updateInterval === undefined
-                ? t('catalogUpdaterBulkKeep')
-                : intervalLabel(draft.updateInterval, t)}
-            </span>
-            {draft.updateInterval !== undefined && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={locked}
-                onClick={() => {
-                  resetResults();
+          <Button color="neutral" variant="ghost" onClick={onClose}>
+            {t('teamCancel')}
+          </Button>
+          <Button
+            color="primary"
+            disabled={!canSave && unknownIds.current.size === 0}
+            loading={pending}
+            onClick={() => void apply()}
+          >
+            {unknownIds.current.size > 0
+              ? t('catalogIconsCheck')
+              : t('catalogBulkSave', { count: affected || items.length })}
+          </Button>
+        </>
+      }
+    >
+      {notice}
+      <div className="catalog-bulk-rows" role="group" aria-label={t('catalogUpdaterBulkSettings')}>
+        <div className="catalog-bulk-row">
+          <span className="catalog-bulk-name">{t('catalogUpdaterWhen')}</span>
+          <div className="catalog-card-line">
+            <SegmentedControl
+              size="sm"
+              label={t('catalogUpdaterFilterInterval')}
+              value={changeSchedule ? 'change' : 'keep'}
+              disabled={locked}
+              options={[
+                { value: 'keep', label: t('catalogBulkKeep') },
+                { value: 'change', label: t('catalogBulkChange') }
+              ]}
+              onChange={value => {
+                resetResults();
+                setScheduleOpen(value === 'change');
+                if (value === 'keep')
                   setDraft(current => {
                     const next = { ...current };
                     delete next.updateInterval;
                     delete next.schedule;
                     return next;
                   });
-                }}
-              >
-                {t('catalogUpdaterBulkKeep')}
-              </Button>
-            )}
-          </div>
-          <UpdaterIntervalPicker
-            clockOffsetMs={clockOffsetMs}
-            value={draft.updateInterval === undefined ? currentInterval : draft.updateInterval}
-            label={t('catalogUpdaterBulkIntervalTogether')}
-            disabled={locked}
-            schedule={draft.schedule === undefined ? currentSchedule : draft.schedule}
-            onSaveSchedule={async (value, schedule) => {
-              resetResults();
-              setDraft(current => ({ ...current, updateInterval: value, schedule }));
-            }}
-            onChange={value => {
-              resetResults();
-              setDraft(current => ({ ...current, updateInterval: value }));
-            }}
-          />
-        </>
-      )}
-      {showVideoCount && (
-        <div className="team-updater-filter-field">
-          <FormField
-            label={t('catalogVideoVariationCount')}
-            help={t('catalogVideoCountFuture')}
-            error={
-              invalidVideoCount ? t('catalogVideoVariationLimit', { count: countLimit }) : undefined
-            }
-          >
-            <Input
-              aria-label={t('catalogVideoVariationCount')}
-              width="narrow"
-              inputMode="numeric"
-              disabled={locked || !countsKnown}
-              placeholder={currentCount}
-              value={draft.videoVariantCount === undefined ? '' : String(draft.videoVariantCount)}
-              onChange={event => {
-                resetResults();
-                const raw = event.target.value.replace(/[^\d]/gu, '').slice(0, 3);
-                setDraft(current => {
-                  const next = { ...current };
-                  if (raw === '') delete next.videoVariantCount;
-                  else next.videoVariantCount = Number(raw);
-                  return next;
-                });
               }}
             />
-          </FormField>
-          {draft.videoVariantCount !== undefined && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={locked}
-              onClick={() => {
-                resetResults();
-                setDraft(current => {
-                  const next = { ...current };
-                  delete next.videoVariantCount;
-                  return next;
-                });
-              }}
-            >
-              {t('catalogUpdaterBulkKeep')}
-            </Button>
-          )}
-        </div>
-      )}
-      <div className="team-updater-profile-choices">
-        {fields
-          .filter(([field]) => mode === 'all' || (mode === 'restitch' && field === 'restitch'))
-          .map(
-            ([field, savedLabel]) =>
-              [
-                field,
-                // With «how many» asked right below, the growth setting is named without «1–5».
-                field === 'growProducts' && showGrowCount
-                  ? 'catalogDefaultsGrowAnyAction'
-                  : savedLabel
-              ] as const
-          )
-          .map(([field, label]) => (
-            <div key={field} className="team-updater-filter-field">
-              <span>
-                {t(label)} ·{' '}
-                {items.every(item => item.profile[field] === items[0]?.profile[field])
-                  ? items[0]?.profile[field]
-                    ? t('catalogUpdaterBulkOn')
-                    : t('catalogUpdaterBulkOff')
-                  : t('catalogUpdaterMixed')}
-              </span>
-              <SelectMenu
-                id={`bulk-${field}`}
+            {changeSchedule && (
+              <UpdaterIntervalPicker
+                clockOffsetMs={clockOffsetMs}
+                value={draft.updateInterval === undefined ? currentInterval : draft.updateInterval}
+                label={t('catalogUpdaterBulkIntervalTogether')}
                 disabled={locked}
-                label={`${t(label)} · ${
-                  items.every(item => item.profile[field] === items[0]?.profile[field])
-                    ? items[0]?.profile[field]
-                      ? t('catalogUpdaterBulkOn')
-                      : t('catalogUpdaterBulkOff')
-                    : t('catalogUpdaterMixed')
-                }`}
-                placeholder={t('catalogUpdaterBulkKeep')}
-                errorLabel={t(label)}
-                value={draft[field] === undefined ? 'keep' : draft[field] ? 'on' : 'off'}
-                options={[
-                  { value: 'keep', label: t('catalogUpdaterBulkKeep') },
-                  { value: 'on', label: t('catalogUpdaterBulkOn') },
-                  { value: 'off', label: t('catalogUpdaterBulkOff') }
-                ]}
+                schedule={draft.schedule === undefined ? currentSchedule : draft.schedule}
+                onSaveSchedule={async (value, schedule) => {
+                  resetResults();
+                  setDraft(current => ({ ...current, updateInterval: value, schedule }));
+                }}
+                onChange={value => {
+                  resetResults();
+                  setDraft(current => ({ ...current, updateInterval: value }));
+                }}
+              />
+            )}
+          </div>
+        </div>
+        {toggleFields.map(([field, savedLabel]) => {
+          const Icon = CATALOG_FIELDS.find(entry => entry.field === field)!.icon;
+          // With «how many» asked right below, the growth setting is named without «1–5».
+          const label = t(
+            field === 'growProducts' && showGrowCount ? 'catalogDefaultsGrowAnyAction' : savedLabel
+          );
+          return (
+            <div key={field} className="catalog-bulk-row" data-bulk-field={field}>
+              <span className="catalog-bulk-name" title={`${label} · ${current(field)}`}>
+                <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                {label}
+              </span>
+              <SegmentedControl
+                size="sm"
+                label={label}
+                value={three(field)}
+                disabled={locked}
+                options={threeOptions}
                 onChange={value => {
                   resetResults();
                   setDraft(current => {
                     const next = { ...current };
                     if (value === 'keep') delete next[field];
                     else next[field] = value === 'on';
+                    if (field === 'growProducts' && value !== 'on') delete next.growCount;
                     return next;
                   });
                 }}
               />
+              {field === 'growProducts' && draft.growProducts === true && showGrowCount && (
+                <div className="catalog-card-line is-sub">
+                  <SegmentedControl
+                    size="sm"
+                    label={t('catalogGrowCountLabel')}
+                    value={growChoice}
+                    disabled={locked}
+                    options={[
+                      { value: 'keep', label: t('catalogBulkKeep') },
+                      { value: 'random', label: t('catalogGrowCountRandom') },
+                      { value: 'exact', label: t('catalogGrowCountExact') }
+                    ]}
+                    onChange={value => {
+                      resetResults();
+                      setDraft(current => {
+                        const next = { ...current };
+                        if (value === 'keep') delete next.growCount;
+                        else if (value === 'random') next.growCount = null;
+                        else
+                          next.growCount =
+                            typeof current.growCount === 'number' ? current.growCount : 0;
+                        return next;
+                      });
+                    }}
+                  />
+                  {growChoice === 'exact' && (
+                    <Input
+                      aria-label={t('catalogGrowCountNumber')}
+                      width="narrow"
+                      inputMode="numeric"
+                      disabled={locked}
+                      placeholder={t('catalogGrowCountNumber')}
+                      value={draft.growCount ? String(draft.growCount) : ''}
+                      onChange={event => {
+                        resetResults();
+                        const raw = clampedGrowCountText(event.target.value, countMax.max);
+                        setDraft(current => ({
+                          ...current,
+                          growCount: raw === '' ? 0 : Number(raw)
+                        }));
+                      }}
+                    />
+                  )}
+                </div>
+              )}
             </div>
-          ))}
-        {showGrowCount && (
-          <div className="team-updater-filter-field">
-            <span>
-              {t('catalogGrowCountLabel')} · {currentGrowCount}
-            </span>
-            <SelectMenu
-              id="bulk-growCount"
-              disabled={locked}
-              label={`${t('catalogGrowCountLabel')} · ${currentGrowCount}`}
-              placeholder={t('catalogUpdaterBulkKeep')}
-              errorLabel={t('catalogGrowCountLabel')}
-              value={growChoice}
-              options={[
-                { value: 'keep', label: t('catalogUpdaterBulkKeep') },
-                { value: 'random', label: t('catalogGrowCountRandom') },
-                { value: 'exact', label: t('catalogGrowCountExact') }
-              ]}
-              onChange={value => {
-                resetResults();
-                setDraft(current => {
-                  const next = { ...current };
-                  if (value === 'keep') delete next.growCount;
-                  else if (value === 'random') next.growCount = null;
-                  else
-                    next.growCount = typeof current.growCount === 'number' ? current.growCount : 0;
-                  return next;
-                });
-              }}
-            />
-            {growChoice === 'exact' && (
-              <FormField>
-                <Input
-                  aria-label={t('catalogGrowCountNumber')}
-                  width="narrow"
-                  inputMode="numeric"
-                  disabled={locked}
-                  placeholder={t('catalogGrowCountNumber')}
-                  value={draft.growCount ? String(draft.growCount) : ''}
-                  onChange={event => {
-                    resetResults();
-                    const raw = clampedGrowCountText(event.target.value, countMax.max);
-                    setDraft(current => ({ ...current, growCount: raw === '' ? 0 : Number(raw) }));
-                  }}
-                />
-              </FormField>
-            )}
+          );
+        })}
+        {showVideoCount && (
+          <div className="catalog-bulk-row">
+            <span className="catalog-bulk-name">{t('catalogVideoVariationCount')}</span>
+            <FormField
+              error={
+                invalidVideoCount
+                  ? t('catalogVideoVariationLimit', { count: countLimit })
+                  : undefined
+              }
+            >
+              <Input
+                aria-label={t('catalogVideoVariationCount')}
+                title={t('catalogVideoCountFuture')}
+                width="narrow"
+                inputMode="numeric"
+                disabled={locked || !countsKnown}
+                placeholder={currentCount}
+                value={draft.videoVariantCount === undefined ? '' : String(draft.videoVariantCount)}
+                onChange={event => {
+                  resetResults();
+                  const raw = event.target.value.replace(/[^\d]/gu, '').slice(0, 3);
+                  setDraft(current => {
+                    const next = { ...current };
+                    if (raw === '') delete next.videoVariantCount;
+                    else next.videoVariantCount = Number(raw);
+                    return next;
+                  });
+                }}
+              />
+            </FormField>
           </div>
         )}
       </div>
-      <p className="field-hint">
-        {keys.length
-          ? t('catalogUpdaterBulkPreview', {
-              count: affected,
-              changes: fields
-                .filter(([field]) => draft[field] !== undefined)
-                .map(
-                  ([field, label]) =>
-                    `${t(label)}: ${draft[field] ? t('catalogUpdaterBulkOn') : t('catalogUpdaterBulkOff')}`
-                )
-                .concat(
-                  draft.videoVariantCount === undefined
-                    ? []
-                    : [`${t('catalogVideoVariationCount')}: ${draft.videoVariantCount}`]
-                )
-                .concat(
-                  draft.growCount === undefined
-                    ? []
-                    : [
-                        `${t('catalogGrowCountLabel')}: ${
-                          draft.growCount === null
-                            ? t('catalogGrowCountRandom')
-                            : draft.growCount || '…'
-                        }`
-                      ]
-                )
-                .concat(
-                  draft.updateInterval === undefined
-                    ? []
-                    : [
-                        `${t('catalogUpdaterFilterInterval')}: ${intervalLabel(draft.updateInterval, t)}`
-                      ]
-                )
-                .join(', ')
-            })
-          : t('catalogUpdaterBulkKeepHint')}
-      </p>
-      <Button
-        type="button"
-        size="sm"
-        variant="secondary"
-        disabled={
-          !keys.length ||
-          !affected ||
-          invalidVideoCount ||
-          invalidGrowCount ||
-          pending ||
-          undoActivity.pending ||
-          undoActivity.uncertain
-        }
-        onClick={() => void apply()}
-      >
-        {t(unknownIds.current.size > 0 ? 'catalogIconsCheck' : 'catalogUpdaterSaveProfile')}
-      </Button>
       {skippedCount > 0 && (
         <p className="field-hint">{t('catalogUpdaterBulkSkippedMulti', { count: skippedCount })}</p>
       )}
@@ -742,6 +690,6 @@ export function CatalogBulkEditor({
           </ol>
         </details>
       )}
-    </div>
+    </CatalogWindow>
   );
 }

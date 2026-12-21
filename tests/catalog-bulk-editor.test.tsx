@@ -39,11 +39,18 @@ afterEach(() => {
   localStorage.clear();
 });
 async function setDaily() {
+  await userEvent.click(screen.getByRole('radio', { name: 'Change' }));
   await userEvent.click(
     screen.getByRole('button', { name: /Frequency to save with the selected settings/ })
   );
   await userEvent.click(await screen.findByRole('button', { name: 'Every day' }));
   await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+}
+/** One parameter's three-way choice: «Keep · On · Off». */
+async function choose(group: string | RegExp, option: string) {
+  await userEvent.click(
+    within(screen.getByRole('radiogroup', { name: group })).getByRole('radio', { name: option })
+  );
 }
 describe('bulk editor partial results', () => {
   it('retains successful rows while retrying only failed rows and emits delivery after commit', async () => {
@@ -61,14 +68,22 @@ describe('bulk editor partial results', () => {
       if (event === 'operation_failed' || event === 'operation_completed')
         visibleTerminals.push({ event, text: document.body.textContent ?? '' });
     });
-    render(<CatalogBulkEditor items={items} save={save} read={readSaved} onSaved={() => {}} />);
+    render(
+      <CatalogBulkEditor
+        items={items}
+        save={save}
+        read={readSaved}
+        onSaved={() => {}}
+        onClose={() => {}}
+      />
+    );
     await setDaily();
-    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
     await screen.findByText('Saved 1 catalogs');
     expect(visibleTerminals[0]?.event).toBe('operation_failed');
     expect(visibleTerminals[0]?.text).toContain('Catalog A');
     expect(visibleTerminals[0]?.text).toContain('Saved 1 catalogs');
-    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
     await screen.findByText('Saved 2 catalogs');
     expect(save.mock.calls.map(call => call[0])).toEqual(['A', 'B', 'B']);
     const details = screen.getByText('Results for 2 catalogs').closest('details')!;
@@ -80,9 +95,7 @@ describe('bulk editor partial results', () => {
     expect(starts).toHaveLength(2);
     expect(starts[0][1].attempt_id).not.toBe(starts[1][1].attempt_id);
     expect(starts[0][1].flow_id).toBe(starts[1][1].flow_id);
-    expect(screen.getByRole('button', { name: 'Save settings' }).hasAttribute('disabled')).toBe(
-      true
-    );
+    expect(screen.getByRole('button', { name: /^Save for/ }).hasAttribute('disabled')).toBe(true);
   });
   it('can keep mixed frequencies after choosing one and apply only the remaining field', async () => {
     const mixed = items.map((item, index) => ({
@@ -90,18 +103,15 @@ describe('bulk editor partial results', () => {
       interval: index === 0 ? ('1h' as const) : ('1d' as const)
     }));
     const save = vi.fn(async (id: string) => ({ ...profile(id), version: 2 }));
-    render(<CatalogBulkEditor items={mixed} save={save} onSaved={() => {}} />);
-    expect(screen.getByText(/Frequency · Mixed values/)).toBeTruthy();
+    render(<CatalogBulkEditor items={mixed} save={save} onSaved={() => {}} onClose={() => {}} />);
     await setDaily();
-    await userEvent.click(screen.getByRole('button', { name: 'Replace video · Off' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'On' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Keep each catalog’s setting' }));
+    await choose('Replace video', 'Turn on');
+    await choose('Frequency', 'Keep');
+    // Keeping the schedule drops the picker: nothing about the frequency is sent.
     expect(
-      screen.getByRole('button', {
-        name: /Frequency to save with the selected settings: Mixed values/
-      })
-    ).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+      screen.queryByRole('button', { name: /Frequency to save with the selected settings/ })
+    ).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(save).toHaveBeenCalledWith('A', 1, { restitch: true });
     expect(save).toHaveBeenCalledWith('B', 1, { restitch: true });
@@ -132,11 +142,12 @@ describe('bulk editor partial results', () => {
         read={readSaved}
         save={save}
         onSaved={() => {}}
+        onClose={() => {}}
         onPendingChange={onPendingChange}
       />
     );
     await setDaily();
-    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
     expect(save).toHaveBeenCalledTimes(4);
     for (let batch = 0; batch < 3; batch++) {
       await act(async () => {
@@ -163,13 +174,19 @@ describe('bulk editor partial results', () => {
       });
     });
     render(
-      <CatalogBulkEditor items={[items[0]]} save={save} read={readSaved} onSaved={() => {}} />
+      <CatalogBulkEditor
+        items={[items[0]]}
+        save={save}
+        read={readSaved}
+        onSaved={() => {}}
+        onClose={() => {}}
+      />
     );
     const event = () => new Event('beforeunload', { cancelable: true });
     expect(window.dispatchEvent(event())).toBe(true);
     await setDaily();
     expect(window.dispatchEvent(event())).toBe(false);
-    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
     expect(window.dispatchEvent(event())).toBe(false);
     resolve({ ...profile('A'), version: 2 });
     await waitFor(() => expect(window.dispatchEvent(event())).toBe(true));
@@ -184,11 +201,16 @@ it('confirms a committed bulk save by readback after its response is lost', asyn
   });
   const read = vi.fn(async () => ({ profile: stored, interval: null }));
   render(
-    <CatalogBulkEditor items={items.slice(0, 1)} save={save} read={read} onSaved={() => {}} />
+    <CatalogBulkEditor
+      items={items.slice(0, 1)}
+      save={save}
+      read={read}
+      onSaved={() => {}}
+      onClose={() => {}}
+    />
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Replace video · Off' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'On' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  await choose('Replace video', 'Turn on');
+  await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
   await screen.findByText('Saved 1 catalogs');
   expect(save).toHaveBeenCalledTimes(1);
   expect(read).toHaveBeenCalledTimes(1);
@@ -204,11 +226,16 @@ it('rechecks an unknown save without repeating its mutation', async () => {
       interval: null
     });
   render(
-    <CatalogBulkEditor items={items.slice(0, 1)} save={save} read={read} onSaved={() => {}} />
+    <CatalogBulkEditor
+      items={items.slice(0, 1)}
+      save={save}
+      read={read}
+      onSaved={() => {}}
+      onClose={() => {}}
+    />
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Replace video · Off' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'On' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  await choose('Replace video', 'Turn on');
+  await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
   expect(await screen.findByRole('button', { name: 'Check current settings' })).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Check current settings' }));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
@@ -224,13 +251,16 @@ it('saves a changed calendar time atomically even when the interval stays daily'
     profile: { ...profile('A'), schedule: { timeZone: 'UTC', weekday: 1, time: '09:00' } }
   };
   const save = vi.fn(async () => ({ ...scheduled.profile, version: 2 }));
-  render(<CatalogBulkEditor items={[scheduled]} save={save} onSaved={() => {}} />);
+  render(
+    <CatalogBulkEditor items={[scheduled]} save={save} onSaved={() => {}} onClose={() => {}} />
+  );
+  await userEvent.click(screen.getByRole('radio', { name: 'Change' }));
   await userEvent.click(
     screen.getByRole('button', { name: /Frequency to save with the selected settings/ })
   );
   fireEvent.change(screen.getByLabelText('Time'), { target: { value: '11:30' } });
   await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
   await waitFor(() =>
     expect(save).toHaveBeenCalledWith('A', 1, {
       updateInterval: '1d',
@@ -253,9 +283,11 @@ it('stops enqueuing the remaining bulk writes after leaving the manager', async 
       })
   );
   const onSaved = vi.fn();
-  const view = render(<CatalogBulkEditor items={many} save={save} onSaved={onSaved} />);
+  const view = render(
+    <CatalogBulkEditor items={many} save={save} onSaved={onSaved} onClose={() => {}} />
+  );
   await setDaily();
-  fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Save for/ }));
   expect(save).toHaveBeenCalledTimes(4);
   view.unmount();
   await act(async () => {
@@ -283,9 +315,17 @@ it('undoes a confirmed bulk calendar change with a fresh per-catalog CAS and the
     profiles.set(id, next);
     return next;
   });
-  render(<CatalogBulkEditor items={items} save={save} read={read} onSaved={() => {}} />);
+  render(
+    <CatalogBulkEditor
+      items={items}
+      save={save}
+      read={read}
+      onSaved={() => {}}
+      onClose={() => {}}
+    />
+  );
   await setDaily();
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
   await screen.findByText('Saved 2 catalogs');
   await userEvent.click(screen.getByRole('button', { name: 'Undo saved changes' }));
   await screen.findByText('Settings restored: 2');
@@ -309,10 +349,17 @@ it('never undoes over a newer foreign change and leaves failed original rows unt
     return next;
   });
   const read = vi.fn(async (id: string) => ({ profile: profiles.get(id)!, interval: null }));
-  render(<CatalogBulkEditor items={items} save={save} read={read} onSaved={() => {}} />);
-  await userEvent.click(screen.getByRole('button', { name: 'Replace video · Off' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'On' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  render(
+    <CatalogBulkEditor
+      items={items}
+      save={save}
+      read={read}
+      onSaved={() => {}}
+      onClose={() => {}}
+    />
+  );
+  await choose('Replace video', 'Turn on');
+  await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
   await screen.findByText('Saved 1 catalogs');
   profiles.set('A', { ...profiles.get('A')!, refreshImages: false, version: 3 });
   await userEvent.click(screen.getByRole('button', { name: 'Undo saved changes' }));
@@ -345,11 +392,16 @@ it('rechecks a lost bulk undo reply without sending the undo mutation twice', as
     return stored;
   });
   render(
-    <CatalogBulkEditor items={items.slice(0, 1)} save={save} read={read} onSaved={() => {}} />
+    <CatalogBulkEditor
+      items={items.slice(0, 1)}
+      save={save}
+      read={read}
+      onSaved={() => {}}
+      onClose={() => {}}
+    />
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Replace video · Off' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'On' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  await choose('Replace video', 'Turn on');
+  await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
   await screen.findByText('Saved 1 catalogs');
   await userEvent.click(screen.getByRole('button', { name: 'Undo saved changes' }));
   await screen.findByRole('button', { name: 'Check current settings' });
@@ -391,12 +443,12 @@ it('bounds bulk undo to four writes and stops the remaining queue on unmount', a
       save={save}
       read={async id => ({ profile: stored.get(id)!, interval: null })}
       onSaved={onSaved}
+      onClose={() => {}}
       onPendingChange={onPendingChange}
     />
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Replace video · Off' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'On' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  await choose('Replace video', 'Turn on');
+  await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
   await screen.findByText('Saved 7 catalogs');
   await userEvent.click(screen.getByRole('button', { name: 'Undo saved changes' }));
   await waitFor(() => expect(save.mock.calls.filter(call => call[1] === 2)).toHaveLength(4));
@@ -426,14 +478,13 @@ it('drops removed catalogs from the undo queue after its preflight read', async 
     return next;
   });
   const props = { save, read, onSaved: () => {} };
-  const view = render(<CatalogBulkEditor items={items} {...props} />);
-  await userEvent.click(screen.getByRole('button', { name: 'Replace video · Off' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'On' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  const view = render(<CatalogBulkEditor items={items} {...props} onClose={() => {}} />);
+  await choose('Replace video', 'Turn on');
+  await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
   await screen.findByText('Saved 2 catalogs');
   await userEvent.click(screen.getByRole('button', { name: 'Undo saved changes' }));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-  view.rerender(<CatalogBulkEditor items={items.slice(1)} {...props} />);
+  view.rerender(<CatalogBulkEditor items={items.slice(1)} {...props} onClose={() => {}} />);
   await act(async () => {
     release.forEach(resolve => resolve());
   });
@@ -452,10 +503,11 @@ it('does not report a late bulk acknowledgement as current after a newer version
       })
   );
   const props = { save, onSaved: () => {} };
-  const view = render(<CatalogBulkEditor items={items.slice(0, 1)} {...props} />);
-  await userEvent.click(screen.getByRole('button', { name: 'Replace video · Off' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'On' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  const view = render(
+    <CatalogBulkEditor items={items.slice(0, 1)} {...props} onClose={() => {}} />
+  );
+  await choose('Replace video', 'Turn on');
+  await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
   view.rerender(
     <CatalogBulkEditor
       items={[
@@ -488,12 +540,15 @@ it('does not send queued saves for catalogs removed from the current selection',
     await new Promise<void>(resolve => releases.push(resolve));
     return { ...profile(id), restitch: true, version: 2 };
   });
-  const view = render(<CatalogBulkEditor items={many} save={save} onSaved={() => {}} />);
-  await userEvent.click(screen.getByRole('button', { name: 'Replace video · Off' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'On' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  const view = render(
+    <CatalogBulkEditor items={many} save={save} onSaved={() => {}} onClose={() => {}} />
+  );
+  await choose('Replace video', 'Turn on');
+  await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
   expect(save).toHaveBeenCalledTimes(4);
-  view.rerender(<CatalogBulkEditor items={many.slice(0, 4)} save={save} onSaved={() => {}} />);
+  view.rerender(
+    <CatalogBulkEditor items={many.slice(0, 4)} save={save} onSaved={() => {}} onClose={() => {}} />
+  );
   await act(async () => releases.splice(0).forEach(release => release()));
   expect(save).toHaveBeenCalledTimes(4);
 });
@@ -511,10 +566,9 @@ it('stops the queue immediately when the private actor epoch changes', async () 
     return { ...profile(id), restitch: true, version: 2 };
   });
   const onSaved = vi.fn();
-  render(<CatalogBulkEditor items={many} save={save} onSaved={onSaved} />);
-  await userEvent.click(screen.getByRole('button', { name: 'Replace video · Off' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'On' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  render(<CatalogBulkEditor items={many} save={save} onSaved={onSaved} onClose={() => {}} />);
+  await choose('Replace video', 'Turn on');
+  await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
   await act(async () => {
     setPrivateCacheScope('next-actor', 'changed');
     releases.splice(0).forEach(release => release());
@@ -527,7 +581,13 @@ it('does not keep the previous actor bulk-exit guard before its effect cleanup',
   const { setPrivateCacheScope } = await import('../apps/web/src/team/private-cache-scope');
   setPrivateCacheScope('47000000-0000-4000-8000-000000000001', 'owner');
   render(
-    <CatalogBulkEditor items={[items[0]]} save={vi.fn()} read={readSaved} onSaved={() => {}} />
+    <CatalogBulkEditor
+      items={[items[0]]}
+      save={vi.fn()}
+      read={readSaved}
+      onSaved={() => {}}
+      onClose={() => {}}
+    />
   );
   await setDaily();
   const own = new Event('beforeunload', { cancelable: true });
@@ -551,7 +611,9 @@ describe('how many products, for several catalogs at once', () => {
   });
 
   it('is not offered by a server that does not say the number', () => {
-    render(<CatalogBulkEditor items={items} save={vi.fn()} onSaved={() => {}} />);
+    render(
+      <CatalogBulkEditor items={items} save={vi.fn()} onSaved={() => {}} onClose={() => {}} />
+    );
     expect(screen.queryByText(/How many products to add/)).toBeNull();
   });
 
@@ -565,14 +627,13 @@ describe('how many products, for several catalogs at once', () => {
         items={[counted('A', null), counted('B', 4)]}
         save={save}
         onSaved={() => {}}
+        onClose={() => {}}
       />
     );
-    await userEvent.click(
-      screen.getByRole('button', { name: 'How many products to add · Mixed values' })
-    );
-    await userEvent.click(await screen.findByRole('option', { name: 'My number' }));
+    await choose('Add new products', 'Turn on');
+    await choose('How many products to add', 'My number');
     const field = screen.getByRole('textbox', { name: 'Number of products' });
-    const apply = screen.getByRole('button', { name: 'Save settings' });
+    const apply = screen.getByRole('button', { name: /^Save for/ });
     // Not typed yet: nothing to save.
     expect(apply).toHaveProperty('disabled', true);
     await userEvent.type(field, '77777');
@@ -599,14 +660,17 @@ describe('how many products, for several catalogs at once', () => {
         items={[counted('A', null), counted('B', 4)]}
         save={save}
         onSaved={() => {}}
+        onClose={() => {}}
       />
     );
-    await userEvent.click(
-      screen.getByRole('button', { name: 'How many products to add · Mixed values' })
-    );
-    await userEvent.click(await screen.findByRole('option', { name: 'Random 1–5' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await choose('Add new products', 'Turn on');
+    await choose('How many products to add', 'Random 1–5');
+    await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(save.mock.calls[0]!.slice(0, 3)).toEqual(['B', 1, { growCount: null }]);
+    expect(save.mock.calls[0]!.slice(0, 3)).toEqual([
+      'B',
+      1,
+      { growProducts: true, growCount: null }
+    ]);
   });
 });
