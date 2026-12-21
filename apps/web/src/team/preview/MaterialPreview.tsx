@@ -15,7 +15,7 @@ import {
   teamLandingScreenshotUrl
 } from '../../api/client';
 import { teamApi } from '../../api/team';
-import { X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { Button } from '../../components/ui/index';
 import { IconButton } from '../../components/ui/index';
 import { ReconnectAction } from '../../components/ReconnectAction';
@@ -31,6 +31,9 @@ import { useFreshAddress } from './useFreshAddress';
 import { VideoStage } from './VideoStage';
 import { Modal } from '../../components/Modal';
 import { MaterialTagChips } from '../labels/MaterialTagChips';
+import { PreviewActions } from './PreviewActions';
+import { usePreviewNeighbors } from './previewNeighbors';
+import { usePreviewStepping } from './usePreviewStepping';
 
 type AgentRequest = Extract<TeamPreviewResult, { kind: 'agent' }>;
 type AgentUnavailable = Extract<TeamAgentPreviewResult, { kind: 'unavailable' }>;
@@ -115,10 +118,11 @@ type DisplayState =
 
 export function MaterialPreview({
   teamId,
-  material,
+  material: requested,
   client = defaultClient,
   landingPreset,
   toolbar,
+  onStep,
   onClose
 }: {
   teamId: string;
@@ -126,9 +130,26 @@ export function MaterialPreview({
   client?: MaterialPreviewClient;
   landingPreset?: LandingViewerPreset;
   toolbar?: ReactNode;
+  /** A step to another file of the folder, for a shell that keeps the open file in its address. */
+  onStep?: (material: PreviewableMaterial) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  /* The files of the open folder, in screen order, when the explorer is what opened this: ←/→
+     walk them, and the header carries the file's own actions (090, FR-035). A landing's full view
+     has its own frame and is not walked. */
+  const neighbors = usePreviewNeighbors(teamId);
+  const stepping = usePreviewStepping({
+    requested,
+    neighbors: landingPreset ? null : neighbors,
+    onStep,
+    onClose: () => close(),
+    beforeStep: () => {
+      autoRetried.current = false;
+      setAttempt(0);
+    }
+  });
+  const material = stepping.material;
   const [state, setState] = useState<DisplayState>({ kind: 'loading' });
   const [loadedMediaKey, setLoadedMediaKey] = useState<string | null>(null);
   const [failedMediaKey, setFailedMediaKey] = useState<string | null>(null);
@@ -325,9 +346,51 @@ export function MaterialPreview({
             limit={12}
           />
         </div>
-        <IconButton title="" label={t('teamPreviewClose')} variant="ghost" onClick={close}>
-          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </IconButton>
+        <div className="team-preview-heading-end">
+          {stepping.position && (
+            <div className="team-preview-stepper">
+              <IconButton
+                title=""
+                label={t('teamPreviewPrevious')}
+                variant="ghost"
+                disabled={!stepping.hasPrevious}
+                onClick={() => stepping.step(-1)}
+              >
+                <ChevronLeft size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              </IconButton>
+              <span className="team-preview-position" aria-live="polite">
+                {t('teamPreviewPosition', {
+                  index: stepping.position.index,
+                  total: stepping.position.total
+                })}
+              </span>
+              <IconButton
+                title=""
+                label={t('teamPreviewNext')}
+                variant="ghost"
+                disabled={!stepping.hasNext}
+                onClick={() => stepping.step(1)}
+              >
+                <ChevronRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              </IconButton>
+            </div>
+          )}
+          {neighbors && stepping.row && (
+            <PreviewActions
+              teamId={teamId}
+              row={stepping.row}
+              browseClient={neighbors.browseClient}
+              onChanged={() => {
+                neighbors.onChanged();
+                stepping.markChanged();
+              }}
+              onGone={stepping.markChanged}
+            />
+          )}
+          <IconButton title="" label={t('teamPreviewClose')} variant="ghost" onClick={close}>
+            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
+        </div>
       </header>
       {toolbar && <div className="landing-full-view-toolbar">{toolbar}</div>}
       <div className="team-preview-content">

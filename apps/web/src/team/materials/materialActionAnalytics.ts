@@ -86,6 +86,8 @@ export function surfaceOfHost(
       return how === 'inline' ? 'inline' : how === 'context' ? 'context_menu' : 'row_menu';
     case 'explorer-detail':
       return 'detail_pane';
+    case 'preview':
+      return 'preview';
     case 'search-result':
       return 'search_result';
     case 'task-attachment':

@@ -222,8 +222,10 @@
   gap: var(--space-1);
   min-width: 0;
   /* A basis of its own: the path measures itself (`container-type`), so it adds nothing to
-     the group's natural width, and with `auto` the search box took the row first. */
-  flex: 1 1 22rem;
+     the group's natural width, and with `auto` the search box took the row first. Wide enough
+     for the root and a folder's name in full: at `22rem` a 1440 px screen with the tree open
+     cut «Огляд UI — тест» while the search box still stood at 180 px (090, FR-038). */
+  flex: 1 1 28rem;
 }
 .team-explorer-history {
   display: inline-flex;
@@ -247,7 +249,7 @@
 .team-explorer-breadcrumb li.team-explorer-breadcrumb-compact {
   display: none;
 }
-@container (max-width: 200px) {
+@container (max-width: 240px) {
   /* One name fits, and it has to be the folder you are standing in. Everything
      above it — the root included — is in the menu beside it. At 360 px (before 070) a
      one-row toolbar folded "Усі файли / Креативи" into "… / Креативи" with room to spare;
@@ -263,6 +265,21 @@
      space root it is the only item there is. Hiding it left the strip blank:
      no location, nothing to tab to, on the screen every session starts on. */
   .team-explorer-breadcrumb li.team-explorer-breadcrumb-step:last-child {
+    display: flex;
+  }
+}
+/* A deep path has more ancestors to carry than room: below this width they all go into the one
+   menu and the open folder keeps the strip, rather than every name being cut to a stub. */
+@container (max-width: 340px) {
+  .team-explorer-breadcrumb.is-deep li.team-explorer-breadcrumb-compact {
+    display: flex;
+  }
+  .team-explorer-breadcrumb.is-deep li.team-explorer-breadcrumb-step,
+  .team-explorer-breadcrumb.is-deep
+    .team-explorer-breadcrumb-separator.team-explorer-breadcrumb-step {
+    display: none;
+  }
+  .team-explorer-breadcrumb.is-deep li.team-explorer-breadcrumb-step:last-child {
     display: flex;
   }
 }
@@ -609,8 +626,27 @@
   min-width: 0;
   min-height: var(--control-height-md);
 }
+/* The crumbs shrink before anything else on the row does, and the open folder last (090,
+   FR-038). The ancestors give way down to a floor with an ellipsis; the folder you are in
+   loses room only after they have none to lose (its shrink factor is a hundredth of theirs),
+   and is cut with an ellipsis too. This used to be `flex: 0 0 auto` for every step, which
+   cut nothing: the strip just clipped the end of the path. */
 .team-explorer-breadcrumb li {
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  min-width: 3rem;
+}
+.team-explorer-breadcrumb li:last-child {
+  flex: 0.01 1 auto;
+  min-width: 3rem;
+}
+.team-explorer-breadcrumb li:has(.team-explorer-breadcrumb-folded),
+.team-explorer-breadcrumb li.team-explorer-breadcrumb-compact {
+  flex: none;
+  min-width: 0;
+}
+.team-explorer-breadcrumb .team-explorer-crumb-drop {
+  display: flex;
+  min-width: 0;
 }
 /* What you do here, at the far end of the row: the one primary, then how the list is shown. */
 .team-explorer-toolbar-actions {
@@ -623,10 +659,14 @@
 }
 /* The search box, between where you are and what you do. When the row is short it gives way
    before the path does — the folder you are in is the thing a person reads — but not below
-   its placeholder: a box narrower than its own words is a box nobody reads. */
+   its placeholder: a box narrower than its own words is a box nobody reads. The path takes
+   the room first (090, FR-038): the box's shrink factor is five times the path's, so a deep
+   folder with a long name is cut after the box has already given what it can. */
 .team-explorer-search {
-  flex: 0 4 18rem;
-  min-width: 11rem;
+  flex: 0 20 18rem;
+  /* The floor is the box's own word and its key («Пошук  /»), no wider: a rem more here was
+     the rem that cut the open folder's name on a 1440 px screen. */
+  min-width: 8rem;
 }
 /* The box is the row's height, like every control beside it — its input is 38 px and its
    frame added two more, so the row stood a pixel taller around it. */
@@ -680,6 +720,22 @@
   justify-content: stretch;
   gap: var(--space-3);
 }
+.team-explorer-folders {
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  display: grid;
+  /* Tracks of its own, wider than the files': a folder is one line, and its name needs the room
+     more than it needs to line up with the tiles below (the keys read the screen, not the tracks). */
+  grid-template-columns: repeat(auto-fill, minmax(var(--folder-tile-min), 1fr));
+  gap: var(--space-3);
+}
+/* Long grids draw only what is near the window (090): a tile far off screen costs nothing until
+   it is scrolled to, and the browser keeps its real height once it has been seen. */
+.team-explorer-grid > .team-explorer-tile {
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--tile-intrinsic-size);
+}
 .team-explorer-tile {
   position: relative;
   display: flex;
@@ -732,25 +788,56 @@
 .team-explorer-row.is-checked[aria-selected='true'] {
   background: var(--color-accent-soft);
 }
-/* A folder is a place to go into, not a picture to look at: a short tile, so a
-   folder full of folders reads as a list of places rather than a wall of the
-   same purple glyph (024, US14). */
-.team-explorer-tile.is-folder .team-explorer-tile-visual {
-  /* A height of its own rather than a share of the width: a wide tile turned the folder's strip
-     into a field of empty purple with a small glyph adrift in it. */
-  aspect-ratio: auto;
-  height: auto;
-  min-height: 84px;
-  /* Every tile in a row is one height (070, phase 9е). A folder used to keep its own
-     (`align-self: start`), so the one whose name took two lines stood taller than the row and
-     looked like the one being pointed at; now the row decides, and a folder that is given more
-     room gives it to its strip, keeping the name and the date together under it. */
-  flex: 1 0 auto;
+/* A folder is a place to go into, not a picture to look at: one compact line — glyph, name,
+   count — so a folder full of folders reads as a list of places (090, FR-030). */
+.team-explorer-tile.is-folder {
+  flex-direction: row;
+  align-items: center;
+  min-height: var(--control-height-lg);
 }
-/* A folder has no picture to show, so it does not need a picture's worth of
-   height: full-size preview boxes full of the same glyph made a folder list
-   scroll for no reason. */
-.team-explorer-tile.is-folder /* 057 (FR-038): an R2 file whose picture is still being made says so in words under its mark,
+.team-explorer-tile.is-folder .team-explorer-tile-visual {
+  flex: none;
+  aspect-ratio: auto;
+  width: var(--control-height-md);
+  height: var(--control-height-lg);
+  min-height: 0;
+  /* The glyph is sized against the frame (cqmin); a frame that sizes itself has nothing to
+     measure, so this one is given a size above and measured as one. */
+  border-bottom: 0;
+  border-radius: calc(var(--radius-lg) - 1px) 0 0 calc(var(--radius-lg) - 1px);
+}
+.team-explorer-tile.is-folder .team-explorer-tile-caption {
+  flex: 1 1 auto;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-1) 0;
+}
+/* The name takes every pixel the count leaves and is cut with an ellipsis only where it truly
+   does not fit: a clamped box sized itself to a guess and cut "Огляд UI …" with room to spare. */
+.team-explorer-tile.is-folder .team-explorer-tile-name {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.team-explorer-tile.is-folder .team-explorer-tile-meta {
+  flex: none;
+  min-height: 0;
+}
+/* The check and the menu sit at the strip's ends, over the glyph and the count. */
+.team-explorer-tile.is-folder .team-explorer-tile-check,
+.team-explorer-tile.is-folder .team-explorer-tile-actions {
+  top: 50%;
+  translate: 0 -50%;
+}
+.team-explorer-tile.is-folder .team-explorer-tile-check {
+  left: 0;
+}
+/* 057 (FR-038): an R2 file whose picture is still being made says so in words under its mark,
    and the mark breathes — a deliberate wait, not a broken picture. The file is already there. */
 .team-explorer-tile-icon.is-pending {
   gap: var(--space-1);
@@ -802,6 +889,24 @@
   height: 100%;
   object-fit: cover;
   display: block;
+}
+.team-explorer-tile-visual:has(img.ui-fade-image:not([data-loaded])) {
+  /* A picture on its way is a quiet placeholder, not an empty box (090, FR-032); it fades in
+     over this once decoded (FadeImage). */
+  background: linear-gradient(
+    90deg,
+    var(--color-neutral-surface-muted) 0%,
+    var(--color-neutral-surface-muted) 35%,
+    var(--color-neutral-surface-subtle) 50%,
+    var(--color-neutral-surface-muted) 65%,
+    var(--color-neutral-surface-muted) 100%
+  );
+  background-size: 300% 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-explorer-tile-visual:has(img.ui-fade-image:not([data-loaded])) {
+    animation: ui-skeleton-sheen var(--motion-sheen) var(--ease-in-out-curve) infinite;
+  }
 }
 .team-explorer-tile-icon {
   display: grid;
@@ -1078,6 +1183,7 @@
   font-size: var(--text-label);
   padding: var(--space-2);
   min-width: 0;
+  flex: 1 1 auto;
 }
 .team-explorer-tile-name {
   display: -webkit-box;
@@ -1085,9 +1191,11 @@
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  /* Breaks at spaces; inside a word only when one word is wider than the line (090, FR-031). */
+  overflow-wrap: break-word;
   font-weight: 600;
   line-height: 1.3;
+  min-height: 2.6em;
 }
 .team-explorer-tile-meta,
 .team-explorer-tile-reason,
@@ -1100,6 +1208,10 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  /* Its line is reserved, and the name above it always holds two lines: the meta stands at one
+     height along a row, and facts arriving late fill a place that was already there (090, FR-031). */
+  min-height: 1.4em;
+  line-height: 1.4;
 }
 .team-explorer-tile-facts {
   min-width: 0;
@@ -1543,6 +1655,27 @@
 }
 /* File-card actions as icons, in the compressor's idiom: a quiet square that colours on
    hover, with the name carried by the tooltip and the accessible label rather than by text. */
+/* The file's league as one line (090, FR-036); the whole card opens under it when it is pressed. */
+.team-explorer-pane-rank {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.team-explorer-pane-rank-line {
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+}
+.team-explorer-pane-rank-line .ui-button-trailing {
+  margin-left: auto;
+}
+.team-explorer-pane-rank-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .team-explorer-pane-icons {
   display: flex;
   gap: var(--space-2);
@@ -1627,7 +1760,8 @@
   border-radius: var(--radius-full);
 }
 @media (max-width: 640px) {
-  .team-explorer-grid {
+  .team-explorer-grid,
+  .team-explorer-folders {
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
     justify-content: stretch;
     gap: var(--space-2);
@@ -1643,6 +1777,21 @@
   }
 }
 .team-explorer-row-check .team-explorer-check > span {
+  transition: opacity var(--dur-control) var(--ease-standard);
+}
+/* The row's own actions («…», quick launch) show where a pointer or the keyboard is on the row
+   (090, FR-037), not on all of them at once. They are hidden by opacity, never display, so Tab
+   still reaches them — and focus on one shows it, with the rest of the row. A screen with no
+   hover (touch) keeps them always visible: the media query leaves them alone there. The trash
+   list keeps its own always-visible «Відновити». */
+@media (hover: hover) {
+  .team-explorer-rows:not(.team-trash-list)
+    .team-explorer-row:not(:hover):not(:focus-within):not(.is-checked):not([aria-selected='true'])
+    .team-explorer-row-actions {
+    opacity: 0;
+  }
+}
+.team-explorer-row-actions {
   transition: opacity var(--dur-control) var(--ease-standard);
 }
 /* A video's own files, on its picture (024, US25): a paperclip and a count where a version stack

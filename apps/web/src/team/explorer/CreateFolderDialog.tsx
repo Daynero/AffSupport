@@ -1,6 +1,5 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
-import { Modal } from '../../components/Modal';
-import { Button, FormField, Input } from '../../components/ui/index';
+import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Button, FormField, Input, Modal } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf } from '../errors';
 import { catalogNameKey } from './catalogPostcondition';
@@ -51,24 +50,46 @@ export function CreateFolderDialog({
       setTimeout(() => inputRef.current?.focus(), 0);
     }
   };
+  const formId = useId();
+  const fieldId = `${formId}-name`;
   return (
     <Modal
-      labelledBy="team-create-folder-title"
       size="sm"
+      title={t('teamExplorerCreateFolder')}
       onClose={onClose}
-      closeLabel={t('teamClose')}
+      busy={busy}
       // The name is the one thing this dialog asks for (owner, 2026-12-04): the dialog's own
       // first focus went to its ✕ and took the field's autoFocus away, so one more click was
       // needed before typing.
       initialFocus="input"
+      footer={
+        <>
+          <Button type="button" color="neutral" variant="ghost" onClick={onClose} disabled={busy}>
+            {t('teamCancel')}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            color="primary"
+            variant="solid"
+            loading={busy}
+            disabled={!valid || clash}
+          >
+            {t('teamExplorerCreateFolder')}
+          </Button>
+        </>
+      }
     >
-      <form className="team-dialog-form" onSubmit={event => void submit(event)}>
-        <h3 id="team-create-folder-title">{t('teamExplorerCreateFolder')}</h3>
-        <FormField error={clash ? t('teamExplorerFolderExists') : undefined}>
+      <form id={formId} onSubmit={event => void submit(event)}>
+        <FormField
+          label={t('teamExplorerFolderName')}
+          htmlFor={fieldId}
+          error={clash ? t('teamExplorerFolderExists') : undefined}
+        >
           <Input
             ref={inputRef}
+            id={fieldId}
             autoFocus
-            aria-label={t('teamExplorerFolderName')}
             value={name}
             maxLength={200}
             disabled={busy}
@@ -76,14 +97,6 @@ export function CreateFolderDialog({
             onChange={event => setName(event.target.value)}
           />
         </FormField>
-        <div className="team-dialog-actions">
-          <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
-            {t('teamCancel')}
-          </Button>
-          <Button type="submit" variant="primary" disabled={!valid || busy || clash}>
-            {t('teamExplorerCreateFolder')}
-          </Button>
-        </div>
       </form>
     </Modal>
   );
