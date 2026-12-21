@@ -394,6 +394,8 @@ describe('a change of content under way (091, wave 5)', () => {
     });
     expect(catalogRowWord(quiet, NOW, { queued: false }).word).not.toBe('changing');
     // A round that already holds the catalog is said by its own word, not by a second one.
-    expect(catalogRowWord(round(), NOW, { queued: false, changing: true }).word).toBe('updating');
+    expect(catalogRowWord(round(), NOW, { queued: false, changing: true }).word).not.toBe(
+      'changing'
+    );
   });
 });

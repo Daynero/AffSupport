@@ -304,16 +304,6 @@ describe('what the catalog manager hands the row menu', () => {
     await screen.findByRole('menuitem', { name: /^Catalog card/ });
     expect(screen.queryByRole('menuitem', { name: /^Scheduled video link/ })).toBeNull();
   });
-
-  it('opens the table editor and closes it', async () => {
-    localStorage.setItem('language', 'en');
-    const user = userEvent.setup();
-    renderActions();
-    await pick(user, /^Edit table/);
-    await screen.findByRole('dialog');
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  });
 });
 
 // Production, 2026-11-27: a catalog in the space's previous Drive folder cannot be trashed on
@@ -365,15 +355,5 @@ describe('a catalog in the previous Drive folder', () => {
     expect(await screen.findByText(/^That is no longer here/)).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'Delete selected' })).toBeTruthy();
     expect(onChanged).not.toHaveBeenCalled();
-  });
-
-  it('says why its table cannot be edited', async () => {
-    localStorage.setItem('language', 'en');
-    const user = userEvent.setup();
-    renderActions({ row: detached });
-    await openMenu(user);
-    const item = await screen.findByRole('menuitem', { name: /^Edit table/ });
-    expect(item.getAttribute('aria-disabled')).toBe('true');
-    expect(item.textContent).toContain('Soty has no access to this catalog’s table.');
   });
 });

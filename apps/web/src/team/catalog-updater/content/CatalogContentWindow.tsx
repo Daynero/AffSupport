@@ -558,6 +558,7 @@ export function CatalogContentWindow({
   const finished = mine && (mine.stage === 'done' || mine.stage === 'undone');
   return (
     <CatalogWindow
+      knowledgePlace="catalog-content"
       title={
         rows.length === 1
           ? t('catalogContentTitle')
