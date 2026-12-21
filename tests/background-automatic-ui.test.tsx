@@ -13,7 +13,8 @@ const seam = vi.hoisted(() => ({
   connection: 'connected',
   capabilities: [] as string[],
   toolContracts: { teamWorkspace: 3 } as Record<string, number>,
-  agentVersion: '1.8.5' as string | null
+  agentVersion: '1.8.5' as string | null,
+  platform: 'macos' as string
 }));
 const recovery = vi.hoisted(() => ({ disable: vi.fn(async () => ({})) }));
 vi.mock('../apps/web/src/api/recovery.js', () => ({
@@ -30,6 +31,7 @@ vi.mock('../apps/web/src/AgentContext.js', () => ({
     capabilities: seam.capabilities,
     toolContracts: seam.toolContracts,
     agentVersion: seam.agentVersion,
+    agentRuntime: { platform: seam.platform },
     releaseManifest: { status: 'ready', manifest: { version: '1.8.2' } }
   })
 }));
@@ -39,6 +41,7 @@ afterEach(() => {
   seam.capabilities = [];
   seam.toolContracts = { teamWorkspace: 3 };
   seam.agentVersion = '1.8.5';
+  seam.platform = 'macos';
   recovery.disable.mockClear();
   forgetSelfHealAttempts();
   localStorage.clear();
@@ -233,4 +236,17 @@ it('says nothing about «retiring» to a Soty that lets its credential go at onc
     await vi.advanceTimersByTimeAsync(RETIRING_STUCK_MS * 3);
   });
   expect(screen.queryByRole('status')).toBeNull();
+});
+
+it('tells a Windows Soty before 1.8.5 held in «retiring» to quit it in the tray first', async () => {
+  vi.useFakeTimers();
+  seam.agentVersion = '1.8.1';
+  seam.platform = 'windows';
+  const retiring = { ...ready, automaticSetup: 'retiring' as const };
+  render(<BackgroundRecoveryNotice teamId="team-w" status={retiring} errorCode={null} />);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(RETIRING_STUCK_MS + 1_000);
+  });
+  expect(screen.getByRole('status').textContent).toContain('tray');
+  expect(screen.getByRole('button', { name: 'Download latest version' })).toBeTruthy();
 });
