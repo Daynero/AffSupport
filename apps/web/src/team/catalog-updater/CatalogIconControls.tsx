@@ -1,10 +1,6 @@
 import { isR2Space } from '../../api/space-storage';
 import { productCountMaxOf } from '../product-catalog/useProductCountMax';
-import {
-  useCatalogImagePolicyLoading,
-  useLegacyCatalogImageSettings,
-  useOptionalTeam
-} from '../TeamContext';
+import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Clapperboard, CloudUpload, Link, Image, Type, ListPlus, LoaderCircle } from 'lucide-react';
 import type { CatalogUpdateProfile } from '@video-compressor/shared';
@@ -89,11 +85,12 @@ export const CatalogGrowSlotContext = createContext(true);
 export function useCatalogToggleSlots(own?: boolean): readonly CatalogToggleSlot[] {
   const fromList = useContext(CatalogGrowSlotContext);
   const growSlot = own ?? fromList;
-  const activeTeamId = useOptionalTeam()?.activeTeamId;
+  const team = useOptionalTeam();
+  const activeTeamId = team?.activeTeamId;
   const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
-  // While the policy is read the images toggle keeps its place (drawn empty), so it does not
-  // appear late and push its neighbours (091, wave 2b).
-  const legacyImages = useLegacyCatalogImageSettings() || useCatalogImagePolicyLoading();
+  // While the policy is read (null) the images toggle keeps its place (drawn empty), so it does
+  // not appear late and push its neighbours (091, wave 2b).
+  const legacyImages = useLegacyCatalogImageSettings() || team?.globalImagePolicy === null;
   return useMemo(
     () => [
       ...CATALOG_FIELDS.map(({ field }) => field).filter(
@@ -151,12 +148,15 @@ export function CatalogIconControls({
    */
   labeled?: boolean;
 }) {
-  const activeTeamId = useOptionalTeam()?.activeTeamId;
+  const team = useOptionalTeam();
+  const activeTeamId = team?.activeTeamId;
   const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
   const slots = useCatalogToggleSlots();
   // 062: several videos keep restitch and texts; images keep texts (R2 is separate).
   // In an R2 space several videos also add products, while they re-stitch.
-  const imagesPending = useCatalogImagePolicyLoading();
+  // Read off the team itself, not a hook of its own: tests that stand in for the whole context
+  // would each have to name it.
+  const imagesPending = team?.globalImagePolicy === null;
   const fieldsHere = new Set(
     CATALOG_FIELDS.filter(
       ({ field }) =>

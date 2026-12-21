@@ -155,6 +155,36 @@ describe('copy link on a catalog row', () => {
     expect(await screen.findByText('Address copied')).toBeTruthy();
   }, 20_000);
 
+  it('downloads the CSV feed from its address, not through the local app', async () => {
+    localStorage.setItem('language', 'en');
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    const grant = vi.spyOn(teamApi, 'requestDownload');
+    const clicked: Array<{ href: string; download: string }> = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement
+    ) {
+      clicked.push({ href: this.href, download: this.download });
+    });
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <TeamProvider realtime={false} initialTeams={[owned]}>
+          <UpdaterRowActions
+            row={{ ...row, sheetUrl: FEED }}
+            teamId={TEAM_ID}
+            permissions={DEFAULT_ROLE_PERMISSIONS.owner}
+            onChanged={vi.fn()}
+            onConfigure={vi.fn()}
+          />
+        </TeamProvider>
+      </ToastProvider>
+    );
+    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Download the sheet' }));
+    expect(clicked).toEqual([{ href: FEED, download: 'TR 7 catalog.csv' }]);
+    expect(grant).not.toHaveBeenCalled();
+  }, 20_000);
+
   it('copies the sheet address on Drive, without opening the sharing dialog', async () => {
     localStorage.setItem('language', 'en');
     const user = userEvent.setup();
