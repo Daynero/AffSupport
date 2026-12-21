@@ -200,8 +200,9 @@ const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = 
     reason: 'nav prototype (dev only): the space and the search field in the bar, each with words'
   },
   'apps/web/src/dev/nav/variants/ShellC.tsx': {
-    count: 1,
-    reason: 'nav prototype (dev only): the command field in the top bar'
+    count: 2,
+    reason:
+      'nav prototype (dev only): the command field in the top bar, and «Ще» as a cell of the rail'
   },
   'apps/web/src/dev/nav/variants/b-tabs.tsx': {
     count: 1,

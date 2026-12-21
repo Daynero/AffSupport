@@ -24,6 +24,10 @@ import { screenOf, type MotionKind, type ScreenKind } from '../../lib/motion-reg
 import { recoverableLazy } from '../../lib/recoverable-lazy';
 import type { PaletteOpenedBy } from '../palette/PaletteHost';
 import { HistoryDialog } from './HistoryDialog';
+import {
+  LazyProcessScopeDialog as ProcessScopeDialog,
+  preloadProcessScopeDialog
+} from '../processing/LazyProcessScopeDialog';
 import { rememberRecent } from '../palette/recent';
 import {
   PALETTE_KEYS,
@@ -69,7 +73,6 @@ import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
 import { trackTaskCreated } from '../tasks/taskAnalytics';
 import { useAnnounceCreatedTask } from '../tasks/useCreateTaskForThing';
 import type { LibraryBatchScope } from '../library/ProcessLibraryDialog';
-import { ProcessScopeDialog } from '../processing/ProcessScopeDialog';
 import type { ProcessOrigin } from '../processing/processScope';
 import { SpaceStatePanel, spaceFilesBrowsable } from './SpaceStatePanel';
 import type { ExplorerShellClient } from '../explorer/ExplorerShell';
@@ -661,6 +664,7 @@ export function WorkspaceShell({
         if (target !== 'studio' || !isLocked('studio')) void preload?.();
       }
       void paletteChunk.preload();
+      preloadProcessScopeDialog();
     }, SECTION_PRELOAD_DELAY_MS);
     return () => window.clearTimeout(idle);
   }, []);
