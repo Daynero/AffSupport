@@ -1699,7 +1699,6 @@ function AccountSpaceContent({
               className="team-accounts-empty"
               icon={<UserRound size={26} strokeWidth={ICON_STROKE} aria-hidden="true" />}
               title={t('teamAccountsEmpty')}
-              description={t('teamAccountsEmptyBody')}
               action={
                 canEdit && (
                   <Button

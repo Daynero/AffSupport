@@ -35,7 +35,7 @@ import { teamApi, type TeamMaterialSummary } from '../../api/team';
 import { useToasts } from '../../components/toast';
 import { useMyOpenTasks } from '../tasks/useMyOpenTasks';
 import { useNotFoundNotice } from '../notFoundNotice';
-import { teamErrorMessageFor } from '../errors';
+import { setAmbientStorage, teamErrorMessageFor } from '../errors';
 import { attachTaskMaterialsInChunks } from '../tasks/TaskAttachmentPicker';
 import type { TeamCatalogClient } from '../catalog/TeamCatalog';
 import { MaterialPreview } from '../preview/MaterialPreview';
@@ -353,6 +353,12 @@ export function WorkspaceShell({
     };
   }, [activeTeam?.role, activeTeam?.id, teamId]);
   const connectedToDrive = activeTeam?.connectionState === 'connected';
+  const onSoty = activeTeam !== null && spaceOnR2(teamId, activeTeam);
+  // Errors that name the storage say «Storage», not «Google Drive», in a space on Soty storage.
+  useEffect(() => {
+    setAmbientStorage(onSoty ? 'r2' : undefined);
+    return () => setAmbientStorage(undefined);
+  }, [onSoty]);
   /**
    * A catalog that was indexed once stays browsable even when the connection
    * needs a person (011, FR-033). Hiding the explorer behind the state panel
@@ -1101,6 +1107,8 @@ export function WorkspaceShell({
    * does not land on the dead link again.
    */
   const notFound = useNotFoundNotice();
+  // LaunchSpace has already replaced the address with /launches; only the voice is ours.
+  const onLaunchMissing = useStable(() => notFound('launch'));
   const onTaskMissing = useStable(() => {
     if (section !== 'tasks') return;
     notFound('task');
@@ -1125,6 +1133,32 @@ export function WorkspaceShell({
       { replace: true, motion: 'none' }
     );
   });
+  // A folder that is gone goes to the space's root; a file that is gone, to the folder it was in.
+  const onExplorerMissing = useStable((kind: 'folder' | 'file') => {
+    if (section !== 'explorer') return;
+    notFound(kind);
+    navigateTo(
+      buildTeamRoute({
+        spaceId: teamId,
+        section: 'explorer',
+        query: {
+          ...(query ?? {}),
+          folderId: kind === 'folder' ? null : (query?.folderId ?? null),
+          itemId: null,
+          open: false
+        }
+      }),
+      { replace: true, motion: 'none' }
+    );
+  });
+  // The widget's code loads lazily and listens only once it is there; an ask to open it that came
+  // sooner is kept here and handed over as the widget's first state.
+  const [assistantAsked, setAssistantAsked] = useState(false);
+  useEffect(() => {
+    const ask = () => setAssistantAsked(true);
+    window.addEventListener('soty:open-assistant', ask);
+    return () => window.removeEventListener('soty:open-assistant', ask);
+  }, []);
   const stableOpenTask = useStable(onOpenTaskChange);
   const stableTaskScope = useStable(onTaskScopeChange);
   const openTaskId = section === 'tasks' ? (taskQuery?.taskId ?? null) : null;
@@ -1379,6 +1413,7 @@ export function WorkspaceShell({
                   <div
                     ref={sectionTabsRef}
                     className={`team-space-tabs-frame${moreSections ? ' has-more' : ''}${earlierSections ? ' has-before' : ''}`}
+                    data-pending={pendingSection !== null || undefined}
                   >
                     <Tabs
                       className="team-space-tabs"
@@ -1461,7 +1496,11 @@ export function WorkspaceShell({
                     </div>
                   }
                 >
-                  <div className="team-space-shell-body" ref={bodyRef}>
+                  <div
+                    className="team-space-shell-body"
+                    ref={bodyRef}
+                    data-pending={pendingSection !== null || undefined}
+                  >
                     {/* Every section behaves the way the explorer already did: mounted
             on its first visit and hidden afterwards, never unmounted. A filter
             in Tasks, a scroll position in Accounts, a half-typed invitation in
@@ -1528,6 +1567,7 @@ export function WorkspaceShell({
                               teamId={teamId}
                               shown={launchesShown}
                               query={launchesQuery}
+                              onNotFound={onLaunchMissing}
                             />
                           </Keep>
                         </Suspense>
@@ -1656,6 +1696,7 @@ export function WorkspaceShell({
                               query={explorerShownQuery}
                               onQueryChange={stableExplorerQuery}
                               onFolderChange={stableFolderChange}
+                              onNotFound={onExplorerMissing}
                               onSearched={stableSearched}
                               onReset={resetExplorer}
                               trashReturnLabel={trashReturnLabel}
@@ -1804,7 +1845,11 @@ export function WorkspaceShell({
                   ))}
                 {/* 064: the assistant belongs to the whole space, in the corner of every section. */}
                 <Suspense fallback={null}>
-                  <AssistantWidget teamId={teamId} canEdit={can('edit') && Boolean(user)} />
+                  <AssistantWidget
+                    teamId={teamId}
+                    canEdit={can('edit') && Boolean(user)}
+                    openOnMount={assistantAsked}
+                  />
                 </Suspense>
               </section>
             </AgentQueueProvider>

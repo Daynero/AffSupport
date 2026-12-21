@@ -36,7 +36,9 @@ import {
   type TeamSection,
   type TeamSettingsTab
 } from '../routes';
+import { preloadCatalogUpdater } from '../catalog-updater/LazyCatalogUpdaterDialog';
 import { WorkspacePalette, type PaletteResult } from './WorkspacePalette';
+import { runExplorerCommand } from '../explorer/explorerCommands';
 import { usePaletteResults, type PaletteCommand } from './usePaletteResults';
 import { SECTION_LETTERS, SHEET_KEYS, formatShortcut } from './keys';
 
@@ -207,16 +209,6 @@ export function PaletteHost({
     onClose();
     askToUnlock('studio', () => go(path));
   };
-  const press = (section: TeamSection, label: string, then?: () => void) =>
-    whenShown(
-      section,
-      panel => buttonNamed(panel.querySelector('.team-explorer-toolbar-actions') ?? panel, label),
-      button => {
-        button.click();
-        then?.();
-      }
-    );
-
   const commands = useMemo<PaletteCommand[]>(() => {
     const filesWritable = can('upload') && (space?.browsable ?? true) && !space?.readOnly;
     const list: PaletteCommand[] = TEAM_SECTIONS.filter(
@@ -237,6 +229,16 @@ export function PaletteHost({
       icon: Settings,
       run: () => go(surfaceHref({ settings: true }))
     });
+    list.push({
+      id: 'updater',
+      kind: 'surface',
+      name: t('catalogUpdaterEntry'),
+      // «Каталоги» is what people call the window («Менеджер каталогів» on its button).
+      keywords: [t('productCatalogListTitle')],
+      icon: RefreshCw,
+      onActive: preloadCatalogUpdater,
+      run: () => go(surfaceHref({ updater: true }))
+    });
     for (const tab of TEAM_SETTINGS_TABS)
       list.push({
         id: `settings-${tab}`,
@@ -247,15 +249,6 @@ export function PaletteHost({
         icon: Settings,
         run: () => go(surfaceHref({ settings: true, settingsTab: tab }))
       });
-    list.push({
-      id: 'updater',
-      kind: 'surface',
-      name: t('catalogUpdaterEntry'),
-      // «Каталоги» is what people call the window («Менеджер каталогів» on its button).
-      keywords: [t('productCatalogListTitle')],
-      icon: RefreshCw,
-      run: () => go(surfaceHref({ updater: true }))
-    });
     if (manager)
       list.push({
         id: 'history',
@@ -328,27 +321,18 @@ export function PaletteHost({
         name: t('materialActionLaunchQuick'),
         keywords: [t('launchesTitle'), t('quickCatalogs')],
         icon: Rocket,
-        // The launches' «Новий запуск» menu, its «Швидкі каталоги» item: the window has no
-        // address of its own.
-        run: () => {
-          go(route('launches'));
-          press('launches', t('launchesNew'), () =>
-            whenShown(
-              'launches',
-              () => buttonNamed(document, t('quickCatalogs')),
-              item => item.click()
-            )
-          );
-        }
+        run: () => go(route('launches', { quick: true }))
       });
     if (withStudio)
       for (const tool of STUDIO_TOOLS)
         list.push({
           id: `new-montage-${tool.id}`,
           kind: 'action',
-          name: t('studioNew'),
-          hint: STUDIO_TOOLS.length > 1 ? t(tool.title) : undefined,
-          keywords: [t('studioTitle'), t(tool.title)],
+          // The tool's own name tells the rows apart; «Новий монтаж» is what the row does, and
+          // what people type for it (the Studio's home offers both tools from an empty project).
+          name: t(tool.title),
+          hint: t('studioNew'),
+          keywords: [t('studioNew'), t('studioTitle')],
           icon: tool.icon,
           // What the Studio's «Новий монтаж» does: a project id given out here, not saved yet.
           run: () => toStudio(route('studio', { studioTool: tool.id, studioProject: begunId() }))
@@ -360,9 +344,11 @@ export function PaletteHost({
         name: t('teamExplorerUpload'),
         keywords: [t('teamSectionExplorer')],
         icon: Upload,
+        // First, inside the gesture: a file picker opens only from the press itself. Refused
+        // (no right, the trash is open, nothing mounted), the person is simply taken there.
         run: () => {
+          runExplorerCommand('upload');
           go(sectionHref('explorer'));
-          press('explorer', t('teamExplorerUpload'));
         }
       });
       list.push({
@@ -371,9 +357,11 @@ export function PaletteHost({
         name: t('teamExplorerCreateFolder'),
         keywords: [t('teamSectionExplorer')],
         icon: FolderPlus,
+        // First, inside the gesture: a file picker opens only from the press itself. Refused
+        // (no right, the trash is open, nothing mounted), the person is simply taken there.
         run: () => {
+          runExplorerCommand('new-folder');
           go(sectionHref('explorer'));
-          press('explorer', t('teamExplorerCreateFolder'));
         }
       });
     }
@@ -405,7 +393,7 @@ export function PaletteHost({
     // The space's state and rights are read as they are when the palette renders.
   }, [t, team, space, signedIn, withStudio, manager, teamId, onShortcuts, onSheet]);
 
-  const { results, loading } = usePaletteResults(query, {
+  const { results, loading, failed, retry } = usePaletteResults(query, {
     teamId,
     language,
     commands,
@@ -441,6 +429,8 @@ export function PaletteHost({
       onQueryChange={setQuery}
       results={results}
       loading={loading}
+      failed={failed}
+      onRetry={retry}
       onClose={onClose}
       // Every row leads somewhere by replacing the palette's own entry (FR-005): closing it
       // first would step Back, and the step would land after the row's move and undo it.

@@ -92,7 +92,7 @@ function VideoCard({
   );
 }
 
-export function ExplorerPlace({ sub }: { sub: string | null }) {
+export function ExplorerPlace({ sub, folders = true }: { sub: string | null; folders?: boolean }) {
   const nav = useProtoNav();
   const [search, setSearch] = useState('');
   const folder = FOLDERS.find(item => item.name === sub)?.name ?? null;
@@ -117,38 +117,40 @@ export function ExplorerPlace({ sub }: { sub: string | null }) {
 
   return (
     <div className="np-place np-explorer">
-      <aside className="np-explorer-side" aria-label="Теки">
-        <div className="np-explorer-tree">
-          <Tree
-            label="Теки"
-            nodes={nodes}
-            expandedIds={new Set<string>()}
-            selectedId={title}
-            onToggle={() => {}}
-            onSelect={id => (id === ALL_FILES ? nav.go('explorer') : nav.go('explorer', id))}
-          />
-        </div>
-        <a
-          className="np-row np-explorer-trash"
-          href={nav.href('trash')}
-          onClick={event => followInApp(event, () => nav.go('trash'))}
-        >
-          <span className="np-row-lead">
-            <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          </span>
-          <span className="np-row-label">Кошик</span>
-        </a>
-        <a
-          className="np-explorer-storage"
-          href={nav.href('storage')}
-          onClick={event => followInApp(event, () => nav.go('storage'))}
-        >
-          <Progress value={share} size="xs" label="Сховище" />
-          <span className="np-explorer-storage-text">
-            {formatGb(nav.space.usedGb)} з {nav.space.limitGb} ГБ
-          </span>
-        </a>
-      </aside>
+      {folders && (
+        <aside className="np-explorer-side" aria-label="Теки">
+          <div className="np-explorer-tree">
+            <Tree
+              label="Теки"
+              nodes={nodes}
+              expandedIds={new Set<string>()}
+              selectedId={title}
+              onToggle={() => {}}
+              onSelect={id => (id === ALL_FILES ? nav.go('explorer') : nav.go('explorer', id))}
+            />
+          </div>
+          <a
+            className="np-row np-explorer-trash"
+            href={nav.href('trash')}
+            onClick={event => followInApp(event, () => nav.go('trash'))}
+          >
+            <span className="np-row-lead">
+              <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            </span>
+            <span className="np-row-label">Кошик</span>
+          </a>
+          <a
+            className="np-explorer-storage"
+            href={nav.href('storage')}
+            onClick={event => followInApp(event, () => nav.go('storage'))}
+          >
+            <Progress value={share} size="xs" label="Сховище" />
+            <span className="np-explorer-storage-text">
+              {formatGb(nav.space.usedGb)} з {nav.space.limitGb} ГБ
+            </span>
+          </a>
+        </aside>
+      )}
       <section className="np-explorer-main" aria-label={title}>
         <PageBar title={title}>
           <SearchField

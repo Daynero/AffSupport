@@ -5,10 +5,15 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { teamApi, type TeamContextSnapshot } from '../apps/web/src/api/team';
+import { registerExplorerCommands } from '../apps/web/src/team/explorer/explorerCommands';
 import { launchApi } from '../apps/web/src/api/launches';
 import { analytics } from '../apps/web/src/analytics/service';
 import { TeamContextOverride, type TeamContextValue } from '../apps/web/src/team/TeamContext';
 import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
+const preload = vi.hoisted(() => vi.fn());
+vi.mock('../apps/web/src/team/catalog-updater/LazyCatalogUpdaterDialog', () => ({
+  preloadCatalogUpdater: preload
+}));
 import { PaletteHost } from '../apps/web/src/team/palette/PaletteHost';
 import {
   WorkspacePalette,
@@ -184,6 +189,26 @@ describe('what the palette reaches (092, FR-007)', () => {
     ]);
   });
 
+  it('names each Studio tool by itself, and says "New project" only as its hint (W3.2)', async () => {
+    const user = userEvent.setup();
+    palette();
+    await user.type(screen.getByRole('combobox'), 'new project');
+    const rows = screen
+      .getAllByRole('option')
+      .map(node => node.querySelector('.workspace-palette-name')?.textContent);
+    // Two rows that read alike are told apart by name, not by a hint on the side.
+    expect(rows).toContain('Auto inserts');
+    expect(rows).toContain('Replace inserts');
+    expect(rows).not.toContain('New project');
+    // The studio word finds them too.
+    await user.clear(screen.getByRole('combobox'));
+    await user.type(screen.getByRole('combobox'), 'studio');
+    const byStudio = screen
+      .getAllByRole('option')
+      .map(node => node.querySelector('.workspace-palette-name')?.textContent);
+    expect(byStudio).toContain('Auto inserts');
+  });
+
   it('offers Uploads, with G U, only where its tab is (087)', () => {
     const space = (uploads: boolean) => ({
       sectionHref: (section: string) => `/team/${TEAM_ID}/${section}`,
@@ -328,6 +353,22 @@ describe('what the palette reaches (092, FR-007)', () => {
     );
   });
 
+  it('warms the catalog manager once when its row is highlighted, and still opens it by address', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks?palette=1`);
+    preload.mockClear();
+    palette();
+    await user.type(screen.getByRole('combobox'), 'catalogs');
+    // Two rows are called «Catalogs»: the manager first, then the settings tab with its hint.
+    const rows = await screen.findAllByRole('option', { name: /^Catalogs/ });
+    expect(rows[1]?.textContent).toMatch(/settings/i);
+    await user.hover(rows[0]!);
+    await waitFor(() => expect(preload).toHaveBeenCalledTimes(1));
+    await user.keyboard('{Enter}');
+    expect(window.location.search).toContain('updater=1');
+    expect(preload).toHaveBeenCalledTimes(1);
+  });
+
   it('starts a new launch at the address the launches’ button uses', async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks?palette=1`);
@@ -339,37 +380,51 @@ describe('what the palette reaches (092, FR-007)', () => {
   });
 });
 
-describe('an action whose button is not there (092)', () => {
-  // «Upload», «New folder» and «Quick launch» press the section's own button, found by its
-  // label. A section drawn without it (another layout, renamed words) must leave the person in
-  // the section with nothing done — no throw, no click on something else.
-  it.each([
-    ['Upload', 'explorer'],
-    ['New folder', 'explorer'],
-    ['Quick launch', 'launches']
-  ])('%s does nothing, quietly, when the button is missing', async (action, section) => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const errors = vi.spyOn(console, 'error');
-    const panel = document.createElement('div');
-    panel.dataset.sectionPanel = section;
-    const other = document.createElement('button');
-    other.textContent = 'Something else';
-    const pressed = vi.fn();
-    other.addEventListener('click', pressed);
-    panel.append(other);
-    document.body.append(panel);
+describe('Quick launch has an address (096)', () => {
+  it('opens the quick form through the address, pressing no button', async () => {
+    const user = userEvent.setup();
     window.history.replaceState(null, '', `/team/${TEAM_ID}?palette=1`);
     palette();
-    await user.type(screen.getByRole('combobox'), action.toLowerCase());
-    await user.click(screen.getByRole('option', { name: new RegExp(action) }));
-    expect(() => vi.advanceTimersByTime(5_000)).not.toThrow();
-    expect(window.location.pathname).toContain(
-      section === 'explorer' ? `/team/${TEAM_ID}` : '/launches'
-    );
-    expect(pressed).not.toHaveBeenCalled();
-    expect(errors).not.toHaveBeenCalled();
-    panel.remove();
+    await user.type(screen.getByRole('combobox'), 'quick launch');
+    await user.keyboard('{Enter}');
+    expect(window.location.pathname).toBe(`/team/${TEAM_ID}/launches`);
+    expect(window.location.search).toContain('quick=1');
+  });
+});
+
+describe('Upload and New folder go through the explorer’s own command (096)', () => {
+  it.each([
+    ['Upload', 'upload'],
+    ['New folder', 'new-folder']
+  ] as const)(
+    '%s asks the explorer first, then takes the person there',
+    async (action, command) => {
+      const user = userEvent.setup();
+      const handler = vi.fn().mockReturnValue(true);
+      const unregister = registerExplorerCommands(handler);
+      window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks?palette=1`);
+      palette();
+      await user.type(screen.getByRole('combobox'), action.toLowerCase());
+      await user.click(screen.getByRole('option', { name: new RegExp(action) }));
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith(command);
+      expect(window.location.pathname).toBe(`/team/${TEAM_ID}`);
+      unregister();
+    }
+  );
+
+  it('only takes the person there when the explorer refuses', async () => {
+    const user = userEvent.setup();
+    const handler = vi.fn().mockReturnValue(false);
+    const unregister = registerExplorerCommands(handler);
+    window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks?palette=1`);
+    palette();
+    await user.type(screen.getByRole('combobox'), 'upload');
+    await user.click(screen.getByRole('option', { name: /Upload/ }));
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe(`/team/${TEAM_ID}`);
+    expect(screen.queryByRole('alert')).toBeNull();
+    unregister();
   });
 });
 

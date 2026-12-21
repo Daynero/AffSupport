@@ -4,7 +4,7 @@
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
   height: 100dvh;
-  background: var(--background);
+  background: transparent;
   color: var(--foreground);
 }
 
@@ -52,29 +52,6 @@
   pointer-events: none;
 }
 
-.np-c-tilebtn,
-.np-c-avatarbtn {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-lg);
-  background: transparent;
-  cursor: pointer;
-  transition: background-color var(--motion-fast);
-}
-
-.np-c-tilebtn:hover,
-.np-c-avatarbtn:hover,
-.np-c-tilebtn[aria-expanded='true'],
-.np-c-avatarbtn[aria-expanded='true'] {
-  background: var(--surface-tertiary);
-}
-
-.np-c-tilebtn:focus-visible,
-.np-c-avatarbtn:focus-visible,
 .np-c-item:focus-visible,
 .np-c-cmd:focus-visible,
 .np-c-crumbs a:focus-visible,
@@ -305,13 +282,17 @@
 
 /* ── Overview ───────────────────────────────────────────────────────────── */
 
+/* The overview is a slab on the honeycomb: the brand's field stays around it. */
 .np-c-hub {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
   max-width: 1120px;
-  margin: 0 auto;
-  padding: var(--space-6) var(--space-6) calc(var(--space-6) * 3);
+  margin: var(--space-4) auto;
+  padding: var(--space-6);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
 }
 
 .np-c-hub-head {

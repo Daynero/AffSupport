@@ -1,4 +1,4 @@
-import { Suspense, type ComponentType, useEffect, useState } from 'react';
+import { lazy, Suspense, type ComponentType, useEffect, useState } from 'react';
 import { AgentProvider, useAgent, useAgentStatus } from './AgentContext';
 import { AgentLockProvider } from './agent-lock/AgentLockProvider';
 import { Header } from './App';
@@ -23,6 +23,7 @@ import { AutoReload } from './updates/AutoReload';
 import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
 import { useSpaceOffersReconnect } from './components/ReconnectAction';
+import { useActiveHoliday } from './lib/holiday-gate';
 
 const teamSpace = recoverableLazy(
   () => import('./team/TeamSpace'),
@@ -54,10 +55,30 @@ registerRoutePreparer(path => {
   return pending.length > 0 ? Promise.all(pending) : undefined;
 });
 
+/**
+ * The holiday's decorations (lib/holiday-gate.ts): a chunk of their own, fetched
+ * only inside a holiday's season with the decorations on. Signed-in screens only:
+ * the public pages carry no bee to dress, and the entry chunk stays as it was.
+ */
+const HolidayLayer = lazy(() =>
+  // Decoration only: a chunk that does not arrive leaves the page as it is, never an error.
+  import('./holiday/HolidayLayer').catch(() => ({ default: () => null }))
+);
+
+function HolidayDecorations() {
+  const active = useActiveHoliday();
+  return active ? (
+    <Suspense fallback={null}>
+      <HolidayLayer holiday={active} />
+    </Suspense>
+  ) : null;
+}
+
 export default function ProtectedSoty({ path, route = path }: { path: string; route?: string }) {
   return (
     <AgentProvider>
       <AutoReload />
+      <HolidayDecorations />
       <PowerProvider>
         <ReleaseTesterGate>
           <AgentLockProvider>

@@ -14,13 +14,22 @@ import {
 export { MembersList, StorageSummary, HistoryTimeline } from './team';
 
 /** The stub screen of a place, with its own page bar. `settings` and `hub` are the shell's. */
-export function PlaceView({ place, sub }: { place: PlaceId; sub: string | null }) {
+export function PlaceView({
+  place,
+  sub,
+  folders = true
+}: {
+  place: PlaceId;
+  sub: string | null;
+  /** False when the shell lists the folders itself, so the explorer keeps one column. */
+  folders?: boolean;
+}) {
   switch (place) {
     case 'settings':
     case 'hub':
       return null;
     case 'explorer':
-      return <ExplorerPlace sub={sub} />;
+      return <ExplorerPlace sub={sub} folders={folders} />;
     case 'tasks':
       return <TasksPlace />;
     case 'launches':

@@ -52,6 +52,12 @@ const LAUNCHES_KNOWN = 50;
 /* The server orders by its own measure, not by how a name begins: a page wide enough that the
    file named exactly so is in it, for the ranking here to put first. */
 const REMOTE_PAGE = 40;
+/**
+ * How long the file search is waited for: the same ten seconds after which the space's shared
+ * reads stop joining a request that has not answered (`JOIN_MAX_AGE_MS`, api/space-reads.ts).
+ * Past it the group is answered "none" and the wait ends, rather than spinning for good.
+ */
+const REMOTE_WAIT_MS = 10_000;
 
 /** A section, a surface or an action: what the space can do, said by its button's word. */
 export interface PaletteCommand {
@@ -67,6 +73,8 @@ export interface PaletteCommand {
   icon?: PaletteResult['icon'];
   /** Offered on an empty field too (the sections; every action is too); the rest only when asked. */
   idle?: boolean;
+  /** Warm-up for what `run` opens, called when the row is highlighted (a stable function). */
+  onActive?: () => void;
   run: () => void;
 }
 
@@ -320,11 +328,13 @@ function useThings(
 export function usePaletteResults(
   query: string,
   sources: PaletteSources
-): { results: PaletteResult[]; loading: boolean } {
-  const [remote, setRemote] = useState<{ term: string; items: PaletteResult[] }>({
+): { results: PaletteResult[]; loading: boolean; failed: boolean; retry: () => void } {
+  const [remote, setRemote] = useState<{ term: string; items: PaletteResult[]; failed?: boolean }>({
     term: '',
     items: []
   });
+  // «Try again» asks the server for the same words once more.
+  const [attempt, setAttempt] = useState(0);
   const at = useRef(sources);
   at.current = sources;
   /* What is in the field when a result is chosen: that is the query worth keeping. */
@@ -349,7 +359,13 @@ export function usePaletteResults(
   useEffect(() => {
     if (term.length < 2) return;
     const controller = new AbortController();
+    let waitTimer: number | undefined;
     const timer = window.setTimeout(() => {
+      // Ending by the clock is an answer ("none"), unlike ending because the field moved on.
+      waitTimer = window.setTimeout(() => {
+        setRemote({ term, items: [], failed: true });
+        controller.abort();
+      }, REMOTE_WAIT_MS);
       void searchWithLayoutFallback(term, asked =>
         teamApi.searchCatalog(
           at.current.teamId,
@@ -359,6 +375,7 @@ export function usePaletteResults(
         )
       )
         .then(found => {
+          window.clearTimeout(waitTimer);
           // A late answer to a question nobody is asking any more.
           if (controller.signal.aborted) return;
           setRemote({
@@ -405,14 +422,16 @@ export function usePaletteResults(
           });
         })
         .catch(() => {
-          if (!controller.signal.aborted) setRemote({ term, items: [] });
+          window.clearTimeout(waitTimer);
+          if (!controller.signal.aborted) setRemote({ term, items: [], failed: true });
         });
     }, PAUSE_MS);
     return () => {
       window.clearTimeout(timer);
+      window.clearTimeout(waitTimer);
       controller.abort();
     };
-  }, [term]);
+  }, [term, attempt]);
 
   const commands = sources.commands ?? [];
   const commandRow = (command: PaletteCommand): PaletteResult => ({
@@ -422,6 +441,7 @@ export function usePaletteResults(
     hint: command.hint,
     shortcut: command.shortcut,
     icon: command.icon,
+    onActive: command.onActive,
     run: () => {
       if (term) keepQuery();
       command.run();
@@ -482,7 +502,9 @@ export function usePaletteResults(
         // The sections and the actions (as far as the rights go); surfaces and things on asking.
         ...commands.filter(command => command.idle || command.kind === 'action').map(commandRow)
       ],
-      loading: false
+      loading: false,
+      failed: false,
+      retry: () => undefined
     };
   }
 
@@ -643,5 +665,15 @@ export function usePaletteResults(
             item => filterBySearchQuery([item], term, row => [row.name]).items.length > 0
           )
         : [];
-  return { results: [...local, ...files], loading: term.length >= 2 && remote.term !== term };
+  const failed = term.length >= 2 && remote.term === term && remote.failed === true;
+  return {
+    results: [...local, ...files],
+    loading: term.length >= 2 && remote.term !== term,
+    failed,
+    retry: () => {
+      // The words stay; the answer to them is asked for again.
+      setRemote({ term: '', items: [] });
+      setAttempt(count => count + 1);
+    }
+  };
 }

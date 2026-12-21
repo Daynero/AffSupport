@@ -6,7 +6,7 @@
   display: flex;
   flex-direction: column;
   height: 100dvh;
-  background: var(--background);
+  background: transparent;
   color: var(--foreground);
 }
 
@@ -169,8 +169,7 @@
 .np-b-tab:focus-visible,
 .np-b-space:focus-visible,
 .np-b-back:focus-visible,
-.np-b-search:focus-visible,
-.np-b-me:focus-visible {
+.np-b-search:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -261,20 +260,6 @@
   line-height: var(--space-4);
   text-align: center;
   pointer-events: none;
-}
-.np-b-me {
-  display: inline-flex;
-  flex: none;
-  margin-left: var(--space-1);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  cursor: pointer;
-}
-.np-b-me[aria-expanded='true'] {
-  outline: 2px solid var(--color-secondary-border);
-  outline-offset: 2px;
 }
 
 /* ── The page ────────────────────────────────────────────────────────── */

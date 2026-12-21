@@ -70,6 +70,22 @@ function LaunchCardCreatives({
   );
 }
 
+/** One formatter a language for every card: building it was the costliest line of a card. */
+const stamps = new Map<string, Intl.DateTimeFormat>();
+function createdStamp(language: string): Intl.DateTimeFormat {
+  let stamp = stamps.get(language);
+  if (!stamp) {
+    stamp = new Intl.DateTimeFormat(language === 'uk' ? 'uk-UA' : 'en-US', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+    stamps.set(language, stamp);
+  }
+  return stamp;
+}
+
 export function LaunchCard({
   teamId,
   value,
@@ -102,6 +118,19 @@ export function LaunchCard({
   const menuAnchor = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const state = queueState ?? launchCardState(value);
+  // Forward only (096): the videos' count filled the bar, then the catalog's own count started
+  // it again from nothing. What a generation has reached on this card it keeps.
+  const reached = useRef<{ generation: string | null; value: number }>({
+    generation: null,
+    value: 0
+  });
+  const generationId = value.generation?.id ?? null;
+  if (reached.current.generation !== generationId)
+    reached.current = { generation: generationId, value: 0 };
+  const rawProgress = queueState ? undefined : launchCardProgress(value);
+  if (rawProgress !== undefined)
+    reached.current.value = Math.max(reached.current.value, rawProgress);
+  const progress = rawProgress === undefined ? undefined : reached.current.value;
   const stateLabel = (!queueState && launchCardStageLabel(value)) || launchCardLabels[state];
   const color =
     state === 'ready'
@@ -352,12 +381,7 @@ export function LaunchCard({
       </div>
       <div className="launch-card-progress">
         {(state === 'running' || state === 'queued' || state === 'partial') && (
-          <Progress
-            size="xs"
-            color={color}
-            label={t(stateLabel)}
-            value={queueState ? undefined : launchCardProgress(value)}
-          />
+          <Progress size="xs" color={color} label={t(stateLabel)} value={progress} />
         )}
       </div>
       <div className="team-task-card-footer">
@@ -380,12 +404,7 @@ export function LaunchCard({
             {value.createdAt && Number.isFinite(Date.parse(value.createdAt)) && (
               <span className="text-micro text-ink-muted">
                 {t('launchesBulkCreated', {
-                  date: new Intl.DateTimeFormat(language === 'uk' ? 'uk-UA' : 'en-US', {
-                    day: '2-digit',
-                    month: 'short',
-                    hour: '2-digit',
-                    minute: '2-digit'
-                  }).format(new Date(value.createdAt))
+                  date: createdStamp(language).format(new Date(value.createdAt))
                 })}
               </span>
             )}
