@@ -228,7 +228,9 @@ describe('profile onboarding, account and blocked state', () => {
     expect(await screen.findByText('Saved')).toBeTruthy();
 
     // The newsletter is a switch that writes itself.
-    await userEvent.click(screen.getByRole('switch'));
+    await userEvent.click(
+      screen.getByRole('switch', { name: 'Receive news about new Soty tools and updates.' })
+    );
     await waitFor(() => expect(updateProfile).toHaveBeenCalledWith({ marketing_consent: true }));
 
     // Leaving the field unchanged is not a write.
