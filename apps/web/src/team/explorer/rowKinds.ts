@@ -87,6 +87,7 @@ export function previewSummary(row: TeamMaterialRow): TeamMaterialSummary {
     sizeBytes: row.sizeBytes,
     modifiedAt: row.modifiedAt,
     previewState: row.previewState,
+    companionKind: row.companionKind,
     landingRender: row.landingRender
   };
 }

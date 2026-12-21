@@ -1,6 +1,6 @@
 import { useOptionalAgent } from '../../AgentContext';
 import { cleanDeliverySupported } from '@video-compressor/shared';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import type { TeamMaterialRow, TeamPermissions } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
 import { downloadTeamFileWithAgent } from '../../api/client';
@@ -17,6 +17,7 @@ import type { MaterialActionsClient } from '../catalog/material-actions-client';
 import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import { moveWorkspaceMaterials } from './moveCoordinator';
 import { ROOT_DROP, TRASH_DROP } from './materialDrag';
+import { markRowsWorking, pruneRowsWorking, releaseRowsWorking } from './workingRows';
 import type { useOptionalWorkspaceOperations } from './WorkspaceOperationsProvider';
 import type { useExplorer } from './ExplorerProvider';
 import type { useFolderPage } from './useFolderPage';
@@ -243,9 +244,12 @@ export function useExplorerFileOps({
     },
     [actionsClient, changed, deletedText, push, t, teamId]
   );
-  const trashRows = useCallback(
-    async (rows: readonly TrashableMaterial[], options?: { permanent?: boolean }) => {
-      if (!permissions?.delete) return;
+  const trashNow = useCallback(
+    async (
+      rows: readonly TrashableMaterial[],
+      options: { permanent?: boolean } | undefined,
+      applied: (ids: readonly string[]) => void
+    ) => {
       const permanent = options?.permanent === true;
       // Deleted for good is one atomic call per row, with nothing to undo: the durable trash
       // group (receipts, retry) is for the trash.
@@ -258,6 +262,9 @@ export function useExplorerFileOps({
             changed();
             void tellDeleted(ids);
           })
+          // Taken by the server: the work goes on in its panel, and the rows keep their mark until
+          // the folder stops listing them.
+          .then(() => applied(ids))
           .catch(async cause => {
             // The start may have been applied although its answer was an error: say what is true.
             if (
@@ -267,6 +274,7 @@ export function useExplorerFileOps({
                 cause
               )
             ) {
+              applied(ids);
               select(null);
               clearSelection();
               changed();
@@ -332,6 +340,7 @@ export function useExplorerFileOps({
       // One error, once, after the last attempt: never one per row, never before the end.
       if (failures.length > 0) push({ tone: 'error', text: teamErrorMessageFor(failures[0], t) });
       if (trashed.length === 0) return;
+      applied(trashed);
       select(null);
       clearSelection();
       changed();
@@ -366,7 +375,6 @@ export function useExplorerFileOps({
       dismiss,
       changed,
       clearSelection,
-      permissions?.delete,
       pathTo,
       push,
       select,
@@ -376,6 +384,34 @@ export function useExplorerFileOps({
       tellDeleted
     ]
   );
+  /**
+   * The press of «Delete», answered at once (090, FR-023): the chosen rows wear the «Working»
+   * mark and the selection goes, before the server has said a word. When the work did not go
+   * through the rows are given back; when it did, they leave with the next read of the folder.
+   */
+  const trashRows = useCallback(
+    async (rows: readonly TrashableMaterial[], options?: { permanent?: boolean }) => {
+      if (!permissions?.delete) return;
+      const ids = rows.map(row => row.id);
+      markRowsWorking(ids);
+      select(null);
+      clearSelection();
+      const gone = new Set<string>();
+      try {
+        await trashNow(rows, options, done => done.forEach(id => gone.add(id)));
+      } finally {
+        releaseRowsWorking(ids.filter(id => !gone.has(id)));
+        // Rows that went are dropped as the page stops listing them; a read that never comes
+        // must not leave a mark on a file that is back (an Undo), so it ends on its own.
+        if (gone.size > 0) setTimeout(() => releaseRowsWorking([...gone]), 60_000);
+      }
+    },
+    [clearSelection, permissions?.delete, select, trashNow]
+  );
+  useEffect(() => {
+    // While the folder is being read its rows are not the answer yet.
+    if (!page.loading) pruneRowsWorking(new Set(page.rows.map(row => row.id)));
+  }, [page.loading, page.rows]);
 
   /**
    * Where a drop can land (FR-029): a folder of the tree or the list, «Усі файли» (the root), and the

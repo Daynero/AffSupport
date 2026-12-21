@@ -359,6 +359,8 @@ export function teamErrorMessageFor(
 const LOCAL_RUN: Record<string, TranslationKey> = {
   PROCESS_FAILED: 'teamErrorProcessFailed',
   PROCESS_CANCELED: 'teamErrorProcessCanceled',
+  // The app took the download and then said nothing (a folder picker unseen, an app that hung).
+  DOWNLOAD_STALLED: 'teamErrorDownloadStalled',
   // The local app refuses new work while an installed update waits for its restart
   // (production 2026-11-12, Windows): «something went wrong» told nobody to restart it.
   UPDATE_PENDING: 'teamErrorAgentUpdatePending',
