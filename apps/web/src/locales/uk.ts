@@ -1717,6 +1717,10 @@ export const uk: Record<keyof typeof en, string> = {
   localAppBusyUpdateTitle: 'Оновлення готове',
   localAppBusyUpdateBody:
     'Soty завершить поточні задачі й безпечно оновиться. Нові задачі тимчасово недоступні.',
+  releaseManualEyebrow: 'Потрібна ваша дія',
+  releaseManualTitle: 'Оновіть Soty вручну до {version}',
+  releaseManualInstruction:
+    'Ця версія не оновиться сама. Закрийте Soty в треї біля годинника → «Вийти», потім встановіть Soty з сайту.',
   releaseNoticeEyebrow: 'Нова версія',
   releaseNoticeTitle: 'Вийшла Soty {version}',
   releaseNoticeMaintenance: 'Виправлено деякі помилки.',
