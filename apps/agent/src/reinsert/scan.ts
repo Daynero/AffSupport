@@ -32,13 +32,13 @@ import {
   createCutFinder,
   createStyleLearner,
   doubtfulSlots,
-  joinZoomJumps,
+  joinZoomJumpsSteps,
   keepPresenterLead,
   inkSampleFrames,
   parseFoundInserts,
   persistenceCuts,
   pickKeyFrames,
-  refineSlots,
+  refineSlotsSteps,
   shadowSampleFrames,
   type BandResult,
   type BurnedCaptions,
@@ -56,6 +56,7 @@ import { runTool } from '../stitcher/run.js';
 import type { TeamProcessTransfer } from '../team-bridge/process.js';
 import { parseInsertsAnalyzeRequest } from '../inserts/analyze.js';
 import { removeWorkDirectory } from '../inserts/work-dir.js';
+import { runPaced } from './paced.js';
 
 /** Finished answers kept by content key, and the jobs that can be asked about. */
 export const REINSERT_SCAN_CACHE = 20;
@@ -498,14 +499,19 @@ export class ReinsertScanner {
 
       // 3. Places, caption band, style, doubtful places.
       job.state = { state: 'running', stage: 'measuring', progress: 60 };
-      const { slots } = await this.#stage('refine', () => {
-        const refined = refineSlots({
-          fps,
-          frames: cut.frames,
-          segments: cut.segments,
-          labels,
-          frameAt: n => small.at(n)
-        });
+      // Every frame against every reference: minutes of this thread's time on a long video,
+      // so it is done in turns with the program's other work, and a stop is heard between them.
+      const { slots } = await this.#stage('refine', async () => {
+        const refined = await runPaced(
+          refineSlotsSteps({
+            fps,
+            frames: cut.frames,
+            segments: cut.segments,
+            labels,
+            frameAt: n => small.at(n)
+          }),
+          signal
+        );
         // A few frames of the presenter before the first insert are not a part of it.
         const led = keepPresenterLead(
           refined.slots,
@@ -515,7 +521,10 @@ export class ReinsertScanner {
           fps
         );
         // One clip with a zoom move jumps every second: put its pieces back together.
-        return joinZoomJumps(led, n => small.at(n), fps);
+        return runPaced(
+          joinZoomJumpsSteps(led, n => small.at(n), fps),
+          signal
+        );
       });
       const band = await this.#stage('band', () =>
         this.#findBand(downloaded.file, lead, grid, slots, cut, signal)
