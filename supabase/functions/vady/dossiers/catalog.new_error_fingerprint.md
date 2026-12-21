@@ -37,6 +37,11 @@
   (`flow_step=auth_profile_refresh`) несе `action_identifier` (фаза: `awaiting_response`, `before_send`,
   `no_request`, …), `attempt_number` (запитів сторінки без відповіді) і `feature_identifier`
   (`profile_<visible|hidden>_<online|offline>`). Шукай причину за ними; `source_kind` лишається focus/visible.
+- 21.12: `transcription:input:AUDIO_EXTRACT_FAILED` — не регресія і не новий код: 12 подій, 3 користувачі з 15.10
+  (детектор побачив «новим», бо за 14 днів до цього було 0). Один користувач (Windows x64) запустив кілька
+  файлів поспіль, 4 впали за секунду: FFmpeg не підготував звук (скоріш за все файл без звукової доріжки
+  чи пошкоджений). Людина бачить «The audio track could not be prepared». Аналітика не несе stderr (він лише
+  в `errorDetails` локального агента), тож «без звуку» від «пошкоджений» не відрізнити. Нічого не лагодити.
 - `workspace:receipt` — не окрема помилка: це діагностика масового видалення й відновлення
   (`operationAnalytics.ts`). Крок і код — у `source_kind` та `error_code` події; дивись
   `catalog.trash_operation_stuck`.
