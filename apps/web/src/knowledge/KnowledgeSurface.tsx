@@ -20,7 +20,7 @@ import {
   showAtlasPlace,
   type AtlasRequest
 } from './atlas';
-import { GuideBee } from './GuideMark';
+import { GuideBee, formatVideoLength } from './GuideMark';
 import { isDismissed, isNewVideo, markKnowledge, watchedToEnd } from './knowledge-marks';
 import { ensureKnowledgeLoaded, useKnowledgeSnapshot } from './knowledge-store';
 import { YouTubePlayer } from './YouTubePlayer';
@@ -30,12 +30,13 @@ import './knowledge-surface.css';
  * 094 — what a press on a pin, or the way into the atlas, opens. One lazy chunk: nobody who
  * never presses downloads it.
  *
- * - The popover: the place's name and length, its video (poster first), «Більше не показувати»
- *   for this pin alone, and the way to the atlas.
+ * - The popover: the place's name and length, what it is in two sentences, its video (poster
+ *   first), «Більше не показувати» for this pin alone, and «Відкрити в Атласі».
  * - The atlas: a reference, not a wall of videos. Contents on the left — search, «Нове» first,
  *   then the product's sections with their places, a quiet tick on what was watched to the
- *   end; on the right the place's article: where to find it, what it is, and its video when
- *   there is one. All 24 places; an article without a video is text alone.
+ *   end; on the right the place's article: the path to it, its name, what it is, its video
+ *   when there is one, and the places next to it. All 24 places; an article without a video
+ *   is text alone.
  */
 
 type Translate = ReturnType<typeof useI18n>['t'];
@@ -53,11 +54,6 @@ const GROUP_KEY: Record<KnowledgeGroup, TranslationKey> = {
   team: 'knowledgeGroupTeam',
   tools: 'knowledgeGroupTools'
 };
-
-export function formatVideoLength(seconds: number | null): string | null {
-  if (!seconds) return null;
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-}
 
 /** Where a place is, as an address — only for places one press can open. */
 function placeRoute(place: KnowledgePlaceId, spaceId: string | null): string | null {
@@ -145,6 +141,7 @@ export function KnowledgePopover({ place, anchor, onClose }: KnowledgePopoverPro
           <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </IconButton>
       </div>
+      <p className="kg-popover-summary">{t(summaryKey(place))}</p>
       {video && (
         <YouTubePlayer
           youtubeId={video.youtubeId}
@@ -168,7 +165,7 @@ export function KnowledgePopover({ place, anchor, onClose }: KnowledgePopoverPro
             openKnowledgeAtlas({ place, source: 'popover' });
           }}
         >
-          {t('knowledgeAllVideos', { atlas: t('knowledgeAtlas') })}
+          {t('knowledgeOpenInAtlas')}
         </Button>
       </div>
     </Popover>
@@ -215,6 +212,11 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
     [needle, t]
   );
 
+  const show = (place: KnowledgePlaceId) => {
+    showAtlasPlace(place);
+    article.current?.scrollTo?.({ top: 0 });
+  };
+
   const entry = (place: KnowledgePlaceId, prefix: string) => {
     const current = place === selected;
     return (
@@ -223,10 +225,7 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
           type="button"
           className="kg-atlas-entry"
           aria-current={current ? 'page' : undefined}
-          onClick={() => {
-            showAtlasPlace(place);
-            article.current?.scrollTo?.({ top: 0 });
-          }}
+          onClick={() => show(place)}
         >
           <span className="kg-atlas-entry-title">{t(titleKey(place))}</span>
           {isNewVideo(snapshot, place) ? (
@@ -294,20 +293,30 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
             <p className="kg-atlas-empty">{t('knowledgeNothingFound')}</p>
           )}
         </nav>
-        <AtlasArticle place={selected} spaceId={request.spaceId} articleRef={article} />
+        <AtlasArticle
+          place={selected}
+          spaceId={request.spaceId}
+          articleRef={article}
+          onShow={show}
+        />
       </div>
     </Modal>
   );
 }
 
+/** How many places «Поруч» offers: the article's neighbours in its section of the contents. */
+const NEARBY = 4;
+
 function AtlasArticle({
   place,
   spaceId,
-  articleRef
+  articleRef,
+  onShow
 }: {
   place: KnowledgePlaceId;
   spaceId: string | null;
   articleRef: RefObject<HTMLElement | null>;
+  onShow: (place: KnowledgePlaceId) => void;
 }) {
   const { t } = useI18n();
   const snapshot = useKnowledgeSnapshot();
@@ -315,17 +324,27 @@ function AtlasArticle({
   const title = t(titleKey(place));
   const route = placeRoute(place, spaceId);
   const length = formatVideoLength(video?.durationSeconds ?? null);
+  const segments = t(pathKey(place)).split(' → ');
+  const path = segments.map((segment, index) => (
+    <span
+      key={index}
+      className={index === segments.length - 1 ? 'kg-atlas-path-current' : undefined}
+    >
+      {index > 0 && <span aria-hidden="true"> → </span>}
+      {segment}
+    </span>
+  ));
+  const nearby = KNOWLEDGE_PLACES.filter(
+    other => other.group === knowledgePlace(place).group && other.id !== place
+  ).slice(0, NEARBY);
   return (
     <article ref={articleRef} className="kg-atlas-article" aria-labelledby="kg-atlas-article-title">
-      <h3 id="kg-atlas-article-title" className="kg-atlas-article-title">
-        {title}
-      </h3>
-      <p className="kg-atlas-where">
-        <span className="kg-atlas-where-label">{t('knowledgeWhere')}</span>
+      <p className="kg-atlas-path" aria-label={t('knowledgeWhere')}>
         {route ? (
           <Button
             size="sm"
             variant="link"
+            className="kg-atlas-path-link"
             onClick={() => {
               // A place in this space or a tool page: going there leaves the atlas behind.
               if (route.startsWith('/team/')) navigateTo(route);
@@ -335,12 +354,15 @@ function AtlasArticle({
               }
             }}
           >
-            {t(pathKey(place))}
+            {path}
           </Button>
         ) : (
-          <span>{t(pathKey(place))}</span>
+          path
         )}
       </p>
+      <h3 id="kg-atlas-article-title" className="kg-atlas-article-title">
+        {title}
+      </h3>
       <p className="kg-atlas-summary">{t(summaryKey(place))}</p>
       {video && (
         <div className="kg-atlas-video">
@@ -350,8 +372,24 @@ function AtlasArticle({
             onStarted={() => trackStarted(place, 'atlas')}
             onEnded={ms => trackEnded(place, 'atlas', ms)}
           />
-          {length && <span className="kg-atlas-length">{length}</span>}
+          {length && <span className="kg-atlas-length">{t('knowledgeVideoMeta', { length })}</span>}
         </div>
+      )}
+      {nearby.length > 0 && (
+        <section className="kg-atlas-nearby" aria-labelledby="kg-atlas-nearby-title">
+          <h4 id="kg-atlas-nearby-title" className="kg-atlas-group">
+            {t('knowledgeNearby')}
+          </h4>
+          <ul>
+            {nearby.map(other => (
+              <li key={other.id}>
+                <Button size="sm" variant="outline" onClick={() => onShow(other.id)}>
+                  {t(titleKey(other.id))}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </article>
   );

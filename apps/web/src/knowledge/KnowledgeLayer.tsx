@@ -13,7 +13,7 @@ import { useI18n, type TranslationKey } from '../i18n';
 import { useBrowserRoute } from '../lib/navigation';
 import { parseTeamRoute, type TeamRouteQuery } from '../team/routes';
 import { SPACE_HISTORY_RULES } from '../team/workspace/history-rules';
-import { GuideMark } from './GuideMark';
+import { GuideMark, formatVideoLength } from './GuideMark';
 import { guideMarkState, useKnowledgeSnapshot, type GuideMarkState } from './knowledge-store';
 import { LazyKnowledgePopover } from './LazyKnowledge';
 import './knowledge-layer.css';
@@ -39,8 +39,12 @@ import './knowledge-layer.css';
  * No polling, no per-frame loop.
  */
 
-/** The pin's plate: `--control-height-xs`. */
-const PIN = 24;
+/** The pin's plate: `--control-height-md`. */
+const PIN = 38;
+/** Over an anchor the pin's tail sits this far in from the anchor's right edge. */
+const TAIL_INSET = 14;
+/** The gap between a pin and its anchor. */
+const GAP = 6;
 /** How far a pin may be dragged from its corner. */
 const MAX_OFFSET = 240;
 /** Under this a press is a press, not a drag. */
@@ -105,7 +109,12 @@ export interface PinSpot {
   anchor: HTMLElement;
   /** The window the anchor sits in; null for the page. */
   dialog: HTMLElement | null;
-  /** The anchor's corner, in viewport coordinates. */
+  /**
+   * Over the anchor's top-right corner, its tail pointing down at it (the section's tab, or an
+   * anchor with `data-knowledge-side="above"`), or beside the anchor's end.
+   */
+  side: 'above' | 'end';
+  /** The pin's top-left corner, in viewport coordinates. */
   x: number;
   y: number;
 }
@@ -121,10 +130,10 @@ export function findPinSpots(
 ): PinSpot[] {
   const spots: PinSpot[] = [];
   const taken = new Set<KnowledgePlaceId>();
-  const corner = (rect: DOMRect) => ({
-    x: rect.right - PIN / 3,
-    y: rect.top - PIN / 2
-  });
+  const corner = (rect: DOMRect, side: PinSpot['side']) =>
+    side === 'above'
+      ? { side, x: rect.right - TAIL_INSET, y: rect.top - PIN - GAP }
+      : { side, x: rect.right + GAP, y: rect.top + rect.height / 2 - PIN / 2 };
 
   for (const anchor of root.querySelectorAll<HTMLElement>(ANCHOR)) {
     const place = anchor.getAttribute('data-knowledge-place');
@@ -133,7 +142,8 @@ export function findPinSpots(
     if (!visible(rect)) continue;
     taken.add(place);
     const dialog = anchor.closest<HTMLElement>('[role="dialog"]');
-    spots.push({ place, kind: 'surface', anchor, dialog, ...corner(rect) });
+    const side = anchor.getAttribute('data-knowledge-side') === 'above' ? 'above' : 'end';
+    spots.push({ place, kind: 'surface', anchor, dialog, ...corner(rect, side) });
   }
 
   const team = parseTeamRoute(route);
@@ -152,7 +162,7 @@ export function findPinSpots(
       // A tab scrolled past the strip's edge on a narrow window has no pin.
       const inFrame = rect.left >= frame.left - 1 && rect.right <= frame.right + 1;
       if (visible(rect) && inFrame)
-        spots.push({ place, kind: 'section', anchor: tab, dialog: null, ...corner(rect) });
+        spots.push({ place, kind: 'section', anchor: tab, dialog: null, ...corner(rect, 'above') });
     }
   }
   return spots;
@@ -167,6 +177,7 @@ function sameSpots(a: PinSpot[], b: PinSpot[]): boolean {
         spot.place === other.place &&
         spot.anchor === other.anchor &&
         spot.dialog === other.dialog &&
+        spot.side === other.side &&
         Math.abs(spot.x - other.x) < 0.5 &&
         Math.abs(spot.y - other.y) < 0.5
       );
@@ -327,6 +338,7 @@ function PinPortal({
   );
   const dragged = useRef(false);
   const label = t(knowledgePlace(spot.place).labelKey as TranslationKey);
+  const length = useKnowledgeSnapshot().videos.get(spot.place)?.durationSeconds;
 
   useEffect(() => {
     if (shownThisSession.has(spot.place)) return;
@@ -379,6 +391,8 @@ function PinPortal({
         ref={button}
         placeLabel={label}
         state={state}
+        side={spot.side}
+        length={formatVideoLength(length)}
         expanded={open}
         onPress={() => {
           // The press that ends a drag is the end of the drag, not a press.

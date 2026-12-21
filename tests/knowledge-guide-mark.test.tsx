@@ -18,7 +18,7 @@ vi.mock('../apps/web/src/analytics/service', () => ({
 }));
 
 import { Modal } from '../apps/web/src/components/ui';
-import { GuideMark } from '../apps/web/src/knowledge/GuideMark';
+import { GuideMark, formatVideoLength } from '../apps/web/src/knowledge/GuideMark';
 import {
   KnowledgeLayer,
   findPinSpots,
@@ -90,6 +90,24 @@ describe('GuideMark', () => {
     render(<GuideMark placeLabel="Каталоги" state="seen" onPress={() => {}} />);
     expect(document.querySelector('svg.kg.is-seen')).not.toBeNull();
   });
+
+  it('says «Нове тут · 0:45» on a new video and only the length on an opened one', () => {
+    render(<GuideMark placeLabel="Запуски" state="new" length="0:45" onPress={() => {}} />);
+    expect(document.querySelector('.kg-pin-caption')?.textContent).toBe('Нове тут · 0:45');
+    expect(document.querySelector('.kg-pin-dot')).not.toBeNull();
+    cleanup();
+    render(<GuideMark placeLabel="Запуски" state="seen" length="0:45" onPress={() => {}} />);
+    expect(document.querySelector('.kg-pin-caption')?.textContent).toBe('0:45');
+    expect(document.querySelector('.kg-pin-dot')).toBeNull();
+  });
+});
+
+describe('formatVideoLength', () => {
+  it('writes minutes and two-digit seconds', () => {
+    expect(formatVideoLength(45)).toBe('0:45');
+    expect(formatVideoLength(125)).toBe('2:05');
+    expect(formatVideoLength(null)).toBeNull();
+  });
 });
 
 describe('where the pins stand', () => {
@@ -108,7 +126,12 @@ describe('where the pins stand', () => {
     shell();
     const spots = findPinSpots(document, '/team/s1/launches', all);
     expect(spots).toHaveLength(1);
-    expect(spots[0]).toMatchObject({ place: 'launches', kind: 'section', dialog: null });
+    expect(spots[0]).toMatchObject({
+      place: 'launches',
+      kind: 'section',
+      side: 'above',
+      dialog: null
+    });
     expect(spots[0]!.anchor.getAttribute('aria-current')).toBe('page');
   });
 
@@ -131,7 +154,7 @@ describe('where the pins stand', () => {
     );
     const spots = findPinSpots(document, '/team/s1/launches?updater=1', all);
     expect(spots).toHaveLength(1);
-    expect(spots[0]).toMatchObject({ place: 'catalogs', kind: 'surface' });
+    expect(spots[0]).toMatchObject({ place: 'catalogs', kind: 'surface', side: 'end' });
     expect(spots[0]!.dialog?.getAttribute('role')).toBe('dialog');
   });
 });

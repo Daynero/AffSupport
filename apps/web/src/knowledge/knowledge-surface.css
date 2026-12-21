@@ -57,7 +57,7 @@
   gap: var(--space-3);
   width: min(calc(100vw - var(--space-6)), var(--kg-popover-width));
   padding: var(--space-3);
-  --kg-popover-width: 400px;
+  --kg-popover-width: 440px;
 }
 .kg-popover-head {
   display: flex;
@@ -71,6 +71,12 @@
 .kg-popover-length {
   flex: 1;
   font-size: var(--text-caption);
+  color: var(--color-neutral-text-muted);
+}
+.kg-popover-summary {
+  margin: 0;
+  font-size: var(--text-label);
+  line-height: 1.5;
   color: var(--color-neutral-text-muted);
 }
 .kg-popover-foot {
@@ -174,16 +180,16 @@
   font-size: var(--text-section);
   font-weight: var(--weight-heading);
 }
-.kg-atlas-where {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
+.kg-atlas-path {
   margin: 0;
   font-size: var(--text-label);
-}
-.kg-atlas-where-label {
   color: var(--color-neutral-text-muted);
+}
+.kg-atlas-path-link {
+  color: inherit;
+}
+.kg-atlas-path-current {
+  color: var(--color-primary-text);
 }
 .kg-atlas-summary {
   margin: 0;
@@ -197,6 +203,21 @@
 .kg-atlas-length {
   font-size: var(--text-caption);
   color: var(--color-neutral-text-muted);
+}
+.kg-atlas-nearby {
+  display: grid;
+  gap: var(--space-2);
+}
+.kg-atlas-nearby ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kg-atlas-nearby .ui-button {
+  border-radius: var(--radius-full);
 }
 @media (max-width: 768px) {
   .kg-atlas-body {

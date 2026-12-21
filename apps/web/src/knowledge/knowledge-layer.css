@@ -22,11 +22,6 @@
   pointer-events: auto;
   touch-action: none;
 }
-.kg-pin .kg-trigger {
-  border-radius: var(--radius-full);
-  background: var(--color-neutral-surface);
-  box-shadow: var(--shadow-sm);
-}
 
 /* A pin does not fly from one place to the next: it goes, and the new one
    fades in where it belongs. */
