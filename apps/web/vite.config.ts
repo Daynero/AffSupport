@@ -268,6 +268,27 @@ export default defineConfig(({ mode }) => ({
               priority: 1
             },
             /*
+             * lucide-react's icons, in two chunks. Each icon is its own tiny module and, left
+             * alone, each shared by a different set of lazy entries became a chunk of a few
+             * hundred bytes: dozens of requests on the first screen of a space. `icons-entry`
+             * holds the library's runtime and the icons the entry's static imports use, so
+             * the sign-in screen does not download the rest; `icons` holds every other icon.
+             * Only the library's own modules are grouped, not what they import, and which
+             * chunk imports which icon is unchanged, so the loading order is too.
+             */
+            {
+              name: 'icons-entry',
+              test: /node_modules[\\/]lucide-react[\\/]dist[\\/]esm[\\/](?:(?!icons[\\/])|icons[\\/](?:arrow-down|arrow-up|audio-lines|chevron-down|chevron-left|chevron-right|circle-alert|combine|dices|eye|folder|grip-vertical|key-round|lock|play|search|shrink|sliders-horizontal|triangle-alert|x)\.mjs$)/u,
+              includeDependenciesRecursively: false,
+              priority: 2
+            },
+            {
+              name: 'icons',
+              test: /node_modules[\\/]lucide-react[\\/]dist[\\/]esm[\\/]icons[\\/]/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
              * The two header switches stay out of the entry file. The entry imports them
              * statically anyway (AuthScreens), and the bundler used to leave them in a shared
              * chunk; once PublicHomePage went lazy it folded them into `index-*.js`. The budget
