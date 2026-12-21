@@ -101,6 +101,8 @@ export interface MontageEditorProps {
   name: string;
   onRename(name: string): void;
   onBack(): void;
+  /** Handed to the bar: the name's element, for a tool's guide pin (094). */
+  nameRef?: (element: HTMLElement | null) => void;
   saved: ProjectSaveState;
   /** Saving went wrong and the person asks for it again. */
   onRetry(): void;
@@ -141,6 +143,7 @@ export function MontageEditor({
   name,
   onRename,
   onBack,
+  nameRef,
   saved,
   onRetry,
   shown,
@@ -357,6 +360,7 @@ export function MontageEditor({
           unsaved={saved === 'failed'}
           onSave={onRetry}
           exportSlot={exporting}
+          nameRef={nameRef}
         />
       }
       panel={
