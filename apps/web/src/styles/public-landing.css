@@ -266,6 +266,10 @@
 }
 
 .public-card h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
   margin: 0;
   font-size: var(--text-section);
   font-weight: var(--weight-heading);

@@ -157,7 +157,7 @@ export function CatalogUpdaterSideDialogs({
             )
             .join('; ')}
           confirmLabel={t('catalogIconsRunReady')}
-          cancelLabel={t('catalogUpdaterClose')}
+          cancelLabel={t('teamCancel')}
           onCancel={() => setExcludedRuns(null)}
           onConfirm={() => {
             const ids = excludedRuns.filter(

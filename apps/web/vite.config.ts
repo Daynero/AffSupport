@@ -60,18 +60,25 @@ function staticPublicPagesPlugin(): Plugin {
  * (092), which asks for five levels at once. Only the lists get shorter; what loads, and when,
  * stays the same. The entry page's own <link rel="modulepreload"> tags are kept whole: they name the
  * entry's static closure, and dropping them turns one parallel fetch into a waterfall. With more than one entry, only the chunks every entry imports are left out.
+ *
+ * The same holds for the chunk that asks (096): whatever is sure to have been fetched before any
+ * of its lines can run is left out of its lists too. That is its own static imports, and what
+ * every way of reaching it has fetched already: a chunk is reached through the chunks that import
+ * it, statically or by `import()`, and each of those had its own fetched first. The Launch board
+ * named again, for the editor's chunk, forty chunks it had itself imported; the editor's chunk
+ * sixty-four of its own, and the catalog video fields' list only what the editor had already.
  */
 function entryPreloadPlugin() {
   let loadedWithEntry = new Set<string>();
+  let fetchedBefore = (_file: string) => new Set<string>();
   const plugin: Plugin = {
     name: 'soty-entry-preload',
     apply: 'build',
     generateBundle(_options, bundle) {
-      const closures: Set<string>[] = [];
-      for (const output of Object.values(bundle)) {
-        if (output.type !== 'chunk' || !output.isEntry) continue;
+      const chunks = Object.values(bundle).filter(output => output.type === 'chunk');
+      const staticClosure = (root: string) => {
         const closure = new Set<string>();
-        const pending = [output.fileName];
+        const pending = [root];
         while (pending.length) {
           const file = pending.pop()!;
           if (closure.has(file)) continue;
@@ -79,10 +86,40 @@ function entryPreloadPlugin() {
           const chunk = bundle[file];
           if (chunk?.type === 'chunk') pending.push(...chunk.imports);
         }
-        closures.push(closure);
+        return closure;
+      };
+      const closures = new Map(
+        chunks.map(chunk => [chunk.fileName, staticClosure(chunk.fileName)])
+      );
+      const reachedFrom = new Map<string, string[]>();
+      for (const chunk of chunks)
+        for (const file of new Set([...chunk.imports, ...chunk.dynamicImports]))
+          reachedFrom.set(file, [...(reachedFrom.get(file) ?? []), chunk.fileName]);
+      // What is surely fetched whenever a chunk's code runs; absent: not known yet. An entry, or a
+      // chunk nothing in the bundle reaches, is sure of its own static imports only. The rest
+      // start unknown and settle as the ways into them do (each step only removes chunks).
+      const sure = new Map<string, Set<string>>();
+      for (const chunk of chunks)
+        if (chunk.isEntry || !reachedFrom.has(chunk.fileName))
+          sure.set(chunk.fileName, closures.get(chunk.fileName)!);
+      for (let changed = true; changed;) {
+        changed = false;
+        for (const chunk of chunks) {
+          if (chunk.isEntry || !reachedFrom.has(chunk.fileName)) continue;
+          const ways = reachedFrom.get(chunk.fileName)!.flatMap(file => sure.get(file) ?? []);
+          if (!ways.length) continue;
+          const next = new Set(closures.get(chunk.fileName));
+          for (const file of ways[0]!) if (ways.every(way => way.has(file))) next.add(file);
+          if (next.size !== sure.get(chunk.fileName)?.size) {
+            sure.set(chunk.fileName, next);
+            changed = true;
+          }
+        }
       }
+      fetchedBefore = file => sure.get(file) ?? closures.get(file) ?? new Set();
+      const entries = chunks.filter(chunk => chunk.isEntry).map(chunk => sure.get(chunk.fileName)!);
       loadedWithEntry = new Set(
-        [...(closures[0] ?? [])].filter(file => closures.every(closure => closure.has(file)))
+        [...(entries[0] ?? [])].filter(file => entries.every(closure => closure.has(file)))
       );
     }
   };
@@ -91,8 +128,18 @@ function entryPreloadPlugin() {
     // Only the lists inside chunks (hostType 'js', the __vite__mapDeps maps). index.html's own
     // tags (hostType 'html') are the entry's static closure itself: they are what lets the browser
     // fetch those chunks in parallel instead of finding each level after parsing the one above it.
-    resolveDependencies: (_file: string, deps: string[], context?: { hostType?: 'html' | 'js' }) =>
-      context?.hostType === 'html' ? deps : deps.filter(dep => !loadedWithEntry.has(dep))
+    resolveDependencies: (
+      file: string,
+      deps: string[],
+      context?: { hostId?: string; hostType?: 'html' | 'js' }
+    ) => {
+      if (context?.hostType === 'html') return deps;
+      const host = context?.hostId ? fetchedBefore(context.hostId) : new Set<string>();
+      const kept = deps.filter(dep => !loadedWithEntry.has(dep) && !host.has(dep));
+      // Only the imported chunk itself left: `import()` fetches it anyway, and Vite writes no
+      // list for such an import either.
+      return kept.length === 1 && kept[0] === file ? [] : kept;
+    }
   };
 }
 
@@ -207,6 +254,32 @@ export default defineConfig(({ mode }) => ({
              * dictionary to get them.
              */
             { name: 'locale-keys', test: /soty:compact-locale-keys$/u, priority: 1 },
+            /*
+             * 094 — the knowledge guide's small modules, one chunk. Its lazy entries (the root,
+             * the pins' layer, the popover and atlas, the menu's atlas, the account switch)
+             * each share a different subset of them, and left alone every subset became a
+             * chunk of a few hundred bytes. Only these modules, not what they import: the read
+             * the shell makes (`knowledge-read.ts`) stays in the shell's chunk.
+             */
+            {
+              name: 'knowledge',
+              test: /[\\/](?:src[\\/]knowledge[\\/](?:knowledge-store|knowledge-marks|atlas-state|atlas|LazyKnowledge|KnowledgeRoot|KnowledgeGuidesSwitch|KnowledgeGlyph)\.tsx?|src[\\/]api[\\/]knowledge(?:-writes)?\.ts|shared[\\/](?:src|dist)[\\/]knowledge\.[jt]s)$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
+             * The two header switches stay out of the entry file. The entry imports them
+             * statically anyway (AuthScreens), and the bundler used to leave them in a shared
+             * chunk; once PublicHomePage went lazy it folded them into `index-*.js`. The budget
+             * test measures that one file and its base was taken with the switches outside it.
+             * For loading nothing changes: the chunk is named in index.html's modulepreload.
+             */
+            {
+              name: 'header-switches',
+              test: /[\\/]src[\\/]components[\\/](?:ThemeToggle|LanguageSwitch)\.tsx$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
             {
               name(id: string) {
                 // Dictionaries have no runtime dependencies. Keep their data separate so UI

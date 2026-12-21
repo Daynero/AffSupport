@@ -33,13 +33,16 @@ export function SpaceShowcase({
   access,
   email: _email,
   client,
-  onAccepted
+  onAccepted,
+  onPlanGranted
 }: {
   access: SpaceAccess;
   /** The signed-in address, used when the reply did not carry one. */
   email: string | null;
   client: SpaceShowcaseClient;
   onAccepted: (teamId: string) => void;
+  /** A code turned a plan on: the caller re-reads access, and this screen gives way. */
+  onPlanGranted?: () => void;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -220,7 +223,7 @@ export function SpaceShowcase({
                 {t('tariffShowcaseAllPlans')}
               </Link>
             </p>
-            <PromoCodeRow />
+            <PromoCodeRow onPlanGranted={onPlanGranted} />
           </div>
         </div>
       </Card>

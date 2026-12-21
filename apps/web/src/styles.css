@@ -2299,6 +2299,12 @@ input.is-invalid {
   padding-left: var(--space-5);
 }
 
+.install-other-system {
+  margin-top: var(--space-3);
+  font-size: var(--text-label);
+  color: var(--color-text-muted);
+}
+
 /* The steps are the point of the block: numbered, in the main text colour (the reset strips
    list markers, so they are asked for here). The footnote under them stays muted. */
 .install-steps {
@@ -13502,55 +13508,6 @@ input[type='number'] {
   font-size: var(--text-sm);
   color: var(--color-text-muted);
 }
-.team-updater-detail-backdrop {
-  justify-items: end;
-  backdrop-filter: none;
-}
-.team-updater-detail .team-updater-profile-choices summary {
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-.team-updater-detail {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  max-height: 90dvh;
-}
-.team-updater-detail .team-updater-profile {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow-y: auto;
-  border: 0;
-  padding: 0;
-}
-.team-updater-detail .team-updater-profile-actions {
-  position: sticky;
-  bottom: 0;
-  background: var(--color-surface);
-  padding-block: var(--space-3);
-}
-.team-updater-detail .team-updater-profile-choices {
-  display: grid;
-  align-items: start;
-}
-.team-updater-detail .team-updater-profile-choices details {
-  padding-inline-start: var(--space-5);
-}
-.team-updater-detail > h2 {
-  flex: 0 0 auto;
-}
-/* One catalog's settings (prod 2026-12-08): the legend takes as many columns as the window
-   holds and stacks on a narrow one, so its right column is never cut off. */
-.team-updater-detail .catalog-icon-legend {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-  gap: var(--space-3) var(--space-4);
-}
-.team-updater-detail .catalog-icon-legend p {
-  grid-column: 1 / -1;
-}
 .team-updater-profile {
   grid-column: 1 / -1;
   display: grid;
@@ -13703,13 +13660,6 @@ input[type='number'] {
   }
   .team-updater-list {
     padding-inline: var(--space-4);
-  }
-}
-
-@media (max-width: 768px) {
-  .team-updater-detail {
-    height: 100dvh;
-    max-height: 100dvh;
   }
 }
 
@@ -14692,30 +14642,6 @@ a.history-subject {
 .catalog-result-attention {
   color: var(--color-warning-text);
 }
-.catalog-icon-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  font-size: var(--text-sm);
-}
-.catalog-icon-legend > div {
-  display: flex;
-  gap: var(--space-2);
-  flex: 1 1 12rem;
-}
-.catalog-icon-legend svg {
-  flex: 0 0 auto;
-  color: var(--color-accent);
-}
-.catalog-icon-legend small {
-  display: block;
-  color: var(--color-text-muted);
-}
-.catalog-icon-legend p {
-  margin: 0;
-  flex-basis: 100%;
-  color: var(--color-text-muted);
-}
 .catalog-row-error {
   font-size: var(--text-xs);
   color: var(--color-error-text);
@@ -15188,7 +15114,7 @@ a.history-subject {
   min-width: 8rem;
   max-width: none;
 }
-.team-updater-sort {
+.catalog-manager-dialog .team-updater-sort.ui-select {
   flex: 0 0 auto;
   width: 11rem;
 }

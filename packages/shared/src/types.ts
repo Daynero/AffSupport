@@ -129,6 +129,7 @@ export * from './reinsert-ask.js';
 export * from './reinsert/index.js';
 export * from './stitcher.js';
 export * from './totp.js';
+export * from './knowledge.js';
 
 export const FRAME_RATE_MIN = 1;
 export const FRAME_RATE_MAX = 240;

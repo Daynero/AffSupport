@@ -239,6 +239,18 @@ const FEATURE_088_092_FIRST_SCREEN_ALLOWANCE = 39_200;
 // measured by their author, gzip. The same bytes, moved here from the first-screen allowance
 // above (43 900 -> 39 200), as its note asked: lazy bytes under a lazy name, not kept twice.
 const FEATURE_090_LAZY_ALLOWANCE = 4_800;
+// 094 (the knowledge guide: pins, popover, the atlas), 2026-12-21. Measured by its author with a
+// sourcemap attribution, gzip (d30fe32ec, +18.9 kB in all):
+//   lazy, ~14.3 kB — fetched after the idle read of the person's guide state and only when
+//     there is something to show, or by an action: core 4 561, KnowledgeLayer 2 699 + css 852,
+//     KnowledgeSurface (popover, atlas, player) 3 407 + css 1 077, mark css 464, AdminPage
+//     +1 248 (the video panel, admins only)
+//   not lazy, ~4.6 kB — KnowledgeBoot in ProtectedSoty 267 + knowledge-read 355, Modal's
+//     `knowledgePlace` 147, admin table css 75; dictionaries uk 1 731 + en 1 595, keys 392
+// The boot decides whether the lazy guide is fetched, so it cannot be lazy; the dictionaries as
+// for 093 above. The same rule the orchestrator approved for 093 on 2026-12-21.
+const FEATURE_094_LAZY_ALLOWANCE = 14_400;
+const FEATURE_094_FIRST_SCREEN_ALLOWANCE = 4_600;
 // 093 (marketing polish: the open pages, tariffs, install, referral), 2026-12-21. Measured by its
 // author, two builds in a row in one tree, gzip (line 41d1d4533 -> b3f43a341, +21 732 B in all;
 // the table is fleur/marketing-polish/briefs/BUDGET-093.md):
@@ -482,6 +494,8 @@ describeRequiring(
         FEATURE_HOLIDAY_LAZY_ALLOWANCE +
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
+        FEATURE_094_LAZY_ALLOWANCE +
+        FEATURE_094_FIRST_SCREEN_ALLOWANCE +
         FEATURE_093_LAZY_ALLOWANCE +
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
@@ -615,6 +629,8 @@ describeRequiring(
             FEATURE_HOLIDAY_LAZY_ALLOWANCE +
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
+            FEATURE_094_LAZY_ALLOWANCE +
+            FEATURE_094_FIRST_SCREEN_ALLOWANCE +
             FEATURE_093_LAZY_ALLOWANCE +
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
@@ -671,6 +687,8 @@ describeRequiring(
             FEATURE_HOLIDAY_LAZY_ALLOWANCE +
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
+            FEATURE_094_LAZY_ALLOWANCE +
+            FEATURE_094_FIRST_SCREEN_ALLOWANCE +
             FEATURE_093_LAZY_ALLOWANCE +
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
@@ -693,6 +711,8 @@ describeRequiring(
         FEATURE_HOLIDAY_LAZY_ALLOWANCE +
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
+        FEATURE_094_LAZY_ALLOWANCE +
+        FEATURE_094_FIRST_SCREEN_ALLOWANCE +
         FEATURE_093_LAZY_ALLOWANCE +
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;

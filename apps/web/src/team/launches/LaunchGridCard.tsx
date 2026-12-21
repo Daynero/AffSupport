@@ -1,7 +1,7 @@
 import { memo, type RefObject } from 'react';
 import type { DurableLaunchBatchItem } from '@video-compressor/shared';
 import type { LaunchCardSummary } from '../../api/launch-card-creatives';
-import { durableCardValue, durableItemState } from './durableBatchModel.js';
+import { durableCardValue, durableItemBehind, durableItemState } from './durableBatchModel.js';
 import { LaunchCard } from './LaunchCard';
 
 /** What a card on the board can ask of the board — read through a ref, so it never changes. */
@@ -10,6 +10,8 @@ export type LaunchGridActions = {
   select(id: string, selected: boolean, shiftKey?: boolean): void;
   copyLink(id: string): void;
   createTask(value: LaunchCardSummary): void;
+  openTask(id: string): void;
+  showInFolder(value: LaunchCardSummary): void;
   remove(value: LaunchCardSummary): void;
 };
 
@@ -23,46 +25,51 @@ export const LaunchGridCard = memo(function LaunchGridCard({
   value,
   batchItem,
   selected,
+  recent = false,
   actions,
   canEdit,
   canDelete,
   archiveBusy,
   deleteLocked,
-  deleteNote
+  deleteNote,
+  taskTitle
 }: {
   teamId: string;
   value: LaunchCardSummary;
   batchItem: DurableLaunchBatchItem | undefined;
   selected: boolean;
+  /** The card whose window was closed last (096). */
+  recent?: boolean;
   actions: RefObject<LaunchGridActions | null>;
   canEdit: boolean;
   canDelete: boolean;
   archiveBusy: boolean;
   deleteLocked: boolean;
   deleteNote: string | undefined;
+  taskTitle: string | undefined;
 }) {
   const item = batchItem;
-  const queueState =
-    !item ||
-    (value.generation && value.generation.id !== item.generationId) ||
-    (value.generation &&
-      item.generation &&
-      BigInt(value.generation.stateVersion) > BigInt(item.generation.stateVersion)) ||
-    (!value.generation && value.version !== item.expectedVersion)
-      ? undefined
-      : durableItemState(item);
+  const queueState = !item || durableItemBehind(value, item) ? undefined : durableItemState(item);
   return (
     <LaunchCard
       teamId={teamId}
       value={durableCardValue(value, item)}
       onOpen={() => actions.current?.open(value.id)}
       selected={selected}
+      recent={recent}
       onSelectedChange={(next, modifiers) =>
         actions.current?.select(value.id, next, modifiers?.shiftKey)
       }
       queueState={queueState}
       onCopyLink={() => actions.current?.copyLink(value.id)}
       onCreateTask={canEdit ? () => actions.current?.createTask(value) : undefined}
+      taskTitle={taskTitle}
+      onOpenTask={taskTitle ? () => actions.current?.openTask(value.id) : undefined}
+      onShowInFolder={
+        value.creativeMaterialIds?.length === 1
+          ? () => actions.current?.showInFolder(value)
+          : undefined
+      }
       onDelete={canDelete ? () => actions.current?.remove(value) : undefined}
       actionsDisabled={archiveBusy || deleteLocked}
       deleteNote={deleteLocked ? deleteNote : undefined}

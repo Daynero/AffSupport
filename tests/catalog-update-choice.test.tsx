@@ -315,7 +315,7 @@ describe('the window', () => {
     expect(toggle('Product IDs').getAttribute('aria-pressed')).toBe('true');
     expect(toggle('Growth').getAttribute('aria-pressed')).toBe('false');
     fill();
-    fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
     await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
     expect(submitRows()[0]!.updateProfile).toEqual({
       refreshTexts: true,
@@ -342,7 +342,7 @@ describe('the window', () => {
       })
     );
     fill();
-    fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
     await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
     expect(submitRows()[0]!.updateProfile).toMatchObject({
       refreshTexts: false,
@@ -361,7 +361,7 @@ describe('the window', () => {
     open();
     expect(screen.queryByRole('group', { name: 'Updates' })).toBeNull();
     fill();
-    fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
     await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
     expect('updateProfile' in submitRows()[0]!).toBe(false);
     expect(team.getCatalogUpdaterChangeIds).not.toHaveBeenCalled();
@@ -372,7 +372,7 @@ describe('the window', () => {
     team.getCatalogUpdaterGrow.mockReturnValue(new Promise(() => undefined));
     open();
     fill();
-    const button = screen.getByRole('button', { name: 'Generate 1 catalog' });
+    const button = screen.getByRole('button', { name: 'Create 1 catalog' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
@@ -403,7 +403,7 @@ describe('the window', () => {
     open();
     await ready();
     fill();
-    fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
     await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(2));
     expect('updateProfile' in submitRows(0)[0]!).toBe(true);
     expect('updateProfile' in submitRows(1)[0]!).toBe(false);
@@ -416,7 +416,7 @@ describe('the window', () => {
     api.submit.mockRejectedValue(new TeamApiError('INVALID_INPUT', false));
     open();
     fill();
-    fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
     await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(api.submit).toHaveBeenCalledOnce();
@@ -426,7 +426,7 @@ describe('the window', () => {
     open({ seed: { mode: 'quick', kind: 'video', materials: [], taskId: TASK } });
     await ready();
     fill();
-    fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
     await waitFor(() => expect(team.linkTaskWork).toHaveBeenCalledOnce());
     expect(team.linkTaskWork.mock.calls[0]![1]).toBe(TASK);
   });

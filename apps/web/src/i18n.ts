@@ -105,6 +105,13 @@ export function catalogSelectedCountKey(language: Language, count: number): Tran
   return category === 'few' ? 'catalogUpdaterSelectedFew' : 'catalogUpdaterSelectedMany';
 }
 
+/** 091 — «Налаштувати 1 каталог», «…3 каталоги», «…5 каталогів»: the title of the selection's window. */
+export function catalogBulkTitleKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'catalogBulkTitleOne';
+  return category === 'few' ? 'catalogBulkTitleFew' : 'catalogBulkTitleMany';
+}
+
 /** 1.4.3 — "Move 4 selected catalogs to the trash?", declined like every other count. */
 export function catalogDeleteConfirmKey(
   language: Language,

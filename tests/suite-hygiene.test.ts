@@ -97,7 +97,9 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'release-runner-flow-early.test.ts':
     'a fake early lane and a fake step that take time — their overlap, and the stop at a step boundary, are the assertions',
   'release-runner-windows-early.test.ts':
-    'a stub packaging tool that takes time between the sub-steps it announces'
+    'a stub packaging tool that takes time between the sub-steps it announces',
+  'workspace-shell.test.tsx':
+    'a wait past the 1.2 s a section gets to fill, before asserting the wait mark is still on the pressed tab — staying cannot be polled for'
 };
 
 /**
