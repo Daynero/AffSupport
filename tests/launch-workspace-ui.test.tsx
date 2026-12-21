@@ -111,7 +111,9 @@ vi.mock('../apps/web/src/api/team', () => ({
   teamApi: {
     listMembers: vi.fn(async () => seams.members),
     listAssignees: vi.fn(async () => seams.members),
-    createTask: vi.fn()
+    createTask: vi.fn(),
+    listWorkTasks: vi.fn(async () => []),
+    searchCatalog: vi.fn(async () => ({ items: [] }))
   },
   TeamApiError: class extends Error {
     constructor(
@@ -1851,10 +1853,10 @@ it('keeps a failed list deletion retry tied to its original request and exposes 
   mockClipboard(vi.fn().mockRejectedValue(new Error('denied')));
   render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
   await screen.findByRole('button', { name: 'Launch actions' });
-  fireEvent.click(screen.getByRole('button', { name: 'Launch actions' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Launch actions' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Copy link to launch' }));
   await screen.findByRole('alert');
-  fireEvent.click(screen.getByRole('button', { name: 'Launch actions' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Launch actions' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Delete launch' }));
   await screen.findByText('The catalog will remain in the workspace.');
   fireEvent.click(screen.getByRole('button', { name: 'Delete launch' }));
@@ -2240,7 +2242,7 @@ it.each(['single', 'bulk'] as const)(
     render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
     await screen.findAllByRole('button', { name: 'Launch actions' });
     if (mode === 'single') {
-      fireEvent.click(screen.getByRole('button', { name: 'Launch actions' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Launch actions' }));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Delete launch' }));
     } else {
       for (const checkbox of screen.getAllByRole('checkbox', { name: 'Select launch' }))
@@ -2843,6 +2845,51 @@ it('makes a task of the selected launches, names them in its brief and opens it'
     );
   } finally {
     createTask.mockRestore();
+  }
+});
+
+it('names the task a launch was made from on its card and opens it from the menu (096)', async () => {
+  seams.list.mockResolvedValue({ items: [listLaunch()], nextCursor: null });
+  const work = vi
+    .spyOn(teamApi, 'listWorkTasks')
+    .mockResolvedValue([
+      { attemptId: null, launchId: LAUNCH, taskId: 'task-9', title: 'Brief 9', status: 'todo' }
+    ]);
+  try {
+    render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
+    expect(await screen.findByText('Brief 9')).toBeTruthy();
+    expect(work).toHaveBeenCalledWith(TEAM, { launchIds: [LAUNCH] }, expect.anything());
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open the task' }));
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get('task')).toBe('task-9')
+    );
+  } finally {
+    work.mockRestore();
+  }
+});
+
+it('shows a launch of one creative in its folder in the explorer (096)', async () => {
+  const material = '79999999-0000-4000-8000-0000000000aa';
+  seams.list.mockResolvedValue({
+    items: [{ ...listLaunch(), creativeMaterialIds: [material] }],
+    nextCursor: null
+  });
+  const search = vi
+    .spyOn(teamApi, 'searchCatalog')
+    .mockResolvedValue({ items: [{ id: material, parentFolderId: 'folder-7' }] } as never);
+  try {
+    render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show in folder' }));
+    await waitFor(() => {
+      const query = new URLSearchParams(window.location.search);
+      expect(window.location.pathname).toBe(`/team/${TEAM}`);
+      expect(query.get('item')).toBe(material);
+      expect(query.get('folder')).toBe('folder-7');
+    });
+  } finally {
+    search.mockRestore();
   }
 });
 
