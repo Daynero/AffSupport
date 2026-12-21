@@ -555,7 +555,8 @@ describe('the batch entry points', () => {
         'file-110.png'
       )
     );
-  });
+    // 120 rows drawn twice: about 4 s on a quiet machine, past the default 5 s on a busy one.
+  }, 20_000);
 
   it('says how much of the selection is no longer on screen', async () => {
     const user = userEvent.setup();
