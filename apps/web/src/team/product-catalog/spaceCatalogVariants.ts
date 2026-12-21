@@ -152,6 +152,17 @@ const inFlight = new Map<
   { teamId: string; setId: string; deps: SpaceCatalogVariantsDeps }
 >();
 const stopAsked = new Set<string>();
+
+/**
+ * Whether this page has handed one of these sets to Soty here and the run is still going. The
+ * server hears of such a run only when it uploads, so a long stitch on a busy Mac reads as a
+ * quiet computer there (owner, prod 2026-12-21: «Відкрийте Soty» while it was stitching).
+ */
+export function variantRunsHere(setIds: readonly string[]): boolean {
+  if (!setIds.length) return false;
+  for (const run of inFlight.values()) if (setIds.includes(run.setId)) return true;
+  return false;
+}
 /** Runs this module stopped: their end is not a failure (no «Помилка», no stop code). */
 const stoppedRuns = new Set<string>();
 

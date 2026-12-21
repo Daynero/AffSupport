@@ -6,12 +6,14 @@ import { CatalogBackgroundStalledNote } from '../apps/web/src/team/catalog-updat
 import {
   BackgroundRecoveryNotice,
   forgetSelfHealAttempts,
+  RETIRING_STUCK_MS,
   SELF_HEAL_BACKOFF_MS
 } from '../apps/web/src/team/catalog-updater/BackgroundRecoveryNotice.js';
 const seam = vi.hoisted(() => ({
   connection: 'connected',
   capabilities: [] as string[],
-  toolContracts: { teamWorkspace: 3 } as Record<string, number>
+  toolContracts: { teamWorkspace: 3 } as Record<string, number>,
+  agentVersion: '1.8.5' as string | null
 }));
 const recovery = vi.hoisted(() => ({ disable: vi.fn(async () => ({})) }));
 vi.mock('../apps/web/src/api/recovery.js', () => ({
@@ -27,6 +29,7 @@ vi.mock('../apps/web/src/AgentContext.js', () => ({
     connection: seam.connection,
     capabilities: seam.capabilities,
     toolContracts: seam.toolContracts,
+    agentVersion: seam.agentVersion,
     releaseManifest: { status: 'ready', manifest: { version: '1.8.2' } }
   })
 }));
@@ -35,6 +38,7 @@ afterEach(() => {
   seam.connection = 'connected';
   seam.capabilities = [];
   seam.toolContracts = { teamWorkspace: 3 };
+  seam.agentVersion = '1.8.5';
   recovery.disable.mockClear();
   forgetSelfHealAttempts();
   localStorage.clear();
@@ -189,4 +193,44 @@ it('keeps a revoked permission as it was: no repair button', () => {
   );
   expect(screen.queryByRole('button')).toBeNull();
   expect(recovery.disable).not.toHaveBeenCalled();
+});
+
+// Production 2026-12-21 (Windows, Soty 1.8.1): after «Налаштувати заново» the space stayed
+// «retiring» for an hour and the page said nothing. A Soty before 1.8.3 is told to update once
+// «retiring» has lasted 30 s; the normal short hand-over shows nothing.
+it('asks an old Soty held in «retiring» to update, only after 30 s and only while it lasts', async () => {
+  vi.useFakeTimers();
+  seam.agentVersion = '1.8.1+110';
+  const retiring = { ...ready, automaticSetup: 'retiring' as const };
+  const view = render(
+    <BackgroundRecoveryNotice teamId="team-r" status={retiring} errorCode={null} />
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(RETIRING_STUCK_MS - 1_000);
+  });
+  expect(screen.queryByRole('status')).toBeNull();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2_000);
+  });
+  expect(screen.getByRole('status').textContent).toContain('Update Soty');
+  expect(screen.getByRole('button', { name: 'Download latest version' })).toBeTruthy();
+  view.rerender(<BackgroundRecoveryNotice teamId="team-r" status={ready} errorCode={null} />);
+  expect(screen.queryByRole('status')).toBeNull();
+  // Back to «retiring»: the 30 s count again from the start.
+  view.rerender(<BackgroundRecoveryNotice teamId="team-r" status={retiring} errorCode={null} />);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(RETIRING_STUCK_MS - 1_000);
+  });
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(recovery.disable).not.toHaveBeenCalled();
+});
+
+it('says nothing about «retiring» to a Soty that lets its credential go at once', async () => {
+  vi.useFakeTimers();
+  const retiring = { ...ready, automaticSetup: 'retiring' as const };
+  render(<BackgroundRecoveryNotice teamId="team-n" status={retiring} errorCode={null} />);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(RETIRING_STUCK_MS * 3);
+  });
+  expect(screen.queryByRole('status')).toBeNull();
 });
