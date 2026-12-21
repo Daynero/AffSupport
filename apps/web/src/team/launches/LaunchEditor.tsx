@@ -150,6 +150,20 @@ export function LaunchEditor({
     void loadCatalogVideoFields();
     prefetchCatalogVideoR2Availability(teamId, teamApi.catalogVideoR2);
   }, [teamId]);
+  // The form arrives after its window, and the window had already put the caret on «×»: the
+  // first field takes it, so typing starts at once (096, beta walk). A caret the person has
+  // already placed somewhere is left where it is.
+  useEffect(() => {
+    const active = document.activeElement;
+    const root = editorRef.current;
+    if (!root || !(active instanceof HTMLElement) || root.contains(active)) return;
+    if (!active.closest('.ui-modal') || active.matches('input, textarea, select')) return;
+    root
+      .querySelector<HTMLElement>(
+        'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled), [role="combobox"]'
+      )
+      ?.focus({ preventScroll: true });
+  }, []);
   useEffect(() => {
     if (config.budgetMode === 'manual' && config.budgets) setManualBudgetDraft([...config.budgets]);
   }, [config.budgetMode, config.budgets]);
