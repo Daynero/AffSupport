@@ -977,6 +977,7 @@ export function QuickCatalogs({
   return (
     <Modal
       title={t('quickLaunchTitle')}
+      knowledgePlace="quick-launch"
       headerAction={
         marks.size > 0 || (attempt && receipt?.createdAt) ? (
           <span className="flex items-center gap-2">
