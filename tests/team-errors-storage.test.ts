@@ -5,7 +5,7 @@ import { en } from '../apps/web/src/locales/en';
 import { uk } from '../apps/web/src/locales/uk';
 import { UNAVAILABLE_REASONS } from '../apps/web/src/team/materials/actions';
 import {
-  MAPPED_ERROR_CODES,
+  mappedErrorCodes,
   materialUnavailableMessage,
   setAmbientStorage,
   teamErrorMessage,
@@ -67,6 +67,7 @@ describe('an unreachable storage is named after the space it is in', () => {
  * sentence says Drive must either get an R2 sentence or be listed here with the reason.
  */
 const NAMES_DRIVE = /Google|Drive|Диск[уа]?\b|Диску/u;
+const MAPPED_ERROR_CODES = mappedErrorCodes();
 
 const DRIVE_ONLY: Record<string, string> = {
   DRIVE_STORAGE_FULL:
@@ -85,7 +86,7 @@ const DRIVE_ONLY: Record<string, string> = {
 };
 
 /** The computer's disk, not Drive: the word «диск» matches by accident. */
-const FALSE_MATCH = new Set(['DISK_FULL', 'MISSING']);
+const FALSE_MATCH = new Set(['DISK_FULL']);
 
 describe('no sentence for a space on Soty storage names Google Drive', () => {
   afterEach(() => setAmbientStorage(undefined));
