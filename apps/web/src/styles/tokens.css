@@ -1079,16 +1079,16 @@
   --holiday-fur-deep: #b8bfd0;
   /* On a white card the drift needs its blue-grey underside to be seen at all. */
   --holiday-snow: #ffffff;
-  --holiday-snow-shade: #c3d1e8;
-  --holiday-flake: #9fb3da;
-  --holiday-flake-opacity: 0.55;
+  --holiday-snow-mid: #eef3fb;
+  --holiday-snow-shade: #a9bddf;
+  --holiday-flake: #ffffff;
+  --holiday-flake-opacity: 0.7;
   --holiday-fall-near: 16s;
   --holiday-fall-far: 28s;
 }
 
 :root[data-theme='dark'] {
-  --holiday-snow: #f1f5fc;
-  --holiday-snow-shade: #b4c2da;
-  --holiday-flake: #ffffff;
+  --holiday-snow-mid: #e3eaf6;
+  --holiday-snow-shade: #9fb0cf;
   --holiday-flake-opacity: 0.32;
 }

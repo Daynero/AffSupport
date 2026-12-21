@@ -80,12 +80,17 @@
   content: '';
   position: absolute;
   z-index: var(--layer-raised);
-  top: calc(var(--space-2) * -1);
+  top: calc(var(--space-3) * -1);
   left: var(--holiday-cap-x, 12%);
   width: var(--holiday-cap-width, 22%);
   min-width: calc(var(--space-6) * 3);
-  height: calc(var(--space-3) + var(--space-1));
-  background: linear-gradient(to bottom, var(--holiday-snow) 45%, var(--holiday-snow-shade));
+  height: var(--space-6);
+  background: linear-gradient(
+    to bottom,
+    var(--holiday-snow) 0 30%,
+    var(--holiday-snow-mid) 60%,
+    var(--holiday-snow-shade)
+  );
   -webkit-mask: url('../holiday/winter/snow-cap.svg') 0 0 / 100% 100% no-repeat;
   mask: url('../holiday/winter/snow-cap.svg') 0 0 / 100% 100% no-repeat;
   pointer-events: none;
