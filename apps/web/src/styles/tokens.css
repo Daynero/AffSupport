@@ -1041,9 +1041,24 @@
   --holiday-snow-mid: #e1e9f7;
   --holiday-snow-shade: #9fb5db;
   --holiday-cap-opacity: 1;
+  --holiday-ice: #f2f8ff;
+  --holiday-ice-shade: #a7c4e6;
+  /* The sprig of holly by the bee. */
+  --holiday-holly-light: #5cb86e;
+  --holiday-holly: #2e8043;
+  --holiday-holly-deep: #1b5329;
+  /* The garland along the space's header: a dark wire and warm lights that glow. */
+  --holiday-wire: rgba(74, 54, 38, 0.55);
+  --holiday-light-warm: #ffc247;
+  --holiday-light-warm-glow: rgba(255, 176, 46, 0.5);
+  --holiday-light-red: #ff6a5c;
+  --holiday-light-red-glow: rgba(255, 92, 72, 0.45);
+  --holiday-twinkle: 2.4s;
   --holiday-flake: #ffffff;
   --holiday-flake-opacity: 0.7;
   --holiday-fall-near: 16s;
+  --holiday-fall-far: 30s;
+  --holiday-flake-far-opacity: 0.7;
 }
 
 :root[data-theme='dark'] {
@@ -1053,5 +1068,10 @@
   --holiday-snow-mid: #c9d5e8;
   --holiday-snow-shade: #7d90b3;
   --holiday-cap-opacity: 0.9;
+  --holiday-ice: #e3eefc;
+  --holiday-ice-shade: #7f9bc4;
+  --holiday-wire: rgba(232, 220, 196, 0.35);
+  --holiday-light-warm-glow: rgba(255, 176, 46, 0.6);
+  --holiday-light-red-glow: rgba(255, 92, 72, 0.55);
   --holiday-flake-opacity: 0.32;
 }
