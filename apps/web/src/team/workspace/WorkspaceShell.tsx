@@ -1292,7 +1292,12 @@ export function WorkspaceShell({
     const tabs = sectionTabsRef.current?.querySelector<HTMLElement>('.team-space-tabs');
     if (!tabs) return;
     const measure = () => {
-      setMoreSections(tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 2);
+      /* Where the last tab ends, not `scrollWidth`: the strip's indicator is as wide as the
+         content was when the strip last placed it, and this observer runs before the strip
+         shrinks it — so a window made narrow kept «more» with nothing left to scroll to. */
+      const last = [...tabs.querySelectorAll<HTMLElement>('.ui-tab')].at(-1);
+      const end = last ? last.offsetLeft + last.offsetWidth : tabs.scrollWidth;
+      setMoreSections(tabs.scrollLeft + tabs.clientWidth < end - 2);
       setEarlierSections(tabs.scrollLeft > 2);
     };
     measure();
