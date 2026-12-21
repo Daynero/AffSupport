@@ -545,3 +545,29 @@ it('keeps the studio home’s shelf in the address, and only on the home', () =>
   if (other?.kind !== 'space') throw new Error('expected a space route');
   expect(other.query.studioShelf).toBeUndefined();
 });
+
+describe('the assignee a person asks the tasks for (Members → Tasks)', () => {
+  const ID = '11000000-0000-4000-8000-000000000002';
+
+  it('is read and written for the tasks only', () => {
+    const route = parseTeamRoute(`/team/space/tasks?assignee=${ID}`);
+    if (route?.kind !== 'space') throw new Error('expected a space route');
+    expect(route.query.assignee).toBe(ID);
+    expect(buildTeamRoute(route)).toBe(`/team/space/tasks?assignee=${ID}`);
+    expect(buildTeamRoute({ spaceId: 'space', section: 'launches', query: { assignee: ID } })).toBe(
+      '/team/space/launches'
+    );
+    const elsewhere = parseTeamRoute(`/team/space/launches?assignee=${ID}`);
+    if (elsewhere?.kind !== 'space') throw new Error('expected a space route');
+    expect(elsewhere.query.assignee).toBeUndefined();
+  });
+
+  it('drops what is not a person’s id', () => {
+    const route = parseTeamRoute('/team/space/tasks?assignee=not-an-id');
+    if (route?.kind !== 'space') throw new Error('expected a space route');
+    expect(route.query.assignee).toBeUndefined();
+    expect(
+      buildTeamRoute({ spaceId: 'space', section: 'tasks', query: { assignee: 'not-an-id' } })
+    ).toBe('/team/space/tasks');
+  });
+});

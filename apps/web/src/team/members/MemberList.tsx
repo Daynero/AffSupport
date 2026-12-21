@@ -2,7 +2,7 @@ import { withReadDeadline } from '../readCoordinator';
 import { useVisibleSerialRead } from '../catalog/useVisibleSerialRead';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { MoreHorizontal, Users } from 'lucide-react';
+import { ListChecks, MoreHorizontal, Users } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -30,6 +30,8 @@ import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
 import { spaceOnR2 } from '../storage/spaceSignals';
 import { useTeam } from '../TeamContext';
+import { navigateTo } from '../../lib/navigation';
+import { buildTeamRoute } from '../routes';
 import { MemberPermissionsDialog } from './MemberPermissionsDialog';
 import { OwnershipTransferDialog } from './OwnershipTransferDialog';
 import { SettingsSection } from '../workspace/SettingsSection';
@@ -233,8 +235,8 @@ export function MemberList({
                     </Tooltip>
                   )}
                 </div>
-                {canManage && member.role !== 'owner' && (
-                  <div className="team-member-actions">
+                <div className="team-member-actions">
+                  {canManage && member.role !== 'owner' && (
                     <Button
                       type="button"
                       variant="ghost"
@@ -244,31 +246,49 @@ export function MemberList({
                     >
                       {t('teamMemberEdit')}
                     </Button>
-                    {/* Rare and heavy, so behind "…" (024, FR-097): three bordered
-                        buttons on every member made removing someone look as
-                        ordinary as editing them. */}
-                    <MemberRowMenu
-                      label={t('teamMemberActionsFor', { name })}
-                      items={[
-                        ...(isOwner
-                          ? [
-                              {
-                                id: 'transfer',
-                                label: t('teamOwnershipTransferAction'),
-                                onSelect: () => setTransferring(member.userId)
-                              }
-                            ]
-                          : []),
-                        {
-                          id: 'remove',
-                          label: t('teamMemberRemove'),
-                          destructive: true,
-                          onSelect: () => setRemoving(member)
-                        }
-                      ]}
-                    />
-                  </div>
-                )}
+                  )}
+                  {/* Rare and heavy, so behind "…" (024, FR-097): three bordered
+                      buttons on every member made removing someone look as
+                      ordinary as editing them. The person's tasks lead it, for
+                      every reader: a lead looks at a person here and wants their work. */}
+                  <MemberRowMenu
+                    label={t('teamMemberActionsFor', { name })}
+                    items={[
+                      {
+                        id: 'tasks',
+                        label: t('teamSectionTasks'),
+                        icon: <ListChecks size={ICON_SIZE} strokeWidth={ICON_STROKE} />,
+                        onSelect: () =>
+                          navigateTo(
+                            buildTeamRoute({
+                              spaceId: teamId,
+                              section: 'tasks',
+                              query: { assignee: member.userId }
+                            })
+                          )
+                      },
+                      ...(canManage && member.role !== 'owner'
+                        ? [
+                            ...(isOwner
+                              ? [
+                                  {
+                                    id: 'transfer',
+                                    label: t('teamOwnershipTransferAction'),
+                                    onSelect: () => setTransferring(member.userId)
+                                  }
+                                ]
+                              : []),
+                            {
+                              id: 'remove',
+                              label: t('teamMemberRemove'),
+                              destructive: true,
+                              onSelect: () => setRemoving(member)
+                            }
+                          ]
+                        : [])
+                    ]}
+                  />
+                </div>
               </li>
             );
           })}
@@ -398,7 +418,13 @@ export function MemberRowMenu({
   items
 }: {
   label: string;
-  items: { id: string; label: string; destructive?: boolean; onSelect: () => void }[];
+  items: {
+    id: string;
+    label: string;
+    icon?: ReactNode;
+    destructive?: boolean;
+    onSelect: () => void;
+  }[];
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
