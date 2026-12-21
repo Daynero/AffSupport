@@ -194,7 +194,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamErrorDiskFull:
     'На комп’ютері, де працює Soty, закінчилось місце. Звільніть місце на диску й спробуйте ще раз.',
   catalogFixOpenGoogleStorage: 'Звільнити місце в Google Drive',
-  catalogFixChooseDriveFolder: 'Обрати теку Drive',
+  catalogFixChooseDriveFolder: 'Обрати папку Drive',
   catalogFixOpenCatalog: 'Відкрити каталог',
   catalogFixAskOwner: 'Виправити це може власник простору.',
   catalogErrorVideoPreparing:
