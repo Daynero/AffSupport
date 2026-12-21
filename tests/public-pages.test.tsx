@@ -30,7 +30,8 @@ describe('the open pages', () => {
     render(<Home />);
     expect(screen.getByRole('heading', { level: 1 })).toBeTruthy();
     expect(screen.queryByText(/student|учень/iu)).toBeNull();
-  });
+    // The first import in the file loads the whole public page graph cold.
+  }, 20_000);
 
   it('renders three plans and only prices that tariff-plans.ts holds', async () => {
     const { default: Pricing } = await import('../apps/web/src/public/PricingPage');
