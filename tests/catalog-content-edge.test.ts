@@ -75,7 +75,10 @@ function bucket(marker: string | null = 'round-1', rows = built()) {
 
 function service(input: Record<string, unknown>) {
   // A change not seen before, unless the test says otherwise.
-  const responses: Record<string, unknown> = { service_catalog_content_status: { receipts: [] }, ...input };
+  const responses: Record<string, unknown> = {
+    service_catalog_content_status: { receipts: [] },
+    ...input
+  };
   const calls: Array<[string, Record<string, unknown>]> = [];
   return {
     calls,
@@ -151,7 +154,11 @@ describe('the feed cells', () => {
       3,
       ['link']
     );
-    expect(cells.map(c => c.value)).toEqual(['https://a.test/', 'https://a.test/', 'https://base.test/']);
+    expect(cells.map(c => c.value)).toEqual([
+      'https://a.test/',
+      'https://a.test/',
+      'https://base.test/'
+    ]);
   });
 });
 
@@ -172,7 +179,9 @@ describe('writing the feed', () => {
     for (let row = 2; row < 6; row += 1) {
       expect(after[row]![column('link')]).toBe(NEW);
       expect(after[row]![column('offer_disclaimer_url')]).toBe(NEW);
-      expect(after[row]!.filter((_, i) => i !== column('link') && i !== column('offer_disclaimer_url'))).toEqual(
+      expect(
+        after[row]!.filter((_, i) => i !== column('link') && i !== column('offer_disclaimer_url'))
+      ).toEqual(
         before[row]!.filter((_, i) => i !== column('link') && i !== column('offer_disclaimer_url'))
       );
     }
@@ -181,12 +190,24 @@ describe('writing the feed', () => {
   it('leaves a feed alone that already holds the cells, and refuses one without a marker', async () => {
     const same = bucket('round-1', built(NEW));
     await expect(
-      writeCatalogFeedCells(same.store, { feedId: FEED, productCount: 4 }, catalogContentCells(record(NEW), 4, ['link']), signal, () => undefined)
+      writeCatalogFeedCells(
+        same.store,
+        { feedId: FEED, productCount: 4 },
+        catalogContentCells(record(NEW), 4, ['link']),
+        signal,
+        () => undefined
+      )
     ).resolves.toEqual({ written: false });
     expect(same.puts).toEqual([]);
     const foreign = bucket(null);
     await expect(
-      writeCatalogFeedCells(foreign.store, { feedId: FEED, productCount: 4 }, catalogContentCells(record(NEW), 4, ['link']), signal, () => undefined)
+      writeCatalogFeedCells(
+        foreign.store,
+        { feedId: FEED, productCount: 4 },
+        catalogContentCells(record(NEW), 4, ['link']),
+        signal,
+        () => undefined
+      )
     ).rejects.toMatchObject({ code: 'PROCESS_RESULT_UNCERTAIN' });
   });
 });
@@ -195,7 +216,11 @@ describe('settling one change', () => {
   it('applied after the read-back', async () => {
     const { store, rowsNow } = bucket();
     const rpc = service({ service_settle_catalog_content_change: receipt('applied') });
-    const result = await runCatalogContentOutput({ service: rpc as never, feeds: store }, planOf(), 'owner');
+    const result = await runCatalogContentOutput(
+      { service: rpc as never, feeds: store },
+      planOf(),
+      'owner'
+    );
     expect(result.state).toBe('applied');
     expect(rpc.calls[0]).toEqual([
       'service_settle_catalog_content_change',
@@ -210,17 +235,32 @@ describe('settling one change', () => {
       throw new TeamFunctionError('STORAGE_UNAVAILABLE', { retryable: true });
     });
     const retry = service({ service_settle_catalog_content_change: receipt('output_pending') });
-    await runCatalogContentOutput({ service: retry as never, feeds: broken.store }, planOf(), 'owner');
+    await runCatalogContentOutput(
+      { service: retry as never, feeds: broken.store },
+      planOf(),
+      'owner'
+    );
     expect(retry.calls[0]![1]).toMatchObject({ p_outcome: 'retry', p_code: 'STORAGE_UNAVAILABLE' });
 
     const foreign = bucket(null);
     const round = service({ service_settle_catalog_content_change: receipt('output_by_round') });
-    await runCatalogContentOutput({ service: round as never, feeds: foreign.store }, planOf(), 'owner');
-    expect(round.calls[0]![1]).toMatchObject({ p_outcome: 'round', p_code: 'PROCESS_RESULT_UNCERTAIN' });
+    await runCatalogContentOutput(
+      { service: round as never, feeds: foreign.store },
+      planOf(),
+      'owner'
+    );
+    expect(round.calls[0]![1]).toMatchObject({
+      p_outcome: 'round',
+      p_code: 'PROCESS_RESULT_UNCERTAIN'
+    });
 
     const tired = bucket();
     const late = service({ service_settle_catalog_content_change: receipt('output_by_round') });
-    await runCatalogContentOutput({ service: late as never, feeds: tired.store }, planOf({ attempts: 11 }), 'owner');
+    await runCatalogContentOutput(
+      { service: late as never, feeds: tired.store },
+      planOf({ attempts: 11 }),
+      'owner'
+    );
     expect(late.calls[0]![1]).toMatchObject({ p_outcome: 'round' });
     expect(tired.puts).toEqual([]);
   });
@@ -263,7 +303,10 @@ describe('the routes', () => {
     let owner = '';
     const rpc = service({
       service_catalog_content_context: contextOf([okEntry()]),
-      service_begin_catalog_content_change: (args: { p_owner: string; p_request: { patch: unknown } }) => {
+      service_begin_catalog_content_change: (args: {
+        p_owner: string;
+        p_request: { patch: unknown };
+      }) => {
         owner = args.p_owner;
         expect(args.p_request.patch).toEqual({ sourceLink: NEW });
         return plan({ leaseOwner: args.p_owner });
@@ -307,7 +350,9 @@ describe('the routes', () => {
       service_catalog_content_context: contextOf([okEntry()]),
       service_begin_catalog_content_change: { state: 'busy', reason: 'queued' }
     });
-    expect(await handleCatalogContent('apply', request, ACTOR, { service: busy as never, feeds: null })).toEqual({
+    expect(
+      await handleCatalogContent('apply', request, ACTOR, { service: busy as never, feeds: null })
+    ).toEqual({
       changeId: CHANGE,
       catalogId: CATALOG,
       batchId: BATCH,
@@ -419,7 +464,12 @@ describe('the routes', () => {
           record: record(OLD),
           receipt: receipt('output_pending', { changeId: UNDO, kind: 'undo' })
         }),
-      service_settle_catalog_content_change: receipt('applied', { changeId: UNDO, kind: 'undo', undoable: false, undoUntil: null })
+      service_settle_catalog_content_change: receipt('applied', {
+        changeId: UNDO,
+        kind: 'undo',
+        undoable: false,
+        undoUntil: null
+      })
     });
     const result = await handleCatalogContent(
       'undo',
@@ -571,7 +621,9 @@ describe('second review', () => {
 
   it('a price or text action does not skip a catalog without a link', async () => {
     const rpc = service({
-      service_catalog_content_context: contextOf([okEntry({ record: { ...record(OLD), sourceLink: null } })])
+      service_catalog_content_context: contextOf([
+        okEntry({ record: { ...record(OLD), sourceLink: null } })
+      ])
     });
     // Not «no_link»: the record is read as for any kind (source_link is NOT NULL in the table;
     // a record without it is a broken answer, which 5b's price/text may revisit).
@@ -656,7 +708,13 @@ describe('after the live check', () => {
     const rpc = service({
       service_catalog_content_status: {
         receipts: [
-          receipt('applied', { changeId: UNDO, kind: 'undo', undoOf: CHANGE, undoable: false, undoUntil: null }),
+          receipt('applied', {
+            changeId: UNDO,
+            kind: 'undo',
+            undoOf: CHANGE,
+            undoable: false,
+            undoUntil: null
+          }),
           receipt('undone', { undoable: false, undoUntil: null })
         ]
       }
@@ -675,7 +733,9 @@ describe('after the live check', () => {
   it('a new undo of a change already given back is its receipt, one read', async () => {
     const { held, io } = counted();
     const rpc = service({
-      service_catalog_content_status: { receipts: [receipt('undone', { undoable: false, undoUntil: null })] }
+      service_catalog_content_status: {
+        receipts: [receipt('undone', { undoable: false, undoUntil: null })]
+      }
     });
     expect(
       await handleCatalogContent('undo', { ...scope, changeId: CHANGE, undoId: UNDO }, ACTOR, {
@@ -751,7 +811,12 @@ describe('after the live check', () => {
 
   it('a receipt carries why it cannot be undone', () => {
     expect(
-      parseCatalogContentReceipt({ ...receipt('applied'), undoable: false, undoUntil: null, undoBlocked: 'changed_later' })
+      parseCatalogContentReceipt({
+        ...receipt('applied'),
+        undoable: false,
+        undoUntil: null,
+        undoBlocked: 'changed_later'
+      })
     ).toMatchObject({ undoable: false, undoBlocked: 'changed_later' });
     expect(parseCatalogContentReceipt({ ...receipt('applied'), undoBlocked: 'nope' })).toBeNull();
   });

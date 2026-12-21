@@ -21,7 +21,10 @@ import { privateCacheActor, privateCacheEpoch } from '../team/private-cache-scop
  * next wave's. A group action applies its catalogs one call each.
  */
 export interface CatalogContentClient {
-  preview(input: CatalogContentPreviewRequest, signal?: AbortSignal): Promise<CatalogContentPreview>;
+  preview(
+    input: CatalogContentPreviewRequest,
+    signal?: AbortSignal
+  ): Promise<CatalogContentPreview>;
   apply(input: CatalogContentApplyRequest, signal?: AbortSignal): Promise<CatalogContentReceipt>;
   undo(input: CatalogContentUndoRequest, signal?: AbortSignal): Promise<CatalogContentReceipt>;
   status(

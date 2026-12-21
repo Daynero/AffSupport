@@ -49,13 +49,23 @@ describe('a link replaced whole', () => {
     expect(p.rows).toBe(4);
     expect(p.problems).toEqual([]);
     expect(p.examples).toEqual([
-      { catalogId: CATALOG, row: 0, field: 'link', before: 'https://old.test/?s=1', after: 'https://new.test/?s=2' }
+      {
+        catalogId: CATALOG,
+        row: 0,
+        field: 'link',
+        before: 'https://old.test/?s=1',
+        after: 'https://new.test/?s=2'
+      }
     ]);
     expect(p.disablesRefreshTexts).toBe(false);
   });
 
   it('is nothing when the link is the same', () => {
-    const p = plan(single('https://same.test/'), { kind: 'link', mode: 'replace', value: 'https://same.test/' });
+    const p = plan(single('https://same.test/'), {
+      kind: 'link',
+      mode: 'replace',
+      value: 'https://same.test/'
+    });
     expect(p.patch).toEqual({});
     expect(p.changedRows).toBe(0);
     expect(p.examples).toEqual([]);
@@ -155,26 +165,42 @@ describe('find → replace in a link', () => {
   });
 
   it('replaces every match', () => {
-    const p = plan(single('https://a.test/?s=x&t=x'), { kind: 'link', mode: 'find', find: 'x', replace: 'y' });
+    const p = plan(single('https://a.test/?s=x&t=x'), {
+      kind: 'link',
+      mode: 'find',
+      find: 'x',
+      replace: 'y'
+    });
     expect(p.patch.sourceLink).toBe('https://a.test/?s=y&t=y');
   });
 
   it('is nothing where there is no match', () => {
-    const p = plan(single('https://a.test/'), { kind: 'link', mode: 'find', find: 'zzz', replace: 'y' });
+    const p = plan(single('https://a.test/'), {
+      kind: 'link',
+      mode: 'find',
+      find: 'zzz',
+      replace: 'y'
+    });
     expect(p.changedRows).toBe(0);
     expect(p.problems).toEqual([]);
   });
 
   it('names an empty «find» and a result Meta would not take', () => {
     expect(
-      plan(single('https://a.test/'), { kind: 'link', mode: 'find', find: '', replace: 'y' }).problems.map(
-        p => p.code
-      )
+      plan(single('https://a.test/'), {
+        kind: 'link',
+        mode: 'find',
+        find: '',
+        replace: 'y'
+      }).problems.map(p => p.code)
     ).toEqual(['empty']);
     expect(
-      plan(single('https://a.test/'), { kind: 'link', mode: 'find', find: 'https', replace: 'http' }).problems.map(
-        p => p.code
-      )
+      plan(single('https://a.test/'), {
+        kind: 'link',
+        mode: 'find',
+        find: 'https',
+        replace: 'http'
+      }).problems.map(p => p.code)
     ).toEqual(['not_https']);
   });
 
@@ -215,7 +241,12 @@ describe('the rest of the contract', () => {
     ] as CatalogContentAction[])
       expect(
         planCatalogContentChange(
-          { catalogId: CATALOG, productCount: 1, record: single('https://a.test/'), refreshTexts: true },
+          {
+            catalogId: CATALOG,
+            productCount: 1,
+            record: single('https://a.test/'),
+            refreshTexts: true
+          },
           action,
           SEED
         )
@@ -238,12 +269,16 @@ describe('the rest of the contract', () => {
 
   it('parses the wire', () => {
     const scope = { teamId: CATALOG, expectedActorId: SEED };
-    expect(parseCatalogContentAction({ kind: 'link', mode: 'replace', value: 'https://a.test/' })).toEqual({
+    expect(
+      parseCatalogContentAction({ kind: 'link', mode: 'replace', value: 'https://a.test/' })
+    ).toEqual({
       kind: 'link',
       mode: 'replace',
       value: 'https://a.test/'
     });
-    expect(parseCatalogContentAction({ kind: 'link', mode: 'replace', value: 'x'.repeat(2001) })).toBeNull();
+    expect(
+      parseCatalogContentAction({ kind: 'link', mode: 'replace', value: 'x'.repeat(2001) })
+    ).toBeNull();
     expect(
       parseCatalogContentAction({ kind: 'price', price: { from: 20, to: 10 }, discount: 'none' })
     ).toBeNull();
@@ -255,7 +290,12 @@ describe('the rest of the contract', () => {
       parseCatalogContentPreviewRequest({ ...scope, catalogIds: [CATALOG], action, seed: SEED })
     ).not.toBeNull();
     expect(
-      parseCatalogContentPreviewRequest({ ...scope, catalogIds: [CATALOG, CATALOG], action, seed: SEED })
+      parseCatalogContentPreviewRequest({
+        ...scope,
+        catalogIds: [CATALOG, CATALOG],
+        action,
+        seed: SEED
+      })
     ).toBeNull();
     expect(
       parseCatalogContentPreviewRequest({
@@ -276,10 +316,20 @@ describe('the rest of the contract', () => {
       })
     ).not.toBeNull();
     expect(
-      parseCatalogContentApplyRequest({ ...scope, catalogId: CATALOG, changeId: SEED, batchId: SEED, revision: 'x', action })
+      parseCatalogContentApplyRequest({
+        ...scope,
+        catalogId: CATALOG,
+        changeId: SEED,
+        batchId: SEED,
+        revision: 'x',
+        action
+      })
     ).toBeNull();
     expect(parseCatalogContentUndoRequest({ ...scope, changeId: SEED, undoId: SEED })).toBeNull();
-    expect(parseCatalogContentStatusRequest({ ...scope, catalogId: CATALOG })).toEqual({ ...scope, catalogId: CATALOG });
+    expect(parseCatalogContentStatusRequest({ ...scope, catalogId: CATALOG })).toEqual({
+      ...scope,
+      catalogId: CATALOG
+    });
     expect(parseCatalogContentStatusRequest({ ...scope })).toBeNull();
     expect(
       parseCatalogContentReceipt({
@@ -295,12 +345,24 @@ describe('the rest of the contract', () => {
       })
     ).toMatchObject({ state: 'skipped', reason: 'queued' });
     expect(
-      parseCatalogContentRecord({ sourceLink: 'https://a.test/', creatives: [{ k: 1, sourceLink: null }] })
+      parseCatalogContentRecord({
+        sourceLink: 'https://a.test/',
+        creatives: [{ k: 1, sourceLink: null }]
+      })
     ).toBeNull();
     expect(
       parseCatalogContentPreview({
         catalogs: [
-          { catalogId: CATALOG, revision: '', state: 'skipped', reason: 'drive', rows: 0, changedRows: 0, problems: 0, disablesRefreshTexts: false }
+          {
+            catalogId: CATALOG,
+            revision: '',
+            state: 'skipped',
+            reason: 'drive',
+            rows: 0,
+            changedRows: 0,
+            problems: 0,
+            disablesRefreshTexts: false
+          }
         ],
         totals: { catalogs: 0, rows: 0 },
         examples: [],
