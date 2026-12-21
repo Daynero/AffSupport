@@ -32,5 +32,13 @@
   Cache-Control: no-cache, no-store, must-revalidate
   X-Robots-Tag: index, follow
 
+/pricing
+  Cache-Control: no-cache, no-store, must-revalidate
+  X-Robots-Tag: index, follow
+
+/install
+  Cache-Control: no-cache, no-store, must-revalidate
+  X-Robots-Tag: index, follow
+
 /assets/*
   Cache-Control: public, max-age=0, must-revalidate

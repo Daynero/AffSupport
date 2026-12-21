@@ -302,7 +302,10 @@ describe('the header’s analytics after the move (T031)', () => {
 });
 
 describe('the catalog manager in the header (070, phase 9д)', () => {
-  function renderHeader(overrides: Partial<SpaceHealthProps> = {}) {
+  function renderHeader(
+    overrides: Partial<SpaceHealthProps> = {},
+    onSettings: () => void = vi.fn()
+  ) {
     return render(
       <ToastProvider>
         <AgentContextOverride value={fakeAgentValue()}>
@@ -313,7 +316,7 @@ describe('the catalog manager in the header (070, phase 9д)', () => {
               health={props(overrides)}
               onFind={vi.fn()}
               menu={{
-                onSettings: vi.fn(),
+                onSettings,
                 onUpdater: vi.fn(),
                 onTrash: vi.fn(),
                 onShortcuts: vi.fn()
@@ -324,6 +327,13 @@ describe('the catalog manager in the header (070, phase 9д)', () => {
       </ToastProvider>
     );
   }
+
+  it('puts the space settings one press away, at the name (092, W4)', () => {
+    const onSettings = vi.fn();
+    renderHeader({}, onSettings);
+    fireEvent.click(screen.getByRole('button', { name: 'Space settings' }));
+    expect(onSettings).toHaveBeenCalledTimes(1);
+  });
 
   it('is a door on screen while nothing is scheduled', () => {
     renderHeader({ updater: null });

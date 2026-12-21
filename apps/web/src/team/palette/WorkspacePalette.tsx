@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
-import { EmptyState, Input, Spinner } from '../../components/ui/index';
+import { EmptyState, ErrorState, Input, Skeleton, Spinner } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
 import type {
   MaterialCategory,
@@ -71,6 +71,8 @@ export type PaletteKind =
 export interface PaletteResult {
   id: string;
   kind: PaletteKind;
+  /** Called once when the row becomes the highlighted one (a warm-up for what choosing it opens). */
+  onActive?: () => void;
   /** Offered because it was opened lately, not because it matched (024). */
   recent?: boolean;
   /** Found only in the other keyboard layout's words: drawn after the literal answers (092). */
@@ -249,6 +251,8 @@ export function WorkspacePalette({
   onQueryChange,
   results,
   loading,
+  failed = false,
+  onRetry,
   onClose,
   onChoose,
   closeOnChoose = true,
@@ -259,6 +263,9 @@ export function WorkspacePalette({
   results: readonly PaletteResult[];
   /** The server is still being asked; what is shown stays. */
   loading: boolean;
+  /** The server did not answer in time: said as such, with a way to ask again; local rows stay. */
+  failed?: boolean;
+  onRetry?: () => void;
   onClose: () => void;
   /** Told of the row chosen, and where it stood (1 is the top), before it runs. */
   onChoose?: (item: PaletteResult, position: number) => void;
@@ -301,6 +308,13 @@ export function WorkspacePalette({
   // New words start at the top: the row that was chosen is about a query that is no longer
   // the one in the field.
   useEffect(() => setActiveId(null), [query]);
+
+  const activeRow = flat[active];
+  const activeRowId = activeRow?.id;
+  const warm = activeRow?.onActive;
+  useEffect(() => {
+    if (activeRowId) warm?.();
+  }, [activeRowId, warm]);
 
   useEffect(() => {
     const node = listRef.current?.querySelector<HTMLElement>('[data-active="true"]');
@@ -353,7 +367,9 @@ export function WorkspacePalette({
     }
   };
 
-  const nothing = flat.length === 0 && !loading && query.trim() !== '';
+  const nothing = flat.length === 0 && !loading && !failed && query.trim() !== '';
+  // Nothing here yet and the server still asked: the wait is shown, not an empty list.
+  const waiting = flat.length === 0 && loading && query.trim() !== '';
 
   return (
     <Modal
@@ -402,7 +418,15 @@ export function WorkspacePalette({
           role="listbox"
           ref={listRef}
         >
+          {failed && (
+            <ErrorState
+              message={t('paletteSearchFailed')}
+              retryLabel={t('retry')}
+              onRetry={onRetry}
+            />
+          )}
           {nothing && <EmptyState size="sm" title={t('paletteNothing')} />}
+          {waiting && <Skeleton shape="row" count={3} label={t('loading')} />}
           {groups.map(group => (
             <div key={group.group} className="workspace-palette-group" role="group">
               <p className="workspace-palette-heading">{t(GROUP_HEADING[group.group])}</p>

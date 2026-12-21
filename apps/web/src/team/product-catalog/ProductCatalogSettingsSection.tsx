@@ -38,7 +38,6 @@ import './catalog-settings-layout.css';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import type { CatalogImageClient } from '../../api/team-catalog-images';
-import type { CatalogImageImport as CatalogImageImportType } from './CatalogImageImport';
 import { recoverableLazy } from '../../lib/recoverable-lazy';
 import {
   TaskAttachmentPicker,
@@ -111,8 +110,9 @@ export type CatalogImagesSettingsClient = Pick<
 
 /* The image import is a screen of its own (091): the settings tab «Catalogs» is opened rarely, and
    its reader, its folders and its job log are code for the moment it is. */
-const imageImport = recoverableLazy<ComponentProps<typeof CatalogImageImportType>>(() =>
-  import('./CatalogImageImport').then(module => module.CatalogImageImport)
+const imageImport = recoverableLazy(
+  () => import('./CatalogImageImport'),
+  module => module.CatalogImageImport
 );
 const CatalogImageImport = imageImport.Component;
 

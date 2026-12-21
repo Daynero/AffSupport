@@ -615,3 +615,108 @@ describe('the batch entry points', () => {
     expect(bar.textContent).toContain('1 of them in other folders');
   });
 });
+
+/**
+ * 090 (FR-030): the folder strip and the file grid are two lists with their own tracks, and the
+ * arrows walk them as one screen. jsdom has no layout, so each tile is given the box it would
+ * have: folders in a strip of two columns, files in a grid of three.
+ */
+describe('arrows across the folder strip and the file grid', () => {
+  const folder = (index: number) =>
+    row(index, {
+      name: `folder-${index}`,
+      kind: 'folder',
+      category: null,
+      driveFileId: `drive-folder-${index}`
+    } as Partial<TeamMaterialRow>);
+
+  // Centres: folders at 100 and 400 (two wide tracks); files at 100, 250 and 400.
+  const BOXES: Record<string, { top: number; left: number; width: number }> = {
+    'id-1': { top: 0, left: 0, width: 200 },
+    'id-2': { top: 0, left: 300, width: 200 },
+    'id-3': { top: 50, left: 0, width: 200 },
+    'id-4': { top: 200, left: 0, width: 200 },
+    'id-5': { top: 200, left: 150, width: 200 },
+    'id-6': { top: 200, left: 300, width: 200 },
+    'id-7': { top: 350, left: 0, width: 200 }
+  };
+
+  const rows = [folder(1), folder(2), folder(3), row(4), row(5), row(6), row(7)];
+
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      const box = BOXES[this.dataset.materialId ?? ''];
+      if (!box) return new DOMRect(0, 0, 0, 0);
+      return new DOMRect(box.left, box.top, box.width, 40);
+    });
+  });
+
+  async function renderGrid() {
+    const client = makeClient(rows);
+    render(
+      <ToastProvider>
+        <TeamProvider realtime={false} initialTeams={[TEAM]}>
+          <ExplorerShell
+            teamId={TEAM.id}
+            client={client}
+            query={{ ...emptyTeamRouteQuery(), view: 'grid' }}
+            onQueryChange={vi.fn()}
+            onFolderChange={vi.fn()}
+            onSearched={vi.fn()}
+            onPreview={vi.fn()}
+          />
+        </TeamProvider>
+      </ToastProvider>
+    );
+    await screen.findByText('file-7.png');
+    const area = document.querySelector<HTMLElement>('.team-explorer-content-keys')!;
+    const selected = () =>
+      document.querySelector('.team-explorer-tile.is-selected')?.getAttribute('data-material-id');
+    const press = async (key: string, expected: string) => {
+      fireEvent.keyDown(area, { key });
+      await waitFor(() => expect(selected()).toBe(expected));
+    };
+    return { press, selected };
+  }
+
+  it('stands the folders in a strip of their own above the files', async () => {
+    await renderGrid();
+    expect(document.querySelectorAll('.team-explorer-folders .team-explorer-tile')).toHaveLength(3);
+    expect(document.querySelectorAll('.team-explorer-grid .team-explorer-tile')).toHaveLength(4);
+  });
+
+  it('walks left and right through the strip and on into the first file', async () => {
+    const { press } = await renderGrid();
+    await press('ArrowRight', 'id-1');
+    await press('ArrowRight', 'id-2');
+    await press('ArrowRight', 'id-3');
+    await press('ArrowRight', 'id-4');
+    await press('ArrowLeft', 'id-3');
+  });
+
+  it('goes down from the strip into the nearest file and back up through the strip', async () => {
+    const { press } = await renderGrid();
+    await press('ArrowRight', 'id-1');
+    await press('ArrowRight', 'id-2');
+    // The strip's second row holds one folder, at x 100: the strip's own tracks, not the files'.
+    await press('ArrowDown', 'id-3');
+    // The files under it: `id-4` stands at x 100, the nearest.
+    await press('ArrowDown', 'id-4');
+    await press('ArrowRight', 'id-5');
+    await press('ArrowDown', 'id-7');
+    await press('ArrowUp', 'id-4');
+    // Up from the first row of files lands on the strip's last row, and on from there.
+    await press('ArrowUp', 'id-3');
+    await press('ArrowUp', 'id-1');
+  });
+
+  it('keeps the highlight at the very first and very last row, and Home/End span both lists', async () => {
+    const { press } = await renderGrid();
+    await press('End', 'id-7');
+    await press('ArrowDown', 'id-7');
+    await press('Home', 'id-1');
+    await press('ArrowUp', 'id-1');
+  });
+});

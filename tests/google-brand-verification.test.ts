@@ -219,7 +219,9 @@ describe('the static public pages', () => {
       'index.html',
       'privacy.html',
       'terms.html',
-      'data-deletion.html'
+      'data-deletion.html',
+      'pricing.html',
+      'install.html'
     ]);
     for (const page of pages) {
       expect(page.html).toContain('<div id="root"></div>');
@@ -232,6 +234,10 @@ describe('the static public pages', () => {
     expect(privacy).toContain('Limited Use');
     expect(privacy).toContain('mailto:support@example.test');
     expect(pages[0]!.html).toContain('<title>Soty — Твій помічник</title>');
+    const pricing = pages[4]!.html;
+    expect(pricing).toContain('<title>Pricing — Soty</title>');
+    expect(pricing).toContain('<a href="/install">Install</a>');
+    expect(pages[5]!.html).toContain('<title>Install — Soty</title>');
   });
 
   it('refuses an index without the mount point or a missing support email', () => {

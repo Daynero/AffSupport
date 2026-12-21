@@ -92,28 +92,29 @@ afterEach(() => {
 });
 
 describe('platform installation guidance', () => {
-  it('tells a Windows visitor exactly which SmartScreen button to press', () => {
+  it('tells a Windows visitor exactly which SmartScreen button to press', async () => {
     mockNavigator('Win32', WINDOWS_X64_UA);
     renderDialog(bothPlatformsPublished());
 
-    expect(screen.getByText(/Windows protected your PC/u)).toBeTruthy();
-    expect(screen.getByText(/Run anyway/u)).toBeTruthy();
+    expect(await screen.findByText(/Windows protected your PC/u)).toBeTruthy();
+    expect(screen.getByText(/Click “Run anyway”/u)).toBeTruthy();
+    expect(screen.getByRole('img').getAttribute('src')).toBe('/install/windows-smartscreen-en.svg');
     expect(screen.getByText(/Requires 64-bit Windows 10 or 11/u)).toBeTruthy();
   });
 
-  it('shows the guidance in Ukrainian too', () => {
+  it('shows the guidance in Ukrainian too', async () => {
     localStorage.setItem('language', 'uk');
     mockNavigator('Win32', WINDOWS_X64_UA);
     renderDialog(bothPlatformsPublished());
 
-    expect(screen.getByText(/Виконати в будь-якому разі/u)).toBeTruthy();
+    expect(await screen.findByText(/Натисніть «Виконати в будь-якому разі»/u)).toBeTruthy();
   });
 
   it('guides normal Mac installation without asking users to bypass Gatekeeper', () => {
     mockNavigator('MacIntel', MAC_UA);
     renderDialog(bothPlatformsPublished());
 
-    expect(screen.getByText(/Drag Soty to Applications/u)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Download for Mac' })).toBeTruthy();
     expect(screen.queryByText(/Open Anyway/u)).toBeNull();
     expect(screen.queryByText(/Windows protected your PC/u)).toBeNull();
   });

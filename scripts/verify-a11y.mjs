@@ -42,6 +42,8 @@ const ROUTES = [
   '/privacy',
   '/terms',
   '/data-deletion',
+  '/pricing',
+  '/install',
   '/compressor',
   '/transcription',
   '/landing-optimizer',

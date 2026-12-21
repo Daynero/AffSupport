@@ -66,6 +66,7 @@ import {
   MonitorSmartphone,
   Moon,
   Palette,
+  Snowflake,
   Sun,
   SunMoon,
   UserRound,
@@ -96,6 +97,7 @@ import { useI18n, type Language, type TranslationKey } from '../i18n';
 import { configuredEnvironment } from '../lib/config';
 import type { Profile } from '../lib/database.types';
 import { internalLink, usePageEntrance } from '../lib/navigation';
+import { useHolidayEnabled } from '../lib/holiday-switch';
 import { useTheme, type Theme } from '../lib/theme';
 import { installedReleaseStatus } from '../release-manifest';
 import { InvitationList, type InvitationListClient } from '../team/lobby/InvitationList';
@@ -114,6 +116,8 @@ const KnowledgeGuidesSwitch = lazy(() =>
     default: module.KnowledgeGuidesSwitch
   }))
 );
+// Its own chunk: the account page is on the way to everything, the program is read once in a while.
+const ReferralSection = lazy(() => import('../team/referrals/ReferralSection'));
 
 type Translator = ReturnType<typeof useI18n>['t'];
 
@@ -235,6 +239,11 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
       <AppearanceSection />
       <SpacesSection invitationsEmpty={pending === 0 && !linkedInvitationId} />
       <LocalAppSection />
+      <ToastProvider>
+        <Suspense fallback={null}>
+          <ReferralSection />
+        </Suspense>
+      </ToastProvider>
       <SessionSection />
     </>
   );
@@ -419,6 +428,7 @@ function ProfileSection({ profile, provider }: { profile: Profile; provider: str
 function AppearanceSection() {
   const { t } = useI18n();
   const { theme, setTheme } = useTheme();
+  const holiday = useHolidayEnabled();
   return (
     <SettingsSection
       icon={Palette}
@@ -474,6 +484,21 @@ function AppearanceSection() {
       >
         <KnowledgeGuidesSwitch className="account-knowledge-guides" />
       </Suspense>
+      {/* Only in a holiday's season: outside it there is nothing to switch. */}
+      {holiday.holiday && (
+        <div className="account-preference">
+          <span className="account-preference-label" id="account-holiday-label">
+            <Snowflake size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            {t('accountHolidayDecorations')}
+          </span>
+          <Switch
+            size="sm"
+            aria-labelledby="account-holiday-label"
+            checked={holiday.enabled}
+            onChange={holiday.setEnabled}
+          />
+        </div>
+      )}
     </SettingsSection>
   );
 }

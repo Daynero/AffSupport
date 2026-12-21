@@ -23,8 +23,10 @@ import {
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../../team/errors';
-import { formatTariffDay } from '../../team/tariffs/format';
+import { formatTariffDay, planLabel } from '../../team/tariffs/format';
 import { FIRST_PERIOD_BONUS_DAYS } from '../../team/tariffs/offer';
+import { useOptionalToasts } from '../../components/toast';
+import { PaymentField, recordPaymentIfAny } from './PaymentField';
 import { TariffGrantIntentError } from './tariffGrantIntent';
 import { TariffDateField } from './TariffDateField';
 import { grantEndsOn, kyivToday } from './tariffModel';
@@ -77,6 +79,9 @@ export function TariffGrantDialog({
   const seatsId = useId();
   const bonusId = useId();
   const spaceId = useId();
+  const paymentId = useId();
+  const toasts = useOptionalToasts();
+  const [payment, setPayment] = useState('');
   const [email, setEmail] = useState(prefill.email ?? '');
   const [details, setDetails] = useState(false);
   const [plan, setPlan] = useState<string | null>(
@@ -250,6 +255,9 @@ export function TariffGrantDialog({
         notify,
         source: 'manual'
       });
+      if (!(await recordPaymentIfAny(payment, row.id, tariffToday))) {
+        toasts?.push({ tone: 'error', text: t('adminPaymentFailed') });
+      }
       onGranted(row, prefill);
     } catch (cause) {
       setError(
@@ -265,7 +273,7 @@ export function TariffGrantDialog({
 
   const planOptions = plans.map(item => ({
     value: item.code,
-    label: language === 'uk' ? item.nameUk : item.nameEn,
+    label: planLabel(item, language),
     description: t('tariffPlanSeats', { count: item.baseSeats })
   }));
 
@@ -438,6 +446,7 @@ export function TariffGrantDialog({
 
         {/* The note and the payment link are the admin's own bookkeeping: folded away so a
             grant fits on one screen in three actions, open when they already hold something. */}
+        <PaymentField id={paymentId} value={payment} onChange={setPayment} />
         {details ? (
           <>
             <FormField label={t('adminTariffNote')} htmlFor={noteId}>

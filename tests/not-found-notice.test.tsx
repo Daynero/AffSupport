@@ -66,6 +66,17 @@ describe('useNotFoundNotice', () => {
   });
 });
 
+describe('a launch that is gone', () => {
+  it('says so in the same voice as the other kinds', () => {
+    render(
+      <ToastProvider>
+        <Probe kind="launch" />
+      </ToastProvider>
+    );
+    expect(screen.getByText(/Launch not found|Запуск не знайдено/)).toBeTruthy();
+  });
+});
+
 describe('what is counted', () => {
   it('says which kind of thing was gone, and nothing else', () => {
     const track = vi.spyOn(analytics, 'track').mockImplementation(() => undefined as never);

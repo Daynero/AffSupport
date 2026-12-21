@@ -1,10 +1,11 @@
+import { publicTariffPlans } from './lib/tariff-plans';
 import { dataDeletion, privacy, terms, type LegalSection } from './pages/legal-content';
 
 /**
  * The public pages as HTML a crawler can read without running the app.
  *
- * Google's OAuth verification checks that the homepage links to the Privacy
- * Policy and that the policy is available as HTML. The app renders both only
+ * The sign-in provider's verification checks that the homepage links to the
+ * Privacy Policy and that the policy is available as HTML. The app renders both only
  * after its script runs, so the build also writes `privacy.html` and
  * `terms.html` and `data-deletion.html` (Cloudflare Pages serves them at `/privacy`, `/terms`
  * and `/data-deletion`) and
@@ -23,6 +24,9 @@ function escapeHtml(text: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
 }
+
+const PUBLIC_LINKS =
+  '<nav aria-label="Pages"><a href="/pricing">Pricing</a> · <a href="/install">Install</a></nav>';
 
 const LEGAL_LINKS =
   '<nav aria-label="Legal"><a href="/">Soty</a> · <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Use</a></nav>';
@@ -51,7 +55,18 @@ export function staticPublicPages(indexHtml: string, supportEmail: string): Stat
   if (!SUPPORT_EMAIL_PATTERN.test(supportEmail)) {
     throw new Error('static-public-pages: the support email is not configured');
   }
-  const homepage = `<noscript><main><h1>Soty</h1><p>Free local tools for media buyers, and spaces that keep your work in a Google Drive folder you pick, alone or with people you invite.</p>${LEGAL_LINKS}</main></noscript>`;
+  const homepage = `<noscript><main><h1>Soty</h1><p>Ad creatives ready to launch in minutes. Compress video, swap intros, transcribe and edit on your own computer. Your team works in one space.</p><p lang="uk">Креативи готові до запуску за хвилини. Стискайте відео, міняйте заставки, розшифровуйте й монтуйте на своєму комп’ютері. Команда працює в одному просторі.</p>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
+  const plans = publicTariffPlans()
+    .map(plan => {
+      const each =
+        plan.seatsIncluded > 1
+          ? ` for ${plan.seatsIncluded}, then $${plan.extraSeatUsd} per extra person`
+          : '';
+      return `<li>${plan.code}: $${plan.priceMonthUsd} per month${each}; ${plan.storageGbPerSeat} GB of storage and ${plan.cellsPerSeat} credits per ${plan.cellsPeriod} per person</li>`;
+    })
+    .join('');
+  const pricing = `<noscript><main><h1>Soty pricing</h1><p>Tools on your computer are available right after you sign in. A plan is for the space: storage, team, Studio and AI actions.</p><p lang="uk">Інструменти на комп’ютері доступні одразу після входу. Тариф потрібен для простору: сховища, команди, Студії та дій зі штучним інтелектом.</p><ul>${plans}</ul>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
+  const install = `<noscript><main><h1>Installing the Soty app</h1><p>The app processes video on your own computer. You install it once. Soty runs on Mac and on 64-bit Windows 10 and 11.</p><p lang="uk">Застосунок обробляє відео на вашому комп’ютері. Встановити потрібно один раз. Soty працює на Mac і на 64-бітній Windows 10 і 11.</p>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
   return [
     { fileName: 'index.html', html: withBody(indexHtml, homepage) },
     {
@@ -77,6 +92,14 @@ export function staticPublicPages(indexHtml: string, supportEmail: string): Stat
         legalBody('Delete your data', dataDeletion.en, supportEmail),
         'Delete your data — Soty'
       )
+    },
+    {
+      fileName: 'pricing.html',
+      html: withBody(indexHtml, pricing, 'Pricing — Soty')
+    },
+    {
+      fileName: 'install.html',
+      html: withBody(indexHtml, install, 'Install — Soty')
     }
   ];
 }

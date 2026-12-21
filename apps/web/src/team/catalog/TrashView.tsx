@@ -25,6 +25,7 @@ import {
   Button,
   ConfirmDialog,
   EmptyState,
+  ErrorState,
   Table,
   TableCell,
   TableHeader,
@@ -322,11 +323,7 @@ function TrashViewScope({
       <div className="team-panel-heading">
         <h2 id="team-trash-title">{t('teamTrashTitle')}</h2>
       </div>
-      {/* Honest about what this is: Drive's own retention decides how long a
-          trashed file can still be restored, and this view cannot change that. */}
-      <p className="team-trash-note">
-        {t(r2 ? 'teamTrashRetentionNoteR2' : 'teamTrashRetentionNote')}
-      </p>
+      <p className="team-trash-note">{t(r2 ? 'teamTrashKeepsR2' : 'teamTrashKeepsDrive')}</p>
       {r2 && canDelete && client.emptyTrash && items !== null && items.length > 0 && (
         <div>
           <Button
@@ -365,20 +362,11 @@ function TrashViewScope({
 
       {items === null && !failed && <LabeledSkeleton label="teamTrashLoading" rows={3} />}
       {failed && (
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="team-inline-error" role="alert">
-            {t('teamTrashLoadFailed')}
-          </p>
-          <Button
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            loading={loadingMore}
-            onClick={() => requestPage(null)}
-          >
-            {t('retry')}
-          </Button>
-        </div>
+        <ErrorState
+          message={t('teamTrashLoadFailed')}
+          retryLabel={t('retry')}
+          onRetry={() => requestPage(null)}
+        />
       )}
       {/* An empty bin is the good state, and there is nothing to do about it. */}
       {items !== null && items.length === 0 && <EmptyState title={t('teamTrashEmpty')} />}

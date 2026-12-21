@@ -78,6 +78,19 @@ describe('space settings surface', () => {
     }
   );
 
+  it('names whose settings these are, and the gear at the name opens them (092, W4)', async () => {
+    const team = makeTeam({ role: 'owner', permissions: DEFAULT_ROLE_PERMISSIONS.owner });
+    const client = makeClient({ listTeams: vi.fn().mockResolvedValue([team]) });
+    window.history.replaceState(null, '', `/team/${team.id}`);
+    const user = userEvent.setup();
+    renderEnteredSpace(client, team.id);
+    await screen.findByRole('heading', { name: 'Media buyers' });
+    await user.click(screen.getByRole('button', { name: 'Space settings' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Space settings' });
+    expect(window.location.search).toContain('settings=1');
+    expect(dialog.querySelector('.team-space-settings-owner')?.textContent).toContain(team.name);
+  });
+
   it('counts one opening of the space settings, not one per tab (092)', async () => {
     const team = makeTeam();
     const client = makeClient({ listTeams: vi.fn().mockResolvedValue([team]) });

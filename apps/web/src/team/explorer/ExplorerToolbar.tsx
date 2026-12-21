@@ -1,4 +1,11 @@
-import { useRef, useState, type KeyboardEvent, type MutableRefObject, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MutableRefObject,
+  type RefObject
+} from 'react';
 import {
   ArrowLeft,
   ChevronDown,
@@ -43,6 +50,7 @@ import {
 import { useToolbarFit } from './useToolbarFit';
 import { useExplorerDetails } from './detailsPane';
 import { trackMaterialAction } from '../materials/materialActionAnalytics';
+import { registerExplorerCommands } from './explorerCommands';
 import {
   rememberVideoChoice,
   useCanTrimUpload,
@@ -179,6 +187,27 @@ export function ExplorerToolbar({
     onSelect: () => rememberVideoChoice(teamId, choice)
   });
   const filePicker = filePickerRef ?? ownFilePicker;
+  // The command palette's way in (`runExplorerCommand`): the same acts as the buttons below, only
+  // where the buttons are there, and in the caller's gesture so the file picker may open.
+  const commandable = canUpload && !trash;
+  const commandsRef = useRef({ commandable, onCreateFolder, teamId });
+  commandsRef.current = { commandable, onCreateFolder, teamId };
+  useEffect(
+    () =>
+      registerExplorerCommands(command => {
+        const now = commandsRef.current;
+        if (!now.commandable) return false;
+        if (command === 'upload') {
+          trackMaterialAction({ action: 'upload_files', surface: 'keyboard', teamId: now.teamId });
+          filePicker.current?.open();
+        } else {
+          trackMaterialAction({ action: 'new_folder', surface: 'keyboard', teamId: now.teamId });
+          now.onCreateFolder();
+        }
+        return true;
+      }),
+    [filePicker]
+  );
   const history = useFolderHistory();
   const [draft, setDraft] = useState('');
   /* On a row too short for the box, the magnifier opens it in the path's place (070). */

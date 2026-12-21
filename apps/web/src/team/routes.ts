@@ -50,6 +50,9 @@ export interface TeamRouteQuery {
   launchMaterialName?: string | null;
   /** Explorer's selection, kept in this tab for the launch it opens (launches/launchSeed.ts). */
   launchSeed?: string | null;
+  /** The «Швидкий запуск» window is open over the launches (096): in the address, so «Назад»
+   * closes it instead of leaving the space, and ⌘K can open it. */
+  quick?: boolean;
   launchTab?: 'result' | 'settings' | null;
   revisionId?: string | null;
   /**
@@ -338,6 +341,7 @@ export function parseTeamRoute(route: string): TeamRoute | null {
       : {}),
     ...(params.has('launchSeed') ? { launchSeed: trimmedParam(params, 'launchSeed') } : {}),
     ...(params.has('launch') ? { launchId: trimmedParam(params, 'launch') } : {}),
+    ...(params.get('quick') === '1' ? { quick: true } : {}),
     ...(params.get('launchTab') === 'result'
       ? { launchTab: 'result' as const }
       : params.get('launchTab') === 'settings'
@@ -503,6 +507,8 @@ export function buildTeamRoute(input: TeamRouteInput): string {
     // A new full launch, or the quick form (no launch open), takes the selection it came with.
     if (query.launchSeed && (!query.launchId || query.launchId === 'new'))
       params.set('launchSeed', query.launchSeed);
+    // One window at a time: a launch open over the list is the window.
+    if (query.quick && !query.launchId) params.set('quick', '1');
     if (query.launchTab) params.set('launchTab', query.launchTab);
     if (query.revisionId) params.set('revision', query.revisionId);
   }

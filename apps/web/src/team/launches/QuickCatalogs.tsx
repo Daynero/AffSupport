@@ -32,7 +32,6 @@ import {
   IconButton,
   Input,
   Modal,
-  Spinner,
   type RestitchDurationValue
 } from '../../components/ui/index';
 import { LaunchCatalogVideoFields } from './LaunchCatalogVideoFields';
@@ -76,6 +75,12 @@ import {
 } from '../product-catalog/catalogPreferences';
 import { clampedCountText } from '../product-catalog/limits';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
+import {
+  CatalogUpdateChoice,
+  isUnknownUpdateKey,
+  useCatalogUpdateChoice
+} from '../product-catalog/CatalogUpdateChoice';
+import { withoutUpdateProfile } from '../product-catalog/catalogUpdateRules';
 
 type Row = { id: string; sourceLink: string; config: LaunchDraft };
 
@@ -544,6 +549,17 @@ export function QuickCatalogs({
     customFinalDurationSeconds: duration.customFinalDurationSeconds ?? null
   };
   const allImages = rows.some(filled) && rows.filter(filled).every(row => !restitchApplies(row));
+  // 091 US6: what the new catalogs update, and when.
+  const updateChoice = useCatalogUpdateChoice({
+    teamId,
+    remembered: remembered.update,
+    remember: update => choose({ update }),
+    restitch,
+    rows: rows.filter(filled).map(row => ({
+      kind: row.config.creativeKind ?? 'video',
+      creatives: draftCreatives(row.config).length
+    }))
+  });
   const active = useRef<string | null>(null);
   const inputs = useRef(new Map<string, HTMLInputElement>());
   const frozen = useRef<{ key: string; rows: Record<string, unknown>[] } | null>(null);
@@ -641,7 +657,7 @@ export function QuickCatalogs({
     setRows(current => current.map(row => (row.id === id ? change(row) : row)));
 
   async function submit() {
-    if (active.current) return;
+    if (active.current || updateChoice.waiting) return;
     if (!frozen.current) {
       const nonempty = rows.filter(filled);
       const invalid = nonempty
@@ -688,6 +704,11 @@ export function QuickCatalogs({
           ...(makeVariants && tail === 'video' ? { restitchTail: 'video' as const } : {}),
           videoVariationCount: makeVariants ? Math.max(variationCount, creatives.length) : 1,
           videoPublication: publication,
+          ...updateChoice.requestKey({
+            kind: creativeKind,
+            creatives: picked.length,
+            restitch: makeVariants
+          }),
           ...(makeVariants
             ? {
                 restitchDuration: {
@@ -714,13 +735,22 @@ export function QuickCatalogs({
     try {
       localStorage.setItem(storageKey, key);
       setAttempt(key);
-      const confirmed = await quickCatalogApi.submit(
-        teamId,
-        actorId,
-        key,
-        submitted,
-        readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId))
-      );
+      const send = (sent: readonly Record<string, unknown>[]) =>
+        quickCatalogApi.submit(
+          teamId,
+          actorId,
+          key,
+          sent,
+          readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId))
+        );
+      const confirmed = await send(submitted).catch(async cause => {
+        // An older server refuses the update choice as malformed: once more without it.
+        const plain = isUnknownUpdateKey(cause) ? withoutUpdateProfile(submitted) : null;
+        if (!plain) throw cause;
+        frozen.current = { key, rows: plain };
+        updateChoice.markUnset();
+        return send(plain);
+      });
       if (currentAttempt.current === key) {
         setReceipt(current => (current?.attemptKey === key ? current : confirmed));
       }
@@ -1004,7 +1034,7 @@ export function QuickCatalogs({
               <Button
                 variant="primary"
                 aria-keyshortcuts="Meta+Enter Control+Enter"
-                disabled={busy}
+                disabled={busy || updateChoice.waiting}
                 locked={restitch && executor === 'none'}
                 onClick={() =>
                   restitch && executor === 'none'
@@ -1022,6 +1052,7 @@ export function QuickCatalogs({
       }
     >
       <div className="flex flex-col gap-3">
+        {updateChoice.notice}
         {error !== undefined && (
           <Alert color="error" live="alert">
             {teamErrorMessageFor(error, t)}
@@ -1315,10 +1346,38 @@ export function QuickCatalogs({
                 {t('quickCatalogNotReceived')}
               </Alert>
             ) : (
-              <p role="status" className="flex items-center gap-2 text-caption text-ink-muted">
-                <Spinner />
-                {t('quickCatalogPending')}
-              </p>
+              // Sent, not yet answered: the rows it will be, already in their place and queued.
+              // One line «Створюємо каталог» here, then rows «У черзі», then «Створюємо…» read
+              // as the work going backwards and the window rebuilding itself (096, beta walk).
+              <ol className="quick-catalog-list" aria-busy="true">
+                {(sentNames?.key === attempt ? sentNames.names : [null]).map((name, index) => (
+                  <li
+                    key={index + 1}
+                    className="quick-catalog-result"
+                    data-state="pending"
+                    data-work-motion="waiting"
+                    style={{ '--catalog-row-progress': 0.04 } as CSSProperties}
+                  >
+                    <span className="quick-catalog-row-title">
+                      <strong>{t('quickCatalogRowTitle', { number: index + 1 })}</strong>
+                      {name && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="quick-catalog-row-name" title={name}>
+                            {name}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                    <div className="quick-catalog-result-main">
+                      <span className="quick-catalog-result-status" role="status">
+                        {t('quickCatalogQueued')}
+                      </span>
+                    </div>
+                    <div className="quick-catalog-row-actions" />
+                  </li>
+                ))}
+              </ol>
             )}
           </>
         ) : (
@@ -1582,6 +1641,7 @@ export function QuickCatalogs({
                   disabled={busy}
                 />
               )}
+              <CatalogUpdateChoice model={updateChoice} disabled={busy} />
               <div className="quick-catalog-settings-publication" ref={publicationRef}>
                 <LaunchCatalogVideoFields
                   part="publication"
