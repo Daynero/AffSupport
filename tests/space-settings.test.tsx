@@ -8,6 +8,7 @@ import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { makeClient, makeTeam } from './team-space-fixtures';
 import './support/preload-workspace';
+import { analytics } from '../apps/web/src/analytics/service';
 
 // Drive sync is switched off in the product (DRIVE_SYNC_ENABLED=false); the resync logic is kept,
 // so these suites turn the switch on to keep covering it, and one test pins the switched-off view.
@@ -76,6 +77,20 @@ describe('space settings surface', () => {
       expect(client.setProductCatalogSettings).not.toHaveBeenCalled();
     }
   );
+
+  it('counts one opening of the space settings, not one per tab (092)', async () => {
+    const team = makeTeam();
+    const client = makeClient({ listTeams: vi.fn().mockResolvedValue([team]) });
+    const track = vi.spyOn(analytics, 'track');
+    window.history.replaceState(null, '', `/team/${team.id}?settings=1`);
+    const user = userEvent.setup();
+    renderEnteredSpace(client, team.id);
+    const dialog = await screen.findByRole('dialog', { name: 'Space settings' });
+    await user.click(within(dialog).getByRole('tab', { name: 'Tags' }));
+    await user.click(within(dialog).getByRole('tab', { name: 'Catalogs' }));
+    const opened = track.mock.calls.filter(([name]) => name === 'settings_section_opened');
+    expect(opened).toEqual([['settings_section_opened', { screen_identifier: 'space' }]]);
+  });
 
   it('exposes every 001 capability behind settings for an owner (<= 2 actions)', async () => {
     const team = makeTeam();

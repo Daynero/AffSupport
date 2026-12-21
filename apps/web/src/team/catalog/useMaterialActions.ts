@@ -33,6 +33,7 @@ export {
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessage } from '../errors';
+import { trashAppliedDespite } from '../explorer/trashTruth';
 import {
   defaultMaterialActionsClient,
   type MaterialActionsClient,
@@ -84,7 +85,7 @@ const SUCCESS_COPY: Partial<Record<TeamAnalyticsAction, TranslationKey>> = {
   upload: 'teamToastUploaded',
   rename: 'teamToastRenamed',
   move: 'teamToastMoved',
-  trash: 'teamToastTrashed'
+  trash: 'teamToastDeleted'
 };
 
 /** The same two confirmations, truthful about a folder (090, FR-006). */
@@ -155,6 +156,8 @@ export function useMaterialActions(input: {
   const report = useCallback(
     (action: TeamAnalyticsAction, code: string | null, successKey?: TranslationKey | null) => {
       if (code) {
+        // A taken name is told in the rename field, where it can be fixed (FR-026).
+        if (action === 'rename' && code === 'NAME_CONFLICT' && material.kind === 'folder') return;
         push({ tone: 'error', text: teamErrorMessage(code, t) });
         return;
       }
@@ -217,7 +220,11 @@ export function useMaterialActions(input: {
               : {})
           });
         onChanged();
-        report(action, null, successKey);
+        // A file Soty saved on this computer says where, once it is there (FR-025). The app
+        // opens the folder itself when it finishes, so there is nothing to offer beyond the words.
+        if (action === 'download' && delivered === 'agent_saved')
+          push({ tone: 'success', text: t('teamToastSavedToDownloads') });
+        else report(action, null, successKey);
         return null;
       } catch (caught) {
         if (owner && !owner.current()) return errorCodeOf(caught);
@@ -236,7 +243,7 @@ export function useMaterialActions(input: {
         if (!owner || owner.current()) setBusy(false);
       }
     },
-    [beginAttempt, onChanged, report]
+    [beginAttempt, onChanged, push, report, t]
   );
 
   const upload = useCallback(
@@ -424,16 +431,33 @@ export function useMaterialActions(input: {
      */
     async (options?: { forever?: boolean; permanent?: boolean }) => {
       const owner = captureOwner();
+      const permanent = Boolean(options?.permanent);
       const code = await run(
         'trash',
-        () =>
-          trashMaterialWithTail({
-            teamId,
-            material: tailMaterial,
-            client,
-            owner,
-            ...(options?.permanent ? { permanent: true } : {})
-          }),
+        async () => {
+          // «Видаляємо…» is the one state between the click and the one outcome.
+          const progressToast = push({
+            tone: 'info',
+            sticky: true,
+            text: t('teamToastDeleting'),
+            progress: 'indeterminate'
+          });
+          try {
+            await trashMaterialWithTail({
+              teamId,
+              material: tailMaterial,
+              client,
+              owner,
+              ...(permanent ? { permanent: true } : {})
+            });
+          } catch (cause) {
+            // A timeout whose write went through is a delete, not an error (FR-023).
+            if (!(await trashAppliedDespite(teamId, [tailMaterial.id], cause, { permanent })))
+              throw cause;
+          } finally {
+            dismiss(progressToast);
+          }
+        },
         null,
         owner
       );
@@ -447,12 +471,12 @@ export function useMaterialActions(input: {
       else
         push({
           tone: 'success',
-          text: t('teamToastTrashed'),
+          text: t('teamToastDeleted'),
           action: { label: t('teamUndo'), run: () => void restore(owner) }
         });
       return null;
     },
-    [captureOwner, client, push, restore, run, t, tailMaterial, teamId]
+    [captureOwner, client, dismiss, push, restore, run, t, tailMaterial, teamId]
   );
 
   return {

@@ -15,20 +15,64 @@ import {
  * the client knows is fed to it. Drift in either direction fails `npm run
  * verify`: a key the client sends and the guard refuses is a silently lost
  * event; a key the guard names and no sanitizer knows is dead allowlist.
+ *
+ * A later migration may patch the guard in place instead of rewriting it
+ * (`execute replace(pg_get_functiondef(...), 'old', 'new')`, as 087's
+ * 20270118100000 adds `team_uploads`). Such patches, newer than the last full
+ * body, are applied to it here in migration order, so the body under test is
+ * the one the database really holds.
  */
 
 const MIGRATIONS_DIR = 'supabase/migrations';
 const GUARD_DEFINITION =
   /create or replace function public\.analytics_properties_are_safe_v2\s*\(payload jsonb\)[\s\S]*?\$\$;/;
 
-async function latestGuardMigration(): Promise<{ file: string; body: string; sql: string }> {
+const GUARD_PATCH_TARGET = "pg_get_functiondef('public.analytics_properties_are_safe_v2(jsonb)'";
+const GUARD_PATCH = /execute replace\(definition,\s*('(?:[^']|'')*'),\s*('(?:[^']|'')*')\)/g;
+
+function sqlLiteral(literal: string): string {
+  return literal.slice(1, -1).replaceAll("''", "'");
+}
+
+interface GuardMigration {
+  /** The newest migration that writes the guard's full body. */
+  file: string;
+  /** That body with every later in-place patch applied. */
+  body: string;
+  sql: string;
+  /** Later migrations whose `replace(...)` patches were applied to the body. */
+  patches: string[];
+}
+
+async function latestGuardMigration(): Promise<GuardMigration> {
   const files = (await readdir(MIGRATIONS_DIR))
     .filter(file => /^\d{14}_[a-z0-9_]+\.sql$/.test(file))
     .sort();
+  const later: { file: string; sql: string }[] = [];
   for (const file of files.reverse()) {
     const sql = await readFile(path.join(MIGRATIONS_DIR, file), 'utf8');
     const match = GUARD_DEFINITION.exec(sql);
-    if (match) return { file, body: match[0], sql };
+    if (match) {
+      let body = match[0];
+      const patches: string[] = [];
+      for (const patch of later.reverse()) {
+        const replacements = [...patch.sql.matchAll(GUARD_PATCH)];
+        if (replacements.length === 0) {
+          throw new Error(
+            `${patch.file} reads the guard's definition but no replace(...) patch was understood`
+          );
+        }
+        for (const [, from, to] of replacements) {
+          const before = sqlLiteral(from);
+          if (!body.includes(before))
+            throw new Error(`${patch.file}: '${before}' is not in the guard body`);
+          body = body.replaceAll(before, sqlLiteral(to));
+        }
+        patches.push(patch.file);
+      }
+      return { file, body, sql, patches };
+    }
+    if (sql.includes(GUARD_PATCH_TARGET)) later.push({ file, sql });
   }
   throw new Error('No migration defines public.analytics_properties_are_safe_v2');
 }
@@ -63,7 +107,7 @@ const rangeEntries = contract.filter(
 
 describe('analytics guard contract (client allowlist vs. the real guard body in PGlite)', () => {
   let db: PGlite;
-  let migration: { file: string; body: string; sql: string };
+  let migration: GuardMigration;
 
   beforeAll(async () => {
     migration = await latestGuardMigration();
@@ -94,6 +138,17 @@ describe('analytics guard contract (client allowlist vs. the real guard body in 
 
   it('loads the newest migration that defines the guard', () => {
     expect(migration.file >= '20261117100000_analytics_guard_contract.sql').toBe(true);
+  });
+
+  it('keeps team_uploads (087) in the effective newest body of the guard', async () => {
+    // 087's Uploads screen is on prod since 18.12. A later full rewrite of the
+    // guard that drops it would silently lose every navigation event to it.
+    const screens = contract.find(entry => entry.key === 'nav_to_screen')?.enum ?? [];
+    expect(screens).toContain('team_uploads');
+    expect(migration.body).toContain("'team_uploads'");
+    expect(await safe({ nav_to_screen: 'team_uploads', nav_from_screen: 'team_uploads' })).toBe(
+      true
+    );
   });
 
   it('accepts a representative value for every client key', async () => {

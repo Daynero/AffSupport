@@ -83,6 +83,7 @@ export interface CapabilitySignal {
     | `launch_assistant_${'send' | 'launch' | 'open'}`
     | 'launch_batch_loading'
     | `background_setup_${'ownership' | 'enroll' | 'delegate' | 'confirm' | 'ready'}`
+    | `meta_${'options' | 'link' | 'businesses' | 'connect' | 'disconnect' | 'create' | 'status'}`
     | 'members_list'
     | 'assignees_list'
     | `task_${'create' | 'list' | 'read' | 'update' | 'editor_refresh' | 'editor_preserve_draft'}`
@@ -159,6 +160,31 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: 'inspect reads bounded operation/shared normalization IDs from forwarded stitcher/hevc_normalization_* journal records; investigate diagnoses the subject-scoped journal. Independent consumers retain their own outcome when a shared conversion continues. A digest/policy-verified cache hit is local readiness, never delivery. Only opaque IDs, closed stages/causes, recipe version and duration buckets are forwarded, without names, paths, hashes, media or provider payloads. Real SDR/Main10/PQ/HLG/VFR/rotation/native-delegate tests, concurrent consumer cancellation and producer-to-ingest-to-SELECT-only diagnosis qualify this path; platform hardware playback is separate.'
   },
 
+  ...(['options', 'link', 'businesses', 'connect', 'disconnect', 'create', 'status'] as const).map(
+    (action): Capability => ({
+      id: 'team.meta_' + action,
+      tool: 'team',
+      title: 'Meta catalog ' + action,
+      stages: ['requested', 'response'],
+      stageEvents: {
+        requested: ['operation_started'],
+        response: ['operation_completed', 'operation_failed']
+      },
+      start: [{ event: 'operation_started', correlate: 'flow_id', flowStep: `meta_${action}` }],
+      terminal: (['operation_completed', 'operation_failed'] as const).map(event => ({
+        event,
+        correlate: 'flow_id',
+        flowStep: `meta_${action}`
+      })),
+      platforms: BOTH,
+      producerStatus: 'emitted',
+      source: 'events',
+      unobservable: [
+        'Missing response or delayed delivery leaves the remote write unknown. Re-read the stored receipt. A linked feed does not prove product import.'
+      ],
+      note: 'One opaque flow per request. action_identifier distinguishes feed linkage, partial catalog and observed products. No provider IDs or tokens.'
+    })
+  ),
   {
     id: 'team.background_setup',
     tool: 'team',
@@ -1811,6 +1837,38 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: '092: one team_not_found per address that names something that is gone, once per kind and address in a session. source_kind = file, folder, task, launch, studio_project or account. Counts dead links; it does not say why the thing is gone.'
   },
   {
+    id: 'team.palette',
+    tool: 'team',
+    title: 'Team · ⌘K palette',
+    stages: ['open', 'choose'],
+    stageEvents: { open: ['team_palette_opened'], choose: ['team_palette_chosen'] },
+    start: [{ event: 'team_palette_opened', correlate: 'none' }],
+    terminal: [{ event: 'team_palette_chosen', correlate: 'none' }],
+    platforms: BOTH,
+    unobservable: [
+      'the words typed and the thing chosen (never sent); a palette closed without a choice is an open with no choose after it in the same session'
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: '092: team_palette_opened (source_kind = key, button or address) once per opening; team_palette_chosen (source_kind = section, surface, action, folder, file, task, launch, montage, account or member; result_position = its place from 1; input_method = typed or empty) once per row chosen. Counts how the palette is used and what people go to; it does not say what they searched for.'
+  },
+  {
+    id: 'team.section_shortcut',
+    tool: 'team',
+    title: 'Team · section keys (G then a letter)',
+    stages: ['go'],
+    stageEvents: { go: ['team_section_shortcut'] },
+    start: [{ event: 'team_section_shortcut', correlate: 'none' }],
+    terminal: [{ event: 'team_section_shortcut', correlate: 'none' }],
+    platforms: BOTH,
+    unobservable: [
+      'a G pressed without a second key; a sequence refused in a field or under a dialog'
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: '092: one team_section_shortcut per section opened by G then its letter; source_kind = explorer, tasks, launches, studio, accounts or members. The arrival itself is navigation_attempt_finished (nav_to_screen), as for a tab.'
+  },
+  {
     id: 'team.explorer.actions',
     tool: 'team',
     title: 'Team · explorer · action chosen',
@@ -1826,7 +1884,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     ],
     producerStatus: 'emitted',
     source: 'events',
-    note: '090: one team_material_action per choice of an action over a file or folder. action_identifier = which action (registry id, or new_folder/upload_files/upload_folder/paste/select_all/move_drag/upload_drop), screen_identifier = which surface (row_menu/context_menu/inline/selection_bar/selection_menu/detail_pane/keyboard/drag/background_menu/search_result/task_attachment/updater_row/preview), input_method = how many things (1, 2_5, 6_20, 21_plus), source_kind = r2|drive, outcome=blocked when the press only opened the explanation of a lock. Counts usage; it does not prove the action worked. Read with `npm run analytics -- actions`.'
+    note: '090: one team_material_action per choice of an action over a file or folder. action_identifier = which action (registry id, or new_folder/upload_files/upload_folder/paste/select_all/move_drag/upload_drop), screen_identifier = which surface (row_menu/context_menu/inline/selection_bar/selection_menu/detail_pane/keyboard/drag/background_menu/search_result/task_attachment/updater_row/toolbar/preview), input_method = how many things (1, 2_5, 6_20, 21_plus), source_kind = r2|drive, outcome=blocked when the press only opened the explanation of a lock. Counts usage; it does not prove the action worked. Read with `npm run analytics -- actions`.'
   },
   ...(['create', 'list', 'read', 'update', 'editor_refresh', 'editor_preserve_draft'] as const).map(
     action => ({
@@ -2520,6 +2578,20 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: 'Emitted by the client queue (T005) once per session and on the next delivery after a loss.'
   },
   {
+    id: 'settings.opened',
+    tool: 'analytics',
+    title: 'Settings opened — a space’s or my own',
+    stages: ['open'],
+    stageEvents: { open: ['settings_section_opened'] },
+    start: [{ event: 'settings_section_opened', correlate: 'none' }],
+    terminal: [{ event: 'settings_section_opened', correlate: 'none' }],
+    platforms: BOTH,
+    unobservable: ['which tab was looked at, and for how long; a tab change is not an opening'],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: '092: screen_identifier = space (the space settings dialog, whichever way in: the space menu, ⌘K, an address) or me (/account). One per opening.'
+  },
+  {
     id: 'settings.theme',
     tool: 'analytics',
     title: 'Display theme preference',
@@ -2530,7 +2602,8 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     platforms: BOTH,
     unobservable: [
       'Users on builds predating this signal and users who do not open the app during the period have no observed preference.',
-      'Only the latest received signal in a period is counted; an absent signal is unknown.'
+      'Only the latest received signal in a period is counted; an absent signal is unknown.',
+      'Since 092 the signal is sent once per person and browser while the theme stays the same (and on every change): a person whose theme was reported before the period and never changed has no signal in it.'
     ],
     producerStatus: 'emitted',
     source: 'events',

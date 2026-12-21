@@ -12,6 +12,7 @@ import {
   type SpaceMediaDeps
 } from '../apps/web/src/studio/media/library';
 import type { PartRead } from '../apps/web/src/studio/media/copies';
+import { spriteFrameAt } from '../apps/web/src/studio/media/sprites';
 import { storedPeaks, storePeaks } from '../apps/web/src/studio/media/peaks';
 import type { ClipFacts, SpaceMedia } from '../apps/web/src/studio/montage/types';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
@@ -49,6 +50,7 @@ const row = (n: number, patch: Partial<SpaceClipFacts> = {}): SpaceClipFacts => 
   width: 1080,
   height: 1920,
   note: null,
+  spriteSpanMs: null,
   ...patch
 });
 
@@ -160,6 +162,43 @@ describe('answers that hold still', () => {
     media.remember([clip(1, { durationMs: 8000 })]);
     expect(media.sprite(idOf(1))).not.toBe(first);
     expect(media.sprite(idOf(1))!.durationMs).toBe(8000);
+  });
+});
+
+describe('which frame of the sprite a moment is', () => {
+  const sprite = (patch: Record<string, number> = {}) => ({
+    url: 'x',
+    columns: 5,
+    rows: 2,
+    frames: 10,
+    aspect: 1,
+    durationMs: 470_000,
+    ...patch
+  });
+
+  it('spreads the frames over the whole length when no span is recorded', () => {
+    expect(spriteFrameAt(sprite(), 0)).toBe(0);
+    expect(spriteFrameAt(sprite(), 235_000)).toBe(5);
+    expect(spriteFrameAt(sprite(), 469_000)).toBe(9);
+  });
+
+  it('spreads them over the span, and the last frame stands after it', () => {
+    const held = sprite({ spanMs: 235_000 });
+    expect(spriteFrameAt(held, 0)).toBe(0);
+    expect(spriteFrameAt(held, 117_500)).toBe(5);
+    expect(spriteFrameAt(held, 234_000)).toBe(9);
+    expect(spriteFrameAt(held, 235_000)).toBe(9);
+    expect(spriteFrameAt(held, 400_000)).toBe(9);
+  });
+
+  it('hands the span from the clip facts to the sprite, and drops one past the length', async () => {
+    const { media } = open();
+    media.remember([clip(1, { durationMs: 470_000, spriteSpanMs: 235_000 })]);
+    media.sprite(idOf(1));
+    await settle();
+    expect(media.sprite(idOf(1))!.spanMs).toBe(235_000);
+    media.remember([clip(1, { durationMs: 470_000, spriteSpanMs: 470_000 })]);
+    expect(media.sprite(idOf(1))!.spanMs).toBeUndefined();
   });
 });
 

@@ -258,6 +258,7 @@ describe('inserts library folders', () => {
       width: 1080,
       height: 1920,
       note: null,
+      spriteSpanMs: null,
       ...patch
     });
 
