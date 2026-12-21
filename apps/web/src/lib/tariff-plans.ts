@@ -28,7 +28,10 @@ export interface TariffPlanSpec {
   cellsPeriod: 'day';
   /** Whether the plan is offered on the showcase. */
   public: boolean;
-  /** Whether storage, cells and seats can be bought on top of the plan. */
+  /**
+   * Whether storage and cells can be bought on top of the plan. A seat can be added only where
+   * `extraSeatUsd` is above zero — that is the Team plan alone.
+   */
   addonsAllowed: boolean;
   /** The plan the page recommends (one at most). */
   recommended: boolean;
@@ -66,7 +69,9 @@ export const TARIFF_PLANS: Readonly<Record<TariffPlanCode, TariffPlanSpec>> = {
     nameKey: 'tariffPlanNameSolo',
     priceMonthUsd: 20,
     seatsIncluded: 1,
-    extraSeatUsd: 10,
+    // Solo is one person: storage and cells can be added, a seat cannot (the server refuses
+    // it too, `private.checked_tariff_terms`). A second person is the Team plan.
+    extraSeatUsd: 0,
     storageGbPerSeat: 30,
     cellsPerSeat: 60,
     cellsPeriod: 'day',
@@ -114,6 +119,25 @@ export function tariffTotals(
     priceMonthUsd: plan.priceMonthUsd + (seats - plan.seatsIncluded) * plan.extraSeatUsd,
     storageGb: seats * plan.storageGbPerSeat,
     cells: seats * plan.cellsPerSeat
+  };
+}
+
+/**
+ * What an action costs in cells, for the «≈ how much work is that» line beside a plan's cells.
+ * These are the real prices (packages/shared/src/team/ai-credits.ts, price table v1), copied
+ * here so an open page does not pull the space's code; `tests/public-pages.test.tsx` fails when
+ * a copy and its price function disagree.
+ *
+ * - auto-inserts for one video with a voice-over of up to a minute, one variation: 1 + 1;
+ * - a minute of transcript translated (900 characters): 1.
+ */
+export const CELLS_EXAMPLE = { insertsVideo: 2, translationMinute: 1 } as const;
+
+/** How many of each a number of cells buys, rounded down. */
+export function cellsExample(cells: number): { videos: number; minutes: number } {
+  return {
+    videos: Math.floor(cells / CELLS_EXAMPLE.insertsVideo),
+    minutes: Math.floor(cells / CELLS_EXAMPLE.translationMinute)
   };
 }
 
@@ -170,14 +194,4 @@ export function teamPriceMonthUsd(people: number): number {
 export function teamPricePerPersonUsd(people: number): number {
   const totals = tariffTotals(TARIFF_PLANS.lead, people);
   return totals.priceMonthUsd / totals.seats;
-}
-
-/** How many times Solo's storage is Start's. */
-export function soloStorageRatio(): number {
-  return TARIFF_PLANS.solo.storageGbPerSeat / TARIFF_PLANS.start.storageGbPerSeat;
-}
-
-/** How many times Solo's cells are Start's. */
-export function soloCellsRatio(): number {
-  return TARIFF_PLANS.solo.cellsPerSeat / TARIFF_PLANS.start.cellsPerSeat;
 }

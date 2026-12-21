@@ -2,10 +2,20 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { TARIFF_ADDONS, TARIFF_PLANS, YEAR_MONTHS_CHARGED } from '../apps/web/src/lib/tariff-plans';
+import {
+  CELLS_EXAMPLE,
+  TARIFF_ADDONS,
+  TARIFF_PLANS,
+  YEAR_MONTHS_CHARGED,
+  cellsExample,
+  publicTariffPlans
+} from '../apps/web/src/lib/tariff-plans';
+import { en } from '../apps/web/src/locales/en';
+import { uk } from '../apps/web/src/locales/uk';
+import { insertsJobPrice, translationPrice } from '../packages/shared/src/team/ai-credits';
+import { TRANSLATION_UNITS_PER_MINUTE } from '../packages/shared/src/team/transcript-translation';
 
 vi.mock('../apps/web/src/auth/AuthContext', () => ({ useAuth: () => ({ session: null }) }));
-vi.mock('../apps/web/src/components/ThemeToggle', () => ({ ThemeToggle: () => null }));
 vi.mock('../apps/web/src/components/LanguageSwitch', () => ({ LanguageSwitch: () => null }));
 
 // Prices are written to two decimals, so the allowed set is too.
@@ -94,6 +104,90 @@ describe('the open pages', () => {
     )[1];
     fireEvent.click(year as Element);
     expect(soloPrice()).toContain(`$${TARIFF_PLANS.solo.priceMonthUsd * YEAR_MONTHS_CHARGED}`);
+  });
+
+  it('says what a day of cells buys, counted from the real prices and rounded down', async () => {
+    // The copies in tariff-plans.ts are the price functions' own answers.
+    expect(CELLS_EXAMPLE.insertsVideo).toBe(insertsJobPrice(60_000, 1));
+    expect(CELLS_EXAMPLE.translationMinute).toBe(
+      translationPrice(TRANSLATION_UNITS_PER_MINUTE, 'en')
+    );
+    expect(cellsExample(61)).toEqual({ videos: 30, minutes: 61 });
+
+    const { default: Pricing } = await import('../apps/web/src/public/PricingPage');
+    const { container } = render(<Pricing />);
+    const examples = [...container.querySelectorAll('.public-plan-example')].map(
+      node => node.textContent ?? ''
+    );
+    const plans = publicTariffPlans();
+    expect(examples).toHaveLength(plans.length);
+    plans.forEach((plan, index) => {
+      const { videos, minutes } = cellsExample(plan.cellsPerSeat);
+      expect(examples[index]).toMatch(/^\(≈/u);
+      expect(examples[index]).toContain(` ${videos} `);
+      expect(examples[index]).toContain(` ${minutes} `);
+    });
+  });
+
+  it('gives every plan card the same blocks, so the grid can line them up', async () => {
+    const { default: Pricing } = await import('../apps/web/src/public/PricingPage');
+    const { container } = render(<Pricing />);
+    const cards = [...container.querySelectorAll('.public-plan')];
+    // Name, who it is for, price, the list, the team counter (or its empty place), note, action:
+    // seven blocks, nine grid rows with the list's three.
+    expect(cards.map(card => card.children.length)).toEqual([7, 7, 7]);
+    // Storage, cells, people — three rows in each, in that order.
+    expect(cards.map(card => card.querySelectorAll('.public-plan-list > li').length)).toEqual([
+      3, 3, 3
+    ]);
+  });
+
+  it('sells a seat on the Team plan only: Solo is one person', async () => {
+    expect(TARIFF_PLANS.solo.extraSeatUsd).toBe(0);
+    expect(TARIFF_PLANS.solo.seatsIncluded).toBe(1);
+    expect(TARIFF_PLANS.lead.extraSeatUsd).toBeGreaterThan(0);
+    const { default: Pricing } = await import('../apps/web/src/public/PricingPage');
+    const { container } = render(<Pricing />);
+    const notes = [...container.querySelectorAll('.public-plan > .public-plan-note')].map(
+      node => node.textContent ?? ''
+    );
+    expect(notes[0]).toBe('');
+    expect([uk.publicPlanAddonsHint, en.publicPlanAddonsHint]).toContain(notes[1]);
+    expect([uk.publicPlanAddonsHintSeats, en.publicPlanAddonsHintSeats]).toContain(notes[2]);
+    expect(uk.publicPlanAddonsHint).not.toMatch(/місц/u);
+    expect(en.publicPlanAddonsHint).not.toMatch(/seat/iu);
+  });
+
+  it('keeps a guest’s friend code and shows what it gives on every card', async () => {
+    localStorage.clear();
+    const { default: Pricing } = await import('../apps/web/src/public/PricingPage');
+    const { container } = render(<Pricing />);
+    const field = container.querySelector('#public-code-input') as HTMLInputElement;
+    const form = container.querySelector('form.public-code') as HTMLFormElement;
+    const badges = () => container.querySelectorAll('.public-plan-list .ui-badge').length;
+    expect(field).toBeTruthy();
+    expect(badges()).toBe(0);
+
+    // Not a code's shape: said at once, nothing kept.
+    fireEvent.change(field, { target: { value: 'a b' } });
+    fireEvent.submit(form);
+    expect(container.querySelector('.public-code [role="alert"]')).toBeTruthy();
+    expect(localStorage.getItem('soty.acquisition.code')).toBeNull();
+
+    // A friend's code: kept for after sign-in, and the cells row of each plan says ×2.
+    fireEvent.change(field, { target: { value: 'k7m2pq9x' } });
+    fireEvent.submit(form);
+    expect(container.querySelector('.public-code-note.is-applied')?.textContent).toContain(
+      'K7M2PQ9X'
+    );
+    expect(localStorage.getItem('soty.acquisition.code')).toBe('K7M2PQ9X');
+    expect(badges()).toBe(3);
+    localStorage.clear();
+  });
+
+  it('says the Studio places the person’s own inserts, not that it makes them', () => {
+    expect(uk.publicFeatureStudioText).toContain('Ваші вставки');
+    expect(en.publicFeatureStudioText).toContain('Your own inserts');
   });
 
   it('lists the add-on packs from the module', async () => {

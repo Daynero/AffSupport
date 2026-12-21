@@ -409,7 +409,57 @@
   }
 }
 
+/* The row is one row down to a phone, and what it gives up it gives up in this order (W56): the
+   schedule's «next in …» goes first, then the schedule chip itself to its icon, the word of
+   «Перейти до…» (its key stays), the word of the quiet indicator. The name keeps min(14rem, 40%)
+   throughout; every control that loses its word keeps its accessible name (aria-label / title). */
+@media (640px < width <= 1100px) {
+  .team-space-shell-updater .catalog-chip-status {
+    display: none;
+  }
+}
+@media (640px < width <= 900px) {
+  .team-space-shell-updater .team-updater-chip {
+    padding: var(--space-1) var(--space-2);
+  }
+  .team-space-shell-updater .team-updater-entry-label,
+  .team-space-shell-updater .catalog-chip-copy {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (640px < width <= 800px) {
+  .team-space-shell-find .ui-button-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (640px < width <= 700px) {
+  .team-space-health-indicator .ui-button-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 640px) {
+  /* The name takes what the controls leave instead of asking for its whole length, which wrapped
+     the controls under it (W56). */
+  .team-space-shell-header > .team-space-shell-identity {
+    flex: 1 1 0;
+    min-width: min(9rem, 40%);
+  }
   /* Chips that need a person take their own row under the name; the quiet indicator stays in
      the first row as its icon (its word stays in its name). */
   .team-space-health[data-state='chips'] {

@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { ChevronDown, Moon, SlidersHorizontal, Sun } from 'lucide-react';
+import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { buildRoute, followInApp, useProtoNav, VARIANTS } from '../model';
 import type { VariantId } from '../model';
 import { IconButton, SegmentedControl, Switch } from '../../../components/ui';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
-import { useTheme } from '../../../lib/theme';
 
 const STORAGE_KEY = 'soty.nav-proto.bar';
 
@@ -27,7 +26,6 @@ function writeCollapsed(value: boolean) {
 /** The prototype's own control: not part of the design under test. */
 export function ProtoBar() {
   const nav = useProtoNav();
-  const { theme, toggleTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(readCollapsed);
 
   const toggle = (next: boolean) => {
@@ -84,18 +82,6 @@ export function ProtoBar() {
         }))}
       />
       <Switch size="sm" label="+5 інструментів" checked={nav.more} onChange={nav.setMore} />
-      <IconButton
-        label={theme === 'dark' ? 'Світла тема' : 'Темна тема'}
-        variant="ghost"
-        size="sm"
-        onClick={() => toggleTheme()}
-      >
-        {theme === 'dark' ? (
-          <Sun size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        ) : (
-          <Moon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        )}
-      </IconButton>
       <IconButton
         label="Згорнути панель прототипу"
         variant="ghost"

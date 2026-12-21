@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { ME, COMPUTER, useProtoNav } from '../model';
 import type { SettingsPageId } from '../model';
 import { Button, Chip, FormField, Input, Select, Slider, Switch } from '../../../components/ui';
-import { LanguageControl, ThemeControl } from './controls';
+import { LanguageControl } from './controls';
 import { PersonAvatar } from './identity';
 import { SPACE_TAGS } from './mock-content';
 import { HistoryTimeline, MembersList, StorageSummary } from './places';
@@ -174,9 +174,6 @@ function MeProfile() {
 function MeAppearance() {
   return (
     <Fields>
-      <FormField label="Тема">
-        <ThemeControl size="md" />
-      </FormField>
       <FormField label="Мова">
         <LanguageControl size="md" />
       </FormField>
