@@ -3,6 +3,7 @@ import {
   launchCardLabels,
   launchCardStageLabel,
   launchCardProgress,
+  campaignCountLabel,
   type LaunchCardState
 } from './launchPresentation.js';
 import { formatTaskDate } from '../tasks/TaskDateField';
@@ -30,7 +31,6 @@ import {
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
-import { campaignCountLabel } from './campaignCountLabel';
 import { CreativePicture, useCreativePictures } from './creativePictures';
 import type { LaunchCardSummary } from '../../api/launch-card-creatives';
 
