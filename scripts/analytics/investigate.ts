@@ -209,6 +209,10 @@ async function userIdByEmail(email: string): Promise<string | null> {
   return row?.id ?? null;
 }
 
+/** The most records one `journal` call returns, and the most it counts. */
+const JOURNAL_MAX_LIMIT = 1000;
+const JOURNAL_COUNT_CAP = 20000;
+
 /**
  * `journal <email | installation_id | agent_instance_id>` — the agent's journal records in the
  * period, oldest first (the newest `limit` of them when there are more).
@@ -218,7 +222,7 @@ export async function getJournal(
   period: ResolvedPeriod,
   limit = 200
 ): Promise<JournalResult> {
-  const bounded = Math.min(Math.max(Math.trunc(limit) || 200, 1), 5000);
+  const bounded = Math.min(Math.max(Math.trunc(limit) || 200, 1), JOURNAL_MAX_LIMIT);
   // Before migration 20261124100000 (or without a grant on it) there is no journal to read.
   if (!(await getSchema()).tables.agent_journal_records) {
     if (!EMAIL.test(subject) && !UUID.test(subject)) {
@@ -269,7 +273,11 @@ export async function getJournal(
   const params = [period.start, period.end, userId, installationId, instanceId];
   const [count, rows] = await Promise.all([
     queryOne<{ total: number }>(
-      `select count(*)::int as total from public.agent_journal_records j where ${where}`,
+      // Counting the whole window read every record of it (84–142 GB over the 2026-12-21 incident);
+      // past the cap the total is only «at least this many», and `truncated` says so.
+      `select count(*)::int as total from (
+         select 1 from public.agent_journal_records j where ${where} limit ${JOURNAL_COUNT_CAP}
+       ) capped`,
       params
     ),
     query<JournalDbRow>(

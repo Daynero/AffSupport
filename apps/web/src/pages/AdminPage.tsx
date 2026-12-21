@@ -157,7 +157,7 @@ export default function AdminPage() {
   const { isAdmin, user } = useAuth();
   const { language, t } = useI18n();
   const entering = usePageEntrance();
-  const [range, setRange] = useState<7 | 30 | 90>(30);
+  const [range, setRange] = useState<7 | 30>(30);
   /* 034 — the page opens on tariffs; analytics is read when it is first opened. A `?vady` address
      (the Telegram message's «Звіт») opens the faults instead. */
   const [tab, setTab] = useState<AdminTab>(() =>
@@ -330,11 +330,11 @@ export default function AdminPage() {
             size="sm"
             label={t('dateRange')}
             value={String(range)}
-            options={([7, 30, 90] as const).map(value => ({
+            options={([7, 30] as const).map(value => ({
               value: String(value),
               label: t(`range${value}` as TranslationKey)
             }))}
-            onChange={value => setRange(Number(value) as 7 | 30 | 90)}
+            onChange={value => setRange(Number(value) as 7 | 30)}
           />
         )}
       </header>

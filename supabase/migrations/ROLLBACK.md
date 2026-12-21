@@ -6516,3 +6516,25 @@ agent's `disconnect` already takes: the delegation's pending/running `process` o
 canceled at once instead of waiting for the agent. No data or contract changes. To go back: re-run
 the function body from `20261206100000_team_recovery_delegation.sql` as `create or replace function`
 with the same `revoke`/`grant` lines. Operations already canceled stay canceled, as after a disconnect.
+
+## 20270128300000 — index on catalog_global_assignments(alias_id, image_id) (the image plan read the whole table)
+
+Only adds an index; no data, column, constraint or function changes. To reverse:
+`drop index if exists private.catalog_global_assignments_alias_id_ix;`. The only effect is that
+`service_catalog_global_alias_plan` goes back to reading the whole table for each call.
+
+## 20270128400000 — two small indexes for the Vady checks (the pass read 257 MB per call)
+
+Only adds indexes; no data, column, constraint or function changes. To reverse:
+`drop index if exists public.analytics_events_error_created_cover_ix;` and
+`drop index if exists public.agent_journal_records_prep_rejected_ix;`. The only effect is that
+`catalog.new_error_fingerprint` and `catalog.restitch_prep_mismatch` go back to the large reads.
+
+## 20270128500000 — analytics_events kept 30 days, clean-up in bounded portions
+
+Only replaces a function body and two cron schedules; no table, column or constraint changes. To
+reverse the retention itself: `select cron.schedule('analytics-retention', '15 3 * * *', $$select
+private.purge_analytics_events(90)$$);`, `select cron.unschedule('analytics-retention-vacuum');`, and
+put back the body from 20261124100000 (`create or replace function private.purge_analytics_events`).
+Also `drop index if exists public.agent_journal_records_recorded_at_ix;`.
+Events already removed are not restored: their daily totals stay in `public.analytics_daily_events` and `public.analytics_daily_tool_outcomes`.

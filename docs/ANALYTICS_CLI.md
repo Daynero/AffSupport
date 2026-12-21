@@ -104,6 +104,8 @@ grant aggregation scans the table. See [the repair report](SUPABASE_HEALTH_REPAI
 | `--json`          | Emit only stable JSON. Without it, a human-readable table is printed.                                                                                                        |
 | `-h`, `--help`    | Show usage.                                                                                                                                                                  |
 
+Events older than 30 days are removed every night (daily totals stay; owner's decision 2026-12-21), so `90d` and `all` only ever return the last 30 days of events, and the CLI says so under the answer.
+
 Period windows: `today` starts at UTC midnight; `7d/30d/90d` and `--days N` are
 rolling windows ending "now" (or at `--as-of`); `all` has no lower bound. The
 end bound is inclusive so a window pinned with `--as-of X` contains X itself;

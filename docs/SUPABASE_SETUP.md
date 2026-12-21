@@ -318,9 +318,9 @@ npx supabase stop
 
 Тести лежать у `supabase/tests/database/rls.test.sql`. Вони перевіряють ізоляцію профілів, заборону зміни plan/status, ownership analytics, admin membership і доступ до aggregates. `supabase/tests/database/analytics-retention.test.sql` перевіряє retention з розділу 12: матеріалізацію одного дня, purge старіших за 90 днів, читання агрегатів ролью `wishly_analytics_ro` та анонімізацію після видалення акаунта.
 
-## 12. Retention аналітики: 90 днів подій, агрегати безстроково
+## 12. Retention аналітики: 30 днів подій, агрегати безстроково
 
-Міграція `supabase/migrations/20261120100000_analytics_retention.sql` реалізує FR-057 (feature 031). Детальні рядки `public.analytics_events` живуть 90 днів; щоденні агрегати живуть безстроково.
+Міграція `supabase/migrations/20261120100000_analytics_retention.sql` реалізує FR-057 (feature 031). Детальні рядки `public.analytics_events` живуть 30 днів (рішення власника 21.12.2026, міграція `20270128500000`; раніше 90); щоденні агрегати живуть безстроково.
 
 ### Що створює міграція
 
@@ -330,12 +330,12 @@ npx supabase stop
 | `public.analytics_daily_tool_outcomes`           | На кожен UTC-день, `tool`, `local_app_version`, `platform`: `starts` (`*_started`), `completions` (`*_completed`), `failures` (`*_failed`), `cancellations` (`operation_cancelled`) та `users`. Події `operation_stage_*` не рахуються; рядки без `tool` сюди не потрапляють; порожні version/platform стають `'unknown'`. |
 | `private.analytics_daily_materialized`           | Реєстр днів, які вже є остаточними. Записаний день більше не перераховується, тому його події можна видаляти.                                                                                                                                                                                                              |
 | `private.materialize_analytics_daily(date)`      | Upsert обох таблиць за один UTC-день `created_at`. Минулий день записує в реєстр; сьогоднішній залишає відкритим; записаний день пропускає.                                                                                                                                                                                |
-| `private.purge_analytics_events(integer)`        | Матеріалізує всі повні дні, старші за `keep_days` (типово 90) і ще не записані, потім видаляє події записаних днів. Повертає JSON із `materialized_days` і `deleted_events`.                                                                                                                                               |
+| `private.purge_analytics_events(integer)`        | Матеріалізує всі повні дні, старші за `keep_days` (типово 30; за один виклик не більше 10 днів і 20 000 подій) і ще не записані, потім видаляє події записаних днів. Повертає JSON із `materialized_days` і `deleted_events`.                                                                                              |
 | Тригер `analytics_events_anonymise_on_user_null` | Коли FK `on delete set null` обнуляє `user_id` під час видалення акаунта, той самий запис обнуляє `installation_id` і `session_id`.                                                                                                                                                                                        |
 
 Обидві публічні таблиці мають RLS, `revoke all`, `grant select` лише для `wishly_analytics_ro` (policy `using (true)`) і для адміністраторів через `public.is_admin()`. Браузерні ролі не можуть викликати жодну з функцій. `public.ingest_analytics_events` не змінюється.
 
-Retention рахується цілими UTC-днями: рядок видаляється на першому запуску після того, як день його `created_at` став старшим за 90 днів, тобто рядок живе щонайбільше 91 день. Видалення відбувається лише для днів, агрегати яких уже записані; якщо матеріалізація впаде, транзакція відкотиться і нічого не буде втрачено.
+Retention рахується цілими UTC-днями: рядок видаляється на першому запуску після того, як день його `created_at` став старшим за 30 днів, тобто рядок живе щонайбільше 31 день. Видалення відбувається лише для днів, агрегати яких уже записані; якщо матеріалізація впаде, транзакція відкотиться і нічого не буде втрачено.
 
 ### Розклад
 
@@ -344,7 +344,7 @@ Retention рахується цілими UTC-днями: рядок видал�
 ```sql
 select jobname, schedule, command, active
   from cron.job where jobname = 'analytics-retention';
--- 15 3 * * *  select private.purge_analytics_events(90)
+-- */5 0-2 * * *  select private.purge_analytics_events(30)   (щоночі 02:00–04:55 Київ, порціями; о 03:10 UTC окремо vacuum)
 
 select start_time, status, return_message
   from cron.job_run_details
@@ -356,14 +356,14 @@ select start_time, status, return_message
 
 ```sql
 select cron.schedule('analytics-retention', '15 3 * * *',
-  $$select private.purge_analytics_events(90)$$);
+  $$select private.purge_analytics_events(30)$$);
 ```
 
-Fallback без `pg_cron` (локальний stack, PGlite, інший хостинг): блок із розкладом у міграції пропускається, таблиці й функції створюються як завжди. Функцію тоді викликають вручну з SQL Editor або `psql` під роллю `postgres` — хоча б раз на тиждень; вона ідемпотентна і за один виклик наздоганяє всі пропущені дні:
+Fallback без `pg_cron` (локальний stack, PGlite, інший хостинг): блок із розкладом у міграції пропускається, таблиці й функції створюються як завжди. Функцію тоді викликають вручну з SQL Editor або `psql` під роллю `postgres` — хоча б раз на тиждень; вона ідемпотентна; за один виклик опрацьовує до 10 днів і 20 000 подій, тож на великому відставанні викликати її кілька разів:
 
 ```sql
-select private.purge_analytics_events(90);
--- {"keep_days": 90, "cutoff": "...", "materialized_days": 7, "deleted_events": 12345}
+select private.purge_analytics_events(30);
+-- {"keep_days": 30, "cutoff": "...", "materialized_days": 7, "deleted_events": 12345}
 ```
 
 Окремий день (наприклад, учорашній, щоб агрегати були свіжими раніше за purge) матеріалізують вручну; записаний день функція пропустить із `"skipped": true`:

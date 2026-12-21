@@ -1103,15 +1103,39 @@ export async function getJourney(
   limit = 200,
   period?: ResolvedPeriod
 ): Promise<JourneyEvent[]> {
-  const rows = await query<JourneyRow>(
-    `select ${JOURNEY_COLUMNS}
-     from public.analytics_events e
-     join public.analytics_users u on u.id = e.user_id
-     where u.email_normalized = lower($3) and ${EVENTS_RANGE}
-     order by e.occurred_at desc, e.session_sequence desc nulls last limit $4`,
-    [...(period ? rangeParams(period) : [null, FAR_FUTURE]), email, limit]
-  );
-  return sanitizeJourney(rows);
+  const read = (start: string | null, end: string) =>
+    query<JourneyRow>(
+      `select ${JOURNEY_COLUMNS}
+       from public.analytics_events e
+       join public.analytics_users u on u.id = e.user_id
+       where u.email_normalized = lower($3) and ${EVENTS_RANGE}
+       order by e.occurred_at desc, e.session_sequence desc nulls last limit $4`,
+      [start, end, email, limit]
+    );
+  const end = period?.end ?? FAR_FUTURE;
+  const start = period?.start ?? null;
+  const anchor = period ? Date.parse(period.end) : Date.now();
+  // The rows of one person lie on pages of their own all over the table, so a read costs a page per
+  // row of the window: a 30-day journey of a busy person read 0.9 GB of the disk (the 2026-12-21
+  // incident). The newest rows come first, so ask for a day, then a week, and read the whole window
+  // only when those do not fill the limit.
+  for (const span of JOURNEY_NARROW_WINDOWS_MS) {
+    const from = new Date(anchor - span).toISOString();
+    if (start !== null && Date.parse(from) <= Date.parse(start)) break;
+    const rows = await read(from, end);
+    // An event cannot occur after it was received, so nothing outside the window is newer than the
+    // oldest row returned once the limit is full and that row is inside the window.
+    const oldest = rows.length >= limit ? journeyInstant(rows[rows.length - 1]!.occurred_at) : NaN;
+    if (oldest >= Date.parse(from)) return sanitizeJourney(rows);
+  }
+  return sanitizeJourney(await read(start, end));
+}
+
+const JOURNEY_NARROW_WINDOWS_MS = [24 * 3_600_000, 7 * 24 * 3_600_000];
+
+/** A PostgreSQL timestamptz as text («2026-12-21 16:02:07.11+00») in milliseconds; NaN if unreadable. */
+function journeyInstant(text: string): number {
+  return Date.parse(text.replace(' ', 'T').replace(/([+-]\d\d)$/u, '$1:00'));
 }
 
 /** Upper bound used when a read is not pinned with `--as-of`. */
