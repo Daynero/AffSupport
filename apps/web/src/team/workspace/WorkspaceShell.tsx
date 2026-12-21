@@ -35,7 +35,7 @@ import { teamApi, type TeamMaterialSummary } from '../../api/team';
 import { useToasts } from '../../components/toast';
 import { useMyOpenTasks } from '../tasks/useMyOpenTasks';
 import { useNotFoundNotice } from '../notFoundNotice';
-import { setAmbientStorage, teamErrorMessageFor } from '../errors';
+import { teamErrorMessageFor, useAmbientStorage } from '../errors';
 import { attachTaskMaterialsInChunks } from '../tasks/TaskAttachmentPicker';
 import type { TeamCatalogClient } from '../catalog/TeamCatalog';
 import { MaterialPreview } from '../preview/MaterialPreview';
@@ -346,10 +346,7 @@ export function WorkspaceShell({
   const connectedToDrive = activeTeam?.connectionState === 'connected';
   const onSoty = activeTeam !== null && spaceOnR2(teamId, activeTeam);
   // Errors that name the storage say «Storage», not «Google Drive», in a space on Soty storage.
-  useEffect(() => {
-    setAmbientStorage(onSoty ? 'r2' : undefined);
-    return () => setAmbientStorage(undefined);
-  }, [onSoty]);
+  useAmbientStorage(onSoty);
   /**
    * A catalog that was indexed once stays browsable even when the connection
    * needs a person (011, FR-033). Hiding the explorer behind the state panel
