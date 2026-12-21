@@ -7,7 +7,7 @@ import type {
 } from '@video-compressor/shared';
 import { analytics } from '../../analytics/service';
 import { useToasts } from '../../components/toast';
-import { Alert, Button, Card, RadioGroup } from '../../components/ui/index';
+import { Alert, Button, Card, Link, RadioGroup } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
@@ -213,7 +213,12 @@ export function SpaceShowcase({
             size="lg"
             className="tariff-showcase-contact"
           />
-          <p className="tariff-showcase-note">{t('tariffShowcaseContactNote')}</p>
+          <p className="tariff-showcase-note">
+            {t('tariffShowcaseContactNote')}{' '}
+            <Link href="/pricing" target="_blank" rel="noopener noreferrer">
+              {t('tariffShowcaseAllPlans')}
+            </Link>
+          </p>
           <PromoCodeRow />
         </div>
       </Card>

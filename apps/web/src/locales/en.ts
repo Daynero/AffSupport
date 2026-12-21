@@ -5299,6 +5299,7 @@ export const en = {
   tariffShowcaseTeamSeats: '2 seats — you and one other member.',
   tariffShowcaseExtraSeat: 'Each additional member —',
   tariffShowcaseContactNote: 'Message us and we will set up your plan.',
+  tariffShowcaseAllPlans: 'All plans',
   promoCodeLabel: 'I have a code',
   promoCodeActivate: 'Activate',
   promoCodeSuccess: 'Plan is on',

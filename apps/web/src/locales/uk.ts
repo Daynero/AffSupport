@@ -5267,6 +5267,7 @@ export const uk: Record<keyof typeof en, string> = {
   tariffShowcaseTeamSeats: '2 місця — ви та ще один учасник.',
   tariffShowcaseExtraSeat: 'Кожен наступний учасник —',
   tariffShowcaseContactNote: 'Напишіть нам — підключимо тариф.',
+  tariffShowcaseAllPlans: 'Усі тарифи',
   promoCodeLabel: 'Маю код',
   promoCodeActivate: 'Активувати',
   promoCodeSuccess: 'Тариф підключено',
