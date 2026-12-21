@@ -4,6 +4,7 @@ import { useAgent } from '../AgentContext';
 import { analytics } from '../analytics/service';
 import { useI18n } from '../i18n';
 import { installedReleaseStatus, localizedReleaseSummary } from '../release-manifest';
+import { compareProductVersions } from '@video-compressor/shared';
 import { InstallerDownload } from './InstallerDownload';
 import { siteChannel } from '../lib/config';
 import { useReleaseTester } from '../lib/release-tester';
@@ -11,6 +12,27 @@ import { Button, IconButton } from './ui/index';
 import { X } from 'lucide-react';
 
 const DISMISSED_RELEASE_KEY = 'wishly.release-notice.dismissed.v1';
+const DISMISSED_MANUAL_KEY = 'soty.release-notice.manual-dismissed.v1';
+
+/**
+ * The first Windows build whose own update installs over a running Soty. Installers up to
+ * 1.8.1 stop with «Setup was unable to automatically close all applications» while node.exe
+ * still runs from the install folder (fixed 08.12; the fix reaches a computer only with the
+ * next installer it runs), and about seven Windows computers stayed on 1.7.2–1.8.2 since.
+ */
+export const WINDOWS_SELF_UPDATING_VERSION = '1.8.5';
+
+/** A Windows Soty that cannot update itself and needs the person to quit it first. */
+export function windowsNeedsManualUpdate(
+  platform: string | null | undefined,
+  version: string | null | undefined
+): boolean {
+  return (
+    platform === 'windows' &&
+    Boolean(version) &&
+    compareProductVersions(version!, WINDOWS_SELF_UPDATING_VERSION) === -1
+  );
+}
 
 export default function ReleaseUpdateNotice() {
   const agent = useAgent();
@@ -53,6 +75,13 @@ function LegacyReleaseUpdateNotice() {
   const nativeBootstrap =
     (bootstrapTarget === 'macos-arm64' || bootstrapTarget === 'macos-x64') &&
     Boolean(manifest?.nativeUpdates?.[bootstrapTarget]);
+  const manual = windowsNeedsManualUpdate(agentRuntime?.platform, agentVersion);
+  // Said again in every new session: «Пізніше» on this one hides it until the tab closes,
+  // not for the whole build — the computer stays stuck until the person acts.
+  const [manualDismissed, setManualDismissed] = useState<boolean>(
+    () =>
+      typeof sessionStorage !== 'undefined' && sessionStorage.getItem(DISMISSED_MANUAL_KEY) === '1'
+  );
   const updateAlreadyInstalled =
     state.update?.state === 'pending' || state.update?.state === 'draining';
   // 051: on the main site, a production agent newer than the signed channel
@@ -71,7 +100,7 @@ function LegacyReleaseUpdateNotice() {
     // `update_required` is no longer a dismissible banner: an unsupported
     // build is stopped at the tool gate, which cannot be waved away.
     (status === 'update_available' || returnToStable) &&
-    dismissedBuild !== manifest?.buildId;
+    (manual ? !manualDismissed : dismissedBuild !== manifest?.buildId);
 
   useEffect(() => {
     if (!visible || !manifest || promptedBuild.current === manifest.buildId) return;
@@ -87,6 +116,12 @@ function LegacyReleaseUpdateNotice() {
   if (!visible || !manifest) return null;
 
   const dismiss = () => {
+    if (manual) {
+      sessionStorage.setItem(DISMISSED_MANUAL_KEY, '1');
+      setManualDismissed(true);
+      analytics.track('update_dismissed', {});
+      return;
+    }
     localStorage.setItem(DISMISSED_RELEASE_KEY, manifest.buildId);
     setDismissedBuild(manifest.buildId);
     analytics.track('update_dismissed', {});
@@ -97,7 +132,7 @@ function LegacyReleaseUpdateNotice() {
 
   return (
     <aside
-      className="release-update-notice"
+      className={manual ? 'release-update-notice is-manual' : 'release-update-notice'}
       role="region"
       aria-live="polite"
       aria-labelledby={titleId}
@@ -115,21 +150,34 @@ function LegacyReleaseUpdateNotice() {
       </div>
       <div className="release-update-copy">
         <span className="release-update-eyebrow">
-          {t(returnToStable ? 'releaseRollbackEyebrow' : 'releaseNoticeEyebrow')}
+          {t(
+            manual
+              ? 'releaseManualEyebrow'
+              : returnToStable
+                ? 'releaseRollbackEyebrow'
+                : 'releaseNoticeEyebrow'
+          )}
         </span>
         <h2 id={titleId}>
-          {t(returnToStable ? 'releaseRollbackTitle' : 'releaseNoticeTitle', {
-            version: manifest.version
-          })}
+          {t(
+            manual
+              ? 'releaseManualTitle'
+              : returnToStable
+                ? 'releaseRollbackTitle'
+                : 'releaseNoticeTitle',
+            { version: manifest.version }
+          )}
         </h2>
         <p className="prose">{summary}</p>
         <small>
           {t(
-            returnToStable
-              ? 'releaseRollbackInstruction'
-              : nativeBootstrap
-                ? 'appUpdateBootstrap'
-                : 'releaseNoticeInstruction'
+            manual
+              ? 'releaseManualInstruction'
+              : returnToStable
+                ? 'releaseRollbackInstruction'
+                : nativeBootstrap
+                  ? 'appUpdateBootstrap'
+                  : 'releaseNoticeInstruction'
           )}
         </small>
       </div>

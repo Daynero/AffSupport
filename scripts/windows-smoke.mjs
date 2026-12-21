@@ -363,17 +363,6 @@ try {
     return 'payload and tray host match the expected layout';
   });
 
-  await check('autostart-run-key', () => {
-    const value = powershell(
-      `(Get-ItemProperty -Path '${runKey}' -ErrorAction SilentlyContinue).Soty`
-    );
-    if (!value) throw new Error('no HKCU Run entry named Soty');
-    if (!value.toLowerCase().includes('sotyagenthost.exe')) {
-      throw new Error(`Run entry does not point at the tray host: ${value}`);
-    }
-    return value;
-  });
-
   await check('host-starts-agent', async () => {
     startHost();
     const health = await agentHealth();
@@ -385,6 +374,22 @@ try {
     }
     if (!health.ready) throw new Error('agent reports ready=false (ffmpeg/ffprobe missing)');
     return `build ${health.buildId}, API ${health.apiVersion}`;
+  });
+
+  // The installer writes nothing per-user any more: the tray host registers itself, as the
+  // signed-in person, on its first start (LoginItem.cs). So this is read after the host ran.
+  await check('autostart-run-key', async () => {
+    let value = '';
+    for (let attempt = 0; attempt < 20 && !value; attempt += 1) {
+      value = powershell(`(Get-ItemProperty -Path '${runKey}' -ErrorAction SilentlyContinue).Soty`);
+      if (!value) await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    if (!value) throw new Error('no HKCU Run entry named Soty after the host started');
+    if (!value.toLowerCase().includes('sotyagenthost.exe')) {
+      throw new Error(`Run entry does not point at the tray host: ${value}`);
+    }
+    if (!value.includes('--login')) throw new Error(`Run entry lacks --login: ${value}`);
+    return value;
   });
 
   await check('advertised-capabilities', async () => {
@@ -421,6 +426,39 @@ try {
   // One real job per advertised tool. This is the part that proves parity: a
   // Windows user gets the same result a macOS user does, not just a reachable
   // endpoint.
+  // «Start Soty when I sign in» end to end: the page's switch -> the agent -> the host -> the
+  // Run value, and back. The host applies a choice on its 3-second tick.
+  await check('login-item-toggle', async () => {
+    const readRun = () =>
+      powershell(`(Get-ItemProperty -Path '${runKey}' -ErrorAction SilentlyContinue).Soty`);
+    const initial = await api('/api/login-item');
+    if (initial.supported !== true)
+      throw new Error('the agent says start-at-sign-in is unsupported');
+    if (initial.startReason !== 'manual') {
+      throw new Error(`start reason ${initial.startReason}, expected manual`);
+    }
+    const set = async (/** @type {boolean} */ enabled) => {
+      let state = await api('/api/login-item', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ enabled })
+      });
+      for (let attempt = 0; attempt < 20 && state.pending; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        state = await api('/api/login-item');
+      }
+      if (state.pending) throw new Error(`the host did not apply enabled=${enabled}`);
+      return state;
+    };
+    const off = await set(false);
+    if (off.enabled || off.status !== 'disabled') throw new Error(`off: ${JSON.stringify(off)}`);
+    if (readRun()) throw new Error('the Run value survived turning start-at-sign-in off');
+    const on = await set(true);
+    if (!on.enabled || on.status !== 'enabled') throw new Error(`on: ${JSON.stringify(on)}`);
+    if (!readRun().includes('--login')) throw new Error('the Run value did not come back');
+    return 'off and on again through the agent, Run value followed';
+  });
+
   await check('compress-a-video', async () => {
     const clip = makeClip(
       path.join(installDir, 'runtime', 'bin', 'ffmpeg.exe'),
