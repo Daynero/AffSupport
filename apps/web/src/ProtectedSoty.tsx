@@ -24,10 +24,16 @@ import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
 import { useSpaceOffersReconnect } from './components/ReconnectAction';
 
-const teamSpace = recoverableLazy(() => import('./team/TeamSpace').then(module => module.default));
+const teamSpace = recoverableLazy(
+  () => import('./team/TeamSpace'),
+  module => module.default
+);
 const TeamSpace = teamSpace.Component;
 
-const adminPage = recoverableLazy(() => import('./pages/AdminPage').then(module => module.default));
+const adminPage = recoverableLazy(
+  () => import('./pages/AdminPage'),
+  module => module.default
+);
 const AdminPage = adminPage.Component;
 
 /*

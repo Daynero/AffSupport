@@ -10,18 +10,19 @@
 
 import { Suspense, useRef } from 'react';
 import { X } from 'lucide-react';
-import { Button, Empty, IconButton, RouteSkeleton } from '../../components/ui/index';
+import { Empty, IconButton, RouteSkeleton } from '../../components/ui/index';
 import { Modal } from '../../components/Modal';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
-import { recoverableLazy } from '../../lib/recoverable-lazy';
+import { ChunkFailedActions, recoverableLazy } from '../../lib/recoverable-lazy';
 import type { CatalogUpdaterDialog } from './CatalogUpdaterDialog';
 
 type DialogProps = Parameters<typeof CatalogUpdaterDialog>[0];
 
-const managerChunk = recoverableLazy<DialogProps>(
-  () => import('./CatalogUpdaterDialog').then(module => module.CatalogUpdaterDialog),
-  (props, retry) => <ManagerFrame onClose={props.onClose} retry={retry} />
+const managerChunk = recoverableLazy(
+  () => import('./CatalogUpdaterDialog'),
+  module => module.CatalogUpdaterDialog,
+  (props, retry) => <ManagerFrame onClose={props.onClose} failed={{ retry }} />
 );
 const Manager = managerChunk.Component;
 
@@ -31,7 +32,14 @@ export const preloadCatalogUpdater = () => {
   void managerChunk.preload();
 };
 
-function ManagerFrame({ onClose, retry }: { onClose: () => void; retry?: () => void }) {
+/** `failed` once the chunk will not load; its `retry` is null when only a reload can help. */
+function ManagerFrame({
+  onClose,
+  failed
+}: {
+  onClose: () => void;
+  failed?: { retry: (() => void) | null };
+}) {
   const { t } = useI18n();
   return (
     <Modal
@@ -47,20 +55,11 @@ function ManagerFrame({ onClose, retry }: { onClose: () => void; retry?: () => v
           <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </IconButton>
       </header>
-      {retry ? (
+      {failed ? (
         <Empty
           title={t('chunkFailedTitle')}
           description={t('chunkFailedBody')}
-          action={
-            <div className="chunk-failed-actions">
-              <Button color="primary" onClick={retry}>
-                {t('tryAgain')}
-              </Button>
-              <Button variant="ghost" onClick={() => window.location.reload()}>
-                {t('reloadPage')}
-              </Button>
-            </div>
-          }
+          action={<ChunkFailedActions onRetry={failed.retry} />}
         />
       ) : (
         /* Same window, same size: the skeleton waits out --delay-skeleton, so a chunk already near

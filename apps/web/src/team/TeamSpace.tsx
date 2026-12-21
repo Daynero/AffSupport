@@ -40,8 +40,9 @@ import { TariffToastNotice } from './tariffs/TariffBanner';
 import { formatTariffDay, planName } from './tariffs/format';
 import type { TariffContactChannel } from '@video-compressor/shared';
 
-const workspaceShell = recoverableLazy(() =>
-  import('./workspace/WorkspaceShell').then(module => module.WorkspaceShell)
+const workspaceShell = recoverableLazy(
+  () => import('./workspace/WorkspaceShell'),
+  module => module.WorkspaceShell
 );
 const WorkspaceShell = workspaceShell.Component;
 
