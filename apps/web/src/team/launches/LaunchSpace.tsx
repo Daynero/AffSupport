@@ -203,7 +203,8 @@ function LaunchSpaceContent({
   const createAnchor = useRef<HTMLButtonElement>(null);
   const [createOpen, setCreateOpen] = useState(false);
   /** `true`: the remembered or a new batch; a key: that batch, opened from the list. */
-  const [showQuickCatalogs, setShowQuickCatalogs] = useState<boolean | string>(false);
+  /** Which batch the quick window shows: `true` the remembered or a new one, a key that one. */
+  const [quickTarget, setQuickTarget] = useState<true | string>(true);
   /** Explorer's selection for the quick form, kept while that form is open. */
   const [quickSeed, setQuickSeed] = useState<{ key: string; seed: LaunchSeed } | null>(null);
   const [quickListEpoch, setQuickListEpoch] = useState(0);
@@ -394,15 +395,55 @@ function LaunchSpaceContent({
   };
   const notFound = useRef(onNotFound);
   notFound.current = onNotFound;
-  // The quick form is not in the address: it opens once, and the key leaves the address so a
-  // later reload or «Назад» does not open it again over whatever is on screen then.
+  /*
+   * The quick window is in the address (`quick=1`, 096): «Назад» closes it rather than leaving
+   * the space, and ⌘K opens it by its address. Opening is an entry; closing steps back.
+   */
+  const mayQuick = Boolean(actorId) && can('upload');
+  const quickPath = () =>
+    buildTeamRoute({
+      spaceId: teamId,
+      section: 'launches',
+      query: { ...emptyTeamRouteQuery(), quick: true }
+    });
+  const openQuick = (target: true | string) => {
+    setQuickTarget(target);
+    navigateTo(quickPath(), { motion: 'none' });
+  };
+  const closeQuick = () => {
+    const list = new URL(listPath(), window.location.origin);
+    leaveTo(listPath(), {
+      motion: 'none',
+      cameFrom: previous => {
+        const from = new URL(previous, window.location.origin);
+        return from.pathname === list.pathname && !from.searchParams.has('quick');
+      }
+    });
+  };
+  const quickShown = Boolean(query.quick) && !open && mayQuick;
+  // Someone who may not make catalogs reached the address: it is taken away quietly.
+  useEffect(() => {
+    if (query.quick && !mayQuick) navigateTo(listPath(), { replace: true, motion: 'none' });
+  }, [query.quick, mayQuick]);
+  // Closed by any way — the window's own close, «Назад», another address: what it held goes.
+  const wasQuickShown = useRef(quickShown);
+  useEffect(() => {
+    if (wasQuickShown.current && !quickShown) {
+      setQuickTarget(true);
+      setQuickSeed(null);
+      setQuickListEpoch(value => value + 1);
+    }
+    wasQuickShown.current = quickShown;
+  }, [quickShown]);
+  // Explorer's selection arrives under a key that opens the quick window once: the key leaves
+  // the address for `quick=1`, so a later reload or «Назад» does not open it again with it.
   useEffect(() => {
     if (seed?.mode !== 'quick' || open || !query.launchSeed) return;
-    if (actorId && can('upload')) {
+    if (mayQuick) {
       setQuickSeed({ key: query.launchSeed, seed });
-      setShowQuickCatalogs(true);
-    }
-    route(null, undefined, undefined, true);
+      setQuickTarget(true);
+      navigateTo(quickPath(), { replace: true, motion: 'none' });
+    } else route(null, undefined, undefined, true);
     // Once per key: `route` and the rights are read as they are then.
   }, [seed, open, query.launchSeed]);
   /*
@@ -1058,7 +1099,7 @@ function LaunchSpaceContent({
                     {
                       id: 'quick',
                       label: t('quickCatalogs'),
-                      onSelect: () => setShowQuickCatalogs(true)
+                      onSelect: () => openQuick(true)
                     }
                   ]}
                 />
@@ -1293,7 +1334,7 @@ function LaunchSpaceContent({
             dates={dates}
             search={search}
             epoch={quickListEpoch}
-            onOpen={key => setShowQuickCatalogs(key)}
+            onOpen={key => openQuick(key)}
             onCount={setQuickCount}
             onRead={markQuickRead}
           />
@@ -1404,17 +1445,17 @@ function LaunchSpaceContent({
           </Button>
         )}
       </Reveal>
-      {showQuickCatalogs !== false && actorId && (
+      {quickShown && actorId && (
         <DeferredQuickCatalogs
           key={
-            typeof showQuickCatalogs === 'string'
-              ? showQuickCatalogs
+            typeof quickTarget === 'string'
+              ? quickTarget
               : quickSeed
                 ? `seed:${quickSeed.key}`
                 : 'current'
           }
-          openAttempt={typeof showQuickCatalogs === 'string' ? showQuickCatalogs : undefined}
-          seed={typeof showQuickCatalogs === 'string' ? undefined : quickSeed?.seed}
+          openAttempt={typeof quickTarget === 'string' ? quickTarget : undefined}
+          seed={typeof quickTarget === 'string' ? undefined : quickSeed?.seed}
           teamId={teamId}
           actorId={actorId}
           defaults={defaults?.config.catalog}
@@ -1426,13 +1467,11 @@ function LaunchSpaceContent({
             // user came from. A sent batch, or a form opened here, stays on the list.
             // A batch sent from a task's file goes back to the task too: its catalogs are there.
             const returnTo =
-              (unsent || quickSeed?.seed.taskId) && showQuickCatalogs === true
+              (unsent || quickSeed?.seed.taskId) && quickTarget === true
                 ? quickSeed?.seed.returnTo
                 : undefined;
-            setShowQuickCatalogs(false);
-            setQuickSeed(null);
-            setQuickListEpoch(value => value + 1);
             if (returnTo) navigateTo(returnTo);
+            else closeQuick();
           }}
         />
       )}
