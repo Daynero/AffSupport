@@ -86,9 +86,11 @@ export default function StartAtSignIn() {
   const note = noteFor(state, failed);
 
   return (
-    <div className="account-login-item">
-      <div className="account-login-item-row">
-        <span className="account-login-item-label" id="account-login-item-label">
+    <>
+      {/* The same row as «Відеопідказки» and «Святкове оформлення»: the word and its mark on
+          the left, the switch on the right. A line under it only when the system disagrees. */}
+      <div className="account-preference">
+        <span className="account-preference-label" id="account-login-item-label">
           <Power size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
           {t('accountStartAtSignIn')}
         </span>
@@ -110,7 +112,7 @@ export default function StartAtSignIn() {
           {t(note)}
         </p>
       )}
-    </div>
+    </>
   );
 }
 
