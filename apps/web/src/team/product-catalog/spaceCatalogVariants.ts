@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { RESTITCH_CONTRACT_VERSION, type TeamAgentProcessRequest } from '@video-compressor/shared';
 import { onAgentLinked } from '../../api/agent-link';
+import { analytics } from '../../analytics/service';
 import { spaceVariantAgent, startTeamAgentProcess, type SpaceVariantAgent } from '../../api/client';
 import { rememberSpaceRun } from '../../api/space-operations';
 import { spaceStorageApi, type SpaceCatalogVariantRun } from '../../api/space-storage';
@@ -77,6 +78,20 @@ export type SpaceCatalogVariantsOutcome =
   | { kind: 'ended' }
   /** This computer cannot make them now; the code says why. */
   | { kind: 'stopped'; code: string };
+
+/** The reason a run failed on this computer, as a code only (never a path or a message). */
+function trackVariantRunFailed(operationId: string, code: string): void {
+  try {
+    analytics.track('operation_failed', {
+      flow_id: operationId,
+      flow_step: 'catalog_variant_run',
+      outcome: 'failure',
+      error_code: /^[A-Z][A-Z0-9_]{1,63}$/u.test(code) ? code : 'PROCESS_FAILED'
+    });
+  } catch {
+    /* Diagnostics never change the run. */
+  }
+}
 
 function codeOf(error: unknown): string {
   if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string')
@@ -255,6 +270,10 @@ async function makeVariation(pass: Pass, setId: string, index: number): Promise<
       // the run waits for it, open.
       if (UNANSWERED.has(code)) return { stopped: SPACE_VARIANTS_UNREACHABLE };
       // This run failed on this computer: it is closed, and the server opens the next one.
+      // The close carries no code, so the reason is told here, once per run — three of them
+      // end a variation as PROCESS_FAILED and, before this, nothing said why (Ksander Alee,
+      // 2026-12-21: three runs of about forty-five seconds each, closed without a word).
+      trackVariantRunFailed(run.operationId, code);
       await deps.cancel(pass.teamId, run.operationId).catch(() => undefined);
     }
   }

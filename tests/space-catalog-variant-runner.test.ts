@@ -18,6 +18,7 @@ import {
 } from '../apps/web/src/team/product-catalog/spaceCatalogVariants';
 import { spaceLaunchVariantSets } from '../apps/web/src/team/launches/useSpaceLaunchVariants';
 import { reportAgentLinked } from '../apps/web/src/api/agent-link';
+import { analytics } from '../apps/web/src/analytics/service';
 
 /**
  * 057 T099: the page that created an R2 catalog with variations hands them to the member's
@@ -115,6 +116,33 @@ describe('handing an R2 catalog’s variations to the agent', () => {
       sourceGrant: grant('process_input'),
       finalizeGrant: grant('finalize')
     });
+  });
+
+  it('tells the code of a run that failed on this computer before it closes the run', async () => {
+    const track = vi.spyOn(analytics, 'track').mockImplementation(() => undefined as never);
+    let attempts = 0;
+    try {
+      const f = deps({
+        run: vi.fn(async ({ index }) =>
+          attempts < 1 ? runAnswer(index, ++attempts) : { state: 'failed' as const, index }
+        ) as never,
+        process: vi.fn(async () => {
+          throw Object.assign(new Error('x'), { code: 'FFMPEG_FAILED' });
+        })
+      });
+      await runSpaceCatalogVariants({ ...input(), count: 1 }, f.deps);
+      expect(track).toHaveBeenCalledWith(
+        'operation_failed',
+        expect.objectContaining({
+          flow_step: 'catalog_variant_run',
+          outcome: 'failure',
+          error_code: 'FFMPEG_FAILED'
+        })
+      );
+      expect(f.deps.cancel).toHaveBeenCalledWith(TEAM, op(0, 1));
+    } finally {
+      track.mockRestore();
+    }
   });
 
   it('skips what is made, and closes a failed run so the server opens the next one', async () => {
