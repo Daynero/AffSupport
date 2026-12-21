@@ -178,6 +178,16 @@ const FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE = 6_000;
 // lazy — orchestrator's decision 21.12. Margin 400 B for the split by share and the Node/zlib
 // difference. To be cut at the next re-baseline.
 const FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE = 8_000;
+// 091 (catalog polish), 2026-12-21: the part of 091 that sits in the catalog manager's lazy chunks —
+// `CatalogUpdaterDialog` (41.6 kB gzip, 20 files with its private chunks) and `CatalogImageImport`
+// (18.6 kB): dynamic entries behind LazyCatalogUpdaterDialog / a lazy() import, outside the static
+// closure of index + ProtectedSoty + TeamSpace + WorkspaceShell + ExplorerShell and outside
+// SECTION_PRELOAD (checked in the build manifest). Only 091's growth is allowed, not the chunks:
+// the manager and the image import existed before. ESTIMATE from git, not a measurement: since
+// 3bd7ae521 the manager's files outside reinsert/ gained a net 784 lines of about 13 400 (about
+// 5.8 % of the chunk set's 82.6 kB = 4.8 kB); CatalogImageImport.tsx is unchanged since then.
+// Set below the estimate on purpose. To be cut at the next re-baseline.
+const FEATURE_091_LAZY_SHARED_ALLOWANCE = 3_500;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -385,7 +395,8 @@ describeRequiring(
         FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
         FEATURE_088_LAZY_SHARED_ALLOWANCE +
         FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
-        FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE;
+        FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
+        FEATURE_091_LAZY_SHARED_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
       const launches = exclusiveLazyRouteAssets(manifest, LAUNCH_ROUTE);
@@ -489,7 +500,8 @@ describeRequiring(
           FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
           FEATURE_088_LAZY_SHARED_ALLOWANCE +
           FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
-          FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE
+          FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
+          FEATURE_091_LAZY_SHARED_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -530,7 +542,8 @@ describeRequiring(
           FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
           FEATURE_088_LAZY_SHARED_ALLOWANCE +
           FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
-          FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE
+          FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
+          FEATURE_091_LAZY_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
@@ -543,7 +556,8 @@ describeRequiring(
         FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
         FEATURE_088_LAZY_SHARED_ALLOWANCE +
         FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
-        FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE;
+        FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
+        FEATURE_091_LAZY_SHARED_ALLOWANCE;
       expect(
         existingBytes,
         `shared/existing assets: ${existingBytes}B; total ${measured.total}B minus Launch graph ${launchBytes}B and explicit038increment ${accountsIncrement}B; recalculated ratchet ${existingCeiling}B (total ${ceiling}B)`
