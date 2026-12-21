@@ -33,6 +33,25 @@ describe('the open pages', () => {
     // The first import in the file loads the whole public page graph cold.
   }, 20_000);
 
+  it('marks a picture that failed to load as missing, so its frame can be hidden', async () => {
+    const { default: Home } = await import('../apps/web/src/PublicHomePage');
+    const { container } = render(<Home />);
+    const shots = container.querySelectorAll('figure.public-shot');
+    expect(shots.length).toBeGreaterThan(0);
+    for (const shot of shots) {
+      expect(shot.classList.contains('is-missing')).toBe(false);
+      fireEvent.error(shot.querySelector('img') as HTMLImageElement);
+      expect(shot.classList.contains('is-missing')).toBe(true);
+    }
+  });
+
+  it('numbers the install steps as an ordered list', async () => {
+    const { InstallStepsMac } = await import('../apps/web/src/components/InstallStepsMac');
+    const { container } = render(<InstallStepsMac />);
+    const list = container.querySelector('ol.install-steps');
+    expect(list?.querySelectorAll('li')).toHaveLength(3);
+  });
+
   it('renders three plans and only prices that tariff-plans.ts holds', async () => {
     const { default: Pricing } = await import('../apps/web/src/public/PricingPage');
     const { container } = render(<Pricing />);

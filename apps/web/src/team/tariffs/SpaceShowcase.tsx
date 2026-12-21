@@ -213,13 +213,15 @@ export function SpaceShowcase({
             size="lg"
             className="tariff-showcase-contact"
           />
-          <p className="tariff-showcase-note">
-            {t('tariffShowcaseContactNote')}{' '}
-            <Link href="/pricing" target="_blank" rel="noopener noreferrer">
-              {t('tariffShowcaseAllPlans')}
-            </Link>
-          </p>
-          <PromoCodeRow />
+          <div className="tariff-showcase-aux">
+            <p className="tariff-showcase-note">
+              {t('tariffShowcaseContactNote')}{' '}
+              <Link href="/pricing" target="_blank" rel="noopener noreferrer">
+                {t('tariffShowcaseAllPlans')}
+              </Link>
+            </p>
+            <PromoCodeRow />
+          </div>
         </div>
       </Card>
     </section>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { analytics } from '../../analytics/service';
 import { REFERRAL_BOUND, redeemPromoCode, type PromoErrorCode } from '../../api/promo-redeem';
 import { useToasts } from '../../components/toast';
@@ -42,7 +42,14 @@ const FAILURE_REASON: Record<PromoErrorCode | 'FAILED', string> = {
   FAILED: 'failed'
 };
 
-export function PromoCodeRow({ redeem = redeemPromoCode }: { redeem?: typeof redeemPromoCode }) {
+export function PromoCodeRow({
+  redeem = redeemPromoCode,
+  defaultOpen = false
+}: {
+  redeem?: typeof redeemPromoCode;
+  /** Starts with the field showing; otherwise a quiet «I have a code» link opens it. */
+  defaultOpen?: boolean;
+}) {
   const { t } = useI18n();
   const { push } = useToasts();
   const [code, setCode] = useState(() => pendingFieldCode() ?? '');
@@ -55,6 +62,16 @@ export function PromoCodeRow({ redeem = redeemPromoCode }: { redeem?: typeof red
       (left.failed as PromoErrorCode) in FAILURE_COPY ? (left.failed as PromoErrorCode) : 'FAILED'
     ];
   });
+  // A code already waiting (a friend's link, a refusal left at sign-in) shows the field at once.
+  const [open, setOpen] = useState(() => defaultOpen || code !== '' || failure !== null);
+  const [focusField, setFocusField] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (open && focusField) {
+      formRef.current?.querySelector('input')?.focus();
+      setFocusField(false);
+    }
+  }, [open, focusField]);
 
   const submit = async () => {
     const value = code.trim();
@@ -72,6 +89,7 @@ export function PromoCodeRow({ redeem = redeemPromoCode }: { redeem?: typeof red
           push({ tone: 'success', text: t('promoCodeSuccess') });
         }
         setCode('');
+        setOpen(false);
       } else {
         analytics.track('promo_code_rejected', { action_identifier: FAILURE_REASON[result.code] });
         setFailure(FAILURE_COPY[result.code]);
@@ -83,12 +101,37 @@ export function PromoCodeRow({ redeem = redeemPromoCode }: { redeem?: typeof red
     }
   };
 
+  if (!open) {
+    return (
+      <Button
+        type="button"
+        color="secondary"
+        variant="link"
+        size="sm"
+        className="promo-code-trigger"
+        onClick={() => {
+          setOpen(true);
+          setFocusField(true);
+        }}
+      >
+        {t('promoCodeLabel')}
+      </Button>
+    );
+  }
+
   return (
     <form
-      className="flex flex-wrap items-center gap-2"
+      ref={formRef}
+      className="promo-code-row"
       onSubmit={event => {
         event.preventDefault();
         void submit();
+      }}
+      onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          setOpen(false);
+        }
       }}
     >
       <Input
@@ -116,7 +159,7 @@ export function PromoCodeRow({ redeem = redeemPromoCode }: { redeem?: typeof red
         {t('promoCodeActivate')}
       </Button>
       {failure && (
-        <Alert color="error" live="alert" className="w-full">
+        <Alert color="error" live="alert" className="promo-code-alert">
           {t(failure)}
         </Alert>
       )}

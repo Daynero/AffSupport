@@ -2297,7 +2297,18 @@ input.is-invalid {
 .installation-help ol {
   margin: 0;
   padding-left: var(--space-5);
+}
+
+/* The steps are the point of the block: numbered, in the main text colour (the reset strips
+   list markers, so they are asked for here). The footnote under them stays muted. */
+.install-steps {
+  list-style: decimal;
+  color: var(--color-text);
+}
+
+.install-steps li::marker {
   color: var(--color-text-muted);
+  font-weight: var(--weight-label);
 }
 
 .release-update-notice {

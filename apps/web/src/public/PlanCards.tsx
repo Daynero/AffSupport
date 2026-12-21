@@ -196,7 +196,7 @@ function PlanCard({
         {usd(scale(plan.priceMonthUsd))}{' '}
         <small>{t(year ? 'publicPricePerYear' : 'publicPricePerMonth')}</small>
       </p>
-      <div>
+      <div className="public-plan-body">
         {team && (
           <p className="public-plan-note">
             {t('publicPriceLeadNote', {

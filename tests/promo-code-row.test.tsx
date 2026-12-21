@@ -24,7 +24,7 @@ afterEach(() => {
 function row(redeem: Parameters<typeof PromoCodeRow>[0]['redeem']) {
   render(
     <ToastProvider>
-      <PromoCodeRow redeem={redeem} />
+      <PromoCodeRow redeem={redeem} defaultOpen />
     </ToastProvider>
   );
 }
@@ -113,6 +113,22 @@ describe('PromoCodeRow with a friend’s code (093 W6)', () => {
       'K7M2PQ9X'
     );
     expect(redeem).not.toHaveBeenCalled();
+  });
+});
+
+describe('PromoCodeRow folded', () => {
+  it('is one quiet link until pressed, then opens the field with focus; Escape folds it', () => {
+    render(
+      <ToastProvider>
+        <PromoCodeRow redeem={vi.fn()} />
+      </ToastProvider>
+    );
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'I have a code' }));
+    const field = screen.getByRole('textbox', { name: 'I have a code' });
+    expect(document.activeElement).toBe(field);
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 });
 

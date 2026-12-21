@@ -15,7 +15,7 @@ export default function WindowsInstallSteps() {
         alt={t('installWindowsImageAlt')}
         loading="lazy"
       />
-      <ol>
+      <ol className="install-steps">
         <li>{t('installWindowsStep1')}</li>
         <li>{t('installWindowsStep2')}</li>
         <li>{t('installWindowsStep3')}</li>

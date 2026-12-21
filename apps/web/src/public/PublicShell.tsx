@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { EnvironmentBadge } from '../components/EnvironmentBadge';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { SotyLogo } from '../components/SotyLogo';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -51,14 +52,18 @@ export function PublicShell({ page, children }: { page: PublicPage; children: Re
   return (
     <div className="public-site">
       <header className="public-nav">
-        <a
-          className="public-nav-logo"
-          href="/"
-          aria-label={t('backToSoty')}
-          onClick={event => internalLink(event, '/')}
-        >
-          <SotyLogo name="Soty" />
-        </a>
+        <div className="public-nav-brand">
+          <a
+            className="public-nav-logo"
+            href="/"
+            aria-label={t('backToSoty')}
+            onClick={event => internalLink(event, '/')}
+          >
+            <SotyLogo name="Soty" />
+          </a>
+          {/* Beside the mark, as on sign-in; the mark it sets hides the floating copy. */}
+          <EnvironmentBadge placement="bar" />
+        </div>
         <nav className="public-nav-links" aria-label={t('publicNavLabel')}>
           {link('/#features', 'publicNavFeatures')}
           {link('/pricing', 'publicNavPricing', page === 'pricing')}

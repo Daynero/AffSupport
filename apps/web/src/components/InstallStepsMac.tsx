@@ -4,7 +4,7 @@ import { useI18n } from '../i18n';
 export function InstallStepsMac() {
   const { t } = useI18n();
   return (
-    <ol>
+    <ol className="install-steps">
       <li>{t('install1')}</li>
       <li>{t('install2')}</li>
       <li>{t('install3')}</li>
