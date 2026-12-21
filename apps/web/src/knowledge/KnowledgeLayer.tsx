@@ -90,6 +90,8 @@ const PLACE_EVENT = 'soty:knowledge-place';
 const SETTLE_FOR = 2500;
 /** The one more reading after it stood still. */
 const CHECK_AFTER = 300;
+/** How long a page without the space's chrome is looked at for it to arrive, in ms. */
+const SHELL_WAIT = 5000;
 
 type Offset = { x: number; y: number };
 
@@ -427,6 +429,9 @@ export function KnowledgeLayer() {
     still: 0
   });
   const check = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The chrome the observers hang on (null: none on the page), and when it was last met. */
+  const shell = useRef<Element | null | undefined>(undefined);
+  const [shellAt, setShellAt] = useState(0);
   /** The windows of the last reading: one not among them is new to the layer. */
   const seen = useRef<Set<HTMLElement>>(new Set());
   const measure = useCallback(() => {
@@ -440,6 +445,10 @@ export function KnowledgeLayer() {
         opened.current
       );
       setSpots(previous => (sameSpots(previous, next) ? previous : next));
+      // The chrome the observers hang on was replaced or went (another space, a reload of
+      // the shell): find it again.
+      if (shell.current !== undefined && document.querySelector(CHROME) !== shell.current)
+        setShellAt(count => count + 1);
       const watch = settle.current;
       const windows = next.filter(spot => spot.dialog);
       // A window met for the first time (the layer came after it opened), or one still
@@ -547,65 +556,88 @@ export function KnowledgeLayer() {
 
   // The chrome and every anchor resizing; and the chrome's controls and their rows, so a chip
   // that fills in late (the space's state, the schedule) moves the section's pin out of its way.
-  // The shell's parts are found again whenever one of them is replaced: the first paint may be
-  // a skeleton with no tabs yet, and a pin hidden then must come back once they arrive.
-  const [shellAt, setShellAt] = useState(0);
+  // Nothing wider than the chrome is watched: a section changing puts thousands of nodes in.
+  const waited = useRef<string | null>(null);
   useEffect(() => {
     const chrome = document.querySelector(CHROME);
-    const frame = document.querySelector(TABS_FRAME);
-    const strip = frame?.querySelector('.team-space-tabs') ?? null;
+    shell.current = chrome;
     measure();
     const observer =
       typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null;
-    if (observer && chrome) {
-      observer.observe(chrome);
-      for (const control of chrome.querySelectorAll(CONTROLS)) {
-        if (control.closest('.kg-layer')) continue;
-        observer.observe(control);
-        if (control.parentElement) observer.observe(control.parentElement);
-      }
-    }
     // A window's own size too: a centred window that grows moves its title without resizing it.
     if (observer)
       for (const spot of spots) {
         observer.observe(spot.anchor);
         if (spot.dialog) observer.observe(spot.dialog);
       }
-    // The frame, its strip and every tab, both ways (narrower, then wider again); and the
-    // frame's «more», which comes and goes by its class alone, and tabs coming and going.
-    if (observer && frame) {
-      observer.observe(frame);
-      if (strip) observer.observe(strip);
-      for (const tab of frame.querySelectorAll(TABS)) observer.observe(tab);
+    // No chrome yet (the space still loading): look for it each frame, a few seconds at most,
+    // once per address.
+    let look: number | null = null;
+    if (!chrome && waited.current !== route && typeof requestAnimationFrame === 'function') {
+      waited.current = route;
+      const until = performance.now() + SHELL_WAIT;
+      const next = () => {
+        look = null;
+        if (document.querySelector(CHROME)) setShellAt(count => count + 1);
+        else if (performance.now() < until) look = requestAnimationFrame(next);
+      };
+      look = requestAnimationFrame(next);
     }
     const watching = typeof MutationObserver === 'function';
-    const more = watching ? new MutationObserver(measure) : null;
-    if (frame)
-      more?.observe(frame, {
-        attributes: true,
-        attributeFilter: ['class'],
+    const parts =
+      chrome && watching
+        ? new MutationObserver(records => {
+            // The pins' own layer lives in the chrome; its changes are the reading's, not news.
+            if (
+              records.some(
+                record => !(record.target instanceof Element && record.target.closest('.kg-layer'))
+              )
+            )
+              measure();
+          })
+        : null;
+    const around =
+      chrome && watching
+        ? new MutationObserver(() => {
+            if (!chrome.isConnected) setShellAt(count => count + 1);
+          })
+        : null;
+    if (chrome) {
+      if (observer) {
+        observer.observe(chrome);
+        for (const control of chrome.querySelectorAll(CONTROLS)) {
+          if (control.closest('.kg-layer')) continue;
+          observer.observe(control);
+          if (control.parentElement) observer.observe(control.parentElement);
+        }
+        // The frame, its strip and every tab, both ways (narrower, then wider again).
+        const frame = chrome.querySelector(TABS_FRAME);
+        if (frame) {
+          observer.observe(frame);
+          const strip = frame.querySelector('.team-space-tabs');
+          if (strip) observer.observe(strip);
+          for (const tab of frame.querySelectorAll(TABS)) observer.observe(tab);
+        }
+      }
+      // Tabs arriving or leaving, the frame's «more» (a class, at no size change): inside the
+      // chrome only. The chrome itself put away: its parent and the shell's, children only.
+      parts?.observe(chrome, {
         childList: true,
-        subtree: true
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class']
       });
-    // A part of the shell put in or swapped for another: observe the new one.
-    const shell = watching
-      ? new MutationObserver(() => {
-          const now = document.querySelector(TABS_FRAME);
-          if (
-            document.querySelector(CHROME) !== chrome ||
-            now !== frame ||
-            (now?.querySelector('.team-space-tabs') ?? null) !== strip
-          )
-            setShellAt(count => count + 1);
-        })
-      : null;
-    shell?.observe(document.body, { childList: true, subtree: true });
+      const parent = chrome.parentElement;
+      if (parent) around?.observe(parent, { childList: true });
+      if (parent?.parentElement) around?.observe(parent.parentElement, { childList: true });
+    }
     return () => {
+      if (look !== null) cancelAnimationFrame(look);
       observer?.disconnect();
-      more?.disconnect();
-      shell?.disconnect();
+      parts?.disconnect();
+      around?.disconnect();
     };
-  }, [measure, spots, shellAt]);
+  }, [measure, spots, shellAt, route]);
 
   // An open popover whose anchor went away closes with it.
   useEffect(() => {

@@ -227,6 +227,16 @@ describe('the section pin across a resize', () => {
     await waitFor(() => expect(pin()).not.toBeNull());
   });
 
+  it('comes once the chrome itself arrives, with nothing on the page at first', async () => {
+    document.body.innerHTML = '<main></main>';
+    render(<KnowledgeRoot userId="user-1" />);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(pin()).toBeNull();
+
+    document.querySelector('main')!.innerHTML = shell(1376, 611);
+    await waitFor(() => expect(pin()).not.toBeNull());
+  });
+
   it('comes once tabs fill a frame that was first read empty', async () => {
     document.body.innerHTML = shell(1376, 611).replace(/<a [^>]*>[^<]*<\/a>/g, '');
     render(<KnowledgeRoot userId="user-1" />);
