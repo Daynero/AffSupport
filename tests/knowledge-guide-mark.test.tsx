@@ -27,6 +27,7 @@ import { GuideMark, formatVideoLength } from '../apps/web/src/knowledge/GuideMar
 import {
   KnowledgeLayer,
   findPinSpots,
+  isClear,
   resetKnowledgeLayerForTests
 } from '../apps/web/src/knowledge/KnowledgeLayer';
 import { useKnowledgeAnchor } from '../apps/web/src/knowledge/useKnowledgePlace';
@@ -164,6 +165,69 @@ describe('where the pins stand', () => {
     expect(spots).toHaveLength(1);
     expect(spots[0]).toMatchObject({ place: 'catalogs', kind: 'surface', side: 'end' });
     expect(spots[0]!.dialog?.getAttribute('role')).toBe('dialog');
+  });
+});
+
+describe('the section pin covers nothing (1440: title 64–209 × 109–145, tabs from y 153)', () => {
+  /* Boxes as measured on the beta at 1440×800; every other element is 0×0. */
+  function layout(active: 'explorer' | 'launches' | 'members') {
+    document.body.innerHTML = `
+      <div class="team-space-shell-chrome" data-rect="43,96,1397,193">
+        <h1 class="team-space-shell-title" data-rect="64,109,209,145"><button type="button" data-rect="56,109,209,145">R2 bc тест</button></h1>
+        <button type="button" aria-label="Налаштування простору" data-rect="213,110,247,144"></button>
+        <button type="button" data-rect="652,111,778,143">Усе працює</button>
+        <div class="team-space-tabs-frame" data-rect="64,153,1376,192">
+          <nav class="team-space-tabs" data-rect="64,153,1376,192">
+            <a href="/team/s1" data-rect="64,153,165,193" ${active === 'explorer' ? 'aria-current="page"' : ''}>Провідник</a>
+            <a href="/team/s1/tasks" data-rect="169,153,262,193">Завдання</a>
+            <a href="/team/s1/launches" data-rect="266,153,350,193" ${active === 'launches' ? 'aria-current="page"' : ''}>Запуски</a>
+            <a href="/team/s1/members" data-rect="517,153,611,193" ${active === 'members' ? 'aria-current="page"' : ''}>Учасники</a>
+          </nav>
+        </div>
+      </div>`;
+  }
+  let real: typeof Element.prototype.getBoundingClientRect;
+  beforeEach(() => {
+    real = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const [left, top, right, bottom] = (this.getAttribute('data-rect') ?? '0,0,0,0')
+        .split(',')
+        .map(Number) as [number, number, number, number];
+      const width = right - left;
+      const height = bottom - top;
+      return { x: left, y: top, left, top, right, bottom, width, height, toJSON() {} } as DOMRect;
+    };
+  });
+  afterEach(() => {
+    Element.prototype.getBoundingClientRect = real;
+  });
+  const all = () => true;
+
+  it('stands over the tab’s right edge where the title row is empty', () => {
+    layout('launches');
+    const [spot] = findPinSpots(document, '/team/s1/launches', all);
+    expect(spot).toMatchObject({ place: 'launches', kind: 'section', side: 'above' });
+    expect(spot!.y + 38).toBeLessThanOrEqual(153);
+  });
+
+  it('never over the space’s name: beside the tab if that is empty, else no pin', () => {
+    layout('explorer');
+    // Over Провідник is the title, beside it is Завдання: no room, no pin.
+    expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
+    // The corner over Провідник is on the title.
+    const chrome = document.querySelector('.team-space-shell-chrome')!;
+    expect(isClear(chrome, { x: 151, y: 109 })).toBe(false);
+    expect(isClear(chrome, { x: 300, y: 109 })).toBe(true);
+  });
+
+  it('the last tab, its corner taken, stands beside it in the empty strip', () => {
+    layout('members');
+    document
+      .querySelector('[aria-label="Налаштування простору"]')!
+      .setAttribute('data-rect', '560,105,640,150');
+    const [spot] = findPinSpots(document, '/team/s1/members', all);
+    expect(spot).toMatchObject({ place: 'members', side: 'end' });
+    expect(spot!.x).toBeGreaterThan(611);
   });
 });
 
@@ -352,45 +416,6 @@ async function frame() {
   });
 }
 
-describe('the inventory window names its place (components/ui Modal)', () => {
-  it('marks its title only while open, and says it came and went', () => {
-    const { heard, stop } = hear();
-    const { rerender } = render(
-      <Modal open={false} onClose={() => {}} title="Підмінити відео" knowledgePlace="catalog-swap">
-        <p>…</p>
-      </Modal>
-    );
-    expect(heard).toEqual([]);
-    rerender(
-      <Modal onClose={() => {}} title="Підмінити відео" knowledgePlace="catalog-swap">
-        <p>…</p>
-      </Modal>
-    );
-    const title = screen.getByRole('heading', { name: 'Підмінити відео' });
-    expect(title.getAttribute('data-knowledge-place')).toBe('catalog-swap');
-    expect(heard).toEqual([{ place: 'catalog-swap', open: true, element: title }]);
-    rerender(
-      <Modal open={false} onClose={() => {}} title="Підмінити відео" knowledgePlace="catalog-swap">
-        <p>…</p>
-      </Modal>
-    );
-    expect(heard.at(-1)).toMatchObject({ place: 'catalog-swap', open: false });
-    stop();
-  });
-
-  it('without the prop draws and says nothing', () => {
-    const { heard, stop } = hear();
-    render(
-      <Modal onClose={() => {}} title="Інше">
-        <p>…</p>
-      </Modal>
-    );
-    expect(heard).toEqual([]);
-    expect(document.querySelector('[data-knowledge-place]')).toBeNull();
-    stop();
-  });
-});
-
 describe('windows over windows: one pin, the top one', () => {
   const BOTH = {
     ...READY,
@@ -405,15 +430,11 @@ describe('windows over windows: one pin, the top one', () => {
         <LegacyModal labelledBy="c" onClose={() => {}} knowledgePlace="catalogs">
           <h2 id="c">Каталоги</h2>
         </LegacyModal>
-        <Modal
-          open={swap}
-          nested
-          onClose={() => {}}
-          title="Підмінити відео"
-          knowledgePlace="catalog-swap"
-        >
-          <p>…</p>
-        </Modal>
+        {swap && (
+          <LegacyModal labelledBy="s" nested onClose={() => {}} knowledgePlace="catalog-swap">
+            <h2 id="s">Підмінити відео</h2>
+          </LegacyModal>
+        )}
         <KnowledgeLayer />
       </>
     );

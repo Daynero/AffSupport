@@ -1,4 +1,5 @@
 import {
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -30,7 +31,10 @@ import './knowledge-layer.css';
  *
  * Where a pin lives:
  * - the section's pin, in a layer of its own in `body`, under menus, dialogs, ⌘K and toasts,
- *   and only while no surface of the space is open over the section;
+ *   and only while no surface of the space is open over the section. It stands over the
+ *   active tab's right edge, or beside it, wherever it covers no text and no control of the
+ *   chrome or the section (isClear); where there is no such room it is not drawn — the atlas
+ *   stays in the profile menu and ⌘K. Only its round button takes the pointer;
  * - a window's pin, portalled into that window (a modal traps Tab inside itself), above the
  *   window's own content and under the menus it raises; a popover's pin, the same way into the
  *   popover, so a press on it is not a press outside;
@@ -48,6 +52,8 @@ import './knowledge-layer.css';
 const PIN = 38;
 /** Over an anchor the pin's tail sits this far in from the anchor's right edge. */
 const TAIL_INSET = 14;
+/** How far the `new` ring stands out of the plate (`--space-1`, guide-mark.css). */
+const HALO = 4;
 /** The gap between a pin and its anchor. */
 const GAP = 6;
 /** How far a pin may be dragged from its corner. */
@@ -111,6 +117,65 @@ function surfaceOpenInAddress(query: TeamRouteQuery): boolean {
 
 function visible(rect: DOMRect): boolean {
   return rect.width > 0 && rect.height > 0;
+}
+
+const CHROME = '.team-space-shell-chrome';
+/** What a pin must not cover: anything a person reads or presses, in the chrome or the section. */
+const CONTROLS = [
+  'a[href]',
+  'button',
+  'input',
+  'select',
+  'textarea',
+  'summary',
+  '[role="button"]',
+  '[role="link"]',
+  '[role="tab"]',
+  '[role="treeitem"]',
+  '[role="row"]',
+  '[role="toolbar"]',
+  '[tabindex]:not([tabindex="-1"])'
+].join(',');
+
+/**
+ * Whether the section's pin, its plate at (x, y), covers nothing: no control and no text of
+ * the chrome (by their boxes), and no control of the section's content under it (by
+ * `elementsFromPoint` over the plate, so the content is not walked). Read once per measure.
+ */
+export function isClear(chrome: Element, spot: { x: number; y: number }): boolean {
+  // The `new` halo reaches this far past the plate: it must not lie on anything either.
+  const box = {
+    left: spot.x - HALO,
+    top: spot.y - HALO,
+    right: spot.x + PIN + HALO,
+    bottom: spot.y + PIN + HALO
+  };
+  const hits = (rect: DOMRect) =>
+    visible(rect) &&
+    rect.left < box.right &&
+    box.left < rect.right &&
+    rect.top < box.bottom &&
+    box.top < rect.bottom;
+  for (const control of chrome.querySelectorAll(CONTROLS))
+    if (hits(control.getBoundingClientRect())) return false;
+  const doc = chrome.ownerDocument;
+  const range = doc.createRange();
+  if (typeof range.getClientRects === 'function') {
+    const walker = doc.createTreeWalker(chrome, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.nodeValue?.trim()) continue;
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) if (hits(rect)) return false;
+    }
+  }
+  if (typeof doc.elementsFromPoint !== 'function') return true;
+  const xs = [box.left + 2, spot.x + PIN / 2, box.right - 2];
+  const ys = [box.top + 2, spot.y + PIN / 2, box.bottom - 2];
+  for (const x of xs)
+    for (const y of ys)
+      for (const element of doc.elementsFromPoint(x, y))
+        if (!element.closest('.kg-layer') && element.matches(CONTROLS)) return false;
+  return true;
 }
 
 export interface PinSpot {
@@ -185,8 +250,13 @@ export function findPinSpots(
       const frame = strip.getBoundingClientRect();
       // A tab scrolled past the strip's edge on a narrow window has no pin.
       const inFrame = rect.left >= frame.left - 1 && rect.right <= frame.right + 1;
-      if (visible(rect) && inFrame)
-        spots.push({ place, kind: 'section', anchor: tab, dialog: null, ...corner(rect, 'above') });
+      // Over the tab's right edge, else beside it — the first that covers nothing; else none.
+      const chrome = tab.closest<HTMLElement>(CHROME) ?? strip;
+      const at =
+        visible(rect) && inFrame
+          ? [corner(rect, 'above'), corner(rect, 'end')].find(spot => isClear(chrome, spot))
+          : undefined;
+      if (at) spots.push({ place, kind: 'section', anchor: tab, dialog: null, ...at });
     }
   }
   return spots;
@@ -294,12 +364,19 @@ export function KnowledgeLayer() {
     return () => window.removeEventListener('scroll', onScroll, { capture: true });
   }, [measure, showing]);
 
-  // The chrome and every anchor resizing.
+  // The chrome and every anchor resizing; and the chrome's controls and their rows, so a chip
+  // that fills in late (the space's state, the schedule) moves the section's pin out of its way.
   useEffect(() => {
     if (typeof ResizeObserver !== 'function') return;
     const observer = new ResizeObserver(() => measure());
-    const chrome = document.querySelector('.team-space-shell-chrome');
-    if (chrome) observer.observe(chrome);
+    const chrome = document.querySelector(CHROME);
+    if (chrome) {
+      observer.observe(chrome);
+      for (const control of chrome.querySelectorAll(CONTROLS)) {
+        observer.observe(control);
+        if (control.parentElement) observer.observe(control.parentElement);
+      }
+    }
     for (const spot of spots) observer.observe(spot.anchor);
     return () => observer.disconnect();
   }, [measure, spots]);
@@ -325,7 +402,11 @@ export function KnowledgeLayer() {
   );
 }
 
-/** One layer element per container: `body` for the page, the window itself for a window. */
+/**
+ * One layer element per container: `body` for the page, the window itself for a window. The
+ * state changes only when the host does; the cleanup sets nothing, so an effect that is torn
+ * down and set up again (a Suspense boundary hiding and showing the pin) cannot feed itself.
+ */
 function useLayerElement(dialog: HTMLElement | null, kind: PinSpot['kind']): HTMLElement | null {
   const [element, setElement] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -334,12 +415,9 @@ function useLayerElement(dialog: HTMLElement | null, kind: PinSpot['kind']): HTM
     layer.className = `kg-layer kg-layer--${dialog ? 'window' : kind}`;
     host.appendChild(layer);
     setElement(layer);
-    return () => {
-      layer.remove();
-      setElement(null);
-    };
+    return () => layer.remove();
   }, [dialog, kind]);
-  return element;
+  return element?.isConnected ? element : null;
 }
 
 function PinPortal({
@@ -429,15 +507,20 @@ function PinPortal({
           else onOpen();
         }}
       />
+      {/* Its own boundary: the popover's chunk arriving must not hide the pin (and its layer)
+          under the root's boundary — hiding tears the layer down, showing builds it again, and
+          that was an endless loop (beta, 21.12). */}
       {open && (
-        <LazyKnowledgePopover
-          place={spot.place}
-          anchor={button}
-          onClose={() => {
-            onClose();
-            button.current?.focus();
-          }}
-        />
+        <Suspense fallback={null}>
+          <LazyKnowledgePopover
+            place={spot.place}
+            anchor={button}
+            onClose={() => {
+              onClose();
+              button.current?.focus();
+            }}
+          />
+        </Suspense>
       )}
     </span>,
     layer
