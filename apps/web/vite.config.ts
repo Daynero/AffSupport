@@ -333,6 +333,47 @@ export default defineConfig(({ mode }) => ({
               includeDependenciesRecursively: false,
               priority: 1
             },
+            /*
+             * The entry's small modules, one chunk. The sign-in screen's static closure had
+             * a dozen files of a few hundred bytes to two kilobytes (the logo, the loader, the
+             * modal, the theme and navigation helpers, the shared contract's small modules), each
+             * a request before the first paint of any page.
+             *
+             * What belongs here: a module under 6 kB that the entry's static closure loads
+             * always, and that nobody imports on demand. Only modules of the entry's own closure,
+             * so the chunk adds nothing to what a visitor already downloads; no library code
+             * (the libraries have chunks of their own). A module whose chunk is imported by
+             * something this chunk imports is left out, or the two files would load in a circle.
+             * Only these modules, not what they import.
+             */
+            {
+              name: 'app-entry',
+              test: /[\\/](?:src[\\/](?:api[\\/]entitlement-retirement|auth[\\/]session-liveness|components[\\/](?:EnvironmentBadge|Modal|SotyLoader|SotyLogo)|dictionaries|i18n|lib[\\/](?:acquisition|plural-rules|root-mark|theme))|shared[\\/]dist[\\/](?:))\.(?:tsx?|js)$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
+             * The space's modules that sit between the small ones and the big route
+             * chunks, one chunk. Opening a space downloaded sixty-odd shared files of a few
+             * hundred bytes to thirty kilobytes, each shared by a different handful of the
+             * lazy pieces; `space-core` took the smallest, this takes the rest of that band.
+             *
+             * What belongs here: a chunk of the space's static closure under 30 kB (raw) that
+             * only a space wants — not the sign-in screen, and not the public pages (the pricing
+             * page, the install page and the home page still import `lib/support`,
+             * `lib/tariff-plans`, `lib/copy-site-link`, `InstallStepsMac` and
+             * `native-app-updates`, which stay out) — and that no one imports on demand.
+             * Modules whose chunk is imported by something this chunk imports are left out,
+             * or the two files would load in a circle; so are the modules of the other groups.
+             * Only these modules, not what they import. `tests/space-core-chunk.test.ts` holds
+             * the same four rules for it as for `space-core`.
+             */
+            {
+              name: 'space-small',
+              test: /[\\/](?:src[\\/](?:AgentContext|agent-lock[\\/](?:AgentLockProvider|AgentLockedState)|analytics[\\/](?:errors|link|readiness|tools)|api[\\/](?:agent-link|assistant|event-stream|reconcile-queue|stream-client|useAgentEventStream|useSubresourceUrl)|components[\\/](?:DropZone|ImageEmbeddingSection|InstallerDownload|LabeledSkeleton|LocalAppDialog|ReconnectAction|SettingsPanelHeader|StatusBadge|SupportDialog|UserAvatar|toast|useIntakeHeight)|credits[\\/](?:CreditsButton|store)|format|lib[\\/](?:agent-mode|end-video-pool-session|install-handoff|layoutFallback|realtimeTopic|useMediaQuery)|queue-ui|stitcher[\\/]api|studio[\\/](?:activity|availability|tools)|team[\\/](?:TeamContext|catalog[\\/](?:CatalogFreshness|FolderPicker|material-actions-client)|catalog-updater[\\/](?:LazyCatalogUpdaterDialog|backgroundSetupAnalytics)|catalogEventDomains|drive[\\/](?:BetaFolderPicker|BetaStorageNotice|DriveDataUseNotice|authorizationReturn|commercialDiagnostics|resumableUpload)|errors|explorer[\\/](?:ProcessPanel|TeamCompressorDialog|agentQueueParts|cancel-until-heard|explorerCommands|moveCoordinator|r2ResultPictures|rowKinds|sort|tileRetry|trashTruth|useAgentQueue|useThumbnailSession)|labels[\\/](?:MaterialTagChips|TaskLabelChip|materialTagStore)|lobby[\\/](?:InvitationList|SpaceCard|SpaceRemovalDialog)|materials[\\/](?:actions|browser-download|download-material|file-operation-outcome|materialActionAnalytics|tail)|members[\\/]OwnershipTransferDialog|persistedView|processing[\\/](?:AgentQueueProvider|useTeamOperation)|restitch[\\/](?:restitch-version|useRestitchPreparation)|routes|storage[\\/](?:loadPicker|spaceCache|spaceDerivatives|spaceHash|spaceSignals|spaceUpload|spaceUploadJournal)|tariffs[\\/](?:ContactAdminButton|TariffBanner|contactLinks|format|useSpaceAccess)|tasks[\\/](?:TaskAttachmentPicker|taskAnalytics|taskAttachmentEvents|useCoalescedWrite)|useTeamRealtime|useWakeCatalogSync|workspace[\\/](?:SettingsSection|history-rules|restitch[\\/]useRestitchReadiness))|transcription[\\/](?:LanguageCombobox|language)|translation[\\/](?:TextVariantViews|TranslateLauncher|TranslationProgress|analytics|api|useTextVariants)|updates[\\/]openNativeAppUpdate)|shared[\\/]dist[\\/](?:lifecycle|team[\\/](?:ai-credits|assistant|space-storage-md5|transcript-translation)))\.(?:tsx?|js)$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
             {
               name(id: string) {
                 // Dictionaries have no runtime dependencies. Keep their data separate so UI
