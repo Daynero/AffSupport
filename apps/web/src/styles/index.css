@@ -161,8 +161,6 @@
 @import './montage.css' layer(soty);
 /* The storage scale of an R2 space and its memory panel (057, US9). */
 @import './storage-meter.css' layer(soty);
-/* 094 — the inventory's YouTube player (components/ui/YouTubePlayer.tsx). */
-@import './youtube-player.css' layer(soty);
 /* The task editor, refined over the legacy sheet and the board's (070, 9и). */
 @import './task-editor.css' layer(soty);
 @import './skin.css' layer(soty);

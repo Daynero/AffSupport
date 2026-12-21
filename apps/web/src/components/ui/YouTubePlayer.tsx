@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Play } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../icons';
 import { Link } from './Navigation';
+import '../../styles/youtube-player.css';
 
 /**
  * One YouTube video, asked for only when a person presses play (094; also the welcome window).
@@ -12,8 +13,11 @@ import { Link } from './Navigation';
  * `infoDelivery`) — no `iframe_api` script. When YouTube cannot be reached (network, CSP,
  * an embed the owner forbade) the poster stays and a link opens the video on YouTube.
  *
- * Its rules are `styles/youtube-player.css`, in the inventory's layer like the storage
- * meter's. The words are the caller's, like every inventory component's.
+ * Its rules (`styles/youtube-player.css`) are imported here, not by `styles/index.css`: they
+ * travel with the lazy chunk of whoever shows a video (the atlas, the welcome window). For the
+ * same reason the component is not in `components/ui/index.ts` — a barrel export would pull
+ * the sheet into the first screens. Import it from `components/ui/YouTubePlayer`.
+ * The words are the caller's, like every inventory component's.
  */
 
 export const YOUTUBE_EMBED_ORIGIN = 'https://www.youtube-nocookie.com';

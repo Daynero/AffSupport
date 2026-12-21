@@ -1,6 +1,7 @@
 /* The inventory's YouTube player (components/ui/YouTubePlayer.tsx): a poster
    and a play button until pressed, then the youtube-nocookie embed. Imported by
-   styles/index.css with the rest of the inventory's layer. Tokens only. */
+   the component itself, so it travels with the lazy chunk that shows a video —
+   never in styles/index.css. Tokens only. */
 .ui-youtube {
   display: grid;
   gap: var(--space-2);

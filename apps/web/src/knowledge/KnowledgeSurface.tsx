@@ -10,15 +10,8 @@ import {
 import { analytics } from '../analytics/service';
 import { useOptionalAuth } from '../auth/AuthContext';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
-import {
-  Button,
-  Checkbox,
-  IconButton,
-  Modal,
-  Popover,
-  SearchField,
-  YouTubePlayer
-} from '../components/ui';
+import { Button, Checkbox, IconButton, Modal, Popover, SearchField } from '../components/ui';
+import { YouTubePlayer } from '../components/ui/YouTubePlayer';
 import { useI18n, type TranslationKey } from '../i18n';
 import { navigateTo } from '../lib/navigation';
 import { buildTeamRoute, type TeamRouteQuery, type TeamSection } from '../team/routes';

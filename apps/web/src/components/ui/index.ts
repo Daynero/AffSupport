@@ -215,15 +215,6 @@ export {
 export type { FinalDuration, FinalHandle } from './restitch-timeline-scale';
 export { StageProgress, type ProgressStage } from './StageProgress';
 /* The scale of an R2 space's storage: categories, reservation, free (057, US9). */
-export {
-  YouTubePlayer,
-  playerStateOf,
-  youTubeEmbedUrl,
-  youTubePoster,
-  youTubeWatchUrl,
-  YOUTUBE_EMBED_ORIGIN
-} from './YouTubePlayer';
-export type { YouTubePlayerProps } from './YouTubePlayer';
 export { StorageMeter } from './StorageMeter';
 export type {
   StorageMeterCategory,
