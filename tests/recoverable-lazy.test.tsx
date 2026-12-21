@@ -61,8 +61,12 @@ describe('recoverableLazy', () => {
     importer.mockResolvedValue(sectionModule);
     mount(section.Component);
 
-    expect(await screen.findByRole('button', { name: label('tryAgain') })).toBeTruthy();
-    expect(screen.getByRole('button', { name: label('reloadPage') })).toBeTruthy();
+    const tryAgain = await screen.findByRole('button', { name: label('tryAgain') });
+    expect(tryAgain.className).toContain('ui-color-primary');
+    // Beside a retry the reload is the quieter action.
+    expect(screen.getByRole('button', { name: label('reloadPage') }).className).not.toContain(
+      'ui-color-primary'
+    );
     fireEvent.click(screen.getByRole('button', { name: label('tryAgain') }));
 
     expect(await screen.findByText('section body')).toBeTruthy();
@@ -89,7 +93,7 @@ describe('recoverableLazy', () => {
     mount(section.Component);
 
     const reload = await screen.findByRole('button', { name: label('reloadPage') });
-    expect(reload).toBeTruthy();
+    expect(reload.className).toContain('ui-color-primary');
     expect(screen.queryByRole('button', { name: label('tryAgain') })).toBeNull();
     expect(screen.getAllByRole('button')).toHaveLength(1);
   });
@@ -104,7 +108,9 @@ describe('recoverableLazy', () => {
     // The retry suspends first (the failed state hidden under the fallback), then fails.
     await vi.waitFor(() => expect(screen.queryByText('loading')).toBeNull());
     expect(screen.getAllByRole('button')).toHaveLength(1);
-    expect(screen.getByRole('button', { name: label('reloadPage') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: label('reloadPage') }).className).toContain(
+      'ui-color-primary'
+    );
     expect(screen.queryByRole('button', { name: label('tryAgain') })).toBeNull();
 
     // A later mount (the window opened again) goes straight to the reload, without importing.

@@ -142,7 +142,11 @@ export function ChunkFailedActions({ onRetry }: { onRetry: (() => void) | null }
           {t('tryAgain')}
         </Button>
       )}
-      <Button variant={onRetry ? 'ghost' : undefined} onClick={() => window.location.reload()}>
+      <Button
+        color={onRetry ? undefined : 'primary'}
+        variant={onRetry ? 'ghost' : undefined}
+        onClick={() => window.location.reload()}
+      >
         {t('reloadPage')}
       </Button>
     </div>
