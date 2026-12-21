@@ -243,7 +243,15 @@ const FEATURE_092_PALETTE_WARMUP_ALLOWANCE = 9_600;
 //   not attributed          ~7.0  estimate: shared chunks without module maps
 // Shrinks when 090 moves the selection panel and the background menu behind lazy(): move the bytes
 // to a lazy allowance then, do not keep both. To be cut at the next re-baseline.
-const FEATURE_088_092_FIRST_SCREEN_ALLOWANCE = 39_200;
+// Cut 2026-12-21 (202a18673, 023357330, 98edb8c86, 9bcea28d6): lucide icons into two chunks (64 -> 2
+// files); the `space-core` group (44 small modules of the space's first screen into one chunk); 63
+// dictionary keys nothing referenced; the viewer's header actions back in the static import. Measured
+// at head 023357330 with this allowance at 0, headroom over the old 39 200 of the four soft sums:
+// shared/existing over 053 base 9 597 B; growth from clean 045 base 11 271 B; shared/existing vs
+// recalculated ratchet 11 425 B; total vs ratchet 10 972 B. New number = 39 200 - 9 597 (smallest)
+// + 3 000 (local Node reads 1.3-2.5 kB more than CI; builds of one commit differ by up to 600 B),
+// rounded up to 100 = 32 700.
+const FEATURE_088_092_FIRST_SCREEN_ALLOWANCE = 32_700;
 // 090 wave 3 (ff463f8ec), 2026-12-21: the Explorer's selection panel and the menu of the empty
 // place left the first screen — ExplorerSelection 3 924 B (fetched at the first pointerdown or
 // keydown in the Explorer) and ExplorerBackgroundMenu 842 B (at the first contextmenu or hover),
