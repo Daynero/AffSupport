@@ -192,7 +192,7 @@ describe('the open pages', () => {
     expect(banner?.textContent).toContain('15%');
     fireEvent.click(banner as HTMLElement);
     const dialog = await screen.findByRole('dialog');
-    expect(dialog.querySelectorAll('.public-referral-rules li')).toHaveLength(6);
+    expect(dialog.querySelectorAll('.referral-rules li')).toHaveLength(6);
     expect(dialog.textContent).toContain('$20');
     // A guest is sent to sign in, and comes back to the account.
     const cta = dialog.querySelector('a[href^="/login"]') as HTMLAnchorElement;

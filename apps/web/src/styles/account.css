@@ -214,6 +214,20 @@
   margin: 0;
 }
 
+/* The referral program's rules. One list for the cabinet, the profile menu's window and the open
+   pricing page, so it lives here, in the sheet every page has, and not with the open pages. */
+.referral-rules {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-5);
+  list-style: disc;
+}
+
+.referral-rules li::marker {
+  color: var(--color-accent-text);
+}
+
 /* The bonus account's four sums: a label over its value, four in a row, two on a phone. */
 .account-referral-totals {
   display: grid;

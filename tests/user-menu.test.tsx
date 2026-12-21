@@ -76,7 +76,7 @@ describe('user menu', () => {
     fireEvent.click(item);
 
     const dialog = await screen.findByRole('dialog');
-    expect(dialog.querySelectorAll('.public-referral-rules li')).toHaveLength(6);
+    expect(dialog.querySelectorAll('.referral-rules li')).toHaveLength(6);
     expect(dialog.textContent).toContain('15%');
   });
 

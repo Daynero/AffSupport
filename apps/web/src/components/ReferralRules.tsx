@@ -22,7 +22,7 @@ export function ReferralRules({
   const { t } = useI18n();
   const min = `$${minPayoutUsd}`;
   return (
-    <ul className={`public-referral-rules${className ? ` ${className}` : ''}`}>
+    <ul className={`referral-rules${className ? ` ${className}` : ''}`}>
       <li>{t('referralRule1', { percent, months })}</li>
       <li>{t('referralRule2', { holdDays })}</li>
       <li>{t('referralRule3')}</li>
