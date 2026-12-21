@@ -14,7 +14,9 @@
 :root[data-holiday='winter'] .home-tile-artwork {
   container-type: size;
   /* The bee's placement, as .home-tile-bee in home.css has it. */
-  --holiday-bee-right: calc(var(--space-6) * 10 - var(--space-1-5) + var(--space-1) + var(--space-1-5));
+  --holiday-bee-right: calc(
+    var(--space-6) * 10 - var(--space-1-5) + var(--space-1) + var(--space-1-5)
+  );
   --holiday-bee-bottom: calc((var(--space-6) + var(--space-1)) * -1 + var(--space-1-5));
   /* One pixel of the bee picture: its height is 156.975% of the banner's. */
   --holiday-bee-px: calc(156.975cqh / 1199);
@@ -32,7 +34,8 @@
   height: calc(380 * var(--holiday-bee-px));
   /* The bee leans 3° about the middle of its base; the hat leans with it. */
   transform: rotate(-3deg);
-  transform-origin: calc((656 - 330) * var(--holiday-bee-px)) calc((1199 - 90) * var(--holiday-bee-px));
+  transform-origin: calc((656 - 330) * var(--holiday-bee-px))
+    calc((1199 - 90) * var(--holiday-bee-px));
   -webkit-mask-size: 100% 100%;
   mask-size: 100% 100%;
   pointer-events: none;
@@ -129,13 +132,33 @@
 
 /* One column of tools carries a drift on its first tile: the middle one, or the first
    or the last by seed. */
-:root[data-holiday='winter'] .home-tools > :not(:nth-child(2)) .home-stack > .home-tile:first-child::after,
-:root[data-holiday='winter'][data-holiday-seed='1'] .home-tools > :nth-child(2) .home-stack > .home-tile:first-child::after,
-:root[data-holiday='winter'][data-holiday-seed='3'] .home-tools > :nth-child(2) .home-stack > .home-tile:first-child::after {
+:root[data-holiday='winter']
+  .home-tools
+  > :not(:nth-child(2))
+  .home-stack
+  > .home-tile:first-child::after,
+:root[data-holiday='winter'][data-holiday-seed='1']
+  .home-tools
+  > :nth-child(2)
+  .home-stack
+  > .home-tile:first-child::after,
+:root[data-holiday='winter'][data-holiday-seed='3']
+  .home-tools
+  > :nth-child(2)
+  .home-stack
+  > .home-tile:first-child::after {
   content: none;
 }
-:root[data-holiday='winter'][data-holiday-seed='1'] .home-tools > :nth-child(1) .home-stack > .home-tile:first-child::after,
-:root[data-holiday='winter'][data-holiday-seed='3'] .home-tools > :nth-child(3) .home-stack > .home-tile:first-child::after {
+:root[data-holiday='winter'][data-holiday-seed='1']
+  .home-tools
+  > :nth-child(1)
+  .home-stack
+  > .home-tile:first-child::after,
+:root[data-holiday='winter'][data-holiday-seed='3']
+  .home-tools
+  > :nth-child(3)
+  .home-stack
+  > .home-tile:first-child::after {
   content: '';
 }
 

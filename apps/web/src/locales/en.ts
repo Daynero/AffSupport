@@ -3489,7 +3489,7 @@ export const en = {
   catalogUpdaterFilterInterval: 'Frequency',
   catalogUpdaterHiddenSelected: '{count} selected outside this filter',
   catalogUpdaterHistory: 'History',
-  catalogUpdaterVideoCatalogs: 'This video\'s catalogs',
+  catalogUpdaterVideoCatalogs: "This video's catalogs",
   catalogUpdaterHistoryFailed: 'Could not load update history.',
   catalogUpdaterHistoryEmpty: 'No update attempts yet.',
   // 081: the catalog sheet editor.

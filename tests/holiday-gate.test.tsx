@@ -81,11 +81,13 @@ describe('what ships with the page', () => {
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '')
       .match(/[^{}]+(?=\{)/g)!
-      .flatMap(group => group.split(','))
+      .flatMap(group => group.split(/,(?![^(]*\))/))
       .map(selector => selector.trim())
       .filter(selector => selector && !selector.startsWith('@media'));
     for (const selector of selectors) {
-      expect(selector, selector).toMatch(/^(:root\[data-holiday='winter'\]|:root\.holiday-paused|\.holiday-snow)/);
+      expect(selector, selector).toMatch(
+        /^(:root\[data-holiday='winter'\]|:root\.holiday-paused|\.holiday-snow)/
+      );
     }
   });
 });
