@@ -39,7 +39,13 @@ async function catalog(snapshot: Record<string, unknown>, createdBy: string | nu
     productCount: 3,
     sheetUrl: `https://docs.google.com/spreadsheets/d/${sheet}/edit`,
     videoLink: image ? null : 'https://drive.google.com/file/d/video/view?usp=sharing',
-    settingsSnapshot: { title: 'T', description: 'D', price: 10, imageLink: 'https://i.test/a.png', ...snapshot },
+    settingsSnapshot: {
+      title: 'T',
+      description: 'D',
+      price: 10,
+      imageLink: 'https://i.test/a.png',
+      ...snapshot
+    },
     createdBy
   };
   const linked = await harness.root<{ result: { linked: boolean } }>(
@@ -152,7 +158,12 @@ describe('the trigger seeds the profile from the creation choice', () => {
   it('each switch asked wins over the opposite default', async () => {
     const off = await profile(
       await catalog({
-        updateRequested: { refreshImages: false, refreshTexts: false, changeIds: false, randomLinkVariation: false }
+        updateRequested: {
+          refreshImages: false,
+          refreshTexts: false,
+          changeIds: false,
+          randomLinkVariation: false
+        }
       })
     );
     expect(off).toMatchObject({
@@ -161,35 +172,67 @@ describe('the trigger seeds the profile from the creation choice', () => {
       change_ids: false,
       random_link_variation: false
     });
-    const on = await profile(await catalog({ updateRequested: { growProducts: true, restitch: true } }));
+    const on = await profile(
+      await catalog({ updateRequested: { growProducts: true, restitch: true } })
+    );
     expect(on).toMatchObject({ grow_products: true, restitch: true });
   });
 
   it('restitch asked off beats restitchRequested', async () => {
-    const p = await profile(await catalog({ restitchRequested: true, updateRequested: { restitch: false } }));
+    const p = await profile(
+      await catalog({ restitchRequested: true, updateRequested: { restitch: false } })
+    );
     expect(p.restitch).toBe(false);
   });
 
   it('growCount: a number, an explicit null, out of range, and only with growth on', async () => {
-    expect((await profile(await catalog({ updateRequested: { growProducts: true, growCount: 7 } }))).grow_count).toBe(7);
-    expect((await profile(await catalog({ updateRequested: { growProducts: true, growCount: null } }))).grow_count).toBeNull();
-    expect((await profile(await catalog({ updateRequested: { growProducts: true, growCount: 2501 } }))).grow_count).toBeNull();
-    expect((await profile(await catalog({ updateRequested: { growProducts: true, growCount: 2500 } }))).grow_count).toBe(2500);
-    expect((await profile(await catalog({ updateRequested: { growProducts: false, growCount: 7 } }))).grow_count).toBeNull();
+    expect(
+      (await profile(await catalog({ updateRequested: { growProducts: true, growCount: 7 } })))
+        .grow_count
+    ).toBe(7);
+    expect(
+      (await profile(await catalog({ updateRequested: { growProducts: true, growCount: null } })))
+        .grow_count
+    ).toBeNull();
+    expect(
+      (await profile(await catalog({ updateRequested: { growProducts: true, growCount: 2501 } })))
+        .grow_count
+    ).toBeNull();
+    expect(
+      (await profile(await catalog({ updateRequested: { growProducts: true, growCount: 2500 } })))
+        .grow_count
+    ).toBe(2500);
+    expect(
+      (await profile(await catalog({ updateRequested: { growProducts: false, growCount: 7 } })))
+        .grow_count
+    ).toBeNull();
   });
 
   it('a creator without the process right gets the defaults', async () => {
     const p = await profile(
-      await catalog({ updateRequested: { growProducts: true, restitch: true, updateInterval: '1d' } }, VIEWER)
+      await catalog(
+        { updateRequested: { growProducts: true, restitch: true, updateInterval: '1d' } },
+        VIEWER
+      )
     );
     expect(p).toMatchObject({ grow_products: false, restitch: false });
   });
 
   it('values of the wrong type are ignored and never fail the creation', async () => {
     const id = await catalog({
-      updateRequested: { growProducts: 'yes', growCount: 'x', restitch: 1, updateInterval: 5, refreshTexts: [] }
+      updateRequested: {
+        growProducts: 'yes',
+        growCount: 'x',
+        restitch: 1,
+        updateInterval: 5,
+        refreshTexts: []
+      }
     });
-    expect(await profile(id)).toMatchObject({ grow_products: false, restitch: false, refresh_texts: true });
+    expect(await profile(id)).toMatchObject({
+      grow_products: false,
+      restitch: false,
+      refresh_texts: true
+    });
     expect(await item(id)).toBeUndefined();
     const notObject = await catalog({ updateRequested: 'grow' });
     expect(await profile(notObject)).toMatchObject({ grow_products: false });
@@ -199,7 +242,12 @@ describe('the trigger seeds the profile from the creation choice', () => {
     const p = await profile(
       await catalog({
         _catalogCreativeKind: 'image',
-        updateRequested: { refreshImages: true, growProducts: true, restitch: true, randomLinkVariation: true }
+        updateRequested: {
+          refreshImages: true,
+          growProducts: true,
+          restitch: true,
+          randomLinkVariation: true
+        }
       })
     );
     expect(p).toMatchObject({
@@ -294,7 +342,10 @@ describe('several videos in an R2 space', () => {
         [space]
       )
     )[0]!.id;
-    await harness.root('update public.teams set storage_root_material_id=$2 where id=$1', [space, folder]);
+    await harness.root('update public.teams set storage_root_material_id=$2 where id=$1', [
+      space,
+      folder
+    ]);
     await harness.root('commit');
     const r2material = async (category: string, mime: string) => {
       const n = ++seq;
@@ -368,17 +419,27 @@ describe('the trigger writes the schedule', () => {
   });
 
   it('an invalid or null interval makes no item', async () => {
-    expect(await item(await catalog({ updateRequested: { updateInterval: '2d' } }))).toBeUndefined();
-    expect(await item(await catalog({ updateRequested: { updateInterval: null } }))).toBeUndefined();
+    expect(
+      await item(await catalog({ updateRequested: { updateInterval: '2d' } }))
+    ).toBeUndefined();
+    expect(
+      await item(await catalog({ updateRequested: { updateInterval: null } }))
+    ).toBeUndefined();
   });
 
   it('a space on a tariff pause: the choice is not applied and no schedule is left behind', async () => {
     const pausedOwner = '91000000-0000-4000-8000-000000000003';
-    await createUser(harness, { id: pausedOwner, email: 'paused@choice.test', displayName: 'Paused' });
+    await createUser(harness, {
+      id: pausedOwner,
+      email: 'paused@choice.test',
+      displayName: 'Paused'
+    });
     // The space is made while its owner is an admin, then the owner stops being one: no tariff, paused.
     await harness.root(`insert into public.admin_users (user_id) values ($1)`, [pausedOwner]);
     const paused = (
-      await harness.asUser<{ id: string }>(pausedOwner, 'select id from public.create_team($1)', ['Paused'])
+      await harness.asUser<{ id: string }>(pausedOwner, 'select id from public.create_team($1)', [
+        'Paused'
+      ])
     )[0]!.id;
     await harness.root(`delete from public.admin_users where user_id = $1`, [pausedOwner]);
     const credential = await harness.root<{ id: string }>(
@@ -397,7 +458,9 @@ describe('the trigger writes the schedule', () => {
       )
     )[0]!.id;
     const allowed = (
-      await harness.root<{ ok: boolean }>('select private.team_workspace_allowed($1) as ok', [paused])
+      await harness.root<{ ok: boolean }>('select private.team_workspace_allowed($1) as ok', [
+        paused
+      ])
     )[0]!.ok;
     expect(allowed).toBe(false);
     await harness.root('select private.apply_tariff_pauses($1)', [paused]);
@@ -409,7 +472,10 @@ describe('the trigger writes the schedule', () => {
     connectionId = conn;
     let id: string;
     try {
-      id = await catalog({ updateRequested: { growProducts: true, updateInterval: '1d' } }, pausedOwner);
+      id = await catalog(
+        { updateRequested: { growProducts: true, updateInterval: '1d' } },
+        pausedOwner
+      );
     } finally {
       teamId = saved;
       connectionId = savedConnection;
