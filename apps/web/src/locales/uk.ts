@@ -6588,10 +6588,6 @@ export const uk: Record<keyof typeof en, string> = {
   knowledgePlaceCatalogsPath: 'Простір → Каталоги',
   knowledgePlaceCatalogsSummary:
     'Усі каталоги простору: стан, наступне оновлення, розклад. Картка каталогу — налаштування одного. «Оновити» — одразу.',
-  knowledgePlaceCatalogSheet: 'Редагувати таблицю',
-  knowledgePlaceCatalogSheetPath: 'Каталоги → каталог → Редагувати таблицю',
-  knowledgePlaceCatalogSheetSummary:
-    'Таблиця каталогу — те, що бачить Facebook. Правте тут: оновлення перепише ручні зміни в Google-таблиці.',
   knowledgePlaceCatalogContent: 'Змінити вміст',
   knowledgePlaceCatalogContentPath: 'Каталоги → каталог → Змінити вміст',
   knowledgePlaceCatalogContentSummary:
