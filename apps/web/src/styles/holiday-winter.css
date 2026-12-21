@@ -1,0 +1,238 @@
+/* Winter holidays (Christmas and the New Year): the bee's hat, snow settled on a few
+   blocks and a light fall of snow behind the page.
+
+   Loaded only by the lazy holiday layer, and only inside the season with the
+   decorations on (lib/holiday-gate.ts). Every rule waits for the attribute the
+   layer puts on <html>, so switching off takes the look away at once, even
+   though the sheet stays in the document. Nothing here moves layout: the hat
+   and the caps are absolute pseudo-elements, the fall is a transform. */
+
+/* ---- The hat ------------------------------------------------------------------------
+   A layer over the space banner's bee; the picture itself is untouched. The hat is
+   drawn in the bee picture's own pixels (1312 × 1199) and placed with the numbers
+   home.css gives the bee, so it sits on the head at every banner height. */
+:root[data-holiday='winter'] .home-tile-artwork {
+  container-type: size;
+  /* The bee's placement, as .home-tile-bee in home.css has it. */
+  --holiday-bee-right: calc(
+    var(--space-6) * 10 - var(--space-1-5) + var(--space-1) + var(--space-1-5)
+  );
+  --holiday-bee-bottom: calc((var(--space-6) + var(--space-1)) * -1 + var(--space-1-5));
+  /* One pixel of the bee picture: its height is 156.975% of the banner's. */
+  --holiday-bee-px: calc(156.975cqh / 1199);
+}
+
+:root[data-holiday='winter'] .home-tile-artwork::before,
+:root[data-holiday='winter'] .home-tile-artwork::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  /* The hat's box in the bee picture: x 330–930, y 90–470. */
+  right: calc(var(--holiday-bee-right) + (1312 - 930) * var(--holiday-bee-px));
+  bottom: calc(var(--holiday-bee-bottom) + (1199 - 470) * var(--holiday-bee-px));
+  width: calc(600 * var(--holiday-bee-px));
+  height: calc(380 * var(--holiday-bee-px));
+  /* The bee leans 3° about the middle of its base; the hat leans with it. */
+  transform: rotate(-3deg);
+  transform-origin: calc((656 - 330) * var(--holiday-bee-px))
+    calc((1199 - 90) * var(--holiday-bee-px));
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  pointer-events: none;
+}
+
+:root[data-holiday='winter'] .home-tile-artwork::before {
+  background:
+    linear-gradient(to bottom, transparent 55%, var(--holiday-hat-fold) 80%),
+    radial-gradient(
+      circle at 46% 22%,
+      var(--holiday-hat-light),
+      var(--holiday-hat) 32%,
+      var(--holiday-hat-deep) 62%,
+      var(--holiday-hat-shadow) 100%
+    );
+  -webkit-mask-image: url('../holiday/winter/hat-cone.svg');
+  mask-image: url('../holiday/winter/hat-cone.svg');
+}
+
+:root[data-holiday='winter'] .home-tile-artwork::after {
+  background: radial-gradient(
+    circle at 40% 25%,
+    var(--holiday-fur) 30%,
+    var(--holiday-fur-shade) 70%,
+    var(--holiday-fur-deep)
+  );
+  -webkit-mask-image: url('../holiday/winter/hat-fur.svg');
+  mask-image: url('../holiday/winter/hat-fur.svg');
+}
+
+/* ---- Snow settled on blocks ---------------------------------------------------------
+   A drift on the top edge of a few main blocks: half above the edge, half over the
+   border, never as far as the first line of text. Which blocks, and where along the
+   edge, changes with the seed the layer draws for each visit. */
+:root[data-holiday='winter'] .team-space-shell-body {
+  position: relative;
+}
+
+:root[data-holiday='winter'] :is(.team-space-shell-chrome, .team-space-shell-body)::before,
+:root[data-holiday='winter'] .home-section--spaces .home-tile::after,
+:root[data-holiday='winter'] .home-tools .home-stack > .home-tile:first-child::after {
+  content: '';
+  position: absolute;
+  z-index: var(--layer-raised);
+  top: calc(var(--space-3) * -1);
+  left: var(--holiday-cap-x, 12%);
+  width: var(--holiday-cap-width, 22%);
+  min-width: calc(var(--space-6) * 3);
+  height: var(--space-6);
+  background: linear-gradient(
+    to bottom,
+    var(--holiday-snow) 0 30%,
+    var(--holiday-snow-mid) 60%,
+    var(--holiday-snow-shade)
+  );
+  -webkit-mask: url('../holiday/winter/snow-cap.svg') 0 0 / 100% 100% no-repeat;
+  mask: url('../holiday/winter/snow-cap.svg') 0 0 / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+/* The space's tab strip keeps its own drift wherever the seed puts the others. */
+:root[data-holiday='winter'] .team-space-shell-chrome {
+  --holiday-cap-x: 64%;
+  --holiday-cap-width: 18%;
+}
+:root[data-holiday='winter'] .team-space-shell-body {
+  --holiday-cap-x: 6%;
+  --holiday-cap-width: 16%;
+}
+:root[data-holiday='winter'] .home-section--spaces .home-tile {
+  --holiday-cap-x: 4%;
+  --holiday-cap-width: 20%;
+}
+
+:root[data-holiday='winter'][data-holiday-seed='1'] .team-space-shell-chrome {
+  --holiday-cap-x: 8%;
+  --holiday-cap-width: 22%;
+}
+:root[data-holiday='winter'][data-holiday-seed='1'] .team-space-shell-body {
+  --holiday-cap-x: 58%;
+}
+
+:root[data-holiday='winter'][data-holiday-seed='2'] .team-space-shell-chrome {
+  --holiday-cap-x: 34%;
+  --holiday-cap-width: 26%;
+}
+:root[data-holiday='winter'][data-holiday-seed='2'] .team-space-shell-body::before {
+  content: none;
+}
+:root[data-holiday='winter'][data-holiday-seed='2'] .home-section--spaces .home-tile {
+  --holiday-cap-x: 22%;
+  --holiday-cap-width: 14%;
+}
+
+:root[data-holiday='winter'][data-holiday-seed='3'] .team-space-shell-body {
+  --holiday-cap-x: 40%;
+  --holiday-cap-width: 24%;
+}
+
+/* One column of tools carries a drift on its first tile: the middle one, or the first
+   or the last by seed. */
+:root[data-holiday='winter']
+  .home-tools
+  > :not(:nth-child(2))
+  .home-stack
+  > .home-tile:first-child::after,
+:root[data-holiday='winter'][data-holiday-seed='1']
+  .home-tools
+  > :nth-child(2)
+  .home-stack
+  > .home-tile:first-child::after,
+:root[data-holiday='winter'][data-holiday-seed='3']
+  .home-tools
+  > :nth-child(2)
+  .home-stack
+  > .home-tile:first-child::after {
+  content: none;
+}
+:root[data-holiday='winter'][data-holiday-seed='1']
+  .home-tools
+  > :nth-child(1)
+  .home-stack
+  > .home-tile:first-child::after,
+:root[data-holiday='winter'][data-holiday-seed='3']
+  .home-tools
+  > :nth-child(3)
+  .home-stack
+  > .home-tile:first-child::after {
+  content: '';
+}
+
+/* Tool tiles drift from a different place than the space's, so the row does not repeat. */
+:root[data-holiday='winter'] .home-tools .home-tile {
+  --holiday-cap-x: 52%;
+  --holiday-cap-width: 30%;
+}
+
+/* ---- Falling snow -------------------------------------------------------------------
+   Behind the page, over the honeycomb: it shows between the blocks and never on what
+   is written. One sheet of flakes (large ones on a big tile, small ones on half of it)
+   slides down by exactly one big tile and loops: a single transform on the compositor,
+   no script per frame. It moves in steps, about ten a second, which a slow fall does
+   not show and which leaves the compositor idle between them. */
+.holiday-snow {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-beneath);
+  overflow: hidden;
+  pointer-events: none;
+  opacity: var(--holiday-flake-opacity);
+}
+
+.holiday-snow::before {
+  --holiday-tile: calc(var(--space-6) * 13);
+  content: '';
+  position: absolute;
+  top: calc(var(--holiday-tile) * -1);
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background-image:
+    radial-gradient(circle at 12% 18%, var(--holiday-flake) 0 2px, transparent 3px),
+    radial-gradient(circle at 37% 64%, var(--holiday-flake) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 63% 31%, var(--holiday-flake) 0 2.5px, transparent 3.5px),
+    radial-gradient(circle at 81% 77%, var(--holiday-flake) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 92% 9%, var(--holiday-flake) 0 2px, transparent 3px),
+    radial-gradient(circle at 24% 46%, var(--holiday-flake) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 71% 88%, var(--holiday-flake) 0 1px, transparent 1.5px);
+  background-size:
+    var(--holiday-tile) var(--holiday-tile),
+    var(--holiday-tile) var(--holiday-tile),
+    var(--holiday-tile) var(--holiday-tile),
+    var(--holiday-tile) var(--holiday-tile),
+    var(--holiday-tile) var(--holiday-tile),
+    calc(var(--holiday-tile) / 2) calc(var(--holiday-tile) / 2),
+    calc(var(--holiday-tile) / 2) calc(var(--holiday-tile) / 2);
+  animation: holiday-snow-fall var(--holiday-fall-near) steps(160) infinite;
+  will-change: transform;
+}
+
+@keyframes holiday-snow-fall {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, var(--holiday-tile), 0);
+  }
+}
+
+/* A hidden tab draws nothing it does not have to. */
+:root.holiday-paused .holiday-snow::before {
+  animation-play-state: paused;
+}
+
+/* No motion for whoever asked for none: the settled snow and the hat stay, the fall goes. */
+@media (prefers-reduced-motion: reduce) {
+  .holiday-snow {
+    display: none;
+  }
+}

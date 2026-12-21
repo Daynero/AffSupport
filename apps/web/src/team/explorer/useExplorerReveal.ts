@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CatalogMaterialItem } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
 import { useI18n } from '../../i18n';
@@ -111,6 +111,38 @@ export function useExplorerReveal({
     select,
     tellMissing
   ]);
+
+  /*
+   * A folder the address names and the space no longer has, with no file beside it — a link to
+   * a folder since deleted. The tree is read once more before anyone is told: it is a kept copy,
+   * and a folder a colleague made a moment ago is not in it yet. A read that fails proves
+   * nothing, and nothing is said.
+   */
+  const refreshTree = explorer.refreshStrict;
+  const [checkedFolder, setCheckedFolder] = useState<string | null>(null);
+  const askedFolder = useRef<string | null>(null);
+  const missingFolderId =
+    !revealItemId && !searching && !query.trash && query.folderId && explorer.nodes
+      ? nodeOf(query.folderId)
+        ? null
+        : query.folderId
+      : null;
+  useEffect(() => {
+    if (!missingFolderId) return;
+    if (checkedFolder === missingFolderId) {
+      tellMissing('folder', missingFolderId);
+      return;
+    }
+    if (askedFolder.current === missingFolderId) return;
+    askedFolder.current = missingFolderId;
+    void refreshTree().then(
+      () => setCheckedFolder(missingFolderId),
+      // Failed, or overtaken by a newer read: asked again when the tree next changes.
+      () => {
+        askedFolder.current = null;
+      }
+    );
+  }, [checkedFolder, explorer.nodes, missingFolderId, refreshTree, tellMissing]);
 
   /**
    * Where a file lives: its folder opens with the file selected. A parent the tree does not know is

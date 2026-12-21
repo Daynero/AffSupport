@@ -1279,6 +1279,9 @@ export const en = {
   language: 'Language',
   themeToDark: 'Switch to dark mode',
   themeToLight: 'Switch to light mode',
+  themeLabel: 'Theme',
+  themeValueDark: 'Dark',
+  themeValueLight: 'Light',
   powerControl: 'Soty power limit',
   powerPanelTitle: 'Power',
   powerLimitAt: 'Using up to {percent}% of this computer',
@@ -2155,7 +2158,7 @@ export const en = {
   sessionExpired: 'Your session has expired. Sign in again to start a new task.',
   signOut: 'Sign out',
   signOutError: 'Soty could not sign you out. Check your connection and try again.',
-  account: 'Account',
+  account: 'My settings',
   adminPanel: 'Admin panel',
   userMenu: 'Open user menu',
   userMenuHere: 'You are here',
@@ -2182,7 +2185,7 @@ export const en = {
   marketingOptional: 'Optional. Soty works without marketing consent.',
   continueSoty: 'Continue to Soty',
   saving: 'Saving…',
-  accountTitle: 'Account',
+  accountTitle: 'My settings',
   accountSubtitle: 'Who you are in Soty, your spaces, and the app on this computer.',
   accountProfileTitle: 'Profile',
   accountSaved: 'Saved',
@@ -2199,6 +2202,7 @@ export const en = {
   accountTheme: 'Theme',
   accountThemeLight: 'Light',
   accountThemeDark: 'Dark',
+  accountHolidayDecorations: 'Holiday decorations',
   accountLocalAppTitle: 'On this computer',
   accountLocalAppDescription:
     'The Soty app runs the tools here — compressing, transcribing, re-stitching. This page connects to it.',
@@ -2514,8 +2518,6 @@ export const en = {
   teamWorkspace: 'Spaces',
   teamName: 'Space name',
   teamRenameTitle: 'Name',
-  teamRenameDescription:
-    'What the space is called in the switcher, the list of spaces and invitations.',
   teamRenameSave: 'Save name',
   teamRenameSaved: 'Space renamed',
   teamAuditTeamRenamed: 'Space renamed',
@@ -2566,8 +2568,6 @@ export const en = {
   teamInvitationExpired: 'Expired',
   teamInvitationActionsFor: 'More for {email}',
   teamInvitationLinkTitle: 'Invitation link',
-  teamInvitationLinkHint:
-    'This environment does not send invitation mail. Copy this link and give it to the person yourself.',
   teamInvitationLinkCopy: 'Copy link',
   teamInvitationLinkCopied: 'Link copied',
   teamDriveTitle: 'Google Drive storage',
@@ -2728,10 +2728,6 @@ export const en = {
   teamMemberMetadataHint:
     'Change file details and notes, catalog settings, launch dictionaries and shared space preferences.',
   teamMemberDetails: 'About: {permission}',
-  teamInvitationBetaHint:
-    'No email is sent in beta. After creating the invitation, copy its link and share it with the person.',
-  teamInvitationPilotHint:
-    'This space keeps its files in Soty storage, which is in a closed pilot. Only a pilot user can accept the invitation: ask the Soty administrator to add the person.',
   teamInvitationCreateLink: 'Create invitation',
   teamPermissionView: 'View space content',
   teamPermissionDownload: 'Download to computer',
@@ -4195,6 +4191,7 @@ export const en = {
   palettePlaceholder: 'A section, an action, a file, a task, a launch…',
   paletteStart: 'Type to search the space',
   paletteNothing: 'Nothing found',
+  paletteSearchFailed: 'Search did not respond',
   paletteGroupMaterials: 'Files',
   paletteGroupRecent: 'Recent',
   materialCatalogOfVideo: 'A catalog for “{name}”',
@@ -4374,14 +4371,10 @@ export const en = {
   teamTrashOrigin: 'Was in',
   teamTrashSchedulePaused: 'Schedule paused',
   teamTrashLoadMore: 'Show older',
-  teamTrashRetentionNoteR2:
-    'This space keeps trashed files for 7 days, then deletes them for good. Emptying the trash frees the space at once.',
   teamTrashDeleteForeverBody: 'Its space is freed at once. It cannot be undone.',
   teamTrashDeleteKept: '“{name}” is still used by a task or a catalog — it stays in the trash.',
   teamTrashEmptyBodyR2:
     'Everything in the trash is deleted for good and its space is freed at once. It cannot be undone; anything a task or a catalog still uses stays in the trash.',
-  teamTrashRetentionNote:
-    'These files are in the Google Drive trash. Drive decides how long they stay restorable — usually 30 days.',
   teamTaskCardActions: 'Actions for “{name}”',
   teamTaskBulkActions: 'Do to all',
   teamTaskBulkDone: 'Done for {count}',
@@ -4858,7 +4851,6 @@ export const en = {
   teamAccountsLoading: 'Loading accounts…',
   teamAccountsLoadFailed: 'Could not load the accounts.',
   teamAccountsEmpty: 'No accounts yet',
-  teamAccountsEmptyBody: 'Add a social account — v31, for example — and its advertising accounts.',
   teamAccountsEmptySearch: 'Nothing found for “{query}”.',
   teamAccountsEmptyFree: 'No free ad accounts right now.',
   teamAccountsEmptyBusy: 'No busy ad accounts.',
@@ -5030,9 +5022,7 @@ export const en = {
   teamTaskAccountFilterClear: 'Show every account',
   // Task tags (018): the space's own dictionary, hung on tasks.
   teamTranscriptPreferencesTitle: 'Transcripts',
-  teamTranscriptPreferencesDescription: 'Your personal preference.',
   teamTaskPreferencesTitle: 'Tasks',
-  teamTaskPreferencesDescription: 'For everyone in the space.',
   teamSettingsTabTags: 'Tags',
   teamTaskTagsTitle: 'Task tags',
   teamTaskTagsDescription: 'Labels on cards in the Tasks tab: filter and sort the board by them.',
@@ -5134,6 +5124,7 @@ export const en = {
   teamErrorCorruptOrProtected: 'That file could not be read — it may be damaged or protected.',
   teamErrorRateLimited: 'Too many requests. Wait a moment and try again.',
   teamErrorDriveUnavailable: 'Google Drive is not responding. Try again shortly.',
+  teamErrorStorageUnavailable: 'Storage is not responding. Try again in a moment.',
   teamErrorBackendUnreachable:
     'No connection to the Soty server. Work resumes when the connection is back.',
   teamErrorDriveStorageFull:
