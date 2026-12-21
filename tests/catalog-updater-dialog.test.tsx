@@ -364,7 +364,10 @@ describe.each(['checkbox', 'search', 'bar'] as const)(
       expect(polo.checked || shirt.checked).toBe(false);
       expect(window.history.length).toBe(historyLength);
       expect(window.location.href).toBe(address);
-      expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+      // The focus comes back on the next frame (the bar it stood in is gone by then).
+      await waitFor(() =>
+        expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+      );
       await userEvent.keyboard('{Escape}');
       expect(onClose).toHaveBeenCalledTimes(1);
     });
