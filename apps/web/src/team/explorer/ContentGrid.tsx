@@ -49,7 +49,6 @@ import type { Modifiers } from './selectionGestures';
 import { RowActions, type RowActionsProps } from './RowActions';
 import { RowName } from './RowName';
 import { useReturnToViewedFile } from './useReturnToViewedFile';
-import { warmPreviewActions } from '../preview/warmPreviewActions';
 import { useExplorer } from './ExplorerProvider';
 import { MorePages } from './MorePages';
 import { MaterialTags } from '../labels/MaterialTags';
@@ -417,10 +416,7 @@ function Tile({
 
   const open = () => {
     if (row.kind === 'folder') onOpenFolder(row.driveFileId);
-    else {
-      warmPreviewActions();
-      onPreview?.(previewSummary(row));
-    }
+    else onPreview?.(previewSummary(row));
   };
 
   return (

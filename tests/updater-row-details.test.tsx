@@ -65,6 +65,7 @@ const renderRow = () =>
           teamId={TEAM_ID}
           permissions={DEFAULT_ROLE_PERMISSIONS.owner}
           onChanged={vi.fn()}
+          onConfigure={vi.fn()}
         />
       </TeamProvider>
     </ToastProvider>
@@ -112,32 +113,16 @@ describe('deleting a catalog from its row', () => {
 });
 
 describe('a catalog in the updater', () => {
-  it('opens its details card, with where it lives, and does not offer the card again', async () => {
+  it('opens its card from the menu, and does not offer the details card', async () => {
     localStorage.setItem('language', 'en');
+    const onConfigure = vi.fn();
     const user = userEvent.setup();
-    render(
-      <ToastProvider>
-        <TeamProvider realtime={false} initialTeams={[owned]}>
-          <UpdaterRowActions
-            row={row}
-            teamId={TEAM_ID}
-            permissions={DEFAULT_ROLE_PERMISSIONS.owner}
-            onChanged={vi.fn()}
-          />
-        </TeamProvider>
-      </ToastProvider>
-    );
+    renderActions({ onConfigure });
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Catalog card/ }));
-    const card = await screen.findByRole('dialog', { name: 'Details' });
-    expect(card.querySelector('.team-material-detail-name')?.textContent).toContain('TR 7 catalog');
-    expect(card.textContent).toContain('Polo');
-    const more = within(card).queryByRole('button', { name: /^Actions for/ });
-    if (more) {
-      await user.click(more);
-      const names = screen.getAllByRole('menuitem').map(item => item.textContent ?? '');
-      expect(names.some(name => name.startsWith('Details'))).toBe(false);
-    }
+    const names = (await screen.findAllByRole('menuitem')).map(item => item.textContent ?? '');
+    expect(names.some(name => name === 'Details')).toBe(false);
+    await user.click(screen.getByRole('menuitem', { name: /^Catalog card/ }));
+    expect(onConfigure).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -159,6 +144,7 @@ describe('copy link on a catalog row', () => {
             teamId={TEAM_ID}
             permissions={DEFAULT_ROLE_PERMISSIONS.owner}
             onChanged={vi.fn()}
+            onConfigure={vi.fn()}
           />
         </TeamProvider>
       </ToastProvider>
@@ -181,28 +167,6 @@ describe('copy link on a catalog row', () => {
     expect(link).not.toHaveBeenCalled();
     expect(await screen.findByText('Address copied')).toBeTruthy();
   });
-
-  it('shows the feed address in the details of a catalog in a space on Soty storage', async () => {
-    localStorage.setItem('language', 'en');
-    rememberSpaceBackend(TEAM_ID, 'r2');
-    const user = userEvent.setup();
-    render(
-      <ToastProvider>
-        <TeamProvider realtime={false} initialTeams={[owned]}>
-          <UpdaterRowActions
-            row={{ ...row, sheetUrl: FEED }}
-            teamId={TEAM_ID}
-            permissions={DEFAULT_ROLE_PERMISSIONS.owner}
-            onChanged={vi.fn()}
-          />
-        </TeamProvider>
-      </ToastProvider>
-    );
-    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Catalog card/ }));
-    const card = await screen.findByRole('dialog', { name: 'Details' });
-    expect((within(card).getByDisplayValue(FEED) as HTMLInputElement).readOnly).toBe(true);
-  }, 20_000);
 
   it('copies a public share link for an ordinary file in a space on Soty storage', async () => {
     localStorage.setItem('language', 'en');
@@ -258,6 +222,7 @@ const renderActions = (props: Partial<ComponentProps<typeof UpdaterRowActions>> 
           teamId={TEAM_ID}
           permissions={DEFAULT_ROLE_PERMISSIONS.owner}
           onChanged={vi.fn()}
+          onConfigure={vi.fn()}
           {...props}
         />
       </TeamProvider>
@@ -324,11 +289,12 @@ describe('what the catalog manager hands the row menu', () => {
     await openMenu(user);
     // «When to add the video» is not offered at all while the catalog is busy (091).
     expect(screen.queryByRole('menuitem', { name: /^Scheduled video link/ })).toBeNull();
-    for (const name of [/^Edit table/, /^Catalog card/]) {
-      const item = await screen.findByRole('menuitem', { name });
-      expect(item.getAttribute('aria-disabled')).toBe('true');
-      expect(item.textContent).toContain('Updating right now');
-    }
+    const edit = await screen.findByRole('menuitem', { name: /^Edit table/ });
+    expect(edit.getAttribute('aria-disabled')).toBe('true');
+    expect(edit.textContent).toContain('Updating right now');
+    // The card opens while the catalog runs: its toggles say why they wait.
+    const card = await screen.findByRole('menuitem', { name: /^Catalog card/ });
+    expect(card.getAttribute('aria-disabled')).not.toBe('true');
   });
 
   it('a catalog whose video link is already in it has nothing left to schedule', async () => {
@@ -340,16 +306,14 @@ describe('what the catalog manager hands the row menu', () => {
     expect(screen.queryByRole('menuitem', { name: /^Scheduled video link/ })).toBeNull();
   });
 
-  it('opens the table editor and the details card, and each closes', async () => {
+  it('opens the table editor and closes it', async () => {
     localStorage.setItem('language', 'en');
     const user = userEvent.setup();
     renderActions();
-    for (const name of [/^Edit table/, /^Catalog card/]) {
-      await pick(user, name);
-      await screen.findByRole('dialog');
-      await user.keyboard('{Escape}');
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    }
+    await pick(user, /^Edit table/);
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
 

@@ -44,6 +44,7 @@ function ManagerFrame({
   return (
     <Modal
       bare
+      knowledgePlace="catalogs"
       labelledBy="catalog-manager-frame-title"
       onClose={onClose}
       backdropClassName="team-updater-backdrop"

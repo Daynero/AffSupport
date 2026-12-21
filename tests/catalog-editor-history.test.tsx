@@ -58,15 +58,7 @@ it('does not offer retry for an older failure after a newer success', async () =
       attempt('failed', '2026-10-17T10:00:00Z'),
       attempt('success', '2026-10-18T10:00:00Z')
     ]);
-  render(
-    <CatalogStatusDetails
-      teamId="team"
-      catalogId="catalog"
-      load={load}
-      onClose={vi.fn()}
-      onRetry={vi.fn()}
-    />
-  );
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onRetry={vi.fn()} />);
   await screen.findByText('Updated');
   expect(screen.queryByRole('button', { name: 'Try again now' })).toBeNull();
 });
@@ -78,15 +70,7 @@ it('retries the latest failed attempt even when history arrives out of order', a
       attempt('success', '2026-10-17T10:00:00Z'),
       attempt('failed', '2026-10-18T10:00:00Z')
     ]);
-  render(
-    <CatalogStatusDetails
-      teamId="team"
-      catalogId="catalog"
-      load={load}
-      onClose={vi.fn()}
-      onRetry={onRetry}
-    />
-  );
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onRetry={onRetry} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Try again now' }));
   expect(onRetry).toHaveBeenCalledWith('failed');
 });
@@ -108,9 +92,9 @@ it('keeps navigation guarded while saving and hands confirmed flow to the visibl
       interval={null}
       save={save}
       onSaved={onSaved}
-      onClose={vi.fn()}
       onDirtyChange={onDirtyChange}
       onPendingChange={onPendingChange}
+      onClose={vi.fn()}
     />
   );
   fireEvent.click(screen.getAllByRole('checkbox')[0]);
@@ -143,15 +127,7 @@ it('locks retry while it is pending and refreshes history after acceptance', asy
     .fn()
     .mockResolvedValueOnce([attempt('failed', '2026-10-18T10:00:00Z')])
     .mockResolvedValue([attempt('running', '2026-10-18T11:00:00Z')]);
-  render(
-    <CatalogStatusDetails
-      teamId="team"
-      catalogId="catalog"
-      load={load}
-      onClose={vi.fn()}
-      onRetry={onRetry}
-    />
-  );
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onRetry={onRetry} />);
   const button = await screen.findByRole('button', { name: 'Try again now' });
   fireEvent.click(button);
   fireEvent.click(button);
@@ -191,8 +167,8 @@ it('shows delivered changes outside collapsed history details', async () => {
       actualChanges: { productIds: true }
     }
   ]);
-  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
-  const changes = await screen.findByText(/Confirmed in delivered result:/);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} />);
+  const changes = await screen.findByText(/Updated:/);
   expect(changes.closest('details')).toBeNull();
 });
 
@@ -205,10 +181,10 @@ it('separates the kept-video note from the confirmed changes with a space', asyn
       actualChanges: { productIds: true, videoReplaced: false }
     }
   ]);
-  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
-  const reason = (await screen.findByText(/Confirmed in delivered result:/)).closest('p')!;
-  expect(reason.textContent).toContain('still being prepared. Confirmed in delivered result:');
-  expect(reason.textContent).not.toContain('prepared.Confirmed');
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} />);
+  const reason = (await screen.findByText(/Updated:/)).closest('p')!;
+  expect(reason.textContent).toContain('still being prepared. Updated:');
+  expect(reason.textContent).not.toContain('prepared.Updated');
 });
 
 it('says a kept video was kept because its publication is on hold', async () => {
@@ -220,9 +196,9 @@ it('says a kept video was kept because its publication is on hold', async () => 
       actualChanges: { productIds: true, videoReplaced: false, videoKeptReason: 'PUBLICATION_HELD' }
     }
   ]);
-  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
-  const reason = (await screen.findByText(/Confirmed in delivered result:/)).closest('p')!;
-  expect(reason.textContent).toContain('video publication is on hold. Confirmed in delivered');
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} />);
+  const reason = (await screen.findByText(/Updated:/)).closest('p')!;
+  expect(reason.textContent).toContain('video publication is on hold. Updated:');
   expect(reason.textContent).not.toContain('still being prepared');
 });
 
@@ -250,7 +226,7 @@ it('says a scheduled round that kept the video because nothing changed, calmly',
       }
     }
   ]);
-  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} />);
   const unchanged = await screen.findByText(/The video is unchanged/);
   expect(unchanged.textContent).toContain('nothing to re-stitch');
   expect(screen.getByText(/updated recently/)).toBeTruthy();
@@ -281,7 +257,7 @@ it('says a video was not updated because the computer did not answer, with the d
       actualChanges: { productIds: true, videoReplaced: false, videoKeptReason: 'COMPUTER_SILENT' }
     }
   ]);
-  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} />);
   const dated = await screen.findByText(/the computer had not answered since/);
   expect(dated.textContent).toContain('Dec 7, 2026');
   // The way on is said for the latest round only.
@@ -307,7 +283,7 @@ it('says an hourly round that found the re-stitch still being made, calmly', asy
       }
     }
   ]);
-  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} />);
   const note = await screen.findByText(/previous re-stitch is still being made/);
   expect(note.textContent).toContain('a new one was not started');
   expect(screen.queryByText(/still being prepared/)).toBeNull();
@@ -329,7 +305,7 @@ it('says a round that kept the video because the storage is nearly full, calmly'
       }
     }
   ]);
-  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} />);
   const note = await screen.findByText(/storage is nearly full/);
   expect(note.textContent).toContain('postponed');
   expect(screen.queryByText('Video not updated')).toBeNull();
@@ -351,7 +327,7 @@ it('says an hourly round that found the computer away without a warning', async 
       }
     }
   ]);
-  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} />);
   const note = await screen.findByText(/The computer was offline/);
   expect(note.textContent).toContain('next scheduled round will try again');
   expect(note.textContent).not.toContain('Open Soty');
@@ -377,11 +353,10 @@ describe('a round that kept the previous video says what became of the new one (
         teamId="team"
         catalogId="catalog"
         load={vi.fn().mockResolvedValue(rows)}
-        onClose={vi.fn()}
         {...props}
       />
     );
-    await screen.findAllByText(/Confirmed in delivered result:/);
+    await screen.findAllByText(/Updated:/);
     return [...document.querySelectorAll('.catalog-history-reason')].map(node => node.textContent);
   };
 
@@ -419,7 +394,7 @@ describe('a round that kept the previous video says what became of the new one (
     );
     expect(texts).toHaveLength(2);
     for (const text of texts) {
-      expect(text).toContain('The video stayed the previous one. Confirmed');
+      expect(text).toContain('The video stayed the previous one. Updated:');
       expect(text).not.toContain('still being prepared');
     }
   });
@@ -428,11 +403,10 @@ describe('a round that kept the previous video says what became of the new one (
 it('shows automatic confirmation as progress and refreshes details when it becomes successful', async () => {
   const pending = attempt('running', '2026-10-19T10:00:00Z');
   const load = vi.fn().mockResolvedValue([pending]);
-  const props = { teamId: 'team', catalogId: 'catalog', load, onClose: vi.fn() };
+  const props = { teamId: 'team', catalogId: 'catalog', load };
   const view = render(<CatalogStatusDetails {...props} checkingDelivery />);
   await screen.findByText('Checking that the sheet was written…');
   expect(screen.queryByText('Unknown result')).toBeNull();
-  expect(screen.getByText(/Waiting for confirmation that the sheet was written/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull();
   load.mockResolvedValue([
     { ...pending, result: 'success', failureCode: null, deliveryVerifiedAt: '2026-10-19T10:00:05Z' }
@@ -454,7 +428,6 @@ it('retains a terminal failure reason even before the registry clears its checki
       teamId="team"
       catalogId="catalog"
       load={vi.fn().mockResolvedValue([failed])}
-      onClose={vi.fn()}
       checkingDelivery
     />
   );
@@ -480,15 +453,7 @@ it('does not overlap confirmation history reads or allow older responses to repl
     )
     .mockResolvedValue([attempt('success', '2026-10-19T10:00:00Z')]);
   try {
-    render(
-      <CatalogStatusDetails
-        teamId="team"
-        catalogId="catalog"
-        load={load}
-        onClose={vi.fn()}
-        checkingDelivery
-      />
-    );
+    render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} checkingDelivery />);
     await act(async () => {
       await Promise.resolve();
     });
@@ -515,9 +480,7 @@ it('bounds a hung history read and aborts it so the user can retry', async () =>
     return new Promise<CatalogUpdateAttempt[]>(() => {});
   });
   try {
-    render(
-      <CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={() => {}} />
-    );
+    render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15001);
     });
@@ -569,7 +532,6 @@ it('does not label an older running history row as the active attempt’s Drive 
       activeAttemptId="new-attempt"
       checkingDelivery
       load={load}
-      onClose={vi.fn()}
     />
   );
   await screen.findByText('Updating');
@@ -590,15 +552,7 @@ it('reads current history before allowing another retry after its reply is lost'
         })
     );
   const onRetry = vi.fn().mockRejectedValue(new TypeError('lost reply'));
-  render(
-    <CatalogStatusDetails
-      teamId="team"
-      catalogId="catalog"
-      load={load}
-      onRetry={onRetry}
-      onClose={vi.fn()}
-    />
-  );
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onRetry={onRetry} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Try again now' }));
   await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
   expect(screen.queryByRole('button', { name: 'Try again now' })).toBeNull();
@@ -624,9 +578,7 @@ it('resumes a canceled history read after a same-tick hide and refocus without w
     )
     .mockResolvedValue([attempt('success', '2026-11-05T10:00:00Z')]);
   try {
-    render(
-      <CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />
-    );
+    render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} />);
     await waitFor(() => expect(load).toHaveBeenCalledOnce());
     await act(async () => {
       hidden = true;

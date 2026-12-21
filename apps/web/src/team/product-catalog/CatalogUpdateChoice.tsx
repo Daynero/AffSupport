@@ -139,8 +139,8 @@ function UpdateUnsetNotice() {
 const TOGGLE_LABEL: Record<UpdateToggle, TranslationKey> = {
   changeIds: 'catalogUpdaterIds',
   refreshTexts: 'catalogUpdaterRefreshTexts',
-  growProducts: 'quickCatalogUpdateGrow',
-  randomLinkVariation: 'quickCatalogUpdateLink',
+  growProducts: 'catalogUpdaterGrow',
+  randomLinkVariation: 'catalogRandomLinkVariation',
   refreshImages: 'catalogUpdaterRefreshImages'
 };
 const UNAVAILABLE: Record<UpdateUnavailable, TranslationKey> = {

@@ -1,6 +1,6 @@
 import { TeamApiError } from '../../api/team';
-import { useState, type ReactNode } from 'react';
-import { Check, LoaderCircle, RefreshCw, RotateCcw, Settings, Square } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { RefreshCw, RotateCcw, Settings, Square } from 'lucide-react';
 import type {
   CatalogUpdateSchedule,
   TeamAnalyticsStorage,
@@ -30,6 +30,7 @@ import { CatalogRowPublicationNote } from './CatalogRowPublicationNote';
 import type { CatalogUpdaterDialogClient } from './CatalogUpdaterDialog';
 import { catalogNameParts } from './catalogRowState';
 import { UpdaterIntervalPicker } from './UpdaterIntervalPicker';
+import { CatalogSaveIndicator } from './CatalogSaveIndicator';
 import { UpdaterRowActions } from './UpdaterRowActions';
 import type { CatalogField, useCatalogInlineChanges, Value } from './useCatalogInlineChanges';
 import type { CatalogReinsertBlocker } from '../../api/space-storage';
@@ -149,7 +150,6 @@ export function CatalogUpdaterRow({
   onToggle: () => void;
 }) {
   const { t } = useI18n();
-  const [detailOpen, setDetailOpen] = useState(false);
   const actions = {
     configure: () => ctx.open('configure', row),
     history: () => ctx.open('history', row),
@@ -238,38 +238,8 @@ export function CatalogUpdaterRow({
               name={row.name}
               parts={catalogNameParts(row.name)}
               onConfigure={actions.configure}
-              configureLocked={runningLock}
             />
-            <span
-              className="catalog-save-indicator"
-              role="status"
-              data-phase={state?.phase}
-              aria-label={
-                state?.phase === 'pending'
-                  ? t('catalogIconsSaving')
-                  : state?.phase === 'saved'
-                    ? t('catalogIconsSaved')
-                    : undefined
-              }
-              title={
-                state?.phase === 'pending'
-                  ? t('catalogIconsSaving')
-                  : state?.phase === 'saved'
-                    ? t('catalogIconsSaved')
-                    : undefined
-              }
-            >
-              {state?.phase === 'pending' ? (
-                <LoaderCircle
-                  size={16}
-                  strokeWidth={ICON_STROKE}
-                  className="is-spinning"
-                  aria-hidden="true"
-                />
-              ) : state?.phase === 'saved' ? (
-                <Check size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-              ) : null}
-            </span>
+            <CatalogSaveIndicator state={state} />
           </span>
           {Number.isFinite(Date.parse(row.createdAt)) ? (
             <time
@@ -517,7 +487,7 @@ export function CatalogUpdaterRow({
               onChanged={actions.reload}
               onRename={ctx.permissions.edit ? actions.rename : undefined}
               onReveal={ctx.onReveal}
-              detail={{ open: detailOpen, setOpen: setDetailOpen }}
+              onConfigure={actions.configure}
               onHistory={ctx.client.listCatalogUpdateAttempts ? actions.history : undefined}
               onVideoCatalogs={actions.videoCatalogs}
               onReinsert={reinsertOffered ? () => ctx.reinsert?.open(row) : undefined}

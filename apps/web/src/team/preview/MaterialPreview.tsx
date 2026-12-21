@@ -1,16 +1,7 @@
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { AgentLockedState } from '../../agent-lock/AgentLockedState';
 import { spaceOnR2 } from '../storage/spaceSignals';
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   CatalogMaterialItem,
   LandingViewerPreset,
@@ -41,18 +32,12 @@ import { useFreshAddress } from './useFreshAddress';
 import { VideoStage } from './VideoStage';
 import { Modal } from '../../components/Modal';
 import { MaterialTagChips } from '../labels/MaterialTagChips';
-import { loadPreviewActions } from './warmPreviewActions';
+import { PreviewActions } from './PreviewActions';
 import { announcePreviewClosed } from './previewNeighbors';
 import { usePreviewNeighbors } from './previewNeighbors';
 import { usePreviewStepping } from './usePreviewStepping';
 
 type AgentRequest = Extract<TeamPreviewResult, { kind: 'agent' }>;
-/* The header's actions are wanted only with a viewer open, and the viewer itself rides in the
-   shell's first-screen chunk: they are fetched when the viewer opens (090, FR-035). */
-const PreviewActions = lazy(() =>
-  loadPreviewActions().then(module => ({ default: module.PreviewActions }))
-);
-
 type AgentUnavailable = Extract<TeamAgentPreviewResult, { kind: 'unavailable' }>;
 type ArchiveView = Extract<TeamAgentPreviewResult, { kind: 'archive' }>;
 
@@ -407,19 +392,16 @@ export function MaterialPreview({
             </div>
           )}
           {neighbors && stepping.row && (
-            // Its room is kept while it loads, so the header does not jump when the actions arrive.
-            <Suspense fallback={<span className="team-preview-actions-bar" aria-hidden="true" />}>
-              <PreviewActions
-                teamId={teamId}
-                row={stepping.row}
-                browseClient={neighbors.browseClient}
-                onChanged={() => {
-                  neighbors.onChanged();
-                  stepping.markChanged();
-                }}
-                onGone={stepping.markChanged}
-              />
-            </Suspense>
+            <PreviewActions
+              teamId={teamId}
+              row={stepping.row}
+              browseClient={neighbors.browseClient}
+              onChanged={() => {
+                neighbors.onChanged();
+                stepping.markChanged();
+              }}
+              onGone={stepping.markChanged}
+            />
           )}
           <IconButton title="" label={t('teamPreviewClose')} variant="ghost" onClick={close}>
             <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
