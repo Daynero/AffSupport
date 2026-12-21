@@ -7,7 +7,7 @@ import {
   YouTubePlayer,
   playerStateOf,
   youTubeEmbedUrl
-} from '../apps/web/src/knowledge/YouTubePlayer';
+} from '../apps/web/src/components/ui/YouTubePlayer';
 
 const ID = 'M7lc1UVf-VE';
 
@@ -18,7 +18,14 @@ afterEach(cleanup);
 
 describe('YouTubePlayer', () => {
   it('asks nothing of YouTube\u2019s player before the press: a poster and a button', () => {
-    render(<YouTubePlayer youtubeId={ID} title="Explorer" />);
+    render(
+      <YouTubePlayer
+        youtubeId={ID}
+        title="Explorer"
+        playLabel="Play: Explorer"
+        fallbackLabel="Open on YouTube"
+      />
+    );
     expect(document.querySelector('iframe')).toBeNull();
     const poster = document.querySelector('img');
     expect(poster?.getAttribute('src')).toBe(`https://i.ytimg.com/vi/${ID}/hqdefault.jpg`);
@@ -26,7 +33,14 @@ describe('YouTubePlayer', () => {
   });
 
   it('puts the privacy-enhanced embed in its place on the press, playing', () => {
-    render(<YouTubePlayer youtubeId={ID} title="Explorer" />);
+    render(
+      <YouTubePlayer
+        youtubeId={ID}
+        title="Explorer"
+        playLabel="Play: Explorer"
+        fallbackLabel="Open on YouTube"
+      />
+    );
     fireEvent.click(screen.getByRole('button'));
     const frame = document.querySelector('iframe');
     expect(frame).not.toBeNull();
@@ -42,7 +56,16 @@ describe('YouTubePlayer', () => {
   it('reports the start and the end from the player\u2019s messages, and only from YouTube', () => {
     const started = vi.fn();
     const ended = vi.fn();
-    render(<YouTubePlayer youtubeId={ID} title="Explorer" onStarted={started} onEnded={ended} />);
+    render(
+      <YouTubePlayer
+        youtubeId={ID}
+        title="Explorer"
+        playLabel="Play: Explorer"
+        fallbackLabel="Open on YouTube"
+        onStarted={started}
+        onEnded={ended}
+      />
+    );
     fireEvent.click(screen.getByRole('button'));
     const source = document.querySelector('iframe')!.contentWindow;
     const say = (data: unknown, origin = YOUTUBE_EMBED_ORIGIN) =>
@@ -58,7 +81,14 @@ describe('YouTubePlayer', () => {
   });
 
   it('falls back to a link to YouTube when the poster cannot be fetched', () => {
-    render(<YouTubePlayer youtubeId={ID} title="Explorer" />);
+    render(
+      <YouTubePlayer
+        youtubeId={ID}
+        title="Explorer"
+        playLabel="Play: Explorer"
+        fallbackLabel="Open on YouTube"
+      />
+    );
     fireEvent.error(document.querySelector('img')!);
     const link = screen.getByRole('link');
     expect(link.getAttribute('href')).toBe(`https://www.youtube.com/watch?v=${ID}`);

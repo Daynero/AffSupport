@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { Play } from 'lucide-react';
-import { ICON_SIZE, ICON_STROKE } from '../components/icons';
-import { Link } from '../components/ui';
-import { useI18n } from '../i18n';
+import { ICON_SIZE, ICON_STROKE } from '../icons';
+import { Link } from './Navigation';
 
 /**
- * 094 — one YouTube video, asked for only when a person presses play.
+ * One YouTube video, asked for only when a person presses play (094; also the welcome window).
  *
  * Until then it is a poster from `i.ytimg.com` and a button: no iframe, no request to YouTube's
  * player. The press puts the `youtube-nocookie.com` embed in its place with `autoplay=1`, and
  * the player's state comes back over `postMessage` (`listening` → `onStateChange` /
  * `infoDelivery`) — no `iframe_api` script. When YouTube cannot be reached (network, CSP,
  * an embed the owner forbade) the poster stays and a link opens the video on YouTube.
+ *
+ * Its rules are `styles/youtube-player.css`, in the inventory's layer like the storage
+ * meter's. The words are the caller's, like every inventory component's.
  */
 
 export const YOUTUBE_EMBED_ORIGIN = 'https://www.youtube-nocookie.com';
@@ -60,8 +62,12 @@ export function playerStateOf(data: unknown): number | null {
 
 export interface YouTubePlayerProps {
   youtubeId: string;
-  /** Names the frame and the play button. */
+  /** Names the frame. */
   title: string;
+  /** The poster button's accessible name, e.g. «Відтворити: {title}». */
+  playLabel: string;
+  /** The link shown when YouTube cannot be reached, e.g. «Відкрити на YouTube». */
+  fallbackLabel: string;
   /** The first time the video plays. */
   onStarted?: () => void;
   /** The video reached its end; `watchedMs` is the time since it started. */
@@ -72,11 +78,12 @@ export interface YouTubePlayerProps {
 export function YouTubePlayer({
   youtubeId,
   title,
+  playLabel,
+  fallbackLabel,
   onStarted,
   onEnded,
   className
 }: YouTubePlayerProps) {
-  const { t } = useI18n();
   const [playing, setPlaying] = useState(false);
   const [unreachable, setUnreachable] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -130,11 +137,11 @@ export function YouTubePlayer({
   };
 
   return (
-    <div className={['kg-player', className].filter(Boolean).join(' ')}>
+    <div className={['ui-youtube', className].filter(Boolean).join(' ')}>
       {playing && !unreachable ? (
         <iframe
           ref={frame}
-          className="kg-player-frame"
+          className="ui-youtube-frame"
           src={youTubeEmbedUrl(youtubeId, window.location.origin)}
           title={title}
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
@@ -145,8 +152,8 @@ export function YouTubePlayer({
       ) : (
         <button
           type="button"
-          className="kg-player-poster"
-          aria-label={t('knowledgePlay', { title })}
+          className="ui-youtube-poster"
+          aria-label={playLabel}
           onClick={() => setPlaying(true)}
           disabled={unreachable}
         >
@@ -158,7 +165,7 @@ export function YouTubePlayer({
             onError={() => setUnreachable(true)}
           />
           {!unreachable && (
-            <span className="kg-player-play" aria-hidden="true">
+            <span className="ui-youtube-play" aria-hidden="true">
               <Play size={ICON_SIZE} strokeWidth={ICON_STROKE} />
             </span>
           )}
@@ -169,9 +176,9 @@ export function YouTubePlayer({
           href={youTubeWatchUrl(youtubeId)}
           target="_blank"
           rel="noopener noreferrer"
-          className="kg-player-fallback"
+          className="ui-youtube-fallback"
         >
-          {t('knowledgeOpenOnYouTube')}
+          {fallbackLabel}
         </Link>
       )}
     </div>

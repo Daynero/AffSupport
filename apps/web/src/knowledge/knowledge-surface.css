@@ -1,55 +1,5 @@
-/* 094 — the pin's popover, the player and the atlas. Arrive with the lazy chunk
+/* 094 — the pin's popover and the atlas (the player is the inventory's). Arrive with the lazy chunk
    a press on a pin or on «Атлас» fetches. Tokens only. */
-
-/* ---- The player --------------------------------------------------------- */
-.kg-player {
-  display: grid;
-  gap: var(--space-2);
-}
-.kg-player-poster,
-.kg-player-frame {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: var(--color-neutral-surface-muted);
-  overflow: hidden;
-}
-.kg-player-poster {
-  position: relative;
-  padding: 0;
-  cursor: pointer;
-}
-.kg-player-poster:disabled {
-  cursor: default;
-}
-.kg-player-poster:focus-visible {
-  outline: var(--ring-offset-width) solid var(--color-focus-ring);
-  outline-offset: var(--ring-offset-width);
-}
-.kg-player-poster img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.kg-player-play {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  display: grid;
-  place-items: center;
-  width: var(--control-height-xl);
-  height: var(--control-height-xl);
-  border-radius: var(--radius-full);
-  background: var(--color-primary-solid);
-  color: var(--color-primary-on-solid);
-  box-shadow: var(--shadow-sm);
-  transition: transform var(--motion-fast) var(--ease-out-curve);
-}
-.kg-player-poster:is(:hover, :focus-visible) .kg-player-play {
-  transform: scale(1.06);
-}
 
 /* ---- The popover -------------------------------------------------------- */
 .kg-popover {

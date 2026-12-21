@@ -10,7 +10,15 @@ import {
 import { analytics } from '../analytics/service';
 import { useOptionalAuth } from '../auth/AuthContext';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
-import { Button, Checkbox, IconButton, Modal, Popover, SearchField } from '../components/ui';
+import {
+  Button,
+  Checkbox,
+  IconButton,
+  Modal,
+  Popover,
+  SearchField,
+  YouTubePlayer
+} from '../components/ui';
 import { useI18n, type TranslationKey } from '../i18n';
 import { navigateTo } from '../lib/navigation';
 import { buildTeamRoute, type TeamRouteQuery, type TeamSection } from '../team/routes';
@@ -23,7 +31,6 @@ import {
 import { GuideBee, formatVideoLength } from './GuideMark';
 import { isDismissed, isNewVideo, markKnowledge, watchedToEnd } from './knowledge-marks';
 import { ensureKnowledgeLoaded, useKnowledgeSnapshot } from './knowledge-store';
-import { YouTubePlayer } from './YouTubePlayer';
 import './knowledge-surface.css';
 
 /**
@@ -146,6 +153,8 @@ export function KnowledgePopover({ place, anchor, onClose }: KnowledgePopoverPro
         <YouTubePlayer
           youtubeId={video.youtubeId}
           title={title}
+          playLabel={t('knowledgePlay', { title })}
+          fallbackLabel={t('knowledgeOpenOnYouTube')}
           onStarted={() => trackStarted(place, 'popover')}
           onEnded={ms => trackEnded(place, 'popover', ms)}
         />
@@ -369,6 +378,8 @@ function AtlasArticle({
           <YouTubePlayer
             youtubeId={video.youtubeId}
             title={title}
+            playLabel={t('knowledgePlay', { title })}
+            fallbackLabel={t('knowledgeOpenOnYouTube')}
             onStarted={() => trackStarted(place, 'atlas')}
             onEnded={ms => trackEnded(place, 'atlas', ms)}
           />
