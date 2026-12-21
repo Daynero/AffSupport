@@ -5,7 +5,7 @@
   display: flex;
   height: 100vh;
   min-height: 0;
-  background: var(--surface-secondary);
+  background: transparent;
   color: var(--foreground);
 }
 
@@ -24,7 +24,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  background: var(--surface-secondary);
+  background: transparent;
 }
 
 /* ── The panel ───────────────────────────────────────────────────────── */
@@ -197,6 +197,97 @@
   box-shadow: inset 0 0 0 var(--border-width) var(--border);
   color: var(--foreground);
   font-weight: 600;
+}
+
+/* Inside this place: lit, while the mark itself sits on the child row. */
+.np-a-item.is-within {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+/* ── «Провідник» and its folders ─────────────────────────────────────── */
+
+.np-a-branch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-px);
+}
+
+.np-a-branch-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-px);
+}
+
+.np-a-branch-head > .np-a-item {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.np-a-branch-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.np-a-branch-toggle:hover {
+  background: color-mix(in srgb, var(--surface-tertiary) 60%, transparent);
+  color: var(--foreground);
+}
+
+.np-a-branch-toggle:focus-visible,
+.np-a-sub:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.np-a-subtree {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-inline-start: var(--space-4);
+  padding-inline-start: var(--space-2);
+  border-inline-start: var(--border-width) solid var(--border);
+}
+
+.np-a-sub {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  font-size: var(--text-label);
+  text-decoration: none;
+}
+
+.np-a-sub:hover {
+  background: color-mix(in srgb, var(--surface-tertiary) 60%, transparent);
+  color: var(--foreground);
+}
+
+.np-a-sub.is-active {
+  background: var(--surface-tertiary);
+  box-shadow: inset 0 0 0 var(--border-width) var(--border);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.np-a-sub-count {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: 400;
 }
 
 .np-a-item.is-open,

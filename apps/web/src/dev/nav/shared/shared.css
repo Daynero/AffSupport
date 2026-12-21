@@ -5,7 +5,8 @@
   inset: 0;
   overflow: hidden;
   z-index: var(--layer-header);
-  background: var(--surface-secondary);
+  /* Transparent: the honeycomb every route stands on shows between the panels. */
+  background: transparent;
   color: var(--foreground);
   font-size: var(--text-label);
   line-height: var(--leading-body);
@@ -505,6 +506,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  /* A working screen is a calm, opaque ground: data is not read over the honeycomb. */
   background: var(--surface);
   color: var(--foreground);
 }
@@ -932,11 +934,16 @@
   outline-offset: -2px;
 }
 
+/* A settings page is a slab on the honeycomb, as the account page is today. */
 .np-pane {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
   max-width: 640px;
+  padding: var(--space-6);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
 }
 
 .np-pane-title {

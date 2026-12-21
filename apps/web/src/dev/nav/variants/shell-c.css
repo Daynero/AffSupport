@@ -4,7 +4,7 @@
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
   height: 100dvh;
-  background: var(--background);
+  background: transparent;
   color: var(--foreground);
 }
 
@@ -305,13 +305,17 @@
 
 /* ── Overview ───────────────────────────────────────────────────────────── */
 
+/* The overview is a slab on the honeycomb: the brand's field stays around it. */
 .np-c-hub {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
   max-width: 1120px;
-  margin: 0 auto;
-  padding: var(--space-6) var(--space-6) calc(var(--space-6) * 3);
+  margin: var(--space-4) auto;
+  padding: var(--space-6);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
 }
 
 .np-c-hub-head {

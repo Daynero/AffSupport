@@ -3,14 +3,18 @@ import type { ReactNode, RefObject } from 'react';
 import {
   ArrowLeft,
   Bell,
+  ChevronDown,
+  ChevronRight,
   ChevronsUpDown,
   CircleHelp,
+  Folder,
   HardDrive,
   History,
   PanelLeft,
   PanelLeftClose,
   Search,
   Settings,
+  Trash2,
   Users,
   Wrench
 } from 'lucide-react';
@@ -47,9 +51,11 @@ import {
   ToolMark,
   useProtoKeys
 } from '../shared/index';
+import { FOLDERS } from '../shared/mock-content';
 import './shell-a.css';
 
 const COLLAPSED_KEY = 'soty.nav-proto.a.collapsed';
+const FOLDERS_KEY = 'soty.nav-proto.a.folders';
 const NARROW_QUERY = '(max-width: 1024px)';
 
 type PanelId = 'space' | 'notifications' | 'help' | 'status' | 'profile';
@@ -85,6 +91,7 @@ function Link({
   place,
   sub,
   active,
+  within,
   label,
   icon,
   rail,
@@ -95,6 +102,8 @@ function Link({
   place: PlaceId;
   sub?: string | null;
   active: boolean;
+  /** The current place is inside this one: the row is lit, the mark is on the child. */
+  within?: boolean;
   label: string;
   icon: LucideIcon;
   rail: boolean;
@@ -103,7 +112,11 @@ function Link({
 }) {
   const link = (
     <a
-      className={join(rail ? 'np-a-rail-item' : 'np-a-item', active && 'is-active')}
+      className={join(
+        rail ? 'np-a-rail-item' : 'np-a-item',
+        active && 'is-active',
+        within && 'is-within'
+      )}
       href={nav.href(place, sub ?? null)}
       aria-current={active ? 'page' : undefined}
       aria-label={rail ? label : undefined}
@@ -158,6 +171,111 @@ function ToolLink({
         )
       }
     />
+  );
+}
+
+function readFolders(): boolean | null {
+  try {
+    const stored = window.localStorage.getItem(FOLDERS_KEY);
+    return stored === null ? null : stored === 'open';
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * «Провідник» with its folders under it. The explorer then has one left column, not two,
+ * and one mark of where you are: on a 1440 px screen that is a fifth tile in the row.
+ */
+function ExplorerBranch({
+  nav,
+  tool,
+  onFollow
+}: {
+  nav: ProtoNav;
+  tool: Tool;
+  onFollow: () => void;
+}) {
+  const [choice, setChoice] = useState(readFolders);
+  const here = nav.place === 'explorer' || nav.place === 'trash';
+  const atRoot = nav.place === 'explorer' && !nav.sub;
+  // With the grown tool list the folders start folded, so every tool stays on screen.
+  const open = here && (choice ?? !nav.more);
+  const toggle = () => {
+    const next = !open;
+    setChoice(next);
+    try {
+      window.localStorage.setItem(FOLDERS_KEY, next ? 'open' : 'closed');
+    } catch {
+      // A private window keeps the choice for this visit only.
+    }
+  };
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <div className="np-a-branch">
+      <div className="np-a-branch-head">
+        <Link
+          nav={nav}
+          place={tool.id}
+          active={atRoot}
+          within={here && !atRoot}
+          label={tool.label}
+          icon={tool.icon}
+          rail={false}
+          onFollow={onFollow}
+        />
+        {here && (
+          <button
+            type="button"
+            className="np-a-branch-toggle"
+            aria-expanded={open}
+            aria-label={open ? 'Згорнути теки' : 'Розгорнути теки'}
+            onClick={toggle}
+          >
+            <Chevron size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="np-a-subtree" role="group" aria-label="Теки">
+          {FOLDERS.map(folder => {
+            const active = nav.place === 'explorer' && nav.sub === folder.name;
+            return (
+              <a
+                key={folder.name}
+                className={join('np-a-sub', active && 'is-active')}
+                href={nav.href('explorer', folder.name)}
+                aria-current={active ? 'page' : undefined}
+                onClick={event =>
+                  followInApp(event, () => {
+                    nav.go('explorer', folder.name);
+                    onFollow();
+                  })
+                }
+              >
+                <Glyph icon={Folder} />
+                <span className="np-a-item-label">{folder.name}</span>
+                <span className="np-a-sub-count">{folder.count}</span>
+              </a>
+            );
+          })}
+          <a
+            className={join('np-a-sub', nav.place === 'trash' && 'is-active')}
+            href={nav.href('trash')}
+            aria-current={nav.place === 'trash' ? 'page' : undefined}
+            onClick={event =>
+              followInApp(event, () => {
+                nav.go('trash');
+                onFollow();
+              })
+            }
+          >
+            <Glyph icon={Trash2} />
+            <span className="np-a-item-label">Кошик</span>
+          </a>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -399,9 +517,13 @@ function Sidebar({
           {groups.map(group => (
             <div key={group.id} className="np-a-group" role="group" aria-label={group.label}>
               {nav.more && !rail && <div className="np-a-group-label">{group.label}</div>}
-              {group.tools.map(tool => (
-                <ToolLink key={tool.id} nav={nav} tool={tool} rail={rail} onFollow={onFollow} />
-              ))}
+              {group.tools.map(tool =>
+                tool.id === 'explorer' && !rail && !overlay ? (
+                  <ExplorerBranch key={tool.id} nav={nav} tool={tool} onFollow={onFollow} />
+                ) : (
+                  <ToolLink key={tool.id} nav={nav} tool={tool} rail={rail} onFollow={onFollow} />
+                )
+              )}
             </div>
           ))}
         </nav>
@@ -609,7 +731,11 @@ export default function ShellA() {
         />
       </div>
       <main className="np-a-main">
-        <PlaceView place={place} sub={place === nav.place ? nav.sub : null} />
+        <PlaceView
+          place={place}
+          sub={place === nav.place ? nav.sub : null}
+          folders={rail || narrow}
+        />
       </main>
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
     </div>
