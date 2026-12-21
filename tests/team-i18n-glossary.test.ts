@@ -69,7 +69,9 @@ describe('the object noun', () => {
     'tariffInviteSolo',
     'tariffHomeCaption',
     // The pricing page names the same plan where add-ons are offered (093).
-    'publicMoreScope'
+    'publicMoreScope',
+    // …and says which plan alone sells a seat.
+    'publicMoreSeatOnly'
   ]);
   const objectNounOffenders = (entries: { key: string; value: string }[], pattern: RegExp) =>
     entries.filter(
