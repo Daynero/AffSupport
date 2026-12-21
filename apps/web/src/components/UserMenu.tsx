@@ -234,7 +234,7 @@ export function UserMenu() {
         onClose={() => setOpen(false)}
         anchor={trigger}
         placement="bottom-end"
-        minWidth={264}
+        minWidth={296}
         label={t('userMenu')}
         className="user-menu-panel"
         items={items}
