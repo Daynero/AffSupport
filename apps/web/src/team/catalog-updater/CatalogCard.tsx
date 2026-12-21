@@ -2,6 +2,7 @@ import { catalogHasOneVideo, type TeamPermissions } from '@video-compressor/shar
 import { isR2Space } from '../../api/space-storage';
 import { TeamApiError, type CatalogRegistryRow } from '../../api/team';
 import { Button, Input } from '../../components/ui/index';
+import { useEffect, useState } from 'react';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
@@ -9,9 +10,10 @@ import { teamErrorMessageFor } from '../errors';
 import { copyCatalogAddress } from '../product-catalog/copyCatalogAddress';
 import { catalogManagerRoute } from '../routes';
 import { useCreateTaskForThing } from '../tasks/useCreateTaskForThing';
-import { CatalogWindow } from './CatalogWindow';
+import { CatalogWindow, ReasonButton } from './CatalogWindow';
 import { CatalogIconControls } from './CatalogIconControls';
-import { CatalogRowWordCell, catalogWordKey } from './CatalogRowWordCell';
+import { catalogWordKey } from './CatalogRowWordCell';
+import { CatalogStateLine } from './CatalogStateLine';
 import { CatalogSaveIndicator } from './CatalogSaveIndicator';
 import { CatalogVideoCountField, useVideoCountDraft } from './CatalogProfileVideoCount';
 import type { CatalogRowContext } from './CatalogUpdaterRow';
@@ -46,6 +48,7 @@ export function CatalogCard({
   busyRef,
   onClose,
   onReplaceVideo,
+  onDirtyChange,
   stopRow
 }: {
   row: CatalogRegistryRow;
@@ -55,6 +58,8 @@ export function CatalogCard({
   onClose: () => void;
   /** Drive only: the catalog's one video is changed in its own window. */
   onReplaceVideo: () => void;
+  /** The variations draft is the one thing here that is not saved at once. */
+  onDirtyChange?: (dirty: boolean) => void;
   stopRow?: (row: CatalogRegistryRow) => void;
 }) {
   const { t } = useI18n();
@@ -76,6 +81,7 @@ export function CatalogCard({
     ? t('catalogIconsReadOnly')
     : (lockText ?? (busy || ctx.editorPending ? t('catalogIconsPendingRun') : undefined));
   const word = catalogRowWord(row, now, { queued: ctx.queuedIds.has(row.catalogId) });
+  const calmWord = word.word === 'updated' || word.word === 'new';
   const state = inline.states[row.catalogId];
   const files = useCatalogFileActions({
     row,
@@ -104,6 +110,12 @@ export function CatalogCard({
     }
   });
 
+  useEffect(() => {
+    onDirtyChange?.(variations.dirty);
+  }, [variations.dirty]);
+  const [creating, setCreating] = useState(false);
+  const saving = variations.pending || state?.phase === 'pending';
+
   const next = row.nextRunAt
     ? Date.parse(row.nextRunAt) <= now
       ? t('catalogIconsWaiting')
@@ -117,17 +129,17 @@ export function CatalogCard({
     const entry = files.entries.get(id);
     if (!entry) return null;
     return (
-      <Button
+      <ReasonButton
         key={id}
         size="sm"
         variant="outline"
         color="neutral"
         disabled={entry.disabled}
-        title={noteText(entry.note)}
+        reason={noteText(entry.note)}
         onClick={() => entry.onSelect?.()}
       >
         {label ?? entry.label}
-      </Button>
+      </ReasonButton>
     );
   };
 
@@ -154,21 +166,22 @@ export function CatalogCard({
       title={row.name}
       size="md"
       onClose={onClose}
+      closeDisabled={saving}
       footer={
         trash || variations.dirty ? (
           <>
             {trash && (
-              <Button
+              <ReasonButton
                 size="sm"
                 variant="ghost"
                 color="error"
                 className="is-quiet-end"
                 disabled={trash.disabled}
-                title={noteText(trash.note)}
+                reason={noteText(trash.note)}
                 onClick={() => trash.onSelect?.()}
               >
                 {t('catalogMenuDelete')}
-              </Button>
+              </ReasonButton>
             )}
             {variations.dirty && (
               <>
@@ -217,29 +230,35 @@ export function CatalogCard({
           >
             {t('productCatalogCopyLink')}
           </Button>
-          <Button
+          <ReasonButton
             size="sm"
             variant="outline"
             color="neutral"
-            disabled={download?.disabled}
-            title={noteText(download?.note)}
+            disabled={download ? download.disabled : !row.sheetUrl?.trim()}
+            reason={noteText(download?.note)}
             onClick={() => (download ? download.onSelect?.() : sheetOpen())}
           >
             {t(files.feed ? 'catalogIconsDownloadSheet' : 'catalogIconsOpenSheet')}
-          </Button>
+          </ReasonButton>
         </div>
       </section>
 
       <section className="catalog-card-section" aria-label={t('catalogCardState')}>
         <h3>{t('catalogCardState')}</h3>
-        <div className="catalog-card-line">
-          <CatalogRowWordCell row={row} word={word} when={ctx.when} shortWhen={ctx.shortWhen} />
+        <CatalogStateLine
+          row={row}
+          teamId={teamId}
+          word={word}
+          when={ctx.when}
+          shortWhen={ctx.shortWhen}
+          hideCalm
+        >
           {updatedAt && (
             <span className="text-ink-muted">
               {t('catalogCardUpdatedAt', { date: ctx.when(updatedAt) })}
             </span>
           )}
-          {row.updateInterval && (
+          {row.updateInterval && calmWord && (
             <span
               className="text-ink-muted"
               title={row.nextRunAt ? ctx.when(row.nextRunAt) : undefined}
@@ -262,7 +281,7 @@ export function CatalogCard({
               {t('catalogStopUpdate')}
             </Button>
           )}
-        </div>
+        </CatalogStateLine>
       </section>
 
       {profile && (
@@ -401,15 +420,18 @@ export function CatalogCard({
               size="sm"
               variant="outline"
               color="neutral"
-              onClick={() =>
+              loading={creating}
+              onClick={() => {
+                if (creating) return;
+                setCreating(true);
                 void createTask({
                   name: row.name,
                   address: new URL(
                     catalogManagerRoute(teamId, row.catalogId),
                     window.location.origin
                   ).href
-                })
-              }
+                }).finally(() => setCreating(false));
+              }}
             >
               {t('materialActionCreateTask')}
             </Button>

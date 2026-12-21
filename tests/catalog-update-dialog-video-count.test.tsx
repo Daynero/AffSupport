@@ -145,6 +145,9 @@ async function openSettings() {
 
 async function closeSettings(detail: HTMLElement) {
   await userEvent.click(within(detail).getAllByRole('button', { name: 'Close' }).at(-1)!);
+  // A draft of the number is asked about before it is dropped (2b review).
+  const ask = screen.queryByRole('button', { name: 'Discard changes' });
+  if (ask) await userEvent.click(ask);
   await waitFor(() => expect(detail.isConnected).toBe(false));
 }
 

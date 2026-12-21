@@ -7,8 +7,13 @@ import type { useToasts } from '../../components/toast';
 import { deletedManyKey, useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { BulkTrashPanel } from '../explorer/BulkTrashPanel';
+import { BULK_TRASH_PANEL_DELAY_MS } from '../explorer/bulkTrashPanelShown';
 import { useOptionalWorkspaceOperations } from '../explorer/WorkspaceOperationsProvider';
 import type { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
+
+/** Delete groups already told with a toast, and when each was first seen here. */
+const toastedGroups = new Set<string>();
+const seenGroups = new Map<string, { at: number; bad: boolean }>();
 
 type Owner = ReturnType<typeof captureCatalogMutationOwner>;
 
@@ -105,13 +110,20 @@ export function useCatalogManagerTrash({
     onChanged?.();
   }, [receiptFingerprint, registry.reload, onChanged]);
   // A quick, clean delete is told once, here, and its panel stays away (090, FR-023): the toast
-  // is the whole answer. A catalog cannot be brought back from the trash here, so no «Undo».
-  const toasted = useRef(new Set<string>());
+  // is the whole answer — when the panel never showed (it shows after two seconds, or for a
+  // failure, an unknown result or a note). A catalog cannot be brought back from the trash here,
+  // so no «Undo». What was told is kept outside the hook: a group outlives a mounted manager.
   useEffect(() => {
     for (const group of receipts) {
-      if (toasted.current.has(group.id)) continue;
+      if (toastedGroups.has(group.id)) continue;
+      const seen = seenGroups.get(group.id) ?? { at: Date.now(), bad: false };
+      seenGroups.set(group.id, seen);
+      if (group.items.some(item => item.state === 'failed' || item.state === 'unknown'))
+        seen.bad = true;
       if (!group.items.length || !group.items.every(item => item.state === 'confirmed')) continue;
-      toasted.current.add(group.id);
+      toastedGroups.add(group.id);
+      const noted = Boolean(managerTrash?.historicalReceipts?.get(group.id)?.size);
+      if (seen.bad || noted || Date.now() - seen.at >= BULK_TRASH_PANEL_DELAY_MS) continue;
       push({
         tone: 'success',
         text: t(deletedManyKey(language, group.items.length), { count: group.items.length })

@@ -5,8 +5,8 @@ import { Alert, Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { CatalogBulkEditor } from './CatalogBulkEditor';
 import { CatalogCard } from './CatalogCard';
+import { CatalogStateLine } from './CatalogStateLine';
 import { CATALOG_FIELDS } from './CatalogIconControls';
-import { CatalogRowWordCell, catalogWordTitle } from './CatalogRowWordCell';
 import { CatalogStatusDetails } from './CatalogStatusDetails';
 import type { CatalogUpdaterDialogClient } from './CatalogUpdaterDialog';
 import type { CatalogRowContext } from './CatalogUpdaterRow';
@@ -135,6 +135,7 @@ export function CatalogUpdaterWindows({
                   })
                 }
                 onReplaceVideo={() => setReplaceVideoCatalogId(row.catalogId)}
+                onDirtyChange={setEditorDirty}
                 stopRow={stopRow}
               />
             )}
@@ -144,6 +145,9 @@ export function CatalogUpdaterWindows({
                 size="md"
                 onClose={() => {
                   setHistoryCatalogId(null);
+                  // Opened from the card: the card is still under it and the modal gives the
+                  // focus back to the button that opened this one.
+                  if (expandedCatalogId === row.catalogId) return;
                   requestAnimationFrame(() => {
                     if (!owner.current()) return;
                     Array.from(
@@ -158,32 +162,23 @@ export function CatalogUpdaterWindows({
                 <CatalogStatusDetails
                   teamId={teamId}
                   catalogId={row.catalogId}
-                  head={(() => {
-                    // The word the row says, and why, in one sentence (091).
-                    const word = catalogRowWord(row, Date.now() + clockOffsetMs, {
-                      queued: ctx.queuedIds.has(row.catalogId)
-                    });
-                    const reason =
-                      word.word === 'updated' || word.word === 'new'
-                        ? undefined
-                        : catalogWordTitle(row, word, t, when, shortWhen);
-                    return (
-                      <div className="catalog-card-line">
-                        <CatalogRowWordCell
-                          row={row}
-                          word={word}
-                          when={when}
-                          shortWhen={shortWhen}
-                        />
-                        {reason && <span className="text-ink-muted">{reason}</span>}
-                      </div>
-                    );
-                  })()}
+                  head={
+                    <CatalogStateLine
+                      row={row}
+                      teamId={teamId}
+                      word={catalogRowWord(row, Date.now() + clockOffsetMs, {
+                        queued: ctx.queuedIds.has(row.catalogId)
+                      })}
+                      when={when}
+                      shortWhen={shortWhen}
+                      hideCalm
+                      live
+                    />
+                  }
                   currentProfileVersion={row.profile?.version}
                   activeAttemptId={row.activeAttemptId}
                   currentFailureCode={row.lastUpdateError}
                   driveConnection={row.driveConnection}
-                  sheetUrl={row.sheetUrl}
                   restitchStatus={
                     row.profile && !row.profile.restitch ? 'off' : row.profile?.restitchStatus
                   }

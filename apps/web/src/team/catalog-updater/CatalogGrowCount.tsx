@@ -220,7 +220,7 @@ export function CatalogGrowCountButton({
         variant="ghost"
         className={label ? undefined : 'catalog-grow-count-button'}
         disabled={disabled}
-        aria-label={`${t('catalogGrowCountLabel')}: ${value == null ? '1–5' : value}`}
+        aria-label={`${label ?? t('catalogGrowCountLabel')}: ${value == null ? '1–5' : value}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(current => !current)}

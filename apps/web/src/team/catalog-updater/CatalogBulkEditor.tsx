@@ -45,6 +45,9 @@ function allowedPatchFor(
     if (field in next && !catalogFieldAllowed(after, field, space)) delete next[field];
   if ('videoVariantCount' in next && profile.creativeKind === 'image')
     delete next.videoVariantCount;
+  // The number alone (growth left as it is) goes only to catalogs that grow already.
+  if ('growCount' in next && !('growProducts' in patch) && !profile.growProducts)
+    delete next.growCount;
   // The number of new products goes where the growth setting itself may go.
   if ('growCount' in next && !catalogUpdateFieldAllowed(after, 'growProducts', space))
     delete next.growCount;
@@ -453,6 +456,10 @@ export function CatalogBulkEditor({
         ? t('catalogUpdaterBulkOn')
         : t('catalogUpdaterBulkOff')
       : t('catalogUpdaterMixed');
+  // The number is asked while growth is on or left as it is and some chosen catalog grows.
+  const growOffered =
+    draft.growProducts === true ||
+    (draft.growProducts === undefined && items.some(item => item.profile.growProducts));
   const changeSchedule = scheduleOpen || draft.updateInterval !== undefined;
   return (
     <CatalogWindow
@@ -463,9 +470,15 @@ export function CatalogBulkEditor({
       }
       size="md"
       onClose={onClose}
+      closeDisabled={pending || undoActivity.pending}
       footer={
         <>
-          <Button color="neutral" variant="ghost" onClick={onClose}>
+          <Button
+            color="neutral"
+            variant="ghost"
+            disabled={pending || undoActivity.pending}
+            onClick={onClose}
+          >
             {t('teamCancel')}
           </Button>
           <Button
@@ -528,15 +541,13 @@ export function CatalogBulkEditor({
         </div>
         {toggleFields.map(([field, savedLabel]) => {
           const Icon = CATALOG_FIELDS.find(entry => entry.field === field)!.icon;
-          // With «how many» asked right below, the growth setting is named without «1–5».
-          const label = t(
-            field === 'growProducts' && showGrowCount ? 'catalogDefaultsGrowAnyAction' : savedLabel
-          );
+          const label = t(savedLabel);
           return (
             <div key={field} className="catalog-bulk-row" data-bulk-field={field}>
               <span className="catalog-bulk-name" title={`${label} · ${current(field)}`}>
                 <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                 {label}
+                <span className="text-ink-muted text-caption">{current(field)}</span>
               </span>
               <SegmentedControl
                 size="sm"
@@ -550,12 +561,12 @@ export function CatalogBulkEditor({
                     const next = { ...current };
                     if (value === 'keep') delete next[field];
                     else next[field] = value === 'on';
-                    if (field === 'growProducts' && value !== 'on') delete next.growCount;
+                    if (field === 'growProducts' && value === 'off') delete next.growCount;
                     return next;
                   });
                 }}
               />
-              {field === 'growProducts' && draft.growProducts === true && showGrowCount && (
+              {field === 'growProducts' && growOffered && showGrowCount && (
                 <div className="catalog-card-line is-sub">
                   <SegmentedControl
                     size="sm"

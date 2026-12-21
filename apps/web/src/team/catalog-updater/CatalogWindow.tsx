@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
+import { useId, type ComponentProps, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { IconButton, Modal } from '../../components/ui/index';
+import { Button, IconButton, Modal } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import './catalog-windows.css';
 
@@ -18,6 +18,7 @@ export function CatalogWindow({
   size = 'md',
   footer,
   initialFocus,
+  closeDisabled = false,
   children
 }: {
   title: string;
@@ -25,6 +26,8 @@ export function CatalogWindow({
   size?: 'sm' | 'md' | 'lg';
   footer?: ReactNode;
   initialFocus?: string;
+  /** While something is being saved: the × and Escape wait, rather than do nothing unseen. */
+  closeDisabled?: boolean;
   children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -35,15 +38,43 @@ export function CatalogWindow({
       size={size}
       className="catalog-window"
       onClose={onClose}
+      closeOnEscape={!closeDisabled}
       initialFocus={initialFocus}
       footer={footer}
       headerAction={
-        <IconButton variant="ghost" size="sm" label={t('catalogUpdaterClose')} onClick={onClose}>
+        <IconButton
+          variant="ghost"
+          size="sm"
+          label={t('catalogUpdaterClose')}
+          disabled={closeDisabled}
+          onClick={onClose}
+        >
           <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </IconButton>
       }
     >
       {children}
     </Modal>
+  );
+}
+
+/**
+ * A button that says why it waits, in the way the row's word does: a tooltip for the mouse, the
+ * same words for a reader (`aria-describedby`) — never a paragraph on the page.
+ */
+export function ReasonButton({
+  reason,
+  ...props
+}: ComponentProps<typeof Button> & { reason?: string }) {
+  const id = useId();
+  return (
+    <>
+      <Button {...props} title={reason} aria-describedby={reason ? id : undefined} />
+      {reason && (
+        <span id={id} className="sr-only">
+          {reason}
+        </span>
+      )}
+    </>
   );
 }

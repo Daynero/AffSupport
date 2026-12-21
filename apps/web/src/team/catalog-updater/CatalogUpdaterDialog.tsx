@@ -717,6 +717,8 @@ function CatalogUpdaterDialogScope({
     }
     setAddressId(null);
     resetView();
+    // The address names a catalog: its card opens over the manager (091).
+    setExpandedCatalogId(addressId);
     // Where the row stands with every chip off, in the order the list is in now: a row past the
     // first page is drawn only once the page reaches it.
     const place = shownCatalogRows(
@@ -731,6 +733,7 @@ function CatalogUpdaterDialogScope({
       setVisibleCount(count => Math.max(60, count, place + 1));
       requestAnimationFrame(() => {
         if (!owner.current()) return;
+        // The card the address opens takes the focus; the list only moves under it.
         const target = Array.from(
           listRef.current?.querySelectorAll<HTMLElement>('[data-catalog-id]') ?? []
         ).find(element => element.dataset.catalogId === addressId);
@@ -742,10 +745,25 @@ function CatalogUpdaterDialogScope({
             target.getBoundingClientRect().top -
             list.getBoundingClientRect().top -
             list.clientHeight / 2;
-        target.focus({ preventScroll: true });
       });
     });
   }, [registry.rows, registry.lastLoadedAt, addressId]);
+  // A row that left the registry (deleted) takes its card and its history with it, so they do not
+  // open again when the row comes back; the focus goes to the list, not to nothing.
+  useEffect(() => {
+    if (registry.rows === null) return;
+    const present = (id: string | null) => !id || registry.rows!.some(row => row.catalogId === id);
+    const gone = !present(expandedCatalogId) || !present(historyCatalogId);
+    if (!gone) return;
+    if (!present(expandedCatalogId)) setExpandedCatalogId(null);
+    if (!present(historyCatalogId)) setHistoryCatalogId(null);
+    requestAnimationFrame(() => {
+      if (!owner.current()) return;
+      listRef.current
+        ?.querySelector<HTMLElement>('[data-catalog-id]')
+        ?.focus({ preventScroll: true });
+    });
+  }, [registry.rows, expandedCatalogId, historyCatalogId]);
   const chipCounts = useMemo(() => catalogChipCounts(rows, now), [rows, now]);
 
   /*

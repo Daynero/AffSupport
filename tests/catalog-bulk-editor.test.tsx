@@ -631,7 +631,7 @@ describe('how many products, for several catalogs at once', () => {
         onClose={() => {}}
       />
     );
-    await choose('Add new products', 'Turn on');
+    await choose('1–5 new products', 'Turn on');
     await choose('How many products to add', 'My number');
     const field = screen.getByRole('textbox', { name: 'Number of products' });
     const apply = screen.getByRole('button', { name: /^Save for/ });
@@ -664,7 +664,7 @@ describe('how many products, for several catalogs at once', () => {
         onClose={() => {}}
       />
     );
-    await choose('Add new products', 'Turn on');
+    await choose('1–5 new products', 'Turn on');
     await choose('How many products to add', 'Random 1–5');
     await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
@@ -673,5 +673,43 @@ describe('how many products, for several catalogs at once', () => {
       1,
       { growProducts: true, growCount: null }
     ]);
+  });
+
+  it('offers the number with the toggle left as it is, and sends it only to catalogs that grow', async () => {
+    const save = vi.fn(async (id: string, _version: number, patch: CatalogUpdateProfilePatch) => {
+      written.set(id, patch);
+      return { ...profile(id), ...patch, version: 2 };
+    });
+    const idle = {
+      ...counted('B', 4),
+      profile: { ...counted('B', 4).profile, growProducts: false }
+    };
+    render(
+      <CatalogBulkEditor
+        items={[counted('A', 3), idle]}
+        save={save}
+        onSaved={() => {}}
+        onClose={() => {}}
+      />
+    );
+    // The toggle stays «Keep»; the number is still there to change.
+    await choose('How many products to add', 'Random 1–5');
+    await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls.map(([id]) => id)).toEqual(['A']);
+    expect(save.mock.calls[0]![2]).toEqual({ growCount: null });
+  });
+
+  it('says, beside each setting, what the chosen catalogs have now', () => {
+    render(
+      <CatalogBulkEditor
+        items={[counted('A', null), counted('B', 4)]}
+        save={vi.fn()}
+        onSaved={() => {}}
+        onClose={() => {}}
+      />
+    );
+    const row = document.querySelector('[data-bulk-field="growProducts"] .catalog-bulk-name')!;
+    expect(row.textContent).toContain('On');
   });
 });
