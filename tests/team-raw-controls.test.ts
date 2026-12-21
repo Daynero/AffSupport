@@ -173,6 +173,37 @@ const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = 
   'apps/web/src/studio/montage/CaptionList.tsx': {
     count: 1,
     reason: 'hundreds of lines of captions'
+  },
+  // The navigation prototypes under `/design/nav` (development only: `import.meta.env.DEV`,
+  // mock data, never in a production bundle). Each of these is a row or a tile of the shell's
+  // own navigation — the space tile, the person's avatar, the command field, a row of the lower
+  // block, «Ще» among the tabs — and stands in a list of `<a>` rows it has to match in height,
+  // hover and focus; the inventory `Button` brings its own height and wraps its label. They are
+  // mock-ups for the owner to choose from: the chosen shell is rebuilt in `team/workspace/` on
+  // the inventory, and these entries go with the prototypes.
+  'apps/web/src/dev/nav/shared/identity.tsx': {
+    count: 1,
+    reason: 'nav prototype (dev only): the stack of avatars as one pressable row'
+  },
+  'apps/web/src/dev/nav/shared/menu.tsx': {
+    count: 1,
+    reason: 'nav prototype (dev only): a menu row shaped like the link rows beside it'
+  },
+  'apps/web/src/dev/nav/variants/ShellA.tsx': {
+    count: 6,
+    reason: 'nav prototype (dev only): the sidebar rows that open a panel, among link rows'
+  },
+  'apps/web/src/dev/nav/variants/ShellB.tsx': {
+    count: 3,
+    reason: 'nav prototype (dev only): the space, the search pill and the avatar in the bar'
+  },
+  'apps/web/src/dev/nav/variants/ShellC.tsx': {
+    count: 3,
+    reason: 'nav prototype (dev only): the space tile, the avatar and the command field'
+  },
+  'apps/web/src/dev/nav/variants/b-tabs.tsx': {
+    count: 1,
+    reason: 'nav prototype (dev only): «Ще» as one of the tab row'
   }
 };
 
