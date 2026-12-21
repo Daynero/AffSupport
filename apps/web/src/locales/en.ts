@@ -6612,10 +6612,6 @@ export const en = {
   knowledgePlaceCatalogsPath: 'Space → Catalogs',
   knowledgePlaceCatalogsSummary:
     'Every catalog of the space: state, next update, schedule. A catalog’s card holds its settings. «Update» runs at once.',
-  knowledgePlaceCatalogSheet: 'Edit the sheet',
-  knowledgePlaceCatalogSheetPath: 'Catalogs → a catalog → Edit the sheet',
-  knowledgePlaceCatalogSheetSummary:
-    'The catalog’s sheet is what Facebook sees. Edit it here: an update overwrites changes made by hand in the Google sheet.',
   knowledgePlaceCatalogContent: 'Change content',
   knowledgePlaceCatalogContentPath: 'Catalogs → a catalog → Change content',
   knowledgePlaceCatalogContentSummary:

@@ -30,7 +30,6 @@ export const KNOWLEDGE_PLACES = [
   { id: 'launch-names', group: 'launches', labelKey: 'knowledgePlaceLaunchNames' },
   { id: 'quick-launch', group: 'launches', labelKey: 'knowledgePlaceQuickLaunch' },
   { id: 'catalogs', group: 'launches', labelKey: 'knowledgePlaceCatalogs' },
-  { id: 'catalog-sheet', group: 'launches', labelKey: 'knowledgePlaceCatalogSheet' },
   { id: 'catalog-content', group: 'launches', labelKey: 'knowledgePlaceCatalogContent' },
   { id: 'catalog-images', group: 'launches', labelKey: 'knowledgePlaceCatalogImages' },
   { id: 'catalog-swap', group: 'launches', labelKey: 'knowledgePlaceCatalogSwap' },
