@@ -146,6 +146,7 @@ function ToolCard({
   fact,
   pinned,
   fresh,
+  marks,
   onTogglePin
 }: {
   tool: Tool;
@@ -153,6 +154,8 @@ function ToolCard({
   fact: string;
   pinned: boolean;
   fresh: boolean;
+  /** False in a space that holds nothing: there is no work to count. */
+  marks: boolean;
   onTogglePin: () => void;
 }) {
   const Icon = tool.icon;
@@ -173,7 +176,7 @@ function ToolCard({
               Нове
             </Badge>
           ) : (
-            <ToolMark tool={tool.id} />
+            marks && <ToolMark tool={tool.id} />
           )}
         </span>
         <span className="np-c-card-fact">{fact}</span>
@@ -197,16 +200,14 @@ function ToolCard({
 }
 
 function HubSkeleton() {
+  const tiles = (count: number) =>
+    Array.from({ length: count }, (_, index) => <Skeleton key={index} shape="tile" />);
   return (
     <div className="np-c-hub" aria-busy="true">
       <Skeleton shape="row" label="Завантажуємо простір" />
-      <div className="np-c-stats">
-        <Skeleton shape="tile" count={4} />
-      </div>
-      <div className="np-c-cards">
-        <Skeleton shape="tile" count={6} />
-      </div>
-      <Skeleton shape="row" count={4} />
+      <div className="np-c-stats">{tiles(4)}</div>
+      <Skeleton shape="row" count={2} />
+      <div className="np-c-cards">{tiles(6)}</div>
     </div>
   );
 }
@@ -238,6 +239,7 @@ export function SpaceHub({ nav }: { nav: ProtoNav }) {
           fact={space.fresh ? 'Порожньо' : TOOL_FACTS[tool.id]}
           pinned={isPinned(tool.id)}
           fresh={isNew(tool.id)}
+          marks={!space.fresh}
           onTogglePin={() => toggle(tool.id)}
         />
       ))}

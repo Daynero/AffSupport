@@ -449,7 +449,7 @@ function Rail({ nav, owner, gone }: { nav: ProtoNav; owner: SettingsOwner; gone:
                 icon={tool.icon}
                 label={SHORT_LABELS[tool.id] ?? tool.label}
                 active={nav.place === tool.id}
-                mark={<ToolMark tool={tool.id} compact />}
+                mark={nav.space.fresh ? undefined : <ToolMark tool={tool.id} compact />}
                 drag={dragFor(tool)}
               />
             ))}
@@ -461,7 +461,7 @@ function Rail({ nav, owner, gone }: { nav: ProtoNav; owner: SettingsOwner; gone:
                 label={SHORT_LABELS[recentTool.id] ?? recentTool.label}
                 active={nav.place === recentTool.id}
                 quiet
-                mark={<ToolMark tool={recentTool.id} compact />}
+                mark={nav.space.fresh ? undefined : <ToolMark tool={recentTool.id} compact />}
                 drag={dragFor(recentTool)}
               />
             )}
@@ -883,33 +883,33 @@ export default function ShellC() {
           </div>
         </header>
         {nav.state === 'offline' && (
-          <Alert
-            className="np-c-strip"
-            color="warning"
-            variant="subtle"
-            live="status"
-            icon={<WifiOff size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-            title="Немає зв’язку. Показуємо збережене, зміни надішлемо, коли зв’язок повернеться."
-            action={
-              <Button size="sm" variant="outline" onClick={() => nav.setState('ok')}>
-                Повторити
-              </Button>
-            }
-          />
+          <div className="np-c-strip">
+            <Alert
+              color="warning"
+              live="status"
+              icon={<WifiOff size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+              title="Немає зв’язку. Показуємо збережене, зміни надішлемо, коли зв’язок повернеться."
+              action={
+                <Button size="sm" variant="outline" onClick={() => nav.setState('ok')}>
+                  Повторити
+                </Button>
+              }
+            />
+          </div>
         )}
         {nav.state === 'agent-off' && nav.place === 'studio' && (
-          <Alert
-            className="np-c-strip"
-            color="warning"
-            variant="subtle"
-            live="status"
-            title="Програму Soty не підключено: монтаж і стискання стоять."
-            action={
-              <Button size="sm" variant="outline" onClick={() => nav.setState('ok')}>
-                Підключити
-              </Button>
-            }
-          />
+          <div className="np-c-strip">
+            <Alert
+              color="warning"
+              live="status"
+              title="Програму Soty не підключено: монтаж і стискання стоять."
+              action={
+                <Button size="sm" variant="outline" onClick={() => nav.setState('ok')}>
+                  Підключити
+                </Button>
+              }
+            />
+          </div>
         )}
         <main className="np-c-content">{content}</main>
       </div>

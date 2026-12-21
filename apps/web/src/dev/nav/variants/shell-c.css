@@ -441,9 +441,13 @@ button.np-c-item {
 
 .np-c-strip {
   flex: none;
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--surface);
+}
+
+.np-c-strip > .ui-alert {
+  border: 0;
   border-radius: 0;
-  border-inline: 0;
-  border-top: 0;
 }
 
 .np-c-center {
