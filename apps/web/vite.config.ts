@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { build, defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -41,7 +41,11 @@ function staticPublicPagesPlugin(): Plugin {
       outDir = path.resolve(config.root, config.build.outDir);
     },
     closeBundle() {
-      const index = readFileSync(path.join(outDir, 'index.html'), 'utf8');
+      const indexPath = path.join(outDir, 'index.html');
+      // A build that failed earlier wrote no index.html. Reading it anyway replaced the real
+      // error on the screen with «ENOENT dist/index.html» from this plugin; now it stays silent.
+      if (!existsSync(indexPath)) return;
+      const index = readFileSync(indexPath, 'utf8');
       for (const page of staticPublicPages(index, supportEmail)) {
         writeFileSync(path.join(outDir, page.fileName), page.html);
       }

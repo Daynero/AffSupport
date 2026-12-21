@@ -2041,6 +2041,15 @@ export const CODE_MAP: Readonly<Record<string, CodeLocation>> = Object.freeze({
       }
     ])
   ),
+  // 094: the knowledge guide's own error boundary; the page under it stays.
+  'knowledge:render:render_failed': {
+    files: [
+      'apps/web/src/knowledge/KnowledgeBoundary.tsx',
+      'apps/web/src/knowledge/KnowledgeRoot.tsx'
+    ],
+    check:
+      'The pins, the popover or the atlas threw while rendering; the boundary drew nothing. Reproduce with the same place and address; the console holds the stack.'
+  },
   // 063: transcript translation through Claude. The server row and the ledger are authoritative.
   ...Object.fromEntries(
     (

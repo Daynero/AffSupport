@@ -21,14 +21,16 @@ vi.mock('../apps/web/src/analytics/service', () => ({
 }));
 
 import { Modal as LegacyModal } from '../apps/web/src/components/Modal';
-import { Modal } from '../apps/web/src/components/ui';
+import { Modal, Popover } from '../apps/web/src/components/ui';
 import { loadLanguage } from '../apps/web/src/i18n';
 import { GuideMark, formatVideoLength } from '../apps/web/src/knowledge/GuideMark';
 import {
   KnowledgeLayer,
   findPinSpots,
+  isClear,
   resetKnowledgeLayerForTests
 } from '../apps/web/src/knowledge/KnowledgeLayer';
+import { useKnowledgeAnchor } from '../apps/web/src/knowledge/useKnowledgePlace';
 import {
   ensureKnowledgeLoaded,
   knowledgeSnapshot,
@@ -163,6 +165,69 @@ describe('where the pins stand', () => {
     expect(spots).toHaveLength(1);
     expect(spots[0]).toMatchObject({ place: 'catalogs', kind: 'surface', side: 'end' });
     expect(spots[0]!.dialog?.getAttribute('role')).toBe('dialog');
+  });
+});
+
+describe('the section pin covers nothing (1440: title 64–209 × 109–145, tabs from y 153)', () => {
+  /* Boxes as measured on the beta at 1440×800; every other element is 0×0. */
+  function layout(active: 'explorer' | 'launches' | 'members') {
+    document.body.innerHTML = `
+      <div class="team-space-shell-chrome" data-rect="43,96,1397,193">
+        <h1 class="team-space-shell-title" data-rect="64,109,209,145"><button type="button" data-rect="56,109,209,145">R2 bc тест</button></h1>
+        <button type="button" aria-label="Налаштування простору" data-rect="213,110,247,144"></button>
+        <button type="button" data-rect="652,111,778,143">Усе працює</button>
+        <div class="team-space-tabs-frame" data-rect="64,153,1376,192">
+          <nav class="team-space-tabs" data-rect="64,153,1376,192">
+            <a href="/team/s1" data-rect="64,153,165,193" ${active === 'explorer' ? 'aria-current="page"' : ''}>Провідник</a>
+            <a href="/team/s1/tasks" data-rect="169,153,262,193">Завдання</a>
+            <a href="/team/s1/launches" data-rect="266,153,350,193" ${active === 'launches' ? 'aria-current="page"' : ''}>Запуски</a>
+            <a href="/team/s1/members" data-rect="517,153,611,193" ${active === 'members' ? 'aria-current="page"' : ''}>Учасники</a>
+          </nav>
+        </div>
+      </div>`;
+  }
+  let real: typeof Element.prototype.getBoundingClientRect;
+  beforeEach(() => {
+    real = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const [left, top, right, bottom] = (this.getAttribute('data-rect') ?? '0,0,0,0')
+        .split(',')
+        .map(Number) as [number, number, number, number];
+      const width = right - left;
+      const height = bottom - top;
+      return { x: left, y: top, left, top, right, bottom, width, height, toJSON() {} } as DOMRect;
+    };
+  });
+  afterEach(() => {
+    Element.prototype.getBoundingClientRect = real;
+  });
+  const all = () => true;
+
+  it('stands over the tab’s right edge where the title row is empty', () => {
+    layout('launches');
+    const [spot] = findPinSpots(document, '/team/s1/launches', all);
+    expect(spot).toMatchObject({ place: 'launches', kind: 'section', side: 'above' });
+    expect(spot!.y + 38).toBeLessThanOrEqual(153);
+  });
+
+  it('never over the space’s name: beside the tab if that is empty, else no pin', () => {
+    layout('explorer');
+    // Over Провідник is the title, beside it is Завдання: no room, no pin.
+    expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
+    // The corner over Провідник is on the title.
+    const chrome = document.querySelector('.team-space-shell-chrome')!;
+    expect(isClear(chrome, { x: 151, y: 109 })).toBe(false);
+    expect(isClear(chrome, { x: 300, y: 109 })).toBe(true);
+  });
+
+  it('the last tab, its corner taken, stands beside it in the empty strip', () => {
+    layout('members');
+    document
+      .querySelector('[aria-label="Налаштування простору"]')!
+      .setAttribute('data-rect', '560,105,640,150');
+    const [spot] = findPinSpots(document, '/team/s1/members', all);
+    expect(spot).toMatchObject({ place: 'members', side: 'end' });
+    expect(spot!.x).toBeGreaterThan(611);
   });
 });
 
@@ -335,5 +400,140 @@ describe('a window that names its place (components/Modal.tsx)', () => {
       </>
     );
     await waitFor(() => expect(screen.queryByRole('button', { name: /Відеопідказка/ })).toBeNull());
+  });
+});
+
+type Heard = { place: string; open: boolean; element: HTMLElement };
+function hear() {
+  const heard: Heard[] = [];
+  const listen = (event: Event) => heard.push((event as CustomEvent<Heard>).detail);
+  window.addEventListener('soty:knowledge-place', listen);
+  return { heard, stop: () => window.removeEventListener('soty:knowledge-place', listen) };
+}
+async function frame() {
+  await act(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+  });
+}
+
+describe('windows over windows: one pin, the top one', () => {
+  const BOTH = {
+    ...READY,
+    videos: [
+      ...READY.videos,
+      { place: 'catalog-swap', youtubeId: 'bbbbbbbbbbb', durationSeconds: 30, version: 1 }
+    ]
+  };
+  function Stack({ swap }: { swap: boolean }) {
+    return (
+      <>
+        <LegacyModal labelledBy="c" onClose={() => {}} knowledgePlace="catalogs">
+          <h2 id="c">Каталоги</h2>
+        </LegacyModal>
+        {swap && (
+          <LegacyModal labelledBy="s" nested onClose={() => {}} knowledgePlace="catalog-swap">
+            <h2 id="s">Підмінити відео</h2>
+          </LegacyModal>
+        )}
+        <KnowledgeLayer />
+      </>
+    );
+  }
+
+  it('Підмінити відео over Каталоги: only its pin; closing it brings the lower pin back', async () => {
+    await seed(BOTH as typeof READY);
+    const { rerender } = render(<Stack swap={false} />);
+    await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+
+    rerender(<Stack swap />);
+    const swapPin = await screen.findByRole('button', { name: 'Відеопідказка: Підмінити відео' });
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Відеопідказка: Каталоги' })).toBeNull()
+    );
+    expect(screen.getAllByRole('button', { name: /Відеопідказка/ })).toHaveLength(1);
+    const swapDialog = screen
+      .getByRole('heading', { name: 'Підмінити відео' })
+      .closest('[role="dialog"]');
+    expect(swapDialog?.contains(swapPin)).toBe(true);
+
+    rerender(<Stack swap={false} />);
+    await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+    expect(screen.getAllByRole('button', { name: /Відеопідказка/ })).toHaveLength(1);
+  });
+
+  it('a top window without a video hides the lower pin all the same', async () => {
+    await seed();
+    const { rerender } = render(<Stack swap={false} />);
+    await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+    rerender(<Stack swap />);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Відеопідказка/ })).toBeNull());
+  });
+
+  it('findPinSpots keeps the latest said surface, then the last unsaid one in the document', () => {
+    document.body.innerHTML = `
+      <div role="dialog" aria-modal="true"><h2 data-knowledge-place="catalogs">К</h2></div>
+      <div role="dialog" aria-modal="true"><h2 data-knowledge-place="catalog-swap">П</h2></div>`;
+    const all = () => true;
+    expect(findPinSpots(document, '/', all).map(spot => spot.place)).toEqual(['catalog-swap']);
+    expect(
+      findPinSpots(document, '/', all, ['catalog-swap', 'catalogs']).map(s => s.place)
+    ).toEqual(['catalogs']);
+    expect(findPinSpots(document, '/', place => place !== 'catalog-swap')).toEqual([]);
+  });
+});
+
+describe('an anchor that is not a window (useKnowledgeAnchor)', () => {
+  function ExportPanel({ open }: { open: boolean }) {
+    const trigger = React.useRef<HTMLButtonElement>(null);
+    const anchor = useKnowledgeAnchor('studio-export');
+    return (
+      <>
+        <button ref={trigger} type="button">
+          Експорт
+        </button>
+        <Popover open={open} onClose={() => {}} anchor={trigger} label="Експорт">
+          <p ref={anchor}>Варіації</p>
+        </Popover>
+      </>
+    );
+  }
+
+  it('marks the element and says it came and went', () => {
+    const { heard, stop } = hear();
+    const { rerender } = render(<ExportPanel open />);
+    const element = screen.getByText('Варіації');
+    expect(element.getAttribute('data-knowledge-place')).toBe('studio-export');
+    expect(heard).toEqual([{ place: 'studio-export', open: true, element }]);
+    rerender(<ExportPanel open={false} />);
+    expect(heard.at(-1)).toEqual({ place: 'studio-export', open: false, element });
+    expect(element.hasAttribute('data-knowledge-place')).toBe(false);
+    stop();
+  });
+
+  it('stands its pin inside the popover, so a press on it is not a press outside', async () => {
+    await seed({
+      ...READY,
+      videos: [
+        { place: 'studio-export', youtubeId: 'ccccccccccc', durationSeconds: 30, version: 1 }
+      ]
+    } as typeof READY);
+    render(
+      <>
+        <ExportPanel open />
+        <KnowledgeLayer />
+      </>
+    );
+    const pin = await screen.findByRole('button', { name: 'Відеопідказка: Експорт' });
+    const popover = screen.getByRole('dialog', { name: 'Експорт' });
+    expect(popover.contains(pin)).toBe(true);
+    await frame();
+    expect(findPinSpots(document, '/', () => true)[0]!.dialog).toBe(popover);
+  });
+
+  it('finds a popover without a role as its host too', () => {
+    document.body.innerHTML =
+      '<div class="ui-popover"><p data-knowledge-place="studio-export">Варіації</p></div>';
+    const spots = findPinSpots(document, '/', () => true);
+    expect(spots[0]!.dialog?.classList.contains('ui-popover')).toBe(true);
   });
 });
