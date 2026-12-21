@@ -1,4 +1,5 @@
 import { growLabel } from './CatalogGrowCount';
+import { catalogStandingFix } from './CatalogStateLine';
 import { usePrivateCacheEpoch } from '../private-cache-scope';
 import { createReadCoordinator, withReadDeadline } from '../readCoordinator';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -6,9 +7,9 @@ import type { CatalogUpdateAttempt, CatalogUpdateProfile } from '@video-compress
 import { ChevronDown } from 'lucide-react';
 import type { CatalogDriveConnectionInfo } from '../../api/catalog-manager-runtime';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { Alert, Badge, Button, Collapse, Link, type UiColor } from '../../components/ui/index';
+import { Alert, Badge, Button, Collapse, type UiColor } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
-import { CatalogFixButton, catalogCodeMessage, catalogErrorMessageFor } from '../catalogFixActions';
+import { catalogCodeMessage, catalogErrorMessageFor } from '../catalogFixActions';
 import { teamErrorMessageFor } from '../errors';
 import './catalog-manager-activity.css';
 
@@ -62,7 +63,6 @@ function CatalogStatusDetailsScope({
   checkingDelivery = false,
   retryDisabled = false,
   driveConnection,
-  sheetUrl,
   restitchStatus,
   restitchBlockedCode
 }: {
@@ -85,7 +85,6 @@ function CatalogStatusDetailsScope({
   checkingDelivery?: boolean;
   /** The Drive folder the catalog belongs to (072, П5): says whether a Drive failure still stands. */
   driveConnection?: CatalogDriveConnectionInfo | null;
-  sheetUrl?: string;
   /**
    * Where the catalog's next video stands now (the manager's row): says whether a round that kept
    * the previous video still has a new one coming; `off` when re-stitching is switched off now.
@@ -222,41 +221,17 @@ function CatalogStatusDetailsScope({
       {t('catalogUpdaterRetryNow')}
     </Button>
   );
-  const standing: 'other_folder' | 'reconnect' | 'restored' | 'failed' | null = otherFolder
-    ? 'other_folder'
-    : driveConnection?.state === 'needs_reauth' || driveConnection?.state === 'root_missing'
-      ? 'reconnect'
-      : currentFailureCode &&
-          DRIVE_CODES.has(currentFailureCode) &&
-          driveConnection?.state === 'connected'
-        ? 'restored'
-        : currentFailureCode
-          ? 'failed'
-          : null;
-  const showRetry = canRetry;
+  // A cause the head offers a repair for is not cured by trying again (091): no «Try again» then.
+  const showRetry =
+    canRetry &&
+    !catalogStandingFix({ driveConnection, lastUpdateError: currentFailureCode ?? null });
   return (
     <div className="catalog-history" role="group" aria-label={t('catalogUpdaterHistory')}>
       {head}
       {/* The way on, straight under the sentence (072, П5; 091): run the failed round again, or
           the button that repairs what it failed on — the folder the catalog stands in, the
           connection, the cause of the last failure. */}
-      {showRetry || (standing !== null && standing !== 'restored') ? (
-        <div className="catalog-history-footer">
-          {showRetry && retryButton}
-          {standing === 'other_folder' && sheetUrl && (
-            <Link href={sheetUrl} target="_blank" rel="noopener noreferrer">
-              {t('catalogIconsOpenSheet')}
-            </Link>
-          )}
-          {standing === 'reconnect' && (
-            <CatalogFixButton
-              teamId={teamId}
-              code={driveConnection?.state === 'root_missing' ? 'ROOT_MISSING' : 'NEEDS_REAUTH'}
-            />
-          )}
-          {standing === 'failed' && <CatalogFixButton teamId={teamId} code={currentFailureCode} />}
-        </div>
-      ) : null}
+      {showRetry && <div className="catalog-history-footer">{retryButton}</div>}
       {error && (
         <Alert
           color="error"
@@ -284,6 +259,11 @@ function CatalogStatusDetailsScope({
               checkingDelivery && attempt === activeAttempt && attempt.result === 'running';
             const open = expanded.has(attempt.attemptId);
             const detailsId = `catalog-history-${attempt.attemptId}`;
+            // The cause the head already names is said once, not under every try (091).
+            const reasonCode =
+              head && attempt.failureCode && attempt.failureCode === currentFailureCode
+                ? null
+                : attempt.failureCode;
             // The sheet was delivered and only the video stayed: not a problem to fix, the next
             // video is still being made and the next round takes it (owner, 2026-12-05).
             const videoKept =
@@ -403,12 +383,10 @@ function CatalogStatusDetailsScope({
                     />
                   </Button>
                 </div>
-                {(attempt.failureCode ||
-                  note ||
-                  (attempt.deliveryVerifiedAt && attempt.actualChanges)) && (
+                {(reasonCode || note || (attempt.deliveryVerifiedAt && attempt.actualChanges)) && (
                   <p className="catalog-history-reason">
-                    {attempt.failureCode && reasonOf(attempt.failureCode)}
-                    {attempt.failureCode && (note || attempt.actualChanges) ? ' ' : ''}
+                    {reasonCode && reasonOf(reasonCode)}
+                    {reasonCode && (note || attempt.actualChanges) ? ' ' : ''}
                     {note}
                     {/* The two sentences each end with a full stop: without a space they ran together. */}
                     {note && attempt.deliveryVerifiedAt && attempt.actualChanges ? ' ' : ''}
