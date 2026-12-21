@@ -118,8 +118,8 @@ export function Modal({
 }: ModalProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const surface = surfaceRef.current;
-    if (!knowledgePlace || !surface) return;
+    const surface = knowledgePlace && surfaceRef.current;
+    if (!surface) return;
     const element = surface.querySelector<HTMLElement>('h1,h2,h3') ?? surface;
     const say = (open: boolean) =>
       dispatchEvent(
