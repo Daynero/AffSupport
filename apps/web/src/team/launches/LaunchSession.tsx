@@ -86,6 +86,7 @@ import { useExitAfterUpload } from './useExitAfterUpload';
 import { LaunchAssignmentControls } from './LaunchAssignmentControls';
 import { applyProfileValues, profileValues } from './profileValues';
 import { launchCreativesRefusal } from './launchCreativesRefusal';
+import { useKnowledgeAnchor } from '../../knowledge/useKnowledgePlace';
 
 export { preloadLaunchEditor } from './DeferredLaunchEditor';
 // Opened from the board, but loaded with this chunk (see DeferredQuickCatalogs).
@@ -239,6 +240,16 @@ export function LaunchSession({
     key => !LAUNCH_ROW_FIELDS.has(key) && LAUNCH_FIELD_LABELS[key]
   );
   const progressScroll = useLaunchProgressScroll();
+  /*
+   * 094: the window's own title is read by screen readers only, so the guide's pin stands by
+   * the tabs, which are what a person sees as the window's head.
+   */
+  const knowledgeAnchor = useKnowledgeAnchor('launch-editor');
+  const header = useRef<HTMLElement>(null);
+  useEffect(() => {
+    knowledgeAnchor(header.current?.querySelector<HTMLElement>('[role="tablist"]') ?? null);
+    return () => knowledgeAnchor(null);
+  }, [knowledgeAnchor]);
   const rememberedDuration = useDurationPreference(teamId);
   const rememberedCatalog = useRememberedCatalog(teamId);
   const latestProgressDetail = useRef(detail);
@@ -1878,7 +1889,7 @@ export function LaunchSession({
       ref={progressScroll.anchor}
       className="launch-detail mx-auto box-border flex w-full min-w-0 max-w-5xl flex-col gap-3"
     >
-      <header className="launch-detail-header">
+      <header ref={header} className="launch-detail-header">
         <div className="launch-detail-toolbar flex flex-wrap items-center gap-2">
           <Button
             variant="ghost"
