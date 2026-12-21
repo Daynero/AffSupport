@@ -10,7 +10,7 @@ export default function PricingPage() {
     <PublicShell page="pricing">
       <section className="public-intro" aria-labelledby="public-pricing-title">
         <h1 id="public-pricing-title">{t('publicPricingTitle')}</h1>
-        <p className="public-intro-text">{t('publicPricingSubtitle')}</p>
+        <p className="public-intro-text">{t('publicPlansLead')}</p>
       </section>
       <PlanCardsFull />
       <PricingExtras />

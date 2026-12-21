@@ -24,8 +24,8 @@ function usePublicMeta(titleKey: TranslationKey, descriptionKey: TranslationKey)
 
 const META: Record<PublicPage, { title: TranslationKey; description: TranslationKey }> = {
   home: { title: 'pageTitleHome', description: 'publicHomeDescription' },
-  pricing: { title: 'pageTitlePricing', description: 'publicPricingSubtitle' },
-  install: { title: 'pageTitleInstall', description: 'publicInstallSubtitle' }
+  pricing: { title: 'pageTitlePricing', description: 'publicPlansLead' },
+  install: { title: 'pageTitleInstall', description: 'localAppDialogBody' }
 };
 
 /**

@@ -66,7 +66,7 @@ export default function ReferralSection({
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
-      push({ tone: 'success', text: t('referralCopied') });
+      push({ tone: 'success', text: t('publicLinkCopied') });
     } catch {
       push({ tone: 'error', text: t('referralCopyFailed') });
     }
@@ -85,7 +85,7 @@ export default function ReferralSection({
         </span>
         <span className="account-row-actions">
           <Button color="neutral" variant="outline" onClick={() => void copy()}>
-            {t('referralCopyLink')}
+            {t('publicCopyLink')}
           </Button>
         </span>
       </div>

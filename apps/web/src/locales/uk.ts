@@ -1402,8 +1402,6 @@ export const uk: Record<keyof typeof en, string> = {
   publicFooterContact: 'Питання — напишіть нам',
   publicFooterLabel: 'Посилання внизу сторінки',
   publicPricingTitle: 'Тарифи Soty',
-  publicPricingSubtitle:
-    'Інструменти на комп’ютері доступні одразу після входу. Тариф потрібен для простору: сховища, учасників, Студії та дій зі штучним інтелектом.',
   publicPlanStartFor: 'Спробувати простір і Студію.',
   publicPlanSoloFor: 'Для роботи одного баєра.',
   publicPlanLeadFor: 'Для двох і більше. Спільні завдання й креативи.',
@@ -1447,8 +1445,6 @@ export const uk: Record<keyof typeof en, string> = {
   publicReferralLine:
     'Маєте код друга? Введіть його, коли підключаєте тариф: перші {days} днів чарунок удвічі більше.',
   publicInstallTitle: 'Установка застосунку Soty',
-  publicInstallSubtitle:
-    'Застосунок обробляє відео на вашому комп’ютері. Встановити потрібно один раз.',
   publicInstallTabs: 'Система',
   publicInstallAfter:
     'Потім відкрийте Soty у браузері й увійдіть. Сторінка знайде застосунок сама.',
@@ -1729,7 +1725,8 @@ export const uk: Record<keyof typeof en, string> = {
     '{tool} потребує новішої версії Soty на цьому комп’ютері. Завантажте оновлення — і інструмент відкриється тут.',
   toolNeedsSotyUpdate: 'Завантажити оновлення',
   localAppDialogTitle: 'Встановіть застосунок Soty',
-  localAppDialogBody: 'Він обробляє відео на вашому комп’ютері. Встановити потрібно один раз.',
+  localAppDialogBody:
+    'Застосунок обробляє відео на вашому комп’ютері. Встановити потрібно один раз.',
   localAppOpenTitle: 'Відкрийте Soty, щоб продовжити',
   localAppOpenBody:
     'Soty вже встановлено на цьому комп’ютері. Відкрийте застосунок — інструменти працюють у ньому.',
@@ -5295,8 +5292,6 @@ export const uk: Record<keyof typeof en, string> = {
   referralMutual: 'Цей друг уже ввів ваш код',
   referralTitle: 'Реферальна програма',
   referralCodeLabel: 'Ваш код',
-  referralCopyLink: 'Скопіювати посилання',
-  referralCopied: 'Посилання скопійовано',
   referralCopyFailed: 'Не вдалося скопіювати',
   referralTerms:
     '{percent} % з кожного платежу людини, яка ввела ваш код, протягом {months} місяців. Нарахування йде на баланс Soty.',

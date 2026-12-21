@@ -61,7 +61,7 @@ export default function InstallPage() {
       <section className="public-install" aria-labelledby="public-install-title">
         <div className="public-intro">
           <h1 id="public-install-title">{t('publicInstallTitle')}</h1>
-          <p className="public-intro-text">{t('publicInstallSubtitle')}</p>
+          <p className="public-intro-text">{t('localAppDialogBody')}</p>
         </div>
         <Tabs<System>
           label={t('publicInstallTabs')}

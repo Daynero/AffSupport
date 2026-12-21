@@ -1406,8 +1406,6 @@ export const en = {
   publicFooterContact: 'Questions? Message us',
   publicFooterLabel: 'Page footer links',
   publicPricingTitle: 'Soty pricing',
-  publicPricingSubtitle:
-    'Tools on your computer are available right after you sign in. A plan is for the space: storage, members, Studio and AI actions.',
   publicPlanStartFor: 'Try the space and Studio.',
   publicPlanSoloFor: 'For one media buyer.',
   publicPlanLeadFor: 'For two or more. Shared tasks and creatives.',
@@ -1451,7 +1449,6 @@ export const en = {
   publicReferralLine:
     'Have a friend’s code? Enter it when you get a plan: twice the credits for the first {days} days.',
   publicInstallTitle: 'Installing the Soty app',
-  publicInstallSubtitle: 'The app processes video on your own computer. You install it once.',
   publicInstallTabs: 'System',
   publicInstallAfter:
     'Then open Soty in the browser and sign in. The page finds the app on its own.',
@@ -1740,7 +1737,7 @@ export const en = {
     '{tool} needs a newer Soty on this computer. Download the update and the tool opens right here.',
   toolNeedsSotyUpdate: 'Download the update',
   localAppDialogTitle: 'Install the Soty app',
-  localAppDialogBody: 'It processes video on your own computer. You install it once.',
+  localAppDialogBody: 'The app processes video on your own computer. You install it once.',
   // Shown instead of the install copy once this session has already fetched an
   // installer. Same screen, different person in front of it.
   localAppOpenTitle: 'Open Soty to continue',
@@ -5327,8 +5324,6 @@ export const en = {
   referralMutual: 'This friend has already entered your code',
   referralTitle: 'Referral program',
   referralCodeLabel: 'Your code',
-  referralCopyLink: 'Copy link',
-  referralCopied: 'Link copied',
   referralCopyFailed: 'Could not copy',
   referralTerms:
     '{percent}% of every payment from a person who entered your code, for {months} months. It goes to your Soty balance.',
