@@ -5035,6 +5035,7 @@ export const en = {
   teamTranscribeFailedFile:
     'Nothing could be transcribed from “{name}” — it may have no speech, or no sound at all.',
   teamErrorProcessCanceled: 'The run was stopped.',
+  teamErrorDownloadStalled: 'Soty on this computer did not answer, so the download was stopped.',
   teamErrorAuthRequired: 'Sign in again to continue.',
   teamErrorPermissionDenied: 'You do not have permission for this.',
   teamErrorNotAMember: 'You are no longer a member of this space.',

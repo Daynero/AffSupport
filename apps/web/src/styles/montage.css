@@ -113,6 +113,14 @@
   white-space: nowrap;
 }
 
+/* The name's own box: it shrinks with the name, and keeps the room at its end where a tool's
+   guide pin stands (094), so a long name never pushes the pin onto the variations. */
+.montage-bar-name {
+  display: flex;
+  min-width: 0;
+  margin-inline-end: calc(var(--control-height-md) + var(--space-2));
+}
+
 /* The name is a field when pressed; it stands as plain text until then. */
 .montage-name-button {
   min-width: 0;

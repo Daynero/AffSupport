@@ -68,6 +68,44 @@ export function deliberateStop(cause: unknown): boolean {
   return code === 'PROCESS_CANCELED' || code === 'DOWNLOAD_CANCELED' || code === 'PREVIEW_CANCELED';
 }
 
+/**
+ * How long a delivered download may stay silent before it counts as lost. The app answers one
+ * request when the file is saved and reports progress as it goes — but first it asks where to
+ * save, in a window of its own, and says nothing while it waits. A person choosing a folder is
+ * silent too, so the limit is minutes, not seconds: long enough to pick a folder without being
+ * cut off, short enough that a window nobody sees does not keep the file "in progress" for good.
+ */
+export const DOWNLOAD_STALL_MS = 5 * 60_000;
+
+/**
+ * Rejects with `DOWNLOAD_STALLED` once `lastSignal` has not moved for `ms`. Race it against the
+ * request; call `stop` when the request settles. `lastSignal` is a clock reading the caller
+ * refreshes whenever the app says anything about the run.
+ */
+export function watchStall(
+  lastSignal: { current: number },
+  ms: number = DOWNLOAD_STALL_MS,
+  tick: number = 1000
+): { stalled: Promise<never>; stop: () => void } {
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const stalled = new Promise<never>((_, reject) => {
+    timer = setInterval(() => {
+      if (Date.now() - lastSignal.current >= ms) {
+        if (timer) clearInterval(timer);
+        reject(new Error('DOWNLOAD_STALLED'));
+      }
+    }, tick);
+  });
+  // The caller may stop the watch without ever racing it to the end.
+  stalled.catch(() => undefined);
+  return {
+    stalled,
+    stop: () => {
+      if (timer) clearInterval(timer);
+    }
+  };
+}
+
 /** Where one file stands in the queue for one tool: running, waiting (1 = next), or not in it. */
 export type AgentQueueFileState =
   { state: 'running'; progress: number } | { state: 'queued'; position: number };

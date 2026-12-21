@@ -313,7 +313,7 @@ describe('the window', () => {
     await ready();
     expect(toggle('Names, texts and prices').getAttribute('aria-pressed')).toBe('true');
     expect(toggle('Product IDs').getAttribute('aria-pressed')).toBe('true');
-    expect(toggle('Growth').getAttribute('aria-pressed')).toBe('false');
+    expect(toggle('1–5 new products').getAttribute('aria-pressed')).toBe('false');
     fill();
     fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
     await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
@@ -391,7 +391,7 @@ describe('the window', () => {
       target: { value: 'https://example.invalid/offer' }
     });
     fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
-    const growth = toggle('Growth');
+    const growth = toggle('1–5 new products');
     expect(growth.getAttribute('aria-disabled')).toBe('true');
     expect(growth.getAttribute('title')).toMatch(/re-stitch/i);
   });

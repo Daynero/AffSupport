@@ -898,6 +898,7 @@ export function LaunchNameSettings({
   return (
     <Modal
       title={t('launchNameSettings')}
+      knowledgePlace="launch-names"
       closeOnEscape={!dragging}
       className="launch-name-modal"
       size="lg"

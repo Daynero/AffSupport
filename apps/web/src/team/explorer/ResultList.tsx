@@ -308,6 +308,12 @@ export function ResultList({
                         {facts}
                       </span>
                     </span>
+                    {/* Where the file lies, one line; a press opens that folder, as in the list. */}
+                    {pathFor(material) && (
+                      <span className="team-explorer-result-where team-explorer-tile-where">
+                        {pathLine(material)}
+                      </span>
+                    )}
                   </div>
                 </li>
               );
