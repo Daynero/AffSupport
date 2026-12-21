@@ -61,6 +61,21 @@ describe('leaving a montage that is exporting', () => {
     expect(state.pushed).toHaveLength(1);
   });
 
+  it('has the browser ask before the page itself is closed, and only while it works', () => {
+    const leaving = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leaving()).toBe(false);
+    state.running = { percent: 30 };
+    const screen = render(view(true));
+    expect(leaving()).toBe(true);
+    state.running = null;
+    screen.rerender(view(true));
+    expect(leaving()).toBe(false);
+  });
+
   it('says nothing when nothing is being made', () => {
     const screen = render(view(true));
     screen.rerender(view(false));
