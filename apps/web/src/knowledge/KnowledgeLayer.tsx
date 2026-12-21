@@ -31,10 +31,10 @@ import './knowledge-layer.css';
  *
  * Where a pin lives:
  * - the section's pin, in a layer of its own in `body`, under menus, dialogs, ⌘K and toasts,
- *   and only while no surface of the space is open over the section. It stands over the
- *   active tab's right edge, or beside it, wherever it covers no text and no control of the
- *   chrome or the section (isClear); where there is no such room it is not drawn — the atlas
- *   stays in the profile menu and ⌘K. Only its round button takes the pointer;
+ *   and only while no surface of the space is open over the section. One place for every
+ *   section: in the tab row, past the last visible tab; not drawn when the tabs need «more»
+ *   or the row has no room, nor where it would cover a control (isClear, a safeguard) — the
+ *   atlas stays in the profile menu and ⌘K. Only its round button takes the pointer;
  * - a window's pin, portalled into that window (a modal traps Tab inside itself), above the
  *   window's own content and under the menus it raises; a popover's pin, the same way into the
  *   popover, so a press on it is not a press outside;
@@ -44,8 +44,9 @@ import './knowledge-layer.css';
  *
  * Geometry is read once per event, in one animation frame: the layer starting, the address
  * changing, a window with a place opening or closing (`soty:knowledge-place`), the chrome or
- * an anchor resizing, the tab strip or the page scrolling while a pin is shown. Nothing
- * watches the page: no MutationObserver, no polling, no per-frame loop.
+ * an anchor resizing, the tab strip or the page scrolling while a pin is shown, the tab frame's
+ * «more» class changing. Nothing watches the page: one attribute observer on that one frame,
+ * no polling, no per-frame loop.
  */
 
 /** The pin's plate: `--control-height-md`. */
@@ -62,8 +63,18 @@ const MAX_OFFSET = 240;
 const DRAG_SLOP = 4;
 const OFFSETS_KEY = 'soty.knowledge.pin-offsets.v1';
 
-/** The space's active section: the strip's tabs are links (components/ui/Navigation.tsx). */
-const SECTION_TAB = '.team-space-tabs a[aria-current="page"]';
+/**
+ * The section's pin has one place for every section (Sirius, 21.12): in the tab row, 12 px
+ * past the last visible tab, centred on the row, 28 px. Only what it says follows the active
+ * section. Nothing is put into the frame — the frame measures its width for «more».
+ */
+const TABS_FRAME = '.team-space-tabs-frame';
+/** The strip's tabs are links (components/ui/Navigation.tsx). */
+const TABS = '.team-space-tabs a[href]';
+/** `--space-6` + `--space-1`: the row pin's plate (guide-mark.css, `.kg-pin-body--row`). */
+const ROW_PIN = 28;
+/** `--space-3`: from the last tab to the row pin. */
+const ROW_GAP = 12;
 const ANCHOR = '[data-knowledge-place]';
 /**
  * A window open over the section: the section's pin steps aside. Menus, popovers, ⌘K and
@@ -142,13 +153,17 @@ const CONTROLS = [
  * the chrome (by their boxes), and no control of the section's content under it (by
  * `elementsFromPoint` over the plate, so the content is not walked). Read once per measure.
  */
-export function isClear(chrome: Element, spot: { x: number; y: number }): boolean {
+export function isClear(
+  chrome: Element,
+  spot: { x: number; y: number },
+  size: number = PIN
+): boolean {
   // The `new` halo reaches this far past the plate: it must not lie on anything either.
   const box = {
     left: spot.x - HALO,
     top: spot.y - HALO,
-    right: spot.x + PIN + HALO,
-    bottom: spot.y + PIN + HALO
+    right: spot.x + size + HALO,
+    bottom: spot.y + size + HALO
   };
   const hits = (rect: DOMRect) =>
     visible(rect) &&
@@ -169,8 +184,8 @@ export function isClear(chrome: Element, spot: { x: number; y: number }): boolea
     }
   }
   if (typeof doc.elementsFromPoint !== 'function') return true;
-  const xs = [box.left + 2, spot.x + PIN / 2, box.right - 2];
-  const ys = [box.top + 2, spot.y + PIN / 2, box.bottom - 2];
+  const xs = [box.left + 2, spot.x + size / 2, box.right - 2];
+  const ys = [box.top + 2, spot.y + size / 2, box.bottom - 2];
   for (const x of xs)
     for (const y of ys)
       for (const element of doc.elementsFromPoint(x, y))
@@ -186,10 +201,11 @@ export interface PinSpot {
   /** The window or popover the anchor sits in; null for the page. */
   dialog: HTMLElement | null;
   /**
-   * Over the anchor's top-right corner, its tail pointing down at it (the section's tab, or an
-   * anchor with `data-knowledge-side="above"`), or beside the anchor's end.
+   * Over the anchor's top-right corner, its tail pointing down at it (an anchor with
+   * `data-knowledge-side="above"`), beside the anchor's end, or — the section's pin — the
+   * small pin in the tab row past the last tab.
    */
-  side: 'above' | 'end';
+  side: 'above' | 'end' | 'row';
   /** The pin's top-left corner, in viewport coordinates. */
   x: number;
   y: number;
@@ -242,21 +258,31 @@ export function findPinSpots(
   const team = parseTeamRoute(route);
   if (team?.kind === 'space' && isKnowledgePlace(team.section) && !taken.has(team.section)) {
     const place = team.section;
-    const tab = root.querySelector<HTMLElement>(SECTION_TAB);
-    const strip = tab?.closest<HTMLElement>('.team-space-tabs') ?? null;
+    const frame = root.querySelector<HTMLElement>(TABS_FRAME);
     const over = surfaceOpenInAddress(team.query) || root.querySelector(SURFACES) !== null;
-    if (tab && strip && !over && shouldShow(place)) {
-      const rect = tab.getBoundingClientRect();
-      const frame = strip.getBoundingClientRect();
-      // A tab scrolled past the strip's edge on a narrow window has no pin.
-      const inFrame = rect.left >= frame.left - 1 && rect.right <= frame.right + 1;
-      // Over the tab's right edge, else beside it — the first that covers nothing; else none.
-      const chrome = tab.closest<HTMLElement>(CHROME) ?? strip;
-      const at =
-        visible(rect) && inFrame
-          ? [corner(rect, 'above'), corner(rect, 'end')].find(spot => isClear(chrome, spot))
-          : undefined;
-      if (at) spots.push({ place, kind: 'section', anchor: tab, dialog: null, ...at });
+    // Tabs past the edge («more»): the row has no room for a pin.
+    if (frame && !over && shouldShow(place) && !frame.matches('.has-more, .has-before')) {
+      const edge = frame.getBoundingClientRect();
+      let last: HTMLElement | null = null;
+      for (const tab of frame.querySelectorAll<HTMLElement>(TABS)) {
+        const rect = tab.getBoundingClientRect();
+        if (visible(rect) && rect.right <= edge.right + 1) last = tab;
+      }
+      const rect = last?.getBoundingClientRect();
+      const row = (last?.closest('.team-space-tabs') ?? frame).getBoundingClientRect();
+      const at = rect && {
+        side: 'row' as const,
+        x: rect.right + ROW_GAP,
+        y: row.top + row.height / 2 - ROW_PIN / 2
+      };
+      // Room up to the frame's right edge, and — as a safeguard — nothing under the plate.
+      if (
+        last &&
+        at &&
+        edge.right - rect.right >= ROW_PIN + ROW_GAP &&
+        isClear(last.closest(CHROME) ?? frame, at, ROW_PIN)
+      )
+        spots.push({ place, kind: 'section', anchor: last, dialog: null, ...at });
     }
   }
   return spots;
@@ -378,7 +404,14 @@ export function KnowledgeLayer() {
       }
     }
     for (const spot of spots) observer.observe(spot.anchor);
-    return () => observer.disconnect();
+    // The frame's «more» comes and goes by its class alone, at no size change of its own.
+    const frame = document.querySelector(TABS_FRAME);
+    const more = typeof MutationObserver === 'function' ? new MutationObserver(measure) : null;
+    if (frame) more?.observe(frame, { attributes: true, attributeFilter: ['class'] });
+    return () => {
+      observer.disconnect();
+      more?.disconnect();
+    };
   }, [measure, spots]);
 
   // An open popover whose anchor went away closes with it.

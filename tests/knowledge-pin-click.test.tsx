@@ -35,6 +35,7 @@ vi.mock('../apps/web/src/knowledge/GuideMark', async importOriginal => {
 });
 
 import { loadLanguage } from '../apps/web/src/i18n';
+import { waitFor as pollUntil } from './support/wait.js';
 import { KnowledgeRoot } from '../apps/web/src/knowledge/KnowledgeRoot';
 import { resetKnowledgeStore } from '../apps/web/src/knowledge/knowledge-store';
 
@@ -47,16 +48,19 @@ const READY = {
 const realRect = Element.prototype.getBoundingClientRect;
 beforeAll(async () => {
   await loadLanguage('uk');
-  Element.prototype.getBoundingClientRect = function () {
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    const [left, top, right, bottom] = (this.getAttribute('data-rect') ?? '10,40,110,60')
+      .split(',')
+      .map(Number) as [number, number, number, number];
     return {
-      x: 10,
-      y: 40,
-      left: 10,
-      top: 40,
-      right: 110,
-      bottom: 60,
-      width: 100,
-      height: 20,
+      x: left,
+      y: top,
+      left,
+      top,
+      right,
+      bottom,
+      width: right - left,
+      height: bottom - top,
       toJSON() {}
     } as DOMRect;
   };
@@ -73,10 +77,12 @@ beforeEach(() => {
   resetKnowledgeStore();
   window.history.replaceState(null, '', '/team/s1/launches');
   document.body.innerHTML = `
-    <div class="team-space-shell-chrome">
-      <nav class="team-space-tabs">
-        <a class="ui-tab is-selected" aria-current="page" href="/team/s1/launches">Запуски</a>
-      </nav>
+    <div class="team-space-shell-chrome" data-rect="43,96,1397,193">
+      <div class="team-space-tabs-frame" data-rect="64,153,1376,192">
+        <nav class="team-space-tabs" data-rect="64,153,1376,192">
+          <a class="ui-tab is-selected" aria-current="page" href="/team/s1/launches" data-rect="266,153,350,193">Запуски</a>
+        </nav>
+      </div>
     </div>`;
 });
 afterEach(() => {
@@ -118,9 +124,15 @@ describe('the guide failing', () => {
         expect.objectContaining({ error_fingerprint: 'knowledge:render:render_failed' })
       )
     );
-    await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 20));
-    });
+    // Settled: the boundary has drawn nothing where the pin would be, and the page is there.
+    await act(() =>
+      pollUntil(
+        () =>
+          document.querySelector('[data-knowledge-pin]') === null &&
+          document.body.textContent?.includes('Оболонка') === true,
+        { describe: 'the failed guide gone, the page still there' }
+      )
+    );
     expect(screen.getByRole('button', { name: 'Оболонка' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Відеопідказка/ })).toBeNull();
     errors.mockRestore();

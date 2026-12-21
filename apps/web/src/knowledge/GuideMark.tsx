@@ -13,8 +13,11 @@ export interface GuideMarkProps {
   state: 'new' | 'seen';
   /** The video's length, `0:45`; the pin says it when the pointer or focus is on it. */
   length?: string | null;
-  /** Where the pin stands against its anchor: over it (a tail points down) or beside it. */
-  side?: 'above' | 'end';
+  /**
+   * Where the pin stands against its anchor: over it (a tail points down), beside it, or in
+   * the space's tab row (`row`: the small, 28 px pin).
+   */
+  side?: 'above' | 'end' | 'row';
   expanded?: boolean;
   onPress: () => void;
   ref?: Ref<HTMLButtonElement>;

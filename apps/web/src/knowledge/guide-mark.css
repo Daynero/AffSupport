@@ -20,12 +20,17 @@
   inline-size: var(--kg-pin-size);
   block-size: var(--kg-pin-size);
 }
+/* The section's pin in the tab row: 28 px, the same dot for «new». */
+.kg-pin-body--row {
+  --kg-pin-size: calc(var(--space-6) + var(--space-1));
+}
 .kg-pin-body .kg-trigger {
   position: relative;
   z-index: var(--layer-raised);
   inline-size: var(--kg-pin-size);
   block-size: var(--kg-pin-size);
   min-inline-size: var(--kg-pin-size);
+  min-block-size: var(--kg-pin-size);
   padding: 0;
   border-radius: var(--radius-full);
   background: transparent;
