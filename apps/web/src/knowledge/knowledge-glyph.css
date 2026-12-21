@@ -1,45 +1,36 @@
 /* ============================================================
-   094 — the mark's paint and its «new» gesture (KnowledgeGlyph.tsx).
-   The class vocabulary is the glyph's contract: another mark that keeps
-   it needs no change here. Colours: --honey-300/500/800 and currentColor
-   only. Motion: transform only, at most three beats, none under reduced
-   motion.
+   094 — the mark's paint and its «new» gesture (KnowledgeGlyph.tsx),
+   «Загнута чарунка». The class vocabulary is the glyph's contract:
+   another mark that keeps it needs no change here. Colours: tokens only.
+   Motion: transform only, two beats, none under reduced motion.
    ============================================================ */
 
 .kg-glyph {
   display: block;
   flex: none;
   overflow: visible;
-  color: var(--color-neutral-text);
 }
-.kg-glyph .kg-face-light {
-  fill: var(--honey-300);
+.kg-glyph .kg-cell {
+  fill: var(--color-primary-solid);
 }
-.kg-glyph .kg-face-mid {
-  fill: var(--honey-500);
-}
-.kg-glyph .kg-face-dark {
-  fill: var(--honey-800);
-}
-.kg-glyph .kg-feeler {
-  stroke: var(--honey-800);
-  stroke-width: 1;
+.kg-glyph .kg-line {
+  stroke: var(--color-primary-on-solid);
+  stroke-width: 2.2;
   stroke-linecap: round;
 }
-.kg-glyph .kg-glass {
-  fill: currentColor;
-  fill-opacity: 0.3;
+.kg-glyph .kg-fold-shadow {
+  fill: var(--honey-700);
+  opacity: 0.45;
 }
-.kg-glyph .kg-glass-soft {
-  fill: currentColor;
-  fill-opacity: 0.18;
+.kg-glyph .kg-fold-flap {
+  fill: var(--honey-100);
 }
-/* The origins are the glyph's own (inline, in view-box units). */
-.kg-glyph :is(.kg-flap-l, .kg-flap-r) {
+/* The fold's origin is the glyph's own (inline, in view-box units). */
+.kg-glyph .kg-fold {
   transform-box: view-box;
 }
 
-/* Opened before: the same bee, quieter. */
+/* Opened before: the same cell, quieter. */
 .kg-glyph.is-seen {
   opacity: 0.88;
 }
@@ -47,22 +38,12 @@
   opacity: 1;
 }
 
-/* New: two quick flaps of the wings, the body still; again after a pause,
-   three times in all. The beat is four sheens (6.4 s): the sheen is an
-   ambient beat that reduced motion does not shrink, and under reduced motion
-   the gesture is not declared at all. The flaps take the first tenth. */
+/* New: the folded corner turns over to its fold and back, twice, after a
+   short pause; the cell stays still. Under reduced motion it is not
+   declared at all. */
 @media (prefers-reduced-motion: no-preference) {
-  .kg-glyph.is-new :is(.kg-flap-l, .kg-flap-r) {
-    animation-duration: calc(var(--motion-sheen) * 4);
-    animation-delay: var(--motion-slow);
-    animation-iteration-count: 3;
-    animation-timing-function: var(--ease-soft-out);
-  }
-  .kg-glyph.is-new .kg-flap-l {
-    animation-name: kg-flap-l;
-  }
-  .kg-glyph.is-new .kg-flap-r {
-    animation-name: kg-flap-r;
+  .kg-glyph.is-new .kg-fold {
+    animation: kg-fold-turn var(--motion-spring) var(--ease-spring) var(--motion-slow) 2;
   }
   /* Under the hand the gesture does not argue with the answer. */
   .kg-trigger:is(:hover, :focus-visible) .kg-glyph * {
@@ -70,27 +51,12 @@
   }
 }
 
-@keyframes kg-flap-l {
+@keyframes kg-fold-turn {
   0%,
-  5%,
-  10%,
   100% {
-    transform: rotate(0deg);
+    transform: scale(1);
   }
-  2.5%,
-  7.5% {
-    transform: rotate(-10deg);
-  }
-}
-@keyframes kg-flap-r {
-  0%,
-  5%,
-  10%,
-  100% {
-    transform: rotate(0deg);
-  }
-  2.5%,
-  7.5% {
-    transform: rotate(10deg);
+  45% {
+    transform: scale(0.55);
   }
 }

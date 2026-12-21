@@ -407,7 +407,11 @@ export function KnowledgeLayer() {
         if (control.parentElement) observer.observe(control.parentElement);
       }
     }
-    for (const spot of spots) observer.observe(spot.anchor);
+    // A window's own size too: a centred window that grows moves its title without resizing it.
+    for (const spot of spots) {
+      observer.observe(spot.anchor);
+      if (spot.dialog) observer.observe(spot.dialog);
+    }
     // The frame's «more» comes and goes by its class alone, at no size change of its own.
     const frame = document.querySelector(TABS_FRAME);
     const more = typeof MutationObserver === 'function' ? new MutationObserver(measure) : null;
@@ -415,6 +419,28 @@ export function KnowledgeLayer() {
     return () => {
       observer.disconnect();
       more?.disconnect();
+    };
+  }, [measure, spots]);
+
+  // A window still settling — it grows in from the centre, its tabs slide into place — moves
+  // its title by transform, which no observer sees: read again as each finite animation in it
+  // ends (a spinner that never ends is passed over).
+  useEffect(() => {
+    let live = true;
+    const again = () => {
+      if (live) measure();
+    };
+    for (const dialog of new Set(spots.map(spot => spot.dialog))) {
+      if (!dialog || typeof dialog.getAnimations !== 'function') continue;
+      for (const animation of dialog.getAnimations({ subtree: true })) {
+        if (animation.playState === 'finished') continue;
+        const end = animation.effect?.getComputedTiming().endTime;
+        if (typeof end !== 'number' || !Number.isFinite(end)) continue;
+        animation.finished.then(again, again);
+      }
+    }
+    return () => {
+      live = false;
     };
   }, [measure, spots]);
 
