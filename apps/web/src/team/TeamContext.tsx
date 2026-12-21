@@ -529,6 +529,11 @@ export function selectCan(value: TeamContextValue, permission: TeamPermissionFla
 }
 
 /** Unknown current policy hides legacy controls until the authoritative read completes. */
+/** The image policy is still being read: its place is kept, so the toggle's arrival moves nothing. */
+export function useCatalogImagePolicyLoading(): boolean {
+  return useOptionalTeam()?.globalImagePolicy === null;
+}
+
 export function useLegacyCatalogImageSettings(): boolean {
   const policy = useOptionalTeam()?.globalImagePolicy;
   return policy === undefined || policy?.state === 'prepared';

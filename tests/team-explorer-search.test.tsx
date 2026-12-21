@@ -341,6 +341,31 @@ describe('one search (070, US3)', () => {
     );
   });
 
+  it('says in a tile where the file lies, and opens that folder from it (090, FR-041)', async () => {
+    const user = userEvent.setup();
+    const { onPatch } = renderSearch([item(1), item(2)], 'grid');
+    type(await screen.findByRole('searchbox', { name: 'Search files' }), 'banner');
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('.team-explorer-results-grid .team-explorer-tile')
+      ).toHaveLength(2)
+    );
+    const tile = document.querySelector<HTMLElement>(
+      '.team-explorer-results-grid [data-material-id="found-2"]'
+    )!;
+    const path = tile.querySelector<HTMLElement>(
+      '.team-explorer-tile-where .team-explorer-result-path'
+    )!;
+    expect(path.textContent).toContain('Creatives');
+    expect(path.getAttribute('title')).toContain('Creatives');
+    await user.click(path);
+    await waitFor(() =>
+      expect(onPatch).toHaveBeenCalledWith(
+        expect.objectContaining({ q: '', folderId: 'drive-folder', itemId: 'found-2' })
+      )
+    );
+  });
+
   it('follows the words letter by letter, and one letter is not yet a search', async () => {
     const { client } = renderSearch();
     await screen.findByText('folder-file-1.png');

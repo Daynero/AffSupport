@@ -2,6 +2,7 @@ import { AudioLines, Clock } from 'lucide-react';
 import { ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { useAgentQueueMark } from '../processing/AgentQueueProvider';
+import { useRowWorking } from './workingRows';
 
 /**
  * A file's quiet mark while the space's queue holds it (owner, 2026-12-05): «Queued» while it
@@ -10,7 +11,9 @@ import { useAgentQueueMark } from '../processing/AgentQueueProvider';
  */
 export function QueueMark({ id }: { id: string }) {
   const { t } = useI18n();
-  const mark = useAgentQueueMark(id);
+  const queued = useAgentQueueMark(id);
+  const working = useRowWorking(id);
+  const mark = queued ?? (working ? { tool: 'download' as const, running: true } : null);
   if (!mark) return null;
   const Icon = mark.running ? AudioLines : Clock;
   const label = mark.running

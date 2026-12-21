@@ -24,6 +24,8 @@ export interface MontageBarProps {
   unsaved: boolean;
   onSave(): void;
   exportSlot: ReactNode;
+  /** The montage's name as an element: what a tool's guide pin stands beside (094). */
+  nameRef?: (element: HTMLElement | null) => void;
 }
 
 export function MontageBar({
@@ -35,7 +37,8 @@ export function MontageBar({
   onVariation,
   unsaved,
   onSave,
-  exportSlot
+  exportSlot,
+  nameRef
 }: MontageBarProps) {
   const { t } = useI18n();
   return (
@@ -51,7 +54,9 @@ export function MontageBar({
         >
           {t('studioShelfProjects')}
         </Button>
-        <MontageName name={name} onRename={onRename} />
+        <span ref={nameRef} className="montage-bar-name">
+          <MontageName name={name} onRename={onRename} />
+        </span>
       </div>
       {variations > 1 ? (
         <SegmentedControl
