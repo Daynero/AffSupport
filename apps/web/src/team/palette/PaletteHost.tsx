@@ -36,6 +36,7 @@ import {
   type TeamSection,
   type TeamSettingsTab
 } from '../routes';
+import { preloadCatalogUpdater } from '../catalog-updater/LazyCatalogUpdaterDialog';
 import { WorkspacePalette, type PaletteResult } from './WorkspacePalette';
 import { usePaletteResults, type PaletteCommand } from './usePaletteResults';
 import { SECTION_LETTERS, SHEET_KEYS, formatShortcut } from './keys';
@@ -237,6 +238,16 @@ export function PaletteHost({
       icon: Settings,
       run: () => go(surfaceHref({ settings: true }))
     });
+    list.push({
+      id: 'updater',
+      kind: 'surface',
+      name: t('catalogUpdaterEntry'),
+      // «Каталоги» is what people call the window («Менеджер каталогів» on its button).
+      keywords: [t('productCatalogListTitle')],
+      icon: RefreshCw,
+      onActive: preloadCatalogUpdater,
+      run: () => go(surfaceHref({ updater: true }))
+    });
     for (const tab of TEAM_SETTINGS_TABS)
       list.push({
         id: `settings-${tab}`,
@@ -247,15 +258,6 @@ export function PaletteHost({
         icon: Settings,
         run: () => go(surfaceHref({ settings: true, settingsTab: tab }))
       });
-    list.push({
-      id: 'updater',
-      kind: 'surface',
-      name: t('catalogUpdaterEntry'),
-      // «Каталоги» is what people call the window («Менеджер каталогів» on its button).
-      keywords: [t('productCatalogListTitle')],
-      icon: RefreshCw,
-      run: () => go(surfaceHref({ updater: true }))
-    });
     if (manager)
       list.push({
         id: 'history',
@@ -346,9 +348,11 @@ export function PaletteHost({
         list.push({
           id: `new-montage-${tool.id}`,
           kind: 'action',
-          name: t('studioNew'),
-          hint: STUDIO_TOOLS.length > 1 ? t(tool.title) : undefined,
-          keywords: [t('studioTitle'), t(tool.title)],
+          // The tool's own name tells the rows apart; «Новий монтаж» is what the row does, and
+          // what people type for it (the Studio's home offers both tools from an empty project).
+          name: t(tool.title),
+          hint: t('studioNew'),
+          keywords: [t('studioNew'), t('studioTitle')],
           icon: tool.icon,
           // What the Studio's «Новий монтаж» does: a project id given out here, not saved yet.
           run: () => toStudio(route('studio', { studioTool: tool.id, studioProject: begunId() }))

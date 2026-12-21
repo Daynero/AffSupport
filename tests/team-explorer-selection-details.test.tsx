@@ -134,7 +134,8 @@ describe('a click chooses (FR-020)', () => {
     await waitFor(() =>
       expect(document.querySelector('.team-explorer-tile.is-checked')).not.toBeNull()
     );
-    expect(bar()?.textContent).toContain('Selected: 1');
+    // The bar is its own chunk, so it arrives a moment after the tick.
+    await waitFor(() => expect(bar()?.textContent).toContain('Selected: 1'));
     // The pane is what took a third of the grid's width on every click.
     expect(document.querySelector('.team-explorer.has-pane')).toBeNull();
     expect(pane()).toBeNull();

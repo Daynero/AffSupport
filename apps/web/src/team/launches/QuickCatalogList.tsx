@@ -50,8 +50,10 @@ export function QuickCatalogList({
   actorId,
   epoch,
   dates = { kind: 'all' },
+  search = '',
   onOpen,
-  onCount
+  onCount,
+  onRead
 }: {
   teamId: string;
   /** Who made the batches: a batch is deleted in its maker's name. */
@@ -61,15 +63,26 @@ export function QuickCatalogList({
   /** Bumped when a batch was made, canceled or closed. */
   epoch: number;
   onOpen: (attemptKey: string) => void;
+  /** The launch list's search: a batch is found by the names of the catalogs it made (096). */
+  search?: string;
   /** How many batches stand in the list, so the launch list does not call itself empty. */
   onCount?: (count: number) => void;
+  /** The first read answered (or failed): the board waits for it, so the block never drops in. */
+  onRead?: () => void;
 }) {
   const { t, language } = useI18n();
   const [readItems, setItems] = useState<QuickCatalogAttemptSummary[]>([]);
-  const items = readItems.filter(item => quickBatchInDates(item, dates));
+  const words = search.trim().toLocaleLowerCase();
+  const items = readItems.filter(
+    item =>
+      quickBatchInDates(item, dates) &&
+      (!words || item.names.some(name => name.toLocaleLowerCase().includes(words)))
+  );
   const [next, setNext] = useState<QuickCatalogCursor | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const read = useRef(0);
+  const onReadRef = useRef(onRead);
+  onReadRef.current = onRead;
   const active = items.some(item => item.active > 0);
   const toasts = useOptionalToasts();
   const [menuFor, setMenuFor] = useState<string | null>(null);
@@ -121,6 +134,11 @@ export function QuickCatalogList({
   useEffect(() => {
     let timer: number | undefined;
     let disposed = false;
+    // A hidden tab is not watched: the next look comes when it is shown again (096).
+    const later = () => {
+      if (document.visibilityState === 'visible') void load();
+      else document.addEventListener('visibilitychange', later, { once: true });
+    };
     const load = async () => {
       const current = ++read.current;
       try {
@@ -128,17 +146,19 @@ export function QuickCatalogList({
         if (disposed || current !== read.current) return;
         setItems(page.items);
         setNext(page.next);
-        if (page.items.some(item => item.active > 0))
-          timer = window.setTimeout(() => void load(), 4000);
+        if (page.items.some(item => item.active > 0)) timer = window.setTimeout(later, 4000);
       } catch {
         // The list is a way back to past batches, not the batches themselves: a server
         // without it (or a failed read) leaves the launch list as it was.
+      } finally {
+        if (!disposed) onReadRef.current?.();
       }
     };
     void load();
     return () => {
       disposed = true;
       window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', later);
     };
   }, [teamId, epoch]);
 

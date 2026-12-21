@@ -52,29 +52,6 @@
   pointer-events: none;
 }
 
-.np-c-tilebtn,
-.np-c-avatarbtn {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-lg);
-  background: transparent;
-  cursor: pointer;
-  transition: background-color var(--motion-fast);
-}
-
-.np-c-tilebtn:hover,
-.np-c-avatarbtn:hover,
-.np-c-tilebtn[aria-expanded='true'],
-.np-c-avatarbtn[aria-expanded='true'] {
-  background: var(--surface-tertiary);
-}
-
-.np-c-tilebtn:focus-visible,
-.np-c-avatarbtn:focus-visible,
 .np-c-item:focus-visible,
 .np-c-cmd:focus-visible,
 .np-c-crumbs a:focus-visible,

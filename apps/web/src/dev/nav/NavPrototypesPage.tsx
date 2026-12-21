@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect } from 'react';
 import { followInApp, useProtoNav, VARIANTS, type VariantId } from './model';
 import { ProtoBar } from './shared/index';
 import './nav-prototypes.lazy.css';
@@ -42,6 +42,15 @@ function Chooser() {
 
 export default function NavPrototypesPage() {
   const nav = useProtoNav();
+  // Said on `<html>` for the stylesheet, as `lib/root-mark.ts` does: `:has()` on the page itself
+  // makes the browser work the whole page out again for every node that comes or goes.
+  useLayoutEffect(() => {
+    const { dataset } = document.documentElement;
+    dataset.navPrototype = '';
+    return () => {
+      delete dataset.navPrototype;
+    };
+  }, []);
   const variant = nav.variant;
 
   useEffect(() => {

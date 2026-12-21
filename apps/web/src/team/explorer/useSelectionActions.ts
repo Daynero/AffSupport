@@ -8,6 +8,7 @@ import { useToasts } from '../../components/toast';
 import { creativeCountKey, fileCountKey, useI18n, videoCountKey } from '../../i18n';
 import { useOptionalAgent } from '../../AgentContext';
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
+import { isR2Space } from '../../api/space-storage';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import { TagMenuPopover } from '../labels/MaterialTags';
 import type { useOptionalAddToTask } from '../tasks/AddToTask';
@@ -575,6 +576,12 @@ export function useSelectionActions<T extends SelectedMaterial>({
   };
 
   const first = items[0];
+  const commonFolder =
+    first !== undefined &&
+    first.parentFolderId !== undefined &&
+    items.every(item => item.parentFolderId === first.parentFolderId)
+      ? first.parentFolderId
+      : undefined;
   const dialogs: ReactNode =
     first === undefined
       ? null
@@ -589,6 +596,12 @@ export function useSelectionActions<T extends SelectedMaterial>({
                   items.length === 1
                     ? t('teamFileMoveTitle', { name: first.name })
                     : t('teamFileMoveManyTitle', { count: items.length }),
+                // Opens where the selection lies (090, FR-034); selections from several folders
+                // (search results) have no common one and start at the root.
+                ...(commonFolder === undefined
+                  ? {}
+                  : { startFolderId: commonFolder, currentFolderId: commonFolder }),
+                allowCreate: isR2Space(first.teamId),
                 onClose: () => setMoving(false),
                 onSelect: (folder: { id: string; name: string }) => {
                   setMoving(false);

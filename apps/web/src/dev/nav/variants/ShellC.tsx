@@ -153,17 +153,16 @@ function Rail({ nav, page }: { nav: ProtoNav; page: SettingsPageId }) {
           label="Простори"
           placement="bottom-start"
           trigger={({ open, toggle }) => (
-            <button
-              type="button"
-              className="np-c-tilebtn"
-              aria-label={`Простір «${nav.space.name}»`}
+            <IconButton
+              label={`Простір «${nav.space.name}»`}
+              size="lg"
               aria-haspopup="dialog"
               aria-expanded={open}
               title={nav.space.name}
               onClick={toggle}
             >
               <SpaceTile space={nav.space} size="md" />
-            </button>
+            </IconButton>
           )}
         >
           {close => (
@@ -283,17 +282,16 @@ function Rail({ nav, page }: { nav: ProtoNav; page: SettingsPageId }) {
           label="Профіль"
           placement="top-start"
           trigger={({ open, toggle }) => (
-            <button
-              type="button"
-              className="np-c-avatarbtn"
-              aria-label={`Профіль: ${ME.name}`}
+            <IconButton
+              label={`Профіль: ${ME.name}`}
+              size="lg"
               aria-haspopup="dialog"
               aria-expanded={open}
               title={ME.name}
               onClick={toggle}
             >
               <PersonAvatar person={ME} size="md" />
-            </button>
+            </IconButton>
           )}
         >
           {close => <ProfilePanel onClose={close} />}

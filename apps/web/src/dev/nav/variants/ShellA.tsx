@@ -225,15 +225,14 @@ function ExplorerBranch({
           onFollow={onFollow}
         />
         {here && (
-          <button
-            type="button"
-            className="np-a-branch-toggle"
+          <IconButton
+            label={open ? 'Згорнути теки' : 'Розгорнути теки'}
+            size="sm"
             aria-expanded={open}
-            aria-label={open ? 'Згорнути теки' : 'Розгорнути теки'}
             onClick={toggle}
           >
             <Chevron size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          </button>
+          </IconButton>
         )}
       </div>
       {open && (
@@ -495,11 +494,9 @@ function Sidebar({
       {rail ? (
         <div className="np-a-rail-stack">
           {toggleButton}
-          <Tooltip label="Пошук" asChild placement="bottom">
-            <button type="button" className="np-a-rail-item" aria-label="Пошук" onClick={onPalette}>
-              <Glyph icon={Search} />
-            </button>
-          </Tooltip>
+          <IconButton label="Пошук" onClick={onPalette}>
+            <Glyph icon={Search} />
+          </IconButton>
         </div>
       ) : (
         <div className="np-a-searchrow">
