@@ -4965,6 +4965,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Файл не вдалося прочитати — можливо, він пошкоджений або захищений.',
   teamErrorRateLimited: 'Забагато запитів. Зачекайте мить і спробуйте ще раз.',
   teamErrorDriveUnavailable: 'Google Drive не відповідає. Спробуйте трохи згодом.',
+  teamErrorStorageUnavailable: 'Сховище не відповідає. Спробуйте трохи згодом.',
   teamErrorBackendUnreachable:
     'Немає зв’язку із сервером Soty. Робота продовжиться, коли зв’язок повернеться.',
   teamErrorDriveStorageFull:

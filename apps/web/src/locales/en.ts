@@ -4998,6 +4998,7 @@ export const en = {
   teamErrorCorruptOrProtected: 'That file could not be read — it may be damaged or protected.',
   teamErrorRateLimited: 'Too many requests. Wait a moment and try again.',
   teamErrorDriveUnavailable: 'Google Drive is not responding. Try again shortly.',
+  teamErrorStorageUnavailable: 'Storage is not responding. Try again in a moment.',
   teamErrorBackendUnreachable:
     'No connection to the Soty server. Work resumes when the connection is back.',
   teamErrorDriveStorageFull:
