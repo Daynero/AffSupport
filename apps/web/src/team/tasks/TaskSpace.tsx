@@ -92,7 +92,9 @@ export function TaskSpace({
   onOpenTaskChange,
   onOpenMissing,
   scope: scopeProp,
-  onScopeChange
+  onScopeChange,
+  assignee: assigneeAsked = null,
+  onAssigneeApplied
 }: {
   teamId: string;
   client?: TaskSpaceClient;
@@ -107,6 +109,10 @@ export function TaskSpace({
   /** Which account's or agent's tasks the address asks for (017). */
   scope?: TaskAccountScope;
   onScopeChange?: (scope: TaskAccountScope) => void;
+  /** A person the address asks the board to show once (from Members). */
+  assignee?: string | null;
+  /** Told when the request has been answered, so the address can drop it. */
+  onAssigneeApplied?: () => void;
 }) {
   const { t, language } = useI18n();
   const { push } = useToasts();
@@ -181,6 +187,7 @@ export function TaskSpace({
     oneOf<TaskBoardView>(['cards', 'list'])
   );
   const [members, setMembers] = useState<TeamAssigneeSummary[]>([]);
+  const [membersRead, setMembersRead] = useState(false);
   /*
    * A person picked on the board who has left the space is not a filter anyone can still see in
    * the list, so it quietly goes back to everyone. Only once the directory has been read: an
@@ -197,6 +204,31 @@ export function TaskSpace({
       setAssignee({ kind: 'all' });
     }
   }, [assigneeFilter, members, setAssignee]);
+  /*
+   * «Tasks» from a person's row in Members: the board shows that person's tasks, once. Me is
+   * known at once; anyone else once the directory is read — a person who is not in it leaves
+   * the filter as it was. The request is always handed back, so the address is cleaned.
+   */
+  const myId = tasks.myId;
+  const answeredAsk = useRef<string | null>(null);
+  useEffect(() => {
+    if (!assigneeAsked) {
+      answeredAsk.current = null;
+      return;
+    }
+    if (answeredAsk.current === assigneeAsked) return;
+    if (assigneeAsked === myId) {
+      setAssignee({ kind: 'mine' });
+      trackTaskPersonFilter('mine');
+    } else if (membersRead) {
+      if (members.some(member => member.userId === assigneeAsked)) {
+        setAssignee({ kind: 'member', userId: assigneeAsked });
+        trackTaskPersonFilter('member');
+      }
+    } else return;
+    answeredAsk.current = assigneeAsked;
+    onAssigneeApplied?.();
+  }, [assigneeAsked, members, membersRead, myId, onAssigneeApplied, setAssignee]);
   const [accounts, setAccounts] = useState<TeamAccountSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -306,9 +338,15 @@ export function TaskSpace({
               : client.listMembers(teamId, { signal: readSignal }),
           signal
         );
-        if (!signal.aborted) setMembers(value);
+        if (!signal.aborted) {
+          setMembers(value);
+          setMembersRead(true);
+        }
       } catch {
-        if (!signal.aborted) setMembers([]);
+        if (!signal.aborted) {
+          setMembers([]);
+          setMembersRead(true);
+        }
       }
     }
   });

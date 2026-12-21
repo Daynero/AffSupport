@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { useState } from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TeamProvider, useTeam } from '../apps/web/src/team/TeamContext';
@@ -29,11 +29,15 @@ import '../apps/web/src/team/explorer/ExplorerShell';
 const mounts = { tasks: 0, accounts: 0, members: 0 };
 /** How often each stub was rendered, and the props of its last render. */
 const renders = { tasks: 0, accounts: 0, members: 0 };
-let lastTaskProps: { openTaskId?: string | null } = {};
+let lastTaskProps: {
+  openTaskId?: string | null;
+  assignee?: string | null;
+  onAssigneeApplied?: () => void;
+} = {};
 
 /** A section that remembers something, and says how often it was created. */
 function stubSection(name: keyof typeof mounts) {
-  return function Section(props: { openTaskId?: string | null }) {
+  return function Section(props: typeof lastTaskProps) {
     renders[name] += 1;
     if (name === 'tasks') lastTaskProps = props;
     const [value, setValue] = useState('');
@@ -171,6 +175,24 @@ describe('switching workspace sections', () => {
     // Still mounted, but out of the page: not visible, and not announced.
     expect(screen.getByLabelText('tasks filter').closest('[hidden]')).toBeTruthy();
     expect(screen.getByLabelText('accounts filter').closest('[hidden]')).toBeNull();
+  });
+
+  it('hands the person a link asked for to Tasks once, and replaces the address without it', async () => {
+    const { team } = await enterSpace();
+    const person = '11000000-0000-4000-8000-000000000002';
+    window.history.pushState(null, '', `/team/${team.id}/tasks?assignee=${person}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await shown('tasks filter');
+    expect(lastTaskProps.assignee).toBe(person);
+
+    const pushState = vi.spyOn(window.history, 'pushState');
+    const length = window.history.length;
+    act(() => lastTaskProps.onAssigneeApplied?.());
+    expect(window.location.pathname).toBe(`/team/${team.id}/tasks`);
+    expect(window.location.search).toBe('');
+    expect(pushState).not.toHaveBeenCalled();
+    expect(window.history.length).toBe(length);
+    await waitFor(() => expect(lastTaskProps.assignee).toBeNull());
   });
 
   it('brings the task filter back with the tab that owns it', async () => {

@@ -51,6 +51,8 @@ export const SPACE_HISTORY_RULES: Record<keyof TeamRouteQuery, SpaceHistoryRule>
   launchMaterialName: 'view',
   launchSeed: 'view',
   quick: 'open',
+  // Asked once, then taken out of the address by a replacement (Members → «Tasks»).
+  assignee: 'view',
   studioShelf: 'view',
   studioSeed: 'view',
   back: 'view'
