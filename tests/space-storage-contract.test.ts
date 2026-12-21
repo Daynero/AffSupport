@@ -16,6 +16,7 @@ import {
   parseSpaceReadGrantResult,
   parseSpaceStorageSummary,
   parseSpaceMaterialSnapshot,
+  parseSpaceMediaFacts,
   parseSpaceMutationResult,
   parseSpaceTrashEmptied,
   spaceFilesUrl,
@@ -461,5 +462,24 @@ describe('materials and mutations (T023, T025)', () => {
         grant: 'x'
       })
     ).toThrow();
+  });
+});
+
+describe('media facts: the span of the sprite', () => {
+  it('takes a whole number of milliseconds, or nothing', () => {
+    expect(parseSpaceMediaFacts({ durationMs: 470_000, spriteSpanMs: 235_000 })).toMatchObject({
+      ok: true,
+      value: { spriteSpanMs: 235_000 }
+    });
+    expect(parseSpaceMediaFacts({ durationMs: 1000 })).toMatchObject({
+      ok: true,
+      value: { spriteSpanMs: null }
+    });
+    expect(parseSpaceMediaFacts(null)).toMatchObject({ ok: true, value: { spriteSpanMs: null } });
+  });
+
+  it('refuses a negative, fractional or absurd span', () => {
+    for (const spriteSpanMs of [-1, 1.5, 604_800_001, '5', Number.NaN])
+      expect(parseSpaceMediaFacts({ spriteSpanMs }).ok).toBe(false);
   });
 });

@@ -6,10 +6,15 @@
 
 import type { ClipSprite } from '../montage/types';
 
-/** The frame that stands for a moment of the file: each covers an equal share of its length. */
+/**
+ * The frame that stands for a moment of the file: each covers an equal share of the stretch the
+ * frames were taken over (its whole length unless the sprite says less). Past that stretch, the
+ * file is a held still and the last frame stands for it.
+ */
 export function spriteFrameAt(sprite: ClipSprite, ms: number): number {
   if (!(sprite.durationMs > 0)) return 0;
-  const share = Math.max(0, ms) / sprite.durationMs;
+  const span = sprite.spanMs !== undefined && sprite.spanMs > 0 ? sprite.spanMs : sprite.durationMs;
+  const share = Math.max(0, ms) / span;
   return Math.min(sprite.frames - 1, Math.floor(share * sprite.frames));
 }
 

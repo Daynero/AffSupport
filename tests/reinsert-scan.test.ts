@@ -19,7 +19,8 @@ import {
   parseReinsertScanRequest,
   selectFrames,
   type ReinsertFrameTools,
-  type ReinsertScanRequest
+  type ReinsertScanRequest,
+  rawFrameArgs
 } from '../apps/agent/src/reinsert/scan.js';
 import { removeTemporaryDirectory } from './support/temp-dir';
 
@@ -123,6 +124,21 @@ describe('reinsert scan contract', () => {
       { ...request(), grant: grant('finalize') }
     ])
       expect(parseReinsertScanRequest(bad)).toBeNull();
+  });
+
+  it('stops reading at the last frame a filter can give, when told how many', () => {
+    const all = rawFrameArgs('in.mp4', 'fps=30,scale=64:64');
+    expect(all).not.toContain('-frames:v');
+    const some = rawFrameArgs('in.mp4', "fps=30,select='(eq(n\\,4)+eq(n\\,9))'", 2);
+    // An output option: after the filter, before the output itself.
+    expect(some.slice(some.indexOf('-vf') + 2, some.indexOf('-vf') + 4)).toEqual([
+      '-frames:v',
+      '2'
+    ]);
+    expect(some.at(-1)).toBe('-');
+    expect(rawFrameArgs('in.mp4', 'x', 0)).toEqual(
+      all.map(arg => (arg === 'fps=30,scale=64:64' ? 'x' : arg))
+    );
   });
 
   it('groups a long select so the filter parser takes it', () => {
