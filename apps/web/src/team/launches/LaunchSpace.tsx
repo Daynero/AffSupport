@@ -65,7 +65,7 @@ import { boundedText, persistedViewKey, usePersistedState } from '../persistedVi
 import { DeferredQuickCatalogs, preloadQuickCatalogs } from './DeferredQuickCatalogs';
 import { useQuickCatalogCancellation } from './quickCatalogCancel';
 import { QuickCatalogList } from './QuickCatalogList';
-import { LaunchNameSettings } from './LaunchNameSettings';
+import { DeferredLaunchNameSettings } from './DeferredLaunchNameSettings';
 import { keepUnchangedLaunches, LaunchGridCard, type LaunchGridActions } from './LaunchGridCard';
 import { useLaunchCardFacts } from './creativePictures';
 import { useLaunchMarqueeSelection } from './useLaunchMarqueeSelection';
@@ -1564,7 +1564,7 @@ function LaunchSpaceContent({
         </Modal>
       )}
       {showNameSettings && (
-        <LaunchNameSettings
+        <DeferredLaunchNameSettings
           initialTab={showNameSettings}
           onApplied={campaign => {
             setNameTemplateRevision(revision => revision + 1);
