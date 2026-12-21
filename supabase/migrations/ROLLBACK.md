@@ -6465,3 +6465,10 @@ the latest scheduled publication) for every person who scheduled one before. To 
 `drop function public.set_catalog_publication_time(boolean, text); drop function
 public.get_catalog_publication_time(); drop table public.user_catalog_publication_time;` — the web
 then falls back to the time kept in the browser.
+
+## 20270128100000 — foreign keys onto team_materials get indexes (deleting for good took a second per file)
+
+Only adds indexes; no data, column, constraint or function changes. To reverse, drop them: for each
+`<table>_<column>_ix` the migration creates (25, all partial: `where <column> is not null`),
+`drop index if exists <schema>.<table>_<column>_ix;`. The only effect is that deleting a material goes
+back to reading the referencing tables in full.
