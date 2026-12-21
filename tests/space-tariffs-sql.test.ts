@@ -765,7 +765,10 @@ describe('admin RPCs (FR-005)', () => {
     const plans = await asAdmin<
       Array<{ code: string; baseSeats: number; invitesAllowed: boolean }>
     >('public.admin_list_tariff_plans()');
+    // The four plans of the owner's grid (093): two for one person without invitations below Solo.
     expect(plans.map(plan => [plan.code, plan.baseSeats, plan.invitesAllowed])).toEqual([
+      ['student', 1, false],
+      ['start', 1, false],
       ['solo', 1, false],
       ['lead', 2, true]
     ]);

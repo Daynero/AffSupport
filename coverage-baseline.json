@@ -226,7 +226,6 @@
     "apps/web/src/components/PowerLever.tsx": 82.4,
     "apps/web/src/components/PowerReadout.tsx": 100,
     "apps/web/src/components/PowerThrottle.tsx": 100,
-    "apps/web/src/components/PublicAmbientLabels.tsx": 30.2,
     "apps/web/src/components/ReconnectAction.tsx": 100,
     "apps/web/src/components/ReleaseUpdateNotice.tsx": 100,
     "apps/web/src/components/SettingsPanel.tsx": 85.5,
@@ -883,6 +882,11 @@
       "coverage": 89.83,
       "removed_in": "b0db1782039a0ba7fcf826bd29280416bd858c2d",
       "reason": "The colour dot of the old material marks was replaced by the tag chips of material tags (feat/material-tags). Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/components/PublicAmbientLabels.tsx": {
+      "coverage": 30.2,
+      "removed_in": "4a07c4dc2a6f379c508e49d17aedabd8b3de2031",
+      "reason": "The floating labels of the old public home page went with that page when the open pages were rebuilt (093, marketing polish). Global and remaining numeric floors unchanged."
     }
   }
 }

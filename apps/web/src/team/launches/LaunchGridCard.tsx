@@ -10,6 +10,8 @@ export type LaunchGridActions = {
   select(id: string, selected: boolean, shiftKey?: boolean): void;
   copyLink(id: string): void;
   createTask(value: LaunchCardSummary): void;
+  openTask(id: string): void;
+  showInFolder(value: LaunchCardSummary): void;
   remove(value: LaunchCardSummary): void;
 };
 
@@ -29,7 +31,8 @@ export const LaunchGridCard = memo(function LaunchGridCard({
   canDelete,
   archiveBusy,
   deleteLocked,
-  deleteNote
+  deleteNote,
+  taskTitle
 }: {
   teamId: string;
   value: LaunchCardSummary;
@@ -43,6 +46,7 @@ export const LaunchGridCard = memo(function LaunchGridCard({
   archiveBusy: boolean;
   deleteLocked: boolean;
   deleteNote: string | undefined;
+  taskTitle: string | undefined;
 }) {
   const item = batchItem;
   const queueState = !item || durableItemBehind(value, item) ? undefined : durableItemState(item);
@@ -59,6 +63,13 @@ export const LaunchGridCard = memo(function LaunchGridCard({
       queueState={queueState}
       onCopyLink={() => actions.current?.copyLink(value.id)}
       onCreateTask={canEdit ? () => actions.current?.createTask(value) : undefined}
+      taskTitle={taskTitle}
+      onOpenTask={taskTitle ? () => actions.current?.openTask(value.id) : undefined}
+      onShowInFolder={
+        value.creativeMaterialIds?.length === 1
+          ? () => actions.current?.showInFolder(value)
+          : undefined
+      }
       onDelete={canDelete ? () => actions.current?.remove(value) : undefined}
       actionsDisabled={archiveBusy || deleteLocked}
       deleteNote={deleteLocked ? deleteNote : undefined}
