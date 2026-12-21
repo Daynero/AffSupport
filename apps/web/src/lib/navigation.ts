@@ -653,6 +653,7 @@ const SECTION_ORDER: readonly ScreenKind[] = [
   'team_explorer',
   'team_tasks',
   'team_launches',
+  'team_uploads',
   'team_accounts',
   'team_members',
   'team_trash'

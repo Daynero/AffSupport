@@ -83,6 +83,7 @@ export interface CapabilitySignal {
     | `launch_assistant_${'send' | 'launch' | 'open'}`
     | 'launch_batch_loading'
     | `background_setup_${'ownership' | 'enroll' | 'delegate' | 'confirm' | 'ready'}`
+    | `meta_${'options' | 'link' | 'businesses' | 'connect' | 'disconnect' | 'create' | 'status'}`
     | 'members_list'
     | 'assignees_list'
     | `task_${'create' | 'list' | 'read' | 'update' | 'editor_refresh' | 'editor_preserve_draft'}`
@@ -159,6 +160,31 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: 'inspect reads bounded operation/shared normalization IDs from forwarded stitcher/hevc_normalization_* journal records; investigate diagnoses the subject-scoped journal. Independent consumers retain their own outcome when a shared conversion continues. A digest/policy-verified cache hit is local readiness, never delivery. Only opaque IDs, closed stages/causes, recipe version and duration buckets are forwarded, without names, paths, hashes, media or provider payloads. Real SDR/Main10/PQ/HLG/VFR/rotation/native-delegate tests, concurrent consumer cancellation and producer-to-ingest-to-SELECT-only diagnosis qualify this path; platform hardware playback is separate.'
   },
 
+  ...(['options', 'link', 'businesses', 'connect', 'disconnect', 'create', 'status'] as const).map(
+    (action): Capability => ({
+      id: 'team.meta_' + action,
+      tool: 'team',
+      title: 'Meta catalog ' + action,
+      stages: ['requested', 'response'],
+      stageEvents: {
+        requested: ['operation_started'],
+        response: ['operation_completed', 'operation_failed']
+      },
+      start: [{ event: 'operation_started', correlate: 'flow_id', flowStep: `meta_${action}` }],
+      terminal: (['operation_completed', 'operation_failed'] as const).map(event => ({
+        event,
+        correlate: 'flow_id',
+        flowStep: `meta_${action}`
+      })),
+      platforms: BOTH,
+      producerStatus: 'emitted',
+      source: 'events',
+      unobservable: [
+        'Missing response or delayed delivery leaves the remote write unknown. Re-read the stored receipt. A linked feed does not prove product import.'
+      ],
+      note: 'One opaque flow per request. action_identifier distinguishes feed linkage, partial catalog and observed products. No provider IDs or tokens.'
+    })
+  ),
   {
     id: 'team.background_setup',
     tool: 'team',

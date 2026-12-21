@@ -67,7 +67,9 @@ it('refuses what the rules name, as the database does', async () => {
   ] as const) {
     expect(catalogContentLinkProblem(value), value.slice(0, 30)).toBe(code);
     expect(
-      (await db.root<{ ok: boolean }>('select private.catalog_content_link_ok($1) as ok', [value]))[0]!.ok,
+      (
+        await db.root<{ ok: boolean }>('select private.catalog_content_link_ok($1) as ok', [value])
+      )[0]!.ok,
       value.slice(0, 30)
     ).toBe(false);
   }

@@ -34,6 +34,7 @@ type DialogClient = NonNullable<Parameters<typeof CatalogUpdaterDialog>[0]['clie
 
 const TEAM_ID = '23000000-0000-4000-8000-0000000000aa';
 const CATALOG_ID = '23000000-0000-4000-8000-000000000001';
+const CATALOG_NAME = 'ID_4+42_v_catalog';
 const RANGE = 'Variations must be at least the number of videos and at most the number of products';
 
 const team: TeamContextSnapshot = {
@@ -46,7 +47,7 @@ const team: TeamContextSnapshot = {
 
 const row: CatalogRegistryRow = {
   catalogId: CATALOG_ID,
-  name: 'ID_4+42_v_catalog',
+  name: CATALOG_NAME,
   sheetUrl: 'https://docs.google.com/spreadsheets/d/1/edit',
   videoId: '23000000-0000-4000-8000-000000000101',
   videoName: 'polo.mp4',
@@ -133,8 +134,8 @@ function setup(videos: number) {
 }
 
 async function openSettings() {
-  await userEvent.click(await screen.findByRole('button', { name: /^Actions (for|on) ID_4/ }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Configure' }));
+  // 091: the settings open from the row's name; the «…» menu no longer repeats that.
+  await userEvent.click(await screen.findByRole('button', { name: CATALOG_NAME }));
   const detail = screen.getAllByRole('dialog').at(-1)!;
   return {
     detail,
@@ -236,10 +237,9 @@ it.each(['drive', 'r2'] as const)(
     setup(1);
     await userEvent.click(await screen.findByRole('button', { name: /^Actions (for|on) ID_4/ }));
     const items = (await screen.findAllByRole('menuitem')).map(item => item.textContent ?? '');
-    expect(items).toContain('Configure');
+    expect(items).toContain('Copy address');
     expect(items.filter(name => name.includes('Video variations'))).toEqual([]);
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Configure' }));
-    const detail = screen.getAllByRole('dialog').at(-1)!;
-    expect(within(detail).getByRole('textbox', { name: 'Video variations' })).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+    expect((await openSettings()).field).toBeTruthy();
   }
 );

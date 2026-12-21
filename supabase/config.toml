@@ -111,3 +111,7 @@ verify_jwt = false
 
 [functions.catalog-global-images]
 verify_jwt = false
+
+# Authenticated with authorizeCaller inside the handler.
+[functions.meta-uploads]
+verify_jwt = false

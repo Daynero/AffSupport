@@ -72,6 +72,7 @@ describe('the explorer capability map', () => {
       'tasks',
       'launches',
       'studio',
+      'uploads',
       'accounts',
       'members'
     ]);

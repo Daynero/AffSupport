@@ -29,9 +29,10 @@ beforeAll(async () => {
   db = await createTeamTestDb({ throughMigration: '20270127100000_catalog_content_followup.sql' });
   await createUser(db, { id: OWNER, email: 'content-owner@example.invalid' });
   await createUser(db, { id: STRANGER, email: 'content-stranger@example.invalid' });
-  await db.root('insert into public.storage_r2_pilots(user_id,max_space_bytes) values($1,1000000000)', [
-    OWNER
-  ]);
+  await db.root(
+    'insert into public.storage_r2_pilots(user_id,max_space_bytes) values($1,1000000000)',
+    [OWNER]
+  );
   await db.root('begin');
   await db.root(
     "insert into public.teams(id,name,owner_id,storage_backend,storage_pilot) values($1,'Content R2',$2,'r2',true)",
@@ -41,17 +42,21 @@ beforeAll(async () => {
     "insert into public.team_members(team_id,user_id,base_role) values($1,$2,'admin') on conflict do nothing",
     [TEAM, OWNER]
   );
-  await db.root("insert into public.team_materials(id,team_id,name,kind) values($1,$2,'Content R2','folder')", [
-    ROOT,
-    TEAM
-  ]);
+  await db.root(
+    "insert into public.team_materials(id,team_id,name,kind) values($1,$2,'Content R2','folder')",
+    [ROOT, TEAM]
+  );
   await db.root('update public.teams set storage_root_material_id=$2 where id=$1', [TEAM, ROOT]);
   await db.root('commit');
-  await db.root('insert into public.team_catalog_updaters(team_id) values($1) on conflict do nothing', [TEAM]);
+  await db.root(
+    'insert into public.team_catalog_updaters(team_id) values($1) on conflict do nothing',
+    [TEAM]
+  );
   await createUser(db, { id: OTHER, email: 'content-other@example.invalid' });
-  await db.root('insert into public.storage_r2_pilots(user_id,max_space_bytes) values($1,1000000000)', [
-    OTHER
-  ]);
+  await db.root(
+    'insert into public.storage_r2_pilots(user_id,max_space_bytes) values($1,1000000000)',
+    [OTHER]
+  );
   await db.root('begin');
   await db.root(
     "insert into public.teams(id,name,owner_id,storage_backend,storage_pilot) values($1,'Other R2',$2,'r2',true)",
@@ -61,13 +66,16 @@ beforeAll(async () => {
     "insert into public.team_members(team_id,user_id,base_role) values($1,$2,'admin') on conflict do nothing",
     [TEAM2, OTHER]
   );
-  await db.root("insert into public.team_materials(id,team_id,name,kind) values($1,$2,'Other R2','folder')", [
-    ROOT2,
-    TEAM2
-  ]);
+  await db.root(
+    "insert into public.team_materials(id,team_id,name,kind) values($1,$2,'Other R2','folder')",
+    [ROOT2, TEAM2]
+  );
   await db.root('update public.teams set storage_root_material_id=$2 where id=$1', [TEAM2, ROOT2]);
   await db.root('commit');
-  await db.root('insert into public.team_catalog_updaters(team_id) values($1) on conflict do nothing', [TEAM2]);
+  await db.root(
+    'insert into public.team_catalog_updaters(team_id) values($1) on conflict do nothing',
+    [TEAM2]
+  );
 }, 300_000);
 afterAll(async () => {
   await db?.close();
@@ -166,24 +174,19 @@ async function begin(
 
 async function settle(change: string, outcome: string, owner = 'w1', code: string | null = null) {
   return (
-    await db.root<{ v: Json }>('select public.service_settle_catalog_content_change($1,$2,$3,$4) v', [
-      change,
-      owner,
-      outcome,
-      code
-    ])
+    await db.root<{ v: Json }>(
+      'select public.service_settle_catalog_content_change($1,$2,$3,$4) v',
+      [change, owner, outcome, code]
+    )
   )[0]!.v;
 }
 
 async function undo(change: string, undoId: string, owner = 'u1'): Promise<Json> {
   return (
-    await db.root<{ v: Json }>('select public.service_begin_catalog_content_undo($1,$2,$3,$4,$5) v', [
-      TEAM,
-      OWNER,
-      change,
-      undoId,
-      owner
-    ])
+    await db.root<{ v: Json }>(
+      'select public.service_begin_catalog_content_undo($1,$2,$3,$4,$5) v',
+      [TEAM, OWNER, change, undoId, owner]
+    )
   )[0]!.v;
 }
 
@@ -195,7 +198,11 @@ const record = async (id: string) =>
     )
   )[0]!;
 const journal = async (change: string) =>
-  (await db.root<Json>('select * from private.catalog_content_changes where change_id=$1', [change]))[0]!;
+  (
+    await db.root<Json>('select * from private.catalog_content_changes where change_id=$1', [
+      change
+    ])
+  )[0]!;
 const item = async (id: string) =>
   (
     await db.root<Json>(
@@ -262,7 +269,12 @@ describe('a link change', () => {
   it('refuses a link that is not https, has a space or is too long; and a stranger', async () => {
     const id = await catalog({});
     const rev = await revision(id);
-    for (const link of ['http://plain.test/', 'javascript:alert(1)', 'https://a.test/ b', `https://a.test/${'x'.repeat(2000)}`])
+    for (const link of [
+      'http://plain.test/',
+      'javascript:alert(1)',
+      'https://a.test/ b',
+      `https://a.test/${'x'.repeat(2000)}`
+    ])
       await expect(
         begin(id, randomUUID(), { kind: 'link', revision: rev, patch: { sourceLink: link } })
       ).rejects.toThrow('INVALID_INPUT');
@@ -283,8 +295,20 @@ describe('a link change', () => {
       snapshot: {
         _catalogCreativeKind: 'video',
         _catalogCreatives: [
-          { ordinal: 0, materialId: randomUUID(), alias: 'a', kind: 'video', sourceLink: 'https://a.test/?c=1' },
-          { ordinal: 1, materialId: randomUUID(), alias: 'b', kind: 'video', sourceLink: 'https://b.test/?c=2' }
+          {
+            ordinal: 0,
+            materialId: randomUUID(),
+            alias: 'a',
+            kind: 'video',
+            sourceLink: 'https://a.test/?c=1'
+          },
+          {
+            ordinal: 1,
+            materialId: randomUUID(),
+            alias: 'b',
+            kind: 'video',
+            sourceLink: 'https://b.test/?c=2'
+          }
         ],
         _catalogRowCreatives: [0, 0, 1]
       }
@@ -318,7 +342,11 @@ describe('undo', () => {
   it('writes the change back; again is its receipt; after a later change it is refused', async () => {
     const id = await catalog({});
     const first = randomUUID();
-    await begin(id, first, { kind: 'link', revision: await revision(id), patch: { sourceLink: 'https://x.test/1' } });
+    await begin(id, first, {
+      kind: 'link',
+      revision: await revision(id),
+      patch: { sourceLink: 'https://x.test/1' }
+    });
     await settle(first, 'applied');
 
     const back = randomUUID();
@@ -341,14 +369,25 @@ describe('undo', () => {
     });
 
     const second = randomUUID();
-    await begin(id, second, { kind: 'link', revision: await revision(id), patch: { sourceLink: 'https://x.test/2' } });
+    await begin(id, second, {
+      kind: 'link',
+      revision: await revision(id),
+      patch: { sourceLink: 'https://x.test/2' }
+    });
     await settle(second, 'applied');
     const third = randomUUID();
-    await begin(id, third, { kind: 'link', revision: await revision(id), patch: { sourceLink: 'https://x.test/3' } });
+    await begin(id, third, {
+      kind: 'link',
+      revision: await revision(id),
+      patch: { sourceLink: 'https://x.test/3' }
+    });
     await settle(third, 'applied');
     await expect(undo(second, randomUUID())).rejects.toThrow('SOURCE_CHANGED');
     // Thirty days on, the change is gone from reach.
-    await db.root("update private.catalog_content_changes set expires_at=now()-interval '1 minute' where change_id=$1", [third]);
+    await db.root(
+      "update private.catalog_content_changes set expires_at=now()-interval '1 minute' where change_id=$1",
+      [third]
+    );
     await expect(undo(third, randomUUID())).rejects.toThrow('NOT_FOUND');
   });
 });
@@ -364,19 +403,31 @@ describe('prices and texts', () => {
     }));
     const id = await catalog({
       count: 2500,
-      snapshot: { title: 'Title 0', description: 'Description 0', price: 10, imageLink: 'https://images.test/x.png', rows }
+      snapshot: {
+        title: 'Title 0',
+        description: 'Description 0',
+        price: 10,
+        imageLink: 'https://images.test/x.png',
+        rows
+      }
     });
     const [entry] = await context([id], 'price');
     expect(entry!.record.rowsUsable).toBe(true);
     expect(entry!.record.rows).toHaveLength(2500);
     expect(entry!.record.rows[1]).toEqual({ price: 11, salePrice: null, saleWindow: null });
     const version = (
-      await db.root<{ version: string }>('select version from public.team_catalog_update_profiles where catalog_material_id=$1', [id])
+      await db.root<{ version: string }>(
+        'select version from public.team_catalog_update_profiles where catalog_material_id=$1',
+        [id]
+      )
     )[0]!.version;
 
     const change = randomUUID();
     const patch = {
-      rows: rows.map((_, i) => [i, i % 2 === 0 ? { price: 20, salePrice: 15 } : { price: 10 + (i % 3) }]),
+      rows: rows.map((_, i) => [
+        i,
+        i % 2 === 0 ? { price: 20, salePrice: 15 } : { price: 10 + (i % 3) }
+      ]),
       flat: { price: 20 }
     };
     const started = performance.now();
@@ -430,12 +481,25 @@ describe('prices and texts', () => {
   it('changes the flat fields of a catalog without rows (every row repeats them)', async () => {
     const id = await catalog({
       count: 4,
-      snapshot: { title: 'Old', description: 'Text', price: 5, imageLink: 'https://images.test/x.png' }
+      snapshot: {
+        title: 'Old',
+        description: 'Text',
+        price: 5,
+        imageLink: 'https://images.test/x.png'
+      }
     });
     const [entry] = await context([id], 'text');
-    expect(entry!.record).toMatchObject({ rowsUsable: false, rows: null, flat: { title: 'Old', description: 'Text', price: 5 } });
+    expect(entry!.record).toMatchObject({
+      rowsUsable: false,
+      rows: null,
+      flat: { title: 'Old', description: 'Text', price: 5 }
+    });
     const change = randomUUID();
-    const plan = await begin(id, change, { kind: 'text', revision: entry!.revision, patch: { flat: { title: 'New' } } });
+    const plan = await begin(id, change, {
+      kind: 'text',
+      revision: entry!.revision,
+      patch: { flat: { title: 'New' } }
+    });
     expect(plan.receipt.rows).toBe(4);
     expect((await record(id)).settings_snapshot.title).toBe('New');
   });
@@ -445,7 +509,10 @@ describe('prices and texts', () => {
       { title: 'A', description: 'a', price: 10, imageLink: 'https://i.test/a.png' },
       { title: 'B', description: 'b', price: 10, imageLink: 'https://i.test/b.png' }
     ];
-    const id = await catalog({ count: 2, snapshot: { title: 'A', description: 'a', price: 10, imageLink: 'https://i.test/a.png', rows } });
+    const id = await catalog({
+      count: 2,
+      snapshot: { title: 'A', description: 'a', price: 10, imageLink: 'https://i.test/a.png', rows }
+    });
     const rev = await revision(id, 'price');
     for (const patch of [
       { rows: [[0, { price: 0 }]] },
@@ -453,9 +520,16 @@ describe('prices and texts', () => {
       { rows: [[0, { title: 'a\tb' }]] },
       { rows: [[0, { color: 'red' }]] },
       { rows: [[2, { price: 5 }]] },
-      { rows: [[0, { price: 5 }], [0, { price: 6 }]] }
+      {
+        rows: [
+          [0, { price: 5 }],
+          [0, { price: 6 }]
+        ]
+      }
     ])
-      await expect(begin(id, randomUUID(), { kind: 'price', revision: rev, patch })).rejects.toThrow('INVALID_INPUT');
+      await expect(
+        begin(id, randomUUID(), { kind: 'price', revision: rev, patch })
+      ).rejects.toThrow('INVALID_INPUT');
   });
 });
 
@@ -463,10 +537,17 @@ describe('busy and the background pass', () => {
   it('a catalog with a round open is «queued», not changed', async () => {
     const id = await catalog({ scheduled: true });
     const rev = await revision(id);
-    await db.root('update public.team_catalog_updater_items set round_due_at=now() where catalog_material_id=$1', [id]);
+    await db.root(
+      'update public.team_catalog_updater_items set round_due_at=now() where catalog_material_id=$1',
+      [id]
+    );
     expect((await context([id]))[0]!.busy).toBe('queued');
     expect(
-      await begin(id, randomUUID(), { kind: 'link', revision: rev, patch: { sourceLink: 'https://q.test/' } })
+      await begin(id, randomUUID(), {
+        kind: 'link',
+        revision: rev,
+        patch: { sourceLink: 'https://q.test/' }
+      })
     ).toEqual({ state: 'busy', reason: 'queued' });
     expect((await record(id)).source_link).toBe('https://offer.test/?s=1');
   });
@@ -474,18 +555,36 @@ describe('busy and the background pass', () => {
   it('takes over a change whose writer went away, and leaves a feed it cannot patch to a round', async () => {
     const id = await catalog({ scheduled: true });
     const change = randomUUID();
-    await begin(id, change, { kind: 'link', revision: await revision(id), patch: { sourceLink: 'https://due.test/' } });
+    await begin(id, change, {
+      kind: 'link',
+      revision: await revision(id),
+      patch: { sourceLink: 'https://due.test/' }
+    });
     // Not due while the writer's lease runs.
     expect(
-      (await db.root<{ v: Json[] }>("select public.service_due_catalog_content_changes('pass',3) v"))[0]!.v.map(
-        p => p.changeId
-      )
+      (
+        await db.root<{ v: Json[] }>(
+          "select public.service_due_catalog_content_changes('pass',3) v"
+        )
+      )[0]!.v.map(p => p.changeId)
     ).not.toContain(change);
-    await db.root("update private.catalog_content_changes set lease_until=now()-interval '1 second' where change_id=$1", [change]);
-    await db.root("update public.team_catalog_updater_items set lease_expires_at=now()-interval '1 second' where catalog_material_id=$1", [id]);
-    const due = (await db.root<{ v: Json[] }>("select public.service_due_catalog_content_changes('pass',3) v"))[0]!.v;
+    await db.root(
+      "update private.catalog_content_changes set lease_until=now()-interval '1 second' where change_id=$1",
+      [change]
+    );
+    await db.root(
+      "update public.team_catalog_updater_items set lease_expires_at=now()-interval '1 second' where catalog_material_id=$1",
+      [id]
+    );
+    const due = (
+      await db.root<{ v: Json[] }>("select public.service_due_catalog_content_changes('pass',3) v")
+    )[0]!.v;
     const plan = due.find(p => p.changeId === change)!;
-    expect(plan).toMatchObject({ leaseOwner: 'pass', attempts: 2, record: { sourceLink: 'https://due.test/' } });
+    expect(plan).toMatchObject({
+      leaseOwner: 'pass',
+      attempts: 2,
+      record: { sourceLink: 'https://due.test/' }
+    });
     expect((await item(id))!.lease_owner).toBe(`catalog-content:${change}`);
 
     const receipt = await settle(change, 'round', 'pass', 'PROCESS_RESULT_UNCERTAIN');
@@ -496,7 +595,9 @@ describe('busy and the background pass', () => {
   });
 
   it('keeps the cleanup fence whole and shows analytics no value', async () => {
-    expect((await db.root<{ ok: boolean }>('select private.task_cleanup_coverage_verified() ok'))[0]!.ok).toBe(true);
+    expect(
+      (await db.root<{ ok: boolean }>('select private.task_cleanup_coverage_verified() ok'))[0]!.ok
+    ).toBe(true);
     const columns = (
       await db.root<{ column_name: string }>(
         "select column_name from information_schema.columns where table_schema='public' and table_name='analytics_catalog_content_changes'"
@@ -511,9 +612,17 @@ describe('busy and the background pass', () => {
 
 describe('review fixes', () => {
   const due = async (limit = 3) =>
-    (await db.root<{ v: Json[] }>('select public.service_due_catalog_content_changes($1,$2) v', ['pass', limit]))[0]!.v;
+    (
+      await db.root<{ v: Json[] }>('select public.service_due_catalog_content_changes($1,$2) v', [
+        'pass',
+        limit
+      ])
+    )[0]!.v;
   const writerGone = async (change: string, id: string) => {
-    await db.root("update private.catalog_content_changes set lease_until=now()-interval '1 second' where change_id=$1", [change]);
+    await db.root(
+      "update private.catalog_content_changes set lease_until=now()-interval '1 second' where change_id=$1",
+      [change]
+    );
     await db.root(
       "update public.team_catalog_updater_items set lease_expires_at=now()-interval '1 second' where catalog_material_id=$1",
       [id]
@@ -523,7 +632,11 @@ describe('review fixes', () => {
   it('a repeat or the pass during a video publication takes nothing and writes nothing', async () => {
     const id = await catalog({ scheduled: true });
     const change = randomUUID();
-    const request = { kind: 'link', revision: await revision(id), patch: { sourceLink: 'https://pub.test/' } };
+    const request = {
+      kind: 'link',
+      revision: await revision(id),
+      patch: { sourceLink: 'https://pub.test/' }
+    };
     await begin(id, change, request);
     await writerGone(change, id);
     // A publication job of the catalog (its policy and target are not this suite's: FKs off).
@@ -534,9 +647,13 @@ describe('review fixes', () => {
     );
     await db.root("set session_replication_role = 'origin'");
     expect((await context([id]))[0]!.busy).toBe('editing');
-    expect(await db.root<{ b: string }>('select private.catalog_content_blocker($1,$2,$3) b', [TEAM, id, change])).toEqual([
-      { b: 'publication' }
-    ]);
+    expect(
+      await db.root<{ b: string }>('select private.catalog_content_blocker($1,$2,$3) b', [
+        TEAM,
+        id,
+        change
+      ])
+    ).toEqual([{ b: 'publication' }]);
     const repeat = await begin(id, change, request, 'w2');
     expect(repeat.leaseOwner).not.toBe('w2');
     expect(new Date((await item(id))!.lease_expires_at).getTime()).toBeLessThan(Date.now());
@@ -544,7 +661,10 @@ describe('review fixes', () => {
     expect(new Date((await journal(change)).lease_until).getTime()).toBeGreaterThan(Date.now());
 
     // The publication done: the pass takes it.
-    await db.root('delete from private.catalog_video_publication_jobs where catalog_material_id=$1', [id]);
+    await db.root(
+      'delete from private.catalog_video_publication_jobs where catalog_material_id=$1',
+      [id]
+    );
     await writerGone(change, id);
     expect((await due()).map(p => p.changeId)).toContain(change);
   });
@@ -555,7 +675,14 @@ describe('review fixes', () => {
     const stuck = randomUUID();
     const other = randomUUID();
     const old = randomUUID();
-    const insert = (change: string, team: string, id: string, state: string, created: string, expires: string) =>
+    const insert = (
+      change: string,
+      team: string,
+      id: string,
+      state: string,
+      created: string,
+      expires: string
+    ) =>
       db.root(
         "insert into private.catalog_content_changes(change_id,batch_id,team_id,catalog_material_id,actor_id,kind,request_digest,params,before,after,counts,state,created_at,expires_at) values($1,$2,$3,$4,$5,'link',repeat('a',64),'{}','{}','{}','{}',$6,now()-$7::interval,now()+$8::interval)",
         [change, BATCH, team, id, team === TEAM ? OWNER : OTHER, state, created, expires]
@@ -564,7 +691,10 @@ describe('review fixes', () => {
     await insert(other, TEAM, free, 'accepted', '1 hour', '30 days');
     await insert(old, TEAM, free, 'applied', '31 days', '-1 day');
     await db.root('delete from public.storage_r2_pilots where user_id=$1', [OTHER]);
-    expect((await db.root<{ ok: boolean }>('select private.team_workspace_allowed($1) ok', [TEAM2]))[0]!.ok).toBe(false);
+    expect(
+      (await db.root<{ ok: boolean }>('select private.team_workspace_allowed($1) ok', [TEAM2]))[0]!
+        .ok
+    ).toBe(false);
 
     // Oldest first: the stuck one is asked first and waits; the pass goes on to the other.
     const plans = (await due(10)).map(p => p.changeId);
@@ -574,13 +704,19 @@ describe('review fixes', () => {
     expect(row.state).toBe('accepted');
     expect(row.error_code).toBe('SPACE_BLOCKED');
     expect(new Date(row.lease_until).getTime()).toBeGreaterThan(Date.now());
-    expect(await db.root('select 1 from private.catalog_content_changes where change_id=$1', [old])).toEqual([]);
+    expect(
+      await db.root('select 1 from private.catalog_content_changes where change_id=$1', [old])
+    ).toEqual([]);
   });
 
   it('a failed change still in the records may be given back', async () => {
     const id = await catalog({});
     const change = randomUUID();
-    await begin(id, change, { kind: 'link', revision: await revision(id), patch: { sourceLink: 'https://failed.test/' } });
+    await begin(id, change, {
+      kind: 'link',
+      revision: await revision(id),
+      patch: { sourceLink: 'https://failed.test/' }
+    });
     await db.root(
       "update private.catalog_content_changes set state='failed',error_code='PROCESS_RESULT_UNCERTAIN',lease_owner=null,lease_until=null where change_id=$1",
       [change]
@@ -596,7 +732,11 @@ describe('review fixes', () => {
   it('refuses a link with a control character', async () => {
     for (const code of [1, 31, 127])
       expect(
-        (await db.root<{ ok: boolean }>('select private.catalog_content_link_ok($1) ok', [`https://a.test/${String.fromCharCode(code)}`]))[0]!.ok
+        (
+          await db.root<{ ok: boolean }>('select private.catalog_content_link_ok($1) ok', [
+            `https://a.test/${String.fromCharCode(code)}`
+          ])
+        )[0]!.ok
       ).toBe(false);
   });
 });
@@ -610,7 +750,9 @@ describe('second review', () => {
       [change, BATCH, TEAM, id, OWNER]
     );
     await db.root("select public.service_due_catalog_content_changes('pass',3)");
-    const receipt = (await db.root<{ v: Json }>('select private.catalog_content_receipt($1) v', [change]))[0]!.v;
+    const receipt = (
+      await db.root<{ v: Json }>('select private.catalog_content_receipt($1) v', [change])
+    )[0]!.v;
     expect(receipt.state).toBe('output_by_round');
     expect(receipt.code).not.toBe('SPACE_BLOCKED');
   });
@@ -620,7 +762,10 @@ describe('a video swap in progress (20270125100000)', () => {
   it('holds the catalog as «updating» until it is applied', async () => {
     const id = await catalog({ scheduled: true });
     const video = (
-      await db.root<{ v: string }>('select video_material_id v from public.team_product_catalogs where material_id=$1', [id])
+      await db.root<{ v: string }>(
+        'select video_material_id v from public.team_product_catalogs where material_id=$1',
+        [id]
+      )
     )[0]!.v;
     const swap = randomUUID();
     await db.root(
@@ -630,14 +775,27 @@ describe('a video swap in progress (20270125100000)', () => {
     expect((await context([id]))[0]!.busy).toBe('updating');
     const rev = await revision(id);
     expect(
-      await begin(id, randomUUID(), { kind: 'link', revision: rev, patch: { sourceLink: 'https://swap.test/' } })
+      await begin(id, randomUUID(), {
+        kind: 'link',
+        revision: rev,
+        patch: { sourceLink: 'https://swap.test/' }
+      })
     ).toEqual({ state: 'busy', reason: 'updating' });
     expect((await record(id)).source_link).toBe('https://offer.test/?s=1');
 
-    await db.root("update private.catalog_video_swaps set state='applied',applied_at=now() where id=$1", [swap]);
+    await db.root(
+      "update private.catalog_video_swaps set state='applied',applied_at=now() where id=$1",
+      [swap]
+    );
     expect((await context([id]))[0]!.busy).toBeNull();
     expect(
-      (await begin(id, randomUUID(), { kind: 'link', revision: rev, patch: { sourceLink: 'https://swap.test/' } })).state
+      (
+        await begin(id, randomUUID(), {
+          kind: 'link',
+          revision: rev,
+          patch: { sourceLink: 'https://swap.test/' }
+        })
+      ).state
     ).toBe('accepted');
   });
 });
@@ -646,24 +804,40 @@ describe('an accepted reinsert naming the catalog (088)', () => {
   it('holds the catalog as «updating» until it is applied', async () => {
     const id = await catalog({ scheduled: true });
     const video = (
-      await db.root<{ v: string }>('select video_material_id v from public.team_product_catalogs where material_id=$1', [id])
+      await db.root<{ v: string }>(
+        'select video_material_id v from public.team_product_catalogs where material_id=$1',
+        [id]
+      )
     )[0]!.v;
     const candidate = randomUUID();
     // Its run (team_operations) is not this suite's: FKs off for the fixture row.
     await db.root("set session_replication_role = 'replica'");
     await db.root(
       "insert into private.catalog_reinsert_candidates(id,team_id,actor_id,video_material_id,operation_id,source_content_id,state,accepted_content_id,accepted_at,targets) values($1,$2,$3,$4,gen_random_uuid(),'x','accepted','y',now(),$5)",
-      [candidate, TEAM, OWNER, video, JSON.stringify([{ catalogId: randomUUID() }, { catalogId: id }])]
+      [
+        candidate,
+        TEAM,
+        OWNER,
+        video,
+        JSON.stringify([{ catalogId: randomUUID() }, { catalogId: id }])
+      ]
     );
     await db.root("set session_replication_role = 'origin'");
     expect((await context([id]))[0]!.busy).toBe('updating');
     const rev = await revision(id);
     expect(
-      await begin(id, randomUUID(), { kind: 'link', revision: rev, patch: { sourceLink: 'https://re.test/' } })
+      await begin(id, randomUUID(), {
+        kind: 'link',
+        revision: rev,
+        patch: { sourceLink: 'https://re.test/' }
+      })
     ).toEqual({ state: 'busy', reason: 'updating' });
 
     await db.root("set session_replication_role = 'replica'");
-    await db.root("update private.catalog_reinsert_candidates set state='applied',applied_at=now() where id=$1", [candidate]);
+    await db.root(
+      "update private.catalog_reinsert_candidates set state='applied',applied_at=now() where id=$1",
+      [candidate]
+    );
     await db.root("set session_replication_role = 'origin'");
     expect((await context([id]))[0]!.busy).toBeNull();
   });
@@ -673,14 +847,21 @@ describe('after the live check (20270127100000)', () => {
   it('a repeat of a settled undo, and a new undo of an undone change, answer from the journal', async () => {
     const id = await catalog({});
     const change = randomUUID();
-    await begin(id, change, { kind: 'link', revision: await revision(id), patch: { sourceLink: 'https://l.test/1' } });
+    await begin(id, change, {
+      kind: 'link',
+      revision: await revision(id),
+      patch: { sourceLink: 'https://l.test/1' }
+    });
     await settle(change, 'applied');
     const back = randomUUID();
     await undo(change, back);
     await settle(back, 'applied', 'u1');
     // A long holder of the catalog's row would not delay these: they take no lock (the hold's own
     // wait is bounded by lock_timeout, which one PGlite connection cannot show).
-    expect(await undo(change, back)).toMatchObject({ state: 'done', receipt: { changeId: back, state: 'applied' } });
+    expect(await undo(change, back)).toMatchObject({
+      state: 'done',
+      receipt: { changeId: back, state: 'applied' }
+    });
     expect(await undo(change, randomUUID())).toMatchObject({
       state: 'undone',
       receipt: { changeId: change, state: 'undone' }
@@ -690,26 +871,44 @@ describe('after the live check (20270127100000)', () => {
   it('the receipt says an undo would be refused: changed later, or the catalog gone', async () => {
     const id = await catalog({});
     const first = randomUUID();
-    await begin(id, first, { kind: 'link', revision: await revision(id), patch: { sourceLink: 'https://l.test/a' } });
+    await begin(id, first, {
+      kind: 'link',
+      revision: await revision(id),
+      patch: { sourceLink: 'https://l.test/a' }
+    });
     await settle(first, 'applied');
     const receiptOf = async (change: string) =>
       (await db.root<{ v: Json }>('select private.catalog_content_receipt($1) v', [change]))[0]!.v;
     expect(await receiptOf(first)).toMatchObject({ undoable: true });
     expect((await receiptOf(first)).undoBlocked).toBeUndefined();
     const second = randomUUID();
-    await begin(id, second, { kind: 'link', revision: await revision(id), patch: { sourceLink: 'https://l.test/b' } });
+    await begin(id, second, {
+      kind: 'link',
+      revision: await revision(id),
+      patch: { sourceLink: 'https://l.test/b' }
+    });
     await settle(second, 'applied');
-    expect(await receiptOf(first)).toMatchObject({ undoable: false, undoUntil: null, undoBlocked: 'changed_later' });
+    expect(await receiptOf(first)).toMatchObject({
+      undoable: false,
+      undoUntil: null,
+      undoBlocked: 'changed_later'
+    });
     await expect(undo(first, randomUUID())).rejects.toThrow('SOURCE_CHANGED');
     expect(await receiptOf(second)).toMatchObject({ undoable: true });
-    await db.root("update public.team_materials set lifecycle='trashed',trashed_at=now() where id=$1", [id]);
+    await db.root(
+      "update public.team_materials set lifecycle='trashed',trashed_at=now() where id=$1",
+      [id]
+    );
     expect(await receiptOf(second)).toMatchObject({ undoable: false, undoBlocked: 'gone' });
   });
 
   it('«Update now» makes the context say «queued» at once (the preview asks the same blocker)', async () => {
     const id = await catalog({ scheduled: true });
     expect((await context([id]))[0]!.busy).toBeNull();
-    await db.asUser(OWNER, 'select public.run_team_catalog_update_now($1,$2::uuid[])', [TEAM, [id]]);
+    await db.asUser(OWNER, 'select public.run_team_catalog_update_now($1,$2::uuid[])', [
+      TEAM,
+      [id]
+    ]);
     expect((await context([id]))[0]!.busy).toBe('queued');
   });
 });

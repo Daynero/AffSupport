@@ -49,6 +49,26 @@ const DISSOLVE_SECONDS = 0.6;
 const DISSOLVE_SLACK = 0.5;
 /** A run is cut at a hard cut when both parts are at least this many seconds. */
 const MIN_SPLIT_SECONDS = 1;
+/**
+ * What the comparison may cost, in frames × references. Every frame is compared with every
+ * reference, and both grow with the video: four references a second of the presenter made an hour
+ * of video a few thousand times the work of two minutes, and the program stood still for it (beta,
+ * 2026-12-21). Under this many pairs nothing changes — a video of a few minutes never reaches it —
+ * and above it the references are taken farther apart, evenly over the same footage.
+ */
+export const REFINE_MAX_PAIRS = 8_000_000;
+/** However long the video, this many references are kept: a presenter has more than one pose. */
+export const REFINE_MIN_REFS = 240;
+/** The share of the references the model's own shots may take; the rest is left for what is learned. */
+const FIRST_REFS_SHARE = 0.6;
+
+/** `count` of `items`, evenly over the whole list; all of them when there are no more than that. */
+function spread<T>(items: readonly T[], count: number): readonly T[] {
+  if (items.length <= count) return items;
+  const out: T[] = [];
+  for (let i = 0; i < count; i++) out.push(items[Math.floor((i * items.length) / count)]!);
+  return out;
+}
 
 const MAIN = 1;
 const INSERT = 2;
@@ -64,6 +84,8 @@ export interface RefineInput {
   labels: ReadonlyMap<number, SegmentLabel>;
   /** 64×64 RGB frame n (`CUT_FRAME_BYTES` bytes, only the first `REFINE_ROWS` rows are read). */
   frameAt: (n: number) => Uint8Array | Uint8ClampedArray;
+  /** What the comparison may cost; `REFINE_MAX_PAIRS` and `REFINE_MIN_REFS` when not given. */
+  budget?: { maxPairs: number; minRefs: number };
 }
 
 export interface RefineResult {
@@ -75,35 +97,63 @@ export interface RefineResult {
   lo: number;
   hi: number;
   p95: number;
+  /** References the frames were compared with. */
+  refs: number;
 }
 
+/** The whole refinement at once: for a short video, a test, a place where nothing else waits. */
 export function refineSlots(input: RefineInput): RefineResult {
+  const steps = refineSlotsSteps(input);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/**
+ * The refinement in steps: it gives way after every frame it has compared, so whoever runs it can
+ * let other work through and stop it. The frame from `frameAt` is let go before each step, so
+ * the caller may read other frames in between. The result is the same as `refineSlots`.
+ */
+export function* refineSlotsSteps(input: RefineInput): Generator<void, RefineResult, void> {
   const { fps, frames: N, segments, labels, frameAt } = input;
-  if (N <= 0) return { slots: [], runs: [], lo: 0, hi: 0, p95: P95_FALLBACK };
+  if (N <= 0) return { slots: [], runs: [], lo: 0, hi: 0, p95: P95_FALLBACK, refs: 0 };
+  const maxRefs = Math.max(
+    input.budget?.minRefs ?? REFINE_MIN_REFS,
+    Math.floor((input.budget?.maxPairs ?? REFINE_MAX_PAIRS) / N)
+  );
   const hard = new Set(segments.map(s => s.start));
   const kindOf = segments.map(s => (s.tail ? 'tail' : (labels.get(s.i) ?? null)));
 
   // References: frames from the middle of what the model called main, four a second.
   const refs: Uint8Array[] = [];
   const held: number[] = [];
+  const first: number[] = [];
   const step = Math.max(1, Math.round(fps / REFS_PER_SECOND));
   segments.forEach((s, idx) => {
     if (kindOf[idx] !== 'main') return;
     const a = s.start + Math.floor(s.frames * REF_FROM);
     const b = s.start + Math.ceil(s.frames * REF_TO);
-    for (let n = a; n < b; n += step)
-      refs.push(Uint8Array.from(frameAt(n).subarray(0, COMPARE_BYTES)));
+    for (let n = a; n < b; n += step) first.push(n);
     for (let n = a + Math.floor(step / 2); n < b; n += step) held.push(n);
   });
+  for (const n of spread(first, Math.floor(maxRefs * FIRST_REFS_SHARE)))
+    refs.push(Uint8Array.from(frameAt(n).subarray(0, COMPARE_BYTES)));
 
   // m[n]: distance from frame n to the nearest reference. Float32 like the spike's numbers.
   const m = new Float32Array(N).fill(1e9);
   let seen = 0;
-  const measure = () => {
+  function* measure(): Generator<void, void, void> {
+    // The reference nearest to the frame before is tried first: neighbouring frames are near the
+    // same one, so the rest stop sooner. The minimum is the same whatever the order.
+    let near = -1;
     for (let n = 0; n < N; n++) {
       const f = frameAt(n);
       let best = m[n];
-      for (let k = seen; k < refs.length; k++) {
+      let nearest = -1;
+      for (let at = near >= seen ? -1 : 0; at < refs.length - seen; at++) {
+        const k = at < 0 ? near : seen + at;
+        if (at >= 0 && k === near) continue;
         const r = refs[k];
         let t = 0;
         let i = 0;
@@ -118,14 +168,19 @@ export function refineSlots(input: RefineInput): RefineResult {
         }
         if (i >= COMPARE_BYTES) {
           const x = t / COMPARE_BYTES;
-          if (x < best) best = x;
+          if (x < best) {
+            best = x;
+            nearest = k;
+          }
         }
       }
       m[n] = best;
+      if (nearest >= 0) near = nearest;
+      yield;
     }
     seen = refs.length;
-  };
-  measure();
+  }
+  yield* measure();
 
   const kind = new Uint8Array(N);
   let lo = 0;
@@ -207,15 +262,14 @@ export function refineSlots(input: RefineInput): RefineResult {
       }
     }
     // Frames found to be main join the references: a pose the model never saw is known next round.
-    let added = 0;
-    for (let n = 0; n < N; n += step) {
-      if (kind[n] === MAIN && m[n] > p95 && m[n] < lo) {
-        refs.push(Uint8Array.from(frameAt(n).subarray(0, COMPARE_BYTES)));
-        added++;
-      }
-    }
-    if (!added) break;
-    measure();
+    const learned: number[] = [];
+    for (let n = 0; n < N; n += step)
+      if (kind[n] === MAIN && m[n] > p95 && m[n] < lo) learned.push(n);
+    const room = maxRefs - refs.length;
+    if (!learned.length || room <= 0) break;
+    for (const n of spread(learned, room))
+      refs.push(Uint8Array.from(frameAt(n).subarray(0, COMPARE_BYTES)));
+    yield* measure();
   }
 
   // An insert run under 0.3 s is a flash between two shots of the presenter: it stays as it is.
@@ -247,7 +301,7 @@ export function refineSlots(input: RefineInput): RefineResult {
     }
     slots.push({ start: from, end });
   }
-  return { slots, runs, lo, hi, p95 };
+  return { slots, runs, lo, hi, p95, refs: refs.length };
 }
 
 /** Bytes a caller must keep per frame to feed `refineSlots`. */
