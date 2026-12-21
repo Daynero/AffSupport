@@ -64,14 +64,16 @@ describe('Soty brand identity', () => {
     expect(html).toContain('property="og:image:width" content="1200"');
     expect(html).toContain('property="og:image:height" content="630"');
     expect(html).toContain('name="twitter:image"');
-    expect(html).toMatch(/name="theme-color" content="#3d217f"/);
+    // Dark only (092): the browser's bar and the installed app's splash are the app's own dark.
+    expect(html).toMatch(/name="theme-color" content="#120e1f"/);
     // The production origin is injected at build time from shared config.
     expect(html).toContain('%SITE_ORIGIN%');
     expect(html).not.toMatch(OLD_BRAND);
 
     const manifest = JSON.parse(readFileSync('apps/web/public/manifest.webmanifest', 'utf8'));
     expect(manifest.name).toBe('Soty');
-    expect(manifest.theme_color).toBe('#3d217f');
+    expect(manifest.theme_color).toBe('#120e1f');
+    expect(manifest.background_color).toBe('#120e1f');
   });
 
   it('keeps every compatibility and social image on the approved Soty assets', () => {
