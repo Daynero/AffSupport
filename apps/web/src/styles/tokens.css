@@ -521,10 +521,6 @@
   /* The same exception for a skeleton's sheen: a slow, soft pass that says
      "coming" — at a transition's speed it read as a nervous blink. */
   --motion-sheen: 1600ms;
-  /* The knowledge pin's «new» beat (094): the antennae perk up in the first sixth of it and the
-     bee stands for the rest, at most three times. An ambient beat like the sheen, so it is not
-     shrunk under reduced motion — there the gesture is not declared at all. */
-  --motion-guide-beat: 6400ms;
   /* And for the power button's load meter: the bars breathe on this beat between the
      agent's once-a-second readings, so the meter reads as live rather than stepping.
      Under reduced motion the breathing stops and only the level moves. */

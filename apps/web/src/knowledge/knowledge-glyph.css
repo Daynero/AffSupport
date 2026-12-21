@@ -48,12 +48,12 @@
 }
 
 /* New: two quick flaps of the wings, the body still; again after a pause,
-   three times in all. The beat is its own token (--motion-guide-beat): the
-   global --motion-* steps shrink to nothing under reduced motion, and so
-   short a loop would flicker. */
+   three times in all. The beat is four sheens (6.4 s): the sheen is an
+   ambient beat that reduced motion does not shrink, and under reduced motion
+   the gesture is not declared at all. The flaps take the first tenth. */
 @media (prefers-reduced-motion: no-preference) {
   .kg-glyph.is-new :is(.kg-flap-l, .kg-flap-r) {
-    animation-duration: var(--motion-guide-beat);
+    animation-duration: calc(var(--motion-sheen) * 4);
     animation-delay: var(--motion-slow);
     animation-iteration-count: 3;
     animation-timing-function: var(--ease-soft-out);

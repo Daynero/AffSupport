@@ -12,7 +12,7 @@ import {
 const ID = 'M7lc1UVf-VE';
 
 beforeEach(() => {
-  window.localStorage.setItem('wishly-language', 'en');
+  window.localStorage.setItem('language', 'en');
 });
 afterEach(cleanup);
 

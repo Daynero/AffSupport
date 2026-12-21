@@ -22,6 +22,7 @@ vi.mock('../apps/web/src/analytics/service', () => ({
 
 import { Modal as LegacyModal } from '../apps/web/src/components/Modal';
 import { Modal } from '../apps/web/src/components/ui';
+import { loadLanguage } from '../apps/web/src/i18n';
 import { GuideMark, formatVideoLength } from '../apps/web/src/knowledge/GuideMark';
 import {
   KnowledgeLayer,
@@ -45,7 +46,9 @@ const READY = {
 
 /* jsdom lays nothing out: every element is 100×20 at the origin, so "on screen" holds. */
 const realRect = Element.prototype.getBoundingClientRect;
-beforeAll(() => {
+beforeAll(async () => {
+  // The dictionaries arrive on demand; the names asserted here are Ukrainian.
+  await loadLanguage('uk');
   Element.prototype.getBoundingClientRect = function () {
     return {
       x: 10,
@@ -71,7 +74,7 @@ async function seed(state = READY) {
 }
 
 beforeEach(() => {
-  window.localStorage.setItem('wishly-language', 'uk');
+  window.localStorage.setItem('language', 'uk');
   window.localStorage.removeItem('soty.knowledge.pin-offsets.v1');
   api.state.mockReset();
   api.mark.mockReset().mockResolvedValue(undefined);

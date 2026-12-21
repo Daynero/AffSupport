@@ -224,24 +224,27 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
     const current = place === selected;
     return (
       <li key={`${prefix}${place}`}>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          color="neutral"
+          size="sm"
+          block
           className="kg-atlas-entry"
           aria-current={current ? 'page' : undefined}
           onClick={() => show(place)}
         >
           <span className="kg-atlas-entry-title">{t(titleKey(place))}</span>
           {isNewVideo(snapshot, place) ? (
-            <span className="kg-atlas-new" aria-label={t('knowledgeNew')} />
+            <span className="kg-atlas-new">
+              <span className="visually-hidden">{t('knowledgeNew')}</span>
+            </span>
           ) : watchedToEnd(snapshot, place) ? (
-            <Check
-              className="kg-atlas-watched"
-              size={ICON_SIZE}
-              strokeWidth={ICON_STROKE}
-              aria-label={t('knowledgeWatched')}
-            />
+            <span className="kg-atlas-watched">
+              <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <span className="visually-hidden">{t('knowledgeWatched')}</span>
+            </span>
           ) : null}
-        </button>
+        </Button>
       </li>
     );
   };
