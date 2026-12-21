@@ -797,6 +797,7 @@ function CatalogUpdaterDialogScope({
   return (
     <Modal
       bare
+      knowledgePlace="catalogs"
       labelledBy={titleId}
       onClose={() => guard(onClose)}
       backdropClassName="team-updater-backdrop"
