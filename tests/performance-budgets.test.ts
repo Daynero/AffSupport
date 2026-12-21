@@ -219,8 +219,9 @@ const FEATURE_092_PALETTE_WARMUP_ALLOWANCE = 9_600;
 // gzip): the sum grows with new code, the screen does not wait for it. The reference is CI; this
 // machine's Homebrew Node reads about 2.5 kB more, so a local «red by about 1 kB» is not a regression.
 // Make-up (kB gzip, «estimate» = from line counts / BUDGET.md shares, not a module-level measurement):
-//   090 Explorer           ~18.7  estimate: 6.7 wave 1 (menu with submenu, selection panel) + ~12 wave 2
-//                                 (a click selects, keyboard, honest endings)
+//   090 Explorer           ~14.0  estimate: 6.7 wave 1 (menu with submenu, selection panel) + ~12 wave 2
+//                                 (a click selects, keyboard, honest endings), minus 4.7 moved to
+//                                 FEATURE_090_LAZY_ALLOWANCE on 2026-12-21
 //   092 shell               ~6.0  estimate: read cache, history, «not found», key listener
 //   089 Tasks                2.0  estimate: filters and links in the list
 //   088 reinsert             ~1.8 estimate: what stays on the first screen
@@ -231,7 +232,13 @@ const FEATURE_092_PALETTE_WARMUP_ALLOWANCE = 9_600;
 //   not attributed          ~7.0  estimate: shared chunks without module maps
 // Shrinks when 090 moves the selection panel and the background menu behind lazy(): move the bytes
 // to a lazy allowance then, do not keep both. To be cut at the next re-baseline.
-const FEATURE_088_092_FIRST_SCREEN_ALLOWANCE = 43_900;
+const FEATURE_088_092_FIRST_SCREEN_ALLOWANCE = 39_200;
+// 090 wave 3 (ff463f8ec), 2026-12-21: the Explorer's selection panel and the menu of the empty
+// place left the first screen — ExplorerSelection 3 924 B (fetched at the first pointerdown or
+// keydown in the Explorer) and ExplorerBackgroundMenu 842 B (at the first contextmenu or hover),
+// measured by their author, gzip. The same bytes, moved here from the first-screen allowance
+// above (43 900 -> 39 200), as its note asked: lazy bytes under a lazy name, not kept twice.
+const FEATURE_090_LAZY_ALLOWANCE = 4_800;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
@@ -457,6 +464,7 @@ describeRequiring(
         FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
         FEATURE_HOLIDAY_LAZY_ALLOWANCE +
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -573,6 +581,7 @@ describeRequiring(
           FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
           FEATURE_HOLIDAY_LAZY_ALLOWANCE +
           FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+          FEATURE_090_LAZY_ALLOWANCE +
           FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
       );
       if (
@@ -620,6 +629,7 @@ describeRequiring(
           FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
           FEATURE_HOLIDAY_LAZY_ALLOWANCE +
           FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+          FEATURE_090_LAZY_ALLOWANCE +
           FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -639,6 +649,7 @@ describeRequiring(
         FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
         FEATURE_HOLIDAY_LAZY_ALLOWANCE +
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect(
         existingBytes,
