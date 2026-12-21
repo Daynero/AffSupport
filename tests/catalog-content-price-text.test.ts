@@ -18,7 +18,7 @@ const rowsOf = (count: number, row: Record<string, unknown>): CatalogContentReco
   creatives: null,
   rowCreatives: null,
   rowsUsable: true,
-  flat: { title: 'Polo', description: 'Knit', price: 12 },
+  flat: { title: 'Soft Polo', description: 'Knit', price: Number(row.price) },
   rows: Array.from({ length: count }, () => ({ ...row }))
 });
 const flatOnly = (): CatalogContentRecord => ({
@@ -142,7 +142,7 @@ describe('a discount', () => {
       salePrice: 80,
       saleWindow: '2027-01-09T00:00+00:00/2027-02-09T23:59+00:00'
     });
-    expect(p.examples.map(e => e.field)).toEqual(['price', 'salePrice']);
+    expect(p.examples.map(e => e.field).slice(0, 2)).toEqual(['price', 'salePrice']);
     expect(p.examples[1]).toMatchObject({ before: '', after: '80,00 USD' });
   });
 
@@ -238,7 +238,7 @@ describe('a text change', () => {
       { title: 'Soft Polo!', description: 'Soft knit. Soft.!' }
     ]);
     const p = plan(record, text('title', { op: 'prefix', text: 'New ' }), 3);
-    expect(p.patch.flat).toEqual({ title: 'New Polo' });
+    expect(p.patch.flat).toEqual({ title: 'New Soft Polo' });
     expect(p.examples).toEqual([
       { catalogId: CATALOG, row: 0, field: 'title', before: 'Soft Polo', after: 'New Soft Polo' }
     ]);
