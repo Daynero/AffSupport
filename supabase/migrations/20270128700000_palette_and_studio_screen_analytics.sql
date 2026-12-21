@@ -8,18 +8,18 @@
 --     (`team_palette_chosen`). No text, no id.
 --
 -- The guard is written out whole, not patched: tests/analytics-guard-contract.test.ts reads the
--- newest migration that defines it and holds the client's allowlist to this text. It is the body
--- of 20261227600000 with the three edits above.
+-- newest migration that defines it and holds the client's allowlist to this text. It is the
+-- guard every database holds since 087 — 20261227600000's body with `team_uploads` added by
+-- 20270118100000_meta_catalog_uploads.sql — with the three edits above.
 --
--- Two databases carry this guard. One has exactly 20261227600000's body. The other (beta, and
--- production with it) also admits the screen `team_uploads`, added by 087 Meta uploads
--- (20270118100000_meta_catalog_uploads.sql, a line this branch does not carry). The block after
--- the body reads which one it ran over and leaves that one with the same three edits — the
--- uploads base keeps `team_uploads`. Run again over either result, it changes nothing. Over any
--- other guard it raises ANALYTICS_GUARD_CHANGED and the transaction rolls back.
+-- The block after the body reads the guard it ran over. That guard is the uploads one, or this
+-- migration's own result (run again: nothing changes). Over any other guard it raises
+-- ANALYTICS_GUARD_CHANGED and the transaction rolls back, so an edit made since is never
+-- overwritten unseen. The file must run in one transaction: the guard it ran over is kept in a
+-- transaction-local setting.
 --
--- Rollback (ROLLBACK.md): put back the guard the database had before — see the note there for
--- the two bases. Events already stored keep their values.
+-- Rollback (ROLLBACK.md): undo the three edits on the guard the database holds. Events already
+-- stored keep their values.
 
 select pg_catalog.set_config('soty.analytics_guard_before',
   pg_catalog.pg_get_functiondef('public.analytics_properties_are_safe_v2(jsonb)'::regprocedure), true);
@@ -208,8 +208,8 @@ as $$
       )
       else true end
     -- 058: navigation smoothness (NAV_* in apps/web/src/analytics/events.ts).
-    and case when payload ? 'nav_from_screen' then payload ->> 'nav_from_screen' in ('public_home','public_legal','auth','tools_home','tool','account','admin','team_lobby','team_explorer','team_tasks','team_launches','team_studio','team_accounts','team_members','team_trash','other') else true end
-    and case when payload ? 'nav_to_screen' then payload ->> 'nav_to_screen' in ('public_home','public_legal','auth','tools_home','tool','account','admin','team_lobby','team_explorer','team_tasks','team_launches','team_studio','team_accounts','team_members','team_trash','other') else true end
+    and case when payload ? 'nav_from_screen' then payload ->> 'nav_from_screen' in ('public_home','public_legal','auth','tools_home','tool','account','admin','team_lobby','team_explorer','team_tasks','team_launches','team_uploads','team_studio','team_accounts','team_members','team_trash','other') else true end
+    and case when payload ? 'nav_to_screen' then payload ->> 'nav_to_screen' in ('public_home','public_legal','auth','tools_home','tool','account','admin','team_lobby','team_explorer','team_tasks','team_launches','team_uploads','team_studio','team_accounts','team_members','team_trash','other') else true end
     and case when payload ? 'nav_motion' then payload ->> 'nav_motion' in ('page','section') else true end
     and case when payload ? 'nav_mode' then payload ->> 'nav_mode' in ('animated','instant_reduced','instant_lite','instant_hidden','fallback_enter','skipped') else true end
     and case when payload ? 'nav_skip_reason' then payload ->> 'nav_skip_reason' in ('none','theme_active','unsupported') else true end
@@ -294,16 +294,13 @@ $$;
 do $guard$
 declare
   before text := pg_catalog.current_setting('soty.analytics_guard_before');
-  -- The body above, as Postgres prints it: the plain base with the three edits.
-  plain_new text := pg_catalog.pg_get_functiondef('public.analytics_properties_are_safe_v2(jsonb)'::regprocedure);
-  plain_old text;
-  uploads_old text;
-  uploads_new text;
-  -- The three edits, written as old → new. The screen list differs between the bases.
-  screens_plain_old constant text := $a$'team_launches','team_accounts'$a$;
-  screens_plain_new constant text := $a$'team_launches','team_studio','team_accounts'$a$;
-  screens_uploads_old constant text := $a$'team_launches','team_uploads','team_accounts'$a$;
-  screens_uploads_new constant text := $a$'team_launches','team_uploads','team_studio','team_accounts'$a$;
+  -- The body above, as Postgres prints it.
+  after text := pg_catalog.pg_get_functiondef('public.analytics_properties_are_safe_v2(jsonb)'::regprocedure);
+  -- What it was before: the uploads guard (087), read back by undoing the three edits.
+  base text;
+  -- The three edits, written as old → new.
+  screens_old constant text := $a$'team_launches','team_uploads','team_accounts'$a$;
+  screens_new constant text := $a$'team_launches','team_uploads','team_studio','team_accounts'$a$;
   keys_old constant text := $a$'creative_ordinal','failed_ordinal'
       ])$a$;
   keys_new constant text := $a$'creative_ordinal','failed_ordinal',
@@ -314,46 +311,20 @@ declare
   ranges_new constant text := $a$        ('failed_ordinal', 0, 399),
         ('result_position', 1, 100)
       ) as bound$a$;
-  -- One edit that must find its anchor: an edit that changes nothing is a guard we do not know.
-  edited text;
 begin
-  -- The plain base, read back from the body: each edit undone, each anchor present.
-  plain_old := plain_new;
-  if pg_catalog.strpos(plain_old, screens_plain_new) = 0
-     or pg_catalog.strpos(plain_old, keys_new) = 0
-     or pg_catalog.strpos(plain_old, ranges_new) = 0 then
+  -- Each edit must find its anchor in the body above, or the base read back would be a guess.
+  if pg_catalog.strpos(after, screens_new) = 0
+     or pg_catalog.strpos(after, keys_new) = 0
+     or pg_catalog.strpos(after, ranges_new) = 0 then
     raise exception 'ANALYTICS_GUARD_CHANGED' using detail = 'the body above lost an edit anchor';
   end if;
-  plain_old := pg_catalog.replace(plain_old, screens_plain_new, screens_plain_old);
-  plain_old := pg_catalog.replace(plain_old, keys_new, keys_old);
-  plain_old := pg_catalog.replace(plain_old, ranges_new, ranges_old);
+  base := pg_catalog.replace(after, screens_new, screens_old);
+  base := pg_catalog.replace(base, keys_new, keys_old);
+  base := pg_catalog.replace(base, ranges_new, ranges_old);
 
-  -- The uploads base: the plain base with 087's screen, in both lists.
-  uploads_old := pg_catalog.replace(plain_old, screens_plain_old, screens_uploads_old);
-  if uploads_old = plain_old then
-    raise exception 'ANALYTICS_GUARD_CHANGED' using detail = 'no screen list to add team_uploads to';
-  end if;
-  -- And it with the three edits.
-  edited := pg_catalog.replace(uploads_old, screens_uploads_old, screens_uploads_new);
-  if edited = uploads_old then raise exception 'ANALYTICS_GUARD_CHANGED' using detail = 'screens'; end if;
-  uploads_new := pg_catalog.replace(edited, keys_old, keys_new);
-  if uploads_new = edited then raise exception 'ANALYTICS_GUARD_CHANGED' using detail = 'keys'; end if;
-  edited := uploads_new;
-  uploads_new := pg_catalog.replace(edited, ranges_old, ranges_new);
-  if uploads_new = edited then raise exception 'ANALYTICS_GUARD_CHANGED' using detail = 'ranges'; end if;
-
-  if before = plain_old or before = plain_new then
-    -- The plain base, or this migration already run over it: the body above is the answer.
-    return;
-  elsif before = uploads_old or before = uploads_new then
-    -- The uploads base, or this migration already run over it: the body above dropped
-    -- team_uploads; the uploads guard with the three edits replaces it.
-    execute uploads_new;
-    if pg_catalog.pg_get_functiondef('public.analytics_properties_are_safe_v2(jsonb)'::regprocedure)
-       <> uploads_new then
-      raise exception 'ANALYTICS_GUARD_CHANGED' using detail = 'the uploads guard did not take';
-    end if;
-  else
-    raise exception 'ANALYTICS_GUARD_CHANGED' using detail = 'the guard is neither known base';
+  -- The uploads guard, or this migration already run over it. Anything else is a guard changed
+  -- since; the transaction rolls back and the database keeps it.
+  if before <> base and before <> after then
+    raise exception 'ANALYTICS_GUARD_CHANGED' using detail = 'the guard is not the uploads base';
   end if;
 end $guard$;
