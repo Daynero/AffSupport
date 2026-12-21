@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { R2SpaceAllowance } from '@video-compressor/shared';
 import { Alert } from '../../components/ui/index';
+import { useOptionalAuth } from '../../auth/AuthContext';
 import { spaceLimitKey, useI18n } from '../../i18n';
+import { ContactAdminButton } from '../tariffs/ContactAdminButton';
+import { useOptionalSpaceAccess } from '../tariffs/useSpaceAccess';
 
 /**
  * 20261229400000: how many spaces on Soty storage this person may own and owns now, asked when
@@ -42,7 +45,28 @@ export function r2SpacesFull(allowance: R2SpaceAllowance | null): boolean {
 /** «Свій простір створюється за тарифом…» — said before anyone fills the name in. */
 export function SpaceNotPermittedNotice() {
   const { t } = useI18n();
-  return <Alert color="warning">{t('spaceStorageSpaceNeedsTariff')}</Alert>;
+  const auth = useOptionalAuth();
+  const spaceAccess = useOptionalSpaceAccess();
+  const showcase = spaceAccess?.access?.showcase;
+  const email = showcase?.email || auth?.user?.email || '';
+  return (
+    <Alert
+      color="warning"
+      action={
+        showcase?.contact ? (
+          <ContactAdminButton
+            contact={showcase.contact}
+            size="sm"
+            icon={false}
+            subject={t('tariffMessageSubject')}
+            message={t('tariffMessageWantSpace', { email })}
+          />
+        ) : undefined
+      }
+    >
+      {t('spaceStorageSpaceNeedsTariff')}
+    </Alert>
+  );
 }
 
 /** «Можна мати не більше 1 простору у сховищі Soty.» — said before anyone presses Continue. */

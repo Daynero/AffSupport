@@ -630,7 +630,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchesCatalogExecutorRequired:
     'Щоб перезашивати відео каталогу, відкрийте актуальний застосунок Soty та під’єднайте його до цього браузера. Нову генерацію ще не запущено.',
   launchesProgressActionRequired: 'Потрібна дія',
-  launchesProgressGoogleBusy: 'Google зараз не відповідає',
+  launchesProgressGoogleBusy: 'Сховище зараз не відповідає',
   launchesProgressRetrySafe:
     'Ми вже спробували кілька разів. Натисніть «Повторити» трохи згодом — дубля не буде.',
   launchesProgressUnconfirmed: 'Статус не підтверджено',
@@ -1287,15 +1287,13 @@ export const uk: Record<keyof typeof en, string> = {
   diagnosticsAgentUnavailable:
     'Локальний застосунок не відповів — у збірці є те, що знає ця сторінка, а застосунок позначено як недоступний.',
   diagnosticsRecords: '{count} записів локального застосунку · нікуди не надсилається',
-  loginSupportPitch: 'Повністю безкоштовно — зроблено баєром для баєрів.',
+  loginSupportPitch: 'Зроблено баєром для баєрів.',
   publicHomeEyebrow: 'ЗРОБЛЕНО МЕДІАБАЄРОМ ДЛЯ МЕДІАБАЄРІВ',
-  publicHomeTitle: 'Безкоштовні локальні інструменти, що забирають рутину.',
+  publicHomeTitle: 'Креативи готові до запуску за хвилини.',
   publicHomeDescription:
-    'Стискайте відео, перетворюйте аудіо на текст, оптимізуйте й переглядайте лендінги прямо на своєму комп’ютері. Без підписок, черг на завантаження та зайвої ручної роботи.',
+    'Стискайте відео, міняйте заставки без перестиснення, перетворюйте мову на текст і монтуйте. Обробка йде на вашому комп’ютері, без черг на завантаження.',
   publicHomeSignIn: 'Відкрити Soty',
-  publicHomeFooter: 'Soty · Безкоштовні локальні інструменти для медіабаєрів',
-  publicHomeDriveNote:
-    'Простір зберігає ваші файли в папці Google Drive, яку ви обираєте, — працюйте в ньому самі або запросіть людей. Soty використовує цей доступ лише для каталогу, перегляду, завантаження та впорядкування цих файлів.',
+  publicHomeFooter: 'Soty · Інструменти для медіабаєрів',
   googleDataUseLink: 'Як Soty використовує дані Google',
   teamDriveDataUse:
     'Soty отримує доступ лише до папок, які ви вибираєте у вікні Google, і до створених ним файлів, і використовує його лише для файлів цього простору.',
@@ -1566,9 +1564,8 @@ export const uk: Record<keyof typeof en, string> = {
   toolNeedsSotyUpdateBody:
     '{tool} потребує новішої версії Soty на цьому комп’ютері. Завантажте оновлення — і інструмент відкриється тут.',
   toolNeedsSotyUpdate: 'Завантажити оновлення',
-  localAppDialogTitle: 'Підготуємо Soty до роботи',
-  localAppDialogBody:
-    'Soty працює локально на вашому комп’ютері. Щоб використовувати цей інструмент, встановіть локальний застосунок Soty один раз.',
+  localAppDialogTitle: 'Встановіть застосунок Soty',
+  localAppDialogBody: 'Він обробляє відео на вашому комп’ютері. Встановити потрібно один раз.',
   localAppOpenTitle: 'Відкрийте Soty, щоб продовжити',
   localAppOpenBody:
     'Soty вже встановлено на цьому комп’ютері. Відкрийте застосунок — інструменти працюють у ньому.',
@@ -1664,25 +1661,37 @@ export const uk: Record<keyof typeof en, string> = {
   macAppleSilicon: 'Mac (Apple Silicon)',
   windows: 'Windows',
   windowsComingSoonTitle: 'Soty для Windows',
-  windowsComingSoonBody: 'На жаль, версія Soty для Windows ще в розробці.',
+  windowsComingSoonBody:
+    'Файл установки для Windows зараз недоступний. Сповістимо, щойно він з’явиться.',
   windowsAppWaitlist: 'Сповістити коли з’явиться',
   windowsAppWaitlistSaved: 'Ви у списку',
   windowsAppWaitlistError: 'Не вдалося додати вас до списку. Спробуйте ще раз.',
-  windowsUnsignedNotice:
-    'Windows може показати синій екран «Система Windows захистила ваш ПК», бо застосунок не ' +
-    'підписано. Натисніть «Докладніше», а потім «Виконати в будь-якому разі».',
-  macInstallNotice: 'Перетягніть Soty у «Програми» й відкрийте його звідти.',
   windowsRequirements: 'Потрібна 64-бітна Windows 10 або 11.',
+  installDownloadMac: 'Завантажити для Mac',
+  installDownloadWindows: 'Завантажити для Windows',
+  installMac: 'Mac',
+  installMacApple: 'Mac із чипом Apple (M1 і новіші)',
+  installMacIntel: 'Mac з Intel',
+  installOtherSystem: 'Інша система',
+  installAlreadyInstalled: 'Застосунок уже встановлено',
+  installWaiting: 'Чекаємо на застосунок…',
+  installWindowsIntro:
+    'Soty для Windows поки не має підпису видавця. Тому Windows показує попередження. Це очікувано.',
+  installWindowsImageAlt: 'Вікно Windows: спершу «Докладніше», потім «Виконати в будь-якому разі»',
+  installWindowsStep1:
+    'Запустіть завантажений файл. З’явиться синє вікно «Система Windows захистила ваш ПК». Натисніть «Докладніше».',
+  installWindowsStep2: 'Натисніть «Виконати в будь-якому разі».',
+  installWindowsStep3:
+    'Windows запитає дозвіл на зміни й покаже «Невідомий видавець». Натисніть «Так».',
+  installWindowsFootnote: 'Написи можуть відрізнятися залежно від мови Windows.',
   windowsUnsupportedArchitecture:
     'Soty для Windows потребує 64-бітної (x64) Windows 10 або 11. ' +
     'На цій системі застосунок не запуститься.',
   installationHelp: 'Допомога зі встановленням',
   installTitle: 'Встановлення Soty',
-  install1: 'Завантажте DMG.',
-  install2: 'Перетягніть Soty у Applications.',
-  install3:
-    'Відкрийте Soty з «Програм». Якщо macOS запитає, підтвердьте відкриття завантаженого застосунку.',
-  install4: 'Коли Soty відкриється, поверніться на сайт і продовжуйте роботу.',
+  install1: 'Відкрийте завантажений файл.',
+  install2: 'Перетягніть Soty у теку «Програми».',
+  install3: 'Відкрийте Soty з «Програм». Якщо macOS запитає — натисніть «Відкрити».',
   compressionSettings: 'Налаштування стиснення',
   compressionMode: 'Режим',
   optimal: 'Оптимальний',
@@ -1970,7 +1979,7 @@ export const uk: Record<keyof typeof en, string> = {
   handoffChooseBody: 'У цьому браузері ви ввійшли на сайті як {account}.',
   handoffContinue: 'Продовжити з цим акаунтом',
   handoffOtherAccount: 'Інший акаунт',
-  authNetworkError: 'Soty не може підключитися до Supabase. Перевірте мережу та повторіть спробу.',
+  authNetworkError: 'Soty не може з’єднатися із сервером. Перевірте мережу й спробуйте ще раз.',
   profileError: 'Сесія активна, але Soty не вдалося завантажити ваш профіль.',
   authRecoveryBody: 'Спробуйте ще раз — якщо не допоможе, вийдіть і зайдіть знову.',
   sessionExpired: 'Сесія завершилася. Увійдіть знову перед запуском нового завдання.',
@@ -2129,7 +2138,7 @@ export const uk: Record<keyof typeof en, string> = {
   landingGalleryChooseAnother: 'Обрати іншу папку',
   landingGalleryDropTitle: 'Перетягніть папку з лендінгами',
   landingGalleryDropActive: 'Відпустіть, щоб відкрити папку',
-  landingGalleryDropHint: 'Локальні папки та Google Drive із Finder або Провідника',
+  landingGalleryDropHint: 'Папки з Finder або Провідника',
   landingGalleryDropNeedsPicker:
     'Не вдалося знайти цю папку на диску. Оберіть її через системне вікно вибору.',
   landingGalleryLocalNote:
@@ -2522,6 +2531,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamMemberLoading: 'Завантажуємо учасників…',
   teamMemberScope:
     'Ці дозволи діють у Soty. Прямий доступ до Google Drive керується окремо й тут не відкликається.',
+  teamMemberScopeR2: 'Ці дозволи діють у Soty.',
   teamMemberDependencies:
     'Дії з файлами також потребують видимих файлів, підключеного сховища й доступних інструментів.',
   teamMemberViewHint:
@@ -3899,7 +3909,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskAddSelected: 'Додати до завдання ({count})',
   teamTaskAttachmentAttaching: 'Прикріплюємо…',
   teamTaskAttachmentTrashed: 'У кошику',
-  teamTaskAttachmentMissing: 'Більше немає на Диску',
+  teamTaskAttachmentMissing: 'Файлу більше немає в просторі',
   teamTaskAttachmentUnavailable: 'Простір не може дістатись цього файлу',
   teamTaskSaving: 'Зберігаємо…',
   teamTaskSaved: 'Збережено',
@@ -4016,6 +4026,7 @@ export const uk: Record<keyof typeof en, string> = {
   searchNothingFor: 'Нічого не знайдено за «{query}»',
   searchAlsoTried: 'Також шукали «{query}» — на іншій розкладці.',
   searchIndexNotReady: 'Пошук простору ще не готовий: Soty не дочитав файли з Google Drive.',
+  searchIndexNotReadyR2: 'Пошук простору ще не готовий: Soty ще не дочитав файли простору.',
   searchLayoutShown: 'Показано результати для «{query}».',
   searchLayoutAsTyped: 'Шукати «{query}»',
   searchMatchedInTranscript: 'у транскрипті',
@@ -4047,7 +4058,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamExplorerPaneFolder: 'Папка',
   materialReasonNoPermission: 'Ваша роль цього не може',
   materialReasonAgentRequired: 'Soty не запущений на цьому комп’ютері',
-  materialReasonStorageDisconnected: 'Диск простору не під’єднаний',
+  materialReasonStorageDisconnected: 'Сховище простору не підключене',
   materialReasonCatalogSettings: 'У просторі ще немає налаштувань каталогу',
   materialReasonRestitchUnconfigured: 'У просторі ще немає налаштувань перезашивки',
   materialReasonNotReady: 'Ще готується',
@@ -4984,8 +4995,7 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageErrorPilotRequired:
     'Простори зі сховищем Soty — у закритому пілоті. Попросіть адміністратора про доступ.',
   spaceStorageErrorSpaceLimit: 'Досягнуто ліміту просторів у сховищі Soty.',
-  spaceStorageSpaceNeedsTariff:
-    'Свій простір створюється за тарифом. Попросіть адміністратора Soty його підключити.',
+  spaceStorageSpaceNeedsTariff: 'Для простору потрібен тариф.',
   spaceStorageSpaceLimitOne: 'Можна мати не більше {max} простору у сховищі Soty.',
   spaceStorageSpaceLimitFew: 'Можна мати не більше {max} просторів у сховищі Soty.',
   spaceStorageSpaceLimitMany: 'Можна мати не більше {max} просторів у сховищі Soty.',
@@ -5005,7 +5015,11 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageErrorUnavailable: 'Сховище Soty зараз не відповідає. Спробуйте ще раз за хвилину.',
   spaceStorageErrorUnreachable:
     'Браузер не може дістатися сховища Soty. Вимкніть VPN чи блокувальник або запустіть Soty і спробуйте ще раз.',
-  tariffContactAdmin: 'Написати адміністратору',
+  tariffContactAdmin: 'Підключити тариф',
+  tariffPlanNameStudent: 'Учень',
+  tariffPlanNameStart: 'Старт',
+  tariffPlanNameSolo: 'Соло',
+  tariffPlanNameLead: 'Команда',
   tariffContactChoose: 'Куди написати',
   tariffContactTelegram: 'Telegram',
   tariffContactEmail: 'Пошта',
@@ -5027,15 +5041,15 @@ export const uk: Record<keyof typeof en, string> = {
   tariffShowcaseFeatureFinance: 'РК і фінанси',
   tariffShowcaseFeatureUpdater: 'Каталоги',
   tariffShowcasePlans: 'Оберіть свій формат',
-  tariffShowcaseBonus: 'Перший місяць +{days} днів безкоштовно',
-  tariffShowcaseFeatureExplorerDescription: 'На вашому Google Диску',
+  tariffShowcaseBonus: 'Перший місяць триває на {days} днів довше',
+  tariffShowcaseFeatureExplorerDescription: 'У сховищі простору',
   tariffShowcaseFeatureTasksDescription: 'Організація поточної роботи',
   tariffShowcaseFeatureFinanceDescription: 'Кабінети й витрати по днях',
   tariffShowcaseFeatureUpdaterDescription: 'Керування та автоматичні оновлення',
   tariffShowcaseSolo: 'Соло',
   tariffShowcaseTeam: 'Команда',
-  tariffShowcaseSoloPrice: '$20/місяць',
-  tariffShowcaseTeamPrice: 'від $30/місяць',
+  tariffShowcaseSoloPrice: '${price}/місяць',
+  tariffShowcaseTeamPrice: 'від ${price}/місяць',
   tariffShowcaseFrom: 'від',
   tariffShowcaseMonth: 'місяць',
   tariffShowcaseSoloDescription: 'Особистий простір для вашої роботи.',
@@ -5043,7 +5057,7 @@ export const uk: Record<keyof typeof en, string> = {
   tariffShowcaseSoloSeats: '1 місце — тільки ви.',
   tariffShowcaseTeamSeats: '2 місця — ви та ще один учасник.',
   tariffShowcaseExtraSeat: 'Кожен наступний учасник —',
-  tariffShowcaseContactNote: 'Дізнайтеся подробиці та умови підключення.',
+  tariffShowcaseContactNote: 'Напишіть нам — підключимо тариф.',
   tariffShowcaseMessage:
     'Привіт! Мене цікавить тариф „{plan}“ за {price} для простору Soty з {days} бонусними днями до першого місяця. Хочу дізнатися подробиці підключення.',
   tariffPlanSeats: 'Місць: {count} разом із вами',
@@ -5052,9 +5066,9 @@ export const uk: Record<keyof typeof en, string> = {
     'Простір «{space}» тимчасово недоступний. Запрошення запрацює, коли власник відновить доступ.',
   tariffBlockedOwnerTitle: 'Простір призупинено',
   tariffBlockedOwnerBody:
-    'Тариф завершився {date}, але все збережено: файли лишаються на вашому Google Диску, а простір відкриється таким, як був, щойно тариф продовжать.',
+    'Тариф завершився {date} — файли, завдання й учасники збережені. Простір відкриється таким, як був, щойно тариф продовжать.',
   tariffBlockedOwnerBodyNoDate:
-    'Усе збережено — файли лишаються на вашому Google Диску, а простір відкриється таким, як був, щойно тариф продовжать.',
+    'Тариф завершився. Файли, завдання й учасники збережені. Простір відкриється таким, як був, щойно тариф продовжать.',
   tariffBlockedMemberTitle: 'Простір «{space}» призупинено',
   tariffBlockedMemberBody: 'Завдання й файли збережено. Відновити доступ може власник — {owner}.',
   tariffBlockedMemberBodyNoOwner:
@@ -5110,7 +5124,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Разом із вами. Запрошення займає місце, доки його не прийнято чи не відкликано.',
   tariffSeatsFull: 'Усі місця ({total}) зайняті (разом із запрошеннями)',
   tariffSeatsAsk: 'Написати про ще одне місце',
-  tariffInviteSolo: '{plan} — простір для однієї людини. Щоб працювати разом, потрібен Лід.',
+  tariffInviteSolo: '{plan} — простір для однієї людини. Щоб працювати разом, потрібна Команда.',
   tariffSettingsTitle: 'Тариф',
   tariffSettingsPlanUntil: '{plan} · діє до {date} включно',
   tariffSettingsSeats: 'Місць: {used} з {total} (разом із вами)',
@@ -5119,7 +5133,7 @@ export const uk: Record<keyof typeof en, string> = {
   spaceComingSoonHome: 'На головну',
   spaceComingSoonBody: 'Готуємо простір до відкриття. Повідомимо, коли він стане доступним.',
   tariffHomeTitle: 'Ваш робочий простір',
-  tariffHomeCaption: 'Креативи на вашому Диску, завдання, РК і каталоги — усе для вашої роботи',
+  tariffHomeCaption: 'Креативи, завдання, каталоги й команда — в одному місці',
   tariffHomeHow: 'Як підключити',
   tariffHomeUntil: 'до {date}',
   tariffStateActive: 'Діє',
@@ -5674,8 +5688,10 @@ export const uk: Record<keyof typeof en, string> = {
   assistantToolSum: 'Разом: {sum}',
   assistantToolOverwrites: 'Замінить уже внесені значення: {count}.',
   assistantToolTrashNote: 'Підуть у кошик Google Drive — звідти їх можна відновити.',
+  assistantToolTrashNoteR2: 'Підуть у кошик простору — звідти їх можна відновити протягом 7 днів.',
   assistantToolRemoveNote:
     'Доступ до простору зникне; файли, які вони відкривали на Drive напряму, лишаться в них.',
+  assistantToolRemoveNoteR2: 'Доступ до простору зникне.',
   assistantToolDone: 'Готово: {count}',
   assistantToolFailed: 'Не вийшло: {count}. Онови сторінку й спробуй ще раз.',
   assistantAmbiguousTarget: '«{written}» — це кілька РК. Назви одну або скажи «по N на всі РК …»',
@@ -5894,9 +5910,8 @@ export const uk: Record<keyof typeof en, string> = {
   agentLockSubject: '«{subject}» — це робить Soty на комп’ютері.',
   agentLockSizeNote: 'Файли понад 32 МБ з Google Drive скачує Soty на комп’ютері',
   agentLockCleanNote: 'Очищену копію цього файлу робить Soty на комп’ютері',
-  agentLockDialogTitle: 'Soty на комп’ютері',
-  agentLockDialogBody:
-    'Стискання, перезашивку, транскрибацію й роботу з лендінгами виконує застосунок Soty на вашому комп’ютері. Простори, файли, завдання й запуски працюють і без нього. Встановіть його один раз — замкнені дії відкриються самі.',
+  agentLockDialogTitle: 'Встановіть застосунок Soty',
+  agentLockDialogBody: 'Він обробляє відео на вашому комп’ютері. Встановити потрібно один раз.',
   agentLockOpenBody:
     'Soty вже встановлено на цьому комп’ютері. Відкрийте застосунок — замкнені дії відкриються самі.',
   agentLockMobileTitle: 'Це робить Soty на комп’ютері',
@@ -5920,8 +5935,8 @@ export const uk: Record<keyof typeof en, string> = {
   toolRunsInSotyUpdate:
     'Потребує новішої версії Soty на цьому комп’ютері. Оновіть його — і інструмент відкриється тут.',
   toolRunsInSotyMobile: 'Працює в Soty на комп’ютері. Відкрийте цю сторінку там.',
-  homeAgentInviteTitle: 'Soty на комп’ютері стискає, перезашиває й розшифровує відео',
-  homeAgentInviteBody: 'Простори, файли, завдання й запуски працюють і без нього.',
+  homeAgentInviteTitle: 'Встановіть застосунок Soty',
+  homeAgentInviteBody: 'Він стискає, зашиває й розшифровує відео на вашому комп’ютері.',
   homeAgentInviteLater: 'Не зараз',
   toolTileNeedsSoty: 'Потрібен Soty на комп’ютері',
   restitchExecutorBackground: 'Перезашивку виконає комп’ютер із фоновою роботою.',

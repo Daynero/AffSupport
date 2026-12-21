@@ -11,7 +11,7 @@ import {
   User
 } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
-import { formatTariffMoment } from '../../team/tariffs/format';
+import { formatTariffMoment, planLabel } from '../../team/tariffs/format';
 
 /**
  * Requests (034, US3.7) — what used to be the waiting list, now with the plan
@@ -45,7 +45,7 @@ export function TariffRequests({
   const planLabel = (code: string | null) => {
     if (!code) return '—';
     const plan = plans.find(item => item.code === code);
-    return plan ? (language === 'uk' ? plan.nameUk : plan.nameEn) : code;
+    return plan ? planLabel(plan, language) : code;
   };
   const sorted = [...requests].sort(
     (a, b) =>

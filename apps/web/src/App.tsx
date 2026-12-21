@@ -25,6 +25,7 @@ import {
 } from './api/client';
 import { useEndVideoPoolSession } from './lib/end-video-pool-session';
 import { InstallerDownload } from './components/InstallerDownload';
+import { InstallStepsMac } from './components/InstallStepsMac';
 import { type ConnectionState } from './connection';
 import { formatSize } from './format';
 import { useAgentLock } from './agent-lock/AgentLockProvider';
@@ -1275,11 +1276,7 @@ export function Onboarding({
       {help && (
         <div className="installation-help">
           <h3>{t('installTitle')}</h3>
-          <ol>
-            {(['install1', 'install2', 'install3', 'install4'] as TranslationKey[]).map(key => (
-              <li key={key}>{t(key)}</li>
-            ))}
-          </ol>
+          <InstallStepsMac />
         </div>
       )}
     </section>

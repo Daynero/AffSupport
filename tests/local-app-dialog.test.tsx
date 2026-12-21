@@ -80,17 +80,25 @@ describe('local app platform choices', () => {
       </AgentContextOverride>
     );
 
-    const macLink = screen.getByRole('link', { name: 'Mac (Apple Silicon)' });
+    const macLink = screen.getByRole('link', { name: 'Mac' });
     expect(macLink.getAttribute('href')).toBe(RELEASE_DOWNLOAD_URL);
 
     await userEvent.click(screen.getByRole('button', { name: 'Windows' }));
     expect(screen.getByRole('heading', { name: 'Soty для Windows' })).toBeTruthy();
-    expect(screen.getByText('На жаль, версія Soty для Windows ще в розробці.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Файл установки для Windows зараз недоступний. Сповістимо, щойно він з’явиться.'
+      )
+    ).toBeTruthy();
 
     // The close control is an icon button: "Закрити" is its accessible name,
     // not its text content, so it has to be queried by role.
     await userEvent.click(screen.getByRole('button', { name: 'Закрити' }));
-    expect(screen.queryByText('На жаль, версія Soty для Windows ще в розробці.')).toBeNull();
+    expect(
+      screen.queryByText(
+        'Файл установки для Windows зараз недоступний. Сповістимо, щойно він з’явиться.'
+      )
+    ).toBeNull();
   });
 
   it('keeps both platform downloads equally prominent for Windows visitors once shipped', () => {
@@ -110,9 +118,10 @@ describe('local app platform choices', () => {
       </AgentContextOverride>
     );
 
-    const windowsLink = screen.getByRole('link', { name: 'Windows' });
+    // One main button for the detected system; the other one waits under "Other system".
+    const windowsLink = screen.getByRole('link', { name: 'Завантажити для Windows' });
     expect(windowsLink.getAttribute('href')).toBe(WINDOWS_ARTIFACT_URL);
-    const macLink = screen.getByRole('link', { name: 'Mac (Apple Silicon)' });
+    const macLink = screen.getByRole('link', { name: 'Mac' });
     expect(macLink.getAttribute('href')).toBe(MAC_ARTIFACT_URL);
     // The coming-soon trigger is gone once the artifact exists.
     expect(screen.queryByRole('button', { name: 'Windows' })).toBeNull();
@@ -135,7 +144,7 @@ describe('local app platform choices', () => {
       </AgentContextOverride>
     );
 
-    const macLink = screen.getByRole('link', { name: 'Mac (Apple Silicon)' });
+    const macLink = screen.getByRole('link', { name: 'Завантажити для Mac' });
     expect(macLink.getAttribute('href')).toBe(MAC_ARTIFACT_URL);
     const windowsLink = screen.getByRole('link', { name: 'Windows' });
     expect(windowsLink.getAttribute('href')).toBe(WINDOWS_ARTIFACT_URL);
@@ -178,7 +187,7 @@ describe('a browser that cannot see an Agent it has met before', () => {
     );
     // The installers stay on screen: this is a guess, and someone who really
     // has uninstalled Soty must not be cornered by it.
-    expect(screen.getByRole('link', { name: 'Mac (Apple Silicon)' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Завантажити для Mac' })).toBeTruthy();
   });
 
   it('still asks for a download when the installed build is too old for the tool', () => {
@@ -221,7 +230,7 @@ describe('local app download analytics (049)', () => {
         <LocalAppDialog tool="transcription" connection="not_installed_or_not_running" />
       </AgentContextOverride>
     );
-    const intel = screen.getByRole('link', { name: 'Mac (Intel)' });
+    const intel = screen.getByRole('link', { name: 'Mac з Intel' });
     expect(intel.getAttribute('href')).toBe(intelUrl);
     intel.addEventListener('click', event => event.preventDefault());
     await userEvent.click(intel);

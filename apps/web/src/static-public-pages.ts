@@ -3,8 +3,8 @@ import { privacy, terms, type LegalSection } from './pages/legal-content';
 /**
  * The public pages as HTML a crawler can read without running the app.
  *
- * Google's OAuth verification checks that the homepage links to the Privacy
- * Policy and that the policy is available as HTML. The app renders both only
+ * The sign-in provider's verification checks that the homepage links to the
+ * Privacy Policy and that the policy is available as HTML. The app renders both only
  * after its script runs, so the build also writes `privacy.html` and
  * `terms.html` (Cloudflare Pages serves them at `/privacy` and `/terms`) and
  * gives every copy a `<noscript>` body. A browser with scripts never shows it;
@@ -50,7 +50,7 @@ export function staticPublicPages(indexHtml: string, supportEmail: string): Stat
   if (!SUPPORT_EMAIL_PATTERN.test(supportEmail)) {
     throw new Error('static-public-pages: the support email is not configured');
   }
-  const homepage = `<noscript><main><h1>Soty</h1><p>Free local tools for media buyers, and spaces that keep your work in a Google Drive folder you pick, alone or with people you invite.</p>${LEGAL_LINKS}</main></noscript>`;
+  const homepage = `<noscript><main><h1>Soty</h1><p>Soty — tools for media buyers. Compress video, swap intros without re-encoding, transcribe and edit on your own computer. Team spaces keep creatives, tasks and people in one place.</p><p lang="uk">Soty — інструменти для медіабаєрів. Стискайте відео, міняйте заставки без перестиснення, транскрибуйте й монтуйте на своєму комп’ютері. Простір команди тримає креативи, завдання й людей в одному місці.</p>${LEGAL_LINKS}</main></noscript>`;
   return [
     { fileName: 'index.html', html: withBody(indexHtml, homepage) },
     {

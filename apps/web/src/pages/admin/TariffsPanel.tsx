@@ -39,7 +39,7 @@ import { refreshCredits } from '../../credits/store';
 import { CreditIcon, ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../../team/errors';
-import { formatTariffDay, formatTariffShortDay } from '../../team/tariffs/format';
+import { formatTariffDay, formatTariffShortDay, planLabel } from '../../team/tariffs/format';
 import { TariffEditDialog } from './TariffEditDialog';
 import { TariffEndDialog } from './TariffEndDialog';
 import { TariffGrantDialog, type GrantPrefill } from './TariffGrantDialog';
@@ -211,7 +211,7 @@ export function TariffsPanel({ client = defaultClient }: { client?: AdminTariffC
 
   const planName = (code: string, fallback: string) => {
     const plan = data.plans.find(item => item.code === code);
-    return plan ? (language === 'uk' ? plan.nameUk : plan.nameEn) : fallback;
+    return plan ? planLabel(plan, language) : fallback;
   };
 
   const extend = async (row: AdminTariffRow) => {

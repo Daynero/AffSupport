@@ -3091,20 +3091,6 @@ input.is-invalid {
   text-decoration: none;
 }
 
-.public-drive-note {
-  max-width: 62ch;
-  margin-top: var(--space-5);
-  color: var(--color-text-muted);
-  font-size: var(--text-body);
-  line-height: 1.6;
-}
-
-.public-drive-note a {
-  color: var(--color-text);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 .public-footer {
   grid-row: 3;
   display: flex;
@@ -3613,6 +3599,12 @@ input.is-invalid {
   line-height: 1.45;
   color: var(--color-text-muted);
   text-align: center;
+}
+
+.install-figure {
+  display: block;
+  max-width: 100%;
+  height: auto;
 }
 
 .platform-download-button {

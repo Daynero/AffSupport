@@ -56,6 +56,8 @@ export const analyticsEventNames = [
   'local_app_check_completed',
   'setup_prompt_shown',
   'install_download_clicked',
+  'install_platform_chosen',
+  'windows_notice_shown',
   'install_detected',
   'local_app_launch_clicked',
   'pairing_started',

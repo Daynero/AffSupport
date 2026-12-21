@@ -14,6 +14,7 @@ import {
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../../team/errors';
+import { planLabel } from '../../team/tariffs/format';
 import { TariffDateField } from './TariffDateField';
 
 /**
@@ -144,7 +145,7 @@ export function TariffEditDialog({
             value={plan}
             options={plans.map(item => ({
               value: item.code,
-              label: language === 'uk' ? item.nameUk : item.nameEn
+              label: planLabel(item, language)
             }))}
             onChange={next => {
               setPlan(next);

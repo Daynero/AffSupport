@@ -64,7 +64,10 @@ describe('the object noun', () => {
   const commercialContexts: ReadonlySet<string> = new Set([
     'tariffShowcaseLead',
     'tariffShowcaseTeam',
-    'tariffShowcaseTeamDescription'
+    'tariffShowcaseTeamDescription',
+    'tariffPlanNameLead',
+    'tariffInviteSolo',
+    'tariffHomeCaption'
   ]);
   const objectNounOffenders = (entries: { key: string; value: string }[], pattern: RegExp) =>
     entries.filter(

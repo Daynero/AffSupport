@@ -633,7 +633,7 @@ export const en = {
   launchesCatalogExecutorRequired:
     'To restitch catalog videos, open the latest Soty app and connect it to this browser. The new generation has not started.',
   launchesProgressActionRequired: 'Action required',
-  launchesProgressGoogleBusy: 'Google is not responding right now',
+  launchesProgressGoogleBusy: 'The storage is not responding right now',
   launchesProgressRetrySafe:
     'We already tried a few times. Press Repeat in a moment — nothing will be duplicated.',
   launchesProgressUnconfirmed: 'Status not confirmed',
@@ -1293,15 +1293,13 @@ export const en = {
   diagnosticsAgentUnavailable:
     'The local app did not answer — the bundle holds what this page knows and marks the app as unavailable.',
   diagnosticsRecords: '{count} records from the local app · nothing is sent anywhere',
-  loginSupportPitch: 'Completely free — made by a media buyer for media buyers.',
+  loginSupportPitch: 'Made by a media buyer for media buyers.',
   publicHomeEyebrow: 'MADE BY A MEDIA BUYER FOR MEDIA BUYERS',
-  publicHomeTitle: 'Free local tools that take routine off your hands.',
+  publicHomeTitle: 'Ad creatives ready to launch in minutes.',
   publicHomeDescription:
-    'Compress video, turn audio into text, and optimize or preview landing pages directly on your computer. No subscriptions, no upload queue, no extra busywork.',
+    'Compress video, swap intros without re-encoding, turn speech into text and edit. Processing runs on your own computer, with no upload queue.',
   publicHomeSignIn: 'Open Soty',
-  publicHomeFooter: 'Soty · Free local tools for media buyers',
-  publicHomeDriveNote:
-    'A space keeps your files in a Google Drive folder you pick — work in it alone or invite people. Soty uses that access only to catalog, preview, upload and organize those files.',
+  publicHomeFooter: 'Soty · Tools for media buyers',
   googleDataUseLink: 'How Soty uses Google data',
   teamDriveDataUse:
     'Soty gets access only to the folders you pick in Google’s chooser and to the files it creates, and uses it only for this space’s files.',
@@ -1580,9 +1578,8 @@ export const en = {
   toolNeedsSotyUpdateBody:
     '{tool} needs a newer Soty on this computer. Download the update and the tool opens right here.',
   toolNeedsSotyUpdate: 'Download the update',
-  localAppDialogTitle: 'Get Soty ready',
-  localAppDialogBody:
-    'Soty works locally on your computer. Install the local Soty app once to use this tool.',
+  localAppDialogTitle: 'Install the Soty app',
+  localAppDialogBody: 'It processes video on your own computer. You install it once.',
   // Shown instead of the install copy once this session has already fetched an
   // installer. Same screen, different person in front of it.
   localAppOpenTitle: 'Open Soty to continue',
@@ -1680,24 +1677,36 @@ export const en = {
   macAppleSilicon: 'Mac (Apple Silicon)',
   windows: 'Windows',
   windowsComingSoonTitle: 'Soty for Windows',
-  windowsComingSoonBody: 'Unfortunately, Soty for Windows is still in development.',
+  windowsComingSoonBody:
+    'The Windows installer is not available right now. We will let you know when it is.',
   windowsAppWaitlist: 'Notify me when it’s ready',
   windowsAppWaitlistSaved: 'You’re on the list',
   windowsAppWaitlistError: 'Could not add you to the list. Please try again.',
-  windowsUnsignedNotice:
-    'Windows may show a blue “Windows protected your PC” screen because the app is not signed. ' +
-    'Click “More info”, then “Run anyway” to continue.',
-  macInstallNotice: 'Drag Soty to Applications, then open it from there.',
   windowsRequirements: 'Requires 64-bit Windows 10 or 11.',
+  installDownloadMac: 'Download for Mac',
+  installDownloadWindows: 'Download for Windows',
+  installMac: 'Mac',
+  installMacApple: 'Mac with Apple chip (M1 and later)',
+  installMacIntel: 'Mac with Intel',
+  installOtherSystem: 'Other system',
+  installAlreadyInstalled: 'The app is already installed',
+  installWaiting: 'Waiting for the app…',
+  installWindowsIntro:
+    'Soty for Windows does not have a publisher signature yet. That is why Windows shows a warning. This is expected.',
+  installWindowsImageAlt: 'Windows window: first “More info”, then “Run anyway”',
+  installWindowsStep1:
+    'Run the downloaded file. A blue window “Windows protected your PC” appears. Click “More info”.',
+  installWindowsStep2: 'Click “Run anyway”.',
+  installWindowsStep3: 'Windows asks for permission and shows “Unknown publisher”. Click “Yes”.',
+  installWindowsFootnote: 'The wording depends on your Windows language.',
   windowsUnsupportedArchitecture:
     'Soty for Windows needs a 64-bit (x64) version of Windows 10 or 11. ' +
     'It will not run on this system.',
   installationHelp: 'Installation help',
   installTitle: 'Install Soty',
-  install1: 'Download the DMG.',
-  install2: 'Drag Soty to Applications.',
-  install3: 'Open Soty from Applications. Confirm opening the downloaded app if macOS asks.',
-  install4: 'Once Soty opens, return to this page and continue.',
+  install1: 'Open the downloaded file.',
+  install2: 'Drag Soty into the Applications folder.',
+  install3: 'Open Soty from Applications. If macOS asks, click Open.',
   compressionSettings: 'Compression settings',
   compressionMode: 'Mode',
   optimal: 'Optimal',
@@ -1982,7 +1991,7 @@ export const en = {
   handoffChooseBody: 'This browser is signed in on the website as {account}.',
   handoffContinue: 'Continue with this account',
   handoffOtherAccount: 'Use another account',
-  authNetworkError: 'Soty cannot reach Supabase. Check your connection and try again.',
+  authNetworkError: 'Soty cannot reach the server. Check your network and try again.',
   profileError: 'Your session is active, but Soty could not load your profile.',
   authRecoveryBody: 'Try again — and if that does not help, sign out and back in.',
   sessionExpired: 'Your session has expired. Sign in again to start a new task.',
@@ -2141,7 +2150,7 @@ export const en = {
   landingGalleryChooseAnother: 'Choose another folder',
   landingGalleryDropTitle: 'Drop a folder with landings',
   landingGalleryDropActive: 'Release to open this folder',
-  landingGalleryDropHint: 'Local folders and Google Drive folders from Finder or Explorer',
+  landingGalleryDropHint: 'Folders from Finder or File Explorer',
   landingGalleryDropNeedsPicker:
     'Couldn’t locate this folder on disk. Choose it through the system folder picker instead.',
   landingGalleryLocalNote:
@@ -2537,6 +2546,7 @@ export const en = {
   teamMemberLoading: 'Loading members…',
   teamMemberScope:
     'These permissions apply in Soty. Direct Google Drive access is managed separately and is not revoked here.',
+  teamMemberScopeR2: 'These permissions apply in Soty.',
   teamMemberDependencies:
     'File actions also require visible files, connected storage and available tools.',
   teamMemberViewHint:
@@ -3488,7 +3498,7 @@ export const en = {
   catalogUpdaterFilterInterval: 'Frequency',
   catalogUpdaterHiddenSelected: '{count} selected outside this filter',
   catalogUpdaterHistory: 'History',
-  catalogUpdaterVideoCatalogs: 'This video\'s catalogs',
+  catalogUpdaterVideoCatalogs: "This video's catalogs",
   catalogUpdaterHistoryFailed: 'Could not load update history.',
   catalogUpdaterHistoryEmpty: 'No update attempts yet.',
   // 081: the catalog sheet editor.
@@ -3922,7 +3932,7 @@ export const en = {
   teamTaskAddSelected: 'Add to task ({count})',
   teamTaskAttachmentAttaching: 'Attaching…',
   teamTaskAttachmentTrashed: 'In the trash',
-  teamTaskAttachmentMissing: 'No longer on the Drive',
+  teamTaskAttachmentMissing: 'The file is no longer in the space',
   teamTaskAttachmentUnavailable: 'The space cannot reach this file',
   teamTaskSaving: 'Saving…',
   teamTaskSaved: 'Saved',
@@ -4043,6 +4053,8 @@ export const en = {
   searchAlsoTried: 'Also tried “{query}” on the other keyboard layout.',
   searchIndexNotReady:
     'Search in this space is not ready yet: Soty has not finished reading its files from Google Drive.',
+  searchIndexNotReadyR2:
+    'Search in this space is not ready yet: Soty has not finished reading the space’s files.',
   searchLayoutShown: 'Showing results for “{query}”.',
   searchLayoutAsTyped: 'Search for “{query}”',
   searchMatchedInTranscript: 'in the transcript',
@@ -4074,7 +4086,7 @@ export const en = {
   teamExplorerPaneFolder: 'Folder',
   materialReasonNoPermission: 'Your role cannot do this',
   materialReasonAgentRequired: 'Soty is not running on this computer',
-  materialReasonStorageDisconnected: 'The space’s Drive is not connected',
+  materialReasonStorageDisconnected: 'The space’s storage is not connected',
   materialReasonCatalogSettings: 'The space has no catalog defaults yet',
   materialReasonRestitchUnconfigured: 'The space has no re-stitch settings yet',
   materialReasonNotReady: 'Still being prepared',
@@ -5016,8 +5028,7 @@ export const en = {
   spaceStorageErrorPilotRequired:
     'Spaces on Soty storage are in a closed pilot. Ask the administrator for access.',
   spaceStorageErrorSpaceLimit: 'You already have as many spaces on Soty storage as you may.',
-  spaceStorageSpaceNeedsTariff:
-    'A space of your own comes with a plan. Ask a Soty admin to switch one on for you.',
+  spaceStorageSpaceNeedsTariff: 'A space needs a plan.',
   spaceStorageSpaceLimitOne: 'You may have at most {max} space on Soty storage.',
   spaceStorageSpaceLimitFew: 'You may have at most {max} spaces on Soty storage.',
   spaceStorageSpaceLimitMany: 'You may have at most {max} spaces on Soty storage.',
@@ -5037,7 +5048,11 @@ export const en = {
   spaceStorageErrorUnavailable: 'Soty storage is not answering right now. Try again in a minute.',
   spaceStorageErrorUnreachable:
     'The browser cannot reach Soty storage. Turn off the VPN or blocker, or start Soty, and try again.',
-  tariffContactAdmin: 'Write to the administrator',
+  tariffContactAdmin: 'Get a plan',
+  tariffPlanNameStudent: 'Student',
+  tariffPlanNameStart: 'Start',
+  tariffPlanNameSolo: 'Solo',
+  tariffPlanNameLead: 'Team',
   tariffContactChoose: 'Where to write',
   tariffContactTelegram: 'Telegram',
   tariffContactEmail: 'Email',
@@ -5061,15 +5076,15 @@ export const en = {
   tariffShowcaseFeatureFinance: 'Ad accounts and finances',
   tariffShowcaseFeatureUpdater: 'Catalogs',
   tariffShowcasePlans: 'Choose your format',
-  tariffShowcaseBonus: 'First month +{days} days free',
-  tariffShowcaseFeatureExplorerDescription: 'On your Google Drive',
+  tariffShowcaseBonus: 'Your first month runs {days} days longer',
+  tariffShowcaseFeatureExplorerDescription: 'In your space’s storage',
   tariffShowcaseFeatureTasksDescription: 'Organize your daily work',
   tariffShowcaseFeatureFinanceDescription: 'Accounts and expenses by day',
   tariffShowcaseFeatureUpdaterDescription: 'Management and automatic updates',
   tariffShowcaseSolo: 'Solo',
   tariffShowcaseTeam: 'Team',
-  tariffShowcaseSoloPrice: '$20/month',
-  tariffShowcaseTeamPrice: 'from $30/month',
+  tariffShowcaseSoloPrice: '${price}/month',
+  tariffShowcaseTeamPrice: 'from ${price}/month',
   tariffShowcaseFrom: 'from',
   tariffShowcaseMonth: 'month',
   tariffShowcaseSoloDescription: 'A personal space for your work.',
@@ -5077,7 +5092,7 @@ export const en = {
   tariffShowcaseSoloSeats: '1 seat — just you.',
   tariffShowcaseTeamSeats: '2 seats — you and one other member.',
   tariffShowcaseExtraSeat: 'Each additional member —',
-  tariffShowcaseContactNote: 'Learn about the details and connection terms.',
+  tariffShowcaseContactNote: 'Message us and we will set up your plan.',
   tariffShowcaseMessage:
     'Hi! I’m interested in the “{plan}” plan at {price} for a Soty space with {days} bonus days for the first month. I’d like to learn about getting connected.',
   tariffPlanSeats: 'Seats: {count}, you included',
@@ -5086,9 +5101,9 @@ export const en = {
     'The “{space}” space is unavailable for now. The invitation will work once its owner restores access.',
   tariffBlockedOwnerTitle: 'The space is paused',
   tariffBlockedOwnerBody:
-    'Plan end date: {date}. Everything is kept — the files stay on your Google Drive, and the space will open as it was as soon as the plan is renewed.',
+    'The plan ended on {date}. Files, tasks and members are kept. The space opens exactly as it was once the plan is renewed.',
   tariffBlockedOwnerBodyNoDate:
-    'Everything is kept — the files stay on your Google Drive, and the space will open as it was as soon as the plan is renewed.',
+    'The plan ended. Files, tasks and members are kept. The space opens exactly as it was once the plan is renewed.',
   tariffBlockedMemberTitle: 'The “{space}” space is paused',
   tariffBlockedMemberBody: 'Tasks and files are kept. Its owner, {owner}, can restore access.',
   tariffBlockedMemberBodyNoOwner: 'Tasks and files are kept. The space owner can restore access.',
@@ -5142,8 +5157,7 @@ export const en = {
   tariffSeatsHint: 'You included. An invitation holds a seat until it is accepted or revoked.',
   tariffSeatsFull: 'All {total} seats are taken (invitations included)',
   tariffSeatsAsk: 'Ask for one more seat',
-  tariffInviteSolo:
-    '{plan} is a space for one person. To work together you need a plan with seats.',
+  tariffInviteSolo: '{plan} is a space for one person. To work together you need Team.',
   tariffSettingsTitle: 'Plan',
   tariffSettingsPlanUntil: '{plan} · runs until {date} inclusive',
   tariffSettingsSeats: 'Seats: {used} of {total} (you included)',
@@ -5153,8 +5167,7 @@ export const en = {
   spaceComingSoonBody:
     'We’re preparing the workspace for launch. We’ll announce when it becomes available.',
   tariffHomeTitle: 'Your workspace',
-  tariffHomeCaption:
-    'Creatives on your Drive, tasks, ad accounts and catalogs — all for your workflow',
+  tariffHomeCaption: 'Creatives, tasks, catalogs and your team in one place',
   tariffHomeHow: 'How to get one',
   tariffHomeUntil: 'until {date}',
   tariffStateActive: 'Active',
@@ -5709,8 +5722,10 @@ export const en = {
   assistantToolSum: 'Total: {sum}',
   assistantToolOverwrites: 'Replaces values already entered: {count}.',
   assistantToolTrashNote: 'They go to the Google Drive trash and can be restored from there.',
+  assistantToolTrashNoteR2: 'They go to the space’s trash and can be restored within 7 days.',
   assistantToolRemoveNote:
     'They lose access to the space; files they opened on Drive directly stay with them.',
+  assistantToolRemoveNoteR2: 'They lose access to the space.',
   assistantToolDone: 'Done: {count}',
   assistantToolFailed: 'Failed: {count}. Refresh the page and try again.',
   assistantAmbiguousTarget:
@@ -5927,9 +5942,8 @@ export const en = {
   agentLockSubject: '“{subject}” is done by Soty on a computer.',
   agentLockSizeNote: 'Files over 32 MB from Google Drive are downloaded by Soty on a computer',
   agentLockCleanNote: 'A cleaned copy of this file is made by Soty on a computer',
-  agentLockDialogTitle: 'Soty on your computer',
-  agentLockDialogBody:
-    'Compressing, restitching, transcription and landing work are done by the Soty app on your computer. Spaces, files, tasks and launches work without it. Install it once — the locked actions open by themselves.',
+  agentLockDialogTitle: 'Install the Soty app',
+  agentLockDialogBody: 'It processes video on your own computer. You install it once.',
   agentLockOpenBody:
     'Soty is already installed on this computer. Open the app — the locked actions open by themselves.',
   agentLockMobileTitle: 'Soty on a computer does this',
@@ -5952,8 +5966,8 @@ export const en = {
   toolRunsInSotyUpdate:
     'Needs a newer version of Soty on this computer. Update it and the tool opens here.',
   toolRunsInSotyMobile: 'Runs in Soty on a computer. Open this page there.',
-  homeAgentInviteTitle: 'Soty on your computer compresses, restitches and transcribes video',
-  homeAgentInviteBody: 'Spaces, files, tasks and launches work without it too.',
+  homeAgentInviteTitle: 'Install the Soty app',
+  homeAgentInviteBody: 'It compresses, restitches and transcribes video on your own computer.',
   homeAgentInviteLater: 'Not now',
   toolTileNeedsSoty: 'Needs Soty on a computer',
   restitchExecutorBackground: 'A computer with background work will do the restitching.',

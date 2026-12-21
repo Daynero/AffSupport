@@ -23,7 +23,7 @@ import {
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../../team/errors';
-import { formatTariffDay } from '../../team/tariffs/format';
+import { formatTariffDay, planLabel } from '../../team/tariffs/format';
 import { FIRST_PERIOD_BONUS_DAYS } from '../../team/tariffs/offer';
 import { TariffGrantIntentError } from './tariffGrantIntent';
 import { TariffDateField } from './TariffDateField';
@@ -265,7 +265,7 @@ export function TariffGrantDialog({
 
   const planOptions = plans.map(item => ({
     value: item.code,
-    label: language === 'uk' ? item.nameUk : item.nameEn,
+    label: planLabel(item, language),
     description: t('tariffPlanSeats', { count: item.baseSeats })
   }));
 
