@@ -11,7 +11,7 @@ import {
   User
 } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
-import { formatTariffMoment } from '../../team/tariffs/format';
+import { formatTariffMoment, planLabel } from '../../team/tariffs/format';
 
 /**
  * Requests (034, US3.7) — what used to be the waiting list, now with the plan
@@ -42,10 +42,10 @@ export function TariffRequests({
   if (requests.length === 0) {
     return <EmptyState size="sm" className="admin-empty" title={t('adminTariffRequestsEmpty')} />;
   }
-  const planLabel = (code: string | null) => {
+  const requestedPlan = (code: string | null) => {
     if (!code) return '—';
     const plan = plans.find(item => item.code === code);
-    return plan ? (language === 'uk' ? plan.nameUk : plan.nameEn) : code;
+    return plan ? planLabel(plan, language) : code;
   };
   const sorted = [...requests].sort(
     (a, b) =>
@@ -74,7 +74,7 @@ export function TariffRequests({
           <TableCell>
             <User name={request.email} meta={request.name ?? undefined} />
           </TableCell>
-          <TableCell>{planLabel(request.planInterest)}</TableCell>
+          <TableCell>{requestedPlan(request.planInterest)}</TableCell>
           <TableCell>
             {request.channel && CHANNEL[request.channel] ? t(CHANNEL[request.channel]!) : '—'}
           </TableCell>

@@ -9,6 +9,8 @@ import type {
   TariffPlan
 } from '@video-compressor/shared';
 import { adminTariffApi, searchAdminUsers, type AdminTariffClient } from '../../api/team';
+import { promoCodesApi } from '../../api/promo-codes';
+import { adminReferralsApi } from '../../api/referrals';
 import { analytics } from '../../analytics/service';
 import { useToasts } from '../../components/toast';
 import {
@@ -39,7 +41,7 @@ import { refreshCredits } from '../../credits/store';
 import { CreditIcon, ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../../team/errors';
-import { formatTariffDay, formatTariffShortDay } from '../../team/tariffs/format';
+import { formatTariffDay, formatTariffShortDay, planLabel } from '../../team/tariffs/format';
 import { TariffEditDialog } from './TariffEditDialog';
 import { TariffEndDialog } from './TariffEndDialog';
 import { TariffGrantDialog, type GrantPrefill } from './TariffGrantDialog';
@@ -122,6 +124,21 @@ export function TariffsPanel({ client = defaultClient }: { client?: AdminTariffC
   const [aiRead, setAiRead] = useState(false);
   const [pilotNames, setPilotNames] = useState<Map<string, string>>(new Map());
   const [aiBusy, setAiBusy] = useState<string | null>(null);
+  // 093: how each owner arrived. Unread (an older database), the column shows a dash.
+  const [sources, setSources] = useState<Map<string, string>>(new Map());
+  // 093 W6: who brought each owner («Привів»). Unread, nothing is added to the source cell.
+  const [referrers, setReferrers] = useState<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    void promoCodesApi
+      .sources()
+      .then(setSources)
+      .catch(() => undefined);
+    void adminReferralsApi
+      .list()
+      .then(list => setReferrers(list.byOwner))
+      .catch(() => undefined);
+  }, []);
 
   const loadAi = useCallback(async (rows: AdminTariffRow[]) => {
     try {
@@ -211,7 +228,7 @@ export function TariffsPanel({ client = defaultClient }: { client?: AdminTariffC
 
   const planName = (code: string, fallback: string) => {
     const plan = data.plans.find(item => item.code === code);
-    return plan ? (language === 'uk' ? plan.nameUk : plan.nameEn) : fallback;
+    return plan ? planLabel(plan, language) : fallback;
   };
 
   const extend = async (row: AdminTariffRow) => {
@@ -387,7 +404,7 @@ export function TariffsPanel({ client = defaultClient }: { client?: AdminTariffC
           <Table
             size="sm"
             className="admin-table admin-tariff-table"
-            columns="minmax(0, 2.2fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 0.6fr) minmax(0, 0.6fr) minmax(4.5rem, 0.7fr) minmax(7rem, 1fr) minmax(5rem, 0.8fr) minmax(5.5rem, 0.7fr) minmax(0, 0.9fr) minmax(10rem, 1.3fr)"
+            columns="minmax(0, 2.2fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 0.6fr) minmax(0, 0.6fr) minmax(4.5rem, 0.7fr) minmax(7rem, 1fr) minmax(5rem, 0.8fr) minmax(5.5rem, 0.7fr) minmax(0, 0.8fr) minmax(0, 0.9fr) minmax(10rem, 1.3fr)"
             label={t('adminTabTariffs')}
           >
             <TableHeader>
@@ -400,6 +417,7 @@ export function TariffsPanel({ client = defaultClient }: { client?: AdminTariffC
               <TableHeaderCell>{t('adminTariffState')}</TableHeaderCell>
               <TableHeaderCell>{t('adminTariffCredits')}</TableHeaderCell>
               <TableHeaderCell>{t('adminTariffAssistant')}</TableHeaderCell>
+              <TableHeaderCell>{t('adminTariffSource')}</TableHeaderCell>
               <TableHeaderCell>{t('adminTariffNote')}</TableHeaderCell>
               <TableHeaderCell>
                 <span className="visually-hidden">{t('adminTariffActions')}</span>
@@ -417,6 +435,8 @@ export function TariffsPanel({ client = defaultClient }: { client?: AdminTariffC
                 onHistory={() => setHistory(row)}
                 credits={credits.get(row.ownerEmail.toLowerCase()) ?? null}
                 pilot={row.teamId && aiRead ? (pilot.get(row.teamId) ?? false) : null}
+                source={row.ownerId ? (sources.get(row.ownerId) ?? null) : null}
+                referrer={row.ownerId ? (referrers.get(row.ownerId) ?? null) : null}
                 aiBusy={aiBusy}
                 onBonus={amount => void giveBonus(row, amount)}
                 onPilot={enabled => row.teamId && void switchPilot(row.teamId, enabled)}
@@ -560,6 +580,8 @@ function TariffRow({
   onHistory,
   credits,
   pilot,
+  source,
+  referrer = null,
   aiBusy,
   onBonus,
   onPilot
@@ -574,6 +596,9 @@ function TariffRow({
   credits: AiPersonCredits | null;
   /** Null for a grant with no space yet: there is nothing to switch on. */
   pilot: boolean | null;
+  /** How the owner arrived: `code:ABCD`, `ref:x`, `src:x`, `direct`; null when unknown. */
+  source: string | null;
+  referrer?: string | null;
   aiBusy: string | null;
   onBonus: (amount: number) => void;
   onPilot: (enabled: boolean) => void;
@@ -636,6 +661,10 @@ function TariffRow({
             onChange={onPilot}
           />
         )}
+      </TableCell>
+      <TableCell>
+        {source === 'direct' ? t('adminSourceDirect') : (source ?? '—')}
+        {referrer && <> · {t('adminTariffReferredBy', { name: referrer })}</>}
       </TableCell>
       <TableCell>
         {row.note ? (

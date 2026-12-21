@@ -31,6 +31,7 @@ import { LanguageSwitch } from '../components/LanguageSwitch';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { EnvironmentBadge } from '../components/EnvironmentBadge';
 import { analytics } from '../analytics/service';
+import { LoginPromoField } from './LoginPromoField';
 
 export function AuthLoadingScreen({ callback = false }: { callback?: boolean }) {
   const { t } = useI18n();
@@ -144,6 +145,7 @@ export function LoginPage() {
             </span>
           )}
         </button>
+        <LoginPromoField />
         {beta && (
           <div className="login-fixtures">
             {(['owner', 'member', 'visitor'] as const).map(fixture => (
@@ -181,6 +183,11 @@ export function LoginPage() {
             {t('privacyAgreementLink')}
           </a>
           .
+        </p>
+        <p className="login-about">
+          <a href="/" onClick={event => internalLink(event, '/')}>
+            {t('publicLoginAbout')}
+          </a>
         </p>
       </Card>
     </main>
@@ -477,8 +484,14 @@ export function ProfileOnboarding() {
       <SotyMark size={40} />
       <div>
         <h2 id={titleId}>{t('welcomeTitle')}</h2>
-        <p>{t('welcomeBody')}</p>
+        <p>{t('welcomeLine')}</p>
       </div>
+      {/* intro video (094 YouTubePlayer) mounts here when an id exists */}
+      <ol className="onboarding-steps">
+        <li>{t('welcomeStep1')}</li>
+        <li>{t('welcomeStep2')}</li>
+        <li>{t('welcomeStep3')}</li>
+      </ol>
       <fieldset>
         <legend>{t('chooseLanguage')}</legend>
         {/* A choice of two where one is always chosen — the inventory's segmented
@@ -504,7 +517,7 @@ export function ProfileOnboarding() {
         </Alert>
       )}
       <Button variant="primary" loading={saving} onClick={() => void save()}>
-        {saving ? t('saving') : t('continueSoty')}
+        {saving ? t('saving') : t('welcomeStart')}
       </Button>
     </Modal>
   );

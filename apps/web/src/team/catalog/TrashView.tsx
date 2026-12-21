@@ -323,6 +323,7 @@ function TrashViewScope({
       <div className="team-panel-heading">
         <h2 id="team-trash-title">{t('teamTrashTitle')}</h2>
       </div>
+      <p className="team-trash-note">{t(r2 ? 'teamTrashKeepsR2' : 'teamTrashKeepsDrive')}</p>
       {r2 && canDelete && client.emptyTrash && items !== null && items.length > 0 && (
         <div>
           <Button

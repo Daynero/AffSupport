@@ -194,7 +194,7 @@ describe('profile onboarding, account and blocked state', () => {
     expect(
       checkbox.getAttribute('aria-checked') ?? String((checkbox as HTMLInputElement).checked)
     ).toBe('false');
-    await userEvent.click(screen.getByRole('button', { name: 'Continue to Soty' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Get started' }));
     expect(updateProfile).toHaveBeenCalledWith({
       language: 'en',
       marketing_consent: false,
@@ -228,7 +228,9 @@ describe('profile onboarding, account and blocked state', () => {
     expect(await screen.findByText('Saved')).toBeTruthy();
 
     // The newsletter is a switch that writes itself.
-    await userEvent.click(screen.getByRole('switch'));
+    await userEvent.click(
+      screen.getByRole('switch', { name: 'Receive news about new Soty tools and updates.' })
+    );
     await waitFor(() => expect(updateProfile).toHaveBeenCalledWith({ marketing_consent: true }));
 
     // Leaving the field unchanged is not a write.

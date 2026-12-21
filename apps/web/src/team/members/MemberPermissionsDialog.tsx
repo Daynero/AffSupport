@@ -22,6 +22,8 @@ import {
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
+import { spaceOnR2 } from '../storage/spaceSignals';
+import { useOptionalTeam } from '../TeamContext';
 
 export const PERMISSION_COPY: Record<TeamPermissionFlag, TranslationKey> = {
   view: 'teamPermissionView',
@@ -71,6 +73,9 @@ export function MemberPermissionsDialog({
   }) => Promise<void>;
 }) {
   const { t } = useI18n();
+  const team = useOptionalTeam();
+  // The sentence about direct Google Drive access is true only for a Drive space.
+  const onR2 = spaceOnR2(team?.activeTeamId, team?.activeTeam);
   const [baseRole, setBaseRole] = useState(member.baseRole);
   const [overrides, setOverrides] = useState<TeamPermissionOverrides>(member.permissionOverrides);
   const permissions = { ...ROLE_PERMISSIONS[baseRole], ...overrides };
@@ -194,7 +199,7 @@ export function MemberPermissionsDialog({
               ))}
             </fieldset>
             <p className="team-member-scope">
-              {t('teamMemberScope')} {t('teamMemberDependencies')}
+              {t(onR2 ? 'teamMemberScopeR2' : 'teamMemberScope')} {t('teamMemberDependencies')}
             </p>
             {error && (
               <p className="team-inline-error" role="alert">

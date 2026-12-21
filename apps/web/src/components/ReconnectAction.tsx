@@ -75,7 +75,8 @@ export function ReconnectAction({
   compact = false,
   iconOnly = false,
   size,
-  className
+  className,
+  label
 }: {
   surface: ReconnectSurface;
   /** The header's spelling: the smallest button, nothing beside it but the outcome. */
@@ -88,6 +89,8 @@ export function ReconnectAction({
   iconOnly?: boolean;
   size?: UiSize;
   className?: string;
+  /** Another word for the idle button (the install dialog's "already installed"). */
+  label?: string;
 }) {
   const { t } = useI18n();
   const agent = useOptionalAgent();
@@ -161,7 +164,7 @@ export function ReconnectAction({
             agent.reconnect(surface);
           }}
         >
-          {t(pending ? 'linkReconnecting' : 'linkReconnect')}
+          {pending || !label ? t(pending ? 'linkReconnecting' : 'linkReconnect') : label}
         </Button>
       )}
       {result && (
