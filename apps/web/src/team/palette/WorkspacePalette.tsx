@@ -71,6 +71,8 @@ export type PaletteKind =
 export interface PaletteResult {
   id: string;
   kind: PaletteKind;
+  /** Called once when the row becomes the highlighted one (a warm-up for what choosing it opens). */
+  onActive?: () => void;
   /** Offered because it was opened lately, not because it matched (024). */
   recent?: boolean;
   /** Found only in the other keyboard layout's words: drawn after the literal answers (092). */
@@ -301,6 +303,13 @@ export function WorkspacePalette({
   // New words start at the top: the row that was chosen is about a query that is no longer
   // the one in the field.
   useEffect(() => setActiveId(null), [query]);
+
+  const activeRow = flat[active];
+  const activeRowId = activeRow?.id;
+  const warm = activeRow?.onActive;
+  useEffect(() => {
+    if (activeRowId) warm?.();
+  }, [activeRowId, warm]);
 
   useEffect(() => {
     const node = listRef.current?.querySelector<HTMLElement>('[data-active="true"]');

@@ -36,6 +36,7 @@ import {
   type TeamSection,
   type TeamSettingsTab
 } from '../routes';
+import { preloadCatalogUpdater } from '../catalog-updater/LazyCatalogUpdaterDialog';
 import { WorkspacePalette, type PaletteResult } from './WorkspacePalette';
 import { usePaletteResults, type PaletteCommand } from './usePaletteResults';
 import { SECTION_LETTERS, SHEET_KEYS, formatShortcut } from './keys';
@@ -254,6 +255,7 @@ export function PaletteHost({
       // «Каталоги» is what people call the window («Менеджер каталогів» on its button).
       keywords: [t('productCatalogListTitle')],
       icon: RefreshCw,
+      onActive: preloadCatalogUpdater,
       run: () => go(surfaceHref({ updater: true }))
     });
     if (manager)

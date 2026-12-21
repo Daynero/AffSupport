@@ -67,6 +67,8 @@ export interface PaletteCommand {
   icon?: PaletteResult['icon'];
   /** Offered on an empty field too (the sections; every action is too); the rest only when asked. */
   idle?: boolean;
+  /** Warm-up for what `run` opens, called when the row is highlighted (a stable function). */
+  onActive?: () => void;
   run: () => void;
 }
 
@@ -422,6 +424,7 @@ export function usePaletteResults(
     hint: command.hint,
     shortcut: command.shortcut,
     icon: command.icon,
+    onActive: command.onActive,
     run: () => {
       if (term) keepQuery();
       command.run();

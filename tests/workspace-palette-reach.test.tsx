@@ -9,6 +9,10 @@ import { launchApi } from '../apps/web/src/api/launches';
 import { analytics } from '../apps/web/src/analytics/service';
 import { TeamContextOverride, type TeamContextValue } from '../apps/web/src/team/TeamContext';
 import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
+const preload = vi.hoisted(() => vi.fn());
+vi.mock('../apps/web/src/team/catalog-updater/LazyCatalogUpdaterDialog', () => ({
+  preloadCatalogUpdater: preload
+}));
 import { PaletteHost } from '../apps/web/src/team/palette/PaletteHost';
 import {
   WorkspacePalette,
@@ -326,6 +330,18 @@ describe('what the palette reaches (092, FR-007)', () => {
     await waitFor(() =>
       expect(window.location.pathname + window.location.search).toBe(`/team/${TEAM_ID}/members`)
     );
+  });
+
+  it('warms the catalog manager once when its row is highlighted, and still opens it by address', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks?palette=1`);
+    preload.mockClear();
+    palette();
+    await user.type(screen.getByRole('combobox'), 'catalogs');
+    await waitFor(() => expect(preload).toHaveBeenCalledTimes(1));
+    await user.keyboard('{Enter}');
+    expect(window.location.search).toContain('updater=1');
+    expect(preload).toHaveBeenCalledTimes(1);
   });
 
   it('starts a new launch at the address the launches’ button uses', async () => {
