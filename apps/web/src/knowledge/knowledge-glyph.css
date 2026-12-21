@@ -41,7 +41,7 @@
 
 /* Opened before: the same bee, quieter. */
 .kg-glyph.is-seen {
-  opacity: 0.72;
+  opacity: 0.88;
 }
 .kg-trigger:is(:hover, :focus-visible) .kg-glyph.is-seen {
   opacity: 1;
