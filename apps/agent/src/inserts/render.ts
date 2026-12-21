@@ -33,6 +33,7 @@ import {
   type InsertRenderOptions
 } from './render-args.js';
 import { pumpCaptionLayers, spawnCaptionReader } from './caption-pump.js';
+import { fitReinsertQuality } from './reinsert-quality.js';
 
 const CAPTIONS_SCRIPT = 'captions.ffconcat';
 /** More pictures than this is not a caption track: a 3-hour karaoke video stays well under. */
@@ -172,9 +173,16 @@ export async function encodeInserts(
   >,
   cwd: string,
   videoToolbox = capabilities().videoToolbox === true,
-  run = runTool
+  run = runTool,
+  fit: typeof fitReinsertQuality = fitReinsertQuality
 ): Promise<ToolResult> {
   let progress = 0;
+  // A replaced video on VideoToolbox: its quality is fitted to the video before the long run.
+  let fitted = options;
+  if (options.reinsert && videoToolbox && options.reinsert.quality == null) {
+    const quality = await fit(options, cwd, request.signal, request.command ?? ffmpegPath);
+    if (quality !== null) fitted = { ...options, reinsert: { ...options.reinsert, quality } };
+  }
   const attempt = async (encoder: InsertEncoder, number: number) => {
     request.signal?.throwIfAborted();
     const started = Date.now();
@@ -189,7 +197,7 @@ export async function encodeInserts(
     const writer = captionLayerWriter(options, command, cwd, pumpStop.signal);
     let pumped: Promise<void> = Promise.resolve();
     let pumpFailure: string | null = null;
-    const ran = await run(command, buildInsertsFfmpegArgs(options, encoder), {
+    const ran = await run(command, buildInsertsFfmpegArgs(fitted, encoder), {
       toolId: 'inserts',
       cwd,
       captureStdout: false,
