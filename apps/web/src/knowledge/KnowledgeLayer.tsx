@@ -222,8 +222,8 @@ export interface PinSpot {
    */
   outside?: boolean;
   /**
-   * Where the window was when the pin was read: the pin is drawn inside it, so a window that
-   * moves while its title does not (on screen) still has to move the pin's place in it.
+   * Where the pins' layer in the window was when the pin was read: the pin is drawn from it,
+   * so a layer that moves while the title does not (on screen) still has to move the pin.
    */
   host?: { x: number; y: number };
 }
@@ -281,7 +281,11 @@ export function findPinSpots(
     if (dialog) {
       const box = dialog.getBoundingClientRect();
       spot.outside = outsideOf(box, spot);
-      spot.host = { x: box.left, y: box.top };
+      // The pins' layer in it is what the pin is drawn from; a window that is not positioned
+      // leaves the layer to an ancestor (an overlay that slides in), which moves on its own.
+      const layer = dialog.querySelector<HTMLElement>(':scope > .kg-layer');
+      const origin = layer?.getBoundingClientRect() ?? box;
+      spot.host = { x: origin.left, y: origin.top };
     }
     const rank = opened.lastIndexOf(place);
     // `>=`: of two unsaid ones (rank -1), the later in the document is on top.

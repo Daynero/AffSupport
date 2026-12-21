@@ -683,7 +683,7 @@ describe('a window that moves after it opened: the pin follows its title', () =>
     );
     await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
     const before = pinY();
-    // The window (and the pins' layer in it) moves 200 px up; the title is read where it was.
+    // The pins' layer (with its window) moves 200 px up; the title is read where it was.
     const moved = (top: number) => () =>
       ({
         x: 10,
