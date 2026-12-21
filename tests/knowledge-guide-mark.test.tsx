@@ -9,7 +9,10 @@ const api = vi.hoisted(() => ({
   mark: vi.fn(),
   setEnabled: vi.fn()
 }));
-vi.mock('../apps/web/src/api/knowledge', () => ({ knowledgeApi: api }));
+vi.mock('../apps/web/src/api/knowledge', () => ({ readKnowledgeState: api.state }));
+vi.mock('../apps/web/src/api/knowledge-writes', () => ({
+  knowledgeWrites: { mark: api.mark, setEnabled: api.setEnabled }
+}));
 vi.mock('../apps/web/src/analytics/service', () => ({
   analytics: { track: vi.fn(), setLocale: vi.fn() }
 }));

@@ -21,14 +21,8 @@ import {
   type AtlasRequest
 } from './atlas';
 import { GuideBee } from './GuideMark';
-import {
-  ensureKnowledgeLoaded,
-  isDismissed,
-  isNewVideo,
-  markKnowledge,
-  useKnowledgeSnapshot,
-  watchedToEnd
-} from './knowledge-store';
+import { isDismissed, isNewVideo, markKnowledge, watchedToEnd } from './knowledge-marks';
+import { ensureKnowledgeLoaded, useKnowledgeSnapshot } from './knowledge-store';
 import { YouTubePlayer } from './YouTubePlayer';
 import './knowledge-surface.css';
 
@@ -147,13 +141,7 @@ export function KnowledgePopover({ place, anchor, onClose }: KnowledgePopoverPro
         <GuideBee state="seen" />
         <strong className="kg-popover-title">{title}</strong>
         {length && <span className="kg-popover-length">{length}</span>}
-        <IconButton
-          size="sm"
-          variant="ghost"
-          title=""
-          label={t('teamClose')}
-          onClick={onClose}
-        >
+        <IconButton size="sm" variant="ghost" title="" label={t('teamClose')} onClick={onClose}>
           <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </IconButton>
       </div>
@@ -273,12 +261,7 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
         </span>
       }
       headerAction={
-        <IconButton
-          variant="ghost"
-          title=""
-          label={t('teamClose')}
-          onClick={closeKnowledgeAtlas}
-        >
+        <IconButton variant="ghost" title="" label={t('teamClose')} onClick={closeKnowledgeAtlas}>
           <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </IconButton>
       }

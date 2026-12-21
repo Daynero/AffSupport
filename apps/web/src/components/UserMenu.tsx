@@ -25,7 +25,6 @@ import { NARROW_SM_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import { analytics } from '../analytics/service';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
-import { openKnowledgeAtlas } from '../knowledge/atlas';
 
 /**
  * The account menu (024, US27).
@@ -149,12 +148,15 @@ export function UserMenu() {
       icon: icon(LifeBuoy),
       onSelect: openTechnicalSupport
     },
-    /* 094 — the atlas of the product's places, one entry. */
+    /* 094 — the atlas of the product's places, one entry; its code arrives on the press. */
     {
       id: 'knowledge',
       label: t('knowledgeAtlas'),
       icon: icon(BookOpen),
-      onSelect: () => openKnowledgeAtlas({ source: 'menu' })
+      onSelect: () =>
+        void import('../knowledge/atlas').then(atlas =>
+          atlas.openKnowledgeAtlas({ source: 'menu' })
+        )
     },
     ...(isAdmin
       ? [

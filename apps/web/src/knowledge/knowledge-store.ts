@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { KnowledgePlaceId } from '@video-compressor/shared';
 import {
-  knowledgeApi,
-  type KnowledgeMarkEvent,
+  readKnowledgeState,
   type KnowledgeProgress,
   type KnowledgeState,
   type KnowledgeVideo
@@ -12,9 +11,10 @@ import {
  * 094 — what the knowledge guide knows about the signed-in person, read once.
  *
  * Exactly one `knowledge_guide_state()` per session of a user: asked for in idle time after
- * the first frame, never polled, no realtime. Marks are written optimistically — the pin
- * turns grey or goes away at once, and the database catches up. Signing out (or another
- * person signing in) forgets everything, and the next person's read is their own.
+ * the first frame, never polled, no realtime. Signing out (or another person signing in)
+ * forgets everything, and the next person's read is their own. This module is in the first
+ * screens' code, so it holds the read and the pin's state and nothing else; the marks, which
+ * are written optimistically, are in `knowledge-marks.ts`.
  */
 
 export type GuideMarkState = 'new' | 'seen' | 'hidden';
@@ -39,6 +39,11 @@ const EMPTY: KnowledgeSnapshot = {
 let snapshot: KnowledgeSnapshot = EMPTY;
 const listeners = new Set<() => void>();
 let cancelScheduled: (() => void) | null = null;
+
+/** For `knowledge-marks.ts`: a mark or the switch, written into the snapshot. */
+export function publishKnowledgeSnapshot(next: KnowledgeSnapshot) {
+  publish(next);
+}
 
 function publish(next: KnowledgeSnapshot) {
   snapshot = next;
@@ -66,7 +71,7 @@ function fromState(userId: string, state: KnowledgeState): KnowledgeSnapshot {
 
 async function read(userId: string) {
   try {
-    const state = await knowledgeApi.state();
+    const state = await readKnowledgeState();
     if (snapshot.userId !== userId) return;
     publish(fromState(userId, state));
   } catch {
@@ -156,27 +161,6 @@ export function guideMarkState(
   return progress.opened ? 'seen' : 'new';
 }
 
-/** Whether the person watched the place's current video to the end (the atlas's quiet tick). */
-export function watchedToEnd(state: KnowledgeSnapshot, place: KnowledgePlaceId): boolean {
-  const video = state.videos.get(place);
-  const progress = state.progress.get(place);
-  return !!video && !!progress && progress.videoVersion === video.version && progress.completed;
-}
-
-/** Whether the place has a video the person has not opened yet (the atlas's «Нове»). */
-export function isNewVideo(state: KnowledgeSnapshot, place: KnowledgePlaceId): boolean {
-  const video = state.videos.get(place);
-  if (!video) return false;
-  const progress = state.progress.get(place);
-  return !progress || progress.videoVersion !== video.version || !progress.opened;
-}
-
-export function isDismissed(state: KnowledgeSnapshot, place: KnowledgePlaceId): boolean {
-  const video = state.videos.get(place);
-  const progress = state.progress.get(place);
-  return !!video && !!progress && progress.videoVersion === video.version && progress.dismissed;
-}
-
 /** Whether any pin would be drawn — the layer's code is fetched only then. */
 export function anyPinToShow(state: KnowledgeSnapshot): boolean {
   if (state.status !== 'ready' || !state.enabled) return false;
@@ -185,65 +169,6 @@ export function anyPinToShow(state: KnowledgeSnapshot): boolean {
     if (mark === 'new' || mark === 'seen') return true;
   }
   return false;
-}
-
-function applyMark(
-  previous: KnowledgeProgress | undefined,
-  place: KnowledgePlaceId,
-  version: number,
-  event: KnowledgeMarkEvent
-): KnowledgeProgress {
-  const base: KnowledgeProgress =
-    previous && previous.videoVersion === version
-      ? previous
-      : { place, videoVersion: version, opened: false, completed: false, dismissed: false };
-  switch (event) {
-    case 'opened':
-      return { ...base, opened: true };
-    case 'completed':
-      // Watching to the end ticks «Більше не показувати» by itself; the person may untick it.
-      return { ...base, opened: true, completed: true, dismissed: true };
-    case 'dismissed':
-      return { ...base, dismissed: true };
-    case 'restored':
-      return { ...base, dismissed: false };
-  }
-}
-
-/**
- * Leave a mark on the place's current video: the snapshot changes now, the database after.
- * A mark that would change nothing is not sent.
- */
-export function markKnowledge(place: KnowledgePlaceId, event: KnowledgeMarkEvent): void {
-  if (snapshot.status !== 'ready') return;
-  const video = snapshot.videos.get(place);
-  if (!video) return;
-  const previous = snapshot.progress.get(place);
-  const next = applyMark(previous, place, video.version, event);
-  if (
-    previous &&
-    previous.videoVersion === next.videoVersion &&
-    previous.opened === next.opened &&
-    previous.completed === next.completed &&
-    previous.dismissed === next.dismissed
-  )
-    return;
-  const progress = new Map(snapshot.progress);
-  progress.set(place, next);
-  publish({ ...snapshot, progress });
-  void knowledgeApi.mark(place, video.version, event).catch(() => undefined);
-}
-
-/** The switch «Відеопідказки». Optimistic; a refusal puts it back. */
-export async function setKnowledgeGuidesEnabled(enabled: boolean): Promise<void> {
-  const before = snapshot.enabled;
-  publish({ ...snapshot, enabled });
-  try {
-    await knowledgeApi.setEnabled(enabled);
-  } catch (error) {
-    publish({ ...snapshot, enabled: before });
-    throw error;
-  }
 }
 
 export function useKnowledgeSnapshot(): KnowledgeSnapshot {

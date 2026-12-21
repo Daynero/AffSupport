@@ -1,6 +1,6 @@
 import { Suspense, useEffect } from 'react';
 import { useOptionalAuth } from '../auth/AuthContext';
-import { useAtlasRequest } from './atlas';
+import { useAtlasRequest } from './atlas-state';
 import { anyPinToShow, ensureKnowledgeLoaded, useKnowledgeSnapshot } from './knowledge-store';
 import { LazyAtlas, LazyKnowledgeLayer } from './LazyKnowledge';
 

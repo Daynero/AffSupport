@@ -6,19 +6,24 @@ const api = vi.hoisted(() => ({
   setEnabled: vi.fn()
 }));
 
-vi.mock('../apps/web/src/api/knowledge', () => ({ knowledgeApi: api }));
+vi.mock('../apps/web/src/api/knowledge', () => ({ readKnowledgeState: api.state }));
+vi.mock('../apps/web/src/api/knowledge-writes', () => ({
+  knowledgeWrites: { mark: api.mark, setEnabled: api.setEnabled }
+}));
 
 import {
   anyPinToShow,
   ensureKnowledgeLoaded,
   guideMarkState,
-  isNewVideo,
   knowledgeSnapshot,
+  resetKnowledgeStore
+} from '../apps/web/src/knowledge/knowledge-store';
+import {
+  isNewVideo,
   markKnowledge,
-  resetKnowledgeStore,
   setKnowledgeGuidesEnabled,
   watchedToEnd
-} from '../apps/web/src/knowledge/knowledge-store';
+} from '../apps/web/src/knowledge/knowledge-marks';
 
 const STATE = {
   enabled: true,

@@ -1,0 +1,95 @@
+import type { KnowledgePlaceId } from '@video-compressor/shared';
+import type { KnowledgeMarkEvent, KnowledgeProgress } from '../api/knowledge';
+import { knowledgeWrites } from '../api/knowledge-writes';
+import {
+  knowledgeSnapshot,
+  publishKnowledgeSnapshot,
+  type KnowledgeSnapshot
+} from './knowledge-store';
+
+/**
+ * 094 — what a person does with a place's video, written optimistically: the pin turns quiet
+ * or goes away at once, and the database catches up. Imported only by the code a press
+ * fetches (the popover, the atlas) and by the account page.
+ */
+
+/** Whether the person watched the place's current video to the end (the atlas's quiet tick). */
+export function watchedToEnd(state: KnowledgeSnapshot, place: KnowledgePlaceId): boolean {
+  const video = state.videos.get(place);
+  const progress = state.progress.get(place);
+  return !!video && !!progress && progress.videoVersion === video.version && progress.completed;
+}
+
+/** Whether the place has a video the person has not opened yet (the atlas's «Нове»). */
+export function isNewVideo(state: KnowledgeSnapshot, place: KnowledgePlaceId): boolean {
+  const video = state.videos.get(place);
+  if (!video) return false;
+  const progress = state.progress.get(place);
+  return !progress || progress.videoVersion !== video.version || !progress.opened;
+}
+
+export function isDismissed(state: KnowledgeSnapshot, place: KnowledgePlaceId): boolean {
+  const video = state.videos.get(place);
+  const progress = state.progress.get(place);
+  return !!video && !!progress && progress.videoVersion === video.version && progress.dismissed;
+}
+
+function applyMark(
+  previous: KnowledgeProgress | undefined,
+  place: KnowledgePlaceId,
+  version: number,
+  event: KnowledgeMarkEvent
+): KnowledgeProgress {
+  const base: KnowledgeProgress =
+    previous && previous.videoVersion === version
+      ? previous
+      : { place, videoVersion: version, opened: false, completed: false, dismissed: false };
+  switch (event) {
+    case 'opened':
+      return { ...base, opened: true };
+    case 'completed':
+      // Watching to the end ticks «Більше не показувати» by itself; the person may untick it.
+      return { ...base, opened: true, completed: true, dismissed: true };
+    case 'dismissed':
+      return { ...base, dismissed: true };
+    case 'restored':
+      return { ...base, dismissed: false };
+  }
+}
+
+/**
+ * Leave a mark on the place's current video: the snapshot changes now, the database after.
+ * A mark that would change nothing is not sent.
+ */
+export function markKnowledge(place: KnowledgePlaceId, event: KnowledgeMarkEvent): void {
+  const snapshot = knowledgeSnapshot();
+  if (snapshot.status !== 'ready') return;
+  const video = snapshot.videos.get(place);
+  if (!video) return;
+  const previous = snapshot.progress.get(place);
+  const next = applyMark(previous, place, video.version, event);
+  if (
+    previous &&
+    previous.videoVersion === next.videoVersion &&
+    previous.opened === next.opened &&
+    previous.completed === next.completed &&
+    previous.dismissed === next.dismissed
+  )
+    return;
+  const progress = new Map(snapshot.progress);
+  progress.set(place, next);
+  publishKnowledgeSnapshot({ ...snapshot, progress });
+  void knowledgeWrites.mark(place, video.version, event).catch(() => undefined);
+}
+
+/** The switch «Відеопідказки». Optimistic; a refusal puts it back. */
+export async function setKnowledgeGuidesEnabled(enabled: boolean): Promise<void> {
+  const before = knowledgeSnapshot().enabled;
+  publishKnowledgeSnapshot({ ...knowledgeSnapshot(), enabled });
+  try {
+    await knowledgeWrites.setEnabled(enabled);
+  } catch (error) {
+    publishKnowledgeSnapshot({ ...knowledgeSnapshot(), enabled: before });
+    throw error;
+  }
+}

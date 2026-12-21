@@ -3,11 +3,8 @@ import { analytics } from '../analytics/service';
 import { useOptionalAuth } from '../auth/AuthContext';
 import { Alert, Switch } from '../components/ui';
 import { useI18n } from '../i18n';
-import {
-  ensureKnowledgeLoaded,
-  setKnowledgeGuidesEnabled,
-  useKnowledgeSnapshot
-} from './knowledge-store';
+import { setKnowledgeGuidesEnabled } from './knowledge-marks';
+import { ensureKnowledgeLoaded, useKnowledgeSnapshot } from './knowledge-store';
 
 /**
  * 094 — «Відеопідказки», on or off for the account (every computer). Off, no pin is drawn
