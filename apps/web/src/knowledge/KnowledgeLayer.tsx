@@ -1,4 +1,5 @@
 import {
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -30,9 +31,16 @@ import './knowledge-layer.css';
  *
  * Where a pin lives:
  * - the section's pin, in a layer of its own in `body`, under menus, dialogs, ⌘K and toasts,
- *   and only while no surface of the space is open over the section;
- * - a window's pin, portalled into that window (a modal makes everything outside it inert),
- *   above the window's own content and under the menus it raises.
+ *   and only while no surface of the space is open over the section. It stands over the
+ *   active tab's right edge, or beside it, wherever it covers no text and no control of the
+ *   chrome or the section (isClear); where there is no such room it is not drawn — the atlas
+ *   stays in the profile menu and ⌘K. Only its round button takes the pointer;
+ * - a window's pin, portalled into that window (a modal traps Tab inside itself), above the
+ *   window's own content and under the menus it raises; a popover's pin, the same way into the
+ *   popover, so a press on it is not a press outside;
+ * - one surface at a time: when windows or popovers stand over each other (Каталоги, then
+ *   «Підмінити відео» over them), only the top one has a pin — the last that said it came and
+ *   has not said it went — and the one under it gets its pin back when the top one closes.
  *
  * Geometry is read once per event, in one animation frame: the layer starting, the address
  * changing, a window with a place opening or closing (`soty:knowledge-place`), the chrome or
@@ -44,6 +52,8 @@ import './knowledge-layer.css';
 const PIN = 38;
 /** Over an anchor the pin's tail sits this far in from the anchor's right edge. */
 const TAIL_INSET = 14;
+/** How far the `new` ring stands out of the plate (`--space-1`, guide-mark.css). */
+const HALO = 4;
 /** The gap between a pin and its anchor. */
 const GAP = 6;
 /** How far a pin may be dragged from its corner. */
@@ -60,7 +70,9 @@ const ANCHOR = '[data-knowledge-place]';
  * toasts stand above the pin's layer and need no check.
  */
 const SURFACES = '[aria-modal="true"]';
-/** A window with `knowledgePlace` (components/Modal.tsx) says it came and went. */
+/** Where an anchor's pin is portalled: a window, or a popover (`surface="none"` has no role). */
+const HOSTS = '[role="dialog"],.ui-popover';
+/** A surface with a place (knowledge/useKnowledgePlace.ts) says it came and went. */
 const PLACE_EVENT = 'soty:knowledge-place';
 
 type Offset = { x: number; y: number };
@@ -107,12 +119,71 @@ function visible(rect: DOMRect): boolean {
   return rect.width > 0 && rect.height > 0;
 }
 
+const CHROME = '.team-space-shell-chrome';
+/** What a pin must not cover: anything a person reads or presses, in the chrome or the section. */
+const CONTROLS = [
+  'a[href]',
+  'button',
+  'input',
+  'select',
+  'textarea',
+  'summary',
+  '[role="button"]',
+  '[role="link"]',
+  '[role="tab"]',
+  '[role="treeitem"]',
+  '[role="row"]',
+  '[role="toolbar"]',
+  '[tabindex]:not([tabindex="-1"])'
+].join(',');
+
+/**
+ * Whether the section's pin, its plate at (x, y), covers nothing: no control and no text of
+ * the chrome (by their boxes), and no control of the section's content under it (by
+ * `elementsFromPoint` over the plate, so the content is not walked). Read once per measure.
+ */
+export function isClear(chrome: Element, spot: { x: number; y: number }): boolean {
+  // The `new` halo reaches this far past the plate: it must not lie on anything either.
+  const box = {
+    left: spot.x - HALO,
+    top: spot.y - HALO,
+    right: spot.x + PIN + HALO,
+    bottom: spot.y + PIN + HALO
+  };
+  const hits = (rect: DOMRect) =>
+    visible(rect) &&
+    rect.left < box.right &&
+    box.left < rect.right &&
+    rect.top < box.bottom &&
+    box.top < rect.bottom;
+  for (const control of chrome.querySelectorAll(CONTROLS))
+    if (hits(control.getBoundingClientRect())) return false;
+  const doc = chrome.ownerDocument;
+  const range = doc.createRange();
+  if (typeof range.getClientRects === 'function') {
+    const walker = doc.createTreeWalker(chrome, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.nodeValue?.trim()) continue;
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) if (hits(rect)) return false;
+    }
+  }
+  if (typeof doc.elementsFromPoint !== 'function') return true;
+  const xs = [box.left + 2, spot.x + PIN / 2, box.right - 2];
+  const ys = [box.top + 2, spot.y + PIN / 2, box.bottom - 2];
+  for (const x of xs)
+    for (const y of ys)
+      for (const element of doc.elementsFromPoint(x, y))
+        if (!element.closest('.kg-layer') && element.matches(CONTROLS)) return false;
+  return true;
+}
+
 export interface PinSpot {
   place: KnowledgePlaceId;
   /** `section`: the space's tab; `surface`: an anchored element. */
   kind: 'section' | 'surface';
   anchor: HTMLElement;
-  /** The window the anchor sits in; null for the page. */
+  /** The window or popover the anchor sits in; null for the page. */
   dialog: HTMLElement | null;
   /**
    * Over the anchor's top-right corner, its tail pointing down at it (the section's tab, or an
@@ -126,12 +197,17 @@ export interface PinSpot {
 
 /**
  * Every pin there is room for right now, one per place: the section's tab, and every anchor
- * on screen. Exported for the tests, which give it a document of their own.
+ * on screen — unless a surface stands over them. `opened` is the places that said they came
+ * and have not said they went, oldest first: when one of them, or any anchor in a window or a
+ * popover, has a spot, only the topmost such spot stays — the latest said; among the unsaid,
+ * the last in the document, since an overlay is portalled after the one it opened from.
+ * Exported for the tests, which give it a document of their own.
  */
 export function findPinSpots(
   root: ParentNode,
   route: string,
-  shouldShow: (place: KnowledgePlaceId) => boolean
+  shouldShow: (place: KnowledgePlaceId) => boolean,
+  opened: readonly KnowledgePlaceId[] = []
 ): PinSpot[] {
   const spots: PinSpot[] = [];
   const taken = new Set<KnowledgePlaceId>();
@@ -140,16 +216,28 @@ export function findPinSpots(
       ? { side, x: rect.right - TAIL_INSET, y: rect.top - PIN - GAP }
       : { side, x: rect.right + GAP, y: rect.top + rect.height / 2 - PIN / 2 };
 
+  // The topmost surface is chosen before anything is filtered: a window over another one
+  // hides the lower one's pin even when its own place has no pin to show.
+  let top: PinSpot | null = null;
+  let topRank = -2;
   for (const anchor of root.querySelectorAll<HTMLElement>(ANCHOR)) {
     const place = anchor.getAttribute('data-knowledge-place');
-    if (!isKnowledgePlace(place) || taken.has(place) || !shouldShow(place)) continue;
+    if (!isKnowledgePlace(place) || taken.has(place)) continue;
     const rect = anchor.getBoundingClientRect();
     if (!visible(rect)) continue;
     taken.add(place);
-    const dialog = anchor.closest<HTMLElement>('[role="dialog"]');
+    const dialog = anchor.closest<HTMLElement>(HOSTS);
     const side = anchor.getAttribute('data-knowledge-side') === 'above' ? 'above' : 'end';
-    spots.push({ place, kind: 'surface', anchor, dialog, ...corner(rect, side) });
+    const spot: PinSpot = { place, kind: 'surface', anchor, dialog, ...corner(rect, side) };
+    const rank = opened.lastIndexOf(place);
+    // `>=`: of two unsaid ones (rank -1), the later in the document is on top.
+    if ((rank !== -1 || dialog) && rank >= topRank) {
+      top = spot;
+      topRank = rank;
+    }
+    if (shouldShow(place)) spots.push(spot);
   }
+  if (top) return shouldShow(top.place) ? [top] : [];
 
   const team = parseTeamRoute(route);
   if (team?.kind === 'space' && isKnowledgePlace(team.section) && !taken.has(team.section)) {
@@ -162,8 +250,13 @@ export function findPinSpots(
       const frame = strip.getBoundingClientRect();
       // A tab scrolled past the strip's edge on a narrow window has no pin.
       const inFrame = rect.left >= frame.left - 1 && rect.right <= frame.right + 1;
-      if (visible(rect) && inFrame)
-        spots.push({ place, kind: 'section', anchor: tab, dialog: null, ...corner(rect, 'above') });
+      // Over the tab's right edge, else beside it — the first that covers nothing; else none.
+      const chrome = tab.closest<HTMLElement>(CHROME) ?? strip;
+      const at =
+        visible(rect) && inFrame
+          ? [corner(rect, 'above'), corner(rect, 'end')].find(spot => isClear(chrome, spot))
+          : undefined;
+      if (at) spots.push({ place, kind: 'section', anchor: tab, dialog: null, ...at });
     }
   }
   return spots;
@@ -199,6 +292,8 @@ export function KnowledgeLayer() {
   const [spots, setSpots] = useState<PinSpot[]>([]);
   const [openPlace, setOpenPlace] = useState<KnowledgePlaceId | null>(null);
   const frame = useRef<number | null>(null);
+  /** The surfaces that said they came and have not said they went, oldest first. */
+  const opened = useRef<KnowledgePlaceId[]>([]);
   const stateOf = useCallback(
     (place: KnowledgePlaceId) => guideMarkState(snapshot, place),
     [snapshot]
@@ -214,8 +309,11 @@ export function KnowledgeLayer() {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
-      const next = findPinSpots(document, `${location.pathname}${location.search}`, place =>
-        showable.current(place)
+      const next = findPinSpots(
+        document,
+        `${location.pathname}${location.search}`,
+        place => showable.current(place),
+        opened.current
       );
       setSpots(previous => (sameSpots(previous, next) ? previous : next));
     });
@@ -226,12 +324,23 @@ export function KnowledgeLayer() {
     measure();
   }, [measure, route, snapshot, openPlace]);
 
-  // A window with a place opening or closing; the window resizing.
+  // A surface with a place opening or closing; the window resizing.
   useEffect(() => {
-    window.addEventListener(PLACE_EVENT, measure);
+    const onPlace = (event: Event) => {
+      const detail = (event as CustomEvent<{ place?: unknown; open?: unknown }>).detail;
+      const place = detail?.place;
+      if (isKnowledgePlace(place)) {
+        // Said again (its heading arrived) keeps its rank; said gone leaves the order.
+        const list = opened.current;
+        if (!detail.open) opened.current = list.filter(other => other !== place);
+        else if (!list.includes(place)) opened.current = [...list, place];
+      }
+      measure();
+    };
+    window.addEventListener(PLACE_EVENT, onPlace);
     window.addEventListener('resize', measure);
     return () => {
-      window.removeEventListener(PLACE_EVENT, measure);
+      window.removeEventListener(PLACE_EVENT, onPlace);
       window.removeEventListener('resize', measure);
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
@@ -255,12 +364,19 @@ export function KnowledgeLayer() {
     return () => window.removeEventListener('scroll', onScroll, { capture: true });
   }, [measure, showing]);
 
-  // The chrome and every anchor resizing.
+  // The chrome and every anchor resizing; and the chrome's controls and their rows, so a chip
+  // that fills in late (the space's state, the schedule) moves the section's pin out of its way.
   useEffect(() => {
     if (typeof ResizeObserver !== 'function') return;
     const observer = new ResizeObserver(() => measure());
-    const chrome = document.querySelector('.team-space-shell-chrome');
-    if (chrome) observer.observe(chrome);
+    const chrome = document.querySelector(CHROME);
+    if (chrome) {
+      observer.observe(chrome);
+      for (const control of chrome.querySelectorAll(CONTROLS)) {
+        observer.observe(control);
+        if (control.parentElement) observer.observe(control.parentElement);
+      }
+    }
     for (const spot of spots) observer.observe(spot.anchor);
     return () => observer.disconnect();
   }, [measure, spots]);
@@ -286,7 +402,11 @@ export function KnowledgeLayer() {
   );
 }
 
-/** One layer element per container: `body` for the page, the window itself for a window. */
+/**
+ * One layer element per container: `body` for the page, the window itself for a window. The
+ * state changes only when the host does; the cleanup sets nothing, so an effect that is torn
+ * down and set up again (a Suspense boundary hiding and showing the pin) cannot feed itself.
+ */
 function useLayerElement(dialog: HTMLElement | null, kind: PinSpot['kind']): HTMLElement | null {
   const [element, setElement] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -295,12 +415,9 @@ function useLayerElement(dialog: HTMLElement | null, kind: PinSpot['kind']): HTM
     layer.className = `kg-layer kg-layer--${dialog ? 'window' : kind}`;
     host.appendChild(layer);
     setElement(layer);
-    return () => {
-      layer.remove();
-      setElement(null);
-    };
+    return () => layer.remove();
   }, [dialog, kind]);
-  return element;
+  return element?.isConnected ? element : null;
 }
 
 function PinPortal({
@@ -390,15 +507,20 @@ function PinPortal({
           else onOpen();
         }}
       />
+      {/* Its own boundary: the popover's chunk arriving must not hide the pin (and its layer)
+          under the root's boundary — hiding tears the layer down, showing builds it again, and
+          that was an endless loop (beta, 21.12). */}
       {open && (
-        <LazyKnowledgePopover
-          place={spot.place}
-          anchor={button}
-          onClose={() => {
-            onClose();
-            button.current?.focus();
-          }}
-        />
+        <Suspense fallback={null}>
+          <LazyKnowledgePopover
+            place={spot.place}
+            anchor={button}
+            onClose={() => {
+              onClose();
+              button.current?.focus();
+            }}
+          />
+        </Suspense>
       )}
     </span>,
     layer

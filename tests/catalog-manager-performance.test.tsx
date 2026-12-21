@@ -90,17 +90,10 @@ it.each(CATALOG_PERFORMANCE_SIZES)(
     expect(renderedRows()[0]!.dataset.catalogId).toBe(target.catalogId);
     const beforeDetails = harness.counts.commits;
     fireEvent.click(within(renderedRows()[0]!).getByRole('button', { name: target.name }));
-    const details = await waitFor(() => {
-      const node = document.querySelector<HTMLElement>('.catalog-window');
-      expect(node).not.toBeNull();
-      return node!;
-    });
-    fireEvent.click(
-      within(details.closest<HTMLElement>('[role="dialog"]')!).getByRole('button', {
-        name: 'Close'
-      })
-    );
-    await waitFor(() => expect(document.querySelector('.catalog-window')).toBeNull());
+    // The name opens the catalog's card (091): one dialog named after the catalog.
+    const details = await screen.findByRole('dialog', { name: target.name });
+    fireEvent.click(within(details).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: target.name })).toBeNull());
     expect(harness.counts.commits - beforeDetails).toBeLessThanOrEqual(24);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
     await act(async () => {

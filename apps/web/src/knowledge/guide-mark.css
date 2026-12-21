@@ -68,7 +68,8 @@
   opacity: 1;
 }
 .kg-pin-body.is-seen .kg-pin-plate {
-  border-color: var(--color-neutral-border);
+  /* Visible on the light theme's white chrome, still quieter than «new»'s honey edge and ring. */
+  border-color: var(--color-neutral-border-strong);
 }
 .kg-pin-halo {
   position: absolute;
@@ -105,7 +106,7 @@
   pointer-events: none;
 }
 .kg-pin-body.is-seen .kg-pin-tail {
-  border-color: var(--color-neutral-border);
+  border-color: var(--color-neutral-border-strong);
 }
 .kg-pin-body:active .kg-trigger {
   cursor: grabbing;

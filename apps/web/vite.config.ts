@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { build, defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -41,7 +41,11 @@ function staticPublicPagesPlugin(): Plugin {
       outDir = path.resolve(config.root, config.build.outDir);
     },
     closeBundle() {
-      const index = readFileSync(path.join(outDir, 'index.html'), 'utf8');
+      const indexPath = path.join(outDir, 'index.html');
+      // A build that failed earlier wrote no index.html. Reading it anyway replaced the real
+      // error on the screen with «ENOENT dist/index.html» from this plugin; now it stays silent.
+      if (!existsSync(indexPath)) return;
+      const index = readFileSync(indexPath, 'utf8');
       for (const page of staticPublicPages(index, supportEmail)) {
         writeFileSync(path.join(outDir, page.fileName), page.html);
       }
@@ -264,6 +268,27 @@ export default defineConfig(({ mode }) => ({
             {
               name: 'knowledge',
               test: /[\\/](?:src[\\/]knowledge[\\/](?:knowledge-store|knowledge-marks|atlas-state|atlas|LazyKnowledge|KnowledgeRoot|KnowledgeGuidesSwitch|KnowledgeGlyph)\.tsx?|src[\\/]api[\\/]knowledge(?:-writes)?\.ts|shared[\\/](?:src|dist)[\\/]knowledge\.[jt]s)$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
+             * lucide-react's icons, in two chunks. Each icon is its own tiny module and, left
+             * alone, each shared by a different set of lazy entries became a chunk of a few
+             * hundred bytes: dozens of requests on the first screen of a space. `icons-entry`
+             * holds the library's runtime and the icons the entry's static imports use, so
+             * the sign-in screen does not download the rest; `icons` holds every other icon.
+             * Only the library's own modules are grouped, not what they import, and which
+             * chunk imports which icon is unchanged, so the loading order is too.
+             */
+            {
+              name: 'icons-entry',
+              test: /node_modules[\\/]lucide-react[\\/]dist[\\/]esm[\\/](?:(?!icons[\\/])|icons[\\/](?:arrow-down|arrow-up|audio-lines|chevron-down|chevron-left|chevron-right|circle-alert|combine|dices|eye|folder|grip-vertical|key-round|lock|play|search|shrink|sliders-horizontal|triangle-alert|x)\.mjs$)/u,
+              includeDependenciesRecursively: false,
+              priority: 2
+            },
+            {
+              name: 'icons',
+              test: /node_modules[\\/]lucide-react[\\/]dist[\\/]esm[\\/]icons[\\/]/u,
               includeDependenciesRecursively: false,
               priority: 1
             },

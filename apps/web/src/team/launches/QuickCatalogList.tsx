@@ -22,6 +22,7 @@ import { useI18n } from '../../i18n';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { teamErrorMessageFor } from '../errors';
 import { launchAction } from './analytics';
+import { cancelPrefix } from './quickCatalogCancel';
 import { batchDurationMs, formatBatchDuration } from './QuickCatalogTimer';
 import { localDateValue, type TaskDateFilter } from '../tasks/useTasks';
 
@@ -74,8 +75,14 @@ export function QuickCatalogList({
   const { t, language } = useI18n();
   const [readItems, setItems] = useState<QuickCatalogAttemptSummary[]>([]);
   const words = search.trim().toLocaleLowerCase();
+  /** Batches deleted here whose cancel is still on its way: a read meanwhile does not bring them back. */
+  const leaving = useRef(new Set<string>());
+  const canceled = (item: QuickCatalogAttemptSummary) =>
+    leaving.current.has(item.id) ||
+    localStorage.getItem(cancelPrefix(teamId, actorId) + item.attemptKey) !== null;
   const items = readItems.filter(
     item =>
+      !canceled(item) &&
       quickBatchInDates(item, dates) &&
       (!words || item.names.some(name => name.toLocaleLowerCase().includes(words)))
   );
@@ -89,8 +96,6 @@ export function QuickCatalogList({
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const menuAnchor = useRef<HTMLButtonElement | null>(null);
   const [deleting, setDeleting] = useState<QuickCatalogAttemptSummary | null>(null);
-  /** Batches deleted here whose cancel is still on its way: a read meanwhile does not bring them back. */
-  const leaving = useRef(new Set<string>());
   /**
    * The whole batch at once (owner, 2026-12-05: «щоб просто взяти і видалити … весь цей масовий
    * запуск», not row by row). The batch is canceled: what is still to make is not made, it
@@ -163,7 +168,14 @@ export function QuickCatalogList({
       try {
         const page = await quickCatalogApi.list(teamId);
         if (disposed || current !== read.current) return;
-        setItems(page.items.filter(item => !leaving.current.has(item.id)));
+        // A batch canceled in the window stays gone while its cancel is on the way (096): it
+        // showed again for a few seconds, between the window's close and the server's answer.
+        setItems(
+          page.items.filter(item => {
+            if (canceled(item)) leaving.current.add(item.id);
+            return !leaving.current.has(item.id);
+          })
+        );
         setNext(page.next);
         if (page.items.some(item => item.active > 0)) timer = window.setTimeout(later, 4000);
       } catch {
