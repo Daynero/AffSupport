@@ -1,0 +1,40 @@
+/* 094 — the pins' layer. Arrives with KnowledgeLayer's lazy chunk.
+
+   A layer covers its container and takes no pointer; only a pin does. The
+   section's layer sits just over the space's sticky chrome and under every
+   menu, dialog, ⌘K and toast. A window's layer is inside that window: over its
+   content, under the menus and popovers it raises (--layer-anchored). */
+.kg-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: calc(var(--layer-header) + 6);
+}
+.kg-layer--window {
+  position: absolute;
+  z-index: var(--layer-raised);
+}
+
+.kg-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+/* A pin does not fly from one place to the next: it goes, and the new one
+   fades in where it belongs. */
+@media (prefers-reduced-motion: no-preference) {
+  .kg-pin {
+    animation: kg-pin-arrive var(--motion-base) var(--ease-out-curve) both;
+  }
+}
+@keyframes kg-pin-arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

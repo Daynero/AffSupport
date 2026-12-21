@@ -78,6 +78,7 @@ export const TranscriptionSettingsPanel = memo(function TranscriptionSettingsPan
     <section
       className={`settings-panel transcription-settings-panel${open ? '' : ' is-collapsed'}`}
       aria-labelledby={titleId}
+      data-knowledge-place="transcription"
     >
       {/* The compressor's strip, so the two tools fold the same way: the whole header is the
           toggle, the current choices sit in the middle and stay put when it opens. */}

@@ -1,8 +1,11 @@
+// @vitest-environment jsdom
+import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   setAmbientStorage,
   teamErrorMessage,
-  teamErrorMessageFor
+  teamErrorMessageFor,
+  useAmbientStorage
 } from '../apps/web/src/team/errors';
 
 const key = (k: string) => k;
@@ -37,5 +40,18 @@ describe('an unreachable storage is named after the space it is in', () => {
     expect(teamErrorMessage('RATE_LIMITED', key)).toBe('teamErrorRateLimited');
     expect(teamErrorMessage('private provider text', key)).toBe('teamErrorUnknown');
     expect(teamErrorMessage('RETRY_EXHAUSTED', key, 'drive')).toBe('teamErrorDriveUnavailable');
+  });
+
+  it('is dropped when the space changes type or is left, so Drive never inherits «Storage» (092, W5)', () => {
+    const hook = renderHook(({ onSoty }) => useAmbientStorage(onSoty), {
+      initialProps: { onSoty: true }
+    });
+    expect(teamErrorMessage('RETRY_EXHAUSTED', key)).toBe('teamErrorStorageUnavailable');
+    hook.rerender({ onSoty: false });
+    expect(teamErrorMessage('RETRY_EXHAUSTED', key)).toBe('teamErrorDriveUnavailable');
+    hook.rerender({ onSoty: true });
+    expect(teamErrorMessage('RETRY_EXHAUSTED', key)).toBe('teamErrorStorageUnavailable');
+    hook.unmount();
+    expect(teamErrorMessage('RETRY_EXHAUSTED', key)).toBe('teamErrorDriveUnavailable');
   });
 });

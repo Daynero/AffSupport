@@ -131,7 +131,8 @@ const localDevProfile: Profile = {
   created_at: new Date(0).toISOString(),
   updated_at: new Date(0).toISOString(),
   last_seen_at: null,
-  onboarding_completed: true
+  onboarding_completed: true,
+  knowledge_guides_enabled: true
 };
 const localDevSnapshot: AuthSnapshot = {
   status: 'authenticated',

@@ -1,10 +1,16 @@
 import { useRef, useState } from 'react';
 import type { TeamMaterialRowKind } from '@video-compressor/shared';
-import { useI18n } from '../../i18n';
+import { useI18n, type TranslationKey } from '../../i18n';
 import { ChevronDown, X } from 'lucide-react';
 import { Button, DropdownMenu, IconButton } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { KIND_LABEL } from './rowKinds';
+
+/** The filter's "transcript" entry matches every text file, so it is called by the wider word. */
+const FILTER_LABEL: Record<TeamMaterialRowKind, TranslationKey> = {
+  ...KIND_LABEL,
+  transcript: 'teamExplorerKindText'
+};
 
 const FILTER_KINDS: TeamMaterialRowKind[] = [
   'landing',
@@ -41,7 +47,7 @@ export function KindFilterMenu({
     kinds.length === 0
       ? t('teamExplorerFilterType')
       : kinds.length === 1
-        ? t(KIND_LABEL[kinds[0]!])
+        ? t(FILTER_LABEL[kinds[0]!])
         : t('teamExplorerFilterTypeCount', { count: kinds.length });
 
   return (
@@ -76,7 +82,7 @@ export function KindFilterMenu({
         label={t('teamExplorerFilterType')}
         items={FILTER_KINDS.map(kind => ({
           id: kind,
-          label: t(KIND_LABEL[kind]),
+          label: t(FILTER_LABEL[kind]),
           checked: kinds.includes(kind),
           onSelect: () => toggle(kind)
         }))}

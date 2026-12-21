@@ -499,6 +499,7 @@ export function TeamSpace({
           joinWaitlist: (plan, channel) => tariffClient.joinWaitlist(plan, channel),
           acceptInvitation: invitationId => client.acceptInvitation(invitationId)
         }}
+        onPlanGranted={() => spaceAccess.recheck()}
         onAccepted={teamId => {
           spaceAccess.recheck();
           void client

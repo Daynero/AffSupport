@@ -6,11 +6,8 @@ import { RestitchDeliveryNotices } from '../restitch/RestitchDeliveryNotices';
 import type { RestitchDeliveryState } from '../restitch/useRestitchDelivery';
 import { CreateFolderDialog } from './CreateFolderDialog';
 import { isR2Space } from '../../api/space-storage';
-import {
-  UploadConflictDialog,
-  type UploadConflictChoice,
-  type UploadConflictRequest
-} from './UploadConflictDialog';
+import type { UploadConflictChoice, UploadConflictRequest } from './UploadConflictDialog';
+import { LazyUploadConflictDialog } from './lazyUploadDialogs';
 import type { ExplorerShellClient } from './ExplorerShell';
 
 /**
@@ -51,7 +48,7 @@ export function ExplorerDialogs({
     <>
       {/* 015 — the running deliveries speak for themselves; nothing is rendered inline. */}
       {conflict && (
-        <UploadConflictDialog
+        <LazyUploadConflictDialog
           request={conflict.request}
           onChoose={conflict.settle}
           canReplace={!isR2Space(teamId)}

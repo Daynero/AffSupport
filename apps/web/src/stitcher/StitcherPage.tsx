@@ -569,6 +569,7 @@ function StitchSettingsPanel({
     <section
       className={`settings-panel ${open ? '' : 'is-collapsed'}`.trim()}
       aria-labelledby="stitcher-settings-title"
+      data-knowledge-place="stitcher"
     >
       <SettingsPanelHeader
         title={t('stitcherSettingsTitle')}

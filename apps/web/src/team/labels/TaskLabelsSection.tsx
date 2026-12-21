@@ -60,7 +60,7 @@ const SCOPES = {
   task: {
     icon: Tags,
     title: 'teamTaskTagsTitle',
-    description: 'teamTaskTagsDescription',
+    description: null,
     placeholder: 'teamTaskTagNamePlaceholder',
     empty: 'teamTaskTagsEmpty',
     body: 'teamTaskTagDeleteBody',
@@ -69,7 +69,7 @@ const SCOPES = {
   agent: {
     icon: Bot,
     title: 'teamAgentTagsTitle',
-    description: 'teamAgentTagsDescription',
+    description: null,
     placeholder: 'teamAgentTagNamePlaceholder',
     empty: 'teamAgentTagsEmpty',
     body: 'teamTaskTagDeleteBody',

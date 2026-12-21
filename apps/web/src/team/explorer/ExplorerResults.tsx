@@ -270,6 +270,7 @@ function InlineResults({
         onOpen={open}
         onRetry={view.refetch}
         pathFor={pathFor}
+        onShowFolder={onReveal}
         thumbnailFor={thumbnailFor}
         canTag={canTag}
         view={layout}
@@ -277,6 +278,7 @@ function InlineResults({
           <SearchResultActions
             className="team-explorer-result-actions"
             maxInline={0}
+            contextTarget=".team-explorer-row, .team-explorer-tile"
             material={material}
             permissions={permissions!}
             storageKind={view.storageKind}
