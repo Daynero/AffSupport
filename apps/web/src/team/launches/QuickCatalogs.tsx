@@ -598,7 +598,8 @@ export function QuickCatalogs({
     made: awaitsComputer
       ? JSON.stringify(receipt?.rows.map(row => row.videoSets?.map(set => set.registeredCount)))
       : '',
-    presence
+    presence,
+    setIds: variantSets.map(set => set.setId)
   });
   const sotyAway = useSpaceCatalogVariantRunner({
     owner: variantOwner,
