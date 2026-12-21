@@ -671,7 +671,7 @@ function ExplorerBody({
           )}
         </ExplorerNotices>
         {trash ? (
-          <TrashView key={`trash:${teamId}`} teamId={teamId} />
+          <TrashView key={`trash:${teamId}`} teamId={teamId} pictures={client} />
         ) : searching ? (
           <ExplorerResults
             key={`search:${teamId}`}

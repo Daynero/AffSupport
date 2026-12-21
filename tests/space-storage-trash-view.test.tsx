@@ -44,7 +44,7 @@ function client(): TrashViewClient & { emptyTrash: ReturnType<typeof vi.fn> } {
 }
 
 describe('the trash of a space on Soty storage', () => {
-  it('says it is Soty that keeps it for 30 days, and empties it after a confirmation', async () => {
+  it('says how long it stays in a column, and empties it after a confirmation', async () => {
     rememberSpaceBackend(R2, 'r2');
     const api = client();
     render(
@@ -54,7 +54,10 @@ describe('the trash of a space on Soty storage', () => {
     );
     expect(await screen.findByText('old.mp4')).toBeTruthy();
     expect(screen.queryByText(/Google Drive/)).toBeNull();
-    expect(screen.getByText(translate('en', 'teamTrashRetentionNoteR2'))).toBeTruthy();
+    // The «Left» column says how long it stays; no paragraph repeats it under the heading.
+    expect(screen.getByText(translate('en', 'teamTrashColumnLeft'))).toBeTruthy();
+    expect(screen.getByText(translate('en', 'teamTrashLastDay'))).toBeTruthy();
+    expect(screen.queryByText(/7 days/)).toBeNull();
     await userEvent.click(
       screen.getByRole('button', { name: translate('en', 'spaceStorageEmptyTrash') })
     );

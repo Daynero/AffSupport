@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { PencilLine, Plus } from 'lucide-react';
 import { MATERIAL_NOTE_MAX } from '@video-compressor/shared';
-import { Button, IconButton, Modal, Textarea } from '../../components/ui/index';
+import { Button, IconButton, Modal, Popover, Textarea } from '../../components/ui/index';
 import { ICON_STROKE } from '../../components/icons';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
@@ -263,5 +263,60 @@ export function MaterialNoteDialog({
           ))}
       </div>
     </Modal>
+  );
+}
+
+/**
+ * The note from a row's menu, on the row (090, FR-033): a dialog in the middle of the window
+ * covered the very file the note is about. The editor is the same one; Escape and a press
+ * outside close it, and a reader who may not edit gets the text, or its absence, in the same place.
+ */
+export function MaterialNotePopover({
+  teamId,
+  materialId,
+  canEdit,
+  anchor,
+  client,
+  onClose
+}: {
+  teamId: string;
+  materialId: string;
+  canEdit: boolean;
+  anchor: RefObject<HTMLElement | null>;
+  client?: MaterialNoteClient;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const entry = useMaterialNote(teamId, materialId, { client });
+  return (
+    <Popover
+      open
+      onClose={onClose}
+      anchor={anchor}
+      placement="bottom-start"
+      label={t('materialNoteTitle')}
+      className="team-material-note-popover team-row-popover"
+    >
+      <div className="team-material-note-dialog">
+        {entry.state === 'loading' && (
+          <p className="team-material-note-quiet">{t('teamPreviewLoading')}</p>
+        )}
+        {entry.state === 'failed' && <p className="soty-field-error">{t('materialNoteFailed')}</p>}
+        {entry.state === 'ready' &&
+          (canEdit ? (
+            <MaterialNoteEditor
+              teamId={teamId}
+              materialId={materialId}
+              initial={entry.note ?? ''}
+              client={client}
+              onDone={onClose}
+            />
+          ) : entry.note ? (
+            <NoteText note={entry.note} />
+          ) : (
+            <p className="team-material-note-quiet">{t('materialNoteEmpty')}</p>
+          ))}
+      </div>
+    </Popover>
   );
 }

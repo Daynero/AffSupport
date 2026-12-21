@@ -248,7 +248,7 @@ describe('the keys act on the highlighted file (FR-022)', () => {
     );
   });
 
-  it('F2 opens the rename dialog of the highlighted file', async () => {
+  it('F2 turns the name of the highlighted file into a field, with no dialog (FR-033)', async () => {
     renderExplorer([row(1), row(2)]);
     await screen.findByText('file-2.png');
     key({ key: 'ArrowDown' });
@@ -256,6 +256,7 @@ describe('the keys act on the highlighted file (FR-022)', () => {
     key({ key: 'F2' });
     const field = await screen.findByLabelText('New name');
     expect((field as HTMLInputElement).value).toBe('file-2.png');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('Delete trashes the highlighted file; after Escape it does nothing', async () => {

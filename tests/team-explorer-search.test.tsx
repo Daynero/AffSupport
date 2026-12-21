@@ -130,13 +130,16 @@ function makeClient(found: CatalogMaterialItem[]): ExplorerShellClient {
 function Routed({
   client,
   onPatch,
-  view = 'list'
+  view = 'list',
+  q = ''
 }: {
   client: ExplorerShellClient;
   onPatch: (patch: Partial<TeamRouteQuery>) => void;
   view?: 'list' | 'grid';
+  /** The words the address already holds, as after a reload. */
+  q?: string;
 }) {
-  const [query, setQuery] = useState<TeamRouteQuery>({ ...emptyTeamRouteQuery(), view });
+  const [query, setQuery] = useState<TeamRouteQuery>({ ...emptyTeamRouteQuery(), view, q });
   const change = (patch: Partial<TeamRouteQuery>) => {
     onPatch(patch);
     setQuery(current => ({
@@ -163,13 +166,13 @@ function type(box: HTMLElement, text: string) {
   fireEvent.change(box, { target: { value: text } });
 }
 
-function renderSearch(found = [item(1), item(2), item(3)], view: 'list' | 'grid' = 'list') {
+function renderSearch(found = [item(1), item(2), item(3)], view: 'list' | 'grid' = 'list', q = '') {
   const client = makeClient(found);
   const onPatch = vi.fn();
   render(
     <ToastProvider>
       <TeamProvider realtime={false} initialTeams={[TEAM]}>
-        <Routed client={client} onPatch={onPatch} view={view} />
+        <Routed client={client} onPatch={onPatch} view={view} q={q} />
       </TeamProvider>
     </ToastProvider>
   );
@@ -306,6 +309,36 @@ describe('one search (070, US3)', () => {
     expect(
       (screen.getByRole('searchbox', { name: 'Search files' }) as HTMLInputElement).value
     ).toBe('banner');
+  });
+
+  it('starts from the words the address holds, so a reload keeps the search (090, FR-041)', async () => {
+    const { client } = renderSearch(undefined, 'list', 'banner');
+    await screen.findByTitle('banner-1.mp4');
+    expect(
+      (screen.getByRole('searchbox', { name: 'Search files' }) as HTMLInputElement).value
+    ).toBe('banner');
+    expect(client.searchCatalog).toHaveBeenCalled();
+  });
+
+  it('opens a result’s folder from its path, and gives a right-click the file’s own menu (090, FR-041)', async () => {
+    const user = userEvent.setup();
+    const { onPatch } = renderSearch();
+    await screen.findByText('folder-file-1.png');
+    type(screen.getByRole('searchbox', { name: 'Search files' }), 'banner');
+    const row = (await screen.findByTitle('banner-2.mp4')).closest<HTMLElement>(
+      '[data-material-id]'
+    )!;
+    fireEvent.contextMenu(row);
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: 'Show in folder' })).toBeTruthy();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await user.click(row.querySelector<HTMLElement>('.team-explorer-result-path')!);
+    await waitFor(() =>
+      expect(onPatch).toHaveBeenCalledWith(
+        expect.objectContaining({ q: '', folderId: 'drive-folder', itemId: 'found-2' })
+      )
+    );
   });
 
   it('follows the words letter by letter, and one letter is not yet a search', async () => {

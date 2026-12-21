@@ -82,3 +82,28 @@ export function usePublishPreviewNeighbors(input: PreviewNeighbors | null) {
 export function setPreviewNeighborsForTest(next: PreviewNeighbors | null) {
   publish(next);
 }
+
+/**
+ * The viewer was left on a file other than the one it was opened on (it was stepped with ←/→).
+ * The address goes back to the file it was opened from, so the explorer is told which one was
+ * looked at last and puts its highlight there instead (090, FR-035).
+ */
+export interface PreviewClosed {
+  /** The file the viewer was opened on. */
+  opened: string;
+  /** The file it showed when it closed. */
+  last: string;
+}
+
+const closedListeners = new Set<(event: PreviewClosed) => void>();
+
+export function announcePreviewClosed(opened: string, last: string) {
+  for (const listener of closedListeners) listener({ opened, last });
+}
+
+export function onPreviewClosed(listener: (event: PreviewClosed) => void): () => void {
+  closedListeners.add(listener);
+  return () => {
+    closedListeners.delete(listener);
+  };
+}
