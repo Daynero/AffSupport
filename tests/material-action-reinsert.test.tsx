@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { type ReactNode } from 'react';
 import type { MenuItem } from '../apps/web/src/components/ui/index';
@@ -170,10 +170,11 @@ describe('its handler in the action host', () => {
     return <button onClick={host.handlers.reinsert}>go</button>;
   }
 
-  it('exists, leaves the video for the Studio and opens its tool with the key', () => {
+  it('exists, leaves the video for the Studio and opens its tool with the key', async () => {
     render(<Harness />);
     fireEvent.click(screen.getByText('go'));
-    expect(nav.navigateTo).toHaveBeenCalledTimes(1);
+    // The Studio's piece of code is asked for on the press: the Explorer opens without it.
+    await waitFor(() => expect(nav.navigateTo).toHaveBeenCalledTimes(1));
     const route = parseTeamRoute(nav.navigateTo.mock.calls[0]![0] as string);
     expect(route).toMatchObject({
       kind: 'space',

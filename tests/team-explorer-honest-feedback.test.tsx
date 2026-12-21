@@ -170,7 +170,7 @@ describe('a delete of several ends like a delete of one', () => {
       changed: vi.fn(),
       clearSelection: vi.fn(),
       select: vi.fn(),
-      nodeOf: () => undefined,
+      nodeOf: () => null,
       pathTo: () => []
     });
     return <button onClick={() => void ops.trashRows(rows)}>Go</button>;
@@ -268,7 +268,7 @@ describe('a move tells the truth', () => {
 
   it('a refusal that is not a timeout is not second-guessed', async () => {
     const read = vi.spyOn(spaceStorageApi, 'readMaterials');
-    const refused = vi.fn(() => Promise.reject(new TeamApiError('FORBIDDEN', false)));
+    const refused = vi.fn(() => Promise.reject(new TeamApiError('NOT_A_MEMBER', false)));
     expect(await move('to', refused)).toMatchObject({ completed: 0, failed: 1 });
     expect(read).not.toHaveBeenCalled();
   });

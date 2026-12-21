@@ -23,15 +23,12 @@ import { teamErrorMessageFor } from '../../errors';
 import type { CatalogReinsertWindowProps } from './CatalogReinsertWindow';
 import {
   reinsertQueueOf,
+  useReinsertSnapshot,
   type ReinsertSnapshot,
   type VideoSwapAsk,
   type VideoSwapJob
 } from './reinsertQueue';
-import {
-  REINSERT_BLOCKER_WORDS,
-  reinsertBlockerOf,
-  useReinsertSnapshot
-} from './useCatalogReinsert';
+import { REINSERT_BLOCKER_WORDS, reinsertBlockerOf } from './useCatalogReinsert';
 import { CatalogName } from './CatalogName';
 import { ReinsertCompare } from './ReinsertCompare';
 import { useMediaAddress } from './useMediaAddress';

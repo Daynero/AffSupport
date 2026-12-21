@@ -422,7 +422,6 @@ describe('the batch entry points', () => {
     const client = makeClient(rows);
     (client.listFolderTree as ReturnType<typeof vi.fn>).mockResolvedValue([FOLDER]);
     const onProcess = vi.fn();
-    const onProcessLibrary = vi.fn();
     render(
       <ToastProvider>
         <TeamProvider realtime={false} initialTeams={[TEAM]}>
@@ -435,12 +434,11 @@ describe('the batch entry points', () => {
             onSearched={vi.fn()}
             onPreview={vi.fn()}
             onProcess={onProcess}
-            onProcessLibrary={onProcessLibrary}
           />
         </TeamProvider>
       </ToastProvider>
     );
-    return { onProcess, onProcessLibrary };
+    return { onProcess };
   }
 
   it('holds the folder work in the toolbar "…", named, and gives focus back on Escape (070, T013)', async () => {
@@ -462,11 +460,10 @@ describe('the batch entry points', () => {
   });
 
   it('leaves the whole space to the space menu: at the root there is no "…" at all (090, FR-014)', async () => {
-    const { onProcessLibrary } = renderInFolder([row(1)], null);
+    renderInFolder([row(1)], null);
     await screen.findByText('file-1.png');
     // The trash moved under the folder tree, so nothing is left to put behind the button.
     expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
-    expect(onProcessLibrary).not.toHaveBeenCalled();
   });
 
   it('hands the batch every chosen file it can take, and counts only those', async () => {

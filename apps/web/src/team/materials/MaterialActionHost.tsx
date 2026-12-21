@@ -1,6 +1,5 @@
 import { Suspense, lazy, useCallback, useRef, useState, type ReactNode } from 'react';
 import { startLaunchWith } from '../launches/launchSeed';
-import { startStudioWith } from '../../studio/seed';
 import { recordOriginalResultDelivery } from '../library/original-result-analytics';
 import type { TeamAnalyticsStorage, TeamPermissions } from '@video-compressor/shared';
 import {
@@ -339,10 +338,21 @@ export function useMaterialActionHost({
       startLaunchWith(teamId, 'full', material.category === 'image' ? 'image' : 'video', [
         { id: material.id, name: material.name }
       ]),
+    // The Studio's own piece of code, asked for on the press: the Explorer opens without it.
     studioInserts: () =>
-      startStudioWith(teamId, { tool: 'inserts', video: { id: material.id, name: material.name } }),
+      void import('../../studio/seed').then(studio =>
+        studio.startStudioWith(teamId, {
+          tool: 'inserts',
+          video: { id: material.id, name: material.name }
+        })
+      ),
     reinsert: () =>
-      startStudioWith(teamId, { tool: 'reinsert', video: { id: material.id, name: material.name } })
+      void import('../../studio/seed').then(studio =>
+        studio.startStudioWith(teamId, {
+          tool: 'reinsert',
+          video: { id: material.id, name: material.name }
+        })
+      )
   };
 
   const dialogs = (
