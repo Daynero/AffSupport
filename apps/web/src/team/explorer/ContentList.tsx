@@ -35,7 +35,6 @@ import type { Modifiers } from './selectionGestures';
 import { RowActions, type RowActionsProps } from './RowActions';
 import { RowName } from './RowName';
 import { useReturnToViewedFile } from './useReturnToViewedFile';
-import { warmPreviewActions } from '../preview/warmPreviewActions';
 import { MaterialTags } from '../labels/MaterialTags';
 import { RankEmblem } from '../ranks/RankEmblem';
 import { launchCountText, rankFactsText } from '../ranks/RankFacts';
@@ -364,10 +363,7 @@ function Row({
   const previewable = PREVIEWABLE_KINDS.has(row.kind);
   const open = () => {
     if (row.kind === 'folder') onOpenFolder(row.driveFileId);
-    else if (previewable) {
-      warmPreviewActions();
-      onPreview?.(previewSummary(row));
-    }
+    else if (previewable) onPreview?.(previewSummary(row));
   };
   return (
     <TableRow
