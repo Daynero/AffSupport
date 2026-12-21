@@ -9,7 +9,10 @@ const api = vi.hoisted(() => ({
   mark: vi.fn(),
   setEnabled: vi.fn()
 }));
-vi.mock('../apps/web/src/api/knowledge', () => ({ readKnowledgeState: api.state }));
+vi.mock('../apps/web/src/api/knowledge', () => ({
+  readKnowledgeState: api.state,
+  parseKnowledgeState: (value: unknown) => value
+}));
 vi.mock('../apps/web/src/api/knowledge-writes', () => ({
   knowledgeWrites: { mark: api.mark, setEnabled: api.setEnabled }
 }));
@@ -17,6 +20,7 @@ vi.mock('../apps/web/src/analytics/service', () => ({
   analytics: { track: vi.fn(), setLocale: vi.fn() }
 }));
 
+import { Modal as LegacyModal } from '../apps/web/src/components/Modal';
 import { Modal } from '../apps/web/src/components/ui';
 import { GuideMark, formatVideoLength } from '../apps/web/src/knowledge/GuideMark';
 import {
@@ -220,5 +224,63 @@ describe('the window pin, live in a modal', () => {
       await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
     });
     expect(screen.queryByRole('button', { name: /Відеопідказка/ })).toBeNull();
+  });
+});
+
+describe('a window that names its place (components/Modal.tsx)', () => {
+  function Settings({ open }: { open: boolean }) {
+    return open ? (
+      <LegacyModal labelledBy="t" onClose={() => {}} knowledgePlace="catalogs">
+        <h2 id="t">Каталоги</h2>
+      </LegacyModal>
+    ) : null;
+  }
+
+  it('marks its heading and says it came and went; without the prop it says nothing', () => {
+    const heard: Array<{ place: string; open: boolean; element: HTMLElement }> = [];
+    const listen = (event: Event) => heard.push((event as CustomEvent).detail);
+    window.addEventListener('soty:knowledge-place', listen);
+    const { rerender } = render(<Settings open />);
+    const heading = screen.getByRole('heading', { name: 'Каталоги' });
+    expect(heading.getAttribute('data-knowledge-place')).toBe('catalogs');
+    expect(heard).toEqual([{ place: 'catalogs', open: true, element: heading }]);
+    rerender(<Settings open={false} />);
+    expect(heard.at(-1)).toMatchObject({ place: 'catalogs', open: false });
+    cleanup();
+    heard.length = 0;
+    render(
+      <LegacyModal labelledBy="u" onClose={() => {}}>
+        <h2 id="u">Інше</h2>
+      </LegacyModal>
+    );
+    expect(heard).toEqual([]);
+    expect(document.querySelector('[data-knowledge-place]')).toBeNull();
+    window.removeEventListener('soty:knowledge-place', listen);
+  });
+
+  it('brings a pin when it opens after the layer, and takes it when it closes', async () => {
+    await seed();
+    const { rerender } = render(
+      <>
+        <Settings open={false} />
+        <KnowledgeLayer />
+      </>
+    );
+    expect(screen.queryByRole('button', { name: /Відеопідказка/ })).toBeNull();
+    rerender(
+      <>
+        <Settings open />
+        <KnowledgeLayer />
+      </>
+    );
+    const pin = await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+    expect(screen.getByRole('dialog').contains(pin)).toBe(true);
+    rerender(
+      <>
+        <Settings open={false} />
+        <KnowledgeLayer />
+      </>
+    );
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Відеопідказка/ })).toBeNull());
   });
 });

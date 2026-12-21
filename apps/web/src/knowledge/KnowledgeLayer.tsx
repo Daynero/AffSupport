@@ -34,9 +34,10 @@ import './knowledge-layer.css';
  * - a window's pin, portalled into that window (a modal makes everything outside it inert),
  *   above the window's own content and under the menus it raises.
  *
- * Geometry is read once per event, in one animation frame: the address changing, the chrome
- * or an anchor resizing, the tab strip or the page scrolling, an anchor arriving or leaving.
- * No polling, no per-frame loop.
+ * Geometry is read once per event, in one animation frame: the layer starting, the address
+ * changing, a window with a place opening or closing (`soty:knowledge-place`), the chrome or
+ * an anchor resizing, the tab strip or the page scrolling while a pin is shown. Nothing
+ * watches the page: no MutationObserver, no polling, no per-frame loop.
  */
 
 /** The pin's plate: `--control-height-md`. */
@@ -51,12 +52,16 @@ const MAX_OFFSET = 240;
 const DRAG_SLOP = 4;
 const OFFSETS_KEY = 'soty.knowledge.pin-offsets.v1';
 
-const SECTION_TAB =
-  '.team-space-tabs [role="tab"][aria-selected="true"], .team-space-tabs [aria-current="page"]';
+/** The space's active section: the strip's tabs are links (components/ui/Navigation.tsx). */
+const SECTION_TAB = '.team-space-tabs a[aria-current="page"]';
 const ANCHOR = '[data-knowledge-place]';
-/** What is open over a section: any of these, and the section's pin steps aside. */
-const SURFACES = '[aria-modal="true"], [role="menu"], .ui-popover:not(.kg-popover)';
-const WATCHED = `${ANCHOR}, ${SURFACES}, [role="dialog"], .team-space-tabs`;
+/**
+ * A window open over the section: the section's pin steps aside. Menus, popovers, ⌘K and
+ * toasts stand above the pin's layer and need no check.
+ */
+const SURFACES = '[aria-modal="true"]';
+/** A window with `knowledgePlace` (components/Modal.tsx) says it came and went. */
+const PLACE_EVENT = 'soty:knowledge-place';
 
 type Offset = { x: number; y: number };
 
@@ -151,11 +156,7 @@ export function findPinSpots(
     const place = team.section;
     const tab = root.querySelector<HTMLElement>(SECTION_TAB);
     const strip = tab?.closest<HTMLElement>('.team-space-tabs') ?? null;
-    const over =
-      surfaceOpenInAddress(team.query) ||
-      [...root.querySelectorAll<HTMLElement>(SURFACES)].some(
-        element => !element.closest('.kg-layer, .kg-popover')
-      );
+    const over = surfaceOpenInAddress(team.query) || root.querySelector(SURFACES) !== null;
     if (tab && strip && !over && shouldShow(place)) {
       const rect = tab.getBoundingClientRect();
       const frame = strip.getBoundingClientRect();
@@ -225,33 +226,25 @@ export function KnowledgeLayer() {
     measure();
   }, [measure, route, snapshot, openPlace]);
 
-  // Anchors and surfaces arriving or leaving.
+  // A window with a place opening or closing; the window resizing.
   useEffect(() => {
-    const observer = new MutationObserver(records => {
-      for (const record of records) {
-        if (record.type === 'attributes') {
-          measure();
-          return;
-        }
-        for (const node of [...record.addedNodes, ...record.removedNodes]) {
-          if (!(node instanceof Element)) continue;
-          if (node.closest('.kg-layer')) continue;
-          if (node.matches(WATCHED) || node.querySelector(WATCHED)) {
-            measure();
-            return;
-          }
-        }
-      }
-    });
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['data-knowledge-place', 'aria-modal']
-    });
+    window.addEventListener(PLACE_EVENT, measure);
+    window.addEventListener('resize', measure);
+    return () => {
+      window.removeEventListener(PLACE_EVENT, measure);
+      window.removeEventListener('resize', measure);
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+    };
+  }, [measure]);
+
+  // Scrolling, only while a pin is shown: the page (the chrome is sticky until it settles) or
+  // the tab strip; nothing else moves an anchor.
+  const showing = spots.length > 0;
+  useEffect(() => {
+    if (!showing) return;
     const onScroll = (event: Event) => {
       const target = event.target;
-      // The page (the chrome is sticky until it settles) or the tab strip; nothing else moves an anchor.
       if (
         target === document ||
         (target instanceof Element && target.classList.contains('team-space-tabs'))
@@ -259,15 +252,8 @@ export function KnowledgeLayer() {
         measure();
     };
     window.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    window.addEventListener('resize', measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('scroll', onScroll, { capture: true });
-      window.removeEventListener('resize', measure);
-      if (frame.current !== null) cancelAnimationFrame(frame.current);
-      frame.current = null;
-    };
-  }, [measure]);
+    return () => window.removeEventListener('scroll', onScroll, { capture: true });
+  }, [measure, showing]);
 
   // The chrome and every anchor resizing.
   useEffect(() => {

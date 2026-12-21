@@ -1,6 +1,7 @@
-import { useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import type { KnowledgePlaceId } from '@video-compressor/shared';
 import { IconButton } from './ui/Button';
 import { FOCUSABLE_SELECTOR, useDialogBehaviour, useExitMotionRef } from './ui/Overlay';
 
@@ -68,6 +69,12 @@ export interface ModalProps {
   /** Ref to the dialog surface for callers that need DOM access. */
   dialogRef?: RefObject<HTMLDivElement | null>;
   style?: CSSProperties;
+  /**
+   * 094 — the window's place in the knowledge guide. Its heading gets `data-knowledge-place`,
+   * and the window says it came and went (`soty:knowledge-place`), so the guide's layer can
+   * stand a pin by the heading without watching the page. Without it nothing changes.
+   */
+  knowledgePlace?: KnowledgePlaceId;
   children: ReactNode;
 }
 
@@ -106,9 +113,27 @@ export function Modal({
   returnFocus,
   dialogRef,
   style,
+  knowledgePlace,
   children
 }: ModalProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const surface = surfaceRef.current;
+    if (!knowledgePlace || !surface) return;
+    const element = surface.querySelector<HTMLElement>('h1,h2,h3') ?? surface;
+    const say = (open: boolean) =>
+      dispatchEvent(
+        new CustomEvent('soty:knowledge-place', {
+          detail: { place: knowledgePlace, element, open }
+        })
+      );
+    element.dataset.knowledgePlace = knowledgePlace;
+    say(true);
+    return () => {
+      delete element.dataset.knowledgePlace;
+      say(false);
+    };
+  }, [knowledgePlace]);
   useDialogBehaviour({
     surface: surfaceRef,
     onClose,
