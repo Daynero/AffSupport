@@ -345,6 +345,14 @@
   pointer-events: none;
 }
 
+/* On a narrow window the header's chips move up to its first row, right under the edge:
+   the garland would sit on them, so it is left off. */
+@media (max-width: 1024px) {
+  :root[data-holiday='winter'] .team-space-shell-chrome::after {
+    content: none;
+  }
+}
+
 @keyframes holiday-twinkle {
   from {
     opacity: 1;
