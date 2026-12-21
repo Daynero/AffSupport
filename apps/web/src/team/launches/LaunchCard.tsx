@@ -370,9 +370,7 @@ export function LaunchCard({
                 {ageLabel} {value.age}+
               </span>
             ) : null}
-            {value.advantagePlus ? (
-              <span>{language === 'uk' ? 'Advantage+' : 'Advantage+'}</span>
-            ) : null}
+            {value.advantagePlus ? <span>Advantage+</span> : null}
           </span>
         </span>
         {/* The card's empty middle, its whole width, between the facts and the dates

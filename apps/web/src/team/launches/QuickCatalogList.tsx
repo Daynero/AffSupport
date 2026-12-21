@@ -197,6 +197,7 @@ export function QuickCatalogList({
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {items.map(item => {
           const done = item.ready + item.failed;
+          const title = t('quickCatalogBatchTitle', { count: item.total });
           return (
             <li key={item.id} className="quick-catalog-batch-item">
               <Button
@@ -218,20 +219,20 @@ export function QuickCatalogList({
                         : item.names[0]
                       : item.ready > 0
                         ? // Ready, yet nothing to name it by: every catalog it made was deleted.
-                          `${t('quickCatalogBatchTitle', { count: item.total })} · ${t(
+                          `${title} · ${t(
                             item.ready > 1
                               ? 'quickCatalogBatchDeletedMany'
                               : 'quickCatalogBatchDeleted'
                           )}`
                         : item.failed > 0 && item.active === 0
                           ? // Nothing made and nothing still at work: the batch failed.
-                            `${t('quickCatalogBatchTitle', { count: item.total })} · ${t('quickCatalogBatchFailed')}`
-                          : t('quickCatalogBatchTitle', { count: item.total })}
+                            `${title} · ${t('quickCatalogBatchFailed')}`
+                          : title}
                   </span>
                   <span className="flex min-w-0 items-center gap-1 text-caption text-ink-muted">
                     <span className="shrink-0">
                       {item.names.length
-                        ? `${t('quickCatalogBatchTitle', { count: item.total })} · ${stamp.format(new Date(item.createdAt))}`
+                        ? `${title} · ${stamp.format(new Date(item.createdAt))}`
                         : stamp.format(new Date(item.createdAt))}
                     </span>
                     {tasks.get(item.id) && (
