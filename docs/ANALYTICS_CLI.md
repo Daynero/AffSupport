@@ -154,7 +154,8 @@ place of a number, so a zero is never read as "it never happened":
   `local_app_launch_clicked`, `onboarding_started`, `onboarding_step_completed`,
   `onboarding_skipped`, and `pairing_*`.
 - `friction`: `update_not_completed` (needs `update_completed`).
-- `features`: `data.unsupported` lists `feature_help_opened` and `feature_disabled`.
+- `features`: `data.unsupported` lists `feature_disabled`. (`feature_help_opened` has a
+  producer since 093: the referral rules window, `feature_identifier` = `referral-rules`.)
 - `cohorts --cohort-by local-app-version`: rows without a local app version are the
   cohort `no_agent_context` (browser-only screens, before pairing), not `unknown`;
   `data.note` says so.
