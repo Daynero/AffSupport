@@ -1,62 +1,47 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
-import { catalogHasOneVideo, catalogUpdateFieldAllowed } from '@video-compressor/shared';
 import type { TeamPermissions } from '@video-compressor/shared';
-import { isR2Space } from '../../api/space-storage';
 import { TeamApiError, type CatalogRegistryRow } from '../../api/team';
-import { Modal } from '../../components/Modal';
 import { Alert, Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { navigateTo } from '../../lib/navigation';
-import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
-import { teamErrorMessageFor } from '../errors';
-import type { useCatalogVideoR2Team } from '../product-catalog/useCatalogVideoR2Team';
 import { CatalogBulkEditor } from './CatalogBulkEditor';
-import {
-  CatalogIconControls,
-  CatalogIconLegend,
-  CATALOG_FIELDS,
-  catalogVideoR2Sentence
-} from './CatalogIconControls';
-import { CatalogProfileGrowCount } from './CatalogGrowCount';
-import { CatalogProfileVideoCount } from './CatalogProfileVideoCount';
+import { CatalogCard } from './CatalogCard';
+import { CATALOG_FIELDS } from './CatalogIconControls';
+import { CatalogRowWordCell, catalogWordTitle } from './CatalogRowWordCell';
 import { CatalogStatusDetails } from './CatalogStatusDetails';
-import { CatalogUpdateProgress } from './CatalogUpdateProgress';
 import type { CatalogUpdaterDialogClient } from './CatalogUpdaterDialog';
 import type { CatalogRowContext } from './CatalogUpdaterRow';
-import { needsVideo } from './catalogRowState';
+import { CatalogWindow } from './CatalogWindow';
 import { catalogRowActivity, catalogSettingsLock } from './catalogRowActivity';
+import { catalogRowWord } from './catalogRowWord';
 import type { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
 import { readCatalogSnapshot } from './readCatalogSnapshot';
-import { UpdaterIntervalPicker, intervalLabel } from './UpdaterIntervalPicker';
+import { intervalLabel } from './UpdaterIntervalPicker';
 import type { useCatalogCommands } from './useCatalogCommands';
 import type { CatalogField, useCatalogInlineChanges } from './useCatalogInlineChanges';
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
 
 /**
- * The windows the catalog manager opens over its list — what the icons mean, one catalog's
- * settings, its update history, the settings of a selection, the recent changes — out of the
- * dialog (070, T056). The dialog keeps which one is open; these draw it.
+ * The windows the catalog manager opens over its list — one catalog's card, its update history,
+ * the settings of a selection, the recent changes — out of the dialog (070, T056). The dialog
+ * keeps which one is open; these draw it, all in one frame (`CatalogWindow`, 091 wave 2b).
  */
 export interface CatalogUpdaterWindowsProps {
-  titleId: string;
   teamId: string;
   client: CatalogUpdaterDialogClient;
+  /** What every row shares: the card reads its state, its toggles and its actions from it. */
+  ctx: CatalogRowContext;
   rows: readonly CatalogRegistryRow[];
   rowsById: ReadonlyMap<string, CatalogRegistryRow>;
   liveSelected: readonly CatalogRegistryRow[];
   mayRun: boolean;
   permissions: TeamPermissions | null | undefined;
-  editorPending: boolean;
   clockOffsetMs: number;
   busyIds: ReadonlySet<string>;
   busyRef: { current: Set<string> };
   inline: ReturnType<typeof useCatalogInlineChanges>;
   commands: ReturnType<typeof useCatalogCommands>;
   owner: ReturnType<typeof captureCatalogMutationOwner>;
-  videoR2: ReturnType<typeof useCatalogVideoR2Team>;
-  videoR2For: CatalogRowContext['videoR2For'];
-  changeField: CatalogRowContext['changeField'];
   when: (iso: string) => string;
   shortWhen: (iso: string) => string;
   guard: (action: () => void) => void;
@@ -66,7 +51,7 @@ export interface CatalogUpdaterWindowsProps {
   setHistoryCatalogId: Setter<string | null>;
   bulkOpen: boolean;
   setBulkOpen: Setter<boolean>;
-  bulkMode: 'all' | 'restitch' | 'schedule';
+  bulkMode: 'all' | 'schedule';
   recentOpen: boolean;
   setRecentOpen: Setter<boolean>;
   recentReturnTarget: { current: { catalogId?: string; field?: CatalogField } | null };
@@ -84,24 +69,20 @@ export interface CatalogUpdaterWindowsProps {
 }
 
 export function CatalogUpdaterWindows({
-  titleId,
   teamId,
   client,
+  ctx,
   rows,
   rowsById,
   liveSelected,
   mayRun,
   permissions,
-  editorPending,
   clockOffsetMs,
   busyIds,
   busyRef,
   inline,
   commands,
   owner,
-  videoR2,
-  videoR2For,
-  changeField,
   when,
   shortWhen,
   guard,
@@ -130,256 +111,74 @@ export function CatalogUpdaterWindows({
     catalogRowActivity(row, Date.now() + clockOffsetMs);
   const lockOf = (row: CatalogRegistryRow) => catalogSettingsLock(row, Date.now() + clockOffsetMs);
   const bulkRunning = liveSelected.filter(row => lockOf(row));
+  const closeBulk = () =>
+    guard(() => {
+      setBulkOpen(false);
+      setEditorDirty(false);
+    });
   return (
     <>
       {rows
         .filter(row => row.catalogId === expandedCatalogId || row.catalogId === historyCatalogId)
         .map(row => (
           <div key={row.catalogId}>
-            {expandedCatalogId === row.catalogId &&
-              row.profile &&
-              client.patchCatalogUpdateProfile && (
-                <Modal
-                  nested
-                  labelledBy={`${titleId}-profile`}
-                  onClose={() =>
-                    guard(() => {
-                      setExpandedCatalogId(null);
-                      setEditorDirty(false);
-                    })
-                  }
-                  className="team-updater-detail"
-                  backdropClassName="team-updater-detail-backdrop"
-                  size="lg"
-                >
-                  <h2 id={`${titleId}-profile`}>{row.name}</h2>
-                  {lockOf(row) && (
-                    // 072 П5: shown, not changeable, while the round runs — with the way out.
-                    <Alert
-                      color="warning"
-                      title={lockOf(row) === 'running' ? t('catalogLockedRunningTitle') : undefined}
-                      action={
-                        activityOf(row).stop === 'round' && stopRow && mayRun ? (
-                          <Button size="sm" color="neutral" onClick={() => stopRow(row)}>
-                            {t('catalogStopUpdate')}
-                          </Button>
-                        ) : undefined
-                      }
-                    >
-                      {lockOf(row) === 'running'
-                        ? t('catalogLockedRunningBody')
-                        : t('catalogLockedWhileChecking')}
-                    </Alert>
-                  )}
-                  <div
-                    className={`team-updater-profile${lockOf(row) ? ' catalog-profile-locked' : ''}`}
-                    inert={Boolean(lockOf(row)) || undefined}
-                  >
-                    {(row.profile?.creatives?.length ?? 0) > 1 && (
-                      <p className="m-0 text-ink-muted">
-                        {row.profile!.creatives!.map(creative => creative.alias).join(' · ')}
-                      </p>
-                    )}
-                    {/* The change goes through a Drive-only route: in a space on Soty storage it
-                        could only fail (088), so it is not offered there. */}
-                    {permissions?.edit &&
-                      mayRun &&
-                      !isR2Space(teamId) &&
-                      (!row.profile || catalogHasOneVideo(row.profile)) && (
-                        <Button
-                          variant="outline"
-                          disabled={editorPending}
-                          onClick={() => setReplaceVideoCatalogId(row.catalogId)}
-                        >
-                          {t('catalogReplaceVideoTitle')}
-                        </Button>
-                      )}
-
-                    {row.updatePending && (
-                      <div>
-                        <CatalogUpdateProgress
-                          stage={row.updateStage}
-                          restitchProgress={row.restitchProgress}
-                          restitchStage={row.restitchStage}
-                        />
-                      </div>
-                    )}
-                    <strong>{t('catalogUpdaterWhen')}</strong>
-                    <UpdaterIntervalPicker
-                      clockOffsetMs={clockOffsetMs}
-                      value={row.updateInterval}
-                      label={t('catalogUpdaterIntervalFor', { name: row.name })}
-                      disabled={!mayRun || inline.blocked(row.catalogId) || editorPending}
-                      nextLabel={
-                        row.updateInterval
-                          ? row.nextRunAt
-                            ? Date.parse(row.nextRunAt) <= Date.now() + clockOffsetMs
-                              ? t('catalogIconsWaiting')
-                              : shortWhen(row.nextRunAt)
-                            : t('catalogIconsNextUnknown')
-                          : undefined
-                      }
-                      nextTitle={row.nextRunAt ? when(row.nextRunAt) : undefined}
-                      schedule={row.profile?.schedule}
-                      nextRunAt={row.nextRunAt}
-                      onSaveSchedule={async (interval, schedule) => {
-                        if (!mayRun) throw new TeamApiError('PERMISSION_DENIED', false);
-                        if (busyRef.current.has(row.catalogId))
-                          throw new TeamApiError('WRONG_STATE', false);
-                        await inline.saveSchedule(row.catalogId, { interval, schedule });
-                      }}
-                      onChange={value => changeField(row, 'updateInterval', value)}
-                    />
-                    <strong>{t('catalogUpdaterWhat')}</strong>
-                    {!mayRun && <p>{t('catalogIconsReadOnly')}</p>}
-                    <CatalogIconControls
-                      profile={row.profile}
-                      restitchProgress={row.restitchProgress}
-                      updatePending={row.updatePending}
-                      restitching={row.updatePending && row.updateStage === 'restitching'}
-                      name={row.name}
-                      state={inline.states[row.catalogId]}
-                      disabledReason={
-                        !mayRun
-                          ? t('catalogIconsReadOnly')
-                          : inline.blocked(row.catalogId) || editorPending
-                            ? t('catalogIconsPendingRun')
-                            : undefined
-                      }
-                      onChange={(field, value) => changeField(row, field, value)}
-                      onReadiness={registryReload}
-                      videoR2={videoR2For(row.catalogId, undefined, row.profile?.creativeKind)}
-                    />
-                    {videoR2.available && videoR2.row(row.catalogId).enabled && (
-                      <p className="team-inline-note" data-testid="catalog-video-r2-status">
-                        {catalogVideoR2Sentence(videoR2.row(row.catalogId), t)}
-                      </p>
-                    )}
-                    {/* Only while the catalog adds products at all, and only on a server that
-                        says the number (absent = an older one). */}
-                    {row.profile.growProducts &&
-                      row.profile.growCount !== undefined &&
-                      catalogUpdateFieldAllowed(row.profile, 'growProducts', {
-                        r2: isR2Space(teamId)
-                      }) && (
-                        <CatalogProfileGrowCount
-                          value={row.profile.growCount}
-                          disabled={!mayRun || inline.blocked(row.catalogId) || editorPending}
-                          onSave={async value => {
-                            if (!mayRun) throw new TeamApiError('PERMISSION_DENIED', false);
-                            if (busyRef.current.has(row.catalogId) || inline.blocked(row.catalogId))
-                              throw new TeamApiError('WRONG_STATE', false);
-                            await inline.changeFromField(row.catalogId, 'growCount', value);
-                          }}
-                        />
-                      )}
-                    {row.profile.creativeKind !== 'image' && (
-                      <CatalogProfileVideoCount
-                        value={row.profile.videoVariantCount ?? 1}
-                        productCount={row.productCount}
-                        videoCount={row.profile.creatives?.length ?? 1}
-                        disabled={!mayRun || inline.blocked(row.catalogId) || editorPending}
-                        onSave={async value => {
-                          if (!mayRun) throw new TeamApiError('PERMISSION_DENIED', false);
-                          if (busyRef.current.has(row.catalogId) || inline.blocked(row.catalogId))
-                            throw new TeamApiError('WRONG_STATE', false);
-                          await inline.changeFromField(row.catalogId, 'videoVariantCount', value);
-                        }}
-                      />
-                    )}
-                    <CatalogIconLegend
-                      teamId={teamId}
-                      videoR2={videoR2.available}
-                      growCount={row.profile.growProducts ? row.profile.growCount : null}
-                      ids={row.profile.changeIds !== undefined}
-                      onOpenSettings={href =>
-                        guard(() => {
-                          setExpandedCatalogId(null);
-                          navigateTo(href);
-                        })
-                      }
-                    />
-                    {needsVideo(row) && row.profile?.restitchStatus === 'blocked' && (
-                      <p className="catalog-result-attention">
-                        {t('catalogIconsReadinessWarning')}{' '}
-                        {row.profile?.restitchBlockedCode &&
-                          catalogCodeMessage(row.profile?.restitchBlockedCode, t)}
-                      </p>
-                    )}
-                    {needsVideo(row) && row.profile?.restitchStatus === 'blocked' && (
-                      // The way on follows the code (072, П5): a refused re-stitch goes to its
-                      // settings, a computer that is gone to background work, Drive to Drive.
-                      <CatalogFixButton
-                        teamId={teamId}
-                        code={row.profile?.restitchBlockedCode ?? 'RESTITCH_INVALID'}
-                        onRepaired={registryReload}
-                        catalogUrl={row.sheetUrl}
-                      />
-                    )}
-                    {['pending', 'unknown', 'conflict'].includes(
-                      inline.states[row.catalogId]?.phase ?? ''
-                    ) && (
-                      <p role="status">
-                        {t(
-                          inline.states[row.catalogId]?.phase === 'pending'
-                            ? 'catalogIconsSaving'
-                            : inline.states[row.catalogId]?.phase === 'unknown'
-                              ? 'catalogIconsUnknown'
-                              : inline.states[row.catalogId]?.phase === 'conflict'
-                                ? 'catalogIconsConflict'
-                                : 'catalogIconsLegendHint'
-                        )}
-                      </p>
-                    )}
-                    {inline.states[row.catalogId]?.phase === 'unknown' && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => void inline.reconcile(row.catalogId)}
-                      >
-                        {t('catalogIconsCheck')}
-                      </Button>
-                    )}
-                    {['error', 'conflict'].includes(inline.states[row.catalogId]?.phase ?? '') && (
-                      <div role="alert">
-                        {inline.states[row.catalogId]?.code &&
-                          teamErrorMessageFor({ code: inline.states[row.catalogId]?.code }, t)}
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => {
-                            const state = inline.states[row.catalogId];
-                            if (state) changeField(row, state.field, state.intended);
-                          }}
-                        >
-                          {t('catalogIconsRetryIntent')}
-                        </Button>
-                      </div>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={inline.states[row.catalogId]?.phase === 'pending'}
-                      onClick={() => setExpandedCatalogId(null)}
-                    >
-                      {t('catalogUpdaterClose')}
-                    </Button>
-                  </div>
-                </Modal>
-              )}
+            {expandedCatalogId === row.catalogId && permissions && (
+              <CatalogCard
+                row={row}
+                ctx={ctx}
+                permissions={permissions}
+                busyRef={busyRef}
+                onClose={() =>
+                  guard(() => {
+                    setExpandedCatalogId(null);
+                    setEditorDirty(false);
+                  })
+                }
+                onReplaceVideo={() => setReplaceVideoCatalogId(row.catalogId)}
+                stopRow={stopRow}
+              />
+            )}
             {historyCatalogId === row.catalogId && client.listCatalogUpdateAttempts && (
-              <Modal
-                nested
-                labelledBy={`${titleId}-history`}
-                onClose={() => setHistoryCatalogId(null)}
-                className="team-updater-detail"
-                backdropClassName="team-updater-detail-backdrop"
-                size="lg"
+              <CatalogWindow
+                title={t('catalogUpdaterHistory')}
+                size="md"
+                onClose={() => {
+                  setHistoryCatalogId(null);
+                  requestAnimationFrame(() => {
+                    if (!owner.current()) return;
+                    Array.from(
+                      listRef.current?.querySelectorAll<HTMLElement>('[data-catalog-id]') ?? []
+                    )
+                      .find(element => element.dataset.catalogId === row.catalogId)
+                      ?.querySelector<HTMLButtonElement>('.team-updater-row-actions button')
+                      ?.focus();
+                  });
+                }}
               >
-                <h2 id={`${titleId}-history`}>{row.name}</h2>
                 <CatalogStatusDetails
                   teamId={teamId}
                   catalogId={row.catalogId}
+                  head={(() => {
+                    // The word the row says, and why, in one sentence (091).
+                    const word = catalogRowWord(row, Date.now() + clockOffsetMs, {
+                      queued: ctx.queuedIds.has(row.catalogId)
+                    });
+                    const reason =
+                      word.word === 'updated' || word.word === 'new'
+                        ? undefined
+                        : catalogWordTitle(row, word, t, when, shortWhen);
+                    return (
+                      <div className="catalog-card-line">
+                        <CatalogRowWordCell
+                          row={row}
+                          word={word}
+                          when={when}
+                          shortWhen={shortWhen}
+                        />
+                        {reason && <span className="text-ink-muted">{reason}</span>}
+                      </div>
+                    );
+                  })()}
                   currentProfileVersion={row.profile?.version}
                   activeAttemptId={row.activeAttemptId}
                   currentFailureCode={row.lastUpdateError}
@@ -398,18 +197,6 @@ export function CatalogUpdaterWindows({
                     row.driveConnection?.state === 'detached'
                   }
                   load={client.listCatalogUpdateAttempts}
-                  onClose={() => {
-                    setHistoryCatalogId(null);
-                    requestAnimationFrame(() => {
-                      if (!owner.current()) return;
-                      Array.from(
-                        listRef.current?.querySelectorAll<HTMLElement>('[data-catalog-id]') ?? []
-                      )
-                        .find(element => element.dataset.catalogId === row.catalogId)
-                        ?.querySelector<HTMLButtonElement>('.team-updater-row-actions button')
-                        ?.focus();
-                    });
-                  }}
                   onRetry={
                     mayRun
                       ? async sourceAttemptId => {
@@ -430,76 +217,65 @@ export function CatalogUpdaterWindows({
                       : undefined
                   }
                 />
-              </Modal>
+              </CatalogWindow>
             )}
           </div>
         ))}
       {bulkOpen && client.patchCatalogUpdateProfile && (
-        <Modal
-          nested
-          labelledBy={`${titleId}-bulk`}
-          onClose={() =>
-            guard(() => {
-              setBulkOpen(false);
-              setEditorDirty(false);
-            })
+        <CatalogBulkEditor
+          clockOffsetMs={clockOffsetMs}
+          mode={bulkMode}
+          onClose={closeBulk}
+          notice={
+            bulkRunning.length > 0 ? (
+              <Alert color="warning">
+                {t('catalogBulkSkippedRunning', { count: bulkRunning.length })}
+              </Alert>
+            ) : undefined
           }
-          className="team-updater-detail"
-          backdropClassName="team-updater-detail-backdrop"
-          size="lg"
-        >
-          <h2 id={`${titleId}-bulk`}>{t('catalogUpdaterBulkSettings')}</h2>
-          {bulkRunning.length > 0 && (
-            <Alert color="warning">
-              {t('catalogBulkSkippedRunning', { count: bulkRunning.length })}
-            </Alert>
-          )}
-          <CatalogBulkEditor
-            clockOffsetMs={clockOffsetMs}
-            mode={bulkMode}
-            items={liveSelected
-              .filter(row => row.profile && !inline.blocked(row.catalogId) && !lockOf(row))
-              .map(row => ({
-                catalogId: row.catalogId,
-                name: row.name,
-                profile: row.profile!,
-                productCount: row.productCount,
-                interval: row.updateInterval
-              }))}
-            save={(id, version, patch) =>
-              client.patchCatalogUpdateProfile!(teamId, id, version, patch, owner.options())
-            }
-            read={(id, options) => readCatalogSnapshot(client, teamId, id, options?.signal)}
-            onDirtyChange={setEditorDirty}
-            onPendingChange={setEditorPending}
-            onUncertainChange={setEditorUncertain}
-            onSaved={() => {
-              if (!owner.current()) return;
-              registryReload();
-              onChanged?.();
-            }}
-          />
-          <Button
-            variant="ghost"
-            onClick={() =>
-              guard(() => {
-                setBulkOpen(false);
-                setEditorDirty(false);
-              })
-            }
-          >
-            {t('catalogUpdaterClose')}
-          </Button>
-        </Modal>
+          items={liveSelected
+            .filter(row => row.profile && !inline.blocked(row.catalogId) && !lockOf(row))
+            .map(row => ({
+              catalogId: row.catalogId,
+              name: row.name,
+              profile: row.profile!,
+              productCount: row.productCount,
+              interval: row.updateInterval
+            }))}
+          save={(id, version, patch) =>
+            client.patchCatalogUpdateProfile!(teamId, id, version, patch, owner.options())
+          }
+          read={(id, options) => readCatalogSnapshot(client, teamId, id, options?.signal)}
+          onDirtyChange={setEditorDirty}
+          onPendingChange={setEditorPending}
+          onUncertainChange={setEditorUncertain}
+          onSaved={() => {
+            if (!owner.current()) return;
+            registryReload();
+            onChanged?.();
+          }}
+        />
       )}
       {recentOpen && (
-        <Modal
-          nested
-          labelledBy={`${titleId}-recent`}
+        <CatalogWindow
+          title={t('catalogIconsRecent')}
+          size="md"
           onClose={() => setRecentOpen(false)}
-          size="lg"
+          footer={
+            <Button
+              size="sm"
+              variant="ghost"
+              color="neutral"
+              className="is-quiet-end"
+              onClick={() => {
+                recentReturnTarget.current = {};
+                inline.clearUndo();
+              }}
+            >
+              {t('catalogIconsClearRecent')}
+            </Button>
+          }
         >
-          <h2 id={`${titleId}-recent`}>{t('catalogIconsRecent')}</h2>
           <div className="catalog-recent-list">
             {inline.undo.map(entry => {
               const row = rowsById.get(entry.catalogId);
@@ -559,20 +335,7 @@ export function CatalogUpdaterWindows({
               );
             })}
           </div>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              recentReturnTarget.current = {};
-              inline.clearUndo();
-            }}
-          >
-            {t('catalogIconsClearRecent')}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setRecentOpen(false)}>
-            {t('catalogUpdaterClose')}
-          </Button>
-        </Modal>
+        </CatalogWindow>
       )}
     </>
   );

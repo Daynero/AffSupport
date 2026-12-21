@@ -40,7 +40,7 @@ vi.mock('../apps/web/src/auth/AuthContext', () => ({
 const { setPrivateCacheScope } = await import('../apps/web/src/team/private-cache-scope');
 const { TeamProvider } = await import('../apps/web/src/team/TeamContext');
 const { ToastProvider } = await import('../apps/web/src/components/toast');
-const { TeamApiError } = await import('../apps/web/src/api/team');
+const { TeamApiError, teamApi: teamApiForTests } = await import('../apps/web/src/api/team');
 const { en } = await import('../apps/web/src/locales/en');
 const { CatalogUpdaterDialog } =
   await import('../apps/web/src/team/catalog-updater/CatalogUpdaterDialog');
@@ -262,22 +262,23 @@ it('keeps unsaved bulk changes until explicit discard and never sends cancelled 
   await userEvent.click(screen.getByLabelText('Select second catalog'));
   const bar = screen.getByRole('group', { name: 'Selected catalogs' });
   await userEvent.click(within(bar).getByRole('button', { name: 'Configure' }));
-  const bulk = screen.getByRole('dialog', { name: 'Edit selected update settings' });
-  await userEvent.click(within(bulk).getByRole('button', { name: 'Images · On' }));
-  await userEvent.click(screen.getByRole('option', { name: 'Off' }));
+  const bulk = screen.getByRole('dialog', { name: 'Edit 2 catalogs' });
+  await userEvent.click(
+    within(within(bulk).getByRole('radiogroup', { name: 'Images' })).getByRole('radio', {
+      name: 'Turn off'
+    })
+  );
   await userEvent.click(within(bulk).getByRole('button', { name: 'Close' }));
   const prompt = screen.getByRole('dialog', { name: 'Discard changes?' });
   await userEvent.click(within(prompt).getByRole('button', { name: 'Keep editing' }));
-  expect(screen.getByRole('dialog', { name: 'Edit selected update settings' })).toBe(bulk);
+  expect(screen.getByRole('dialog', { name: 'Edit 2 catalogs' })).toBe(bulk);
   await userEvent.click(within(bulk).getByRole('button', { name: 'Close' }));
   await userEvent.click(
     within(screen.getByRole('dialog', { name: 'Discard changes?' })).getByRole('button', {
       name: 'Discard changes'
     })
   );
-  await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: 'Edit selected update settings' })).toBeNull()
-  );
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit 2 catalogs' })).toBeNull());
   expect(api.patchCatalogUpdateProfile).not.toHaveBeenCalled();
   expect(screen.getByLabelText('Select first catalog')).toBeTruthy();
 });
@@ -292,34 +293,29 @@ it('explains that closing an unknown bulk result does not discard an accepted wr
       name: 'Configure'
     })
   );
-  const bulk = screen.getByRole('dialog', { name: 'Edit selected update settings' });
-  await userEvent.click(within(bulk).getByRole('button', { name: 'Images · On' }));
-  await userEvent.click(screen.getByRole('option', { name: 'Off' }));
-  await userEvent.click(within(bulk).getByRole('button', { name: 'Save settings' }));
+  const bulk = screen.getByRole('dialog', { name: 'Edit 1 catalog' });
+  await userEvent.click(
+    within(within(bulk).getByRole('radiogroup', { name: 'Images' })).getByRole('radio', {
+      name: 'Turn off'
+    })
+  );
+  await userEvent.click(within(bulk).getByRole('button', { name: /^Save for/ }));
   await within(bulk).findByRole('button', { name: 'Check current settings' });
   await userEvent.click(within(bulk).getByRole('button', { name: 'Close' }));
   const prompt = screen.getByRole('dialog', { name: 'Result not confirmed' });
   expect(within(prompt).getByText(/Closing does not cancel it/)).toBeTruthy();
   expect(within(prompt).queryByRole('button', { name: 'Discard changes' })).toBeNull();
   await userEvent.click(within(prompt).getByRole('button', { name: 'Close' }));
-  await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: 'Edit selected update settings' })).toBeNull()
-  );
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit 1 catalog' })).toBeNull());
   expect(api.patchCatalogUpdateProfile).toHaveBeenCalledTimes(1);
 });
-it('shows all five independent controls, with video first and IDs explained by the legend', async () => {
+it('shows all five independent controls, with video first, and no legend strip', async () => {
   renderDialog(client([row('1', 'polo.mp4')], stopped));
   const group = await screen.findByRole('toolbar', { name: 'What to update: polo.mp4 catalog' });
   expect(within(group).getAllByRole('button')).toHaveLength(5);
   expect(within(group).getAllByRole('button')[0]?.getAttribute('data-catalog-field')).toBe(
     'restitch'
   );
-  // The icons are taught where a person looks at one catalog: its card.
-  await userEvent.click(await screen.findByRole('button', { name: 'polo.mp4 catalog' }));
-  const help = screen.getAllByRole('dialog').at(-1)!;
-  const settingsLinks = within(help).getAllByRole('link', { name: 'space settings' });
-  expect(settingsLinks).toHaveLength(1);
-  expect(settingsLinks[0].getAttribute('href')).toContain('tab=restitch');
   expect(document.querySelector('.catalog-legend-strip')).toBeNull();
 });
 it('opens the space catalog settings over the manager from its menu', async () => {
@@ -1020,7 +1016,7 @@ it('opens the same live toggles in details without a separate Save form', async 
     within(detail).getByRole('button', { name: 'Replace video · Off: polo.mp4 catalog' })
   );
   await waitFor(() => expect(api.patchCatalogUpdateProfile).toHaveBeenCalledTimes(1));
-  expect(within(detail).queryByRole('button', { name: 'Save settings' })).toBeNull();
+  expect(within(detail).queryByRole('button', { name: 'Save' })).toBeNull();
 });
 it('exposes safe undo after a confirmed write', async () => {
   const item = row('1', 'polo.mp4');
@@ -1066,11 +1062,9 @@ it('renders numeric variation changes in recent changes and undoes the original 
     fireEvent.change(within(detail).getByRole('textbox', { name: 'Video variations' }), {
       target: { value: '3' }
     });
-    await userEvent.click(within(detail).getByRole('button', { name: 'Save settings' }));
+    await userEvent.click(within(detail).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(stored.videoVariantCount).toBe(3));
-    await waitFor(() =>
-      expect(within(detail).queryByRole('button', { name: 'Save settings' })).toBeNull()
-    );
+    await waitFor(() => expect(within(detail).queryByRole('button', { name: 'Save' })).toBeNull());
     await userEvent.click(within(detail).getByRole('button', { name: 'Close' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Undo change' }));
     await waitFor(() => expect(stored.videoVariantCount).toBe(1));
@@ -1109,8 +1103,8 @@ it('shows explicit bulk video and schedule choices only after selecting catalogs
   expect(within(bar).getByRole('button', { name: 'Schedule' })).toBeTruthy();
   await userEvent.click(within(bar).getByRole('button', { name: 'Configure' }));
   expect(
-    within(screen.getAllByRole('dialog').at(-1)!).getByRole('button', {
-      name: /Replace video · Off/
+    within(screen.getAllByRole('dialog').at(-1)!).getByRole('radiogroup', {
+      name: 'Replace video'
     })
   ).toBeTruthy();
 });
@@ -1153,7 +1147,10 @@ it('keeps recovery and close accessible inside details after an unknown save', a
   const close = within(detail).getByRole('button', { name: 'Close' });
   expect((close as HTMLButtonElement).disabled).toBe(false);
   await userEvent.click(close);
-  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  // An unconfirmed write is said before the card goes; closing does not cancel it.
+  const prompt = screen.getByRole('dialog', { name: 'Result not confirmed' });
+  await userEvent.click(within(prompt).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
 });
 it('explains excluded selected catalogs and runs the available ones', async () => {
   const available = row('1', 'polo.mp4');
@@ -1590,9 +1587,9 @@ it('explains a quarantined current round separately from its unchanged historica
   expect(screen.getByLabelText('quarantined catalog')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /^Unconfirmed: quarantined catalog/ }));
   await act(async () => {});
-  const current = screen.getByRole('alert');
+  // The window opens on the state word and the one sentence behind it.
+  const current = screen.getAllByRole('dialog').at(-1)!;
   expect(current.textContent).toContain('This catalog needs a review of its previous update.');
-  expect(current.textContent).not.toContain('Google Drive is not responding');
   expect(screen.getByText(/Google Drive is not responding\. Try again shortly\./)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Try again now' }).hasAttribute('disabled')).toBe(true);
 });
@@ -1994,6 +1991,35 @@ it('opens the details card from the menu item «Catalog card»', async () => {
   expect(screen.getAllByRole('dialog').length).toBeGreaterThan(1);
 });
 
+it('opens one card from the name, with named toggles and the sections in order, and Escape closes only it', async () => {
+  renderDialog(client([row('1', 'polo.mp4')], stopped));
+  await userEvent.click(await screen.findByRole('button', { name: 'polo.mp4 catalog' }));
+  const card = screen.getAllByRole('dialog').at(-1)!;
+  const headings = Array.from(card.querySelectorAll('h3')).map(heading => heading.textContent);
+  expect(headings).toEqual(['Address', 'State', 'Updates', 'Video', 'File']);
+  // The toggles carry their names beside them; no explaining paragraph and no second primary.
+  expect(within(card).getByText('Replace video')).toBeTruthy();
+  expect(card.querySelectorAll('.ui-button--solid.ui-color-primary').length).toBeLessThanOrEqual(1);
+  expect(within(card).queryByRole('button', { name: 'Save' })).toBeNull();
+  const count = screen.getAllByRole('dialog').length;
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(screen.getAllByRole('dialog').length).toBe(count - 1));
+  expect(screen.getByRole('button', { name: 'polo.mp4 catalog' })).toBeTruthy();
+});
+it('creates a task from the card with the catalog’s own address in the manager', async () => {
+  const created = vi.spyOn(teamApiForTests, 'createTask').mockResolvedValue({
+    id: 'task-1'
+  } as Awaited<ReturnType<typeof teamApiForTests.createTask>>);
+  renderDialog(client([row('1', 'polo.mp4')], stopped));
+  await userEvent.click(await screen.findByRole('button', { name: 'polo.mp4 catalog' }));
+  const card = screen.getAllByRole('dialog').at(-1)!;
+  await userEvent.click(within(card).getByRole('button', { name: 'Create task' }));
+  await waitFor(() => expect(created).toHaveBeenCalledTimes(1));
+  const input = created.mock.calls[0]![0];
+  expect(input.title).toContain('polo.mp4 catalog');
+  expect(input.note).toContain(`updater=1&catalog=${row('1', '').catalogId}`);
+  created.mockRestore();
+});
 it('returns focus to the «⋯» button when Escape closes its menu', async () => {
   renderDialog(client([row('1', 'polo.mp4')], stopped));
   const more = await screen.findByRole('button', { name: /^Actions (for|on) polo/ });

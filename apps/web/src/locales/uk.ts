@@ -488,12 +488,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Посилання на зображення ведуть на копію в R2. Вимкнено — на файл у Drive з доступом за посиланням.',
   catalogVideoR2Explain:
     'Готове відео копіюється в сховище Soty (Cloudflare R2), і каталог отримує власне посилання на відео замість Drive. Його може відкрити кожен, хто має посилання; назви файлу чи папки в ньому немає. Каталог переходить сам, щойно копія готова; доти працює посилання Drive. Зберігається лише активна версія: коли відео в каталозі зміниться або каталог видалять, старе посилання перестане працювати, тому не вставляйте його вручну деінде.',
-  catalogVideoR2Legend:
-    'Копіює готове відео в сховище Soty і дає каталогу стабільне посилання. Діє одразу, без оновлення; зелена іконка — посилання вже на R2.',
-  catalogVideoR2PanelReady: 'Посилання на відео в каталозі вже веде на R2.',
-  catalogVideoR2PanelPending: 'Копія відео готується; доти в каталозі працює посилання Drive.',
-  catalogVideoR2PanelCopied:
-    'Копія відео готова; посилання в таблиці зміниться з наступним записом каталогу, доти працює посилання Drive.',
   catalogVideoR2NoPermission: 'Для ввімкнення потрібне право керувати даними каталогу.',
   catalogVideoR2StatusR2: 'R2',
   catalogVideoR2StatusReturning: 'Повертається на Drive',
@@ -3174,6 +3168,22 @@ export const uk: Record<keyof typeof en, string> = {
   catalogIconsMore: 'Ще {count}',
   catalogUpdaterBulkMore: 'Ще дії',
   catalogUpdaterShowAll: 'Показати всі',
+  catalogCardAddress: 'Адреса',
+  catalogCardState: 'Стан',
+  catalogCardUpdates: 'Оновлення',
+  catalogCardVideo: 'Відео',
+  catalogCardFile: 'Файл',
+  catalogCardUpdatedAt: 'Оновлено: {date}',
+  catalogCardNextAt: 'Наступне: {date}',
+  catalogUpdaterSaveShort: 'Зберегти',
+  catalogBulkKeep: 'Не змінювати',
+  catalogBulkOn: 'Увімкнути',
+  catalogBulkOff: 'Вимкнути',
+  catalogBulkChange: 'Змінити',
+  catalogBulkSave: 'Зберегти для {count}',
+  catalogBulkTitleOne: 'Налаштувати {count} каталог',
+  catalogBulkTitleFew: 'Налаштувати {count} каталоги',
+  catalogBulkTitleMany: 'Налаштувати {count} каталогів',
   catalogMenuCard: 'Картка каталогу',
   catalogMenuRename: 'Перейменувати',
   catalogMenuShowInFolder: 'Показати в папці',
@@ -3230,12 +3240,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterShowMore: 'Показати ще (залишилось {count})',
   catalogUpdaterBulkSettings: 'Змінити налаштування обраних',
   catalogUpdaterBulkIntervalTogether: 'Частота для збереження разом із параметрами',
-  catalogUpdaterBulkCount: 'Обрано каталогів: {count}',
-  catalogUpdaterBulkKeep: 'Зберегти налаштування кожного',
   catalogUpdaterBulkOn: 'Увімкнено',
   catalogUpdaterBulkOff: 'Вимкнено',
-  catalogUpdaterBulkKeepHint: 'Оберіть лише параметри, які потрібно змінити.',
-  catalogUpdaterBulkPreview: 'Застосувати до {count} каталогів: {changes}',
   catalogUpdaterBulkSaved: 'Збережено каталогів: {count}',
   catalogUpdaterBulkResults: 'Результати для {count} каталогів',
   catalogUpdaterBulkResultSaved: 'Збережено',
@@ -3269,10 +3275,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogIconsCatalog: 'Каталог',
   catalogIconsOpenSheet: 'Відкрити таблицю',
   catalogIconsDownloadSheet: 'Скачати таблицю',
-  catalogIconsLegendHint:
-    'Усі ввімкнені зміни зберігаються й будуть застосовані під час наступного оновлення.',
-  catalogLegendSettings: 'налаштуваннях простору',
-  catalogLegendRestitch: 'Перезашиває відео з параметрами, обраними в {settings}.',
   catalogIconsSchedule: 'Розклад',
   catalogIconsNextUnknown: 'Наступний: невідомо',
   catalogIconsWaiting: 'Очікує запуску',
@@ -3376,9 +3378,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Іде оновлення — налаштування можна змінити після нього або зупиніть оновлення',
   catalogLockedWhileChecking:
     'Перевіряємо, що збереглося в таблиці — налаштування можна змінити після перевірки',
-  catalogLockedRunningTitle: 'Іде оновлення цього каталогу',
-  catalogLockedRunningBody:
-    'Поки воно триває, налаштування не змінюються — щоб оновлення не взяло половину старих і половину нових. Дочекайтеся кінця або зупиніть його.',
   catalogStopUpdate: 'Зупинити оновлення',
   catalogStopVerifyingHint:
     'Перевіряємо, чи таблиця прийняла зміни — це кілька секунд, зупиняти нічого',
@@ -3397,20 +3396,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogWorkQueued: 'чекає черги',
   catalogOtherFolderRunHint:
     'Не оновлюється: каталог у папці «{folder}», яку простір більше не використовує',
-  catalogOtherFolderTitle: 'Каталог лежить у попередній папці Drive',
-  catalogOtherFolderBody:
-    'Простір тепер працює з папкою «{space}», а ця таблиця — у «{folder}». Soty не може її оновлювати, і повторне підключення Drive тут не допоможе. Нічого не зламалось: таблиця й посилання в ній працюють, просто без оновлень. Щоб оновлення повернулись, перенесіть таблицю разом із відео в папку «{space}» на Google Drive — Soty підхопить їх сам.',
-  catalogOtherFolderBodyNoSpace:
-    'Ця таблиця — у папці «{folder}», яку від простору відʼєднано. Поки простір не підключить Drive знову, Soty її не оновлює. Таблиця й посилання в ній працюють.',
-  catalogDriveReconnectTitle: 'Soty втратив доступ до Google Drive',
-  catalogDriveReconnectBody:
-    'Google більше не пускає Soty в папку простору — так буває після зміни пароля або відкликання доступу. Нічого не втрачено: таблиця ціла, оновлення просто чекають. Власник простору підключає Drive знову тим самим Google-акаунтом у налаштуваннях простору.',
-  catalogDriveRestoredTitle: 'Drive знову підключено',
-  catalogDriveRestoredBody:
-    'Минуле оновлення не вдалося, бо Drive був недоступний. Зараз доступ є — запустіть оновлення ще раз.',
   catalogOtherFolderAttemptReason:
     'Простір уже не працював із папкою Drive, де лежить цей каталог.',
-  catalogLastUpdateFailedTitle: 'Останнє оновлення не вдалося',
   catalogHistoryStages: 'Етапи',
   catalogHistoryChanged: 'Що змінилось',
   catalogHistoryPlanned: 'Що планувалось',
@@ -3441,7 +3428,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Ваш вибір замінить іншу зміну. Натисніть «Зберегти поверх актуальних налаштувань», щоб завершити.',
   catalogUpdaterEndedAt: 'Завершено {date}',
   catalogUpdaterPlannedContent: 'Заплановані зміни: {changes}',
-  catalogUpdaterActualChanges: 'Підтверджено в доставленому результаті: {changes}',
+  catalogUpdaterActualChanges: 'Що оновлено: {changes}',
   catalogUpdaterNoActualEvidence: 'деталі змін недоступні',
   catalogUpdaterUnknownDelivery:
     'Таблицю могло вже бути записано. Автоматичний повтор зупинено, щоб не застосувати зміни двічі. Перевірте таблицю перед новим оновленням.',

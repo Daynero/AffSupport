@@ -264,7 +264,7 @@ function CatalogUpdaterDialogScope({
     ...commands.states.flatMap(state => state.intent.catalogIds)
   ]);
   const [bulkOpen, setBulkOpen] = useState(false);
-  const [bulkMode, setBulkMode] = useState<'all' | 'restitch' | 'schedule'>('all');
+  const [bulkMode, setBulkMode] = useState<'all' | 'schedule'>('all');
   const [undoHeld, setUndoHeld] = useState(false);
   const [undoToast, setUndoToast] = useState<
     import('./useCatalogInlineChanges').CatalogUndo | null
@@ -971,24 +971,20 @@ function CatalogUpdaterDialogScope({
         }
       />
       <CatalogUpdaterWindows
-        titleId={titleId}
         teamId={teamId}
         client={client}
+        ctx={ctx}
         rows={rows}
         rowsById={rowsById}
         liveSelected={liveSelected}
         mayRun={mayRun}
         permissions={permissions}
-        editorPending={editorPending}
         clockOffsetMs={updater.offsetMs}
         busyIds={busyIds}
         busyRef={busyRef}
         inline={inline}
         commands={commands}
         owner={owner}
-        videoR2={videoR2}
-        videoR2For={videoR2For}
-        changeField={changeField}
         when={when}
         shortWhen={shortWhen}
         guard={guard}

@@ -490,13 +490,6 @@ export const en = {
     'Image links point to a copy in R2. Off — to the Drive file shared by link.',
   catalogVideoR2Explain:
     'The ready video is copied to Soty storage (Cloudflare R2), and the catalog gets its own video link instead of Drive. Anyone with the link can open it; it contains no file or folder name. The catalog switches by itself once the copy is ready; until then the Drive link keeps working. Only the active version is kept: once the catalog’s video changes or the catalog is deleted, the old link stops working, so do not paste it anywhere by hand.',
-  catalogVideoR2Legend:
-    'Copies the ready video to Soty storage and gives the catalog a stable link. Takes effect at once, without an update; a green icon means the link is already on R2.',
-  catalogVideoR2PanelReady: 'The catalog’s video link already points at R2.',
-  catalogVideoR2PanelPending:
-    'The video copy is being prepared; until then the catalog keeps its Drive link.',
-  catalogVideoR2PanelCopied:
-    'The video copy is ready; the sheet switches to it with the catalog’s next write, and keeps its Drive link until then.',
   catalogVideoR2NoPermission: 'Turning this on requires permission to manage catalog details.',
   catalogVideoR2StatusR2: 'R2',
   catalogVideoR2StatusReturning: 'Returning to Drive',
@@ -3189,6 +3182,22 @@ export const en = {
   catalogIconsMore: '{count} more',
   catalogUpdaterBulkMore: 'More actions',
   catalogUpdaterShowAll: 'Show all',
+  catalogCardAddress: 'Address',
+  catalogCardState: 'State',
+  catalogCardUpdates: 'Updates',
+  catalogCardVideo: 'Video',
+  catalogCardFile: 'File',
+  catalogCardUpdatedAt: 'Updated: {date}',
+  catalogCardNextAt: 'Next: {date}',
+  catalogUpdaterSaveShort: 'Save',
+  catalogBulkKeep: 'Keep',
+  catalogBulkOn: 'Turn on',
+  catalogBulkOff: 'Turn off',
+  catalogBulkChange: 'Change',
+  catalogBulkSave: 'Save for {count}',
+  catalogBulkTitleOne: 'Edit {count} catalog',
+  catalogBulkTitleFew: 'Edit {count} catalogs',
+  catalogBulkTitleMany: 'Edit {count} catalogs',
   catalogMenuCard: 'Catalog card',
   catalogMenuRename: 'Rename',
   catalogMenuShowInFolder: 'Show in folder',
@@ -3245,12 +3254,8 @@ export const en = {
   catalogUpdaterShowMore: 'Show more ({count} remaining)',
   catalogUpdaterBulkSettings: 'Edit selected update settings',
   catalogUpdaterBulkIntervalTogether: 'Frequency to save with the selected settings',
-  catalogUpdaterBulkCount: '{count} catalogs selected',
-  catalogUpdaterBulkKeep: 'Keep each catalog’s setting',
   catalogUpdaterBulkOn: 'On',
   catalogUpdaterBulkOff: 'Off',
-  catalogUpdaterBulkKeepHint: 'Choose only settings you want to change.',
-  catalogUpdaterBulkPreview: 'Apply to {count} catalogs: {changes}',
   catalogUpdaterBulkSaved: 'Saved {count} catalogs',
   catalogUpdaterBulkResults: 'Results for {count} catalogs',
   catalogUpdaterBulkResultSaved: 'Saved',
@@ -3284,10 +3289,6 @@ export const en = {
   catalogIconsCatalog: 'Catalog',
   catalogIconsOpenSheet: 'Open sheet',
   catalogIconsDownloadSheet: 'Download the sheet',
-  catalogIconsLegendHint:
-    'All enabled changes are saved and will be applied during the next update.',
-  catalogLegendSettings: 'space settings',
-  catalogLegendRestitch: 'Restitches video using the options selected in {settings}.',
   catalogIconsSchedule: 'Schedule',
   catalogIconsNextUnknown: 'Next: unknown',
   catalogIconsWaiting: 'Waiting to start',
@@ -3391,9 +3392,6 @@ export const en = {
   catalogLockedWhileRunning: 'An update is running — change the settings after it ends, or stop it',
   catalogLockedWhileChecking:
     'Checking what the sheet kept — the settings can change once the check ends',
-  catalogLockedRunningTitle: 'This catalog is updating',
-  catalogLockedRunningBody:
-    'While it runs the settings stay as they are, so the update never takes half old and half new ones. Wait for it to end, or stop it.',
   catalogStopUpdate: 'Stop the update',
   catalogStopVerifyingHint:
     'Checking that the sheet took the changes — a few seconds, nothing to stop',
@@ -3412,20 +3410,8 @@ export const en = {
   catalogWorkQueued: 'waiting its turn',
   catalogOtherFolderRunHint:
     'Not updated: the catalog is in «{folder}», a folder the space no longer uses',
-  catalogOtherFolderTitle: 'This catalog is in a previous Drive folder',
-  catalogOtherFolderBody:
-    'The space now works with the folder «{space}», and this sheet is in «{folder}». Soty cannot update it, and reconnecting Drive will not change that. Nothing is broken: the sheet and its links work, just without updates. To bring updates back, move the sheet together with its video into «{space}» on Google Drive — Soty picks them up by itself.',
-  catalogOtherFolderBodyNoSpace:
-    'This sheet is in «{folder}», which was disconnected from the space. Until the space connects Drive again, Soty does not update it. The sheet and its links work.',
-  catalogDriveReconnectTitle: 'Soty lost access to Google Drive',
-  catalogDriveReconnectBody:
-    'Google no longer lets Soty into the space folder — this happens after a password change or revoked access. Nothing is lost: the sheet is intact and updates are simply waiting. The space owner connects Drive again with the same Google account in the space settings.',
-  catalogDriveRestoredTitle: 'Drive is connected again',
-  catalogDriveRestoredBody:
-    'The last update failed because Drive was unavailable. Access is back — run the update again.',
   catalogOtherFolderAttemptReason:
     'The space no longer worked with the Drive folder this catalog is in.',
-  catalogLastUpdateFailedTitle: 'The last update failed',
   catalogHistoryStages: 'Stages',
   catalogHistoryChanged: 'What changed',
   catalogHistoryPlanned: 'What was planned',
@@ -3456,7 +3442,7 @@ export const en = {
     'Your choice will replace the other change. Select “Save against latest settings” to finish.',
   catalogUpdaterEndedAt: 'Finished {date}',
   catalogUpdaterPlannedContent: 'Planned changes: {changes}',
-  catalogUpdaterActualChanges: 'Confirmed in delivered result: {changes}',
+  catalogUpdaterActualChanges: 'Updated: {changes}',
   catalogUpdaterNoActualEvidence: 'change details unavailable',
   catalogUpdaterUnknownDelivery:
     'The sheet may already be written. Automatic replay is stopped to avoid applying changes twice. Check the sheet before starting another update.',

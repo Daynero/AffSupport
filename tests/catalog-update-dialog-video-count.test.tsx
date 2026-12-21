@@ -171,9 +171,9 @@ it('keeps an out-of-range draft inside the window and drops it on close', async 
   const { detail, field } = await openSettings();
   fireEvent.change(field, { target: { value: '2' } });
   expect(within(detail).getByText(RANGE)).toBeTruthy();
-  expect(
-    (within(detail).getByRole('button', { name: 'Save settings' }) as HTMLButtonElement).disabled
-  ).toBe(true);
+  expect((within(detail).getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
   expect(rowErrors()).toEqual([]);
   await closeSettings(detail);
   expect(patch).not.toHaveBeenCalled();
@@ -193,7 +193,7 @@ it('cancel puts the saved value back and clears the error', async () => {
   ).toBeTruthy();
   await userEvent.click(within(detail).getByRole('button', { name: 'Cancel' }));
   expect(field.value).toBe('4');
-  expect(within(detail).queryByRole('button', { name: 'Save settings' })).toBeNull();
+  expect(within(detail).queryByRole('button', { name: 'Save' })).toBeNull();
   expect(rowErrors()).toEqual([]);
 });
 
@@ -202,7 +202,7 @@ it('shows a server refusal only in the window, never on the row after it closes'
   const { patch, stored } = setup(1);
   const { detail, field } = await openSettings();
   fireEvent.change(field, { target: { value: '2' } });
-  await userEvent.click(within(detail).getByRole('button', { name: 'Save settings' }));
+  await userEvent.click(within(detail).getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
   expect(await within(detail).findByText(RANGE)).toBeTruthy();
   expect(rowErrors()).toEqual([]);
@@ -217,12 +217,10 @@ it('applies a valid value on save', async () => {
   const { patch, stored } = setup(3);
   const { detail, field } = await openSettings();
   fireEvent.change(field, { target: { value: '6' } });
-  await userEvent.click(within(detail).getByRole('button', { name: 'Save settings' }));
+  await userEvent.click(within(detail).getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(stored().videoVariantCount).toBe(6));
   expect(patch.mock.calls[0]?.[3]).toEqual({ videoVariantCount: 6 });
-  await waitFor(() =>
-    expect(within(detail).queryByRole('button', { name: 'Save settings' })).toBeNull()
-  );
+  await waitFor(() => expect(within(detail).queryByRole('button', { name: 'Save' })).toBeNull());
   expect(field.value).toBe('6');
   expect(rowErrors()).toEqual([]);
 });
