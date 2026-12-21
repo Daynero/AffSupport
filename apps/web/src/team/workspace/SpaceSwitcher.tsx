@@ -55,6 +55,7 @@ export function SpaceSwitcher({
           aria-expanded={menuOpen}
           aria-controls={menuId}
           disabled={settingsOpen}
+          title={activeTeam?.name}
           trailing={<ChevronDown className="team-space-switcher-caret" />}
           onClick={() => setOpen(value => !value)}
         >

@@ -688,10 +688,14 @@
   font-weight: inherit;
 }
 
+/* A block, not the label's own inline-flex: text-overflow draws its ellipsis only in a block
+   container, and a flex one cut the name mid-letter (092, W5). */
 .team-space-switcher-trigger > .ui-button-label {
+  display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .team-space-switcher-caret {
