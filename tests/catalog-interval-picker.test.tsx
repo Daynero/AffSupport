@@ -230,7 +230,7 @@ it('previews the next run for hourly and custom intervals and retains a saved du
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-19T09:00:00Z'));
   render(
     <UpdaterIntervalPicker
-      value="6h"
+      value="12h"
       label="Schedule"
       nextRunAt="2026-10-20T14:00:00Z"
       schedule={null}
@@ -296,7 +296,7 @@ it('previews a new interval from the observed server clock when the computer clo
       onChange={vi.fn()}
     />
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Schedule: catalogUpdaterEveryHours' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Schedule: Every 6 hours' }));
   expect(document.querySelector('.catalog-schedule-feedback strong')?.textContent).toBe(
     'January 2, 03:00'
   );

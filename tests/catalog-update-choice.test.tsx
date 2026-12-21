@@ -200,7 +200,7 @@ vi.mock('../apps/web/src/team/TeamContext', async importOriginal => {
   const actual = await importOriginal<typeof import('../apps/web/src/team/TeamContext')>();
   return {
     ...actual,
-    useOptionalTeam: () => ({ can: () => team.process, activeTeamId: null })
+    useOptionalTeam: () => ({ can: () => team.process, activeTeamId: null, teams: [] })
   };
 });
 vi.mock('../apps/web/src/team/launches/LaunchCreativePicker', () => ({
@@ -322,6 +322,7 @@ describe('the window', () => {
       changeIds: true,
       growProducts: false,
       growCount: null,
+      refreshImages: false,
       restitch: false,
       updateInterval: null
     });

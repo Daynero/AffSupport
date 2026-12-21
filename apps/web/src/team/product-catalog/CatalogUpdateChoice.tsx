@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ListPlus } from 'lucide-react';
 import { isR2Space } from '../../api/space-storage';
 import {
@@ -16,7 +16,6 @@ import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
 import { useProductCountMax } from './useProductCountMax';
 import {
   initialUpdateChoice,
-  summarizeUpdateChoice,
   updateAvailability,
   updateProfileForRow,
   effectiveUpdateChoice,
@@ -78,7 +77,6 @@ export function useCatalogUpdateChoice({
   const [read, setRead] = useState<Read>({ state: 'loading' });
   const [own, setOwn] = useState<RememberedUpdate>(() => remembered ?? {});
   const [unset, setUnset] = useState(false);
-  const started = useRef<UpdateChoice | null>(null);
   useEffect(() => {
     if (!permitted) return;
     let current = true;
@@ -101,7 +99,6 @@ export function useCatalogUpdateChoice({
   }, [permitted, teamId, r2, legacyImages]);
   const defaults = read.state === 'ready' ? read.defaults : null;
   const choice = initialUpdateChoice(own, defaults);
-  if (read.state === 'ready' && !started.current) started.current = choice;
   const shapes: UpdateRowShape[] = rows.map(row => ({
     ...row,
     restitch: restitch && row.kind === 'video'
@@ -125,9 +122,6 @@ export function useCatalogUpdateChoice({
       if (!permitted || read.state !== 'ready') return {};
       return { updateProfile: updateProfileForRow(choice, row, context) };
     },
-    /** For the analytics: what is switched on, the schedule, and whether it was changed. */
-    summary: () =>
-      started.current ? summarizeUpdateChoice(choice, started.current, context) : null,
     markUnset: () => setUnset(true),
     notice: unset ? <UpdateUnsetNotice /> : null
   };
@@ -165,12 +159,6 @@ export function CatalogUpdateChoice({
 }) {
   const { t } = useI18n();
   const countMax = useProductCountMax(model.teamId);
-  const [growText, setGrowText] = useState(() => String(model.choice.growCount ?? ''));
-  const typed = useRef(false);
-  // The space's own number arrives after the window opened; the person's typing wins.
-  useEffect(() => {
-    if (!typed.current) setGrowText(String(model.choice.growCount ?? ''));
-  }, [model.choice.growCount]);
   if (!model.visible) return null;
   const availability = updateAvailability(model.context);
   const effective = effectiveUpdateChoice(model.choice, model.context);
@@ -213,12 +201,10 @@ export function CatalogUpdateChoice({
                 inputMode="numeric"
                 placeholder="1–5"
                 aria-label={t('catalogGrowCountNumber')}
-                value={growText}
+                value={String(model.choice.growCount ?? '')}
                 disabled={frozen}
                 onChange={event => {
                   const text = clampedGrowCountText(event.currentTarget.value, countMax.max);
-                  typed.current = true;
-                  setGrowText(text);
                   model.set({ growCount: text === '' ? null : Number(text) });
                 }}
               />
