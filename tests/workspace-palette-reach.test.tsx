@@ -87,7 +87,7 @@ const OWNER = space('owner', [
   'process',
   'manage_members'
 ]);
-const VIEWER = space('member', ['view', 'download']);
+const VIEWER = space('viewer', ['view', 'download']);
 
 beforeEach(() => {
   localStorage.setItem('language', 'en');
