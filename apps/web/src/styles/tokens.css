@@ -1040,14 +1040,18 @@
   --holiday-snow: #f5f8fe;
   --holiday-snow-mid: #e1e9f7;
   --holiday-snow-shade: #9fb5db;
+  --holiday-cap-opacity: 1;
   --holiday-flake: #ffffff;
   --holiday-flake-opacity: 0.7;
   --holiday-fall-near: 16s;
 }
 
 :root[data-theme='dark'] {
-  --holiday-snow: #ffffff;
-  --holiday-snow-mid: #e3eaf6;
-  --holiday-snow-shade: #9fb0cf;
+  /* On the dark theme a bright white drift glares like a hole in the card: the snow is
+     softer and its underside darker, so it reads as a heap and not a flat patch. */
+  --holiday-snow: #eef3fb;
+  --holiday-snow-mid: #c9d5e8;
+  --holiday-snow-shade: #7d90b3;
+  --holiday-cap-opacity: 0.9;
   --holiday-flake-opacity: 0.32;
 }

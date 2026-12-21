@@ -80,15 +80,17 @@
   content: '';
   position: absolute;
   z-index: var(--layer-raised);
+  /* A small drift of a fixed size, so it keeps the shape of a heap on any width: most
+     of it above the edge, the drips just over the border, clear of the text. */
   top: calc(var(--space-3) * -1);
-  left: var(--holiday-cap-x, 12%);
-  width: var(--holiday-cap-width, 22%);
-  min-width: calc(var(--space-6) * 3);
-  height: var(--space-6);
+  left: var(--holiday-cap-x, var(--space-6));
+  width: calc(var(--space-6) * 4);
+  height: var(--space-4);
+  opacity: var(--holiday-cap-opacity);
   background: linear-gradient(
     to bottom,
-    var(--holiday-snow) 0 30%,
-    var(--holiday-snow-mid) 60%,
+    var(--holiday-snow) 0 25%,
+    var(--holiday-snow-mid) 55%,
     var(--holiday-snow-shade)
   );
   -webkit-mask: url('../holiday/winter/snow-cap.svg') 0 0 / 100% 100% no-repeat;
@@ -96,43 +98,37 @@
   pointer-events: none;
 }
 
-/* The space's tab strip keeps its own drift wherever the seed puts the others. */
+/* The space's header carries its drift on the left, over the name: the chips and the
+   profile menu are on the right, and snow over them reads as a layout glitch. */
 :root[data-holiday='winter'] .team-space-shell-chrome {
-  --holiday-cap-x: 64%;
-  --holiday-cap-width: 18%;
+  --holiday-cap-x: calc(var(--space-6) * 3);
 }
 :root[data-holiday='winter'] .team-space-shell-body {
-  --holiday-cap-x: 6%;
-  --holiday-cap-width: 16%;
+  --holiday-cap-x: calc(var(--space-6) * 2);
 }
 :root[data-holiday='winter'] .home-section--spaces .home-tile {
-  --holiday-cap-x: 4%;
-  --holiday-cap-width: 20%;
+  --holiday-cap-x: var(--space-6);
 }
 
 :root[data-holiday='winter'][data-holiday-seed='1'] .team-space-shell-chrome {
-  --holiday-cap-x: 8%;
-  --holiday-cap-width: 22%;
+  --holiday-cap-x: var(--space-4);
 }
 :root[data-holiday='winter'][data-holiday-seed='1'] .team-space-shell-body {
-  --holiday-cap-x: 58%;
+  --holiday-cap-x: 46%;
 }
 
 :root[data-holiday='winter'][data-holiday-seed='2'] .team-space-shell-chrome {
-  --holiday-cap-x: 34%;
-  --holiday-cap-width: 26%;
+  --holiday-cap-x: calc(var(--space-6) * 6);
 }
 :root[data-holiday='winter'][data-holiday-seed='2'] .team-space-shell-body::before {
   content: none;
 }
 :root[data-holiday='winter'][data-holiday-seed='2'] .home-section--spaces .home-tile {
-  --holiday-cap-x: 22%;
-  --holiday-cap-width: 14%;
+  --holiday-cap-x: 30%;
 }
 
 :root[data-holiday='winter'][data-holiday-seed='3'] .team-space-shell-body {
-  --holiday-cap-x: 40%;
-  --holiday-cap-width: 24%;
+  --holiday-cap-x: 30%;
 }
 
 /* One column of tools carries a drift on its first tile: the middle one, or the first
@@ -170,7 +166,6 @@
 /* Tool tiles drift from a different place than the space's, so the row does not repeat. */
 :root[data-holiday='winter'] .home-tools .home-tile {
   --holiday-cap-x: 52%;
-  --holiday-cap-width: 30%;
 }
 
 /* ---- Falling snow -------------------------------------------------------------------
