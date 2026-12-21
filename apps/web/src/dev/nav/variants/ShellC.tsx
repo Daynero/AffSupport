@@ -118,9 +118,9 @@ const FRESH: Partial<Record<PlaceId, { title: string; action: string }>> = {
 
 /* ── The rail's room ────────────────────────────────────────────────────── */
 
-const CELL = 60;
-/** The space's tile above the tools and the four controls under them. */
-const RAIL_FIXED = 64 + 216;
+const CELL = 58;
+/** The space's tile above the tools, the four controls under them, the gaps between. */
+const RAIL_FIXED = 64 + 184 + 16;
 
 function subscribeResize(listener: () => void): () => void {
   window.addEventListener('resize', listener);
@@ -130,7 +130,7 @@ function subscribeResize(listener: () => void): () => void {
 /** With more cells than the window's height holds, the rail drops its words before it scrolls. */
 function useDenseRail(cells: number): boolean {
   const height = useSyncExternalStore(subscribeResize, () => window.innerHeight);
-  return cells * CELL + 24 > height - RAIL_FIXED;
+  return cells * CELL + 12 > height - RAIL_FIXED;
 }
 
 /* ── Pieces of the rail ─────────────────────────────────────────────────── */
@@ -454,19 +454,16 @@ function Rail({ nav, owner, gone }: { nav: ProtoNav; owner: SettingsOwner; gone:
               />
             ))}
             {recentTool && (
-              <>
-                <hr className="np-c-sep" />
-                <RailLink
-                  href={nav.href(recentTool.id)}
-                  onGo={() => nav.go(recentTool.id)}
-                  icon={recentTool.icon}
-                  label={SHORT_LABELS[recentTool.id] ?? recentTool.label}
-                  active={nav.place === recentTool.id}
-                  quiet
-                  mark={<ToolMark tool={recentTool.id} compact />}
-                  drag={dragFor(recentTool)}
-                />
-              </>
+              <RailLink
+                href={nav.href(recentTool.id)}
+                onGo={() => nav.go(recentTool.id)}
+                icon={recentTool.icon}
+                label={SHORT_LABELS[recentTool.id] ?? recentTool.label}
+                active={nav.place === recentTool.id}
+                quiet
+                mark={<ToolMark tool={recentTool.id} compact />}
+                drag={dragFor(recentTool)}
+              />
             )}
             {rest.length > 0 && (
               <RailMenu
@@ -510,7 +507,7 @@ function Rail({ nav, owner, gone }: { nav: ProtoNav; owner: SettingsOwner; gone:
           trigger={({ open, toggle: toggleMenu }) => (
             <IconButton
               label="Сповіщення"
-              size="lg"
+              size="md"
               pressed={open}
               aria-haspopup="dialog"
               onClick={toggleMenu}
@@ -528,7 +525,7 @@ function Rail({ nav, owner, gone }: { nav: ProtoNav; owner: SettingsOwner; gone:
           trigger={({ open, toggle: toggleMenu }) => (
             <IconButton
               label="Довідка"
-              size="lg"
+              size="md"
               pressed={open}
               aria-haspopup="dialog"
               onClick={toggleMenu}
@@ -545,7 +542,7 @@ function Rail({ nav, owner, gone }: { nav: ProtoNav; owner: SettingsOwner; gone:
           trigger={({ open, toggle: toggleMenu }) => (
             <IconButton
               label="Програма Soty"
-              size="lg"
+              size="md"
               pressed={open}
               aria-haspopup="dialog"
               onClick={toggleMenu}
@@ -562,7 +559,7 @@ function Rail({ nav, owner, gone }: { nav: ProtoNav; owner: SettingsOwner; gone:
           trigger={({ open, toggle: toggleMenu }) => (
             <IconButton
               label={`Профіль: ${ME.name}`}
-              size="lg"
+              size="md"
               aria-haspopup="dialog"
               aria-expanded={open}
               title={ME.name}
@@ -807,7 +804,6 @@ export default function ShellC() {
               <MenuRow
                 leading={<SpaceTile space={nav.space} size="sm" />}
                 label={SPACE_SETTINGS_LABEL}
-                hint={nav.space.name}
                 href={nav.href('settings', 'space-general')}
                 onPress={() => nav.go('settings', 'space-general')}
               />
