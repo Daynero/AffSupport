@@ -50,7 +50,9 @@ const SYMBOL: Record<string, string> = {
   up: '↑',
   down: '↓',
   home: 'Home',
-  end: 'End'
+  end: 'End',
+  // The pointer's own arrow: a click is a key of the chord, and has no letter (090).
+  click: '↖'
 };
 
 function formatChord(keys: string, apple: boolean): string {

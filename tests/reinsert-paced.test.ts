@@ -97,7 +97,9 @@ describe('work done in turns with the rest of the program (2026-12-21)', () => {
       frameAt: (n: number) => {
         const at = n % (main + insert);
         return flat.fill(at < main ? 100 + (n % 3) : 200 + Math.floor(n / (main + insert)));
-      }
+      },
+      // Without the shortcuts, so there is work enough to be in the way.
+      plain: true
     };
     const { value, hold, turns } = await longestHold(() =>
       runPaced(refineSlotsSteps(input), new AbortController().signal)

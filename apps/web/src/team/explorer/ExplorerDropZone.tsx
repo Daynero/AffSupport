@@ -2,6 +2,7 @@ import { useState, type ReactNode, type Ref } from 'react';
 import { Upload } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import type { LocalDropEntry, LocalManifestSource } from './localManifest';
 
 /** A file going up, with the path inside the folder it was dropped in. */
@@ -69,6 +70,7 @@ export function ExplorerDropZone({
         event.preventDefault();
         setDropping(false);
         if (!canUpload) return;
+        trackMaterialAction({ action: 'upload_drop', surface: 'drag' });
         if (onDropSources) onDropSources(sourcesFromDrop(event.dataTransfer));
         else void filesFromDrop(event.dataTransfer).then(onDropFiles);
       }}

@@ -53,7 +53,8 @@ export const MATERIAL_ACTION_SURFACES = [
   'background_menu',
   'search_result',
   'task_attachment',
-  'updater_row'
+  'updater_row',
+  'toolbar'
 ] as const;
 export type MaterialActionSurface = (typeof MATERIAL_ACTION_SURFACES)[number];
 

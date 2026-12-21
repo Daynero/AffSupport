@@ -234,6 +234,12 @@ describe('the shortcut sheet', () => {
     expect(shortcutKeys('mod+k', false)).toEqual(['Ctrl', 'K']);
     expect(shortcutKeys('escape', true)).toEqual(['Esc']);
     expect(shortcutKeys('arrows', true)).toEqual(['↑', '↓', '←', '→']);
+    // 090's Explorer chords: a modifier and the arrows, a modifier and the click.
+    expect(shortcutKeys('shift+arrows', true)).toEqual(['⇧', '↑', '↓', '←', '→']);
+    expect(shortcutKeys('shift+arrows', false)).toEqual(['⇧', '↑', '↓', '←', '→']);
+    expect(shortcutKeys('mod+click', true)).toEqual(['⌘', '↖']);
+    expect(shortcutKeys('mod+click', false)).toEqual(['Ctrl', '↖']);
+    expect(shortcutKeys('shift+click', true)).toEqual(['⇧', '↖']);
   });
 
   it('has a sentence for every shortcut, in both languages', () => {

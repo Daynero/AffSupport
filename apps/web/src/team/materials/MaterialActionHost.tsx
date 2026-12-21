@@ -28,6 +28,8 @@ import { useMaterialActions, type MaterialActionsClient } from '../catalog/useMa
 import type { ActionHandlers } from './useMaterialActionList';
 import type { MaterialRef } from './actions';
 import { MaterialNoteDialog } from './MaterialNote';
+import { useExplorerOptional } from '../explorer/ExplorerProvider';
+import { catalogNameKey } from '../explorer/catalogPostcondition';
 
 const MaterialTagMenu = lazy(() =>
   import('../labels/MaterialTagMenu').then(module => ({ default: module.MaterialTagMenu }))
@@ -201,6 +203,24 @@ export function useMaterialActionHost({
     return false;
   };
 
+  /*
+   * A folder renamed to a name its neighbour already has says so in the field, before anything is
+   * sent and again if the server is the one that finds out (FR-026). The dialog stays open.
+   */
+  const explorerContext = useExplorerOptional();
+  const [renameRefused, setRenameRefused] = useState<string | null>(null);
+  const renameClash =
+    material.kind === 'folder' &&
+    newName.trim() !== material.name &&
+    (renameRefused === newName.trim() ||
+      (explorerContext
+        ?.childrenOf(material.parentFolderId ?? null)
+        .some(
+          node =>
+            node.name !== material.name &&
+            catalogNameKey(node.name) === catalogNameKey(newName.trim())
+        ) ??
+        false));
   const [confirmR2Trash, setConfirmR2Trash] = useState(false);
   // In a space on Soty storage a catalog is deleted for good, whichever way it was found to be one.
   const spaceR2 = isR2Space(teamId);
@@ -319,6 +339,13 @@ export function useMaterialActionHost({
         { id: material.id, name: material.name }
       ]),
     // The Studio's own piece of code, asked for on the press: the Explorer opens without it.
+    studioInserts: () =>
+      void import('../../studio/seed').then(studio =>
+        studio.startStudioWith(teamId, {
+          tool: 'inserts',
+          video: { id: material.id, name: material.name }
+        })
+      ),
     reinsert: () =>
       void import('../../studio/seed').then(studio =>
         studio.startStudioWith(teamId, {
@@ -495,14 +522,21 @@ export function useMaterialActionHost({
                 setPrompt(null);
                 return;
               }
+              if (renameClash) return;
               void actions.rename(newName).then(code => {
                 if (!code) setPrompt(null);
+                else if (code === 'NAME_CONFLICT') setRenameRefused(newName.trim());
               });
             }}
           >
-            <FormField label={t('teamFileNewName')} htmlFor="material-rename-name">
+            <FormField
+              label={t('teamFileNewName')}
+              htmlFor="material-rename-name"
+              error={renameClash ? t('teamExplorerFolderExists') : undefined}
+            >
               <Input
                 id="material-rename-name"
+                invalid={renameClash}
                 value={newName}
                 onFocus={selectBaseName}
                 onChange={event => setNewName(event.target.value)}
