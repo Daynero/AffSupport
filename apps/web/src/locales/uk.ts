@@ -1291,7 +1291,7 @@ export const uk: Record<keyof typeof en, string> = {
   publicHomeEyebrow: 'Зроблено медіабаєром для медіабаєрів',
   publicHomeTitle: 'Креативи готові до запуску за хвилини.',
   publicHomeDescription:
-    'Стискайте відео, міняйте заставки, розшифровуйте й монтуйте на своєму комп’ютері. Команда працює в одному просторі.',
+    'Стискайте відео, міняйте заставки, розшифровуйте й монтуйте на своєму комп’ютері. Працюйте в просторі самі або з колегами.',
   publicHomeSignIn: 'Почати',
   publicHomeFooter: 'Soty · Інструменти для медіабаєрів',
   publicNavLabel: 'Основна навігація',
@@ -1304,7 +1304,7 @@ export const uk: Record<keyof typeof en, string> = {
   publicHomeMobileHint: 'Soty працює на комп’ютері. Відкрийте це посилання там.',
   publicCopyLink: 'Скопіювати посилання',
   publicLinkCopied: 'Посилання скопійовано',
-  publicHeroShotAlt: 'Soty: стиснення відео, Студія й простір команди в одному застосунку',
+  publicHeroShotAlt: 'Soty: стиснення відео, Студія й простір в одному застосунку',
   publicFeaturesTitle: 'Що вміє Soty',
   publicFeatureVideoTitle: 'Відео без черг',
   publicFeatureVideoText:
@@ -1314,10 +1314,10 @@ export const uk: Record<keyof typeof en, string> = {
   publicFeatureStudioText:
     'Монтаж під озвучку. Вставки підбираються до слів. Переклад транскрипту — в одну дію.',
   publicFeatureStudioShotAlt: 'Монтаж у Студії Soty',
-  publicFeatureSpaceTitle: 'Простір команди',
+  publicFeatureSpaceTitle: 'Простір',
   publicFeatureSpaceText:
     'Креативи, завдання й учасники в одному місці. Видно, що готово і що в роботі.',
-  publicFeatureSpaceShotAlt: 'Простір команди в Soty',
+  publicFeatureSpaceShotAlt: 'Простір у Soty',
   publicStepsTitle: 'Три кроки до першого результату',
   publicStep1: 'Увійдіть. Через обліковий запис Google, без окремого пароля.',
   publicStep2: 'Встановіть застосунок Soty. Mac або Windows, один раз.',
@@ -1342,7 +1342,7 @@ export const uk: Record<keyof typeof en, string> = {
   publicFaqAfterSignInA:
     'Стиснення, заміна заставок, транскрибація і робота з лендингами — на вашому комп’ютері.',
   publicFaqPlanQ: 'Для чого тариф?',
-  publicFaqPlanA: 'Для простору: сховище, команда, Студія і дії зі штучним інтелектом.',
+  publicFaqPlanA: 'Для простору: сховище, учасники, Студія і дії зі штучним інтелектом.',
   publicFaqCellsQ: 'Що таке чарунки?',
   publicFaqCellsA:
     'Одиниці для дій зі штучним інтелектом. Ціна дії завжди на кнопці, ще до натискання.',
@@ -1359,7 +1359,7 @@ export const uk: Record<keyof typeof en, string> = {
   publicFooterLabel: 'Посилання внизу сторінки',
   publicPricingTitle: 'Тарифи Soty',
   publicPricingSubtitle:
-    'Інструменти на комп’ютері доступні одразу після входу. Тариф потрібен для простору: сховища, команди, Студії та дій зі штучним інтелектом.',
+    'Інструменти на комп’ютері доступні одразу після входу. Тариф потрібен для простору: сховища, учасників, Студії та дій зі штучним інтелектом.',
   publicPlanStartFor: 'Спробувати простір і Студію.',
   publicPlanSoloFor: 'Для роботи одного баєра.',
   publicPlanLeadFor: 'Для двох і більше. Спільні завдання й креативи.',
@@ -1371,7 +1371,7 @@ export const uk: Record<keyof typeof en, string> = {
   publicPlanCellsEach: '{n} чарунок на день на людину',
   publicPlanSeat: '1 місце',
   publicPlanSeatsFrom: 'від {n} місць',
-  publicTeamSizeLabel: 'Людей у команді',
+  publicTeamSizeLabel: 'Людей у просторі',
   publicTeamSizeLess: 'Менше людей',
   publicTeamSizeMore: 'Більше людей',
   publicTeamSummary: '{price} на місяць · {gb} ГБ · {cells} чарунок на день',
@@ -2118,10 +2118,10 @@ export const uk: Record<keyof typeof en, string> = {
   welcomeTitle: 'Вітаємо в Soty',
   welcomeBody: 'Оберіть мову. Новини продукту необов’язкові, вибір можна змінити пізніше.',
   welcomeLine:
-    'Soty обробляє відео на вашому комп’ютері й тримає роботу команди в одному просторі.',
+    'Soty обробляє відео на вашому комп’ютері й тримає всю роботу в одному просторі.',
   welcomeStep1: 'Встановіть застосунок Soty.',
   welcomeStep2: 'Перетягніть перше відео — стисніть його або замініть заставку.',
-  welcomeStep3: 'Створіть простір, коли будете готові працювати з командою.',
+  welcomeStep3: 'Створіть простір, коли будете готові працювати з колегами.',
   welcomeStart: 'Почати',
   chooseLanguage: 'Оберіть мову',
   marketingConsent: 'Отримувати новини про нові інструменти та оновлення Soty.',

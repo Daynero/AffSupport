@@ -33,7 +33,8 @@ as $$
          when exists (
            select 1 from auth.users u
            where u.id = p_user
-             and u.created_at < s.legacy_accounts_before
+             -- An account with no creation time (a hand-made row) counts as a current one.
+             and (u.created_at is null or u.created_at < s.legacy_accounts_before)
              and (s.legacy_until is null or private.kyiv_today() <= s.legacy_until)
          ) then greatest(s.base_daily_grant, coalesce(plan_cells.cells, 0))
          else coalesce(plan_cells.cells, s.no_plan_daily_grant)

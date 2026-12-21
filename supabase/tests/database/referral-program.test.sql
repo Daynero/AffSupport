@@ -6,13 +6,13 @@ create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 select plan(74);
 
-insert into auth.users (id, aud, role, email, email_confirmed_at, last_sign_in_at, raw_app_meta_data, raw_user_meta_data) values
-  ('93600000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'ref-admin@test.invalid', now(), now(), '{}', '{}'),
-  ('93600000-0000-4000-8000-000000000002', 'authenticated', 'authenticated', 'ref-r@test.invalid', now(), now(), '{}', '{}'),
-  ('93600000-0000-4000-8000-000000000003', 'authenticated', 'authenticated', 'ref-p@test.invalid', now(), now(), '{}', '{}'),
-  ('93600000-0000-4000-8000-000000000004', 'authenticated', 'authenticated', 'ref-q@test.invalid', now(), now(), '{}', '{}'),
-  ('93600000-0000-4000-8000-000000000005', 'authenticated', 'authenticated', 'ref-x@test.invalid', now(), now(), '{}', '{}'),
-  ('93600000-0000-4000-8000-000000000006', 'authenticated', 'authenticated', 'ref-o@test.invalid', now(), now(), '{}', '{}');
+insert into auth.users (id, aud, role, email, email_confirmed_at, last_sign_in_at, raw_app_meta_data, raw_user_meta_data, created_at) values
+  ('93600000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'ref-admin@test.invalid', now(), now(), '{}', '{}', now()),
+  ('93600000-0000-4000-8000-000000000002', 'authenticated', 'authenticated', 'ref-r@test.invalid', now(), now(), '{}', '{}', now()),
+  ('93600000-0000-4000-8000-000000000003', 'authenticated', 'authenticated', 'ref-p@test.invalid', now(), now(), '{}', '{}', now()),
+  ('93600000-0000-4000-8000-000000000004', 'authenticated', 'authenticated', 'ref-q@test.invalid', now(), now(), '{}', '{}', now()),
+  ('93600000-0000-4000-8000-000000000005', 'authenticated', 'authenticated', 'ref-x@test.invalid', now(), now(), '{}', '{}', now()),
+  ('93600000-0000-4000-8000-000000000006', 'authenticated', 'authenticated', 'ref-o@test.invalid', now(), now(), '{}', '{}', now());
 insert into public.admin_users (user_id) values ('93600000-0000-4000-8000-000000000001');
 update public.profiles set display_name = 'Petro Ivanenko' where id = '93600000-0000-4000-8000-000000000003';
 
@@ -73,7 +73,7 @@ select lives_ok($$select public.admin_grant_space_tariff_once(gen_random_uuid(),
 select is((public.admin_record_tariff_payment(
   (select id from public.space_tariffs where lower(owner_email::text) = 'ref-p@test.invalid'), 10.10,
   private.kyiv_today() - 400, 'first') -> 'accrual' ->> 'amountUsd')::numeric, 1.52, '15 % of 10.10 is 1.52 (rounded)');
-select is((select amount_usd from public.referral_accruals a join public.tariff_payments p on p.id = a.payment_id
+select is((select a.amount_usd from public.referral_accruals a join public.tariff_payments p on p.id = a.payment_id
            where p.payer_id = '93600000-0000-4000-8000-000000000003'), 1.52, 'the accrual is stored');
 select is(public.admin_record_tariff_payment(
   (select id from public.space_tariffs where lower(owner_email::text) = 'ref-p@test.invalid'), 20,
@@ -132,7 +132,7 @@ select is(public.my_referrals() ->> 'percent', '15.00', 'the terms come from the
 
 select set_config('request.jwt.claim.sub', '93600000-0000-4000-8000-000000000006', true);
 select is(jsonb_array_length(public.my_referrals() -> 'people'), 0, 'another person sees none of R''s people');
-select is((public.my_referrals() -> 'totals' ->> 'confirmed')::numeric, 0, 'and none of R''s sums');
+select is((public.my_referrals() -> 'totals' ->> 'confirmed')::numeric, 0::numeric, 'and none of R''s sums');
 
 -- Voiding ----------------------------------------------------------------------------------------
 select set_config('request.jwt.claim.sub', '93600000-0000-4000-8000-000000000001', true);

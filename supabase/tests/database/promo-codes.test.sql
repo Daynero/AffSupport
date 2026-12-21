@@ -146,7 +146,7 @@ update public.space_tariffs set team_id = '93500000-0000-4000-8000-000000000103'
  where owner_id = '93500000-0000-4000-8000-000000000006';
 select is(private.space_capacity_bytes('93500000-0000-4000-8000-000000000101'), 2000000000::bigint, 'a student space holds 2 GB');
 select is(private.space_capacity_bytes('93500000-0000-4000-8000-000000000102'), 5000000000::bigint, 'a start space holds 5 GB');
-select is(private.space_capacity_bytes('93500000-0000-4000-8000-000000000103'), 25000000000::bigint, 'a solo space holds 25 GB as before');
+select is(private.space_capacity_bytes('93500000-0000-4000-8000-000000000103'), 30000000000::bigint, 'a solo space holds 30 GB (the plan''s figure)');
 select is(private.space_capacity_bytes('93500000-0000-4000-8000-000000000104'), 25000000000::bigint, 'a space without a tariff holds 25 GB as before');
 insert into public.storage_r2_pilots (user_id, max_space_bytes) values ('93500000-0000-4000-8000-000000000002', 40000000000);
 select is(private.space_capacity_bytes('93500000-0000-4000-8000-000000000101'), 40000000000::bigint, 'an administrator''s override wins over the plan');

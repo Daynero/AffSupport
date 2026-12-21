@@ -12,8 +12,9 @@ select s.user_id,
        exists (
          select 1 from public.space_tariffs as t
          where t.owner_id = s.user_id
-           and (t.revoked_at is null or t.revoked_at > private.tariff_now())
-           and private.tariff_now() < private.kyiv_day_end(t.ends_on + 3)
+           and (t.revoked_at is null or t.revoked_at > now())
+           -- the day-end of `private.kyiv_day_end`, written out: the analytics role cannot reach `private`
+           and now() < ((t.ends_on + 4)::timestamp at time zone 'Europe/Kyiv')
        ) as has_live_tariff
 from public.acquisition_sources as s;
 

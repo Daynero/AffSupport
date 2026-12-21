@@ -42,7 +42,7 @@ export function TariffRequests({
   if (requests.length === 0) {
     return <EmptyState size="sm" className="admin-empty" title={t('adminTariffRequestsEmpty')} />;
   }
-  const planLabel = (code: string | null) => {
+  const requestedPlan = (code: string | null) => {
     if (!code) return '—';
     const plan = plans.find(item => item.code === code);
     return plan ? planLabel(plan, language) : code;
@@ -74,7 +74,7 @@ export function TariffRequests({
           <TableCell>
             <User name={request.email} meta={request.name ?? undefined} />
           </TableCell>
-          <TableCell>{planLabel(request.planInterest)}</TableCell>
+          <TableCell>{requestedPlan(request.planInterest)}</TableCell>
           <TableCell>
             {request.channel && CHANNEL[request.channel] ? t(CHANNEL[request.channel]!) : '—'}
           </TableCell>
