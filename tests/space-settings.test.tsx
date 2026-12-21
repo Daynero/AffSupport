@@ -61,7 +61,7 @@ describe('space settings surface', () => {
       renderEnteredSpace(client, team.id);
       const dialog = await screen.findByRole('dialog', { name: 'Space settings' });
       expect(within(dialog).getAllByRole('tab')).toHaveLength(4);
-      await user.click(within(dialog).getByRole('tab', { name: 'Catalog' }));
+      await user.click(within(dialog).getByRole('tab', { name: 'Catalogs' }));
       expect(window.location.search).toContain('tab=product-catalog');
       // Names, descriptions and prices are automatic since 055: nothing here asks for them.
       expect(within(dialog).queryByRole('heading', { name: 'Catalog settings' })).toBeNull();

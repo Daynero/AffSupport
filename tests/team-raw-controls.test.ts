@@ -39,13 +39,6 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   // A launch-name block is a sortable item: dnd-kit's pointer sensor takes the drag from the
   // element's own pointerdown, and React Aria's press handling on the inventory `Button`
   // stops that event, so a block drawn as `Button` cannot be dragged (079, name templates).
-  // The trash entry under the folder tree is a row of the tree: it takes the arrow keys with
-  // the folder rows above it and is as tall as they are (090, wave 1).
-  'apps/web/src/team/explorer/FolderTree.tsx': {
-    count: 1,
-    reason:
-      'the trash row of the folder tree, a tree item with the arrow-key focus of its siblings (090)'
-  },
   'apps/web/src/team/launches/LaunchNameSettings.tsx': {
     count: 1,
     reason: 'a sortable name-template block dragged by dnd-kit (079, name templates)'

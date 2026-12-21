@@ -7,7 +7,7 @@
  * finished video of the space: it needs no app on this computer, so it is offered apart.
  */
 
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { reinsertSupported } from '@video-compressor/shared';
 import type { TeamPermissions } from '@video-compressor/shared';
 import { useOptionalAgentStatus } from '../../../AgentContext';
@@ -15,7 +15,38 @@ import { isR2Space, type CatalogReinsertBlocker } from '../../../api/space-stora
 import type { CatalogRegistryRow } from '../../../api/team';
 import type { TranslationKey } from '../../../i18n';
 import type { CatalogReinsertTarget } from './CatalogReinsertWindow';
-import { reinsertQueueOf, type ReinsertSnapshot } from './reinsertQueue';
+import type { ReinsertSnapshot } from './reinsertQueue';
+
+/**
+ * The queue is not part of the page a space opens with: the manager is, and the queue's code —
+ * the runs, the server's reads, what this device remembers — is wanted only once the manager
+ * has catalogs of videos to ask about. It comes in its own piece then; until it has, a row says
+ * nothing of a new version, exactly as before the server's first answer.
+ */
+type QueueModule = typeof import('./reinsertQueue');
+let queueModule: QueueModule | null = null;
+let queueLoading: Promise<QueueModule> | null = null;
+const loadQueue = (): Promise<QueueModule> =>
+  (queueLoading ??= import('./reinsertQueue').then(
+    loaded => (queueModule = loaded),
+    error => {
+      // A piece that did not arrive is asked for again by the next reader.
+      queueLoading = null;
+      throw error;
+    }
+  ));
+
+const NOTHING_KNOWN: ReinsertSnapshot = {
+  jobs: new Map(),
+  videos: new Map(),
+  deciding: new Set(),
+  blocked: new Map(),
+  decisionErrors: new Map(),
+  swaps: new Map(),
+  swapKnown: false
+};
+const nothingKnown = () => NOTHING_KNOWN;
+const neverChanges = () => () => undefined;
 
 /** Where a video's new version stands; null when nothing is going on. */
 export type ReinsertVideoState = 'making' | 'review' | 'replacing' | null;
@@ -141,9 +172,29 @@ export function videoSwapTargetOf(
     : null;
 }
 
-export function useReinsertSnapshot(teamId: string): ReinsertSnapshot {
-  const queue = reinsertQueueOf(teamId);
-  return useSyncExternalStore(queue.subscribe, queue.snapshot);
+/**
+ * What the space's queue knows, for the manager. With `wanted` false the queue's code is not
+ * asked for: a manager with nothing to ask the queue about (no rights, no catalog of a video)
+ * costs nothing.
+ */
+function useLazyReinsertSnapshot(teamId: string, wanted: boolean): ReinsertSnapshot {
+  const [loaded, setLoaded] = useState(queueModule);
+  useEffect(() => {
+    if (loaded || !wanted) return;
+    let live = true;
+    void loadQueue().then(
+      module => live && setLoaded(module),
+      () => undefined
+    );
+    return () => {
+      live = false;
+    };
+  }, [loaded, wanted]);
+  const queue = loaded?.reinsertQueueOf(teamId) ?? null;
+  return useSyncExternalStore(
+    queue ? queue.subscribe : neverChanges,
+    queue ? queue.snapshot : nothingKnown
+  );
 }
 
 export interface CatalogReinsertModel {
@@ -180,8 +231,6 @@ export function useCatalogReinsert(
   const agent = useOptionalAgentStatus();
   const allowed = isR2Space(teamId) && Boolean(permissions?.edit && permissions.process);
   const available = allowed && reinsertSupported(agent?.toolContracts ?? null);
-  const snapshot = useReinsertSnapshot(teamId);
-  const swapAvailable = allowed && snapshot.swapKnown;
   const videoIds = useMemo(
     () =>
       allowed
@@ -189,13 +238,22 @@ export function useCatalogReinsert(
         : '',
     [allowed, rows]
   );
+  const snapshot = useLazyReinsertSnapshot(teamId, Boolean(videoIds));
+  const swapAvailable = allowed && snapshot.swapKnown;
   useEffect(() => {
     if (!videoIds) return;
-    void reinsertQueueOf(teamId).refresh(videoIds.split(','));
+    let live = true;
+    void loadQueue().then(
+      module => live && void module.reinsertQueueOf(teamId).refresh(videoIds.split(',')),
+      () => undefined
+    );
+    return () => {
+      live = false;
+    };
   }, [teamId, videoIds]);
   // The manager closed or another space opened: the space's queue asks the server nothing more
   // until it is read again. A video being made goes on.
-  useEffect(() => () => reinsertQueueOf(teamId).rest(), [teamId]);
+  useEffect(() => () => queueModule?.reinsertQueueOf(teamId).rest(), [teamId]);
   return {
     available,
     swapAvailable,
