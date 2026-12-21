@@ -21,7 +21,7 @@ vi.mock('../apps/web/src/analytics/service', () => ({
 }));
 
 import { Modal as LegacyModal } from '../apps/web/src/components/Modal';
-import { Modal } from '../apps/web/src/components/ui';
+import { Modal, Popover } from '../apps/web/src/components/ui';
 import { loadLanguage } from '../apps/web/src/i18n';
 import { GuideMark, formatVideoLength } from '../apps/web/src/knowledge/GuideMark';
 import {
@@ -29,6 +29,7 @@ import {
   findPinSpots,
   resetKnowledgeLayerForTests
 } from '../apps/web/src/knowledge/KnowledgeLayer';
+import { useKnowledgeAnchor } from '../apps/web/src/knowledge/useKnowledgePlace';
 import {
   ensureKnowledgeLoaded,
   knowledgeSnapshot,
@@ -335,5 +336,183 @@ describe('a window that names its place (components/Modal.tsx)', () => {
       </>
     );
     await waitFor(() => expect(screen.queryByRole('button', { name: /Відеопідказка/ })).toBeNull());
+  });
+});
+
+type Heard = { place: string; open: boolean; element: HTMLElement };
+function hear() {
+  const heard: Heard[] = [];
+  const listen = (event: Event) => heard.push((event as CustomEvent<Heard>).detail);
+  window.addEventListener('soty:knowledge-place', listen);
+  return { heard, stop: () => window.removeEventListener('soty:knowledge-place', listen) };
+}
+async function frame() {
+  await act(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+  });
+}
+
+describe('the inventory window names its place (components/ui Modal)', () => {
+  it('marks its title only while open, and says it came and went', () => {
+    const { heard, stop } = hear();
+    const { rerender } = render(
+      <Modal open={false} onClose={() => {}} title="Підмінити відео" knowledgePlace="catalog-swap">
+        <p>…</p>
+      </Modal>
+    );
+    expect(heard).toEqual([]);
+    rerender(
+      <Modal onClose={() => {}} title="Підмінити відео" knowledgePlace="catalog-swap">
+        <p>…</p>
+      </Modal>
+    );
+    const title = screen.getByRole('heading', { name: 'Підмінити відео' });
+    expect(title.getAttribute('data-knowledge-place')).toBe('catalog-swap');
+    expect(heard).toEqual([{ place: 'catalog-swap', open: true, element: title }]);
+    rerender(
+      <Modal open={false} onClose={() => {}} title="Підмінити відео" knowledgePlace="catalog-swap">
+        <p>…</p>
+      </Modal>
+    );
+    expect(heard.at(-1)).toMatchObject({ place: 'catalog-swap', open: false });
+    stop();
+  });
+
+  it('without the prop draws and says nothing', () => {
+    const { heard, stop } = hear();
+    render(
+      <Modal onClose={() => {}} title="Інше">
+        <p>…</p>
+      </Modal>
+    );
+    expect(heard).toEqual([]);
+    expect(document.querySelector('[data-knowledge-place]')).toBeNull();
+    stop();
+  });
+});
+
+describe('windows over windows: one pin, the top one', () => {
+  const BOTH = {
+    ...READY,
+    videos: [
+      ...READY.videos,
+      { place: 'catalog-swap', youtubeId: 'bbbbbbbbbbb', durationSeconds: 30, version: 1 }
+    ]
+  };
+  function Stack({ swap }: { swap: boolean }) {
+    return (
+      <>
+        <LegacyModal labelledBy="c" onClose={() => {}} knowledgePlace="catalogs">
+          <h2 id="c">Каталоги</h2>
+        </LegacyModal>
+        <Modal
+          open={swap}
+          nested
+          onClose={() => {}}
+          title="Підмінити відео"
+          knowledgePlace="catalog-swap"
+        >
+          <p>…</p>
+        </Modal>
+        <KnowledgeLayer />
+      </>
+    );
+  }
+
+  it('Підмінити відео over Каталоги: only its pin; closing it brings the lower pin back', async () => {
+    await seed(BOTH as typeof READY);
+    const { rerender } = render(<Stack swap={false} />);
+    await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+
+    rerender(<Stack swap />);
+    const swapPin = await screen.findByRole('button', { name: 'Відеопідказка: Підмінити відео' });
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Відеопідказка: Каталоги' })).toBeNull()
+    );
+    expect(screen.getAllByRole('button', { name: /Відеопідказка/ })).toHaveLength(1);
+    const swapDialog = screen
+      .getByRole('heading', { name: 'Підмінити відео' })
+      .closest('[role="dialog"]');
+    expect(swapDialog?.contains(swapPin)).toBe(true);
+
+    rerender(<Stack swap={false} />);
+    await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+    expect(screen.getAllByRole('button', { name: /Відеопідказка/ })).toHaveLength(1);
+  });
+
+  it('a top window without a video hides the lower pin all the same', async () => {
+    await seed();
+    const { rerender } = render(<Stack swap={false} />);
+    await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+    rerender(<Stack swap />);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Відеопідказка/ })).toBeNull());
+  });
+
+  it('findPinSpots keeps the latest said surface, then the last unsaid one in the document', () => {
+    document.body.innerHTML = `
+      <div role="dialog" aria-modal="true"><h2 data-knowledge-place="catalogs">К</h2></div>
+      <div role="dialog" aria-modal="true"><h2 data-knowledge-place="catalog-swap">П</h2></div>`;
+    const all = () => true;
+    expect(findPinSpots(document, '/', all).map(spot => spot.place)).toEqual(['catalog-swap']);
+    expect(
+      findPinSpots(document, '/', all, ['catalog-swap', 'catalogs']).map(s => s.place)
+    ).toEqual(['catalogs']);
+    expect(findPinSpots(document, '/', place => place !== 'catalog-swap')).toEqual([]);
+  });
+});
+
+describe('an anchor that is not a window (useKnowledgeAnchor)', () => {
+  function ExportPanel({ open }: { open: boolean }) {
+    const trigger = React.useRef<HTMLButtonElement>(null);
+    const anchor = useKnowledgeAnchor('studio-export');
+    return (
+      <>
+        <button ref={trigger} type="button">
+          Експорт
+        </button>
+        <Popover open={open} onClose={() => {}} anchor={trigger} label="Експорт">
+          <p ref={anchor}>Варіації</p>
+        </Popover>
+      </>
+    );
+  }
+
+  it('marks the element and says it came and went', () => {
+    const { heard, stop } = hear();
+    const { rerender } = render(<ExportPanel open />);
+    const element = screen.getByText('Варіації');
+    expect(element.getAttribute('data-knowledge-place')).toBe('studio-export');
+    expect(heard).toEqual([{ place: 'studio-export', open: true, element }]);
+    rerender(<ExportPanel open={false} />);
+    expect(heard.at(-1)).toEqual({ place: 'studio-export', open: false, element });
+    expect(element.hasAttribute('data-knowledge-place')).toBe(false);
+    stop();
+  });
+
+  it('stands its pin inside the popover, so a press on it is not a press outside', async () => {
+    await seed({
+      ...READY,
+      videos: [
+        { place: 'studio-export', youtubeId: 'ccccccccccc', durationSeconds: 30, version: 1 }
+      ]
+    } as typeof READY);
+    render(
+      <>
+        <ExportPanel open />
+        <KnowledgeLayer />
+      </>
+    );
+    const pin = await screen.findByRole('button', { name: 'Відеопідказка: Експорт' });
+    const popover = screen.getByRole('dialog', { name: 'Експорт' });
+    expect(popover.contains(pin)).toBe(true);
+    await frame();
+    expect(findPinSpots(document, '/', () => true)[0]!.dialog).toBe(popover);
+  });
+
+  it('finds a popover without a role as its host too', () => {
+    document.body.innerHTML =
+      '<div class="ui-popover"><p data-knowledge-place="studio-export">Варіації</p></div>';
+    const spots = findPinSpots(document, '/', () => true);
+    expect(spots[0]!.dialog?.classList.contains('ui-popover')).toBe(true);
   });
 });

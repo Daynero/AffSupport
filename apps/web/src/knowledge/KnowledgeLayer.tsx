@@ -31,8 +31,12 @@ import './knowledge-layer.css';
  * Where a pin lives:
  * - the section's pin, in a layer of its own in `body`, under menus, dialogs, ⌘K and toasts,
  *   and only while no surface of the space is open over the section;
- * - a window's pin, portalled into that window (a modal makes everything outside it inert),
- *   above the window's own content and under the menus it raises.
+ * - a window's pin, portalled into that window (a modal traps Tab inside itself), above the
+ *   window's own content and under the menus it raises; a popover's pin, the same way into the
+ *   popover, so a press on it is not a press outside;
+ * - one surface at a time: when windows or popovers stand over each other (Каталоги, then
+ *   «Підмінити відео» over them), only the top one has a pin — the last that said it came and
+ *   has not said it went — and the one under it gets its pin back when the top one closes.
  *
  * Geometry is read once per event, in one animation frame: the layer starting, the address
  * changing, a window with a place opening or closing (`soty:knowledge-place`), the chrome or
@@ -60,7 +64,9 @@ const ANCHOR = '[data-knowledge-place]';
  * toasts stand above the pin's layer and need no check.
  */
 const SURFACES = '[aria-modal="true"]';
-/** A window with `knowledgePlace` (components/Modal.tsx) says it came and went. */
+/** Where an anchor's pin is portalled: a window, or a popover (`surface="none"` has no role). */
+const HOSTS = '[role="dialog"],.ui-popover';
+/** A surface with a place (knowledge/useKnowledgePlace.ts) says it came and went. */
 const PLACE_EVENT = 'soty:knowledge-place';
 
 type Offset = { x: number; y: number };
@@ -112,7 +118,7 @@ export interface PinSpot {
   /** `section`: the space's tab; `surface`: an anchored element. */
   kind: 'section' | 'surface';
   anchor: HTMLElement;
-  /** The window the anchor sits in; null for the page. */
+  /** The window or popover the anchor sits in; null for the page. */
   dialog: HTMLElement | null;
   /**
    * Over the anchor's top-right corner, its tail pointing down at it (the section's tab, or an
@@ -126,12 +132,17 @@ export interface PinSpot {
 
 /**
  * Every pin there is room for right now, one per place: the section's tab, and every anchor
- * on screen. Exported for the tests, which give it a document of their own.
+ * on screen — unless a surface stands over them. `opened` is the places that said they came
+ * and have not said they went, oldest first: when one of them, or any anchor in a window or a
+ * popover, has a spot, only the topmost such spot stays — the latest said; among the unsaid,
+ * the last in the document, since an overlay is portalled after the one it opened from.
+ * Exported for the tests, which give it a document of their own.
  */
 export function findPinSpots(
   root: ParentNode,
   route: string,
-  shouldShow: (place: KnowledgePlaceId) => boolean
+  shouldShow: (place: KnowledgePlaceId) => boolean,
+  opened: readonly KnowledgePlaceId[] = []
 ): PinSpot[] {
   const spots: PinSpot[] = [];
   const taken = new Set<KnowledgePlaceId>();
@@ -140,16 +151,28 @@ export function findPinSpots(
       ? { side, x: rect.right - TAIL_INSET, y: rect.top - PIN - GAP }
       : { side, x: rect.right + GAP, y: rect.top + rect.height / 2 - PIN / 2 };
 
+  // The topmost surface is chosen before anything is filtered: a window over another one
+  // hides the lower one's pin even when its own place has no pin to show.
+  let top: PinSpot | null = null;
+  let topRank = -2;
   for (const anchor of root.querySelectorAll<HTMLElement>(ANCHOR)) {
     const place = anchor.getAttribute('data-knowledge-place');
-    if (!isKnowledgePlace(place) || taken.has(place) || !shouldShow(place)) continue;
+    if (!isKnowledgePlace(place) || taken.has(place)) continue;
     const rect = anchor.getBoundingClientRect();
     if (!visible(rect)) continue;
     taken.add(place);
-    const dialog = anchor.closest<HTMLElement>('[role="dialog"]');
+    const dialog = anchor.closest<HTMLElement>(HOSTS);
     const side = anchor.getAttribute('data-knowledge-side') === 'above' ? 'above' : 'end';
-    spots.push({ place, kind: 'surface', anchor, dialog, ...corner(rect, side) });
+    const spot: PinSpot = { place, kind: 'surface', anchor, dialog, ...corner(rect, side) };
+    const rank = opened.lastIndexOf(place);
+    // `>=`: of two unsaid ones (rank -1), the later in the document is on top.
+    if ((rank !== -1 || dialog) && rank >= topRank) {
+      top = spot;
+      topRank = rank;
+    }
+    if (shouldShow(place)) spots.push(spot);
   }
+  if (top) return shouldShow(top.place) ? [top] : [];
 
   const team = parseTeamRoute(route);
   if (team?.kind === 'space' && isKnowledgePlace(team.section) && !taken.has(team.section)) {
@@ -199,6 +222,8 @@ export function KnowledgeLayer() {
   const [spots, setSpots] = useState<PinSpot[]>([]);
   const [openPlace, setOpenPlace] = useState<KnowledgePlaceId | null>(null);
   const frame = useRef<number | null>(null);
+  /** The surfaces that said they came and have not said they went, oldest first. */
+  const opened = useRef<KnowledgePlaceId[]>([]);
   const stateOf = useCallback(
     (place: KnowledgePlaceId) => guideMarkState(snapshot, place),
     [snapshot]
@@ -214,8 +239,11 @@ export function KnowledgeLayer() {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
-      const next = findPinSpots(document, `${location.pathname}${location.search}`, place =>
-        showable.current(place)
+      const next = findPinSpots(
+        document,
+        `${location.pathname}${location.search}`,
+        place => showable.current(place),
+        opened.current
       );
       setSpots(previous => (sameSpots(previous, next) ? previous : next));
     });
@@ -226,12 +254,23 @@ export function KnowledgeLayer() {
     measure();
   }, [measure, route, snapshot, openPlace]);
 
-  // A window with a place opening or closing; the window resizing.
+  // A surface with a place opening or closing; the window resizing.
   useEffect(() => {
-    window.addEventListener(PLACE_EVENT, measure);
+    const onPlace = (event: Event) => {
+      const detail = (event as CustomEvent<{ place?: unknown; open?: unknown }>).detail;
+      const place = detail?.place;
+      if (isKnowledgePlace(place)) {
+        // Said again (its heading arrived) keeps its rank; said gone leaves the order.
+        const list = opened.current;
+        if (!detail.open) opened.current = list.filter(other => other !== place);
+        else if (!list.includes(place)) opened.current = [...list, place];
+      }
+      measure();
+    };
+    window.addEventListener(PLACE_EVENT, onPlace);
     window.addEventListener('resize', measure);
     return () => {
-      window.removeEventListener(PLACE_EVENT, measure);
+      window.removeEventListener(PLACE_EVENT, onPlace);
       window.removeEventListener('resize', measure);
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
