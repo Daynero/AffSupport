@@ -407,6 +407,40 @@ it('deletes a whole batch from its card menu, after asking', async () => {
   );
 });
 
+it('a batch canceled in its window stays out of the list while its cancel is on the way (096)', async () => {
+  const batch = (attemptKey: string, id: string, total: number) => ({
+    id,
+    attemptKey,
+    createdAt: '2026-12-02T09:00:00Z',
+    total,
+    ready: 0,
+    failed: 0,
+    active: total,
+    names: []
+  });
+  api.list.mockResolvedValue({
+    items: [
+      batch(KEY, 'c0790000-0000-4000-8000-0000000000d2', 12),
+      batch('c0790000-0000-4000-8000-0000000000d3', 'c0790000-0000-4000-8000-0000000000d4', 5)
+    ],
+    next: null
+  });
+  // The window's cancel writes its fence before the server has heard of it.
+  localStorage.setItem(`soty.quick-catalog-cancel.${TEAM}.${ACTOR}.${KEY}`, '1');
+  const view = render(
+    <QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={0} onOpen={vi.fn()} />
+  );
+  expect(await screen.findByRole('button', { name: /Quick catalogs · 5/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Quick catalogs · 12/ })).toBeNull();
+  // The fence is gone once the server took the cancel; a read before it drops the batch still
+  // does not bring it back.
+  localStorage.clear();
+  view.rerender(<QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={1} onOpen={vi.fn()} />);
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole('button', { name: /Quick catalogs · 12/ })).toBeNull();
+  expect(screen.getByRole('button', { name: /Quick catalogs · 5/ })).toBeTruthy();
+});
+
 it('a batch opened from the list does not replace the one this browser remembers', async () => {
   const remembered = 'c0790000-0000-4000-8000-0000000000e1';
   localStorage.setItem(storageKey, remembered);
