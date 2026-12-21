@@ -145,7 +145,13 @@ describe('catalog content queue', () => {
     expect(apply).toHaveBeenCalledTimes(2);
     expect(apply.mock.calls[1]![0].changeId).toBe(apply.mock.calls[0]![0].changeId);
     expect(store.getSnapshot().batch?.items[0]?.phase).toBe('changed');
-    expect(onSettled).toHaveBeenCalledWith({ kind: 'apply', changed: 1, skipped: 0, codes: [] });
+    expect(onSettled).toHaveBeenCalledWith({
+      kind: 'apply',
+      content: 'link',
+      changed: 1,
+      skipped: 0,
+      codes: []
+    });
   });
 
   it('reads a catalog again once after SOURCE_CHANGED, then leaves it with «Changed»', async () => {

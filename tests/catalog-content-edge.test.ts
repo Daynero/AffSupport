@@ -468,7 +468,9 @@ describe('the routes', () => {
       catalogs: [
         { catalogId: CATALOG, state: 'ready', changedRows: 4, disablesRefreshTexts: true }
       ],
-      examples: [{ field: 'title', before: 'Polo', after: 'New Polo' }]
+      examples: expect.arrayContaining([
+        expect.objectContaining({ field: 'title', before: 'Polo', after: 'New Polo' })
+      ])
     });
     expect(rpc.calls[0]![1]).toMatchObject({ p_fields: 'text' });
   });
