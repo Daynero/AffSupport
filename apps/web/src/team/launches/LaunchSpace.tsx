@@ -41,7 +41,8 @@ import {
   type LaunchDetail,
   type DurableLaunchBatch,
   type LaunchBatchCommand,
-  type TeamAccountSummary
+  type TeamAccountSummary,
+  type TeamWorkTask
 } from '@video-compressor/shared';
 import { launchApi, teamApi, TeamApiError } from '../../api/team';
 import type { LaunchDictionaryItem } from '../../api/launches';
@@ -64,7 +65,12 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
 import { teamErrorMessageFor } from '../errors';
-import { buildTeamRoute, emptyTeamRouteQuery, type TeamRouteQuery } from '../routes';
+import {
+  buildTeamRoute,
+  emptyTeamRouteQuery,
+  type TeamRouteQuery,
+  type TeamSection
+} from '../routes';
 import { crossfadeLayout, leaveTo, navigateTo } from '../../lib/navigation';
 import { TaskDateFilterControl } from '../tasks/TaskDateFilter';
 import { trackTaskCreated } from '../tasks/taskAnalytics';
@@ -380,12 +386,9 @@ function LaunchSpaceContent({
       listRequest.current++;
     };
   }, []);
-  const listPath = (query?: Partial<TeamRouteQuery>) =>
-    buildTeamRoute({
-      spaceId: teamId,
-      section: 'launches',
-      query: { ...emptyTeamRouteQuery(), ...query }
-    });
+  /** An address in this space: the launches list unless another section is named. */
+  const listPath = (query?: Partial<TeamRouteQuery>, section: TeamSection = 'launches') =>
+    buildTeamRoute({ spaceId: teamId, section, query: { ...emptyTeamRouteQuery(), ...query } });
   const route = (
     id: string | null,
     tab?: 'result' | 'settings',
@@ -950,6 +953,18 @@ function LaunchSpaceContent({
       }),
     [teamId, refresh, t]
   );
+  // The task each launch was made from (096): one read for the launches on the board.
+  const [tasks, setTasks] = useState<ReadonlyMap<string, TeamWorkTask>>(new Map());
+  const launchIds = items.map(item => item.id).join(',');
+  useEffect(() => {
+    if (!launchIds) return;
+    const controller = new AbortController();
+    void teamApi
+      .listWorkTasks(teamId, { launchIds: launchIds.split(',') }, controller.signal)
+      .then(found => setTasks(new Map(found.map(task => [task.launchId ?? '', task]))))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [teamId, launchIds]);
   // The cards ask the board through this, so a card that did not change is not drawn again.
   const cardActions = useRef<LaunchGridActions>(null);
   cardActions.current = {
@@ -965,6 +980,20 @@ function LaunchSpaceContent({
         name: chipName(value),
         address: launchUrl(teamId, value.id)
       }),
+    openTask: id => navigateTo(listPath({ taskId: tasks.get(id)?.taskId ?? null }, 'tasks')),
+    showInFolder: value => {
+      // The list holds no folder; the catalogue knows each file's parent, as for a task's file.
+      const q = value.creativeAlias;
+      void teamApi
+        .searchCatalog(teamId, { query: q })
+        .then(r => r.items.find(i => i.id === value.creativeMaterialIds?.[0]))
+        .catch(() => undefined)
+        .then(hit =>
+          navigateTo(
+            listPath(hit ? { folderId: hit.parentFolderId, itemId: hit.id } : { q }, 'explorer')
+          )
+        );
+    },
     remove: value => {
       void archiveCandidate(value)
         .then(item => requestArchive([item]))
@@ -1347,6 +1376,7 @@ function LaunchSpaceContent({
               archiveBusy={archiveBusy}
               deleteLocked={launchDeleteLocked(value.generationState)}
               deleteNote={t('launchesArchiveLockedNote')}
+              taskTitle={tasks.get(value.id)?.title}
             />
           ))}
         </div>

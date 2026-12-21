@@ -375,6 +375,7 @@ export function WorkspacePalette({
     <Modal
       layout="search"
       labelledBy="workspace-palette-title"
+      knowledgePlace="space-find"
       onClose={onClose}
       closeLabel={t('teamCancel')}
       size="md"
