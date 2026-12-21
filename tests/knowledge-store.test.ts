@@ -24,6 +24,7 @@ import {
   setKnowledgeGuidesEnabled,
   watchedToEnd
 } from '../apps/web/src/knowledge/knowledge-marks';
+import { rawHasPin } from '../apps/web/src/knowledge/knowledge-read';
 
 const STATE = {
   enabled: true,
@@ -162,5 +163,21 @@ describe('knowledge store', () => {
     ensureKnowledgeLoaded('user-1');
     await flushIdle();
     expect(api.state).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the first screens\u2019 check on the raw read (knowledge-read.ts)', () => {
+  const video = { place: 'catalogs', youtube_id: 'M7lc1UVf-VE', duration_seconds: 60, version: 2 };
+  it('fetches the guide only when a pin will be drawn', () => {
+    expect(rawHasPin(null)).toBe(false);
+    expect(rawHasPin({ enabled: true, videos: [], progress: [] })).toBe(false);
+    expect(rawHasPin({ enabled: false, videos: [video], progress: [] })).toBe(false);
+    expect(rawHasPin({ enabled: true, videos: [video], progress: [] })).toBe(true);
+    const dismissed = { place: 'catalogs', video_version: 2, dismissed: true };
+    expect(rawHasPin({ enabled: true, videos: [video], progress: [dismissed] })).toBe(false);
+    // A new version of the video brings the pin back.
+    expect(
+      rawHasPin({ enabled: true, videos: [video], progress: [{ ...dismissed, video_version: 1 }] })
+    ).toBe(true);
   });
 });

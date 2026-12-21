@@ -6,15 +6,16 @@ import {
   type KnowledgeState,
   type KnowledgeVideo
 } from '../api/knowledge';
+import { forgetKnowledgeRead } from './knowledge-read';
 
 /**
  * 094 — what the knowledge guide knows about the signed-in person, read once.
  *
- * Exactly one `knowledge_guide_state()` per session of a user: asked for in idle time after
- * the first frame, never polled, no realtime. Signing out (or another person signing in)
- * forgets everything, and the next person's read is their own. This module is in the first
- * screens' code, so it holds the read and the pin's state and nothing else; the marks, which
- * are written optimistically, are in `knowledge-marks.ts`.
+ * Exactly one `knowledge_guide_state()` per session of a user (`knowledge-read.ts` keeps it):
+ * asked for in idle time after the first frame, never polled, no realtime. Signing out (or
+ * another person signing in) forgets everything, and the next person's read is their own.
+ * This module is lazy — it arrives with the guide's root, the account page or the atlas; the
+ * marks, written optimistically, are in `knowledge-marks.ts`.
  */
 
 export type GuideMarkState = 'new' | 'seen' | 'hidden';
@@ -71,7 +72,7 @@ function fromState(userId: string, state: KnowledgeState): KnowledgeSnapshot {
 
 async function read(userId: string) {
   try {
-    const state = await readKnowledgeState();
+    const state = await readKnowledgeState(userId);
     if (snapshot.userId !== userId) return;
     publish(fromState(userId, state));
   } catch {
@@ -139,6 +140,7 @@ export function ensureKnowledgeLoaded(
 
 /** Sign-out: nothing of the last person stays in memory. */
 export function resetKnowledgeStore() {
+  forgetKnowledgeRead();
   cancelScheduled?.();
   cancelScheduled = null;
   if (snapshot !== EMPTY) publish(EMPTY);

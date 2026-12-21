@@ -4,6 +4,7 @@ import { currentRoute, leaveTo, navigateTo } from '../lib/navigation';
 import { buildTeamRoute, parseTeamRoute } from '../team/routes';
 import { steppedBackTo } from '../team/workspace/history-rules';
 import { setLocalAtlas } from './atlas-state';
+import { KNOWLEDGE_ATLAS_EVENT } from './KnowledgeBoot';
 
 export type { AtlasRequest } from './atlas-state';
 
@@ -40,7 +41,10 @@ export function openKnowledgeAtlas(options: {
   });
   const route = withKnowledge(options.place ?? '1');
   if (route) navigateTo(route);
-  else setLocalAtlas({ open: true, place: options.place ?? null });
+  else {
+    setLocalAtlas({ open: true, place: options.place ?? null });
+    window.dispatchEvent(new Event(KNOWLEDGE_ATLAS_EVENT));
+  }
 }
 
 /** Another article inside the open atlas: the address is replaced, not added to. */

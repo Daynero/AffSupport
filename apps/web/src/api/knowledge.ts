@@ -1,11 +1,11 @@
 import { isKnowledgePlace, type KnowledgePlaceId } from '@video-compressor/shared';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
+import { readKnowledgeRaw } from '../knowledge/knowledge-read';
 
 /**
- * 094 — the knowledge guide's one read of the whole state per session
- * (`knowledge_guide_state()`, 20270129400000/20270129410000). It sits in the first screens'
- * code, so it holds the read and nothing else; the marks, the switch and the owner's table
- * are in `knowledge-writes.ts`, fetched with the code that uses them.
+ * 094 — the knowledge guide's state as the web reads it (`knowledge_guide_state()`,
+ * 20270129400000/20270129410000), parsed from the one raw read in `knowledge/knowledge-read.ts`.
+ * The marks, the switch and the owner's table are in `knowledge-writes.ts`.
  */
 
 export interface KnowledgeVideo {
@@ -87,6 +87,6 @@ export function parseKnowledgeState(data: unknown): KnowledgeState {
 }
 
 /** The person's state: which places have a video, and what they did with each. */
-export async function readKnowledgeState(): Promise<KnowledgeState> {
-  return parseKnowledgeState(await settle(() => rpc().rpc('knowledge_guide_state')));
+export async function readKnowledgeState(userId: string): Promise<KnowledgeState> {
+  return parseKnowledgeState(await readKnowledgeRaw(userId));
 }

@@ -53,7 +53,6 @@ import { ThemeToggle } from './components/ThemeToggle';
 import { useAgent } from './AgentContext';
 import { internalLink, usePageEntrance } from './lib/navigation';
 import { UserMenu } from './components/UserMenu';
-import { KnowledgeBoot } from './knowledge/KnowledgeBoot';
 import { CreditsButton } from './credits/CreditsButton';
 import { analytics } from './analytics/service';
 import {
@@ -1003,8 +1002,6 @@ export function Header({
         {!narrow && <LanguageSwitch />}
         <ConnectionBadge state={connection} t={t} narrow={narrow} reconnect={reconnect} />
         <UserMenu />
-        {/* 094: one read of the person's guide state, and the lazy layer and atlas it opens. */}
-        <KnowledgeBoot />
       </div>
     </header>
   );

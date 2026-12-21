@@ -1,34 +1,61 @@
-import { Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useOptionalAuth } from '../auth/AuthContext';
-import { useAtlasRequest } from './atlas-state';
-import { anyPinToShow, ensureKnowledgeLoaded, useKnowledgeSnapshot } from './knowledge-store';
-import { LazyAtlas, LazyKnowledgeLayer } from './LazyKnowledge';
+import { useBrowserRoute } from '../lib/navigation';
+import { forgetKnowledgeRead, rawHasPin, readKnowledgeRaw } from './knowledge-read';
+
+/** atlas.ts says it opened the atlas outside a space, where the address does not carry it. */
+export const KNOWLEDGE_ATLAS_EVENT = 'soty:knowledge-atlas';
+
+const KnowledgeRoot = lazy(() =>
+  import('./KnowledgeRoot').then(
+    module => ({ default: module.KnowledgeRoot }),
+    () => ({ default: () => null })
+  )
+);
 
 /**
- * 094 — all the knowledge guide puts in the first screens: one read of the person's state,
- * in idle time after the first frame, and the `import()` of what it decides to show.
- *
- * The pins' layer is fetched only after the read, and only when there is a pin to draw (a
- * video, not dismissed, the switch on). The atlas is fetched only when it is opened. Until
- * then not a byte of either.
+ * 094 — all the knowledge guide puts in the signed-in first screens: one read of the person's
+ * state in idle time after the first frame, and the `import()` of the guide's root when the
+ * read has a pin to draw or the atlas is asked for (`?knowledge=` in the address, or the
+ * account menu). No places, texts or rules here — those are in the lazy root.
  */
 export function KnowledgeBoot() {
   const auth = useOptionalAuth();
   const userId = auth?.status === 'authenticated' ? (auth.user?.id ?? null) : null;
-  const signingOut = !auth || auth.status === 'unauthenticated' || auth.status === 'signing-out';
-  const snapshot = useKnowledgeSnapshot();
-  const atlas = useAtlasRequest();
+  const atlasInAddress = useBrowserRoute().includes('knowledge=');
+  const [wanted, setWanted] = useState<string | null>(null);
 
   useEffect(() => {
-    if (userId) ensureKnowledgeLoaded(userId);
-    else if (signingOut) ensureKnowledgeLoaded(null);
-  }, [signingOut, userId]);
+    setWanted(null);
+    if (!userId) return forgetKnowledgeRead();
+    const want = () => setWanted(userId);
+    window.addEventListener(KNOWLEDGE_ATLAS_EVENT, want);
+    let idle = 0;
+    const frame = requestAnimationFrame(() => {
+      idle = (window.requestIdleCallback ?? setTimeout)(() =>
+        readKnowledgeRaw(userId).then(
+          data => rawHasPin(data) && want(),
+          () => undefined
+        )
+      );
+    });
+    return () => {
+      window.removeEventListener(KNOWLEDGE_ATLAS_EVENT, want);
+      cancelAnimationFrame(frame);
+      (window.cancelIdleCallback ?? clearTimeout)(idle);
+    };
+  }, [userId]);
 
-  if (!userId || snapshot.userId !== userId) return null;
+  // Once fetched, the root stays until the person signs out: closing the atlas must not drop
+  // the store and its one read.
+  useEffect(() => {
+    if (userId && atlasInAddress) setWanted(userId);
+  }, [atlasInAddress, userId]);
+
+  if (!userId || wanted !== userId) return null;
   return (
     <Suspense fallback={null}>
-      {anyPinToShow(snapshot) && <LazyKnowledgeLayer />}
-      {atlas.open && <LazyAtlas request={atlas} />}
+      <KnowledgeRoot userId={userId} />
     </Suspense>
   );
 }
