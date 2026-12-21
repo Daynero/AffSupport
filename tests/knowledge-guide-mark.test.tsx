@@ -559,3 +559,114 @@ describe('an anchor that is not a window (useKnowledgeAnchor)', () => {
     expect(spots[0]!.dialog?.classList.contains('ui-popover')).toBe(true);
   });
 });
+
+describe('a window that moves after it opened: the pin follows its title', () => {
+  const rect = (top: number) =>
+    ({
+      x: 300,
+      y: top,
+      left: 300,
+      top,
+      right: 400,
+      bottom: top + 20,
+      width: 100,
+      height: 20,
+      toJSON() {}
+    }) as DOMRect;
+  let titleTop = 362;
+  function Window() {
+    return (
+      <LegacyModal labelledBy="moving" onClose={() => {}} knowledgePlace="catalogs">
+        <h2
+          id="moving"
+          ref={element => {
+            if (element) element.getBoundingClientRect = () => rect(titleTop);
+          }}
+        >
+          Каталоги
+        </h2>
+      </LegacyModal>
+    );
+  }
+  const pinY = () =>
+    Number(
+      /translate\([-\d.]+px, ([-\d.]+)px\)/u.exec(
+        document.querySelector<HTMLElement>('[data-knowledge-pin="catalogs"]')?.style.transform ??
+          ''
+      )?.[1]
+    );
+  const realObserver = globalThis.ResizeObserver;
+  afterEach(() => {
+    globalThis.ResizeObserver = realObserver;
+    titleTop = 362;
+    delete (HTMLElement.prototype as { getAnimations?: unknown }).getAnimations;
+  });
+
+  it('reads again when the window itself resizes (it grows from the centre)', async () => {
+    const observers: Array<{ fire: () => void; watched: Set<Element> }> = [];
+    globalThis.ResizeObserver = class {
+      watched = new Set<Element>();
+      constructor(private readonly callback: ResizeObserverCallback) {
+        observers.push({ fire: () => this.callback([], this as never), watched: this.watched });
+      }
+      observe(target: Element) {
+        this.watched.add(target);
+      }
+      unobserve() {}
+      disconnect() {
+        this.watched.clear();
+      }
+    } as unknown as typeof ResizeObserver;
+    await seed();
+    render(
+      <>
+        <Window />
+        <KnowledgeLayer />
+      </>
+    );
+    await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+    const before = pinY();
+    const dialog = screen.getByRole('dialog');
+    const watching = observers.filter(observer => observer.watched.has(dialog));
+    expect(watching.length).toBeGreaterThan(0);
+
+    titleTop = 158;
+    act(() => watching.forEach(observer => observer.fire()));
+    await waitFor(() => expect(pinY()).toBe(before - (362 - 158)));
+  });
+
+  it('reads again when an animation in the window ends; one that never ends is passed over', async () => {
+    let finish!: () => void;
+    const settling = {
+      playState: 'running',
+      effect: { getComputedTiming: () => ({ endTime: 200 }) },
+      finished: new Promise<void>(resolve => (finish = resolve))
+    };
+    const spinner = {
+      playState: 'running',
+      effect: { getComputedTiming: () => ({ endTime: Infinity }) },
+      finished: new Promise<void>(() => {})
+    };
+    (HTMLElement.prototype as { getAnimations?: unknown }).getAnimations = () => [
+      settling,
+      spinner
+    ];
+    await seed();
+    render(
+      <>
+        <Window />
+        <KnowledgeLayer />
+      </>
+    );
+    await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+    const before = pinY();
+
+    titleTop = 158;
+    await act(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+    });
+    expect(pinY()).toBe(before);
+    await act(async () => finish());
+    await waitFor(() => expect(pinY()).toBe(before - (362 - 158)));
+  });
+});

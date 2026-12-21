@@ -1,11 +1,8 @@
-import type { TeamMaterialRow, TeamMaterialRowKind } from '@video-compressor/shared';
-import { useI18n } from '../../i18n';
+import type { TeamMaterialRow } from '@video-compressor/shared';
+import { useI18n, type TranslationKey } from '../../i18n';
 import { formatSize } from '../../format';
-import { KIND_LABEL } from './rowKinds';
+import { kindLabelKey } from './rowKinds';
 import { PaneClose } from './PreviewPane';
-
-/** Kinds the summary counts by name; everything else is one «other» line. */
-const COUNTED: readonly TeamMaterialRowKind[] = ['video', 'image', 'folder'];
 
 /**
  * The details pane when it describes more than one file, or none (090, FR-021): with several
@@ -33,12 +30,13 @@ export function DetailsSummary({
       0
     );
     lines.push([t('teamExplorerPaneSize'), formatSize(totalBytes, language)]);
-    for (const kind of COUNTED) {
-      const count = rows.filter(row => row.kind === kind).length;
-      if (count > 0) lines.push([t(KIND_LABEL[kind]), String(count)]);
+    // By the word each tile wears, so two text files read «Text 2» and not «File 2».
+    const counts = new Map<TranslationKey, number>();
+    for (const row of rows) {
+      const word = kindLabelKey(row);
+      counts.set(word, (counts.get(word) ?? 0) + 1);
     }
-    const others = rows.filter(row => !COUNTED.includes(row.kind)).length;
-    if (others > 0) lines.push([t(KIND_LABEL.other), String(others)]);
+    for (const [word, count] of counts) lines.push([t(word), String(count)]);
   } else {
     lines.push([t('teamExplorerDetailsItems'), String(folderCount)]);
   }

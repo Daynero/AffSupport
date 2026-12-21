@@ -297,8 +297,13 @@ const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
 //     (the switch and its two words)
 // The check cannot be lazy: it decides whether the lazy layer is fetched at all. Approved by the
 // orchestrator on 2026-12-21 ("a small allowance for what is left once it is out of the entry").
-const FEATURE_HOLIDAY_LAZY_ALLOWANCE = 2_700;
-const FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE = 900;
+// Second round the same day (812276a1a, asked by the owner through the orchestrator): caps of
+// three shapes, icicles and a garland on the space header, holly on the banner, snow in two
+// layers. All of it is in the lazy stylesheet: holiday-winter.css 2 008 -> 4 053 B, so the lazy
+// part is 587 + 4 053 = 4 640 B (was 2 595). Not lazy: only the new --holiday-* tokens, which
+// must live in tokens.css — index.css 14 338 -> 14 566 B, +228 B. The entry chunk is unchanged.
+const FEATURE_HOLIDAY_LAZY_ALLOWANCE = 4_800;
+const FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE = 1_150;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
