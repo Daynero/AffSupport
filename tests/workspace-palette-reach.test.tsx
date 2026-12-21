@@ -396,19 +396,22 @@ describe('Upload and New folder go through the explorer’s own command (096)', 
   it.each([
     ['Upload', 'upload'],
     ['New folder', 'new-folder']
-  ] as const)('%s asks the explorer first, then takes the person there', async (action, command) => {
-    const user = userEvent.setup();
-    const handler = vi.fn().mockReturnValue(true);
-    const unregister = registerExplorerCommands(handler);
-    window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks?palette=1`);
-    palette();
-    await user.type(screen.getByRole('combobox'), action.toLowerCase());
-    await user.click(screen.getByRole('option', { name: new RegExp(action) }));
-    expect(handler).toHaveBeenCalledTimes(1);
-    expect(handler).toHaveBeenCalledWith(command);
-    expect(window.location.pathname).toBe(`/team/${TEAM_ID}`);
-    unregister();
-  });
+  ] as const)(
+    '%s asks the explorer first, then takes the person there',
+    async (action, command) => {
+      const user = userEvent.setup();
+      const handler = vi.fn().mockReturnValue(true);
+      const unregister = registerExplorerCommands(handler);
+      window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks?palette=1`);
+      palette();
+      await user.type(screen.getByRole('combobox'), action.toLowerCase());
+      await user.click(screen.getByRole('option', { name: new RegExp(action) }));
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith(command);
+      expect(window.location.pathname).toBe(`/team/${TEAM_ID}`);
+      unregister();
+    }
+  );
 
   it('only takes the person there when the explorer refuses', async () => {
     const user = userEvent.setup();
