@@ -88,22 +88,33 @@ export function QuickCatalogList({
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const menuAnchor = useRef<HTMLButtonElement | null>(null);
   const [deleting, setDeleting] = useState<QuickCatalogAttemptSummary | null>(null);
-  const [busy, setBusy] = useState(false);
+  /** Batches deleted here whose cancel is still on its way: a read meanwhile does not bring them back. */
+  const leaving = useRef(new Set<string>());
   /**
    * The whole batch at once (owner, 2026-12-05: «щоб просто взяти і видалити … весь цей масовий
    * запуск», not row by row). The batch is canceled: what is still to make is not made, it
    * leaves the list, and in an R2 space the catalogs it made are deleted by the cleanup.
    */
+  // Gone from the list at the click (096): the answer took 1–3 s, with the dialog held open.
+  // A refusal puts the batch back where it stood.
   const deleteBatch = async (item: QuickCatalogAttemptSummary) => {
-    setBusy(true);
+    let at = -1;
+    setItems(current => {
+      at = current.findIndex(known => known.id === item.id);
+      return current.filter(known => known.id !== item.id);
+    });
+    setDeleting(null);
+    leaving.current.add(item.id);
     try {
       await quickCatalogApi.cancel(teamId, actorId, item.attemptKey);
-      setItems(current => current.filter(known => known.id !== item.id));
-      setDeleting(null);
     } catch (cause) {
+      leaving.current.delete(item.id);
+      setItems(current =>
+        current.some(known => known.id === item.id)
+          ? current
+          : [...current.slice(0, Math.max(at, 0)), item, ...current.slice(Math.max(at, 0))]
+      );
       toasts?.push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -144,7 +155,7 @@ export function QuickCatalogList({
       try {
         const page = await quickCatalogApi.list(teamId);
         if (disposed || current !== read.current) return;
-        setItems(page.items);
+        setItems(page.items.filter(item => !leaving.current.has(item.id)));
         setNext(page.next);
         if (page.items.some(item => item.active > 0)) timer = window.setTimeout(later, 4000);
       } catch {
@@ -320,7 +331,6 @@ export function QuickCatalogList({
           )}
           confirmLabel={t('quickCatalogBatchDelete')}
           cancelLabel={t('launchesCancel')}
-          busy={busy}
           onConfirm={() => void deleteBatch(deleting)}
           onCancel={() => setDeleting(null)}
         />

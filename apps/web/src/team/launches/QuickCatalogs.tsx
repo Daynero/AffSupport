@@ -39,6 +39,7 @@ import { variationFieldLabelKey, variationSplitHint } from '../product-catalog/v
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import {
   SPACE_VARIANTS_UNREACHABLE,
+  stopVariantRuns,
   useSpaceCatalogVariantRunner,
   type SpaceVariantSetWork
 } from '../product-catalog/spaceCatalogVariants';
@@ -781,6 +782,11 @@ export function QuickCatalogs({
   /** Fence the attempt (R2 spaces), so a late admission is canceled, then forget it. */
   function cancelAttempt() {
     if (attempt) localStorage.setItem(cancelPrefix(teamId, actorId) + attempt, '1');
+    // What this computer is making for the batch stops now, not after its 5–90 s run (096).
+    stopVariantRuns(
+      teamId,
+      (receipt?.rows ?? []).flatMap(row => (row.videoSets ?? []).map(set => set.setId))
+    );
     window.dispatchEvent(new Event(CANCEL_WAKE));
     active.current = null;
     setBusy(false);
@@ -806,6 +812,10 @@ export function QuickCatalogs({
     if (!attempt) return;
     const key = attempt;
     setCanceledRows(current => new Set(current).add(ordinal));
+    stopVariantRuns(
+      teamId,
+      (receipt?.rows[ordinal - 1]?.videoSets ?? []).map(set => set.setId)
+    );
     setRename(current =>
       current && receipt?.rows[ordinal - 1]?.catalogId === current.id ? null : current
     );

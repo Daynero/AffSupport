@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  resetVariantRunsForTests,
+  stopVariantRuns,
+  useSpaceCatalogVariantRunner,
+  type SpaceCatalogVariantsDeps
+} from '../apps/web/src/team/product-catalog/spaceCatalogVariants';
+
+/**
+ * 096: a canceled quick batch or row stops this computer's runs of its variations at once,
+ * instead of leaving them to finish for 5–90 s — but only runs no other live session waits for,
+ * a later request of the same set starts clean, and a stop is never shown as a failure.
+ */
+
+const TEAM = '09600000-0000-4000-8000-000000000001';
+const SET = '09600000-0000-4000-8000-000000000002';
+const grant = (purpose: string) => ({
+  ticket: 't'.repeat(43),
+  purpose,
+  expiresAt: '2026-12-21T12:00:00.000Z',
+  maxRangeBytes: 33554432,
+  maxUses: 10
+});
+
+function fakes(answer: 'run' | 'background' = 'run') {
+  const held = new Map<string, (state: string) => void>();
+  let runs = 0;
+  const deps: SpaceCatalogVariantsDeps = {
+    run: vi.fn(async ({ index }) =>
+      answer === 'background'
+        ? { state: 'background' as const }
+        : {
+            state: 'run' as const,
+            index,
+            operationId: `op-${index}-${++runs}`,
+            sourceGrant: grant('process_input'),
+            finalizeGrant: grant('finalize'),
+            defaults: { automaticEndFrame: true }
+          }
+    ) as never,
+    agent: vi.fn(async () => ({ restitch: 'yes' as const, together: false })),
+    pause: vi.fn(async () => undefined),
+    prepareScreens: vi.fn(),
+    ensureImages: vi.fn(),
+    process: vi.fn(
+      request =>
+        new Promise(resolve =>
+          held.set(request.operationId, state =>
+            resolve({
+              operationId: request.operationId,
+              state,
+              materialId: state === 'succeeded' ? 'out' : null
+            } as never)
+          )
+        )
+    ),
+    cancel: vi.fn(async () => undefined),
+    stop: vi.fn(async (operationId: string) => held.get(operationId)?.('canceled')),
+    remember: vi.fn()
+  };
+  return { deps, held };
+}
+
+function runner(deps: SpaceCatalogVariantsDeps, active = true) {
+  const onStopped = vi.fn();
+  const onMade = vi.fn();
+  const hook = renderHook(
+    ({ on }: { on: boolean }) =>
+      useSpaceCatalogVariantRunner({
+        active: on,
+        teamId: TEAM,
+        sets: on ? [{ setId: SET, count: 1 }] : [],
+        onMade,
+        onStopped,
+        deps
+      }),
+    { initialProps: { on: active } }
+  );
+  return { hook, onStopped, onMade };
+}
+
+afterEach(() => {
+  cleanup();
+  resetVariantRunsForTests();
+});
+
+it('stops a canceled set’s run only once no other live session waits for that set', async () => {
+  const mine = fakes();
+  const neighbour = fakes('background');
+  const a = runner(mine.deps);
+  const b = runner(neighbour.deps);
+  await waitFor(() => expect(mine.held.size).toBe(1));
+  // The quick window cancels its row and lets go of the set; the neighbour still lists it.
+  a.hook.rerender({ on: false });
+  stopVariantRuns(TEAM, [SET]);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(mine.deps.stop).not.toHaveBeenCalled();
+  // The neighbour leaves too: nobody waits, the run stops on this computer and on the server.
+  b.hook.rerender({ on: false });
+  await waitFor(() => expect(mine.deps.stop).toHaveBeenCalledWith('op-0-1'));
+  expect(mine.deps.cancel).toHaveBeenCalledWith(TEAM, 'op-0-1');
+});
+
+it('says nothing of a stop: no stop code, no made, and no new run of the set', async () => {
+  const mine = fakes();
+  const a = runner(mine.deps);
+  await waitFor(() => expect(mine.held.size).toBe(1));
+  a.hook.rerender({ on: false });
+  stopVariantRuns(TEAM, [SET]);
+  await waitFor(() => expect(mine.deps.stop).toHaveBeenCalledTimes(1));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(a.onStopped).not.toHaveBeenCalled();
+  expect(a.onMade).not.toHaveBeenCalled();
+  expect(mine.deps.run).toHaveBeenCalledTimes(1);
+});
+
+it('starts the same set clean when it is asked for again after a stop', async () => {
+  const first = fakes();
+  const a = runner(first.deps);
+  await waitFor(() => expect(first.held.size).toBe(1));
+  a.hook.rerender({ on: false });
+  stopVariantRuns(TEAM, [SET]);
+  await waitFor(() => expect(first.deps.stop).toHaveBeenCalledTimes(1));
+  // Asked again: the server is asked anew, and the new run is not stopped by the old request.
+  const again = fakes();
+  const b = runner(again.deps);
+  await waitFor(() => expect(again.deps.run).toHaveBeenCalled());
+  await waitFor(() => expect(again.held.size).toBe(1));
+  again.held.get('op-0-1')?.('succeeded');
+  await waitFor(() => expect(b.onMade).toHaveBeenCalled());
+  expect(again.deps.stop).not.toHaveBeenCalled();
+  expect(b.onStopped).not.toHaveBeenCalled();
+});

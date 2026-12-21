@@ -5,7 +5,12 @@ import {
   type TeamAgentProcessRequest
 } from '@video-compressor/shared';
 import { onAgentLinked } from '../../api/agent-link';
-import { spaceVariantAgent, startTeamAgentProcess, type SpaceVariantAgent } from '../../api/client';
+import {
+  cancelTeamAgentProcess,
+  spaceVariantAgent,
+  startTeamAgentProcess,
+  type SpaceVariantAgent
+} from '../../api/client';
 import { rememberSpaceRun } from '../../api/space-operations';
 import { spaceStorageApi, type SpaceCatalogVariantRun } from '../../api/space-storage';
 import { teamApi } from '../../api/team';
@@ -47,6 +52,8 @@ export interface SpaceCatalogVariantsDeps {
   ensureImages: typeof ensureRestitchImages;
   process: (request: TeamAgentProcessRequest) => ReturnType<typeof startTeamAgentProcess>;
   cancel: (teamId: string, operationId: string) => Promise<unknown>;
+  /** Stops this computer's run of an operation now (its FFmpeg), not at the next look. */
+  stop?: (operationId: string) => Promise<unknown>;
   remember: (operationId: string) => void;
   /** The wait between two looks at an agent that did not answer. */
   pause: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -59,6 +66,7 @@ const defaultDeps: SpaceCatalogVariantsDeps = {
   ensureImages: (teamId, defaults) => ensureRestitchImages(teamId, defaults),
   process: request => startTeamAgentProcess(request),
   cancel: (teamId, operationId) => teamApi.cancelOperation(teamId, operationId),
+  stop: operationId => cancelTeamAgentProcess(operationId),
   remember: rememberSpaceRun,
   pause: (ms, signal) =>
     new Promise(resolve => {
@@ -130,6 +138,75 @@ const UNANSWERED = new Set([
   'TIMEOUT',
   'ENTITLEMENT_REQUIRED'
 ]);
+
+/*
+ * Runs nobody waits for any more (096). A batch or a row canceled in the quick window left the
+ * variations it had handed to Soty running for 5–90 s more: ending the window's session only
+ * stopped new hand-overs. A set is waited for by every live runner session that lists it — the
+ * quick window, a Launch, the catalog dialog — so one canceled row cannot stop a neighbour's:
+ * a run stops only once its set is asked to stop and no live session lists it.
+ */
+const consumers = new Map<string, Set<object>>();
+const inFlight = new Map<
+  string,
+  { teamId: string; setId: string; deps: SpaceCatalogVariantsDeps }
+>();
+const stopAsked = new Set<string>();
+/** Runs this module stopped: their end is not a failure (no «Помилка», no stop code). */
+const stoppedRuns = new Set<string>();
+
+/** Asked to stop, and no live session waits for it: no new run of it starts. */
+function abandoned(setId: string): boolean {
+  return stopAsked.has(setId) && !consumers.get(setId)?.size;
+}
+
+function stopOrphans() {
+  for (const [operationId, run] of inFlight) {
+    if (!abandoned(run.setId)) continue;
+    inFlight.delete(operationId);
+    stoppedRuns.add(operationId);
+    void run.deps.stop?.(operationId).catch(() => undefined);
+    void run.deps.cancel(run.teamId, operationId).catch(() => undefined);
+  }
+  for (const setId of stopAsked)
+    if (![...inFlight.values()].some(run => run.setId === setId)) stopAsked.delete(setId);
+}
+
+function listSets(owner: object, setIds: readonly string[]) {
+  for (const [setId, owners] of consumers) {
+    if (setIds.includes(setId) || !owners.delete(owner) || owners.size) continue;
+    consumers.delete(setId);
+  }
+  for (const setId of setIds) {
+    let owners = consumers.get(setId);
+    if (!owners) consumers.set(setId, (owners = new Set()));
+    owners.add(owner);
+    // Wanted again: whatever asked it to stop no longer speaks for it.
+    if (owners.size) stopAsked.delete(setId);
+  }
+  stopOrphans();
+}
+
+/**
+ * The person canceled the work these sets were for: this computer's runs of them stop now,
+ * unless another live session still waits for the same set. A session that lists the set
+ * later starts it over from the server, clean.
+ */
+export function stopVariantRuns(teamId: string, setIds: readonly string[]) {
+  for (const setId of setIds) stopAsked.add(setId);
+  // The asking window lets go of the sets in the same breath (its session drops them as it
+  // closes): the look waits for that render, so its own claim does not keep its runs alive.
+  setTimeout(stopOrphans, 0);
+  void teamId;
+}
+
+/** Tests only. */
+export function resetVariantRunsForTests() {
+  consumers.clear();
+  inFlight.clear();
+  stopAsked.clear();
+  stoppedRuns.clear();
+}
 
 async function makeOne(
   teamId: string,
@@ -219,6 +296,7 @@ interface Pass {
 async function makeVariation(pass: Pass, setId: string, index: number): Promise<VariationResult> {
   const { deps } = pass;
   for (;;) {
+    if (abandoned(setId)) return 'ended';
     let answer: SpaceCatalogVariantRun | null;
     try {
       answer = await pass.ask(async () =>
@@ -250,11 +328,14 @@ async function makeVariation(pass: Pass, setId: string, index: number): Promise<
       return 'ended';
     }
     const run = answer;
+    inFlight.set(run.operationId, { teamId: pass.teamId, setId, deps });
     try {
       await pass.made(() => makeOne(pass.teamId, run, deps));
       pass.onMade?.();
       return 'made';
     } catch (error) {
+      // Stopped here because nobody waits for it: an end, not a failure, and no new run.
+      if (stoppedRuns.delete(run.operationId)) return 'ended';
       const code = codeOf(error);
       // The agent is already making this one (a page before this one handed it over).
       if (code === 'WRONG_STATE') return 'waiting';
@@ -264,7 +345,11 @@ async function makeVariation(pass: Pass, setId: string, index: number): Promise<
       if (UNANSWERED.has(code)) return { stopped: SPACE_VARIANTS_UNREACHABLE };
       // This run failed on this computer: it is closed, and the server opens the next one.
       await deps.cancel(pass.teamId, run.operationId).catch(() => undefined);
+    } finally {
+      inFlight.delete(run.operationId);
+      stoppedRuns.delete(run.operationId);
     }
+    if (abandoned(setId)) return 'ended';
   }
 }
 
@@ -539,6 +624,14 @@ export function useSpaceCatalogVariantRunner(input: {
     listChanged.current = deferred();
     before.resolve();
   }, [key]);
+  // This session waits for the sets it lists while it is active (096): a canceled neighbour's
+  // stop leaves them running.
+  const owner = useRef({});
+  const setIds = active ? input.sets.map(set => set.setId).join(',') : '';
+  useEffect(() => {
+    listSets(owner.current, setIds ? setIds.split(',') : []);
+  }, [setIds]);
+  useEffect(() => () => listSets(owner.current, []), []);
 
   // Leaving (the creation is no longer shown, another space, the page closes) ends the session:
   // its pass opens no more runs, and its pending look is dropped.
