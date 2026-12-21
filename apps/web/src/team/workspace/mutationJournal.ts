@@ -62,6 +62,20 @@ export class WorkspaceMutationJournal {
       throw unavailable();
     }
   }
+  /**
+   * Which of these an unfinished intent holds, when a start over exactly this set would be
+   * refused: an intent over the same set is resumed by `acquire`, one that overlaps it only
+   * partly is not (it stays until its own result is known).
+   */
+  heldBy(materialIds: readonly string[]): string[] {
+    const wanted = canonicalIds(materialIds);
+    const pending = this.list();
+    if (pending.some(intent => JSON.stringify(intent.materialIds) === JSON.stringify(wanted))) {
+      return [];
+    }
+    const held = new Set(pending.flatMap(intent => intent.materialIds));
+    return materialIds.filter(id => held.has(id.toLowerCase()));
+  }
   acquire(materialIds: readonly string[], options?: { fresh?: boolean }): WorkspaceMutationIntent {
     if (
       materialIds.length < 1 ||

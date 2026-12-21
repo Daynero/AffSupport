@@ -136,13 +136,35 @@ export function useCatalogManagerTrash({
     }
     await withBusy(ids, async () => {
       if (managerTrash) {
+        // A catalog an earlier bulk delete never finished blocks any new one that includes it;
+        // the rest go ahead, and the person is told which stayed and why.
+        const held = new Set(managerTrash.heldByUnfinished(ids));
+        const startIds = ids.filter(id => !held.has(id));
+        const heldNames = rows
+          .filter(row => held.has(row.catalogId))
+          .map(row => (row.name || row.catalogId).slice(0, 40));
+        const names = `${heldNames.slice(0, 3).join(', ')}${heldNames.length > 3 ? '…' : ''}`;
+        if (!startIds.length) {
+          push({ tone: 'error', text: t('teamCatalogTrashHeldAll', { names }) });
+          return;
+        }
         const group = await managerTrash.start(
-          trashRows.filter(row => ids.includes(row.id)),
+          trashRows.filter(row => startIds.includes(row.id)),
           teamApi
         );
         if (!owner.current()) return;
         setTrashGroups(current => new Set([...current, group.id]));
         setConfirmDelete([]);
+        if (held.size) {
+          push({
+            tone: 'warning',
+            text: t('teamCatalogTrashHeldSome', {
+              started: startIds.length,
+              held: held.size,
+              names
+            })
+          });
+        }
         return;
       }
       try {

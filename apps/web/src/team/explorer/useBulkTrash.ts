@@ -599,6 +599,23 @@ export function useBulkTrash(
     },
     [client, teamId, scopeCurrent]
   );
+  /**
+   * Which of these an earlier, unfinished bulk trash still holds in this browser's journal.
+   * A start over a set that only partly overlaps such an intent is refused for good (production
+   * 2026-12-21: one catalog stuck since 13.12 blocked deleting 53 others), so the caller sets
+   * these aside and starts the rest. An intent over exactly this set is resumed, not held.
+   */
+  const heldByUnfinished = useCallback(
+    (ids: readonly string[]): string[] => {
+      try {
+        return mutationJournal().heldBy(ids);
+      } catch {
+        // An unreadable journal is for `start` to refuse in its own words.
+        return [];
+      }
+    },
+    [mutationJournal]
+  );
   const claim = useCallback((ids: readonly string[]) => {
     const change = (delta: number) =>
       setClaims(previous => {
@@ -628,6 +645,7 @@ export function useBulkTrash(
     claimed,
     uncertain: scopeCurrent() && uncertain,
     start,
+    heldByUnfinished,
     retry: execute,
     refresh,
     acknowledgeVisible,

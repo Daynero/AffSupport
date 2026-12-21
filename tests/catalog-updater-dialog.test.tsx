@@ -1420,6 +1420,7 @@ it('rediscovers an unfinished hosted catalog batch after reopening without unrel
       uncertain: true,
       historicalReceipts: new Map(),
       start: vi.fn(),
+      heldByUnfinished: vi.fn(() => []),
       retry: vi.fn(),
       refresh: vi.fn(),
       dismiss: vi.fn(),

@@ -1816,6 +1816,10 @@ export const en = {
   teamTaskCleanupRetained:
     'Attachment removed. The file was kept because it may be used elsewhere or was not uploaded for a task.',
   teamTaskCleanupTrashed: 'Unused attachment file moved to the space trash.',
+  teamCatalogTrashHeldAll:
+    'Nothing was started: the earlier delete of these catalogs did not finish ({names}). Retry it in the card above or refresh the list.',
+  teamCatalogTrashHeldSome:
+    'Delete started. Catalogs: {started}. Not deleted yet: {held} ({names}), because their earlier delete did not finish. Retry it in the card, or take them out of the selection.',
   teamBulkTrashFile: 'File {number}',
   teamBulkTrashHide: 'Hide this panel',
   teamBulkTrashHistoricalChanged: 'it has changed since, refresh the list before a new action',

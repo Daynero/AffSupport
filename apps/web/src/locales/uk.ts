@@ -1802,6 +1802,10 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskCleanupRetained:
     'Вкладення відкріплено. Файл збережено: не підтверджено походження або відсутність іншого використання.',
   teamTaskCleanupTrashed: 'Невикористаний файл вкладення перенесено до кошика простору.',
+  teamCatalogTrashHeldAll:
+    'Видалення не розпочато: попереднє видалення цих каталогів не завершилось ({names}). Повторіть його в картці вище або оновіть список.',
+  teamCatalogTrashHeldSome:
+    'Видалення розпочато. Каталогів: {started}. Ще не видалено: {held} ({names}), бо їхнє попереднє видалення не завершилось. Повторіть його в картці або зніміть їх із вибору.',
   teamBulkTrashFile: 'Файл {number}',
   teamBulkTrashHide: 'Прибрати панель',
   teamBulkTrashHistoricalChanged: 'відтоді файл змінився, оновіть список перед новою дією',
