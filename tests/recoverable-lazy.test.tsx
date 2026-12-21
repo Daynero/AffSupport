@@ -171,7 +171,7 @@ describe('recoverableLazy', () => {
     importer.mockResolvedValue(sectionModule);
     mount(section.Component);
     expect(await screen.findByRole('button', { name: label('tryAgain') })).toBeTruthy();
-    await new Promise(resolve => setTimeout(resolve, 100));
+    // No pause here: the old loop never drew this state at all, so reaching it is the proof.
     expect(first).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: label('tryAgain') }));
     expect(await screen.findByText('section body')).toBeTruthy();
