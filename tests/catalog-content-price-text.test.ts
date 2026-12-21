@@ -48,11 +48,7 @@ function plan(
 const price = (
   from: number,
   to: number,
-  discount: CatalogContentAction extends infer A
-    ? A extends { kind: 'price' }
-      ? A['discount']
-      : never
-    : never
+  discount: 'none' | 'keep' | { from: number; to: number }
 ): CatalogContentAction => ({ kind: 'price', price: { from, to }, discount });
 
 describe('a price drawn from a range', () => {

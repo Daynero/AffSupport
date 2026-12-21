@@ -192,6 +192,7 @@ describe('catalog content queue', () => {
     expect(items[1]?.skip).toBe('updating');
     expect(onSettled).toHaveBeenCalledWith({
       kind: 'apply',
+      content: 'link',
       changed: 2,
       skipped: 1,
       codes: ['updating']
@@ -222,6 +223,7 @@ describe('catalog content queue', () => {
     expect(new Set(keys).size).toBe(3);
     expect(onSettled).toHaveBeenLastCalledWith({
       kind: 'undo',
+      content: 'link',
       changed: 2,
       skipped: 1,
       codes: ['SOURCE_CHANGED']
