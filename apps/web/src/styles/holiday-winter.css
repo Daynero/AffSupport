@@ -316,7 +316,8 @@
   z-index: var(--layer-raised);
   top: calc(var(--space-1) * -1);
   left: calc(var(--holiday-cap-x) + var(--holiday-cap-width));
-  width: calc(var(--holiday-loop) * 6);
+  /* Six loops, never past the header's middle: the chips sit on the right on a narrow window. */
+  width: min(calc(var(--holiday-loop) * 6), 40%);
   height: var(--space-5);
   background:
     radial-gradient(
