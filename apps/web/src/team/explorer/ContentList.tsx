@@ -19,7 +19,7 @@ import { FolderOpen, Paperclip } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { QueueMark } from './QueueMark';
 import { displayedSize, formatDate } from '../../format';
-import { KIND_LABEL, KIND_REASON, PREVIEWABLE_KINDS, previewSummary } from './rowKinds';
+import { KIND_REASON, PREVIEWABLE_KINDS, kindLabelKey, previewSummary } from './rowKinds';
 import { useExplorer } from './ExplorerProvider';
 import { MorePages } from './MorePages';
 import { sortByColumn, type ExplorerSort, type SortKey } from './sort';
@@ -33,6 +33,9 @@ import { useMaterialDrag } from './materialDrag';
 import { suppressShiftTextSelection, useRowPress } from './useSelectionGestures';
 import type { Modifiers } from './selectionGestures';
 import { RowActions, type RowActionsProps } from './RowActions';
+import { RowName } from './RowName';
+import { useReturnToViewedFile } from './useReturnToViewedFile';
+import { warmPreviewActions } from '../preview/warmPreviewActions';
 import { MaterialTags } from '../labels/MaterialTags';
 import { RankEmblem } from '../ranks/RankEmblem';
 import { launchCountText, rankFactsText } from '../ranks/RankFacts';
@@ -120,6 +123,7 @@ export function ContentList({
 }) {
   const { t } = useI18n();
   const { teamId, openFolder, selectedId, selectedIds, toggleSelected } = useExplorer();
+  useReturnToViewedFile();
   const drag = useMaterialDrag({ selectedIds, rows, onDropMaterials });
   /* The team's one thumbnail session, shared with the tiles: asked for only when some row here
      has a picture to show. */
@@ -360,7 +364,10 @@ function Row({
   const previewable = PREVIEWABLE_KINDS.has(row.kind);
   const open = () => {
     if (row.kind === 'folder') onOpenFolder(row.driveFileId);
-    else if (previewable) onPreview?.(previewSummary(row));
+    else if (previewable) {
+      warmPreviewActions();
+      onPreview?.(previewSummary(row));
+    }
   };
   return (
     <TableRow
@@ -444,23 +451,25 @@ function Row({
         ) : (
           <KindIcon kind={row.kind} />
         )}{' '}
-        <Button
-          variant="ghost"
-          className="team-explorer-row-open"
-          /* The list's own keys walk the files; a tab stop on each name would take Space and Enter. */
-          tabIndex={-1}
-          /* The name selects like the rest of the row, and opens on the
+        <RowName row={row} actions={actions}>
+          <Button
+            variant="ghost"
+            className="team-explorer-row-open"
+            /* The list's own keys walk the files; a tab stop on each name would take Space and Enter. */
+            tabIndex={-1}
+            /* The name selects like the rest of the row, and opens on the
              second press like the rest of the row (024): it used to open on
              the first, so the same row did two things depending on where the
              press landed. */
-          onClick={event => {
-            event.stopPropagation();
-            onPress(row, event);
-          }}
-        >
-          {/* A double press reaches the row's own, which opens. */}
-          {row.name}
-        </Button>
+            onClick={event => {
+              event.stopPropagation();
+              onPress(row, event);
+            }}
+          >
+            {/* A double press reaches the row's own, which opens. */}
+            {row.name}
+          </Button>
+        </RowName>
         {/* Its tags follow the name (081), where the colour dot was: one line, so a long
             list keeps one row height. */}
         <MaterialTags teamId={row.teamId} material={row} labels={row.labels} canEdit={canTag} />
@@ -487,7 +496,7 @@ function Row({
           )}
         </TableCell>
       )}
-      <TableCell className="team-explorer-row-kind">{t(KIND_LABEL[row.kind])}</TableCell>
+      <TableCell className="team-explorer-row-kind">{t(kindLabelKey(row))}</TableCell>
       <TableCell className="team-explorer-row-date">
         {formatDate(row.modifiedAt, language)}
       </TableCell>
@@ -495,7 +504,7 @@ function Row({
           before the row's own buttons, which is where the eye already ends its
           run across the row. */}
       <TableCell className="team-explorer-row-meta">
-        {row.kind === 'folder' ? '' : (displayedSize(row.sizeBytes, row.mimeType) ?? '')}
+        {row.kind === 'folder' ? '' : (displayedSize(row.sizeBytes, row.mimeType, language) ?? '')}
       </TableCell>
       {actions && (
         <TableCell className="team-explorer-row-actions" onClick={event => event.stopPropagation()}>

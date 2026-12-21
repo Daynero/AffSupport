@@ -172,7 +172,6 @@ function AccountHeading({ t }: { t: Translator }) {
     <header className="page-heading">
       <div>
         <h2>{t('accountTitle')}</h2>
-        <p>{t('accountSubtitle')}</p>
       </div>
     </header>
   );

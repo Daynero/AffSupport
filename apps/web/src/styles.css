@@ -7740,7 +7740,11 @@ button,
 .team-preview-actions-bar {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-1);
+  /* Room for «Швидкий запуск», «Скачати» and «…», kept while they load (090, FR-035). */
+  min-width: calc(3 * var(--control-height-md) + 2 * var(--space-1));
+  min-height: var(--control-height-md);
 }
 .team-preview-content {
   min-height: 220px;
@@ -15395,10 +15399,6 @@ a.history-subject {
 }
 .team-invite-form > .ui-button {
   grid-column: 1 / -1;
-}
-.team-invite-form .team-member-scope {
-  grid-column: 1 / -1;
-  margin: 0;
 }
 
 .team-invite-role-summary {

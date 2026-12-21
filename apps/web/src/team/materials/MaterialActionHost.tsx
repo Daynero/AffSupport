@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useRef, useState, type ReactNode } from 'react';
 import { startLaunchWith } from '../launches/launchSeed';
 import { recordOriginalResultDelivery } from '../library/original-result-analytics';
 import type { TeamAnalyticsStorage, TeamPermissions } from '@video-compressor/shared';
@@ -12,6 +12,7 @@ import {
   FileTrigger,
   LoadingState,
   Modal,
+  Popover,
   type FileTriggerHandle
 } from '../../components/ui/index';
 import { useMaterialLink } from './useMaterialLink';
@@ -27,9 +28,8 @@ import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import { useMaterialActions, type MaterialActionsClient } from '../catalog/useMaterialActions';
 import type { ActionHandlers } from './useMaterialActionList';
 import type { MaterialRef } from './actions';
-import { MaterialNoteDialog } from './MaterialNote';
-import { useExplorerOptional } from '../explorer/ExplorerProvider';
-import { catalogNameKey } from '../explorer/catalogPostcondition';
+import { MaterialNoteDialog, MaterialNotePopover } from './MaterialNote';
+import { selectBaseName, useRenameDraft } from './useRenameDraft';
 
 const MaterialTagMenu = lazy(() =>
   import('../labels/MaterialTagMenu').then(module => ({ default: module.MaterialTagMenu }))
@@ -76,6 +76,17 @@ export interface MaterialActionHostInput {
    * sharing dialog (production, 2026-12-07).
    */
   catalogAddress?: { url: string; feed: boolean };
+  /**
+   * Renaming where the name is drawn: a surface that has the row or tile on screen starts the
+   * field there and answers true; the dialog below is the way for every place that has not (the
+   * viewer, the details pane, search results) and for a surface that answers false.
+   */
+  inlineRename?: () => boolean;
+  /**
+   * The row or tile «Tags» and «Note» grow out of, read when they are chosen. Without it, or
+   * when it answers null, they open as a dialog, as they do wherever there is no row to point at.
+   */
+  popoverAnchor?: () => HTMLElement | null;
 }
 
 export interface MaterialActionHostResult {
@@ -99,12 +110,14 @@ export function useMaterialActionHost({
   onChanged,
   onTrashed,
   spaceCatalog = false,
-  catalogAddress
+  catalogAddress,
+  inlineRename,
+  popoverAnchor
 }: MaterialActionHostInput): MaterialActionHostResult {
   const { t } = useI18n();
   const { push } = useToasts();
   const [prompt, setPrompt] = useState<'rename' | 'move' | 'note' | 'tags' | null>(null);
-  const [newName, setNewName] = useState(material.name);
+  const anchored = useRef<HTMLElement | null>(null);
   const uploadInput = useRef<FileTriggerHandle>(null);
   const link = useMaterialLink({
     teamId,
@@ -114,22 +127,6 @@ export function useMaterialActionHost({
     surface,
     canShare: permissions.edit
   });
-
-  /**
-   * Select the base name, leaving the extension alone.
-   *
-   * Renaming almost always means replacing the name and keeping `.mp4`, so the
-   * field opens with exactly the part that changes already selected. Losing
-   * this was the kind of small thing nobody reports and everybody feels.
-   *
-   * On focus rather than on mount: the dialog decides who gets focus first, and
-   * a selection made before that is thrown away by it.
-   */
-  const selectBaseName = useCallback((event: { currentTarget: HTMLInputElement }) => {
-    const node = event.currentTarget;
-    const dot = node.value.lastIndexOf('.');
-    node.setSelectionRange(0, dot > 0 ? dot : node.value.length);
-  }, []);
 
   const actions = useMaterialActions({
     teamId,
@@ -203,24 +200,11 @@ export function useMaterialActionHost({
     return false;
   };
 
-  /*
-   * A folder renamed to a name its neighbour already has says so in the field, before anything is
-   * sent and again if the server is the one that finds out (FR-026). The dialog stays open.
-   */
-  const explorerContext = useExplorerOptional();
-  const [renameRefused, setRenameRefused] = useState<string | null>(null);
-  const renameClash =
-    material.kind === 'folder' &&
-    newName.trim() !== material.name &&
-    (renameRefused === newName.trim() ||
-      (explorerContext
-        ?.childrenOf(material.parentFolderId ?? null)
-        .some(
-          node =>
-            node.name !== material.name &&
-            catalogNameKey(node.name) === catalogNameKey(newName.trim())
-        ) ??
-        false));
+  const draft = useRenameDraft({
+    material,
+    rename: actions.rename,
+    onDone: () => setPrompt(null)
+  });
   const [confirmR2Trash, setConfirmR2Trash] = useState(false);
   // In a space on Soty storage a catalog is deleted for good, whichever way it was found to be one.
   const spaceR2 = isR2Space(teamId);
@@ -321,12 +305,19 @@ export function useMaterialActionHost({
     download: () => void actions.download(),
     downloadWithMetadata: () => void actions.downloadWithMetadata(),
     rename: () => {
-      setNewName(material.name);
+      if (inlineRename?.()) return;
+      draft.reset(material.name);
       setPrompt('rename');
     },
     move: () => setPrompt('move'),
-    note: () => setPrompt('note'),
-    tags: () => setPrompt('tags'),
+    note: () => {
+      anchored.current = popoverAnchor?.() ?? null;
+      setPrompt('note');
+    },
+    tags: () => {
+      anchored.current = popoverAnchor?.() ?? null;
+      setPrompt('tags');
+    },
     uploadInto: () => uploadInput.current?.open(),
     trash: () => void trashWithR2Warning(),
     restore: () => void actions.restore(),
@@ -353,6 +344,17 @@ export function useMaterialActionHost({
           video: { id: material.id, name: material.name }
         })
       )
+  };
+
+  /** A popover is closed and focus goes back to the row it grew out of, where the keys are. */
+  const closePopover = () => {
+    const from = anchored.current;
+    setPrompt(null);
+    window.setTimeout(() => {
+      const keys = from?.closest<HTMLElement>('.team-explorer-content-keys');
+      if (keys && (!document.activeElement || document.activeElement === document.body))
+        keys.focus({ preventScroll: true });
+    }, 0);
   };
 
   const dialogs = (
@@ -523,7 +525,7 @@ export function useMaterialActionHost({
                 color="primary"
                 variant="solid"
                 loading={actions.busy}
-                disabled={renameClash}
+                disabled={draft.clash}
               >
                 {t('teamFileRename')}
               </Button>
@@ -534,60 +536,74 @@ export function useMaterialActionHost({
             id="material-rename-form"
             onSubmit={event => {
               event.preventDefault();
-              // The same name is not a change: nothing to ask the storage, nothing to leave open.
-              if (newName.trim() === material.name) {
-                setPrompt(null);
-                return;
-              }
-              if (renameClash) return;
-              void actions.rename(newName).then(code => {
-                if (!code) setPrompt(null);
-                else if (code === 'NAME_CONFLICT') setRenameRefused(newName.trim());
-              });
+              void draft.submit();
             }}
           >
             <FormField
               label={t('teamFileNewName')}
               htmlFor="material-rename-name"
-              error={renameClash ? t('teamExplorerFolderExists') : undefined}
+              error={draft.clash ? t('teamExplorerFolderExists') : undefined}
             >
               <Input
                 id="material-rename-name"
-                invalid={renameClash}
-                value={newName}
+                invalid={draft.clash}
+                value={draft.value}
                 onFocus={selectBaseName}
-                onChange={event => setNewName(event.target.value)}
+                onChange={event => draft.setValue(event.target.value)}
               />
             </FormField>
           </form>
         </Modal>
       )}
-      {prompt === 'note' && (
-        <MaterialNoteDialog
-          teamId={teamId}
-          materialId={material.id}
-          name={material.name}
-          canEdit={permissions.manage_metadata === true}
-          onClose={() => setPrompt(null)}
-        />
-      )}
-      {prompt === 'tags' && (
-        <Modal
-          nested
-          size="sm"
-          title={t('materialTagsOf', { name: material.name })}
-          onClose={() => setPrompt(null)}
-          footer={
-            <Button color="neutral" variant="ghost" onClick={() => setPrompt(null)}>
-              {t('teamClose')}
-            </Button>
-          }
-        >
-          <Suspense fallback={<LoadingState label={t('loading')} />}>
-            <MaterialTagMenu teamId={teamId} targets={[{ id: material.id }]} />
-          </Suspense>
-        </Modal>
-      )}
+      {prompt === 'note' &&
+        (anchored.current ? (
+          <MaterialNotePopover
+            teamId={teamId}
+            materialId={material.id}
+            canEdit={permissions.manage_metadata === true}
+            anchor={anchored}
+            onClose={closePopover}
+          />
+        ) : (
+          <MaterialNoteDialog
+            teamId={teamId}
+            materialId={material.id}
+            name={material.name}
+            canEdit={permissions.manage_metadata === true}
+            onClose={() => setPrompt(null)}
+          />
+        ))}
+      {prompt === 'tags' &&
+        (anchored.current ? (
+          <Popover
+            open
+            onClose={closePopover}
+            anchor={anchored}
+            placement="bottom-start"
+            label={t('materialTagsOf', { name: material.name })}
+            className="team-task-label-menu-popover team-row-popover"
+          >
+            <Suspense fallback={null}>
+              <MaterialTagMenu teamId={teamId} targets={[{ id: material.id }]} />
+            </Suspense>
+          </Popover>
+        ) : (
+          <Modal
+            nested
+            size="sm"
+            title={t('materialTagsOf', { name: material.name })}
+            onClose={() => setPrompt(null)}
+            footer={
+              <Button color="neutral" variant="ghost" onClick={() => setPrompt(null)}>
+                {t('teamClose')}
+              </Button>
+            }
+          >
+            <Suspense fallback={<LoadingState label={t('loading')} />}>
+              <MaterialTagMenu teamId={teamId} targets={[{ id: material.id }]} />
+            </Suspense>
+          </Modal>
+        ))}
       {prompt === 'move' && (
         <FolderPicker
           teamId={teamId}

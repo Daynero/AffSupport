@@ -703,14 +703,16 @@ button.team-task-label-chip:hover:not(:disabled),
   max-width: 40%;
   flex: 0 1 auto;
 }
-/* On a tile the tags have their own line above the facts; the empty way to add one sits at the
-   far end of the facts' line instead. */
+/* On a tile the facts are always the first line under the name, so they stand at one height along
+   a row whatever the tiles carry (090, FR-031); the tags take their own line beneath them, and a
+   tile with none has no empty line. The empty way to add a tag sits at the far end of the facts'
+   line instead. */
 .team-explorer-tile-meta {
   flex-wrap: wrap;
 }
 .team-explorer-tile-meta > .team-material-tags-slot:has(.team-material-tags) {
   flex: 1 0 100%;
-  order: -1;
+  order: 2;
 }
 .team-explorer-tile-meta > .team-material-tags-slot:has(.team-material-tags-add) {
   order: 1;

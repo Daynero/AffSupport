@@ -7,10 +7,12 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  Rocket,
   Trash2
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
+import { useTeam } from '../team/TeamContext';
 import {
   Button,
   ConfirmDialog,
@@ -529,6 +531,7 @@ function ReadyCard({
   onOpen: () => void;
 }) {
   const { t, language } = useI18n();
+  const { can } = useTeam();
   const picture = useTile(media, video.id);
   const length = useFacts(media, video.id)?.durationMs || null;
   const inFolder = (open: boolean) =>
@@ -567,6 +570,21 @@ function ReadyCard({
           icon: <FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
           onSelect: () => navigateTo(inFolder(false))
         },
+        ...(can('edit')
+          ? [
+              {
+                id: 'launch',
+                label: t('studioLaunch'),
+                icon: <Rocket size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+                onSelect: () =>
+                  void import('../team/launches/launchSeed').then(launches =>
+                    launches.startLaunchWith(teamId, 'full', 'video', [
+                      { id: video.id, name: video.name }
+                    ])
+                  )
+              } satisfies MenuEntry
+            ]
+          : []),
         {
           id: 'montage',
           label: t('studioOpenMontage'),

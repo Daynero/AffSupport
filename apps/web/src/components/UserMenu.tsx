@@ -10,6 +10,7 @@ import {
   Moon,
   RefreshCw,
   ShieldCheck,
+  Snowflake,
   Sun,
   type LucideIcon
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import { openNativeAppUpdate } from '../updates/openNativeAppUpdate';
 import { useI18n } from '../i18n';
 import { navigateTo, useBrowserRoute } from '../lib/navigation';
 import { useTheme } from '../lib/theme';
+import { useHolidayEnabled } from '../lib/holiday-switch';
 import { analytics } from '../analytics/service';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
@@ -61,6 +63,7 @@ export function UserMenu() {
   const { user, profile, isAdmin, signOut, status } = useAuth();
   const { t, language, setLanguage } = useI18n();
   const { theme, toggleTheme } = useTheme();
+  const holiday = useHolidayEnabled();
   const route = useBrowserRoute();
   const agent = useOptionalAgentStatus();
   // The update dialog is otherwise reachable only while an update is under way: a
@@ -167,8 +170,8 @@ export function UserMenu() {
     /* Theme and language live here, not in the bar (092, W4): one row each, naming the value
        it has now; pressing it switches to the other. The bar keeps cells, limit, connection and
        this menu.
-       NEIGHBOURS: two rows land in this group later — «Святкове оформлення» (useHolidayEnabled(),
-       lib/holiday-switch.ts) and «Атлас» (added by its own wave). Keep the group together. */
+       The holiday decorations' switch sits here in a season only (the same hook as /account, so
+       one event). NEIGHBOURS: «Атлас» lands in this group later (its own wave). Keep it together. */
     'separator',
     {
       id: 'theme',
@@ -186,6 +189,22 @@ export function UserMenu() {
       ariaLabel: `${t('language')}: ${language === 'uk' ? 'Українська' : 'English'}`,
       onSelect: () => setLanguage(language === 'uk' ? 'en' : 'uk')
     },
+    ...(holiday.holiday
+      ? [
+          // Its own section: a ticked row turns the section it stands in into checkboxes, and
+          // theme and language are commands.
+          'separator' as const,
+          {
+            id: 'holiday',
+            label: t('accountHolidayDecorations'),
+            icon: icon(Snowflake),
+            checked: holiday.enabled,
+            toggle: true,
+            keepOpen: true,
+            onSelect: () => holiday.setEnabled(!holiday.enabled)
+          } satisfies MenuEntry
+        ]
+      : []),
     'separator',
     {
       id: 'sign-out',
@@ -226,7 +245,7 @@ export function UserMenu() {
         onClose={() => setOpen(false)}
         anchor={trigger}
         placement="bottom-end"
-        minWidth={264}
+        minWidth={296}
         label={t('userMenu')}
         className="user-menu-panel"
         items={items}
