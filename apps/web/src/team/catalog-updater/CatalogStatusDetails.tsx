@@ -1,7 +1,7 @@
 import { growLabel } from './CatalogGrowCount';
 import { usePrivateCacheEpoch } from '../private-cache-scope';
 import { createReadCoordinator, withReadDeadline } from '../readCoordinator';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CatalogUpdateAttempt, CatalogUpdateProfile } from '@video-compressor/shared';
 import { ChevronDown } from 'lucide-react';
 import type { CatalogDriveConnectionInfo } from '../../api/catalog-manager-runtime';
@@ -57,7 +57,7 @@ function CatalogStatusDetailsScope({
   activeAttemptId,
   currentFailureCode,
   load,
-  onClose,
+  head,
   onRetry,
   checkingDelivery = false,
   retryDisabled = false,
@@ -78,7 +78,8 @@ function CatalogStatusDetailsScope({
     catalogId: string,
     options?: { signal?: AbortSignal }
   ) => Promise<CatalogUpdateAttempt[]>;
-  onClose: () => void;
+  /** The first line: the catalog's state in its word, and the one sentence behind it. */
+  head?: ReactNode;
   onRetry?: (sourceAttemptId: string) => Promise<void> | void;
   retryDisabled?: boolean;
   checkingDelivery?: boolean;
@@ -202,11 +203,19 @@ function CatalogStatusDetailsScope({
       : code === 'NEEDS_REAUTH'
         ? teamErrorMessageFor({ code }, t)
         : catalogCodeMessage(code, t);
+  // A retry runs the catalog as it is set now, not as the failed round was.
+  const retryCurrentProfile =
+    retrySource &&
+    currentProfileVersion !== undefined &&
+    retrySource.profileVersion !== null &&
+    retrySource.profileVersion !== undefined &&
+    retrySource.profileVersion !== currentProfileVersion;
   const retryButton = (
     <Button
       type="button"
       size="sm"
       variant="secondary"
+      title={retryCurrentProfile ? t('catalogUpdaterRetryCurrentProfile') : undefined}
       disabled={retryPending || retryDisabled}
       onClick={() => retrySource && void retry(retrySource.attemptId)}
     >
@@ -224,75 +233,30 @@ function CatalogStatusDetailsScope({
         : currentFailureCode
           ? 'failed'
           : null;
+  const showRetry = canRetry;
   return (
-    <div
-      className="team-updater-profile catalog-history"
-      role="group"
-      aria-label={t('catalogUpdaterHistory')}
-    >
-      <div className="team-updater-profile-actions">
-        <strong>{t('catalogUpdaterHistory')}</strong>
-        <Button type="button" size="sm" variant="ghost" onClick={onClose}>
-          {t('catalogUpdaterClose')}
-        </Button>
-      </div>
-      {/* What stands now, in words a person can act on (072, П5): what happened, whether it is
-          serious, what to do — and the button that does it. */}
-      {standing === 'other_folder' && (
-        <Alert
-          color="warning"
-          live="alert"
-          title={t('catalogOtherFolderTitle')}
-          action={
-            sheetUrl ? (
-              <Link href={sheetUrl} target="_blank" rel="noopener noreferrer">
-                {t('catalogIconsOpenSheet')}
-              </Link>
-            ) : undefined
-          }
-        >
-          {driveConnection?.spaceFolderName
-            ? t('catalogOtherFolderBody', {
-                folder: driveConnection.folderName ?? '',
-                space: driveConnection.spaceFolderName
-              })
-            : t('catalogOtherFolderBodyNoSpace', { folder: driveConnection?.folderName ?? '' })}
-        </Alert>
-      )}
-      {standing === 'reconnect' && (
-        <Alert
-          color="warning"
-          live="alert"
-          title={t('catalogDriveReconnectTitle')}
-          action={
+    <div className="catalog-history" role="group" aria-label={t('catalogUpdaterHistory')}>
+      {head}
+      {/* The way on, straight under the sentence (072, П5; 091): run the failed round again, or
+          the button that repairs what it failed on — the folder the catalog stands in, the
+          connection, the cause of the last failure. */}
+      {showRetry || (standing !== null && standing !== 'restored') ? (
+        <div className="catalog-history-footer">
+          {showRetry && retryButton}
+          {standing === 'other_folder' && sheetUrl && (
+            <Link href={sheetUrl} target="_blank" rel="noopener noreferrer">
+              {t('catalogIconsOpenSheet')}
+            </Link>
+          )}
+          {standing === 'reconnect' && (
             <CatalogFixButton
               teamId={teamId}
               code={driveConnection?.state === 'root_missing' ? 'ROOT_MISSING' : 'NEEDS_REAUTH'}
             />
-          }
-        >
-          {t('catalogDriveReconnectBody')}
-        </Alert>
-      )}
-      {standing === 'restored' && (
-        <Alert
-          color="info"
-          title={t('catalogDriveRestoredTitle')}
-          action={canRetry ? retryButton : undefined}
-        >
-          {t('catalogDriveRestoredBody')}
-        </Alert>
-      )}
-      {standing === 'failed' && (
-        <Alert
-          color="warning"
-          live="alert"
-          title={t('catalogLastUpdateFailedTitle')}
-          action={<CatalogFixButton teamId={teamId} code={currentFailureCode} />}
-        >
-          {catalogCodeMessage(currentFailureCode, t)}
-        </Alert>
-      )}
+          )}
+          {standing === 'failed' && <CatalogFixButton teamId={teamId} code={currentFailureCode} />}
+        </div>
+      ) : null}
       {error && (
         <Alert
           color="error"
@@ -313,9 +277,6 @@ function CatalogStatusDetailsScope({
       )}
       {!error && attempts === null && <p>{t('catalogUpdaterLoading')}</p>}
       {attempts?.length === 0 && <p>{t('catalogUpdaterHistoryEmpty')}</p>}
-      {checkingDelivery && activeAttempt?.result === 'running' && (
-        <p className="field-hint">{t('catalogDeliveryCheckingHint')}</p>
-      )}
       {shownAttempts && shownAttempts.length > 0 && (
         <ol className="catalog-history-list">
           {shownAttempts.map(attempt => {
@@ -542,15 +503,7 @@ function CatalogStatusDetailsScope({
             {t('catalogHistoryShowMore', { count: Math.min(hiddenCount, HISTORY_PAGE) })}
           </Button>
         )}
-        {canRetry && standing !== 'restored' && retryButton}
       </div>
-      {retrySource &&
-        currentProfileVersion !== undefined &&
-        retrySource.profileVersion !== null &&
-        retrySource.profileVersion !== undefined &&
-        retrySource.profileVersion !== currentProfileVersion && (
-          <p className="field-hint">{t('catalogUpdaterRetryCurrentProfile')}</p>
-        )}
     </div>
   );
 }
