@@ -6325,7 +6325,7 @@ export const uk: Record<keyof typeof en, string> = {
   knowledgePlaceTranscription: 'Транскрибація',
   knowledgePlaceTranscriptionPath: 'Провідник → відео → Зробити текст',
   knowledgePlaceTranscriptionSummary:
-    'Текст із відео. Клік на слово — перехід у відео. Експорт і переклад.',
+    'Текст із відео. Клік на слово — перехід у відео. Експорт у файл.',
   knowledgePlaceCompressor: 'Відеокомпресор',
   knowledgePlaceCompressorPath: 'Головна → Відеокомпресор',
   knowledgePlaceCompressorSummary:

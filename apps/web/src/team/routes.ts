@@ -1,7 +1,6 @@
 import {
   CATALOG_FILTER_KEYS,
   TEAM_MATERIAL_ROW_KINDS,
-  isKnowledgePlace,
   normalizeCatalogSearchRequest,
   type CatalogFilterKey,
   type CatalogSearchFilters,
@@ -405,11 +404,13 @@ export function parseTeamRoute(route: string): TeamRoute | null {
   return { kind: 'space', spaceId, section, query };
 }
 
-/** `?knowledge=1` or `?knowledge=<place>` (094); anything else opens nothing. */
+/** `?knowledge=1` or `?knowledge=<place id>` (094); anything else opens nothing. */
 function readKnowledge(params: URLSearchParams): Pick<TeamRouteQuery, 'knowledge'> {
   const raw = params.get('knowledge')?.trim();
   if (!raw) return {};
-  if (raw === '1' || isKnowledgePlace(raw)) return { knowledge: raw };
+  // The shape of a place id, not the list: the list of places (and its texts) stays in the
+  // guide's lazy code, which checks the id itself (atlas-state.ts).
+  if (raw === '1' || /^[a-z][a-z0-9-]{1,47}$/u.test(raw)) return { knowledge: raw };
   return {};
 }
 

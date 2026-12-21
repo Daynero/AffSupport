@@ -88,7 +88,9 @@ describe('the history table of a space', () => {
     };
     expect(read('/team/space-1?knowledge=1')).toBe('1');
     expect(read('/team/space-1/launches?knowledge=quick-launch')).toBe('quick-launch');
-    expect(read('/team/space-1?knowledge=nowhere')).toBeNull();
+    // The address checks the shape only; an unknown place opens the atlas's first page.
+    expect(read('/team/space-1?knowledge=Nowhere%21')).toBeNull();
+    expect(read('/team/space-1?knowledge=')).toBeNull();
     expect(read('/team/space-1')).toBeNull();
     expect(
       buildTeamRoute({ spaceId: 'space-1', section: 'tasks', query: { knowledge: 'tasks' } })

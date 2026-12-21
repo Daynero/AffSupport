@@ -6359,7 +6359,7 @@ export const en = {
   knowledgePlaceTranscription: 'Transcription',
   knowledgePlaceTranscriptionPath: 'Explorer → a video → Make text',
   knowledgePlaceTranscriptionSummary:
-    'Text from a video. A click on a word jumps to it in the video. Export and translation.',
+    'Text from a video. A click on a word jumps to it in the video. Export as a file.',
   knowledgePlaceCompressor: 'Video compressor',
   knowledgePlaceCompressorPath: 'Home → Video compressor',
   knowledgePlaceCompressorSummary:
