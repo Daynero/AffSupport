@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
-import { analytics } from '../analytics/service';
+import { useSyncExternalStore } from 'react';
 
 /**
  * Holiday decorations: the only part that ships in the starting chunks.
@@ -10,7 +9,8 @@ import { analytics } from '../analytics/service';
  * is yes, so outside a holiday's window, or once switched off, nothing of it
  * is downloaded.
  *
- * Adding a holiday: put its window here and its look in `holiday/themes.ts`.
+ * The switch itself (with its analytics) is lib/holiday-switch.ts, read only by the
+ * screens that show it. Adding a holiday: put its window here and its look in `holiday/themes.ts`.
  * The choice is this browser's, like the colour theme (one storage key, kept
  * in step across tabs), so it needs no account column and no migration.
  */
@@ -35,8 +35,8 @@ export const HOLIDAY_CALENDAR: readonly HolidayWindow[] = [
   { id: 'winter', from: '12-06', to: '01-14' }
 ];
 
-const STORAGE_KEY = 'holiday-decorations';
-const CHANGE_EVENT = 'soty-holiday-changed';
+export const HOLIDAY_STORAGE_KEY = 'holiday-decorations';
+export const HOLIDAY_CHANGE_EVENT = 'soty-holiday-changed';
 
 function monthDay(date: Date) {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -59,51 +59,33 @@ export function holidayOn(now: Date = new Date()): HolidayId | null {
 /** False only when this browser has switched the decorations off. */
 export function holidayWanted(): boolean {
   try {
-    return localStorage.getItem(STORAGE_KEY) !== 'off';
+    return localStorage.getItem(HOLIDAY_STORAGE_KEY) !== 'off';
   } catch {
     return true;
   }
 }
 
-/**
- * The season and the reader's choice, kept in step with the account page's
- * switch, the profile menu's and other tabs.
- *
- * `holiday` is the season (null outside every window, and the switch is then
- * not shown); `active` is the season this browser draws.
- */
-export function useHolidayEnabled() {
-  const [holiday] = useState(holidayOn);
-  const [enabled, setEnabledState] = useState(holidayWanted);
+/** Follows the switch wherever it is flipped: this tab's controls or another tab. */
+function subscribe(onChange: () => void) {
+  const sync = (event: Event) => {
+    if (event instanceof StorageEvent && event.key !== HOLIDAY_STORAGE_KEY) return;
+    onChange();
+  };
+  window.addEventListener(HOLIDAY_CHANGE_EVENT, sync);
+  window.addEventListener('storage', sync);
+  return () => {
+    window.removeEventListener(HOLIDAY_CHANGE_EVENT, sync);
+    window.removeEventListener('storage', sync);
+  };
+}
 
-  useEffect(() => {
-    const sync = (event: Event) => {
-      if (event instanceof StorageEvent && event.key !== STORAGE_KEY) return;
-      setEnabledState(holidayWanted());
-    };
-    window.addEventListener(CHANGE_EVENT, sync);
-    window.addEventListener('storage', sync);
-    return () => {
-      window.removeEventListener(CHANGE_EVENT, sync);
-      window.removeEventListener('storage', sync);
-    };
-  }, []);
+/** Whether this browser wants the decorations, kept in step with the switch. */
+export function useHolidayWanted() {
+  return useSyncExternalStore(subscribe, holidayWanted, () => true);
+}
 
-  const setEnabled = useCallback((next: boolean) => {
-    try {
-      if (next) localStorage.removeItem(STORAGE_KEY);
-      else localStorage.setItem(STORAGE_KEY, 'off');
-    } catch {
-      /* A browser that keeps nothing still switches for this visit. */
-    }
-    setEnabledState(next);
-    analytics.track('setting_changed', {
-      setting_name: 'holiday_theme',
-      setting_value: next ? 'on' : 'off',
-      flow_step: 'holiday_theme'
-    });
-    window.dispatchEvent(new Event(CHANGE_EVENT));
-  }, []);
-
-  return { holiday, enabled, active: enabled ? holiday : null, setEnabled };
+/** The holiday to draw now, or null: in its season and not switched off. */
+export function useActiveHoliday(): HolidayId | null {
+  const wanted = useHolidayWanted();
+  return wanted ? holidayOn() : null;
 }

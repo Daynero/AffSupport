@@ -10,7 +10,8 @@ vi.mock('../apps/web/src/analytics/service', () => ({
 }));
 
 import { analytics } from '../apps/web/src/analytics/service';
-import { holidayOn, holidayWanted, useHolidayEnabled } from '../apps/web/src/lib/holiday-gate';
+import { holidayOn, holidayWanted } from '../apps/web/src/lib/holiday-gate';
+import { useHolidayEnabled } from '../apps/web/src/lib/holiday-switch';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const web = path.join(here, '../apps/web/src');
@@ -73,6 +74,7 @@ describe('what ships with the page', () => {
     const gate = readFileSync(path.join(web, 'lib/holiday-gate.ts'), 'utf8');
     expect(gate).not.toMatch(/from '\.\.\/holiday\//);
     expect(gate).not.toMatch(/\.css'/);
+    expect(gate).not.toMatch(/from '\.\.\/analytics/);
   });
 
   it('draws every rule only under the holiday mark, so switching off removes the look', () => {

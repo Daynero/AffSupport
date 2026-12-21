@@ -26,7 +26,7 @@ import { navigateTo, useBrowserRoute } from './lib/navigation';
 import { installAutoCrossfade } from './lib/auto-crossfade';
 import { installPointerGlow } from './lib/pointer-glow';
 import { useI18n } from './i18n';
-import { useHolidayEnabled } from './lib/holiday-gate';
+import { useActiveHoliday } from './lib/holiday-gate';
 
 const ProtectedSoty = lazy(() => import('./ProtectedSoty'));
 
@@ -83,7 +83,7 @@ const HoneycombField = lazy(() =>
 const HolidayLayer = lazy(() => import('./holiday/HolidayLayer'));
 
 function HolidayDecorations() {
-  const { active } = useHolidayEnabled();
+  const active = useActiveHoliday();
   return active ? (
     <Suspense fallback={null}>
       <HolidayLayer holiday={active} />
