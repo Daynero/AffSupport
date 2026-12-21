@@ -115,7 +115,11 @@ describe('language selection and dictionaries', () => {
     expect(translate('en', 'macAppleSilicon')).toBe('Mac (Apple Silicon)');
     expect(translate('uk', 'macAppleSilicon')).toBe('Mac (Apple Silicon)');
     expect(translate('en', 'windows')).toBe('Windows');
-    expect(translate('uk', 'windowsComingSoonBody')).toContain('зараз недоступний');
+    // Windows is always a download; the install window only adds a calm note about SmartScreen.
+    expect(translate('uk', 'installWindowsShort')).toContain('Докладніше');
+    expect(
+      translate('uk', 'installWindowsShort') + translate('uk', 'installWindowsUnsigned')
+    ).not.toMatch(/небезпеч|вірус|ризик|недоступн/iu);
   });
 
   it('formats timer/status/tooltip text in both languages', () => {

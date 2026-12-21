@@ -351,4 +351,18 @@ describe('the catalog manager in the header (070, phase 9д)', () => {
     // Said once: the health indicator does not repeat it.
     expect(document.querySelectorAll('.team-updater-chip')).toHaveLength(1);
   });
+
+  it('keeps every control named while the narrow widths hide its words (W56)', () => {
+    renderHeader();
+    // The words are hidden by CSS alone, so each control is named without them.
+    const find = document.querySelector('.team-space-shell-find');
+    expect(find?.getAttribute('aria-label')).toMatch(/\(.+\)$/u);
+    expect(find?.querySelector('.ui-button-label')).not.toBeNull();
+    const chip = screen.getByRole('link', { name: /^Catalogs: /u });
+    expect(chip.querySelector('.catalog-chip-status')).not.toBeNull();
+    expect(chip.querySelector('.catalog-chip-copy')).not.toBeNull();
+    const indicator = document.querySelector('.team-space-health-indicator');
+    expect(indicator?.getAttribute('aria-label')).toBeTruthy();
+    expect(indicator?.querySelector('.ui-button-label')).not.toBeNull();
+  });
 });

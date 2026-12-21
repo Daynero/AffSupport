@@ -358,11 +358,17 @@
   list-style: none;
 }
 
+/* The pricing page's cards share their rows: name, who it is for, price, storage, cells, people,
+   the team counter, the add-on note, the action. Each card is a subgrid of the list, so «30 ГБ»
+   sits on one line in all three and nothing has to be nudged into place. */
+.public-plans--aligned {
+  row-gap: var(--space-3);
+}
+
 .public-plan {
   display: grid;
-  grid-template-rows: auto auto auto 1fr auto;
-  gap: var(--space-3);
-  height: 100%;
+  grid-row: span 9;
+  grid-template-rows: subgrid;
   padding: var(--space-5);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-xl);
@@ -404,12 +410,6 @@
   letter-spacing: 0;
 }
 
-.public-plan-body {
-  display: grid;
-  align-content: start;
-  gap: var(--space-3);
-}
-
 .public-plan-note {
   margin: 0;
   color: var(--color-text-muted);
@@ -418,12 +418,19 @@
 
 .public-plan-list {
   display: grid;
-  align-content: start;
-  gap: var(--space-2);
+  grid-row: span 3;
+  grid-template-rows: subgrid;
   margin: 0;
   padding: 0;
   list-style: none;
   font-size: var(--text-body);
+}
+
+/* «≈ how much work is that», under the cells: its own quiet line. */
+.public-plan-example {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
 }
 
 .public-plan-compact {
@@ -455,13 +462,24 @@
   font-size: var(--text-title);
 }
 
+/* The team counter: the label and the stepper on one line, one line of result under them. */
 .public-team-size {
   display: grid;
+  align-content: start;
   gap: var(--space-2);
-  justify-items: start;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
 }
 
-.public-team-size > label {
+.public-team-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.public-team-count > label {
   color: var(--color-text-muted);
   font-size: var(--text-label);
   font-weight: var(--weight-label);
@@ -481,14 +499,13 @@
   gap: var(--space-2);
 }
 
-.public-plan-compare {
-  color: var(--color-text-muted);
-}
-
-.public-team-person {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-label);
+/* Above the cards: how to pay on the left, the code field on the right. */
+.public-pricing-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-6);
 }
 
 .public-billing {
@@ -496,6 +513,48 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+}
+
+/* The code field is always on screen and framed in the accent: a person should see at a glance
+   that codes exist. */
+.public-code {
+  display: grid;
+  flex: 0 1 46ch;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+}
+
+.public-code-label {
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+}
+
+.public-code-field {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.public-code-field .public-code-input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.public-code-field .ui-button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.public-code-note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+.public-code-note.is-applied {
+  color: var(--color-accent-text);
 }
 
 .public-billing-note {
@@ -515,8 +574,7 @@
   font-weight: var(--weight-heading);
 }
 
-.public-more-scope,
-.public-referral-line {
+.public-more-scope {
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--text-body);
@@ -672,6 +730,22 @@
   .public-cards,
   .public-steps {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* One column: there is no neighbour to line up with, so each card lays out its own rows. */
+  .public-plans--aligned {
+    row-gap: var(--space-5);
+  }
+
+  .public-plan,
+  .public-plan-list {
+    grid-row: auto;
+    grid-template-rows: none;
+    row-gap: var(--space-3);
+  }
+
+  .public-code {
+    flex-basis: 100%;
   }
 }
 
