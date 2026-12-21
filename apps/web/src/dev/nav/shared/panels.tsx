@@ -28,7 +28,7 @@ import {
   useProtoNav
 } from '../model';
 import { Button, Progress, Slider, Switch } from '../../../components/ui';
-import { LanguageControl, ThemeControl } from './controls';
+import { LanguageControl } from './controls';
 import { PersonAvatar, SpaceTile } from './identity';
 import { MenuGroup, MenuRow } from './menu';
 
@@ -136,9 +136,6 @@ export function ProfilePanel({ onClose, children }: { onClose: () => void; child
         />
       </MenuGroup>
       <MenuGroup>
-        <ControlRow label="Тема">
-          <ThemeControl size="xs" />
-        </ControlRow>
         <ControlRow label="Мова">
           <LanguageControl size="xs" />
         </ControlRow>

@@ -28,7 +28,6 @@ import { Button, Checkbox, SegmentedControl } from '../components/ui/index';
 import { Alert, Empty } from '../components/ui/index';
 import { SotyLogo, SotyMark } from '../components/SotyLogo';
 import { LanguageSwitch } from '../components/LanguageSwitch';
-import { ThemeToggle } from '../components/ThemeToggle';
 import { EnvironmentBadge } from '../components/EnvironmentBadge';
 import { analytics } from '../analytics/service';
 import { LoginPromoField } from './LoginPromoField';
@@ -112,7 +111,6 @@ export function LoginPage() {
           <EnvironmentBadge placement="bar" />
         </div>
         <div className="topbar-cluster">
-          <ThemeToggle />
           <LanguageSwitch />
         </div>
       </header>
