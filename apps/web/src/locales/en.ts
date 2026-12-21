@@ -3488,7 +3488,7 @@ export const en = {
   catalogUpdaterFilterInterval: 'Frequency',
   catalogUpdaterHiddenSelected: '{count} selected outside this filter',
   catalogUpdaterHistory: 'History',
-  catalogUpdaterVideoCatalogs: 'This video\'s catalogs',
+  catalogUpdaterVideoCatalogs: "This video's catalogs",
   catalogUpdaterHistoryFailed: 'Could not load update history.',
   catalogUpdaterHistoryEmpty: 'No update attempts yet.',
   // 081: the catalog sheet editor.
@@ -6160,6 +6160,8 @@ export const en = {
   montageExportWaiting: 'Waiting',
   montageExported: 'The video is ready',
   montageExportedMany: '{count} videos are ready',
+  montageExportLeave: 'You can leave — the export keeps going',
+  montageExportBackground: 'Exporting in the background',
   montageFolder: 'Folder',
   adminTabVady: 'Faults',
   vadyStatusLabel: 'Status',

@@ -22,6 +22,7 @@ import {
   IconButton,
   Input,
   Link,
+  Progress,
   SearchField,
   SegmentedControl,
   Skeleton,
@@ -31,6 +32,7 @@ import { formatMoment } from '../format';
 import { useI18n } from '../i18n';
 import { internalLink, navigateTo, plainClick } from '../lib/navigation';
 import { buildTeamRoute } from '../team/routes';
+import { useStudioPercent } from './activity';
 import { useFacts, useFactsOf, useTile } from './media/hooks';
 import type { MediaLibrary } from './montage/types';
 import { readyShelf, type ReadyEntry } from './project/store';
@@ -103,6 +105,7 @@ export function StudioHome({
   onRetry
 }: HomeProps) {
   const { t } = useI18n();
+  const percents = useStudioPercent(teamId);
   const [removing, setRemoving] = useState<StudioProjectSummary | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -261,6 +264,7 @@ export function StudioHome({
               tool={toolOf(project)}
               media={media}
               working={work.get(project.id) ?? ''}
+              percent={percents.get(project.id) ?? null}
               href={routeFor(project.tool, project.id)}
               onRename={name => onRename(project, name)}
               onDuplicate={() => onDuplicate(project)}
@@ -308,7 +312,7 @@ function Card({
   length: number | null;
   /** The name: the link that is the card, or the field it is being renamed in. */
   main: ReactNode;
-  meta: string;
+  meta: ReactNode;
   menuLabel: string;
   items: MenuEntry[];
 }) {
@@ -414,6 +418,7 @@ function ProjectCard({
   tool,
   media,
   working,
+  percent,
   href,
   onRename,
   onDuplicate,
@@ -424,6 +429,8 @@ function ProjectCard({
   tool: StudioTool | undefined;
   media: MediaLibrary;
   working: string;
+  /** How far an export of it is; null when nothing that can say is running. */
+  percent: number | null;
   href: string;
   onRename: (name: string) => void;
   onDuplicate: () => void;
@@ -462,7 +469,16 @@ function ProjectCard({
           </Link>
         )
       }
-      meta={working || formatMoment(project.updatedAt, language)}
+      meta={
+        percent === null ? (
+          working || formatMoment(project.updatedAt, language)
+        ) : (
+          <span className="studio-project-progress">
+            <Progress value={percent} size="xs" color="primary" decorative flowing />
+            <span>{Math.round(percent)}%</span>
+          </span>
+        )
+      }
       menuLabel={label}
       items={[
         {

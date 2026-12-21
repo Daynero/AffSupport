@@ -6128,6 +6128,8 @@ export const uk: Record<keyof typeof en, string> = {
   montageExportWaiting: 'Чекає',
   montageExported: 'Відео готове',
   montageExportedMany: 'Готово відео: {count}',
+  montageExportLeave: 'Можна вийти — монтаж триває у фоні',
+  montageExportBackground: 'Монтується у фоні',
   montageFolder: 'Тека',
   adminTabVady: 'Вади',
   vadyStatusLabel: 'Статус',

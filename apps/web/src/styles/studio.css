@@ -142,6 +142,22 @@
   white-space: nowrap;
 }
 
+.montage-export-leave {
+  display: block;
+  margin-top: var(--space-2);
+}
+
+.studio-project-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.studio-project-progress .ui-progress {
+  flex: 1;
+  min-width: 0;
+}
+
 .studio-project-actions {
   position: absolute;
   top: var(--space-2);
