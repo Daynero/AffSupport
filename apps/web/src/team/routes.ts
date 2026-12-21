@@ -19,6 +19,7 @@ export const TEAM_SECTIONS = [
   'tasks',
   'launches',
   'studio',
+  'uploads',
   'accounts',
   'members'
 ] as const;

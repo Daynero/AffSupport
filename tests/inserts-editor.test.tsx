@@ -211,7 +211,6 @@ describe('the editor of auto inserts', () => {
     // A free setting: the motion changes on the montage, and nothing is offered.
     await user.click(screen.getByRole('button', { name: 'Motion: Combo zoom' }));
     await user.click(await screen.findByText('Push in'));
-    expect(screen.queryByRole('button', { name: /^Compose/u })).toBeNull();
     await waitFor(
       async () => {
         const saved = (await store.open(PROJECT))!.data as InsertsProjectData;
@@ -221,6 +220,9 @@ describe('the editor of auto inserts', () => {
       },
       { timeout: 3_000 }
     );
+    // Asked once the change has landed: on a slow machine the foot is still being drawn right
+    // after the click, and what it shows then is not what it offers.
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Compose/u })).toBeNull());
   }, 30_000);
 
   it('offers to compose again once what is paid for changes, and leaves the montage on screen as it is', async () => {

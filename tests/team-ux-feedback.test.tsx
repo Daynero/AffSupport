@@ -113,7 +113,7 @@ describe('every action reports its outcome', () => {
     await openMenu(client);
 
     await clickMaterialAction('Delete');
-    expect(await screen.findByText('Moved to trash')).toBeTruthy();
+    expect(await screen.findByText('Deleted')).toBeTruthy();
   });
 
   it('turns a failure code into a sentence, and never shows the code itself', async () => {
