@@ -130,7 +130,8 @@ export function Modal({
   useEffect(() => {
     const surface = knowledgePlace && surfaceRef.current;
     if (!surface) return;
-    const element = surface.querySelector<HTMLElement>('h1,h2,h3') ?? surface;
+    const HEADING = 'h1,h2,h3';
+    let element: HTMLElement = surface.querySelector<HTMLElement>(HEADING) ?? surface;
     const say = (open: boolean) =>
       dispatchEvent(
         new CustomEvent('soty:knowledge-place', {
@@ -139,7 +140,25 @@ export function Modal({
       );
     element.dataset.knowledgePlace = knowledgePlace;
     say(true);
+    // A window whose content arrives later (Каталоги: a frame, then the manager) has no heading
+    // yet. Watch this surface only, and only until one appears; then the place moves onto it
+    // and is said again — the layer keys a pin by its place, so the pin moves, not doubles.
+    let watch: MutationObserver | null = null;
+    if (element === surface && typeof MutationObserver === 'function') {
+      watch = new MutationObserver(() => {
+        const heading = surface.querySelector<HTMLElement>(HEADING);
+        if (!heading) return;
+        watch?.disconnect();
+        watch = null;
+        delete element.dataset.knowledgePlace;
+        element = heading;
+        element.dataset.knowledgePlace = knowledgePlace;
+        say(true);
+      });
+      watch.observe(surface, { childList: true, subtree: true });
+    }
     return () => {
+      watch?.disconnect();
       delete element.dataset.knowledgePlace;
       say(false);
     };

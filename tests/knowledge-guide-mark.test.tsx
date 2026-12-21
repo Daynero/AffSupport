@@ -261,6 +261,56 @@ describe('a window that names its place (components/Modal.tsx)', () => {
     window.removeEventListener('soty:knowledge-place', listen);
   });
 
+  it('moves the place onto a heading that arrives after the window opens', async () => {
+    await seed();
+    let showHeading: () => void = () => {};
+    function LateContent() {
+      const [ready, setReady] = React.useState(false);
+      showHeading = () => setReady(true);
+      return ready ? <h2 id="late">Каталоги</h2> : <p>…</p>;
+    }
+    const heard: Array<{ place: string; open: boolean; element: HTMLElement }> = [];
+    const listen = (event: Event) => heard.push((event as CustomEvent).detail);
+    window.addEventListener('soty:knowledge-place', listen);
+    render(
+      <>
+        <LegacyModal labelledBy="late" onClose={() => {}} knowledgePlace="catalogs">
+          <LateContent />
+        </LegacyModal>
+        <KnowledgeLayer />
+      </>
+    );
+    const surface = heard[0]!.element;
+    expect(surface.getAttribute('data-knowledge-place')).toBe('catalogs');
+    await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+
+    act(() => showHeading());
+    const heading = await screen.findByRole('heading', { name: 'Каталоги' });
+    await waitFor(() => expect(heading.getAttribute('data-knowledge-place')).toBe('catalogs'));
+    expect(surface.hasAttribute('data-knowledge-place')).toBe(false);
+    expect(heard.at(-1)).toEqual({ place: 'catalogs', open: true, element: heading });
+
+    // One pin, now at the heading.
+    await act(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+    });
+    expect(screen.getAllByRole('button', { name: 'Відеопідказка: Каталоги' })).toHaveLength(1);
+    const spots = findPinSpots(document, '/', () => true);
+    expect(spots).toHaveLength(1);
+    expect(spots[0]!.anchor).toBe(heading);
+
+    // Found: the watch is off — another heading changes nothing.
+    const count = heard.length;
+    const extra = document.createElement('h3');
+    heading.parentElement!.append(extra);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(heard).toHaveLength(count);
+    expect(extra.hasAttribute('data-knowledge-place')).toBe(false);
+    window.removeEventListener('soty:knowledge-place', listen);
+  });
+
   it('brings a pin when it opens after the layer, and takes it when it closes', async () => {
     await seed();
     const { rerender } = render(
