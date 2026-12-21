@@ -51,7 +51,13 @@ const mounts: string[] = [];
 
 function Fake({ projectId, shown, teamId }: StudioToolProps) {
   const scope = JSON.stringify([privateCacheActor(), teamId]);
-  usePublishStudioActivity(scope, 'inserts', projectId, projectId === 'busy' ? 'Exporting' : '');
+  usePublishStudioActivity(
+    scope,
+    'inserts',
+    projectId,
+    projectId === 'busy' || projectId === 'rendering' ? 'Exporting' : '',
+    projectId === 'rendering' ? 42 : null
+  );
   useEffect(() => {
     mounts.push(projectId);
   }, [projectId]);
@@ -159,6 +165,16 @@ describe('the studio home', () => {
     expect(within(card).getByText('Exporting')).toBeTruthy();
     const other = screen.getByRole('link', { name: 'Idle cut' }).closest('li')!;
     expect(within(other).queryByText('Exporting')).toBeNull();
+  });
+
+  it('shows an export that can tell how far it is as a bar and its percent, without words', async () => {
+    await projectStore(SCOPE).save(summary('rendering', 'Rendering cut'));
+    const open = render(section('rendering'));
+    await screen.findByTestId('rendering');
+    open.rerender(section(null));
+    const card = (await screen.findByRole('link', { name: 'Rendering cut' })).closest('li')!;
+    expect(within(card).getByText('42%')).toBeTruthy();
+    expect(within(card).queryByText('Exporting')).toBeNull();
   });
 
   it('makes a copy named “Copy of …” with the data its tool copies, and leaves the original', async () => {

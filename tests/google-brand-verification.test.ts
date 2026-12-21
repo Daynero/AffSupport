@@ -215,7 +215,12 @@ describe('the static public pages', () => {
 
   it('writes the homepage, privacy and terms with readable bodies and the app untouched', () => {
     const pages = staticPublicPages(index, 'support@example.test');
-    expect(pages.map(page => page.fileName)).toEqual(['index.html', 'privacy.html', 'terms.html']);
+    expect(pages.map(page => page.fileName)).toEqual([
+      'index.html',
+      'privacy.html',
+      'terms.html',
+      'data-deletion.html'
+    ]);
     for (const page of pages) {
       expect(page.html).toContain('<div id="root"></div>');
       expect(page.html).toContain('<script type="module" src="/assets/index.js"></script>');
