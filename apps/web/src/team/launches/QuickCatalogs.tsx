@@ -1,7 +1,7 @@
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useRestitchExecutor } from './useRestitchExecutor';
 import { RestitchModeControl, useDefaultRestitchMode } from './RestitchModeControl';
-import { Check, Copy, Pencil, RotateCcw, Split, Table2, Trash2 } from 'lucide-react';
+import { Check, Copy, ExternalLink, Pencil, RotateCcw, Split, Table2, Trash2 } from 'lucide-react';
 import { CatalogSheetEditor } from '../catalog-updater/CatalogSheetEditor';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
@@ -39,16 +39,19 @@ import { variationFieldLabelKey, variationSplitHint } from '../product-catalog/v
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import {
   SPACE_VARIANTS_UNREACHABLE,
+  stopVariantRuns,
   useSpaceCatalogVariantRunner,
   type SpaceVariantSetWork
 } from '../product-catalog/spaceCatalogVariants';
 import { launchPublicationTimePassed } from './launchPublicationTiming';
+import { launchAction } from './analytics';
 import './quick-catalogs.css';
 import { LaunchRestitchDurationField } from './LaunchRestitchDurationField';
 import { quickCatalogCountKey, useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessage, teamErrorMessageFor } from '../errors';
 import { LaunchCreativePicker } from './LaunchCreativePicker';
 import { spaceRouteFor } from '../SpaceSettingsLink';
+import { catalogManagerRoute } from '../routes';
 import { navigateTo } from '../../lib/navigation';
 import { withSeedCreatives, type LaunchSeed } from './launchSeed';
 import { creativesPatch } from './launchCreatives';
@@ -583,6 +586,8 @@ export function QuickCatalogs({
   const r2Space = useCatalogFeedSpace(teamId);
   const [variantsRefused, setVariantsRefused] = useState<string | null>(null);
   const [readNudge, setReadNudge] = useState(0);
+  /** This window's runner, named to `stopVariantRuns` when the person cancels here. */
+  const [variantOwner] = useState(() => ({}));
   const variantSets =
     r2Space && receipt && !terminal && variantsRefused !== attempt
       ? quickCatalogVariantSets(receipt.rows, rowState)
@@ -598,6 +603,7 @@ export function QuickCatalogs({
     presence
   });
   const sotyAway = useSpaceCatalogVariantRunner({
+    owner: variantOwner,
     active: variantSets.length > 0,
     teamId,
     sets: variantSets,
@@ -781,6 +787,14 @@ export function QuickCatalogs({
   /** Fence the attempt (R2 spaces), so a late admission is canceled, then forget it. */
   function cancelAttempt() {
     if (attempt) localStorage.setItem(cancelPrefix(teamId, actorId) + attempt, '1');
+    // When people cancel a quick batch, and how far it was (096): a flow without a launch id.
+    if (attempt) launchAction({ flowId: attempt }, 'cancel', 'success');
+    // What this computer is making for the batch stops now, not after its 5–90 s run (096).
+    stopVariantRuns(
+      teamId,
+      (receipt?.rows ?? []).flatMap(row => (row.videoSets ?? []).map(set => set.setId)),
+      variantOwner
+    );
     window.dispatchEvent(new Event(CANCEL_WAKE));
     active.current = null;
     setBusy(false);
@@ -806,13 +820,25 @@ export function QuickCatalogs({
     if (!attempt) return;
     const key = attempt;
     setCanceledRows(current => new Set(current).add(ordinal));
+    stopVariantRuns(
+      teamId,
+      (receipt?.rows[ordinal - 1]?.videoSets ?? []).map(set => set.setId),
+      variantOwner
+    );
     setRename(current =>
       current && receipt?.rows[ordinal - 1]?.catalogId === current.id ? null : current
     );
     try {
       const result = await quickCatalogApi.cancelRow(teamId, actorId, key, ordinal);
+      launchAction({ flowId: key }, 'cancel', 'success');
       if (currentAttempt.current === key) setReceipt(result);
     } catch (cause) {
+      launchAction(
+        { flowId: key },
+        'cancel',
+        'failure',
+        cause instanceof TeamApiError ? cause.code : undefined
+      );
       if (currentAttempt.current !== key) return;
       // NOT_FOUND: the row is gone already — nothing left to undo on screen.
       if (cause instanceof TeamApiError && cause.code === 'NOT_FOUND') return;
@@ -950,7 +976,7 @@ export function QuickCatalogs({
 
   return (
     <Modal
-      title={t('quickCatalogs')}
+      title={t('quickLaunchTitle')}
       headerAction={
         marks.size > 0 || (attempt && receipt?.createdAt) ? (
           <span className="flex items-center gap-2">
@@ -1205,7 +1231,7 @@ export function QuickCatalogs({
                             variant="link"
                             color="neutral"
                             size="sm"
-                            title={t('quickCatalogCopyLink')}
+                            title={t('productCatalogCopyLink')}
                             className={`quick-catalog-result-link quick-catalog-copyable${marks.has(`link:${row.ordinal}`) ? ' is-copied' : ''}`}
                             onClick={() => void copyLink(row.ordinal, row.url!)}
                           >
@@ -1251,7 +1277,7 @@ export function QuickCatalogs({
                               size="sm"
                               label={t(
                                 copiedRow?.ordinal !== row.ordinal
-                                  ? 'quickCatalogCopyLink'
+                                  ? 'productCatalogCopyLink'
                                   : copiedRow.outcome === 'copied'
                                     ? 'launchesCopied'
                                     : 'quickCatalogCopyAllFailed'
@@ -1272,6 +1298,19 @@ export function QuickCatalogs({
                                   aria-hidden="true"
                                 />
                               )}
+                            </IconButton>
+                            <IconButton
+                              size="sm"
+                              label={t('quickCatalogOpenInManager')}
+                              onClick={() =>
+                                navigateTo(catalogManagerRoute(teamId, row.catalogId!))
+                              }
+                            >
+                              <ExternalLink
+                                size={ICON_SIZE}
+                                strokeWidth={ICON_STROKE}
+                                aria-hidden="true"
+                              />
                             </IconButton>
                             {/* The feed is a CSV a browser only saves (owner, 2026-12-05: «відкрити
                                 і качає»): the catalog opens in Soty's own table editor. */}
@@ -1517,7 +1556,6 @@ export function QuickCatalogs({
                   {t('quickCatalogSplit')}
                 </Button>
               )}
-              <span className="text-caption text-ink-muted">{t('quickCatalogPasteHint')}</span>
             </div>
             {/* What every row of the batch shares, said once at the foot (owner, 2026-12-05). */}
             <section className="quick-catalog-settings" aria-label={t('quickCatalogSettings')}>
