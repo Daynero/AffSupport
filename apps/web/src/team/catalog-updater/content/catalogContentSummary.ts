@@ -1,3 +1,4 @@
+import type { CatalogContentAction } from '@video-compressor/shared';
 import type { Language, TranslationKey } from '../../../i18n';
 import type { CatalogContentBatch } from './catalogContentStore';
 import { catalogsCountKey } from './catalogContentWords';
@@ -28,6 +29,12 @@ export function catalogContentSummary(batch: CatalogContentBatch): CatalogConten
   };
 }
 
+const DONE_WORDS = {
+  link: 'catalogContentDoneLink',
+  price: 'catalogContentDonePrice',
+  text: 'catalogContentDoneText'
+} as const;
+
 type Translate = (key: TranslationKey, values?: Record<string, string | number>) => string;
 
 /** «Link replaced · 9 catalogs, skipped 3»: the one line the window and the foot of the list share. */
@@ -35,7 +42,8 @@ export function catalogContentSummaryLine(
   summary: CatalogContentSummary,
   stage: CatalogContentBatch['stage'],
   t: Translate,
-  language: Language
+  language: Language,
+  kind: CatalogContentAction['kind'] = 'link'
 ): string {
   if (stage === 'undone' || stage === 'undoing') {
     const head = `${t('catalogContentReverted')} · ${t(catalogsCountKey(language, summary.reverted), { count: summary.reverted })}`;
@@ -43,7 +51,7 @@ export function catalogContentSummaryLine(
       ? `${head}, ${t('catalogContentNotRevertedInline', { count: summary.notReverted })}`
       : head;
   }
-  const head = `${t('catalogContentDoneLink')} · ${t(catalogsCountKey(language, summary.changed), { count: summary.changed })}`;
+  const head = `${t(DONE_WORDS[kind])} · ${t(catalogsCountKey(language, summary.changed), { count: summary.changed })}`;
   return summary.skipped > 0
     ? `${head}, ${t('catalogContentSkippedInline', { count: summary.skipped })}`
     : head;

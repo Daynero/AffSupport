@@ -20,6 +20,7 @@ import { catalogContentApi, type CatalogContentClient } from '../../../api/catal
 import { TeamApiError } from '../../../api/team';
 import { TEAM_ERROR_CODES, type TeamErrorCode } from '@video-compressor/shared';
 import { beginCatalogUiFlow, type CatalogUiFailure } from '../analytics';
+import { noteOfValues } from './catalogContentValues';
 import { privateCacheActor, registerPrivateCache } from '../../private-cache-scope';
 
 /** Calls in the air at once. */
@@ -99,6 +100,8 @@ export interface CatalogContentStoreDeps {
 
 export interface CatalogContentSettled {
   kind: 'apply' | 'undo';
+  /** What was changed: the link, the price or the text (a revert says what it gave back). */
+  content: CatalogContentAction['kind'];
   changed: number;
   skipped: number;
   codes: string[];
@@ -106,7 +109,7 @@ export interface CatalogContentSettled {
 
 /** The value of an action as one line: the new link, or «was → became» for find and replace. */
 function noteOf(action: CatalogContentAction): string {
-  if (action.kind !== 'link') return '';
+  if (action.kind !== 'link') return noteOfValues(action);
   return action.mode === 'replace' ? action.value : `${action.find} → ${action.replace}`;
 }
 
@@ -358,6 +361,7 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
     );
     deps.onSettled?.({
       kind,
+      content: work?.action.kind ?? 'link',
       changed: items.filter(item => item.phase === (kind === 'apply' ? 'changed' : 'reverted'))
         .length,
       skipped: skipped.length,
@@ -538,7 +542,13 @@ const closedCode = (code: string): CatalogUiFailure =>
 
 /** The count of what a queue did, by the same flow as the rest of the manager; never a link or a name. */
 export function trackCatalogContentSettled(event: CatalogContentSettled) {
-  const flow = beginCatalogUiFlow('content', { count: event.changed, hiddenCount: event.skipped });
+  const flow = beginCatalogUiFlow('content', {
+    count: event.changed,
+    hiddenCount: event.skipped,
+    ...(event.content !== 'link'
+      ? { field: event.content === 'price' ? 'contentPrice' : 'contentText' }
+      : {})
+  });
   flow.stage(event.kind === 'apply' ? 'save_requested' : 'undo_requested');
   if (event.changed > 0) flow.stage(event.kind === 'apply' ? 'save_confirmed' : 'undo_confirmed');
   event.codes.forEach(code => flow.stage('conflict', closedCode(code)));

@@ -12,6 +12,12 @@ import { undoOpen, useCatalogContentStore, type CatalogContentStore } from './ca
 import './catalog-content.css';
 
 /** A long value cut in the middle, where a link keeps its host at one end and its tail at the other. */
+const DONE_WORDS = {
+  link: 'catalogContentDoneLink',
+  price: 'catalogContentDonePrice',
+  text: 'catalogContentDoneText'
+} as const;
+
 const middle = (text: string, max = 48) =>
   text.length <= max
     ? text
@@ -118,7 +124,7 @@ export function CatalogContentHistory({
 
   const changes = (receipts ?? []).filter(
     receipt =>
-      receipt.kind === 'link' &&
+      (receipt.kind === 'link' || receipt.kind === 'price' || receipt.kind === 'text') &&
       ['applied', 'output_pending', 'output_by_round', 'undone'].includes(receipt.state)
   );
   const previous = reinsert?.previousVideoOf?.(row) ?? null;
@@ -159,7 +165,7 @@ export function CatalogContentHistory({
         return (
           <li key={receipt.changeId}>
             <span className="catalog-content-name">
-              {t('catalogContentDoneLink')}
+              {t(DONE_WORDS[receipt.kind as 'link' | 'price' | 'text'])}
               {receipt.createdAt ? ` · ${when(receipt.createdAt)}` : ''}
               {note && (
                 <span className="catalog-content-note" title={note}>
