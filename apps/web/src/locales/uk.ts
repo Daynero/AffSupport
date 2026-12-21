@@ -6207,7 +6207,6 @@ export const uk: Record<keyof typeof en, string> = {
   knowledgeOpenOnYouTube: 'Відкрити на YouTube',
   knowledgeDontShow: 'Більше не показувати',
   knowledgeAllVideos: 'Усі відео — {atlas}',
-  knowledgeClose: 'Закрити',
   knowledgeSearch: 'Пошук',
   knowledgeSearchClear: 'Очистити пошук',
   knowledgeContents: 'Зміст',
@@ -6220,7 +6219,7 @@ export const uk: Record<keyof typeof en, string> = {
   knowledgeGroupSpace: 'Простір',
   knowledgeGroupLaunches: 'Запуски й каталоги',
   knowledgeGroupStudio: 'Студія',
-  knowledgeGroupTeam: 'Команда',
+  knowledgeGroupTeam: 'Акаунти й учасники',
   knowledgeGroupTools: 'Інструменти',
   knowledgeGuidesSwitch: 'Відеопідказки',
   knowledgeGuidesSaveFailed: 'Не вдалося зберегти. Спробуйте ще раз.',
@@ -6242,7 +6241,7 @@ export const uk: Record<keyof typeof en, string> = {
   knowledgePlaceSpace: 'Простір',
   knowledgePlaceSpacePath: 'Простір',
   knowledgePlaceSpaceSummary:
-    'Простір — це файли, завдання, запуски й акаунти команди в одному місці. Вкладки вгорі — його розділи, меню «Простір» — налаштування й кошик.',
+    'Простір — це файли, завдання, запуски й акаунти в одному місці. Вкладки вгорі — його розділи, меню «Простір» — налаштування й кошик.',
   knowledgePlaceSpaceFind: 'Перейти до… (⌘K)',
   knowledgePlaceSpaceFindPath: 'Простір → Перейти до…',
   knowledgePlaceSpaceFindSummary:
@@ -6262,7 +6261,7 @@ export const uk: Record<keyof typeof en, string> = {
   knowledgePlaceTasks: 'Завдання',
   knowledgePlaceTasksPath: 'Простір → Завдання',
   knowledgePlaceTasksSummary:
-    'Завдання — робота команди. Назва й Enter створюють завдання, далі — виконавець, дата й файли.',
+    'Завдання — спільна робота в просторі. Назва й Enter створюють завдання, далі — виконавець, дата й файли.',
   knowledgePlaceLaunches: 'Запуски',
   knowledgePlaceLaunchesPath: 'Простір → Запуски',
   knowledgePlaceLaunchesSummary:

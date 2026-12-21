@@ -151,7 +151,7 @@ export function KnowledgePopover({ place, anchor, onClose }: KnowledgePopoverPro
           size="sm"
           variant="ghost"
           title=""
-          label={t('knowledgeClose')}
+          label={t('teamClose')}
           onClick={onClose}
         >
           <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
@@ -276,7 +276,7 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
         <IconButton
           variant="ghost"
           title=""
-          label={t('knowledgeClose')}
+          label={t('teamClose')}
           onClick={closeKnowledgeAtlas}
         >
           <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />

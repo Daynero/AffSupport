@@ -79,7 +79,7 @@ export function parseKnowledgeState(data: unknown): KnowledgeState {
       videoVersion: positive(row.video_version) ?? 1,
       opened: row.opened === true,
       completed: row.completed === true,
-      dismissed: row.dismissed === true || row.completed === true
+      dismissed: row.dismissed === true
     });
   }
   return { enabled: data.enabled !== false, videos, progress };

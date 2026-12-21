@@ -6239,7 +6239,6 @@ export const en = {
   knowledgeOpenOnYouTube: 'Open on YouTube',
   knowledgeDontShow: 'Don’t show again',
   knowledgeAllVideos: 'All videos — {atlas}',
-  knowledgeClose: 'Close',
   knowledgeSearch: 'Search',
   knowledgeSearchClear: 'Clear search',
   knowledgeContents: 'Contents',
@@ -6252,7 +6251,7 @@ export const en = {
   knowledgeGroupSpace: 'Space',
   knowledgeGroupLaunches: 'Launches and catalogs',
   knowledgeGroupStudio: 'Studio',
-  knowledgeGroupTeam: 'Team',
+  knowledgeGroupTeam: 'Accounts and members',
   knowledgeGroupTools: 'Tools',
   knowledgeGuidesSwitch: 'Video hints',
   knowledgeGuidesSaveFailed: 'Could not save. Try again.',
@@ -6274,7 +6273,7 @@ export const en = {
   knowledgePlaceSpace: 'Space',
   knowledgePlaceSpacePath: 'Space',
   knowledgePlaceSpaceSummary:
-    'A space keeps a team’s files, tasks, launches and accounts in one place. The tabs at the top are its sections; the Space menu holds the settings and the trash.',
+    'A space keeps files, tasks, launches and accounts in one place. The tabs at the top are its sections; the Space menu holds the settings and the trash.',
   knowledgePlaceSpaceFind: 'Go to… (⌘K)',
   knowledgePlaceSpaceFindPath: 'Space → Go to…',
   knowledgePlaceSpaceFindSummary:
@@ -6294,7 +6293,7 @@ export const en = {
   knowledgePlaceTasks: 'Tasks',
   knowledgePlaceTasksPath: 'Space → Tasks',
   knowledgePlaceTasksSummary:
-    'Tasks are the team’s work. A name and Enter make one; then add an assignee, a date and files.',
+    'Tasks are the shared work of the space. A name and Enter make one; then add an assignee, a date and files.',
   knowledgePlaceLaunches: 'Launches',
   knowledgePlaceLaunchesPath: 'Space → Launches',
   knowledgePlaceLaunchesSummary:
