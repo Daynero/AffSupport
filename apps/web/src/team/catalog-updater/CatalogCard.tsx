@@ -19,12 +19,7 @@ import { CatalogVideoCountField, useVideoCountDraft } from './CatalogProfileVide
 import type { CatalogRowContext } from './CatalogUpdaterRow';
 import { UpdaterIntervalPicker } from './UpdaterIntervalPicker';
 import { catalogRowWord } from './catalogRowWord';
-import {
-  catalogRowActivity,
-  catalogSettingsLock,
-  lastSuccess,
-  needsVideo
-} from './catalogRowActivity';
+import { catalogRowActivity, catalogSettingsLock, needsVideo } from './catalogRowActivity';
 import { REINSERT_BLOCKER_WORDS } from './reinsert/useCatalogReinsert';
 import { catalogVideoLinkPending } from './UpdaterRowActions';
 import { useCatalogFileActions } from './useCatalogFileActions';
@@ -47,6 +42,7 @@ export function CatalogCard({
   permissions,
   busyRef,
   onClose,
+  onGone,
   onReplaceVideo,
   onDirtyChange,
   stopRow
@@ -56,6 +52,8 @@ export function CatalogCard({
   permissions: TeamPermissions;
   busyRef: { current: Set<string> };
   onClose: () => void;
+  /** The catalog is being deleted: the card goes without handing focus to a row about to go too. */
+  onGone?: () => void;
   /** Drive only: the catalog's one video is changed in its own window. */
   onReplaceVideo: () => void;
   /** The variations draft is the one thing here that is not saved at once. */
@@ -81,7 +79,6 @@ export function CatalogCard({
     ? t('catalogIconsReadOnly')
     : (lockText ?? (busy || ctx.editorPending ? t('catalogIconsPendingRun') : undefined));
   const word = catalogRowWord(row, now, { queued: ctx.queuedIds.has(row.catalogId) });
-  const calmWord = word.word === 'updated' || word.word === 'new';
   const state = inline.states[row.catalogId];
   const files = useCatalogFileActions({
     row,
@@ -90,7 +87,8 @@ export function CatalogCard({
     storageKind: ctx.storageKind,
     onChanged: ctx.reload,
     onReveal: ctx.onReveal,
-    onRename: permissions.edit ? () => ctx.open('rename', row) : undefined
+    onRename: permissions.edit ? () => ctx.open('rename', row) : undefined,
+    onTrashStarted: onGone ?? onClose
   });
   const { canCreate, create: createTask } = useCreateTaskForThing(teamId, 'catalog');
 
@@ -121,7 +119,6 @@ export function CatalogCard({
       ? t('catalogIconsWaiting')
       : ctx.shortWhen(row.nextRunAt)
     : t('catalogIconsNextUnknown');
-  const updatedAt = lastSuccess(row);
   const sheetOpen = () => window.open(row.sheetUrl, '_blank', 'noopener,noreferrer');
   const download = files.feed ? files.entries.get('download') : undefined;
 
@@ -271,21 +268,7 @@ export function CatalogCard({
               )}
             </>
           }
-        >
-          {updatedAt && (
-            <span className="text-ink-muted">
-              {t('catalogCardUpdatedAt', { date: ctx.when(updatedAt) })}
-            </span>
-          )}
-          {row.updateInterval && calmWord && (
-            <span
-              className="text-ink-muted"
-              title={row.nextRunAt ? ctx.when(row.nextRunAt) : undefined}
-            >
-              {t('catalogCardNextAt', { date: next })}
-            </span>
-          )}
-        </CatalogStateLine>
+        />
       </section>
 
       {profile && (

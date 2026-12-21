@@ -2251,3 +2251,26 @@ it('keeps one live region in the tree, empty until there is an undo to announce'
     );
   expect(regions().length).toBeGreaterThan(0);
 });
+
+it('gives the focus back to the row’s «…» when the card opened from it is closed', async () => {
+  renderDialog(client([row('1', 'polo.mp4')], stopped));
+  const actions = await screen.findByRole('button', { name: /^Actions (for|on) polo/ });
+  await userEvent.click(actions);
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Catalog card' }));
+  const card = await screen.findByRole('dialog', { name: 'polo.mp4 catalog' });
+  await userEvent.click(within(card).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(document.activeElement).toBe(actions));
+});
+
+it('opens a catalog’s card when the address changes under the open manager', async () => {
+  const one = row('1', 'polo.mp4');
+  renderDialog(client([one], stopped));
+  await screen.findByLabelText('Select polo.mp4 catalog');
+  const { navigateTo } = await import('../apps/web/src/lib/navigation');
+  await act(async () => {
+    await navigateTo(`/team/${TEAM_ID}?updater=1&catalog=${one.catalogId}`);
+  });
+  expect(await screen.findByRole('dialog', { name: 'polo.mp4 catalog' })).toBeTruthy();
+  // The parameter is taken out of the address once it is read.
+  expect(new URLSearchParams(window.location.search).has('catalog')).toBe(false);
+});

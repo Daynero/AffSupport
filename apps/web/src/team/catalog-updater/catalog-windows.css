@@ -26,6 +26,9 @@
 .catalog-window .ui-modal-footer {
   flex: 0 0 auto;
   align-items: center;
+  /* The line the body scrolls under: what the foot cuts off does not look broken. */
+  border-top: var(--border-width) solid var(--color-border);
+  box-shadow: var(--shadow-sm);
 }
 .catalog-window .ui-modal-footer > .is-quiet-end {
   margin-inline-end: auto;
