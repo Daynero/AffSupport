@@ -3086,8 +3086,8 @@ export const uk: Record<keyof typeof en, string> = {
     'По варіації на рекламний акаунт: кожна — окрема таблиця з власним посиланням.',
   productCatalogNewVariation: 'Нова варіація',
   productCatalogCreateVariation: 'Нова варіація каталогу',
-  productCatalogCopyName: 'Скопіювати назву',
-  productCatalogCopyNameOf: 'Скопіювати назву {name}',
+  productCatalogCopyName: 'Копіювати назву',
+  productCatalogCopyNameOf: 'Копіювати назву {name}',
   productCatalogCopyLinkOf: 'Копіювати адресу: {name}',
   productCatalogOpenOf: 'Відкрити {name}',
   // 057: the catalog feed of an R2 space (FR-050). Never «Google», never «таблиця».
@@ -3192,6 +3192,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogBulkTitleOne: 'Налаштувати {count} каталог',
   catalogBulkTitleFew: 'Налаштувати {count} каталоги',
   catalogBulkTitleMany: 'Налаштувати {count} каталогів',
+  catalogMenuOpenInManager: 'Відкрити в менеджері',
   catalogMenuCard: 'Картка каталогу',
   catalogMenuRename: 'Перейменувати',
   catalogMenuShowInFolder: 'Показати в папці',

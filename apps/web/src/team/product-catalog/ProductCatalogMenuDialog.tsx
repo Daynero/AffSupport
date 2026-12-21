@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import '../catalog-updater/catalog-windows.css';
+import { ReasonButton } from '../catalog-updater/CatalogWindow';
+import { navigateTo } from '../../lib/navigation';
+import { catalogManagerRoute } from '../routes';
 import { Copy, ExternalLink, MoreHorizontal, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import type { TeamFileOperationResult } from '@video-compressor/shared';
 import type { ProductCatalogSummary, UnfinishedCatalogCreation } from '../../api/team';
@@ -159,8 +162,7 @@ export function ProductCatalogMenuDialog({
   client = defaultClient,
   videoR2Client,
   onClose,
-  onChanged,
-  onOpenManager
+  onChanged
 }: {
   teamId: string;
   video: { id: string; name: string; parentFolderId?: string | null };
@@ -428,40 +430,33 @@ export function ProductCatalogMenuDialog({
       className="catalog-window"
       footer={
         mayMake ? (
-          <Button
+          <ReasonButton
             type="button"
             variant="primary"
-            title={t('productCatalogListHint')}
+            reason={t('productCatalogListHint')}
             onClick={() => setView({ kind: 'create', replaces: null, fromList: true })}
           >
             <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
             {t('productCatalogNewVariation')}
-          </Button>
+          </ReasonButton>
         ) : undefined
       }
     >
       <div className="team-dialog-form product-catalog-dialog">
         <p className="product-catalog-dialog-name">{video.name}</p>
-        {onOpenManager && (
-          <Button
-            className="product-catalog-open-manager"
-            color="neutral"
-            variant="link"
-            size="sm"
-            onClick={onOpenManager}
-          >
-            {t('materialCatalogOpenUpdater')}
-          </Button>
-        )}
         <ul className="product-catalog-list">
           {running && (
             <li className="product-catalog-row">
               <div
                 className="product-catalog-row-text"
                 role="status"
+                aria-describedby="product-catalog-running-hint"
                 title={t('productCatalogCreationRunningHint')}
               >
                 <strong>{t('productCatalogCreationRunning')}</strong>
+                <span id="product-catalog-running-hint" className="sr-only">
+                  {t('productCatalogCreationRunningHint')}
+                </span>
               </div>
               <div className="product-catalog-row-actions">
                 <Button
@@ -496,6 +491,10 @@ export function ProductCatalogMenuDialog({
                 void copy(catalog.sheetUrl, feed ? 'catalogFeedCopied' : 'productCatalogLinkCopied')
               }
               onRecreate={() => setView({ kind: 'create', replaces: catalog, fromList: true })}
+              onOpenInManager={() => {
+                navigateTo(catalogManagerRoute(teamId, catalog.id));
+                onClose();
+              }}
               onRemove={() =>
                 spaceR2 || videoR2.row(catalog.id).enabled
                   ? setConfirmRemove(catalog)
@@ -605,7 +604,8 @@ function CatalogRow({
   onCopyName,
   onCopyLink,
   onRecreate,
-  onRemove
+  onRemove,
+  onOpenInManager
 }: {
   catalog: ProductCatalogSummary;
   /** 057: the catalog of an R2 space is a feed; its link is the feed's address. */
@@ -615,6 +615,7 @@ function CatalogRow({
   onCopyLink: () => void;
   onRecreate: () => void;
   onRemove: () => void;
+  onOpenInManager: () => void;
 }) {
   const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -662,41 +663,55 @@ function CatalogRow({
         >
           <ExternalLink size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </a>
-        {mayChange && (
-          <>
-            <IconButton
-              title=""
-              ref={trigger}
-              size="sm"
-              variant="ghost"
-              label={t('productCatalogActionsFor', { name: catalog.name })}
-              onClick={() => setMenuOpen(true)}
-            >
-              <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            </IconButton>
-            <DropdownMenu
-              open={menuOpen}
-              onClose={() => setMenuOpen(false)}
-              anchor={trigger}
-              label={t('productCatalogActionsFor', { name: catalog.name })}
-              items={[
-                {
-                  id: 'recreate',
-                  label: t('productCatalogRecreate'),
-                  icon: <RefreshCw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-                  onSelect: onRecreate
-                },
-                {
-                  id: 'remove',
-                  label: t('productCatalogRemove'),
-                  destructive: true,
-                  icon: <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-                  onSelect: onRemove
-                }
-              ]}
-            />
-          </>
-        )}
+        <>
+          <IconButton
+            title=""
+            ref={trigger}
+            size="sm"
+            variant="ghost"
+            label={t('productCatalogActionsFor', { name: catalog.name })}
+            onClick={() => setMenuOpen(true)}
+          >
+            <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
+          <DropdownMenu
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            anchor={trigger}
+            label={t('productCatalogActionsFor', { name: catalog.name })}
+            items={[
+              {
+                id: 'manager',
+                label: t('catalogMenuOpenInManager'),
+                icon: (
+                  <ExternalLink size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                ),
+                onSelect: onOpenInManager
+              },
+              ...(mayChange
+                ? [
+                    {
+                      id: 'recreate',
+                      label: t('productCatalogRecreate'),
+                      icon: (
+                        <RefreshCw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      ),
+                      onSelect: onRecreate
+                    },
+                    {
+                      id: 'remove',
+                      label: t('productCatalogRemove'),
+                      destructive: true,
+                      icon: (
+                        <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      ),
+                      onSelect: onRemove
+                    }
+                  ]
+                : [])
+            ]}
+          />
+        </>
       </div>
     </li>
   );

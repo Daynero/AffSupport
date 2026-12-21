@@ -11,7 +11,7 @@ import { useI18n } from '../../i18n';
 import type { CatalogField, InlineChangeState } from './useCatalogInlineChanges';
 import type { CatalogVideoR2Row } from '../product-catalog/useCatalogVideoR2Team';
 import { teamErrorMessageFor } from '../errors';
-import { CatalogGrowCountButton, growLabel } from './CatalogGrowCount';
+import { CatalogGrowCountButton } from './CatalogGrowCount';
 import { catalogFieldAllowed } from './catalogFieldAllowed';
 
 type Translate = ReturnType<typeof useI18n>['t'];
@@ -207,7 +207,7 @@ export function CatalogIconControls({
     const selected = profile[field] === true;
     const waiting = pending && state.field === field;
     // The growth icon says the catalog's own number when it has one.
-    const fieldLabel = field === 'growProducts' ? growLabel(t, profile.growCount) : t(entry.label);
+    const fieldLabel = t(entry.label);
     // In the card the toggle says what it does, in its tooltip (091): the legend is gone.
     const max = labeled
       ? new Intl.NumberFormat(language === 'uk' ? 'uk-UA' : 'en-US').format(

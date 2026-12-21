@@ -707,7 +707,7 @@ describe('creating a catalog', () => {
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
     renderDialog(dialogClient({ nextProductCatalogVariant: vi.fn().mockResolvedValue(2) }));
     expect(await screen.findByText('clip_v2_catalog')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Copy the name clip_v2_catalog' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy name clip_v2_catalog' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('clip_v2_catalog'));
   });
 
@@ -1148,13 +1148,25 @@ describe('a video’s catalogs (024, US15)', () => {
 
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
-    await user.click(screen.getByRole('button', { name: 'Copy the name clip_v2_catalog' }));
+    await user.click(screen.getByRole('button', { name: 'Copy name clip_v2_catalog' }));
     expect(writeText).toHaveBeenLastCalledWith('clip_v2_catalog');
     await user.click(screen.getByRole('button', { name: 'Copy address: clip_v2_catalog' }));
     expect(writeText).toHaveBeenLastCalledWith(second.sheetUrl);
     expect(
       (screen.getByRole('link', { name: 'Open clip_v2_catalog' }) as HTMLAnchorElement).href
     ).toBe(second.sheetUrl);
+  });
+
+  it('opens a catalog in the manager from its own menu, at its address', async () => {
+    const { onClose } = renderList(listClient());
+    expect(await screen.findByText('clip_v2_catalog')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open the catalog manager' })).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /^Actions for clip_v2_catalog/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Open in manager' }));
+    expect(window.location.search).toContain('updater=1');
+    expect(window.location.search).toContain(`catalog=${encodeURIComponent(second.id)}`);
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('makes a new variation beside the others, starting from the last count, and offers its name', async () => {
@@ -1177,7 +1189,7 @@ describe('a video’s catalogs (024, US15)', () => {
     );
     expect(await screen.findByText('clip_v3_catalog')).toBeTruthy();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
-    await user.click(screen.getByRole('button', { name: 'Copy the name clip_v3_catalog' }));
+    await user.click(screen.getByRole('button', { name: 'Copy name clip_v3_catalog' }));
     expect(writeText).toHaveBeenLastCalledWith('clip_v3_catalog');
   });
 
@@ -1295,9 +1307,9 @@ describe('a video’s catalogs (024, US15)', () => {
     );
     const dialog = screen.getByRole('dialog', { name: 'Catalogs' });
     expect(within(dialog).getByRole('status').textContent).toContain('Loading…');
-    expect(dialog.className).toContain('modal-md');
+    expect(dialog.className).toContain('ui-modal--md');
     // No raw controls while it waits: the one way out is the inventory's button.
-    expect(dialog.querySelector('button:not(.ui-button):not(.modal-close)')).toBeNull();
+    expect(dialog.querySelector('button:not([data-slot="button"])')).toBeNull();
     answer([catalog, second]);
     expect(await screen.findByText('clip_v2_catalog')).toBeTruthy();
   });
@@ -1322,8 +1334,12 @@ describe('a video’s catalogs (024, US15)', () => {
     renderList(listClient(), viewing);
     expect(await screen.findByText('clip_v2_catalog')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New variation' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Actions for clip_v2_catalog' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Copy the name clip_v2_catalog' })).toBeTruthy();
+    // The menu holds only «Open in manager» for them: no recreate, no remove.
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for clip_v2_catalog' }));
+    expect(await screen.findByRole('menuitem', { name: 'Open in manager' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /Remove|Recreate/u })).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Copy name clip_v2_catalog' })).toBeTruthy();
   });
 });
 // @ts-nocheck — dialog fixture keeps the historical minimal settings shape.

@@ -3098,7 +3098,7 @@ export const en = {
   productCatalogNewVariation: 'New variation',
   productCatalogCreateVariation: 'New catalog variation',
   productCatalogCopyName: 'Copy name',
-  productCatalogCopyNameOf: 'Copy the name {name}',
+  productCatalogCopyNameOf: 'Copy name {name}',
   productCatalogCopyLinkOf: 'Copy address: {name}',
   productCatalogOpenOf: 'Open {name}',
   // 057: the catalog feed of an R2 space (FR-050). Never «Google», never «таблиця».
@@ -3205,6 +3205,7 @@ export const en = {
   catalogBulkTitleOne: 'Edit {count} catalog',
   catalogBulkTitleFew: 'Edit {count} catalogs',
   catalogBulkTitleMany: 'Edit {count} catalogs',
+  catalogMenuOpenInManager: 'Open in manager',
   catalogMenuCard: 'Catalog card',
   catalogMenuRename: 'Rename',
   catalogMenuShowInFolder: 'Show in folder',
