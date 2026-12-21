@@ -6755,6 +6755,13 @@ To go back: re-run those four bodies from 20270126100000. The edge of this wave 
 edge treats `done` as an unknown answer (INVALID_RESPONSE) — deploy the edge with the migration.
 No table, grant or job changes.
 
+## 20270128100000 — foreign keys onto team_materials get indexes (deleting for good took a second per file)
+
+Only adds indexes; no data, column, constraint or function changes. To reverse, drop them: for each
+`<table>_<column>_ix` the migration creates (25, all partial: `where <column> is not null`),
+`drop index if exists <schema>.<table>_<column>_ix;`. The only effect is that deleting a material goes
+back to reading the referencing tables in full.
+
 ## 20270128700000 — ⌘K and the Studio as a screen in analytics (092 wave 3)
 
 Replaces `public.analytics_properties_are_safe_v2(jsonb)`: `team_studio` joins `nav_from_screen` /

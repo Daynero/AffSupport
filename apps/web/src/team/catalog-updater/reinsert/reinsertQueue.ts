@@ -13,6 +13,7 @@
  * One video at a time per space: the computer does one heavy thing at a time.
  */
 
+import { useSyncExternalStore } from 'react';
 import type { InsertsRoot } from '../../../inserts/job';
 import type { ReinsertVersionStage } from '../../../inserts/reinsertVersion';
 import {
@@ -814,6 +815,16 @@ export function reinsertQueueOf(teamId: string): ReinsertQueue {
     queues.set(teamId, queue);
   }
   return queue;
+}
+
+/**
+ * What the space's queue knows, for a reader that already has this code: the windows. The
+ * manager's rows read it through `useCatalogReinsert`, which asks for this code only when it has
+ * something to ask the queue.
+ */
+export function useReinsertSnapshot(teamId: string): ReinsertSnapshot {
+  const queue = reinsertQueueOf(teamId);
+  return useSyncExternalStore(queue.subscribe, queue.snapshot);
 }
 
 /** Drops every queue (tests, and another person signing in). */

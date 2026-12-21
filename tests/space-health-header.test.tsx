@@ -327,14 +327,14 @@ describe('the catalog manager in the header (070, phase 9д)', () => {
 
   it('is a door on screen while nothing is scheduled', () => {
     renderHeader({ updater: null });
-    const door = screen.getByRole('link', { name: 'Catalog Manager' });
+    const door = screen.getByRole('link', { name: 'Catalogs' });
     expect(door.getAttribute('href')).toBe('/updater');
   });
 
   it('says what is scheduled while something is, and is still the door', () => {
     const onUpdaterNavigate = vi.fn((event: React.MouseEvent) => event.preventDefault());
     renderHeader({ onUpdaterNavigate });
-    const chip = screen.getByRole('link', { name: /^Open the catalog manager: /u });
+    const chip = screen.getByRole('link', { name: /^Catalogs: /u });
     expect(chip.textContent).toContain('Scheduled');
     fireEvent.click(chip);
     expect(onUpdaterNavigate).toHaveBeenCalledTimes(1);

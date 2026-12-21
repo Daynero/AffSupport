@@ -9,7 +9,6 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { AssistantWidget } from '../assistant/AssistantWidget';
 import { flushSync } from 'react-dom';
 import { useI18n, type TranslationKey } from '../../i18n';
 import {
@@ -108,6 +107,11 @@ import {
  * chunk that will not load says so and offers to try again instead of leaving
  * the body empty.
  */
+// The assistant draws nothing until its own read answers, so its code need not block the first screen.
+const assistantWidget = recoverableLazy(() =>
+  import('../assistant/AssistantWidget').then(module => module.AssistantWidget)
+);
+const AssistantWidget = assistantWidget.Component;
 const taskSection = recoverableLazy(() =>
   import('../tasks/TaskSpace').then(module => module.TaskSpace)
 );
@@ -1727,7 +1731,9 @@ export function WorkspaceShell({
                     <MaterialPreview teamId={teamId} material={previewing} onClose={closePreview} />
                   ))}
                 {/* 064: the assistant belongs to the whole space, in the corner of every section. */}
-                <AssistantWidget teamId={teamId} canEdit={can('edit') && Boolean(user)} />
+                <Suspense fallback={null}>
+                  <AssistantWidget teamId={teamId} canEdit={can('edit') && Boolean(user)} />
+                </Suspense>
               </section>
             </AgentQueueProvider>
           </AddToTaskProvider>
