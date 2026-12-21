@@ -67,9 +67,10 @@ describe('the switch', () => {
 });
 
 describe('what ships with the page', () => {
-  it('keeps the look out of the starting chunks: Root reaches it only through lazy()', () => {
-    const root = readFileSync(path.join(web, 'Root.tsx'), 'utf8');
-    expect(root).toMatch(/lazy\(\(\) => import\('\.\/holiday\/HolidayLayer'\)\)/);
+  it('keeps the look out of the starting chunks: the signed-in shell reaches it only through lazy()', () => {
+    const root = readFileSync(path.join(web, 'ProtectedSoty.tsx'), 'utf8');
+    expect(readFileSync(path.join(web, 'Root.tsx'), 'utf8')).not.toMatch(/holiday/i);
+    expect(root).toMatch(/lazy\(\(\) =>[^;]*import\('\.\/holiday\/HolidayLayer'\)/);
     expect(root).not.toMatch(/from '\.\/holiday\//);
     const gate = readFileSync(path.join(web, 'lib/holiday-gate.ts'), 'utf8');
     expect(gate).not.toMatch(/from '\.\.\/holiday\//);
