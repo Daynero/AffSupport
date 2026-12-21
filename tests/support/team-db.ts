@@ -30,6 +30,8 @@ const SUPABASE_STUBS = `
     email text,
     email_confirmed_at timestamptz,
     last_sign_in_at timestamptz,
+    -- Supabase's own column: private.ai_daily_grant (093) reads it to tell a current account.
+    created_at timestamptz default now(),
     raw_user_meta_data jsonb not null default '{}'::jsonb
   );
   -- Supabase-owned Auth session shape only. Real JWT/Auth behavior remains in

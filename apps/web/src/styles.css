@@ -2299,6 +2299,12 @@ input.is-invalid {
   padding-left: var(--space-5);
 }
 
+.install-other-system {
+  margin-top: var(--space-3);
+  font-size: var(--text-label);
+  color: var(--color-text-muted);
+}
+
 /* The steps are the point of the block: numbered, in the main text colour (the reset strips
    list markers, so they are asked for here). The footnote under them stays muted. */
 .install-steps {
