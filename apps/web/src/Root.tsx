@@ -160,16 +160,11 @@ function Routes() {
         <DataDeletionPage />
       </Suspense>
     );
-  if (path === '/pricing')
+  const OpenPage = path === '/pricing' ? PricingPage : path === '/install' ? InstallPage : null;
+  if (OpenPage)
     return (
       <Suspense fallback={<PublicLoadingScreen />}>
-        <PricingPage />
-      </Suspense>
-    );
-  if (path === '/install')
-    return (
-      <Suspense fallback={<PublicLoadingScreen />}>
-        <InstallPage />
+        <OpenPage />
       </Suspense>
     );
   if (path === '/design' && DesignSystemPage) {
