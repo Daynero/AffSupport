@@ -1064,13 +1064,25 @@ export interface SpaceMediaFacts {
   height: number | null;
   codec: string | null;
   fps: number | null;
+  /**
+   * How much of the file, from its start in milliseconds, the sprite's frames cover. Null: the
+   * whole length (an agent's sprite, and every file made before this was recorded).
+   */
+  spriteSpanMs?: number | null;
 }
 
 const MAX_DURATION_MS = 7 * 24 * 3600 * 1000;
 
 export function parseSpaceMediaFacts(value: unknown): SpaceParsed<SpaceMediaFacts> {
   if (value === undefined || value === null)
-    return okValue({ durationMs: null, width: null, height: null, codec: null, fps: null });
+    return okValue({
+      durationMs: null,
+      width: null,
+      height: null,
+      codec: null,
+      fps: null,
+      spriteSpanMs: null
+    });
   if (!isRecord(value)) return fail;
   const optional = (item: unknown, max: number, min = 0) =>
     item === undefined || item === null || (count(item, max) && (item as number) >= min);
@@ -1078,6 +1090,7 @@ export function parseSpaceMediaFacts(value: unknown): SpaceParsed<SpaceMediaFact
     !optional(value.durationMs, MAX_DURATION_MS) ||
     !optional(value.width, 65_535, 1) ||
     !optional(value.height, 65_535, 1) ||
+    !optional(value.spriteSpanMs, MAX_DURATION_MS) ||
     (value.codec !== undefined &&
       value.codec !== null &&
       (typeof value.codec !== 'string' || !/^[a-z0-9._-]{1,32}$/u.test(value.codec))) ||
@@ -1095,7 +1108,8 @@ export function parseSpaceMediaFacts(value: unknown): SpaceParsed<SpaceMediaFact
     width: or<number>(value.width),
     height: or<number>(value.height),
     codec: or<string>(value.codec),
-    fps: value.fps === undefined || value.fps === null ? null : Math.round(value.fps * 1000) / 1000
+    fps: value.fps === undefined || value.fps === null ? null : Math.round(value.fps * 1000) / 1000,
+    spriteSpanMs: or<number>(value.spriteSpanMs)
   });
 }
 

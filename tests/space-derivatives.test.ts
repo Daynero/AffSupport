@@ -246,7 +246,12 @@ describe('the browser makes the pictures of its own file', () => {
       decoder,
       encoder: canvas
     });
-    expect(made.media).toEqual({ durationMs: 20_000, width: 1080, height: 1920 });
+    expect(made.media).toEqual({
+      durationMs: 20_000,
+      width: 1080,
+      height: 1920,
+      spriteSpanMs: 20_000
+    });
     expect(made.derivatives.map(item => item.variant)).toEqual([
       'row',
       'tile',

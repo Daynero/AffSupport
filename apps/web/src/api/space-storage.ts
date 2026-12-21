@@ -406,6 +406,8 @@ export interface SpaceClipFacts {
   width: number | null;
   height: number | null;
   note: string | null;
+  /** How much of the file the sprite's frames cover; null: all of it, or not recorded. */
+  spriteSpanMs?: number | null;
 }
 
 /** The function takes this many files a call; more is refused as INVALID_INPUT. */
@@ -428,7 +430,8 @@ export function parseSpaceClipFacts(value: unknown): SpaceClipFacts | null {
     !optional(row.duration_ms, v => wholeNumber(v) !== null) ||
     !optional(row.width, v => wholeNumber(v) !== null) ||
     !optional(row.height, v => wholeNumber(v) !== null) ||
-    !optional(row.note, v => typeof v === 'string')
+    !optional(row.note, v => typeof v === 'string') ||
+    !optional(row.sprite_span_ms, v => wholeNumber(v) !== null)
   )
     return null;
   return {
@@ -438,7 +441,8 @@ export function parseSpaceClipFacts(value: unknown): SpaceClipFacts | null {
     durationMs: wholeNumber(row.duration_ms),
     width: wholeNumber(row.width),
     height: wholeNumber(row.height),
-    note: typeof row.note === 'string' ? row.note : null
+    note: typeof row.note === 'string' ? row.note : null,
+    spriteSpanMs: wholeNumber(row.sprite_span_ms)
   };
 }
 
@@ -885,7 +889,12 @@ export const spaceStorageApi = {
     uploadId: string,
     input: {
       derivatives: readonly SpaceDerivativeDeclaration[];
-      media: { durationMs: number | null; width: number | null; height: number | null } | null;
+      media: {
+        durationMs: number | null;
+        width: number | null;
+        height: number | null;
+        spriteSpanMs?: number | null;
+      } | null;
       unsupported: boolean;
     },
     signal?: AbortSignal
@@ -945,7 +954,7 @@ export const spaceStorageApi = {
   finishSpriteRebuild(
     job: SpaceSpriteRebuild,
     outcome:
-      | { outcome: 'ready'; derivative: SpaceDerivativeDeclaration }
+      | { outcome: 'ready'; derivative: SpaceDerivativeDeclaration; spriteSpanMs?: number | null }
       | { outcome: 'failed'; errorCode: string }
   ): Promise<{ state: string }> {
     return callSpaceStorage<{ state: string }>(
