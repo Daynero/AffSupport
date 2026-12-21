@@ -261,9 +261,9 @@ const SYNC_COPY: Record<string, TranslationKey> = {
 };
 
 /** Every code the mapper knows, for the guard that keeps Drive out of a Soty-storage space. */
-export const MAPPED_ERROR_CODES: readonly string[] = [
-  ...new Set([...TEAM_ERROR_CODES, ...Object.keys(SYNC_COPY)])
-];
+export function mappedErrorCodes(): readonly string[] {
+  return [...new Set([...TEAM_ERROR_CODES, ...Object.keys(SYNC_COPY)])];
+}
 
 function syncErrorCopy(code: string): TranslationKey | undefined {
   return Object.entries(SYNC_COPY).find(([candidate]) => candidate === code)?.[1];

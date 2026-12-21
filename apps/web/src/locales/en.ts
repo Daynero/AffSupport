@@ -516,7 +516,7 @@ export const en = {
   catalogVideoR2ErrorDisabled: 'Copying videos to R2 is not available for this space yet.',
   catalogVideoR2ErrorSource:
     'The video on Drive is unavailable or changed; the catalog keeps its Drive link.',
-  catalogVideoR2ErrorSourceR2: 'The video is unavailable or changed. Add it to the folder again.',
+  catalogVideoR2ErrorSourceR2: 'The video is unavailable or changed.',
   catalogVideoR2ErrorUnavailableR2:
     'Storage did not answer in time; the next catalog update retries.',
   catalogVideoR2ErrorVerificationR2:
@@ -4238,7 +4238,7 @@ export const en = {
   materialReasonRestitchUnconfigured: 'The space has no re-stitch settings yet',
   materialReasonNotReady: 'Still being prepared',
   materialReasonTrashed: 'This file is in the trash',
-  materialReasonMissing: 'This file is no longer on the Drive',
+  materialReasonMissing: 'This file is gone',
   teamTaskAttachmentActionFailed: 'Could not complete this attachment action.',
 
   // Beta staging environment. Present in every environment so the keys stay

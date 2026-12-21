@@ -514,7 +514,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogVideoR2ErrorDisabled: 'Копіювання відео в R2 поки недоступне для цього простору.',
   catalogVideoR2ErrorSource:
     'Відео на Drive недоступне або змінилося; каталог лишається на посиланні Drive.',
-  catalogVideoR2ErrorSourceR2: 'Відео недоступне або змінилося. Додайте його в папку ще раз.',
+  catalogVideoR2ErrorSourceR2: 'Відео недоступне або змінилося.',
   catalogVideoR2ErrorUnavailableR2:
     'Сховище не відповіло вчасно; наступне оновлення каталогу повторить спробу.',
   catalogVideoR2ErrorVerificationR2:
@@ -4217,7 +4217,7 @@ export const uk: Record<keyof typeof en, string> = {
   materialReasonRestitchUnconfigured: 'У просторі ще немає налаштувань перезашивки',
   materialReasonNotReady: 'Ще готується',
   materialReasonTrashed: 'Цей файл у кошику',
-  materialReasonMissing: 'Цього файлу вже немає на диску',
+  materialReasonMissing: 'Цього файлу вже немає',
   teamTaskAttachmentActionFailed: 'Не вдалося виконати дію з вкладенням.',
 
   betaBadge: 'БЕТА',
