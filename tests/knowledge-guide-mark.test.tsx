@@ -221,9 +221,18 @@ describe('the section pin: one place in the tab row (1440: tabs 64–611 in a fr
   });
 
   it('is not drawn when the tabs need «more» or the row has no room left', () => {
-    layout('explorer', { more: 'has-more' });
+    // The tabs run past the frame's edge (on the right: «ще», on the left: «раніше»).
+    layout('explorer', { frameRight: 580 });
     expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
-    layout('explorer', { more: 'has-before' });
+    layout('explorer');
+    document.querySelector('nav a')!.setAttribute('data-rect', '20,153,165,193');
+    expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
+    // Where the tabs stand decides, not the frame's class: one left over from a narrower
+    // moment does not keep the pin away; where nothing is laid out, the class does.
+    layout('explorer', { more: 'has-more' });
+    expect(findPinSpots(document, '/team/s1', all)).toHaveLength(1);
+    layout('explorer', { more: 'has-before', frameRight: 64 });
+    document.querySelector('.team-space-tabs-frame')!.setAttribute('data-rect', '64,153,64,153');
     expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
     layout('explorer', { frameRight: 611 + 45 });
     expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
