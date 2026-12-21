@@ -15,6 +15,7 @@ import {
   AlertCircle,
   Square,
   Link2,
+  FolderOpen,
   ListTodo,
   MoreHorizontal,
   Trash2
@@ -92,6 +93,9 @@ export function LaunchCard({
   onOpen,
   onCopyLink,
   onCreateTask,
+  onOpenTask,
+  onShowInFolder,
+  taskTitle,
   onDelete,
   selected = false,
   recent = false,
@@ -107,6 +111,11 @@ export function LaunchCard({
   onCopyLink?: () => void;
   /** «Створити завдання» on this launch; absent for someone who may not edit. */
   onCreateTask?: () => void;
+  /** The task this launch was made from (096): named on the card, and a way back to it. */
+  taskTitle?: string;
+  onOpenTask?: () => void;
+  /** Only for a launch of exactly one creative file. */
+  onShowInFolder?: () => void;
   onDelete?: () => void;
   selected?: boolean;
   /**
@@ -287,7 +296,7 @@ export function LaunchCard({
             <span className="launch-card-account-label">{accountChipLabel}</span>
           </span>
         )}
-        {(onCopyLink || onCreateTask || onDelete) && (
+        {(onCopyLink || onCreateTask || onOpenTask || onShowInFolder || onDelete) && (
           <>
             <IconButton
               ref={menuAnchor}
@@ -315,6 +324,26 @@ export function LaunchCard({
                         label: t('launchesCopyLink'),
                         icon: <Link2 size={ICON_SIZE} />,
                         onSelect: onCopyLink
+                      }
+                    ]
+                  : []),
+                ...(onOpenTask
+                  ? [
+                      {
+                        id: 'task',
+                        label: t('quickCatalogBatchOpenTask'),
+                        icon: <ListTodo size={ICON_SIZE} />,
+                        onSelect: onOpenTask
+                      }
+                    ]
+                  : []),
+                ...(onShowInFolder
+                  ? [
+                      {
+                        id: 'folder',
+                        label: t('studioFolder'),
+                        icon: <FolderOpen size={ICON_SIZE} />,
+                        onSelect: onShowInFolder
                       }
                     ]
                   : []),
@@ -371,6 +400,12 @@ export function LaunchCard({
               </span>
             ) : null}
             {value.advantagePlus ? <span>Advantage+</span> : null}
+            {taskTitle ? (
+              <span className="flex min-w-0 items-center gap-1">
+                <ListTodo className="shrink-0" size={ICON_SIZE} />
+                <span className="truncate">{taskTitle}</span>
+              </span>
+            ) : null}
           </span>
         </span>
         {/* The card's empty middle, its whole width, between the facts and the dates

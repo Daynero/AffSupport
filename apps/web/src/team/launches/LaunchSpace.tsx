@@ -41,7 +41,8 @@ import {
   type LaunchDetail,
   type DurableLaunchBatch,
   type LaunchBatchCommand,
-  type TeamAccountSummary
+  type TeamAccountSummary,
+  type TeamWorkTask
 } from '@video-compressor/shared';
 import { launchApi, teamApi, TeamApiError } from '../../api/team';
 import type { LaunchDictionaryItem } from '../../api/launches';
@@ -950,6 +951,18 @@ function LaunchSpaceContent({
       }),
     [teamId, refresh, t]
   );
+  // The task each launch was made from (096): one read for the launches on the board.
+  const [tasks, setTasks] = useState<ReadonlyMap<string, TeamWorkTask>>(new Map());
+  const launchIds = items.map(item => item.id).join(',');
+  useEffect(() => {
+    if (!launchIds) return;
+    const controller = new AbortController();
+    void teamApi
+      .listWorkTasks(teamId, { launchIds: launchIds.split(',') }, controller.signal)
+      .then(found => setTasks(new Map(found.map(task => [task.launchId ?? '', task]))))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [teamId, launchIds]);
   // The cards ask the board through this, so a card that did not change is not drawn again.
   const cardActions = useRef<LaunchGridActions>(null);
   cardActions.current = {
@@ -965,6 +978,31 @@ function LaunchSpaceContent({
         name: chipName(value),
         address: launchUrl(teamId, value.id)
       }),
+    openTask: id =>
+      navigateTo(
+        buildTeamRoute({
+          spaceId: teamId,
+          section: 'tasks',
+          query: { taskId: tasks.get(id)?.taskId ?? null }
+        })
+      ),
+    showInFolder: value => {
+      // The list holds no folder; the catalogue knows each file's parent, as for a task's file.
+      const q = value.creativeAlias;
+      void teamApi
+        .searchCatalog(teamId, { query: q })
+        .then(r => r.items.find(i => i.id === value.creativeMaterialIds?.[0]))
+        .catch(() => undefined)
+        .then(hit =>
+          navigateTo(
+            buildTeamRoute({
+              spaceId: teamId,
+              section: 'explorer',
+              query: hit ? { folderId: hit.parentFolderId, itemId: hit.id } : { q }
+            })
+          )
+        );
+    },
     remove: value => {
       void archiveCandidate(value)
         .then(item => requestArchive([item]))
@@ -1347,6 +1385,7 @@ function LaunchSpaceContent({
               archiveBusy={archiveBusy}
               deleteLocked={launchDeleteLocked(value.generationState)}
               deleteNote={t('launchesArchiveLockedNote')}
+              taskTitle={tasks.get(value.id)?.title}
             />
           ))}
         </div>
