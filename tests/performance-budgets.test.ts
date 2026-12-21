@@ -178,6 +178,49 @@ const FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE = 6_000;
 // lazy — orchestrator's decision 21.12. Margin 400 B for the split by share and the Node/zlib
 // difference. To be cut at the next re-baseline.
 const FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE = 8_000;
+// 091 (catalog polish), 2026-12-21: the part of 091 that sits in the catalog manager's lazy chunks —
+// `CatalogUpdaterDialog` (41.6 kB gzip, 20 files with its private chunks) and `CatalogImageImport`
+// (18.6 kB): dynamic entries behind LazyCatalogUpdaterDialog / a lazy() import, outside the static
+// closure of index + ProtectedSoty + TeamSpace + WorkspaceShell + ExplorerShell and outside
+// SECTION_PRELOAD (checked in the build manifest). Only 091's growth is allowed, not the chunks:
+// the manager and the image import existed before. ESTIMATE from git, not a measurement: since
+// 3bd7ae521 the manager's files outside reinsert/ gained a net 784 lines of about 13 400 (about
+// 5.8 % of the chunk set's 82.6 kB = 4.8 kB); CatalogImageImport.tsx is unchanged since then.
+// Set below the estimate on purpose. To be cut at the next re-baseline.
+const FEATURE_091_LAZY_SHARED_ALLOWANCE = 3_500;
+// 087 (Meta uploads), 2026-12-21: the «Заливи» section, 3 832 B gzip measured on 4d0618641 —
+// UploadSpace (1 825), MetaConnectPage (1 163), uploads/client (844). All three are dynamic
+// entries (WorkspaceShell.tsx: `uploadSection = recoverableLazy(import('../uploads/UploadSpace'))`),
+// and the section is left out of both warm-ups (the SECTION_PRELOAD idle loop skips 'uploads', and
+// so does the hidden-section queue): an owner's pilot, loaded when its tab is pressed. All of it is
+// 087's own code, so the whole chunk set is counted; margin 168 B. To be cut at the next re-baseline.
+const FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE = 4_000;
+// 092 wave 3 (command palette), 2026-12-21: 9 252 B gzip measured on 4d0618641 — PaletteHost
+// (6 912, palette, shortcut sheet) with its private chunk (2 128) and sheet. A dynamic entry,
+// `paletteChunk = recoverableLazy(import('../palette/PaletteHost'))` (WorkspaceShell.tsx:138), fetched
+// by `paletteChunk.preload()` in the 600 ms idle timer (:632); the first screen does not wait for it
+// (the key registry and the listener stay in the shell, as shared chunks used once). Idle warm-up
+// counts as lazy — orchestrator's decision 21.12. Margin 348 B. To be cut at the next re-baseline.
+const FEATURE_092_PALETTE_WARMUP_ALLOWANCE = 9_600;
+// 088–092 first screen of a space, 2026-12-21. NOT a re-baseline: the 053 base stays. Decided by
+// the budget owner 21.12, mechanism approved by the orchestrator (one allowance, exact number, own
+// commit). The first screen of a space is 84.9 kB smaller than before this work (1 022 364 -> 937 434
+// gzip): the sum grows with new code, the screen does not wait for it. The reference is CI; this
+// machine's Homebrew Node reads about 2.5 kB more, so a local «red by about 1 kB» is not a regression.
+// Make-up (kB gzip, «estimate» = from line counts / BUDGET.md shares, not a module-level measurement):
+//   090 Explorer           ~18.7  estimate: 6.7 wave 1 (menu with submenu, selection panel) + ~12 wave 2
+//                                 (a click selects, keyboard, honest endings)
+//   092 shell               ~6.0  estimate: read cache, history, «not found», key listener
+//   089 Tasks                2.0  estimate: filters and links in the list
+//   088 reinsert             ~1.8 estimate: what stays on the first screen
+//   091 catalogs             ~0.5 estimate: chip state and address
+//   auth 1.8.6               1.2  estimate
+//   dictionaries uk/en      ~4.0  estimate: every key grows them
+//   CSS                     ~3.4  estimate
+//   not attributed          ~7.0  estimate: shared chunks without module maps
+// Shrinks when 090 moves the selection panel and the background menu behind lazy(): move the bytes
+// to a lazy allowance then, do not keep both. To be cut at the next re-baseline.
+const FEATURE_088_092_FIRST_SCREEN_ALLOWANCE = 43_900;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -385,7 +428,11 @@ describeRequiring(
         FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
         FEATURE_088_LAZY_SHARED_ALLOWANCE +
         FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
-        FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE;
+        FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
+        FEATURE_091_LAZY_SHARED_ALLOWANCE +
+        FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
+        FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+        FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
       const launches = exclusiveLazyRouteAssets(manifest, LAUNCH_ROUTE);
@@ -489,7 +536,11 @@ describeRequiring(
           FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
           FEATURE_088_LAZY_SHARED_ALLOWANCE +
           FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
-          FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE
+          FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
+          FEATURE_091_LAZY_SHARED_ALLOWANCE +
+          FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
+          FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+          FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -530,7 +581,11 @@ describeRequiring(
           FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
           FEATURE_088_LAZY_SHARED_ALLOWANCE +
           FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
-          FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE
+          FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
+          FEATURE_091_LAZY_SHARED_ALLOWANCE +
+          FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
+          FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+          FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
@@ -543,7 +598,11 @@ describeRequiring(
         FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
         FEATURE_088_LAZY_SHARED_ALLOWANCE +
         FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
-        FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE;
+        FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
+        FEATURE_091_LAZY_SHARED_ALLOWANCE +
+        FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
+        FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+        FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect(
         existingBytes,
         `shared/existing assets: ${existingBytes}B; total ${measured.total}B minus Launch graph ${launchBytes}B and explicit038increment ${accountsIncrement}B; recalculated ratchet ${existingCeiling}B (total ${ceiling}B)`

@@ -6817,3 +6817,17 @@ do $x$ begin execute replace(replace(replace(
 ```
 
 Events already stored keep their values.
+
+## 20270129100000 — which stretch of a video its sprite covers (Studio, 087)
+
+Adds `public.space_objects.sprite_span_ms` and `public.space_uploads.media_sprite_span_ms` (nullable,
+0…604800000), changes four live functions by anchored text replacement
+(`private.space_put_media_facts`, `service_declare_space_upload_derivatives`,
+`service_complete_space_upload`, `service_finish_space_sprite_rebuild`) and replaces
+`public.space_clip_facts` with the same function plus a last column `sprite_span_ms`.
+To go back: re-create `space_clip_facts` from 20270109100000 (`drop function public.space_clip_facts(uuid,
+uuid[])` first, same grants), then in the four functions delete the lines that mention `v_span`,
+`media_sprite_span_ms`, `sprite_span_ms` or `spriteSpanMs` (take each body from `pg_get_functiondef` and
+re-run it), then drop the two columns. Nothing reads the columns but the Studio, which treats a missing
+span as «the whole length», so leaving everything in place is also safe. Old pages and an old edge
+send no span and nothing fails.
