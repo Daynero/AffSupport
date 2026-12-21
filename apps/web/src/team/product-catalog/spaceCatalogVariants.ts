@@ -177,6 +177,8 @@ const released = new WeakMap<object, Set<string>>();
 
 function listSets(owner: object, listed: readonly string[]) {
   const gone = released.get(owner);
+  // Forgotten once it left the session's list: a set that comes back later is taken up clean.
+  if (gone) for (const setId of gone) if (!listed.includes(setId)) gone.delete(setId);
   const setIds = gone ? listed.filter(setId => !gone.has(setId)) : listed;
   for (const [setId, owners] of consumers) {
     if (setIds.includes(setId) || !owners.delete(owner) || owners.size) continue;

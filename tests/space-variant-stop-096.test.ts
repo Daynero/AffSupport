@@ -183,3 +183,15 @@ it('closes a run the server opens after the stop, without handing it to Soty', a
   expect(mine.deps.process).not.toHaveBeenCalled();
   expect(a.onStopped).not.toHaveBeenCalled();
 });
+
+it('takes a canceled set up again in the same session once it left the list and came back', async () => {
+  const mine = fakes();
+  const a = runner(mine.deps);
+  await waitFor(() => expect(mine.held.size).toBe(1));
+  stopVariantRuns(TEAM, [SET], a.owner);
+  a.hook.rerender({ on: false });
+  await waitFor(() => expect(mine.deps.stop).toHaveBeenCalledTimes(1));
+  // The same set is listed again by this window (a retried row): it starts clean.
+  a.hook.rerender({ on: true });
+  await waitFor(() => expect(mine.held.has('op-0-2')).toBe(true));
+});
