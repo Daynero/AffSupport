@@ -133,6 +133,16 @@ export function SpaceHeader({
           headingId="team-space-shell-title"
           settingsOpen={settingsOpen}
         />
+        {/* The space's settings, at the name (092, W4): the same door as the menu's first row. */}
+        <IconButton
+          size="sm"
+          variant="ghost"
+          className="team-space-shell-settings"
+          label={t('teamSpaceSettings')}
+          onClick={menu.onSettings}
+        >
+          {icon(Settings)}
+        </IconButton>
       </div>
       {health && <SpaceHealth {...health} />}
       <div className="team-space-shell-utilities">
