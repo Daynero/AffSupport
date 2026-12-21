@@ -160,8 +160,8 @@ const clip = (value: string) =>
  *
  * Wave 5a computes links: «replace» sets the catalog's link (and the one creative's own link, if
  * it keeps one); a catalog whose blocks keep two or more different links of their own answers
- * «replace» with the problem `several_links` — only «find → replace» works there, on every link. Price and text answer
- * INVALID_INPUT until 5b; their contract is already in place.
+ * «replace» with the problem `several_links` — only «find → replace» works there, on every link.
+ * Price and text are `planPrice` and `planText` below.
  */
 export function planCatalogContentChange(
   input: {
@@ -171,10 +171,13 @@ export function planCatalogContentChange(
     refreshTexts: boolean;
   },
   action: CatalogContentAction,
-  // The deterministic draw of 5b's random prices takes it; links need none.
-  _seed: string
+  // The deterministic draw of a random price takes it; links need none.
+  seed: string,
+  /** The moment a new sale window counts from (a test pins it). */
+  now: number = Date.now()
 ): CatalogContentPlanResult {
-  if (action.kind !== 'link') return { ok: false, code: 'INVALID_INPUT' };
+  if (action.kind === 'price') return planPrice(input, action, seed, now);
+  if (action.kind === 'text') return planText(input, action);
   const { catalogId, productCount, record } = input;
   const problems: CatalogContentProblem[] = [];
   const creatives = record.creatives ?? [];
@@ -264,6 +267,354 @@ export function planCatalogContentChange(
   };
 }
 
+// -------------------------------------------------------------------------------------------------
+// Price and text (5b)
+
+/** What the sheet takes: the generator's own limits (`PRICE_MAX`, `TITLE_MAX`, `DESCRIPTION_MAX`). */
+export const CATALOG_CONTENT_PRICE_MAX = 999_999;
+export const CATALOG_CONTENT_TITLE_MAX = 200;
+export const CATALOG_CONTENT_DESCRIPTION_MAX = 9999;
+/** The journal keeps `before` and `after` of one change under 8 MB: stay well below it. */
+export const CATALOG_CONTENT_CHANGE_CHARS_MAX = 3_000_000;
+/** A catalog's problems kept in a plan (the count past it does not matter: any problem blocks it). */
+const PLAN_PROBLEMS_MAX = CATALOG_CONTENT_PROBLEMS_MAX;
+
+/** A price as the sheet writes it (`formatPrice` of the generator: whole dollars, comma, USD). */
+export const catalogContentPriceText = (price: number): string => `${price},00 USD`;
+
+/** Meta's sale window, from yesterday to a month out (the generator's `saleWindowFrom`). */
+function saleWindowFrom(now: number): string {
+  const day = 86_400_000;
+  // Whole UTC days, as the generator's dates are: a preview and an apply on the same day agree.
+  now = Math.floor(now / day) * day;
+  const start = new Date(now - day).toISOString().slice(0, 10);
+  const end = new Date(now + 30 * day).toISOString().slice(0, 10);
+  return `${start}T00:00+00:00/${end}T23:59+00:00`;
+}
+
+const numberOrNull = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+const stringOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+
+type RowPatch = Record<string, string | number | null>;
+
+function finishPlan(
+  input: { productCount: number; refreshTexts: boolean },
+  patch: CatalogContentPatch,
+  changedRows: number,
+  examples: CatalogContentExample[],
+  problems: CatalogContentProblem[]
+): CatalogContentPlanResult {
+  return {
+    ok: true,
+    plan: {
+      patch,
+      rows: input.productCount,
+      changedRows,
+      examples,
+      problems,
+      // The round would redraw names, texts and prices from its own draw: the change is kept by
+      // switching that off, as the database does (`target_refresh`); it only says so when it is on.
+      disablesRefreshTexts: input.refreshTexts && changedRows > 0
+    }
+  };
+}
+
+function planPrice(
+  input: {
+    catalogId: string;
+    productCount: number;
+    record: CatalogContentRecord;
+    refreshTexts: boolean;
+  },
+  action: CatalogContentPriceAction,
+  seed: string,
+  now: number
+): CatalogContentPlanResult {
+  const { catalogId, productCount, record } = input;
+  const problems: CatalogContentProblem[] = [];
+  const problem = (
+    row: number | null,
+    field: CatalogContentField,
+    code: CatalogContentProblemCode,
+    value: string
+  ) => {
+    if (problems.length < PLAN_PROBLEMS_MAX) problems.push({ catalogId, row, field, code, value });
+  };
+  const { from, to } = action.price;
+  if (
+    !Number.isSafeInteger(from) ||
+    !Number.isSafeInteger(to) ||
+    from < 1 ||
+    to < from ||
+    to > CATALOG_CONTENT_PRICE_MAX
+  )
+    problem(null, 'price', 'price_range', `${from}–${to}`);
+  const sale = action.discount;
+  if (
+    typeof sale === 'object' &&
+    (!Number.isSafeInteger(sale.from) ||
+      !Number.isSafeInteger(sale.to) ||
+      sale.from < 1 ||
+      sale.to < sale.from ||
+      sale.to > 99)
+  )
+    problem(null, 'salePrice', 'price_range', `${sale.from}–${sale.to}`);
+  if (problems.length > 0) return finishPlan(input, {}, 0, [], problems);
+
+  const draw = (row: number) =>
+    from + Math.floor(catalogContentRandom(seed, catalogId, row, 'price') * (to - from + 1));
+  const drawPercent = (row: number) => {
+    const range = sale as { from: number; to: number };
+    return (
+      range.from +
+      Math.floor(catalogContentRandom(seed, catalogId, row, 'sale') * (range.to - range.from + 1))
+    );
+  };
+  const window = saleWindowFrom(now);
+  const usable =
+    record.rowsUsable && Array.isArray(record.rows) && record.rows.length === productCount;
+  const patch: CatalogContentPatch = {};
+  const examples: CatalogContentExample[] = [];
+  const shown = new Set<string>();
+  const show = (
+    row: number,
+    field: CatalogContentField,
+    before: string,
+    after: string,
+    key: string
+  ) => {
+    if (examples.length >= CATALOG_CONTENT_EXAMPLES_MAX || shown.has(key)) return;
+    shown.add(key);
+    examples.push({ catalogId, row, field, before, after });
+  };
+  const extraPrice: CatalogContentExample[] = [];
+  let changedRows = 0;
+
+  if (!usable) {
+    // Without usable rows the round repeats the flat price on every row, and has no sale at all.
+    if (typeof sale === 'object') problem(null, 'salePrice', 'sale_impossible', '');
+    const was = numberOrNull(record.flat?.price);
+    const next = draw(0);
+    if (was !== next && problems.length === 0) {
+      patch.flat = { price: next };
+      changedRows = productCount;
+      show(
+        0,
+        'price',
+        was === null ? '' : catalogContentPriceText(was),
+        catalogContentPriceText(next),
+        'price'
+      );
+    }
+    return finishPlan(
+      input,
+      problems.length ? {} : patch,
+      problems.length ? 0 : changedRows,
+      examples,
+      problems
+    );
+  }
+
+  const rows: [number, RowPatch][] = [];
+  (record.rows as Record<string, unknown>[]).forEach((row, index) => {
+    const oldPrice = numberOrNull(row.price) ?? 0;
+    const oldSale = numberOrNull(row.salePrice);
+    const oldWindow = stringOrNull(row.saleWindow);
+    const price = draw(index);
+    const fields: RowPatch = {};
+    if (price !== oldPrice) fields.price = price;
+    let nextSale = oldSale;
+    let nextWindow = oldWindow;
+    if (sale === 'none') {
+      nextSale = null;
+      nextWindow = null;
+    } else if (sale === 'keep') {
+      if (oldSale !== null && oldPrice > 0) nextSale = Math.floor((price * oldSale) / oldPrice);
+    } else {
+      const percent = drawPercent(index);
+      nextSale = Math.floor((price * (100 - percent)) / 100);
+      nextWindow = oldWindow ?? window;
+    }
+    // A sale is a whole dollar, at least one and under the price.
+    if (nextSale !== null && (nextSale < 1 || nextSale >= price)) {
+      problem(index, 'salePrice', 'sale_impossible', `${price}`);
+      return;
+    }
+    if (nextSale !== oldSale) fields.salePrice = nextSale;
+    if (nextWindow !== oldWindow) fields.saleWindow = nextWindow;
+    if (Object.keys(fields).length === 0) return;
+    changedRows += 1;
+    rows.push([index, fields]);
+    if ('price' in fields) {
+      const example = {
+        catalogId,
+        row: index,
+        field: 'price' as const,
+        before: catalogContentPriceText(oldPrice),
+        after: catalogContentPriceText(price)
+      };
+      if (!shown.has('price')) show(index, 'price', example.before, example.after, 'price');
+      else extraPrice.push(example);
+    }
+    if ('salePrice' in fields && nextSale !== null)
+      show(
+        index,
+        'salePrice',
+        oldSale === null ? '' : catalogContentPriceText(oldSale),
+        catalogContentPriceText(nextSale),
+        'salePrice'
+      );
+  });
+  for (const example of extraPrice)
+    show(example.row, 'price', example.before, example.after, `p${example.row}`);
+  if (problems.length > 0) return finishPlan(input, {}, 0, [], problems);
+  if (rows.length > 0) {
+    patch.rows = rows;
+    // The flat price is the first row's while the round reads rows: keep it so.
+    const first = (record.rows as Record<string, unknown>[])[0];
+    const firstPatch = rows.find(([index]) => index === 0)?.[1];
+    if (
+      first &&
+      firstPatch &&
+      typeof firstPatch.price === 'number' &&
+      numberOrNull(record.flat?.price) === numberOrNull(first.price)
+    )
+      patch.flat = { price: firstPatch.price };
+  }
+  return finishPlan(
+    input,
+    problems.length ? {} : patch,
+    problems.length ? 0 : changedRows,
+    examples,
+    problems
+  );
+}
+
+// eslint-disable-next-line no-control-regex -- the database's own list (`catalog_sheet_value_ok`).
+const DESCRIPTION_CONTROL = /[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
+
+/** Why a title or a description cannot be written, or null: the sheet editor's rules. */
+export function catalogContentTextProblem(
+  field: 'title' | 'description',
+  value: string
+): CatalogContentProblemCode | null {
+  if (field === 'title') {
+    if (value.trim() === '') return 'empty';
+    if (CONTROL.test(value) || LINE_BREAK.test(value)) return 'line_break';
+    return value.length > CATALOG_CONTENT_TITLE_MAX ? 'too_long' : null;
+  }
+  if (value.trim() === '') return 'empty';
+  if (DESCRIPTION_CONTROL.test(value)) return 'line_break';
+  return value.length > CATALOG_CONTENT_DESCRIPTION_MAX ? 'too_long' : null;
+}
+
+function planText(
+  input: {
+    catalogId: string;
+    productCount: number;
+    record: CatalogContentRecord;
+    refreshTexts: boolean;
+  },
+  action: CatalogContentTextAction
+): CatalogContentPlanResult {
+  const { catalogId, productCount, record } = input;
+  const problems: CatalogContentProblem[] = [];
+  const problem = (
+    row: number | null,
+    field: CatalogContentField,
+    code: CatalogContentProblemCode,
+    value: string
+  ) => {
+    if (problems.length < PLAN_PROBLEMS_MAX) problems.push({ catalogId, row, field, code, value });
+  };
+  const fields: ('title' | 'description')[] =
+    action.field === 'both' ? ['title', 'description'] : [action.field];
+  // A literal search with nothing to look for, or text to add that is nothing, is a mistake.
+  if (action.op === 'find' ? action.find.length === 0 : action.text.length === 0) {
+    problem(null, fields[0]!, 'empty', '');
+    return finishPlan(input, {}, 0, [], problems);
+  }
+  const change = (value: string) =>
+    action.op === 'find'
+      ? value.includes(action.find)
+        ? value.split(action.find).join(action.replace)
+        : value
+      : action.op === 'prefix'
+        ? action.text + value
+        : value + action.text;
+
+  const usable =
+    record.rowsUsable && Array.isArray(record.rows) && record.rows.length === productCount;
+  const examples: CatalogContentExample[] = [];
+  const shown = new Set<string>();
+  const show = (row: number, field: CatalogContentField, before: string, after: string) => {
+    const key = `${field}\n${before}\n${after}`;
+    if (examples.length >= CATALOG_CONTENT_EXAMPLES_MAX || shown.has(key)) return;
+    shown.add(key);
+    examples.push({ catalogId, row, field, before, after });
+  };
+  const patch: CatalogContentPatch = {};
+  let changedRows = 0;
+  let chars = 0;
+
+  if (!usable) {
+    // The round repeats the flat fields on every row.
+    const flat: Record<string, string | number | null> = {};
+    for (const field of fields) {
+      const was = stringOrNull(record.flat?.[field]);
+      if (was === null) continue;
+      const now = change(was);
+      if (now === was) continue;
+      const code = catalogContentTextProblem(field, now);
+      if (code) problem(null, field, code, clip(now));
+      flat[field] = now;
+      chars += was.length + now.length;
+      show(0, field, was, now);
+    }
+    const touched = Object.keys(flat).length > 0;
+    if (touched) patch.flat = flat;
+    changedRows = touched ? productCount : 0;
+  } else {
+    const rows: [number, RowPatch][] = [];
+    (record.rows as Record<string, unknown>[]).forEach((row, index) => {
+      const next: RowPatch = {};
+      for (const field of fields) {
+        const was = stringOrNull(row[field]);
+        if (was === null) continue;
+        const now = change(was);
+        if (now === was) continue;
+        const code = catalogContentTextProblem(field, now);
+        if (code) problem(index, field, code, clip(now));
+        next[field] = now;
+        chars += was.length + now.length;
+        show(index, field, was, now);
+      }
+      if (Object.keys(next).length === 0) return;
+      changedRows += 1;
+      rows.push([index, next]);
+    });
+    if (chars > CATALOG_CONTENT_CHANGE_CHARS_MAX) problem(null, fields[0]!, 'too_large', '');
+    if (rows.length > 0) {
+      patch.rows = rows;
+      // The flat texts are the first row's while the round reads rows: keep them so.
+      const first = (record.rows as Record<string, unknown>[])[0];
+      const firstPatch = rows.find(([index]) => index === 0)?.[1];
+      const flat: Record<string, string | number | null> = {};
+      if (first && firstPatch)
+        for (const field of fields)
+          if (
+            typeof firstPatch[field] === 'string' &&
+            stringOrNull(record.flat?.[field]) === stringOrNull(first[field])
+          )
+            flat[field] = firstPatch[field] as string;
+      if (Object.keys(flat).length > 0) patch.flat = flat;
+    }
+  }
+  if (problems.length > 0) return finishPlan(input, {}, 0, [], problems);
+  return finishPlan(input, patch, changedRows, examples, problems);
+}
+
 /**
  * A number in [0, 1) that depends only on its inputs (5b: a random price is drawn the same way by
  * the preview and by the apply, FR-010). FNV-1a over the key, then a mulberry32 step.
@@ -293,11 +644,6 @@ const text = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.length <= max;
 const whole = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
-const range = (value: unknown, min: number, max: number): value is { from: number; to: number } =>
-  isRecord(value) &&
-  whole(value.from, min, max) &&
-  whole(value.to, min, max) &&
-  value.from <= value.to;
 
 export function parseCatalogContentAction(value: unknown): CatalogContentAction | null {
   if (!isRecord(value)) return null;
@@ -313,11 +659,17 @@ export function parseCatalogContentAction(value: unknown): CatalogContentAction 
     return null;
   }
   if (value.kind === 'price') {
-    if (!range(value.price, 1, 999_999)) return null;
+    // Any whole numbers: a range the database would refuse is a problem the preview names
+    // (`price_range`), not a request that cannot be read.
+    const open = (v: unknown): v is { from: number; to: number } =>
+      isRecord(v) &&
+      whole(v.from, -1_000_000_000, 1_000_000_000) &&
+      whole(v.to, -1_000_000_000, 1_000_000_000);
+    if (!open(value.price)) return null;
     const discount =
       value.discount === 'none' || value.discount === 'keep'
         ? value.discount
-        : range(value.discount, 1, 99)
+        : open(value.discount)
           ? { from: value.discount.from, to: value.discount.to }
           : null;
     if (discount === null) return null;

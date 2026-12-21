@@ -434,21 +434,101 @@ describe('the routes', () => {
     expect(rpc.calls[0]![1]).toMatchObject({ p_fields: 'link', p_actor: ACTOR });
   });
 
-  it('preview: price and text are not there yet', async () => {
-    const rpc = service({ service_catalog_content_context: contextOf([okEntry()]) });
-    await expect(
-      handleCatalogContent(
-        'preview',
-        {
-          ...scope,
-          catalogIds: [CATALOG],
-          action: { kind: 'text', field: 'title', op: 'prefix', text: 'New ' },
-          seed: BATCH
-        },
-        ACTOR,
-        { service: rpc as never, feeds: null }
-      )
-    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  it('preview: a text change counts rows and names the refresh it turns off', async () => {
+    const rpc = service({
+      service_catalog_content_context: contextOf([
+        okEntry({
+          record: {
+            ...record(OLD),
+            rowsUsable: true,
+            flat: { title: 'Polo', description: 'Knit', price: 12 },
+            rows: [
+              { title: 'Polo', description: 'Knit' },
+              { title: 'Tee', description: 'Soft' },
+              { title: 'Tee', description: 'Knit' },
+              { title: 'Cap', description: '' }
+            ]
+          }
+        })
+      ])
+    });
+    const preview = await handleCatalogContent(
+      'preview',
+      {
+        ...scope,
+        catalogIds: [CATALOG],
+        action: { kind: 'text', field: 'title', op: 'prefix', text: 'New ' },
+        seed: BATCH
+      },
+      ACTOR,
+      { service: rpc as never, feeds: null }
+    );
+    expect(preview).toMatchObject({
+      totals: { catalogs: 1, rows: 4 },
+      catalogs: [
+        { catalogId: CATALOG, state: 'ready', changedRows: 4, disablesRefreshTexts: true }
+      ],
+      examples: [{ field: 'title', before: 'Polo', after: 'New Polo' }]
+    });
+    expect(rpc.calls[0]![1]).toMatchObject({ p_fields: 'text' });
+  });
+
+  it('apply: a price change goes to begin as row patches and the feed gets the price cells', async () => {
+    const { store, rowsNow } = bucket();
+    const rows = [0, 1, 2, 3].map(() => ({ price: 12, salePrice: null, saleWindow: null }));
+    const priced = {
+      ...record(OLD),
+      rowsUsable: true,
+      flat: { title: 'Polo', description: 'Knit', price: 12 },
+      rows
+    };
+    let patch: { rows: [number, Record<string, unknown>][]; flat: unknown } | null = null;
+    const rpc = service({
+      service_catalog_content_context: contextOf([okEntry({ record: priced })]),
+      service_begin_catalog_content_change: (args: {
+        p_owner: string;
+        p_request: { patch: typeof patch };
+      }) => {
+        patch = args.p_request.patch;
+        return plan({
+          leaseOwner: args.p_owner,
+          changeKind: 'price',
+          outputKind: 'price',
+          record: {
+            ...priced,
+            flat: { ...priced.flat, price: 20 },
+            rows: rows.map(() => ({
+              price: 20,
+              salePrice: 15,
+              saleWindow: '2027-01-01T00:00+00:00/2027-02-01T23:59+00:00'
+            }))
+          }
+        });
+      },
+      service_settle_catalog_content_change: receipt('applied', { kind: 'price' })
+    });
+    await handleCatalogContent(
+      'apply',
+      {
+        ...scope,
+        catalogId: CATALOG,
+        changeId: CHANGE,
+        batchId: BATCH,
+        revision: REVISION,
+        action: { kind: 'price', price: { from: 20, to: 20 }, discount: { from: 25, to: 25 } }
+      },
+      ACTOR,
+      { service: rpc as never, feeds: store }
+    );
+    expect(patch!.rows).toHaveLength(4);
+    expect(patch!.rows[0]![1]).toMatchObject({ price: 20, salePrice: 15 });
+    expect(patch!.flat).toEqual({ price: 20 });
+    const feed = rowsNow();
+    expect(feed[2]![column('price')]).toBe('20,00 USD');
+    expect(feed[2]![column('sale_price')]).toBe('15,00 USD');
+    expect(feed[2]![column('sale_price_effective_date')]).toBe(
+      '2027-01-01T00:00+00:00/2027-02-01T23:59+00:00'
+    );
   });
 
   it('undo: the change named, then the same path', async () => {

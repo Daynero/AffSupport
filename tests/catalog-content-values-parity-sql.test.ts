@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { catalogContentLinkProblem } from '../packages/shared/src/team/catalog-content-change';
+import {
+  catalogContentLinkProblem,
+  catalogContentPriceText,
+  catalogContentTextProblem
+} from '../packages/shared/src/team/catalog-content-change';
 import { createTeamTestDb, type TeamTestDb } from './support/team-db';
 
 /**
@@ -72,5 +76,64 @@ it('refuses what the rules name, as the database does', async () => {
       )[0]!.ok,
       value.slice(0, 30)
     ).toBe(false);
+  }
+});
+
+/**
+ * Wave 5b: a title or a description the plan lets through must be one the database writes
+ * (`private.catalog_sheet_value_ok`), and the price format is the one the sheet's `price` rule
+ * accepts (`catalogContentPriceText`).
+ */
+const TEXT_SAMPLES = [
+  'Soft Polo',
+  'Ü ї 日本',
+  'a\tb',
+  'a\nb',
+  'a\rb',
+  'a\u0001b',
+  'a\u0007b',
+  'a\u000bb',
+  'a\u001fb',
+  'a\u007fb',
+  'a\u0085b',
+  'a\u2028b',
+  '',
+  ' ',
+  '   \t',
+  'x'.repeat(200),
+  'x'.repeat(201),
+  'x'.repeat(9999),
+  'x'.repeat(10_000),
+  'line one\nline two'
+];
+
+it('never lets a title or a description through that the database refuses', async () => {
+  const lenient: string[] = [];
+  for (const field of ['title', 'description'] as const)
+    for (const value of TEXT_SAMPLES) {
+      if (catalogContentTextProblem(field, value) !== null) continue;
+      const ok = (
+        await db.root<{ ok: boolean }>('select private.catalog_sheet_value_ok($1, $2) as ok', [
+          field,
+          value
+        ])
+      )[0]!.ok;
+      if (!ok) lenient.push(`${field}:${JSON.stringify(value.slice(0, 20))}`);
+    }
+  expect(lenient).toEqual([]);
+});
+
+it('writes a price as the sheet reads it', async () => {
+  for (const price of [1, 12, 999_999]) {
+    const text = catalogContentPriceText(price);
+    expect(text).toBe(`${price},00 USD`);
+    expect(
+      (
+        await db.root<{ ok: boolean }>('select private.catalog_sheet_value_ok($1, $2) as ok', [
+          'price',
+          text
+        ])
+      )[0]!.ok
+    ).toBe(true);
   }
 });
