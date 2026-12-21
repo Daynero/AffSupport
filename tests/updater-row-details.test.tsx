@@ -289,9 +289,8 @@ describe('what the catalog manager hands the row menu', () => {
     await openMenu(user);
     // «When to add the video» is not offered at all while the catalog is busy (091).
     expect(screen.queryByRole('menuitem', { name: /^Scheduled video link/ })).toBeNull();
-    const edit = await screen.findByRole('menuitem', { name: /^Edit table/ });
-    expect(edit.getAttribute('aria-disabled')).toBe('true');
-    expect(edit.textContent).toContain('Updating right now');
+    // The cell editor is gone from the menu (091, wave 5): content changes have their own window.
+    expect(screen.queryByRole('menuitem', { name: /^Edit table/ })).toBeNull();
     // The card opens while the catalog runs: its toggles say why they wait.
     const card = await screen.findByRole('menuitem', { name: /^Catalog card/ });
     expect(card.getAttribute('aria-disabled')).not.toBe('true');
@@ -302,7 +301,7 @@ describe('what the catalog manager hands the row menu', () => {
     const user = userEvent.setup();
     renderActions({ onPublication: vi.fn() });
     await openMenu(user);
-    await screen.findByRole('menuitem', { name: /^Edit table/ });
+    await screen.findByRole('menuitem', { name: /^Catalog card/ });
     expect(screen.queryByRole('menuitem', { name: /^Scheduled video link/ })).toBeNull();
   });
 

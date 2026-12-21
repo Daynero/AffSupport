@@ -1867,7 +1867,7 @@ it('guards an unconfirmed inline save during app navigation with the correct exp
 const menuWords = () => screen.getAllByRole('menuitem').map(item => item.textContent?.trim());
 
 // 091: the row's «⋯» holds what the row does not — four groups, the same words everywhere.
-it('offers the same ten-item menu to a Drive catalog, in four groups', async () => {
+it('offers the same menu to a Drive catalog, in four groups', async () => {
   renderDialog(
     client([row('1', 'polo.mp4')], stopped, {
       listCatalogUpdateAttempts: vi.fn().mockResolvedValue([])
@@ -1879,7 +1879,6 @@ it('offers the same ten-item menu to a Drive catalog, in four groups', async () 
     'Open sheet',
     'History',
     'Catalog card',
-    'Edit table',
     "This video's catalogs",
     'Rename',
     'Show in folder',
@@ -2034,7 +2033,7 @@ it('opens one card from the name, with named toggles and the sections in order, 
   await userEvent.click(await screen.findByRole('button', { name: 'polo.mp4 catalog' }));
   const card = screen.getAllByRole('dialog').at(-1)!;
   const headings = Array.from(card.querySelectorAll('h3')).map(heading => heading.textContent);
-  expect(headings).toEqual(['Address', 'State', 'Updates', 'Video', 'File']);
+  expect(headings).toEqual(['Address', 'State', 'Updates', 'Content', 'File']);
   // The toggles carry their names beside them; no explaining paragraph and no second primary.
   expect(within(card).getByText('Replace video')).toBeTruthy();
   expect(card.querySelectorAll('.ui-button--solid.ui-color-primary').length).toBeLessThanOrEqual(1);
@@ -2273,4 +2272,53 @@ it('opens a catalog’s card when the address changes under the open manager', a
   expect(await screen.findByRole('dialog', { name: 'polo.mp4 catalog' })).toBeTruthy();
   // The parameter is taken out of the address once it is read.
   expect(new URLSearchParams(window.location.search).has('catalog')).toBe(false);
+});
+
+it('offers «Change content» in the row menu and the selection panel of an R2 space, after «Configure»', async () => {
+  const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+  rememberSpaceBackend(TEAM_ID, 'r2');
+  try {
+    renderDialog(
+      client([row('1', 'polo.mp4'), row('2', 'kilo.mp4')], stopped, {
+        listCatalogUpdateAttempts: vi.fn().mockResolvedValue([])
+      })
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /^Actions (for|on) polo/ }));
+    expect(menuWords()).toContain('Change content');
+    expect(menuWords()).not.toContain('Edit table');
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByLabelText('Select polo.mp4 catalog'));
+    const bar = screen.getByRole('group', { name: 'Selected catalogs' });
+    const words = within(bar)
+      .getAllByRole('button')
+      .map(button => button.textContent?.trim());
+    expect(words.indexOf('Change content')).toBe(words.indexOf('Configure') + 1);
+  } finally {
+    rememberSpaceBackend(TEAM_ID, 'drive');
+  }
+});
+
+it('has no «Change content» in a Drive space, nor for a viewer in an R2 space', async () => {
+  renderDialog(
+    client([row('1', 'polo.mp4')], stopped, {
+      listCatalogUpdateAttempts: vi.fn().mockResolvedValue([])
+    })
+  );
+  await userEvent.click(await screen.findByRole('button', { name: /^Actions (for|on) polo/ }));
+  expect(menuWords()).not.toContain('Change content');
+  cleanup();
+  const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+  rememberSpaceBackend(TEAM_ID, 'r2');
+  try {
+    renderDialog(
+      client([row('1', 'polo.mp4')], stopped, {
+        listCatalogUpdateAttempts: vi.fn().mockResolvedValue([])
+      }),
+      viewing
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /^Actions (for|on) polo/ }));
+    expect(menuWords()).not.toContain('Change content');
+  } finally {
+    rememberSpaceBackend(TEAM_ID, 'drive');
+  }
 });

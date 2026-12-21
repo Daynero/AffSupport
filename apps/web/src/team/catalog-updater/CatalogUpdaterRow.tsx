@@ -53,6 +53,13 @@ export interface CatalogRowContext {
   busyIds: ReadonlySet<string>;
   /** Rows just asked to update, before the server has answered (091): they read «У черзі». */
   queuedIds: ReadonlySet<string>;
+  /** Rows whose change of content is waiting or being written (091, wave 5): they read «Змінюється». */
+  changingIds?: ReadonlySet<string>;
+  /** «Change content» (091, wave 5), where this person may use it: R2 space, edit and run rights. */
+  content?: {
+    offers: (row: CatalogRegistryRow) => boolean;
+    open: (rows: readonly CatalogRegistryRow[], source: 'menu' | 'selection' | 'card') => void;
+  };
   inline: ReturnType<typeof useCatalogInlineChanges>;
   when: (iso: string) => string;
   shortWhen: (iso: string) => string;
@@ -177,7 +184,10 @@ export function CatalogUpdaterRow({
       : undefined;
   const now = Date.now() + ctx.clockOffsetMs;
   const queued = ctx.queuedIds.has(row.catalogId);
-  const word = catalogRowWord(row, now, { queued });
+  const word = catalogRowWord(row, now, {
+    queued,
+    changing: ctx.changingIds?.has(row.catalogId)
+  });
   const state = ctx.inline.states[row.catalogId];
   const next = row.nextRunAt
     ? Date.parse(row.nextRunAt) <= Date.now() + ctx.clockOffsetMs
@@ -490,6 +500,9 @@ export function CatalogUpdaterRow({
               onConfigure={actions.configure}
               onHistory={ctx.client.listCatalogUpdateAttempts ? actions.history : undefined}
               onVideoCatalogs={actions.videoCatalogs}
+              onContent={
+                ctx.content?.offers(row) ? () => ctx.content?.open([row], 'menu') : undefined
+              }
               onReinsert={reinsertOffered ? () => ctx.reinsert?.open(row) : undefined}
               reinsertNote={
                 reinsertHeld && !reinsertState ? t(REINSERT_BLOCKER_WORDS[reinsertHeld]) : undefined

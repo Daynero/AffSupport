@@ -98,6 +98,16 @@ export function landingCountKey(language: Language, count: number): TranslationK
   return category === 'few' ? 'landingQueueCountFew' : 'landingQueueCount';
 }
 
+/** 091 — one of three forms of a counted word, by the count's own plural category. */
+export function catalogContentCountKey(
+  language: Language,
+  count: number,
+  keys: readonly [TranslationKey, TranslationKey, TranslationKey]
+): TranslationKey {
+  const category = pluralCategory(language, count);
+  return category === 'one' ? keys[0] : category === 'few' ? keys[1] : keys[2];
+}
+
 /** 023 — "3 catalogs selected" in the updater's toolbar. */
 export function catalogSelectedCountKey(language: Language, count: number): TranslationKey {
   const category = pluralCategory(language, count);

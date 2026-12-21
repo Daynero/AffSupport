@@ -301,35 +301,24 @@ describe('the catalog sheet editor', () => {
 });
 
 describe('the row menu', () => {
-  it('offers «Edit table» to an editor, and not while a publication writes the sheet', async () => {
+  it('is no longer offered by the manager’s row menu', async () => {
     const user = userEvent.setup();
-    const renderMenu = (r: CatalogRegistryRow) =>
-      render(
-        <ToastProvider>
-          <TeamProvider realtime={false} initialTeams={[owned]}>
-            <UpdaterRowActions
-              row={r}
-              teamId={TEAM_ID}
-              permissions={DEFAULT_ROLE_PERMISSIONS.owner}
-              onChanged={vi.fn()}
-              onConfigure={vi.fn()}
-            />
-          </TeamProvider>
-        </ToastProvider>
-      );
-    renderMenu(row);
+    render(
+      <ToastProvider>
+        <TeamProvider realtime={false} initialTeams={[owned]}>
+          <UpdaterRowActions
+            row={row}
+            teamId={TEAM_ID}
+            permissions={DEFAULT_ROLE_PERMISSIONS.owner}
+            onChanged={vi.fn()}
+            onConfigure={vi.fn()}
+          />
+        </TeamProvider>
+      </ToastProvider>
+    );
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
-    const item = await screen.findByRole('menuitem', { name: /^Edit table/ });
-    expect(item.getAttribute('aria-disabled')).not.toBe('true');
-
-    cleanup();
-    renderMenu({
-      ...row,
-      videoPublication: { jobState: 'applying' }
-    } as unknown as CatalogRegistryRow);
-    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
-    const locked = await screen.findByRole('menuitem', { name: /^Edit table/ });
-    expect(locked.getAttribute('aria-disabled')).toBe('true');
+    await screen.findByRole('menuitem', { name: /^Catalog card/ });
+    expect(screen.queryByRole('menuitem', { name: /^Edit table/ })).toBeNull();
   });
 
   it('opens 2 500 products a page at a time and finds a clash across pages', async () => {

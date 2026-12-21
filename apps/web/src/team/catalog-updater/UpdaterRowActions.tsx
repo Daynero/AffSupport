@@ -5,7 +5,6 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import type { TeamAnalyticsStorage, TeamPermissions } from '@video-compressor/shared';
 import type { CatalogRegistryRow } from '../../api/team';
-import { CatalogSheetEditor } from './CatalogSheetEditor';
 import { useCatalogFileActions } from './useCatalogFileActions';
 
 /**
@@ -19,15 +18,6 @@ export function catalogVideoLinkPending(row: CatalogRegistryRow): boolean {
     row.videoPublication.blockedReason === 'legacy_adoption_required'
   );
 }
-
-/** 081: video publication states that write the catalog's sheet now. */
-const PUBLICATION_WRITING = new Set([
-  'preparing',
-  'applying',
-  'verifying',
-  'unknown',
-  'cancel_requested'
-]);
 
 /**
  * A catalog in the updater's list is a file like any other (024): its menu is the file's actions
@@ -46,6 +36,7 @@ export function UpdaterRowActions({
   onConfigure,
   onRename,
   onVideoCatalogs,
+  onContent,
   onReinsert,
   reinsertNote,
   lockedReason
@@ -64,6 +55,8 @@ export function UpdaterRowActions({
   onRename?: () => void;
   /** The catalog's video and its other catalogs (070, T057): the way from the manager to them. */
   onVideoCatalogs?: () => void;
+  /** 091, wave 5: the window that changes what the catalog holds — its link, its video. */
+  onContent?: () => void;
   /** 088: a new version of the catalog's video with other inserts, in its own window. */
   onReinsert?: () => void;
   /** What holds the catalog now, in a word («Оновлюється»): the item waits and says it. */
@@ -73,10 +66,8 @@ export function UpdaterRowActions({
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  /* 081: the catalog sheet editor, over the updater. */
-  const [sheetOpen, setSheetOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  const { entries, feed, detached, dialogs } = useCatalogFileActions({
+  const { entries, feed, dialogs } = useCatalogFileActions({
     row,
     teamId,
     permissions,
@@ -85,14 +76,6 @@ export function UpdaterRowActions({
     onReveal,
     onRename
   });
-
-  const sheetNote =
-    lockedReason ??
-    (detached
-      ? t('catalogSheetDetached')
-      : row.videoPublication?.jobState && PUBLICATION_WRITING.has(row.videoPublication.jobState)
-        ? t('catalogSheetPublishing')
-        : undefined);
 
   /*
    * The menu holds what the row does not (091): four groups, the same for every row. An item of
@@ -124,16 +107,8 @@ export function UpdaterRowActions({
       label: t('catalogMenuCard'),
       onSelect: onConfigure
     },
-    ...(permissions.edit
-      ? [
-          {
-            id: 'edit_sheet',
-            label: t('catalogSheetEdit'),
-            disabled: Boolean(sheetNote),
-            note: sheetNote,
-            onSelect: () => setSheetOpen(true)
-          }
-        ]
+    ...(onContent
+      ? [{ id: 'content', label: t('catalogContentAction'), onSelect: onContent }]
       : []),
     ...(canAddVideo && onPublication
       ? [{ id: 'publication', label: t('catalogPublicationTitle'), onSelect: onPublication }]
@@ -185,14 +160,6 @@ export function UpdaterRowActions({
         items={menuItems}
       />
       {dialogs}
-      {sheetOpen && (
-        <CatalogSheetEditor
-          teamId={teamId}
-          row={row}
-          onClose={() => setSheetOpen(false)}
-          onChanged={onChanged}
-        />
-      )}
     </div>
   );
 }
