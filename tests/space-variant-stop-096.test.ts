@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   resetVariantRunsForTests,
@@ -83,6 +83,12 @@ function runner(deps: SpaceCatalogVariantsDeps, active = true) {
   return { hook, onStopped, onMade, owner };
 }
 
+/** Lets every promise already queued run, with React's effects flushed: a stop is synchronous. */
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  });
+
 afterEach(() => {
   cleanup();
   resetVariantRunsForTests();
@@ -97,7 +103,7 @@ it('stops a canceled set’s run only once no other live session waits for that 
   // The quick window cancels its row and lets go of the set; the neighbour still lists it.
   stopVariantRuns(TEAM, [SET], a.owner);
   a.hook.rerender({ on: false });
-  await new Promise(resolve => setTimeout(resolve, 20));
+  await settle();
   expect(mine.deps.stop).not.toHaveBeenCalled();
   // The neighbour cancels too: nobody waits, the run stops on this computer and on the server.
   stopVariantRuns(TEAM, [SET], b.owner);
@@ -116,7 +122,7 @@ it('leaves the run going when the neighbour that kept it is then closed in the o
   // B is closed, not canceled: the background goes on making what B was waiting for.
   b.hook.rerender({ on: false });
   b.hook.unmount();
-  await new Promise(resolve => setTimeout(resolve, 20));
+  await settle();
   expect(mine.deps.stop).not.toHaveBeenCalled();
   expect(mine.deps.cancel).not.toHaveBeenCalled();
 });
@@ -138,7 +144,7 @@ it('says nothing of a stop: no stop code, no made, and no new run of the set', a
   stopVariantRuns(TEAM, [SET], a.owner);
   a.hook.rerender({ on: false });
   await waitFor(() => expect(mine.deps.stop).toHaveBeenCalledTimes(1));
-  await new Promise(resolve => setTimeout(resolve, 20));
+  await settle();
   expect(a.onStopped).not.toHaveBeenCalled();
   expect(a.onMade).not.toHaveBeenCalled();
   expect(mine.deps.run).toHaveBeenCalledTimes(1);
@@ -177,7 +183,7 @@ it('closes a run the server opens after the stop, without handing it to Soty', a
   await waitFor(() => expect(answer).not.toBeNull());
   stopVariantRuns(TEAM, [SET], a.owner);
   a.hook.rerender({ on: false });
-  await new Promise(resolve => setTimeout(resolve, 10));
+  await settle();
   answer!();
   await waitFor(() => expect(mine.deps.cancel).toHaveBeenCalledWith(TEAM, 'op-0-1'));
   expect(mine.deps.process).not.toHaveBeenCalled();
