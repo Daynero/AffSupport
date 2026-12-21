@@ -398,7 +398,7 @@ export function PaletteHost({
     // The space's state and rights are read as they are when the palette renders.
   }, [t, team, space, signedIn, withStudio, manager, teamId, onShortcuts, onSheet]);
 
-  const { results, loading } = usePaletteResults(query, {
+  const { results, loading, failed, retry } = usePaletteResults(query, {
     teamId,
     language,
     commands,
@@ -434,6 +434,8 @@ export function PaletteHost({
       onQueryChange={setQuery}
       results={results}
       loading={loading}
+      failed={failed}
+      onRetry={retry}
       onClose={onClose}
       // Every row leads somewhere by replacing the palette's own entry (FR-005): closing it
       // first would step Back, and the step would land after the row's move and undo it.
