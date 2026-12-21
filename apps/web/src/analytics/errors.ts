@@ -105,6 +105,7 @@ export function trackToolError<T extends ErrorTool>(
 const TRANSCRIPTION_CODE_STAGES: Readonly<Record<string, ToolErrorStage<'transcription'>>> = {
   MODEL_MISSING: 'model',
   AUDIO_EXTRACT_FAILED: 'input',
+  NO_AUDIO_TRACK: 'input',
   DOCUMENT_WRITE_FAILED: 'save',
   DOCUMENT_UNAVAILABLE: 'save',
   TRANSLATION_FAILED: 'translate',
@@ -125,16 +126,22 @@ export function transcriptionErrorCode(
 
 /** `error_occurred` for a transcription that just failed, correlated by its `run_id`. */
 export function transcriptionFailureError(
-  job: Pick<TranscriptionJob, 'errorCode' | 'status'>,
+  job: Pick<TranscriptionJob, 'errorCode' | 'status' | 'errorCause'>,
   runId?: string
 ): AnalyticsProperties {
   const code = transcriptionErrorCode(job);
-  return toolErrorProperties({
-    tool: 'transcription',
-    stage: transcriptionErrorStage(code),
-    code,
-    ...(runId ? { runId } : {})
-  });
+  return {
+    ...toolErrorProperties({
+      tool: 'transcription',
+      stage: transcriptionErrorStage(code),
+      code,
+      ...(runId ? { runId } : {})
+    }),
+    // Why the run failed, in the agent's closed vocabulary; what FFmpeg printed never gets here.
+    ...(typeof job.errorCause === 'string' && /^[a-z][a-z0-9_]{0,39}$/u.test(job.errorCause)
+      ? { action_identifier: job.errorCause }
+      : {})
+  };
 }
 
 const STITCH_CODE_STAGES: Readonly<Record<string, ToolErrorStage<'stitcher'>>> = {

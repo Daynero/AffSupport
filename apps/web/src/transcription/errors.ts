@@ -11,6 +11,8 @@ const ERROR_MESSAGES: Record<string, TranslationKey> = {
   MODEL_MISSING: 'transcriptionErrorModelMissing',
   'The transcription engine failed.': 'transcriptionErrorEngine',
   'The audio track could not be prepared.': 'transcriptionErrorExtract',
+  'The file has no audio track.': 'transcriptionErrorNoAudio',
+  NO_AUDIO_TRACK: 'transcriptionErrorNoAudio',
   'The transcript could not be saved to disk.': 'transcriptionErrorSave',
   'The saved transcript is missing or damaged.': 'transcriptionErrorDocument',
   'The transcription could not be completed.': 'transcriptionFailedTitle',

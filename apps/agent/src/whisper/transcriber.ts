@@ -8,7 +8,7 @@ import type {
   TranscriptionReliability,
   TranscriptionJob
 } from '@video-compressor/shared';
-import { ffmpegPath, probeDuration } from '../ffmpeg/tools.js';
+import { ffmpegPath, probeDuration, probeMedia, type MediaInfo } from '../ffmpeg/tools.js';
 import { currentPlatform, runtimeArchitecture } from '../platform/platform.js';
 import {
   currentModelPath,
@@ -247,6 +247,11 @@ export function transcribe(options: TranscribeOptions): TranscribeHandle {
       // first stage sat at zero. A file whose probe failed at intake is asked once more.
       const durationSeconds =
         options.durationSeconds ?? (await probeDuration(inputPath).catch(() => null));
+      // A file with no sound is told so before FFmpeg is asked for a track that is not there.
+      if (await sourceHasNoAudio(inputPath)) {
+        return result(1, false, '', null, NO_AUDIO_TRACK_MARKER, 'extract', null);
+      }
+      if (cancelled) return result(null, true, '', null, '', null, null);
       const extract = await runExtract(inputPath, rawWavPath, adopt, {
         durationSeconds,
         onProgress: value => smoother.report((value * DECODE_SHARE) / 100),
@@ -1218,4 +1223,23 @@ export function collapseTranscriptArtifacts(lines: string[]): string[] {
     out.push(line);
   }
   return out;
+}
+
+/** What the run's output holds when the source has no audio track; read back as a code. */
+export const NO_AUDIO_TRACK_MARKER = 'NO_AUDIO_TRACK';
+
+/**
+ * True only when ffprobe read the file (it named a container) and found no audio stream: a probe
+ * that failed says nothing about sound, and that file goes on to the extract as before.
+ */
+export function hasNoAudioTrack(media: Pick<MediaInfo, 'formatName' | 'hasAudio'>): boolean {
+  return media.formatName !== null && !media.hasAudio;
+}
+
+async function sourceHasNoAudio(inputPath: string): Promise<boolean> {
+  try {
+    return hasNoAudioTrack(await probeMedia(inputPath));
+  } catch {
+    return false;
+  }
 }

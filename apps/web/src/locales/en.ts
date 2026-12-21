@@ -1427,6 +1427,7 @@ export const en = {
   transcriptionOpenTranscript: 'Open transcript: {file}',
   transcriptionErrorEngine: 'Speech recognition failed.',
   transcriptionErrorExtract: 'The audio track could not be prepared.',
+  transcriptionErrorNoAudio: 'The file has no sound.',
   transcriptionErrorSave: 'The transcript could not be saved to disk.',
   transcriptionErrorDocument:
     'The saved transcript is missing or damaged. Transcribe this file again.',

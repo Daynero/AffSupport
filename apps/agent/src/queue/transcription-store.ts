@@ -246,6 +246,12 @@ function migrateJob(value: unknown, settings: TranscriptionSettings): Transcript
       : status === 'failed'
         ? knownErrorCode(TRANSCRIPTION_ERROR_CODES, raw.errorCode)
         : null,
+    ...(!interrupted &&
+    status === 'failed' &&
+    typeof raw.errorCause === 'string' &&
+    /^[a-z][a-z0-9_]{0,39}$/u.test(raw.errorCause)
+      ? { errorCause: raw.errorCause }
+      : {}),
     errorDetails: interrupted
       ? TRANSCRIPTION_INTERRUPTED_CODE
       : typeof raw.errorDetails === 'string'

@@ -1422,6 +1422,7 @@ export const uk: Record<keyof typeof en, string> = {
   transcriptionOpenTranscript: 'Відкрити транскрипцію: {file}',
   transcriptionErrorEngine: 'Розпізнавання мовлення не вдалося.',
   transcriptionErrorExtract: 'Не вдалося підготувати аудіодоріжку.',
+  transcriptionErrorNoAudio: 'У файлі немає звуку.',
   transcriptionErrorSave: 'Не вдалося зберегти транскрипцію на диск.',
   transcriptionErrorDocument:
     'Збережена транскрипція відсутня або пошкоджена. Транскрибуйте файл повторно.',

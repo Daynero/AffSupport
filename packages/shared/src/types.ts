@@ -556,6 +556,8 @@ export const TRANSCRIPTION_ERROR_CODES = [
   'MEDIA_TOOL_UNAVAILABLE',
   /** FFmpeg could not prepare the audio track. */
   'AUDIO_EXTRACT_FAILED',
+  /** The file has no audio track at all (read by ffprobe before anything is extracted). */
+  'NO_AUDIO_TRACK',
   /** whisper exited without a transcript. */
   'TRANSCRIBE_FAILED',
   /** The transcript could not be written to disk. */
@@ -1749,6 +1751,12 @@ export interface TranscriptionJob {
    * Absent on agents older than 033 and when the run failed for a reason it cannot name.
    */
   errorCode?: TranscriptionErrorCode | null;
+  /**
+   * Why the run failed, from a closed vocabulary (`failure_cause` of the agent's journal:
+   * `input_invalid_data`, `no_audio_stream`, …). Never a line of FFmpeg's output: that can name
+   * files. Absent on runs recorded before the field and on runs that did not fail.
+   */
+  errorCause?: string | null;
   errorDetails: string | null;
   batchId: string | null;
   createdAt: number;

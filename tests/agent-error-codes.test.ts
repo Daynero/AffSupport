@@ -127,7 +127,21 @@ describe('transcription', () => {
           { ...base, id: 'known', status: 'failed', errorCode: 'TRANSCRIBE_FAILED' },
           { ...base, id: 'unknown', status: 'failed', errorCode: 'NOT_A_CODE' },
           { ...base, id: 'text', status: 'failed', errorCode: '/Users/someone/secret.mov' },
-          { ...base, id: 'cut', status: 'processing' }
+          { ...base, id: 'cut', status: 'processing' },
+          {
+            ...base,
+            id: 'cause',
+            status: 'failed',
+            errorCode: 'AUDIO_EXTRACT_FAILED',
+            errorCause: 'input_invalid_data'
+          },
+          {
+            ...base,
+            id: 'path',
+            status: 'failed',
+            errorCode: 'AUDIO_EXTRACT_FAILED',
+            errorCause: '/Users/someone/secret.mov'
+          }
         ]
       })
     );
@@ -136,6 +150,9 @@ describe('transcription', () => {
     expect(jobs.get('unknown')!.errorCode).toBeNull();
     expect(jobs.get('text')!.errorCode).toBeNull();
     expect(jobs.get('cut')).toMatchObject({ status: 'interrupted', errorCode: 'INTERRUPTED' });
+    // The cause is kept only in the closed shape; a path or a sentence is dropped.
+    expect(jobs.get('cause')!.errorCause).toBe('input_invalid_data');
+    expect(jobs.get('path')).not.toHaveProperty('errorCause');
   });
 });
 

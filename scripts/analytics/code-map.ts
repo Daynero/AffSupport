@@ -269,6 +269,11 @@ export const TRANSCRIPTION_CODES: Readonly<Record<string, CodeSpec>> = {
     agent: [AGENT_TRANSCRIPTION_QUEUE],
     check: 'The FFmpeg audio extraction arguments for this source and its audio streams.'
   },
+  NO_AUDIO_TRACK: {
+    stage: 'input',
+    agent: [AGENT_TRANSCRIPTION_QUEUE],
+    check: 'Whether the file really has no audio stream (ffprobe) or the probe misread it.'
+  },
   TRANSCRIBE_FAILED: {
     stage: 'transcribe',
     agent: [AGENT_TRANSCRIPTION_QUEUE, AGENT_WHISPER_TRANSCRIBER],
