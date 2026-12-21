@@ -45,3 +45,7 @@
     opacity: 1;
   }
 }
+/* A reading taken while its window still moved: unseen and out of reach until the next. */
+.kg-pin.is-outside {
+  visibility: hidden;
+}
