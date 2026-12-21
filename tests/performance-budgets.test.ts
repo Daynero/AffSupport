@@ -129,6 +129,17 @@ const FEATURE_087_LAUNCH_ALLOWANCE = 480;
 // rest of the 700 B is the noise between builds of one source named above (110 B by the commit
 // name, 80 B by the Node version) and no more. To be cut at the next re-baseline.
 const FEATURE_089_LAUNCH_ALLOWANCE = 700;
+// 091 (catalog polish, US6), 2026-12-21: the quick-catalogs window chooses what a new catalog
+// updates and when — the «Оновлення» row (toggles and the schedule), its rules, the hook that
+// reads the space's defaults once, and the `updateProfile` key in the creation request. It is
+// code of the window that already is the Launch graph's first screen, so it cannot be lazy (the
+// graph counts its lazy children anyway), and nothing but Launches imports it; the toggles and
+// the schedule picker it reuses from the catalog manager sit in shared chunks already. Measured:
+// the graph 97 708 -> 99 672 B, +1 964 B, after the row was cut once (99 842 -> 99 674). The
+// rest is build noise, under 200 B. The owner of the budget allowed a separate allowance with
+// the number once holding the line failed (orchestrator, 2026-12-20; budget owner, 2026-12-21).
+// To be cut at the next re-baseline.
+const FEATURE_091_LAUNCH_ALLOWANCE = 2_150;
 // 086 (end videos), 2026-12-21: the tail pool's encoder, mediabunny, in a chunk of its own
 // (`tail-media`, 123 104 B). Lazy and off every first screen: ProtectedSoty -> AdminPage ->
 // admin/TailVideoPanel -> api/tail-pool.ts `prepareTailVideo` -> `await import('./tail-media')`,
@@ -488,7 +499,8 @@ describeRequiring(
           BASE_A4CDEAF8_LAUNCH_ALLOWANCE +
           RELEASE_182_LAUNCH_ALLOWANCE +
           FEATURE_087_LAUNCH_ALLOWANCE +
-          FEATURE_089_LAUNCH_ALLOWANCE
+          FEATURE_089_LAUNCH_ALLOWANCE +
+          FEATURE_091_LAUNCH_ALLOWANCE
       );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -514,7 +526,8 @@ describeRequiring(
           BASE_A4CDEAF8_LAUNCH_ALLOWANCE +
           RELEASE_182_LAUNCH_ALLOWANCE +
           FEATURE_087_LAUNCH_ALLOWANCE +
-          FEATURE_089_LAUNCH_ALLOWANCE
+          FEATURE_089_LAUNCH_ALLOWANCE +
+          FEATURE_091_LAUNCH_ALLOWANCE
       );
       expect(
         Math.max(0, existingBytes - feature053.baseline.shared_existing_gzip)
