@@ -2073,6 +2073,7 @@ export const en = {
   accountTheme: 'Theme',
   accountThemeLight: 'Light',
   accountThemeDark: 'Dark',
+  accountHolidayDecorations: 'Holiday decorations',
   accountLocalAppTitle: 'On this computer',
   accountLocalAppDescription:
     'The Soty app runs the tools here — compressing, transcribing, re-stitching. This page connects to it.',

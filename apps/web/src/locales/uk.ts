@@ -2062,6 +2062,7 @@ export const uk: Record<keyof typeof en, string> = {
   accountTheme: 'Тема',
   accountThemeLight: 'Світла',
   accountThemeDark: 'Темна',
+  accountHolidayDecorations: 'Святкове оформлення',
   accountLocalAppTitle: 'На цьому комп’ютері',
   accountLocalAppDescription:
     'Програма Soty виконує тут інструменти — стискання, транскрибацію, перезшивку. Ця сторінка під’єднується до неї.',

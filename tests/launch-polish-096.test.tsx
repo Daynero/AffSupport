@@ -88,7 +88,7 @@ it('never takes a card’s bar back within one generation (096)', () => {
 
 it('gives the quick window an address that opens as an entry and closes as a step back (096)', () => {
   const spaceId = 'c0960000-0000-4000-8000-000000000001';
-  const list = { spaceId, section: 'launches', query: emptyTeamRouteQuery() };
+  const list = { spaceId, section: 'launches' as const, query: emptyTeamRouteQuery() };
   const quick = { ...list, query: { ...list.query, quick: true } };
   const path = buildTeamRoute(quick);
   expect(path).toContain('quick=1');
