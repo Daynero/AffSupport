@@ -6943,7 +6943,6 @@ input.is-invalid {
   flex-wrap: wrap;
 }
 .team-space-lobby-header > div,
-.team-space-shell-header > div:first-child,
 .team-space-settings-header > :first-child {
   min-width: 0;
 }
