@@ -259,7 +259,9 @@ describe('catalog content window', () => {
     const { client } = setup([row(1)]);
     type('New link', 'https://a.example/');
     await settle(CONTENT_PREVIEW_DELAY_MS + 10);
-    await screen.findByRole('button', { name: 'Replace in 1 catalog' });
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Replace' }).hasAttribute('disabled')).toBe(false)
+    );
     fireEvent.keyDown(screen.getByLabelText('New link'), { key: 'Enter' });
     await vi.waitFor(() => expect(client.apply).toHaveBeenCalledTimes(1));
   });
