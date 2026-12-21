@@ -222,8 +222,10 @@
   gap: var(--space-1);
   min-width: 0;
   /* A basis of its own: the path measures itself (`container-type`), so it adds nothing to
-     the group's natural width, and with `auto` the search box took the row first. */
-  flex: 1 1 22rem;
+     the group's natural width, and with `auto` the search box took the row first. Wide enough
+     for the root and a folder's name in full: at `22rem` a 1440 px screen with the tree open
+     cut «Огляд UI — тест» while the search box still stood at 180 px (090, FR-038). */
+  flex: 1 1 28rem;
 }
 .team-explorer-history {
   display: inline-flex;
@@ -662,7 +664,9 @@
    folder with a long name is cut after the box has already given what it can. */
 .team-explorer-search {
   flex: 0 20 18rem;
-  min-width: 9rem;
+  /* The floor is the box's own word and its key («Пошук  /»), no wider: a rem more here was
+     the rem that cut the open folder's name on a 1440 px screen. */
+  min-width: 8rem;
 }
 /* The box is the row's height, like every control beside it — its input is 38 px and its
    frame added two more, so the row stood a pixel taller around it. */

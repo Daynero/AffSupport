@@ -133,8 +133,13 @@ export function ContentList({
      row keeps the expander's slot, the rows without one an empty slot of the same width. */
   const expanderSlot =
     Boolean(onToggleCompanions) && rows.some(row => (companionCounts?.get(row.id) ?? 0) > 0);
-  /* The rank's column is named, and drawn only where there is a rank to show (070). */
-  const rankColumn = Boolean(ranks?.known) && rows.some(carriesRank);
+  /* The rank's column is named, and drawn only where a file on the page has earned one: a
+     column of videos that were never launched was a header over nothing (090, FR-037). */
+  const rankColumn =
+    Boolean(ranks?.known) &&
+    rows.some(
+      row => carriesRank(row) && leagueOf(ranks?.ranks.get(row.id)?.rankCredit ?? 0) !== null
+    );
   const press = useRowPress(rows);
   const sortable = (key: SortKey) =>
     sort && onSortChange

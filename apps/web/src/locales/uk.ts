@@ -4447,7 +4447,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamShareFailed: 'Не вдалося створити посилання.',
   teamExplorerSearchOpen: 'Шукати файли',
   teamExplorerSearchClose: 'Закрити пошук',
-  teamExplorerSearchPlaceholder: 'Шукати файли',
+  teamExplorerSearchPlaceholder: 'Пошук',
   teamExplorerBackToFiles: 'До файлів',
   teamExplorerBackToTask: 'До завдання',
   teamExplorerSelectedCount: 'Обрано: {count}',

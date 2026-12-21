@@ -4478,7 +4478,7 @@ export const en = {
   teamShareFailed: 'Could not create a share link.',
   teamExplorerSearchOpen: 'Search files',
   teamExplorerSearchClose: 'Close search',
-  teamExplorerSearchPlaceholder: 'Search files',
+  teamExplorerSearchPlaceholder: 'Search',
   teamExplorerBackToFiles: 'Back to files',
   teamExplorerBackToTask: 'To the task',
   teamExplorerSelectedCount: 'Selected: {count}',
