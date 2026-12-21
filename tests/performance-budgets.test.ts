@@ -232,6 +232,18 @@ const FEATURE_092_PALETTE_WARMUP_ALLOWANCE = 9_600;
 // Shrinks when 090 moves the selection panel and the background menu behind lazy(): move the bytes
 // to a lazy allowance then, do not keep both. To be cut at the next re-baseline.
 const FEATURE_088_092_FIRST_SCREEN_ALLOWANCE = 43_900;
+// Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
+// line (8b3dd626e -> 7808e6035), gzip:
+//   lazy, fetched only when the theme is on and the date is inside its window:
+//     HolidayLayer 587 + holiday-winter.css 2 008 = 2 595 B (the hat and the snow, SVG masks inline)
+//   not lazy, about 0.85 kB:
+//     ProtectedSoty ~370 (the calendar check and the lazy wrapper; moved out of the entry chunk,
+//     which stays at 7 760), index.css +152 (theme tokens), AccountPage and dictionaries ~300
+//     (the switch and its two words)
+// The check cannot be lazy: it decides whether the lazy layer is fetched at all. Approved by the
+// orchestrator on 2026-12-21 ("a small allowance for what is left once it is out of the entry").
+const FEATURE_HOLIDAY_LAZY_ALLOWANCE = 2_700;
+const FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE = 900;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -443,6 +455,8 @@ describeRequiring(
         FEATURE_091_LAZY_SHARED_ALLOWANCE +
         FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
         FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+        FEATURE_HOLIDAY_LAZY_ALLOWANCE +
+        FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -557,6 +571,8 @@ describeRequiring(
           FEATURE_091_LAZY_SHARED_ALLOWANCE +
           FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
           FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+          FEATURE_HOLIDAY_LAZY_ALLOWANCE +
+          FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
           FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
       );
       if (
@@ -602,6 +618,8 @@ describeRequiring(
           FEATURE_091_LAZY_SHARED_ALLOWANCE +
           FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
           FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+          FEATURE_HOLIDAY_LAZY_ALLOWANCE +
+          FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
           FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -619,6 +637,8 @@ describeRequiring(
         FEATURE_091_LAZY_SHARED_ALLOWANCE +
         FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
         FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+        FEATURE_HOLIDAY_LAZY_ALLOWANCE +
+        FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect(
         existingBytes,
