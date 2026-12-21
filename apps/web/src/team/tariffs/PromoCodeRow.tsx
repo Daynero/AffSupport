@@ -5,42 +5,15 @@ import { useToasts } from '../../components/toast';
 import { Alert, Button, Input } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { pendingFieldCode, takePromoFlash } from '../../lib/acquisition';
+import { PROMO_FAILURE_COPY, PROMO_FAILURE_REASON } from '../../lib/promo-copy';
 
 /**
  * «Маю код» — a person types a promo code and the plan it carries is switched on (093, W5).
  * The server decides the plan, the days and the bonus; this row only sends the text.
  */
 
-const FAILURE_COPY: Record<PromoErrorCode | 'FAILED', TranslationKey> = {
-  PROMO_NOT_FOUND: 'promoCodeNotFound',
-  PROMO_EXPIRED: 'promoCodeExpired',
-  PROMO_EXHAUSTED: 'promoCodeUsed',
-  PROMO_ALREADY_USED: 'promoCodeUsed',
-  PROMO_LOWER_PLAN: 'promoCodeLowerPlan',
-  PROMO_HAS_PLAN: 'promoCodeHasPlan',
-  PROMO_RATE_LIMITED: 'promoCodeRateLimited',
-  PROMO_SEATS_IN_USE: 'promoCodeSeatsInUse',
-  REFERRAL_SELF: 'referralSelf',
-  REFERRAL_ALREADY_BOUND: 'referralAlreadyBound',
-  REFERRAL_MUTUAL: 'referralMutual',
-  FAILED: 'promoCodeFailed'
-};
-
-/** The closed word an analytics event carries for a refusal (tokens never hold `_`). */
-const FAILURE_REASON: Record<PromoErrorCode | 'FAILED', string> = {
-  PROMO_NOT_FOUND: 'not-found',
-  PROMO_EXPIRED: 'expired',
-  PROMO_EXHAUSTED: 'exhausted',
-  PROMO_ALREADY_USED: 'already-used',
-  PROMO_LOWER_PLAN: 'lower-plan',
-  PROMO_HAS_PLAN: 'has-plan',
-  PROMO_RATE_LIMITED: 'rate-limited',
-  PROMO_SEATS_IN_USE: 'seats-in-use',
-  REFERRAL_SELF: 'referral-self',
-  REFERRAL_ALREADY_BOUND: 'referral-bound',
-  REFERRAL_MUTUAL: 'referral-mutual',
-  FAILED: 'failed'
-};
+const FAILURE_COPY = PROMO_FAILURE_COPY;
+const FAILURE_REASON = PROMO_FAILURE_REASON;
 
 export function PromoCodeRow({
   redeem = redeemPromoCode,
@@ -140,8 +113,8 @@ export function PromoCodeRow({
     >
       <Input
         className="promo-code-input"
-        aria-label={t('promoCodeLabel')}
-        placeholder={t('promoCodeLabel')}
+        aria-label={t('publicCodeLabel')}
+        placeholder={t('publicCodeLabel')}
         autoComplete="off"
         autoCapitalize="characters"
         spellCheck={false}

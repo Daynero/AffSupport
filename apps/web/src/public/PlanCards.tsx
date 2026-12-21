@@ -9,13 +9,13 @@ import {
   TARIFF_ADDONS,
   TARIFF_PLANS,
   YEAR_MONTHS_CHARGED,
+  cellsExample,
   publicTariffPlans,
-  soloCellsRatio,
-  soloStorageRatio,
   tariffTotals,
   yearlyUsd,
   type TariffPlanSpec
 } from '../lib/tariff-plans';
+import { PricingCode } from './PricingCode';
 
 /** Where a person who already has a session goes to ask for a plan: the lobby of their spaces. */
 const SPACES_LOBBY = '/team?all=1';
@@ -80,30 +80,36 @@ export function PlanCardsFull() {
   const { t } = useI18n();
   const { session } = useAuth();
   const [billing, setBilling] = useState<Billing>('month');
+  // A friend's code is applied: the cards say what it gives beside the cells.
+  const [friendCode, setFriendCode] = useState(false);
   const plans = publicTariffPlans();
   return (
     <>
-      <div className="public-billing">
-        <SegmentedControl<Billing>
-          label={t('publicBillingLabel')}
-          value={billing}
-          onChange={setBilling}
-          options={[
-            { value: 'month', label: t('publicBillingMonth') },
-            { value: 'year', label: t('publicBillingYear') }
-          ]}
-        />
-        <p className="public-billing-note">
-          {t('publicBillingYearNote', { months: YEAR_MONTHS_CHARGED })}
-        </p>
+      <div className="public-pricing-bar">
+        <div className="public-billing">
+          <SegmentedControl<Billing>
+            label={t('publicBillingLabel')}
+            value={billing}
+            onChange={setBilling}
+            options={[
+              { value: 'month', label: t('publicBillingMonth') },
+              { value: 'year', label: t('publicBillingYear') }
+            ]}
+          />
+          <p className="public-billing-note">
+            {t('publicBillingYearNote', { months: YEAR_MONTHS_CHARGED })}
+          </p>
+        </div>
+        <PricingCode onFriendCode={setFriendCode} />
       </div>
-      <ul className="public-plans">
+      <ul className="public-plans public-plans--aligned">
         {plans.map(plan => (
           <PlanCard
             key={plan.code}
             plan={plan}
             billing={billing}
             signedIn={Boolean(session)}
+            friendCode={friendCode}
             t={t}
           />
         ))}
@@ -146,15 +152,14 @@ export function PricingExtras() {
           </ul>
         </div>
         <div className="public-addon-group">
-          <h3>{t('publicMoreSeat')}</h3>
+          <h3>
+            {t('publicMoreSeat')} <small>{t('publicMoreSeatOnly')}</small>
+          </h3>
           <ul>
             <li>{t('publicMoreSeatItem', { price: usd(TARIFF_PLANS.lead.extraSeatUsd) })}</li>
           </ul>
         </div>
       </div>
-      <p className="public-referral-line">
-        {t('publicReferralLine', { days: REFERRAL.bonusDays })}
-      </p>
     </section>
   );
 }
@@ -163,11 +168,13 @@ function PlanCard({
   plan,
   billing,
   signedIn,
+  friendCode,
   t
 }: {
   plan: TariffPlanSpec;
   billing: Billing;
   signedIn: boolean;
+  friendCode: boolean;
   t: ReturnType<typeof useI18n>['t'];
 }) {
   const { language } = useI18n();
@@ -178,9 +185,11 @@ function PlanCard({
   const [people, setPeople] = useState(plan.seatsIncluded);
   const team = perSeat(plan);
   const totals = tariffTotals(plan, people);
-  const cellsRatio = soloCellsRatio();
   const target = signedIn ? SPACES_LOBBY : loginUrl('/pricing');
   const forKey = PLAN_FOR[plan.code];
+  // Every card has the same nine rows, and the grid lines them up across the three cards
+  // (styles/public-landing.css, `.public-plans--aligned`): a row a plan has nothing for stays
+  // as an empty element, so the next one does not move up.
   return (
     <li className={`public-plan${plan.code === 'solo' ? ' is-featured' : ''}`}>
       <div className="public-plan-head">
@@ -196,35 +205,36 @@ function PlanCard({
         {usd(scale(plan.priceMonthUsd))}{' '}
         <small>{t(year ? 'publicPricePerYear' : 'publicPricePerMonth')}</small>
       </p>
-      <div className="public-plan-body">
-        {team && (
-          <p className="public-plan-note">
-            {t('publicPriceLeadNote', {
-              price: usd(scale(plan.priceMonthUsd)),
-              extra: usd(scale(plan.extraSeatUsd))
-            })}
-          </p>
-        )}
-        <ul className="public-plan-list">
-          <li>
-            {t(team ? 'publicPlanStorageEach' : 'publicPlanStorage', { n: plan.storageGbPerSeat })}
-          </li>
-          <li>{t(team ? 'publicPlanCellsEach' : 'publicPlanCells', { n: plan.cellsPerSeat })}</li>
-          <li>
-            {team ? t('publicPlanSeatsFrom', { n: plan.seatsIncluded }) : t('publicPlanSeat')}
-          </li>
-          {plan.recommended && (
-            <li className="public-plan-compare">
-              {t('publicPlanCompareStorage', { n: soloStorageRatio() })}{' '}
-              {cellsRatio === 2
-                ? t('publicPlanCompareCellsTwice', { n: cellsRatio })
-                : t('publicPlanCompareCells', { n: cellsRatio })}
-            </li>
+      <ul className="public-plan-list">
+        <li>
+          {t(team ? 'publicPlanStorageEach' : 'publicPlanStorage', { n: plan.storageGbPerSeat })}
+        </li>
+        <li>
+          {t(team ? 'publicPlanCellsEach' : 'publicPlanCells', { n: plan.cellsPerSeat })}{' '}
+          {friendCode && (
+            <Badge color="primary" variant="soft" size="xs">
+              {t('publicPlanCellsBonus', {
+                times: REFERRAL.cellsMultiplier,
+                days: REFERRAL.bonusDays
+              })}
+            </Badge>
           )}
-          {plan.addonsAllowed && <li>{t('publicPlanAddonsHint')}</li>}
-        </ul>
-        {team && (
-          <div className="public-team-size">
+          <small className="public-plan-example">
+            {t('publicPlanCellsExample', cellsExample(plan.cellsPerSeat))}
+          </small>
+        </li>
+        <li>
+          {team
+            ? t('publicPlanSeatsFrom', {
+                n: plan.seatsIncluded,
+                extra: usd(scale(plan.extraSeatUsd))
+              })
+            : t('publicPlanSeat')}
+        </li>
+      </ul>
+      {team ? (
+        <div className="public-team-size">
+          <div className="public-team-count">
             <label id={countId}>{t('publicTeamSizeLabel')}</label>
             <InputNumber
               steppers
@@ -238,19 +248,22 @@ function PlanCard({
               stepDownLabel={t('publicTeamSizeLess')}
               aria-labelledby={countId}
             />
-            <p className="public-team-summary" aria-live="polite">
-              {t(year ? 'publicTeamSummaryYear' : 'publicTeamSummary', {
-                price: usd(scale(totals.priceMonthUsd)),
-                gb: totals.storageGb,
-                cells: totals.cells
-              })}
-            </p>
-            <p className="public-team-person">
-              {t('publicTeamPerPerson', { price: usd(scale(totals.priceMonthUsd) / totals.seats) })}
-            </p>
           </div>
-        )}
-      </div>
+          <p className="public-team-summary" aria-live="polite">
+            {t(year ? 'publicTeamSummaryYear' : 'publicTeamSummary', {
+              price: usd(scale(totals.priceMonthUsd)),
+              each: usd(scale(totals.priceMonthUsd) / totals.seats)
+            })}
+          </p>
+        </div>
+      ) : (
+        <div />
+      )}
+      <p className="public-plan-note">
+        {plan.addonsAllowed
+          ? t(plan.extraSeatUsd > 0 ? 'publicPlanAddonsHintSeats' : 'publicPlanAddonsHint')
+          : ''}
+      </p>
       <div className="public-plan-action">
         <a
           className={uiClasses('button', {

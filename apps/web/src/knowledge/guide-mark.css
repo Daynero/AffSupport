@@ -9,10 +9,11 @@
   color: var(--color-neutral-text);
 }
 
-/* ---- The plate: the mark at ~28 px, a honey dot for «new». ----
-   The plate holds the caption and is as wide as it needs; it is clipped to the
-   circle and opens to its full width under the pointer or focus — clip-path
-   and opacity only, so nothing around it moves. */
+/* ---- The ring: a whole circle around the mark, a honey dot for «new». ----
+   The ring is its own element, never clipped, so its edge is one even line.
+   The plate behind it holds the caption and is as wide as it needs; at rest
+   it is unseen, and under the pointer or focus it fades in and opens to its
+   full width — clip-path and opacity only, so nothing around it moves. */
 .kg-pin-body {
   --kg-pin-size: var(--control-height-md);
   position: relative;
@@ -20,9 +21,13 @@
   inline-size: var(--kg-pin-size);
   block-size: var(--kg-pin-size);
 }
-/* The section's pin in the tab row: 28 px, the same dot for «new». */
+/* The section's pin in the tab row: 34 px, centred on the 39 px row, the mark 24 px. */
 .kg-pin-body--row {
-  --kg-pin-size: calc(var(--space-6) + var(--space-1));
+  --kg-pin-size: calc(var(--control-height-sm) + var(--space-1));
+}
+.kg-pin-body.kg-pin-body--row .kg-glyph {
+  width: var(--space-6);
+  height: var(--space-6);
 }
 .kg-pin-body .kg-trigger {
   position: relative;
@@ -53,8 +58,24 @@
   background: var(--color-neutral-surface-raised);
   box-shadow: var(--shadow-md);
   white-space: nowrap;
+  opacity: 0;
   clip-path: inset(0 calc(100% - var(--kg-pin-size)) 0 0 round var(--radius-full));
-  transition: clip-path var(--motion-base) var(--ease-out-curve);
+  transition:
+    clip-path var(--motion-base) var(--ease-out-curve),
+    opacity var(--motion-fast) var(--ease-out-curve);
+}
+.kg-pin-ring {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  inline-size: var(--kg-pin-size);
+  block-size: var(--kg-pin-size);
+  border: 1px solid var(--color-primary-border);
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-surface-raised);
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
 }
 .kg-pin-plate.is-bare {
   padding-inline-end: 0;
@@ -67,17 +88,18 @@
   transition: opacity var(--motion-base) var(--ease-out-curve);
 }
 .kg-pin-body:is(:hover, :focus-within) .kg-pin-plate {
+  opacity: 1;
   clip-path: inset(0 0 0 0 round var(--radius-full));
 }
 .kg-pin-body:is(:hover, :focus-within) .kg-pin-caption {
   opacity: 1;
 }
-.kg-pin-body.is-seen .kg-pin-plate {
+.kg-pin-body.is-seen :is(.kg-pin-plate, .kg-pin-ring) {
   /* Visible on the light theme's white chrome, still quieter than «new»'s honey edge and ring. */
   border-color: var(--color-neutral-border-strong);
 }
 /* Opened before: its ring as quiet as an inactive tab's word; «new» keeps its honey. */
-.kg-pin-body--row.is-seen .kg-pin-plate {
+.kg-pin-body--row.is-seen :is(.kg-pin-plate, .kg-pin-ring) {
   border-color: var(--color-neutral-text-muted);
 }
 .kg-pin-halo {
@@ -92,8 +114,9 @@
 .kg-pin-dot {
   position: absolute;
   z-index: var(--layer-content);
-  inset-block-start: calc(var(--space-1) * -0.5);
-  inset-inline-start: calc(var(--kg-pin-size) - var(--space-3));
+  /* Inside the pin's box, its own 2 px outline too. */
+  inset-block-start: calc(var(--space-px) * 2);
+  inset-inline-start: calc(var(--kg-pin-size) - var(--space-2) - var(--space-px) * 2);
   inline-size: var(--space-2);
   block-size: var(--space-2);
   border-radius: var(--radius-full);
