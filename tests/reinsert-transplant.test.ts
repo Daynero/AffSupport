@@ -5,6 +5,7 @@ import {
   createInkMasker,
   createStyleLearner,
   distance,
+  distancePixels,
   doubtfulSlots,
   inkSampleFrames,
   captionCutFrames,
@@ -30,13 +31,14 @@ const put = (s: Uint8Array, x: number, y: number, rgb: readonly number[]) =>
 function rect(s: Uint8Array, x0: number, y0: number, w: number, h: number, rgb: readonly number[]) {
   for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) put(s, x, y, rgb);
 }
-/** A letter: a white bar with a black outline of `ring` pixels (city-block), drawn over whatever is there. */
+/** A letter: a white bar with a black outline of `ring` pixels (as `distance` counts them), drawn over whatever is there. */
 function letter(s: Uint8Array, x0: number, y0: number, w: number, h: number, ring = 3) {
   for (let y = y0 - ring; y < y0 + h + ring; y++) {
     for (let x = x0 - ring; x < x0 + w + ring; x++) {
       const dx = Math.max(x0 - x, 0, x - (x0 + w - 1));
       const dy = Math.max(y0 - y, 0, y - (y0 + h - 1));
-      if (dx + dy > 0 && dx + dy <= ring) put(s, x, y, [0, 0, 0]);
+      const thirds = 3 * Math.max(dx, dy) + Math.min(dx, dy);
+      if (thirds > 0 && distancePixels(thirds) <= ring) put(s, x, y, [0, 0, 0]);
     }
   }
   rect(s, x0, y0, w, h, WHITE);
@@ -119,14 +121,18 @@ describe('ink mask', () => {
     expect(masker.mask).toEqual(rgb);
   });
 
-  it('measures city-block distance to the letters', () => {
+  it('measures the distance to the letters in thirds of a pixel, a diagonal step as 4', () => {
     const mask = new Uint8Array(10 * 5);
     mask[2 * 10 + 4] = LETTER;
     const d = distance(mask, 10, 5, new Uint8Array(50));
     expect(d[2 * 10 + 4]).toBe(0);
-    expect(d[2 * 10 + 7]).toBe(3);
-    expect(d[0 * 10 + 5]).toBe(3);
+    expect(d[2 * 10 + 7]).toBe(9);
+    expect(d[1 * 10 + 5]).toBe(4);
+    // one across and two up: 7 thirds, where a grid walk would say 3 pixels
+    expect(d[0 * 10 + 5]).toBe(7);
+    expect(d[0 * 10 + 0]).toBe(2 * 4 + 2 * 3);
     expect(distance(new Uint8Array(50), 10, 5, new Uint8Array(50))[0]).toBe(255);
+    expect([3, 4, 5, 7, 8, 9, 255].map(distancePixels)).toEqual([1, 1, 2, 2, 3, 3, 85]);
   });
 });
 
@@ -173,6 +179,68 @@ describe('caption layer', () => {
     ]);
     // distance 2 takes the second step of the shadow
     expect(alphaAt(out, 98, 40)).toBe(Math.round(0.95 * 255));
+  });
+
+  it('carries the edge of a letter as its share of the ink over the shadow, not as a step', () => {
+    const band = lightPicture();
+    letter(band, 100, 25, 6, 30);
+    // The column beside the fill is half ink, half outline, as a renderer leaves it.
+    rect(band, 99, 25, 1, 30, [128, 128, 128]);
+    const out = new Uint8ClampedArray(W * BAND * 4);
+    createCaptionLayerer(W, over(SHADOW)).layer(band, 3, out);
+    const edge = (40 * W + 99) * 4;
+    // half of the ink over a shadow of 0.6: 1 - 0.5 * 0.4 opaque, and as bright as half the ink
+    expect(out[edge + 3]).toBeGreaterThanOrEqual(202);
+    expect(out[edge + 3]).toBeLessThanOrEqual(206);
+    const lit = (out[edge] * out[edge + 3]) / 255;
+    expect(lit).toBeGreaterThan(120);
+    expect(lit).toBeLessThan(136);
+    // one more pixel out is the outline alone
+    expect(Array.from(out.subarray(edge - 4, edge))).toEqual([0, 0, 0, Math.round(0.5 * 255)]);
+  });
+
+  it('does not take the old picture beside a letter for its edge', () => {
+    const band = lightPicture();
+    // No outline in the old frame here: the pixels beside the fill are the old picture.
+    rect(band, 100, 25, 6, 30, WHITE);
+    rect(band, 94, 20, 6, 40, [20, 20, 20]);
+    rect(band, 106, 20, 6, 40, [20, 20, 20]);
+    rect(band, 99, 25, 1, 30, [230, 200, 40]);
+    const out = new Uint8ClampedArray(W * BAND * 4);
+    createCaptionLayerer(W, over(SHADOW)).layer(band, 3, out);
+    const edge = (40 * W + 99) * 4;
+    // a yellow thing is not on the way from the dark surround to white: mostly shadow, little of it
+    expect(out[edge + 3]).toBeLessThan(Math.round(0.6 * 255) + 60);
+  });
+
+  it('closes the gap a profile leaves beside the fill, where the ink was what was bright', () => {
+    const band = lightPicture();
+    letter(band, 100, 25, 6, 30, 6);
+    const learned = [0.03, 0.74, 0.85, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0, 0, 0];
+    const out = new Uint8ClampedArray(W * BAND * 4);
+    createCaptionLayerer(W, over(learned)).layer(band, 3, out);
+    // 1 and 2 pixels out take the strongest step up to just past the edge, not 0.03 and 0.74
+    expect(alphaAt(out, 99, 40)).toBe(Math.round(0.85 * 255));
+    expect(alphaAt(out, 98, 40)).toBe(Math.round(0.85 * 255));
+    expect(alphaAt(out, 97, 40)).toBe(Math.round(0.85 * 255));
+    expect(alphaAt(out, 96, 40)).toBe(Math.round(0.8 * 255));
+  });
+
+  it('reads the shadow between its steps and lets one cut at the last step fade out', () => {
+    const band = lightPicture();
+    letter(band, 100, 25, 6, 30);
+    const cut = [0.9, 0.9, 0.9, 0.84, 0.78, 0.72, 0.66, 0.6, 0.54, 0.48, 0.42, 0.36, 0.3, 0.24];
+    const out = new Uint8ClampedArray(W * BAND * 4);
+    createCaptionLayerer(W, over(cut)).layer(band, 3, out);
+    // 14 pixels out is the last step; then it falls as it fell (0.06 a pixel) to nothing
+    expect(alphaAt(out, 86, 40)).toBe(Math.round(0.24 * 255));
+    expect(alphaAt(out, 85, 40)).toBe(Math.round(0.18 * 255));
+    expect(alphaAt(out, 83, 40)).toBe(Math.round(0.06 * 255));
+    expect(alphaAt(out, 82, 40)).toBe(0);
+    // off the axis the distance is not whole: two up from the corner and four out is 4⅔ pixels
+    const between = alphaAt(out, 96, 23);
+    expect(between).toBeLessThan(Math.round(0.84 * 255));
+    expect(between).toBeGreaterThan(Math.round(0.78 * 255));
   });
 
   it('carries a plate whole and leaves no shadow around it', () => {

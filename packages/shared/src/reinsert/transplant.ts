@@ -7,6 +7,14 @@
  * learned from the video itself (`BurnedCaptions.shadow`): black, with the opacity of that
  * distance from the fill.
  *
+ * Between the two lies the edge of a letter: a pixel or two that are part ink, part of what
+ * surrounds it. A mask that only says "letter" or "not" would cut that edge off and leave a
+ * staircase, so the edge is carried as what it is: as much of the ink as the old pixel holds
+ * (measured between the fill beside it and the ring just past the edge), laid over the shadow
+ * of that distance.
+ * Distances are measured in thirds of a pixel and nearly round (`distance`), and the shadow is
+ * read between its steps, so its outline follows the letters and not a grid.
+ *
  * `createCaptionLayerer` is what the preview and the render run for every frame of every old
  * place, 30–60 times a second on a strip of about 1080×100. All its buffers are made once;
  * a frame costs a few passes over typed arrays and no allocations. No recursion either: the
@@ -52,6 +60,22 @@ export const LINE_SLACK = 4;
 export const LINE_SIDE_REACH = 1.2;
 /** When the shadow at distance 2 is at least this opaque, the ring at distance 1 is part of the fill. */
 export const SOLID_OUTLINE = 0.85;
+/**
+ * How far from the fill (reference width) a pixel may still hold a part of the ink: the edge a
+ * renderer smooths, spread a little more by the codec.
+ */
+export const EDGE_REACH = 2;
+/**
+ * What surrounds a letter is read in the first ring past its edge, this wide (reference width):
+ * close enough to be the outline itself where there is one, and not the old picture behind it.
+ */
+export const EDGE_SURROUND = 1;
+/** A fill this close (sum of channel differences) to what surrounds the letter leaves no edge to measure. */
+export const EDGE_MIN_CONTRAST = 90;
+/** A shadow that is still there at its last step fades out over at most this many pixels more (reference width). */
+export const SHADOW_TAIL = 6;
+/** `distance` counts in this many parts of a pixel. */
+export const DISTANCE_UNIT = 3;
 /** More than this share of unsure pieces (of kept + unsure) in a place makes it doubtful. */
 export const DOUBTFUL_UNSURE_SHARE = 0.15;
 /** A style learned from fewer frames than this is not trusted. */
@@ -392,8 +416,10 @@ export function createInkMasker(
 }
 
 /**
- * City-block distance from every pixel to the nearest letter pixel (mask 1) into `out`:
- * 0 on a letter, 255 where there is no letter at all. Two passes, no allocation.
+ * Distance from every pixel to the nearest letter pixel (mask 1) into `out`, in thirds of a
+ * pixel (`DISTANCE_UNIT`): 0 on a letter, 3 beside it, 4 across a corner, 255 where there is no
+ * letter within 85 pixels. A step costs 3 and a diagonal step 4, which is within a few percent of
+ * the straight distance, so a shadow drawn by it is round and not a diamond. Two passes, no allocation.
  */
 export function distance(
   mask: Uint8Array,
@@ -403,26 +429,42 @@ export function distance(
 ): Uint8Array {
   const n = width * height;
   for (let i = 0; i < n; i++) out[i] = mask[i] === LETTER ? 0 : 255;
+  const last = width - 1;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
       let m = out[i];
-      if (x > 0 && out[i - 1] + 1 < m) m = out[i - 1] + 1;
-      if (y > 0 && out[i - width] + 1 < m) m = out[i - width] + 1;
+      if (m === 0) continue;
+      if (x > 0 && out[i - 1] + 3 < m) m = out[i - 1] + 3;
+      if (y > 0) {
+        const up = i - width;
+        if (out[up] + 3 < m) m = out[up] + 3;
+        if (x > 0 && out[up - 1] + 4 < m) m = out[up - 1] + 4;
+        if (x < last && out[up + 1] + 4 < m) m = out[up + 1] + 4;
+      }
       out[i] = m;
     }
   }
   for (let y = height - 1; y >= 0; y--) {
-    for (let x = width - 1; x >= 0; x--) {
+    for (let x = last; x >= 0; x--) {
       const i = y * width + x;
       let m = out[i];
-      if (x < width - 1 && out[i + 1] + 1 < m) m = out[i + 1] + 1;
-      if (y < height - 1 && out[i + width] + 1 < m) m = out[i + width] + 1;
+      if (m === 0) continue;
+      if (x < last && out[i + 1] + 3 < m) m = out[i + 1] + 3;
+      if (y < height - 1) {
+        const down = i + width;
+        if (out[down] + 3 < m) m = out[down] + 3;
+        if (x < last && out[down + 1] + 4 < m) m = out[down + 1] + 4;
+        if (x > 0 && out[down - 1] + 4 < m) m = out[down - 1] + 4;
+      }
       out[i] = m;
     }
   }
   return out;
 }
+
+/** Whole pixels of a `distance`: 3 and 4 are 1, 5 to 7 are 2. */
+export const distancePixels = (thirds: number): number => ((thirds + 1) / DISTANCE_UNIT) | 0;
 
 export interface CaptionLayerer {
   /** Rows of the strip this layerer works on. */
@@ -430,7 +472,8 @@ export interface CaptionLayerer {
   /**
    * The caption layer of one strip: RGBA into `out` (`width × height × 4`, set whole).
    * `band` is the strip of the old frame, RGB or RGBA. Fill and plates are opaque pixels of the
-   * band; around the fill, black with the opacity of the learned shadow; the rest is clear.
+   * band; at the edge of the fill, the ink with the share of it the old pixel holds; around it,
+   * black with the opacity of the learned shadow; the rest is clear.
    * For a bar the whole strip is opaque. `kept`, `unsure` and `dropped`: see `InkMasker.run`.
    */
   layer(
@@ -444,10 +487,46 @@ export function createCaptionLayerer(width: number, captions: BurnedCaptions): C
   const height = captions.bottom - captions.top;
   const n = width * height;
   const reach = Math.min(captions.shadow.length, MAX_BURNED_SHADOW);
-  // Opacity by distance, 0..255, index = distance in pixels.
-  const opacity = new Uint8Array(reach + 1);
-  for (let d = 1; d <= reach; d++) opacity[d] = Math.round(captions.shadow[d - 1] * 255);
-  const solid = captions.shadow.length > 1 && captions.shadow[1] >= SOLID_OUTLINE ? 1 : 0;
+  const k = captionScale(width);
+  const steps = captions.shadow.slice(0, reach).map(a => Math.max(0, Math.min(1, a)));
+  // A profile is cut at `MAX_BURNED_SHADOW` steps. Where the shadow is still there at the cut it
+  // goes on falling as it fell, so that it ends in nothing and not in a line around the text.
+  const tailFrom = reach ? steps[reach - 1] : 0;
+  const tailFall = Math.max(
+    reach >= 4 ? (steps[reach - 4] - tailFrom) / 3 : 0,
+    tailFrom / Math.max(1, SHADOW_TAIL * k)
+  );
+  const tail = tailFrom > 0 ? Math.ceil(tailFrom / tailFall) : 0;
+  /** The shadow at a distance in pixels, read between the steps of the profile. */
+  const shadowAt = (d: number): number => {
+    if (!reach) return 0;
+    if (d <= 1) return steps[0];
+    if (d >= reach) return Math.max(0, tailFrom - tailFall * (d - reach));
+    const lo = Math.floor(d);
+    return steps[lo - 1] + (steps[lo] - steps[lo - 1]) * (d - lo);
+  };
+  // Opacity by distance, 0..255, index = distance in thirds of a pixel.
+  const far = Math.min(254, (reach + tail) * DISTANCE_UNIT);
+  const opacity = new Uint8Array(256);
+  for (let t = DISTANCE_UNIT; t <= far; t++)
+    opacity[t] = Math.round(shadowAt(t / DISTANCE_UNIT) * 255);
+  const solid =
+    captions.shadow.length > 1 && captions.shadow[1] >= SOLID_OUTLINE ? DISTANCE_UNIT : 0;
+  // The edge of the letters: up to `edge` pixels from the fill, corners of the last ring left out.
+  const edgePixels = reach ? Math.max(1, Math.round(EDGE_REACH * k)) : 0;
+  const edge = edgePixels ? edgePixels * DISTANCE_UNIT + 1 : 0;
+  const surroundPixels = Math.max(1, Math.round(EDGE_SURROUND * k));
+  const surround = edgePixels + surroundPixels;
+  const surroundEnd = edge + surroundPixels * DISTANCE_UNIT;
+  // The profile was learned from brightness, and next to the fill the ink itself is what is
+  // bright: those steps say "no shadow" where the outline is at its darkest. A shadow does not
+  // get weaker towards the letter, so under the edge lies its strongest step from there to just
+  // past the edge.
+  const under = new Float32Array(edge + 1);
+  for (let t = edge, most = shadowAt(edgePixels + 1); t >= DISTANCE_UNIT; t--) {
+    most = Math.max(most, shadowAt(t / DISTANCE_UNIT));
+    under[t] = most;
+  }
   const masker = createInkMasker(
     width,
     height,
@@ -481,7 +560,80 @@ export function createCaptionLayerer(width: number, captions: BurnedCaptions): C
           out[o + 1] = band[q + 1];
           out[o + 2] = band[q + 2];
           out[o + 3] = 255;
-        } else if (d <= reach) out[o + 3] = opacity[d];
+        } else if (d <= edge) {
+          // Part ink, part what surrounds the letter. Both are read near this pixel: the ink
+          // from the fill beside it, the surround from the ring just past the edge.
+          const x = i % width;
+          const y = (i - x) / width;
+          let fr = 0;
+          let fg = 0;
+          let fb = 0;
+          let fill = 0;
+          let sr = 0;
+          let sg = 0;
+          let sb = 0;
+          let seen = 0;
+          const y1 = Math.min(height - 1, y + surround);
+          const x0 = Math.max(0, x - surround);
+          const x1 = Math.min(width - 1, x + surround);
+          for (let yy = Math.max(0, y - surround); yy <= y1; yy++) {
+            for (let j = yy * width + x0, stop = yy * width + x1; j <= stop; j++) {
+              const far = dist[j];
+              if (far === 0) {
+                const p = j * channels;
+                fr += band[p];
+                fg += band[p + 1];
+                fb += band[p + 2];
+                fill++;
+              } else if (far > edge && far <= surroundEnd && mask[j] === 0) {
+                const p = j * channels;
+                sr += band[p];
+                sg += band[p + 1];
+                sb += band[p + 2];
+                seen++;
+              }
+            }
+          }
+          // No ring in sight (a letter's narrow counter): the surround is the outline, black.
+          if (seen) {
+            sr /= seen;
+            sg /= seen;
+            sb /= seen;
+          }
+          let share = 0;
+          if (fill) {
+            fr /= fill;
+            fg /= fill;
+            fb /= fill;
+            // The share of the ink in the pixel: how far it is on the way from the surround to the ink.
+            const vr = fr - sr;
+            const vg = fg - sg;
+            const vb = fb - sb;
+            if (Math.abs(vr) + Math.abs(vg) + Math.abs(vb) >= EDGE_MIN_CONTRAST) {
+              const r = band[q] - sr;
+              const g = band[q + 1] - sg;
+              const b = band[q + 2] - sb;
+              share = Math.max(
+                0,
+                Math.min(1, (r * vr + g * vg + b * vb) / (vr * vr + vg * vg + vb * vb))
+              );
+              // A pixel far off that way is the old picture, not the letter. A little off it is
+              // still the letter: a video keeps colour at half the sharpness of light, so the
+              // edge of a coloured ink is off by that much.
+              const off =
+                Math.abs(r - share * vr) + Math.abs(g - share * vg) + Math.abs(b - share * vb);
+              if (off > INK_WEAK) share *= Math.max(0, 2 - off / INK_WEAK);
+            }
+          }
+          const alpha = 1 - (1 - share) * (1 - under[d]);
+          if (share > 0) {
+            const lit = share / alpha;
+            out[o] = fr * lit;
+            out[o + 1] = fg * lit;
+            out[o + 2] = fb * lit;
+          }
+          out[o + 3] = Math.round(alpha * 255);
+        } else out[o + 3] = opacity[d];
       }
       return found;
     }
