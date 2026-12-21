@@ -620,7 +620,13 @@ export function CatalogImageImport({
         </div>
       </Section>
       {surface === 'upload' && (
-        <Modal nested size="lg" title={t('catalogImagesAdd')} onClose={closeSurface}>
+        <Modal
+          nested
+          size="lg"
+          title={t('catalogImagesAdd')}
+          knowledgePlace="catalog-images"
+          onClose={closeSurface}
+        >
           <div className="catalog-image-dialog">
             <div className="catalog-image-dialog-close">
               <IconButton

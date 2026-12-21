@@ -78,7 +78,10 @@ export function CatalogCard({
   const disabledReason = !ctx.mayRun
     ? t('catalogIconsReadOnly')
     : (lockText ?? (busy || ctx.editorPending ? t('catalogIconsPendingRun') : undefined));
-  const word = catalogRowWord(row, now, { queued: ctx.queuedIds.has(row.catalogId) });
+  const word = catalogRowWord(row, now, {
+    queued: ctx.queuedIds.has(row.catalogId),
+    changing: ctx.changingIds?.has(row.catalogId)
+  });
   const state = inline.states[row.catalogId];
   const files = useCatalogFileActions({
     row,
@@ -349,12 +352,22 @@ export function CatalogCard({
         </section>
       )}
 
-      <section className="catalog-card-section" aria-label={t('catalogCardVideo')}>
-        <h3>{t('catalogCardVideo')}</h3>
+      <section className="catalog-card-section" aria-label={t('catalogCardContent')}>
+        <h3>{t('catalogCardContent')}</h3>
         {profile && profile.creativeKind !== 'image' && (
           <CatalogVideoCountField draft={variations} />
         )}
         <div className="catalog-card-line">
+          {ctx.content?.offers(row) && (
+            <Button
+              size="sm"
+              variant="outline"
+              color="neutral"
+              onClick={() => ctx.content?.open([row], 'card')}
+            >
+              {t('catalogContentAction')}
+            </Button>
+          )}
           {reinsertOffered && (
             <>
               <Button

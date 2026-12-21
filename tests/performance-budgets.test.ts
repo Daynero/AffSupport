@@ -209,7 +209,17 @@ const FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE = 8_000;
 // 3bd7ae521 the manager's files outside reinsert/ gained a net 784 lines of about 13 400 (about
 // 5.8 % of the chunk set's 82.6 kB = 4.8 kB); CatalogImageImport.tsx is unchanged since then.
 // Set below the estimate on purpose. To be cut at the next re-baseline.
-const FEATURE_091_LAZY_SHARED_ALLOWANCE = 3_500;
+// Wave 5 («Change content», f118e006d…5a3c95ab1, in the line at 7a08a826b), MEASURED: two builds
+// on one machine, chunks paired by their manifest names, gzip -6. New lazy chunks: the window
+// `CatalogContentWindow` 4 513 (a dynamic entry, imported only by the manager), the store, history
+// and summary the manager and the window share (`catalogContentSummary` 4 825 + css 458), the row
+// state split out of the manager (`catalogRowState` 2 436), `CatalogWindow` 511 + css 691 = 13 434.
+// The chunks that gave code up: the manager −2 220 and its css −711 (the cell editor is gone),
+// `useCatalogReinsert` −2 258, `ProductCatalogMenuDialog` −179 and its css −691 = −6 059. Net
+// +7 375, every one of them outside the static closure of index + ProtectedSoty + TeamSpace +
+// WorkspaceShell + ExplorerShell (checked in the manifest). The first screen got 206 B of it
+// (`copyCatalogAddress`) and the dictionaries lost 117 B. Allowed: 7 400.
+const FEATURE_091_LAZY_SHARED_ALLOWANCE = 10_900;
 // 087 (Meta uploads), 2026-12-21: the «Заливи» section, 3 832 B gzip measured on 4d0618641 —
 // UploadSpace (1 825), MetaConnectPage (1 163), uploads/client (844). All three are dynamic
 // entries (WorkspaceShell.tsx: `uploadSection = recoverableLazy(import('../uploads/UploadSpace'))`),

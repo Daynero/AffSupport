@@ -1,7 +1,7 @@
 begin;
 select plan(41);
 
--- 20270129400000 (+ 20270202100000, catalog-content): video hints. Places are a closed list, people read only videos that have an id and
+-- 20270129400000 (+ 20270202100000 catalog-content, 20270202300000 without catalog-sheet): video hints. Places are a closed list, people read only videos that have an id and
 -- their own marks, marks follow the video version, and the admin RPCs are admin only.
 
 insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) values
@@ -15,9 +15,9 @@ create function pg_temp.as_user(p_user uuid) returns void language sql as $$
     jsonb_build_object('sub', p_user, 'role', 'authenticated')::text, true) $$;
 grant execute on all functions in schema pg_temp to authenticated, anon;
 
-select is((select count(*)::int from public.knowledge_places), 25, 'the closed list has 25 places');
-select is((select count(*)::int from public.knowledge_places where place in ('catalog-content','catalog-sheet')), 2,
-  '«Змінити вміст» joined the list and «Редагувати таблицю» stayed');
+select is((select count(*)::int from public.knowledge_places), 24, 'the closed list has 24 places');
+select is((select array_agg(place) from public.knowledge_places where place in ('catalog-content','catalog-sheet')),
+  array['catalog-content'], '«Змінити вміст» joined the list and «Редагувати таблицю» left it');
 select ok((select bool_and(prosecdef) and bool_and(proconfig = array['search_path=""']) from pg_proc
   where oid in ('public.knowledge_guide_state()'::regprocedure,
     'public.knowledge_guide_mark(text,integer,text)'::regprocedure,
@@ -43,7 +43,7 @@ select is(public.admin_set_knowledge_video('tasks','abcdefghijk',30) ->> 'versio
 select throws_ok($$select public.admin_set_knowledge_video('nowhere','M7lc1UVf-VE',60)$$, '22023', null, 'an unknown place is refused');
 select throws_ok($$select public.admin_set_knowledge_video('explorer','short',60)$$, '22023', null, 'a bad id is refused');
 select throws_ok($$select public.admin_set_knowledge_video('explorer','M7lc1UVf-VE',901)$$, '22023', null, 'a length over 900 is refused');
-select is((select count(*)::int from public.admin_list_knowledge_videos()), 25, 'the admin list has every place');
+select is((select count(*)::int from public.admin_list_knowledge_videos()), 24, 'the admin list has every place');
 select is((select updated_by_email from public.admin_list_knowledge_videos() where place = 'explorer'),
   'guide-admin@test.invalid', 'the list names who changed it');
 

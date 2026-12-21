@@ -1,3 +1,4 @@
+import { catalogRowWord } from './catalogRowWord';
 import { isR2Space } from '../../api/space-storage';
 import { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
 import { useCatalogCommands, type CatalogCommandClient } from './useCatalogCommands';
@@ -49,6 +50,9 @@ import { CatalogUpdaterSideDialogs } from './CatalogUpdaterSideDialogs';
 import { LazyCatalogReinsertWindow } from './reinsert/LazyCatalogReinsertWindow';
 import type { CatalogReinsertTarget } from './reinsert/CatalogReinsertWindow';
 import { reinsertTargetsOf, useCatalogReinsert } from './reinsert/useCatalogReinsert';
+import { LazyCatalogContentWindow } from './content/LazyCatalogContentWindow';
+import { catalogContentStoreFor, useCatalogContentStore } from './content/catalogContentStore';
+import { catalogContentSummary, catalogContentSummaryLine } from './content/catalogContentSummary';
 import {
   asCatalogSort,
   asCatalogStatusFilter,
@@ -361,6 +365,54 @@ function CatalogUpdaterDialogScope({
       }));
     if (targets.length) setReinsertWindow({ targets, focus: targets[0]!.catalogId });
   };
+  // «Change content» (091, wave 5): in an R2 space, for a person who may edit and run.
+  const contentStore = catalogContentStoreFor(teamId);
+  const content = useCatalogContentStore(contentStore);
+  const [contentWindow, setContentWindow] = useState<{
+    ids: string[];
+    source: 'menu' | 'selection' | 'card';
+  } | null>(null);
+  const contentAllowed = isR2Space(teamId) && Boolean(permissions?.edit) && mayRun;
+  const openContent = (
+    chosen: readonly CatalogRegistryRow[],
+    source: 'menu' | 'selection' | 'card'
+  ) => {
+    if (chosen.length) setContentWindow({ ids: chosen.map(row => row.catalogId), source });
+  };
+  // A queue that ended wrote to the records: the list reads them again.
+  const contentStage = content.batch?.stage;
+  useEffect(() => {
+    if (contentStage === 'done' || contentStage === 'undone') registry.reload();
+    // The reload is the registry's own; the stage is what is being waited for.
+  }, [contentStage]);
+  const contentWorking = contentStage === 'applying' || contentStage === 'undoing';
+  const contentSummary = content.batch ? catalogContentSummary(content.batch) : null;
+  const contentStrip =
+    content.batch && contentSummary
+      ? {
+          line: contentWorking
+            ? contentStage === 'undoing'
+              ? t('catalogContentProgressBack', {
+                  done: contentSummary.reverted,
+                  total: contentSummary.undoTotal
+                })
+              : t('catalogContentProgress', {
+                  done: contentSummary.changed,
+                  total: content.batch.items.length
+                })
+            : catalogContentSummaryLine(contentSummary, content.batch.stage, t, language),
+          working: contentWorking,
+          onRevert:
+            (contentStage === 'done' || contentStage === 'undone') && contentSummary.undoable > 0
+              ? () => contentStore.undo()
+              : undefined,
+          onRetry:
+            contentStage === 'done' && contentSummary.skipped > 0
+              ? () => contentStore.retrySkipped()
+              : undefined,
+          onDismiss: () => contentStore.dismiss()
+        }
+      : null;
   const isRunning = (row: CatalogRegistryRow | undefined) =>
     Boolean(row && catalogSettingsLock(row, Date.now() + updater.offsetMs));
   // 091: a press on «Оновити» is answered at once with «У черзі», before the server says a word.
@@ -647,6 +699,8 @@ function CatalogUpdaterDialogScope({
     editorPending,
     busyIds,
     queuedIds: queuedRows.queued,
+    changingIds: content.changing,
+    content: contentAllowed ? { offers: () => true, open: openContent } : undefined,
     inline,
     when,
     shortWhen,
@@ -940,6 +994,23 @@ function CatalogUpdaterDialogScope({
           }}
         />
       )}
+      {contentWindow && (
+        <ContentWindowHost
+          teamId={teamId}
+          ids={contentWindow.ids}
+          source={contentWindow.source}
+          rowsById={rowsById}
+          store={contentStore}
+          reinsert={ctx.reinsert}
+          busyOf={row => {
+            const word = catalogRowWord(row, Date.now() + updater.offsetMs, {
+              queued: ctx.queuedIds.has(row.catalogId)
+            }).word;
+            return word === 'updating' || word === 'queued' ? word : null;
+          }}
+          onClose={() => setContentWindow(null)}
+        />
+      )}
       <CatalogUpdaterFooter
         selected={liveSelected.length}
         hidden={liveSelected.length - shownChosen}
@@ -953,6 +1024,12 @@ function CatalogUpdaterDialogScope({
           setBulkOpen(true);
         }}
         onRunNow={() => void updateNow(liveSelected.map(row => row.catalogId))}
+        onContent={
+          contentAllowed && liveSelected.length > 0
+            ? () => openContent(liveSelected, 'selection')
+            : undefined
+        }
+        content={contentStrip}
         onReinsert={
           liveSelected.some(reinsert.offers) ? () => openReinsert(liveSelected) : undefined
         }
@@ -1039,5 +1116,40 @@ function CatalogUpdaterDialogScope({
           space?.stack ?? document.body
         )}
     </Modal>
+  );
+}
+
+/** The rows the window is for, as the manager lists them now; it goes when none of them is left. */
+function ContentWindowHost({
+  teamId,
+  ids,
+  source,
+  rowsById,
+  store,
+  reinsert,
+  busyOf,
+  onClose
+}: {
+  teamId: string;
+  ids: readonly string[];
+  source: 'menu' | 'selection' | 'card';
+  rowsById: ReadonlyMap<string, CatalogRegistryRow>;
+  store: ReturnType<typeof catalogContentStoreFor>;
+  reinsert: CatalogRowContext['reinsert'];
+  busyOf: (row: CatalogRegistryRow) => 'updating' | 'queued' | null;
+  onClose: () => void;
+}) {
+  const rows = ids.flatMap(id => rowsById.get(id) ?? []);
+  if (rows.length === 0) return null;
+  return (
+    <LazyCatalogContentWindow
+      teamId={teamId}
+      rows={rows}
+      store={store}
+      reinsert={reinsert}
+      busyOf={busyOf}
+      source={source}
+      onClose={onClose}
+    />
   );
 }

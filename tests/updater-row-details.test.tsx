@@ -319,9 +319,8 @@ describe('what the catalog manager hands the row menu', () => {
     await openMenu(user);
     // «When to add the video» is not offered at all while the catalog is busy (091).
     expect(screen.queryByRole('menuitem', { name: /^Scheduled video link/ })).toBeNull();
-    const edit = await screen.findByRole('menuitem', { name: /^Edit table/ });
-    expect(edit.getAttribute('aria-disabled')).toBe('true');
-    expect(edit.textContent).toContain('Updating right now');
+    // The cell editor is gone from the menu (091, wave 5): content changes have their own window.
+    expect(screen.queryByRole('menuitem', { name: /^Edit table/ })).toBeNull();
     // The card opens while the catalog runs: its toggles say why they wait.
     const card = await screen.findByRole('menuitem', { name: /^Catalog card/ });
     expect(card.getAttribute('aria-disabled')).not.toBe('true');
@@ -332,18 +331,8 @@ describe('what the catalog manager hands the row menu', () => {
     const user = userEvent.setup();
     renderActions({ onPublication: vi.fn() });
     await openMenu(user);
-    await screen.findByRole('menuitem', { name: /^Edit table/ });
+    await screen.findByRole('menuitem', { name: /^Catalog card/ });
     expect(screen.queryByRole('menuitem', { name: /^Scheduled video link/ })).toBeNull();
-  });
-
-  it('opens the table editor and closes it', async () => {
-    localStorage.setItem('language', 'en');
-    const user = userEvent.setup();
-    renderActions();
-    await pick(user, /^Edit table/);
-    await screen.findByRole('dialog');
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
 
@@ -396,15 +385,5 @@ describe('a catalog in the previous Drive folder', () => {
     expect(await screen.findByText(/^That is no longer here/)).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'Delete selected' })).toBeTruthy();
     expect(onChanged).not.toHaveBeenCalled();
-  });
-
-  it('says why its table cannot be edited', async () => {
-    localStorage.setItem('language', 'en');
-    const user = userEvent.setup();
-    renderActions({ row: detached });
-    await openMenu(user);
-    const item = await screen.findByRole('menuitem', { name: /^Edit table/ });
-    expect(item.getAttribute('aria-disabled')).toBe('true');
-    expect(item.textContent).toContain('Soty has no access to this catalog’s table.');
   });
 });
