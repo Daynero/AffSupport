@@ -38,6 +38,7 @@ import {
 } from '../routes';
 import { preloadCatalogUpdater } from '../catalog-updater/LazyCatalogUpdaterDialog';
 import { WorkspacePalette, type PaletteResult } from './WorkspacePalette';
+import { runExplorerCommand } from '../explorer/explorerCommands';
 import { usePaletteResults, type PaletteCommand } from './usePaletteResults';
 import { SECTION_LETTERS, SHEET_KEYS, formatShortcut } from './keys';
 
@@ -208,16 +209,6 @@ export function PaletteHost({
     onClose();
     askToUnlock('studio', () => go(path));
   };
-  const press = (section: TeamSection, label: string, then?: () => void) =>
-    whenShown(
-      section,
-      panel => buttonNamed(panel.querySelector('.team-explorer-toolbar-actions') ?? panel, label),
-      button => {
-        button.click();
-        then?.();
-      }
-    );
-
   const commands = useMemo<PaletteCommand[]>(() => {
     const filesWritable = can('upload') && (space?.browsable ?? true) && !space?.readOnly;
     const list: PaletteCommand[] = TEAM_SECTIONS.filter(
@@ -353,9 +344,11 @@ export function PaletteHost({
         name: t('teamExplorerUpload'),
         keywords: [t('teamSectionExplorer')],
         icon: Upload,
+        // First, inside the gesture: a file picker opens only from the press itself. Refused
+        // (no right, the trash is open, nothing mounted), the person is simply taken there.
         run: () => {
+          runExplorerCommand('upload');
           go(sectionHref('explorer'));
-          press('explorer', t('teamExplorerUpload'));
         }
       });
       list.push({
@@ -364,9 +357,11 @@ export function PaletteHost({
         name: t('teamExplorerCreateFolder'),
         keywords: [t('teamSectionExplorer')],
         icon: FolderPlus,
+        // First, inside the gesture: a file picker opens only from the press itself. Refused
+        // (no right, the trash is open, nothing mounted), the person is simply taken there.
         run: () => {
+          runExplorerCommand('new-folder');
           go(sectionHref('explorer'));
-          press('explorer', t('teamExplorerCreateFolder'));
         }
       });
     }
