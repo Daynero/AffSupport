@@ -296,7 +296,7 @@ export function LaunchCard({
             <span className="launch-card-account-label">{accountChipLabel}</span>
           </span>
         )}
-        {(onCopyLink || onCreateTask || onOpenTask || onShowInFolder || onDelete) && (
+        {(onCopyLink || onCreateTask || onDelete) && (
           <>
             <IconButton
               ref={menuAnchor}

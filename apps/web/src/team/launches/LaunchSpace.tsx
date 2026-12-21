@@ -65,7 +65,12 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
 import { teamErrorMessageFor } from '../errors';
-import { buildTeamRoute, emptyTeamRouteQuery, type TeamRouteQuery } from '../routes';
+import {
+  buildTeamRoute,
+  emptyTeamRouteQuery,
+  type TeamRouteQuery,
+  type TeamSection
+} from '../routes';
 import { crossfadeLayout, leaveTo, navigateTo } from '../../lib/navigation';
 import { TaskDateFilterControl } from '../tasks/TaskDateFilter';
 import { trackTaskCreated } from '../tasks/taskAnalytics';
@@ -381,12 +386,9 @@ function LaunchSpaceContent({
       listRequest.current++;
     };
   }, []);
-  const listPath = (query?: Partial<TeamRouteQuery>) =>
-    buildTeamRoute({
-      spaceId: teamId,
-      section: 'launches',
-      query: { ...emptyTeamRouteQuery(), ...query }
-    });
+  /** An address in this space: the launches list unless another section is named. */
+  const listPath = (query?: Partial<TeamRouteQuery>, section: TeamSection = 'launches') =>
+    buildTeamRoute({ spaceId: teamId, section, query: { ...emptyTeamRouteQuery(), ...query } });
   const route = (
     id: string | null,
     tab?: 'result' | 'settings',
@@ -978,14 +980,7 @@ function LaunchSpaceContent({
         name: chipName(value),
         address: launchUrl(teamId, value.id)
       }),
-    openTask: id =>
-      navigateTo(
-        buildTeamRoute({
-          spaceId: teamId,
-          section: 'tasks',
-          query: { taskId: tasks.get(id)?.taskId ?? null }
-        })
-      ),
+    openTask: id => navigateTo(listPath({ taskId: tasks.get(id)?.taskId ?? null }, 'tasks')),
     showInFolder: value => {
       // The list holds no folder; the catalogue knows each file's parent, as for a task's file.
       const q = value.creativeAlias;
@@ -995,11 +990,7 @@ function LaunchSpaceContent({
         .catch(() => undefined)
         .then(hit =>
           navigateTo(
-            buildTeamRoute({
-              spaceId: teamId,
-              section: 'explorer',
-              query: hit ? { folderId: hit.parentFolderId, itemId: hit.id } : { q }
-            })
+            listPath(hit ? { folderId: hit.parentFolderId, itemId: hit.id } : { q }, 'explorer')
           )
         );
     },
