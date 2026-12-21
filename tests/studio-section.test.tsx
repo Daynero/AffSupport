@@ -282,6 +282,25 @@ describe('the studio home: names, shelves, search, a list that cannot be read', 
     space.gone.clear();
   });
 
+  it('starts a launch from a finished video, and the way back is the shelf it left (092, W5)', async () => {
+    await store().save({
+      ...summary('a', 'Cut A'),
+      ready: [{ id: 'v1', name: 'Old.mp4', at: 10 }]
+    });
+    window.history.replaceState(null, '', '/team/space/studio?shelf=ready');
+    const user = userEvent.setup();
+    render(section(null, true, 'ready'));
+    const card = (await screen.findByRole('link', { name: 'Old.mp4' })).closest('li')!;
+    await user.click(within(card).getByRole('button', { name: /Old\.mp4/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Launch' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/team/space/launches'));
+    expect(window.location.search).toContain('launch=new');
+    expect(window.location.search).toContain('launchSeed=');
+    window.history.back();
+    await waitFor(() => expect(window.location.pathname).toBe('/team/space/studio'));
+    expect(window.location.search).toContain('shelf=ready');
+  });
+
   it('has a search from nine cards on, without case or layout, and says when nothing matches', async () => {
     for (let n = 1; n <= 8; n++) await store().save(summary(`p${n}`, `Cut ${n}`));
     const user = userEvent.setup();

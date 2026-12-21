@@ -6202,6 +6202,7 @@ export const en = {
   studioFind: 'Find by name',
   studioRename: 'Rename',
   studioOpenMontage: 'Open project',
+  studioLaunch: 'Launch',
   studioReadyMenu: 'Actions with the video “{name}”',
   studioListFailed: 'Could not read the list of projects',
   montageBack: 'To projects',

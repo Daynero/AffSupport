@@ -6172,6 +6172,7 @@ export const uk: Record<keyof typeof en, string> = {
   studioFind: 'Знайти за назвою',
   studioRename: 'Перейменувати',
   studioOpenMontage: 'Відкрити монтаж',
+  studioLaunch: 'Запустити',
   studioReadyMenu: 'Дії з відео «{name}»',
   studioListFailed: 'Не вдалося прочитати список монтажів',
   montageBack: 'До монтажів',
