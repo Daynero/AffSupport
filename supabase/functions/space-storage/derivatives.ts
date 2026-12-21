@@ -322,7 +322,10 @@ export async function declareUploadDerivatives(
         media: {
           durationMs: command.media.durationMs,
           width: command.media.width,
-          height: command.media.height
+          height: command.media.height,
+          ...(command.media.spriteSpanMs != null
+            ? { spriteSpanMs: command.media.spriteSpanMs }
+            : {})
         },
         unsupported: command.unsupported
       }

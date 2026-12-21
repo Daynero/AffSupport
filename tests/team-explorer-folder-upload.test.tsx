@@ -359,7 +359,11 @@ describe('folder intake in Explorer', () => {
       dataTransfer: { types: ['Files'], items: [{ webkitGetAsEntry: () => root }], files: [] }
     });
     expect(await screen.findByText('0 files and 1 folders found')).toBeTruthy();
-    expect(screen.getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(false);
+    // The drop's placeholder has its own bar (090); the preparing toast's is the indeterminate one.
+    const toastBar = screen
+      .getAllByRole('progressbar')
+      .find(bar => !bar.closest('.team-explorer-pending'));
+    expect(toastBar?.hasAttribute('aria-valuenow')).toBe(false);
     expect(deliver).toBeTypeOf('function');
     await act(async () => deliver(file));
     await waitFor(() => expect(uploadTeamFile).toHaveBeenCalled());

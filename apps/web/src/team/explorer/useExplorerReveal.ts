@@ -19,7 +19,8 @@ export function useExplorerReveal({
   currentFolderId,
   page,
   onPreview,
-  onQueryChange
+  onQueryChange,
+  onNotFound
 }: {
   query: TeamRouteQuery;
   searching: boolean;
@@ -28,6 +29,8 @@ export function useExplorerReveal({
   page: ReturnType<typeof useFolderPage>;
   onPreview?: (material: TeamMaterialSummary) => void;
   onQueryChange: (patch: Partial<TeamRouteQuery>) => void;
+  /** The address named a folder or a file the space no longer has; told once per address. */
+  onNotFound?: (kind: 'folder' | 'file') => void;
 }) {
   const { t } = useI18n();
   const { select, nodeOf, pathTo } = explorer;
@@ -37,6 +40,15 @@ export function useExplorerReveal({
    * address. A later page is fetched if the file is further down the folder.
    */
   const revealedItem = useRef<string | null>(null);
+  const toldMissing = useRef<string | null>(null);
+  const tellMissing = useCallback(
+    (kind: 'folder' | 'file', id: string) => {
+      if (toldMissing.current === `${kind}:${id}`) return;
+      toldMissing.current = `${kind}:${id}`;
+      onNotFound?.(kind);
+    },
+    [onNotFound]
+  );
   const revealItemId = query.itemId;
   useEffect(() => {
     if (!revealItemId) {
@@ -45,12 +57,16 @@ export function useExplorerReveal({
     }
     if (revealedItem.current === revealItemId || searching || query.trash) return;
     if (query.folderId && explorer.nodes && !nodeOf(query.folderId)) {
+      tellMissing('folder', query.folderId);
       onQueryChange({ folderId: null, itemId: revealItemId });
       return;
     }
     if (currentFolderId !== (query.folderId ?? null) || page.loading) return;
     if (!page.rows.some(row => row.id === revealItemId)) {
       if (page.hasMore) void page.loadMore();
+      // Every page is in and the file is not among them. A folder that failed to load, or one
+      // shown through a kind filter, proves nothing about the file.
+      else if (!page.error && query.kinds.length === 0) tellMissing('file', revealItemId);
       return;
     }
     revealedItem.current = revealItemId;
@@ -74,11 +90,13 @@ export function useExplorerReveal({
     onQueryChange,
     page,
     query.folderId,
+    query.kinds.length,
     query.open,
     query.trash,
     revealItemId,
     searching,
-    select
+    select,
+    tellMissing
   ]);
 
   /**

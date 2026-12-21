@@ -6,6 +6,7 @@ import type { MenuItem } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { startLaunchWith, type LaunchSeedMode } from '../launches/launchSeed';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import type { SelectedMaterial } from './ExplorerSelection';
 
 /**
@@ -73,7 +74,15 @@ export function SelectionLaunch({
       id: mode,
       label: t(labelKey),
       icon: <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-      onSelect: () => choice.start(mode)
+      onSelect: () => {
+        trackMaterialAction({
+          action: mode === 'quick' ? 'launchQuick' : 'launchFull',
+          surface: 'selection_bar',
+          count: choice.taken.length,
+          teamId: choice.taken[0]?.teamId
+        });
+        choice.start(mode);
+      }
     };
   });
   const label = t('materialActionLaunch');

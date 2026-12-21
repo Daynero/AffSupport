@@ -83,7 +83,7 @@ export interface RecipeFootState {
   body:
     | { kind: 'agent' }
     | { kind: 'stopped' }
-    | { kind: 'reading'; step: TranslationKey; fraction: number | null }
+    | { kind: 'reading'; step: TranslationKey; fraction: number | null; search?: true }
     | { kind: 'composing' }
     | { kind: 'compose'; price: number; missing: number; again: boolean }
     | { kind: 'problem'; text: TranslationKey }
@@ -108,7 +108,6 @@ export function recipeFoot({
   made,
   finding
 }: RecipeFootInput): RecipeFootState | null {
-  // The search leaves its own words in its own place, under its button.
   const error = recipe.error ?? reading.error ?? plan.error;
   const retry = recipe.error === null && reading.error !== null;
   const done = (body: RecipeFootState['body']): RecipeFootState | null =>
@@ -117,9 +116,23 @@ export function recipeFoot({
   const fresh = plan.state === 'fresh';
   if (reading.needsAgent || (finding?.needsAgent && recipe.setup.voice))
     return done({ kind: 'agent' });
+  const busy = reading.voice === 'running' || (reading.clips === 'running' && !fresh);
+  // The search and the reading both fetch the video: one line says it, and it is this one. The
+  // reading's share fills it until the search can tell its own.
+  if (finding?.state === 'running') {
+    const fetching = finding.stage === 'downloading';
+    return done({
+      kind: 'reading',
+      step: fetching ? 'montageLoading' : 'reinsertFinding',
+      fraction:
+        finding.fraction ??
+        (fetching && busy && reading.step === 'downloading' ? reading.fraction : null),
+      search: true
+    });
+  }
   // A reading the person stopped: nothing can be composed until it goes on.
   if (reading.stopped && !fresh) return done({ kind: 'stopped' });
-  if (reading.voice === 'running' || (reading.clips === 'running' && !fresh))
+  if (busy)
     return done({
       kind: 'reading',
       step: STEP[reading.step ?? 'clips'],
@@ -146,7 +159,13 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
   const foot = recipeFoot(input);
   if (!foot) return null;
   const { body, error, retry } = foot;
-  const { plan, reading } = input;
+  const { plan, reading, finding } = input;
+  // One cross for one line: it stops all that the line stands for.
+  const stop = () => {
+    if (body?.kind !== 'reading') return;
+    if (body.search) finding?.cancel();
+    if (reading.voice === 'running' || reading.clips === 'running') reading.cancel();
+  };
   return (
     <div className="montage-panel-foot">
       {error && (
@@ -179,7 +198,7 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
               decorative
             />
           </span>
-          <IconButton size="sm" label={t('cancel')} onClick={reading.cancel}>
+          <IconButton size="sm" label={t('cancel')} onClick={stop}>
             <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
           </IconButton>
         </div>
@@ -272,28 +291,15 @@ export function RecipePanel({ library, onPick, ...foot }: RecipePanelProps) {
 
 // ---------------------------------------------------------------- the search
 
-/** The button that looks for the old inserts of a finished video, and what it says after. */
+/**
+ * The button that looks for the old inserts of a finished video, and what it says after. While it
+ * looks, the panel's foot says so: there is one line for a wait, not one per thing waited for.
+ */
 function Finding({ finding }: { finding: FindModel }) {
   const { t, language } = useI18n();
   const { state, price, error } = finding;
   return (
     <>
-      {state === 'running' && (
-        <div className="montage-foot-run">
-          <span className="montage-source-copy">
-            <span>{t(finding.stage === 'downloading' ? 'montageLoading' : 'reinsertFinding')}</span>
-            <Progress
-              value={finding.fraction === null ? undefined : Math.round(finding.fraction * 100)}
-              size="xs"
-              color="primary"
-              decorative
-            />
-          </span>
-          <IconButton size="sm" label={t('cancel')} onClick={finding.cancel}>
-            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          </IconButton>
-        </div>
-      )}
       {state === 'done' && (
         <p className="montage-muted">
           {t(reinsertFoundKey(language, finding.count), { count: finding.count })}

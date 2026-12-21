@@ -138,7 +138,7 @@ describe('how much of the toolbar fits (T014)', () => {
     const bar = document.querySelector<HTMLElement>('.team-explorer-toolbar')!;
     await waitFor(() => expect(bar.dataset.fit).toBe('full'));
     expect(screen.getByRole('searchbox', { name: 'Search files' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Previous folder' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
     expect(within(bar).getByRole('radiogroup', { name: 'View' })).toBeTruthy();
     expect(
       bar.querySelectorAll('.ui-color-primary:is(.ui-button--solid, .ui-icon-button--solid)')
@@ -153,7 +153,7 @@ describe('how much of the toolbar fits (T014)', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
     // The search keeps its place in the row as its magnifier: the main way to a file on a phone.
     expect(within(bar).getByRole('button', { name: 'Search files' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Previous folder' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
     expect(within(bar).queryByRole('radiogroup')).toBeNull();
     // The primary keeps its colour and its name; every icon left in the row has a name.
     expect(within(bar).getByRole('button', { name: 'Upload' })).toBeTruthy();

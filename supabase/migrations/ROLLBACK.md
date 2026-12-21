@@ -6544,6 +6544,31 @@ private.catalog_r2_spare_made_ahead(uuid)`. Spares already made stay and are tak
 Replaces `private.vady_check_catalog_creation_failed`. Undo: run the `create or replace function`
 of 20270102110000 again, then `drop function private.vady_closed_for_no_computer(uuid)`.
 
+## 20270118100000 — 087 Uploads: Meta catalog publish
+
+Adds `private.meta_upload_enrollment`, `private.meta_connections` (token in Vault),
+`private.meta_catalog_uploads`, the view `private.meta_ready_catalogs`,
+`public.service_meta_upload` and `'team_uploads'` in `analytics_properties_are_safe_v2`.
+Undo: delete the function `meta-uploads` first, then `drop function public.service_meta_upload(uuid,uuid,text,uuid,uuid,text,uuid,text);`,
+delete the Vault secrets named by `private.meta_connections.vault_secret_id`, drop the view and
+the three tables. Leave `'team_uploads'` in the analytics guard: it only widens an enum.
+
+## 20270118110000 — 087 Uploads: connection link
+
+Adds `private.meta_connect_links`, `meta_connections.meta_user`, `public.service_meta_connect`
+and replaces `public.service_meta_upload` (adds `link`, `identify`). Undo: drop
+`public.service_meta_connect(text,text,text,text,text)` and `private.meta_connect_links`; run the
+20270118100000 body of `service_meta_upload`; the column can stay.
+
+## 20270118120000 — guest space on sign-up
+
+Adds `private.guest_space_settings`, `private.guest_spaces`, `private.create_guest_space(uuid)`,
+`private.profile_guest_space()` and the trigger `profiles_guest_space` on `public.profiles`.
+Stop it without a rollback: `update private.guest_space_settings set enabled = false;`.
+Undo: `drop trigger profiles_guest_space on public.profiles;` then drop the two functions and
+the two tables. Guest spaces already made stay ordinary pilot spaces (their `storage_r2_pilots`
+rows are 300 MB, one space) and keep Uploads through `private.meta_upload_enrollment`.
+
 ## 20270118200000 — a creation the person canceled is not a failure (Vady b83e5bc4)
 
 Forward-only: replaces `private.vady_check_catalog_creation_failed` (adds one exclusion) and adds
@@ -6754,3 +6779,55 @@ undo would be refused), `private.catalog_content_hold` (waits at most 5 s for th
 To go back: re-run those four bodies from 20270126100000. The edge of this wave reads both answers; an older
 edge treats `done` as an unknown answer (INVALID_RESPONSE) — deploy the edge with the migration.
 No table, grant or job changes.
+
+## 20270128100000 — foreign keys onto team_materials get indexes (deleting for good took a second per file)
+
+Only adds indexes; no data, column, constraint or function changes. To reverse, drop them: for each
+`<table>_<column>_ix` the migration creates (25, all partial: `where <column> is not null`),
+`drop index if exists <schema>.<table>_<column>_ix;`. The only effect is that deleting a material goes
+back to reading the referencing tables in full.
+
+## 20270128700000 — ⌘K and the Studio as a screen in analytics (092 wave 3)
+
+Replaces `public.analytics_properties_are_safe_v2(jsonb)`: `team_studio` joins `nav_from_screen` /
+`nav_to_screen`, and the number `result_position` (1..100) is allowed. One base: the guard every
+database holds since 087 — 20261227600000's body with `team_uploads` in both screen lists, from
+`20270118100000_meta_catalog_uploads.sql`. `team_uploads` stays.
+
+Any other guard raises `ANALYTICS_GUARD_CHANGED` and nothing changes. Running it again changes
+nothing. Apply the file in one transaction: it keeps the guard it ran over in a transaction-local
+setting.
+
+To go back, roll the web back first (a build that sends `team_studio` or `result_position` would
+then have those events refused). Then, in one transaction, rebuild the guard from its current
+definition with the three edits undone:
+
+```sql
+do $x$ begin execute replace(replace(replace(
+  pg_get_functiondef('public.analytics_properties_are_safe_v2(jsonb)'::regprocedure),
+  $q$,'team_studio'$q$, ''),
+  $q$,
+        'result_position'
+      ])$q$, $q$
+      ])$q$),
+  $q$,
+        ('result_position', 1, 100)
+      ) as bound$q$, $q$
+      ) as bound$q$); end $x$;
+```
+
+Events already stored keep their values.
+
+## 20270129100000 — which stretch of a video its sprite covers (Studio, 087)
+
+Adds `public.space_objects.sprite_span_ms` and `public.space_uploads.media_sprite_span_ms` (nullable,
+0…604800000), changes four live functions by anchored text replacement
+(`private.space_put_media_facts`, `service_declare_space_upload_derivatives`,
+`service_complete_space_upload`, `service_finish_space_sprite_rebuild`) and replaces
+`public.space_clip_facts` with the same function plus a last column `sprite_span_ms`.
+To go back: re-create `space_clip_facts` from 20270109100000 (`drop function public.space_clip_facts(uuid,
+uuid[])` first, same grants), then in the four functions delete the lines that mention `v_span`,
+`media_sprite_span_ms`, `sprite_span_ms` or `spriteSpanMs` (take each body from `pg_get_functiondef` and
+re-run it), then drop the two columns. Nothing reads the columns but the Studio, which treats a missing
+span as «the whole length», so leaving everything in place is also safe. Old pages and an old edge
+send no span and nothing fails.

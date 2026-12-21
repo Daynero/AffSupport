@@ -32,13 +32,13 @@ import {
   createCutFinder,
   createStyleLearner,
   doubtfulSlots,
-  joinZoomJumps,
+  joinZoomJumpsSteps,
   keepPresenterLead,
   inkSampleFrames,
   parseFoundInserts,
   persistenceCuts,
   pickKeyFrames,
-  refineSlots,
+  refineSlotsSteps,
   shadowSampleFrames,
   type BandResult,
   type BurnedCaptions,
@@ -56,6 +56,7 @@ import { runTool } from '../stitcher/run.js';
 import type { TeamProcessTransfer } from '../team-bridge/process.js';
 import { parseInsertsAnalyzeRequest } from '../inserts/analyze.js';
 import { removeWorkDirectory } from '../inserts/work-dir.js';
+import { runPaced } from './paced.js';
 
 /** Finished answers kept by content key, and the jobs that can be asked about. */
 export const REINSERT_SCAN_CACHE = 20;
@@ -113,6 +114,8 @@ export interface ReinsertFrameTools {
     file: string;
     filter: string;
     frameBytes: number;
+    /** No more frames than this come out of the filter: reading may stop at the last of them. */
+    stopAfter?: number;
     signal: AbortSignal;
     each: (frame: Uint8Array, index: number) => void;
   }): Promise<number>;
@@ -199,9 +202,29 @@ export function doubtFrames(slots: readonly FoundSlot[]): number[][] {
 
 const RAW_ARGS = ['-fps_mode', 'passthrough', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'] as const;
 
+/**
+ * FFmpeg's arguments for frames as raw bytes on its output. With `stopAfter` it ends at that many
+ * frames: a filter that picks frames by number has nothing to find after the last of them, and
+ * what follows may be half of the file (the held tail of a catalog video).
+ */
+export function rawFrameArgs(file: string, filter: string, stopAfter?: number): string[] {
+  return [
+    '-v',
+    'error',
+    '-nostdin',
+    '-i',
+    file,
+    '-an',
+    '-vf',
+    filter,
+    ...(stopAfter && stopAfter > 0 ? ['-frames:v', String(stopAfter)] : []),
+    ...RAW_ARGS
+  ];
+}
+
 /** The real thing: FFmpeg through the program's one place that starts child processes. */
 export const ffmpegFrameTools: ReinsertFrameTools = {
-  async readFrames({ file, filter, frameBytes, signal, each }) {
+  async readFrames({ file, filter, frameBytes, stopAfter, signal, each }) {
     const frame = new Uint8Array(frameBytes);
     let filled = 0;
     let count = 0;
@@ -220,16 +243,12 @@ export const ffmpegFrameTools: ReinsertFrameTools = {
     };
     // stdout carries the frames as bytes, so it cannot be collected as text; stderr is read by
     // the runner (a full pipe stops FFmpeg) and kept as its short tail.
-    const result = await runTool(
-      ffmpegPath,
-      ['-v', 'error', '-nostdin', '-i', file, '-an', '-vf', filter, ...RAW_ARGS],
-      {
-        toolId: 'reinsert',
-        captureStdout: false,
-        signal,
-        onChild: child => child.stdout?.on('data', take)
-      }
-    );
+    const result = await runTool(ffmpegPath, rawFrameArgs(file, filter, stopAfter), {
+      toolId: 'reinsert',
+      captureStdout: false,
+      signal,
+      onChild: child => child.stdout?.on('data', take)
+    });
     signal.throwIfAborted();
     if (result.code !== 0 || result.stalled) throw new Error('REINSERT_READ_FAILED');
     return count;
@@ -247,6 +266,9 @@ export const ffmpegFrameTools: ReinsertFrameTools = {
         '-an',
         '-vf',
         `${lead}${selectFrames(frames)},scale=${STILL_SIDE}:${STILL_SIDE}`,
+        // The last picture asked for is the last one read.
+        '-frames:v',
+        String(frames.length),
         '-fps_mode',
         'passthrough',
         '-q:v',
@@ -498,14 +520,19 @@ export class ReinsertScanner {
 
       // 3. Places, caption band, style, doubtful places.
       job.state = { state: 'running', stage: 'measuring', progress: 60 };
-      const { slots } = await this.#stage('refine', () => {
-        const refined = refineSlots({
-          fps,
-          frames: cut.frames,
-          segments: cut.segments,
-          labels,
-          frameAt: n => small.at(n)
-        });
+      // Every frame against every reference: minutes of this thread's time on a long video,
+      // so it is done in turns with the program's other work, and a stop is heard between them.
+      const { slots } = await this.#stage('refine', async () => {
+        const refined = await runPaced(
+          refineSlotsSteps({
+            fps,
+            frames: cut.frames,
+            segments: cut.segments,
+            labels,
+            frameAt: n => small.at(n)
+          }),
+          signal
+        );
         // A few frames of the presenter before the first insert are not a part of it.
         const led = keepPresenterLead(
           refined.slots,
@@ -515,7 +542,10 @@ export class ReinsertScanner {
           fps
         );
         // One clip with a zoom move jumps every second: put its pieces back together.
-        return joinZoomJumps(led, n => small.at(n), fps);
+        return runPaced(
+          joinZoomJumpsSteps(led, n => small.at(n), fps),
+          signal
+        );
       });
       const band = await this.#stage('band', () =>
         this.#findBand(downloaded.file, lead, grid, slots, cut, signal)
@@ -595,6 +625,7 @@ export class ReinsertScanner {
       file,
       filter: `${lead}${selectFrames(want)}`,
       frameBytes: grid.width * grid.height * 3,
+      stopAfter: want.length,
       signal,
       each: (frame, index) => {
         const n = want[index];
@@ -635,6 +666,7 @@ export class ReinsertScanner {
           file,
           filter: `${lead}${selectFrames(frames)},${crop}`,
           frameBytes: bandBytes,
+          stopAfter: frames.length,
           signal,
           each
         });
@@ -682,6 +714,7 @@ export class ReinsertScanner {
       file,
       filter: `${lead}${selectFrames(flat)},crop=${grid.width}:${layerer.height}:0:${captions.top}`,
       frameBytes: grid.width * layerer.height * 3,
+      stopAfter: flat.length,
       signal,
       each: (strip, index) => {
         const found = layerer.layer(strip, 3, out);

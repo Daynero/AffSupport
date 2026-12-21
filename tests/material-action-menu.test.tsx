@@ -169,7 +169,7 @@ describe('the menu of one material', () => {
 
   it('draws a video in the explorer in the order of FR-002', () => {
     expect(labelsOf(explorerMenu(video))).toEqual([
-      ['Відкрити', 'Швидкий запуск', 'Детальний запуск', 'Замінити вставки'],
+      ['Відкрити', 'Швидкий запуск', 'Детальний запуск', 'Студія'],
       ['Зробити текст', 'Обробити'],
       ['Скачати', 'Копіювати посилання'],
       ['Перейменувати', 'Перемістити…', 'Теги', 'Примітка', 'До завдання'],
@@ -288,10 +288,11 @@ describe('keys in the rows', () => {
     for (const host of ['explorer-row', 'explorer-tile'] as const) {
       const keys = keysOf(host);
       expect(Object.keys(keys).sort(), host).toEqual(
-        ['copyToClipboard', 'cutToClipboard', 'open', 'trash'].sort()
+        ['copyToClipboard', 'cutToClipboard', 'open', 'rename', 'trash'].sort()
       );
       expect(keys.open).toBe('↵');
       expect(keys.trash).toBe('⌫');
+      expect(keys.rename).toBe('F2');
     }
   });
 

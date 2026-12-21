@@ -43,6 +43,8 @@ export interface ExportPopoverProps {
   /** Stands in place of the button while a video cannot be made here; null when it can. */
   agent?: ReactNode;
   onPickFolder(): void;
+  /** The montage is on screen; a window left open behind it does not count as looking. */
+  shown?: boolean;
   /** The file whose picture stands for a video the space does not have: the montage's source. */
   cover?: string | null;
 }
@@ -56,6 +58,7 @@ export function ExportPopover({
   quiet = false,
   agent = null,
   onPickFolder,
+  shown = true,
   cover = null
 }: ExportPopoverProps) {
   const { t, language } = useI18n();
@@ -64,7 +67,7 @@ export function ExportPopover({
   const [chosen, setChosen] = useState<readonly number[] | null>(null);
   const [all, setAll] = useState(false);
   const { running, waiting, results } = model;
-  useExportNotice(model, open);
+  useExportNotice(model, open && shown);
 
   const onSpace = model.target === 'space';
   const selected = (chosen ?? [current]).filter(at => at < variations);
@@ -177,6 +180,9 @@ export function ExportPopover({
             {running && (
               <li>
                 <RunningRow run={running} library={library} cover={cover} />
+                <span className="montage-muted montage-export-leave">
+                  {t('montageExportLeave')}
+                </span>
               </li>
             )}
             {waiting.map(at => (
