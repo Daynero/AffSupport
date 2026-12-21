@@ -177,6 +177,69 @@ describe('the way back', () => {
   }, 20000);
 });
 
+describe('the section pin across a resize', () => {
+  const shell = (frameRight: number, lastRight: number, more = false) => `
+    <div class="team-space-shell-chrome" data-rect="43,96,${frameRight + 21},193">
+      <div class="team-space-tabs-frame${more ? ' has-more' : ''}" data-rect="64,153,${frameRight},192">
+        <nav class="team-space-tabs" data-rect="64,153,${frameRight},192">
+          <a href="/team/s1" data-rect="64,153,165,193">Провідник</a>
+          <a href="/team/s1/launches" aria-current="page" data-rect="266,153,350,193">Запуски</a>
+          <a href="/team/s1/tasks" data-rect="360,153,${lastRight},193">Завдання</a>
+        </nav>
+      </div>
+    </div>`;
+  const pin = () => screen.queryByRole('button', { name: /^Відеопідказка/ });
+  const lay = (frameRight: number, lastRight: number, more = false) => {
+    const frame = document.querySelector<HTMLElement>('.team-space-tabs-frame')!;
+    frame.setAttribute('data-rect', `64,153,${frameRight},192`);
+    frame.querySelector('nav')!.setAttribute('data-rect', `64,153,${frameRight},192`);
+    frame.querySelectorAll('a')[2]!.setAttribute('data-rect', `360,153,${lastRight},193`);
+    frame.classList.toggle('has-more', more);
+    window.dispatchEvent(new Event('resize'));
+  };
+
+  it('1440 → 760 hides it, 1100 brings it back, with no reload — even when «ще» stays on the frame', async () => {
+    document.body.innerHTML = shell(1376, 611);
+    render(<KnowledgeRoot userId="user-1" />);
+    await waitFor(() => expect(pin()).not.toBeNull());
+
+    // 760: the last tab runs past the frame — no room for the pin.
+    lay(723, 760, true);
+    await waitFor(() => expect(pin()).toBeNull());
+
+    // 1100: everything fits; the frame still says «ще», left over from the narrow moment.
+    lay(1063, 584, true);
+    await waitFor(() => expect(pin()).not.toBeNull());
+  });
+
+  it('comes once the tabs arrive after a skeleton, with no resize and no reload', async () => {
+    document.body.innerHTML =
+      '<div class="team-space-shell-chrome" data-rect="43,96,1397,193"></div>';
+    render(<KnowledgeRoot userId="user-1" />);
+    // Wait out the first reading: nothing to pin to yet.
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(pin()).toBeNull();
+
+    // The shell replaces the skeleton with the real chrome.
+    const real = document.createElement('div');
+    real.innerHTML = shell(1376, 611);
+    document.querySelector('.team-space-shell-chrome')!.replaceWith(real.firstElementChild!);
+    await waitFor(() => expect(pin()).not.toBeNull());
+  });
+
+  it('comes once tabs fill a frame that was first read empty', async () => {
+    document.body.innerHTML = shell(1376, 611).replace(/<a [^>]*>[^<]*<\/a>/g, '');
+    render(<KnowledgeRoot userId="user-1" />);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(pin()).toBeNull();
+
+    const tabs = document.createElement('div');
+    tabs.innerHTML = shell(1376, 611);
+    document.querySelector('nav')!.replaceChildren(...tabs.querySelectorAll('a'));
+    await waitFor(() => expect(pin()).not.toBeNull());
+  });
+});
+
 describe('the section pin in the Tab order', () => {
   it('comes right after the last tab — in the chrome, beside the frame, not in it', async () => {
     document.body.innerHTML = `

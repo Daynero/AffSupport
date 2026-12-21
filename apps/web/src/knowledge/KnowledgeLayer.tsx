@@ -252,6 +252,21 @@ function outsideOf(box: DOMRect, spot: Pick<PinSpot, 'x' | 'y' | 'side'>): boole
   );
 }
 
+/**
+ * Whether the tabs run past their frame («ще» or «раніше»), read from where the tabs stand
+ * now. The frame's `has-more`/`has-before` decide only where nothing is laid out: the class
+ * is the shell's reading of an earlier moment and can lag behind a window made wider again.
+ */
+function crowded(frame: HTMLElement): boolean {
+  const edge = frame.getBoundingClientRect();
+  if (edge.width === 0) return frame.matches('.has-more, .has-before');
+  for (const tab of frame.querySelectorAll<HTMLElement>(TABS)) {
+    const rect = tab.getBoundingClientRect();
+    if (visible(rect) && (rect.right > edge.right + 1 || rect.left < edge.left - 1)) return true;
+  }
+  return false;
+}
+
 export function findPinSpots(
   root: ParentNode,
   route: string,
@@ -303,7 +318,7 @@ export function findPinSpots(
     const frame = root.querySelector<HTMLElement>(TABS_FRAME);
     const over = surfaceOpenInAddress(team.query) || root.querySelector(SURFACES) !== null;
     // Tabs past the edge («more»): the row has no room for a pin.
-    if (frame && !over && shouldShow(place) && !frame.matches('.has-more, .has-before')) {
+    if (frame && !over && shouldShow(place) && !crowded(frame)) {
       const edge = frame.getBoundingClientRect();
       let last: HTMLElement | null = null;
       for (const tab of frame.querySelectorAll<HTMLElement>(TABS)) {
@@ -532,11 +547,17 @@ export function KnowledgeLayer() {
 
   // The chrome and every anchor resizing; and the chrome's controls and their rows, so a chip
   // that fills in late (the space's state, the schedule) moves the section's pin out of its way.
+  // The shell's parts are found again whenever one of them is replaced: the first paint may be
+  // a skeleton with no tabs yet, and a pin hidden then must come back once they arrive.
+  const [shellAt, setShellAt] = useState(0);
   useEffect(() => {
-    if (typeof ResizeObserver !== 'function') return;
-    const observer = new ResizeObserver(() => measure());
     const chrome = document.querySelector(CHROME);
-    if (chrome) {
+    const frame = document.querySelector(TABS_FRAME);
+    const strip = frame?.querySelector('.team-space-tabs') ?? null;
+    measure();
+    const observer =
+      typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null;
+    if (observer && chrome) {
       observer.observe(chrome);
       for (const control of chrome.querySelectorAll(CONTROLS)) {
         if (control.closest('.kg-layer')) continue;
@@ -545,19 +566,46 @@ export function KnowledgeLayer() {
       }
     }
     // A window's own size too: a centred window that grows moves its title without resizing it.
-    for (const spot of spots) {
-      observer.observe(spot.anchor);
-      if (spot.dialog) observer.observe(spot.dialog);
+    if (observer)
+      for (const spot of spots) {
+        observer.observe(spot.anchor);
+        if (spot.dialog) observer.observe(spot.dialog);
+      }
+    // The frame, its strip and every tab, both ways (narrower, then wider again); and the
+    // frame's «more», which comes and goes by its class alone, and tabs coming and going.
+    if (observer && frame) {
+      observer.observe(frame);
+      if (strip) observer.observe(strip);
+      for (const tab of frame.querySelectorAll(TABS)) observer.observe(tab);
     }
-    // The frame's «more» comes and goes by its class alone, at no size change of its own.
-    const frame = document.querySelector(TABS_FRAME);
-    const more = typeof MutationObserver === 'function' ? new MutationObserver(measure) : null;
-    if (frame) more?.observe(frame, { attributes: true, attributeFilter: ['class'] });
+    const watching = typeof MutationObserver === 'function';
+    const more = watching ? new MutationObserver(measure) : null;
+    if (frame)
+      more?.observe(frame, {
+        attributes: true,
+        attributeFilter: ['class'],
+        childList: true,
+        subtree: true
+      });
+    // A part of the shell put in or swapped for another: observe the new one.
+    const shell = watching
+      ? new MutationObserver(() => {
+          const now = document.querySelector(TABS_FRAME);
+          if (
+            document.querySelector(CHROME) !== chrome ||
+            now !== frame ||
+            (now?.querySelector('.team-space-tabs') ?? null) !== strip
+          )
+            setShellAt(count => count + 1);
+        })
+      : null;
+    shell?.observe(document.body, { childList: true, subtree: true });
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       more?.disconnect();
+      shell?.disconnect();
     };
-  }, [measure, spots]);
+  }, [measure, spots, shellAt]);
 
   // An open popover whose anchor went away closes with it.
   useEffect(() => {
