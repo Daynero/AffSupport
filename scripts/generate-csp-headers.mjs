@@ -82,6 +82,10 @@ const CATALOG_MEDIA_ORIGIN = 'https://catalog-images.soty.pp.ua';
 // 057: private files of an R2 space, read through the space-read Worker with a grant. Pictures
 // (`<img>`), video by Range (`<video>`) and the sign-out `/clear-site-data` call (fetch).
 const SPACE_FILES_ORIGIN = 'https://files.soty.pp.ua';
+// 094: the knowledge guide's videos. The player is YouTube's privacy-enhanced embed, created
+// only after a press on the poster; the poster is the video's frame from YouTube's image host.
+const YOUTUBE_FRAME = 'https://www.youtube-nocookie.com';
+const YOUTUBE_POSTERS = 'https://i.ytimg.com';
 
 const policy = [
   "default-src 'self'",
@@ -95,13 +99,13 @@ const policy = [
   // Google Drive image previews are served by the Supabase transfer endpoint,
   // while Agent previews come from loopback, so both origins are required for
   // the browser's `<img>` fetch rather than only for fetch/XHR.
-  `img-src 'self' data: blob: https://lh3.googleusercontent.com https://*.supabase.co ${LOCAL_APP} ${CATALOG_MEDIA_ORIGIN} ${SPACE_FILES_ORIGIN}`,
+  `img-src 'self' data: blob: https://lh3.googleusercontent.com https://*.supabase.co ${LOCAL_APP} ${CATALOG_MEDIA_ORIGIN} ${SPACE_FILES_ORIGIN} ${YOUTUBE_POSTERS}`,
   // Video previews play straight from the Supabase transfer endpoint, a
   // ticketed `Range` stream (`drive-transfer/range`). `<video>` is governed by
   // media-src, not connect-src, so without the Supabase origin here the
   // browser refused every team video preview while the same URL fetched fine.
   `media-src 'self' blob: https://*.supabase.co ${LOCAL_APP} ${SPACE_FILES_ORIGIN}`,
-  `frame-src ${LOCAL_APP} ${PICKER_FRAME}`,
+  `frame-src ${LOCAL_APP} ${PICKER_FRAME} ${YOUTUBE_FRAME}`,
   "frame-ancestors 'none'",
   "base-uri 'none'",
   // Sign-in is a redirect, not a form post. Widen to 'self' if a real form

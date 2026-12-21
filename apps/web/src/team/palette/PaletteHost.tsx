@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  BookOpen,
   Clapperboard,
   FolderOpen,
   FolderPlus,
@@ -272,6 +273,15 @@ export function PaletteHost({
         icon: HardDrive,
         run: () => go(hereHref({ storage: true }))
       });
+    // 094 — the atlas of the product's places, over the section where the person is.
+    list.push({
+      id: 'knowledge',
+      kind: 'surface',
+      name: t('knowledgeAtlas'),
+      keywords: [t('knowledgeAtlasKeywords')],
+      icon: BookOpen,
+      run: () => go(hereHref({ knowledge: '1' }))
+    });
     list.push({
       id: 'shortcuts',
       kind: 'surface',

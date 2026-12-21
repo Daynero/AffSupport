@@ -94,6 +94,7 @@ export function SettingsPanel({
     <section
       className={`settings-panel ${open ? '' : 'is-collapsed'}`.trim()}
       aria-labelledby="settings-title"
+      data-knowledge-place="compressor"
     >
       {/* The whole header is the toggle: gear and title on the left, the
           current choices in the middle (only while collapsed, so they never

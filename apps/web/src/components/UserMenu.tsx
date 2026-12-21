@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import {
+  BookOpen,
   ChevronDown,
   CircleUserRound,
   Languages,
@@ -144,6 +145,16 @@ export function UserMenu() {
       label: t('technicalSupport'),
       icon: icon(LifeBuoy),
       onSelect: openTechnicalSupport
+    },
+    /* 094 — the atlas of the product's places, one entry; its code arrives on the press. */
+    {
+      id: 'knowledge',
+      label: t('knowledgeAtlas'),
+      icon: icon(BookOpen),
+      onSelect: () =>
+        void import('../knowledge/KnowledgeRoot').then(root =>
+          root.openKnowledgeAtlas({ source: 'menu' })
+        )
     },
     ...(isAdmin
       ? [

@@ -1,7 +1,7 @@
 import { LaunchNotesEditor } from './LaunchNotes';
 import { CircleHelp, Pencil, RefreshCw } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   launchBudgets,
   clampStitchEndDuration,
@@ -56,6 +56,9 @@ import {
 import { useRememberedCatalog } from '../product-catalog/useRememberedCatalog';
 import { withRememberedCatalog } from '../product-catalog/catalogPreferences';
 import { useRestitchExecutor } from './useRestitchExecutor';
+// Not split out on its own: the quick catalogs in the session's chunk import it too, so it is
+// loaded before this editor ever is — a lazy part only made the catalog shelf pop in (096).
+import { LaunchCatalogVideoFields } from './LaunchCatalogVideoFields';
 import { CatalogVideoR2Toggle } from '../product-catalog/CatalogVideoR2Toggle';
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import { prefetchCatalogVideoR2Availability } from '../product-catalog/useCatalogVideoR2Availability';
@@ -63,12 +66,6 @@ import { teamApi } from '../../api/team';
 
 /** As long as the flash on a field with an error (launch-settings.css). */
 const ATTENTION_MS = 1_600;
-const loadCatalogVideoFields = () => import('./LaunchCatalogVideoFields');
-const LaunchCatalogVideoFields = lazy(() =>
-  loadCatalogVideoFields().then(module => ({
-    default: module.LaunchCatalogVideoFields
-  }))
-);
 export function LaunchEditor({
   campaignTemplate,
   templateReadError,
@@ -144,10 +141,9 @@ export function LaunchEditor({
   const [editingBudget, setEditingBudget] = useState(false);
   const [manualBudgetDraft, setManualBudgetDraft] = useState<number[]>(config.budgets ?? []);
   const editorRef = useRef<HTMLDivElement>(null);
-  // The catalog shelf's lazy part is fetched with the editor, not when the shelf opens: it
-  // popped in a beat after the rest of the shelf (next QA 2026-11-21).
+  // The R2 switch's answer is asked for with the editor, not when the shelf opens: it popped in
+  // a beat after the rest of the shelf (next QA 2026-11-21).
   useEffect(() => {
-    void loadCatalogVideoFields();
     prefetchCatalogVideoR2Availability(teamId, teamApi.catalogVideoR2);
   }, [teamId]);
   // The form arrives after its window, and the window had already put the caret on «×»: the
@@ -1036,19 +1032,17 @@ export function LaunchEditor({
                           </div>
                           {config.catalog.restitchEnabled && (
                             <div className="launch-editor-variations launch-editor-appear">
-                              <Suspense fallback={null}>
-                                <LaunchCatalogVideoFields
-                                  part="variations"
-                                  value={config.catalog}
-                                  disabled={disabled}
-                                  creativeCopies={
-                                    creativeCount > 1
-                                      ? draftCreatives(config).map(c => c.copies)
-                                      : undefined
-                                  }
-                                  onChange={catalog => changed({ catalog })}
-                                />
-                              </Suspense>
+                              <LaunchCatalogVideoFields
+                                part="variations"
+                                value={config.catalog}
+                                disabled={disabled}
+                                creativeCopies={
+                                  creativeCount > 1
+                                    ? draftCreatives(config).map(c => c.copies)
+                                    : undefined
+                                }
+                                onChange={catalog => changed({ catalog })}
+                              />
                             </div>
                           )}
                           {/* 077: who will re-stitch, said where it is switched on — not after
@@ -1082,24 +1076,22 @@ export function LaunchEditor({
                         </div>
                       )}
                       <div className="launch-editor-catalog-publication flex basis-full flex-col gap-2">
-                        <Suspense fallback={null}>
-                          <LaunchCatalogVideoFields
-                            part="publication"
-                            media={creativeKind === 'image' ? 'image' : 'video'}
-                            value={config.catalog!}
-                            remembered={rememberedCatalog.read().publication}
-                            disabled={disabled}
-                            onChange={catalog => {
-                              const before = config.catalog?.videoPublication ?? {
-                                mode: 'immediate'
-                              };
-                              const after = catalog.videoPublication ?? { mode: 'immediate' };
-                              if (JSON.stringify(before) !== JSON.stringify(after))
-                                rememberedCatalog.rememberPublication(after);
-                              changed({ catalog });
-                            }}
-                          />
-                        </Suspense>
+                        <LaunchCatalogVideoFields
+                          part="publication"
+                          media={creativeKind === 'image' ? 'image' : 'video'}
+                          value={config.catalog!}
+                          remembered={rememberedCatalog.read().publication}
+                          disabled={disabled}
+                          onChange={catalog => {
+                            const before = config.catalog?.videoPublication ?? {
+                              mode: 'immediate'
+                            };
+                            const after = catalog.videoPublication ?? { mode: 'immediate' };
+                            if (JSON.stringify(before) !== JSON.stringify(after))
+                              rememberedCatalog.rememberPublication(after);
+                            changed({ catalog });
+                          }}
+                        />
                         {creativeKind === 'image' && scheduledPublication && (
                           <p className="ui-field-help">{t('launchImagesScheduleHint')}</p>
                         )}

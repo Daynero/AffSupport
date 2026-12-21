@@ -185,6 +185,16 @@ export const analyticsEventNames = [
   'team_palette_opened',
   'team_palette_chosen',
   'team_section_shortcut',
+  // 094 — video hints and the atlas, on the guard's existing properties: the place in
+  // `feature_identifier` (only a KnowledgePlaceId from the code's own list), where it came from in `source_kind` (section | window for a pin shown; mark for a
+  // popover; popover | atlas for a video; menu | popover | palette | help | link for the atlas),
+  // the watched time in `duration_ms`, the switch's new state in `success`.
+  'knowledge_guide_shown',
+  'knowledge_guide_opened',
+  'knowledge_video_started',
+  'knowledge_video_completed',
+  'knowledge_almanac_opened',
+  'knowledge_guides_toggled',
   ...TEAM_ANALYTICS_EVENT_NAMES
 ] as const;
 

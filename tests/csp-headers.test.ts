@@ -114,6 +114,15 @@ describe('the content policy', () => {
     expect(directive('script-src')).not.toContain('https://www.googleapis.com');
   });
 
+  it("admits the knowledge guide's YouTube player and posters and nothing wider (094)", () => {
+    expect(directive('frame-src')).toContain('https://www.youtube-nocookie.com');
+    expect(directive('img-src')).toContain('https://i.ytimg.com');
+    // The player is the privacy-enhanced embed only, and no YouTube script runs in the page.
+    expect(directive('frame-src')).not.toMatch(/https:\/\/www\.youtube\.com/u);
+    expect(directive('script-src')).not.toContain('youtube');
+    expect(directive('connect-src')).not.toContain('youtube');
+  });
+
   it('does not set the embedder policy', () => {
     // Deliberate: it would break the loopback handshake frame and cross-origin
     // avatars, both of which are load-bearing.

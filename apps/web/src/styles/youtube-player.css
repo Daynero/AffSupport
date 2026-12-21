@@ -1,0 +1,52 @@
+/* The inventory's YouTube player (components/ui/YouTubePlayer.tsx): a poster
+   and a play button until pressed, then the youtube-nocookie embed. Imported by
+   the component itself, so it travels with the lazy chunk that shows a video —
+   never in styles/index.css. Tokens only. */
+.ui-youtube {
+  display: grid;
+  gap: var(--space-2);
+}
+.ui-youtube-poster,
+.ui-youtube-frame {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-surface-muted);
+  overflow: hidden;
+}
+.ui-youtube-poster {
+  position: relative;
+  padding: 0;
+  cursor: pointer;
+}
+.ui-youtube-poster:disabled {
+  cursor: default;
+}
+.ui-youtube-poster:focus-visible {
+  outline: var(--ring-offset-width) solid var(--color-focus-ring);
+  outline-offset: var(--ring-offset-width);
+}
+.ui-youtube-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ui-youtube-play {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  display: grid;
+  place-items: center;
+  width: var(--control-height-xl);
+  height: var(--control-height-xl);
+  border-radius: var(--radius-full);
+  background: var(--color-primary-solid);
+  color: var(--color-primary-on-solid);
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--motion-fast) var(--ease-out-curve);
+}
+.ui-youtube-poster:is(:hover, :focus-visible) .ui-youtube-play {
+  transform: scale(1.06);
+}

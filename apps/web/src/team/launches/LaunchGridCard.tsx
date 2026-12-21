@@ -1,7 +1,7 @@
 import { memo, type RefObject } from 'react';
 import type { DurableLaunchBatchItem } from '@video-compressor/shared';
 import type { LaunchCardSummary } from '../../api/launch-card-creatives';
-import { durableCardValue, durableItemState } from './durableBatchModel.js';
+import { durableCardValue, durableItemBehind, durableItemState } from './durableBatchModel.js';
 import { LaunchCard } from './LaunchCard';
 
 /** What a card on the board can ask of the board — read through a ref, so it never changes. */
@@ -23,6 +23,7 @@ export const LaunchGridCard = memo(function LaunchGridCard({
   value,
   batchItem,
   selected,
+  recent = false,
   actions,
   canEdit,
   canDelete,
@@ -34,6 +35,8 @@ export const LaunchGridCard = memo(function LaunchGridCard({
   value: LaunchCardSummary;
   batchItem: DurableLaunchBatchItem | undefined;
   selected: boolean;
+  /** The card whose window was closed last (096). */
+  recent?: boolean;
   actions: RefObject<LaunchGridActions | null>;
   canEdit: boolean;
   canDelete: boolean;
@@ -42,21 +45,14 @@ export const LaunchGridCard = memo(function LaunchGridCard({
   deleteNote: string | undefined;
 }) {
   const item = batchItem;
-  const queueState =
-    !item ||
-    (value.generation && value.generation.id !== item.generationId) ||
-    (value.generation &&
-      item.generation &&
-      BigInt(value.generation.stateVersion) > BigInt(item.generation.stateVersion)) ||
-    (!value.generation && value.version !== item.expectedVersion)
-      ? undefined
-      : durableItemState(item);
+  const queueState = !item || durableItemBehind(value, item) ? undefined : durableItemState(item);
   return (
     <LaunchCard
       teamId={teamId}
       value={durableCardValue(value, item)}
       onOpen={() => actions.current?.open(value.id)}
       selected={selected}
+      recent={recent}
       onSelectedChange={(next, modifiers) =>
         actions.current?.select(value.id, next, modifiers?.shiftKey)
       }

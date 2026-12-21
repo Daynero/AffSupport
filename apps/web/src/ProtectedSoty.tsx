@@ -12,6 +12,7 @@ import { navigateTo, registerRoutePreparer } from './lib/navigation';
 import { useInstallHandoff } from './lib/install-handoff';
 import { recoverableLazy } from './lib/recoverable-lazy';
 import { HintLayer, RouteSkeleton } from './components/ui/index';
+import { KnowledgeBoot } from './knowledge/KnowledgeBoot';
 import AccountPage from './pages/AccountPage';
 import { ToolSetupState } from './components/ToolSetupState';
 import ReleaseUpdateNotice from './components/ReleaseUpdateNotice';
@@ -119,6 +120,8 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
   return (
     <div className={inSpace ? 'app-shell is-space' : 'app-shell'}>
       <HintLayer />
+      {/* 094: one read of the person's guide state, and the lazy guide it may open. */}
+      <KnowledgeBoot />
       <Header connection={settledConnection ?? connection} t={t} reconnect={!spaceReconnects} />
       <div className="page-viewport">
         <ProtectedApplication path={path} route={route} />
