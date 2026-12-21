@@ -3311,6 +3311,8 @@ export const en = {
   catalogContentWordChangedLater: 'Changed later',
   catalogContentWordGone: 'Removed',
   catalogContentWordFailed: 'Failed',
+  catalogContentWordNotPass: 'Will not pass',
+  catalogContentWordNothing: 'No change',
   catalogContentWordNoLink: 'No link',
   catalogContentWordSeveral: 'Several links',
   catalogContentProblemNotHttps: 'Not https',

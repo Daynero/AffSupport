@@ -238,20 +238,52 @@ describe('catalog content window', () => {
     expect(screen.getByRole('button', { name: 'Replace in 2 catalogs' })).toBeTruthy();
   });
 
-  it('replaces, shows the progress and the summary, and gives it back', async () => {
-    const { client } = setup([row(1), row(2)]);
+  it('replaces, closes itself on a full success, and the batch can still be given back', async () => {
+    const { client, store, onClose } = setup([row(1), row(2)]);
     type('New link', 'https://a.example/');
     await settle(CONTENT_PREVIEW_DELAY_MS + 10);
     fireEvent.click(await screen.findByRole('button', { name: 'Replace in 2 catalogs' }));
-    expect(await screen.findByText('Link replaced · 2 catalogs')).toBeTruthy();
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(client.apply).toHaveBeenCalledTimes(2);
     expect(vi.mocked(client.apply).mock.calls[0]![0]).toMatchObject({
       action: { kind: 'link', mode: 'replace', value: 'https://a.example/' },
       revision: 'r1'
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
-    expect(await screen.findByText('Reverted · 2 catalogs')).toBeTruthy();
+    expect(store.undo()).toBe(true);
+    await vi.waitFor(() => expect(store.getSnapshot().batch?.stage).toBe('undone'));
     expect(client.undo).toHaveBeenCalledTimes(2);
+    expect(store.undo()).toBe(false);
+  });
+
+  it('applies on Enter in the field, as the primary button does', async () => {
+    const { client } = setup([row(1)]);
+    type('New link', 'https://a.example/');
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    await screen.findByRole('button', { name: 'Replace in 1 catalog' });
+    fireEvent.keyDown(screen.getByLabelText('New link'), { key: 'Enter' });
+    await vi.waitFor(() => expect(client.apply).toHaveBeenCalledTimes(1));
+  });
+
+  it('a window opened in the middle of a batch shows its progress, not the form', async () => {
+    const release: (() => void)[] = [];
+    const { store } = setup([row(1), row(2)], {
+      apply: vi.fn(
+        request =>
+          new Promise<CatalogContentReceipt>(resolve =>
+            release.push(() => resolve(receipt(request)))
+          )
+      )
+    });
+    store.start({
+      action: { kind: 'link', mode: 'replace', value: 'https://b.example/' },
+      catalogs: [
+        { catalogId: id(1), name: 'one', revision: 'r1' },
+        { catalogId: id(2), name: 'two', revision: 'r1' }
+      ]
+    });
+    expect(await screen.findByRole('status')).toBeTruthy();
+    expect(screen.queryByLabelText('New link')).toBeNull();
+    release.forEach(done => done());
   });
 
   it('names what was skipped in a result, and offers to retry them', async () => {

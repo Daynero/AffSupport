@@ -3301,6 +3301,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogContentWordChangedLater: 'Змінено пізніше',
   catalogContentWordGone: 'Видалено',
   catalogContentWordFailed: 'Не вдалося',
+  catalogContentWordNotPass: 'Не пройде',
+  catalogContentWordNothing: 'Без змін',
   catalogContentWordNoLink: 'Без посилання',
   catalogContentWordSeveral: 'Кілька посилань',
   catalogContentProblemNotHttps: 'Не https',

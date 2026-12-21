@@ -6,9 +6,16 @@ import { Button } from '../../../components/ui/index';
 import { useI18n } from '../../../i18n';
 import { privateCacheActor } from '../../private-cache-scope';
 import type { CatalogRowContext } from '../CatalogUpdaterRow';
+import { beginCatalogUiFlow } from '../analytics';
 import { CATALOG_CONTENT_SKIP_WORDS } from './catalogContentWords';
-import type { CatalogContentStore } from './catalogContentStore';
+import { undoOpen, useCatalogContentStore, type CatalogContentStore } from './catalogContentStore';
 import './catalog-content.css';
+
+/** A long value cut in the middle, where a link keeps its host at one end and its tail at the other. */
+const middle = (text: string, max = 48) =>
+  text.length <= max
+    ? text
+    : `${text.slice(0, Math.ceil(max / 2) - 1)}…${text.slice(-(Math.floor(max / 2) - 1))}`;
 
 /** The changes made to what a catalog holds, as lines of its history: the change, when, the way back. */
 export function CatalogContentHistory({
@@ -35,6 +42,13 @@ export function CatalogContentHistory({
   const [states, setStates] = useState<ReadonlyMap<string, 'working' | 'changed_later' | 'failed'>>(
     () => new Map()
   );
+  const snapshot = useCatalogContentStore(store);
+  const working = snapshot.batch?.stage === 'applying' || snapshot.batch?.stage === 'undoing';
+  // A queue that ends wrote to the journal: the lines are read again, whichever way it ended.
+  const stage = snapshot.batch?.stage;
+  useEffect(() => {
+    if (stage === 'done' || stage === 'undone') setRevision(value => value + 1);
+  }, [stage]);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -72,25 +86,33 @@ export function CatalogContentHistory({
     const expectedActorId = privateCacheActor();
     if (!expectedActorId || store.busy()) return;
     mark(receipt.changeId, 'working');
+    const flow = beginCatalogUiFlow('content', { count: 1, source: 'card' });
+    flow.stage('undo_requested');
     try {
-      await client.undo({
+      const answer = await client.undo({
         teamId,
         expectedActorId,
         changeId: receipt.changeId,
         undoId: crypto.randomUUID()
       });
+      // A busy catalog answers with a skipped receipt: nothing was given back.
+      if (answer.state === 'skipped' || answer.state === 'refused') {
+        flow.fail('UNKNOWN');
+        if (!alive.current) return;
+        mark(receipt.changeId, 'failed');
+        return;
+      }
+      flow.stage('undo_confirmed');
+      flow.complete();
       if (!alive.current) return;
       mark(receipt.changeId, null);
       setRevision(value => value + 1);
       onChanged();
     } catch (error) {
+      const conflict = error instanceof TeamApiError && error.code === 'SOURCE_CHANGED';
+      flow.fail(conflict ? 'CONFLICT' : error instanceof TeamApiError ? error.code : 'UNKNOWN');
       if (!alive.current) return;
-      mark(
-        receipt.changeId,
-        error instanceof TeamApiError && error.code === 'SOURCE_CHANGED'
-          ? 'changed_later'
-          : 'failed'
-      );
+      mark(receipt.changeId, conflict ? 'changed_later' : 'failed');
     }
   };
 
@@ -132,20 +154,29 @@ export function CatalogContentHistory({
                   ? 'catalogContentReverted'
                   : null;
         const canRevert =
-          receipt.undoable && receipt.state !== 'undone' && local !== 'changed_later';
+          undoOpen(receipt) && receipt.state !== 'undone' && local !== 'changed_later';
+        const note = store.noteOf(receipt.changeId);
         return (
           <li key={receipt.changeId}>
             <span className="catalog-content-name">
               {t('catalogContentDoneLink')}
               {receipt.createdAt ? ` · ${when(receipt.createdAt)}` : ''}
+              {note && (
+                <span className="catalog-content-note" title={note}>
+                  {middle(note)}
+                </span>
+              )}
             </span>
             {word && <span className="catalog-content-count">{t(word)}</span>}
+            {canRevert && working && local !== 'working' && (
+              <span className="catalog-content-count">{t('catalogWordChanging')}</span>
+            )}
             {canRevert && (
               <Button
                 size="sm"
                 variant="ghost"
                 loading={local === 'working'}
-                disabled={local === 'working'}
+                disabled={local === 'working' || working}
                 onClick={() => void revert(receipt)}
               >
                 {t('catalogContentRevert')}

@@ -403,7 +403,7 @@ function CatalogUpdaterDialogScope({
             : catalogContentSummaryLine(contentSummary, content.batch.stage, t, language),
           working: contentWorking,
           onRevert:
-            contentStage === 'done' && contentSummary.undoable > 0
+            (contentStage === 'done' || contentStage === 'undone') && contentSummary.undoable > 0
               ? () => contentStore.undo()
               : undefined,
           onRetry:

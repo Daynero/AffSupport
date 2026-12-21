@@ -196,7 +196,8 @@ export function CatalogUpdaterWindows({
                         row={row}
                         teamId={teamId}
                         word={catalogRowWord(row, Date.now() + clockOffsetMs, {
-                          queued: ctx.queuedIds.has(row.catalogId)
+                          queued: ctx.queuedIds.has(row.catalogId),
+                          changing: ctx.changingIds?.has(row.catalogId)
                         })}
                         when={when}
                         shortWhen={shortWhen}

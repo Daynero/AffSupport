@@ -1,6 +1,7 @@
 import type { Language, TranslationKey } from '../../../i18n';
 import type { CatalogContentBatch } from './catalogContentStore';
 import { catalogsCountKey } from './catalogContentWords';
+import { undoOpen } from './catalogContentStore';
 
 export interface CatalogContentSummary {
   changed: number;
@@ -21,7 +22,7 @@ export function catalogContentSummary(batch: CatalogContentBatch): CatalogConten
     changed: count(item => item.phase === 'changed'),
     skipped: count(item => item.phase === 'skipped'),
     reverted: count(item => item.phase === 'reverted'),
-    undoable: count(item => item.phase === 'changed' && item.undoable),
+    undoable: count(item => item.phase === 'changed' && undoOpen(item)),
     notReverted: count(item => item.phase === 'changed' && item.skip !== null),
     undoTotal: batch.undoTotal
   };

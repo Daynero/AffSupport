@@ -18,4 +18,11 @@ describe('the catalog manager has one way to change content', () => {
     );
     expect(offenders).toEqual([]);
   });
+
+  it("keeps neither the cell editor's api module nor its dictionary keys", () => {
+    const offenders = sources(join(root, '..')).filter(path =>
+      /api\/catalog-sheet|catalogSheetEdit/u.test(readFileSync(path, 'utf8'))
+    );
+    expect(offenders).toEqual([]);
+  });
 });

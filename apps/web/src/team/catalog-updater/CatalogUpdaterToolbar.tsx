@@ -204,49 +204,55 @@ export function CatalogUpdaterFooter({
   const [menuOpen, setMenuOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const waitingId = useId();
-  if (content) {
-    return (
-      <footer className="team-updater-footer catalog-undo-notice" role="group">
-        <span role="status">{content.line}</span>
-        {content.onRevert && (
-          <Button size="sm" variant="ghost" disabled={content.working} onClick={content.onRevert}>
-            {t('catalogContentRevert')}
-          </Button>
-        )}
-        {content.onRetry && (
-          <Button
-            size="sm"
-            variant="ghost"
-            color="neutral"
-            disabled={content.working}
-            onClick={content.onRetry}
-          >
-            {t('catalogContentRetrySkipped')}
-          </Button>
-        )}
-        <IconButton
+  // The result of a content change is a row of its own: the selection's actions stay beside it.
+  const strip = content ? (
+    <footer className="team-updater-footer catalog-undo-notice" role="group">
+      <span>{content.line}</span>
+      {content.onRevert && (
+        <Button size="sm" variant="ghost" disabled={content.working} onClick={content.onRevert}>
+          {t('catalogContentRevert')}
+        </Button>
+      )}
+      {content.onRetry && (
+        <Button
           size="sm"
           variant="ghost"
-          label={t('catalogContentDismiss')}
+          color="neutral"
           disabled={content.working}
-          onClick={content.onDismiss}
+          onClick={content.onRetry}
         >
-          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </IconButton>
-      </footer>
-    );
-  }
+          {t('catalogContentRetrySkipped')}
+        </Button>
+      )}
+      <IconButton
+        size="sm"
+        variant="ghost"
+        label={t('catalogContentDismiss')}
+        disabled={content.working}
+        onClick={content.onDismiss}
+      >
+        <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+      </IconButton>
+    </footer>
+  ) : null;
   // The live region is always in the tree, empty until there is something to say: a region that
   // appears together with its text is often not read at all.
   const live = (
     <span className="sr-only" role="status">
-      {undo ? `${undo.name} · ${t('catalogIconsSaved')}` : ''}
+      {content ? content.line : undo ? `${undo.name} · ${t('catalogIconsSaved')}` : ''}
     </span>
   );
   if (selected === 0) {
-    if (!undo) return live;
+    if (!undo)
+      return (
+        <>
+          {strip}
+          {live}
+        </>
+      );
     return (
       <>
+        {strip}
         {live}
         <footer
           className="team-updater-footer catalog-undo-notice"
@@ -281,6 +287,7 @@ export function CatalogUpdaterFooter({
   const reason = waiting ? { title: waiting, 'aria-describedby': waitingId } : {};
   return (
     <>
+      {strip}
       {live}
       <footer
         className="team-updater-footer"

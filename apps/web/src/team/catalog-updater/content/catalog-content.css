@@ -15,7 +15,7 @@
 }
 .catalog-content-now-link {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
 }
@@ -90,4 +90,19 @@
 }
 .catalog-content-done {
   margin: 0;
+}
+/* The new value under a change in the history: quiet, on a line of its own, never wider than the row. */
+.catalog-content-note {
+  display: block;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.catalog-content-headline {
+  min-width: 0;
+}
+.catalog-content-arrow {
+  color: var(--color-text-muted);
 }

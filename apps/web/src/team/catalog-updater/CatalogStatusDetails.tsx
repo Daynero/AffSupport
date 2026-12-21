@@ -156,9 +156,12 @@ function CatalogStatusDetailsScope({
       if (timer !== null) window.clearInterval(timer);
     };
   }, [teamId, catalogId, load, revision, checkingDelivery]);
-  const date = new Intl.DateTimeFormat(language === 'uk' ? 'uk-UA' : 'en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short'
+  // One short stamp for every date in the history: «21.12, 10:51».
+  const date = new Intl.DateTimeFormat(language === 'uk' ? 'uk-UA' : 'en-GB', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
   });
   const when = (iso: string) => date.format(new Date(iso));
   const clock = new Intl.DateTimeFormat(language === 'uk' ? 'uk-UA' : 'en-US', {

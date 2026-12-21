@@ -1,4 +1,12 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode
+} from 'react';
 import { Copy } from 'lucide-react';
 import {
   CATALOG_CONTENT_PREVIEW_LIMITS,
@@ -106,9 +114,11 @@ function Marked({ before, after }: { before: string; after: string }) {
         {diff.was && <del>{diff.was}</del>}
         {diff.tail}
       </span>
-      <span aria-hidden="true">→</span>
       <span className="sr-only">{t('catalogContentBecomes')} </span>
       <span className="catalog-content-link">
+        <span aria-hidden="true" className="catalog-content-arrow">
+          →{' '}
+        </span>
         {diff.head}
         {diff.now && <ins>{diff.now}</ins>}
         {diff.tail}
@@ -133,7 +143,15 @@ export function CatalogContentWindow({
   const seed = useRef<string>('');
   if (!seed.current) seed.current = crypto.randomUUID();
   const snapshot = useCatalogContentStore(store);
-  const mine = snapshot.batch?.id === seed.current ? snapshot.batch : null;
+  // A batch that is still running is shown by whichever window is open, so a window closed in the
+  // middle and opened again finds the course of the work, not a form with a dead button.
+  const mine =
+    snapshot.batch &&
+    (snapshot.batch.id === seed.current ||
+      snapshot.batch.stage === 'applying' ||
+      snapshot.batch.stage === 'undoing')
+      ? snapshot.batch
+      : null;
   const nameOf = useMemo(() => new Map(rows.map(row => [row.catalogId, row.name])), [rows]);
   const links = useCatalogContentLinks(teamId, rows, readLinks);
 
@@ -216,7 +234,10 @@ export function CatalogContentWindow({
             flow.current?.stage('preview_ready');
           }
         } catch {
-          if (!controller.signal.aborted) setPreview({ kind: 'error' });
+          if (!controller.signal.aborted) {
+            setPreview({ kind: 'error' });
+            flow.current?.stage('preview_failed', 'READ_FAILED');
+          }
         }
       })();
     }, CONTENT_PREVIEW_DELAY_MS);
@@ -261,6 +282,12 @@ export function CatalogContentWindow({
   const nothing = preview.kind === 'ready' && ready.length === 0;
   const busy = store.busy();
   const canApply = preview.kind === 'ready' && ready.length > 0 && !busy;
+
+  const onEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing || !canApply) return;
+    event.preventDefault();
+    apply();
+  };
 
   const apply = () => {
     if (!action || !canApply) return;
@@ -358,6 +385,7 @@ export function CatalogContentWindow({
             value={value}
             onChange={event => setValue(event.target.value)}
             onBlur={() => setValue(current => current.trim())}
+            onKeyDown={onEnter}
           />
         </FormField>
       ) : (
@@ -370,6 +398,7 @@ export function CatalogContentWindow({
               invalid={Boolean(problem)}
               value={find}
               onChange={event => setFind(event.target.value)}
+              onKeyDown={onEnter}
             />
           </FormField>
           <FormField>
@@ -379,6 +408,7 @@ export function CatalogContentWindow({
               spellCheck={false}
               value={replace}
               onChange={event => setReplace(event.target.value)}
+              onKeyDown={onEnter}
             />
           </FormField>
         </div>
@@ -387,38 +417,39 @@ export function CatalogContentWindow({
         <section className="catalog-card-section" aria-label={t('catalogContentWillChange')}>
           <div
             className="catalog-content-preview"
-            aria-live="polite"
             data-loading={preview.kind === 'loading' || undefined}
           >
-            {preview.kind === 'error' ? (
-              <span className="catalog-content-bad">
-                {t('catalogContentPreviewFailed')}{' '}
-                <Button size="sm" variant="ghost" onClick={() => setAttempt(n => n + 1)}>
-                  {t('catalogContentRetry')}
-                </Button>
-              </span>
-            ) : data ? (
-              nothing ? (
-                <strong>{t('catalogContentNothing')}</strong>
-              ) : (
-                <>
+            <div className="catalog-content-headline" aria-live="polite">
+              {preview.kind === 'error' ? (
+                <span className="catalog-content-bad">
+                  {t('catalogContentPreviewFailed')}{' '}
+                  <Button size="sm" variant="ghost" onClick={() => setAttempt(n => n + 1)}>
+                    {t('catalogContentRetry')}
+                  </Button>
+                </span>
+              ) : data ? (
+                nothing ? (
+                  <strong>{t('catalogContentNothing')}</strong>
+                ) : (
                   <strong>
                     {t('catalogContentWillChange')}:{' '}
                     {t(catalogsCountKey(language, ready.length), { count: ready.length })}
                     {localBusy.size === 0 &&
                       ` · ${t(rowsCountKey(language, data.totals.rows), { count: data.totals.rows })}`}
                   </strong>
-                  <ul className="catalog-content-list">
-                    {data.examples.map(example => (
-                      <li key={`${example.catalogId}-${example.row}`}>
-                        <Marked before={example.before} after={example.after} />
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )
-            ) : (
-              <span className="catalog-content-count">{t('catalogContentChecking')}</span>
+                )
+              ) : (
+                <span className="catalog-content-count">{t('catalogContentChecking')}</span>
+              )}
+            </div>
+            {preview.kind !== 'error' && data && !nothing && (
+              <ul className="catalog-content-list">
+                {data.examples.map(example => (
+                  <li key={`${example.catalogId}-${example.row}`}>
+                    <Marked before={example.before} after={example.after} />
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
           {skipped.length > 0 && (
@@ -435,12 +466,12 @@ export function CatalogContentWindow({
             <Listed
               title={t('catalogContentWillNotPass', { count: failing.length })}
               items={failing.map(catalog => {
-                const code =
-                  data?.problems.find(p => p.catalogId === catalog.catalogId)?.code ?? 'not_https';
+                // The server names at most fifty problems: a catalog past them gets the neutral word.
+                const code = data?.problems.find(p => p.catalogId === catalog.catalogId)?.code;
                 return {
                   key: catalog.catalogId,
                   name: nameOf.get(catalog.catalogId) ?? '',
-                  word: t(CATALOG_CONTENT_PROBLEM_WORDS[code])
+                  word: t(code ? CATALOG_CONTENT_PROBLEM_WORDS[code] : 'catalogContentWordNotPass')
                 };
               })}
             />
@@ -507,6 +538,16 @@ export function CatalogContentWindow({
   );
 
   const summary = mine ? catalogContentSummary(mine) : null;
+  // A full success needs nothing more from this window: it goes, the summary and «Revert» stay
+  // in the manager's strip. It stays only when something was left out, with the list of words.
+  const finished =
+    mine?.id === seed.current &&
+    summary &&
+    ((mine.stage === 'done' && summary.skipped === 0 && summary.changed > 0) ||
+      (mine.stage === 'undone' && summary.notReverted === 0));
+  useEffect(() => {
+    if (finished) onClose();
+  }, [finished]);
   const result: ReactNode = mine && summary && (
     <div className="catalog-content-result">
       {(mine.stage === 'applying' || mine.stage === 'undoing') && (
@@ -538,7 +579,7 @@ export function CatalogContentWindow({
             {catalogContentSummaryLine(summary, mine.stage, t, language)}
           </p>
           <div className="catalog-card-line">
-            {mine.stage === 'done' && summary.undoable > 0 && (
+            {summary.undoable > 0 && (
               <Button size="sm" variant="outline" color="neutral" onClick={() => store.undo()}>
                 {t('catalogContentRevert')}
               </Button>

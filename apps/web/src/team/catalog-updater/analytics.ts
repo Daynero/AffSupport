@@ -38,6 +38,8 @@ export type CatalogUiStage =
   | 'stale'
   | 'readback_requested'
   | 'undo_requested'
+  | 'undo_confirmed'
+  | 'preview_failed'
   | 'command_requested'
   | 'command_accepted'
   | 'command_cancel_requested'

@@ -36,7 +36,8 @@ export type CatalogContentSkip =
   | 'changed_later'
   | 'failed'
   | 'no_link'
-  | 'several_links';
+  | 'several_links'
+  | 'nothing';
 
 export type CatalogContentPhase =
   'waiting' | 'applying' | 'changed' | 'skipped' | 'undoing' | 'reverted';
@@ -55,6 +56,10 @@ export interface CatalogContentItem {
   /** The closed code of a failure, for the telemetry; never shown. */
   code: string | null;
   undoable: boolean;
+  /** After this the change can no longer be given back (from the receipt). */
+  undoUntil: string | null;
+  /** The answer was lost in transit: a repeat is the same change, with the same key. */
+  uncertain: boolean;
   /** One re-read after SOURCE_CHANGED is allowed. */
   rechecked: boolean;
 }
@@ -99,6 +104,12 @@ export interface CatalogContentSettled {
   codes: string[];
 }
 
+/** The value of an action as one line: the new link, or «was → became» for find and replace. */
+function noteOf(action: CatalogContentAction): string {
+  if (action.kind !== 'link') return '';
+  return action.mode === 'replace' ? action.value : `${action.find} → ${action.replace}`;
+}
+
 const NONE: ReadonlySet<string> = new Set();
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const SKIPS = new Set<string>([
@@ -110,6 +121,14 @@ const SKIPS = new Set<string>([
   'renaming',
   'editing'
 ]);
+
+/** The states of a receipt that mean the write is made (or is being made by the round). */
+const WRITTEN = new Set<string>(['applied', 'output_pending', 'output_by_round', 'undone']);
+const written = (receipt: CatalogContentReceipt) => WRITTEN.has(receipt.state);
+
+/** A change can be given back until the server's time, and only while the server says so. */
+export const undoOpen = (item: { undoable: boolean; undoUntil: string | null }, now = Date.now()) =>
+  item.undoable && (!item.undoUntil || Date.parse(item.undoUntil) > now);
 
 function skipOfReceipt(receipt: CatalogContentReceipt): CatalogContentSkip {
   if (receipt.reason && SKIPS.has(receipt.reason)) return receipt.reason;
@@ -197,6 +216,7 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
 
   async function applyOne(batch: CatalogContentBatch, item: CatalogContentItem, owner: number) {
     item.phase = 'applying';
+    notes.set(item.changeId, noteOf(batch.action));
     touch();
     for (;;) {
       try {
@@ -219,6 +239,8 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
         } else {
           item.phase = 'changed';
           item.undoable = receipt.undoable;
+          item.undoUntil = receipt.undoUntil;
+          item.uncertain = false;
         }
         return;
       } catch (error) {
@@ -251,7 +273,12 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
               continue;
             }
             item.phase = 'skipped';
-            item.skip = entry?.state === 'skipped' ? skipOfPreview(entry.reason) : 'changed';
+            item.skip =
+              entry?.state === 'skipped'
+                ? skipOfPreview(entry.reason)
+                : entry?.state === 'nothing'
+                  ? 'nothing'
+                  : 'changed';
             item.code = code;
             return;
           } catch (inner) {
@@ -260,6 +287,30 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
             item.code = errorCode(inner);
             return;
           }
+        }
+        if (transient(error)) {
+          // The answer may have been lost after the server took the change: ask the journal
+          // before calling it failed, and keep the key, so a repeat is the same change.
+          try {
+            const known = await client.status({ ...scope(), changeIds: [item.changeId] });
+            const receipt = known.receipts.find(entry => entry.changeId === item.changeId);
+            if (receipt && written(receipt)) {
+              item.phase = 'changed';
+              item.undoable = receipt.undoable;
+              item.undoUntil = receipt.undoUntil;
+              item.uncertain = false;
+              return;
+            }
+            if (receipt && (receipt.state === 'skipped' || receipt.state === 'refused')) {
+              item.phase = 'skipped';
+              item.skip = skipOfReceipt(receipt);
+              item.code = receipt.code ?? receipt.reason ?? code;
+              return;
+            }
+          } catch {
+            // Still no answer: it is left as «not known», to be asked again with the same key.
+          }
+          item.uncertain = true;
         }
         item.phase = 'skipped';
         item.code = code;
@@ -271,27 +322,33 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
 
   async function undoOne(item: CatalogContentItem, owner: number) {
     item.phase = 'undoing';
+    item.skip = null;
     touch();
     try {
       const receipt = await repeating(
         () => client.undo({ ...scope(), changeId: item.changeId, undoId: item.undoId }),
         owner
       );
-      if (receipt.state === 'undone' || receipt.kind === 'undo') {
+      if (written(receipt)) {
         item.phase = 'reverted';
         item.undoable = false;
         return;
       }
+      // A busy catalog answers with a skipped receipt: nothing was given back, and it can be asked again.
       item.phase = 'changed';
-      item.undoable = false;
-      item.skip = 'changed_later';
+      item.skip = skipOfReceipt(receipt);
+      item.code = receipt.code ?? receipt.reason ?? null;
     } catch (error) {
       const code = errorCode(error);
       item.phase = 'changed';
-      item.undoable = false;
       item.code = code;
-      item.skip =
-        code === 'SOURCE_CHANGED' ? 'changed_later' : code === 'NOT_FOUND' ? 'gone' : 'failed';
+      if (code === 'SOURCE_CHANGED') {
+        item.undoable = false;
+        item.skip = 'changed_later';
+      } else {
+        // NOT_FOUND on a change that is there is a failure, not a deleted catalog.
+        item.skip = 'failed';
+      }
     }
   }
 
@@ -307,6 +364,8 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
       codes: [...new Set(skipped.map(item => item.code).filter((code): code is string => !!code))]
     });
   };
+
+  const notes = new Map<string, string>();
 
   async function run(batch: CatalogContentBatch, owner: number) {
     await pool(batch.items, item => applyOne(batch, item, owner), owner);
@@ -324,6 +383,8 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
       };
     },
     getSnapshot: () => snapshot,
+    /** What a change of this session wrote (its new value), for the history line; none for older ones. */
+    noteOf: (changeId: string) => notes.get(changeId) ?? null,
     /** True while a queue runs: one group action at a time in a space. */
     busy: () => work?.stage === 'applying' || work?.stage === 'undoing',
     /** Starts a group action over the catalogs the preview found ready. */
@@ -345,6 +406,8 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
           skip: null,
           code: null,
           undoable: false,
+          undoUntil: null,
+          uncertain: false,
           rechecked: false
         }))
       };
@@ -357,8 +420,8 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
     /** Gives back every change of the batch that can still be given back. */
     undo(): boolean {
       const batch = work;
-      if (!batch || batch.stage !== 'done') return false;
-      const items = batch.items.filter(item => item.phase === 'changed' && item.undoable);
+      if (!batch || (batch.stage !== 'done' && batch.stage !== 'undone')) return false;
+      const items = batch.items.filter(item => item.phase === 'changed' && undoOpen(item));
       if (items.length === 0) return false;
       batch.stage = 'undoing';
       batch.undoTotal = items.length;
@@ -382,7 +445,8 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
       if (retried.length === 0) return false;
       // The earlier changes stay in the batch, and can still be given back with it.
       retried.forEach(item => {
-        item.changeId = newId();
+        // A change whose answer was lost is the same change: the key stays, the server answers from its journal.
+        if (!item.uncertain) item.changeId = newId();
         item.undoId = newId();
         item.phase = 'waiting';
         item.skip = null;
@@ -395,8 +459,10 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
       touch();
       void (async () => {
         // Each catalog is read again first: its old revision is the one that was refused.
-        for (let from = 0; from < retried.length; from += CATALOG_CONTENT_PREVIEW_LIMITS.link) {
-          const chunk = retried.slice(from, from + CATALOG_CONTENT_PREVIEW_LIMITS.link);
+        // A change whose answer was lost is not read again: the journal answers for its own key.
+        const toRead = retried.filter(item => !item.uncertain);
+        for (let from = 0; from < toRead.length; from += CATALOG_CONTENT_PREVIEW_LIMITS.link) {
+          const chunk = toRead.slice(from, from + CATALOG_CONTENT_PREVIEW_LIMITS.link);
           let preview: CatalogContentPreview | null = null;
           try {
             preview = await repeating(
@@ -427,7 +493,9 @@ export function createCatalogContentStore(deps: CatalogContentStoreDeps) {
                   ? skipOfPreview(entry.reason)
                   : entry.problems > 0
                     ? 'failed'
-                    : 'changed'
+                    : entry.state === 'nothing'
+                      ? 'nothing'
+                      : 'changed'
                 : 'gone';
             }
           }
@@ -472,7 +540,7 @@ const closedCode = (code: string): CatalogUiFailure =>
 export function trackCatalogContentSettled(event: CatalogContentSettled) {
   const flow = beginCatalogUiFlow('content', { count: event.changed, hiddenCount: event.skipped });
   flow.stage(event.kind === 'apply' ? 'save_requested' : 'undo_requested');
-  if (event.kind === 'apply' && event.changed > 0) flow.stage('save_confirmed');
+  if (event.changed > 0) flow.stage(event.kind === 'apply' ? 'save_confirmed' : 'undo_confirmed');
   event.codes.forEach(code => flow.stage('conflict', closedCode(code)));
   flow.complete();
 }

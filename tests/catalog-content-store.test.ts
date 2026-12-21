@@ -228,6 +228,92 @@ describe('catalog content queue', () => {
     });
   });
 
+  it('does not say «reverted» for a catalog that was busy: it stays changed, with the word, and can be asked again', async () => {
+    let busy = true;
+    const { store } = setup({
+      undo: vi.fn(async request =>
+        receipt(
+          { changeId: request.undoId, catalogId: id(1), batchId: id(99) },
+          busy
+            ? { kind: 'undo', state: 'skipped', reason: 'updating', undoable: false }
+            : { kind: 'undo', state: 'undone', undoable: false }
+        )
+      )
+    });
+    store.start({ action: ACTION, catalogs: catalogs(1) });
+    await stage(store, 'done');
+    store.undo();
+    await stage(store, 'undone');
+    expect(store.getSnapshot().batch!.items[0]).toMatchObject({
+      phase: 'changed',
+      skip: 'updating',
+      undoable: true
+    });
+    busy = false;
+    expect(store.undo()).toBe(true);
+    await vi.waitFor(() => expect(store.getSnapshot().batch!.items[0]?.phase).toBe('reverted'));
+  });
+
+  it('a revert of a change that is no longer there is «failed», not «gone», and a given-back one has no button', async () => {
+    const { store } = setup({
+      undo: vi.fn(async () => {
+        throw new TeamApiError('NOT_FOUND', false);
+      })
+    });
+    store.start({ action: ACTION, catalogs: catalogs(1) });
+    await stage(store, 'done');
+    store.undo();
+    await stage(store, 'undone');
+    expect(store.getSnapshot().batch!.items[0]?.skip).toBe('failed');
+    const reverted = setup();
+    reverted.store.start({ action: ACTION, catalogs: catalogs(1) });
+    await stage(reverted.store, 'done');
+    reverted.store.undo();
+    await stage(reverted.store, 'undone');
+    expect(reverted.store.undo()).toBe(false);
+  });
+
+  it('asks the journal before calling a change failed, and a repeat keeps the same key', async () => {
+    const calls: string[] = [];
+    let lost = true;
+    const { client, store } = setup({
+      apply: vi.fn(async request => {
+        calls.push(request.changeId);
+        if (lost) throw new TeamApiError('DELIVERY_UNAVAILABLE', true);
+        return receipt(request);
+      }),
+      status: vi.fn(async () => ({ receipts: [] }))
+    });
+    store.start({ action: ACTION, catalogs: catalogs(1) });
+    await stage(store, 'done');
+    expect(client.status).toHaveBeenCalled();
+    expect(store.getSnapshot().batch!.items[0]).toMatchObject({ phase: 'skipped', skip: 'failed' });
+    lost = false;
+    store.retrySkipped();
+    await vi.waitFor(() => expect(store.getSnapshot().batch!.items[0]?.phase).toBe('changed'));
+    expect(new Set(calls).size).toBe(1);
+  });
+
+  it('takes the receipt from the journal when the answer was lost but the change was made', async () => {
+    const { store } = setup({
+      apply: vi.fn(async () => {
+        throw new TeamApiError('DELIVERY_UNAVAILABLE', true);
+      }),
+      status: vi.fn(async request => ({
+        receipts: [
+          receipt({
+            changeId: request.changeIds![0]!,
+            catalogId: id(1),
+            batchId: id(99)
+          })
+        ]
+      }))
+    });
+    store.start({ action: ACTION, catalogs: catalogs(1) });
+    await stage(store, 'done');
+    expect(store.getSnapshot().batch!.items[0]?.phase).toBe('changed');
+  });
+
   it('retries the skipped ones through a fresh preview and writes only what is ready', async () => {
     let round = 0;
     const apply = vi.fn<CatalogContentClient['apply']>(async request => {

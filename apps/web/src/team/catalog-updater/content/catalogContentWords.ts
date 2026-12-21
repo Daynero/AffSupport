@@ -19,6 +19,7 @@ export const CATALOG_CONTENT_SKIP_WORDS: Record<CatalogContentSkip, TranslationK
   changed: 'catalogContentWordChanged',
   changed_later: 'catalogContentWordChangedLater',
   failed: 'catalogContentWordFailed',
+  nothing: 'catalogContentWordNothing',
   no_link: 'catalogContentWordNoLink',
   several_links: 'catalogContentWordSeveral'
 };
@@ -31,10 +32,10 @@ export const CATALOG_CONTENT_PROBLEM_WORDS: Record<CatalogContentProblemCode, Tr
   whitespace: 'catalogContentProblemWhitespace',
   empty: 'catalogContentProblemEmpty',
   no_match: 'catalogContentProblemNoMatch',
-  price_range: 'catalogContentProblemTooLong',
-  sale_impossible: 'catalogContentProblemTooLong',
+  price_range: 'catalogContentWordNotPass',
+  sale_impossible: 'catalogContentWordNotPass',
   several_links: 'catalogContentWordSeveral',
-  too_large: 'catalogContentProblemTooLong'
+  too_large: 'catalogContentWordNotPass'
 };
 
 export const catalogsCountKey = (language: Language, count: number) =>
