@@ -19,10 +19,8 @@ const HEADING = 'h1,h2,h3';
 /**
  * A window's place: its first heading carries it, or the surface itself until a heading
  * arrives. Without a place (or while the window is closed: pass `undefined`) nothing changes.
- *
- * components/Modal.tsx still carries the same effect inline: it is on the first screen, where
- * a module of its own costs bytes there is no room for (21.12). The inventory Modal and the
- * legacy one move onto this hook together — fleur/knowledge-guide/patches/ui-modal-knowledge-place.patch.
+
+ * Both windows use it: components/Modal.tsx and the inventory Modal (components/ui/Overlay.tsx).
  */
 export function useKnowledgePlace(
   surfaceRef: RefObject<HTMLElement | null>,
