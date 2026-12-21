@@ -6,6 +6,7 @@ import {
   resetKnowledgeStore,
   useKnowledgeSnapshot
 } from './knowledge-store';
+import { KnowledgeBoundary } from './KnowledgeBoundary';
 import { LazyAtlas, LazyKnowledgeLayer } from './LazyKnowledge';
 
 /*
@@ -37,9 +38,11 @@ export function KnowledgeRoot({ userId }: { userId: string }) {
 
   if (snapshot.userId !== userId) return null;
   return (
-    <Suspense fallback={null}>
-      {anyPinToShow(snapshot) && <LazyKnowledgeLayer />}
-      {atlas.open && <LazyAtlas request={atlas} />}
-    </Suspense>
+    <KnowledgeBoundary>
+      <Suspense fallback={null}>
+        {anyPinToShow(snapshot) && <LazyKnowledgeLayer />}
+        {atlas.open && <LazyAtlas request={atlas} />}
+      </Suspense>
+    </KnowledgeBoundary>
   );
 }
