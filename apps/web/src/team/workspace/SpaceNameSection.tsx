@@ -49,11 +49,7 @@ export function SpaceNameSection({ teamId, client }: { teamId: string; client: S
   };
 
   return (
-    <SettingsSection
-      icon={PencilLine}
-      titleId={titleId}
-      title={t('teamRenameTitle')}
-    >
+    <SettingsSection icon={PencilLine} titleId={titleId} title={t('teamRenameTitle')}>
       <form
         className="team-space-name-form"
         onSubmit={event => {

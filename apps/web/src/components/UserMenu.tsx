@@ -20,7 +20,6 @@ import { openNativeAppUpdate } from '../updates/openNativeAppUpdate';
 import { useI18n } from '../i18n';
 import { navigateTo, useBrowserRoute } from '../lib/navigation';
 import { useTheme } from '../lib/theme';
-import { NARROW_SM_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import { analytics } from '../analytics/service';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
@@ -61,7 +60,6 @@ export function UserMenu() {
   const { user, profile, isAdmin, signOut, status } = useAuth();
   const { t, language, setLanguage } = useI18n();
   const { theme, toggleTheme } = useTheme();
-  const narrow = useMediaQuery(NARROW_SM_QUERY);
   const route = useBrowserRoute();
   const agent = useOptionalAgentStatus();
   // The update dialog is otherwise reachable only while an update is under way: a
