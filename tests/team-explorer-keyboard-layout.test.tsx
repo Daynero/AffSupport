@@ -142,32 +142,23 @@ describe('explorer keyboard', () => {
     expect(fireEvent.keyDown(document.body, { key: 'c', metaKey: true })).toBe(false);
   });
 
-  it('follows the selected row in the pane', async () => {
+  it('follows the highlighted row in the pane once the pane is open (090, FR-021)', async () => {
     renderShell(makeClient([row(1)]));
     await screen.findByText('file-1.png');
-    // Nothing selected, no pane: the list has the width (024, FR-091).
+    // Nothing asked for it, no pane: the list has the width (024, FR-091).
     expect(screen.queryByRole('complementary', { name: 'Selected item' })).toBeNull();
-    fireEvent.click(document.querySelector('.team-explorer-row')!);
-    await waitFor(() =>
-      expect(screen.getByRole('complementary', { name: 'Selected item' }).textContent).toContain(
-        'file-1.png'
-      )
-    );
-  });
-
-  it('waits out a double-click before the pane narrows the list', async () => {
-    renderShell(makeClient([row(1)]));
-    await screen.findByText('file-1.png');
     fireEvent.click(document.querySelector('.team-explorer-row')!);
     await waitFor(() =>
       expect(document.querySelector('.team-explorer-row.is-selected')).not.toBeNull()
     );
-    // next QA 2026-11-17: the pane used to arrive with the first press, the list
-    // reflowed, and the second press of a double-click landed on the pane.
+    // A click chooses; it no longer brings the pane in, so nothing reflows under a double-click.
     expect(document.querySelector('.team-explorer.has-pane')).toBeNull();
     expect(screen.queryByRole('complementary', { name: 'Selected item' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     await waitFor(() =>
-      expect(screen.getByRole('complementary', { name: 'Selected item' })).toBeTruthy()
+      expect(screen.getByRole('complementary', { name: 'Selected item' }).textContent).toContain(
+        'file-1.png'
+      )
     );
   });
 });
@@ -320,7 +311,7 @@ describe('explorer keyboard, second pass', () => {
         expect.objectContaining({ teamId: TEAM.id, materialId: 'id-1' })
       )
     );
-    await screen.findByText('Moved to trash');
+    await screen.findByText('Deleted');
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() =>
       expect(actions.restoreMaterial).toHaveBeenCalledWith(
@@ -431,7 +422,6 @@ describe('the batch entry points', () => {
     const client = makeClient(rows);
     (client.listFolderTree as ReturnType<typeof vi.fn>).mockResolvedValue([FOLDER]);
     const onProcess = vi.fn();
-    const onProcessLibrary = vi.fn();
     render(
       <ToastProvider>
         <TeamProvider realtime={false} initialTeams={[TEAM]}>
@@ -444,12 +434,11 @@ describe('the batch entry points', () => {
             onSearched={vi.fn()}
             onPreview={vi.fn()}
             onProcess={onProcess}
-            onProcessLibrary={onProcessLibrary}
           />
         </TeamProvider>
       </ToastProvider>
     );
-    return { onProcess, onProcessLibrary };
+    return { onProcess };
   }
 
   it('holds the folder work in the toolbar "…", named, and gives focus back on Escape (070, T013)', async () => {
@@ -471,11 +460,10 @@ describe('the batch entry points', () => {
   });
 
   it('leaves the whole space to the space menu: at the root there is no "…" at all (090, FR-014)', async () => {
-    const { onProcessLibrary } = renderInFolder([row(1)], null);
+    renderInFolder([row(1)], null);
     await screen.findByText('file-1.png');
     // The trash moved under the folder tree, so nothing is left to put behind the button.
     expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
-    expect(onProcessLibrary).not.toHaveBeenCalled();
   });
 
   it('hands the batch every chosen file it can take, and counts only those', async () => {
@@ -561,12 +549,14 @@ describe('the batch entry points', () => {
     await user.click(screen.getByRole('button', { name: 'Show more' }));
     const later = await screen.findByText('file-110.png');
     await user.click(later);
+    await user.click(screen.getByRole('button', { name: 'Details' }));
     await waitFor(() =>
       expect(screen.getByRole('complementary', { name: 'Selected item' }).textContent).toContain(
         'file-110.png'
       )
     );
-  });
+    // 120 rows drawn twice: about 4 s on a quiet machine, past the default 5 s on a busy one.
+  }, 20_000);
 
   it('says how much of the selection is no longer on screen', async () => {
     const user = userEvent.setup();

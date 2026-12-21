@@ -28,21 +28,13 @@ export type CatalogContentPriceAction = {
 };
 /** 5b. */
 export type CatalogContentTextAction = { kind: 'text'; field: 'title' | 'description' | 'both' } & (
-  | { op: 'find'; find: string; replace: string }
-  | { op: 'prefix' | 'suffix'; text: string }
+  { op: 'find'; find: string; replace: string } | { op: 'prefix' | 'suffix'; text: string }
 );
 export type CatalogContentAction =
-  | CatalogContentLinkAction
-  | CatalogContentPriceAction
-  | CatalogContentTextAction;
+  CatalogContentLinkAction | CatalogContentPriceAction | CatalogContentTextAction;
 
 export type CatalogContentField =
-  | 'link'
-  | 'title'
-  | 'description'
-  | 'price'
-  | 'salePrice'
-  | 'saleWindow';
+  'link' | 'title' | 'description' | 'price' | 'salePrice' | 'saleWindow';
 
 /** Why a catalog does not take a change now; the web words them (spec 091, US8 §6). */
 export const CATALOG_CONTENT_BUSY_REASONS = [
@@ -157,8 +149,7 @@ export interface CatalogContentPlan {
 }
 
 export type CatalogContentPlanResult =
-  | { ok: true; plan: CatalogContentPlan }
-  | { ok: false; code: 'INVALID_INPUT' };
+  { ok: true; plan: CatalogContentPlan } | { ok: false; code: 'INVALID_INPUT' };
 
 const clip = (value: string) =>
   value.length > PROBLEM_VALUE_MAX ? value.slice(0, PROBLEM_VALUE_MAX) : value;
@@ -194,7 +185,13 @@ export function planCatalogContentChange(
   if (action.mode === 'replace') {
     const problem = catalogContentLinkProblem(action.value);
     if (problem)
-      problems.push({ catalogId, row: null, field: 'link', code: problem, value: clip(action.value) });
+      problems.push({
+        catalogId,
+        row: null,
+        field: 'link',
+        code: problem,
+        value: clip(action.value)
+      });
     // Several blocks with their own, different links: one value for all would erase that.
     // All without a link of their own, or all the same one: replacing whole is what is meant.
     const own = new Set(creatives.map(c => c.sourceLink).filter((link): link is string => !!link));
@@ -297,7 +294,10 @@ const text = (value: unknown, max: number): value is string =>
 const whole = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
 const range = (value: unknown, min: number, max: number): value is { from: number; to: number } =>
-  isRecord(value) && whole(value.from, min, max) && whole(value.to, min, max) && value.from <= value.to;
+  isRecord(value) &&
+  whole(value.from, min, max) &&
+  whole(value.to, min, max) &&
+  value.from <= value.to;
 
 export function parseCatalogContentAction(value: unknown): CatalogContentAction | null {
   if (!isRecord(value)) return null;
@@ -331,8 +331,17 @@ export function parseCatalogContentAction(value: unknown): CatalogContentAction 
       text(value.find, CATALOG_CONTENT_TEXT_MAX) &&
       text(value.replace, CATALOG_CONTENT_TEXT_MAX)
     )
-      return { kind: 'text', field: value.field, op: 'find', find: value.find, replace: value.replace };
-    if ((value.op === 'prefix' || value.op === 'suffix') && text(value.text, CATALOG_CONTENT_TEXT_MAX))
+      return {
+        kind: 'text',
+        field: value.field,
+        op: 'find',
+        find: value.find,
+        replace: value.replace
+      };
+    if (
+      (value.op === 'prefix' || value.op === 'suffix') &&
+      text(value.text, CATALOG_CONTENT_TEXT_MAX)
+    )
       return { kind: 'text', field: value.field, op: value.op, text: value.text };
     return null;
   }
@@ -428,12 +437,7 @@ export interface CatalogContentPreview {
 }
 
 export type CatalogContentReceiptState =
-  | 'applied'
-  | 'output_pending'
-  | 'output_by_round'
-  | 'skipped'
-  | 'undone'
-  | 'refused';
+  'applied' | 'output_pending' | 'output_by_round' | 'skipped' | 'undone' | 'refused';
 export interface CatalogContentReceipt {
   changeId: string;
   catalogId: string;
@@ -458,8 +462,7 @@ export const CATALOG_CONTENT_UNDO_BLOCKED = ['gone', 'changed_later'] as const;
 export type CatalogContentUndoBlocked = (typeof CATALOG_CONTENT_UNDO_BLOCKED)[number];
 
 const uuid = (value: unknown): value is string => isLaunchUuid(value);
-const scope = (value: Record<string, unknown>) =>
-  uuid(value.teamId) && uuid(value.expectedActorId);
+const scope = (value: Record<string, unknown>) => uuid(value.teamId) && uuid(value.expectedActorId);
 
 export function parseCatalogContentPreviewRequest(
   value: unknown
@@ -594,7 +597,9 @@ export function parseCatalogContentReceipt(value: unknown): CatalogContentReceip
     undoUntil: (value.undoUntil as string | null) ?? null,
     undoable: value.undoable,
     ...(typeof value.createdAt === 'string' ? { createdAt: value.createdAt } : {}),
-    ...(value.undoOf === null || uuid(value.undoOf) ? { undoOf: value.undoOf as string | null } : {}),
+    ...(value.undoOf === null || uuid(value.undoOf)
+      ? { undoOf: value.undoOf as string | null }
+      : {}),
     ...(typeof value.undoBlocked === 'string'
       ? { undoBlocked: value.undoBlocked as CatalogContentUndoBlocked }
       : {})
@@ -630,7 +635,9 @@ export function parseCatalogContentPreview(value: unknown): CatalogContentPrevie
       typeof entry.revision !== 'string' ||
       !['ready', 'nothing', 'skipped'].includes(entry.state as string) ||
       (entry.reason !== undefined &&
-        ![...CATALOG_CONTENT_BUSY_REASONS, 'drive', 'gone', 'no_link'].includes(entry.reason as string)) ||
+        ![...CATALOG_CONTENT_BUSY_REASONS, 'drive', 'gone', 'no_link'].includes(
+          entry.reason as string
+        )) ||
       !whole(entry.rows, 0, 1_000_000) ||
       !whole(entry.changedRows, 0, 1_000_000) ||
       !whole(entry.problems, 0, 1_000_000) ||

@@ -116,13 +116,11 @@ export function catalogContentCells(
   const layout =
     record.creatives && record.rowCreatives && record.rowCreatives.length === productCount
       ? {
-          creatives: record.creatives.map(
-            (creative): CatalogCreativeCells => ({
-              idPrefix: null,
-              kind: 'video',
-              ...(creative.sourceLink ? { sourceLink: creative.sourceLink } : {})
-            })
-          ),
+          creatives: record.creatives.map((creative): CatalogCreativeCells => ({
+            idPrefix: null,
+            kind: 'video',
+            ...(creative.sourceLink ? { sourceLink: creative.sourceLink } : {})
+          })),
           rowCreatives: record.rowCreatives
         }
       : undefined;
@@ -444,8 +442,7 @@ async function settleAnswer(
   if (answer.state === 'nothing') return skipped(input, { code: 'NO_CHANGE' });
   // A settled change or undo, answered from the journal without a lock (20270127100000).
   if (answer.state === 'done') return receiptOf(answer.receipt);
-  if (answer.state === 'undone' && answer.changeId === undefined)
-    return receiptOf(answer.receipt);
+  if (answer.state === 'undone' && answer.changeId === undefined) return receiptOf(answer.receipt);
   const plan = planOf(answer);
   // Settled already, or another attempt holds it: the receipt says so.
   if (plan.state !== 'accepted' || plan.leaseOwner !== owner) return plan.receipt;

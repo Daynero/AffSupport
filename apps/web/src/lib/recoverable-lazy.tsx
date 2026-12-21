@@ -1,4 +1,4 @@
-import { createElement, lazy, useMemo, useState, type ComponentType } from 'react';
+import { createElement, lazy, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { Button, Empty } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { reportChunkFailure } from './navigation-analytics';
@@ -18,7 +18,11 @@ import { reportChunkFailure } from './navigation-analytics';
  *   (A poisoned cache mid-deploy is first handled by the one-shot reload in
  *   main.tsx; this is what is left when that is not enough.)
  */
-export function recoverableLazy<Props extends object>(load: () => Promise<ComponentType<Props>>) {
+export function recoverableLazy<Props extends object>(
+  load: () => Promise<ComponentType<Props>>,
+  /** What to draw when the chunk will not load, for a screen that is not a page body (a dialog). */
+  renderFailed?: (props: Props, retry: () => void) => ReactNode
+) {
   let loaded: ComponentType<Props> | null = null;
   let inflight: Promise<ComponentType<Props>> | null = null;
 
@@ -52,9 +56,9 @@ export function recoverableLazy<Props extends object>(load: () => Promise<Compon
             component => ({ default: component }),
             () => {
               reportChunkFailure();
-              const Failed = () => (
-                <ChunkFailed onRetry={() => setAttempt(current => current + 1)} />
-              );
+              const retry = () => setAttempt(current => current + 1);
+              const Failed = (failedProps: Props) =>
+                renderFailed ? renderFailed(failedProps, retry) : <ChunkFailed onRetry={retry} />;
               return { default: Failed as unknown as ComponentType<Props> };
             }
           )

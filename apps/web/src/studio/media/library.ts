@@ -132,6 +132,7 @@ const sameFacts = (a: ClipFacts, b: ClipFacts) =>
   a.durationMs === b.durationMs &&
   a.width === b.width &&
   a.height === b.height &&
+  a.spriteSpanMs === b.spriteSpanMs &&
   a.gone === b.gone &&
   JSON.stringify(a.hints ?? null) === JSON.stringify(b.hints ?? null);
 
@@ -585,6 +586,7 @@ export function createSpaceMedia(
       durationMs,
       width: row.width ?? (same ? before.width : null),
       height: row.height ?? (same ? before.height : null),
+      ...(row.spriteSpanMs != null ? { spriteSpanMs: row.spriteSpanMs } : {}),
       ...(hints ? { hints } : {})
     };
   };
@@ -704,8 +706,16 @@ export function createSpaceMedia(
     sprite(key) {
       const picture = askPicture('sprite', key);
       if (picture.status !== 'ready' || !picture.url) return null;
-      const durationMs = factsOf.get(key)?.durationMs ?? 0;
-      if (picture.sprite?.durationMs !== durationMs) {
+      const facts = factsOf.get(key);
+      const durationMs = facts?.durationMs ?? 0;
+      // A span past the file's own length is no span at all.
+      const spanMs =
+        facts?.spriteSpanMs !== undefined &&
+        facts.spriteSpanMs > 0 &&
+        facts.spriteSpanMs < durationMs
+          ? facts.spriteSpanMs
+          : undefined;
+      if (picture.sprite?.durationMs !== durationMs || picture.sprite.spanMs !== spanMs) {
         const { frames, columns } = SPACE_DERIVATIVE_SPRITE;
         const rows = Math.ceil(frames / columns);
         picture.sprite = {
@@ -714,7 +724,8 @@ export function createSpaceMedia(
           rows,
           frames,
           aspect: picture.width / columns / (picture.height / rows),
-          durationMs
+          durationMs,
+          ...(spanMs !== undefined ? { spanMs } : {})
         };
       }
       return picture.sprite;

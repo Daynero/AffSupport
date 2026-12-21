@@ -222,7 +222,14 @@ describe('the backfill', () => {
     const finish = run.posts.find(post => post.route === '/agent/derivatives/finish')!;
     expect(finish.body).toMatchObject({
       outcome: 'ready',
-      media: { codec: 'hevc', fps: 29.97, width: 1080, height: 1920, durationMs: 12_500 }
+      media: {
+        codec: 'hevc',
+        fps: 29.97,
+        width: 1080,
+        height: 1920,
+        durationMs: 12_500,
+        spriteSpanMs: 12_500
+      }
     });
     // Each declared size is the encoded picture's own.
     expect(

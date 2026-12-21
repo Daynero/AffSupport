@@ -119,7 +119,7 @@ it('in a space on Soty storage: plain words, and no Undo for what cannot be undo
   await userEvent.click(screen.getByRole('button', { name: 'Delete for good' }));
   await waitFor(() => expect(api.trashMaterial).toHaveBeenCalledOnce());
   expect(await screen.findByText('PK_1_v1_catalog deleted forever')).toBeTruthy();
-  expect(screen.queryByText('Moved to trash')).toBeNull();
+  expect(screen.queryByText('Deleted')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
 });
 
@@ -128,6 +128,6 @@ it('a Drive space keeps the trash and its Undo', async () => {
   const api = client();
   await trashFromMenu(api);
   await userEvent.click(await screen.findByRole('button', { name: 'Delete for good' }));
-  expect(await screen.findByText('Moved to trash')).toBeTruthy();
+  expect(await screen.findByText('Deleted')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
 });

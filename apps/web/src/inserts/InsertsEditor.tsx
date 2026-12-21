@@ -342,6 +342,7 @@ export function InsertsEditor({
             notifyStateChanged={notifyStateChanged}
             flow={flow}
             doing={doing}
+            shown={shown}
             disabled={!analysis || !montage.made || (replacing && !found)}
             quiet={!begun}
             agent={agentReady ? null : <AgentNote />}

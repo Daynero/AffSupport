@@ -119,6 +119,8 @@ describe('the material action registry', () => {
   it('gives the folded actions a short name and a place to fold into', () => {
     const folded = MATERIAL_ACTIONS.filter(action => action.fold);
     expect(folded.map(action => [action.id, action.fold?.into])).toEqual([
+      ['studioInserts', 'studio'],
+      ['reinsert', 'studio'],
       ['download', 'download'],
       ['downloadWithMetadata', 'download'],
       ['downloadRestitched', 'download'],
@@ -126,7 +128,8 @@ describe('the material action registry', () => {
       ['addToTask', 'task']
     ]);
     const known = new Set(translationKeys);
-    for (const action of folded) {
+    // The Studio's two tools keep their full names inside «Студія ▸»: nothing to shorten.
+    for (const action of folded.filter(action => action.fold?.into !== 'studio')) {
       expect(action.shortLabelKey, action.id).toBeDefined();
       expect(known.has(action.shortLabelKey as never), action.id).toBe(true);
     }
