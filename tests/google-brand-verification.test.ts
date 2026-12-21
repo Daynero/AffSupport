@@ -219,6 +219,7 @@ describe('the static public pages', () => {
       'index.html',
       'privacy.html',
       'terms.html',
+      'data-deletion.html',
       'pricing.html',
       'install.html'
     ]);

@@ -15,7 +15,7 @@ import { ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { TaskLabelChip } from './TaskLabelChip';
 import { SpaceSettingsLink, type SpaceSettingsTarget } from '../SpaceSettingsLink';
-import { Button, EmptyState, SearchField } from '../../components/ui/index';
+import { Button, EmptyState, FormField, SearchField } from '../../components/ui/index';
 
 /** Past this many tags, scanning is slower than typing three letters. */
 const SEARCH_FROM = 8;
@@ -30,6 +30,7 @@ export function TaskLabelMenu({
   emptyText,
   emptyTarget,
   onCreate,
+  createError = null,
   disabled = false,
   className = ''
 }: {
@@ -54,6 +55,8 @@ export function TaskLabelMenu({
    * becomes the tag, and the task is tagged with it in the same press.
    */
   onCreate?: (name: string) => Promise<TeamTaskLabelRef | null>;
+  /** Why the last attempt to make a tag failed, in words; without it the field says it in general. */
+  createError?: string | null;
   disabled?: boolean;
   className?: string;
 }) {
@@ -61,6 +64,10 @@ export function TaskLabelMenu({
   const root = useRef<HTMLDivElement | null>(null);
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // One attempt at a time, whichever way it was asked for: Enter in the field and the button's
+  // own press both land here, and state set by the first has not rendered when the second comes.
+  const attempt = useRef(false);
   const sorted = useMemo(() => sortTeamTaskLabels(labels), [labels]);
   const term = search.normalize('NFC').trim().toLocaleLowerCase();
   const shown = term
@@ -88,6 +95,26 @@ export function TaskLabelMenu({
     frame = requestAnimationFrame(place);
     return () => cancelAnimationFrame(frame);
   }, []);
+
+  const exists = (word: string) => sorted.some(label => label.name.toLocaleLowerCase() === word);
+  const make = () => {
+    const name = search.normalize('NFC').trim();
+    if (!onCreate || !name || disabled || attempt.current || exists(name.toLocaleLowerCase()))
+      return;
+    attempt.current = true;
+    setCreating(true);
+    setFailed(false);
+    onCreate(name)
+      .then(made => {
+        if (made) setSearch('');
+        else setFailed(true);
+      })
+      .catch(() => setFailed(true))
+      .finally(() => {
+        attempt.current = false;
+        setCreating(false);
+      });
+  };
 
   /** ↑/↓ walk the options, Home/End jump: the listbox pattern, not a tab stop each. */
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -120,19 +147,25 @@ export function TaskLabelMenu({
           most of all. An empty space used to say "create them in the space's
           settings", a detour out of the task for one word (024). */}
       {(sorted.length >= SEARCH_FROM || onCreate) && (
-        <SearchField
-          size="sm"
-          className="team-task-label-menu-search"
-          value={search}
-          aria-label={
-            searchLabel ?? t(onCreate ? 'teamTaskTagSearchOrCreate' : 'teamTaskTagSearch')
-          }
-          placeholder={
-            searchLabel ?? t(onCreate ? 'teamTaskTagSearchOrCreate' : 'teamTaskTagSearch')
-          }
-          clearLabel={t('teamSearchClear')}
-          onChange={setSearch}
-        />
+        <FormField error={failed ? (createError ?? t('teamTaskTagCreateFailed')) : undefined}>
+          <SearchField
+            size="sm"
+            className="team-task-label-menu-search"
+            value={search}
+            aria-label={
+              searchLabel ?? t(onCreate ? 'teamTaskTagSearchOrCreate' : 'teamTaskTagSearch')
+            }
+            placeholder={
+              searchLabel ?? t(onCreate ? 'teamTaskTagSearchOrCreate' : 'teamTaskTagSearch')
+            }
+            clearLabel={t('teamSearchClear')}
+            onChange={value => {
+              setSearch(value);
+              setFailed(false);
+            }}
+            {...(onCreate ? { onSubmit: make } : {})}
+          />
+        </FormField>
       )}
       {sorted.length === 0 && !onCreate && (
         <EmptyState
@@ -160,14 +193,7 @@ export function TaskLabelMenu({
           className="team-task-label-option is-create"
           disabled={disabled || creating}
           leading={<Plus size={14} strokeWidth={ICON_STROKE} />}
-          onClick={() => {
-            setCreating(true);
-            void onCreate(search.normalize('NFC').trim())
-              .then(made => {
-                if (made) setSearch('');
-              })
-              .finally(() => setCreating(false));
-          }}
+          onClick={make}
         >
           {t('teamTaskTagCreateNamed', { name: search.trim() })}
         </Button>

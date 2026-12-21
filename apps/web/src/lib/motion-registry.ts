@@ -26,6 +26,8 @@ export const SCREEN_KINDS = [
   'team_explorer',
   'team_tasks',
   'team_launches',
+  'team_studio',
+  'team_uploads',
   'team_accounts',
   'team_members',
   'team_trash',
@@ -67,7 +69,9 @@ export const MOTION_REGISTRY: readonly RegistryEntry[] = [
   { screen: 'team_lobby', motion: 'page', skeleton: 'lobby', smoke: true },
   { screen: 'team_explorer', motion: 'section', skeleton: 'tiles', smoke: true },
   { screen: 'team_tasks', motion: 'section', skeleton: 'board', smoke: true },
+  { screen: 'team_uploads', motion: 'section', skeleton: 'list', smoke: false },
   { screen: 'team_launches', motion: 'section', skeleton: 'list', smoke: true },
+  { screen: 'team_studio', motion: 'section', skeleton: 'tiles', smoke: false },
   { screen: 'team_accounts', motion: 'section', skeleton: 'list', smoke: true },
   { screen: 'team_members', motion: 'section', skeleton: 'list', smoke: true },
   { screen: 'team_trash', motion: 'section', skeleton: 'list', smoke: false },
@@ -106,16 +110,13 @@ const TEAM_SECTION_SCREENS: Record<string, ScreenKind> = {
   settings: 'team_explorer',
   tasks: 'team_tasks',
   launches: 'team_launches',
+  uploads: 'team_uploads',
   accounts: 'team_accounts',
   members: 'team_members',
   trash: 'team_trash',
-  /*
-   * The studio has no screen kind of its own yet: the screen is reported to analytics,
-   * and the database guard of those events names a closed list of screens. Until a migration
-   * adds one it is `other` — still another screen than its neighbours, so a tab press to it is
-   * a section move, and the studio's list and its tools are one screen.
-   */
-  studio: 'other'
+  /* The studio's list and its tools are one screen (092, FR-010); the database guard names it
+     since 20270128700000. */
+  studio: 'team_studio'
 };
 
 interface RouteParts {
@@ -151,7 +152,8 @@ export function screenOf(route: string): ScreenKind {
   if (team) return team;
   const { pathname } = routeParts;
   if (pathname === '/') return 'tools_home';
-  if (pathname === '/privacy' || pathname === '/terms') return 'public_legal';
+  if (pathname === '/privacy' || pathname === '/terms' || pathname === '/data-deletion')
+    return 'public_legal';
   if (pathname === '/login' || pathname.startsWith('/auth/')) return 'auth';
   if (pathname === '/account') return 'account';
   if (pathname === '/admin') return 'admin';

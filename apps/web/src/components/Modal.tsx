@@ -1,4 +1,10 @@
-import { useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import {
+  useRef,
+  type CSSProperties,
+  type KeyboardEventHandler,
+  type ReactNode,
+  type RefObject
+} from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { IconButton } from './ui/Button';
@@ -68,6 +74,8 @@ export interface ModalProps {
   /** Ref to the dialog surface for callers that need DOM access. */
   dialogRef?: RefObject<HTMLDivElement | null>;
   style?: CSSProperties;
+  /** Keys pressed inside the window, before the Escape that closes it is looked at. */
+  onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   children: ReactNode;
 }
 
@@ -106,6 +114,7 @@ export function Modal({
   returnFocus,
   dialogRef,
   style,
+  onKeyDown,
   children
 }: ModalProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -153,6 +162,7 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={labelledBy}
         style={style}
+        onKeyDown={onKeyDown}
         {...data}
       >
         {/* The inventory's icon button at the touch size, pinned to the corner by

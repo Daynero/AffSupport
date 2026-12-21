@@ -28,6 +28,10 @@
   Cache-Control: no-cache, no-store, must-revalidate
   X-Robots-Tag: index, follow
 
+/data-deletion
+  Cache-Control: no-cache, no-store, must-revalidate
+  X-Robots-Tag: index, follow
+
 /pricing
   Cache-Control: no-cache, no-store, must-revalidate
   X-Robots-Tag: index, follow

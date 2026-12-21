@@ -15129,8 +15129,16 @@ a.history-subject {
   font-variant-numeric: tabular-nums;
 }
 /* A plate that is off must not turn into a dark spot on a ticked row. */
-.catalog-compact-table tbody tr.is-selected .catalog-icon-toolbar button:not([aria-pressed='true']):not(.is-selected),
-.catalog-compact-table tbody tr.is-selected .catalog-icon-toolbar .catalog-grow-count-button.ui-button {
+.catalog-compact-table
+  tbody
+  tr.is-selected
+  .catalog-icon-toolbar
+  button:not([aria-pressed='true']):not(.is-selected),
+.catalog-compact-table
+  tbody
+  tr.is-selected
+  .catalog-icon-toolbar
+  .catalog-grow-count-button.ui-button {
   background: transparent;
   border: 1px solid var(--color-border-strong);
 }

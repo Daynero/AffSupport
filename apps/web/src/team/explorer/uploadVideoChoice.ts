@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import {
   classifyMaterial,
   DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS,
@@ -8,31 +9,52 @@ import {
 import { useOptionalAgent } from '../../AgentContext';
 
 /**
- * What happens to the videos in a drop (070, owner 2026-11-24): kept as they are, or put in
- * the space with the stitching cut off.
+ * What happens to the videos in a drop: kept as they are, or put in the space with the
+ * stitching cut off.
  *
- * Asked once per drop, never per file, and never remembered as an answer — every drop asks
- * again, because a creative already stitched and one fresh from the editor arrive the same
- * way. Only the last choice is kept, to stand first so Enter takes it.
+ * The first drop with videos into a space asks once (070); the answer is then kept for that
+ * space (090, FR-024) so the question does not come back with every drop. It is changed in the
+ * menu of «Завантажити», where the current one is marked.
  */
 export type UploadVideoChoice = 'original' | 'trim';
 
-const LAST_CHOICE_KEY = 'soty.upload-video-choice.v1';
+const CHOICE_KEY = 'soty.upload-video-choice.v2:';
 
-export function lastVideoChoice(): UploadVideoChoice {
+const listeners = new Set<() => void>();
+
+/** The space's kept answer, or `null` while it has never been asked. */
+export function savedVideoChoice(teamId: string): UploadVideoChoice | null {
   try {
-    return localStorage.getItem(LAST_CHOICE_KEY) === 'trim' ? 'trim' : 'original';
+    const value = localStorage.getItem(CHOICE_KEY + teamId);
+    return value === 'trim' || value === 'original' ? value : null;
   } catch {
-    return 'original';
+    return null;
   }
 }
 
-export function rememberVideoChoice(choice: UploadVideoChoice): void {
+export function lastVideoChoice(teamId: string): UploadVideoChoice {
+  return savedVideoChoice(teamId) ?? 'original';
+}
+
+export function rememberVideoChoice(teamId: string, choice: UploadVideoChoice): void {
   try {
-    localStorage.setItem(LAST_CHOICE_KEY, choice);
+    localStorage.setItem(CHOICE_KEY + teamId, choice);
   } catch {
-    // A browser that refuses storage highlights "original" every time; nothing else changes.
+    // A browser that refuses storage asks again next time; nothing else changes.
   }
+  for (const listener of listeners) listener();
+}
+
+/** The space's kept choice for the toolbar menu; it follows a change made anywhere. */
+export function useSavedVideoChoice(teamId: string): UploadVideoChoice | null {
+  return useSyncExternalStore(
+    listener => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    () => savedVideoChoice(teamId),
+    () => null
+  );
 }
 
 /** By the same classifier the space files materials with, so "video" means one thing. */
@@ -65,7 +87,7 @@ export function unstitchDefaults(): TeamRestitchDefaults {
   };
 }
 
-export function useCanTrimUpload(permissions: TeamPermissions | null): boolean {
+export function useCanTrimUpload(permissions: Pick<TeamPermissions, 'process'> | null): boolean {
   const agent = useOptionalAgent();
   const contracts = agent?.toolContracts ?? {};
   return (

@@ -180,12 +180,25 @@
   border-top: 1px solid var(--color-neutral-border);
 }
 
-.montage-foot-run,
-.montage-foot-note {
+.montage-foot-run {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-3);
+}
+
+/* The sentence, then the way out under it: beside it, the button and what it answered took the
+   whole row and left the sentence one letter wide. */
+.montage-foot-note {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.montage-foot-note .reconnect-action,
+.montage-foot-note .reconnect-action-result {
+  max-width: 100%;
 }
 
 .montage-foot-run .ui-progress {

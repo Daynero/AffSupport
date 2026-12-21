@@ -50,6 +50,53 @@ function staticPublicPagesPlugin(): Plugin {
 }
 
 /**
+ * Leaves out of every dynamic import's preload list the chunks the page's entry imports
+ * statically.
+ *
+ * The browser has fetched and run those before the entry's first line, so no dynamic import can
+ * happen without them: asking to preload them again does nothing at run time. But Vite still
+ * writes each one's file name into every chunk that has a dynamic import — the React, inventory
+ * and Supabase chunks were named again in each of them, and most in the space's direct entry
+ * (092), which asks for five levels at once. Only the lists get shorter; what loads, and when,
+ * stays the same. The entry page's own <link rel="modulepreload"> tags are kept whole: they name the
+ * entry's static closure, and dropping them turns one parallel fetch into a waterfall. With more than one entry, only the chunks every entry imports are left out.
+ */
+function entryPreloadPlugin() {
+  let loadedWithEntry = new Set<string>();
+  const plugin: Plugin = {
+    name: 'soty-entry-preload',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const closures: Set<string>[] = [];
+      for (const output of Object.values(bundle)) {
+        if (output.type !== 'chunk' || !output.isEntry) continue;
+        const closure = new Set<string>();
+        const pending = [output.fileName];
+        while (pending.length) {
+          const file = pending.pop()!;
+          if (closure.has(file)) continue;
+          closure.add(file);
+          const chunk = bundle[file];
+          if (chunk?.type === 'chunk') pending.push(...chunk.imports);
+        }
+        closures.push(closure);
+      }
+      loadedWithEntry = new Set(
+        [...(closures[0] ?? [])].filter(file => closures.every(closure => closure.has(file)))
+      );
+    }
+  };
+  return {
+    plugin,
+    // Only the lists inside chunks (hostType 'js', the __vite__mapDeps maps). index.html's own
+    // tags (hostType 'html') are the entry's static closure itself: they are what lets the browser
+    // fetch those chunks in parallel instead of finding each level after parsing the one above it.
+    resolveDependencies: (_file: string, deps: string[], context?: { hostType?: 'html' | 'js' }) =>
+      context?.hostType === 'html' ? deps : deps.filter(dep => !loadedWithEntry.has(dep))
+  };
+}
+
+/**
  * The activity widget's page (Finder widget), built after the site as a build of its own.
  *
  * The agent opens it at `/local/widget` inside its menu-bar window. As a second entry of the
@@ -94,6 +141,8 @@ function widgetPagePlugin(mode: string, revision: string): Plugin {
   };
 }
 
+const entryPreload = entryPreloadPlugin();
+
 export default defineConfig(({ mode }) => ({
   plugins: [
     // Root's I18nProvider supports uk-UA and en-GB. React Aria uses en-US as
@@ -104,7 +153,8 @@ export default defineConfig(({ mode }) => ({
     tailwindcss(),
     siteOriginPlugin(),
     staticPublicPagesPlugin(),
-    widgetPagePlugin(mode, currentRevision())
+    widgetPagePlugin(mode, currentRevision()),
+    entryPreload.plugin
   ],
   envDir: '../..',
   define: { 'import.meta.env.VITE_WEB_REVISION': JSON.stringify(currentRevision()) },
@@ -129,6 +179,7 @@ export default defineConfig(({ mode }) => ({
   build: {
     outDir: 'dist',
     manifest: true,
+    modulePreload: { resolveDependencies: entryPreload.resolveDependencies },
     rollupOptions: {
       output: {
         // Keep route names for manifest diagnostics. Shared chunks use their

@@ -1,5 +1,5 @@
 import { publicTariffPlans } from './lib/tariff-plans';
-import { privacy, terms, type LegalSection } from './pages/legal-content';
+import { dataDeletion, privacy, terms, type LegalSection } from './pages/legal-content';
 
 /**
  * The public pages as HTML a crawler can read without running the app.
@@ -7,7 +7,8 @@ import { privacy, terms, type LegalSection } from './pages/legal-content';
  * The sign-in provider's verification checks that the homepage links to the
  * Privacy Policy and that the policy is available as HTML. The app renders both only
  * after its script runs, so the build also writes `privacy.html` and
- * `terms.html` (Cloudflare Pages serves them at `/privacy` and `/terms`) and
+ * `terms.html` and `data-deletion.html` (Cloudflare Pages serves them at `/privacy`, `/terms`
+ * and `/data-deletion`) and
  * gives every copy a `<noscript>` body. A browser with scripts never shows it;
  * the app mounts into `#root` exactly as before.
  */
@@ -82,6 +83,14 @@ export function staticPublicPages(indexHtml: string, supportEmail: string): Stat
         indexHtml,
         legalBody('Terms of Use', terms.en, supportEmail),
         'Terms of Use — Soty'
+      )
+    },
+    {
+      fileName: 'data-deletion.html',
+      html: withBody(
+        indexHtml,
+        legalBody('Delete your data', dataDeletion.en, supportEmail),
+        'Delete your data — Soty'
       )
     },
     {

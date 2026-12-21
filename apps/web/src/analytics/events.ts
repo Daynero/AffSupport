@@ -42,6 +42,8 @@ export const analyticsEventNames = [
   'feature_disabled',
   'feature_help_opened',
   'tooltip_opened',
+  // `screen_identifier` = space (a space's settings, any way in, once per opening) or me
+  // (/account). 092: sent from SettingsDialog and AccountPage.
   'settings_section_opened',
   'setting_changed',
   'preset_selected',
@@ -175,6 +177,14 @@ export const analyticsEventNames = [
   // 092 — a link to something that is gone (team/notFoundNotice.ts). One closed word in
   // `source_kind`: file, folder, task, launch, studio_project or account. No id, name or address.
   'team_not_found',
+  // 092 — ⌘K and the section keys (team/palette/). `team_palette_opened`: `source_kind` = key,
+  // button or address (Back, a reload). `team_palette_chosen`: `source_kind` = the kind of row
+  // (section, surface, action, folder, file, task, launch, montage, account, member),
+  // `result_position` = its place in the list from 1, `input_method` = typed or empty. Never the
+  // words typed. `team_section_shortcut`: `source_kind` = the section `G` then a letter opened.
+  'team_palette_opened',
+  'team_palette_chosen',
+  'team_section_shortcut',
   ...TEAM_ANALYTICS_EVENT_NAMES
 ] as const;
 
@@ -232,6 +242,8 @@ export const NAV_SCREENS = [
   'team_explorer',
   'team_tasks',
   'team_launches',
+  'team_studio',
+  'team_uploads',
   'team_accounts',
   'team_members',
   'team_trash',
@@ -373,6 +385,8 @@ export type AnalyticsProperties = {
   flow_step?: string;
   outcome?: TeamAnalyticsOutcome;
   source_kind?: string;
+  /** 092: where a chosen ⌘K row stood in the list, from 1. */
+  result_position?: number;
   input_method?: string;
   format?: string;
   video_codec?: string;
@@ -640,6 +654,8 @@ export const ANALYTICS_PROPERTY_RULES: Readonly<
   variation_count: { kind: 'number', range: [0, 400] },
   custom_distribution: { kind: 'boolean' },
   creative_ordinal: { kind: 'number', range: [0, 399] },
+  // 092: the guard holds the same bound (20270128700000).
+  result_position: { kind: 'number', range: [1, 100] },
   failed_ordinal: { kind: 'number', range: [0, 399] },
   tool_identifier: { kind: 'enum', values: ANALYTICS_TOOLS },
   feature_identifier: { kind: 'token' },

@@ -19,6 +19,7 @@ import {
   sessionHandoffOrigin
 } from './auth/session-handoff';
 import { DRIVE_OAUTH_CALLBACK_PATH, DriveOAuthForwardPage } from './auth/DriveOAuthForward';
+import { META_CONNECT_PATH } from './team/uploads/connect-fragment';
 import { loginUrl } from './lib/redirects';
 import { publicConfig } from './lib/config';
 import { navigateTo, useBrowserRoute } from './lib/navigation';
@@ -74,11 +75,17 @@ if (typeof window !== 'undefined') {
  * is dropped from a production bundle rather than merely unreachable in it.
  */
 const DesignSystemPage = import.meta.env.DEV ? lazy(() => import('./dev/DesignSystemPage')) : null;
+const MetaConnectPage = lazy(() =>
+  import('./team/uploads/MetaConnectPage').then(module => ({ default: module.MetaConnectPage }))
+);
 const PrivacyPage = lazy(() =>
   import('./pages/LegalPages').then(module => ({ default: module.PrivacyPage }))
 );
 const TermsPage = lazy(() =>
   import('./pages/LegalPages').then(module => ({ default: module.TermsPage }))
+);
+const DataDeletionPage = lazy(() =>
+  import('./pages/LegalPages').then(module => ({ default: module.DataDeletionPage }))
 );
 
 /**
@@ -146,6 +153,12 @@ function Routes() {
         <TermsPage />
       </Suspense>
     );
+  if (path === '/data-deletion')
+    return (
+      <Suspense fallback={<LegalLoadingScreen />}>
+        <DataDeletionPage />
+      </Suspense>
+    );
   if (path === '/pricing')
     return (
       <Suspense fallback={<PublicLoadingScreen />}>
@@ -165,6 +178,13 @@ function Routes() {
       </Suspense>
     );
   }
+  // Opened in a social's own browser, without a Soty session.
+  if (path === META_CONNECT_PATH)
+    return (
+      <Suspense fallback={<AuthLoadingScreen />}>
+        <MetaConnectPage />
+      </Suspense>
+    );
   if (path === '/auth/callback') return <AuthCallbackPage />;
   if (path === DRIVE_OAUTH_CALLBACK_PATH) return <DriveOAuthForwardPage />;
   if (path === HANDOFF_PATH) return <AuthHandoffPage />;
