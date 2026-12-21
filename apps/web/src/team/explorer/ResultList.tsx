@@ -21,7 +21,7 @@ import {
 import { useI18n, type TranslationKey } from '../../i18n';
 import { displayedSize, formatDate } from '../../format';
 import { Highlighted } from '../search/highlight';
-import { KIND_LABEL } from './rowKinds';
+import { kindLabelKey } from './rowKinds';
 import { KindIcon } from './KindIcon';
 import { MaterialTags } from '../labels/MaterialTags';
 import { suppressShiftTextSelection } from './useSelectionGestures';
@@ -71,6 +71,7 @@ export function ResultList({
   onOpen,
   onRetry,
   pathFor,
+  onShowFolder,
   thumbnailFor,
   canTag = false,
   actionsFor,
@@ -89,6 +90,8 @@ export function ResultList({
   onOpen: (material: CatalogMaterialItem) => void;
   onRetry: () => void;
   pathFor: (material: CatalogMaterialItem) => string | null;
+  /** Pressing the path opens the folder the file lives in, with the file chosen. */
+  onShowFolder?: (material: CatalogMaterialItem) => void;
   thumbnailFor: (material: CatalogMaterialItem) => string | null;
   /** Whoever may edit may put tags on, from the result itself (081). */
   canTag?: boolean;
@@ -106,6 +109,25 @@ export function ResultList({
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
   const items = result?.items ?? [];
   const { focusedId, checked } = selection;
+  /* The path is a way to the folder where that can be opened; a plain line where it cannot. */
+  const pathLine = (material: CatalogMaterialItem) => {
+    const path = pathFor(material);
+    if (!path || !onShowFolder) return path;
+    return (
+      <Button
+        variant="ghost"
+        size="xs"
+        className="team-explorer-result-path"
+        title={path}
+        onClick={event => {
+          event.stopPropagation();
+          onShowFolder(material);
+        }}
+      >
+        {path}
+      </Button>
+    );
+  };
 
   useEffect(() => {
     if (!focusedId) return;
@@ -201,10 +223,12 @@ export function ResultList({
               const isChecked = checked.has(material.id);
               const selected = focusedId === material.id;
               const facts = [
-                picture || material.kind === 'folder' ? null : t(KIND_LABEL[kind]),
+                picture || material.kind === 'folder'
+                  ? null
+                  : t(kindLabelKey({ kind, companionKind: material.companionKind })),
                 material.kind === 'folder' || material.sizeBytes === null
                   ? null
-                  : displayedSize(material.sizeBytes, material.mimeType),
+                  : displayedSize(material.sizeBytes, material.mimeType, language),
                 material.modifiedAt ? formatDate(material.modifiedAt, language) : null
               ]
                 .filter(Boolean)
@@ -329,7 +353,7 @@ export function ResultList({
               const size =
                 material.kind === 'folder' || material.sizeBytes === null
                   ? null
-                  : displayedSize(material.sizeBytes, material.mimeType);
+                  : displayedSize(material.sizeBytes, material.mimeType, language);
               return (
                 <TableRow
                   key={material.id}
@@ -386,15 +410,17 @@ export function ResultList({
                             {snippet && <Highlighted text={snippet} query={query} />}
                             {/* A tag found it: the chip beside the name says which, so the line
                                 still says where the file lives. */}
-                            {material.matchedIn === 'tags' && pathFor(material)}
+                            {material.matchedIn === 'tags' && pathLine(material)}
                           </>
                         ) : (
-                          pathFor(material)
+                          pathLine(material)
                         )}
                       </span>
                     </span>
                   </TableCell>
-                  <TableCell className="team-explorer-row-kind">{t(KIND_LABEL[kind])}</TableCell>
+                  <TableCell className="team-explorer-row-kind">
+                    {t(kindLabelKey({ kind, companionKind: material.companionKind }))}
+                  </TableCell>
                   <TableCell className="team-explorer-row-date">
                     {formatDate(material.modifiedAt, language)}
                   </TableCell>

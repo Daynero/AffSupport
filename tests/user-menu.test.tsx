@@ -3,6 +3,14 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// The suite's setup hides the holiday season from every test; this file switches it by hand.
+const season = vi.hoisted(() => ({ on: null as 'winter' | null }));
+vi.mock('../apps/web/src/lib/holiday-gate', async importOriginal => ({
+  ...(await importOriginal<typeof import('../apps/web/src/lib/holiday-gate')>()),
+  holidayOn: () => season.on,
+  useActiveHoliday: () => season.on
+}));
+
 vi.mock('../apps/web/src/auth/AuthContext.js', () => ({
   useAuth: () => ({
     user: { email: 'owner@example.test' },
@@ -103,5 +111,35 @@ describe('user menu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Language: English' }));
     expect(localStorage.getItem('language')).toBe('uk');
+  });
+
+  it('offers the holiday switch in a season only, and one event per press (092, W5)', async () => {
+    const { analytics } = await import('../apps/web/src/analytics/service');
+    try {
+      season.on = null;
+      const off = render(<UserMenu />);
+      fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+      expect(screen.queryByRole('menuitemcheckbox', { name: 'Holiday decorations' })).toBeNull();
+      off.unmount();
+
+      season.on = 'winter';
+      vi.mocked(analytics.track).mockClear();
+      render(<UserMenu />);
+      fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+      const row = screen.getByRole('menuitemcheckbox', { name: 'Holiday decorations' });
+      expect(row.getAttribute('aria-checked')).toBe('true');
+      fireEvent.click(row);
+      expect(localStorage.getItem('holiday-decorations')).toBe('off');
+      expect(
+        vi.mocked(analytics.track).mock.calls.filter(c => c[0] === 'setting_changed')
+      ).toHaveLength(1);
+      expect(
+        screen
+          .getByRole('menuitemcheckbox', { name: 'Holiday decorations' })
+          .getAttribute('aria-checked')
+      ).toBe('false');
+    } finally {
+      season.on = null;
+    }
   });
 });

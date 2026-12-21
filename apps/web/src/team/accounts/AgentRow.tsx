@@ -44,6 +44,7 @@ import { AgentIdentity } from './AgentIdentity';
 import { AgentLabels } from './AgentLabels';
 import { AgentTasksPeek } from './AgentTasksPeek';
 import { useTeam } from '../TeamContext';
+import { useCreateTaskForThing } from '../tasks/useCreateTaskForThing';
 import { copyText } from '../../two-factor/clipboard';
 import { runCountKey, taskCountKey } from './plural';
 import {
@@ -216,6 +217,10 @@ export function AgentRow({
   ] as const;
   const { push } = useToasts();
   const { activeTeam } = useTeam();
+  const { canCreate: canCreateTask, create: createTaskFor } = useCreateTaskForThing(
+    activeTeam?.id ?? '',
+    'account'
+  );
   /**
    * The "…" the menu hangs from. The delete dialog returns focus here by hand:
    * the menu item that opened it is gone by the time the dialog reads
@@ -575,6 +580,10 @@ export function AgentRow({
                   editingRun,
                   onCopyId: copyId,
                   onHistory,
+                  onCreateTask:
+                    canCreateTask && activeTeam
+                      ? () => void createTaskFor({ name: tag, agentRowId: agent.id })
+                      : undefined,
                   historyLabel: `${t('financeHistory')} · ${accountName} · ${agent.agentId}`,
                   onEditRun: canEdit ? item => onRunEditingChange({ runId: item.id }) : undefined,
                   onDeleteRun: canEdit ? item => void run(() => onDeleteRun(item)) : undefined,

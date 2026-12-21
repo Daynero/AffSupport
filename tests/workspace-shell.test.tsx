@@ -12,6 +12,21 @@ import { makeClient, makeTeam } from './team-space-fixtures';
 import '../apps/web/src/team/workspace/WorkspaceShell';
 import '../apps/web/src/team/explorer/ExplorerShell';
 
+// The tasks chunk, held until the test lets it go: a press on its tab must show the mark for
+// as long as the code is on its way (092, W4).
+const taskChunk = vi.hoisted(() => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  return { gate, release: () => release(), held: { on: false } };
+});
+vi.mock('../apps/web/src/team/tasks/TaskSpace', async importOriginal => {
+  const actual = await importOriginal<typeof import('../apps/web/src/team/tasks/TaskSpace')>();
+  if (taskChunk.held.on) await taskChunk.gate;
+  return actual;
+});
+
 const STORAGE_KEY = 'wishly.active-team.v1';
 
 afterEach(() => {
@@ -148,4 +163,27 @@ describe('content-first workspace shell', () => {
     // The writes are the only thing that goes away.
     expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull();
   });
+
+  it('keeps the wait mark on the pressed tab while its code is still arriving (092, W4)', async () => {
+    const team = makeTeam();
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([team]),
+      listMaterials: vi.fn().mockResolvedValue([])
+    });
+    taskChunk.held.on = true;
+    renderEnteredSpace(client, team.id);
+    await screen.findByText('This folder is empty.');
+    const frame = () => document.querySelector('.team-space-tabs-frame');
+
+    fireEvent.click(screen.getByRole('link', { name: /^Tasks/ }));
+    await waitFor(() => expect(frame()?.hasAttribute('data-pending')).toBe(true));
+    // Past the 1.2 s a section gets to fill, the code is still not here: the mark stays.
+    await new Promise(resolve => setTimeout(resolve, 1_500));
+    expect(frame()?.hasAttribute('data-pending')).toBe(true);
+
+    taskChunk.release();
+    await waitFor(() => expect(frame()?.hasAttribute('data-pending')).toBe(false), {
+      timeout: 5_000
+    });
+  }, 20_000);
 });

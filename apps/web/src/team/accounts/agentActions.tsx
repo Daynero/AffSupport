@@ -5,6 +5,7 @@ import {
   ArrowUp,
   Copy,
   History,
+  SquarePlus,
   Pencil,
   SquarePen,
   Trash2
@@ -27,6 +28,7 @@ import type { TranslationKey } from '../../i18n';
 export const AGENT_ACTION_IDS = [
   'copyId',
   'history',
+  'createTask',
   'editRun',
   'deleteRun',
   'edit',
@@ -49,6 +51,8 @@ export interface AgentActionContext {
   editingRun: boolean;
   onCopyId: () => void;
   onHistory?: () => void;
+  /** Opens a task with this agent's tag; present for a reader who may create tasks. */
+  onCreateTask?: () => void;
   /** The history's full name — the account and the id, as the money drawer is titled. */
   historyLabel?: string;
   /** Each present only for a reader who may change the agent. */
@@ -125,6 +129,17 @@ export function agentMenuEntries(context: AgentActionContext, t: Translate): Men
         ])
       : [];
   const agent: MenuEntry[] = [
+    ...(context.onCreateTask
+      ? [
+          {
+            id: 'createTask',
+            label: t('materialActionCreateTask'),
+            ariaLabel: named('materialActionCreateTask'),
+            icon: icon(SquarePlus),
+            onSelect: context.onCreateTask
+          }
+        ]
+      : []),
     ...(context.onEdit
       ? [
           {

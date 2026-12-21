@@ -39,7 +39,7 @@ import { forgetSpaceMediaUrl } from '../storage/spaceMediaUrls';
 import { retryTileOnce } from './tileRetry';
 import { TileHoverFrames } from './TileHoverFrames';
 import { useSpriteRecipesVersion } from '../storage/spriteRecipes';
-import { KIND_LABEL, KIND_REASON, previewSummary } from './rowKinds';
+import { KIND_REASON, kindLabelKey, previewSummary } from './rowKinds';
 import { knownBroken, markBroken } from './brokenPictures';
 import { KindIcon } from './KindIcon';
 import { KindNote } from './KindNote';
@@ -47,6 +47,9 @@ import { useMaterialDrag } from './materialDrag';
 import { suppressShiftTextSelection, useRowPress } from './useSelectionGestures';
 import type { Modifiers } from './selectionGestures';
 import { RowActions, type RowActionsProps } from './RowActions';
+import { RowName } from './RowName';
+import { useReturnToViewedFile } from './useReturnToViewedFile';
+import { warmPreviewActions } from '../preview/warmPreviewActions';
 import { useExplorer } from './ExplorerProvider';
 import { MorePages } from './MorePages';
 import { MaterialTags } from '../labels/MaterialTags';
@@ -133,6 +136,7 @@ export function ContentGrid({
 }) {
   const { t } = useI18n();
   const { teamId, openFolder, selectedId, select, selectedIds, toggleSelected } = useExplorer();
+  useReturnToViewedFile();
   const drag = useMaterialDrag({ selectedIds, rows, onDropMaterials });
   const press = useRowPress(rows);
   /*
@@ -413,7 +417,10 @@ function Tile({
 
   const open = () => {
     if (row.kind === 'folder') onOpenFolder(row.driveFileId);
-    else onPreview?.(previewSummary(row));
+    else {
+      warmPreviewActions();
+      onPreview?.(previewSummary(row));
+    }
   };
 
   return (
@@ -542,7 +549,9 @@ function Tile({
       )}
       <div className="team-explorer-tile-caption">
         <span className="team-explorer-tile-name" title={row.name}>
-          {row.name}
+          <RowName row={row} actions={actions}>
+            {row.name}
+          </RowName>
         </span>
         {/* One quiet line under the name, as Drive and Frame.io draw it (024):
             the picture already says "image" or "video", so the kind is named
@@ -554,8 +563,8 @@ function Tile({
           <span className="team-explorer-tile-facts">
             {[
               row.kind === 'folder' && folderCount > 0 ? String(folderCount) : null,
-              image || row.kind === 'folder' ? null : t(KIND_LABEL[row.kind]),
-              row.kind === 'folder' ? null : displayedSize(row.sizeBytes, row.mimeType),
+              image || row.kind === 'folder' ? null : t(kindLabelKey(row)),
+              row.kind === 'folder' ? null : displayedSize(row.sizeBytes, row.mimeType, language),
               row.modifiedAt ? formatDate(row.modifiedAt, language) : null
             ]
               .filter(Boolean)
@@ -579,7 +588,7 @@ const NO_COMPANIONS: readonly TeamMaterialRow[] = [];
 /** What a companion is, in a word: the name says "catalog", the kind says "transcript". */
 function companionLabel(row: TeamMaterialRow): TranslationKey {
   if (/_catalog$/iu.test(row.name.trim())) return 'teamExplorerCompanionCatalog';
-  return KIND_LABEL[row.kind];
+  return kindLabelKey(row);
 }
 
 /**

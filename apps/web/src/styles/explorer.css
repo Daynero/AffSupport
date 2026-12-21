@@ -18,31 +18,97 @@
 /* Its own columns: the explorer's row is built for a checkbox, a kind, a size
    and a menu, and the trash has none of those. Borrowing the chrome without
    the template pushed the restore button past the row's own right edge. */
+/* Check, picture, name, where from, when, days left, the row's words. */
 .team-explorer-rows.team-trash-list {
-  --ui-table-columns: auto minmax(0, 1fr) minmax(0, 12rem) auto;
+  /* The name takes what the others leave; «where from» is its own width up to a cap, and the
+     dates and days are no wider than their words. */
+  --ui-table-columns: auto auto minmax(0, 1fr) fit-content(10rem) auto auto auto;
 }
-.team-explorer-rows.team-trash-list .team-trash-row-glyph {
+.team-explorer-rows.team-trash-list .team-explorer-row-check {
   grid-column: 1;
 }
-.team-explorer-rows.team-trash-list .team-explorer-row-date {
+.team-explorer-rows.team-trash-list .team-trash-row-glyph {
+  grid-column: 2;
+}
+.team-explorer-rows.team-trash-list .team-explorer-row-name {
   grid-column: 3;
 }
-.team-explorer-rows.team-trash-list .team-explorer-row-actions {
+.team-explorer-rows.team-trash-list .team-trash-row-origin {
   grid-column: 4;
+}
+.team-explorer-rows.team-trash-list .team-trash-row-deleted {
+  grid-column: 5;
+}
+.team-explorer-rows.team-trash-list .team-trash-row-left {
+  grid-column: 6;
+}
+.team-explorer-rows.team-trash-list .team-explorer-row-actions {
+  grid-column: 7;
   display: flex;
   justify-content: flex-end;
   gap: var(--space-1);
 }
-@container (max-width: 620px) {
-  .team-trash-list .team-explorer-row-date {
+.team-trash-list .team-trash-row-origin,
+.team-trash-list .team-trash-row-deleted,
+.team-trash-list .team-trash-row-left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (max-width: 760px) {
+  .team-trash-list .team-trash-row-origin,
+  .team-trash-list .team-trash-row-deleted {
     display: none;
   }
 }
-/* A name nobody can click should not be painted as a link. */
+/* A name nobody can click should not be painted as a link. A long one ends in an ellipsis, with
+   the table's own gap before the next column; its full text is the title. */
 .team-trash-list .team-explorer-row-name {
-  padding-inline: var(--space-1);
+  gap: var(--space-2);
+  padding-inline: var(--space-1) var(--space-3);
   color: var(--color-text);
   font-weight: 500;
+}
+.team-trash-list .team-trash-row-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-trash-list .team-trash-row-origin,
+.team-trash-list .team-trash-row-deleted,
+.team-trash-list .team-trash-row-left {
+  padding-inline-end: var(--space-3);
+}
+/* Shift on a row takes a run of rows, never a run of their text. */
+.team-trash-list .team-explorer-row {
+  user-select: none;
+}
+/* The bar's × is the icon with its name; the word beside it is the count's job, said already. */
+.team-trash-selection-bar .ui-selection-clear-label {
+  display: none;
+}
+/* The row's two words show where the pointer or the keyboard is on the row, and always where
+   there is no hover (090, FR-037). Hidden by opacity, so Tab still reaches them. */
+@media (hover: hover) {
+  .team-trash-list
+    .team-explorer-row:not(:hover):not(:focus-within):not(.is-checked):not([aria-selected='true'])
+    .team-explorer-row-actions {
+    opacity: 0;
+  }
+}
+/* «Delete forever» is quiet on the row; it turns the danger colour only when it is pointed at. */
+.team-trash-list .team-trash-row-forever:hover:not(:disabled) {
+  color: var(--color-error-text);
+}
+/* The list is the keyboard's zone (⌘A, Escape) without drawing a frame of its own. */
+.team-trash-keys {
+  outline: none;
 }
 /* The explorer's rows are 40px controls; the trash borrows their chrome, so its
    restore reads as the same rhythm rather than a shorter row. */
@@ -1185,6 +1251,40 @@
   min-width: 0;
   flex: 1 1 auto;
 }
+/* While the name is a field (090, FR-033) it is a box of its own, not two clamped lines. */
+.team-explorer-tile-name:has(.team-explorer-rename) {
+  display: block;
+  overflow: visible;
+}
+.team-explorer-rename {
+  display: block;
+  min-width: 0;
+  font-weight: 400;
+}
+.team-explorer-rename form {
+  margin: 0;
+}
+.team-explorer-row-name .team-explorer-rename {
+  flex: 1 1 auto;
+  max-width: 28rem;
+}
+/* The note beside its row (090, FR-033): the editor's own width. */
+.team-material-note-popover {
+  width: 20rem;
+  padding: var(--space-3);
+}
+/* «Теги» and «Примітка» opened from the viewer's header must stand above the viewer, which is
+   itself above every ordinary anchored surface (the surface reads its rung from this property). */
+.team-row-popover {
+  /* The anchored layer sets its own rung inline, from this property: raised, not overridden. */
+  --layer-anchored: var(--layer-tooltip);
+}
+.team-explorer-rename-error {
+  display: block;
+  margin-top: var(--space-1);
+  font-weight: 400;
+  white-space: normal;
+}
 .team-explorer-tile-name {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1783,7 +1883,7 @@
    (090, FR-037), not on all of them at once. They are hidden by opacity, never display, so Tab
    still reaches them — and focus on one shows it, with the rest of the row. A screen with no
    hover (touch) keeps them always visible: the media query leaves them alone there. The trash
-   list keeps its own always-visible «Відновити». */
+   list has the same rule in its own block. */
 @media (hover: hover) {
   .team-explorer-rows:not(.team-trash-list)
     .team-explorer-row:not(:hover):not(:focus-within):not(.is-checked):not([aria-selected='true'])
@@ -2154,6 +2254,24 @@
   font-size: var(--text-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The path is a way to the folder: it reads as the line it replaced and underlines on hover. */
+.team-explorer-result-where .team-explorer-result-path {
+  display: inline;
+  height: auto;
+  min-height: 0;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-explorer-result-where .team-explorer-result-path:hover {
+  background: transparent;
+  color: var(--color-text);
+  text-decoration: underline;
 }
 .team-explorer-result-matched {
   margin-inline-end: var(--space-1);

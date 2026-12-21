@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import type { StorageBackend, TeamErrorCode } from '@video-compressor/shared';
 import { TEAM_ERROR_CODES } from '@video-compressor/shared';
 import type { TranslationKey } from '../i18n';
@@ -287,6 +288,14 @@ const R2_COPY: Partial<Record<string, TranslationKey>> = {
 let ambientStorage: StorageBackend | undefined;
 export function setAmbientStorage(storage: StorageBackend | undefined): void {
   ambientStorage = storage;
+}
+
+/** Holds the ambient storage while a space is open; leaving or changing the space clears it. */
+export function useAmbientStorage(onSoty: boolean): void {
+  useEffect(() => {
+    setAmbientStorage(onSoty ? 'r2' : undefined);
+    return () => setAmbientStorage(undefined);
+  }, [onSoty]);
 }
 
 /**
