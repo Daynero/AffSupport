@@ -1856,7 +1856,7 @@ export const uk: Record<keyof typeof en, string> = {
   installationHelp: 'Допомога зі встановленням',
   installTitle: 'Встановлення Soty',
   install1: 'Відкрийте завантажений файл.',
-  install2: 'Перетягніть Soty у теку «Програми».',
+  install2: 'Перетягніть Soty у папку «Програми».',
   install3: 'Відкрийте Soty з «Програм». Якщо macOS запитає — натисніть «Відкрити».',
   compressionSettings: 'Налаштування стиснення',
   compressionMode: 'Режим',
