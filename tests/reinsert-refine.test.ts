@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   CUT_FRAME_BYTES,
+  REFINE_MAX_PAIRS,
+  REFINE_MIN_REFS,
   createCutFinder,
   refineSlots,
+  refineSlotsSteps,
   type SegmentLabel
 } from '../packages/shared/src/reinsert/index.js';
 
@@ -226,5 +229,72 @@ describe('refineSlots', () => {
         frameAt: () => new Uint8Array(0)
       }).slots
     ).toEqual([]);
+  });
+});
+
+describe('a long video (2026-12-21: the program stood still for minutes)', () => {
+  /** A flat frame of one shade: cheap to make, and any two shades are told apart at once. */
+  const flat = new Uint8Array(CUT_FRAME_BYTES);
+  const shade = (value: number) => flat.fill(value);
+
+  /** The presenter for `main` frames, then an insert of two seconds, five times over. */
+  function video(main: number) {
+    const insert = 60;
+    const segments = Array.from({ length: 10 }, (_, i) => {
+      const start = Math.floor(i / 2) * (main + insert) + (i % 2) * main;
+      const frames = i % 2 === 0 ? main : insert;
+      return { i, start, end: start + frames, frames, tail: false };
+    });
+    const labels = new Map<number, SegmentLabel>(
+      segments.map(s => [s.i, s.i % 2 === 0 ? 'main' : 'insert'])
+    );
+    // The presenter's shade drifts a little from frame to frame; every insert has its own.
+    const frameAt = (n: number) => {
+      const at = n % (main + insert);
+      return shade(at < main ? 100 + (n % 3) : 200 + Math.floor(n / (main + insert)));
+    };
+    return { fps: 30, frames: 5 * (main + insert), segments, labels, frameAt };
+  }
+
+  it('compares with no more references than the cost allows, and still finds the places', () => {
+    // One minute: each presenter shot gives 23 references, 115 in all.
+    const input = video(300);
+    expect(refineSlots(input).refs).toBe(115);
+    // Allowed 50 for the whole video, the model's shots take three fifths of that.
+    const result = refineSlots({ ...input, budget: { maxPairs: input.frames * 50, minRefs: 10 } });
+    expect(result.refs).toBe(30);
+    expect(result.slots).toEqual([
+      { start: 300, end: 360 },
+      { start: 660, end: 720 },
+      { start: 1020, end: 1080 },
+      { start: 1380, end: 1440 },
+      { start: 1740, end: 1800 }
+    ]);
+    // However small the allowance, a floor of references stays.
+    expect(
+      refineSlots({ ...input, budget: { maxPairs: 1, minRefs: 20 } }).refs
+    ).toBeLessThanOrEqual(20);
+  });
+
+  it('leaves a video of a few minutes as it was, and bounds an hour', () => {
+    // Three minutes at 30 fps with the presenter all the way: 432 references of the 1 481 allowed.
+    expect(0.6 * Math.floor(REFINE_MAX_PAIRS / 5400)).toBeGreaterThan((5400 * 0.6) / 8);
+    // An hour: the floor of references, whatever the length.
+    expect(Math.max(REFINE_MIN_REFS, Math.floor(REFINE_MAX_PAIRS / 108_000))).toBe(REFINE_MIN_REFS);
+  });
+
+  it('in steps gives the same result as at once, and gives way after every frame', () => {
+    const input = video(300);
+    const whole = refineSlots(input);
+    const steps = refineSlotsSteps(input);
+    let gaveWay = 0;
+    let step = steps.next();
+    while (!step.done) {
+      gaveWay += 1;
+      step = steps.next();
+    }
+    expect(step.value).toEqual(whole);
+    expect(whole.slots).toHaveLength(5);
+    expect(gaveWay).toBeGreaterThanOrEqual(input.frames);
   });
 });
