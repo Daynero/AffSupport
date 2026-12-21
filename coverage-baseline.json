@@ -513,7 +513,6 @@
     "apps/web/src/team/launches/LaunchSpace.tsx": 92.62,
     "apps/web/src/team/launches/SubBuilder.tsx": 98.34,
     "apps/web/src/team/launches/analytics.ts": 92.91,
-    "apps/web/src/team/launches/campaignCountLabel.ts": 100,
     "apps/web/src/team/launches/launchCatalogDefaults.ts": 100,
     "apps/web/src/team/launches/launchDraftDefaults.ts": 100,
     "apps/web/src/team/launches/launchPublicationTiming.ts": 100,
@@ -887,6 +886,11 @@
       "coverage": 30.2,
       "removed_in": "4a07c4dc2a6f379c508e49d17aedabd8b3de2031",
       "reason": "The floating labels of the old public home page went with that page when the open pages were rebuilt (093, marketing polish). Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/team/launches/campaignCountLabel.ts": {
+      "coverage": 100,
+      "removed_in": "48f00af35097f8dcb6fedea2910334b58b74ec16",
+      "reason": "The campaign count's word moved into launchPresentation with the rest of the card's words, dropping a 186 B chunk (096, launch polish). Global and remaining numeric floors unchanged."
     }
   }
 }
