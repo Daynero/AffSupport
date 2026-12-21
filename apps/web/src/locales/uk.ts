@@ -2062,6 +2062,12 @@ export const uk: Record<keyof typeof en, string> = {
   accountLocalAppUnknownHint:
     'Канал релізів не відповів. Soty перевірить ще раз самостійно, коли ви повернетесь на цю вкладку.',
   accountLocalAppBetaHint: 'Бета-збірка ніколи не звертається до продового каналу релізів.',
+  accountStartAtSignIn: 'Запускати Soty під час входу',
+  accountStartAtSignInBlockedWindows:
+    'Вимкнено в Диспетчері задач → Автозавантаження. Увімкніть Soty там.',
+  accountStartAtSignInBlockedMac:
+    'Вимкнено в Системних параметрах → Загальні → Обʼєкти входу. Увімкніть Soty там.',
+  accountStartAtSignInFailed: 'Не вдалося змінити. Спробуйте ще раз.',
   accountLocalAppDownloadUpdate: 'Завантажити оновлення',
   accountLocalAppDownload: 'Завантажити застосунок',
   accountLocalAppLastSeen: 'Востаннє бачили версію {version}',

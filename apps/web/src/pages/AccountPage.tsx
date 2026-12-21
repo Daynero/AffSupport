@@ -59,7 +59,7 @@
  * the count, to decide whether the card exists. Both read the same promise.
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Languages,
   LogOut,
@@ -105,6 +105,9 @@ import { useCoalescedWrite } from '../team/tasks/useCoalescedWrite';
 import { SettingsSection } from '../team/workspace/SettingsSection';
 
 type Translator = ReturnType<typeof useI18n>['t'];
+
+// «Запускати Soty під час входу»: drawn only with a connected local app, so it waits for one.
+const StartAtSignIn = lazy(() => import('../components/StartAtSignIn'));
 
 export default function AccountPage() {
   const { profile, user } = useAuth();
@@ -644,7 +647,14 @@ function LocalAppSection() {
  * empty frame with a heading would be a promise the page cannot keep.
  */
 function ThisComputerSettings() {
-  return null;
+  // The row's chunk is fetched only from a local app that can serve it.
+  const { capabilities } = useAgent();
+  if (!capabilities.includes('login-item-v1')) return null;
+  return (
+    <Suspense fallback={null}>
+      <StartAtSignIn />
+    </Suspense>
+  );
 }
 
 // ---------------------------------------------------------------------------------------------

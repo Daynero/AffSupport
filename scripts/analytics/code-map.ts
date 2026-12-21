@@ -605,6 +605,11 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     files: [AGENT_INDEX],
     check: 'A boot record: compare with the failure time to see whether the local app restarted.'
   },
+  'boot:login_item_changed': {
+    files: ['apps/agent/src/login-item/service.ts', AGENT_INDEX],
+    check:
+      'The person flipped «Запускати Soty під час входу» on the page: enabled is the choice, confirmed whether the host applied it within 6 s, status what the system says (blocked + task-manager = Task Manager → Startup apps; requires-approval = System Settings → Login Items). boot:started carries startReason (login, manual, update, install or unknown) and loginItem for every run; the native side is LoginItem in the Windows host and the macOS launcher.'
+  },
   'boot:tools_probed': {
     files: [AGENT_INDEX, AGENT_FFMPEG_TOOLS],
     check: 'Which bundled media tools the boot probe found missing.'

@@ -30,7 +30,10 @@ describe('the tray host is a launcher, on the same contract as the macOS one', (
     'AGENT_SUPPORT_DIRECTORY_NAME',
     'AGENT_NATIVE_TOKEN',
     'AGENT_LAUNCHER_PID',
-    'AGENT_ENTITLEMENT_PUBLIC_KEY'
+    'AGENT_ENTITLEMENT_PUBLIC_KEY',
+    // «Start Soty when I sign in»: the host serves it and says how it was started.
+    'AGENT_LOGIN_ITEM',
+    'AGENT_START_REASON'
   ];
 
   it.each(REQUIRED_BY_THE_AGENT)('passes %s, as the macOS launcher does', variable => {
@@ -177,10 +180,38 @@ describe('installer upgrade path', () => {
     expect(installer).not.toMatch(/taskkill[^'\n]*\/T\b/u);
   });
 
-  it('registers autostart per-user and removes it on uninstall', () => {
-    expect(installer).toContain('Root: HKCU; Subkey: "Software');
-    expect(installer).toContain('CurrentVersion\\Run"');
-    expect(installer).toMatch(/Flags: uninsdeletevalue/u);
+  it('leaves autostart to the host, which runs as the person, and removes it on uninstall', () => {
+    // An elevated installer writes HKCU of whoever elevated: with another account's
+    // credentials that is the administrator, not the person who uses Soty (2026-12-21).
+    // And an installer that wrote the value would put it back over the person's «off».
+    expect(installer).not.toMatch(/^\[Registry\]/mu);
+    expect(installer).not.toMatch(/Root: HKCU/u);
+    expect(installer).toContain(
+      "RegDeleteValue(HKEY_CURRENT_USER, 'Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'Soty')"
+    );
+    const loginItem = readFileSync('packaging/windows/SotyAgentHost/LoginItem.cs', 'utf8');
+    expect(loginItem).toContain('Registry.CurrentUser.CreateSubKey(RunKeyPath');
+    expect(loginItem).toContain('@"Software\\Microsoft\\Windows\\CurrentVersion\\Run"');
+    // Task Manager's «Disabled» is read, never overwritten.
+    expect(loginItem).toContain('StartupApproved\\Run');
+    expect(loginItem).not.toMatch(/OpenSubKey\(StartupApprovedKeyPath, writable: true\)/u);
+    expect(loginItem).toContain('public const string LoginArgument = "--login"');
+    expect(loginItem).toContain('ExpectedCommand => $"\\"{executablePath}\\" {LoginArgument}"');
+  });
+
+  it('starts the host after install as the person, not elevated', () => {
+    const run = installer.slice(installer.indexOf('[Run]'), installer.indexOf('[UninstallRun]'));
+    expect(run).toContain('runasoriginaluser');
+    expect(run).toContain('Parameters: "--after-install"');
+  });
+
+  it('gives a start at sign-in time to become ready instead of calling it a failure', () => {
+    expect(trayApplication).toContain('MaxReadinessAttemptsAtSignIn');
+    expect(trayApplication).toContain(
+      'startReason == "login" ? MaxReadinessAttemptsAtSignIn : MaxReadinessAttempts'
+    );
+    // The lock owner applies a choice made on the page on the same 3-second tick.
+    expect(trayApplication).toContain('if (ownsInstanceLock) PollLoginItem();');
   });
 
   it('leaves a way to start Soty again without the installer', () => {
@@ -279,8 +310,9 @@ describe('smoke harness covers the gates the release depends on', () => {
   const required = [
     'silent-install',
     'installed-layout',
-    'autostart-run-key',
     'host-starts-agent',
+    'autostart-run-key',
+    'login-item-toggle',
     'advertised-capabilities',
     'compress-a-video',
     'transcribe-media',

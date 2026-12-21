@@ -20,7 +20,8 @@ const PLATFORM_REQUIREMENTS: Partial<Record<AgentCapability, keyof PlatformCapab
   'finder-compression': 'fileManagerMediaActions',
   'native-file-picker': 'nativeFilePicker',
   'directory-intake': 'directoryIntake',
-  'native-app-updates-v1': 'nativeAppUpdates'
+  'native-app-updates-v1': 'nativeAppUpdates',
+  'login-item-v1': 'loginItem'
 };
 
 /**

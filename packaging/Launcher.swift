@@ -480,6 +480,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var agentReady = false
   /// Set once, on the first start for this user (see `claimFirstLaunch`).
   private var openSiteWhenReady = false
+  /// login, manual or update — how this launcher was started (packages/shared/src/login-item.ts).
+  private var startReason = "manual"
+  /// «Open Soty at Login» (packaging/MenuBar/LoginItem.swift); only the lock owner applies it.
+  private lazy var loginItem: LoginItemController? = {
+    guard
+      let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+        .first
+    else { return nil }
+    return LoginItemController(
+      directory: root.appendingPathComponent(effectiveSupportDirectoryName, isDirectory: true),
+      // On for released builds; a beta, dev or test-fixture bundle on a developer's Mac is not.
+      enabledByDefault: releaseChannel == "stable" && effectiveSupportDirectoryName == supportDirectoryName
+    )
+  }()
+  private weak var loginItemMenuItem: NSMenuItem?
   /// The first start opens the site; the Finder offer, 1.5 s after readiness, landed on
   /// top of the page the person came for and took its focus (070 T069). On that start it
   /// waits: the offer is not marked as made, so the next start of Soty makes it.
@@ -527,6 +542,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private weak var updateStatusItem: NSMenuItem?
   private weak var restartUpdateItem: NSMenuItem?
 
+  func applicationWillFinishLaunching(_ notification: Notification) {
+    // The open-application event that says «login item» is current only now.
+    if ProcessInfo.processInfo.environment["AGENT_UPDATE_HANDOFF"] == "1" {
+      startReason = "update"
+    } else if launchedAsLoginItem() {
+      startReason = "login"
+    }
+  }
+
   func applicationDidFinishLaunching(_ notification: Notification) {
     guard installedLocationAllowed() else {
       showFailure(
@@ -548,6 +572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // Soty has run here before.
       openSiteWhenReady = decideFirstLaunch()
       finderOfferDeferred = openSiteWhenReady
+      loginItem?.reconcileAtStart()
       initializeNativeUpdates()
       startAgentWhenPortIsFree()
     } else if ProcessInfo.processInfo.environment["AGENT_UPDATE_HANDOFF"] == "1" {
@@ -672,6 +697,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       keyEquivalent: ""
     )
     versionItem.isEnabled = false
+    let loginMenuItem = menu.addItem(
+      withTitle: "Open Soty at Login",
+      action: #selector(toggleLoginItem),
+      keyEquivalent: ""
+    )
+    loginMenuItem.target = self
+    loginItemMenuItem = loginMenuItem
     let updateItem = menu.addItem(
       withTitle: "",
       action: nil,
@@ -727,8 +759,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  private func refreshLoginItemMenu() {
+    guard let item = loginItemMenuItem else { return }
+    let status = loginItem?.status ?? "unsupported"
+    item.isHidden = loginItem == nil
+    item.state = status == "enabled" ? .on : .off
+    item.title =
+      status == "blocked" ? "Open Soty at Login (allow in System Settings)…" : "Open Soty at Login"
+  }
+
+  @objc private func toggleLoginItem() {
+    guard let loginItem else { return }
+    if loginItem.status == "blocked" {
+      loginItem.openSystemSettings()
+      return
+    }
+    loginItem.setFromMenu(loginItem.status != "enabled")
+    refreshLoginItemMenu()
+  }
+
   private func showStatusMenu() {
     guard let statusItem, let statusMenu else { return }
+    refreshLoginItemMenu()
     widget.hide()
     statusItem.menu = statusMenu
     statusItem.button?.performClick(nil)
@@ -977,6 +1029,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if acquireInstanceLock() {
       handoffTimer?.invalidate()
       handoffTimer = nil
+      loginItem?.reconcileAtStart()
       portWaitAttempts = 0
       startAgentWhenPortIsFree()
     } else if handoffAttempts >= 48 {
@@ -1072,6 +1125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self.updateDrainRequestInFlight = false
       self.clearUpdateStatus()
       if self.acquireInstanceLock() {
+        self.loginItem?.reconcileAtStart()
         self.startAgentWhenPortIsFree()
       } else {
         self.beginHandoff()
@@ -1204,6 +1258,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       "AGENT_INSTALLED_RELEASE_PATH": resources.appendingPathComponent("release.json").path,
       "AGENT_NATIVE_TOKEN": nativeToken,
       "AGENT_ENTITLEMENT_PUBLIC_KEY": "__AGENT_ENTITLEMENT_PUBLIC_KEY__",
+      // This launcher serves «Open Soty at Login» (packaging/MenuBar/LoginItem.swift) and says
+      // how it was started: login, manual or update (packages/shared/src/login-item.ts).
+      "AGENT_LOGIN_ITEM": loginItem == nil ? "0" : "1",
+      "AGENT_START_REASON": startReason,
     ]
     if let updater = nativeUpdates {
       packagedEnvironment["AGENT_NATIVE_UPDATES"] = "1"
@@ -1342,6 +1400,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func beginInstalledBuildMonitoring() {
     updateMonitorTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
       self?.checkInstalledBuild()
+      // The same tick applies a choice made on the page and notices one made in System
+      // Settings. Only the copy holding the instance lock speaks for this Mac.
+      if let self, self.lockFD >= 0, !self.isTerminating { self.loginItem?.poll() }
     }
   }
 

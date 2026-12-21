@@ -23,6 +23,12 @@ import { WindowsSuspendHelper } from './windows-suspend.js';
 /** Feature switches for behavior that only some platforms can offer. */
 export interface PlatformCapabilities {
   nativeAppUpdates?: boolean;
+  /**
+   * Starting Soty at sign-in, applied by the native host (the Windows tray host's Run value,
+   * the macOS launcher's SMAppService login item). True only under a packaged host that said
+   * it serves the exchange (`AGENT_LOGIN_ITEM=1`); the agent itself never touches the OS here.
+   */
+  loginItem?: boolean;
   recoveryCredentials?: boolean;
   /** Native OS file/folder pickers (osascript on macOS). */
   nativeFilePicker: boolean;
@@ -54,12 +60,17 @@ export interface PlatformCapabilities {
   processPause: boolean;
 }
 
+function loginItemHostPresent(): boolean {
+  return process.env.PACKAGED_APP === '1' && process.env.AGENT_LOGIN_ITEM === '1';
+}
+
 export function capabilities(): PlatformCapabilities {
   switch (process.platform) {
     case 'darwin':
       return {
         nativeAppUpdates:
           process.env.PACKAGED_APP === '1' && process.env.AGENT_NATIVE_UPDATES === '1',
+        loginItem: loginItemHostPresent(),
         recoveryCredentials: true,
         nativeFilePicker: true,
         directoryIntake: true,
@@ -72,6 +83,7 @@ export function capabilities(): PlatformCapabilities {
     case 'win32':
       // Pickers are PowerShell WinForms dialogs (files/picker.ts).
       return {
+        loginItem: loginItemHostPresent(),
         recoveryCredentials: true,
         nativeFilePicker: true,
         directoryIntake: true,
