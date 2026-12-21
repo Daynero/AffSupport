@@ -1,5 +1,5 @@
-/* Winter holidays (Christmas and the New Year): the bee's hat and a sprig of holly on the
-   space banner, snow settled on blocks in heaps of a few shapes, icicles under the space's
+/* Winter holidays (Christmas and the New Year): the bee in a knitted hat and scarf and a
+   sprig of holly on the space banner, snow settled on blocks in heaps of a few shapes, icicles under the space's
    header, a garland of warm lights along it, and two depths of snow falling behind the page.
 
    Loaded only by the lazy holiday layer, and only inside the season with the
@@ -9,82 +9,13 @@
    absolute pseudo-element that does not catch the pointer, and what moves moves by
    transform or opacity alone. */
 
-/* ---- The hat ------------------------------------------------------------------------
-   A layer over the space banner's bee; the picture itself is untouched. The hat is drawn
-   in the bee picture's own pixels and placed with the numbers home.css gives the bee, so
-   it sits on the head at every banner height.
-
-   When /workspace-bee.png is redrawn, only the five numbers below change: the picture's
-   height in pixels, its width, and the hat's box on it (left, top, width, height, read off
-   the new picture where the hat should sit). The hat's own shape scales into that box. */
-:root[data-holiday='winter'] .home-tile-artwork {
-  --holiday-bee-image-width: 1312;
-  --holiday-bee-image-height: 1199;
-  --holiday-hat-left: 330;
-  --holiday-hat-top: 90;
-  --holiday-hat-width: 600;
-  --holiday-hat-height: 380;
-  container-type: size;
-  /* The bee's placement, as .home-tile-bee in home.css has it. */
-  --holiday-bee-right: calc(
-    var(--space-6) * 10 - var(--space-1-5) + var(--space-1) + var(--space-1-5)
-  );
-  --holiday-bee-bottom: calc((var(--space-6) + var(--space-1)) * -1 + var(--space-1-5));
-  /* One pixel of the bee picture: its height is 156.975% of the banner's. */
-  --holiday-bee-px: calc(156.975cqh / var(--holiday-bee-image-height));
-}
-
-:root[data-holiday='winter'] .home-tile-artwork::before,
-:root[data-holiday='winter'] .home-tile-artwork::after {
-  content: '';
-  position: absolute;
-  z-index: 2;
-  right: calc(
-    var(--holiday-bee-right) +
-      (var(--holiday-bee-image-width) - var(--holiday-hat-left) - var(--holiday-hat-width)) *
-      var(--holiday-bee-px)
-  );
-  bottom: calc(
-    var(--holiday-bee-bottom) +
-      (var(--holiday-bee-image-height) - var(--holiday-hat-top) - var(--holiday-hat-height)) *
-      var(--holiday-bee-px)
-  );
-  width: calc(var(--holiday-hat-width) * var(--holiday-bee-px));
-  height: calc(var(--holiday-hat-height) * var(--holiday-bee-px));
-  /* The bee leans 3° about the middle of its base; the hat leans with it. */
-  transform: rotate(-3deg);
-  transform-origin: calc(
-      (var(--holiday-bee-image-width) / 2 - var(--holiday-hat-left)) * var(--holiday-bee-px)
-    )
-    calc((var(--holiday-bee-image-height) - var(--holiday-hat-top)) * var(--holiday-bee-px));
-  -webkit-mask-size: 100% 100%;
-  mask-size: 100% 100%;
-  pointer-events: none;
-}
-
-:root[data-holiday='winter'] .home-tile-artwork::before {
-  background:
-    linear-gradient(to bottom, transparent 55%, var(--holiday-hat-fold) 80%),
-    radial-gradient(
-      circle at 46% 22%,
-      var(--holiday-hat-light),
-      var(--holiday-hat) 32%,
-      var(--holiday-hat-deep) 62%,
-      var(--holiday-hat-shadow) 100%
-    );
-  -webkit-mask-image: url('../holiday/winter/hat-cone.svg');
-  mask-image: url('../holiday/winter/hat-cone.svg');
-}
-
-:root[data-holiday='winter'] .home-tile-artwork::after {
-  background: radial-gradient(
-    circle at 40% 25%,
-    var(--holiday-fur) 30%,
-    var(--holiday-fur-shade) 70%,
-    var(--holiday-fur-deep)
-  );
-  -webkit-mask-image: url('../holiday/winter/hat-fur.svg');
-  mask-image: url('../holiday/winter/hat-fur.svg');
+/* ---- The winter bee -----------------------------------------------------------------
+   For the season the space banner's bee wears a knitted hat and a scarf: the same bee,
+   drawn so, at the same size and outline as /workspace-bee.png, so it takes its place
+   without moving. The picture is a file of this sheet, fetched only when the season is on
+   and the decorations are wanted; outside it, or switched off, the usual bee is back. */
+:root[data-holiday='winter'] .home-tile-bee {
+  content: url('../holiday/winter/bee.webp');
 }
 
 /* ---- A sprig of holly ---------------------------------------------------------------
@@ -100,23 +31,23 @@
   background:
     radial-gradient(
       circle at 44% 54%,
-      var(--holiday-hat-light) 0 1px,
-      var(--holiday-hat) 2.5px,
-      var(--holiday-hat-deep) 4.5px,
+      var(--holiday-berry-light) 0 1px,
+      var(--holiday-berry) 2.5px,
+      var(--holiday-berry-deep) 4.5px,
       transparent 5px
     ),
     radial-gradient(
       circle at 56% 57%,
-      var(--holiday-hat-light) 0 1px,
-      var(--holiday-hat) 2.5px,
-      var(--holiday-hat-deep) 4.5px,
+      var(--holiday-berry-light) 0 1px,
+      var(--holiday-berry) 2.5px,
+      var(--holiday-berry-deep) 4.5px,
       transparent 5px
     ),
     radial-gradient(
       circle at 49% 68%,
-      var(--holiday-hat-light) 0 1px,
-      var(--holiday-hat) 2.5px,
-      var(--holiday-hat-deep) 4.5px,
+      var(--holiday-berry-light) 0 1px,
+      var(--holiday-berry) 2.5px,
+      var(--holiday-berry-deep) 4.5px,
       transparent 5px
     ),
     linear-gradient(
@@ -127,14 +58,14 @@
     );
   -webkit-mask:
     url('../holiday/winter/holly.svg') 50% 50% / contain no-repeat,
-    radial-gradient(circle at 44% 54%, var(--holiday-fur) 5px, transparent 5.5px),
-    radial-gradient(circle at 56% 57%, var(--holiday-fur) 5px, transparent 5.5px),
-    radial-gradient(circle at 49% 68%, var(--holiday-fur) 5px, transparent 5.5px);
+    radial-gradient(circle at 44% 54%, var(--holiday-snow) 5px, transparent 5.5px),
+    radial-gradient(circle at 56% 57%, var(--holiday-snow) 5px, transparent 5.5px),
+    radial-gradient(circle at 49% 68%, var(--holiday-snow) 5px, transparent 5.5px);
   mask:
     url('../holiday/winter/holly.svg') 50% 50% / contain no-repeat,
-    radial-gradient(circle at 44% 54%, var(--holiday-fur) 5px, transparent 5.5px),
-    radial-gradient(circle at 56% 57%, var(--holiday-fur) 5px, transparent 5.5px),
-    radial-gradient(circle at 49% 68%, var(--holiday-fur) 5px, transparent 5.5px);
+    radial-gradient(circle at 44% 54%, var(--holiday-snow) 5px, transparent 5.5px),
+    radial-gradient(circle at 56% 57%, var(--holiday-snow) 5px, transparent 5.5px),
+    radial-gradient(circle at 49% 68%, var(--holiday-snow) 5px, transparent 5.5px);
   pointer-events: none;
 }
 
@@ -430,7 +361,7 @@
   animation-play-state: paused;
 }
 
-/* No motion for whoever asked for none: the settled snow, the lights and the hat stay,
+/* No motion for whoever asked for none: the settled snow, the lights and the bee's hat stay,
    the fall and the twinkle go. */
 @media (prefers-reduced-motion: reduce) {
   .holiday-snow {
