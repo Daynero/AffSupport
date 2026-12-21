@@ -1025,16 +1025,11 @@
 
 /* ---- Holiday decorations (lib/holiday-gate.ts) -----------------------------------------
    Only the lazy holiday sheets read these; outside a holiday's season nothing names them.
-   Winter: the bee's red hat with its white fur, settled snow and falling flakes. */
+   Winter: holly berries, settled snow and icicles, a garland's lights and falling flakes. */
 :root {
-  --holiday-hat-light: #ff7a8a;
-  --holiday-hat: #d7263d;
-  --holiday-hat-deep: #a3182e;
-  --holiday-hat-shadow: #6a0e1e;
-  --holiday-hat-fold: rgba(60, 0, 10, 0.45);
-  --holiday-fur: #ffffff;
-  --holiday-fur-shade: #dfe3ee;
-  --holiday-fur-deep: #b8bfd0;
+  --holiday-berry-light: #ff7a8a;
+  --holiday-berry: #d7263d;
+  --holiday-berry-deep: #a3182e;
   /* On the light theme a drift sits on white cards and a white stage, so it is faintly
      blue all over and blue-grey underneath; pure white would vanish. */
   --holiday-snow: #f5f8fe;
