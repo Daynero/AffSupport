@@ -76,6 +76,8 @@ export interface PaletteSpace {
   readOnly: boolean;
   /** The storage chip is there to open. */
   storage: boolean;
+  /** The «Uploads» tab is there (087: an owner's pilot); the palette offers it only then. */
+  uploads?: boolean;
 }
 
 const SECTION_LABEL: Record<TeamSection, TranslationKey> = {
@@ -83,6 +85,7 @@ const SECTION_LABEL: Record<TeamSection, TranslationKey> = {
   tasks: 'teamSectionTasks',
   launches: 'launchesTitle',
   studio: 'studioTitle',
+  uploads: 'uploadsTitle',
   accounts: 'teamSectionAccounts',
   members: 'teamSectionMembers'
 };
@@ -92,6 +95,7 @@ const SECTION_ICON = {
   tasks: ListChecks,
   launches: Rocket,
   studio: Clapperboard,
+  uploads: Upload,
   accounts: UserRound,
   members: Users
 } satisfies Record<TeamSection, PaletteResult['icon']>;
@@ -215,7 +219,9 @@ export function PaletteHost({
 
   const commands = useMemo<PaletteCommand[]>(() => {
     const filesWritable = can('upload') && (space?.browsable ?? true) && !space?.readOnly;
-    const list: PaletteCommand[] = TEAM_SECTIONS.map(section => ({
+    const list: PaletteCommand[] = TEAM_SECTIONS.filter(
+      section => section !== 'uploads' || space?.uploads
+    ).map(section => ({
       id: section,
       kind: 'section' as const,
       name: t(SECTION_LABEL[section]),

@@ -27,7 +27,14 @@ const SCOPE_LABEL: Record<ShortcutScope, TranslationKey> = {
   studio: 'shortcutScopeStudio'
 };
 
-export function ShortcutSheet({ onClose }: { onClose: () => void }) {
+export function ShortcutSheet({
+  onClose,
+  uploads = false
+}: {
+  onClose: () => void;
+  /** The «Uploads» tab is there (087: an owner's pilot), so its key is too. */
+  uploads?: boolean;
+}) {
   const { t } = useI18n();
   // Wide enough for two columns of groups (092): the Studio's keys no longer wait at the end of
   // a long scroll. The design system's widest narrow step is 1024 px.
@@ -44,7 +51,9 @@ export function ShortcutSheet({ onClose }: { onClose: () => void }) {
         <h2 id="workspace-shortcuts-title">{t('shortcutSheetTitle')}</h2>
         <div className={wide ? 'workspace-shortcuts-groups is-wide' : 'workspace-shortcuts-groups'}>
           {SHORTCUT_SCOPES.map(scope => {
-            const rows = WORKSPACE_SHORTCUTS.filter(shortcut => shortcut.scope === scope);
+            const rows = WORKSPACE_SHORTCUTS.filter(
+              shortcut => shortcut.scope === scope && (uploads || shortcut.id !== 'go-uploads')
+            );
             if (rows.length === 0) return null;
             return (
               <section key={scope}>

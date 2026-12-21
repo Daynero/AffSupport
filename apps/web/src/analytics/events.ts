@@ -235,6 +235,7 @@ export const NAV_SCREENS = [
   'team_tasks',
   'team_launches',
   'team_studio',
+  'team_uploads',
   'team_accounts',
   'team_members',
   'team_trash',

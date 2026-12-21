@@ -201,7 +201,7 @@ describe('the shortcut sheet', () => {
   it('lists every binding the registry holds, and nothing else', () => {
     render(
       <ToastProvider>
-        <ShortcutSheet onClose={vi.fn()} />
+        <ShortcutSheet onClose={vi.fn()} uploads />
       </ToastProvider>
     );
     const terms = screen.getAllByRole('term').map(node => node.textContent);
@@ -216,6 +216,17 @@ describe('the shortcut sheet', () => {
     for (const shortcut of WORKSPACE_SHORTCUTS) {
       expect(drawn).toContain(shortcutKeys(shortcut.keys).join(''));
     }
+  });
+
+  it('leaves out the key to Uploads where its tab is not there (087)', () => {
+    render(
+      <ToastProvider>
+        <ShortcutSheet onClose={vi.fn()} />
+      </ToastProvider>
+    );
+    const terms = screen.getAllByRole('term').map(node => node.textContent);
+    expect(terms).toHaveLength(WORKSPACE_SHORTCUTS.length - 1);
+    expect(terms).not.toContain('Uploads');
   });
 
   it('draws a chord as one cap per key', () => {

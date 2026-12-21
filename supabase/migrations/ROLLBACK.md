@@ -6544,6 +6544,31 @@ private.catalog_r2_spare_made_ahead(uuid)`. Spares already made stay and are tak
 Replaces `private.vady_check_catalog_creation_failed`. Undo: run the `create or replace function`
 of 20270102110000 again, then `drop function private.vady_closed_for_no_computer(uuid)`.
 
+## 20270118100000 — 087 Uploads: Meta catalog publish
+
+Adds `private.meta_upload_enrollment`, `private.meta_connections` (token in Vault),
+`private.meta_catalog_uploads`, the view `private.meta_ready_catalogs`,
+`public.service_meta_upload` and `'team_uploads'` in `analytics_properties_are_safe_v2`.
+Undo: delete the function `meta-uploads` first, then `drop function public.service_meta_upload(uuid,uuid,text,uuid,uuid,text,uuid,text);`,
+delete the Vault secrets named by `private.meta_connections.vault_secret_id`, drop the view and
+the three tables. Leave `'team_uploads'` in the analytics guard: it only widens an enum.
+
+## 20270118110000 — 087 Uploads: connection link
+
+Adds `private.meta_connect_links`, `meta_connections.meta_user`, `public.service_meta_connect`
+and replaces `public.service_meta_upload` (adds `link`, `identify`). Undo: drop
+`public.service_meta_connect(text,text,text,text,text)` and `private.meta_connect_links`; run the
+20270118100000 body of `service_meta_upload`; the column can stay.
+
+## 20270118120000 — guest space on sign-up
+
+Adds `private.guest_space_settings`, `private.guest_spaces`, `private.create_guest_space(uuid)`,
+`private.profile_guest_space()` and the trigger `profiles_guest_space` on `public.profiles`.
+Stop it without a rollback: `update private.guest_space_settings set enabled = false;`.
+Undo: `drop trigger profiles_guest_space on public.profiles;` then drop the two functions and
+the two tables. Guest spaces already made stay ordinary pilot spaces (their `storage_r2_pilots`
+rows are 300 MB, one space) and keep Uploads through `private.meta_upload_enrollment`.
+
 ## 20270118200000 — a creation the person canceled is not a failure (Vady b83e5bc4)
 
 Forward-only: replaces `private.vady_check_catalog_creation_failed` (adds one exclusion) and adds

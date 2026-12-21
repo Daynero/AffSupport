@@ -124,6 +124,10 @@ const launchSection = recoverableLazy(() =>
 const explorerSection = recoverableLazy(() =>
   import('../explorer/ExplorerShell').then(module => module.ExplorerShell)
 );
+/* Meta uploads (087): an owner's section while the space is in the pilot. */
+const uploadSection = recoverableLazy(() =>
+  import('../uploads/UploadSpace').then(module => module.UploadSpace)
+);
 /* The studio's list of tools. The list of what it has is here (studio/tools.ts); each
    tool is a chunk of its own, loaded when it is opened. */
 const studioSection = recoverableLazy(() =>
@@ -144,12 +148,14 @@ const AccountSpace = accountSection.Component;
 const LaunchSpace = launchSection.Component;
 const ExplorerShell = explorerSection.Component;
 const StudioSection = studioSection.Component;
+const UploadSpace = uploadSection.Component;
 
 const SECTION_PRELOAD: Partial<Record<TeamSection, () => Promise<unknown> | void>> = {
   explorer: explorerSection.preload,
   tasks: taskSection.preload,
   launches: launchSection.preload,
   studio: studioSection.preload,
+  uploads: uploadSection.preload,
   accounts: accountSection.preload
 };
 
@@ -159,6 +165,7 @@ const SCREEN_SECTION: Partial<Record<ScreenKind, TeamSection>> = {
   team_tasks: 'tasks',
   team_launches: 'launches',
   team_studio: 'studio',
+  team_uploads: 'uploads',
   team_accounts: 'accounts'
 };
 
@@ -242,6 +249,7 @@ const CONTENT_TABS: { section: TeamSection; label: TranslationKey }[] = [
   { section: 'tasks', label: 'teamSectionTasks' },
   { section: 'launches', label: 'launchesTitle' },
   { section: 'studio', label: 'studioTitle' },
+  { section: 'uploads', label: 'uploadsTitle' },
   { section: 'accounts', label: 'teamSectionAccounts' },
   { section: 'members', label: 'teamSectionMembers' }
 ];
@@ -309,6 +317,32 @@ export function WorkspaceShell({
   const { activeTeam, teams, revision, updaterRevision, can } = useTeam();
   const { push } = useToasts();
   const agent = useOptionalAgent();
+  const [uploadsEnabled, setUploadsEnabled] = useState<string | null>(null);
+  /** The team whose pilot check has answered, so the panel waits instead of refusing. */
+  const [uploadsChecked, setUploadsChecked] = useState<string | null>(null);
+  /** The «Uploads» tab is there: its key and its palette row follow it (092). */
+  const uploadsShown = activeTeam?.role === 'owner' && uploadsEnabled === teamId;
+  useEffect(() => {
+    let active = true;
+    setUploadsEnabled(null);
+    setUploadsChecked(null);
+    if (activeTeam?.role === 'owner' && activeTeam.id === teamId) {
+      void import('../uploads/client')
+        .then(({ available }) => available(teamId))
+        .then(enabled => {
+          if (active && enabled) setUploadsEnabled(teamId);
+        })
+        .catch(() => {
+          /* Pilot is unavailable on older deployments. */
+        })
+        .finally(() => {
+          if (active) setUploadsChecked(teamId);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [activeTeam?.role, activeTeam?.id, teamId]);
   const connectedToDrive = activeTeam?.connectionState === 'connected';
   /**
    * A catalog that was indexed once stays browsable even when the connection
@@ -590,8 +624,11 @@ export function WorkspaceShell({
   // a chunk with nothing on screen.
   useEffect(() => {
     const idle = window.setTimeout(() => {
-      for (const [target, preload] of Object.entries(SECTION_PRELOAD))
+      for (const [target, preload] of Object.entries(SECTION_PRELOAD)) {
+        // Not the uploads: an owner's pilot section, fetched when its tab is pressed.
+        if (target === 'uploads') continue;
         if (target !== 'studio' || !isLocked('studio')) void preload?.();
+      }
       void paletteChunk.preload();
     }, SECTION_PRELOAD_DELAY_MS);
     return () => window.clearTimeout(idle);
@@ -617,7 +654,10 @@ export function WorkspaceShell({
     let timer: number | null = null;
     // Not the studio: it is opened on purpose, and its tools load when they are opened. And not
     // while it is on screen: a montage plays there, and building a board behind it is a stutter.
-    const queue = CONTENT_TABS.map(tab => tab.section).filter(target => target !== 'studio');
+    // Nor the uploads (087): an owner's pilot, built when it is opened.
+    const queue = CONTENT_TABS.map(tab => tab.section).filter(
+      target => target !== 'studio' && target !== 'uploads'
+    );
     const next = () => {
       if (cancelled) return;
       const target = queue.shift();
@@ -773,7 +813,7 @@ export function WorkspaceShell({
     const onSequence = (event: globalThis.KeyboardEvent) => {
       if (sectionKeysRef.current.blocked) return;
       const target = sequence(event);
-      if (!target) return;
+      if (!target || (target === 'uploads' && !sectionKeysRef.current.uploads)) return;
       event.preventDefault();
       event.stopPropagation();
       try {
@@ -940,9 +980,10 @@ export function WorkspaceShell({
   });
   const openPaletteRef = useRef(openPalette);
   const findFromHeader = useStable(() => openPalette('button'));
-  const sectionKeysRef = useRef({ go: goToSection, blocked: false });
+  const sectionKeysRef = useRef({ go: goToSection, blocked: false, uploads: false });
   sectionKeysRef.current = {
     go: goToSection,
+    uploads: uploadsShown,
     blocked: section === 'studio' && Boolean(shownTool && shownProject)
   };
   /* What the palette needs from the shell, each with one identity (useStable). */
@@ -1353,7 +1394,9 @@ export function WorkspaceShell({
                         event.preventDefault();
                         goToSection(tab.id);
                       }}
-                      items={CONTENT_TABS.map(tab => ({
+                      items={CONTENT_TABS.filter(
+                        tab => tab.section !== 'uploads' || uploadsShown
+                      ).map(tab => ({
                         id: tab.section,
                         label: t(tab.label),
                         // A montage that is still working, told without moving the other tabs.
@@ -1512,6 +1555,25 @@ export function WorkspaceShell({
                         </Suspense>
                       </div>
                     )}
+                    {/* Uploads stays once opened, like the others (092): the form keeps what
+                        was chosen when another tab is looked at. Never warmed — see above. */}
+                    {visited.has('uploads') && (
+                      <div hidden={section !== 'uploads' || trashOver} data-section-panel="uploads">
+                        {activeTeam?.role === 'owner' && uploadsEnabled === teamId ? (
+                          <Suspense
+                            fallback={<RouteSkeleton variant="list" label={t('loading')} />}
+                          >
+                            <Keep deps={[teamId]}>
+                              <UploadSpace key={`uploads:${teamId}`} teamId={teamId} />
+                            </Keep>
+                          </Suspense>
+                        ) : activeTeam?.role === 'owner' && uploadsChecked !== teamId ? (
+                          <RouteSkeleton variant="list" label={t('loading')} />
+                        ) : (
+                          <p role="status">{t('uploadsForbidden')}</p>
+                        )}
+                      </div>
+                    )}
                     {visited.has('accounts') && (
                       <div
                         hidden={section !== 'accounts' || trashOver}
@@ -1621,7 +1683,8 @@ export function WorkspaceShell({
                         browsable,
                         readOnly: storageAttention,
                         // An R2 space's storage is its own dialog, open whatever the chip says.
-                        storage: Boolean(health) || activeTeam?.storageBackend === 'r2'
+                        storage: Boolean(health) || activeTeam?.storageBackend === 'r2',
+                        uploads: uploadsShown
                       }}
                       onClose={() => {
                         paletteOpenedBy.current = 'address';
@@ -1637,7 +1700,7 @@ export function WorkspaceShell({
                 )}
                 {shortcutsOpen && (
                   <Suspense fallback={null}>
-                    <ShortcutSheet onClose={() => setShortcutsOpen(false)} />
+                    <ShortcutSheet onClose={() => setShortcutsOpen(false)} uploads={uploadsShown} />
                   </Suspense>
                 )}
 

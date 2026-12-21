@@ -184,6 +184,41 @@ describe('what the palette reaches (092, FR-007)', () => {
     ]);
   });
 
+  it('offers Uploads, with G U, only where its tab is (087)', () => {
+    const space = (uploads: boolean) => ({
+      sectionHref: (section: string) => `/team/${TEAM_ID}/${section}`,
+      surfaceHref: () => `/team/${TEAM_ID}`,
+      hereHref: () => `/team/${TEAM_ID}`,
+      browsable: true,
+      readOnly: false,
+      storage: false,
+      uploads
+    });
+    const draw = (uploads: boolean) =>
+      render(
+        <TeamContextOverride value={OWNER}>
+          <ToastProvider>
+            <PaletteHost
+              teamId={TEAM_ID}
+              onClose={vi.fn()}
+              onShortcuts={vi.fn()}
+              space={space(uploads)}
+            />
+          </ToastProvider>
+        </TeamContextOverride>
+      );
+    draw(false);
+    expect(names()).not.toContain('Uploads');
+    cleanup();
+    draw(true);
+    expect(names().slice(0, 7)).toContain('Uploads');
+    const uploads = screen.getByRole('option', { name: /Uploads/ });
+    expect(Array.from(uploads.querySelectorAll('kbd')).map(cap => cap.textContent)).toEqual([
+      'G',
+      'U'
+    ]);
+  });
+
   it('puts up to five things opened lately first on an empty field (092)', () => {
     const recent = Array.from({ length: 7 }, (_, index) => ({
       kind: 'task',
@@ -438,6 +473,7 @@ describe('G, then a section’s letter (092, FR-008)', () => {
       ['E', 'explorer'],
       ['L', 'launches'],
       ['S', 'studio'],
+      ['U', 'uploads'],
       ['A', 'accounts'],
       ['M', 'members']
     ] as const) {

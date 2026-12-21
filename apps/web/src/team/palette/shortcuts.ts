@@ -52,6 +52,7 @@ const SECTION_LABEL = {
   tasks: 'teamSectionTasks',
   launches: 'launchesTitle',
   studio: 'studioTitle',
+  uploads: 'uploadsTitle',
   accounts: 'teamSectionAccounts',
   members: 'teamSectionMembers'
 } as const satisfies Record<keyof typeof SECTION_LETTERS, TranslationKey>;
