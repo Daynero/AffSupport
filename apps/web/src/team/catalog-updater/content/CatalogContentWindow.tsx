@@ -540,14 +540,14 @@ export function CatalogContentWindow({
   const summary = mine ? catalogContentSummary(mine) : null;
   // A full success needs nothing more from this window: it goes, the summary and «Revert» stay
   // in the manager's strip. It stays only when something was left out, with the list of words.
-  const finished =
+  const allDone =
     mine?.id === seed.current &&
     summary &&
     ((mine.stage === 'done' && summary.skipped === 0 && summary.changed > 0) ||
       (mine.stage === 'undone' && summary.notReverted === 0));
   useEffect(() => {
-    if (finished) onClose();
-  }, [finished]);
+    if (allDone) onClose();
+  }, [allDone]);
   const result: ReactNode = mine && summary && (
     <div className="catalog-content-result">
       {(mine.stage === 'applying' || mine.stage === 'undoing') && (
