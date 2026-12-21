@@ -134,6 +134,8 @@ export interface ClipFacts {
   durationMs: number;
   width: number | null;
   height: number | null;
+  /** How much of the file, from its start, its sprite's frames cover; absent: all of it. */
+  spriteSpanMs?: number;
   hints?: InsertClipHints;
   /** The space no longer has it: its block says so, and the rest of the montage goes on. */
   gone?: true;
@@ -148,6 +150,11 @@ export interface ClipSprite {
   /** Width over height of one frame. */
   aspect: number;
   durationMs: number;
+  /**
+   * The stretch from the start that the frames spread over (a clip that ends on a held still
+   * has them over its moving part only); absent: `durationMs`. After it, the last frame stands.
+   */
+  spanMs?: number;
 }
 
 /**
