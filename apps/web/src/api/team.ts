@@ -240,6 +240,7 @@ import {
   spaceStorageRequestHeaders,
   type SpaceMutationInput
 } from './space-storage';
+import { readSpaceText } from './space-text';
 import { rememberSpaceRun, spaceStorageAgentEndpoints } from './space-operations';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import { spaceRead } from './space-reads';
@@ -1337,6 +1338,8 @@ export interface TeamMaterialSummary {
   sizeBytes?: number | null;
   modifiedAt?: string | null;
   previewState?: string;
+  /** The video a text file is the transcript of (090); absent from older servers. */
+  companionKind?: string | null;
   /** Shared landing render state, retained when the Explorer opens a material. */
   landingRender?: { state: 'ready' | 'rendering' | 'stale' | 'failed' | 'none' };
 }
@@ -5891,15 +5894,18 @@ export const teamApi = {
   ): Promise<TeamPreviewResult> {
     if (isR2Space(teamId)) {
       // 057: the original plays from the files host; a video seeks through Range. The other
-      // modes read through the agent or the catalogue, which R2 does not offer yet. A second
+      // other modes read through the agent or the catalogue, which R2 does not offer yet; a text is
+      // read from the files host like the video. A second
       // attempt after the stream failed takes a new grant (T051: one retry on a refused read).
-      if (mode !== 'media')
+      if (mode !== 'media' && mode !== 'transcript')
         return { kind: 'unavailable', reason: 'unsupported', allowedActions: ['download'] };
       const read = await spaceMaterialUrl({
         teamId,
         materialId,
         ...(options.fresh ? { freshGrant: true } : {})
       });
+      // A text reads straight from the files host, as the video plays (090).
+      if (mode === 'transcript') return readSpaceText(read.url, read.facts.sizeBytes);
       return {
         kind: 'media',
         rangeUrl: read.url,

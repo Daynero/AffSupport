@@ -20,7 +20,7 @@ import { Button } from '../../components/ui/index';
 import { IconButton } from '../../components/ui/index';
 import { ReconnectAction } from '../../components/ReconnectAction';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { CATEGORY_LABEL } from '../explorer/rowKinds';
+import { CATEGORY_LABEL, kindLabelKey } from '../explorer/rowKinds';
 import { formatSize } from '../../format';
 import { useI18n } from '../../i18n';
 import { teamErrorMessage } from '../errors';
@@ -53,6 +53,8 @@ export interface PreviewableMaterial {
   category: CatalogMaterialItem['category'];
   fileExtension?: CatalogMaterialItem['fileExtension'];
   labels?: readonly string[];
+  /** The video a text file is the transcript of; without it a text file is plain text (090). */
+  companionKind?: string | null;
 }
 
 export interface MaterialPreviewClient {
@@ -354,7 +356,13 @@ export function MaterialPreview({
           <h2 id="team-preview-title" title={material.name}>
             {material.name}
           </h2>
-          <small>{t(CATEGORY_LABEL[material.category ?? 'other'])}</small>
+          <small>
+            {t(
+              material.category === 'transcript'
+                ? kindLabelKey({ kind: 'transcript', companionKind: material.companionKind })
+                : CATEGORY_LABEL[material.category ?? 'other']
+            )}
+          </small>
           <MaterialTagChips
             teamId={teamId}
             materialId={material.id}

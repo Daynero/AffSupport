@@ -17,6 +17,7 @@ import {
   type SelectionActionList,
   type SelectionActs
 } from './useSelectionActions';
+import { useKnowledgeAnchor } from '../../knowledge/useKnowledgePlace';
 
 export type { SelectedMaterial, SelectionActs };
 
@@ -61,6 +62,8 @@ export function ExplorerSelection<T extends SelectedMaterial>({
     [items, shownIds]
   );
   const list = useSelectionActions({ items, selectable, onSelectAll, acts });
+  // 094 — the selection's acts in the knowledge guide: their pin stands by the count.
+  const knowledgeAnchor = useKnowledgeAnchor('explorer-actions');
   if (items.length === 0) return null;
 
   return (
@@ -71,7 +74,7 @@ export function ExplorerSelection<T extends SelectedMaterial>({
         toolbarLabel={t('teamExplorerSelectionRegion')}
         label={
           <>
-            {list.heading}
+            <span ref={knowledgeAnchor}>{list.heading}</span>
             {/* The selection survives walking into another folder (and out of a search), which
               is what makes it useful and what makes the bin a surprise. */}
             {elsewhere > 0 && (

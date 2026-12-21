@@ -9,6 +9,7 @@ interface Shown {
   category: TeamMaterialRow['category'];
   fileExtension?: TeamMaterialRow['fileExtension'];
   labels?: readonly string[];
+  companionKind?: string | null;
 }
 
 /** Where a key belongs to the thing the focus is on, not to the viewer (090, FR-035). */
@@ -21,7 +22,8 @@ function shown(row: TeamMaterialRow): Shown {
     name: row.name,
     category: row.category,
     fileExtension: row.fileExtension,
-    labels: row.labels
+    labels: row.labels,
+    companionKind: row.companionKind
   };
 }
 

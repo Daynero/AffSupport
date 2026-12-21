@@ -29,6 +29,7 @@ import {
 import { formatMoment } from '../../format';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { RotateCcw, Trash2 } from 'lucide-react';
+import { useKnowledgeAnchor } from '../../knowledge/useKnowledgePlace';
 import { KindIcon } from '../explorer/KindIcon';
 import { suppressShiftTextSelection } from '../explorer/useSelectionGestures';
 import { useExplorerOptional } from '../explorer/ExplorerProvider';
@@ -476,10 +477,12 @@ function TrashViewScope({
 
   // The bar already says «Обрано: N», so its acts carry no number (the menu does, where it does not).
   const barLabels = { restore: t('teamFileRestore'), forever: t('spaceStorageDeleteForever') };
+  // 094 — the trash's place in the knowledge guide: its pin stands by the heading.
+  const knowledgeAnchor = useKnowledgeAnchor('explorer-trash');
 
   return (
     <section className="team-trash-view" aria-labelledby="team-trash-title">
-      <div className="team-panel-heading">
+      <div className="team-panel-heading" ref={knowledgeAnchor}>
         <h2 id="team-trash-title">{t('teamTrashTitle')}</h2>
       </div>
       {/* A Soty-storage space says its days in the «Left» column. A Google Drive space has no such

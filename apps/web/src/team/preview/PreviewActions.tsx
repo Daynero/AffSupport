@@ -7,6 +7,7 @@ import { useMaterialActionList } from '../materials/useMaterialActionList';
 import { withoutInlineLink } from '../explorer/PaneActions';
 import { spaceOf, type ActionContext, type MaterialRef } from '../materials/actions';
 import { useOptionalAddToTask } from '../tasks/AddToTask';
+import { useCreateTaskFromMaterial } from '../tasks/useCreateTaskFromMaterial';
 import { useTeam } from '../TeamContext';
 
 /**
@@ -73,8 +74,11 @@ export function PreviewActions({
   });
 
   const addToTask = useOptionalAddToTask();
+  const createTask = useCreateTaskFromMaterial(teamId);
   const list = useMaterialActionList(material, context, {
     ...host.handlers,
+    // The two ways to a task, as in every other menu: «До завдання ▸» holds both (090, FR-003).
+    createTask: () => void createTask({ id: row.id, name: row.name }),
     addToTask: addToTask ? () => addToTask([{ id: row.id, name: row.name }]) : undefined
   });
 

@@ -5066,6 +5066,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTranscribeFailedFile:
     'З «{name}» не вдалося зробити транскрипт — можливо, у відео немає мови або й звуку.',
   teamErrorProcessCanceled: 'Роботу зупинено.',
+  teamErrorDownloadStalled: 'Soty на комп’ютері не відповіла, тож скачування зупинено.',
   teamErrorAuthRequired: 'Увійдіть ще раз, щоб продовжити.',
   teamErrorPermissionDenied: 'У вас немає дозволу на цю дію.',
   teamErrorNotAMember: 'Ви більше не учасник цього простору.',

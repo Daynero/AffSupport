@@ -23,6 +23,7 @@ import { useAgentStatus } from '../AgentContext';
 import { useToasts } from '../components/toast';
 import { Button } from '../components/ui/index';
 import { useI18n } from '../i18n';
+import { useKnowledgeAnchor } from '../knowledge/useKnowledgePlace';
 import {
   MontageEditor,
   type KeptMontage,
@@ -88,6 +89,7 @@ export function InsertsEditor({
   close
 }: InsertsEditorProps) {
   const replacing = mode === REINSERT_TOOL;
+  const guide = useKnowledgeAnchor(replacing ? 'studio-reinsert' : 'studio-inserts');
   const { t } = useI18n();
   const { push } = useToasts();
   const { revision, notifyStateChanged } = useTeam();
@@ -292,6 +294,7 @@ export function InsertsEditor({
         name={project.name || t('studioNew')}
         onRename={name => update({ name })}
         onBack={close}
+        nameRef={guide}
         saved={model.saved}
         onRetry={model.retry}
         shown={shown}
