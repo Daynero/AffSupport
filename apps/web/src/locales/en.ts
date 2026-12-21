@@ -1629,6 +1629,10 @@ export const en = {
   localAppBusyUpdateTitle: 'Update ready',
   localAppBusyUpdateBody:
     'Soty will finish the current tasks and update safely. New tasks are temporarily unavailable.',
+  releaseManualEyebrow: 'Action needed',
+  releaseManualTitle: 'Update Soty to {version} by hand',
+  releaseManualInstruction:
+    'This version cannot update itself. Close Soty in the tray by the clock → Quit, then install Soty from the site.',
   releaseNoticeEyebrow: 'New version',
   releaseNoticeTitle: 'Soty {version} is available',
   releaseNoticeMaintenance: 'Fixed some issues.',

@@ -2346,6 +2346,16 @@ input.is-invalid {
   content: '';
 }
 
+/* A Windows Soty that cannot update itself (≤1.8.4): the same card, in the warning role,
+   so it reads as something to act on rather than news. */
+.release-update-notice.is-manual {
+  border-color: var(--color-warning-border);
+}
+
+.release-update-notice.is-manual::before {
+  background: var(--color-warning-solid);
+}
+
 .release-update-mark {
   display: grid;
   place-items: center;
