@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { build, defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -41,7 +41,11 @@ function staticPublicPagesPlugin(): Plugin {
       outDir = path.resolve(config.root, config.build.outDir);
     },
     closeBundle() {
-      const index = readFileSync(path.join(outDir, 'index.html'), 'utf8');
+      const indexPath = path.join(outDir, 'index.html');
+      // A build that failed earlier wrote no index.html. Reading it anyway replaced the real
+      // error on the screen with «ENOENT dist/index.html» from this plugin; now it stays silent.
+      if (!existsSync(indexPath)) return;
+      const index = readFileSync(indexPath, 'utf8');
       for (const page of staticPublicPages(index, supportEmail)) {
         writeFileSync(path.join(outDir, page.fileName), page.html);
       }
@@ -268,6 +272,27 @@ export default defineConfig(({ mode }) => ({
               priority: 1
             },
             /*
+             * lucide-react's icons, in two chunks. Each icon is its own tiny module and, left
+             * alone, each shared by a different set of lazy entries became a chunk of a few
+             * hundred bytes: dozens of requests on the first screen of a space. `icons-entry`
+             * holds the library's runtime and the icons the entry's static imports use, so
+             * the sign-in screen does not download the rest; `icons` holds every other icon.
+             * Only the library's own modules are grouped, not what they import, and which
+             * chunk imports which icon is unchanged, so the loading order is too.
+             */
+            {
+              name: 'icons-entry',
+              test: /node_modules[\\/]lucide-react[\\/]dist[\\/]esm[\\/](?:(?!icons[\\/])|icons[\\/](?:arrow-down|arrow-up|audio-lines|chevron-down|chevron-left|chevron-right|circle-alert|combine|dices|eye|folder|grip-vertical|key-round|lock|play|search|shrink|sliders-horizontal|triangle-alert|x)\.mjs$)/u,
+              includeDependenciesRecursively: false,
+              priority: 2
+            },
+            {
+              name: 'icons',
+              test: /node_modules[\\/]lucide-react[\\/]dist[\\/]esm[\\/]icons[\\/]/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
              * The two header switches stay out of the entry file. The entry imports them
              * statically anyway (AuthScreens), and the bundler used to leave them in a shared
              * chunk; once PublicHomePage went lazy it folded them into `index-*.js`. The budget
@@ -277,6 +302,34 @@ export default defineConfig(({ mode }) => ({
             {
               name: 'header-switches',
               test: /[\\/]src[\\/]components[\\/](?:ThemeToggle|LanguageSwitch)\.tsx$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
+             * 090 — the space's small modules, one chunk. A signed-in space draws the shell and
+             * the explorer at once, and the pieces that come later (the trash, the selection
+             * bar, a task, a launch, the palette) each share a different handful of the same
+             * small modules with them — so the bundler gave every handful a file of its own:
+             * thirty-nine chunks of one or two modules, each a request on the cold entry and a
+             * wrapper around a few hundred bytes.
+             *
+             * What belongs here: a small module (under 3 kB) that loads only with a space and
+             * always on its first screen. A module that is wanted outside a space does not —
+             * it would drag this chunk onto a page that has no space. Nor does a module that a
+             * chunk this one imports from imports back: `materials/download-material.ts` is
+             * left out because the action registry's chunk reads it and holds an icon this chunk
+             * draws, and the two files would load in a circle. Nor does a module somebody
+             * imports on demand: sign-out fetches `useFolderResync.ts` and
+             * `workspaceOperationJournal.ts` to clear what they remember, and from inside this
+             * chunk that fetch would bring the chunk and everything it imports. Only these
+             * modules, not what they import. `tests/space-core-chunk.test.ts` holds what this
+             * must not break: the chunk stays out of the entry's static closure, nothing
+             * imports it on demand, it is in no circle of static imports, and the explorer's
+             * lazy pieces stay files of their own.
+             */
+            {
+              name: 'space-core',
+              test: /[\\/]src[\\/](?:analytics[\\/]file-attempt-errors|api[\\/]recovery|team[\\/](?:notFoundNotice|useScopedRefresh|useScopedRows)|team[\\/]catalog[\\/](?:housekeeping|useCatalogSearch|useMaterialActions|useVisibleSerialRead)|team[\\/]catalog-updater[\\/](?:CatalogGrowCount|analytics|captureCatalogMutationOwner|catalogCommandCoordinator|catalogCommandJournal|catalogRowActivity|updateSoty|useCatalogUpdater)|team[\\/]explorer[\\/](?:BulkTrashPanel|ExplorerProvider|KindIcon|TileHoverFrames|bulkTrashPanelShown|readSettle|selectionGestures|uploadVideoChoice|useSelectionDownload|useSelectionGestures)|team[\\/]labels[\\/]MaterialTags|team[\\/]palette[\\/](?:keys|recent|shortcuts)|team[\\/]preview[\\/]useFreshAddress|team[\\/]processing[\\/]processScope|team[\\/]product-catalog[\\/](?:CatalogFeedAddress|useProductCountMax)|team[\\/]restitch[\\/](?:images|screens)|team[\\/]storage[\\/](?:SpaceStorageWarning|useSpaceStorage)|team[\\/]tasks[\\/](?:TaskStatusControl|useCreateTaskForThing)|team[\\/]workspace[\\/](?:mutationJournal|operationAnalytics)|team[\\/]workspace[\\/]restitch[\\/]restitch-row)\.tsx?$/u,
               includeDependenciesRecursively: false,
               priority: 1
             },
