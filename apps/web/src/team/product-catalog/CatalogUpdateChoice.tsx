@@ -166,7 +166,7 @@ export function CatalogUpdateChoice({
   const unread = model.state === 'late' ? t('quickCatalogUpdateUnread') : undefined;
   return (
     <div
-      className="flex flex-wrap items-center gap-x-4 gap-y-2"
+      className="flex flex-wrap items-center gap-x-6 gap-y-2"
       role="group"
       aria-label={t('quickCatalogUpdate')}
       aria-busy={model.state === 'loading' || undefined}
@@ -180,18 +180,20 @@ export function CatalogUpdateChoice({
         const pressed = effective[toggle];
         return (
           <span key={toggle} className="flex items-center gap-2">
-            <PictoToggle
-              pressed={pressed}
-              unavailable={frozen || Boolean(unavailable)}
-              title={reason}
-              aria-label={t(TOGGLE_LABEL[toggle])}
-              data-catalog-field={toggle}
-              onClick={() => {
-                if (!frozen && !unavailable) model.set({ [toggle]: !pressed });
-              }}
-            >
-              <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            </PictoToggle>
+            <span className="fit-mode-pictos is-single">
+              <PictoToggle
+                pressed={pressed}
+                unavailable={frozen || Boolean(unavailable)}
+                title={reason}
+                aria-label={t(TOGGLE_LABEL[toggle])}
+                data-catalog-field={toggle}
+                onClick={() => {
+                  if (!frozen && !unavailable) model.set({ [toggle]: !pressed });
+                }}
+              >
+                <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              </PictoToggle>
+            </span>
             <span className="text-caption" aria-hidden="true">
               {t(TOGGLE_LABEL[toggle])}
             </span>
