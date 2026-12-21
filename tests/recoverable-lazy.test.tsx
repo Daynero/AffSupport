@@ -153,6 +153,25 @@ describe('recoverableLazy', () => {
     expect(section.preload()).toBeUndefined();
   });
 
+  it('a slow failure is drawn once: mounts share one attempt instead of starting it over', async () => {
+    // A mount that suspends is discarded before it commits; a lazy made per mount looped here.
+    const first = vi.fn(
+      () =>
+        new Promise<typeof sectionModule>((_resolve, reject) =>
+          setTimeout(() => reject(chromiumFailure()), 20)
+        )
+    );
+    const section = recoverableLazy(first, pick);
+    importer.mockResolvedValue(sectionModule);
+    mount(section.Component);
+    expect(await screen.findByRole('button', { name: label('tryAgain') })).toBeTruthy();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(first).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: label('tryAgain') }));
+    expect(await screen.findByText('section body')).toBeTruthy();
+    expect(importer).toHaveBeenCalledTimes(1);
+  });
+
   it('hands a dialog its retry, or null when only the reload can help', async () => {
     const renderFailed = vi.fn((_props: object, retry: (() => void) | null) => (
       <p>{retry ? 'can retry' : 'reload only'}</p>

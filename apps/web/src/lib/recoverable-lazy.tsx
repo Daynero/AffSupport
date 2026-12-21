@@ -1,4 +1,11 @@
-import { createElement, lazy, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import {
+  createElement,
+  lazy,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactNode
+} from 'react';
 import { Button, Empty } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { reportChunkFailure } from './navigation-analytics';
@@ -88,26 +95,36 @@ export function recoverableLazy<Module, Props extends object>(
     return fetchComponent().catch(() => undefined);
   };
 
-  function Recoverable(props: Props) {
-    const [attempt, setAttempt] = useState(0);
-    const [direct] = useState(() => loaded !== null);
-    const Lazy = useMemo(
-      () =>
-        lazy(() =>
-          fetchComponent(attempt > 0).then(
-            component => ({ default: component }),
-            () => {
-              reportChunkFailure();
-              const retry = failedAt ? () => setAttempt(current => current + 1) : null;
-              const Failed = (failedProps: Props) =>
-                renderFailed ? renderFailed(failedProps, retry) : <ChunkFailed onRetry={retry} />;
-              return { default: Failed as unknown as ComponentType<Props> };
-            }
-          )
-        ),
-      // A new attempt is a new lazy component: React caches the failed one.
-      [attempt]
+  // One lazy component per attempt, shared by every mount. A mount that suspends is thrown away
+  // before it commits, so a lazy made per mount started over on each — forever, once it failed.
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  };
+  const attempt = (retry: boolean) =>
+    lazy(() =>
+      fetchComponent(retry).then(
+        component => ({ default: component }),
+        () => {
+          reportChunkFailure();
+          const onRetry = failedAt
+            ? () => {
+                current = attempt(true);
+                listeners.forEach(listener => listener());
+              }
+            : null;
+          const Failed = (failedProps: Props) =>
+            renderFailed ? renderFailed(failedProps, onRetry) : <ChunkFailed onRetry={onRetry} />;
+          return { default: Failed as unknown as ComponentType<Props> };
+        }
+      )
     );
+  let current = attempt(false);
+
+  function Recoverable(props: Props) {
+    const Lazy = useSyncExternalStore(subscribe, () => current);
+    const [direct] = useState(() => loaded !== null);
     if (direct && loaded) return createElement(loaded, props);
     return createElement(Lazy, props);
   }
