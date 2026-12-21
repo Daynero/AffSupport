@@ -246,14 +246,6 @@
   color: var(--color-error-text);
 }
 
-/* This sheet is unlayered, so its "every panel paragraph in body type" also
-   reaches the members page, which wears the same class; the invitation's beta
-   note there is a caption (070, T051). */
-.team-space-settings.team-members-section .team-invite-form p.team-member-scope {
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
-}
-
 /* Re-stitching as a strip of the finished video (071): the strip and its sum, the panel of the
    picked clip, then how the picture fits the frame. */
 .team-space-settings .team-restitch-stage {

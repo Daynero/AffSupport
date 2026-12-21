@@ -14,6 +14,7 @@ import { useAccounts } from '../apps/web/src/team/accounts/useAccounts';
 import { DEFAULT_ROLE_PERMISSIONS, type TeamAccountSummary } from '@video-compressor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../apps/web/src/components/toast';
+import { teamApi } from '../apps/web/src/api/team';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { persistedViewKey } from '../apps/web/src/team/persistedView';
 import { AccountSpace, type AccountSpaceClient } from '../apps/web/src/team/accounts';
@@ -328,6 +329,39 @@ describe('handing an id over', () => {
     // The id is text beside the copy now, so the row is where it shows up.
     await waitFor(() => expect(row.textContent).toContain('1000098765434'));
     expect(screen.getByText('Could not copy — the full ID is shown instead.')).toBeTruthy();
+  });
+});
+
+describe('a task from an agent (092, W5)', () => {
+  it('makes a task named by the agent, tagged with it, and offers it open', async () => {
+    const create = vi
+      .spyOn(teamApi, 'createTask')
+      .mockResolvedValue({ id: 'task-1', title: 'v31-434' } as never);
+    const attach = vi.spyOn(teamApi, 'attachTaskAgent').mockResolvedValue([]);
+    render(client());
+    await waitForGroups();
+    const row = rows().find(item => item.textContent?.includes('v31-434'))!;
+    fireEvent.click(within(row).getByRole('button', { name: /^More actions for v31-434/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Create task v31-434/ }));
+    await waitFor(() => expect(attach).toHaveBeenCalled());
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ teamId: TEAM_ID, title: 'v31-434' })
+    );
+    expect(attach).toHaveBeenCalledWith({
+      teamId: TEAM_ID,
+      taskId: 'task-1',
+      agentRowId: row.getAttribute('data-agent-row-id')
+    });
+    expect(await screen.findByRole('button', { name: 'Open' })).toBeTruthy();
+  });
+
+  it('is not offered to a viewer', async () => {
+    render(client(), 'viewer');
+    await waitForGroups();
+    const row = rows().find(item => item.textContent?.includes('v31-434'))!;
+    fireEvent.click(within(row).getByRole('button', { name: /^More actions for v31-434/ }));
+    await screen.findByRole('menuitem', { name: /^Copy full ID/ });
+    expect(screen.queryByRole('menuitem', { name: /^Create task/ })).toBeNull();
   });
 });
 

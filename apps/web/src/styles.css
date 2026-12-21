@@ -15400,10 +15400,6 @@ a.history-subject {
 .team-invite-form > .ui-button {
   grid-column: 1 / -1;
 }
-.team-invite-form .team-member-scope {
-  grid-column: 1 / -1;
-  margin: 0;
-}
 
 .team-invite-role-summary {
   display: flex;
