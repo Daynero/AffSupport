@@ -239,6 +239,23 @@ const FEATURE_088_092_FIRST_SCREEN_ALLOWANCE = 39_200;
 // measured by their author, gzip. The same bytes, moved here from the first-screen allowance
 // above (43 900 -> 39 200), as its note asked: lazy bytes under a lazy name, not kept twice.
 const FEATURE_090_LAZY_ALLOWANCE = 4_800;
+// 093 (marketing polish: the open pages, tariffs, install, referral), 2026-12-21. Measured by its
+// author, two builds in a row in one tree, gzip (line 41d1d4533 -> b3f43a341, +21 732 B in all;
+// the table is fleur/marketing-polish/briefs/BUDGET-093.md):
+//   lazy, 12 679 B — fetched by a guest on /, /pricing, /install, by an admin, or on /account:
+//     PublicShell.css 2 028, PublicHomePage 1 313, InstallPage 1 036, PricingPage 351, tariff
+//     cards ~2 060, AdminPage +2 477, ReferralSection 1 178, WindowsInstallSteps 347, unnamed
+//     shared chunks outside the space's closure ~1 890
+//   not lazy, 9 053 B — the static closure of a space's route (entry + ProtectedSoty + TeamSpace
+//     + WorkspaceShell, JS and CSS) +4 314: the «I have a code» row, Google hints only in Drive
+//     spaces, the install window; dictionaries locale-uk +2 147, locale-en +1 703, keys +889
+//     (texts were cut once: four duplicates folded into shared keys; about two thirds of the
+//     dictionaries' growth is text only a guest reads)
+// The dictionaries cannot be lazy by page in this wave (fleur/space-polish/NEXT.md, «lazy
+// dictionaries by page»); the orchestrator approved a first-screen allowance of at most 10 kB for
+// the exact number after the cut (2026-12-21). To be cut when the dictionaries are split.
+const FEATURE_093_LAZY_ALLOWANCE = 12_800;
+const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
@@ -465,6 +482,8 @@ describeRequiring(
         FEATURE_HOLIDAY_LAZY_ALLOWANCE +
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
+        FEATURE_093_LAZY_ALLOWANCE +
+        FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -582,6 +601,8 @@ describeRequiring(
           FEATURE_HOLIDAY_LAZY_ALLOWANCE +
           FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
           FEATURE_090_LAZY_ALLOWANCE +
+          FEATURE_093_LAZY_ALLOWANCE +
+          FEATURE_093_FIRST_SCREEN_ALLOWANCE +
           FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
       );
       if (
@@ -630,6 +651,8 @@ describeRequiring(
           FEATURE_HOLIDAY_LAZY_ALLOWANCE +
           FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
           FEATURE_090_LAZY_ALLOWANCE +
+          FEATURE_093_LAZY_ALLOWANCE +
+          FEATURE_093_FIRST_SCREEN_ALLOWANCE +
           FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -650,6 +673,8 @@ describeRequiring(
         FEATURE_HOLIDAY_LAZY_ALLOWANCE +
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
+        FEATURE_093_LAZY_ALLOWANCE +
+        FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect(
         existingBytes,
