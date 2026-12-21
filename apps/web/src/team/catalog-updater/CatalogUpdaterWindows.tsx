@@ -207,7 +207,7 @@ export function CatalogUpdaterWindows({
                         <CatalogContentHistory
                           teamId={teamId}
                           row={row}
-                          when={when}
+                          when={shortWhen}
                           store={catalogContentStoreFor(teamId)}
                           reinsert={ctx.reinsert}
                           onChanged={registryReload}
