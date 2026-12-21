@@ -17,6 +17,9 @@
 -- grants revoked, `operation.canceled` audited. A delegation already revoked is not touched again,
 -- so a second revoke changes nothing. Same signature, same grants, same answer (`true`).
 --
+-- If the operations stay locked for 2 s the delegation is still revoked, the old way, and the
+-- runs close as they did before.
+--
 -- Replaces the whole function; refuses to apply if its body moved from 20261206100000. Applying
 -- twice changes nothing. Rollback: ROLLBACK.md.
 begin;
@@ -47,7 +50,16 @@ begin
   where team_id=p_team and installation_id=p_installation and actor_id=auth.uid() and revoked_at is null
   order by id for update
  loop
-  perform private.retire_team_recovery_delegation(delegation.id);
+  -- A person's revoke never waits on a busy run nor fails with it (review 21.12): an operation
+  -- locked for more than 2 s leaves this delegation revoked the old way, and its runs are closed
+  -- by the agent's disconnect or the lease's end, as before this migration.
+  perform pg_catalog.set_config('lock_timeout', '2s', true);
+  begin
+   perform private.retire_team_recovery_delegation(delegation.id);
+  exception when lock_not_available then
+   update private.team_recovery_delegations set revoked_at=clock_timestamp(),version=version+1
+    where id=delegation.id and revoked_at is null;
+  end;
  end loop;
  return true;
 end $$;
