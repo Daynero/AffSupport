@@ -58,11 +58,14 @@ async function latestGuardMigration(): Promise<GuardMigration> {
       for (const patch of later.reverse()) {
         const replacements = [...patch.sql.matchAll(GUARD_PATCH)];
         if (replacements.length === 0) {
-          throw new Error(`${patch.file} reads the guard's definition but no replace(...) patch was understood`);
+          throw new Error(
+            `${patch.file} reads the guard's definition but no replace(...) patch was understood`
+          );
         }
         for (const [, from, to] of replacements) {
           const before = sqlLiteral(from);
-          if (!body.includes(before)) throw new Error(`${patch.file}: '${before}' is not in the guard body`);
+          if (!body.includes(before))
+            throw new Error(`${patch.file}: '${before}' is not in the guard body`);
           body = body.replaceAll(before, sqlLiteral(to));
         }
         patches.push(patch.file);
@@ -143,7 +146,9 @@ describe('analytics guard contract (client allowlist vs. the real guard body in 
     const screens = contract.find(entry => entry.key === 'nav_to_screen')?.enum ?? [];
     expect(screens).toContain('team_uploads');
     expect(migration.body).toContain("'team_uploads'");
-    expect(await safe({ nav_to_screen: 'team_uploads', nav_from_screen: 'team_uploads' })).toBe(true);
+    expect(await safe({ nav_to_screen: 'team_uploads', nav_from_screen: 'team_uploads' })).toBe(
+      true
+    );
   });
 
   it('accepts a representative value for every client key', async () => {
