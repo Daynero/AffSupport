@@ -267,6 +267,19 @@ export default defineConfig(({ mode }) => ({
               includeDependenciesRecursively: false,
               priority: 1
             },
+            /*
+             * The two header switches stay out of the entry file. The entry imports them
+             * statically anyway (AuthScreens), and the bundler used to leave them in a shared
+             * chunk; once PublicHomePage went lazy it folded them into `index-*.js`. The budget
+             * test measures that one file and its base was taken with the switches outside it.
+             * For loading nothing changes: the chunk is named in index.html's modulepreload.
+             */
+            {
+              name: 'header-switches',
+              test: /[\\/]src[\\/]components[\\/](?:ThemeToggle|LanguageSwitch)\.tsx$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
             {
               name(id: string) {
                 // Dictionaries have no runtime dependencies. Keep their data separate so UI

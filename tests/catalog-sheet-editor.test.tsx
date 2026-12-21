@@ -312,6 +312,7 @@ describe('the row menu', () => {
               teamId={TEAM_ID}
               permissions={DEFAULT_ROLE_PERMISSIONS.owner}
               onChanged={vi.fn()}
+              onConfigure={vi.fn()}
             />
           </TeamProvider>
         </ToastProvider>

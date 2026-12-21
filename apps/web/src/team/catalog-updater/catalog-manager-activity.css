@@ -99,11 +99,6 @@
   min-width: 0;
 }
 
-/* A settings window of a catalog that is updating: shown, not changeable. */
-.catalog-profile-locked {
-  opacity: var(--catalog-disabled-opacity);
-}
-
 /* The update history: one compact line per try, details folded under it. */
 .catalog-history {
   display: flex;

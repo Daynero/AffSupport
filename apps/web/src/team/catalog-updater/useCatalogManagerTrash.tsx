@@ -4,11 +4,16 @@ import type { CatalogRegistryRow } from '../../api/team';
 import { isR2Space } from '../../api/space-storage';
 import { TeamApiError, teamApi } from '../../api/team';
 import type { useToasts } from '../../components/toast';
-import type { useI18n } from '../../i18n';
+import { deletedManyKey, useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { BulkTrashPanel } from '../explorer/BulkTrashPanel';
+import { BULK_TRASH_PANEL_DELAY_MS } from '../explorer/bulkTrashPanelShown';
 import { useOptionalWorkspaceOperations } from '../explorer/WorkspaceOperationsProvider';
 import type { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
+
+/** Delete groups already told with a toast, and when each was first seen here. */
+const toastedGroups = new Set<string>();
+const seenGroups = new Map<string, { at: number; bad: boolean }>();
 
 type Owner = ReturnType<typeof captureCatalogMutationOwner>;
 
@@ -44,6 +49,7 @@ export function useCatalogManagerTrash({
   push: ReturnType<typeof useToasts>['push'];
   t: ReturnType<typeof useI18n>['t'];
 }) {
+  const { language } = useI18n();
   const workspaceOperations = useOptionalWorkspaceOperations();
   const [trashGroups, setTrashGroups] = useState<Set<string>>(() => new Set());
   const directTrashKeys = useRef(new Map<string, string>());
@@ -103,6 +109,27 @@ export function useCatalogManagerTrash({
     registry.reload();
     onChanged?.();
   }, [receiptFingerprint, registry.reload, onChanged]);
+  // A quick, clean delete is told once, here, and its panel stays away (090, FR-023): the toast
+  // is the whole answer — when the panel never showed (it shows after two seconds, or for a
+  // failure, an unknown result or a note). A catalog cannot be brought back from the trash here,
+  // so no «Undo». What was told is kept outside the hook: a group outlives a mounted manager.
+  useEffect(() => {
+    for (const group of receipts) {
+      if (toastedGroups.has(group.id)) continue;
+      const seen = seenGroups.get(group.id) ?? { at: Date.now(), bad: false };
+      seenGroups.set(group.id, seen);
+      if (group.items.some(item => item.state === 'failed' || item.state === 'unknown'))
+        seen.bad = true;
+      if (!group.items.length || !group.items.every(item => item.state === 'confirmed')) continue;
+      toastedGroups.add(group.id);
+      const noted = Boolean(managerTrash?.historicalReceipts?.get(group.id)?.size);
+      if (seen.bad || noted || Date.now() - seen.at >= BULK_TRASH_PANEL_DELAY_MS) continue;
+      push({
+        tone: 'success',
+        text: t(deletedManyKey(language, group.items.length), { count: group.items.length })
+      });
+    }
+  }, [receiptFingerprint, language, push, t]);
   const deleteSelected = async () => {
     const detached = new Set(
       rows
@@ -179,6 +206,7 @@ export function useCatalogManagerTrash({
           names={managerTrash.names}
           executing={managerTrash.executing?.has(group.id)}
           forever={isR2Space(teamId)}
+          quietWhenShort
           uncertain={managerTrash.uncertain}
           onVisible={managerTrash.acknowledgeVisible}
           onDismiss={managerTrash.dismiss}

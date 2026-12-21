@@ -33,6 +33,16 @@ describe('the open pages', () => {
     // The first import in the file loads the whole public page graph cold.
   }, 20_000);
 
+  it('says «beta» beside the Studio for as long as the Studio opens behind its gate', async () => {
+    const { default: Home } = await import('../apps/web/src/PublicHomePage');
+    const { isProtected } = await import('../apps/web/src/lib/feature-flags');
+    const { container } = render(<Home />);
+    const cards = [...container.querySelectorAll('.public-card h3')];
+    const marked = cards.filter(card => /бета|beta/iu.test(card.textContent ?? ''));
+    // One switch for both: the day the gate is lifted, the mark leaves the page by itself.
+    expect(marked.length).toBe(isProtected('studio') ? 1 : 0);
+  });
+
   it('marks a picture that failed to load as missing, so its frame can be hidden', async () => {
     const { default: Home } = await import('../apps/web/src/PublicHomePage');
     const { container } = render(<Home />);

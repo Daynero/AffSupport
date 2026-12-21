@@ -1,31 +1,20 @@
 import { isR2Space } from '../../api/space-storage';
-import { useProductCountMax } from '../product-catalog/useProductCountMax';
+import { productCountMaxOf } from '../product-catalog/useProductCountMax';
 import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Clapperboard, CloudUpload, Link, Image, Type, ListPlus, LoaderCircle } from 'lucide-react';
 import type { CatalogUpdateProfile } from '@video-compressor/shared';
 import { IdLettersIcon } from './IdLettersIcon';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { spaceRouteFor } from '../SpaceSettingsLink';
 import { PictoToggle, Tooltip } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import type { CatalogField, InlineChangeState } from './useCatalogInlineChanges';
 import type { CatalogVideoR2Row } from '../product-catalog/useCatalogVideoR2Team';
 import { teamErrorMessageFor } from '../errors';
-import { CatalogGrowCountButton, growLabel } from './CatalogGrowCount';
+import { CatalogGrowCountButton } from './CatalogGrowCount';
 import { catalogFieldAllowed } from './catalogFieldAllowed';
 
 type Translate = ReturnType<typeof useI18n>['t'];
-
-/** One sentence for the settings panel: where the catalog's video link is now (050). */
-export function catalogVideoR2Sentence(row: CatalogVideoR2Row, t: Translate): string {
-  if (row.link === 'r2' && row.enabled) return t('catalogVideoR2PanelReady');
-  // Every reason message already says that the Drive link stays.
-  if (row.reason) return teamErrorMessageFor({ code: row.reason }, t);
-  // The copy is done; only the sheet write is left, which the copy does not control.
-  if (row.copyState === 'ready') return t('catalogVideoR2PanelCopied');
-  return t('catalogVideoR2PanelPending');
-}
 
 /** Where the catalog's link is now, in the words the tooltip uses (050). */
 export function catalogVideoR2Status(row: CatalogVideoR2Row, t: Translate): string {
@@ -124,7 +113,8 @@ export function CatalogIconControls({
   onChange,
   onReadiness,
   videoR2,
-  onGrowCount
+  onGrowCount,
+  labeled = false
 }: {
   profile: CatalogUpdateProfile;
   name: string;
@@ -149,6 +139,11 @@ export function CatalogIconControls({
   videoR2?: { row: CatalogVideoR2Row; disabledReason?: string; onToggle: (next: boolean) => void };
   /** Saves how many products an update adds; with it, the number stands beside the toggle. */
   onGrowCount?: (value: number | null) => Promise<void>;
+  /**
+   * The catalog's card (091, wave 2b): every toggle that stands has its name beside it, in the
+   * same plate as in the row, and the places a catalog does not have are not kept empty.
+   */
+  labeled?: boolean;
 }) {
   const activeTeamId = useOptionalTeam()?.activeTeamId;
   const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
@@ -167,7 +162,7 @@ export function CatalogIconControls({
   const present = slots.filter(slot =>
     slot === 'videoR2' ? Boolean(videoR2) : slot === 'growCount' ? false : fieldsHere.has(slot)
   );
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const count = present.length;
   const group = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
@@ -212,14 +207,29 @@ export function CatalogIconControls({
     const selected = profile[field] === true;
     const waiting = pending && state.field === field;
     // The growth icon says the catalog's own number when it has one.
-    const fieldLabel = field === 'growProducts' ? growLabel(t, profile.growCount) : t(entry.label);
+    const fieldLabel = t(entry.label);
+    // In the card the toggle says what it does, in its tooltip (091): the legend is gone.
+    const max = labeled
+      ? new Intl.NumberFormat(language === 'uk' ? 'uk-UA' : 'en-US').format(
+          productCountMaxOf(activeTeamId)
+        )
+      : '';
+    const effect = !labeled
+      ? ''
+      : field === 'growProducts' && profile.growCount != null
+        ? t('catalogUpdaterGrowEffectExact', { count: profile.growCount, max })
+        : t(entry.effect, { max });
     const description = `${fieldLabel} · ${t(selected ? 'catalogUpdaterBulkOn' : 'catalogUpdaterBulkOff')}${field === 'restitch' && selected ? ` · ${videoLabel}` : ''}${disabledReason ? ` · ${disabledReason}` : ''}`;
-    return (
+    const plate = (
       <div
         key={field}
         className={`fit-mode-pictos is-single${field === 'restitch' ? ' catalog-video-toggle' : ''}`}
       >
-        <Tooltip asChild label={description} disabled={pending}>
+        <Tooltip
+          asChild
+          label={labeled ? `${description} · ${effect}` : description}
+          disabled={pending}
+        >
           <PictoToggle
             pressed={selected}
             unavailable={Boolean(disabledReason)}
@@ -260,6 +270,23 @@ export function CatalogIconControls({
         )}
       </div>
     );
+    if (!labeled) return plate;
+    return (
+      <div key={field} className="catalog-labeled-toggle">
+        {plate}
+        {field === 'growProducts' && hasGrowCount && onGrowCount ? (
+          // The number is the label: pressed, it opens the same choice as in the row.
+          <CatalogGrowCountButton
+            label={fieldLabel}
+            value={profile.growCount ?? null}
+            disabled={Boolean(disabledReason)}
+            onSave={onGrowCount}
+          />
+        ) : (
+          <span>{fieldLabel}</span>
+        )}
+      </div>
+    );
   };
 
   const renderVideoR2 = (): ReactNode => {
@@ -274,7 +301,7 @@ export function CatalogIconControls({
       ...(error ? [error] : []),
       ...(r2Disabled ? [r2Disabled] : [])
     ].join(' · ');
-    return (
+    const plate = (
       <div key="videoR2" className="fit-mode-pictos is-single catalog-video-r2-toggle">
         <Tooltip asChild label={description} disabled={row.pending}>
           <PictoToggle
@@ -313,12 +340,19 @@ export function CatalogIconControls({
         </Tooltip>
       </div>
     );
+    if (!labeled) return plate;
+    return (
+      <div key="videoR2" className="catalog-labeled-toggle">
+        {plate}
+        <span>{t('catalogVideoR2Toggle')}</span>
+      </div>
+    );
   };
 
   return (
     <div className="catalog-icon-group">
       <div
-        className="catalog-icon-toolbar"
+        className={`catalog-icon-toolbar${labeled ? ' is-labeled' : ''}`}
         role="toolbar"
         aria-label={`${t('catalogUpdaterWhat')}: ${name}`}
         ref={group}
@@ -349,7 +383,7 @@ export function CatalogIconControls({
           toggles?.[next]?.focus();
         }}
       >
-        {slots.map(slot => {
+        {(labeled ? present : slots).map(slot => {
           if (slot === 'videoR2') return renderVideoR2();
           if (slot === 'growCount')
             return hasGrowCount && onGrowCount ? (
@@ -365,91 +399,6 @@ export function CatalogIconControls({
           return fieldsHere.has(slot) ? renderField(slot) : empty(slot);
         })}
       </div>
-    </div>
-  );
-}
-
-export function CatalogIconLegend({
-  teamId,
-  onOpenSettings,
-  videoR2 = false,
-  growCount,
-  ids = false
-}: {
-  teamId: string;
-  onOpenSettings: (href: string) => void;
-  /** List the ID button only where the server offers the choice. */
-  ids?: boolean;
-  /** One catalog's own number of new products: its legend then says the number, not 1–5. */
-  growCount?: number | null;
-  /** 050: list the R2 icon only where the option is offered. */
-  videoR2?: boolean;
-}) {
-  const legacyImages = useLegacyCatalogImageSettings();
-  const fields = CATALOG_FIELDS.filter(
-    ({ field }) =>
-      (legacyImages || field !== 'refreshImages') &&
-      (!isR2Space(teamId) || field !== 'randomLinkVariation') &&
-      (ids || field !== 'changeIds')
-  );
-  const { t } = useI18n();
-  const countMax = useProductCountMax(teamId);
-  const linkedEffect = (field: CatalogField, effect: Parameters<typeof t>[0]) => {
-    if (field !== 'restitch') return t(effect, { max: countMax.text });
-    const [before, after] = t('catalogLegendRestitch', { settings: '[[settings]]' }).split(
-      '[[settings]]'
-    );
-    const href = spaceRouteFor(teamId, { kind: 'settings', tab: 'restitch' });
-    return (
-      <>
-        {before}
-        <a
-          href={href}
-          onClick={event => {
-            if (
-              event.defaultPrevented ||
-              event.button !== 0 ||
-              event.metaKey ||
-              event.ctrlKey ||
-              event.shiftKey ||
-              event.altKey
-            )
-              return;
-            event.preventDefault();
-            onOpenSettings(href);
-          }}
-        >
-          {t('catalogLegendSettings')}
-        </a>
-        {after}
-      </>
-    );
-  };
-  return (
-    <div className="catalog-icon-legend">
-      {fields.map(({ field, icon: Icon, label, effect }) => (
-        <div key={field}>
-          <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          <span>
-            <strong>{field === 'growProducts' ? growLabel(t, growCount) : t(label)}</strong>
-            <small>
-              {field === 'growProducts' && growCount != null
-                ? t('catalogUpdaterGrowEffectExact', { count: growCount, max: countMax.text })
-                : linkedEffect(field, effect)}
-            </small>
-          </span>
-        </div>
-      ))}
-      {videoR2 && (
-        <div>
-          <CloudUpload size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          <span>
-            <strong>{t('catalogVideoR2Toggle')}</strong>
-            <small>{t('catalogVideoR2Legend')}</small>
-          </span>
-        </div>
-      )}
-      <p>{t('catalogIconsLegendHint')}</p>
     </div>
   );
 }
