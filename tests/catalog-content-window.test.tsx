@@ -152,6 +152,18 @@ describe('catalog content window', () => {
     expect(await screen.findByText(/Will change: 1 catalog · 4 rows/)).toBeTruthy();
   });
 
+  it('leaves out a catalog the manager already knows to be updating, and says so', async () => {
+    setup(
+      [row(1), row(2)],
+      {},
+      { busyOf: (r: { catalogId: string }) => (r.catalogId === id(2) ? 'updating' : null) }
+    );
+    type('New link', 'https://a.example/');
+    await settle(CONTENT_PREVIEW_DELAY_MS + 10);
+    expect(await screen.findByText(/Will change: 1 catalog/)).toBeTruthy();
+    expect(screen.getByText('Skipped 1')).toBeTruthy();
+  });
+
   it('cancels the call in the air when the text changes', async () => {
     const signals: AbortSignal[] = [];
     const { client } = setup([row(1)], {

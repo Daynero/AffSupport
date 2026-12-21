@@ -56,6 +56,8 @@ export interface CatalogContentWindowProps {
   rows: readonly CatalogRegistryRow[];
   store: CatalogContentStore;
   reinsert?: CatalogRowContext['reinsert'];
+  /** A catalog the manager already knows to be updating or waiting: it is left out, with that word. */
+  busyOf?: (row: CatalogRegistryRow) => 'updating' | 'queued' | null;
   /** Where it was opened from, for the count of uses. */
   source: 'menu' | 'selection' | 'card';
   onClose: () => void;
@@ -71,7 +73,16 @@ function merged(parts: readonly CatalogContentPreview[]): CatalogContentPreview 
       catalogs: parts.reduce((sum, part) => sum + part.totals.catalogs, 0),
       rows: parts.reduce((sum, part) => sum + part.totals.rows, 0)
     },
-    examples: parts.flatMap(part => part.examples).slice(0, 3),
+    // Rows that change the same way are one example: three equal lines say nothing more than one.
+    examples: parts
+      .flatMap(part => part.examples)
+      .filter(
+        (example, index, all) =>
+          all.findIndex(
+            other => other.before === example.before && other.after === example.after
+          ) === index
+      )
+      .slice(0, 3),
     problems: parts.flatMap(part => part.problems).slice(0, 50),
     problemCount: parts.reduce((sum, part) => sum + part.problemCount, 0)
   };
@@ -111,6 +122,7 @@ export function CatalogContentWindow({
   rows,
   store,
   reinsert,
+  busyOf,
   source,
   onClose,
   client = catalogContentApi,
@@ -217,12 +229,23 @@ export function CatalogContentWindow({
 
   const data =
     preview.kind === 'ready' ? preview.data : preview.kind === 'loading' ? preview.last : null;
-  const ready = data?.catalogs.filter(c => c.state === 'ready' && c.problems === 0) ?? [];
+  const localBusy = new Map(
+    rows.flatMap(row => {
+      const reason = busyOf?.(row);
+      return reason ? [[row.catalogId, reason] as const] : [];
+    })
+  );
+  const ready =
+    data?.catalogs.filter(
+      c => c.state === 'ready' && c.problems === 0 && !localBusy.has(c.catalogId)
+    ) ?? [];
   const severalLinks = new Set(
     data?.problems.filter(p => p.code === 'several_links').map(p => p.catalogId) ?? []
   );
   const skipped =
     data?.catalogs.flatMap(catalog => {
+      const own = localBusy.get(catalog.catalogId);
+      if (own) return [{ id: catalog.catalogId, word: CATALOG_CONTENT_SKIP_WORDS[own] }];
       if (catalog.state === 'skipped')
         return [
           { id: catalog.catalogId, word: CATALOG_CONTENT_SKIP_WORDS[skipWordOf(catalog.reason)] }
@@ -381,10 +404,9 @@ export function CatalogContentWindow({
                 <>
                   <strong>
                     {t('catalogContentWillChange')}:{' '}
-                    {t(catalogsCountKey(language, data.totals.catalogs), {
-                      count: data.totals.catalogs
-                    })}{' '}
-                    · {t(rowsCountKey(language, data.totals.rows), { count: data.totals.rows })}
+                    {t(catalogsCountKey(language, ready.length), { count: ready.length })}
+                    {localBusy.size === 0 &&
+                      ` · ${t(rowsCountKey(language, data.totals.rows), { count: data.totals.rows })}`}
                   </strong>
                   <ul className="catalog-content-list">
                     {data.examples.map(example => (
@@ -487,13 +509,16 @@ export function CatalogContentWindow({
   const summary = mine ? catalogContentSummary(mine) : null;
   const result: ReactNode = mine && summary && (
     <div className="catalog-content-result">
-      <div className="catalog-content-progress" role="status">
-        <strong>
-          {mine.stage === 'undoing'
-            ? t('catalogContentProgressBack', { done: summary.reverted, total: summary.undoTotal })
-            : t('catalogContentProgress', { done: summary.changed, total: mine.items.length })}
-        </strong>
-        {(mine.stage === 'applying' || mine.stage === 'undoing') && (
+      {(mine.stage === 'applying' || mine.stage === 'undoing') && (
+        <div className="catalog-content-progress" role="status">
+          <strong>
+            {mine.stage === 'undoing'
+              ? t('catalogContentProgressBack', {
+                  done: summary.reverted,
+                  total: summary.undoTotal
+                })
+              : t('catalogContentProgress', { done: summary.changed, total: mine.items.length })}
+          </strong>
           <Progress
             size="sm"
             value={Math.round(
@@ -505,8 +530,8 @@ export function CatalogContentWindow({
             )}
             label={t('catalogContentProgress', { done: summary.changed, total: mine.items.length })}
           />
-        )}
-      </div>
+        </div>
+      )}
       {(mine.stage === 'done' || mine.stage === 'undone') && (
         <>
           <p className="catalog-content-done">

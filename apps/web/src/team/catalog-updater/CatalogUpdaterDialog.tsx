@@ -1,3 +1,4 @@
+import { catalogRowWord } from './catalogRowWord';
 import { isR2Space } from '../../api/space-storage';
 import { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
 import { useCatalogCommands, type CatalogCommandClient } from './useCatalogCommands';
@@ -1001,6 +1002,12 @@ function CatalogUpdaterDialogScope({
           rowsById={rowsById}
           store={contentStore}
           reinsert={ctx.reinsert}
+          busyOf={row => {
+            const word = catalogRowWord(row, Date.now() + updater.offsetMs, {
+              queued: ctx.queuedIds.has(row.catalogId)
+            }).word;
+            return word === 'updating' || word === 'queued' ? word : null;
+          }}
           onClose={() => setContentWindow(null)}
         />
       )}
@@ -1120,6 +1127,7 @@ function ContentWindowHost({
   rowsById,
   store,
   reinsert,
+  busyOf,
   onClose
 }: {
   teamId: string;
@@ -1128,6 +1136,7 @@ function ContentWindowHost({
   rowsById: ReadonlyMap<string, CatalogRegistryRow>;
   store: ReturnType<typeof catalogContentStoreFor>;
   reinsert: CatalogRowContext['reinsert'];
+  busyOf: (row: CatalogRegistryRow) => 'updating' | 'queued' | null;
   onClose: () => void;
 }) {
   const rows = ids.flatMap(id => rowsById.get(id) ?? []);
@@ -1138,6 +1147,7 @@ function ContentWindowHost({
       rows={rows}
       store={store}
       reinsert={reinsert}
+      busyOf={busyOf}
       source={source}
       onClose={onClose}
     />
