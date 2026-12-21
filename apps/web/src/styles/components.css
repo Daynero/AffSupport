@@ -5363,12 +5363,6 @@
   overflow: hidden;
   background: var(--color-surface);
 }
-/* The result of a content change keeps the selection's actions in view: with a selection the strip
-   stands on the selection's own foot, one row above it, instead of covering it. */
-.catalog-manager-dialog:has(> .team-updater-footer:not(.catalog-undo-notice))
-  > .catalog-content-strip {
-  inset-block-end: var(--catalog-footer-height);
-}
 /* While the strip is up it covers the foot of the list: the list scrolls past it, so the last row
    and its buttons can still be reached. */
 .catalog-manager-dialog:has(> .catalog-undo-notice) > .team-updater-list {
