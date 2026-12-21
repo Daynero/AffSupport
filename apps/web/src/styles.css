@@ -3577,6 +3577,26 @@ input.is-invalid {
   height: auto;
 }
 
+/* The install window's Windows note: a small picture of the two clicks, and two lines under it.
+   Quiet on purpose — it sits below the download, it does not compete with it. */
+.install-windows-note {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  font-size: var(--text-label);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.install-windows-note .install-figure {
+  width: 72%;
+}
+
+.install-windows-note p {
+  margin: 0;
+}
+
 .platform-download-button {
   min-height: 58px;
   border: 2px solid color-mix(in srgb, var(--color-accent) 34%, var(--color-border));
@@ -3631,10 +3651,6 @@ input.is-invalid {
   border-color: var(--color-border-strong);
   background: var(--color-surface-muted);
   box-shadow: none;
-}
-
-.windows-coming-soon-modal {
-  --modal-width: var(--dialog-sm);
 }
 
 .local-app-mark {
@@ -6943,7 +6959,6 @@ input.is-invalid {
   flex-wrap: wrap;
 }
 .team-space-lobby-header > div,
-.team-space-shell-header > div:first-child,
 .team-space-settings-header > :first-child {
   min-width: 0;
 }

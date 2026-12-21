@@ -206,9 +206,11 @@ export function installerChoices(nativeMac: boolean, browserWindows: boolean): D
 
 /**
  * Resolves the download for a platform from the signed manifest. When the
- * manifest carries no artifact, macOS falls back to the pinned release URL
- * (always downloadable), while the Windows fallback is only a predicted URL —
- * `available: false` tells the UI to keep its coming-soon treatment.
+ * manifest carries no artifact — it is loading, unreachable, or (beta) never
+ * consulted — Apple Silicon and Windows fall back to the release pinned into
+ * this web build. Both are release-blocking (`REQUIRED_RELEASE_PLATFORMS`), so
+ * that URL is the installer of this very version, not a guess: saying «Windows
+ * is not available yet» there was untrue. Only Intel still needs the channel.
  */
 export function downloadUrlForPlatform(
   manifest: StableReleaseManifest | null,
@@ -225,9 +227,10 @@ export function downloadUrlForPlatform(
     };
   }
   if (isPinnedReleaseArtifact(artifact)) return { url: artifact.url, available: true };
-  return platform === 'windows-x64'
-    ? { url: RELEASE_DOWNLOAD_URL_WINDOWS, available: false }
-    : { url: RELEASE_DOWNLOAD_URL, available: true };
+  return {
+    url: platform === 'windows-x64' ? RELEASE_DOWNLOAD_URL_WINDOWS : RELEASE_DOWNLOAD_URL,
+    available: true
+  };
 }
 
 export function macAppleSiliconDownloadUrl(manifest: StableReleaseManifest | null): string {

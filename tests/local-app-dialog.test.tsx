@@ -3,7 +3,11 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { RELEASE_DOWNLOAD_URL, type StableReleaseManifest } from '../packages/shared/src/release';
+import {
+  RELEASE_DOWNLOAD_URL,
+  RELEASE_DOWNLOAD_URL_WINDOWS,
+  type StableReleaseManifest
+} from '../packages/shared/src/release';
 import { AgentContextOverride, type AgentContextValue } from '../apps/web/src/AgentContext';
 import LocalAppDialog from '../apps/web/src/components/LocalAppDialog';
 import { markAgentSeen } from '../apps/web/src/api/client';
@@ -71,7 +75,7 @@ afterEach(() => {
 });
 
 describe('local app platform choices', () => {
-  it('always offers Apple Silicon and explains that Windows is still in development', async () => {
+  it('gives a Windows visitor the installer even before the release channel answered', async () => {
     mockNavigator('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
 
     render(
@@ -80,26 +84,40 @@ describe('local app platform choices', () => {
       </AgentContextOverride>
     );
 
-    // With no Windows installer the Mac one is the single main button, even for a Windows visitor.
-    const macLink = screen.getByRole('link', { name: 'Завантажити для Mac' });
-    expect(macLink.getAttribute('href')).toBe(RELEASE_DOWNLOAD_URL);
+    // No manifest (loading, unreachable, beta): Windows is still a plain download of this
+    // build's own release — it used to say «not available yet» and offer a waitlist.
+    const windowsLink = screen.getByRole('link', { name: 'Завантажити для Windows' });
+    expect(windowsLink.getAttribute('href')).toBe(RELEASE_DOWNLOAD_URL_WINDOWS);
+    expect(screen.getByRole('link', { name: 'Mac' }).getAttribute('href')).toBe(
+      RELEASE_DOWNLOAD_URL
+    );
+    expect(await screen.findByText(/Windows може показати синє вікно/u)).toBeTruthy();
+    expect(screen.queryByText(/недоступн/iu)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Сповістити/u })).toBeNull();
+  });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Windows' }));
-    expect(screen.getByRole('heading', { name: 'Soty для Windows' })).toBeTruthy();
-    expect(
-      screen.getByText(
-        'Файл установки для Windows зараз недоступний. Сповістимо, щойно він з’явиться.'
-      )
-    ).toBeTruthy();
+  it('stays one window when a Mac visitor takes the Windows installer', async () => {
+    mockNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
 
-    // The close control is an icon button: "Закрити" is its accessible name,
-    // not its text content, so it has to be queried by role.
-    await userEvent.click(screen.getByRole('button', { name: 'Закрити' }));
-    expect(
-      screen.queryByText(
-        'Файл установки для Windows зараз недоступний. Сповістимо, щойно він з’явиться.'
-      )
-    ).toBeNull();
+    render(
+      <AgentContextOverride value={agentValue()}>
+        <LocalAppDialog
+          tool="compressor"
+          connection="not_installed_or_not_running"
+          onClose={() => undefined}
+        />
+      </AgentContextOverride>
+    );
+
+    const windowsLink = screen.getByRole('link', { name: 'Windows' });
+    expect(windowsLink.getAttribute('href')).toBe(RELEASE_DOWNLOAD_URL_WINDOWS);
+    windowsLink.addEventListener('click', event => event.preventDefault());
+    await userEvent.click(windowsLink);
+
+    // The same window now shows the Windows note; nothing opens on top of it.
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(await screen.findByText(/Windows може показати синє вікно/u)).toBeTruthy();
+    expect(document.querySelectorAll('.modal-close')).toHaveLength(1);
   });
 
   it('keeps both platform downloads equally prominent for Windows visitors once shipped', () => {
@@ -124,7 +142,7 @@ describe('local app platform choices', () => {
     expect(windowsLink.getAttribute('href')).toBe(WINDOWS_ARTIFACT_URL);
     const macLink = screen.getByRole('link', { name: 'Mac' });
     expect(macLink.getAttribute('href')).toBe(MAC_ARTIFACT_URL);
-    // The coming-soon trigger is gone once the artifact exists.
+    // Windows is a link, never a button that opens something else.
     expect(screen.queryByRole('button', { name: 'Windows' })).toBeNull();
   });
 
