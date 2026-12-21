@@ -30,19 +30,22 @@ export function KnowledgeBoot() {
     if (!userId) return forgetKnowledgeRead();
     const want = () => setWanted(userId);
     window.addEventListener(KNOWLEDGE_ATLAS_EVENT, want);
+    const read = () =>
+      readKnowledgeRaw(userId).then(
+        data => rawHasPin(data) && want(),
+        () => undefined
+      );
+    // Safari has no requestIdleCallback: a zero timeout after the first frame stands in.
+    const idleApi = typeof requestIdleCallback === 'function';
     let idle = 0;
     const frame = requestAnimationFrame(() => {
-      idle = (window.requestIdleCallback ?? setTimeout)(() =>
-        readKnowledgeRaw(userId).then(
-          data => rawHasPin(data) && want(),
-          () => undefined
-        )
-      );
+      idle = idleApi ? requestIdleCallback(read) : window.setTimeout(read, 0);
     });
     return () => {
       window.removeEventListener(KNOWLEDGE_ATLAS_EVENT, want);
       cancelAnimationFrame(frame);
-      (window.cancelIdleCallback ?? clearTimeout)(idle);
+      if (idleApi) cancelIdleCallback(idle);
+      else window.clearTimeout(idle);
     };
   }, [userId]);
 
