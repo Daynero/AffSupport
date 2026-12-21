@@ -14,7 +14,7 @@ import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import AccountPage from '../apps/web/src/pages/AccountPage';
 import { analytics } from '../apps/web/src/analytics/service';
-import { sectionSequence } from '../apps/web/src/team/palette/keys';
+import { isSheetQuestion, sectionSequence } from '../apps/web/src/team/palette/keys';
 import { ShortcutSheet } from '../apps/web/src/team/palette/ShortcutSheet';
 import { WORKSPACE_SHORTCUTS } from '../apps/web/src/team/palette/shortcuts';
 import { makeClient, makeTeam } from './team-space-fixtures';
@@ -145,6 +145,37 @@ describe('from a space’s settings into «My settings»', () => {
     });
     expect(push.mock.calls.some(call => String(call[2]).startsWith('/account'))).toBe(false);
   }, 30_000);
+});
+
+describe('the question mark', () => {
+  it('asks for the shortcut sheet by the character and by the key’s place, where a key is free', () => {
+    const question = (init: KeyboardEventInit) => new KeyboardEvent('keydown', init);
+    expect(isSheetQuestion(question({ key: '?', code: 'Slash', shiftKey: true }))).toBe(true);
+    // A layout that types something else on Shift + slash still has the key.
+    expect(isSheetQuestion(question({ key: ',', code: 'Slash', shiftKey: true }))).toBe(true);
+    expect(isSheetQuestion(question({ key: '/', code: 'Slash' }))).toBe(false);
+    expect(
+      isSheetQuestion(question({ key: '?', code: 'Slash', shiftKey: true, metaKey: true }))
+    ).toBe(false);
+
+    const field = document.createElement('input');
+    document.body.append(field);
+    const typed = new KeyboardEvent('keydown', {
+      key: '?',
+      code: 'Slash',
+      shiftKey: true,
+      bubbles: true
+    });
+    field.dispatchEvent(typed);
+    expect(isSheetQuestion(typed)).toBe(false);
+    field.remove();
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.append(dialog);
+    expect(isSheetQuestion(question({ key: '?', code: 'Slash', shiftKey: true }))).toBe(false);
+    dialog.remove();
+  });
 });
 
 describe('G, then C or the comma', () => {

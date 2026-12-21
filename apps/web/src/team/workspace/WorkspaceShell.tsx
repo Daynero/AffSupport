@@ -25,7 +25,13 @@ import { recoverableLazy } from '../../lib/recoverable-lazy';
 import type { PaletteOpenedBy } from '../palette/PaletteHost';
 import { HistoryDialog } from './HistoryDialog';
 import { rememberRecent } from '../palette/recent';
-import { PALETTE_KEYS, SHEET_KEYS, matches, sectionSequence } from '../palette/keys';
+import {
+  PALETTE_KEYS,
+  SHEET_KEYS,
+  isSheetQuestion,
+  matches,
+  sectionSequence
+} from '../palette/keys';
 import { ChevronRight } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { analytics, trackTeamWorkspaceSession } from '../../analytics/service';
@@ -829,7 +835,11 @@ export function WorkspaceShell({
         openPaletteRef.current('key');
         return;
       }
-      if (matches(event, SHEET_KEYS)) {
+      // `?` too, where a plain key is free and the Studio's editor does not own the letters.
+      if (
+        matches(event, SHEET_KEYS) ||
+        (!sectionKeysRef.current.blocked && isSheetQuestion(event))
+      ) {
         event.preventDefault();
         setShortcutsOpen(current => !current);
       }
