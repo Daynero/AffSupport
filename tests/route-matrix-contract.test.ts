@@ -82,6 +82,10 @@ describe('the route matrix', () => {
     // — a compile-time constant, so the branch and the module behind it are
     // dropped from a production build — and there is nothing in a shipped app
     // for a sweep to reach.
-    expect(unswept).toEqual(['/account', '/admin', '/auth/callback', '/design']);
+    //
+    // `/design/nav` is the chooser of the navigation prototypes, on mock data.
+    // It sits behind the same `import.meta.env.DEV` constant as `/design`, so a
+    // production build has neither the route nor the module.
+    expect(unswept).toEqual(['/account', '/admin', '/auth/callback', '/design', '/design/nav']);
   });
 });

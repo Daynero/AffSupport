@@ -112,6 +112,7 @@ export function LaunchDictionaryManager({
         <Modal
           layout="search"
           nested
+          initialFocus="input"
           size="md"
           labelledBy={heading}
           busy={busy}

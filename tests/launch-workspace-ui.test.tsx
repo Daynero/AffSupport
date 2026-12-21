@@ -2986,3 +2986,33 @@ it('says beside the buttons when the offer profile did not keep the note, instea
   expect(alert.closest('.launch-defaults-actions')).toBeTruthy();
   expect(screen.queryByText('Offer settings saved')).toBeNull();
 }, 30_000);
+
+it('takes quick=1 away quietly, by a replacement, from someone who may not make catalogs (096)', async () => {
+  const { useBrowserRoute } = await import('../apps/web/src/lib/navigation');
+  const { buildTeamRoute, emptyTeamRouteQuery, parseTeamRoute } =
+    await import('../apps/web/src/team/routes');
+  window.history.replaceState(
+    {},
+    '',
+    buildTeamRoute({
+      spaceId: TEAM,
+      section: 'launches',
+      query: { ...emptyTeamRouteQuery(), quick: true }
+    })
+  );
+  const entries = window.history.length;
+  function Host() {
+    const parsed = parseTeamRoute(useBrowserRoute());
+    return parsed?.kind === 'space' ? <LaunchSpace teamId={TEAM} query={parsed.query} /> : null;
+  }
+  try {
+    render(<Host />);
+    await waitFor(() => expect(window.location.search).not.toContain('quick'));
+    expect(window.location.pathname).toContain('/launches');
+    expect(window.history.length).toBe(entries);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  } finally {
+    window.history.replaceState({}, '', '/');
+  }
+});

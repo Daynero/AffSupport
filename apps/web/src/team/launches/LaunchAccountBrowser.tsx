@@ -71,6 +71,7 @@ export function LaunchAccountBrowser({
   return (
     <Modal
       layout="search"
+      initialFocus="input"
       nested
       labelledBy={titleId}
       onClose={onClose}

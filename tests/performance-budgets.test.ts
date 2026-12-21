@@ -443,7 +443,11 @@ describeRequiring(
         FEATURE_091_LAZY_SHARED_ALLOWANCE +
         FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
         FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
-        FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
+        FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
+        // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
+        // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
+        // 1 815 085 B (Windows) against 1 813 555 B on 692660575, 1 410-1 530 B over.
+        FEATURE_091_LAUNCH_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
       const launches = exclusiveLazyRouteAssets(manifest, LAUNCH_ROUTE);

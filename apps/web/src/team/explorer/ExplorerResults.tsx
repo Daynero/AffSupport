@@ -8,7 +8,8 @@ import { SearchResultActions } from '../catalog/SearchResultActions';
 import { TeamCatalog, type EmbeddedCatalogView } from '../catalog/TeamCatalog';
 import type { TeamRouteQuery } from '../routes';
 import type { ExplorerShellClient } from './ExplorerShell';
-import { ExplorerSelection, type SelectionActs } from './ExplorerSelection';
+import type { SelectionActs } from './ExplorerSelection';
+import { LazySelection } from './lazySelection';
 import { ResultList } from './ResultList';
 import { ResultPane } from './ResultPane';
 import { useResultSelection } from './useResultSelection';
@@ -212,7 +213,7 @@ function InlineResults({
 
   const strip =
     selection.checkedItems.length > 0 ? (
-      <ExplorerSelection
+      <LazySelection
         items={selection.checkedItems}
         shownIds={shownIds}
         selectable={items}

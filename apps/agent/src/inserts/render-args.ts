@@ -73,6 +73,11 @@ export interface InsertRenderOptions {
      */
     sourceBitrate?: number | null;
     /**
+     * VideoToolbox only: the quality fitted to this video (see `reinsert-quality.ts`), between
+     * `REINSERT_VIDEOTOOLBOX_FLOOR` and `REINSERT_VIDEOTOOLBOX_QUALITY`. Absent: the latter.
+     */
+    quality?: number | null;
+    /**
      * The video's sound codec, when known. What an mp4 cannot hold as it is (PCM, Vorbis...) is
      * encoded to AAC; absent or unknown, the sound is copied as before (see `audioCopies`).
      */
@@ -426,6 +431,16 @@ export type InsertEncoder = 'libx264' | 'h264_videotoolbox';
 
 /** The fixed VideoToolbox quality of a replaced video (the usual render uses 72): measured on two real videos, 60 is the lowest that keeps every frame outside the places at 40 dB or more. */
 export const REINSERT_VIDEOTOOLBOX_QUALITY = 60;
+/** ...and the lowest a video that was pressed hard may be fitted to: on a real one it keeps the presenter at 40.3 dB. */
+export const REINSERT_VIDEOTOOLBOX_FLOOR = 50;
+/** The VideoToolbox quality of a replaced video: the fitted one inside the range, else the fixed one. */
+export function reinsertVideoToolboxQuality(fitted: number | null | undefined): number {
+  if (fitted === null || fitted === undefined || !Number.isFinite(fitted))
+    return REINSERT_VIDEOTOOLBOX_QUALITY;
+  return Math.round(
+    Math.max(REINSERT_VIDEOTOOLBOX_FLOOR, Math.min(REINSERT_VIDEOTOOLBOX_QUALITY, fitted))
+  );
+}
 /** libx264 only: the target bitrate of a replaced video is this much above its source's. */
 export const REINSERT_BITRATE_FACTOR = 1.25;
 /** The x264 fence never goes below this, bits per second: under it a picture falls apart. */
@@ -466,15 +481,16 @@ function encoderArgs(options: InsertRenderOptions, encoder: InsertEncoder): stri
             ])
       ];
     }
-    // A fixed quality, never a bitrate: VideoToolbox's rate control starves fast motion (35 dB at
-    // +25 % size on a hands-and-money clip), where quality 60 keeps 40 dB and the file below the source's.
+    // A quality, never a bitrate: VideoToolbox's rate control starves fast motion (35 dB at
+    // +25 % size on a hands-and-money clip), where quality 60 keeps 40 dB. The quality is 60
+    // unless the video itself was measured to hold its picture at less (`reinsert-quality.ts`).
     return [
       '-c:v',
       encoder,
       '-allow_sw',
       '0',
       '-q:v',
-      String(REINSERT_VIDEOTOOLBOX_QUALITY),
+      String(reinsertVideoToolboxQuality(options.reinsert.quality)),
       '-g',
       '240'
     ];
