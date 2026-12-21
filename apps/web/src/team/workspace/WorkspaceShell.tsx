@@ -1116,6 +1116,24 @@ export function WorkspaceShell({
       { replace: true, motion: 'none' }
     );
   });
+  // A folder that is gone goes to the space's root; a file that is gone, to the folder it was in.
+  const onExplorerMissing = useStable((kind: 'folder' | 'file') => {
+    if (section !== 'explorer') return;
+    notFound(kind);
+    navigateTo(
+      buildTeamRoute({
+        spaceId: teamId,
+        section: 'explorer',
+        query: {
+          ...(query ?? {}),
+          folderId: kind === 'folder' ? null : (query?.folderId ?? null),
+          itemId: null,
+          open: false
+        }
+      }),
+      { replace: true, motion: 'none' }
+    );
+  });
   const stableOpenTask = useStable(onOpenTaskChange);
   const stableTaskScope = useStable(onTaskScopeChange);
   const openTaskId = section === 'tasks' ? (taskQuery?.taskId ?? null) : null;
@@ -1647,6 +1665,7 @@ export function WorkspaceShell({
                               query={explorerShownQuery}
                               onQueryChange={stableExplorerQuery}
                               onFolderChange={stableFolderChange}
+                              onNotFound={onExplorerMissing}
                               onSearched={stableSearched}
                               onReset={resetExplorer}
                               trashReturnLabel={trashReturnLabel}
