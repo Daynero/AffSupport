@@ -1,10 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useOptionalAuth } from '../auth/AuthContext';
 import { useBrowserRoute } from '../lib/navigation';
-import { forgetKnowledgeRead, rawHasPin, readKnowledgeRaw } from './knowledge-read';
-
-/** atlas.ts says it opened the atlas outside a space, where the address does not carry it. */
-export const KNOWLEDGE_ATLAS_EVENT = 'soty:knowledge-atlas';
+import {
+  KNOWLEDGE_ATLAS_EVENT,
+  forgetKnowledgeRead,
+  rawHasPin,
+  readKnowledgeRaw
+} from './knowledge-read';
 
 const KnowledgeRoot = lazy(() =>
   import('./KnowledgeRoot').then(

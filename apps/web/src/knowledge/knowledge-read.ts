@@ -7,6 +7,13 @@ import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
  * idle time, and the guide's lazy code (the store) takes the same answer instead of asking
  * again. A failed read stays failed until another person signs in — never a retry loop.
  */
+/**
+ * atlas.ts says it opened the atlas outside a space, where the address does not carry it.
+ * atlas.ts spells the same string rather than importing it: an import would make this module
+ * shared with the menu's lazy code and cut it (and KnowledgeBoot) out of the shell's chunk.
+ */
+export const KNOWLEDGE_ATLAS_EVENT = 'soty:knowledge-atlas';
+
 let cached: { userId: string; answer: Promise<unknown> } | null = null;
 
 export function readKnowledgeRaw(userId: string): Promise<unknown> {

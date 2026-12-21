@@ -4,7 +4,6 @@ import { currentRoute, leaveTo, navigateTo } from '../lib/navigation';
 import { buildTeamRoute, parseTeamRoute } from '../team/routes';
 import { steppedBackTo } from '../team/workspace/history-rules';
 import { setLocalAtlas } from './atlas-state';
-import { KNOWLEDGE_ATLAS_EVENT } from './KnowledgeBoot';
 
 export type { AtlasRequest } from './atlas-state';
 
@@ -43,7 +42,9 @@ export function openKnowledgeAtlas(options: {
   if (route) navigateTo(route);
   else {
     setLocalAtlas({ open: true, place: options.place ?? null });
-    window.dispatchEvent(new Event(KNOWLEDGE_ATLAS_EVENT));
+    // KNOWLEDGE_ATLAS_EVENT (knowledge-read.ts), spelled out: importing it would pull the
+    // shell's read into this lazy chunk's graph and split it out of the shell.
+    window.dispatchEvent(new Event('soty:knowledge-atlas'));
   }
 }
 
