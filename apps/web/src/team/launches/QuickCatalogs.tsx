@@ -32,7 +32,6 @@ import {
   IconButton,
   Input,
   Modal,
-  Spinner,
   type RestitchDurationValue
 } from '../../components/ui/index';
 import { LaunchCatalogVideoFields } from './LaunchCatalogVideoFields';
@@ -1347,10 +1346,38 @@ export function QuickCatalogs({
                 {t('quickCatalogNotReceived')}
               </Alert>
             ) : (
-              <p role="status" className="flex items-center gap-2 text-caption text-ink-muted">
-                <Spinner />
-                {t('quickCatalogPending')}
-              </p>
+              // Sent, not yet answered: the rows it will be, already in their place and queued.
+              // One line «Створюємо каталог» here, then rows «У черзі», then «Створюємо…» read
+              // as the work going backwards and the window rebuilding itself (096, beta walk).
+              <ol className="quick-catalog-list" aria-busy="true">
+                {(sentNames?.key === attempt ? sentNames.names : [null]).map((name, index) => (
+                  <li
+                    key={index + 1}
+                    className="quick-catalog-result"
+                    data-state="pending"
+                    data-work-motion="waiting"
+                    style={{ '--catalog-row-progress': 0.04 } as CSSProperties}
+                  >
+                    <span className="quick-catalog-row-title">
+                      <strong>{t('quickCatalogRowTitle', { number: index + 1 })}</strong>
+                      {name && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="quick-catalog-row-name" title={name}>
+                            {name}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                    <div className="quick-catalog-result-main">
+                      <span className="quick-catalog-result-status" role="status">
+                        {t('quickCatalogQueued')}
+                      </span>
+                    </div>
+                    <div className="quick-catalog-row-actions" />
+                  </li>
+                ))}
+              </ol>
             )}
           </>
         ) : (

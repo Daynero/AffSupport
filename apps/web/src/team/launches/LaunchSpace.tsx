@@ -3,7 +3,6 @@ import type { LaunchBatch } from './LaunchBatch.js';
 import { onLaunchesChanged, registerLaunchRunner } from '../assistant/bridge.js';
 import { launchCardState, launchDeleteLocked } from './launchPresentation.js';
 import { batchEligible } from './batchModel.js';
-import { durableCardValue, durableItemState } from './durableBatchModel.js';
 import { ensureBackgroundRecovery } from '../../api/recovery.js';
 import { observeBackgroundSetup } from '../catalog-updater/backgroundSetupAnalytics.js';
 import { recoveryInstallation } from '../../api/recovery-installation.js';
@@ -56,7 +55,7 @@ import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
 import { teamErrorMessageFor } from '../errors';
 import { buildTeamRoute, emptyTeamRouteQuery, type TeamRouteQuery } from '../routes';
-import { crossfadeLayout, navigateTo } from '../../lib/navigation';
+import { crossfadeLayout, leaveTo, navigateTo } from '../../lib/navigation';
 import { TaskDateFilterControl } from '../tasks/TaskDateFilter';
 import { trackTaskCreated } from '../tasks/taskAnalytics';
 import { useCreateTaskForThing } from '../tasks/useCreateTaskForThing';
@@ -67,7 +66,7 @@ import { DeferredQuickCatalogs, preloadQuickCatalogs } from './DeferredQuickCata
 import { useQuickCatalogCancellation } from './quickCatalogCancel';
 import { QuickCatalogList } from './QuickCatalogList';
 import { LaunchNameSettings } from './LaunchNameSettings';
-import { LaunchCard } from './LaunchCard';
+import { keepUnchangedLaunches, LaunchGridCard, type LaunchGridActions } from './LaunchGridCard';
 import { useLaunchCardFacts } from './creativePictures';
 import { useLaunchMarqueeSelection } from './useLaunchMarqueeSelection';
 import { useOptionalAuth } from '../../auth/AuthContext';
@@ -104,6 +103,10 @@ type ArchiveCandidate = {
 };
 type ArchiveTarget = { items: ArchiveCandidate[]; suppress?: boolean };
 const BATCH_READ_WAIT_MS = 4_000;
+/** How long typing pauses before the list is asked with the words. */
+const SEARCH_PAUSE_MS = 150;
+/** A page of the list, as the server gives it. */
+const LIST_PAGE = 50;
 /** How long a launch read ahead of its press is good for. */
 const DETAIL_WARM_MS = 8_000;
 /** How long the pointer rests on a card before its launch is read ahead. */
@@ -111,12 +114,15 @@ const DETAIL_DWELL_MS = 110;
 export function LaunchSpace({
   teamId,
   query,
-  shown = true
+  shown = true,
+  onNotFound
 }: {
   teamId: string;
   query: TeamRouteQuery;
   /** False while the section is kept mounted but another one is on screen (058). */
   shown?: boolean;
+  /** The launch in the address is not there (deleted, or never was): the shell says so (096). */
+  onNotFound?: () => void;
 }) {
   const actorId = useOptionalAuth()?.user?.id ?? null;
   const { can } = useTeam();
@@ -129,6 +135,7 @@ export function LaunchSpace({
       query={query}
       actorId={actorId}
       shown={shown}
+      onNotFound={onNotFound}
     />
   );
 }
@@ -136,12 +143,14 @@ function LaunchSpaceContent({
   teamId,
   query,
   actorId,
-  shown
+  shown,
+  onNotFound
 }: {
   teamId: string;
   query: TeamRouteQuery;
   actorId: string | null;
   shown: boolean;
+  onNotFound?: () => void;
 }) {
   const { t } = useI18n();
   const { revision, can } = useTeam();
@@ -167,14 +176,24 @@ function LaunchSpaceContent({
   // The batch block has read what it shows: it sits above the cards, and arriving later it
   // pushed the whole grid down.
   const [batchesRead, setBatchesRead] = useState(actorId === null);
-  // The batch read has its own deadline and retries; the board does not wait past this for it.
+  // The quick batches stand above the cards too: until read, «no launches yet» flashed and then
+  // the block dropped in over the grid (096).
+  const [quickRead, setQuickRead] = useState(actorId === null);
+  const markQuickRead = useCallback(() => setQuickRead(true), []);
+  // The batch reads have their own deadlines and retries; the board does not wait past this.
   useEffect(() => {
-    if (batchesRead) return;
-    const timer = window.setTimeout(() => setBatchesRead(true), BATCH_READ_WAIT_MS);
+    if (batchesRead && quickRead) return;
+    const timer = window.setTimeout(() => {
+      setBatchesRead(true);
+      setQuickRead(true);
+    }, BATCH_READ_WAIT_MS);
     return () => window.clearTimeout(timer);
-  }, [batchesRead]);
+  }, [batchesRead, quickRead]);
   const [setupRetry, setSetupRetry] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  // The list's own failure: gone with the next read that answers, unlike an action's error —
+  // a red line left over a list that had long since come back pushed the board down for good.
+  const [listError, setListError] = useState<string | null>(null);
   const [items, setItems] = useState<Awaited<ReturnType<typeof launchApi.list>>['items']>([]);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const launchMarquee = useLaunchMarqueeSelection(items, selectedIds, setSelectedIds);
@@ -184,7 +203,8 @@ function LaunchSpaceContent({
   const createAnchor = useRef<HTMLButtonElement>(null);
   const [createOpen, setCreateOpen] = useState(false);
   /** `true`: the remembered or a new batch; a key: that batch, opened from the list. */
-  const [showQuickCatalogs, setShowQuickCatalogs] = useState<boolean | string>(false);
+  /** Which batch the quick window shows: `true` the remembered or a new one, a key that one. */
+  const [quickTarget, setQuickTarget] = useState<true | string>(true);
   /** Explorer's selection for the quick form, kept while that form is open. */
   const [quickSeed, setQuickSeed] = useState<{ key: string; seed: LaunchSeed } | null>(null);
   const [quickListEpoch, setQuickListEpoch] = useState(0);
@@ -241,11 +261,19 @@ function LaunchSpaceContent({
       apply();
     }, answered);
   };
+  // The list asks with the words once typing pauses: each letter used to ask on its own, and the
+  // half-typed words' empty answers blanked the board between keys (096).
+  const [listSearch, setListSearch] = useState(search);
+  useEffect(() => {
+    if (search === listSearch) return;
+    const timer = window.setTimeout(() => setListSearch(search), SEARCH_PAUSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [search, listSearch]);
   const otherFiltersActive = Boolean(search.trim() || accountFilter || offerFilter);
   const filtersActive = otherFiltersActive || dates.kind !== 'all';
   const [detail, setDetail] = useState<LaunchDetail | null>(null);
   const detailRead = useRef<{ id: string; revisionId: string | null } | null>(null);
-  const [pending, setPending] = useState(false);
+  const [detailRetry, setDetailRetry] = useState(0);
   const sessionRequest = useRef(0);
   const listRequest = useRef(0);
   const open = query.launchId ?? null;
@@ -348,15 +376,74 @@ function LaunchSpaceContent({
       replace,
       false
     );
-  // The quick form is not in the address: it opens once, and the key leaves the address so a
-  // later reload or «Назад» does not open it again over whatever is on screen then.
+  const listPath = () =>
+    buildTeamRoute({ spaceId: teamId, section: 'launches', query: emptyTeamRouteQuery() });
+  /*
+   * Closing a launch is a step back to the list it was opened from, not a new entry: «Назад»
+   * after closing opened the closed launch again (096, shell 092). Opened by a direct link, the
+   * address is replaced instead.
+   */
+  const closeLaunch = () => {
+    const list = new URL(listPath(), window.location.origin);
+    leaveTo(listPath(), {
+      motion: 'none',
+      cameFrom: previous => {
+        const from = new URL(previous, window.location.origin);
+        return from.pathname === list.pathname && !from.searchParams.has('launch');
+      }
+    });
+  };
+  const notFound = useRef(onNotFound);
+  notFound.current = onNotFound;
+  /*
+   * The quick window is in the address (`quick=1`, 096): «Назад» closes it rather than leaving
+   * the space, and ⌘K opens it by its address. Opening is an entry; closing steps back.
+   */
+  const mayQuick = Boolean(actorId) && can('upload');
+  const quickPath = () =>
+    buildTeamRoute({
+      spaceId: teamId,
+      section: 'launches',
+      query: { ...emptyTeamRouteQuery(), quick: true }
+    });
+  const openQuick = (target: true | string) => {
+    setQuickTarget(target);
+    navigateTo(quickPath(), { motion: 'none' });
+  };
+  const closeQuick = () => {
+    const list = new URL(listPath(), window.location.origin);
+    leaveTo(listPath(), {
+      motion: 'none',
+      cameFrom: previous => {
+        const from = new URL(previous, window.location.origin);
+        return from.pathname === list.pathname && !from.searchParams.has('quick');
+      }
+    });
+  };
+  const quickShown = Boolean(query.quick) && !open && mayQuick;
+  // Someone who may not make catalogs reached the address: it is taken away quietly.
+  useEffect(() => {
+    if (query.quick && !mayQuick) navigateTo(listPath(), { replace: true, motion: 'none' });
+  }, [query.quick, mayQuick]);
+  // Closed by any way — the window's own close, «Назад», another address: what it held goes.
+  const wasQuickShown = useRef(quickShown);
+  useEffect(() => {
+    if (wasQuickShown.current && !quickShown) {
+      setQuickTarget(true);
+      setQuickSeed(null);
+      setQuickListEpoch(value => value + 1);
+    }
+    wasQuickShown.current = quickShown;
+  }, [quickShown]);
+  // Explorer's selection arrives under a key that opens the quick window once: the key leaves
+  // the address for `quick=1`, so a later reload or «Назад» does not open it again with it.
   useEffect(() => {
     if (seed?.mode !== 'quick' || open || !query.launchSeed) return;
-    if (actorId && can('upload')) {
+    if (mayQuick) {
       setQuickSeed({ key: query.launchSeed, seed });
-      setShowQuickCatalogs(true);
-    }
-    route(null, undefined, undefined, true);
+      setQuickTarget(true);
+      navigateTo(quickPath(), { replace: true, motion: 'none' });
+    } else route(null, undefined, undefined, true);
     // Once per key: `route` and the rights are read as they are then.
   }, [seed, open, query.launchSeed]);
   /*
@@ -395,6 +482,9 @@ function LaunchSpaceContent({
       ? (target.closest<HTMLElement>('[data-launch-id]')?.dataset.launchId ?? null)
       : null;
   const usedSearch = useRef('');
+  const readFilterKey = useRef('');
+  const shownItems = useRef(items);
+  shownItems.current = items;
   // The editor's code arrives while the board is read, not when a card is opened — and so
   // does the answer the catalog shelf's R2 switch waits for, which otherwise appeared a beat
   // after the shelf (next QA 2026-11-21).
@@ -420,7 +510,7 @@ function LaunchSpaceContent({
         cursorDate?: string | null;
         cursorCreatedAt?: string;
         sort: string;
-      } = { search, sort: 'created' };
+      } = { search: listSearch, sort: 'created' };
       if (accountFilter) f.accountId = accountFilter;
       if (offerFilter) f.offerId = offerFilter;
       if (dates.kind === 'range') {
@@ -434,19 +524,28 @@ function LaunchSpaceContent({
       }
       const seq = ++listRequest.current;
       // The first page decides the layout; later pages keep the words that found it.
-      if (!next) usedSearch.current = search;
+      if (!next) usedSearch.current = listSearch;
+      // Read again under the same filters, the list keeps the pages «Ще» already brought: the
+      // ten-second look cut it back to fifty cards under the reader's eyes (096).
+      const filterKey = JSON.stringify({ ...f, search: listSearch });
+      const again = !next && filterKey === readFilterKey.current;
+      if (!next) readFilterKey.current = filterKey;
       const result = next
         ? await launchApi.list(teamId, { ...f, search: usedSearch.current })
-        : await searchWithLayoutFallback(search, async query => {
+        : await searchWithLayoutFallback(listSearch, async query => {
             const page = await launchApi.list(teamId, { ...f, search: query });
             if (page.items.length > 0) usedSearch.current = query;
             return page;
           });
       if (seq !== listRequest.current) return;
-      setItems(old => (next ? [...old, ...result.items] : result.items));
-      setCursor(result.nextCursor);
+      const fresh = new Set(result.items.map(item => item.id));
+      const tail = again ? shownItems.current.slice(LIST_PAGE).filter(i => !fresh.has(i.id)) : [];
+      setItems(old =>
+        next ? [...old, ...result.items] : keepUnchangedLaunches(old, [...result.items, ...tail])
+      );
+      if (!tail.length) setCursor(result.nextCursor);
     },
-    [teamId, search, accountFilter, offerFilter, dates]
+    [teamId, listSearch, accountFilter, offerFilter, dates]
   );
   const refresh = useCallback(async () => {
     await readList();
@@ -477,10 +576,13 @@ function LaunchSpaceContent({
     // The read that answers the filter change waiting on it — not one already under way.
     const waiting = listAnswered.current;
     void refresh()
-      .then(() => setListFailed(false))
+      .then(() => {
+        setListFailed(false);
+        setListError(null);
+      })
       .catch(e => {
         setListFailed(true);
-        setError(teamErrorMessageFor(e, t));
+        setListError(teamErrorMessageFor(e, t));
       })
       .finally(() => {
         setListLoaded(true);
@@ -496,10 +598,18 @@ function LaunchSpaceContent({
     // Out of sight the board is not watched on a clock; live signals still reach it, and the
     // clock starts again when it is shown.
     if (!hasRunningLaunch || !shown) return;
+    let last = 0;
     const reconcile = () => {
+      // Coming back — «focus» and «visibilitychange» both fire for one return — reads once,
+      // not twice (096: the board flickered on every return).
+      if (Date.now() - last < 1_000) return;
+      last = Date.now();
       // Observe durable work with the existing workspace cadence, independent of list filters.
       setBatchPulse(value => value + 1);
-      if (document.visibilityState === 'visible') void refresh().catch(() => undefined);
+      if (document.visibilityState === 'visible')
+        void refresh()
+          .then(() => setListError(null))
+          .catch(() => undefined);
     };
     const timer = window.setInterval(reconcile, 10_000);
     document.addEventListener('visibilitychange', reconcile);
@@ -517,20 +627,14 @@ function LaunchSpaceContent({
     if (!open || open === 'new') {
       detailRead.current = null;
       setDetail(null);
-      // A read still in flight for the Launch just closed is now someone else's sequence
-      // and never clears this: «Готуємо запуск…» stayed over the list for good (next,
-      // 2026-11-21, closing a Launch right after its generation).
-      setPending(false);
       return;
     }
-    setPending(true);
     void readDetail(open, query.revisionId ?? null)
       .then(d => {
         if (seq === sessionRequest.current) {
           const sameRevision = detailRead.current?.revisionId === (query.revisionId ?? null);
           detailRead.current = { id: open, revisionId: query.revisionId ?? null };
           setDetail(current => (sameRevision && isOlderLaunchDetail(d, current) ? current : d));
-          setPending(false);
         }
       })
       .catch(e => {
@@ -540,16 +644,22 @@ function LaunchSpaceContent({
           if (e instanceof TeamApiError && !e.retryable) {
             detailRead.current = null;
             setDetail(null);
+            // The window was already open over the list: it closes, and the address with it,
+            // or a press on the same card later found «the same address» and did nothing.
+            navigateTo(listPath(), { replace: true, motion: 'none' });
+            if (e.code === 'NOT_FOUND' && notFound.current) {
+              notFound.current();
+              return;
+            }
           }
           setError(
             e instanceof TeamApiError && e.retryable && e.code === 'TEAM_TRANSPORT_UNAVAILABLE'
               ? t('catalogServerSlow')
               : teamErrorMessageFor(e, t)
           );
-          setPending(false);
         }
       });
-  }, [teamId, open, query.revisionId, revision, t]);
+  }, [teamId, open, query.revisionId, revision, t, detailRetry]);
   const changed = (next: LaunchDetail, tab?: 'result' | 'settings') => {
     if (
       !scope.current.mounted ||
@@ -572,8 +682,14 @@ function LaunchSpaceContent({
     sessionRequest.current++;
     detailRead.current = { id: next.id, revisionId: null };
     setDetail(current => (isOlderLaunchDetail(next, current) ? current : next));
+    // A new launch takes its id in place of «new»: «Назад» does not lead to an empty form (096).
     if (open !== next.id || tab)
-      route(next.id, tab ?? (next.activeRevision ? 'result' : 'settings'));
+      route(
+        next.id,
+        tab ?? (next.activeRevision ? 'result' : 'settings'),
+        undefined,
+        open === 'new'
+      );
     void refresh();
   };
   const executeArchive = (target: ArchiveTarget, suppressWarning: boolean) => {
@@ -825,9 +941,53 @@ function LaunchSpaceContent({
       }),
     [teamId, refresh, t]
   );
+  // The cards ask the board through this, so a card that did not change is not drawn again.
+  const cardActions = useRef<LaunchGridActions>(null);
+  cardActions.current = {
+    open: id => route(id),
+    select: (id, selected, shiftKey) => selection.select(id, selected, shiftKey),
+    copyLink: id => {
+      const path = buildTeamRoute({
+        spaceId: teamId,
+        section: 'launches',
+        query: { ...emptyTeamRouteQuery(), launchId: id }
+      });
+      void navigator.clipboard
+        .writeText(new URL(path, window.location.origin).href)
+        .catch(() => setError(t('launchesCopyFailed')));
+    },
+    createTask: value =>
+      void createTaskForLaunch({
+        name: launchChipLabel(
+          { offer: value.offer, social: value.social, alias: value.creativeAlias },
+          t('taskLaunchChip')
+        ),
+        address: launchUrl(teamId, value.id)
+      }),
+    remove: value => {
+      void launchApi
+        .archiveWarning(teamId, value.id)
+        .then(warning => {
+          requestArchive([
+            {
+              id: value.id,
+              version: value.version,
+              requestKey: crypto.randomUUID(),
+              hasCatalog: warning.hasCatalog,
+              hasRestitch: warning.hasRestitch,
+              suppressed: warning.suppressed
+            }
+          ]);
+        })
+        .catch(e => setError(teamErrorMessageFor(e, t)));
+    }
+  };
   // Everything the board shows first, read before any of it is shown (058): the cards, the
   // dictionaries their labels come from, and the batch block above them.
-  const busy = !error && (!ready || !listLoaded || (Boolean(actorId) && !batchesRead));
+  const busy =
+    !error &&
+    !listError &&
+    (!ready || !listLoaded || (Boolean(actorId) && (!batchesRead || !quickRead)));
   return (
     <section
       className="team-panel team-launch-space flex min-w-0 flex-col gap-4"
@@ -939,7 +1099,7 @@ function LaunchSpaceContent({
                     {
                       id: 'quick',
                       label: t('quickCatalogs'),
-                      onSelect: () => setShowQuickCatalogs(true)
+                      onSelect: () => openQuick(true)
                     }
                   ]}
                 />
@@ -1107,15 +1267,14 @@ function LaunchSpaceContent({
       </div>
       {/* The error pattern (070, T080): the sentence, and — when the list could not even be set
           up — the retry inside it rather than a loose button under it. */}
-      {error && (
+      {(error ?? listError) && (
         <ErrorState
           className="team-inline-error"
-          message={error}
+          message={(error ?? listError)!}
           onRetry={!ready ? () => setSetupRetry(n => n + 1) : undefined}
           retryLabel={t('retry')}
         />
       )}
-      {pending && !open && <p role="status">{t('launchesBusy')}</p>}
       <Reveal
         busy={busy}
         className="flex min-w-0 flex-col gap-4"
@@ -1168,14 +1327,16 @@ function LaunchSpaceContent({
             onOpen={id => route(id, 'result')}
           />
         )}
-        {actorId && !otherFiltersActive && (
+        {actorId && !accountFilter && !offerFilter && (
           <QuickCatalogList
             teamId={teamId}
             actorId={actorId}
             dates={dates}
+            search={search}
             epoch={quickListEpoch}
-            onOpen={key => setShowQuickCatalogs(key)}
+            onOpen={key => openQuick(key)}
             onCount={setQuickCount}
+            onRead={markQuickRead}
           />
         )}
         <div
@@ -1195,81 +1356,18 @@ function LaunchSpaceContent({
           }}
         >
           {items.map(value => (
-            <LaunchCard
+            <LaunchGridCard
               key={value.id}
               teamId={teamId}
-              value={durableCardValue(value, batchItemFor(value.id))}
-              onOpen={() => route(value.id)}
+              value={value}
+              batchItem={batchItemFor(value.id)}
               selected={selectedIds.has(value.id)}
-              onSelectedChange={(selected, modifiers) =>
-                selection.select(value.id, selected, modifiers?.shiftKey)
-              }
-              queueState={(() => {
-                const item = batchItemFor(value.id);
-                if (!item || (value.generation && value.generation.id !== item.generationId))
-                  return undefined;
-                if (
-                  value.generation &&
-                  item.generation &&
-                  BigInt(value.generation.stateVersion) > BigInt(item.generation.stateVersion)
-                )
-                  return undefined;
-                if (!value.generation && value.version !== item.expectedVersion) return undefined;
-                return durableItemState(item);
-              })()}
-              onCopyLink={() => {
-                const path = buildTeamRoute({
-                  spaceId: teamId,
-                  section: 'launches',
-                  query: { ...emptyTeamRouteQuery(), launchId: value.id }
-                });
-                void navigator.clipboard
-                  .writeText(new URL(path, window.location.origin).href)
-                  .catch(() => setError(t('launchesCopyFailed')));
-              }}
-              onCreateTask={
-                can('edit')
-                  ? () =>
-                      void createTaskForLaunch({
-                        name: launchChipLabel(
-                          {
-                            offer: value.offer,
-                            social: value.social,
-                            alias: value.creativeAlias
-                          },
-                          t('taskLaunchChip')
-                        ),
-                        address: launchUrl(teamId, value.id)
-                      })
-                  : undefined
-              }
-              onDelete={
-                can('delete')
-                  ? () => {
-                      void launchApi
-                        .archiveWarning(teamId, value.id)
-                        .then(warning => {
-                          requestArchive([
-                            {
-                              id: value.id,
-                              version: value.version,
-                              requestKey: crypto.randomUUID(),
-                              hasCatalog: warning.hasCatalog,
-                              hasRestitch: warning.hasRestitch,
-                              suppressed: warning.suppressed
-                            }
-                          ]);
-                        })
-                        .catch(e => setError(teamErrorMessageFor(e, t)));
-                    }
-                  : undefined
-              }
-              actionsDisabled={archiveBusy || launchDeleteLocked(value.generationState)}
-              deleteNote={
-                launchDeleteLocked(value.generationState)
-                  ? t('launchesArchiveLockedNote')
-                  : undefined
-              }
+              actions={cardActions}
+              canEdit={can('edit')}
+              canDelete={can('delete')}
+              archiveBusy={archiveBusy}
+              deleteLocked={launchDeleteLocked(value.generationState)}
+              deleteNote={t('launchesArchiveLockedNote')}
             />
           ))}
         </div>
@@ -1314,7 +1412,7 @@ function LaunchSpaceContent({
         )}
         {/* Not under an error: "no launches yet" below "the server answered unexpectedly"
             said the list was read and empty when it had not been read at all. */}
-        {ready && !items.length && !listFailed && !quickCount && (
+        {ready && quickRead && !items.length && !listFailed && !quickCount && (
           /* The empty pattern (070, T080): one sentence, and the way out of it as the action. */
           <EmptyState
             size="sm"
@@ -1347,17 +1445,17 @@ function LaunchSpaceContent({
           </Button>
         )}
       </Reveal>
-      {showQuickCatalogs !== false && actorId && (
+      {quickShown && actorId && (
         <DeferredQuickCatalogs
           key={
-            typeof showQuickCatalogs === 'string'
-              ? showQuickCatalogs
+            typeof quickTarget === 'string'
+              ? quickTarget
               : quickSeed
                 ? `seed:${quickSeed.key}`
                 : 'current'
           }
-          openAttempt={typeof showQuickCatalogs === 'string' ? showQuickCatalogs : undefined}
-          seed={typeof showQuickCatalogs === 'string' ? undefined : quickSeed?.seed}
+          openAttempt={typeof quickTarget === 'string' ? quickTarget : undefined}
+          seed={typeof quickTarget === 'string' ? undefined : quickSeed?.seed}
           teamId={teamId}
           actorId={actorId}
           defaults={defaults?.config.catalog}
@@ -1369,17 +1467,15 @@ function LaunchSpaceContent({
             // user came from. A sent batch, or a form opened here, stays on the list.
             // A batch sent from a task's file goes back to the task too: its catalogs are there.
             const returnTo =
-              (unsent || quickSeed?.seed.taskId) && showQuickCatalogs === true
+              (unsent || quickSeed?.seed.taskId) && quickTarget === true
                 ? quickSeed?.seed.returnTo
                 : undefined;
-            setShowQuickCatalogs(false);
-            setQuickSeed(null);
-            setQuickListEpoch(value => value + 1);
             if (returnTo) navigateTo(returnTo);
+            else closeQuick();
           }}
         />
       )}
-      {open && ready && (open === 'new' || visibleDetail) && (
+      {open && (
         <Modal
           labelledBy="team-launch-dialog-title"
           size="xl"
@@ -1396,52 +1492,75 @@ function LaunchSpaceContent({
           <h2 id="team-launch-dialog-title" className="visually-hidden">
             {t('launchesTitle')}
           </h2>
-          <DeferredLaunchSession
-            key={`${teamId}:${actorId ?? 'preview'}:${sessionIdentity.current.key}`}
-            teamId={teamId}
-            detail={open === 'new' ? null : visibleDetail}
-            initialSeed={initialSeed}
-            defaults={defaults}
-            accounts={accounts}
-            offers={offers}
-            buyers={buyers}
-            editable={can('edit')}
-            manage={can('manage_metadata')}
-            deletable={can('delete')}
-            tab={
-              query.launchTab ??
-              (visibleDetail?.activeRevision || visibleDetail?.generation ? 'result' : 'settings')
-            }
-            revisionId={query.revisionId ?? null}
-            onTab={(tab, replace) => route(open, tab, undefined, replace)}
-            refusedCode={
-              open === 'new'
-                ? null
-                : batchItemFor(open)?.admission === 'refused'
-                  ? (batchItemFor(open)?.errorCode ?? 'UNKNOWN')
-                  : null
-            }
-            onRevision={id => route(open, 'result', id)}
-            historical={Boolean(query.revisionId)}
-            onChange={changed}
-            onClose={() => route(null)}
-            templateReadError={templateReadError}
-            campaignTemplate={campaignTemplate}
-            catalogTemplate={personalCatalogTemplate ?? catalogTemplate}
-            onNameTemplate={() => setShowNameSettings('campaign')}
-            closeRequestRef={closeRequestRef}
-            onDictionaries={async () => {
-              const d = await launchApi.dictionaries(teamId);
-              if (
-                !scope.current.mounted ||
-                scope.current.teamId !== teamId ||
-                scope.current.actorId !== actorId
-              )
-                return;
-              setOffers(d.offers);
-              setBuyers(d.buyers);
-            }}
-          />
+          {!ready || (open !== 'new' && !visibleDetail) ? (
+            /*
+             * The window answers the press at once (096): it stood unopened until the launch was
+             * read, so a press looked dead for as long as the server took. Until then it holds
+             * the shape the session's own code-loading state has.
+             */
+            <div className="flex flex-col gap-3">
+              {error && !visibleDetail ? (
+                <ErrorState
+                  title={t('launchesTitle')}
+                  message={error}
+                  retryLabel={t('retry')}
+                  onRetry={() => {
+                    setError(null);
+                    setDetailRetry(n => n + 1);
+                  }}
+                />
+              ) : (
+                <LoadingState shape="row" count={6} label={t('launchesBusy')} />
+              )}
+            </div>
+          ) : (
+            <DeferredLaunchSession
+              key={`${teamId}:${actorId ?? 'preview'}:${sessionIdentity.current.key}`}
+              teamId={teamId}
+              detail={open === 'new' ? null : visibleDetail}
+              initialSeed={initialSeed}
+              defaults={defaults}
+              accounts={accounts}
+              offers={offers}
+              buyers={buyers}
+              editable={can('edit')}
+              manage={can('manage_metadata')}
+              deletable={can('delete')}
+              tab={
+                query.launchTab ??
+                (visibleDetail?.activeRevision || visibleDetail?.generation ? 'result' : 'settings')
+              }
+              revisionId={query.revisionId ?? null}
+              onTab={(tab, replace) => route(open, tab, undefined, replace)}
+              refusedCode={
+                open === 'new'
+                  ? null
+                  : batchItemFor(open)?.admission === 'refused'
+                    ? (batchItemFor(open)?.errorCode ?? 'UNKNOWN')
+                    : null
+              }
+              onRevision={id => route(open, 'result', id)}
+              historical={Boolean(query.revisionId)}
+              onChange={changed}
+              onClose={closeLaunch}
+              templateReadError={templateReadError}
+              campaignTemplate={campaignTemplate}
+              catalogTemplate={personalCatalogTemplate ?? catalogTemplate}
+              onNameTemplate={() => setShowNameSettings('campaign')}
+              closeRequestRef={closeRequestRef}
+              onDictionaries={async () => {
+                const d = await launchApi.dictionaries(teamId);
+                if (
+                  !scope.current.mounted ||
+                  scope.current.teamId !== teamId ||
+                  scope.current.actorId !== actorId
+                )
+                  return;
+                setOffers(d.offers);
+                setBuyers(d.buyers);
+              }}
+            />
+          )}
         </Modal>
       )}
       {showNameSettings && (
