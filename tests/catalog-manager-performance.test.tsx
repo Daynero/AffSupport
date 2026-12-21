@@ -91,12 +91,16 @@ it.each(CATALOG_PERFORMANCE_SIZES)(
     const beforeDetails = harness.counts.commits;
     fireEvent.click(within(renderedRows()[0]!).getByRole('button', { name: target.name }));
     const details = await waitFor(() => {
-      const node = document.querySelector<HTMLElement>('.team-updater-detail');
+      const node = document.querySelector<HTMLElement>('.catalog-window');
       expect(node).not.toBeNull();
       return node!;
     });
-    fireEvent.click(within(details).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(document.querySelector('.team-updater-detail')).toBeNull());
+    fireEvent.click(
+      within(details.closest<HTMLElement>('[role="dialog"]')!).getByRole('button', {
+        name: 'Close'
+      })
+    );
+    await waitFor(() => expect(document.querySelector('.catalog-window')).toBeNull());
     expect(harness.counts.commits - beforeDetails).toBeLessThanOrEqual(24);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
     await act(async () => {

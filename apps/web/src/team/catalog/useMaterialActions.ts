@@ -158,7 +158,13 @@ export function useMaterialActions(input: {
       if (code) {
         // A taken name is told in the rename field, where it can be fixed (FR-026).
         if (action === 'rename' && code === 'NAME_CONFLICT' && material.kind === 'folder') return;
-        push({ tone: 'error', text: teamErrorMessage(code, t) });
+        // A file's action never speaks in the words of the finance screen («Draft saved»): a code
+        // that only that screen has words for is told as the file not being reachable.
+        const said = teamErrorMessage(code, t);
+        push({
+          tone: 'error',
+          text: said === t('financeError') ? teamErrorMessage('DRIVE_UNAVAILABLE', t) : said
+        });
         return;
       }
       // `null` means the caller is raising its own confirmation — the trash

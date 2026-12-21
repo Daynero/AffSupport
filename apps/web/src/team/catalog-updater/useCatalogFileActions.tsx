@@ -37,7 +37,8 @@ export function useCatalogFileActions({
   storageKind = null,
   onChanged,
   onReveal,
-  onRename
+  onRename,
+  onTrashStarted
 }: {
   row: CatalogRegistryRow;
   teamId: string;
@@ -47,6 +48,8 @@ export function useCatalogFileActions({
   /** Close the manager and show the sheet where it lives. */
   onReveal?: (row: CatalogRegistryRow) => void;
   onRename?: () => void;
+  /** The delete was confirmed: the card that asked it closes at once, the toast carries the rest. */
+  onTrashStarted?: () => void;
 }): {
   list: MaterialActionList;
   /** The file's actions as menu items, by action id, in the catalog's words where it has them. */
@@ -117,6 +120,7 @@ export function useCatalogFileActions({
     surface: 'catalog_manager',
     replaceMaterialId: row.catalogId,
     onChanged,
+    onTrashStarted,
     spaceCatalog: foreverDelete,
     // «Copy link» on a catalog is the catalog's address, not the file's own link.
     catalogAddress: { url: row.sheetUrl, feed }

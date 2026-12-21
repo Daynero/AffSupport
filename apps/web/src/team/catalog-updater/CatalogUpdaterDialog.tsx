@@ -30,7 +30,7 @@ import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { catalogErrorMessageFor } from '../catalogFixActions';
 import { useTeam } from '../TeamContext';
-import { navigateTo, BEFORE_NAVIGATION_EVENT } from '../../lib/navigation';
+import { navigateTo, BEFORE_NAVIGATION_EVENT, useBrowserRoute } from '../../lib/navigation';
 import { spaceRouteFor } from '../SpaceSettingsLink';
 import { beginCatalogUiFlow } from './analytics';
 import { useCatalogVideoR2Team } from '../product-catalog/useCatalogVideoR2Team';
@@ -704,10 +704,13 @@ function CatalogUpdaterDialogScope({
   // 091: an address with `catalog=<id>` opens on that catalog — every chip off, the search empty,
   // the row scrolled to and focused. An id nobody knows leaves the manager as it opens.
   const [addressId, setAddressId] = useState<string | null>(null);
+  // Read as the manager opens, and again whenever the address changes under the open manager
+  // («Open in manager» from the video's window): the parameter is taken out each time it is read.
+  const browserRoute = useBrowserRoute();
   useEffect(() => {
     const id = consumeCatalogAddress();
     if (id) setAddressId(id);
-  }, []);
+  }, [browserRoute]);
   useEffect(() => {
     if (!addressId || registry.rows === null) return;
     if (!registry.rows.some(row => row.catalogId === addressId)) {

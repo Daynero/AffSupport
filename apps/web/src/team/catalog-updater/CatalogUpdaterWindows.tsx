@@ -132,8 +132,34 @@ export function CatalogUpdaterWindows({
                   guard(() => {
                     setExpandedCatalogId(null);
                     setEditorDirty(false);
+                    // The card was opened from the row's «…» (or its name): focus goes back to the row.
+                    if (historyCatalogId === row.catalogId) return;
+                    requestAnimationFrame(() => {
+                      if (!owner.current()) return;
+                      Array.from(
+                        listRef.current?.querySelectorAll<HTMLElement>('[data-catalog-id]') ?? []
+                      )
+                        .find(element => element.dataset.catalogId === row.catalogId)
+                        ?.querySelector<HTMLButtonElement>('.team-updater-row-actions button')
+                        ?.focus();
+                    });
                   })
                 }
+                onGone={() => {
+                  setExpandedCatalogId(null);
+                  setEditorDirty(false);
+                  // The row goes with the catalog: the focus stays in the manager, not on a body.
+                  requestAnimationFrame(() => {
+                    if (!owner.current()) return;
+                    const frame = listRef.current?.closest<HTMLElement>('[role="dialog"]');
+                    if (frame && !frame.contains(document.activeElement))
+                      frame
+                        .querySelector<HTMLElement>(
+                          'input[type="search"], [role="searchbox"], input, button'
+                        )
+                        ?.focus();
+                  });
+                }}
                 onReplaceVideo={() => setReplaceVideoCatalogId(row.catalogId)}
                 onDirtyChange={setEditorDirty}
                 stopRow={stopRow}
