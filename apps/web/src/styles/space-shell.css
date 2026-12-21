@@ -196,9 +196,11 @@
   align-items: center;
   min-width: 0;
 }
-/* Its own height, not its tooltip anchor's: the touch floor makes the anchor 44 px. */
+/* Its own height, not its tooltip anchor's: the touch floor makes the anchor 44 px, which made
+   the header 8 px taller the moment the manager's link became its chip (092, W4). */
 .team-space-shell-updater .ui-tooltip-anchor {
   align-items: center;
+  min-height: var(--control-height-sm);
 }
 /* Everything on the right of the header is one set of equal pills (owner, 25.11): the health
    indicator, the catalog manager's door, «Перейти до…» and «Простір» — one height, one frame,
