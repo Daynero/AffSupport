@@ -35,13 +35,15 @@ import {
   type SpaceAccessClient
 } from './tariffs/useSpaceAccess';
 import { SpaceShowcase } from './tariffs/SpaceShowcase';
+import { PromoFlashNotice } from './tariffs/PromoFlashNotice';
 import { SpaceBlocked, type SpaceBlockedClient } from './tariffs/SpaceBlocked';
 import { TariffToastNotice } from './tariffs/TariffBanner';
 import { formatTariffDay, planName } from './tariffs/format';
 import type { TariffContactChannel } from '@video-compressor/shared';
 
-const workspaceShell = recoverableLazy(() =>
-  import('./workspace/WorkspaceShell').then(module => module.WorkspaceShell)
+const workspaceShell = recoverableLazy(
+  () => import('./workspace/WorkspaceShell'),
+  module => module.WorkspaceShell
 );
 const WorkspaceShell = workspaceShell.Component;
 
@@ -433,6 +435,7 @@ export function TeamSpace({
         <ToastProvider>
           <MembershipLostNotice />
           <TariffToastNotice />
+          <PromoFlashNotice />
           <Suspense
             fallback={
               <RouteSkeleton
@@ -496,6 +499,7 @@ export function TeamSpace({
           joinWaitlist: (plan, channel) => tariffClient.joinWaitlist(plan, channel),
           acceptInvitation: invitationId => client.acceptInvitation(invitationId)
         }}
+        onPlanGranted={() => spaceAccess.recheck()}
         onAccepted={teamId => {
           spaceAccess.recheck();
           void client

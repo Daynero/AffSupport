@@ -125,6 +125,11 @@
 .user-menu-panel {
   width: 264px;
 }
+/* The inventory bolds a ticked row; here the tick alone says «on», so the holiday row keeps the
+   weight of «Theme» and «Language». */
+.user-menu-panel .ui-menu-item.is-checked {
+  font-weight: inherit;
+}
 /* Who is signed in: read, not pressed. */
 .user-menu-panel .ui-menu-heading:has(.user-menu-identity) {
   display: block;

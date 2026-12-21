@@ -70,7 +70,7 @@ export function MaterialDetail({
   const rows: Array<[TranslationKey, ReactNode]> = [];
   rows.push(['teamExplorerPaneKind', facts.kindLabel]);
   if (typeof facts.sizeBytes === 'number') {
-    rows.push(['teamExplorerPaneSize', formatSize(facts.sizeBytes)]);
+    rows.push(['teamExplorerPaneSize', formatSize(facts.sizeBytes, language)]);
   }
   if (facts.modifiedAt) {
     rows.push([

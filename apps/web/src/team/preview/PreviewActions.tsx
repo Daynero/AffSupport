@@ -67,7 +67,9 @@ export function PreviewActions({
     destinationFolderId: row.parentFolderId,
     replaceMaterialId: row.id,
     onChanged,
-    onTrashed: onGone
+    onTrashed: onGone,
+    // «Теги» and «Примітка» open under the viewer's buttons (090, FR-033); renaming stays a dialog.
+    popoverAnchor: () => document.querySelector<HTMLElement>('.team-preview-actions-bar')
   });
 
   const addToTask = useOptionalAddToTask();

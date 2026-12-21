@@ -3,6 +3,7 @@ import {
   launchCardLabels,
   launchCardStageLabel,
   launchCardProgress,
+  campaignCountLabel,
   type LaunchCardState
 } from './launchPresentation.js';
 import { formatTaskDate } from '../tasks/TaskDateField';
@@ -14,6 +15,7 @@ import {
   AlertCircle,
   Square,
   Link2,
+  FolderOpen,
   ListTodo,
   MoreHorizontal,
   Trash2
@@ -30,7 +32,6 @@ import {
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
-import { campaignCountLabel } from './campaignCountLabel';
 import { CreativePicture, useCreativePictures } from './creativePictures';
 import type { LaunchCardSummary } from '../../api/launch-card-creatives';
 
@@ -92,8 +93,12 @@ export function LaunchCard({
   onOpen,
   onCopyLink,
   onCreateTask,
+  onOpenTask,
+  onShowInFolder,
+  taskTitle,
   onDelete,
   selected = false,
+  recent = false,
   onSelectedChange,
   queueState,
   actionsDisabled = false,
@@ -106,8 +111,18 @@ export function LaunchCard({
   onCopyLink?: () => void;
   /** «Створити завдання» on this launch; absent for someone who may not edit. */
   onCreateTask?: () => void;
+  /** The task this launch was made from (096): named on the card, and a way back to it. */
+  taskTitle?: string;
+  onOpenTask?: () => void;
+  /** Only for a launch of exactly one creative file. */
+  onShowInFolder?: () => void;
   onDelete?: () => void;
   selected?: boolean;
+  /**
+   * Its window was the last one closed (096): marked, so the eye finds where it came back to —
+   * with motion or without.
+   */
+  recent?: boolean;
   onSelectedChange?: (selected: boolean, modifiers?: { shiftKey: boolean }) => void;
   actionsDisabled?: boolean;
   /** Why "Delete" cannot run now, shown under it while it is dimmed. */
@@ -235,6 +250,7 @@ export function LaunchCard({
       className="launch-card team-task-card"
       data-state={state}
       data-launch-id={value.id}
+      data-recent={recent || undefined}
       onClick={event => {
         const target = event.target;
         // Keep selection and the menu independent, including portal menu events.
@@ -311,6 +327,26 @@ export function LaunchCard({
                       }
                     ]
                   : []),
+                ...(onOpenTask
+                  ? [
+                      {
+                        id: 'task',
+                        label: t('quickCatalogBatchOpenTask'),
+                        icon: <ListTodo size={ICON_SIZE} />,
+                        onSelect: onOpenTask
+                      }
+                    ]
+                  : []),
+                ...(onShowInFolder
+                  ? [
+                      {
+                        id: 'folder',
+                        label: t('studioFolder'),
+                        icon: <FolderOpen size={ICON_SIZE} />,
+                        onSelect: onShowInFolder
+                      }
+                    ]
+                  : []),
                 ...(onCreateTask
                   ? [
                       {
@@ -363,8 +399,12 @@ export function LaunchCard({
                 {ageLabel} {value.age}+
               </span>
             ) : null}
-            {value.advantagePlus ? (
-              <span>{language === 'uk' ? 'Advantage+' : 'Advantage+'}</span>
+            {value.advantagePlus ? <span>Advantage+</span> : null}
+            {taskTitle ? (
+              <span className="flex min-w-0 items-center gap-1">
+                <ListTodo className="shrink-0" size={ICON_SIZE} />
+                <span className="truncate">{taskTitle}</span>
+              </span>
             ) : null}
           </span>
         </span>

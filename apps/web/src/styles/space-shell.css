@@ -187,6 +187,10 @@
   gap: var(--space-1);
   min-width: 0;
 }
+.team-space-shell-identity .team-space-switcher {
+  flex: 0 1 auto;
+  min-width: 0;
+}
 .team-space-shell-settings {
   flex: none;
 }
@@ -288,9 +292,12 @@
 
 /* ---- The space's health (070, US5) ---------------------------------------- */
 
+/* The name gives way, the chips do not: a long name used to squeeze the status chip under the
+   next one (092, W4). The row wraps before a chip is cut, and on a phone the chips that need a
+   person take their own row (below). */
 .team-space-health {
   display: flex;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
@@ -301,12 +308,13 @@
 .team-space-health-chip,
 .team-space-health-anchor {
   display: flex;
+  flex: 0 0 auto;
   min-width: 0;
 }
 .team-space-health-anchor:empty {
   display: none;
 }
-/* A chip is what gives way, and says the rest in its name. */
+/* A chip gives way only when its own row is narrower than it (a phone), and says the rest in its name. */
 .team-space-health .ui-chip {
   min-width: 0;
   max-width: 100%;
@@ -680,9 +688,14 @@
   font-weight: inherit;
 }
 
+/* A block, not the label's own inline-flex: text-overflow draws its ellipsis only in a block
+   container, and a flex one cut the name mid-letter (092, W5). */
 .team-space-switcher-trigger > .ui-button-label {
+  display: block;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .team-space-switcher-caret {

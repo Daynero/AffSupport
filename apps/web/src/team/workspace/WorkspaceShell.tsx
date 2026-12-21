@@ -35,7 +35,7 @@ import { teamApi, type TeamMaterialSummary } from '../../api/team';
 import { useToasts } from '../../components/toast';
 import { useMyOpenTasks } from '../tasks/useMyOpenTasks';
 import { useNotFoundNotice } from '../notFoundNotice';
-import { setAmbientStorage, teamErrorMessageFor } from '../errors';
+import { teamErrorMessageFor, useAmbientStorage } from '../errors';
 import { attachTaskMaterialsInChunks } from '../tasks/TaskAttachmentPicker';
 import type { TeamCatalogClient } from '../catalog/TeamCatalog';
 import { MaterialPreview } from '../preview/MaterialPreview';
@@ -108,38 +108,47 @@ import {
  * the body empty.
  */
 // The assistant draws nothing until its own read answers, so its code need not block the first screen.
-const assistantWidget = recoverableLazy(() =>
-  import('../assistant/AssistantWidget').then(module => module.AssistantWidget)
+const assistantWidget = recoverableLazy(
+  () => import('../assistant/AssistantWidget'),
+  module => module.AssistantWidget
 );
 const AssistantWidget = assistantWidget.Component;
-const taskSection = recoverableLazy(() =>
-  import('../tasks/TaskSpace').then(module => module.TaskSpace)
+const taskSection = recoverableLazy(
+  () => import('../tasks/TaskSpace'),
+  module => module.TaskSpace
 );
-const accountSection = recoverableLazy(() =>
-  import('../accounts/AccountSpace').then(module => module.AccountSpace)
+const accountSection = recoverableLazy(
+  () => import('../accounts/AccountSpace'),
+  module => module.AccountSpace
 );
-const launchSection = recoverableLazy(() =>
-  import('../launches/LaunchSpace').then(module => module.LaunchSpace)
+const launchSection = recoverableLazy(
+  () => import('../launches/LaunchSpace'),
+  module => module.LaunchSpace
 );
-const explorerSection = recoverableLazy(() =>
-  import('../explorer/ExplorerShell').then(module => module.ExplorerShell)
+const explorerSection = recoverableLazy(
+  () => import('../explorer/ExplorerShell'),
+  module => module.ExplorerShell
 );
 /* Meta uploads (087): an owner's section while the space is in the pilot. */
-const uploadSection = recoverableLazy(() =>
-  import('../uploads/UploadSpace').then(module => module.UploadSpace)
+const uploadSection = recoverableLazy(
+  () => import('../uploads/UploadSpace'),
+  module => module.UploadSpace
 );
 /* The studio's list of tools. The list of what it has is here (studio/tools.ts); each
    tool is a chunk of its own, loaded when it is opened. */
-const studioSection = recoverableLazy(() =>
-  import('../../studio/StudioSection').then(module => module.StudioSection)
+const studioSection = recoverableLazy(
+  () => import('../../studio/StudioSection'),
+  module => module.StudioSection
 );
 /* ⌘K and the shortcut sheet (092, FR-007/008): one chunk, fetched in idle time once the space
    is up, so the shell holds only the keys that open them. */
-const paletteChunk = recoverableLazy(() =>
-  import('../palette/PaletteHost').then(module => module.PaletteHost)
+const paletteChunk = recoverableLazy(
+  () => import('../palette/PaletteHost'),
+  module => module.PaletteHost
 );
-const sheetChunk = recoverableLazy(() =>
-  import('../palette/PaletteHost').then(module => module.ShortcutSheet)
+const sheetChunk = recoverableLazy(
+  () => import('../palette/PaletteHost'),
+  module => module.ShortcutSheet
 );
 const PaletteHost = paletteChunk.Component;
 const ShortcutSheet = sheetChunk.Component;
@@ -346,10 +355,7 @@ export function WorkspaceShell({
   const connectedToDrive = activeTeam?.connectionState === 'connected';
   const onSoty = activeTeam !== null && spaceOnR2(teamId, activeTeam);
   // Errors that name the storage say «Storage», not «Google Drive», in a space on Soty storage.
-  useEffect(() => {
-    setAmbientStorage(onSoty ? 'r2' : undefined);
-    return () => setAmbientStorage(undefined);
-  }, [onSoty]);
+  useAmbientStorage(onSoty);
   /**
    * A catalog that was indexed once stays browsable even when the connection
    * needs a person (011, FR-033). Hiding the explorer behind the state panel
@@ -529,17 +535,25 @@ export function WorkspaceShell({
   const [pendingSection, setPendingSection] = useState<TeamSection | null>(null);
   /* Arrived: the press is over in the render that shows the section, not in an effect after it —
      that was a third render and commit of the whole shell on every tab press (092, W1C). */
+  /* The section whose code is still arriving. The router goes on after the skeleton delay
+     (300 ms) whether the chunk is here or not, so the mark must outlive that move: it stays on
+     the pressed tab until the code is in, which is when the mark first becomes visible at all
+     (its own delay is the same 300 ms). */
+  const [loadingSection, setLoadingSection] = useState<TeamSection | null>(null);
   const [pendingFrom, setPendingFrom] = useState(section);
   if (pendingFrom !== section) {
     setPendingFrom(section);
-    if (pendingSection !== null) setPendingSection(null);
+    if (pendingSection !== null && !(pendingSection === section && loadingSection === section))
+      setPendingSection(null);
+  } else if (pendingSection !== null && pendingSection === section && loadingSection === null) {
+    setPendingSection(null);
   }
   useEffect(() => {
-    if (!pendingSection) return;
+    if (!pendingSection || loadingSection === pendingSection) return;
     // A navigation that was refused (unsaved work) leaves the mark where the screen is.
     const timer = window.setTimeout(() => setPendingSection(null), PENDING_SECTION_MAX_MS);
     return () => window.clearTimeout(timer);
-  }, [pendingSection]);
+  }, [pendingSection, loadingSection]);
   const visited = new Set(remembered).add(section);
   if (pendingSection) visited.add(pendingSection);
   const explorerWanted = section !== 'studio' || visited.has('explorer') || Boolean(query?.trash);
@@ -578,6 +592,11 @@ export function WorkspaceShell({
         motion: 'section',
         prepare: () => {
           const code = SECTION_PRELOAD[next]?.();
+          if (code) {
+            setLoadingSection(next);
+            const done = () => setLoadingSection(current => (current === next ? null : current));
+            Promise.resolve(code).then(done, done);
+          }
           const panel = () =>
             bodyRef.current?.querySelector<HTMLElement>(`[data-section-panel="${next}"]`) ?? null;
           const mounted = panel();

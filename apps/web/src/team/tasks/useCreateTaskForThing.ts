@@ -48,7 +48,7 @@ export function useAnnounceCreatedTask(teamId: string) {
 
 /**
  * Makes a task named after a thing, its brief the thing's address (so the brief opens with a Soty
- * chip). `canCreate` is whether the person may: the menu item is shown only to them.
+ * chip); an agent's task carries the agent's tag instead. `canCreate` is whether the person may: the menu item is shown only to them.
  */
 export function useCreateTaskForThing(teamId: string, source: TaskCreatedSource) {
   const { can } = useTeam();
@@ -57,7 +57,7 @@ export function useCreateTaskForThing(teamId: string, source: TaskCreatedSource)
   const announce = useAnnounceCreatedTask(teamId);
   const canCreate = can('edit');
   const create = useCallback(
-    async (thing: { name: string; address: string }) => {
+    async (thing: { name: string; address?: string; agentRowId?: string }) => {
       if (!canCreate) return;
       try {
         const created = await teamApi.createTask({
@@ -66,6 +66,11 @@ export function useCreateTaskForThing(teamId: string, source: TaskCreatedSource)
           note: thing.address
         });
         trackTaskCreated(source);
+        // A task made from an agent carries its tag; the task exists either way.
+        if (thing.agentRowId)
+          await teamApi
+            .attachTaskAgent({ teamId, taskId: created.id, agentRowId: thing.agentRowId })
+            .catch(() => undefined);
         announce(created);
       } catch (cause) {
         toasts?.push({ tone: 'error', text: teamErrorMessageFor(cause, t) });

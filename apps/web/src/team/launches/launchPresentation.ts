@@ -1,3 +1,4 @@
+import { pluralRules } from '../../lib/plural-rules';
 import {
   LAUNCH_POOL_WAIT_CODES,
   launchInputsLocked,
@@ -83,4 +84,11 @@ export function launchCardProgress(value: LaunchSummary): number | undefined {
  * 20261224390000). It used to sit there with neither Cancel nor a Delete that worked. */
 export function launchDeleteLocked(state: LaunchGenerationState | null): boolean {
   return launchInputsLocked(state) && state !== 'canceled_with_cleanup_pending';
+}
+
+/** «campaign(s)» after a count, in the reader's language. */
+export function campaignCountLabel(language: string, count: number): string {
+  if (language !== 'uk') return count === 1 ? 'campaign' : 'campaigns';
+  const category = pluralRules('uk').select(count);
+  return category === 'one' ? 'кампанія' : category === 'few' ? 'кампанії' : 'кампаній';
 }

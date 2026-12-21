@@ -96,7 +96,9 @@ export function PaneActions({
     material,
     permissions: context.permissions ?? ({} as never),
     browseClient,
-    onChanged
+    onChanged,
+    // «Теги» and «Примітка» open under the buttons they were chosen from (090, FR-033).
+    popoverAnchor: () => document.querySelector<HTMLElement>('.team-explorer-pane-icons')
   });
 
   const addToTask = useOptionalAddToTask();

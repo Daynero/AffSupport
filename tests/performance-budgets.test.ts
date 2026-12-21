@@ -239,6 +239,35 @@ const FEATURE_088_092_FIRST_SCREEN_ALLOWANCE = 39_200;
 // measured by their author, gzip. The same bytes, moved here from the first-screen allowance
 // above (43 900 -> 39 200), as its note asked: lazy bytes under a lazy name, not kept twice.
 const FEATURE_090_LAZY_ALLOWANCE = 4_800;
+// 094 (the knowledge guide: pins, popover, the atlas), 2026-12-21. Measured by its author with a
+// sourcemap attribution, gzip (d30fe32ec, +18.9 kB in all):
+//   lazy, ~14.3 kB — fetched after the idle read of the person's guide state and only when
+//     there is something to show, or by an action: core 4 561, KnowledgeLayer 2 699 + css 852,
+//     KnowledgeSurface (popover, atlas, player) 3 407 + css 1 077, mark css 464, AdminPage
+//     +1 248 (the video panel, admins only)
+//   not lazy, ~4.6 kB — KnowledgeBoot in ProtectedSoty 267 + knowledge-read 355, Modal's
+//     `knowledgePlace` 147, admin table css 75; dictionaries uk 1 731 + en 1 595, keys 392
+// The boot decides whether the lazy guide is fetched, so it cannot be lazy; the dictionaries as
+// for 093 above. The same rule the orchestrator approved for 093 on 2026-12-21.
+const FEATURE_094_LAZY_ALLOWANCE = 14_400;
+const FEATURE_094_FIRST_SCREEN_ALLOWANCE = 4_600;
+// 093 (marketing polish: the open pages, tariffs, install, referral), 2026-12-21. Measured by its
+// author, two builds in a row in one tree, gzip (line 41d1d4533 -> b3f43a341, +21 732 B in all;
+// the table is fleur/marketing-polish/briefs/BUDGET-093.md):
+//   lazy, 12 679 B — fetched by a guest on /, /pricing, /install, by an admin, or on /account:
+//     PublicShell.css 2 028, PublicHomePage 1 313, InstallPage 1 036, PricingPage 351, tariff
+//     cards ~2 060, AdminPage +2 477, ReferralSection 1 178, WindowsInstallSteps 347, unnamed
+//     shared chunks outside the space's closure ~1 890
+//   not lazy, 9 053 B — the static closure of a space's route (entry + ProtectedSoty + TeamSpace
+//     + WorkspaceShell, JS and CSS) +4 314: the «I have a code» row, Google hints only in Drive
+//     spaces, the install window; dictionaries locale-uk +2 147, locale-en +1 703, keys +889
+//     (texts were cut once: four duplicates folded into shared keys; about two thirds of the
+//     dictionaries' growth is text only a guest reads)
+// The dictionaries cannot be lazy by page in this wave (fleur/space-polish/NEXT.md, «lazy
+// dictionaries by page»); the orchestrator approved a first-screen allowance of at most 10 kB for
+// the exact number after the cut (2026-12-21). To be cut when the dictionaries are split.
+const FEATURE_093_LAZY_ALLOWANCE = 12_800;
+const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
@@ -465,6 +494,10 @@ describeRequiring(
         FEATURE_HOLIDAY_LAZY_ALLOWANCE +
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
+        FEATURE_094_LAZY_ALLOWANCE +
+        FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_093_LAZY_ALLOWANCE +
+        FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -514,20 +547,28 @@ describeRequiring(
       expect(accounts.files.filter(file => launches.files.includes(file))).toEqual([]);
       expect(measured.lazyLaunchChunks).toBe(1);
       expect(measured.lazyLaunch).toBe(sizeOf(launches.rootFile));
-      expect(measured.lazyLaunch).toBeLessThanOrEqual(LAUNCH_ROOT_CEILING);
-      expect(launchBytes).toBeLessThanOrEqual(
-        LAUNCH_EXCLUSIVE_CEILING +
-          FEATURE_053_LAUNCH_ALLOWANCE +
-          RELEASE_159_LAUNCH_ALLOWANCE +
-          RELEASE_162_LAUNCH_ALLOWANCE +
-          RELEASE_181_LAUNCH_ALLOWANCE +
-          PERF_LAUNCH_UX_ALLOWANCE +
-          BASE_A4CDEAF8_LAUNCH_ALLOWANCE +
-          RELEASE_182_LAUNCH_ALLOWANCE +
-          FEATURE_087_LAUNCH_ALLOWANCE +
-          FEATURE_089_LAUNCH_ALLOWANCE +
-          FEATURE_091_LAUNCH_ALLOWANCE
-      );
+      // Soft from here on: one run names every sum that is over, not only the first one.
+      expect
+        .soft(
+          measured.lazyLaunch,
+          `Launch root chunk ${measured.lazyLaunch}B over ${LAUNCH_ROOT_CEILING}B`
+        )
+        .toBeLessThanOrEqual(LAUNCH_ROOT_CEILING);
+      expect
+        .soft(launchBytes, `Launch exclusive graph ${launchBytes}B`)
+        .toBeLessThanOrEqual(
+          LAUNCH_EXCLUSIVE_CEILING +
+            FEATURE_053_LAUNCH_ALLOWANCE +
+            RELEASE_159_LAUNCH_ALLOWANCE +
+            RELEASE_162_LAUNCH_ALLOWANCE +
+            RELEASE_181_LAUNCH_ALLOWANCE +
+            PERF_LAUNCH_UX_ALLOWANCE +
+            BASE_A4CDEAF8_LAUNCH_ALLOWANCE +
+            RELEASE_182_LAUNCH_ALLOWANCE +
+            FEATURE_087_LAUNCH_ALLOWANCE +
+            FEATURE_089_LAUNCH_ALLOWANCE +
+            FEATURE_091_LAUNCH_ALLOWANCE
+        );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
         baseline: {
@@ -541,49 +582,59 @@ describeRequiring(
       expect(feature053.baseline.launch_exclusive_gzip).toBe(54_291);
       expect(feature053.baseline.shared_existing_gzip).toBe(1_081_860);
       expect(feature053.baseline.lockfile_sha256).toBe(feature053.feature.lockfile_sha256);
-      expect(
-        Math.max(0, launchBytes - feature053.baseline.launch_exclusive_gzip)
-      ).toBeLessThanOrEqual(
-        FEATURE_053_LAUNCH_INCREMENT_CEILING +
-          RELEASE_159_LAUNCH_ALLOWANCE +
-          RELEASE_162_LAUNCH_ALLOWANCE +
-          RELEASE_181_LAUNCH_ALLOWANCE +
-          PERF_LAUNCH_UX_ALLOWANCE +
-          BASE_A4CDEAF8_LAUNCH_ALLOWANCE +
-          RELEASE_182_LAUNCH_ALLOWANCE +
-          FEATURE_087_LAUNCH_ALLOWANCE +
-          FEATURE_089_LAUNCH_ALLOWANCE +
-          FEATURE_091_LAUNCH_ALLOWANCE
-      );
-      expect(
-        Math.max(0, existingBytes - feature053.baseline.shared_existing_gzip)
-      ).toBeLessThanOrEqual(
-        FEATURE_053_SHARED_ALLOWANCE +
-          RELEASE_159_SHARED_ALLOWANCE +
-          RELEASE_162_SHARED_ALLOWANCE +
-          RELEASE_070_SHARED_ALLOWANCE +
-          RELEASE_163_SHARED_ALLOWANCE +
-          RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
-          RELEASE_181_SHARED_ALLOWANCE +
-          BASE_A4CDEAF8_SHARED_ALLOWANCE +
-          PERF_LAUNCH_UX_SHARED_ALLOWANCE +
-          RELEASE_182_SHARED_ALLOWANCE +
-          MATERIAL_TAGS_SHARED_ALLOWANCE +
-          RELEASE_186_SHARED_ALLOWANCE +
-          FEATURE_INSERTS_SHARED_ALLOWANCE +
-          FEATURE_087_SHARED_ALLOWANCE +
-          FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
-          FEATURE_088_LAZY_SHARED_ALLOWANCE +
-          FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
-          FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
-          FEATURE_091_LAZY_SHARED_ALLOWANCE +
-          FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
-          FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
-          FEATURE_HOLIDAY_LAZY_ALLOWANCE +
-          FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
-          FEATURE_090_LAZY_ALLOWANCE +
-          FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
-      );
+      expect
+        .soft(
+          Math.max(0, launchBytes - feature053.baseline.launch_exclusive_gzip),
+          `Launch graph ${launchBytes}B over the 053 base ${feature053.baseline.launch_exclusive_gzip}B`
+        )
+        .toBeLessThanOrEqual(
+          FEATURE_053_LAUNCH_INCREMENT_CEILING +
+            RELEASE_159_LAUNCH_ALLOWANCE +
+            RELEASE_162_LAUNCH_ALLOWANCE +
+            RELEASE_181_LAUNCH_ALLOWANCE +
+            PERF_LAUNCH_UX_ALLOWANCE +
+            BASE_A4CDEAF8_LAUNCH_ALLOWANCE +
+            RELEASE_182_LAUNCH_ALLOWANCE +
+            FEATURE_087_LAUNCH_ALLOWANCE +
+            FEATURE_089_LAUNCH_ALLOWANCE +
+            FEATURE_091_LAUNCH_ALLOWANCE
+        );
+      expect
+        .soft(
+          Math.max(0, existingBytes - feature053.baseline.shared_existing_gzip),
+          `shared/existing ${existingBytes}B over the 053 base ${feature053.baseline.shared_existing_gzip}B`
+        )
+        .toBeLessThanOrEqual(
+          FEATURE_053_SHARED_ALLOWANCE +
+            RELEASE_159_SHARED_ALLOWANCE +
+            RELEASE_162_SHARED_ALLOWANCE +
+            RELEASE_070_SHARED_ALLOWANCE +
+            RELEASE_163_SHARED_ALLOWANCE +
+            RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
+            RELEASE_181_SHARED_ALLOWANCE +
+            BASE_A4CDEAF8_SHARED_ALLOWANCE +
+            PERF_LAUNCH_UX_SHARED_ALLOWANCE +
+            RELEASE_182_SHARED_ALLOWANCE +
+            MATERIAL_TAGS_SHARED_ALLOWANCE +
+            RELEASE_186_SHARED_ALLOWANCE +
+            FEATURE_INSERTS_SHARED_ALLOWANCE +
+            FEATURE_087_SHARED_ALLOWANCE +
+            FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
+            FEATURE_088_LAZY_SHARED_ALLOWANCE +
+            FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
+            FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
+            FEATURE_091_LAZY_SHARED_ALLOWANCE +
+            FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
+            FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+            FEATURE_HOLIDAY_LAZY_ALLOWANCE +
+            FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_090_LAZY_ALLOWANCE +
+            FEATURE_094_LAZY_ALLOWANCE +
+            FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_093_LAZY_ALLOWANCE +
+            FEATURE_093_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
+        );
       if (
         typeof manifest !== 'object' ||
         !manifest ||
@@ -595,43 +646,53 @@ describeRequiring(
       expect(manifest[LAUNCH_ROUTE]).toMatchObject({
         dynamicImports: expect.arrayContaining([BATCH_ROUTE])
       });
-      expect(accountBytes).toBeLessThanOrEqual(ACCOUNTS_EXCLUSIVE_CEILING);
-      expect(accountsIncrement).toBeLessThanOrEqual(ACCOUNTS_INCREMENTAL_ALLOWANCE);
+      expect
+        .soft(accountBytes, `Accounts exclusive graph ${accountBytes}B`)
+        .toBeLessThanOrEqual(ACCOUNTS_EXCLUSIVE_CEILING);
+      expect
+        .soft(accountsIncrement, `Accounts increment ${accountsIncrement}B`)
+        .toBeLessThanOrEqual(ACCOUNTS_INCREMENTAL_ALLOWANCE);
       const feature045Increment = Math.max(
         0,
         existingBytes - feature045.base_oxc.shared_existing_gzip
       );
-      expect(
-        feature045Increment,
-        `shared/existing growth from clean 045 base: ${feature045Increment}B; 1.3.0 relative cap ${RELEASE_130_SHARED_GROWTH_CEILING}B plus 053 ${FEATURE_053_SHARED_ALLOWANCE}B`
-      ).toBeLessThanOrEqual(
-        RELEASE_130_SHARED_GROWTH_CEILING +
-          FEATURE_053_SHARED_ALLOWANCE +
-          RELEASE_159_SHARED_ALLOWANCE +
-          RELEASE_162_SHARED_ALLOWANCE +
-          RELEASE_070_SHARED_ALLOWANCE +
-          RELEASE_163_SHARED_ALLOWANCE +
-          RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
-          RELEASE_181_SHARED_ALLOWANCE +
-          BASE_A4CDEAF8_SHARED_ALLOWANCE +
-          PERF_LAUNCH_UX_SHARED_ALLOWANCE +
-          RELEASE_182_SHARED_ALLOWANCE +
-          MATERIAL_TAGS_SHARED_ALLOWANCE +
-          RELEASE_186_SHARED_ALLOWANCE +
-          FEATURE_INSERTS_SHARED_ALLOWANCE +
-          FEATURE_087_SHARED_ALLOWANCE +
-          FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
-          FEATURE_088_LAZY_SHARED_ALLOWANCE +
-          FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
-          FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
-          FEATURE_091_LAZY_SHARED_ALLOWANCE +
-          FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
-          FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
-          FEATURE_HOLIDAY_LAZY_ALLOWANCE +
-          FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
-          FEATURE_090_LAZY_ALLOWANCE +
-          FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
-      );
+      expect
+        .soft(
+          feature045Increment,
+          `shared/existing growth from clean 045 base: ${feature045Increment}B; 1.3.0 relative cap ${RELEASE_130_SHARED_GROWTH_CEILING}B plus 053 ${FEATURE_053_SHARED_ALLOWANCE}B`
+        )
+        .toBeLessThanOrEqual(
+          RELEASE_130_SHARED_GROWTH_CEILING +
+            FEATURE_053_SHARED_ALLOWANCE +
+            RELEASE_159_SHARED_ALLOWANCE +
+            RELEASE_162_SHARED_ALLOWANCE +
+            RELEASE_070_SHARED_ALLOWANCE +
+            RELEASE_163_SHARED_ALLOWANCE +
+            RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
+            RELEASE_181_SHARED_ALLOWANCE +
+            BASE_A4CDEAF8_SHARED_ALLOWANCE +
+            PERF_LAUNCH_UX_SHARED_ALLOWANCE +
+            RELEASE_182_SHARED_ALLOWANCE +
+            MATERIAL_TAGS_SHARED_ALLOWANCE +
+            RELEASE_186_SHARED_ALLOWANCE +
+            FEATURE_INSERTS_SHARED_ALLOWANCE +
+            FEATURE_087_SHARED_ALLOWANCE +
+            FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
+            FEATURE_088_LAZY_SHARED_ALLOWANCE +
+            FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
+            FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
+            FEATURE_091_LAZY_SHARED_ALLOWANCE +
+            FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
+            FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+            FEATURE_HOLIDAY_LAZY_ALLOWANCE +
+            FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_090_LAZY_ALLOWANCE +
+            FEATURE_094_LAZY_ALLOWANCE +
+            FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_093_LAZY_ALLOWANCE +
+            FEATURE_093_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
+        );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
       // 045- and 053-relative checks above, and this ratchet on what was measured then.
@@ -650,15 +711,20 @@ describeRequiring(
         FEATURE_HOLIDAY_LAZY_ALLOWANCE +
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
+        FEATURE_094_LAZY_ALLOWANCE +
+        FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_093_LAZY_ALLOWANCE +
+        FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
-      expect(
-        existingBytes,
-        `shared/existing assets: ${existingBytes}B; total ${measured.total}B minus Launch graph ${launchBytes}B and explicit038increment ${accountsIncrement}B; recalculated ratchet ${existingCeiling}B (total ${ceiling}B)`
-      ).toBeLessThanOrEqual(existingCeiling);
-      expect(
-        measured.total,
-        `total ${measured.total}B over the ratchet ${ceiling}B`
-      ).toBeLessThanOrEqual(ceiling);
+      expect
+        .soft(
+          existingBytes,
+          `shared/existing assets: ${existingBytes}B; total ${measured.total}B minus Launch graph ${launchBytes}B and explicit038increment ${accountsIncrement}B; recalculated ratchet ${existingCeiling}B (total ${ceiling}B)`
+        )
+        .toBeLessThanOrEqual(existingCeiling);
+      expect
+        .soft(measured.total, `total ${measured.total}B over the ratchet ${ceiling}B`)
+        .toBeLessThanOrEqual(ceiling);
     });
 
     it('has not grown the entry chunk beyond tolerance', () => {

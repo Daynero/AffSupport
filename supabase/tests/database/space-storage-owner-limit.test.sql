@@ -120,7 +120,7 @@ select is((select storage_backend||':'||storage_pilot from public.teams where id
 select is((select count(*)::integer from public.space_tariffs where owner_id=pg_temp.plain() and team_id=pg_temp.team('plain')), 1,
  'it takes one of their tariffs');
 select ok(private.team_workspace_allowed(pg_temp.team('plain')), 'so it is open');
-select is(private.space_capacity_bytes(pg_temp.team('plain')), 25000000000::bigint, 'with 25 GB');
+select is(private.space_capacity_bytes(pg_temp.team('plain')), 30000000000::bigint, 'with 30 GB: the solo tariff it takes sets the size');
 insert into public.space_tariffs(owner_email, plan_code, ends_on) values ('limit-plain@test.invalid','solo',current_date + 60);
 select throws_ok($$select pg_temp.create(pg_temp.plain(), 'Plain two', 'limit-key-plain-000002')$$, 'P0001', 'SPACE_LIMIT_REACHED',
  'their second space is refused, a tariff in hand or not');

@@ -17,7 +17,12 @@ beforeAll(async () => {
   db = await createTeamTestDb();
   await createUser(db, { id: A, email: 'inserts-a@example.test' });
   await createUser(db, { id: B, email: 'inserts-b@example.test' });
-  await db.root(`update private.ai_settings set base_daily_grant = 100, price_version = 'v1'`);
+  // These accounts are new and hold no plan: since 093 that is `no_plan_daily_grant`, and the
+  // arithmetic below counts from a hundred.
+  await db.root(
+    `update private.ai_settings
+     set base_daily_grant = 100, no_plan_daily_grant = 100, price_version = 'v1'`
+  );
   await db.root(
     `insert into private.ai_budget_months (month, limit_usd)
      values (private.ai_month_of(private.kyiv_today()), 100)

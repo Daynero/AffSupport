@@ -244,13 +244,24 @@ function endSentence(text: string): string {
   return text.endsWith('.') ? text : `${text}.`;
 }
 
+/**
+ * The base still names the second plan «Лід» / "Lead"; people read «Команда» / "Team" on every
+ * other screen (093). The name is mapped here, not rewritten in the base.
+ */
+function displayPlanName(name: string | null, uk: boolean): string | null {
+  if (name === 'Лід' || name === 'Lead') return uk ? 'Команда' : 'Team';
+  return name;
+}
+
 function copyFor(notice: TariffNotice, now: number): Copy {
   const uk = notice.locale === 'uk';
   const date = (value: string | null) => formatNoticeDate(value, notice.locale, now);
   const endsOn = date(notice.endsOn);
   const graceUntil = date(notice.graceUntil);
-  const plan =
-    (uk ? notice.planNameUk : notice.planNameEn) ?? notice.planNameUk ?? notice.planNameEn;
+  const plan = displayPlanName(
+    (uk ? notice.planNameUk : notice.planNameEn) ?? notice.planNameUk ?? notice.planNameEn,
+    uk
+  );
   const team = notice.teamName;
   const q = uk ? quoteUk : quoteEn;
   const tariff = uk
@@ -323,8 +334,8 @@ function copyFor(notice: TariffNotice, now: number): Copy {
             ? endSentence(`Простір призупинено. Тариф закінчився ${endsOn}`)
             : `The space is paused. Your plan ended on ${endsOn}.`,
           uk
-            ? 'Усе збережено — файли лишаються на вашому Google Диску, а простір відкриється таким, як був, щойно тариф продовжать.'
-            : 'Everything is kept — your files stay on your Google Drive, and the space opens exactly as it was as soon as the plan is extended.'
+            ? 'Файли, завдання й учасники збережені. Простір відкриється таким, як був, щойно тариф продовжать.'
+            : 'Files, tasks and members are kept. The space opens exactly as it was once the plan is renewed.'
         ],
         action: uk ? 'Відкрити Soty' : 'Open Soty',
         offerContact: true,

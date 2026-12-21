@@ -52,6 +52,7 @@ export function SettingsDialog({
         if (closeGuard.current()) onClose();
       }}
       className="team-settings-dialog"
+      knowledgePlace="settings"
     >
       <span id={titleId} className="visually-hidden">
         {t('teamSpaceSettings')}

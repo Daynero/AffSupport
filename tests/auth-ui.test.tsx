@@ -65,7 +65,8 @@ const profile: Profile = {
   created_at: '2026-07-18T00:00:00.000Z',
   updated_at: '2026-07-18T00:00:00.000Z',
   last_seen_at: '2026-07-18T00:00:00.000Z',
-  onboarding_completed: true
+  onboarding_completed: true,
+  knowledge_guides_enabled: true
 };
 
 function authValue(patch: Partial<AuthContextValue> = {}): AuthContextValue {
@@ -194,7 +195,7 @@ describe('profile onboarding, account and blocked state', () => {
     expect(
       checkbox.getAttribute('aria-checked') ?? String((checkbox as HTMLInputElement).checked)
     ).toBe('false');
-    await userEvent.click(screen.getByRole('button', { name: 'Continue to Soty' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Get started' }));
     expect(updateProfile).toHaveBeenCalledWith({
       language: 'en',
       marketing_consent: false,
@@ -231,6 +232,8 @@ describe('profile onboarding, account and blocked state', () => {
     await userEvent.click(
       screen.getByRole('switch', { name: 'Receive news about new Soty tools and updates.' })
     );
+    // «Відеопідказки» (094) is the account's other switch; it writes through the guide, not the profile.
+    expect(screen.getByRole('switch', { name: 'Video hints' })).toBeTruthy();
     await waitFor(() => expect(updateProfile).toHaveBeenCalledWith({ marketing_consent: true }));
 
     // Leaving the field unchanged is not a write.

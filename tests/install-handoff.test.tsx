@@ -75,7 +75,9 @@ afterEach(() => {
 describe('the download tab follows the app into the space', () => {
   it('moves on to the spaces route once the app it downloaded connects', async () => {
     const view = render(<Shell connection="not_installed_or_not_running" path="/" />);
-    await userEvent.click(screen.getByRole('link', { name: 'Mac (Apple Silicon)' }));
+    // The Mac download is the main action on a Mac and the «other system» one elsewhere (093):
+    // the runner's own system decides which, so both names are the same link here.
+    await userEvent.click(screen.getByRole('link', { name: /^(Завантажити для Mac|Mac)$/u }));
     expect(navigation.navigateTo).not.toHaveBeenCalled();
 
     view.rerender(<Shell connection="connecting" path="/" />);

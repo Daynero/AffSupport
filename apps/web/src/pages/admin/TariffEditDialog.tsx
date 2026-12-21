@@ -1,4 +1,6 @@
 import { useEffect, useId, useState } from 'react';
+import { useOptionalToasts } from '../../components/toast';
+import { PaymentField, recordPaymentIfAny } from './PaymentField';
 import type { AdminTariffRow, TariffPlan } from '@video-compressor/shared';
 import type { AdminTariffClient, DriveApprovalPreview } from '../../api/team';
 import {
@@ -14,6 +16,7 @@ import {
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../../team/errors';
+import { planLabel } from '../../team/tariffs/format';
 import { TariffDateField } from './TariffDateField';
 
 /**
@@ -41,6 +44,9 @@ export function TariffEditDialog({
   const planId = useId();
   const seatsId = useId();
   const noteId = useId();
+  const paymentId = useId();
+  const toasts = useOptionalToasts();
+  const [payment, setPayment] = useState('');
   const refId = useId();
   const googleId = useId();
   const [googleEmail, setGoogleEmail] = useState('');
@@ -84,23 +90,25 @@ export function TariffEditDialog({
     setError(null);
     setSeatsInUse(false);
     try {
-      onSaved(
-        await client.update({
-          id: row.id,
-          expectedUpdatedAt: row.updatedAt,
-          plan,
-          endsOn,
-          extraSeats: plan === 'solo' ? 0 : extraSeats,
-          note: note.trim() || null,
-          externalRef: externalRef.trim() || null,
-          ...(googleEmail.trim() && googlePreview && googleConfirmed
-            ? {
-                approvedGoogleEmail: googleEmail.trim(),
-                googleApprovalRevision: googlePreview.revision
-              }
-            : {})
-        })
-      );
+      const saved = await client.update({
+        id: row.id,
+        expectedUpdatedAt: row.updatedAt,
+        plan,
+        endsOn,
+        extraSeats: plan === 'solo' ? 0 : extraSeats,
+        note: note.trim() || null,
+        externalRef: externalRef.trim() || null,
+        ...(googleEmail.trim() && googlePreview && googleConfirmed
+          ? {
+              approvedGoogleEmail: googleEmail.trim(),
+              googleApprovalRevision: googlePreview.revision
+            }
+          : {})
+      });
+      if (!(await recordPaymentIfAny(payment, row.id, row.tariffToday))) {
+        toasts?.push({ tone: 'error', text: t('adminPaymentFailed') });
+      }
+      onSaved(saved);
     } catch (cause) {
       if (googleEmail.trim()) {
         setGoogleConfirmed(false);
@@ -144,7 +152,7 @@ export function TariffEditDialog({
             value={plan}
             options={plans.map(item => ({
               value: item.code,
-              label: language === 'uk' ? item.nameUk : item.nameEn
+              label: planLabel(item, language)
             }))}
             onChange={next => {
               setPlan(next);
@@ -174,6 +182,7 @@ export function TariffEditDialog({
             />
           </FormField>
         )}
+        <PaymentField id={paymentId} value={payment} onChange={setPayment} />
         <FormField label={t('adminTariffNote')} htmlFor={noteId}>
           <Textarea
             id={noteId}

@@ -59,7 +59,7 @@
  * the count, to decide whether the card exists. Both read the same promise.
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Languages,
   LogOut,
@@ -105,6 +105,19 @@ import { buildTeamRoute } from '../team/routes';
 import { useOptionalTeam } from '../team/TeamContext';
 import { useCoalescedWrite } from '../team/tasks/useCoalescedWrite';
 import { SettingsSection } from '../team/workspace/SettingsSection';
+
+/**
+ * 094 — the switch brings the guide's store and its calls with it, so it arrives with the
+ * section rather than in the first screens; until then a still switch holds its place. It is
+ * taken from KnowledgeRoot, the guide's one chunk, so the store is not split out of it.
+ */
+const KnowledgeGuidesSwitch = lazy(() =>
+  import('../knowledge/KnowledgeRoot').then(module => ({
+    default: module.KnowledgeGuidesSwitch
+  }))
+);
+// Its own chunk: the account page is on the way to everything, the program is read once in a while.
+const ReferralSection = lazy(() => import('../team/referrals/ReferralSection'));
 
 type Translator = ReturnType<typeof useI18n>['t'];
 
@@ -159,7 +172,6 @@ function AccountHeading({ t }: { t: Translator }) {
     <header className="page-heading">
       <div>
         <h2>{t('accountTitle')}</h2>
-        <p>{t('accountSubtitle')}</p>
       </div>
     </header>
   );
@@ -226,6 +238,11 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
       <AppearanceSection />
       <SpacesSection invitationsEmpty={pending === 0 && !linkedInvitationId} />
       <LocalAppSection />
+      <ToastProvider>
+        <Suspense fallback={null}>
+          <ReferralSection />
+        </Suspense>
+      </ToastProvider>
       <SessionSection />
     </>
   );
@@ -452,6 +469,20 @@ function AppearanceSection() {
           ]}
         />
       </div>
+      <Suspense
+        fallback={
+          <Switch
+            className="account-knowledge-guides"
+            size="sm"
+            checked
+            disabled
+            label={t('knowledgeGuidesSwitch')}
+            onChange={() => undefined}
+          />
+        }
+      >
+        <KnowledgeGuidesSwitch className="account-knowledge-guides" />
+      </Suspense>
       {/* Only in a holiday's season: outside it there is nothing to switch. */}
       {holiday.holiday && (
         <div className="account-preference">

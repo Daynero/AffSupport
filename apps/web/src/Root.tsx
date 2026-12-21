@@ -18,7 +18,6 @@ import {
   leaveForWebsite,
   sessionHandoffOrigin
 } from './auth/session-handoff';
-import PublicHomePage from './PublicHomePage';
 import { DRIVE_OAUTH_CALLBACK_PATH, DriveOAuthForwardPage } from './auth/DriveOAuthForward';
 import { META_CONNECT_PATH } from './team/uploads/connect-fragment';
 import { loginUrl } from './lib/redirects';
@@ -26,6 +25,7 @@ import { navigateTo, useBrowserRoute } from './lib/navigation';
 import { installAutoCrossfade } from './lib/auto-crossfade';
 import { installPointerGlow } from './lib/pointer-glow';
 import { useI18n } from './i18n';
+import { afterSignIn } from './auth/promo-after-sign-in';
 
 const ProtectedSoty = lazy(() => import('./ProtectedSoty'));
 
@@ -39,6 +39,29 @@ if (typeof window !== 'undefined' && /^\/team\/[^/]/u.test(window.location.pathn
     .catch(() => {
       /* The lazy components ask again, and own the recovery when a chunk will not load. */
     });
+
+/*
+ * The open pages (093, W2): each is a chunk of its own, so a signed-in visitor never loads them.
+ * The home page starts loading here, at module level and before the first render, when the
+ * address is `/` and no session is stored: it is shown only once the session check has answered,
+ * and waiting for that would add a round trip to what a guest sees first. The two pages beside
+ * it are asked for by the first render itself.
+ */
+const PublicHomePage = lazy(() => import('./PublicHomePage'));
+const PricingPage = lazy(() => import('./public/PricingPage'));
+const InstallPage = lazy(() => import('./public/InstallPage'));
+
+/** The auth library keeps a session under `sb-<project>-auth-token` (lib/supabase.ts). */
+function sessionStored(): boolean {
+  try {
+    return Object.keys(localStorage).some(key => key.endsWith('-auth-token'));
+  } catch {
+    return false;
+  }
+}
+
+if (typeof window !== 'undefined' && window.location.pathname === '/' && !sessionStored())
+  void import('./PublicHomePage');
 
 /**
  * The inventory's demo surface (021). Development only: `import.meta.env.DEV`
@@ -110,6 +133,14 @@ function Routes() {
   useEffect(installAutoCrossfade, []);
   const path = new URL(route, location.origin).pathname;
   const auth = useAuth();
+  const signedInUser =
+    auth.status === 'authenticated' && auth.profile?.account_status === 'active'
+      ? (auth.session?.user.id ?? null)
+      : null;
+  // Once for each sign-in: the code the person brought is activated, the source is recorded.
+  useEffect(() => {
+    if (signedInUser) void afterSignIn();
+  }, [signedInUser]);
 
   if (path === '/privacy')
     return (
@@ -127,6 +158,18 @@ function Routes() {
     return (
       <Suspense fallback={<LegalLoadingScreen />}>
         <DataDeletionPage />
+      </Suspense>
+    );
+  if (path === '/pricing')
+    return (
+      <Suspense fallback={<PublicLoadingScreen />}>
+        <PricingPage />
+      </Suspense>
+    );
+  if (path === '/install')
+    return (
+      <Suspense fallback={<PublicLoadingScreen />}>
+        <InstallPage />
       </Suspense>
     );
   if (path === '/design' && DesignSystemPage) {
@@ -168,7 +211,11 @@ function Routes() {
   // looks like "sign in again"; the marketing page below is the website's job.
   if (decision === 'login' && sessionHandoffOrigin()) return <AskWebsiteForSession route={route} />;
   if (path === '/' && (decision === 'configuration-error' || decision === 'login'))
-    return <PublicHomePage />;
+    return (
+      <Suspense fallback={<PublicLoadingScreen />}>
+        <PublicHomePage />
+      </Suspense>
+    );
   if (decision === 'configuration-error') return <ConfigErrorScreen />;
   if (decision === 'recovery') return <AuthRecoveryScreen />;
   if (decision === 'login') return <RedirectToLogin route={route} />;
@@ -179,6 +226,15 @@ function Routes() {
     <Suspense fallback={<AuthLoadingScreen />}>
       <ProtectedSoty path={path} route={route} />
     </Suspense>
+  );
+}
+
+/** The open pages' stand-in while their chunk loads: the page's own height, no jump. */
+function PublicLoadingScreen() {
+  return (
+    <div className="public-home">
+      <AuthLoadingScreen />
+    </div>
   );
 }
 

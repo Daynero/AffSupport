@@ -138,7 +138,8 @@ const profile: Profile = {
   created_at: '2026-07-18T00:00:00.000Z',
   updated_at: '2026-07-18T00:00:00.000Z',
   last_seen_at: new Date().toISOString(),
-  onboarding_completed: true
+  onboarding_completed: true,
+  knowledge_guides_enabled: true
 };
 
 function Probe() {

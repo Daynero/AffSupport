@@ -77,6 +77,38 @@
   line-height: var(--leading-caption);
 }
 
+/* The way to "what is Soty" for a person who arrived straight at sign-in (093, W2). */
+.login-about {
+  justify-self: center;
+  margin: 0;
+}
+
+.login-about a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height-lg);
+  color: var(--color-accent-text);
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+  text-decoration: none;
+}
+
+.login-about a:hover {
+  text-decoration: underline;
+}
+
+/* The welcome window's next steps (093, W2). */
+.onboarding-steps {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+  /* The reset takes list markers away; these are steps, and steps are numbered. */
+  list-style: decimal;
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+}
+
 /* ---- The bar ---------------------------------------------------------------- */
 
 .login-topbar .login-brand {

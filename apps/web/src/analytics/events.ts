@@ -58,6 +58,8 @@ export const analyticsEventNames = [
   'local_app_check_completed',
   'setup_prompt_shown',
   'install_download_clicked',
+  'install_platform_chosen',
+  'windows_notice_shown',
   'install_detected',
   'local_app_launch_clicked',
   'pairing_started',
@@ -138,6 +140,12 @@ export const analyticsEventNames = [
   'space_showcase_viewed',
   'space_contact_clicked',
   'space_tariff_granted',
+  // 093 — a promo code typed on the showcase: `feature_identifier` = the plan it switched on
+  // (never the code), or `action_identifier` = why it was refused (not-found, expired, ...).
+  'promo_code_redeemed',
+  'promo_code_rejected',
+  // 093 W6 — a friend's code bound on the showcase; carries neither the code nor any person.
+  'referral_code_bound',
   // 059 — creative ranks. Demotion is a two-step act of the space owner: `started` when the
   // reason is chosen, `finished` with the server's answer (`outcome` + `error_code`), both
   // sharing `flow_id`. `feature_identifier` = creative-rank (tokens never carry `_`), `action_identifier` = reason,
@@ -177,6 +185,16 @@ export const analyticsEventNames = [
   'team_palette_opened',
   'team_palette_chosen',
   'team_section_shortcut',
+  // 094 — video hints and the atlas, on the guard's existing properties: the place in
+  // `feature_identifier` (only a KnowledgePlaceId from the code's own list), where it came from in `source_kind` (section | window for a pin shown; mark for a
+  // popover; popover | atlas for a video; menu | popover | palette | help | link for the atlas),
+  // the watched time in `duration_ms`, the switch's new state in `success`.
+  'knowledge_guide_shown',
+  'knowledge_guide_opened',
+  'knowledge_video_started',
+  'knowledge_video_completed',
+  'knowledge_almanac_opened',
+  'knowledge_guides_toggled',
   ...TEAM_ANALYTICS_EVENT_NAMES
 ] as const;
 

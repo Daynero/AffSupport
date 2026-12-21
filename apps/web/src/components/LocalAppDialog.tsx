@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import type { SotyToolId } from '@video-compressor/shared';
 import { useAgent } from '../AgentContext';
 import { agentKnown, agentLocalUrl, markAgentInstallStarted } from '../api/client';
@@ -23,8 +23,11 @@ import { openNativeAppUpdate } from '../updates/openNativeAppUpdate';
 import { Modal } from './Modal';
 import { ReconnectAction } from './ReconnectAction';
 import { SotyMark } from './SotyLogo';
-import { Button } from './ui/index';
-import { ErrorState } from './ui/index';
+import { InstallStepsMac } from './InstallStepsMac';
+import { Button, ErrorState, Spinner } from './ui/index';
+
+// Windows steps and their picture only load for someone who is shown them.
+const WindowsInstallSteps = lazy(() => import('./WindowsInstallSteps'));
 
 export default function LocalAppDialog({
   tool,
@@ -58,16 +61,13 @@ export default function LocalAppDialog({
   const windowsDownload = downloadUrlForPlatform(releaseManifest.manifest, 'windows-x64');
   // An installed agent knows the host it runs on; the browser only claims one.
   const browserPlatform = platformFromAgentCapabilities(capabilities) ?? currentBrowserPlatform();
-  const windowsFirst = windowsDownload.available && browserPlatform === 'windows';
-  // Mac releases use Developer ID/notarization. Explain normal installation;
-  // Windows retains its independent signing policy.
-  const installNotice = windowsFirst
-    ? currentWindowsX64Supported()
-      ? t('windowsUnsignedNotice')
-      : t('windowsUnsupportedArchitecture')
-    : browserPlatform === 'macos'
-      ? t('macInstallNotice')
-      : null;
+  // What the person is shown: the system we detected, until they download for another one.
+  const [chosen, setChosen] = useState<DownloadPlatform | null>(null);
+  const detected = browserPlatform === 'windows' && windowsDownload.available ? 'windows' : 'mac';
+  const selected = chosen ? (chosen === 'windows-x64' ? 'windows' : 'mac') : detected;
+  const windowsSelected = selected === 'windows' && windowsDownload.available;
+  const windowsSupported = currentWindowsX64Supported();
+  const showWindowsSteps = windowsSelected && windowsSupported;
   const toolIdentifier =
     tool === 'landingOptimizer'
       ? 'landing-optimizer'
@@ -141,67 +141,81 @@ export default function LocalAppDialog({
       tool_identifier: toolIdentifier,
       installer_target: installerTarget
     });
+    if (!needsUpdate) {
+      analytics.track('install_platform_chosen', {
+        tool_identifier: toolIdentifier,
+        installer_target: installerTarget
+      });
+      setChosen(installerTarget);
+    }
   };
 
-  const macAction = (
-    <a
-      className="ui-button ui-button--solid ui-button--lg ui-color-primary platform-download-button"
-      href={macDownloadUrl}
-      onClick={() => trackDownload('macos-arm64')}
-    >
-      {t('macAppleSilicon')}
-    </a>
-  );
-  const intelAction = intelDownload.available ? (
-    <a
-      className="ui-button ui-button--solid ui-button--lg ui-color-primary platform-download-button"
-      href={intelDownload.url}
-      onClick={() => trackDownload('macos-x64')}
-    >
-      {t('macIntel')}
-    </a>
-  ) : (
-    /* Said, not only greyed (070 T069): beside the lavender choices a disabled outline read as one
-       more option. The word under the name is the reason; the hint says the rest. */
-    <Button
-      variant="outline"
-      color="neutral"
-      size="lg"
-      className="platform-download-unavailable"
-      disabled
-      title={t('installerUnavailable')}
-    >
-      <span className="platform-download-name">{t('macIntel')}</span>
-      <small className="platform-download-reason">{t('notAvailable')}</small>
-    </Button>
-  );
-  const windowsAction = windowsDownload.available ? (
-    <a
-      className="ui-button ui-button--solid ui-button--lg ui-color-primary platform-download-button"
-      href={windowsDownload.url}
-      onClick={() => trackDownload('windows-x64')}
-    >
-      {t('windows')}
-    </a>
-  ) : (
-    <Button
-      ref={windowsButton}
-      color="primary"
-      variant="solid"
-      size="lg"
-      className="platform-download-button"
-      onClick={() => {
-        analytics.track('blocked_action_attempted', {
-          tool_identifier: toolIdentifier,
-          action_identifier: 'download_windows',
-          outcome: 'blocked'
-        });
-        setWindowsNoticeOpen(true);
-      }}
-    >
-      {t('windows')}
-    </Button>
-  );
+  const windowsNoticeTracked = useRef(false);
+  useEffect(() => {
+    if (!showWindowsSteps || needsUpdate || windowsNoticeTracked.current) return;
+    windowsNoticeTracked.current = true;
+    analytics.track('windows_notice_shown', { tool_identifier: toolIdentifier });
+  }, [showWindowsSteps, needsUpdate, toolIdentifier]);
+
+  const buttonClass = (main: boolean) =>
+    main
+      ? 'ui-button ui-button--solid ui-button--lg ui-color-primary platform-download-button'
+      : 'ui-button ui-button--outline ui-button--md ui-color-neutral';
+  // An Intel build that is not published is not shown at all (it only read as one more option).
+  const macActions = (main: boolean) => {
+    const choose = intelDownload.available;
+    return (
+      <>
+        <a
+          className={buttonClass(main)}
+          href={macDownloadUrl}
+          onClick={() => trackDownload('macos-arm64')}
+        >
+          {choose ? t('installMacApple') : t(main ? 'installDownloadMac' : 'installMac')}
+        </a>
+        {choose && (
+          <a
+            className={buttonClass(main)}
+            href={intelDownload.url}
+            onClick={() => trackDownload('macos-x64')}
+          >
+            {t('installMacIntel')}
+          </a>
+        )}
+      </>
+    );
+  };
+  const windowsAction = (main: boolean) =>
+    windowsDownload.available ? (
+      <a
+        className={buttonClass(main)}
+        href={windowsDownload.url}
+        onClick={() => trackDownload('windows-x64')}
+      >
+        {t(main ? 'installDownloadWindows' : 'windows')}
+      </a>
+    ) : (
+      <Button
+        ref={windowsButton}
+        color={main ? 'primary' : 'neutral'}
+        variant={main ? 'solid' : 'outline'}
+        size={main ? 'lg' : 'md'}
+        className={main ? 'platform-download-button' : undefined}
+        onClick={() => {
+          analytics.track('blocked_action_attempted', {
+            tool_identifier: toolIdentifier,
+            action_identifier: 'download_windows',
+            outcome: 'blocked'
+          });
+          setWindowsNoticeOpen(true);
+        }}
+      >
+        {t('windows')}
+      </Button>
+    );
+  const mainActions = selected === 'windows' ? windowsAction(true) : macActions(true);
+  const otherActions = selected === 'windows' ? macActions(false) : windowsAction(false);
+  const twoMain = selected === 'mac' && intelDownload.available;
 
   return (
     <>
@@ -234,7 +248,7 @@ export default function LocalAppDialog({
             {t('openSoty')}
           </a>
         )}
-        <div className="platform-download-actions" hidden={!installable}>
+        <div hidden={!installable}>
           {needsUpdate && nativeUpdate ? (
             <Button color="primary" onClick={openNativeAppUpdate}>
               {t('appUpdateDetails')}
@@ -243,26 +257,44 @@ export default function LocalAppDialog({
             <InstallerDownload intent="update" toolIdentifier={toolIdentifier}>
               {t('downloadLatest')}
             </InstallerDownload>
-          ) : windowsFirst ? (
-            <>
-              {windowsAction}
-              {macAction}
-              {intelAction}
-            </>
           ) : (
             <>
-              {macAction}
-              {intelAction}
-              {windowsAction}
+              <div className={twoMain ? 'platform-download-actions' : 'inline-actions'}>
+                {mainActions}
+              </div>
+              {selected === 'windows' && windowsDownload.available && (
+                <p className="platform-install-notice">
+                  {windowsSupported
+                    ? t('windowsRequirements')
+                    : t('windowsUnsupportedArchitecture')}
+                </p>
+              )}
+              {showWindowsSteps && (
+                <Suspense fallback={null}>
+                  <WindowsInstallSteps />
+                </Suspense>
+              )}
+              {chosen && chosen !== 'windows-x64' && (
+                <div className="installation-help">
+                  <InstallStepsMac />
+                </div>
+              )}
+              {chosen && (
+                <p className="platform-install-notice" role="status">
+                  <Spinner /> {t('installWaiting')}
+                </p>
+              )}
+              <a className="ui-link ui-link--inline" href="/install">
+                {t('installOpenGuide')}
+              </a>
+              {/* One quiet row: the label and the other system's button side by side. */}
+              <div className="inline-actions install-other-system">
+                <span>{t('installOtherSystem')}</span>
+                {otherActions}
+              </div>
             </>
           )}
         </div>
-        {installable && installNotice && !(needsUpdate && nativeUpdate) && (
-          <p className="platform-install-notice">
-            {installNotice}
-            {windowsFirst && ` ${t('windowsRequirements')}`}
-          </p>
-        )}
         <div className="inline-actions" hidden={!installable}>
           {openingHelps && !installed && (
             <a
@@ -272,7 +304,19 @@ export default function LocalAppDialog({
               {t('openSoty')}
             </a>
           )}
-          {!updatePending && <ReconnectAction surface="home" size="md" />}
+          {!updatePending && (
+            <ReconnectAction
+              surface="home"
+              size="md"
+              // A link that dropped is reconnected by its own name; «already installed» is for
+              // a person the page has never seen the app with.
+              label={
+                needsUpdate || connection === 'disconnected'
+                  ? undefined
+                  : t('installAlreadyInstalled')
+              }
+            />
+          )}
         </div>
       </Modal>
       {windowsNoticeOpen && <WindowsComingSoonDialog onClose={closeWindowsNotice} />}
