@@ -2299,6 +2299,11 @@ input.is-invalid {
   padding-left: var(--space-5);
 }
 
+.install-done-row {
+  align-items: center;
+  margin-top: var(--space-3);
+}
+
 .install-other-system {
   margin-top: var(--space-3);
   font-size: var(--text-label);
