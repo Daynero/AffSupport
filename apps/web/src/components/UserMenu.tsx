@@ -3,6 +3,7 @@ import {
   BookOpen,
   ChevronDown,
   CircleUserRound,
+  Gift,
   Languages,
   LayoutGrid,
   LifeBuoy,
@@ -21,6 +22,8 @@ import { useI18n } from '../i18n';
 import { navigateTo, useBrowserRoute } from '../lib/navigation';
 import { useHolidayEnabled } from '../lib/holiday-switch';
 import { analytics } from '../analytics/service';
+import { REFERRAL } from '../lib/tariff-plans';
+import { LazyReferralInfoDialog } from './LazyReferralInfoDialog';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
 
@@ -71,6 +74,7 @@ export function UserMenu() {
     agent.agentRuntime?.nativeAppUpdateStatus !== 'unsupported';
   const [open, setOpen] = useState(false);
   const [technicalSupportOpen, setTechnicalSupportOpen] = useState(false);
+  const [referralOpen, setReferralOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const email = profile?.email || user?.email || '';
   const fullName = profile?.display_name || '';
@@ -124,6 +128,14 @@ export function UserMenu() {
       icon: icon(CircleUserRound),
       trailing: here('/account') ? hereMark : undefined,
       onSelect: () => navigateTo('/account')
+    },
+    {
+      // «Приведи друга · 15 %» (093): the rules window, the same one the pricing page opens.
+      id: 'referral',
+      label: t('referralBannerTitle'),
+      icon: icon(Gift),
+      trailing: language === 'uk' ? `${REFERRAL.percent} %` : `${REFERRAL.percent}%`,
+      onSelect: () => setReferralOpen(true)
     },
     'separator',
     ...(appUpdates
@@ -244,6 +256,7 @@ export function UserMenu() {
           returnFocus={trigger.current}
         />
       )}
+      {referralOpen && <LazyReferralInfoDialog onClose={() => setReferralOpen(false)} />}
     </div>
   );
 }

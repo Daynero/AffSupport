@@ -46,7 +46,8 @@ describe('ReferralSection (093 W6)', () => {
     show(base);
     expect(await screen.findByText('K7M2PQ9X')).toBeTruthy();
     expect(screen.getByText('People who enter your code appear here.')).toBeTruthy();
-    expect(screen.getByText(/15% of every payment/)).toBeTruthy();
+    // The terms line says it, and so does the first rule under «Rules».
+    expect(screen.getAllByText(/15% of every payment/).length).toBeGreaterThan(0);
   });
 
   it('lists two people with their sums and no address', async () => {

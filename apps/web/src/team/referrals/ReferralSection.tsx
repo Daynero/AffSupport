@@ -220,15 +220,23 @@ export default function ReferralSection({
           {t(data.lastDecided.status === 'done' ? 'referralLastDone' : 'referralLastRejected')}
         </p>
       )}
-      <dl className="account-version">
-        <dt>{t('referralTotalAccrued')}</dt>
-        <dd>{money(totals.accrued)}</dd>
-        <dt>{t('referralTotalHold')}</dt>
-        <dd>{money(totals.onHold)}</dd>
-        <dt>{t('referralTotalAvailable')}</dt>
-        <dd>{money(totals.available)}</dd>
-        <dt>{t('referralTotalOut')}</dt>
-        <dd>{money(totals.paid + totals.spent)}</dd>
+      <dl className="account-referral-totals">
+        <div>
+          <dt>{t('referralTotalAccrued')}</dt>
+          <dd>{money(totals.accrued)}</dd>
+        </div>
+        <div>
+          <dt>{t('referralTotalHold')}</dt>
+          <dd>{money(totals.onHold)}</dd>
+        </div>
+        <div>
+          <dt>{t('referralTotalAvailable')}</dt>
+          <dd>{money(totals.available)}</dd>
+        </div>
+        <div>
+          <dt>{t('referralTotalOut')}</dt>
+          <dd>{money(totals.paid + totals.spent)}</dd>
+        </div>
       </dl>
       {data.people.length === 0 ? (
         <EmptyState size="sm" title={t('referralEmpty')} />

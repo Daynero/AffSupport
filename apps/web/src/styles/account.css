@@ -214,6 +214,33 @@
   margin: 0;
 }
 
+/* The bonus account's four sums: a label over its value, four in a row, two on a phone. */
+.account-referral-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.account-referral-totals dt {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+
+.account-referral-totals dd {
+  margin: 0;
+  color: var(--color-neutral-text);
+  font-size: var(--text-body);
+  font-weight: var(--weight-emphasis);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .account-referral-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .account-version dt {
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
