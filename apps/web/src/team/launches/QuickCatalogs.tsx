@@ -1,8 +1,7 @@
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useRestitchExecutor } from './useRestitchExecutor';
 import { RestitchModeControl, useDefaultRestitchMode } from './RestitchModeControl';
-import { Check, Copy, ExternalLink, Pencil, RotateCcw, Split, Table2, Trash2 } from 'lucide-react';
-import { CatalogSheetEditor } from '../catalog-updater/CatalogSheetEditor';
+import { Check, Copy, ExternalLink, Pencil, RotateCcw, Split, Trash2 } from 'lucide-react';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
@@ -460,7 +459,6 @@ export function QuickCatalogs({
     setAttemptState(key);
   };
   const [rename, setRename] = useState<{ id: string; name: string; key: string } | null>(null);
-  const [sheetFor, setSheetFor] = useState<{ catalogId: string; name: string } | null>(null);
   /**
    * The furthest each sent row's fill has come, by batch and row: it never goes back, not even
    * when the window is closed and opened again (owner, 2026-12-05).
@@ -1313,23 +1311,6 @@ export function QuickCatalogs({
                                 aria-hidden="true"
                               />
                             </IconButton>
-                            {/* The feed is a CSV a browser only saves (owner, 2026-12-05: «відкрити
-                                і качає»): the catalog opens in Soty's own table editor. */}
-                            {row.catalogId && row.name ? (
-                              <IconButton
-                                size="sm"
-                                label={t('catalogSheetEdit')}
-                                onClick={() =>
-                                  setSheetFor({ catalogId: row.catalogId!, name: row.name! })
-                                }
-                              >
-                                <Table2
-                                  size={ICON_SIZE}
-                                  strokeWidth={ICON_STROKE}
-                                  aria-hidden="true"
-                                />
-                              </IconButton>
-                            ) : null}
                           </>
                         )}
                         {state === 'ready' &&
@@ -1700,14 +1681,6 @@ export function QuickCatalogs({
           </>
         )}
       </div>
-      {sheetFor && (
-        <CatalogSheetEditor
-          teamId={teamId}
-          row={sheetFor}
-          onClose={() => setSheetFor(null)}
-          onChanged={() => undefined}
-        />
-      )}
     </Modal>
   );
 }
