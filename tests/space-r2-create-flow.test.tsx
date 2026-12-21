@@ -118,7 +118,7 @@ describe('the create wizard', () => {
     }));
     const createR2Space = vi.fn();
     wizard(makeClient({ r2SpaceAllowance, createR2Space }));
-    expect(await screen.findByText(/A space of your own comes with a plan/u)).toBeTruthy();
+    expect(await screen.findByText(/A space needs a plan/u)).toBeTruthy();
     expect(screen.queryByText(/at most/u)).toBeNull();
     const proceed = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
     expect(proceed.disabled).toBe(true);
@@ -147,7 +147,7 @@ describe('the create wizard', () => {
     wizard(makeClient({ r2SpaceAllowance, createR2Space }));
     await waitFor(() => expect(r2SpaceAllowance).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByText(/A space of your own comes with a plan/u)).toBeTruthy();
+    expect(await screen.findByText(/A space needs a plan/u)).toBeTruthy();
     expect(r2SpaceAllowance).toHaveBeenCalledTimes(2);
   });
 

@@ -1,7 +1,20 @@
 import { cleanup, configure } from '@testing-library/react';
-import { afterEach } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import { clearPreviewUrlCache } from '../../apps/web/src/team/preview-url-cache';
 import { loadLanguage } from '../../apps/web/src/dictionaries';
+
+/**
+ * Holiday decorations follow the calendar (lib/holiday-gate.ts), and a test must not: from
+ * 6 December to 14 January the account page grows a second switch and the signed-in shell
+ * mounts the decorations, so a screen would change with the day the suite runs and the
+ * runner's time zone. Every test sees no season; tests/holiday-gate.test.tsx reads the real
+ * calendar through vi.importActual.
+ */
+vi.mock('../../apps/web/src/lib/holiday-gate', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../apps/web/src/lib/holiday-gate')>()),
+  holidayOn: () => null,
+  useActiveHoliday: () => null
+}));
 
 /**
  * Unmounts anything a DOM test rendered, and returns the address to `/`, after

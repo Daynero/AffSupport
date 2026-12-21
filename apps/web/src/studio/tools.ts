@@ -55,12 +55,14 @@ export interface StudioTool {
   adopt?: (store: ProjectStore, scope: string) => Promise<void>;
 }
 
-const inserts = recoverableLazy<StudioToolProps>(() =>
-  import('../inserts/InsertsPage').then(module => module.default)
+const inserts = recoverableLazy(
+  () => import('../inserts/InsertsPage'),
+  module => module.default
 );
 
-const reinsert = recoverableLazy<StudioToolProps>(() =>
-  import('../inserts/ReinsertPage').then(module => module.default)
+const reinsert = recoverableLazy(
+  () => import('../inserts/ReinsertPage'),
+  module => module.default
 );
 
 export const STUDIO_TOOLS: readonly StudioTool[] = [

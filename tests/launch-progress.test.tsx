@@ -833,7 +833,7 @@ it('says Google is busy and Repeat is safe when Google refused even after the au
     />
   );
   const alert = screen.getByRole('alert');
-  expect(alert.textContent).toContain('Google is not responding right now');
+  expect(alert.textContent).toContain('The storage is not responding right now');
   expect(alert.textContent).toContain('nothing will be duplicated');
   expect(alert.textContent).not.toContain('may still be running');
   expect(alert.textContent).not.toContain('check the status');

@@ -90,9 +90,10 @@ describe('protected routing and safe OAuth returns', () => {
   });
 
   it('keeps the public Soty purpose visible at the root before sign-in', async () => {
-    const [root, publicHome] = await Promise.all([
+    const [root, publicHome, publicShell] = await Promise.all([
       readFile('apps/web/src/Root.tsx', 'utf8'),
-      readFile('apps/web/src/PublicHomePage.tsx', 'utf8')
+      readFile('apps/web/src/PublicHomePage.tsx', 'utf8'),
+      readFile('apps/web/src/public/PublicShell.tsx', 'utf8')
     ]);
     expect(root).toContain(
       "path === '/' && (decision === 'configuration-error' || decision === 'login')"
@@ -101,9 +102,11 @@ describe('protected routing and safe OAuth returns', () => {
     expect(publicHome).toContain("t('publicHomeDescription')");
     expect(publicHome).toContain("t('publicHomeEyebrow')");
     expect(publicHome).toContain("t('publicHomeTitle')");
-    expect(publicHome).toContain("t('publicHomeSignIn')");
-    expect(publicHome).toContain('href="/privacy"');
-    expect(publicHome).toContain('href="/terms"');
+    expect(publicHome).toContain("'publicHomeSignIn'");
+    // The home page is drawn inside the shared public shell, whose footer carries the legal links.
+    expect(publicHome).toContain('<PublicShell page="home">');
+    expect(publicShell).toContain('href="/privacy"');
+    expect(publicShell).toContain('href="/terms"');
   });
 
   it('publishes the Google Drive data-use disclosures required for OAuth review', async () => {

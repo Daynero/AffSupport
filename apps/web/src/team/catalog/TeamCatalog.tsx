@@ -33,6 +33,7 @@ import { Button, EmptyState, FormField, Input, SegmentedControl } from '../../co
 import { useI18n } from '../../i18n';
 import { startTeamWorkflow, type TeamWorkflowFlow } from '../../analytics/service';
 import type { DriveConnectionStatus, TeamMaterialSummary } from '../../api/team';
+import { spaceOnR2 } from '../storage/spaceSignals';
 import { useTeam } from '../TeamContext';
 import { CatalogFilters } from './CatalogFilters';
 import { CatalogSearchBar } from './CatalogSearchBar';
@@ -178,7 +179,8 @@ export function TeamCatalog({
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
-  const { can, permissions } = useTeam();
+  const { can, permissions, activeTeam, activeTeamId } = useTeam();
+  const onR2 = spaceOnR2(activeTeamId, activeTeam);
   const agent = useOptionalAgent();
   const kindsKey = (kinds ?? []).join(',');
   /** A folder is open and the search is narrowed to it (with what is under it). */
@@ -430,7 +432,7 @@ export function TeamCatalog({
   const emptyDescription =
     [
       alsoTried ? t('searchAlsoTried', { query: alsoTried }) : null,
-      notReady ? t('searchIndexNotReady') : null
+      notReady ? t(onR2 ? 'searchIndexNotReadyR2' : 'searchIndexNotReady') : null
     ]
       .filter(Boolean)
       .join(' ') || undefined;

@@ -31,7 +31,7 @@ function siteOriginPlugin(): Plugin {
   };
 }
 
-/** Writes the crawler-readable copies of `/`, `/privacy` and `/terms` (see src/static-public-pages.ts). */
+/** Writes the crawler-readable copies of `/`, `/pricing`, `/install`, `/privacy` and `/terms` (see src/static-public-pages.ts). */
 function staticPublicPagesPlugin(): Plugin {
   let outDir = '';
   return {

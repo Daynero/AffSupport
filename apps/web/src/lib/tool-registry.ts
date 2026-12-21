@@ -20,21 +20,29 @@ import { recoverableLazy } from './recoverable-lazy';
  * renders without suspending — so the route change never captures an empty
  * viewport.
  */
-const compressor = recoverableLazy(() => import('../App').then(module => module.default));
-const landingOptimizer = recoverableLazy(() =>
-  import('../landing/LandingOptimizerPage').then(module => module.default)
+const compressor = recoverableLazy(
+  () => import('../App'),
+  module => module.default
 );
-const landingPreview = recoverableLazy(() =>
-  import('../landing-preview/LandingPreviewPage').then(module => module.default)
+const landingOptimizer = recoverableLazy(
+  () => import('../landing/LandingOptimizerPage'),
+  module => module.default
 );
-const transcription = recoverableLazy(() =>
-  import('../transcription/TranscriptionPage').then(module => module.default)
+const landingPreview = recoverableLazy(
+  () => import('../landing-preview/LandingPreviewPage'),
+  module => module.default
 );
-const stitcher = recoverableLazy(() =>
-  import('../stitcher/StitcherPage').then(module => module.default)
+const transcription = recoverableLazy(
+  () => import('../transcription/TranscriptionPage'),
+  module => module.default
 );
-const twoFactor = recoverableLazy(() =>
-  import('../two-factor/TwoFactorPage').then(module => module.default)
+const stitcher = recoverableLazy(
+  () => import('../stitcher/StitcherPage'),
+  module => module.default
+);
+const twoFactor = recoverableLazy(
+  () => import('../two-factor/TwoFactorPage'),
+  module => module.default
 );
 
 // The single source of truth for the Soty web tools. Adding a tool here

@@ -2297,7 +2297,18 @@ input.is-invalid {
 .installation-help ol {
   margin: 0;
   padding-left: var(--space-5);
+}
+
+/* The steps are the point of the block: numbered, in the main text colour (the reset strips
+   list markers, so they are asked for here). The footnote under them stays muted. */
+.install-steps {
+  list-style: decimal;
+  color: var(--color-text);
+}
+
+.install-steps li::marker {
   color: var(--color-text-muted);
+  font-weight: var(--weight-label);
 }
 
 .release-update-notice {
@@ -2976,53 +2987,6 @@ input.is-invalid {
   padding: 32px 0;
 }
 
-.public-ambient-labels {
-  position: absolute;
-  z-index: var(--layer-base);
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.public-ambient-label {
-  position: absolute;
-  top: var(--ambient-y);
-  left: var(--ambient-x);
-  color: var(--color-text-muted);
-  font-size: var(--text-2xl);
-  font-weight: 650;
-  line-height: 1;
-  white-space: nowrap;
-  opacity: 0;
-  transform: translate(-50%, -50%) scale(1);
-  animation: public-ambient-label var(--ambient-duration) linear forwards;
-  will-change: opacity, transform;
-}
-
-/* In a short window the drifting words land on the headline; the hero alone is enough there. */
-@media (max-height: 640px) {
-  .public-ambient-labels {
-    display: none;
-  }
-}
-
-@keyframes public-ambient-label {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(1);
-  }
-  35% {
-    opacity: 0.18;
-  }
-  65% {
-    opacity: 0.18;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(3);
-  }
-}
-
 .public-hero {
   position: relative;
   z-index: var(--layer-raised);
@@ -3089,20 +3053,6 @@ input.is-invalid {
   border-radius: var(--radius-sm);
   font-size: var(--text-title);
   text-decoration: none;
-}
-
-.public-drive-note {
-  max-width: 62ch;
-  margin-top: var(--space-5);
-  color: var(--color-text-muted);
-  font-size: var(--text-body);
-  line-height: 1.6;
-}
-
-.public-drive-note a {
-  color: var(--color-text);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 .public-footer {
@@ -3613,6 +3563,12 @@ input.is-invalid {
   line-height: 1.45;
   color: var(--color-text-muted);
   text-align: center;
+}
+
+.install-figure {
+  display: block;
+  max-width: 100%;
+  height: auto;
 }
 
 .platform-download-button {
@@ -10688,6 +10644,11 @@ body {
 }
 
 /* Trash view (010 US5). */
+.team-trash-note {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-label);
+  color: var(--color-text-muted);
+}
 
 /* The trash borrows the explorer's row wholesale; all it adds is the icon cell
    the list gets from its name button, and a restore control sized like the
