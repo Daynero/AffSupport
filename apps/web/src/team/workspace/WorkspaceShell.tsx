@@ -1404,6 +1404,7 @@ export function WorkspaceShell({
                   <div
                     ref={sectionTabsRef}
                     className={`team-space-tabs-frame${moreSections ? ' has-more' : ''}${earlierSections ? ' has-before' : ''}`}
+                    data-pending={pendingSection !== null || undefined}
                   >
                     <Tabs
                       className="team-space-tabs"
@@ -1486,7 +1487,11 @@ export function WorkspaceShell({
                     </div>
                   }
                 >
-                  <div className="team-space-shell-body" ref={bodyRef}>
+                  <div
+                    className="team-space-shell-body"
+                    ref={bodyRef}
+                    data-pending={pendingSection !== null || undefined}
+                  >
                     {/* Every section behaves the way the explorer already did: mounted
             on its first visit and hidden afterwards, never unmounted. A filter
             in Tasks, a scroll position in Accounts, a half-typed invitation in

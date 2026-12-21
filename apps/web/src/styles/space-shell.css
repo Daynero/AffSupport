@@ -533,6 +533,53 @@
 .team-space-shell-body {
   --topbar-h: calc(var(--app-header-height) + var(--team-space-tabs-bar, 0px));
 }
+/* A section that is not ready after --delay-skeleton (092, W4): the tab it is heading for shows a
+   spinning mark and the section still on screen dims; a section that answers sooner shows
+   neither. With reduced motion only the mark stays, still. */
+@keyframes team-space-pending-dim {
+  to {
+    opacity: 0.6;
+  }
+}
+@keyframes team-space-pending-mark {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.team-space-shell-body[data-pending] {
+  animation: team-space-pending-dim var(--motion-fast) var(--ease-out-curve) var(--delay-skeleton)
+    forwards;
+}
+.team-space-tabs-frame[data-pending] .team-space-tabs .ui-tab.is-selected {
+  position: relative;
+}
+.team-space-tabs-frame[data-pending] .team-space-tabs .ui-tab.is-selected::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: var(--space-1);
+  top: var(--space-1);
+  width: var(--space-2);
+  height: var(--space-2);
+  border: 2px solid color-mix(in srgb, currentcolor 25%, transparent);
+  border-top-color: currentcolor;
+  border-radius: var(--radius-full);
+  opacity: 0;
+  animation:
+    team-space-pending-mark var(--motion-fast) var(--ease-out-curve) var(--delay-skeleton) forwards,
+    ui-spin var(--motion-spin) var(--ease-linear) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .team-space-shell-body[data-pending] {
+    animation: none;
+  }
+  .team-space-tabs-frame[data-pending] .team-space-tabs .ui-tab.is-selected::after {
+    opacity: 1;
+    animation: none;
+  }
+}
 /* The panel's own edge closes the strip; a second rule under it doubled it. */
 .team-space-shell-chrome > .team-space-tabs-frame .team-space-tabs {
   border-bottom: 0;
