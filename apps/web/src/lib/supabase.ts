@@ -8,10 +8,19 @@ import {
 import { installPageRefreshGuard } from '../auth/refresh-guard';
 import { publicConfig } from './config';
 import { beginReadProbe } from './read-probe';
-import { createMockSupabaseClient } from '../dev/mock-supabase';
 import type { Database } from './database.types';
 
 let client: SupabaseClient<Database> | null = null;
+
+/*
+ * Development only: the in-memory data layer (021). The import sits inside a compile-time
+ * `import.meta.env.DEV` branch, so a production build contains neither the call nor the module
+ * (the module has top-level data, which a static import would keep even behind a dead branch).
+ */
+let createMockSupabaseClient: (() => unknown) | null = null;
+if (import.meta.env.DEV) {
+  createMockSupabaseClient = (await import('../dev/mock-supabase')).createMockSupabaseClient;
+}
 
 export function getSupabaseClient(): SupabaseClient<Database> | null {
   if (!publicConfig.ok) return null;
@@ -22,7 +31,7 @@ export function getSupabaseClient(): SupabaseClient<Database> | null {
    * merely unreachable in one.
    */
   if (import.meta.env.DEV && import.meta.env.VITE_MOCK_DATA === 'true') {
-    client ??= createMockSupabaseClient() as SupabaseClient<Database>;
+    client ??= createMockSupabaseClient?.() as SupabaseClient<Database>;
     return client;
   }
   if (!client) {

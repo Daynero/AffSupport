@@ -1,4 +1,4 @@
-import { useEffect, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import type { TeamMaterialRow, TeamPermissions } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
 import { useI18n } from '../../i18n';
@@ -9,6 +9,9 @@ import type { useExplorerClipboard } from './useExplorerClipboard';
 import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import { summaryOf } from './summary';
 import { EXPLORER_SEARCH_ATTRIBUTE } from './ExplorerToolbar';
+import { requestRename } from './detailsPane';
+import { rangeBetween } from './selectionGestures';
+import { isR2Space } from '../../api/space-storage';
 
 /**
  * The explorer's keys, out of `ExplorerShell` (070, FR-001): the content area's own, and the
@@ -35,7 +38,8 @@ export function useExplorerKeyboard({
   readOnly,
   onQueryChange,
   clipboard,
-  currentFolderId
+  currentFolderId,
+  onToggleDetails
 }: {
   surfaceRef: RefObject<HTMLDivElement | null>;
   sortedRows: TeamMaterialRow[];
@@ -59,6 +63,8 @@ export function useExplorerKeyboard({
   onQueryChange: (patch: Partial<TeamRouteQuery>) => void;
   clipboard: ReturnType<typeof useExplorerClipboard>;
   currentFolderId: string | null;
+  /** `I` opens and closes the details pane (090, FR-021); absent where there is none. */
+  onToggleDetails?: () => void;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -66,33 +72,85 @@ export function useExplorerKeyboard({
   const pressed = (action: string, count = 1) =>
     trackMaterialAction({ action, surface: 'keyboard', count, teamId: explorer.teamId });
   /**
-   * Keyboard on the content area (FR-027): arrows move, Enter opens, Escape
-   * clears, Delete trashes with undo. Keys typed into a field — the rename
-   * form inside a row menu, most of all — are that field's; letting them
-   * through here opened a preview on Enter and toggled the selection on every
-   * space in the new name.
+   * What a key acts on (090, FR-022): the whole selection when several are chosen, otherwise the
+   * highlighted file — so Delete after two presses of ↓ is about the third file, not the first.
+   * With nothing highlighted and nothing chosen (after Escape) there is nothing to act on.
+   */
+  const keyTargets = (): TeamMaterialRow[] =>
+    selectedRows.length > 1 ? selectedRows : focused ? [focused] : selectedRows;
+
+  /** Shift+arrow: the run from where it began to the file the highlight moved to. */
+  const run = useRef<{ anchor: string; target: string; base: string[] } | null>(null);
+  const extendTo = (next: TeamMaterialRow) => {
+    let current = run.current;
+    if (!current || current.target !== selectedId) {
+      const from = focused?.id ?? next.id;
+      current = { anchor: from, target: from, base: selectedRows.map(row => row.id) };
+    }
+    current = { ...current, target: next.id };
+    run.current = current;
+    const known = new Map([...selectedRows, ...sortedRows].map(row => [row.id, row]));
+    const ids = new Set(current.base);
+    for (const id of rangeBetween(
+      sortedRows.map(row => row.id),
+      current.anchor,
+      next.id
+    ))
+      ids.add(id);
+    explorer.replaceSelection(
+      [...ids].map(id => known.get(id)).filter((row): row is TeamMaterialRow => Boolean(row))
+    );
+    select(next.id);
+  };
+
+  /**
+   * Keyboard on the content area (FR-027, 090 FR-022): arrows move the highlight, Space chooses
+   * it, Enter opens it, F2 renames it, Delete trashes it, Escape lets go. Keys typed into a field
+   * — the rename form inside a row menu, most of all — are that field's; letting them through
+   * here opened a preview on Enter and toggled the selection on every space in the new name.
+   * The same goes for an open menu or dialog, whose keys reach here through the React tree.
    */
   const onContentKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (sortedRows.length === 0) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
-    if (isEditableTarget(target)) return;
+    if (isEditableTarget(target) || inOverlay(target)) return;
+    const trashKey = event.key === 'Delete' || event.key === 'Backspace';
+    // ⌘/Ctrl chords are the document's (copy, paste, select all); only ⌘⌫ is the list's.
+    if ((event.metaKey || event.ctrlKey || event.altKey) && !trashKey) return;
     const index = sortedRows.findIndex(row => row.id === selectedId);
+    const last = sortedRows.length - 1;
     const step = view === 'grid' ? gridColumns(event.currentTarget) : 1;
     let next: TeamMaterialRow | undefined;
     switch (event.key) {
       case 'ArrowDown':
-        next = sortedRows[Math.min(sortedRows.length - 1, index < 0 ? 0 : index + step)];
+        // Rows of the real column count; on the last full row a part row below is still reached.
+        next =
+          sortedRows[
+            index < 0
+              ? 0
+              : index + step <= last
+                ? index + step
+                : Math.floor(index / step) < Math.floor(last / step)
+                  ? last
+                  : index
+          ];
         break;
       case 'ArrowUp':
-        next = sortedRows[Math.max(0, index - step)];
+        next = sortedRows[index < 0 ? 0 : index - step >= 0 ? index - step : index];
         break;
       case 'ArrowRight':
         if (view !== 'grid') return;
-        next = sortedRows[Math.min(sortedRows.length - 1, index + 1)];
+        next = sortedRows[Math.min(last, index + 1)];
         break;
       case 'ArrowLeft':
         if (view !== 'grid') return;
         next = sortedRows[Math.max(0, index - 1)];
+        break;
+      case 'Home':
+        next = sortedRows[0];
+        break;
+      case 'End':
+        next = sortedRows[last];
         break;
       case 'Enter':
         if (!focused) return;
@@ -100,7 +158,17 @@ export function useExplorerKeyboard({
         if (focused.kind === 'folder') explorer.openFolder(focused.driveFileId);
         else onPreview?.(summaryOf(focused));
         break;
+      case 'F2': {
+        const row = focused ?? (selectedRows.length === 1 ? selectedRows[0] : undefined);
+        if (!row || !permissions?.edit) return;
+        // A folder is renamed on Soty storage only; the row's own menu says no for the rest.
+        if (row.kind === 'folder' && !isR2Space(explorer.teamId)) return;
+        pressed('rename');
+        requestRename(row.id);
+        break;
+      }
       case 'Escape':
+        run.current = null;
         select(null);
         clearSelection();
         break;
@@ -109,7 +177,7 @@ export function useExplorerKeyboard({
         break;
       case 'Delete':
       case 'Backspace': {
-        const rows = selectedRows.length > 0 ? selectedRows : focused ? [focused] : [];
+        const rows = keyTargets();
         if (rows.length === 0 || !permissions?.delete) return;
         pressed('trash', rows.length);
         void trashRows(rows);
@@ -119,7 +187,9 @@ export function useExplorerKeyboard({
         return;
     }
     event.preventDefault();
-    if (next) select(next.id);
+    if (!next) return;
+    if (event.shiftKey) extendTo(next);
+    else select(next.id);
   };
 
   /* The explorer stays mounted while another section is showing, hidden. Its
@@ -130,6 +200,22 @@ export function useExplorerKeyboard({
     const surface = surfaceRef.current;
     return Boolean(surface && !surface.closest('[hidden]'));
   };
+
+  // `I` opens and closes the details pane from anywhere on the folder screen (090, FR-021).
+  useEffect(() => {
+    if (!onToggleDetails || searching || trash) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'i' || event.defaultPrevented) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (!onScreen()) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (isEditableTarget(target) || inOverlay(target)) return;
+      event.preventDefault();
+      onToggleDetails();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onToggleDetails, searching, surfaceRef, trash]);
 
   // `/` opens the search from anywhere on the folder screen (FR-027). The
   // search bar binds the same key once it is mounted; before that there was
@@ -228,6 +314,8 @@ export function useExplorerKeyboard({
         !isEditableTarget(target) &&
         !target?.closest('[role="dialog"], [role="menu"], .team-explorer-content-keys')
       ) {
+        // The highlight goes with the selection, or Delete would still have a file to act on.
+        explorer.select(null);
         explorer.clearSelection();
         return;
       }
@@ -255,6 +343,13 @@ function isEditableTarget(target: HTMLElement | null): boolean {
     target instanceof HTMLTextAreaElement ||
     target instanceof HTMLSelectElement ||
     target.isContentEditable
+  );
+}
+
+/** A menu or a dialog the key was typed into: its keys are its own, though the tree is ours. */
+function inOverlay(target: HTMLElement | null): boolean {
+  return Boolean(
+    target?.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')
   );
 }
 

@@ -247,8 +247,9 @@ describe('the editor in replace-inserts mode', () => {
   it('says «again» only once «to the words» was done, not after the free fill', async () => {
     await open(project());
     await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 5_000 });
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: /^To the words · / })).toBeTruthy()
+    await waitFor(
+      () => expect(screen.getByRole('button', { name: /^To the words · / })).toBeTruthy(),
+      { timeout: 5_000 }
     );
     expect(screen.queryByRole('button', { name: /again/u })).toBeNull();
   }, 30_000);

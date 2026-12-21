@@ -338,3 +338,8 @@ export function useExplorer(): ExplorerContextValue {
   if (!value) throw new Error('useExplorer must be used within an ExplorerProvider');
   return value;
 }
+
+/** The same, for a window that also works outside an explorer (a test, a preview). */
+export function useExplorerOptional(): ExplorerContextValue | null {
+  return useContext(ExplorerContext);
+}

@@ -83,6 +83,7 @@ export interface CapabilitySignal {
     | `launch_assistant_${'send' | 'launch' | 'open'}`
     | 'launch_batch_loading'
     | `background_setup_${'ownership' | 'enroll' | 'delegate' | 'confirm' | 'ready'}`
+    | `meta_${'options' | 'link' | 'businesses' | 'connect' | 'disconnect' | 'create' | 'status'}`
     | 'members_list'
     | 'assignees_list'
     | `task_${'create' | 'list' | 'read' | 'update' | 'editor_refresh' | 'editor_preserve_draft'}`
@@ -159,6 +160,31 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: 'inspect reads bounded operation/shared normalization IDs from forwarded stitcher/hevc_normalization_* journal records; investigate diagnoses the subject-scoped journal. Independent consumers retain their own outcome when a shared conversion continues. A digest/policy-verified cache hit is local readiness, never delivery. Only opaque IDs, closed stages/causes, recipe version and duration buckets are forwarded, without names, paths, hashes, media or provider payloads. Real SDR/Main10/PQ/HLG/VFR/rotation/native-delegate tests, concurrent consumer cancellation and producer-to-ingest-to-SELECT-only diagnosis qualify this path; platform hardware playback is separate.'
   },
 
+  ...(['options', 'link', 'businesses', 'connect', 'disconnect', 'create', 'status'] as const).map(
+    (action): Capability => ({
+      id: 'team.meta_' + action,
+      tool: 'team',
+      title: 'Meta catalog ' + action,
+      stages: ['requested', 'response'],
+      stageEvents: {
+        requested: ['operation_started'],
+        response: ['operation_completed', 'operation_failed']
+      },
+      start: [{ event: 'operation_started', correlate: 'flow_id', flowStep: `meta_${action}` }],
+      terminal: (['operation_completed', 'operation_failed'] as const).map(event => ({
+        event,
+        correlate: 'flow_id',
+        flowStep: `meta_${action}`
+      })),
+      platforms: BOTH,
+      producerStatus: 'emitted',
+      source: 'events',
+      unobservable: [
+        'Missing response or delayed delivery leaves the remote write unknown. Re-read the stored receipt. A linked feed does not prove product import.'
+      ],
+      note: 'One opaque flow per request. action_identifier distinguishes feed linkage, partial catalog and observed products. No provider IDs or tokens.'
+    })
+  ),
   {
     id: 'team.background_setup',
     tool: 'team',
@@ -1826,7 +1852,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     ],
     producerStatus: 'emitted',
     source: 'events',
-    note: '090: one team_material_action per choice of an action over a file or folder. action_identifier = which action (registry id, or new_folder/upload_files/upload_folder/paste/select_all/move_drag/upload_drop), screen_identifier = which surface (row_menu/context_menu/inline/selection_bar/selection_menu/detail_pane/keyboard/drag/background_menu/search_result/task_attachment/updater_row/preview), input_method = how many things (1, 2_5, 6_20, 21_plus), source_kind = r2|drive, outcome=blocked when the press only opened the explanation of a lock. Counts usage; it does not prove the action worked. Read with `npm run analytics -- actions`.'
+    note: '090: one team_material_action per choice of an action over a file or folder. action_identifier = which action (registry id, or new_folder/upload_files/upload_folder/paste/select_all/move_drag/upload_drop), screen_identifier = which surface (row_menu/context_menu/inline/selection_bar/selection_menu/detail_pane/keyboard/drag/background_menu/search_result/task_attachment/updater_row/toolbar/preview), input_method = how many things (1, 2_5, 6_20, 21_plus), source_kind = r2|drive, outcome=blocked when the press only opened the explanation of a lock. Counts usage; it does not prove the action worked. Read with `npm run analytics -- actions`.'
   },
   ...(['create', 'list', 'read', 'update', 'editor_refresh', 'editor_preserve_draft'] as const).map(
     action => ({

@@ -440,6 +440,8 @@ function Row({
         <Button
           variant="ghost"
           className="team-explorer-row-open"
+          /* The list's own keys walk the files; a tab stop on each name would take Space and Enter. */
+          tabIndex={-1}
           /* The name selects like the rest of the row, and opens on the
              second press like the rest of the row (024): it used to open on
              the first, so the same row did two things depending on where the

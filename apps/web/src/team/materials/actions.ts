@@ -11,6 +11,7 @@ import {
   FileDown,
   FilePenLine,
   FileText,
+  Film,
   FolderInput,
   FolderOpen,
   GitBranch,
@@ -73,6 +74,7 @@ export const MATERIAL_ACTION_IDS = [
   'detail',
   'showInFolder',
   'provenance',
+  'studioInserts',
   'reinsert',
   // get
   'copyLink',
@@ -246,7 +248,7 @@ export function isAgentLock(availability: Availability): boolean {
 const OK: Availability = { ok: true };
 const no = (reason: UnavailableReason): Availability => ({ ok: false, reason });
 
-export type MaterialActionFold = 'download' | 'task';
+export type MaterialActionFold = 'download' | 'task' | 'studio';
 
 export interface MaterialAction {
   id: MaterialActionId;
@@ -437,6 +439,30 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     available: (material, context) => all(ready(material), may(context, 'edit'))
   },
   {
+    // A video opened in the Studio's «Auto inserts» as the montage's main video, the one with
+    // the voice (087). The same terms as «Replace inserts» below: where the Studio tab is, for
+    // one video — the Studio has no tool for a picture yet, and for anything else its editor
+    // says «this is gone».
+    id: 'studioInserts',
+    group: 'open',
+    order: 6.5,
+    labelKey: 'insertsPageTitle',
+    icon: Film,
+    inlinePriority: null,
+    // The Studio's tools share one row in a menu (090): «Студія ▸» holds this and the re-stitch.
+    fold: { into: 'studio' },
+    applies: (material, context) =>
+      isVideo(material) &&
+      !material.draft &&
+      (context.selectionSize ?? 1) <= 1 &&
+      studioAvailable(
+        context.storageBackend ?? (spaceOnR2(material.teamId) ? 'r2' : 'drive'),
+        context.permissions
+      ),
+    available: (material, context) =>
+      all(ready(material), may(context, 'process'), needsAgent(context))
+  },
+  {
     // A finished video opened in the Studio's «Replace inserts» as a project of its own (088).
     // Offered where the Studio tab is (Soty storage, the right to run tools), for one video.
     // It stands with the launches: it starts work with this video in another tool of the app.
@@ -446,6 +472,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     labelKey: 'materialActionReinsert',
     icon: Replace,
     inlinePriority: null,
+    fold: { into: 'studio' },
     applies: (material, context) =>
       isVideo(material) &&
       !material.draft &&

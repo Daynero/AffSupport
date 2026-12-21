@@ -37,9 +37,18 @@ export const WORKSPACE_SHORTCUTS: readonly Shortcut[] = [
   { id: 'cut', keys: 'mod+x', labelKey: 'shortcutCut', scope: 'explorer' },
   { id: 'paste', keys: 'mod+v', labelKey: 'shortcutPaste', scope: 'explorer' },
   { id: 'open', keys: 'enter', labelKey: 'shortcutOpen', scope: 'explorer' },
+  { id: 'select', keys: 'space', labelKey: 'shortcutSelect', scope: 'explorer' },
+  { id: 'selectAll', keys: 'mod+a', labelKey: 'shortcutSelectAll', scope: 'explorer' },
+  { id: 'rename', keys: 'f2', labelKey: 'shortcutRename', scope: 'explorer' },
+  { id: 'details', keys: 'i', labelKey: 'shortcutDetails', scope: 'explorer' },
   { id: 'trash', keys: 'delete', labelKey: 'shortcutTrash', scope: 'explorer' },
   { id: 'clear', keys: 'escape', labelKey: 'shortcutClearSelection', scope: 'explorer' },
   { id: 'move', keys: 'arrows', labelKey: 'shortcutMove', scope: 'explorer' },
+  { id: 'extend', keys: 'shift+arrows', labelKey: 'shortcutExtend', scope: 'explorer' },
+  { id: 'first', keys: 'home', labelKey: 'shortcutFirst', scope: 'explorer' },
+  { id: 'last', keys: 'end', labelKey: 'shortcutLast', scope: 'explorer' },
+  { id: 'toggleClick', keys: 'mod+click', labelKey: 'shortcutToggleClick', scope: 'explorer' },
+  { id: 'rangeClick', keys: 'shift+click', labelKey: 'shortcutRangeClick', scope: 'explorer' },
   { id: 'generate', keys: 'mod+enter', labelKey: 'shortcutGenerateLaunch', scope: 'launch' }
 ];
 
@@ -60,6 +69,11 @@ const SYMBOL: Record<string, string> = {
   escape: 'Esc',
   delete: '⌫',
   arrows: '↑ ↓ ← →',
+  space: 'Space',
+  home: 'Home',
+  end: 'End',
+  // The pointer's own arrow: a click is a key of the chord, and has no letter.
+  click: '↖',
   shift: '⇧',
   alt: '⌥'
 };
@@ -89,6 +103,8 @@ export function formatShortcut(keys: string, apple = isApple()): string {
  */
 export function shortcutKeys(keys: string, apple = isApple()): string[] {
   if (keys === 'arrows') return ['↑', '↓', '←', '→'];
+  if (keys.endsWith('+arrows'))
+    return [...shortcutKeys(keys.slice(0, -'+arrows'.length), apple), '↑', '↓', '←', '→'];
   return formatShortcut(keys, apple)
     .split(apple ? '' : '+')
     .reduce<string[]>((parts, part) => {

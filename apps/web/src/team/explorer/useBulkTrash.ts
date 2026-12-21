@@ -28,6 +28,11 @@ import { isR2Space } from '../../api/space-storage';
 
 /** Files per request; each catalog also retires its videos in that transaction. */
 const R2_TRASH_BATCH = 20;
+const EMPTY_GROUPS: BulkTrashGroup[] = [];
+const EMPTY_RECEIPTS: ReadonlyMap<
+  string,
+  ReadonlyMap<string, TeamHistoricalFileReceipt>
+> = new Map();
 
 export interface BulkTrashClient {
   prepareBulkTrashItem: typeof teamApi.prepareBulkTrashItem;
@@ -614,23 +619,53 @@ export function useBulkTrash(
     return () => change(-1);
   }, []);
   const claimed = useMemo(() => new Set(claims.keys()), [claims]);
-  return {
-    dismiss,
-    historicalReceipts: scopeCurrent() ? historicalReceipts : new Map(),
-    groups: scopeCurrent()
-      ? groups.filter(
-          group => group.teamId === teamId && !group.dismissed && !dismissed.has(group.id)
-        )
-      : [],
-    executing,
-    names,
-    claim,
-    claimed,
-    uncertain: scopeCurrent() && uncertain,
-    start,
-    retry: execute,
-    refresh,
-    acknowledgeVisible,
-    owns: (group: BulkTrashGroup) => actorId === undefined || group.actorId === actorId
-  };
+  const current = scopeCurrent();
+  const visibleGroups = useMemo(
+    () =>
+      current
+        ? groups.filter(
+            group => group.teamId === teamId && !group.dismissed && !dismissed.has(group.id)
+          )
+        : EMPTY_GROUPS,
+    [current, groups, teamId, dismissed]
+  );
+  const owns = useCallback(
+    (group: BulkTrashGroup) => actorId === undefined || group.actorId === actorId,
+    [actorId]
+  );
+  // Same state, same object: a hidden Explorer reads this on every render and must not repaint
+  // for a value that did not change (092).
+  return useMemo(
+    () => ({
+      dismiss,
+      historicalReceipts: current ? historicalReceipts : EMPTY_RECEIPTS,
+      groups: visibleGroups,
+      executing,
+      names,
+      claim,
+      claimed,
+      uncertain: current && uncertain,
+      start,
+      retry: execute,
+      refresh,
+      acknowledgeVisible,
+      owns
+    }),
+    [
+      dismiss,
+      current,
+      historicalReceipts,
+      visibleGroups,
+      executing,
+      names,
+      claim,
+      claimed,
+      uncertain,
+      start,
+      execute,
+      refresh,
+      acknowledgeVisible,
+      owns
+    ]
+  );
 }

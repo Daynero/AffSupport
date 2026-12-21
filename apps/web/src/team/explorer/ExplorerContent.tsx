@@ -1,6 +1,8 @@
 import type { ComponentProps, KeyboardEventHandler, Ref } from 'react';
 import { ContentGrid } from './ContentGrid';
 import { ContentList } from './ContentList';
+import { PendingUploads } from './PendingUploads';
+import type { PendingView } from './pendingUploadState';
 
 type GridProps = ComponentProps<typeof ContentGrid>;
 type ListProps = ComponentProps<typeof ContentList>;
@@ -17,6 +19,8 @@ export type ExplorerContentProps = {
     ListProps,
     'companionCounts' | 'openedCompanions' | 'onToggleCompanions' | 'sort' | 'onSortChange'
   >;
+  /** Uploads on their way into this folder, drawn above its rows (090, FR-024). */
+  pending?: readonly PendingView[];
 };
 
 export function ExplorerContent({
@@ -26,7 +30,8 @@ export function ExplorerContent({
   view,
   shared,
   grid,
-  list
+  list,
+  pending = []
 }: ExplorerContentProps) {
   return (
     <div
@@ -38,7 +43,9 @@ export function ExplorerContent({
       data-selected={selectedId ?? ''}
       onKeyDown={onKeyDown}
     >
-      {view === 'grid' ? (
+      <PendingUploads items={pending} />
+      {/* A folder with nothing yet and files coming is not "empty": only their rows stand. */}
+      {pending.length > 0 && shared.page.rows.length === 0 ? null : view === 'grid' ? (
         <ContentGrid {...shared} {...grid} />
       ) : (
         <ContentList {...shared} {...list} />

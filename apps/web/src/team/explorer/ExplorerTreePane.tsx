@@ -42,6 +42,8 @@ export function useExplorerTreePane({
   toggle: () => void;
   surfaceStyle: CSSProperties | undefined;
   tree: ReactNode;
+  /** What a drop on a place outside the tree (the crumbs) is handed to: the tree's own. */
+  onDropMaterials: ((target: string, materialIds: string[]) => void) | undefined;
 } {
   const { t } = useI18n();
   const asDrawer = useMediaQuery(NARROW_LG_QUERY);
@@ -114,6 +116,7 @@ export function useExplorerTreePane({
     surfaceStyle: asDrawer
       ? undefined
       : ({ '--explorer-tree-width': `${width}px` } as CSSProperties),
-    tree
+    tree,
+    onDropMaterials
   };
 }

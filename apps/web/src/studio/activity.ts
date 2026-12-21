@@ -23,12 +23,14 @@ interface Entry extends StudioWork {
 
 const NONE: StudioWork = { label: '', percent: null, projectId: '', tool: '' };
 const NO_WORK: ReadonlyMap<string, string> = new Map();
+const NO_PERCENT: ReadonlyMap<string, number> = new Map();
 
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 // Snapshots are rebuilt only when something changed, so a reader is drawn again only then.
 const latest = new Map<string, StudioWork>();
 const labels = new Map<string, ReadonlyMap<string, string>>();
+const percents = new Map<string, ReadonlyMap<string, number>>();
 let tick = 0;
 
 /** Told whenever something about the work of some project changes. */
@@ -49,6 +51,11 @@ function change(scope: string, projectId: string, work: StudioWork | null) {
   else latest.delete(scope);
   if (mine.length) labels.set(scope, new Map(mine.map(entry => [entry.projectId, entry.label])));
   else labels.delete(scope);
+  const counted = mine.flatMap(entry =>
+    entry.percent === null ? [] : [[entry.projectId, entry.percent] as const]
+  );
+  if (counted.length) percents.set(scope, new Map(counted));
+  else percents.delete(scope);
   for (const listener of listeners) listener();
 }
 
@@ -77,6 +84,16 @@ export function useStudioWork(teamId: string): ReadonlyMap<string, string> {
     subscribeStudioWork,
     () => labels.get(scope) ?? NO_WORK,
     () => NO_WORK
+  );
+}
+
+/** How far each working project of the space is, by project id; only the ones that can say. */
+export function useStudioPercent(teamId: string): ReadonlyMap<string, number> {
+  const scope = scopeOf(teamId);
+  return useSyncExternalStore(
+    subscribeStudioWork,
+    () => percents.get(scope) ?? NO_PERCENT,
+    () => NO_PERCENT
   );
 }
 
