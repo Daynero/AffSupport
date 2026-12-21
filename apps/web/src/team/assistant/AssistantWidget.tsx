@@ -196,9 +196,11 @@ interface ReleaseAgent {
 export interface AssistantWidgetProps {
   teamId: string;
   canEdit: boolean;
+  /** The ask to open came before this code had loaded (the shell kept it): start open. */
+  openOnMount?: boolean;
 }
 
-export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
+export function AssistantWidget({ teamId, canEdit, openOnMount = false }: AssistantWidgetProps) {
   const { t, language } = useI18n();
   const credits = useCredits(canEdit);
   const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -213,7 +215,7 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
   const [switching, setSwitching] = useState(false);
   const busy = thinking || pending !== null || switching;
   const [error, setError] = useState<string | null>(null);
-  const [panel, setPanel] = useState(readOpen);
+  const [panel, setPanel] = useState(() => openOnMount || readOpen());
   const [menu, setMenu] = useState(false);
   const [focused, setFocused] = useState(false);
   const pendingKey = useRef<{ text: string; key: string } | null>(null);
