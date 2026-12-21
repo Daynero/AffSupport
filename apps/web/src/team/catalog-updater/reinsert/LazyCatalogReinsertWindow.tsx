@@ -36,6 +36,8 @@ export function LazyCatalogReinsertWindow(props: CatalogReinsertWindowProps) {
               <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
             </IconButton>
           }
+          // The same place as the window that takes this frame's place, so the pin does not blink.
+          knowledgePlace={props.targets[0]?.replacement ? 'catalog-swap' : 'studio-reinsert'}
           onClose={props.onClose}
         >
           <LoadingState count={1} label={t('catalogSettingsLoading')} />

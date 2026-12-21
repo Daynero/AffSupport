@@ -215,6 +215,10 @@ describe('the window', () => {
     // One control for both: the browser's own are off.
     expect(before!.hasAttribute('controls')).toBe(false);
     expect(within(dialog).getAllByRole('button', { name: 'Play' })).toHaveLength(1);
+    // 094: the window's title is its place in the knowledge guide.
+    expect(
+      within(dialog).getByRole('heading', { name: 'Replace inserts' }).dataset.knowledgePlace
+    ).toBe('studio-reinsert');
   });
 
   it('«Replace» sends the old version’s name; a blocked answer is said beside the catalog', async () => {
