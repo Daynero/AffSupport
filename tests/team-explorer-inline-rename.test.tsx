@@ -146,18 +146,33 @@ describe.each(['list', 'grid'] as const)('renaming in place, %s view', view => {
     await waitFor(() => expect(field()).toBeNull());
   });
 
-  it('cancels on Escape and on losing focus, saving nothing', async () => {
+  it('cancels on Escape, saving nothing', async () => {
     const user = userEvent.setup();
     const { actions } = renderExplorer([row(1)], view);
     await screen.findByText('file-1.png');
     await startFromMenu(user, 'file-1.png');
     await user.keyboard('typed{Escape}');
     expect(field()).toBeNull();
-    const again = await startFromMenu(user, 'file-1.png');
-    await user.type(again, 'x');
+    expect(actions.renameMaterial).not.toHaveBeenCalled();
+  });
+
+  it('keeps what was typed when the field is left: a new name is saved, the same one closes', async () => {
+    const user = userEvent.setup();
+    const { actions } = renderExplorer([row(1)], view);
+    await screen.findByText('file-1.png');
+    await startFromMenu(user, 'file-1.png');
     await user.click(document.body);
     await waitFor(() => expect(field()).toBeNull());
     expect(actions.renameMaterial).not.toHaveBeenCalled();
+    await startFromMenu(user, 'file-1.png');
+    await user.keyboard('left behind');
+    await user.click(document.body);
+    await waitFor(() =>
+      expect(actions.renameMaterial).toHaveBeenCalledWith(
+        expect.objectContaining({ materialId: 'id-1', newName: 'left behind.png' })
+      )
+    );
+    await waitFor(() => expect(field()).toBeNull());
   });
 
   it('closes without asking the storage when the name is unchanged or empty', async () => {

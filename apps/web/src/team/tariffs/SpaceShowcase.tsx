@@ -15,7 +15,7 @@ import { supportConfig } from '../../lib/support';
 import { ContactAdminButton } from './ContactAdminButton';
 import { PromoCodeRow } from './PromoCodeRow';
 import { FIRST_PERIOD_BONUS_DAYS } from './offer';
-import { TARIFF_PLANS } from '../../lib/tariff-plans';
+import { REFERRAL, TARIFF_PLANS } from '../../lib/tariff-plans';
 
 export interface SpaceShowcaseClient {
   joinWaitlist: (plan: string | null, channel: TariffContactChannel | null) => Promise<boolean>;
@@ -223,7 +223,11 @@ export function SpaceShowcase({
                 {t('tariffShowcaseAllPlans')}
               </Link>
             </p>
-            <PromoCodeRow onPlanGranted={onPlanGranted} />
+            {/* Always on screen, with what a friend's code gives: nobody has to guess there are codes. */}
+            <PromoCodeRow onPlanGranted={onPlanGranted} defaultOpen />
+            <p className="tariff-showcase-note tariff-showcase-code-hint">
+              {t('publicCodeGives', { days: REFERRAL.bonusDays })}
+            </p>
           </div>
         </div>
       </Card>

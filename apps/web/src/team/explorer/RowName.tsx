@@ -111,8 +111,14 @@ function RenameField({ row, actions }: { row: TeamMaterialRow; actions: RowActio
           disabled={mine.busy}
           onFocus={selectBaseName}
           onChange={event => draft.setValue(event.target.value)}
+          // Leaving the field keeps what was typed, as a file manager does: a name that is a
+          // change is saved, the same name just closes. One that cannot be saved (a clash, a
+          // refusal) brings the caret back, so the reason under the field is not left behind.
           onBlur={() => {
-            if (!saving.current) finish();
+            if (saving.current) return;
+            void draft.submit().then(done => {
+              if (!done) input.current?.focus({ preventScroll: true });
+            });
           }}
         />
       </form>

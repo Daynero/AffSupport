@@ -1074,25 +1074,35 @@
 
 /* ---- Holiday decorations (lib/holiday-gate.ts) -----------------------------------------
    Only the lazy holiday sheets read these; outside a holiday's season nothing names them.
-   Winter: the bee's red hat with its white fur, settled snow and falling flakes. */
+   Winter: holly berries, settled snow and icicles, a garland's lights and falling flakes. */
 :root {
-  --holiday-hat-light: #ff7a8a;
-  --holiday-hat: #d7263d;
-  --holiday-hat-deep: #a3182e;
-  --holiday-hat-shadow: #6a0e1e;
-  --holiday-hat-fold: rgba(60, 0, 10, 0.45);
-  --holiday-fur: #ffffff;
-  --holiday-fur-shade: #dfe3ee;
-  --holiday-fur-deep: #b8bfd0;
+  --holiday-berry-light: #ff7a8a;
+  --holiday-berry: #d7263d;
+  --holiday-berry-deep: #a3182e;
   /* On the light theme a drift sits on white cards and a white stage, so it is faintly
      blue all over and blue-grey underneath; pure white would vanish. */
   --holiday-snow: #f5f8fe;
   --holiday-snow-mid: #e1e9f7;
   --holiday-snow-shade: #9fb5db;
   --holiday-cap-opacity: 1;
+  --holiday-ice: #f2f8ff;
+  --holiday-ice-shade: #a7c4e6;
+  /* The sprig of holly by the bee. */
+  --holiday-holly-light: #5cb86e;
+  --holiday-holly: #2e8043;
+  --holiday-holly-deep: #1b5329;
+  /* The garland along the space's header: a dark wire and warm lights that glow. */
+  --holiday-wire: rgba(74, 54, 38, 0.55);
+  --holiday-light-warm: #ffc247;
+  --holiday-light-warm-glow: rgba(255, 176, 46, 0.5);
+  --holiday-light-red: #ff6a5c;
+  --holiday-light-red-glow: rgba(255, 92, 72, 0.45);
+  --holiday-twinkle: 2.4s;
   --holiday-flake: #ffffff;
   --holiday-flake-opacity: 0.7;
   --holiday-fall-near: 16s;
+  --holiday-fall-far: 30s;
+  --holiday-flake-far-opacity: 0.7;
 }
 
 :root[data-theme='dark'] {
@@ -1102,5 +1112,10 @@
   --holiday-snow-mid: #c9d5e8;
   --holiday-snow-shade: #7d90b3;
   --holiday-cap-opacity: 0.9;
+  --holiday-ice: #e3eefc;
+  --holiday-ice-shade: #7f9bc4;
+  --holiday-wire: rgba(232, 220, 196, 0.35);
+  --holiday-light-warm-glow: rgba(255, 176, 46, 0.6);
+  --holiday-light-red-glow: rgba(255, 92, 72, 0.55);
   --holiday-flake-opacity: 0.32;
 }
