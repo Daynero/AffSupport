@@ -76,6 +76,10 @@
   /* Visible on the light theme's white chrome, still quieter than «new»'s honey edge and ring. */
   border-color: var(--color-neutral-border-strong);
 }
+/* Opened before: its ring as quiet as an inactive tab's word; «new» keeps its honey. */
+.kg-pin-body--row.is-seen .kg-pin-plate {
+  border-color: var(--color-neutral-text-muted);
+}
 .kg-pin-halo {
   position: absolute;
   inset: calc(var(--space-1) * -1);

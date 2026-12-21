@@ -30,7 +30,8 @@ import './knowledge-layer.css';
  * device, per place.
  *
  * Where a pin lives:
- * - the section's pin, in a layer of its own in `body`, under menus, dialogs, ⌘K and toasts,
+ * - the section's pin, in a layer of its own inside the space's chrome right after the tab
+ *   frame (so Tab reaches it after the last tab), under menus, dialogs, ⌘K and toasts,
  *   and only while no surface of the space is open over the section. One place for every
  *   section: in the tab row, past the last visible tab; not drawn when the tabs need «more»
  *   or the row has no room, nor where it would cover a control (isClear, a safeguard) — the
@@ -171,14 +172,16 @@ export function isClear(
     box.left < rect.right &&
     rect.top < box.bottom &&
     box.top < rect.bottom;
+  // The section's own pin lives in the chrome too: it is not something it could cover.
+  const ours = (node: Node) => node.parentElement?.closest('.kg-layer') != null;
   for (const control of chrome.querySelectorAll(CONTROLS))
-    if (hits(control.getBoundingClientRect())) return false;
+    if (!ours(control) && hits(control.getBoundingClientRect())) return false;
   const doc = chrome.ownerDocument;
   const range = doc.createRange();
   if (typeof range.getClientRects === 'function') {
     const walker = doc.createTreeWalker(chrome, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (!node.nodeValue?.trim()) continue;
+      if (!node.nodeValue?.trim() || ours(node)) continue;
       range.selectNodeContents(node);
       for (const rect of range.getClientRects()) if (hits(rect)) return false;
     }
@@ -399,6 +402,7 @@ export function KnowledgeLayer() {
     if (chrome) {
       observer.observe(chrome);
       for (const control of chrome.querySelectorAll(CONTROLS)) {
+        if (control.closest('.kg-layer')) continue;
         observer.observe(control);
         if (control.parentElement) observer.observe(control.parentElement);
       }
@@ -436,20 +440,27 @@ export function KnowledgeLayer() {
 }
 
 /**
- * One layer element per container: `body` for the page, the window itself for a window. The
- * state changes only when the host does; the cleanup sets nothing, so an effect that is torn
- * down and set up again (a Suspense boundary hiding and showing the pin) cannot feed itself.
+ * One layer element per container: the window itself for a window; for the section's pin,
+ * the space's chrome, right after the tab frame — a sibling, never inside the frame (it
+ * measures its width for «more»), so Tab goes from the last tab to the pin; `body` for any
+ * other anchor on the page. The state changes only when the host does; the cleanup sets
+ * nothing, so an effect that is torn down and set up again (a Suspense boundary hiding and
+ * showing the pin) cannot feed itself.
  */
-function useLayerElement(dialog: HTMLElement | null, kind: PinSpot['kind']): HTMLElement | null {
+function useLayerElement(spot: PinSpot): HTMLElement | null {
   const [element, setElement] = useState<HTMLElement | null>(null);
+  const { dialog, kind } = spot;
+  const frame = kind === 'section' ? spot.anchor.closest<HTMLElement>(TABS_FRAME) : null;
+  const chrome = frame?.parentElement ?? null;
   useLayoutEffect(() => {
-    const host = dialog ?? document.body;
     const layer = document.createElement('div');
     layer.className = `kg-layer kg-layer--${dialog ? 'window' : kind}`;
-    host.appendChild(layer);
+    if (dialog) dialog.appendChild(layer);
+    else if (frame && chrome) chrome.insertBefore(layer, frame.nextSibling);
+    else document.body.appendChild(layer);
     setElement(layer);
     return () => layer.remove();
-  }, [dialog, kind]);
+  }, [dialog, kind, frame, chrome]);
   return element?.isConnected ? element : null;
 }
 
@@ -467,7 +478,7 @@ function PinPortal({
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const layer = useLayerElement(spot.dialog, spot.kind);
+  const layer = useLayerElement(spot);
   const button = useRef<HTMLButtonElement>(null);
   const [offset, setOffset] = useState<Offset>(() =>
     clampOffset(readOffsets()[spot.place] ?? { x: 0, y: 0 })

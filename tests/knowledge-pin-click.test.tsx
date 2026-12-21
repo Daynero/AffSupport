@@ -108,6 +108,38 @@ describe('the section pin, pressed in the real root', () => {
   });
 });
 
+describe('the section pin in the Tab order', () => {
+  it('comes right after the last tab — in the chrome, beside the frame, not in it', async () => {
+    document.body.innerHTML = `
+      <div class="team-space-shell-chrome" data-rect="43,96,1397,193">
+        <button type="button" data-rect="213,110,247,144">Налаштування</button>
+        <div class="team-space-tabs-frame" data-rect="64,153,1376,192">
+          <nav class="team-space-tabs" data-rect="64,153,1376,192">
+            <a href="/team/s1" data-rect="64,153,165,193">Провідник</a>
+            <a href="/team/s1/launches" aria-current="page" data-rect="266,153,350,193">Запуски</a>
+          </nav>
+        </div>
+      </div>
+      <button type="button" data-rect="64,230,200,260">Вміст</button>`;
+    const user = userEvent.setup();
+    render(<KnowledgeRoot userId="user-1" />);
+    const pin = await screen.findByRole('button', { name: 'Відеопідказка: Запуски' });
+    const chrome = document.querySelector('.team-space-shell-chrome')!;
+    const frame = document.querySelector('.team-space-tabs-frame')!;
+    expect(chrome.contains(pin)).toBe(true);
+    expect(frame.contains(pin)).toBe(false);
+
+    screen.getByRole('link', { name: 'Запуски' }).focus();
+    await user.tab();
+    expect(document.activeElement).toBe(pin);
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Вміст' }));
+    await user.tab({ shift: true });
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Запуски' }));
+  });
+});
+
 describe('the guide failing', () => {
   it('draws nothing, says so, and leaves the page alive', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
