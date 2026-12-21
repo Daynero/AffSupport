@@ -6,7 +6,7 @@ import {
 } from '../../api/quick-catalogs';
 import { ListTodo, MoreHorizontal, Trash2 } from 'lucide-react';
 import type { TeamWorkTask } from '@video-compressor/shared';
-import { teamApi } from '../../api/team';
+import { TeamApiError, teamApi } from '../../api/team';
 import { navigateTo } from '../../lib/navigation';
 import { buildTeamRoute } from '../routes';
 import { isR2Space } from '../../api/space-storage';
@@ -21,6 +21,7 @@ import { useOptionalToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { teamErrorMessageFor } from '../errors';
+import { launchAction } from './analytics';
 import { batchDurationMs, formatBatchDuration } from './QuickCatalogTimer';
 import { localDateValue, type TaskDateFilter } from '../tasks/useTasks';
 
@@ -88,22 +89,40 @@ export function QuickCatalogList({
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const menuAnchor = useRef<HTMLButtonElement | null>(null);
   const [deleting, setDeleting] = useState<QuickCatalogAttemptSummary | null>(null);
-  const [busy, setBusy] = useState(false);
+  /** Batches deleted here whose cancel is still on its way: a read meanwhile does not bring them back. */
+  const leaving = useRef(new Set<string>());
   /**
    * The whole batch at once (owner, 2026-12-05: «щоб просто взяти і видалити … весь цей масовий
    * запуск», not row by row). The batch is canceled: what is still to make is not made, it
    * leaves the list, and in an R2 space the catalogs it made are deleted by the cleanup.
    */
+  // Gone from the list at the click (096): the answer took 1–3 s, with the dialog held open.
+  // A refusal puts the batch back where it stood.
   const deleteBatch = async (item: QuickCatalogAttemptSummary) => {
-    setBusy(true);
+    let at = -1;
+    setItems(current => {
+      at = current.findIndex(known => known.id === item.id);
+      return current.filter(known => known.id !== item.id);
+    });
+    setDeleting(null);
+    leaving.current.add(item.id);
     try {
       await quickCatalogApi.cancel(teamId, actorId, item.attemptKey);
-      setItems(current => current.filter(known => known.id !== item.id));
-      setDeleting(null);
+      launchAction({ flowId: item.attemptKey }, 'cancel', 'success');
     } catch (cause) {
+      launchAction(
+        { flowId: item.attemptKey },
+        'cancel',
+        'failure',
+        cause instanceof TeamApiError ? cause.code : undefined
+      );
+      leaving.current.delete(item.id);
+      setItems(current =>
+        current.some(known => known.id === item.id)
+          ? current
+          : [...current.slice(0, Math.max(at, 0)), item, ...current.slice(Math.max(at, 0))]
+      );
       toasts?.push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -144,7 +163,7 @@ export function QuickCatalogList({
       try {
         const page = await quickCatalogApi.list(teamId);
         if (disposed || current !== read.current) return;
-        setItems(page.items);
+        setItems(page.items.filter(item => !leaving.current.has(item.id)));
         setNext(page.next);
         if (page.items.some(item => item.active > 0)) timer = window.setTimeout(later, 4000);
       } catch {
@@ -178,6 +197,7 @@ export function QuickCatalogList({
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {items.map(item => {
           const done = item.ready + item.failed;
+          const title = t('quickCatalogBatchTitle', { count: item.total });
           return (
             <li key={item.id} className="quick-catalog-batch-item">
               <Button
@@ -199,20 +219,20 @@ export function QuickCatalogList({
                         : item.names[0]
                       : item.ready > 0
                         ? // Ready, yet nothing to name it by: every catalog it made was deleted.
-                          `${t('quickCatalogBatchTitle', { count: item.total })} · ${t(
+                          `${title} · ${t(
                             item.ready > 1
                               ? 'quickCatalogBatchDeletedMany'
                               : 'quickCatalogBatchDeleted'
                           )}`
                         : item.failed > 0 && item.active === 0
                           ? // Nothing made and nothing still at work: the batch failed.
-                            `${t('quickCatalogBatchTitle', { count: item.total })} · ${t('quickCatalogBatchFailed')}`
-                          : t('quickCatalogBatchTitle', { count: item.total })}
+                            `${title} · ${t('quickCatalogBatchFailed')}`
+                          : title}
                   </span>
                   <span className="flex min-w-0 items-center gap-1 text-caption text-ink-muted">
                     <span className="shrink-0">
                       {item.names.length
-                        ? `${t('quickCatalogBatchTitle', { count: item.total })} · ${stamp.format(new Date(item.createdAt))}`
+                        ? `${title} · ${stamp.format(new Date(item.createdAt))}`
                         : stamp.format(new Date(item.createdAt))}
                     </span>
                     {tasks.get(item.id) && (
@@ -320,7 +340,6 @@ export function QuickCatalogList({
           )}
           confirmLabel={t('quickCatalogBatchDelete')}
           cancelLabel={t('launchesCancel')}
-          busy={busy}
           onConfirm={() => void deleteBatch(deleting)}
           onCancel={() => setDeleting(null)}
         />
