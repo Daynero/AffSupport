@@ -88,11 +88,11 @@ describe('GuideMark', () => {
   it('is named «Відеопідказка: {place}» and wears its state', () => {
     render(<GuideMark placeLabel="Каталоги" state="new" onPress={() => {}} />);
     const button = screen.getByRole('button', { name: 'Відеопідказка: Каталоги' });
-    expect(button.querySelector('svg.kg.is-new')).not.toBeNull();
+    expect(button.querySelector('svg.kg-glyph.is-new')).not.toBeNull();
     expect(button.getAttribute('aria-haspopup')).toBe('dialog');
     cleanup();
     render(<GuideMark placeLabel="Каталоги" state="seen" onPress={() => {}} />);
-    expect(document.querySelector('svg.kg.is-seen')).not.toBeNull();
+    expect(document.querySelector('svg.kg-glyph.is-seen')).not.toBeNull();
   });
 
   it('says «Нове тут · 0:45» on a new video and only the length on an opened one', () => {

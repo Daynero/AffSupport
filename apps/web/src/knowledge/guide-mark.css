@@ -1,153 +1,15 @@
 /* ============================================================
-   094 — the knowledge pin, variant A «Науковиця».
-
-   Only tokens: ink is the role text colour, honey is --hex-honey (the
-   same honey as the «Обідок» arc), durations are --motion-*. Only
-   transform and opacity move. The state sits on the SVG: .is-new (this
-   video was never opened) or .is-seen; hover and focus on .kg-trigger.
-   Imported by GuideMark.tsx, so it arrives with the pin's lazy chunk.
+   094 — the knowledge pin: a round plate around the mark
+   (KnowledgeGlyph, painted by knowledge-glyph.css). Tokens only; only
+   clip-path, transform and opacity move. Imported by GuideMark.tsx, so it
+   arrives with the pins' lazy chunk.
    ============================================================ */
 
 .kg-trigger {
   color: var(--color-neutral-text);
 }
 
-.kg {
-  display: block;
-  flex: none;
-  overflow: visible;
-  color: var(--color-neutral-text);
-}
-
-.kg .kg-ink {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.kg .kg-ink-fill {
-  fill: currentColor;
-}
-.kg .kg-honey-line {
-  stroke: var(--hex-honey);
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.kg .kg-honey-fill {
-  fill: var(--hex-honey);
-}
-.kg .kg-honey-soft {
-  fill: var(--color-primary-soft);
-}
-.kg .kg-wing {
-  fill: currentColor;
-  fill-opacity: 0.28;
-}
-
-/* Each moving part turns about its own box, so one sheet serves 16 and 64. */
-.kg :is(.kg-antenna, .kg-goggles) {
-  transform-box: fill-box;
-}
-.kg .kg-antenna-l {
-  transform-origin: 100% 100%;
-}
-.kg .kg-antenna-r {
-  transform-origin: 0% 100%;
-}
-.kg .kg-goggles {
-  transition: transform var(--motion-base) var(--ease-out-curve);
-}
-
-/* ---- Seen: quiet. The ink is muted and the honey leaves it. ------------- */
-.kg.is-seen {
-  color: var(--color-neutral-text-muted);
-}
-.kg.is-seen .kg-honey-line {
-  stroke: currentColor;
-}
-.kg.is-seen .kg-honey-fill {
-  fill: currentColor;
-}
-.kg.is-seen .kg-honey-soft {
-  fill: var(--color-neutral-surface-muted);
-}
-
-/* ---- Hover / focus: the goggles come down over the eyes — «зараз покажу». */
-.kg-trigger:is(:hover, :focus-visible) .kg {
-  color: var(--color-neutral-text);
-}
-.kg-trigger:is(:hover, :focus-visible) .kg .kg-honey-line {
-  stroke: var(--hex-honey);
-}
-.kg-trigger:is(:hover, :focus-visible) .kg .kg-honey-fill {
-  fill: var(--hex-honey);
-}
-.kg-trigger:is(:hover, :focus-visible) .kg .kg-honey-soft {
-  fill: var(--color-primary-soft);
-}
-.kg-trigger:is(:hover, :focus-visible) .kg .kg-goggles {
-  transform: translateY(3.5px);
-}
-
-/* ---- New: the antennae perk up, at most three times, then the bee stands.
-   Declared only under no-preference: with reduced motion there is no
-   gesture at all and the honey alone says «new». The beat is its own token
-   (--motion-guide-beat): the global --motion-* steps shrink to nothing under
-   reduced motion, and so short a loop would flicker. */
-@media (prefers-reduced-motion: no-preference) {
-  .kg.is-new .kg-antenna {
-    animation-duration: var(--motion-guide-beat);
-    animation-delay: var(--motion-slow);
-    animation-iteration-count: 3;
-    animation-timing-function: var(--ease-in-out-curve);
-  }
-  .kg.is-new .kg-antenna-l {
-    animation-name: kg-perk-l;
-  }
-  .kg.is-new .kg-antenna-r {
-    animation-name: kg-perk-r;
-  }
-  /* Under the hand the gesture does not argue with the answer. */
-  .kg-trigger:is(:hover, :focus-visible) .kg * {
-    animation: none;
-  }
-}
-
-@keyframes kg-perk-l {
-  0%,
-  16%,
-  100% {
-    transform: rotate(0deg);
-  }
-  4% {
-    transform: rotate(14deg);
-  }
-  9% {
-    transform: rotate(-6deg);
-  }
-  13% {
-    transform: rotate(3deg);
-  }
-}
-@keyframes kg-perk-r {
-  0%,
-  3%,
-  19%,
-  100% {
-    transform: rotate(0deg);
-  }
-  7% {
-    transform: rotate(-14deg);
-  }
-  12% {
-    transform: rotate(6deg);
-  }
-  16% {
-    transform: rotate(-3deg);
-  }
-}
-
-/* ---- The pin (v2): a round plate, the bee at 30 px, a honey dot for «new». ----
+/* ---- The plate: the mark at ~28 px, a honey dot for «new». ----
    The plate holds the caption and is as wide as it needs; it is clipped to the
    circle and opens to its full width under the pointer or focus — clip-path
    and opacity only, so nothing around it moves. */
@@ -169,7 +31,7 @@
   background: transparent;
   cursor: grab;
 }
-.kg-pin-body .kg {
+.kg-pin-body .kg-glyph {
   width: calc(var(--kg-pin-size) - var(--space-2));
   height: calc(var(--kg-pin-size) - var(--space-2));
 }
