@@ -64,6 +64,7 @@ import {
   LogOut,
   MonitorSmartphone,
   Palette,
+  Settings,
   Snowflake,
   UserRound,
   UsersRound
@@ -72,7 +73,7 @@ import { useAuth, type EditableProfilePatch } from '../auth/AuthContext';
 import { analytics } from '../analytics/service';
 import { useAgent } from '../AgentContext';
 import { teamApi, type TeamContextSnapshot } from '../api/team';
-import { ICON_STROKE } from '../components/icons';
+import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { InstallerDownload } from '../components/InstallerDownload';
 import { ToastProvider } from '../components/toast';
 import { linkReasonText, ReconnectAction } from '../components/ReconnectAction';
@@ -81,6 +82,7 @@ import {
   Card,
   Chip,
   FormField,
+  IconButton,
   Input,
   Link,
   SegmentedControl,
@@ -92,7 +94,7 @@ import { UserAvatar } from '../components/UserAvatar';
 import { useI18n, type Language, type TranslationKey } from '../i18n';
 import { configuredEnvironment } from '../lib/config';
 import type { Profile } from '../lib/database.types';
-import { internalLink, usePageEntrance } from '../lib/navigation';
+import { internalLink, navigateTo, usePageEntrance } from '../lib/navigation';
 import { useHolidayEnabled } from '../lib/holiday-switch';
 import { installedReleaseStatus } from '../release-manifest';
 import { InvitationList, type InvitationListClient } from '../team/lobby/InvitationList';
@@ -499,6 +501,7 @@ function SpacesSection({ invitationsEmpty }: { invitationsEmpty: boolean }) {
         <ul className="account-space-list">
           {teams.map(space => {
             const route = buildTeamRoute({ spaceId: space.id });
+            const settingsRoute = buildTeamRoute({ spaceId: space.id, query: { settings: true } });
             return (
               <li key={space.id}>
                 <span className="account-space-name" title={space.name}>
@@ -507,14 +510,26 @@ function SpacesSection({ invitationsEmpty }: { invitationsEmpty: boolean }) {
                 <Chip size="xs" color={space.role === 'owner' ? 'secondary' : 'neutral'}>
                   {t(ROLE_KEYS[space.role])}
                 </Chip>
-                <Link
-                  className="account-space-open"
-                  href={route}
-                  aria-label={`${t('accountSpaceOpen')}: ${space.name}`}
-                  onClick={event => internalLink(event, route)}
-                >
-                  {t('accountSpaceOpen')}
-                </Link>
+                <span className="account-space-actions">
+                  {/* The door to this space's settings (092): the same rule and the same label as
+                      the gear at the name in the space's header, which every member has. */}
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    label={`${t('teamSpaceSettings')}: ${space.name}`}
+                    onClick={() => navigateTo(settingsRoute)}
+                  >
+                    <Settings size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  </IconButton>
+                  <Link
+                    className="account-space-open"
+                    href={route}
+                    aria-label={`${t('accountSpaceOpen')}: ${space.name}`}
+                    onClick={event => internalLink(event, route)}
+                  >
+                    {t('accountSpaceOpen')}
+                  </Link>
+                </span>
               </li>
             );
           })}
