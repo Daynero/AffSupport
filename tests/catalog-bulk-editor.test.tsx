@@ -517,6 +517,7 @@ it('does not report a late bulk acknowledgement as current after a newer version
         }
       ]}
       {...props}
+      onClose={() => {}}
     />
   );
   await act(async () => {
