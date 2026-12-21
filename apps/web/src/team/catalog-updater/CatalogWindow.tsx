@@ -1,6 +1,7 @@
 import { useId, type ComponentProps, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import type { KnowledgePlaceId } from '@video-compressor/shared';
 import { Button, IconButton, Modal } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import './catalog-windows.css';
@@ -19,6 +20,7 @@ export function CatalogWindow({
   footer,
   initialFocus,
   closeDisabled = false,
+  knowledgePlace,
   children
 }: {
   title: string;
@@ -28,6 +30,8 @@ export function CatalogWindow({
   initialFocus?: string;
   /** While something is being saved: the × and Escape wait, rather than do nothing unseen. */
   closeDisabled?: boolean;
+  /** The place of the knowledge layer this window stands on. */
+  knowledgePlace?: KnowledgePlaceId;
   children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -37,6 +41,7 @@ export function CatalogWindow({
       title={title}
       size={size}
       className="catalog-window"
+      knowledgePlace={knowledgePlace}
       onClose={onClose}
       closeOnEscape={!closeDisabled}
       initialFocus={initialFocus}

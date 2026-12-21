@@ -21,7 +21,8 @@ const WORD_KEYS: Record<CatalogWord, TranslationKey> = {
   failed: 'catalogWordFailed',
   unconfirmed: 'catalogWordUnconfirmed',
   waitsComputer: 'catalogWordWaitsComputer',
-  detached: 'catalogWordDetached'
+  detached: 'catalogWordDetached',
+  changing: 'catalogWordChanging'
 };
 
 export const catalogWordKey = (word: CatalogWord): TranslationKey => WORD_KEYS[word];

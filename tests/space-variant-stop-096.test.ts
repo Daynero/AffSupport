@@ -5,6 +5,7 @@ import {
   resetVariantRunsForTests,
   stopVariantRuns,
   useSpaceCatalogVariantRunner,
+  variantRunsHere,
   type SpaceCatalogVariantsDeps
 } from '../apps/web/src/team/product-catalog/spaceCatalogVariants';
 
@@ -200,4 +201,17 @@ it('takes a canceled set up again in the same session once it left the list and 
   // The same set is listed again by this window (a retried row): it starts clean.
   a.hook.rerender({ on: true });
   await waitFor(() => expect(mine.held.has('op-0-2')).toBe(true));
+});
+
+it('knows that this page is making a set with Soty here only while the run goes on (prod 21.12)', async () => {
+  const mine = fakes();
+  runner(mine.deps);
+  expect(variantRunsHere([SET])).toBe(false);
+  await waitFor(() => expect(mine.held.size).toBe(1));
+  // A long stitch on a busy Mac: the server hears nothing, the page knows it is being made.
+  expect(variantRunsHere([SET])).toBe(true);
+  expect(variantRunsHere(['09600000-0000-4000-8000-000000000009'])).toBe(false);
+  expect(variantRunsHere([])).toBe(false);
+  mine.held.get('op-0-1')!('succeeded');
+  await waitFor(() => expect(variantRunsHere([SET])).toBe(false));
 });

@@ -16,8 +16,8 @@ export type CatalogUiAction =
   | 'publication'
   | 'video_create'
   | 'replace_video'
-  /** 081: the catalog sheet editor; its save's id is the server journal's edit id. */
-  | 'sheet';
+  /** 091 wave 5: «Change content» — the window, its queue and the way back. */
+  | 'content';
 export type CatalogUiStage =
   | 'baseline_check_requested'
   | 'baseline_confirmed'
@@ -32,11 +32,14 @@ export type CatalogUiStage =
   | 'draft_changed'
   | 'save_requested'
   | 'save_confirmed'
+  | 'preview_ready'
   | 'conflict'
   | 'result_visible'
   | 'stale'
   | 'readback_requested'
   | 'undo_requested'
+  | 'undo_confirmed'
+  | 'preview_failed'
   | 'command_requested'
   | 'command_accepted'
   | 'command_cancel_requested'
@@ -64,6 +67,8 @@ export function beginCatalogUiFlow(
     parentFlowId?: string;
     relatedFlowId?: string;
     originFlowId?: string;
+    /** Where the window was opened from: menu, selection or card. */
+    source?: 'menu' | 'selection' | 'card';
     field?:
       | 'createdAt'
       | 'restitch'
@@ -93,7 +98,8 @@ export function beginCatalogUiFlow(
     ...(['run', 'retry', 'stop', 'restitch_claim', 'publication', 'video_create'].includes(action)
       ? { production_completed: false }
       : {}),
-    ...(counts.field ? { setting_name: counts.field } : {})
+    ...(counts.field ? { setting_name: counts.field } : {}),
+    ...(counts.source ? { source_kind: counts.source } : {})
   };
   function emit(
     event:

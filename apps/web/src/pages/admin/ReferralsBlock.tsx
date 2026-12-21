@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   adminReferralsApi,
+  ReferralRequestError,
+  type AdminReferralRequest,
   type AdminReferrals,
   type AdminReferralsClient
 } from '../../api/referrals';
 import {
   Button,
   EmptyState,
+  Input,
   Table,
   TableCell,
   TableHeader,
@@ -29,11 +32,18 @@ export function ReferralsBlock({ client = adminReferralsApi }: { client?: AdminR
   const { t } = useI18n();
   const [data, setData] = useState<AdminReferrals | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [requests, setRequests] = useState<AdminReferralRequest[]>([]);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [lowId, setLowId] = useState<string | null>(null);
 
   const load = useCallback(() => {
     client
       .list()
       .then(setData)
+      .catch(() => undefined);
+    client
+      .listRequests()
+      .then(setRequests)
       .catch(() => undefined);
   }, [client]);
   useEffect(load, [load]);
@@ -48,9 +58,121 @@ export function ReferralsBlock({ client = adminReferralsApi }: { client?: AdminR
     }
   };
 
+  const decide = async (id: string, decision: 'done' | 'rejected') => {
+    setBusy(id);
+    setLowId(null);
+    try {
+      await client.decideRequest(id, decision, notes[id]?.trim() || null);
+      load();
+    } catch (error) {
+      // A payment was refunded while the request waited: «done» is refused, decline it instead.
+      if (error instanceof ReferralRequestError && error.code === 'REFERRAL_BALANCE_LOW')
+        setLowId(id);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   if (!data) return null;
+  const purposeLabel = {
+    plan: t('referralSpendPlan'),
+    cells: t('referralSpendCells'),
+    storage: t('referralSpendStorage')
+  } as const;
   return (
     <section className="flex flex-col gap-3" aria-label={t('adminReferralsTitle')}>
+      <h3>{t('adminReferralRequests')}</h3>
+      {requests.length === 0 ? (
+        <EmptyState className="admin-empty" size="sm" title={t('adminReferralsEmpty')} />
+      ) : (
+        <Table
+          size="sm"
+          className="admin-table"
+          columns="minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 0.6fr) minmax(0, 0.7fr) minmax(0, 1.6fr)"
+          label={t('adminReferralRequests')}
+        >
+          <TableHeader>
+            <TableHeaderCell>{t('adminRequestWho')}</TableHeaderCell>
+            <TableHeaderCell>{t('adminRequestWhat')}</TableHeaderCell>
+            <TableHeaderCell>{t('adminRequestAmount')}</TableHeaderCell>
+            <TableHeaderCell>{t('adminRequestDate')}</TableHeaderCell>
+            <TableHeaderCell>{t('adminRequestNote')}</TableHeaderCell>
+          </TableHeader>
+          {requests.map(request => (
+            <TableRow key={request.id}>
+              <TableCell>{request.name}</TableCell>
+              <TableCell>
+                {request.kind === 'usdt' ? (
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span>{t('adminRequestUsdt')}</span>
+                    <span className="numeric">{request.wallet}</span>
+                    <Button
+                      size="sm"
+                      color="neutral"
+                      variant="ghost"
+                      onClick={() => void navigator.clipboard?.writeText(request.wallet ?? '')}
+                    >
+                      {t('adminRequestCopy')}
+                    </Button>
+                  </span>
+                ) : (
+                  <span>
+                    {t('adminRequestSoty')}
+                    {request.purpose && ` · ${purposeLabel[request.purpose]}`}
+                    {request.userNote && ` · ${request.userNote}`}
+                  </span>
+                )}
+              </TableCell>
+              <TableCell>{money(request.amountUsd)}</TableCell>
+              <TableCell>{request.requestedAt.slice(0, 10)}</TableCell>
+              <TableCell>
+                {request.status === 'requested' ? (
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Input
+                      size="sm"
+                      aria-label={t('adminRequestNote')}
+                      maxLength={500}
+                      value={notes[request.id] ?? ''}
+                      onChange={event =>
+                        setNotes(current => ({ ...current, [request.id]: event.target.value }))
+                      }
+                    />
+                    <Button
+                      size="sm"
+                      color="primary"
+                      loading={busy === request.id}
+                      onClick={() => void decide(request.id, 'done')}
+                    >
+                      {t('adminRequestDone')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      color="neutral"
+                      variant="outline"
+                      disabled={busy === request.id}
+                      onClick={() => void decide(request.id, 'rejected')}
+                    >
+                      {t('adminRequestReject')}
+                    </Button>
+                    {lowId === request.id && (
+                      <span role="alert">{t('adminRequestBalanceLow')}</span>
+                    )}
+                  </span>
+                ) : (
+                  <span>
+                    {t(
+                      request.status === 'done'
+                        ? 'adminRequestStatusDone'
+                        : 'adminRequestStatusRejected'
+                    )}
+                    {request.adminNote && ` · ${request.adminNote}`}
+                  </span>
+                )}
+              </TableCell>
+            </TableRow>
+          ))}
+        </Table>
+      )}
       <h3>{t('adminReferralsTitle')}</h3>
       {data.referrers.length === 0 ? (
         <EmptyState className="admin-empty" size="sm" title={t('adminReferralsEmpty')} />

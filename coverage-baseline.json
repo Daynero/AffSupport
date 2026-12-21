@@ -231,7 +231,6 @@
     "apps/web/src/components/SettingsPanel.tsx": 85.5,
     "apps/web/src/components/SotyLogo.tsx": 100,
     "apps/web/src/components/SupportDialog.tsx": 83.51,
-    "apps/web/src/components/ThemeToggle.tsx": 100,
     "apps/web/src/components/UserAvatar.tsx": 96.15,
     "apps/web/src/components/UserMenu.tsx": 92.96,
     "apps/web/src/components/honeycomb-data.ts": 100,
@@ -295,7 +294,6 @@
     "apps/web/src/lib/redirects.ts": 94.59,
     "apps/web/src/lib/supabase.ts": 91.86,
     "apps/web/src/lib/support.ts": 100,
-    "apps/web/src/lib/theme.ts": 96.2,
     "apps/web/src/lib/tool-registry.ts": 96.32,
     "apps/web/src/lib/use-tool-state-read.ts": 93.58,
     "apps/web/src/locales/en.ts": 100,
@@ -891,6 +889,16 @@
       "coverage": 100,
       "removed_in": "48f00af35097f8dcb6fedea2910334b58b74ec16",
       "reason": "The campaign count's word moved into launchPresentation with the rest of the card's words, dropping a 186 B chunk (096, launch polish). Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/components/ThemeToggle.tsx": {
+      "coverage": 100,
+      "removed_in": "816e9a8f9e4c205ad07068b4d12e877f58cde647",
+      "reason": "The light theme and the theme choice were removed by the owner's decision (dark only, 092): the header toggle and the theme module went with them. Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/lib/theme.ts": {
+      "coverage": 96.2,
+      "removed_in": "816e9a8f9e4c205ad07068b4d12e877f58cde647",
+      "reason": "The light theme and the theme choice were removed by the owner's decision (dark only, 092): the header toggle and the theme module went with them. Global and remaining numeric floors unchanged."
     }
   }
 }

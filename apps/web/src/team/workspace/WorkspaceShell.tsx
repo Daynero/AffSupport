@@ -24,8 +24,18 @@ import { screenOf, type MotionKind, type ScreenKind } from '../../lib/motion-reg
 import { recoverableLazy } from '../../lib/recoverable-lazy';
 import type { PaletteOpenedBy } from '../palette/PaletteHost';
 import { HistoryDialog } from './HistoryDialog';
+import {
+  LazyProcessScopeDialog as ProcessScopeDialog,
+  preloadProcessScopeDialog
+} from '../processing/LazyProcessScopeDialog';
 import { rememberRecent } from '../palette/recent';
-import { PALETTE_KEYS, SHEET_KEYS, matches, sectionSequence } from '../palette/keys';
+import {
+  PALETTE_KEYS,
+  SHEET_KEYS,
+  isSheetQuestion,
+  matches,
+  sectionSequence
+} from '../palette/keys';
 import { ChevronRight } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { analytics, trackTeamWorkspaceSession } from '../../analytics/service';
@@ -63,7 +73,6 @@ import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
 import { trackTaskCreated } from '../tasks/taskAnalytics';
 import { useAnnounceCreatedTask } from '../tasks/useCreateTaskForThing';
 import type { LibraryBatchScope } from '../library/ProcessLibraryDialog';
-import { ProcessScopeDialog } from '../processing/ProcessScopeDialog';
 import type { ProcessOrigin } from '../processing/processScope';
 import { SpaceStatePanel, spaceFilesBrowsable } from './SpaceStatePanel';
 import type { ExplorerShellClient } from '../explorer/ExplorerShell';
@@ -655,6 +664,7 @@ export function WorkspaceShell({
         if (target !== 'studio' || !isLocked('studio')) void preload?.();
       }
       void paletteChunk.preload();
+      preloadProcessScopeDialog();
     }, SECTION_PRELOAD_DELAY_MS);
     return () => window.clearTimeout(idle);
   }, []);
@@ -829,7 +839,11 @@ export function WorkspaceShell({
         openPaletteRef.current('key');
         return;
       }
-      if (matches(event, SHEET_KEYS)) {
+      // `?` too, where a plain key is free and the Studio's editor does not own the letters.
+      if (
+        matches(event, SHEET_KEYS) ||
+        (!sectionKeysRef.current.blocked && isSheetQuestion(event))
+      ) {
         event.preventDefault();
         setShortcutsOpen(current => !current);
       }
@@ -839,6 +853,8 @@ export function WorkspaceShell({
       if (sectionKeysRef.current.blocked) return;
       const target = sequence(event);
       if (!target || (target === 'uploads' && !sectionKeysRef.current.uploads)) return;
+      // `G C` and `G ,` open the space's two windows, the doors the header already has (092).
+      const surface = target === 'catalogs' || target === 'settings' ? target : null;
       event.preventDefault();
       event.stopPropagation();
       try {
@@ -846,7 +862,8 @@ export function WorkspaceShell({
       } catch {
         /* Telemetry is never what moves the person. */
       }
-      sectionKeysRef.current.go(target);
+      if (surface) sectionKeysRef.current.open(surface);
+      else sectionKeysRef.current.go(target as TeamSection);
     };
     document.addEventListener('keydown', onKeyDown);
     window.addEventListener('keydown', onSequence, true);
@@ -1005,9 +1022,16 @@ export function WorkspaceShell({
   });
   const openPaletteRef = useRef(openPalette);
   const findFromHeader = useStable(() => openPalette('button'));
-  const sectionKeysRef = useRef({ go: goToSection, blocked: false, uploads: false });
+  const sectionKeysRef = useRef({
+    go: goToSection,
+    open: (_surface: 'catalogs' | 'settings') => {},
+    blocked: false,
+    uploads: false
+  });
   sectionKeysRef.current = {
     go: goToSection,
+    open: surface =>
+      moveTo(explorerRoute(surface === 'settings' ? { settings: true } : { updater: true })),
     uploads: uploadsShown,
     blocked: section === 'studio' && Boolean(shownTool && shownProject)
   };
@@ -1268,7 +1292,12 @@ export function WorkspaceShell({
     const tabs = sectionTabsRef.current?.querySelector<HTMLElement>('.team-space-tabs');
     if (!tabs) return;
     const measure = () => {
-      setMoreSections(tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 2);
+      /* Where the last tab ends, not `scrollWidth`: the strip's indicator is as wide as the
+         content was when the strip last placed it, and this observer runs before the strip
+         shrinks it — so a window made narrow kept «more» with nothing left to scroll to. */
+      const last = [...tabs.querySelectorAll<HTMLElement>('.ui-tab')].at(-1);
+      const end = last ? last.offsetLeft + last.offsetWidth : tabs.scrollWidth;
+      setMoreSections(tabs.scrollLeft + tabs.clientWidth < end - 2);
       setEarlierSections(tabs.scrollLeft > 2);
     };
     measure();
@@ -1804,6 +1833,13 @@ export function WorkspaceShell({
                     health={health}
                     nested={Boolean(query.updater)}
                     initialTab={query.settingsTab}
+                    /* «My settings» (092): a step back when this window was opened from there, else
+                       the address is replaced — Back never opens the window again. */
+                    onOpenAccount={() =>
+                      leaveTo('/account', {
+                        cameFrom: previous => previous.split(/[?#]/u)[0] === '/account'
+                      })
+                    }
                     onTabChange={tab =>
                       moveTo(
                         explorerRoute({ settings: true, settingsTab: tab, updater: query.updater }),

@@ -160,9 +160,11 @@ export function CatalogUpdaterFooter({
   pending,
   onConfigure,
   onRunNow,
+  onContent,
   onReinsert,
   onDelete,
   onClear,
+  content,
   undo
 }: {
   selected: number;
@@ -173,10 +175,20 @@ export function CatalogUpdaterFooter({
   pending: boolean;
   onConfigure: (mode: 'all' | 'schedule') => void;
   onRunNow: () => void;
+  /** 091, wave 5: change what the ticked catalogs hold, when this person may. */
+  onContent?: () => void;
   /** 088: new versions of the ticked catalogs' videos, when any of them offers it. */
   onReinsert?: () => void;
   onDelete?: () => void;
   onClear: () => void;
+  /** What the last change of content did, until it is put away: it speaks before the selection does. */
+  content?: {
+    line: string;
+    working: boolean;
+    onRevert?: () => void;
+    onRetry?: () => void;
+    onDismiss: () => void;
+  } | null;
   undo?: {
     name: string;
     disabled: boolean;
@@ -192,17 +204,55 @@ export function CatalogUpdaterFooter({
   const [menuOpen, setMenuOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const waitingId = useId();
+  // The result of a content change is a row of its own: the selection's actions stay beside it.
+  const strip = content ? (
+    <footer className="team-updater-footer catalog-undo-notice catalog-content-strip" role="group">
+      <span>{content.line}</span>
+      {content.onRevert && (
+        <Button size="sm" variant="ghost" disabled={content.working} onClick={content.onRevert}>
+          {t('catalogContentRevert')}
+        </Button>
+      )}
+      {content.onRetry && (
+        <Button
+          size="sm"
+          variant="ghost"
+          color="neutral"
+          disabled={content.working}
+          onClick={content.onRetry}
+        >
+          {t('catalogContentRetrySkipped')}
+        </Button>
+      )}
+      <IconButton
+        size="sm"
+        variant="ghost"
+        label={t('catalogContentDismiss')}
+        disabled={content.working}
+        onClick={content.onDismiss}
+      >
+        <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+      </IconButton>
+    </footer>
+  ) : null;
   // The live region is always in the tree, empty until there is something to say: a region that
   // appears together with its text is often not read at all.
   const live = (
     <span className="sr-only" role="status">
-      {undo ? `${undo.name} · ${t('catalogIconsSaved')}` : ''}
+      {content ? content.line : undo ? `${undo.name} · ${t('catalogIconsSaved')}` : ''}
     </span>
   );
   if (selected === 0) {
-    if (!undo) return live;
+    if (!undo)
+      return (
+        <>
+          {strip}
+          {live}
+        </>
+      );
     return (
       <>
+        {strip}
         {live}
         <footer
           className="team-updater-footer catalog-undo-notice"
@@ -237,6 +287,7 @@ export function CatalogUpdaterFooter({
   const reason = waiting ? { title: waiting, 'aria-describedby': waitingId } : {};
   return (
     <>
+      {strip}
       {live}
       <footer
         className="team-updater-footer"
@@ -279,6 +330,11 @@ export function CatalogUpdaterFooter({
                 {t('catalogUpdaterConfigure')}
               </Button>
             </>
+          )}
+          {onContent && (
+            <Button size="sm" variant="secondary" onClick={onContent}>
+              {t('catalogContentAction')}
+            </Button>
           )}
           {onReinsert && (
             <Button size="sm" variant="secondary" onClick={onReinsert}>

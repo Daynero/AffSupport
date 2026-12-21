@@ -29,7 +29,9 @@ export type CatalogWord =
   | 'failed'
   | 'unconfirmed'
   | 'waitsComputer'
-  | 'detached';
+  | 'detached'
+  /** A change of the catalog's content is waiting or being written (091, wave 5). */
+  | 'changing';
 
 export type CatalogWordTone = 'quiet' | 'neutral' | 'accent' | 'attention' | 'danger';
 
@@ -68,7 +70,7 @@ const VIDEO_STATES = new Set(['accepted', 'preparing', 'unknown']);
 export function catalogRowWord(
   row: CatalogRegistryRow,
   now: number,
-  opts: { queued: boolean }
+  opts: { queued: boolean; changing?: boolean }
 ): CatalogRowWord {
   const activity = catalogRowActivity(row, now);
   const active = activity.active;
@@ -90,6 +92,9 @@ export function catalogRowWord(
       };
     return { word: 'stopping', tone: 'neutral', action: null };
   }
+
+  // The server's own lock (a round, a restitch) names itself; until it does, the change is «Changing».
+  if (opts.changing && !active) return { word: 'changing', tone: 'neutral', action: null };
 
   // A press on «Оновити» is answered at once; the server's answer replaces it (091 US1).
   if (opts.queued && !active) return { word: 'queued', tone: 'neutral', action: 'stop' };

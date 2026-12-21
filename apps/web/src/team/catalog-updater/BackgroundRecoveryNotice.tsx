@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { compareProductVersions } from '@video-compressor/shared';
+import { useOptionalAgent } from '../../AgentContext.js';
 import { disableBackgroundRecovery, type BackgroundRecoveryStatus } from '../../api/recovery.js';
 import { analytics } from '../../analytics/service.js';
 import { Alert, Button } from '../../components/ui/index.js';
@@ -24,6 +26,29 @@ import { UpdateSotyAction, useAgentTooOldForSpace, useUpdateSotyText } from './u
 export const SELF_HEAL_ATTEMPTS = 2;
 /** The second attempt waits this long after the first. */
 export const SELF_HEAL_BACKOFF_MS = 60_000;
+/**
+ * A space «retiring» this long is held by its old background credential, not leaving it.
+ *
+ * Production 2026-12-21 (Windows, Soty 1.8.1): «Налаштувати заново» left the space «retiring»
+ * for an hour, because a Soty before 1.8.3 lets its old credential go only after its own pause
+ * (fixed in the agent, e611ef301). The page set nothing up and said nothing; the person waited.
+ * A short «retiring» is the normal hand-over and shows nothing.
+ */
+export const RETIRING_STUCK_MS = 30_000;
+/** The first Soty that lets a withdrawn credential go at once. */
+const RETIRES_AT_ONCE = '1.8.3';
+
+function useStuckRetiring(retiring: boolean): boolean {
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    setStuck(false);
+    if (!retiring) return;
+    const timer = window.setTimeout(() => setStuck(true), RETIRING_STUCK_MS);
+    return () => window.clearTimeout(timer);
+  }, [retiring]);
+  return retiring && stuck;
+}
+
 /** One tab repairs; the others wait this long before they may. */
 const LOCK_MS = 45_000;
 const LOCK_KEY = 'soty.recovery.self-heal.v1';
@@ -144,6 +169,11 @@ export function BackgroundRecoveryNotice({
   const { t } = useI18n();
   const tooOld = useAgentTooOldForSpace(teamId, onR2);
   const updateText = useUpdateSotyText();
+  const agentVersion = useOptionalAgent()?.agentVersion ?? null;
+  const stuckRetiring =
+    useStuckRetiring(status?.automaticSetup === 'retiring') &&
+    agentVersion !== null &&
+    compareProductVersions(agentVersion.split('+')[0], RETIRES_AT_ONCE) === -1;
   const [repairing, setRepairing] = useState(false);
   const [repairError, setRepairError] = useState<string | null>(null);
   // A wake-up: the effect looks again (backoff over, another tab's lock expired).
@@ -202,9 +232,9 @@ export function BackgroundRecoveryNotice({
   }, [lost, autoRepair, teamId, repairCall, now, tick]);
 
   const code = errorCode ?? (status?.automaticSetup === 'blocked' ? 'PERMISSION_DENIED' : null);
-  if (!code) return null;
+  if (!code && !stuckRetiring) return null;
 
-  if (outdated)
+  if (outdated || stuckRetiring)
     return (
       <Alert color="warning" variant="subtle" action={<UpdateSotyAction />}>
         <span>{updateText}</span>

@@ -56,7 +56,22 @@ function change(scope: string, projectId: string, work: StudioWork | null) {
   );
   if (counted.length) percents.set(scope, new Map(counted));
   else percents.delete(scope);
+  guardLeaving();
   for (const listener of listeners) listener();
+}
+
+// A page that is closed or reloaded by hand ends the work it carries (the montage's export is
+// prepared and sent from here), so the browser asks first — for as long as anything is working.
+let guarded = false;
+const askBeforeLeaving = (event: BeforeUnloadEvent) => {
+  event.preventDefault();
+  event.returnValue = true;
+};
+function guardLeaving() {
+  if (typeof window === 'undefined' || guarded === entries.size > 0) return;
+  guarded = entries.size > 0;
+  if (guarded) window.addEventListener('beforeunload', askBeforeLeaving);
+  else window.removeEventListener('beforeunload', askBeforeLeaving);
 }
 
 const scopeOf = (teamId: string) => JSON.stringify([privateCacheActor(), teamId]);

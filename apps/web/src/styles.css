@@ -8,7 +8,7 @@
    ============================================================ */
 :root {
   --ui-cache-generation: 2;
-  color-scheme: light;
+  color-scheme: dark;
 
   /* Spacing, radius, shadows */
 
@@ -2299,6 +2299,11 @@ input.is-invalid {
   padding-left: var(--space-5);
 }
 
+.install-done-row {
+  align-items: center;
+  margin-top: var(--space-3);
+}
+
 .install-other-system {
   margin-top: var(--space-3);
   font-size: var(--text-label);
@@ -3098,12 +3103,6 @@ input.is-invalid {
 .login-topbar .soty-wordmark-img,
 .legal-topbar .soty-wordmark-img {
   height: var(--app-header-logo-height);
-}
-
-.login-topbar .theme-toggle__icon,
-.legal-topbar .theme-toggle__icon {
-  width: var(--app-header-control-icon-size);
-  height: var(--app-header-control-icon-size);
 }
 
 .login-accent {
@@ -4283,9 +4282,6 @@ input.is-invalid {
   .modal-backdrop,
   .modal,
   .onboarding-modal,
-  .theme-toggle__stars circle,
-  ::view-transition-old(theme-toggle),
-  ::view-transition-new(theme-toggle),
   ::view-transition-old(wishly-page),
   ::view-transition-new(wishly-page),
   ::view-transition-group(wishly-page),
@@ -4324,13 +4320,7 @@ input.is-invalid {
   }
 
   .activity-bar,
-  .google-sign-in,
-  .theme-toggle,
-  .theme-toggle__halo,
-  .theme-toggle__core,
-  .theme-toggle__cutter,
-  .theme-toggle__rays,
-  .theme-toggle__stars circle {
+  .google-sign-in {
     transition: none !important;
   }
 
@@ -6054,166 +6044,6 @@ input.is-invalid {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-}
-
-/* On the inventory's `IconButton` (070 T038), hence the doubled class: the round skin has to
-   outrank the icon button's own plate, hover and pressed fill. */
-.ui-icon-button.theme-toggle,
-.ui-icon-button.theme-toggle:hover:not(:disabled) {
-  position: relative;
-  flex: 0 0 auto;
-  width: var(--control-height-lg);
-  height: var(--control-height-lg);
-  min-width: var(--control-height-lg);
-  min-height: var(--control-height-lg);
-  aspect-ratio: 1;
-  border: 1px solid var(--color-border);
-  border-radius: 50%;
-  color: var(--honey-400);
-  background: var(--color-surface-muted);
-  overflow: visible;
-  isolation: isolate;
-  view-transition-name: theme-toggle;
-  transition:
-    color var(--dur-control) var(--ease-standard),
-    background var(--dur-control) var(--ease-standard),
-    border-color var(--dur-control) var(--ease-standard),
-    transform var(--dur-pop) var(--ease-standard);
-}
-
-.topbar .theme-toggle__icon {
-  width: var(--app-header-control-icon-size);
-  height: var(--app-header-control-icon-size);
-}
-/* As quiet as its neighbours (the power switch, the language pair): the sun or the moon says
-   the theme; a tinted plate in the dark theme read as a button held down (070, the tools pass). */
-.ui-icon-button.theme-toggle,
-:root[data-theme='dark'] .ui-icon-button.theme-toggle {
-  color: var(--color-text-muted);
-}
-.ui-icon-button.theme-toggle:hover:not(:disabled),
-:root[data-theme='dark'] .ui-icon-button.theme-toggle:hover:not(:disabled) {
-  color: var(--color-text);
-}
-.ui-icon-button.theme-toggle:hover:not(:disabled) {
-  transform: translateY(-1px);
-}
-.ui-icon-button.theme-toggle:active {
-  transform: scale(0.88);
-}
-
-.theme-toggle__halo {
-  position: absolute;
-  inset: -5px;
-  z-index: var(--layer-beneath);
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--honey-400) 55%, transparent),
-    transparent 68%
-  );
-  opacity: 0;
-  transform: scale(0.5);
-  pointer-events: none;
-  transition:
-    opacity var(--dur-control) var(--ease-standard),
-    transform var(--dur-control) var(--ease-standard);
-}
-.theme-toggle:hover .theme-toggle__halo {
-  opacity: 0.95;
-  transform: scale(1);
-}
-:root[data-theme='dark'] .theme-toggle__halo {
-  background: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--purple-400) 60%, transparent),
-    transparent 68%
-  );
-}
-
-.theme-toggle__icon {
-  overflow: visible;
-}
-
-.theme-toggle__core {
-  transform-box: view-box;
-  transition: transform var(--dur-section) var(--ease-standard);
-}
-
-.theme-toggle__cutter {
-  transform-box: view-box;
-  transform: translate(3px, -3px);
-  transition: transform var(--dur-section) var(--ease-standard);
-}
-:root[data-theme='dark'] .theme-toggle__cutter {
-  transform: translate(-7px, 4px);
-}
-
-/* Retract the whole ray cluster as a group — scaling individual <line>s
-   fights their SVG rotate() attribute and mangles the sun. */
-.theme-toggle__rays {
-  transform-box: view-box;
-  transform-origin: 12px 12px;
-  transition:
-    transform var(--dur-section) var(--ease-standard),
-    opacity var(--dur-control) var(--ease-standard);
-}
-:root[data-theme='dark'] .theme-toggle__rays {
-  opacity: 0;
-  transform: scale(0.3);
-}
-
-.theme-toggle__stars circle {
-  transform-box: fill-box;
-  transform-origin: center;
-  opacity: 0;
-  transform: scale(0);
-  transition:
-    opacity var(--dur-control) var(--ease-standard),
-    transform var(--dur-control) var(--ease-standard);
-}
-:root[data-theme='dark'] .theme-toggle__stars circle {
-  opacity: 1;
-  transform: scale(1);
-  transition-delay: var(--star-delay);
-  /* Twinkles twice after the switch to dark, then rests lit: a loop here ran
-     for as long as the header was on screen. */
-  animation: theme-twinkle calc(var(--motion-slow) * 10) ease-in-out 2;
-  animation-delay: var(--star-delay);
-}
-@keyframes theme-twinkle {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
-/* Lift the toggle above the transition and spin the icons past each other.
-   Scoped to an active theme transition: route view transitions also snapshot the
-   named toggle, and an unscoped rule would spin it on every navigation. */
-::view-transition-group(theme-toggle) {
-  z-index: var(--layer-top);
-}
-:root.is-theming::view-transition-old(theme-toggle) {
-  animation: theme-toggle-out var(--motion-slow) var(--ease-standard) both;
-}
-:root.is-theming::view-transition-new(theme-toggle) {
-  animation: theme-toggle-in var(--motion-slow) var(--ease-standard) both;
-}
-@keyframes theme-toggle-out {
-  to {
-    transform: rotate(180deg) scale(0.4);
-    opacity: 0;
-  }
-}
-@keyframes theme-toggle-in {
-  from {
-    transform: rotate(-180deg) scale(0.4);
-    opacity: 0;
-  }
 }
 
 /* ============================================================
@@ -9789,32 +9619,6 @@ body {
   .creative-library-text-viewer {
     min-width: 0;
   }
-}
-
-/* Old-colour field overlay — cross-fades to the new colour during a theme flip */
-.hc-base-veil {
-  opacity: 0;
-}
-/* Theme is a design-system contract: when its semantic tokens change, every
-   current surface and every new component inherits a single calm colour fade.
-   This deliberately includes text, chips, borders, SVGs, shadows and form
-   controls, rather than only the page canvas. Layout and transform are not
-   transitioned here, so a theme change never shifts or "bounces" content. */
-:root.is-theming,
-:root.is-theming *,
-:root.is-theming *::before,
-:root.is-theming *::after {
-  transition:
-    color var(--dur-complete) var(--ease-standard),
-    background-color var(--dur-complete) var(--ease-standard),
-    border-color var(--dur-complete) var(--ease-standard),
-    outline-color var(--dur-complete) var(--ease-standard),
-    text-decoration-color var(--dur-complete) var(--ease-standard),
-    caret-color var(--dur-complete) var(--ease-standard),
-    fill var(--dur-complete) var(--ease-standard),
-    stroke var(--dur-complete) var(--ease-standard),
-    box-shadow var(--dur-complete) var(--ease-standard),
-    -webkit-text-fill-color var(--dur-complete) var(--ease-standard);
 }
 
 /* Feature 004: team landings gallery.  These class names deliberately stay

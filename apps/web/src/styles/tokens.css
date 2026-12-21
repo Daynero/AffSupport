@@ -98,7 +98,7 @@
   --radius-showcase-panel: calc(26 * var(--showcase-unit));
   --radius-showcase-plan: calc(18 * var(--showcase-unit));
 
-  color-scheme: light;
+  color-scheme: dark;
 
   /* ---- Palette (private) --------------------------------------------------
      The only place a hex literal is allowed. Roles below are built from these;

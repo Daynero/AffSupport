@@ -16,7 +16,7 @@ import { useOptionalAgent } from '../../AgentContext';
 import { teamErrorMessageFor } from '../errors';
 import { useTeamOperation } from '../processing/useTeamOperation';
 import type { MaterialActionsClient } from '../catalog/useMaterialActions';
-import { rememberLocalFolder } from './TeamCompressorDialog';
+import { rememberLocalFolder } from './compressPlan';
 import { carryTranscriptAfterProcess, reuseTranscriptFor } from '../materials/tail';
 import { analytics, startTeamWorkflow, completeTeamWorkflow } from '../../analytics/service';
 import {

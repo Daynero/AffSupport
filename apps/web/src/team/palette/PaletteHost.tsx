@@ -41,7 +41,7 @@ import { preloadCatalogUpdater } from '../catalog-updater/LazyCatalogUpdaterDial
 import { WorkspacePalette, type PaletteResult } from './WorkspacePalette';
 import { runExplorerCommand } from '../explorer/explorerCommands';
 import { usePaletteResults, type PaletteCommand } from './usePaletteResults';
-import { SECTION_LETTERS, SHEET_KEYS, formatShortcut } from './keys';
+import { SECTION_LETTERS, SHEET_KEYS, SURFACE_LETTERS, formatShortcut } from './keys';
 
 export { ShortcutSheet } from './ShortcutSheet';
 
@@ -228,6 +228,7 @@ export function PaletteHost({
       kind: 'surface',
       name: t('teamSpaceSettings'),
       icon: Settings,
+      shortcut: `g ${SURFACE_LETTERS.settings}`,
       run: () => go(surfaceHref({ settings: true }))
     });
     list.push({
@@ -237,6 +238,7 @@ export function PaletteHost({
       // «Каталоги» is what people call the window («Менеджер каталогів» on its button).
       keywords: [t('productCatalogListTitle')],
       icon: RefreshCw,
+      shortcut: `g ${SURFACE_LETTERS.catalogs}`,
       onActive: preloadCatalogUpdater,
       run: () => go(surfaceHref({ updater: true }))
     });

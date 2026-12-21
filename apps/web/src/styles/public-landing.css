@@ -527,6 +527,18 @@
   background: var(--color-surface-raised);
 }
 
+/* The code field and the referral banner under it share one column. */
+.public-code-stack {
+  display: grid;
+  flex: 0 1 46ch;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.public-code-stack .public-code {
+  justify-self: stretch;
+}
+
 .public-code-label {
   font-size: var(--text-label);
   font-weight: var(--weight-label);
@@ -555,6 +567,30 @@
 
 .public-code-note.is-applied {
   color: var(--color-accent-text);
+}
+
+/* «Приведи друга»: a quiet one-line entry under the code field; the rules open in a window. */
+.public-referral-banner.ui-button {
+  height: auto;
+  min-height: 0;
+  padding-block: var(--space-2);
+  align-items: flex-start;
+  text-align: left;
+  white-space: normal;
+}
+
+.public-referral-banner-icon {
+  flex: none;
+  color: var(--color-accent-text);
+}
+
+.public-referral-banner-copy {
+  display: grid;
+  gap: 0;
+}
+
+.public-referral-banner-sub {
+  color: var(--color-text-muted);
 }
 
 .public-billing-note {
@@ -744,7 +780,8 @@
     row-gap: var(--space-3);
   }
 
-  .public-code {
+  .public-code,
+  .public-code-stack {
     flex-basis: 100%;
   }
 }

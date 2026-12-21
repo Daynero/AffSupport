@@ -6,6 +6,8 @@ import { useI18n } from '../../i18n';
 import { CatalogBulkEditor } from './CatalogBulkEditor';
 import { CatalogCard } from './CatalogCard';
 import { CatalogStateLine } from './CatalogStateLine';
+import { CatalogContentHistory } from './content/CatalogContentHistory';
+import { catalogContentStoreFor } from './content/catalogContentStore';
 import { CATALOG_FIELDS } from './CatalogIconControls';
 import { CatalogStatusDetails } from './CatalogStatusDetails';
 import type { CatalogUpdaterDialogClient } from './CatalogUpdaterDialog';
@@ -189,17 +191,30 @@ export function CatalogUpdaterWindows({
                   teamId={teamId}
                   catalogId={row.catalogId}
                   head={
-                    <CatalogStateLine
-                      row={row}
-                      teamId={teamId}
-                      word={catalogRowWord(row, Date.now() + clockOffsetMs, {
-                        queued: ctx.queuedIds.has(row.catalogId)
-                      })}
-                      when={when}
-                      shortWhen={shortWhen}
-                      hideCalm
-                      live
-                    />
+                    <>
+                      <CatalogStateLine
+                        row={row}
+                        teamId={teamId}
+                        word={catalogRowWord(row, Date.now() + clockOffsetMs, {
+                          queued: ctx.queuedIds.has(row.catalogId),
+                          changing: ctx.changingIds?.has(row.catalogId)
+                        })}
+                        when={when}
+                        shortWhen={shortWhen}
+                        hideCalm
+                        live
+                      />
+                      {ctx.content?.offers(row) && (
+                        <CatalogContentHistory
+                          teamId={teamId}
+                          row={row}
+                          when={shortWhen}
+                          store={catalogContentStoreFor(teamId)}
+                          reinsert={ctx.reinsert}
+                          onChanged={registryReload}
+                        />
+                      )}
+                    </>
                   }
                   currentProfileVersion={row.profile?.version}
                   activeAttemptId={row.activeAttemptId}

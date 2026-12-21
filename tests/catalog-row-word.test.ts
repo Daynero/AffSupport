@@ -383,3 +383,19 @@ describe('catalogRowWord over every mix of the facts of a row', () => {
     expect(count).toBe(2 * 2 * 6 * 4 * 6 * 2);
   });
 });
+
+describe('a change of content under way (091, wave 5)', () => {
+  it('reads «changing» until the server names its own lock', () => {
+    const quiet = row();
+    expect(catalogRowWord(quiet, NOW, { queued: false, changing: true })).toMatchObject({
+      word: 'changing',
+      tone: 'neutral',
+      action: null
+    });
+    expect(catalogRowWord(quiet, NOW, { queued: false }).word).not.toBe('changing');
+    // A round that already holds the catalog is said by its own word, not by a second one.
+    expect(catalogRowWord(round(), NOW, { queued: false, changing: true }).word).not.toBe(
+      'changing'
+    );
+  });
+});

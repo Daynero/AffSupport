@@ -10,7 +10,7 @@ import {
 } from '../packages/shared/src/release';
 import { AgentContextOverride, type AgentContextValue } from '../apps/web/src/AgentContext';
 import LocalAppDialog from '../apps/web/src/components/LocalAppDialog';
-import { markAgentSeen } from '../apps/web/src/api/client';
+import { markAgentInstallStarted, markAgentSeen } from '../apps/web/src/api/client';
 import { emptyQueueState } from './web-auth-helpers';
 import { fakeAgentValue } from './support/fake-agent';
 import { expectPrimaryAction, expectSecondaryAction } from './support/design-system';
@@ -207,6 +207,64 @@ describe('a browser that cannot see an Agent it has met before', () => {
     // The installers stay on screen: this is a guess, and someone who really
     // has uninstalled Soty must not be cornered by it.
     expect(screen.getByRole('link', { name: 'Завантажити для Mac' })).toBeTruthy();
+  });
+
+  it('says the file is downloading after the click, and opens Soty only after "I installed it"', async () => {
+    mockNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+
+    render(
+      <AgentContextOverride value={agentValue()}>
+        <LocalAppDialog tool="compressor" connection="not_installed_or_not_running" />
+      </AgentContextOverride>
+    );
+
+    const download = screen.getByRole('link', { name: 'Завантажити для Mac' });
+    download.addEventListener('click', event => event.preventDefault());
+    await userEvent.click(download);
+
+    expect(screen.getByRole('heading', { name: 'Файл завантажується' })).toBeTruthy();
+    expect(screen.queryByText(/вже встановлено/u)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Відкрити Soty' })).toBeNull();
+    expect(screen.queryByText('Чекаємо на застосунок…')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Я встановив' }));
+
+    expect(screen.getByRole('heading', { name: 'Відкрийте Soty, щоб продовжити' })).toBeTruthy();
+    expectPrimaryAction(screen.getByRole('link', { name: 'Відкрити Soty' }));
+    expect(screen.getByText('Чекаємо на застосунок…')).toBeTruthy();
+  });
+
+  it('keeps the intermediate step across a page reload until "I installed it"', () => {
+    mockNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+    markAgentInstallStarted();
+    sessionStorage.setItem('soty.install-downloading.v1', String(Date.now()));
+
+    render(
+      <AgentContextOverride value={agentValue()}>
+        <LocalAppDialog tool="compressor" connection="not_installed_or_not_running" />
+      </AgentContextOverride>
+    );
+
+    expect(screen.getByRole('heading', { name: 'Файл завантажується' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Я встановив' })).toBeTruthy();
+  });
+
+  it('does not interpose the step for an app this browser already knew', async () => {
+    mockNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+    markAgentSeen();
+
+    render(
+      <AgentContextOverride value={agentValue()}>
+        <LocalAppDialog tool="compressor" connection="not_installed_or_not_running" />
+      </AgentContextOverride>
+    );
+
+    const download = screen.getByRole('link', { name: 'Завантажити для Mac' });
+    download.addEventListener('click', event => event.preventDefault());
+    await userEvent.click(download);
+
+    expect(screen.getByRole('heading', { name: 'Відкрийте Soty, щоб продовжити' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Я встановив' })).toBeNull();
   });
 
   it('still asks for a download when the installed build is too old for the tool', () => {

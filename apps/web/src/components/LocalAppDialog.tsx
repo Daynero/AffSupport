@@ -16,7 +16,12 @@ import {
   platformFromAgentCapabilities
 } from '../lib/platform';
 import { analytics } from '../analytics/service';
-import { markInstallStartedHere } from '../lib/install-handoff';
+import {
+  clearInstallDownloading,
+  installDownloadPending,
+  markInstallDownloading,
+  markInstallStartedHere
+} from '../lib/install-handoff';
 import { InstallerDownload } from './InstallerDownload';
 import { openNativeAppUpdate } from '../updates/openNativeAppUpdate';
 import { Modal } from './Modal';
@@ -93,7 +98,11 @@ export default function LocalAppDialog({
   // "you need Soty" and "you have Soty — open it", and it decides which action
   // leads. The installers stay on screen either way, so guessing wrong here
   // never strands anyone.
-  const installed = openingHelps && agentKnown();
+  // Someone who started the download here, and has not yet said they installed it, is not
+  // "someone who has Soty": the click itself makes the app known, so it is tracked apart.
+  const [downloading, setDownloading] = useState(installDownloadPending);
+  const downloadingNow = downloading && openingHelps;
+  const installed = openingHelps && agentKnown() && !downloadingNow;
   // A phone can open a space and work in it; it cannot run Soty (077). Offering it three
   // installers it cannot use reads as a broken page, so it is told where the act lives.
   const installable = canInstallAgentHere();
@@ -104,18 +113,22 @@ export default function LocalAppDialog({
     ? t('localAppBusyUpdateTitle')
     : needsUpdate
       ? t('localAppUpdateTitle')
-      : installed
-        ? t('localAppOpenTitle')
-        : inSpace
-          ? t('agentLockDialogTitle')
-          : t('localAppDialogTitle');
+      : downloadingNow
+        ? t('localAppDownloadingTitle')
+        : installed
+          ? t('localAppOpenTitle')
+          : inSpace
+            ? t('agentLockDialogTitle')
+            : t('localAppDialogTitle');
   const body = updatePending
     ? t('localAppBusyUpdateBody')
     : needsUpdate
       ? t(nativeUpdate ? 'appUpdateRequired' : 'localAppUpdateBody')
-      : installed
-        ? t(inSpace ? 'agentLockOpenBody' : 'localAppOpenBody')
-        : t(inSpace ? 'agentLockDialogBody' : 'localAppDialogBody');
+      : downloadingNow
+        ? t('localAppDownloadingBody')
+        : installed
+          ? t(inSpace ? 'agentLockOpenBody' : 'localAppOpenBody')
+          : t(inSpace ? 'agentLockDialogBody' : 'localAppDialogBody');
 
   useEffect(() => {
     analytics.track('setup_prompt_shown', {
@@ -126,6 +139,11 @@ export default function LocalAppDialog({
 
   const trackDownload = (installerTarget: DownloadPlatform) => {
     if (!needsUpdate) {
+      // Read before the click makes the app "known": only a first download is an intermediate step.
+      if (!agentKnown()) {
+        markInstallDownloading();
+        setDownloading(true);
+      }
       markAgentInstallStarted();
       // This tab follows the app into the space once it connects (070).
       if (connection !== 'connected') markInstallStartedHere();
@@ -244,19 +262,37 @@ export default function LocalAppDialog({
                 <WindowsInstallSteps compact />
               </Suspense>
             )}
-            {chosen && chosen !== 'windows-x64' && (
+            {selected === 'mac' && (chosen || downloadingNow) && (
               <div className="installation-help">
                 <InstallStepsMac />
               </div>
             )}
-            {chosen && (
+            {chosen && !downloadingNow && (
               <p className="platform-install-notice" role="status">
                 <Spinner /> {t('installWaiting')}
               </p>
             )}
-            <a className="ui-link ui-link--inline" href="/install">
-              {t('installOpenGuide')}
-            </a>
+            {downloadingNow ? (
+              // The step's own row: what to press when the installer is done, the guide beside it.
+              <div className="inline-actions install-done-row">
+                <Button
+                  color="primary"
+                  onClick={() => {
+                    clearInstallDownloading();
+                    setDownloading(false);
+                  }}
+                >
+                  {t('localAppInstalledDone')}
+                </Button>
+                <a className="ui-link ui-link--inline" href="/install">
+                  {t('installOpenGuide')}
+                </a>
+              </div>
+            ) : (
+              <a className="ui-link ui-link--inline" href="/install">
+                {t('installOpenGuide')}
+              </a>
+            )}
             {/* One quiet row: the label and the other system's button side by side. */}
             <div className="inline-actions install-other-system">
               <span>{t('installOtherSystem')}</span>
@@ -266,7 +302,7 @@ export default function LocalAppDialog({
         )}
       </div>
       <div className="inline-actions" hidden={!installable}>
-        {openingHelps && !installed && (
+        {openingHelps && !installed && !downloadingNow && (
           <a
             className="ui-button ui-button--outline ui-button--md ui-color-neutral"
             href={agentLocalUrl()}
@@ -274,7 +310,7 @@ export default function LocalAppDialog({
             {t('openSoty')}
           </a>
         )}
-        {!updatePending && (
+        {!updatePending && !downloadingNow && (
           <ReconnectAction
             surface="home"
             size="md"

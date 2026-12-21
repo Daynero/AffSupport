@@ -86,6 +86,12 @@ const SURFACES = '[aria-modal="true"]';
 const HOSTS = '[role="dialog"],.ui-popover';
 /** A surface with a place (knowledge/useKnowledgePlace.ts) says it came and went. */
 const PLACE_EVENT = 'soty:knowledge-place';
+/** How long a window that has just opened is watched for its title to stand still. */
+const SETTLE_FOR = 2500;
+/** The one more reading after it stood still. */
+const CHECK_AFTER = 300;
+/** How long a page without the space's chrome is looked at for it to arrive, in ms. */
+const SHELL_WAIT = 5000;
 
 type Offset = { x: number; y: number };
 
@@ -212,6 +218,16 @@ export interface PinSpot {
   /** The pin's top-left corner, in viewport coordinates. */
   x: number;
   y: number;
+  /**
+   * A window's pin whose middle is not within the window (above or below it): a reading
+   * taken while the window still moved. Drawn unseen until the next reading puts it back.
+   */
+  outside?: boolean;
+  /**
+   * Where the pins' layer in the window was when the pin was read: the pin is drawn from it,
+   * so a layer that moves while the title does not (on screen) still has to move the pin.
+   */
+  host?: { x: number; y: number };
 }
 
 /**
@@ -222,6 +238,37 @@ export interface PinSpot {
  * the last in the document, since an overlay is portalled after the one it opened from.
  * Exported for the tests, which give it a document of their own.
  */
+/**
+ * Whether a window's pin stands off its window: its middle above or below the window (a pin
+ * over its anchor may stand a pin's height above it), or more than a pin's width beside it.
+ */
+function outsideOf(box: DOMRect, spot: Pick<PinSpot, 'x' | 'y' | 'side'>): boolean {
+  const middleX = spot.x + PIN / 2;
+  const middleY = spot.y + PIN / 2;
+  const above = spot.side === 'above' ? PIN + GAP : 0;
+  return (
+    middleY < box.top - above ||
+    middleY > box.bottom ||
+    middleX < box.left - PIN ||
+    middleX > box.right + PIN
+  );
+}
+
+/**
+ * Whether the tabs run past their frame («ще» or «раніше»), read from where the tabs stand
+ * now. The frame's `has-more`/`has-before` decide only where nothing is laid out: the class
+ * is the shell's reading of an earlier moment and can lag behind a window made wider again.
+ */
+function crowded(frame: HTMLElement): boolean {
+  const edge = frame.getBoundingClientRect();
+  if (edge.width === 0) return frame.matches('.has-more, .has-before');
+  for (const tab of frame.querySelectorAll<HTMLElement>(TABS)) {
+    const rect = tab.getBoundingClientRect();
+    if (visible(rect) && (rect.right > edge.right + 1 || rect.left < edge.left - 1)) return true;
+  }
+  return false;
+}
+
 export function findPinSpots(
   root: ParentNode,
   route: string,
@@ -248,6 +295,15 @@ export function findPinSpots(
     const dialog = anchor.closest<HTMLElement>(HOSTS);
     const side = anchor.getAttribute('data-knowledge-side') === 'above' ? 'above' : 'end';
     const spot: PinSpot = { place, kind: 'surface', anchor, dialog, ...corner(rect, side) };
+    if (dialog) {
+      const box = dialog.getBoundingClientRect();
+      spot.outside = outsideOf(box, spot);
+      // The pins' layer in it is what the pin is drawn from; a window that is not positioned
+      // leaves the layer to an ancestor (an overlay that slides in), which moves on its own.
+      const layer = dialog.querySelector<HTMLElement>(':scope > .kg-layer');
+      const origin = layer?.getBoundingClientRect() ?? box;
+      spot.host = { x: origin.left, y: origin.top };
+    }
     const rank = opened.lastIndexOf(place);
     // `>=`: of two unsaid ones (rank -1), the later in the document is on top.
     if ((rank !== -1 || dialog) && rank >= topRank) {
@@ -264,7 +320,7 @@ export function findPinSpots(
     const frame = root.querySelector<HTMLElement>(TABS_FRAME);
     const over = surfaceOpenInAddress(team.query) || root.querySelector(SURFACES) !== null;
     // Tabs past the edge («more»): the row has no room for a pin.
-    if (frame && !over && shouldShow(place) && !frame.matches('.has-more, .has-before')) {
+    if (frame && !over && shouldShow(place) && !crowded(frame)) {
       const edge = frame.getBoundingClientRect();
       let last: HTMLElement | null = null;
       for (const tab of frame.querySelectorAll<HTMLElement>(TABS)) {
@@ -302,7 +358,10 @@ function sameSpots(a: PinSpot[], b: PinSpot[]): boolean {
         spot.dialog === other.dialog &&
         spot.side === other.side &&
         Math.abs(spot.x - other.x) < 0.5 &&
-        Math.abs(spot.y - other.y) < 0.5
+        Math.abs(spot.y - other.y) < 0.5 &&
+        !spot.outside === !other.outside &&
+        Math.abs((spot.host?.x ?? 0) - (other.host?.x ?? 0)) < 0.5 &&
+        Math.abs((spot.host?.y ?? 0) - (other.host?.y ?? 0)) < 0.5
       );
     })
   );
@@ -358,7 +417,23 @@ export function KnowledgeLayer() {
     return state === 'new' || state === 'seen';
   };
 
-  const settlingFrames = useRef(0);
+  /*
+   * After a window says it opened, its title is read every frame until it stands still for
+   * three frames running (at most ~2.5 s), and once more ~300 ms later: a window that grows
+   * in, whose backdrop or tabs slide into place, moves its title by transform, which no
+   * observer sees, and an animation may end before anyone listens for it.
+   */
+  const settle = useRef<{ until: number; last: string; still: number }>({
+    until: 0,
+    last: '',
+    still: 0
+  });
+  const check = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The chrome the observers hang on (null: none on the page), and when it was last met. */
+  const shell = useRef<Element | null | undefined>(undefined);
+  const [shellAt, setShellAt] = useState(0);
+  /** The windows of the last reading: one not among them is new to the layer. */
+  const seen = useRef<Set<HTMLElement>>(new Set());
   const measure = useCallback(() => {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
@@ -370,15 +445,45 @@ export function KnowledgeLayer() {
         opened.current
       );
       setSpots(previous => (sameSpots(previous, next) ? previous : next));
-      // A window still settling — it grows in from the centre, its backdrop or its tabs slide
-      // into place — moves its title by transform, which no observer sees: read again on the
-      // next frame until it rests (at most ~2 s of frames).
-      if (next.some(spot => spot.dialog && settling(spot.dialog)) && settlingFrames.current < 120) {
-        settlingFrames.current += 1;
+      // The chrome the observers hang on was replaced or went (another space, a reload of
+      // the shell): find it again.
+      if (shell.current !== undefined && document.querySelector(CHROME) !== shell.current)
+        setShellAt(count => count + 1);
+      const watch = settle.current;
+      const windows = next.filter(spot => spot.dialog);
+      // A window met for the first time (the layer came after it opened), or one still
+      // animating: watch it as if it had just said it opened.
+      const known = seen.current;
+      seen.current = new Set(windows.map(spot => spot.dialog!));
+      if (
+        watch.until === 0 &&
+        windows.some(spot => !known.has(spot.dialog!) || settling(spot.dialog!))
+      )
+        settle.current = { until: performance.now() + SETTLE_FOR, last: '', still: 0 };
+      if (settle.current.until === 0) return;
+      const key = windows
+        .map(spot => `${Math.round(spot.x)},${Math.round(spot.y)},${spot.host?.x},${spot.host?.y}`)
+        .join('|');
+      const moving = windows.some(spot => settling(spot.dialog!));
+      const now = settle.current;
+      now.still = key === now.last && !moving ? now.still + 1 : 0;
+      now.last = key;
+      if (now.still < 3 && performance.now() < now.until) {
         measure();
-      } else settlingFrames.current = 0;
+        return;
+      }
+      now.until = 0;
+      if (check.current !== null) clearTimeout(check.current);
+      check.current = setTimeout(() => {
+        check.current = null;
+        measure();
+      }, CHECK_AFTER);
     });
   }, []);
+  const settleFrom = useCallback(() => {
+    settle.current = { until: performance.now() + SETTLE_FOR, last: '', still: 0 };
+    measure();
+  }, [measure]);
 
   // The address, the snapshot or the open popover changed: read again, once.
   useLayoutEffect(() => {
@@ -395,6 +500,10 @@ export function KnowledgeLayer() {
         const list = opened.current;
         if (!detail.open) opened.current = list.filter(other => other !== place);
         else if (!list.includes(place)) opened.current = [...list, place];
+        if (detail.open) {
+          settleFrom();
+          return;
+        }
       }
       measure();
     };
@@ -405,8 +514,28 @@ export function KnowledgeLayer() {
       window.removeEventListener('resize', measure);
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
+      if (check.current !== null) clearTimeout(check.current);
+      check.current = null;
     };
-  }, [measure]);
+  }, [measure, settleFrom]);
+
+  // While a window's pin is shown: a transition or an animation ending anywhere but in the
+  // pins' own layer may have been the window settling — read again.
+  const inWindow = spots.some(spot => spot.dialog);
+  useEffect(() => {
+    if (!inWindow) return;
+    const onEnd = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.kg-layer')) return;
+      measure();
+    };
+    document.addEventListener('transitionend', onEnd, true);
+    document.addEventListener('animationend', onEnd, true);
+    return () => {
+      document.removeEventListener('transitionend', onEnd, true);
+      document.removeEventListener('animationend', onEnd, true);
+    };
+  }, [inWindow, measure]);
 
   // Scrolling, only while a pin is shown: the page (the chrome is sticky until it settles) or
   // the tab strip; nothing else moves an anchor.
@@ -427,32 +556,88 @@ export function KnowledgeLayer() {
 
   // The chrome and every anchor resizing; and the chrome's controls and their rows, so a chip
   // that fills in late (the space's state, the schedule) moves the section's pin out of its way.
+  // Nothing wider than the chrome is watched: a section changing puts thousands of nodes in.
+  const waited = useRef<string | null>(null);
   useEffect(() => {
-    if (typeof ResizeObserver !== 'function') return;
-    const observer = new ResizeObserver(() => measure());
     const chrome = document.querySelector(CHROME);
-    if (chrome) {
-      observer.observe(chrome);
-      for (const control of chrome.querySelectorAll(CONTROLS)) {
-        if (control.closest('.kg-layer')) continue;
-        observer.observe(control);
-        if (control.parentElement) observer.observe(control.parentElement);
-      }
-    }
+    shell.current = chrome;
+    measure();
+    const observer =
+      typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null;
     // A window's own size too: a centred window that grows moves its title without resizing it.
-    for (const spot of spots) {
-      observer.observe(spot.anchor);
-      if (spot.dialog) observer.observe(spot.dialog);
+    if (observer)
+      for (const spot of spots) {
+        observer.observe(spot.anchor);
+        if (spot.dialog) observer.observe(spot.dialog);
+      }
+    // No chrome yet (the space still loading): look for it each frame, a few seconds at most,
+    // once per address.
+    let look: number | null = null;
+    if (!chrome && waited.current !== route && typeof requestAnimationFrame === 'function') {
+      waited.current = route;
+      const until = performance.now() + SHELL_WAIT;
+      const next = () => {
+        look = null;
+        if (document.querySelector(CHROME)) setShellAt(count => count + 1);
+        else if (performance.now() < until) look = requestAnimationFrame(next);
+      };
+      look = requestAnimationFrame(next);
     }
-    // The frame's «more» comes and goes by its class alone, at no size change of its own.
-    const frame = document.querySelector(TABS_FRAME);
-    const more = typeof MutationObserver === 'function' ? new MutationObserver(measure) : null;
-    if (frame) more?.observe(frame, { attributes: true, attributeFilter: ['class'] });
+    const watching = typeof MutationObserver === 'function';
+    const parts =
+      chrome && watching
+        ? new MutationObserver(records => {
+            // The pins' own layer lives in the chrome; its changes are the reading's, not news.
+            if (
+              records.some(
+                record => !(record.target instanceof Element && record.target.closest('.kg-layer'))
+              )
+            )
+              measure();
+          })
+        : null;
+    const around =
+      chrome && watching
+        ? new MutationObserver(() => {
+            if (!chrome.isConnected) setShellAt(count => count + 1);
+          })
+        : null;
+    if (chrome) {
+      if (observer) {
+        observer.observe(chrome);
+        for (const control of chrome.querySelectorAll(CONTROLS)) {
+          if (control.closest('.kg-layer')) continue;
+          observer.observe(control);
+          if (control.parentElement) observer.observe(control.parentElement);
+        }
+        // The frame, its strip and every tab, both ways (narrower, then wider again).
+        const frame = chrome.querySelector(TABS_FRAME);
+        if (frame) {
+          observer.observe(frame);
+          const strip = frame.querySelector('.team-space-tabs');
+          if (strip) observer.observe(strip);
+          for (const tab of frame.querySelectorAll(TABS)) observer.observe(tab);
+        }
+      }
+      // Tabs arriving or leaving, the frame's «more» (a class, at no size change): inside the
+      // chrome only. The chrome itself put away: its parent and the shell's, children only.
+      parts?.observe(chrome, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class']
+      });
+      const parent = chrome.parentElement;
+      if (parent) around?.observe(parent, { childList: true });
+      if (parent?.parentElement) around?.observe(parent.parentElement, { childList: true });
+    }
     return () => {
-      observer.disconnect();
-      more?.disconnect();
+      if (look !== null) cancelAnimationFrame(look);
+      observer?.disconnect();
+      parts?.disconnect();
+      around?.disconnect();
     };
-  }, [measure, spots]);
+  }, [measure, spots, shellAt, route]);
 
   // An open popover whose anchor went away closes with it.
   useEffect(() => {
@@ -567,7 +752,7 @@ function PinPortal({
   const y = Math.round(spot.y + offset.y) - origin.top;
   return createPortal(
     <span
-      className="kg-pin"
+      className={spot.outside ? 'kg-pin is-outside' : 'kg-pin'}
       data-knowledge-pin={spot.place}
       style={{ transform: `translate(${x}px, ${y}px)` }}
       onPointerDownCapture={onPointerDown}

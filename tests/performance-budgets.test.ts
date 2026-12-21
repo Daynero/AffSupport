@@ -209,7 +209,17 @@ const FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE = 8_000;
 // 3bd7ae521 the manager's files outside reinsert/ gained a net 784 lines of about 13 400 (about
 // 5.8 % of the chunk set's 82.6 kB = 4.8 kB); CatalogImageImport.tsx is unchanged since then.
 // Set below the estimate on purpose. To be cut at the next re-baseline.
-const FEATURE_091_LAZY_SHARED_ALLOWANCE = 3_500;
+// Wave 5 («Change content», f118e006d…5a3c95ab1, in the line at 7a08a826b), MEASURED: two builds
+// on one machine, chunks paired by their manifest names, gzip -6. New lazy chunks: the window
+// `CatalogContentWindow` 4 513 (a dynamic entry, imported only by the manager), the store, history
+// and summary the manager and the window share (`catalogContentSummary` 4 825 + css 458), the row
+// state split out of the manager (`catalogRowState` 2 436), `CatalogWindow` 511 + css 691 = 13 434.
+// The chunks that gave code up: the manager −2 220 and its css −711 (the cell editor is gone),
+// `useCatalogReinsert` −2 258, `ProductCatalogMenuDialog` −179 and its css −691 = −6 059. Net
+// +7 375, every one of them outside the static closure of index + ProtectedSoty + TeamSpace +
+// WorkspaceShell + ExplorerShell (checked in the manifest). The first screen got 206 B of it
+// (`copyCatalogAddress`) and the dictionaries lost 117 B. Allowed: 7 400.
+const FEATURE_091_LAZY_SHARED_ALLOWANCE = 10_900;
 // 087 (Meta uploads), 2026-12-21: the «Заливи» section, 3 832 B gzip measured on 4d0618641 —
 // UploadSpace (1 825), MetaConnectPage (1 163), uploads/client (844). All three are dynamic
 // entries (WorkspaceShell.tsx: `uploadSection = recoverableLazy(import('../uploads/UploadSpace'))`),
@@ -251,7 +261,17 @@ const FEATURE_092_PALETTE_WARMUP_ALLOWANCE = 9_600;
 // recalculated ratchet 11 425 B; total vs ratchet 10 972 B. New number = 39 200 - 9 597 (smallest)
 // + 3 000 (local Node reads 1.3-2.5 kB more than CI; builds of one commit differ by up to 600 B),
 // rounded up to 100 = 32 700.
-const FEATURE_088_092_FIRST_SCREEN_ALLOWANCE = 32_700;
+// Cut again 2026-12-21 (afternoon), after 9ef75149f (app-entry and space-small groups), bb1e412af
+// (the «Process» window lazy) and the commit that adds team/explorer/compressPlan and
+// team/library/LibraryProcessingProvider to space-small. Measured with this allowance at 0 (the
+// other allowances unchanged): the tightest sum, shared/existing over the 053 base, is over its
+// ceiling by 10 688 B at f981f3d4c and by 11 618 B at 9e8c31577, the head this is pushed on (the
+// 16:00 pushes of 21.12 — the doors between the two settings, the referral row, the guides' row —
+// added 930 B; the other three sums there: 9 944, 9 790, 9 967). New number = 11 618 + 3 000
+// (local Node reads 1.3-2.5 kB more than CI; builds of one commit differ by up to 600 B), rounded
+// up to 100 = 14 700; the local headroom of the tightest sum is 3 082 B. To be cut at the next
+// re-baseline.
+const FEATURE_088_092_FIRST_SCREEN_ALLOWANCE = 14_700;
 // 090 wave 3 (ff463f8ec), 2026-12-21: the Explorer's selection panel and the menu of the empty
 // place left the first screen — ExplorerSelection 3 924 B (fetched at the first pointerdown or
 // keydown in the Explorer) and ExplorerBackgroundMenu 842 B (at the first contextmenu or hover),

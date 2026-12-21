@@ -599,3 +599,27 @@
   font-size: var(--text-title);
   font-weight: var(--weight-label);
 }
+
+/* The tab strip and the way out to «My settings» are one row (092): the strip takes what is
+   left and scrolls, the link keeps its width. */
+.team-space-settings-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.team-space-settings-nav .team-settings-tabs {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.team-space-settings-nav .ui-separator--vertical {
+  align-self: stretch;
+  flex: none;
+}
+
+.team-space-settings-account {
+  flex: none;
+  white-space: nowrap;
+}

@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import { Captions, FileVideo, Languages, Layers, Minimize2, Globe, CirclePlay } from 'lucide-react';
-import { buildRoute, followInApp, placeLabel, useProtoNav, SPACES, INVITATIONS } from '../../model';
+import {
+  buildRoute,
+  followInApp,
+  placeLabel,
+  routeHref,
+  useProtoNav,
+  SPACES,
+  INVITATIONS
+} from '../../model';
 import type { ToolId } from '../../model';
 import { Button, Card, Progress, SearchField } from '../../../../components/ui';
 import { ICON_SIZE, ICON_STROKE } from '../../../../components/icons';
@@ -66,7 +74,7 @@ export function AlmanacPlace() {
   );
   return (
     <div className="np-place">
-      <PageBar title="Альманах">
+      <PageBar title="Атлас">
         <SearchField
           value={query}
           onChange={setQuery}
@@ -108,13 +116,16 @@ export function SpacesPlace() {
             <li key={space.id}>
               <a
                 className="np-space-card"
-                href={buildRoute({
-                  variant: nav.variant,
-                  place: 'explorer',
-                  sub: null,
-                  spaceId: space.id,
-                  more: nav.more
-                })}
+                href={routeHref(
+                  buildRoute({
+                    variant: nav.variant,
+                    place: 'explorer',
+                    sub: null,
+                    spaceId: space.id,
+                    more: nav.more,
+                    state: nav.state
+                  })
+                )}
                 onClick={event => followInApp(event, () => nav.setSpace(space.id))}
               >
                 <SpaceTile space={space} size="lg" />

@@ -16,7 +16,6 @@ import { insertsJobPrice, translationPrice } from '../packages/shared/src/team/a
 import { TRANSLATION_UNITS_PER_MINUTE } from '../packages/shared/src/team/transcript-translation';
 
 vi.mock('../apps/web/src/auth/AuthContext', () => ({ useAuth: () => ({ session: null }) }));
-vi.mock('../apps/web/src/components/ThemeToggle', () => ({ ThemeToggle: () => null }));
 vi.mock('../apps/web/src/components/LanguageSwitch', () => ({ LanguageSwitch: () => null }));
 
 // Prices are written to two decimals, so the allowed set is too.
@@ -184,6 +183,20 @@ describe('the open pages', () => {
     expect(localStorage.getItem('soty.acquisition.code')).toBe('K7M2PQ9X');
     expect(badges()).toBe(3);
     localStorage.clear();
+  });
+
+  it('offers «Bring a friend» under the code field and opens the rules in a window', async () => {
+    const { default: Pricing } = await import('../apps/web/src/public/PricingPage');
+    const { container } = render(<Pricing />);
+    const banner = container.querySelector('.public-code-stack .public-referral-banner');
+    expect(banner?.textContent).toContain('15%');
+    fireEvent.click(banner as HTMLElement);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.querySelectorAll('.referral-rules li')).toHaveLength(6);
+    expect(dialog.textContent).toContain('$20');
+    // A guest is sent to sign in, and comes back to the account.
+    const cta = dialog.querySelector('a[href^="/login"]') as HTMLAnchorElement;
+    expect(decodeURIComponent(cta.getAttribute('href') ?? '')).toContain('/account');
   });
 
   it('says the Studio places the person’s own inserts, not that it makes them', () => {

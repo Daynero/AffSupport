@@ -160,13 +160,20 @@ export function ToolMark({ tool, compact = false }: { tool: ToolId; compact?: bo
 }
 
 /** The quiet dot of the program's state; a ring around it only while work runs. */
-export function StatusDot({ withWork = false }: { withWork?: boolean }) {
-  const working = withWork && BACKGROUND_WORK.length > 0;
+export function StatusDot({
+  withWork = false,
+  off = false
+}: {
+  withWork?: boolean;
+  /** The local program is not connected. */
+  off?: boolean;
+}) {
+  const working = !off && withWork && BACKGROUND_WORK.length > 0;
   return (
     <span
-      className={join('np-status', working && 'is-working')}
+      className={join('np-status', working && 'is-working', off && 'is-off')}
       role="img"
-      aria-label={working ? 'Soty працює' : 'Soty підключено'}
+      aria-label={off ? 'Програму не підключено' : working ? 'Soty працює' : 'Soty підключено'}
     >
       <span className="np-status-dot" />
     </span>

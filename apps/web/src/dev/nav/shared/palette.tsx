@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
-import { BookOpen, Keyboard, ListChecks, Rocket, Settings, Upload, UserPlus } from 'lucide-react';
+import {
+  BookOpen,
+  Keyboard,
+  LayoutGrid,
+  ListChecks,
+  Rocket,
+  Settings,
+  Upload,
+  UserPlus
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import {
   COMPUTER_LABEL,
@@ -34,6 +43,16 @@ interface Entry {
 function buildEntries(nav: ProtoNav): Entry[] {
   const own = nav.space.name;
   const entries: Entry[] = [];
+  if (nav.variant === 'c') {
+    entries.push({
+      id: 'hub',
+      group: 'Розділи',
+      label: 'Огляд простору',
+      hint: own,
+      icon: LayoutGrid,
+      run: () => nav.go('hub')
+    });
+  }
   for (const tool of visibleTools(nav.more)) {
     entries.push({
       id: `tool-${tool.id}`,
@@ -114,7 +133,7 @@ function buildEntries(nav: ProtoNav): Entry[] {
   entries.push({
     id: 'help-almanac',
     group: 'Довідка',
-    label: 'Альманах',
+    label: 'Атлас',
     icon: almanac?.icon ?? BookOpen,
     run: () => nav.go('almanac')
   });
@@ -272,6 +291,12 @@ export function useProtoKeys({ onPalette }: { onPalette: () => void }): void {
         if (tool) {
           event.preventDefault();
           route.go(tool.id);
+        } else if (key === 'o' && route.variant === 'c') {
+          event.preventDefault();
+          route.go('hub');
+        } else if (key === ',') {
+          event.preventDefault();
+          route.go('settings', 'space-general');
         }
         return;
       }

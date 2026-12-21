@@ -12,7 +12,6 @@ import type { Session, User } from '@supabase/supabase-js';
 import { analytics } from '../analytics/service';
 import { retireAgentActor } from '../api/entitlement-retirement';
 import { retireServerRecovery } from '../api/recovery-server-retirement';
-import { getInitialTheme, snapshotThemePreference } from '../lib/theme';
 import { configuredSiteUrl, publicConfig } from '../lib/config';
 import type { Database, Profile } from '../lib/database.types';
 import { getSupabaseClient } from '../lib/supabase';
@@ -257,7 +256,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         error: null
       });
       analytics.setUser(session.user.id);
-      snapshotThemePreference(session.user.id, getInitialTheme());
       analytics.setLocale(profile.language);
       if (profile.onboarding_completed) syncProfileLanguage(profile.language);
 

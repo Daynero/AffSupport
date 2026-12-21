@@ -90,7 +90,7 @@ export interface CapabilitySignal {
     | 'member_permissions_save'
     | 'member_remove'
     | 'member_access_refresh'
-    | `catalog_manager_${'list' | 'filter' | 'profile' | 'bulk' | 'template' | 'run' | 'retry' | 'stop' | 'restitch_claim' | 'publication' | 'video_create' | 'replace_video' | 'sheet'}`
+    | `catalog_manager_${'list' | 'filter' | 'profile' | 'bulk' | 'template' | 'run' | 'retry' | 'stop' | 'restitch_claim' | 'publication' | 'video_create' | 'replace_video' | 'content'}`
     | `material_link_${'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard'}`;
 }
 
@@ -613,7 +613,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'publication',
       'video_create',
       'replace_video',
-      'sheet'
+      'content'
     ] as const
   ).map(action => ({
     id: `team.catalog_manager_${action}`,
@@ -657,9 +657,9 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
             'Stop has its own flow_id, an observed target in parent_flow_id and an optional original request in workflow_id for read-only Check. catalog_stops keeps browser replies, readback and visible feedback separate from current target state; no causal server Stop receipt, native child termination or provider quiescence is inferred.'
           ]
         : []),
-      ...(action === 'sheet'
+      ...(action === 'content'
         ? [
-            'The catalog sheet editor (081) records opened, result_visible after the read, save_requested with the edit id as run_id, save_confirmed and a closed cause on refusal (WRONG_STATE busy, SOURCE_CHANGED conflict, INVALID_INPUT). Cell values, product IDs and names never enter telemetry. The server journal private.catalog_sheet_edits (view analytics_catalog_sheet_edits) holds the authoritative outcome, counts per column and whether the background pass finished the write; a save finished in the background after the window closed has no UI completion.'
+            '«Change content» (091, wave 5) records the window opening (source_kind menu, selection or card; item_count is the catalogs), preview_ready once, and a cancel when it closes without a change. Each queue that ends, a change or its revert, is a flow of its own: item_count is the catalogs changed, file_count the skipped ones, save_requested and save_confirmed, or undo_requested and undo_confirmed (a revert from the history line is a flow of its own, with the same stages), and one conflict stage for each closed cause. A preview that failed records preview_failed. Links, names, find or replace text never enter telemetry. The server journal catalog_content_changes holds the authoritative outcome; a queue that ends after the page is closed has no UI completion.'
           ]
         : []),
       ...(action === 'replace_video'
@@ -2407,11 +2407,8 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     terminal: [
       { event: 'feature_enabled', correlate: 'none' },
       { event: 'setting_changed', correlate: 'none' },
-      {
-        event: 'feature_help_opened',
-        correlate: 'none',
-        producerStatus: 'unsupported_by_producer'
-      },
+      // 093: emitted by the referral rules window (`feature_identifier` = referral-rules).
+      { event: 'feature_help_opened', correlate: 'none' },
       { event: 'feature_disabled', correlate: 'none', producerStatus: 'unsupported_by_producer' }
     ],
     platforms: BOTH,

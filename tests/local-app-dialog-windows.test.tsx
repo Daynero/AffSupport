@@ -2,6 +2,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {
   RELEASE_DOWNLOAD_URL_WINDOWS,
   type StableReleaseManifest
@@ -118,6 +119,24 @@ describe('platform installation guidance', () => {
     expect(
       await screen.findByText(/«Докладніше», потім «Виконати в будь-якому разі»/u)
     ).toBeTruthy();
+  });
+
+  it('says the file is downloading after the Windows click, with the note, until "I\'ve installed it"', async () => {
+    mockNavigator('Win32', WINDOWS_X64_UA);
+    renderDialog(bothPlatformsPublished());
+
+    const download = screen.getByRole('link', { name: 'Download for Windows' });
+    download.addEventListener('click', event => event.preventDefault());
+    await userEvent.click(download);
+
+    expect(screen.getByRole('heading', { name: 'The file is downloading' })).toBeTruthy();
+    expect(screen.queryByText(/already installed/iu)).toBeNull();
+    expect(await screen.findByText(/Windows may show a blue window/u)).toBeTruthy();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole('button', { name: "I've installed it" }));
+    expect(screen.getByRole('heading', { name: 'Open Soty to continue' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Soty' })).toBeTruthy();
   });
 
   it('guides normal Mac installation without asking users to bypass Gatekeeper', () => {

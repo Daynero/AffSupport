@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isRecord } from '@video-compressor/shared';
 import { useRestitchExecutor } from './useRestitchExecutor';
+import { variantRunsHere } from '../product-catalog/spaceCatalogVariants';
 
 /**
  * Whether the variations are waiting for a person's computer (perf, 2026-12-07).
@@ -88,6 +89,8 @@ export function useComputerWait(input: {
   pending: boolean;
   made: string;
   presence?: ComputerPresence | null;
+  /** The sets the variations belong to: one this page is making with Soty here is not waited for. */
+  setIds?: readonly string[];
 }): ComputerWait | null {
   const executor = useRestitchExecutor(input.teamId, input.pending);
   const changed = useRef({ made: input.made, at: Date.now() });
@@ -103,6 +106,8 @@ export function useComputerWait(input: {
     return () => window.clearInterval(timer);
   }, [input.pending]);
   if (!input.pending) return null;
+  // This computer is the one making them, right now: nothing to open, nothing to wait for.
+  if (input.setIds && variantRunsHere(input.setIds)) return null;
   // Soty open here does the work itself; with no computer at all nothing ever will.
   if (executor === 'none') return 'waiting';
   if (input.presence?.waitingSince)

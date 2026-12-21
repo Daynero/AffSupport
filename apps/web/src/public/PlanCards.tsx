@@ -15,6 +15,7 @@ import {
   yearlyUsd,
   type TariffPlanSpec
 } from '../lib/tariff-plans';
+import { ReferralBanner } from '../components/ReferralBanner';
 import { PricingCode } from './PricingCode';
 
 /** Where a person who already has a session goes to ask for a plan: the lobby of their spaces. */
@@ -100,7 +101,10 @@ export function PlanCardsFull() {
             {t('publicBillingYearNote', { months: YEAR_MONTHS_CHARGED })}
           </p>
         </div>
-        <PricingCode onFriendCode={setFriendCode} />
+        <div className="public-code-stack">
+          <PricingCode onFriendCode={setFriendCode} />
+          <ReferralBanner />
+        </div>
       </div>
       <ul className="public-plans public-plans--aligned">
         {plans.map(plan => (

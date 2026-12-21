@@ -42,6 +42,7 @@ const AFTER_JOB_MS = 3_000;
 const HEARTBEAT_MS = 25_000;
 const PROGRESS_POLL_MS = 5_000;
 const MAX_BACKOFF_MS = 5 * 60_000;
+const RETIRING_LOOK_MS = 60_000;
 
 export interface RestitchPreparerClient {
   claimRestitchJob: (teamId: string) => Promise<RestitchClaim | null>;
@@ -323,7 +324,15 @@ export function useRestitchPreparer(input: {
           setNativeOwner(automaticActor && actorBound ? true : value.enabled);
           // The native credential can expire while this tab stays open. Re-read
           // ownership without making the browser a second worker.
-          if (automaticActor && actorBound) retry = window.setTimeout(refresh, MAX_BACKOFF_MS);
+          // A space «retiring» (an old Soty holding its withdrawn credential, 21.12) is read
+          // again in a minute while it is in front of the person, so it moves on once let go.
+          if (automaticActor && actorBound)
+            retry = window.setTimeout(
+              refresh,
+              value.automaticSetup === 'retiring' && document.visibilityState === 'visible'
+                ? RETIRING_LOOK_MS
+                : MAX_BACKOFF_MS
+            );
         })
         .catch(error => {
           if (isCurrent()) {
