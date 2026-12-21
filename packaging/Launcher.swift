@@ -297,8 +297,8 @@ private func isEntitlementRequired(status: Int?, body: Data?) -> Bool {
 /// messages are English, but this one is read by someone who may not sign in in English.
 private func subscriptionRequiredMessage(preferredLanguages: [String] = Locale.preferredLanguages) -> String {
   preferredLanguages.first?.lowercased().hasPrefix("uk") == true
-    ? "Потрібна підписка Soty"
-    : "Soty subscription required"
+    ? "Soty не підтвердив ваш акаунт. Відкрийте Soty у браузері й увійдіть."
+    : "Soty could not confirm your account. Open Soty in the browser and sign in."
 }
 
 /// The hint about the Finder menu is shown only when macOS says the extension is turned

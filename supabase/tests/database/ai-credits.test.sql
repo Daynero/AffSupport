@@ -2,6 +2,8 @@
 -- admin surface. Synthetic users only.
 begin;
 select plan(30);
+-- 093 W7: these tests check the base grant: every account counts as a current one.
+update private.ai_settings set legacy_accounts_before = 'infinity' where id;
 
 insert into auth.users (id, aud, role, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data) values
   ('64000000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'credits-a@test.invalid', now(), '{}', '{}'),

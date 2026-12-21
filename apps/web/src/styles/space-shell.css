@@ -181,8 +181,19 @@
    so the name wraps to two lines and the caret floats away from it the moment a
    second space makes the title a switcher. */
 .team-space-shell-identity {
+  display: flex;
   flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-1);
   min-width: 0;
+}
+.team-space-shell-settings {
+  flex: none;
+}
+/* The trigger's negative margin shortens its box by one --space-2; in a flex row its
+   max-width of 100% then cut the name's last letter. */
+.team-space-shell-identity .team-space-switcher-trigger {
+  max-width: calc(100% + var(--space-2));
 }
 .team-space-shell-utilities {
   display: flex;
@@ -196,9 +207,11 @@
   align-items: center;
   min-width: 0;
 }
-/* Its own height, not its tooltip anchor's: the touch floor makes the anchor 44 px. */
+/* Its own height, not its tooltip anchor's: the touch floor makes the anchor 44 px, which made
+   the header 8 px taller the moment the manager's link became its chip (092, W4). */
 .team-space-shell-updater .ui-tooltip-anchor {
   align-items: center;
+  min-height: var(--control-height-sm);
 }
 /* Everything on the right of the header is one set of equal pills (owner, 25.11): the health
    indicator, the catalog manager's door, «Перейти до…» and «Простір» — one height, one frame,
@@ -524,6 +537,53 @@
    that edge is the bottom of the tab strip. */
 .team-space-shell-body {
   --topbar-h: calc(var(--app-header-height) + var(--team-space-tabs-bar, 0px));
+}
+/* A section that is not ready after --delay-skeleton (092, W4): the tab it is heading for shows a
+   spinning mark and the section still on screen dims; a section that answers sooner shows
+   neither. With reduced motion only the mark stays, still. */
+@keyframes team-space-pending-dim {
+  to {
+    opacity: 0.6;
+  }
+}
+@keyframes team-space-pending-mark {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.team-space-shell-body[data-pending] {
+  animation: team-space-pending-dim var(--motion-fast) var(--ease-out-curve) var(--delay-skeleton)
+    forwards;
+}
+.team-space-tabs-frame[data-pending] .team-space-tabs .ui-tab.is-selected {
+  position: relative;
+}
+.team-space-tabs-frame[data-pending] .team-space-tabs .ui-tab.is-selected::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: var(--space-1);
+  top: var(--space-1);
+  width: var(--space-2);
+  height: var(--space-2);
+  border: 2px solid color-mix(in srgb, currentcolor 25%, transparent);
+  border-top-color: currentcolor;
+  border-radius: var(--radius-full);
+  opacity: 0;
+  animation:
+    team-space-pending-mark var(--motion-fast) var(--ease-out-curve) var(--delay-skeleton) forwards,
+    ui-spin var(--motion-spin) var(--ease-linear) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .team-space-shell-body[data-pending] {
+    animation: none;
+  }
+  .team-space-tabs-frame[data-pending] .team-space-tabs .ui-tab.is-selected::after {
+    opacity: 1;
+    animation: none;
+  }
 }
 /* The panel's own edge closes the strip; a second rule under it doubled it. */
 .team-space-shell-chrome > .team-space-tabs-frame .team-space-tabs {

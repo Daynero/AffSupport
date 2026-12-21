@@ -7,13 +7,15 @@ import type {
 } from '@video-compressor/shared';
 import { analytics } from '../../analytics/service';
 import { useToasts } from '../../components/toast';
-import { Alert, Button, Card, RadioGroup } from '../../components/ui/index';
+import { Alert, Button, Card, Link, RadioGroup } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { supportConfig } from '../../lib/support';
 import { ContactAdminButton } from './ContactAdminButton';
+import { PromoCodeRow } from './PromoCodeRow';
 import { FIRST_PERIOD_BONUS_DAYS } from './offer';
+import { TARIFF_PLANS } from '../../lib/tariff-plans';
 
 export interface SpaceShowcaseClient {
   joinWaitlist: (plan: string | null, channel: TariffContactChannel | null) => Promise<boolean>;
@@ -59,8 +61,10 @@ export function SpaceShowcase({
   const isSolo = plan === 'solo';
 
   const message = t('tariffShowcaseMessage', {
-    plan: t(isSolo ? 'tariffShowcaseSolo' : 'tariffShowcaseTeam'),
-    price: t(isSolo ? 'tariffShowcaseSoloPrice' : 'tariffShowcaseTeamPrice'),
+    plan: t(isSolo ? TARIFF_PLANS.solo.nameKey : TARIFF_PLANS.lead.nameKey),
+    price: isSolo
+      ? t('tariffShowcaseSoloPrice', { price: TARIFF_PLANS.solo.priceMonthUsd })
+      : t('tariffShowcaseTeamPrice', { price: TARIFF_PLANS.lead.priceMonthUsd }),
     days: FIRST_PERIOD_BONUS_DAYS
   });
 
@@ -95,10 +99,12 @@ export function SpaceShowcase({
         value: item.value,
         label: (
           <span className="tariff-plan-heading">
-            <span>{t(item.solo ? 'tariffShowcaseSolo' : 'tariffShowcaseTeam')}</span>
+            <span>{t(item.solo ? TARIFF_PLANS.solo.nameKey : TARIFF_PLANS.lead.nameKey)}</span>
             <span className="tariff-plan-price">
               {!item.solo && <small>{t('tariffShowcaseFrom')} </small>}
-              <strong>{item.solo ? '$20' : '$30'}</strong>{' '}
+              <strong>
+                ${item.solo ? TARIFF_PLANS.solo.priceMonthUsd : TARIFF_PLANS.lead.priceMonthUsd}
+              </strong>{' '}
               <small>/ {t('tariffShowcaseMonth')}</small>
             </span>
             <span className="tariff-plan-indicator" aria-hidden="true">
@@ -114,7 +120,10 @@ export function SpaceShowcase({
             <span>{t(item.solo ? 'tariffShowcaseSoloSeats' : 'tariffShowcaseTeamSeats')}</span>
             {!item.solo && (
               <span>
-                {t('tariffShowcaseExtraSeat')} <strong>+$5 / {t('tariffShowcaseMonth')}.</strong>
+                {t('tariffShowcaseExtraSeat')}{' '}
+                <strong>
+                  +${TARIFF_PLANS.lead.extraSeatUsd} / {t('tariffShowcaseMonth')}.
+                </strong>
               </span>
             )}
           </span>
@@ -204,7 +213,15 @@ export function SpaceShowcase({
             size="lg"
             className="tariff-showcase-contact"
           />
-          <p className="tariff-showcase-note">{t('tariffShowcaseContactNote')}</p>
+          <div className="tariff-showcase-aux">
+            <p className="tariff-showcase-note">
+              {t('tariffShowcaseContactNote')}{' '}
+              <Link href="/pricing" target="_blank" rel="noopener noreferrer">
+                {t('tariffShowcaseAllPlans')}
+              </Link>
+            </p>
+            <PromoCodeRow />
+          </div>
         </div>
       </Card>
     </section>

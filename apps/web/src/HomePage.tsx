@@ -101,6 +101,7 @@ import { ICON_SIZE, ICON_STROKE } from './components/icons';
 import FeatureLockDialog from './components/FeatureLockDialog';
 import { useAgentLock } from './agent-lock/AgentLockProvider';
 import { canInstallAgentHere } from './lib/platform';
+import { CopyLinkButton } from './public/CopyLinkButton';
 import type { ConnectionState } from './connection';
 import { isLocked } from './lib/feature-flags';
 import { usePageEntrance } from './lib/navigation';
@@ -458,6 +459,9 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
     (connection === 'not_installed_or_not_running' || connection === 'connecting') &&
     !connectedOnce &&
     !agentKnown();
+  // A phone with no space has nothing to open here: the tools need a computer, so one line says so.
+  const phoneWithoutSpace =
+    !canInstallAgentHere() && connection !== 'connected' && !teamsLoading && teams.length === 0;
   const showInvite = firstVisit && !inviteDismissed && canInstallAgentHere();
   // The panel is for a Soty that is here and needs something done — pair, update, reload.
   const showPanel = NEEDS_PANEL.has(connection);
@@ -751,63 +755,70 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
          * the width, and every tool keeps the same place for ever: the compressor is the top of
          * the first column, and after a week nobody reads to find it.
          */}
-        <div className="home-tools">
-          {catalogueByGroup().map(({ group, tools }) => (
-            <section
-              className={`home-section home-section--${group}`}
-              key={group}
-              aria-label={t(GROUP_LABEL[group])}
-            >
-              <div className="home-section-head">
-                <h3 className="home-section-title">{t(GROUP_LABEL[group])}</h3>
-              </div>
-              <ul className="home-stack">
-                {tools.map(tool => {
-                  const openable = tool.status !== 'coming-soon';
-                  // Asked only of agent tools: a browser tool has no contract to
-                  // be compatible with, and `toolAvailability` takes a `SotyToolId`.
-                  // Nothing is said while the first check is still in flight —
-                  // a note that appears and vanishes on every visit is noise.
-                  // The reason, not a boolean (032 FR-013): "update" is only
-                  // ever said of an agent that answered and is too old.
-                  const noteKey =
-                    !openable || tool.runtime !== 'agent' || connection === 'checking'
-                      ? undefined
-                      : TILE_NOTE[toolAvailability(tool.id)];
-                  const note = noteKey ? t(noteKey) : undefined;
-                  return (
-                    <Tile
-                      key={tool.id}
-                      href={openable ? tool.path : undefined}
-                      onFollow={() => openTool(tool)}
-                      icon={<tool.icon />}
-                      title={t(tool.labelKey)}
-                      caption={t(tool.captionKey)}
-                      note={note}
-                      locked={noteKey === 'toolTileNeedsSoty'}
-                      quiet={!openable}
-                      badge={
-                        tool.status === 'coming-soon' ? (
-                          <Badge color="neutral" variant="subtle" size="xs">
-                            {t('comingSoon')}
-                          </Badge>
-                        ) : tool.status === 'in-development' ? (
-                          <Badge color="warning" variant="soft" size="xs">
-                            {t('inDevelopment')}
-                          </Badge>
-                        ) : tool.status === 'beta' ? (
-                          <Badge color="info" variant="soft" size="xs">
-                            {t('betaTesting')}
-                          </Badge>
-                        ) : undefined
-                      }
-                    />
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
-        </div>
+        {phoneWithoutSpace && (
+          <Card role="panel" title={t('homePhoneTitle')} description={t('homePhoneBody')}>
+            <CopyLinkButton variant="solid" size="md" />
+          </Card>
+        )}
+        {!phoneWithoutSpace && (
+          <div className="home-tools">
+            {catalogueByGroup().map(({ group, tools }) => (
+              <section
+                className={`home-section home-section--${group}`}
+                key={group}
+                aria-label={t(GROUP_LABEL[group])}
+              >
+                <div className="home-section-head">
+                  <h3 className="home-section-title">{t(GROUP_LABEL[group])}</h3>
+                </div>
+                <ul className="home-stack">
+                  {tools.map(tool => {
+                    const openable = tool.status !== 'coming-soon';
+                    // Asked only of agent tools: a browser tool has no contract to
+                    // be compatible with, and `toolAvailability` takes a `SotyToolId`.
+                    // Nothing is said while the first check is still in flight —
+                    // a note that appears and vanishes on every visit is noise.
+                    // The reason, not a boolean (032 FR-013): "update" is only
+                    // ever said of an agent that answered and is too old.
+                    const noteKey =
+                      !openable || tool.runtime !== 'agent' || connection === 'checking'
+                        ? undefined
+                        : TILE_NOTE[toolAvailability(tool.id)];
+                    const note = noteKey ? t(noteKey) : undefined;
+                    return (
+                      <Tile
+                        key={tool.id}
+                        href={openable ? tool.path : undefined}
+                        onFollow={() => openTool(tool)}
+                        icon={<tool.icon />}
+                        title={t(tool.labelKey)}
+                        caption={t(tool.captionKey)}
+                        note={note}
+                        locked={noteKey === 'toolTileNeedsSoty'}
+                        quiet={!openable}
+                        badge={
+                          tool.status === 'coming-soon' ? (
+                            <Badge color="neutral" variant="subtle" size="xs">
+                              {t('comingSoon')}
+                            </Badge>
+                          ) : tool.status === 'in-development' ? (
+                            <Badge color="warning" variant="soft" size="xs">
+                              {t('inDevelopment')}
+                            </Badge>
+                          ) : tool.status === 'beta' ? (
+                            <Badge color="info" variant="soft" size="xs">
+                              {t('betaTesting')}
+                            </Badge>
+                          ) : undefined
+                        }
+                      />
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
         {spacesKnown && !spacesFirst && spacesSection}
       </main>
 

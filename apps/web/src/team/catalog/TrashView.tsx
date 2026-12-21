@@ -41,6 +41,7 @@ import {
   ConfirmDialog,
   ContextMenu,
   EmptyState,
+  ErrorState,
   FadeImage,
   SelectionBar,
   Table,
@@ -483,7 +484,7 @@ function TrashViewScope({
       </div>
       {/* A Soty-storage space says its days in the «Left» column. A Google Drive space has no such
           column — Drive's own retention decides, and this view cannot change that. */}
-      {!r2 && <p className="team-trash-note">{t('teamTrashRetentionNote')}</p>}
+      {!r2 && <p className="team-trash-note">{t('teamTrashKeepsDrive')}</p>}
       {chosenItems.length > 0 ? (
         <SelectionBar
           className="team-explorer-selection-bar team-trash-selection-bar"
@@ -576,20 +577,11 @@ function TrashViewScope({
 
       {items === null && !failed && <LabeledSkeleton label="teamTrashLoading" rows={3} />}
       {failed && (
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="team-inline-error" role="alert">
-            {t('teamTrashLoadFailed')}
-          </p>
-          <Button
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            loading={loadingMore}
-            onClick={() => requestPage(null)}
-          >
-            {t('retry')}
-          </Button>
-        </div>
+        <ErrorState
+          message={t('teamTrashLoadFailed')}
+          retryLabel={t('retry')}
+          onRetry={() => requestPage(null)}
+        />
       )}
       {/* An empty bin is the good state, and there is nothing to do about it. */}
       {items !== null && items.length === 0 && <EmptyState title={t('teamTrashEmpty')} />}

@@ -280,7 +280,9 @@ describe('the keys act on the highlighted file (FR-022)', () => {
         expect.objectContaining({ materialId: 'id-2' })
       )
     );
-  });
+    // The whole explorer drawn, a dialog opened and two toasts awaited: about 3 s on a quiet
+    // machine, past the default 5 s on a busy one.
+  }, 20_000);
 
   it('keeps quiet while the caret is in the search box', async () => {
     const user = userEvent.setup();

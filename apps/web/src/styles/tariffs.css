@@ -289,11 +289,44 @@
   font-size: var(--text-showcase-action);
   font-weight: var(--weight-heading);
 }
+/* The note and the quiet «I have a code» link share one line; the opened field takes the next. */
+.tariff-showcase-aux {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-3);
+  margin-top: calc(22 * var(--showcase-unit));
+}
 .tariff-showcase-note {
-  margin: calc(22 * var(--showcase-unit)) 0 0;
+  margin: 0;
   color: var(--color-text-muted);
   font-size: var(--text-showcase-detail);
   line-height: 1.4;
+}
+.tariff-showcase-aux .promo-code-trigger {
+  min-height: 0;
+  padding: 0;
+  font-size: var(--text-showcase-detail);
+  line-height: 1.4;
+}
+.tariff-showcase-aux .promo-code-row {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.promo-code-row .promo-code-input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.promo-code-row .ui-button {
+  flex: none;
+  white-space: nowrap;
+}
+.promo-code-row .promo-code-alert {
+  flex: 1 1 100%;
 }
 @container (max-width: 760px) {
   .tariff-showcase .tariff-showcase-card {
