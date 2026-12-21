@@ -4212,6 +4212,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamTrashOrigin: 'Звідки',
   teamTrashSchedulePaused: 'Розклад на паузі',
   teamTrashLoadMore: 'Показати давніші',
+  teamTrashKeepsR2: 'Через 7 днів файли видаляються назавжди',
+  teamTrashKeepsDrive: 'Кошик Google Drive: термін відновлення визначає Drive',
   teamTrashDeleteForeverBody: 'Місце звільниться одразу. Повернути не вийде.',
   teamTrashDeleteKept: '«{name}» ще використовує завдання чи каталог — лишається в кошику.',
   teamTrashEmptyBodyR2:

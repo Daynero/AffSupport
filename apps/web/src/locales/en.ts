@@ -4239,6 +4239,8 @@ export const en = {
   teamTrashOrigin: 'Was in',
   teamTrashSchedulePaused: 'Schedule paused',
   teamTrashLoadMore: 'Show older',
+  teamTrashKeepsR2: 'Files are deleted for good after 7 days',
+  teamTrashKeepsDrive: 'Google Drive trash: Drive decides how long files can be restored',
   teamTrashDeleteForeverBody: 'Its space is freed at once. It cannot be undone.',
   teamTrashDeleteKept: '“{name}” is still used by a task or a catalog — it stays in the trash.',
   teamTrashEmptyBodyR2:
