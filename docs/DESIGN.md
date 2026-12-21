@@ -22,9 +22,10 @@
 
 - Джерело: **lucide-react** (ISC). Ніяких саморобних SVG.
 - Виняток — власні знаки продукту, однакові скрізь, де з'являються, і без аналога в lucide:
-  «Обідок» (`components/ui/HexGlyph.tsx`, знак роботи й прогресу) і «Бурштинова бджола»
+  «Обідок» (`components/ui/HexGlyph.tsx`, знак роботи й прогресу) і «Загнута чарунка»
   (`knowledge/KnowledgeGlyph.tsx`, знак відеопідказки, 094; заміна знака — цей один файл).
-  Фарба — лише з токенів через CSS (`currentColor`, `--hex-honey`, `--honey-300/500/800`),
+  Фарба — лише з токенів через CSS (`currentColor`, `--hex-honey`, `--color-primary-solid`,
+  `--color-primary-on-solid`, `--honey-100/700`),
   рух — лише transform/opacity. Нових винятків без
   такого ж обґрунтування не додаємо.
 - Розмір за замовчуванням: `ICON_SIZE = 20`, `ICON_STROKE = 1.75`
