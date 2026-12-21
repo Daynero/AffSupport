@@ -287,8 +287,11 @@ export default function LocalAppDialog({
               <a className="ui-link ui-link--inline" href="/install">
                 {t('installOpenGuide')}
               </a>
-              <p className="platform-install-notice">{t('installOtherSystem')}</p>
-              <div className="inline-actions">{otherActions}</div>
+              {/* One quiet row: the label and the other system's button side by side. */}
+              <div className="inline-actions install-other-system">
+                <span>{t('installOtherSystem')}</span>
+                {otherActions}
+              </div>
             </>
           )}
         </div>
@@ -305,7 +308,13 @@ export default function LocalAppDialog({
             <ReconnectAction
               surface="home"
               size="md"
-              label={needsUpdate ? undefined : t('installAlreadyInstalled')}
+              // A link that dropped is reconnected by its own name; «already installed» is for
+              // a person the page has never seen the app with.
+              label={
+                needsUpdate || connection === 'disconnected'
+                  ? undefined
+                  : t('installAlreadyInstalled')
+              }
             />
           )}
         </div>

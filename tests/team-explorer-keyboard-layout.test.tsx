@@ -327,11 +327,9 @@ describe('explorer keyboard, second pass', () => {
     await screen.findByText('file-1.png');
     await user.click(screen.getByRole('button', { name: 'Actions for file-1.png' }));
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
-    const input = within(await screen.findByRole('dialog')).getByRole(
-      'textbox'
-    ) as HTMLInputElement;
-    // The dialog moves focus on the next frame, so this waits for it rather
-    // than assuming the same tick.
+    // The name itself turns into the field: no dialog covers the row (090, FR-033).
+    const input = (await screen.findByRole('textbox', { name: 'New name' })) as HTMLInputElement;
+    expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(input));
     expect([input.selectionStart, input.selectionEnd]).toEqual([0, 'file-1'.length]);
     // The menu closed behind the form rather than sitting under it.

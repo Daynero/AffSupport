@@ -21,9 +21,7 @@ import {
 import { DRIVE_OAUTH_CALLBACK_PATH, DriveOAuthForwardPage } from './auth/DriveOAuthForward';
 import { META_CONNECT_PATH } from './team/uploads/connect-fragment';
 import { loginUrl } from './lib/redirects';
-import { publicConfig } from './lib/config';
 import { navigateTo, useBrowserRoute } from './lib/navigation';
-import { authStorageKey } from './lib/supabase';
 import { installAutoCrossfade } from './lib/auto-crossfade';
 import { installPointerGlow } from './lib/pointer-glow';
 import { useI18n } from './i18n';
@@ -44,30 +42,26 @@ if (typeof window !== 'undefined' && /^\/team\/[^/]/u.test(window.location.pathn
 
 /*
  * The open pages (093, W2): each is a chunk of its own, so a signed-in visitor never loads them.
- * The home page and the two beside it start loading here, at module level and before the first
- * render, when the address is one of them and nothing says there is a session: waiting for the
- * route to ask would add a round trip to what a guest sees first.
+ * The home page starts loading here, at module level and before the first render, when the
+ * address is `/` and no session is stored: it is shown only once the session check has answered,
+ * and waiting for that would add a round trip to what a guest sees first. The two pages beside
+ * it are asked for by the first render itself.
  */
 const PublicHomePage = lazy(() => import('./PublicHomePage'));
 const PricingPage = lazy(() => import('./public/PricingPage'));
 const InstallPage = lazy(() => import('./public/InstallPage'));
 
-function likelyGuest(): boolean {
+/** The auth library keeps a session under `sb-<project>-auth-token` (lib/supabase.ts). */
+function sessionStored(): boolean {
   try {
-    return (
-      !publicConfig.ok || !localStorage.getItem(authStorageKey(publicConfig.value.supabaseUrl))
-    );
+    return Object.keys(localStorage).some(key => key.endsWith('-auth-token'));
   } catch {
-    return true;
+    return false;
   }
 }
 
-if (typeof window !== 'undefined') {
-  const open = window.location.pathname;
-  if (open === '/pricing') void import('./public/PricingPage');
-  else if (open === '/install') void import('./public/InstallPage');
-  else if (open === '/' && likelyGuest()) void import('./PublicHomePage');
-}
+if (typeof window !== 'undefined' && window.location.pathname === '/' && !sessionStored())
+  void import('./PublicHomePage');
 
 /**
  * The inventory's demo surface (021). Development only: `import.meta.env.DEV`

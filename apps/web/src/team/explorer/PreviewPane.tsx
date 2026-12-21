@@ -13,7 +13,7 @@ import type {
 } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
 import { useI18n } from '../../i18n';
-import { KIND_LABEL, KIND_REASON, PREVIEWABLE_KINDS, previewSummary } from './rowKinds';
+import { KIND_REASON, PREVIEWABLE_KINDS, kindLabelKey, previewSummary } from './rowKinds';
 import { KindIcon } from './KindIcon';
 import { useExplorer } from './ExplorerProvider';
 import { useThumbnailSession, type ThumbnailSessionClient } from './useThumbnailSession';
@@ -220,7 +220,7 @@ export function PreviewPane({
         name={row.name}
         className="team-explorer-pane-detail"
         facts={{
-          kindLabel: t(KIND_LABEL[row.kind]),
+          kindLabel: t(kindLabelKey(row)),
           sizeBytes:
             row.kind === 'folder' || displayedSize(row.sizeBytes, row.mimeType) === null
               ? null

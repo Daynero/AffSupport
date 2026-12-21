@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useRef,
   type CSSProperties,
   type KeyboardEventHandler,
@@ -7,6 +8,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import type { KnowledgePlaceId } from '@video-compressor/shared';
 import { IconButton } from './ui/Button';
 import { FOCUSABLE_SELECTOR, useDialogBehaviour, useExitMotionRef } from './ui/Overlay';
 
@@ -76,6 +78,12 @@ export interface ModalProps {
   style?: CSSProperties;
   /** Keys pressed inside the window, before the Escape that closes it is looked at. */
   onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
+  /**
+   * 094 — the window's place in the knowledge guide. Its heading gets `data-knowledge-place`,
+   * and the window says it came and went (`soty:knowledge-place`), so the guide's layer can
+   * stand a pin by the heading without watching the page. Without it nothing changes.
+   */
+  knowledgePlace?: KnowledgePlaceId;
   children: ReactNode;
 }
 
@@ -115,9 +123,46 @@ export function Modal({
   dialogRef,
   style,
   onKeyDown,
+  knowledgePlace,
   children
 }: ModalProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const surface = knowledgePlace && surfaceRef.current;
+    if (!surface) return;
+    const HEADING = 'h1,h2,h3';
+    let element: HTMLElement = surface.querySelector<HTMLElement>(HEADING) ?? surface;
+    const say = (open: boolean) =>
+      dispatchEvent(
+        new CustomEvent('soty:knowledge-place', {
+          detail: { place: knowledgePlace, element, open }
+        })
+      );
+    element.dataset.knowledgePlace = knowledgePlace;
+    say(true);
+    // A window whose content arrives later (Каталоги: a frame, then the manager) has no heading
+    // yet. Watch this surface only, and only until one appears; then the place moves onto it
+    // and is said again — the layer keys a pin by its place, so the pin moves, not doubles.
+    let watch: MutationObserver | null = null;
+    if (element === surface && typeof MutationObserver === 'function') {
+      watch = new MutationObserver(() => {
+        const heading = surface.querySelector<HTMLElement>(HEADING);
+        if (!heading) return;
+        watch?.disconnect();
+        watch = null;
+        delete element.dataset.knowledgePlace;
+        element = heading;
+        element.dataset.knowledgePlace = knowledgePlace;
+        say(true);
+      });
+      watch.observe(surface, { childList: true, subtree: true });
+    }
+    return () => {
+      watch?.disconnect();
+      delete element.dataset.knowledgePlace;
+      say(false);
+    };
+  }, [knowledgePlace]);
   useDialogBehaviour({
     surface: surfaceRef,
     onClose,

@@ -26,7 +26,9 @@ import {
 } from '../materials/useMaterialActionList';
 import { useCatalogAddress } from '../product-catalog/useCatalogAddress';
 import { useOptionalAddToTask } from '../tasks/AddToTask';
-import { spaceOf, type ActionContext, type MaterialRef } from '../materials/actions';
+import { spaceOf, type ActionContext } from '../materials/actions';
+import { materialRefOf } from './rowMaterialRef';
+import { startInlineRename } from './inlineRename';
 
 /** A catalog file carries its video's name and this ending; an extension may follow. */
 const CATALOG_NAME = /_catalog(\.[a-z0-9]+)?$/iu;
@@ -103,18 +105,7 @@ export function RowActions({
   const space = spaceOf(teams, activeTeam, teamId);
   const agent = useOptionalAgent();
 
-  const material: MaterialRef = {
-    id: row.id,
-    teamId: row.teamId,
-    name: row.name,
-    kind: row.kind === 'folder' ? 'folder' : row.kind === 'shortcut' ? 'shortcut' : 'file',
-    category: row.category,
-    sizeBytes: row.sizeBytes,
-    fileExtension: row.fileExtension,
-    parentFolderId: currentFolderId,
-    trashed: false,
-    availability: 'ready'
-  };
+  const material = materialRefOf(row, currentFolderId);
 
   const context: ActionContext = {
     host: 'explorer-row',
@@ -150,7 +141,16 @@ export function RowActions({
     destinationFolderId: row.kind === 'folder' ? row.id : currentFolderId,
     // A folder is never replaced by a file: «Завантажити сюди» on it only adds (090, FR-012).
     replaceMaterialId: row.kind === 'folder' ? null : row.id,
-    onChanged
+    onChanged,
+    // The name is a field on its own row or tile; «Теги» and «Примітка» open beside it.
+    inlineRename: () => {
+      startInlineRename(row.id);
+      return true;
+    },
+    popoverAnchor: () =>
+      document.querySelector<HTMLElement>(
+        `.team-explorer-row[data-material-id="${CSS.escape(row.id)}"], .team-explorer-tile[data-material-id="${CSS.escape(row.id)}"]`
+      )
   });
 
   const addToTask = useOptionalAddToTask();
@@ -198,8 +198,8 @@ export function RowActions({
       )
     : registryList;
 
-  // F2 on the highlighted file opens this row's own rename dialog (090, FR-022). Whether the
-  // member may rename, and whether a folder can be, is the registry's: the entry is run only
+  // F2 on the highlighted file starts this row's own rename, in place (090, FR-022, FR-033).
+  // Whether the member may rename, and whether a folder can be, is the registry's: the entry is run only
   // when it is available.
   useEffect(() => {
     const onRename = (event: Event) => {

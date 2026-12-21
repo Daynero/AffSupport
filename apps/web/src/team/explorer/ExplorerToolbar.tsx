@@ -49,6 +49,7 @@ import {
 } from './Breadcrumb';
 import { useToolbarFit } from './useToolbarFit';
 import { useExplorerDetails } from './detailsPane';
+import { warmUploadDialogs } from './lazyUploadDialogs';
 import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import { registerExplorerCommands } from './explorerCommands';
 import {
@@ -199,6 +200,7 @@ export function ExplorerToolbar({
         if (!now.commandable) return false;
         if (command === 'upload') {
           trackMaterialAction({ action: 'upload_files', surface: 'keyboard', teamId: now.teamId });
+          warmUploadDialogs();
           filePicker.current?.open();
         } else {
           trackMaterialAction({ action: 'new_folder', surface: 'keyboard', teamId: now.teamId });
@@ -480,7 +482,10 @@ export function ExplorerToolbar({
                 label={t('teamExplorerUpload')}
                 aria-haspopup="menu"
                 aria-expanded={addMenuOpen}
-                onClick={event => onOpenAddMenu(event.currentTarget)}
+                onClick={event => {
+                  warmUploadDialogs();
+                  onOpenAddMenu(event.currentTarget);
+                }}
               >
                 <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
               </IconButton>
@@ -490,7 +495,10 @@ export function ExplorerToolbar({
                 aria-haspopup="menu"
                 aria-expanded={addMenuOpen}
                 trailing={<ChevronDown size={16} strokeWidth={ICON_STROKE} />}
-                onClick={event => onOpenAddMenu(event.currentTarget)}
+                onClick={event => {
+                  warmUploadDialogs();
+                  onOpenAddMenu(event.currentTarget);
+                }}
               >
                 {t('teamExplorerUpload')}
               </Button>

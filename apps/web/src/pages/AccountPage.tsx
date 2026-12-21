@@ -106,6 +106,16 @@ import { useOptionalTeam } from '../team/TeamContext';
 import { useCoalescedWrite } from '../team/tasks/useCoalescedWrite';
 import { SettingsSection } from '../team/workspace/SettingsSection';
 
+/**
+ * 094 — the switch brings the guide's store and its calls with it, so it arrives with the
+ * section rather than in the first screens; until then a still switch holds its place. It is
+ * taken from KnowledgeRoot, the guide's one chunk, so the store is not split out of it.
+ */
+const KnowledgeGuidesSwitch = lazy(() =>
+  import('../knowledge/KnowledgeRoot').then(module => ({
+    default: module.KnowledgeGuidesSwitch
+  }))
+);
 // Its own chunk: the account page is on the way to everything, the program is read once in a while.
 const ReferralSection = lazy(() => import('../team/referrals/ReferralSection'));
 
@@ -162,7 +172,6 @@ function AccountHeading({ t }: { t: Translator }) {
     <header className="page-heading">
       <div>
         <h2>{t('accountTitle')}</h2>
-        <p>{t('accountSubtitle')}</p>
       </div>
     </header>
   );
@@ -460,6 +469,20 @@ function AppearanceSection() {
           ]}
         />
       </div>
+      <Suspense
+        fallback={
+          <Switch
+            className="account-knowledge-guides"
+            size="sm"
+            checked
+            disabled
+            label={t('knowledgeGuidesSwitch')}
+            onChange={() => undefined}
+          />
+        }
+      >
+        <KnowledgeGuidesSwitch className="account-knowledge-guides" />
+      </Suspense>
       {/* Only in a holiday's season: outside it there is nothing to switch. */}
       {holiday.holiday && (
         <div className="account-preference">

@@ -1,0 +1,96 @@
+/* ============================================================
+   094 — the mark's paint and its «new» gesture (KnowledgeGlyph.tsx).
+   The class vocabulary is the glyph's contract: another mark that keeps
+   it needs no change here. Colours: --honey-300/500/800 and currentColor
+   only. Motion: transform only, at most three beats, none under reduced
+   motion.
+   ============================================================ */
+
+.kg-glyph {
+  display: block;
+  flex: none;
+  overflow: visible;
+  color: var(--color-neutral-text);
+}
+.kg-glyph .kg-face-light {
+  fill: var(--honey-300);
+}
+.kg-glyph .kg-face-mid {
+  fill: var(--honey-500);
+}
+.kg-glyph .kg-face-dark {
+  fill: var(--honey-800);
+}
+.kg-glyph .kg-feeler {
+  stroke: var(--honey-800);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+.kg-glyph .kg-glass {
+  fill: currentColor;
+  fill-opacity: 0.3;
+}
+.kg-glyph .kg-glass-soft {
+  fill: currentColor;
+  fill-opacity: 0.18;
+}
+/* The origins are the glyph's own (inline, in view-box units). */
+.kg-glyph :is(.kg-flap-l, .kg-flap-r) {
+  transform-box: view-box;
+}
+
+/* Opened before: the same bee, quieter. */
+.kg-glyph.is-seen {
+  opacity: 0.72;
+}
+.kg-trigger:is(:hover, :focus-visible) .kg-glyph.is-seen {
+  opacity: 1;
+}
+
+/* New: two quick flaps of the wings, the body still; again after a pause,
+   three times in all. The beat is four sheens (6.4 s): the sheen is an
+   ambient beat that reduced motion does not shrink, and under reduced motion
+   the gesture is not declared at all. The flaps take the first tenth. */
+@media (prefers-reduced-motion: no-preference) {
+  .kg-glyph.is-new :is(.kg-flap-l, .kg-flap-r) {
+    animation-duration: calc(var(--motion-sheen) * 4);
+    animation-delay: var(--motion-slow);
+    animation-iteration-count: 3;
+    animation-timing-function: var(--ease-soft-out);
+  }
+  .kg-glyph.is-new .kg-flap-l {
+    animation-name: kg-flap-l;
+  }
+  .kg-glyph.is-new .kg-flap-r {
+    animation-name: kg-flap-r;
+  }
+  /* Under the hand the gesture does not argue with the answer. */
+  .kg-trigger:is(:hover, :focus-visible) .kg-glyph * {
+    animation: none;
+  }
+}
+
+@keyframes kg-flap-l {
+  0%,
+  5%,
+  10%,
+  100% {
+    transform: rotate(0deg);
+  }
+  2.5%,
+  7.5% {
+    transform: rotate(-10deg);
+  }
+}
+@keyframes kg-flap-r {
+  0%,
+  5%,
+  10%,
+  100% {
+    transform: rotate(0deg);
+  }
+  2.5%,
+  7.5% {
+    transform: rotate(10deg);
+  }
+}

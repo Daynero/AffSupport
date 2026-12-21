@@ -1,6 +1,10 @@
+// Ukrainian readers see "94,1 КБ", not "94.1 KB": the unit follows the language like the comma does.
+const SIZE_UNITS_EN = ['B', 'KB', 'MB', 'GB', 'TB'];
+const SIZE_UNITS_UK = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'];
+
 export function formatSize(bytes: number | null | undefined, locale = 'en'): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) return '—';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const units = locale.startsWith('uk') ? SIZE_UNITS_UK : SIZE_UNITS_EN;
   let value = Math.max(0, bytes);
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {
@@ -120,7 +124,11 @@ export function formatDayValue(value: string, locale = 'en'): string {
  * A Google-native file (a sheet, a doc) has no bytes of its own: Drive reports 0 or 1, and
  * "1 B" beside a hundred-row catalog says something untrue (024, US23).
  */
-export function displayedSize(sizeBytes: number | null, mimeType: string | null): string | null {
+export function displayedSize(
+  sizeBytes: number | null,
+  mimeType: string | null,
+  locale = 'en'
+): string | null {
   if (sizeBytes === null || mimeType?.startsWith('application/vnd.google-apps')) return null;
-  return formatSize(sizeBytes);
+  return formatSize(sizeBytes, locale);
 }
