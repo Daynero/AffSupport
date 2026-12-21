@@ -1085,7 +1085,6 @@
   --holiday-flake: #ffffff;
   --holiday-flake-opacity: 0.7;
   --holiday-fall-near: 16s;
-  --holiday-fall-far: 28s;
 }
 
 :root[data-theme='dark'] {

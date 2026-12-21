@@ -175,8 +175,10 @@
 
 /* ---- Falling snow -------------------------------------------------------------------
    Behind the page, over the honeycomb: it shows between the blocks and never on what
-   is written. Two sheets of flakes slide down by exactly one tile and loop, so the
-   motion is one transform per sheet on the compositor and no script runs per frame. */
+   is written. One sheet of flakes (large ones on a big tile, small ones on half of it)
+   slides down by exactly one big tile and loops: a single transform on the compositor,
+   no script per frame. It moves in steps, about ten a second, which a slow fall does
+   not show and which leaves the compositor idle between them. */
 .holiday-snow {
   position: fixed;
   inset: 0;
@@ -186,8 +188,7 @@
   opacity: var(--holiday-flake-opacity);
 }
 
-.holiday-snow::before,
-.holiday-snow::after {
+.holiday-snow::before {
   --holiday-tile: calc(var(--space-6) * 13);
   content: '';
   position: absolute;
@@ -200,17 +201,19 @@
     radial-gradient(circle at 37% 64%, var(--holiday-flake) 0 1.5px, transparent 2.5px),
     radial-gradient(circle at 63% 31%, var(--holiday-flake) 0 2.5px, transparent 3.5px),
     radial-gradient(circle at 81% 77%, var(--holiday-flake) 0 1.5px, transparent 2.5px),
-    radial-gradient(circle at 92% 9%, var(--holiday-flake) 0 2px, transparent 3px);
-  background-size: var(--holiday-tile) var(--holiday-tile);
-  animation: holiday-snow-fall var(--holiday-fall-near) linear infinite;
+    radial-gradient(circle at 92% 9%, var(--holiday-flake) 0 2px, transparent 3px),
+    radial-gradient(circle at 24% 46%, var(--holiday-flake) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 71% 88%, var(--holiday-flake) 0 1px, transparent 1.5px);
+  background-size:
+    var(--holiday-tile) var(--holiday-tile),
+    var(--holiday-tile) var(--holiday-tile),
+    var(--holiday-tile) var(--holiday-tile),
+    var(--holiday-tile) var(--holiday-tile),
+    var(--holiday-tile) var(--holiday-tile),
+    calc(var(--holiday-tile) / 2) calc(var(--holiday-tile) / 2),
+    calc(var(--holiday-tile) / 2) calc(var(--holiday-tile) / 2);
+  animation: holiday-snow-fall var(--holiday-fall-near) steps(160) infinite;
   will-change: transform;
-}
-
-.holiday-snow::after {
-  --holiday-tile: calc(var(--space-6) * 21);
-  background-position: calc(var(--space-6) * 5) calc(var(--space-6) * 3);
-  opacity: 0.6;
-  animation-duration: var(--holiday-fall-far);
 }
 
 @keyframes holiday-snow-fall {
@@ -218,13 +221,12 @@
     transform: translate3d(0, 0, 0);
   }
   to {
-    transform: translate3d(calc(var(--space-6) * 1), var(--holiday-tile), 0);
+    transform: translate3d(0, var(--holiday-tile), 0);
   }
 }
 
 /* A hidden tab draws nothing it does not have to. */
-:root.holiday-paused .holiday-snow::before,
-:root.holiday-paused .holiday-snow::after {
+:root.holiday-paused .holiday-snow::before {
   animation-play-state: paused;
 }
 
