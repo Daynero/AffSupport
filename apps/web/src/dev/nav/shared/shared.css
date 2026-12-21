@@ -989,6 +989,22 @@
   background: var(--color-success-solid);
 }
 
+.np-status-dot-off,
+.np-status.is-off .np-status-dot {
+  background: var(--color-error-solid);
+}
+
+.np-status-action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-2);
+}
+
+.np-protobar-state {
+  min-width: 0;
+}
+
 /* ── ProtoBar ──────────────────────────────────────────────────────────── */
 
 .np-protobar {

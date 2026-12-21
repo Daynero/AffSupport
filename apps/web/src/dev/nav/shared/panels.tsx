@@ -25,10 +25,17 @@ import {
   NOTIFICATIONS,
   SPACES,
   followInApp,
+  routeHref,
   useProtoNav
 } from '../model';
 import { Button, Progress, Slider, Switch } from '../../../components/ui';
-import { LanguageControl, ThemeControl } from './controls';
+import {
+  HOLIDAY_CHANGE_EVENT,
+  HOLIDAY_STORAGE_KEY,
+  useHolidayWanted
+} from '../../../lib/holiday-gate';
+import { LanguageControl } from './controls';
+import { useHints } from './hints';
 import { PersonAvatar, SpaceTile } from './identity';
 import { MenuGroup, MenuRow } from './menu';
 
@@ -42,11 +49,29 @@ function ControlRow({ label, children }: { label: string; children: ReactNode })
   );
 }
 
+/** The real switch of the decorations (lib/holiday-gate.ts): this browser's own. */
+export function HolidaySwitch() {
+  const wanted = useHolidayWanted();
+  const set = (next: boolean) => {
+    try {
+      if (next) window.localStorage.removeItem(HOLIDAY_STORAGE_KEY);
+      else window.localStorage.setItem(HOLIDAY_STORAGE_KEY, 'off');
+    } catch {
+      // Storage may be blocked: the decorations then stay as they are.
+    }
+    window.dispatchEvent(new Event(HOLIDAY_CHANGE_EVENT));
+  };
+  return <Switch size="sm" checked={wanted} onChange={set} aria-label="Святкове оформлення" />;
+}
+
 export function SpaceSwitcherPanel({
   onClose,
+  onPick,
   children
 }: {
   onClose: () => void;
+  /** Where a shell remembers the last place of each space, it goes there itself. */
+  onPick?: (spaceId: string) => void;
   children?: ReactNode;
 }) {
   const nav = useProtoNav();
@@ -65,15 +90,19 @@ export function SpaceSwitcherPanel({
                 <span className="np-dot np-dot-warning" role="img" aria-label="Потрібна увага" />
               ) : undefined
             }
-            href={buildRoute({
-              variant: nav.variant,
-              place: 'explorer',
-              sub: null,
-              spaceId: space.id,
-              more: nav.more
-            })}
+            href={routeHref(
+              buildRoute({
+                variant: nav.variant,
+                place: 'explorer',
+                sub: null,
+                spaceId: space.id,
+                more: nav.more,
+                state: nav.state
+              })
+            )}
             onPress={() => {
-              nav.setSpace(space.id);
+              if (onPick) onPick(space.id);
+              else nav.setSpace(space.id);
               onClose();
             }}
           />
@@ -136,11 +165,11 @@ export function ProfilePanel({ onClose, children }: { onClose: () => void; child
         />
       </MenuGroup>
       <MenuGroup>
-        <ControlRow label="Тема">
-          <ThemeControl size="xs" />
-        </ControlRow>
         <ControlRow label="Мова">
           <LanguageControl size="xs" />
+        </ControlRow>
+        <ControlRow label="Святкове оформлення">
+          <HolidaySwitch />
         </ControlRow>
       </MenuGroup>
       {children && <MenuGroup>{children}</MenuGroup>}
@@ -159,7 +188,7 @@ export function ProfilePanel({ onClose, children }: { onClose: () => void; child
 
 export function HelpPanel({ onClose }: { onClose: () => void }) {
   const nav = useProtoNav();
-  const [hints, setHints] = useState(true);
+  const { on: hints, setOn: setHints } = useHints();
   return (
     <div className="np-panel">
       <MenuGroup>
@@ -170,7 +199,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
       <MenuGroup>
         <MenuRow
           icon={BookOpen}
-          label="Альманах"
+          label="Атлас"
           href={nav.href('almanac')}
           onPress={() => {
             nav.go('almanac');
@@ -244,20 +273,47 @@ export function NotificationsPanel({
 export function StatusPanel({ onClose }: { onClose?: () => void }) {
   const nav = useProtoNav();
   const [power, setPower] = useState<number>(COMPUTER.powerLimit);
+  const agentOff = nav.state === 'agent-off';
+  const offline = nav.state === 'offline';
   return (
     <div className="np-panel">
       <MenuGroup label={COMPUTER_LABEL}>
-        <div className="np-row np-row-static">
-          <span className="np-status-dot np-status-dot-ok" aria-hidden="true" />
-          <span className="np-row-label">Soty підключено</span>
-          <span className="np-row-hint">Версія {COMPUTER.version}</span>
-        </div>
-        <div className="np-status-power">
-          <span className="np-row-label">Потужність</span>
-          <Slider min={20} max={100} value={power} onChange={setPower} aria-label="Потужність" />
-        </div>
+        {agentOff ? (
+          <>
+            <div className="np-row np-row-static">
+              <span className="np-status-dot np-status-dot-off" aria-hidden="true" />
+              <span className="np-row-label">Програму Soty не підключено</span>
+            </div>
+            <div className="np-status-action">
+              <Button size="sm" color="primary" onClick={() => nav.setState('ok')}>
+                Підключити
+              </Button>
+              <Button size="sm" variant="ghost" onClick={onClose}>
+                Завантажити програму
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="np-row np-row-static">
+              <span className="np-status-dot np-status-dot-ok" aria-hidden="true" />
+              <span className="np-row-label">Soty підключено</span>
+              <span className="np-row-hint">Версія {COMPUTER.version}</span>
+            </div>
+            <div className="np-status-power">
+              <span className="np-row-label">Потужність</span>
+              <Slider
+                min={20}
+                max={100}
+                value={power}
+                onChange={setPower}
+                aria-label="Потужність"
+              />
+            </div>
+          </>
+        )}
       </MenuGroup>
-      {BACKGROUND_WORK.length > 0 && (
+      {BACKGROUND_WORK.length > 0 && !agentOff && (
         <MenuGroup label="Зараз працює">
           {BACKGROUND_WORK.map(work => (
             <div key={work.id} className="np-status-work">
@@ -269,7 +325,9 @@ export function StatusPanel({ onClose }: { onClose?: () => void }) {
       )}
       <MenuGroup label={nav.space.name}>
         <div className="np-row np-row-static">
-          <span className="np-row-label">Синхронізовано щойно</span>
+          <span className="np-row-label">
+            {offline ? 'Немає зв’язку · зміни збережуться пізніше' : 'Синхронізовано щойно'}
+          </span>
         </div>
         <MenuRow
           label="Програма Soty"
