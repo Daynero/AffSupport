@@ -131,19 +131,6 @@ describe('where the pins stand', () => {
   }
   const all = () => true;
 
-  it('stands the section\u2019s pin by the active tab, found by its ARIA state', () => {
-    shell();
-    const spots = findPinSpots(document, '/team/s1/launches', all);
-    expect(spots).toHaveLength(1);
-    expect(spots[0]).toMatchObject({
-      place: 'launches',
-      kind: 'section',
-      side: 'above',
-      dialog: null
-    });
-    expect(spots[0]!.anchor.getAttribute('aria-current')).toBe('page');
-  });
-
   it('draws no section pin while something of the space is open over it', () => {
     shell();
     expect(findPinSpots(document, '/team/s1/launches?settings=1', all)).toHaveLength(0);
@@ -168,20 +155,23 @@ describe('where the pins stand', () => {
   });
 });
 
-describe('the section pin covers nothing (1440: title 64–209 × 109–145, tabs from y 153)', () => {
+describe('the section pin: one place in the tab row (1440: tabs 64–611 in a frame to 1376)', () => {
   /* Boxes as measured on the beta at 1440×800; every other element is 0×0. */
-  function layout(active: 'explorer' | 'launches' | 'members') {
+  function layout(
+    active: 'explorer' | 'launches' | 'members',
+    { frameRight = 1376, more = '' }: { frameRight?: number; more?: string } = {}
+  ) {
+    const current = (section: string) => (section === active ? 'aria-current="page"' : '');
     document.body.innerHTML = `
       <div class="team-space-shell-chrome" data-rect="43,96,1397,193">
         <h1 class="team-space-shell-title" data-rect="64,109,209,145"><button type="button" data-rect="56,109,209,145">R2 bc тест</button></h1>
         <button type="button" aria-label="Налаштування простору" data-rect="213,110,247,144"></button>
-        <button type="button" data-rect="652,111,778,143">Усе працює</button>
-        <div class="team-space-tabs-frame" data-rect="64,153,1376,192">
-          <nav class="team-space-tabs" data-rect="64,153,1376,192">
-            <a href="/team/s1" data-rect="64,153,165,193" ${active === 'explorer' ? 'aria-current="page"' : ''}>Провідник</a>
+        <div class="team-space-tabs-frame ${more}" data-rect="64,153,${frameRight},192">
+          <nav class="team-space-tabs" data-rect="64,153,${frameRight},192">
+            <a href="/team/s1" data-rect="64,153,165,193" ${current('explorer')}>Провідник</a>
             <a href="/team/s1/tasks" data-rect="169,153,262,193">Завдання</a>
-            <a href="/team/s1/launches" data-rect="266,153,350,193" ${active === 'launches' ? 'aria-current="page"' : ''}>Запуски</a>
-            <a href="/team/s1/members" data-rect="517,153,611,193" ${active === 'members' ? 'aria-current="page"' : ''}>Учасники</a>
+            <a href="/team/s1/launches" data-rect="266,153,350,193" ${current('launches')}>Запуски</a>
+            <a href="/team/s1/members" data-rect="517,153,611,193" ${current('members')}>Учасники</a>
           </nav>
         </div>
       </div>`;
@@ -203,31 +193,38 @@ describe('the section pin covers nothing (1440: title 64–209 × 109–145, tab
   });
   const all = () => true;
 
-  it('stands over the tab’s right edge where the title row is empty', () => {
-    layout('launches');
-    const [spot] = findPinSpots(document, '/team/s1/launches', all);
-    expect(spot).toMatchObject({ place: 'launches', kind: 'section', side: 'above' });
-    expect(spot!.y + 38).toBeLessThanOrEqual(153);
-  });
-
-  it('never over the space’s name: beside the tab if that is empty, else no pin', () => {
+  it('stands 12 px past the last tab, centred on the row, the same for every section', () => {
     layout('explorer');
-    // Over Провідник is the title, beside it is Завдання: no room, no pin.
-    expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
-    // The corner over Провідник is on the title.
-    const chrome = document.querySelector('.team-space-shell-chrome')!;
-    expect(isClear(chrome, { x: 151, y: 109 })).toBe(false);
-    expect(isClear(chrome, { x: 300, y: 109 })).toBe(true);
+    const [explorer] = findPinSpots(document, '/team/s1', all);
+    layout('launches');
+    const [launches] = findPinSpots(document, '/team/s1/launches', all);
+    expect(explorer).toMatchObject({ place: 'explorer', kind: 'section', side: 'row', x: 623 });
+    expect(launches).toMatchObject({ place: 'launches', side: 'row', x: 623 });
+    expect(launches!.y).toBe(explorer!.y);
+    expect(explorer!.y + 14).toBeCloseTo((153 + 192) / 2);
+    // The title row stays free.
+    expect(explorer!.y).toBeGreaterThan(145);
   });
 
-  it('the last tab, its corner taken, stands beside it in the empty strip', () => {
-    layout('members');
-    document
-      .querySelector('[aria-label="Налаштування простору"]')!
-      .setAttribute('data-rect', '560,105,640,150');
-    const [spot] = findPinSpots(document, '/team/s1/members', all);
-    expect(spot).toMatchObject({ place: 'members', side: 'end' });
-    expect(spot!.x).toBeGreaterThan(611);
+  it('is not drawn when the tabs need «more» or the row has no room left', () => {
+    layout('explorer', { more: 'has-more' });
+    expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
+    layout('explorer', { more: 'has-before' });
+    expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
+    layout('explorer', { frameRight: 611 + 39 });
+    expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
+    layout('explorer', { frameRight: 611 + 40 });
+    expect(findPinSpots(document, '/team/s1', all)).toHaveLength(1);
+  });
+
+  it('as a safeguard, is not drawn over a control', () => {
+    layout('explorer');
+    const extra = document.createElement('button');
+    extra.setAttribute('data-rect', '620,150,700,195');
+    document.querySelector('.team-space-shell-chrome')!.append(extra);
+    expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
+    const chrome = document.querySelector('.team-space-shell-chrome')!;
+    expect(isClear(chrome, { x: 151, y: 109 }, 28)).toBe(false);
   });
 });
 
@@ -324,6 +321,31 @@ describe('a window that names its place (components/Modal.tsx)', () => {
     expect(heard).toEqual([]);
     expect(document.querySelector('[data-knowledge-place]')).toBeNull();
     window.removeEventListener('soty:knowledge-place', listen);
+  });
+
+  it('passes over a visually hidden heading for the next visible one', () => {
+    const { heard, stop } = hear();
+    const tiny = (element: HTMLElement | null) => {
+      if (element)
+        element.getBoundingClientRect = () =>
+          ({ x: 0, y: 0, left: 0, top: 0, right: 1, bottom: 1, width: 1, height: 1 }) as DOMRect;
+    };
+    render(
+      <LegacyModal labelledBy="h" onClose={() => {}} knowledgePlace="catalogs">
+        <h2 id="h" ref={tiny}>
+          Каталоги
+        </h2>
+        <h3 style={{ clipPath: 'inset(50%)' }}>Прихований</h3>
+        <h3>Видимий</h3>
+      </LegacyModal>
+    );
+    const visible = screen.getByRole('heading', { name: 'Видимий' });
+    expect(visible.getAttribute('data-knowledge-place')).toBe('catalogs');
+    expect(
+      screen.getByRole('heading', { name: 'Каталоги' }).hasAttribute('data-knowledge-place')
+    ).toBe(false);
+    expect(heard.at(-1)).toMatchObject({ place: 'catalogs', open: true, element: visible });
+    stop();
   });
 
   it('moves the place onto a heading that arrives after the window opens', async () => {
