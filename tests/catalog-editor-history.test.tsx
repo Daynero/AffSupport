@@ -259,7 +259,8 @@ it('says a video was not updated because the computer did not answer, with the d
   ]);
   render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} />);
   const dated = await screen.findByText(/the computer had not answered since/);
-  expect(dated.textContent).toContain('Dec 7, 2026');
+  // One short stamp for every date in the history (091, wave 5): day and month, then the time.
+  expect(dated.textContent).toMatch(/since 0[78]\/12, \d\d:35\./);
   // The way on is said for the latest round only.
   expect(dated.textContent).toContain('Open Soty on your computer');
   const older = screen.getByText(/the computer did not answer\./);

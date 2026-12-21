@@ -212,40 +212,49 @@ describe('the section pin across a resize', () => {
     await waitFor(() => expect(pin()).not.toBeNull());
   });
 
+  // Each starts from a pin on screen, so the layer is known to be up and reading; then the
+  // shell goes to a state with nothing to pin to, and comes back with no resize, no reload.
+  const shown = async (html: string) => {
+    document.body.innerHTML = html;
+    render(<KnowledgeRoot userId="user-1" />);
+    await waitFor(() => expect(pin()).not.toBeNull());
+  };
+  const real = () => {
+    const box = document.createElement('div');
+    box.innerHTML = shell(1376, 611);
+    return box.firstElementChild!;
+  };
+
   it('comes once the tabs arrive after a skeleton, with no resize and no reload', async () => {
-    document.body.innerHTML =
-      '<div class="team-space-shell-chrome" data-rect="43,96,1397,193"></div>';
-    render(<KnowledgeRoot userId="user-1" />);
-    // Wait out the first reading: nothing to pin to yet.
-    await new Promise(resolve => setTimeout(resolve, 100));
-    expect(pin()).toBeNull();
+    await shown(shell(1376, 611));
+    // The shell swaps its chrome for a skeleton with no tabs, then for the real one again.
+    const skeleton = document.createElement('div');
+    skeleton.className = 'team-space-shell-chrome';
+    skeleton.setAttribute('data-rect', '43,96,1397,193');
+    document.querySelector('.team-space-shell-chrome')!.replaceWith(skeleton);
+    await waitFor(() => expect(pin()).toBeNull());
 
-    // The shell replaces the skeleton with the real chrome.
-    const real = document.createElement('div');
-    real.innerHTML = shell(1376, 611);
-    document.querySelector('.team-space-shell-chrome')!.replaceWith(real.firstElementChild!);
+    skeleton.replaceWith(real());
     await waitFor(() => expect(pin()).not.toBeNull());
   });
 
-  it('comes once the chrome itself arrives, with nothing on the page at first', async () => {
-    document.body.innerHTML = '<main></main>';
-    render(<KnowledgeRoot userId="user-1" />);
-    await new Promise(resolve => setTimeout(resolve, 100));
-    expect(pin()).toBeNull();
+  it('comes once the chrome itself arrives on a page that had none', async () => {
+    await shown(`<main>${shell(1376, 611)}</main>`);
+    document.querySelector('main')!.replaceChildren();
+    await waitFor(() => expect(pin()).toBeNull());
 
-    document.querySelector('main')!.innerHTML = shell(1376, 611);
+    document.querySelector('main')!.append(real());
     await waitFor(() => expect(pin()).not.toBeNull());
   });
 
-  it('comes once tabs fill a frame that was first read empty', async () => {
-    document.body.innerHTML = shell(1376, 611).replace(/<a [^>]*>[^<]*<\/a>/g, '');
-    render(<KnowledgeRoot userId="user-1" />);
-    await new Promise(resolve => setTimeout(resolve, 100));
-    expect(pin()).toBeNull();
+  it('comes once tabs fill a frame that was read empty', async () => {
+    await shown(shell(1376, 611));
+    const nav = document.querySelector('nav')!;
+    const tabs = [...nav.querySelectorAll('a')];
+    nav.replaceChildren();
+    await waitFor(() => expect(pin()).toBeNull());
 
-    const tabs = document.createElement('div');
-    tabs.innerHTML = shell(1376, 611);
-    document.querySelector('nav')!.replaceChildren(...tabs.querySelectorAll('a'));
+    nav.replaceChildren(...tabs);
     await waitFor(() => expect(pin()).not.toBeNull());
   });
 });
