@@ -221,6 +221,11 @@ export interface PinSpot {
    * taken while the window still moved. Drawn unseen until the next reading puts it back.
    */
   outside?: boolean;
+  /**
+   * Where the window was when the pin was read: the pin is drawn inside it, so a window that
+   * moves while its title does not (on screen) still has to move the pin's place in it.
+   */
+  host?: { x: number; y: number };
 }
 
 /**
@@ -273,7 +278,11 @@ export function findPinSpots(
     const dialog = anchor.closest<HTMLElement>(HOSTS);
     const side = anchor.getAttribute('data-knowledge-side') === 'above' ? 'above' : 'end';
     const spot: PinSpot = { place, kind: 'surface', anchor, dialog, ...corner(rect, side) };
-    if (dialog) spot.outside = outsideOf(dialog.getBoundingClientRect(), spot);
+    if (dialog) {
+      const box = dialog.getBoundingClientRect();
+      spot.outside = outsideOf(box, spot);
+      spot.host = { x: box.left, y: box.top };
+    }
     const rank = opened.lastIndexOf(place);
     // `>=`: of two unsaid ones (rank -1), the later in the document is on top.
     if ((rank !== -1 || dialog) && rank >= topRank) {
@@ -329,7 +338,9 @@ function sameSpots(a: PinSpot[], b: PinSpot[]): boolean {
         spot.side === other.side &&
         Math.abs(spot.x - other.x) < 0.5 &&
         Math.abs(spot.y - other.y) < 0.5 &&
-        !spot.outside === !other.outside
+        !spot.outside === !other.outside &&
+        Math.abs((spot.host?.x ?? 0) - (other.host?.x ?? 0)) < 0.5 &&
+        Math.abs((spot.host?.y ?? 0) - (other.host?.y ?? 0)) < 0.5
       );
     })
   );
@@ -422,7 +433,9 @@ export function KnowledgeLayer() {
       )
         settle.current = { until: performance.now() + SETTLE_FOR, last: '', still: 0 };
       if (settle.current.until === 0) return;
-      const key = windows.map(spot => `${Math.round(spot.x)},${Math.round(spot.y)}`).join('|');
+      const key = windows
+        .map(spot => `${Math.round(spot.x)},${Math.round(spot.y)},${spot.host?.x},${spot.host?.y}`)
+        .join('|');
       const moving = windows.some(spot => settling(spot.dialog!));
       const now = settle.current;
       now.still = key === now.last && !moving ? now.still + 1 : 0;

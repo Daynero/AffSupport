@@ -673,6 +673,35 @@ describe('a window that moves after it opened: the pin follows its title', () =>
     await waitFor(() => expect(pinY()).toBe(before - (362 - 158)));
   });
 
+  it('moves the pin when its window moves though the title stays put on screen', async () => {
+    await seed();
+    render(
+      <>
+        <Window />
+        <KnowledgeLayer />
+      </>
+    );
+    await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+    const before = pinY();
+    // The window (and the pins' layer in it) moves 200 px up; the title is read where it was.
+    const moved = (top: number) => () =>
+      ({
+        x: 10,
+        y: top,
+        left: 10,
+        top,
+        right: 110,
+        bottom: top + 20,
+        width: 100,
+        height: 20,
+        toJSON() {}
+      }) as DOMRect;
+    screen.getByRole('dialog').getBoundingClientRect = moved(-160);
+    document.querySelector<HTMLElement>('.kg-layer')!.getBoundingClientRect = moved(-160);
+    window.dispatchEvent(new Event('resize'));
+    await waitFor(() => expect(pinY()).toBe(before + 200));
+  });
+
   it('keeps a pin read off its window unseen until a reading puts it back', async () => {
     // The window is 10–110 × 40–60 (every box here); a title above it is a reading mid-move.
     titleLeft = 10;
