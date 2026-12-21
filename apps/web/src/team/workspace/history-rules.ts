@@ -44,6 +44,7 @@ export const SPACE_HISTORY_RULES: Record<keyof TeamRouteQuery, 'place' | 'open' 
   launchMaterialId: 'view',
   launchMaterialName: 'view',
   launchSeed: 'view',
+  quick: 'open',
   studioShelf: 'view',
   studioSeed: 'view',
   back: 'view'
