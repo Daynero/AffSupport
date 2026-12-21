@@ -59,7 +59,7 @@
  * the count, to decide whether the card exists. Both read the same promise.
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Languages,
   LogOut,
@@ -102,8 +102,17 @@ import { InvitationList, type InvitationListClient } from '../team/lobby/Invitat
 import { buildTeamRoute } from '../team/routes';
 import { useOptionalTeam } from '../team/TeamContext';
 import { useCoalescedWrite } from '../team/tasks/useCoalescedWrite';
-import { KnowledgeGuidesSwitch } from '../knowledge/KnowledgeGuidesSwitch';
 import { SettingsSection } from '../team/workspace/SettingsSection';
+
+/**
+ * 094 — the switch brings the guide's store and its calls with it, so it arrives with the
+ * section rather than in the first screens; until then a still switch holds its place.
+ */
+const KnowledgeGuidesSwitch = lazy(() =>
+  import('../knowledge/KnowledgeGuidesSwitch').then(module => ({
+    default: module.KnowledgeGuidesSwitch
+  }))
+);
 
 type Translator = ReturnType<typeof useI18n>['t'];
 
@@ -450,7 +459,20 @@ function AppearanceSection() {
           ]}
         />
       </div>
-      <KnowledgeGuidesSwitch className="account-knowledge-guides" />
+      <Suspense
+        fallback={
+          <Switch
+            className="account-knowledge-guides"
+            size="sm"
+            checked
+            disabled
+            label={t('knowledgeGuidesSwitch')}
+            onChange={() => undefined}
+          />
+        }
+      >
+        <KnowledgeGuidesSwitch className="account-knowledge-guides" />
+      </Suspense>
     </SettingsSection>
   );
 }
