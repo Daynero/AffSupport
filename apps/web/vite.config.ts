@@ -280,6 +280,34 @@ export default defineConfig(({ mode }) => ({
               includeDependenciesRecursively: false,
               priority: 1
             },
+            /*
+             * 090 — the space's small modules, one chunk. A signed-in space draws the shell and
+             * the explorer at once, and the pieces that come later (the trash, the selection
+             * bar, a task, a launch, the palette) each share a different handful of the same
+             * small modules with them — so the bundler gave every handful a file of its own:
+             * thirty-nine chunks of one or two modules, each a request on the cold entry and a
+             * wrapper around a few hundred bytes.
+             *
+             * What belongs here: a small module (under 3 kB) that loads only with a space and
+             * always on its first screen. A module that is wanted outside a space does not —
+             * it would drag this chunk onto a page that has no space. Nor does a module that a
+             * chunk this one imports from imports back: `materials/download-material.ts` is
+             * left out because the action registry's chunk reads it and holds an icon this chunk
+             * draws, and the two files would load in a circle. Nor does a module somebody
+             * imports on demand: sign-out fetches `useFolderResync.ts` and
+             * `workspaceOperationJournal.ts` to clear what they remember, and from inside this
+             * chunk that fetch would bring the chunk and everything it imports. Only these
+             * modules, not what they import. `tests/space-core-chunk.test.ts` holds what this
+             * must not break: the chunk stays out of the entry's static closure, nothing
+             * imports it on demand, it is in no circle of static imports, and the explorer's
+             * lazy pieces stay files of their own.
+             */
+            {
+              name: 'space-core',
+              test: /[\\/]src[\\/](?:analytics[\\/]file-attempt-errors|api[\\/]recovery|team[\\/](?:notFoundNotice|useScopedRefresh|useScopedRows)|team[\\/]catalog[\\/](?:housekeeping|useCatalogSearch|useMaterialActions|useVisibleSerialRead)|team[\\/]catalog-updater[\\/](?:CatalogGrowCount|analytics|captureCatalogMutationOwner|catalogCommandCoordinator|catalogCommandJournal|catalogRowActivity|updateSoty|useCatalogUpdater)|team[\\/]explorer[\\/](?:BulkTrashPanel|ExplorerProvider|KindIcon|TileHoverFrames|bulkTrashPanelShown|readSettle|selectionGestures|uploadVideoChoice|useSelectionDownload|useSelectionGestures)|team[\\/]labels[\\/]MaterialTags|team[\\/]palette[\\/](?:keys|recent|shortcuts)|team[\\/]preview[\\/]useFreshAddress|team[\\/]processing[\\/]processScope|team[\\/]product-catalog[\\/](?:CatalogFeedAddress|useProductCountMax)|team[\\/]restitch[\\/](?:images|screens)|team[\\/]storage[\\/](?:SpaceStorageWarning|useSpaceStorage)|team[\\/]tasks[\\/](?:TaskStatusControl|useCreateTaskForThing)|team[\\/]workspace[\\/](?:mutationJournal|operationAnalytics)|team[\\/]workspace[\\/]restitch[\\/]restitch-row)\.tsx?$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
             {
               name(id: string) {
                 // Dictionaries have no runtime dependencies. Keep their data separate so UI
