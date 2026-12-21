@@ -516,6 +516,10 @@ export const en = {
   catalogVideoR2ErrorDisabled: 'Copying videos to R2 is not available for this space yet.',
   catalogVideoR2ErrorSource:
     'The video on Drive is unavailable or changed; the catalog keeps its Drive link.',
+  catalogVideoR2ErrorSourceR2: 'The video is unavailable or changed.',
+  catalogVideoR2ErrorUnavailableR2: 'Storage did not answer. The next catalog update retries.',
+  catalogVideoR2ErrorVerificationR2:
+    'The video copy did not pass verification. The next catalog update retries.',
   catalogVideoR2ErrorFormatR2:
     'The catalog needs an MP4 video. Compress this video in Soty to get an MP4, then build the catalog from it.',
   catalogVideoR2ErrorFormat: 'Only MP4 videos can be copied; the catalog keeps its Drive link.',
@@ -4233,7 +4237,7 @@ export const en = {
   materialReasonRestitchUnconfigured: 'The space has no re-stitch settings yet',
   materialReasonNotReady: 'Still being prepared',
   materialReasonTrashed: 'This file is in the trash',
-  materialReasonMissing: 'This file is no longer on the Drive',
+  materialReasonMissing: 'This file is gone',
   teamTaskAttachmentActionFailed: 'Could not complete this attachment action.',
 
   // Beta staging environment. Present in every environment so the keys stay
@@ -6612,10 +6616,6 @@ export const en = {
   knowledgePlaceCatalogsPath: 'Space → Catalogs',
   knowledgePlaceCatalogsSummary:
     'Every catalog of the space: state, next update, schedule. A catalog’s card holds its settings. «Update» runs at once.',
-  knowledgePlaceCatalogSheet: 'Edit the sheet',
-  knowledgePlaceCatalogSheetPath: 'Catalogs → a catalog → Edit the sheet',
-  knowledgePlaceCatalogSheetSummary:
-    'The catalog’s sheet is what Facebook sees. Edit it here: an update overwrites changes made by hand in the Google sheet.',
   knowledgePlaceCatalogContent: 'Change content',
   knowledgePlaceCatalogContentPath: 'Catalogs → a catalog → Change content',
   knowledgePlaceCatalogContentSummary:

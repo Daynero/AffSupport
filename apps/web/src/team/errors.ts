@@ -260,6 +260,11 @@ const SYNC_COPY: Record<string, TranslationKey> = {
   STORAGE_UNREACHABLE: 'spaceStorageErrorUnreachable'
 };
 
+/** Every code the mapper knows, for the guard that keeps Drive out of a Soty-storage space. */
+export function mappedErrorCodes(): readonly string[] {
+  return [...new Set([...TEAM_ERROR_CODES, ...Object.keys(SYNC_COPY)])];
+}
+
 function syncErrorCopy(code: string): TranslationKey | undefined {
   return Object.entries(SYNC_COPY).find(([candidate]) => candidate === code)?.[1];
 }
@@ -278,7 +283,17 @@ const R2_COPY: Partial<Record<string, TranslationKey>> = {
   DRIVE_UNAVAILABLE: 'teamErrorStorageUnavailable',
   RETRY_EXHAUSTED: 'teamErrorStorageUnavailable',
   CURSOR_PROVENANCE_RESET: 'teamErrorStorageUnavailable',
-  SYNC_UNAVAILABLE: 'teamErrorStorageUnavailable'
+  SYNC_UNAVAILABLE: 'teamErrorStorageUnavailable',
+  // The catalog video copy also runs inside a space on Soty storage (its source is the space's own
+  // bucket), so its failures are told without Drive. A full space is STORAGE_QUOTA_EXCEEDED there.
+  VIDEO_R2_SOURCE_UNAVAILABLE: 'catalogVideoR2ErrorSourceR2',
+  VIDEO_R2_PROVIDER_UNAVAILABLE: 'catalogVideoR2ErrorUnavailableR2',
+  VIDEO_R2_PROVIDER_RATE_LIMITED: 'catalogVideoR2ErrorUnavailableR2',
+  VIDEO_R2_TIMEOUT: 'catalogVideoR2ErrorUnavailableR2',
+  VIDEO_R2_CHECKSUM_MISMATCH: 'catalogVideoR2ErrorVerificationR2',
+  VIDEO_R2_PUBLIC_UNREACHABLE: 'catalogVideoR2ErrorVerificationR2',
+  // No producer in the space paths; a missing file there is "no longer here", not a Drive file.
+  DRIVE_FILE_MISSING: 'teamErrorNotFound'
 };
 
 /**

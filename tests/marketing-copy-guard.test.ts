@@ -59,7 +59,6 @@ const GOOGLE_ALLOWED: ReadonlySet<string> = new Set([
   'googleDataUseLink',
   'loginDescription',
   'materialLinkUnavailable',
-  'materialReasonMissing',
   'oauthCancelled',
   'oauthError',
   'oauthLoading',

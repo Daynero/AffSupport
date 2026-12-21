@@ -514,6 +514,11 @@ export const uk: Record<keyof typeof en, string> = {
   catalogVideoR2ErrorDisabled: 'Копіювання відео в R2 поки недоступне для цього простору.',
   catalogVideoR2ErrorSource:
     'Відео на Drive недоступне або змінилося; каталог лишається на посиланні Drive.',
+  catalogVideoR2ErrorSourceR2: 'Відео недоступне або змінилося.',
+  catalogVideoR2ErrorUnavailableR2:
+    'Сховище не відповіло. Наступне оновлення каталогу повторить спробу.',
+  catalogVideoR2ErrorVerificationR2:
+    'Копія відео не пройшла звірку. Наступне оновлення каталогу повторить спробу.',
   catalogVideoR2ErrorFormatR2:
     'Для каталогу потрібне відео MP4. Стисніть це відео в Soty — вийде MP4 — і зберіть каталог із нього.',
   catalogVideoR2ErrorFormat: 'Копіюються лише відео MP4; каталог лишається на посиланні Drive.',
@@ -4212,7 +4217,7 @@ export const uk: Record<keyof typeof en, string> = {
   materialReasonRestitchUnconfigured: 'У просторі ще немає налаштувань перезашивки',
   materialReasonNotReady: 'Ще готується',
   materialReasonTrashed: 'Цей файл у кошику',
-  materialReasonMissing: 'Цього файлу вже немає на диску',
+  materialReasonMissing: 'Цього файлу вже немає',
   teamTaskAttachmentActionFailed: 'Не вдалося виконати дію з вкладенням.',
 
   betaBadge: 'БЕТА',
@@ -6588,10 +6593,6 @@ export const uk: Record<keyof typeof en, string> = {
   knowledgePlaceCatalogsPath: 'Простір → Каталоги',
   knowledgePlaceCatalogsSummary:
     'Усі каталоги простору: стан, наступне оновлення, розклад. Картка каталогу — налаштування одного. «Оновити» — одразу.',
-  knowledgePlaceCatalogSheet: 'Редагувати таблицю',
-  knowledgePlaceCatalogSheetPath: 'Каталоги → каталог → Редагувати таблицю',
-  knowledgePlaceCatalogSheetSummary:
-    'Таблиця каталогу — те, що бачить Facebook. Правте тут: оновлення перепише ручні зміни в Google-таблиці.',
   knowledgePlaceCatalogContent: 'Змінити вміст',
   knowledgePlaceCatalogContentPath: 'Каталоги → каталог → Змінити вміст',
   knowledgePlaceCatalogContentSummary:
