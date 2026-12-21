@@ -150,7 +150,15 @@ const FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE = 123_500;
 // in the section warm-up; 088's 6.2 kB on the space's first screen (the reinsert queue in
 // catalogRowState, the Studio seed) and 1.2 kB in the warm-up stay charged. Margin 437 B for
 // the split by share and the Node/zlib difference. To be cut at the next re-baseline.
-const FEATURE_088_LAZY_SHARED_ALLOWANCE = 22_800;
+// 088, 2026-12-21, after 0b9e81119: the reinsert queue left the first screen too. Its chunk
+// `reinsertQueue` (3 975 B gzip, the queue and useCatalogReinsert) is reached only through
+// `import()` in catalog-updater/reinsert/useCatalogReinsert.ts:30 (loaded when a replacement
+// starts) — and the Studio's seed chunk (`studio/seed`, 457 B) through `import()` in
+// materials/MaterialActionHost.tsx:323; neither is in the
+// static closure of index + ProtectedSoty + TeamSpace + WorkspaceShell + ExplorerShell (checked
+// in the build manifest: both are dynamic entries). 4 432 B measured as whole chunks, all of it
+// 088's own code; margin 468 B. To be cut at the next re-baseline.
+const FEATURE_088_LAZY_SHARED_ALLOWANCE = 27_700;
 // 086 (tail-video admin panels), 2026-12-21: 5 500 B measured against 087's base — tail-pool.ts
 // (api), TailVideoPanel and TailCopiesPanel, plus shared/tail-copies, each module's share of its
 // chunk's gzip. Since ProtectedSoty renders AdminPage through a `lazy()` import
