@@ -6754,3 +6754,10 @@ undo would be refused), `private.catalog_content_hold` (waits at most 5 s for th
 To go back: re-run those four bodies from 20270126100000. The edge of this wave reads both answers; an older
 edge treats `done` as an unknown answer (INVALID_RESPONSE) — deploy the edge with the migration.
 No table, grant or job changes.
+
+## 20270128100000 — foreign keys onto team_materials get indexes (deleting for good took a second per file)
+
+Only adds indexes; no data, column, constraint or function changes. To reverse, drop them: for each
+`<table>_<column>_ix` the migration creates (25, all partial: `where <column> is not null`),
+`drop index if exists <schema>.<table>_<column>_ix;`. The only effect is that deleting a material goes
+back to reading the referencing tables in full.
