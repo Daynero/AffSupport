@@ -649,38 +649,49 @@ describe('a window that moves after it opened: the pin follows its title', () =>
     await waitFor(() => expect(pinY()).toBe(before - (362 - 158)));
   });
 
-  it('reads again when an animation in the window ends; one that never ends is passed over', async () => {
-    let finish!: () => void;
-    const settling = {
+  it('follows the title while something holding the window animates; a spinner alone does not move it', async () => {
+    const running = (endTime: number, target: Element) => ({
       playState: 'running',
-      effect: { getComputedTiming: () => ({ endTime: 200 }) },
-      finished: new Promise<void>(resolve => (finish = resolve))
-    };
-    const spinner = {
-      playState: 'running',
-      effect: { getComputedTiming: () => ({ endTime: Infinity }) },
-      finished: new Promise<void>(() => {})
-    };
-    (HTMLElement.prototype as { getAnimations?: unknown }).getAnimations = () => [
-      settling,
-      spinner
-    ];
-    await seed();
-    render(
-      <>
-        <Window />
-        <KnowledgeLayer />
-      </>
-    );
-    await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
-    const before = pinY();
-
-    titleTop = 158;
-    await act(async () => {
-      await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+      effect: { target, getComputedTiming: () => ({ endTime }) }
     });
-    expect(pinY()).toBe(before);
-    await act(async () => finish());
-    await waitFor(() => expect(pinY()).toBe(before - (362 - 158)));
+    const doc = document as { getAnimations?: unknown };
+    const own = HTMLElement.prototype as { getAnimations?: unknown };
+    let opening = true;
+    // The overlay's opening, on an ancestor of the window: only the document lists it.
+    doc.getAnimations = () => (opening ? [running(300, document.body)] : []);
+    // Inside the window, a spinner that never ends.
+    own.getAnimations = function (this: HTMLElement) {
+      return [running(Infinity, this)];
+    };
+    try {
+      await seed();
+      render(
+        <>
+          <Window />
+          <KnowledgeLayer />
+        </>
+      );
+      await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+      const before = pinY();
+
+      // While the overlay opens, every frame reads again: the pin follows.
+      titleTop = 158;
+      await waitFor(() => expect(pinY()).toBe(before - (362 - 158)));
+
+      // At rest, with only the spinner, nothing reads again on its own.
+      opening = false;
+      await act(async () => {
+        for (let frame = 0; frame < 3; frame++)
+          await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+      });
+      titleTop = 300;
+      await act(async () => {
+        for (let frame = 0; frame < 3; frame++)
+          await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+      });
+      expect(pinY()).toBe(before - (362 - 158));
+    } finally {
+      delete doc.getAnimations;
+    }
   });
 });

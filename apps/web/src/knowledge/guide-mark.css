@@ -25,7 +25,7 @@
 .kg-pin-body--row {
   --kg-pin-size: calc(var(--control-height-sm) + var(--space-1));
 }
-.kg-pin-body--row .kg-glyph {
+.kg-pin-body.kg-pin-body--row .kg-glyph {
   width: var(--space-6);
   height: var(--space-6);
 }
