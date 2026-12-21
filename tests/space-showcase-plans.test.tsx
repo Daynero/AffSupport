@@ -32,11 +32,11 @@ it('defaults to Solo, switches exclusively and prepares the selected price witho
     </ToastProvider>
   );
   const radios = screen.getAllByRole('radio') as HTMLInputElement[];
-  expect(screen.getByText('Перший місяць +7 днів безкоштовно')).toBeTruthy();
+  expect(screen.getByText('Перший місяць триває на 7 днів довше')).toBeTruthy();
   expect(radios.map(r => r.checked)).toEqual([true, false]);
   const open = vi.spyOn(window, 'open').mockImplementation(() => null);
   expect(client.joinWaitlist).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Написати адміністратору' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Підключити тариф' }));
   const soloUrl = new URL(String(open.mock.calls[0][0]));
   expect(soloUrl.origin + soloUrl.pathname).toBe('https://t.me/Roma_mbuyer');
   expect(soloUrl.searchParams.get('text')).toContain('„Соло“ за $20/місяць');
@@ -44,7 +44,7 @@ it('defaults to Solo, switches exclusively and prepares the selected price witho
   expect(client.joinWaitlist).toHaveBeenLastCalledWith('solo', 'telegram');
   fireEvent.click(radios[1]);
   expect(radios.map(r => r.checked)).toEqual([false, true]);
-  fireEvent.click(screen.getByRole('button', { name: 'Написати адміністратору' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Підключити тариф' }));
   const teamUrl = new URL(String(open.mock.calls[1][0]));
   expect(teamUrl.searchParams.get('text')).toContain('„Команда“ за від $30/місяць');
   expect(teamUrl.searchParams.get('text')).toContain('7 бонусними днями до першого місяця');

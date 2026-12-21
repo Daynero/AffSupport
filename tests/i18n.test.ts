@@ -115,7 +115,7 @@ describe('language selection and dictionaries', () => {
     expect(translate('en', 'macAppleSilicon')).toBe('Mac (Apple Silicon)');
     expect(translate('uk', 'macAppleSilicon')).toBe('Mac (Apple Silicon)');
     expect(translate('en', 'windows')).toBe('Windows');
-    expect(translate('uk', 'windowsComingSoonBody')).toContain('ще в розробці');
+    expect(translate('uk', 'windowsComingSoonBody')).toContain('зараз недоступний');
   });
 
   it('formats timer/status/tooltip text in both languages', () => {

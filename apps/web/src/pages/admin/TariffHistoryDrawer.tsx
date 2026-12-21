@@ -15,7 +15,12 @@ import {
 } from '../../components/ui/index';
 import { useI18n, type Language, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../../team/errors';
-import { formatTariffDay, formatTariffMoment, pluralForm } from '../../team/tariffs/format';
+import {
+  formatTariffDay,
+  formatTariffMoment,
+  planName,
+  pluralForm
+} from '../../team/tariffs/format';
 import { eventField, eventNumber, newestFirst } from './tariffModel';
 
 /**
@@ -28,6 +33,18 @@ import { eventField, eventNumber, newestFirst } from './tariffModel';
  */
 
 type Translate = (key: TranslationKey, values?: Record<string, string | number>) => string;
+
+/** The plan an event row names, called by the grid's name for its code. */
+function historyPlan(row: Parameters<typeof eventField>[0], language: Language): string {
+  return planName(
+    {
+      planCode: eventField(row, 'planCode'),
+      planNameUk: eventField(row, 'planNameUk'),
+      planNameEn: eventField(row, 'planNameEn')
+    },
+    language
+  );
+}
 
 function describe(
   event: AdminTariffEvent,
@@ -42,7 +59,7 @@ function describe(
     case 'granted':
       return t('adminTariffEventGranted', {
         actor,
-        plan: eventField(after, 'planNameUk') ?? eventField(after, 'planCode') ?? '',
+        plan: historyPlan(after, language),
         date: day(eventField(after, 'endsOn'))
       });
     case 'extended':
@@ -64,7 +81,7 @@ function describe(
         parts.push(
           t('adminTariffEventPlan', {
             actor,
-            plan: eventField(after, 'planNameUk') ?? toPlan
+            plan: historyPlan(after, language) || toPlan
           })
         );
       }

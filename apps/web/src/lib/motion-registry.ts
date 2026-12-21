@@ -154,6 +154,8 @@ export function screenOf(route: string): ScreenKind {
   if (pathname === '/') return 'tools_home';
   if (pathname === '/privacy' || pathname === '/terms' || pathname === '/data-deletion')
     return 'public_legal';
+  // The open pricing and install pages move like the other static public pages (093).
+  if (pathname === '/pricing' || pathname === '/install') return 'public_legal';
   if (pathname === '/login' || pathname.startsWith('/auth/')) return 'auth';
   if (pathname === '/account') return 'account';
   if (pathname === '/admin') return 'admin';

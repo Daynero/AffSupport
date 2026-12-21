@@ -20,6 +20,7 @@ import {
   fillRatio
 } from '../components/ui/index';
 import { ToastProvider } from '../components/toast';
+import { PromoCodesPanel } from './admin/PromoCodesPanel';
 import { TariffsPanel } from './admin/TariffsPanel';
 import { ReleaseTestersCard } from './admin/ReleaseTestersCard';
 import { StorageR2PilotsCard } from './admin/StorageR2PilotsCard';
@@ -353,6 +354,7 @@ export default function AdminPage() {
         panelId={id => `admin-panel-${id}`}
         items={[
           { id: 'tariffs', label: t('adminTabTariffs') },
+          { id: 'codes', label: t('adminTabCodes') },
           { id: 'imagePool', label: t('adminTabImagePool') },
           { id: 'tailPool', label: t('adminTabTailPool') },
           { id: 'aiBudget', label: t('aiBudgetTitle') },
@@ -367,6 +369,10 @@ export default function AdminPage() {
           <ToastProvider>
             <TariffsPanel />
           </ToastProvider>
+        </div>
+      ) : tab === 'codes' ? (
+        <div role="tabpanel" id="admin-panel-codes" aria-labelledby="tab-codes">
+          <PromoCodesPanel />
         </div>
       ) : tab === 'imagePool' ? (
         <div role="tabpanel" id="admin-panel-imagePool" aria-labelledby="tab-imagePool">
@@ -721,7 +727,8 @@ export default function AdminPage() {
   );
 }
 
-type AdminTab = 'tariffs' | 'imagePool' | 'tailPool' | 'aiBudget' | 'access' | 'vady' | 'analytics';
+type AdminTab =
+  'tariffs' | 'codes' | 'imagePool' | 'tailPool' | 'aiBudget' | 'access' | 'vady' | 'analytics';
 
 /** Loading placeholders that mirror the loaded dashboard geometry — the
  * metric grid, activity chart card, the two breakdown lists and the users

@@ -14,6 +14,8 @@ import { webTools } from './tool-registry';
  */
 export const protectedPaths = [
   '/',
+  // An open page that a sign-in comes back to: the pricing page, where "Get started" leaves from.
+  '/pricing',
   '/account',
   '/admin',
   '/auth/handoff',
