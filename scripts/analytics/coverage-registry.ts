@@ -2407,11 +2407,8 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     terminal: [
       { event: 'feature_enabled', correlate: 'none' },
       { event: 'setting_changed', correlate: 'none' },
-      {
-        event: 'feature_help_opened',
-        correlate: 'none',
-        producerStatus: 'unsupported_by_producer'
-      },
+      // 093: emitted by the referral rules window (`feature_identifier` = referral-rules).
+      { event: 'feature_help_opened', correlate: 'none' },
       { event: 'feature_disabled', correlate: 'none', producerStatus: 'unsupported_by_producer' }
     ],
     platforms: BOTH,

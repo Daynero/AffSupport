@@ -183,7 +183,16 @@ export const TARIFF_ADDONS = {
 } as const satisfies Record<string, readonly TariffAddon[]>;
 
 /** The referral bonus for someone who comes with a friend's code. */
-export const REFERRAL = { percent: 15, months: 12, bonusDays: 60, cellsMultiplier: 2 } as const;
+export const REFERRAL = {
+  percent: 15,
+  months: 12,
+  bonusDays: 60,
+  cellsMultiplier: 2,
+  /** Days an accrual waits before it reaches the bonus account. */
+  holdDays: 30,
+  /** The least that can be withdrawn in USDT, in dollars. */
+  minPayoutUsd: 20
+} as const;
 
 /** What a team of this size costs a month. */
 export function teamPriceMonthUsd(people: number): number {
