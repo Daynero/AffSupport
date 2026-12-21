@@ -11,7 +11,15 @@ import { privateCacheActor } from '../private-cache-scope';
  */
 
 export type TaskCreatedSource =
-  'board' | 'material' | 'selection' | 'launch' | 'studio' | 'catalog' | 'duplicate' | 'assistant';
+  | 'board'
+  | 'material'
+  | 'selection'
+  | 'launch'
+  | 'studio'
+  | 'catalog'
+  | 'duplicate'
+  | 'assistant'
+  | 'account';
 
 /** The closed words of the task events' `source_kind`: where, to whom, by whom, what, which. */
 export type TeamTaskAnalyticsKind =
