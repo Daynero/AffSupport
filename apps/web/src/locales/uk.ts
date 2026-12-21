@@ -4321,17 +4321,17 @@ export const uk: Record<keyof typeof en, string> = {
   teamDraftDeleteDone: 'Чернетку простору видалено',
   teamSpaceDetachedTitle: 'Простір не підключено до сховища',
   teamSpaceDetachedBody:
-    'Його теку в Google Drive відключили, тому файли тут не показані. Нічого не видалено — файли лишились у Drive.',
+    'Його папку в Google Drive відключили, тому файли тут не показані. Нічого не видалено — файли лишились у Drive.',
   teamSpaceReauthTitle: 'Підключення до Google Drive треба поновити',
   teamSpaceReauthBody:
-    'Доступ до підключеної теки минув, тому файли не вдається показати, доки його не поновлять.',
+    'Доступ до підключеної папки минув, тому файли не вдається показати, доки його не поновлять.',
   teamSpaceStorageUnavailableTitle: 'Google Drive недоступний',
   teamSpaceStorageUnavailableBody:
-    'Дістатися підключеної теки зараз не вдається. Зазвичай це минає само.',
+    'Дістатися підключеної папки зараз не вдається. Зазвичай це минає само.',
   teamSpacePendingTitle: 'Простір ще налаштовують',
-  teamSpacePendingBody: 'Його теку ще не підключили, тож показувати нічого.',
+  teamSpacePendingBody: 'Його папку ще не підключили, тож показувати нічого.',
   teamSpaceStateOpenSettings: 'Відкрити налаштування простору',
-  teamSpaceStateAskOwner: 'Попросіть власника простору знову підключити теку.',
+  teamSpaceStateAskOwner: 'Попросіть власника простору знову підключити папку.',
   teamUndo: 'Скасувати',
   teamToastRestored: 'Відновлено',
   teamTrashTitle: 'Кошик',
@@ -4386,7 +4386,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamToastAttachmentDetached: '«{name}» відкріплено від завдання',
   teamDriveDetachConfirmTitle: 'Відключити Google Drive?',
   teamDriveDetachConfirmBody:
-    'Усі учасники простору втратять доступ до його файлів тут. З Google Drive нічого не видаляється, а повторне підключення тієї ж теки поверне каталог.',
+    'Усі учасники простору втратять доступ до його файлів тут. З Google Drive нічого не видаляється, а повторне підключення тієї ж папки поверне каталог.',
   teamInvitationRevokeConfirmTitle: 'Відкликати запрошення для {email}?',
   teamInvitationRevokeConfirmBody:
     'Посилання з цього запрошення перестане працювати. Потім можна запросити знову.',
@@ -5115,7 +5115,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamErrorDeliveryUnavailable: 'Повідомлення не вдалося доставити.',
   teamErrorOAuthApprovalRequired:
     'Google має схвалити цей доступ, перш ніж ним можна користуватися.',
-  teamErrorRootEscape: 'Ця тека поза межами теки простору.',
+  teamErrorRootEscape: 'Ця папка поза межами папки простору.',
   teamErrorAgentRequired:
     'Soty не запущений на цьому компʼютері — запусти його, щоб обробляти файли.',
   teamErrorAgentUpdateRequired: 'Оновіть Soty на цьому компʼютері, щоб це запустити.',
