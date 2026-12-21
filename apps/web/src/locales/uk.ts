@@ -6553,11 +6553,11 @@ export const uk: Record<keyof typeof en, string> = {
   knowledgePlaceSpaceFind: 'Перейти до… (⌘K)',
   knowledgePlaceSpaceFindPath: 'Простір → Перейти до… (⌘K)',
   knowledgePlaceSpaceFindSummary:
-    'Швидкий пошук усього в просторі: файл, тека, завдання, розділ чи дія. Натисніть ⌘K, введіть кілька літер, Enter.',
+    'Швидкий пошук усього в просторі: файл, папка, завдання, розділ чи дія. Натисніть ⌘K, введіть кілька літер, Enter.',
   knowledgePlaceExplorer: 'Провідник',
   knowledgePlaceExplorerPath: 'Простір → Провідник',
   knowledgePlaceExplorerSummary:
-    'Файли простору. Перетягніть відео сюди, і вони в просторі. Теки, пошук, сітка або список, перегляд пробілом.',
+    'Файли простору. Перетягніть відео сюди, і вони в просторі. Папки, пошук, сітка або список, перегляд пробілом.',
   knowledgePlaceExplorerActions: 'Дії над файлами',
   knowledgePlaceExplorerActionsPath: 'Простір → Провідник → виділені файли',
   knowledgePlaceExplorerActionsSummary:
@@ -6594,6 +6594,10 @@ export const uk: Record<keyof typeof en, string> = {
   knowledgePlaceCatalogSheetPath: 'Каталоги → каталог → Редагувати таблицю',
   knowledgePlaceCatalogSheetSummary:
     'Таблиця каталогу — те, що бачить Facebook. Правте тут: оновлення перепише ручні зміни в Google-таблиці.',
+  knowledgePlaceCatalogContent: 'Змінити вміст',
+  knowledgePlaceCatalogContentPath: 'Каталоги → каталог → Змінити вміст',
+  knowledgePlaceCatalogContentSummary:
+    'Посилання, ціни й тексти — в одному каталозі чи в кількох одразу. Виділіть каталоги, оберіть дію й застосуйте.',
   knowledgePlaceCatalogImages: 'Зображення каталогу',
   knowledgePlaceCatalogImagesPath: 'Каталоги → Зображення',
   knowledgePlaceCatalogImagesSummary:
@@ -6608,7 +6612,7 @@ export const uk: Record<keyof typeof en, string> = {
   knowledgePlaceStudioInserts: 'Авто-вставки',
   knowledgePlaceStudioInsertsPath: 'Студія → Авто-вставки',
   knowledgePlaceStudioInsertsSummary:
-    'Відео з голосом + теки вставок. Soty ставить вставки під слова. Кліп можна замінити кліком.',
+    'Відео з голосом + папки вставок. Soty ставить вставки під слова. Кліп можна замінити кліком.',
   knowledgePlaceStudioReinsert: 'Замінити вставки',
   knowledgePlaceStudioReinsertPath: 'Студія → Замінити вставки',
   knowledgePlaceStudioReinsertSummary: 'Готовий ролик — нові вставки. Кілька варіацій за раз.',

@@ -6622,6 +6622,10 @@ export const en = {
   knowledgePlaceCatalogSheetPath: 'Catalogs → a catalog → Edit the sheet',
   knowledgePlaceCatalogSheetSummary:
     'The catalog’s sheet is what Facebook sees. Edit it here: an update overwrites changes made by hand in the Google sheet.',
+  knowledgePlaceCatalogContent: 'Change content',
+  knowledgePlaceCatalogContentPath: 'Catalogs → a catalog → Change content',
+  knowledgePlaceCatalogContentSummary:
+    'Links, prices and texts — in one catalog or in several at once. Select the catalogs, pick an action and apply.',
   knowledgePlaceCatalogImages: 'Catalog images',
   knowledgePlaceCatalogImagesPath: 'Catalogs → Images',
   knowledgePlaceCatalogImagesSummary:
