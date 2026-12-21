@@ -34,10 +34,26 @@ vi.mock('../apps/web/src/knowledge/GuideMark', async importOriginal => {
   };
 });
 
+const raw = vi.hoisted(() => ({ read: vi.fn() }));
+vi.mock('../apps/web/src/auth/AuthContext', async importOriginal => ({
+  ...(await importOriginal<typeof import('../apps/web/src/auth/AuthContext')>()),
+  useOptionalAuth: () => ({ status: 'authenticated', user: { id: 'user-1' } })
+}));
+vi.mock('../apps/web/src/knowledge/knowledge-read', async importOriginal => ({
+  ...(await importOriginal<typeof import('../apps/web/src/knowledge/knowledge-read')>()),
+  readKnowledgeRaw: raw.read
+}));
+
 import { loadLanguage } from '../apps/web/src/i18n';
 import { waitFor as pollUntil } from './support/wait.js';
 import { KnowledgeRoot } from '../apps/web/src/knowledge/KnowledgeRoot';
-import { resetKnowledgeStore } from '../apps/web/src/knowledge/knowledge-store';
+import {
+  guideMarkState,
+  knowledgeSnapshot,
+  resetKnowledgeStore
+} from '../apps/web/src/knowledge/knowledge-store';
+import { KnowledgeBoot } from '../apps/web/src/knowledge/KnowledgeBoot';
+import { KnowledgeGuidesSwitch } from '../apps/web/src/knowledge/KnowledgeGuidesSwitch';
 
 const READY = {
   enabled: true,
@@ -72,6 +88,8 @@ beforeEach(() => {
   window.localStorage.setItem('language', 'uk');
   api.state.mockReset().mockResolvedValue(structuredClone(READY));
   api.mark.mockReset().mockResolvedValue(undefined);
+  api.setEnabled.mockReset().mockResolvedValue(undefined);
+  raw.read.mockReset().mockResolvedValue(structuredClone(READY));
   track.mockReset();
   boom.on = false;
   resetKnowledgeStore();
@@ -105,6 +123,27 @@ describe('the section pin, pressed in the real root', () => {
     expect(loops).toEqual([]);
     expect(track).not.toHaveBeenCalledWith('error_occurred', expect.anything());
     errors.mockRestore();
+  });
+});
+
+describe('the way back', () => {
+  it('the atlas article unticks «Більше не показувати», and the pin is back', async () => {
+    const dismissed = {
+      ...READY,
+      progress: [
+        { place: 'launches', videoVersion: 1, opened: true, completed: false, dismissed: true }
+      ]
+    };
+    api.state.mockResolvedValue(structuredClone(dismissed));
+    window.history.replaceState(null, '', '/team/s1/launches?knowledge=launches');
+    const user = userEvent.setup();
+    render(<KnowledgeRoot userId="user-1" />);
+    const box = await screen.findByRole('checkbox', { name: 'Більше не показувати' });
+    expect((box as HTMLInputElement).checked).toBe(true);
+    await user.click(box);
+    expect(api.mark).toHaveBeenCalledWith('launches', 1, 'restored');
+    expect((box as HTMLInputElement).checked).toBe(false);
+    expect(guideMarkState(knowledgeSnapshot(), 'launches')).toBe('seen');
   });
 });
 

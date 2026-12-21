@@ -385,7 +385,18 @@ function AtlasArticle({
             onStarted={() => trackStarted(place, 'atlas')}
             onEnded={ms => trackEnded(place, 'atlas', ms)}
           />
-          {length && <span className="kg-atlas-length">{t('knowledgeVideoMeta', { length })}</span>}
+          <div className="kg-atlas-video-foot">
+            {length && (
+              <span className="kg-atlas-length">{t('knowledgeVideoMeta', { length })}</span>
+            )}
+            {/* The way back after «Більше не показувати»: untick, and the pin returns. */}
+            <Checkbox
+              size="sm"
+              label={t('knowledgeDontShow')}
+              checked={isDismissed(snapshot, place)}
+              onChange={checked => markKnowledge(place, checked ? 'dismissed' : 'restored')}
+            />
+          </div>
         </div>
       )}
       {nearby.length > 0 && (
