@@ -104,7 +104,8 @@
   --holiday-cap-x: calc(var(--space-6) * 3);
 }
 :root[data-holiday='winter'] .team-space-shell-body {
-  --holiday-cap-x: calc(var(--space-6) * 2);
+  /* Past the tab row: the guide's pin for a section sits under the active tab. */
+  --holiday-cap-x: 52%;
 }
 :root[data-holiday='winter'] .home-section--spaces .home-tile {
   --holiday-cap-x: var(--space-6);
@@ -114,7 +115,7 @@
   --holiday-cap-x: var(--space-4);
 }
 :root[data-holiday='winter'][data-holiday-seed='1'] .team-space-shell-body {
-  --holiday-cap-x: 46%;
+  --holiday-cap-x: 64%;
 }
 
 :root[data-holiday='winter'][data-holiday-seed='2'] .team-space-shell-chrome {
@@ -128,7 +129,7 @@
 }
 
 :root[data-holiday='winter'][data-holiday-seed='3'] .team-space-shell-body {
-  --holiday-cap-x: 30%;
+  --holiday-cap-x: 58%;
 }
 
 /* One column of tools carries a drift on its first tile: the middle one, or the first
