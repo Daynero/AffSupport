@@ -512,9 +512,26 @@ export function useMaterialActionHost({
           onClose={() => setPrompt(null)}
           busy={actions.busy}
           initialFocus="#material-rename-name"
+          footer={
+            <>
+              <Button color="neutral" variant="ghost" onClick={() => setPrompt(null)}>
+                {t('teamCancel')}
+              </Button>
+              <Button
+                type="submit"
+                form="material-rename-form"
+                color="primary"
+                variant="solid"
+                loading={actions.busy}
+                disabled={renameClash}
+              >
+                {t('teamFileRename')}
+              </Button>
+            </>
+          }
         >
           <form
-            className="team-material-inline-form"
+            id="material-rename-form"
             onSubmit={event => {
               event.preventDefault();
               // The same name is not a change: nothing to ask the storage, nothing to leave open.
@@ -542,14 +559,6 @@ export function useMaterialActionHost({
                 onChange={event => setNewName(event.target.value)}
               />
             </FormField>
-            <div className="team-dialog-actions">
-              <Button color="neutral" variant="ghost" onClick={() => setPrompt(null)}>
-                {t('teamCancel')}
-              </Button>
-              <Button color="primary" variant="solid" type="submit" loading={actions.busy}>
-                {t('teamFileRename')}
-              </Button>
-            </div>
           </form>
         </Modal>
       )}
@@ -568,6 +577,11 @@ export function useMaterialActionHost({
           size="sm"
           title={t('materialTagsOf', { name: material.name })}
           onClose={() => setPrompt(null)}
+          footer={
+            <Button color="neutral" variant="ghost" onClick={() => setPrompt(null)}>
+              {t('teamClose')}
+            </Button>
+          }
         >
           <Suspense fallback={<LoadingState label={t('loading')} />}>
             <MaterialTagMenu teamId={teamId} targets={[{ id: material.id }]} />
@@ -579,6 +593,9 @@ export function useMaterialActionHost({
           teamId={teamId}
           client={browseClient}
           title={t('teamFileMoveTitle', { name: material.name })}
+          startFolderId={material.parentFolderId ?? null}
+          currentFolderId={material.parentFolderId ?? null}
+          allowCreate={isR2Space(teamId)}
           onClose={() => setPrompt(null)}
           onSelect={folder => {
             setPrompt(null);

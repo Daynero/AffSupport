@@ -12,6 +12,7 @@ import { EXPLORER_SEARCH_ATTRIBUTE } from './ExplorerToolbar';
 import { requestRename } from './detailsPane';
 import { rangeBetween } from './selectionGestures';
 import { isR2Space } from '../../api/space-storage';
+import { verticalNeighbour } from './gridNavigation';
 
 /**
  * The explorer's keys, out of `ExplorerShell` (070, FR-001): the content area's own, and the
@@ -119,24 +120,24 @@ export function useExplorerKeyboard({
     if ((event.metaKey || event.ctrlKey || event.altKey) && !trashKey) return;
     const index = sortedRows.findIndex(row => row.id === selectedId);
     const last = sortedRows.length - 1;
-    const step = view === 'grid' ? gridColumns(event.currentTarget) : 1;
+    /* In the grid, "below" is read off the screen — the folder strip has tracks of its own. */
+    const vertical = (direction: 1 | -1): TeamMaterialRow | undefined => {
+      if (view !== 'grid') return sortedRows[Math.max(0, Math.min(last, index + direction))];
+      const id = verticalNeighbour(
+        event.currentTarget,
+        new Set(sortedRows.map(row => row.id)),
+        selectedId,
+        direction
+      );
+      return sortedRows.find(row => row.id === id);
+    };
     let next: TeamMaterialRow | undefined;
     switch (event.key) {
       case 'ArrowDown':
-        // Rows of the real column count; on the last full row a part row below is still reached.
-        next =
-          sortedRows[
-            index < 0
-              ? 0
-              : index + step <= last
-                ? index + step
-                : Math.floor(index / step) < Math.floor(last / step)
-                  ? last
-                  : index
-          ];
+        next = index < 0 ? sortedRows[0] : vertical(1);
         break;
       case 'ArrowUp':
-        next = sortedRows[index < 0 ? 0 : index - step >= 0 ? index - step : index];
+        next = index < 0 ? sortedRows[0] : vertical(-1);
         break;
       case 'ArrowRight':
         if (view !== 'grid') return;
@@ -351,18 +352,4 @@ function inOverlay(target: HTMLElement | null): boolean {
   return Boolean(
     target?.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')
   );
-}
-
-function gridColumns(element: HTMLElement): number {
-  const grid = element.querySelector<HTMLElement>('.team-explorer-grid');
-  if (!grid) return 1;
-  const tiles = grid.querySelectorAll<HTMLElement>('.team-explorer-tile');
-  if (tiles.length < 2) return 1;
-  const firstTop = tiles[0]!.offsetTop;
-  let columns = 1;
-  for (let index = 1; index < tiles.length; index += 1) {
-    if (tiles[index]!.offsetTop !== firstTop) break;
-    columns += 1;
-  }
-  return Math.max(1, columns);
 }

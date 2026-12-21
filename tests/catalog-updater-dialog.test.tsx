@@ -407,7 +407,8 @@ it('shows per-catalog frequency, next run and confirmed success without hovering
   });
   renderDialog(client([item], running));
   await screen.findByLabelText('polo.mp4 catalog');
-  expect(screen.getByText('Every 6 h')).toBeTruthy();
+  // 091: six hours is a ready choice of the schedule, said in full.
+  expect(screen.getByText('Every 6 hours')).toBeTruthy();
   expect(screen.getByText(/20\/11/)).toBeTruthy();
   // The last success is the word «Updated» with its time: there is no column for it.
   expect(wordKind()).toBe('updated');

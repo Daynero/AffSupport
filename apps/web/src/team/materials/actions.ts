@@ -136,6 +136,8 @@ export type ActionHost =
   | 'explorer-row'
   | 'explorer-tile'
   | 'explorer-detail'
+  /** The file viewer's header: the explorer's own list, minus «Open» — the file is open (090). */
+  | 'preview'
   | 'search-result'
   | 'task-attachment'
   | 'updater-row'
@@ -291,7 +293,10 @@ const carriesMetadata = (m: MaterialRef) =>
 const isText = (m: MaterialRef) => m.category === 'transcript' || m.category === 'text';
 /** The explorer's own surfaces: the folder it is showing is already on screen. */
 const inExplorer = (c: ActionContext) =>
-  c.host === 'explorer-row' || c.host === 'explorer-tile' || c.host === 'explorer-detail';
+  c.host === 'explorer-row' ||
+  c.host === 'explorer-tile' ||
+  c.host === 'explorer-detail' ||
+  c.host === 'preview';
 
 function may(context: ActionContext, flag: TeamPermissionFlag): Availability {
   return context.permissions?.[flag] ? OK : no('NO_PERMISSION');
@@ -373,7 +378,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     labelKey: 'materialActionOpen',
     icon: Eye,
     inlinePriority: 100,
-    applies: () => true,
+    applies: (_material, context) => context.host !== 'preview',
     available: material => ready(material)
   },
   {
@@ -395,7 +400,8 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     inlinePriority: null,
     // Everywhere but the card itself (070, T025): the updater's row and a task's
     // attachment open the same card the explorer's pane is, over themselves.
-    applies: (_material, context) => context.host !== 'explorer-detail',
+    applies: (_material, context) =>
+      context.host !== 'explorer-detail' && context.host !== 'preview',
     available: () => OK
   },
   {
@@ -423,8 +429,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     // каталог, зроби швидкий запуск чи детальний»): a catalog is made by a launch, named by the
     // space's template, never by a window of its own.
     inlinePriority: 80,
-    applies: (material, context) =>
-      isCreative(material) && context.host !== 'selection' && context.host !== 'explorer-detail',
+    applies: (material, context) => isCreative(material) && context.host !== 'selection',
     available: (material, context) => all(ready(material), may(context, 'upload'))
   },
   {
@@ -434,8 +439,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     labelKey: 'materialActionLaunchFull',
     icon: SlidersHorizontal,
     inlinePriority: null,
-    applies: (material, context) =>
-      isCreative(material) && context.host !== 'selection' && context.host !== 'explorer-detail',
+    applies: (material, context) => isCreative(material) && context.host !== 'selection',
     available: (material, context) => all(ready(material), may(context, 'edit'))
   },
   {

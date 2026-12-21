@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook } from '@testing-library/react';
+import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useExplorerReveal } from '../apps/web/src/team/explorer/useExplorerReveal';
 import { emptyTeamRouteQuery, type TeamRouteQuery } from '../apps/web/src/team/routes';
@@ -25,7 +25,8 @@ function input(
       select: vi.fn(),
       nodes: [FOLDER],
       nodeOf: (id: string) => (id === FOLDER.driveFileId ? FOLDER : undefined),
-      pathTo: () => []
+      pathTo: () => [],
+      refreshStrict: vi.fn(async () => undefined)
     } as unknown as Input['explorer'],
     currentFolderId: query.folderId ?? null,
     page: {
@@ -56,6 +57,45 @@ describe('an address the space cannot answer', () => {
     renderHook((p: Input) => useExplorerReveal(p), { initialProps: props });
     expect(props.onNotFound.mock.calls).toEqual([['folder']]);
     expect(props.onQueryChange).toHaveBeenCalledWith({ folderId: null, itemId: 'file-1' });
+  });
+
+  it('a folder alone in the address, gone from the tree, is told after the tree is read again', async () => {
+    const props = input({ folderId: 'no-such' });
+    renderHook((p: Input) => useExplorerReveal(p), { initialProps: props });
+    // The kept tree is half a minute old at most: not proof yet.
+    expect(props.onNotFound).not.toHaveBeenCalled();
+    expect(props.explorer.refreshStrict).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(props.onNotFound.mock.calls).toEqual([['folder']]));
+    expect(props.explorer.refreshStrict).toHaveBeenCalledTimes(1);
+  });
+
+  it('a folder the fresh tree does have is not called missing', async () => {
+    const props = input({ folderId: 'just-made' });
+    const made = { id: 'just-made', driveFileId: 'just-made', name: 'New' };
+    const { rerender } = renderHook((p: Input) => useExplorerReveal(p), { initialProps: props });
+    // The second read brings the folder a colleague made a moment ago.
+    rerender({
+      ...props,
+      explorer: {
+        ...props.explorer,
+        nodes: [FOLDER, made],
+        nodeOf: (id: string) => (id === made.driveFileId ? made : undefined)
+      } as unknown as Input['explorer']
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(props.onNotFound).not.toHaveBeenCalled();
+  });
+
+  it('a tree that could not be read again proves nothing about the folder', async () => {
+    const props = input({ folderId: 'no-such' });
+    (props.explorer.refreshStrict as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new Error('offline')
+    );
+    renderHook((p: Input) => useExplorerReveal(p), { initialProps: props });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(props.onNotFound).not.toHaveBeenCalled();
   });
 
   it('says nothing while more pages may hold the file — and asks for the next one', () => {
