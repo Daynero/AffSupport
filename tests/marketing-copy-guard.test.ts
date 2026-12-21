@@ -147,8 +147,7 @@ const GOOGLE_ALLOWED: ReadonlySet<string> = new Set([
   'teamSyncErrorRateLimited',
   'teamTaskBulkDeleteBody',
   'teamTextEditorStale',
-  'teamToastDriveDetached',
-  'teamTrashRetentionNote'
+  'teamToastDriveDetached'
 ]);
 
 /** "free" meaning room on a disk, an unoccupied ad account or a free agent — never the price. */
