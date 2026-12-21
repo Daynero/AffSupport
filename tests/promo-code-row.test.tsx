@@ -30,7 +30,9 @@ function row(redeem: Parameters<typeof PromoCodeRow>[0]['redeem']) {
 }
 
 function type(value: string) {
-  fireEvent.change(screen.getByRole('textbox', { name: 'I have a code' }), { target: { value } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Friend’s code or promo code' }), {
+    target: { value }
+  });
 }
 
 describe('PromoCodeRow (093 W5)', () => {
@@ -43,7 +45,7 @@ describe('PromoCodeRow (093 W5)', () => {
     });
     row(redeem);
     type('school1');
-    fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(await screen.findByText('Plan is on')).toBeTruthy();
     expect(redeem).toHaveBeenCalledWith('school1');
     expect(track).toHaveBeenCalledWith('promo_code_redeemed', { feature_identifier: 'student' });
@@ -53,7 +55,7 @@ describe('PromoCodeRow (093 W5)', () => {
   it('says the code is not found', async () => {
     row(vi.fn().mockResolvedValue({ ok: false, code: 'PROMO_NOT_FOUND' }));
     type('nosuch');
-    fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(await screen.findByText('Code not found')).toBeTruthy();
     expect(track).toHaveBeenCalledWith('promo_code_rejected', { action_identifier: 'not-found' });
   });
@@ -61,7 +63,7 @@ describe('PromoCodeRow (093 W5)', () => {
   it('says a higher plan is already held, and clears the message when typing again', async () => {
     row(vi.fn().mockResolvedValue({ ok: false, code: 'PROMO_LOWER_PLAN' }));
     type('abcd');
-    fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(await screen.findByText('You already have a higher plan')).toBeTruthy();
     type('abcde');
     await waitFor(() => expect(screen.queryByText('You already have a higher plan')).toBeNull());
@@ -70,7 +72,7 @@ describe('PromoCodeRow (093 W5)', () => {
   it('does nothing while the field is empty', () => {
     const redeem = vi.fn();
     row(redeem);
-    expect((screen.getByRole('button', { name: 'Activate' }) as HTMLButtonElement).disabled).toBe(
+    expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(
       true
     );
     expect(redeem).not.toHaveBeenCalled();
@@ -87,7 +89,7 @@ describe('PromoCodeRow with a friend’s code (093 W6)', () => {
     });
     row(redeem);
     type('K7M2PQ9X');
-    fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(
       await screen.findByText('Code accepted. Double credits start when your plan is paid.')
     ).toBeTruthy();
@@ -98,7 +100,7 @@ describe('PromoCodeRow with a friend’s code (093 W6)', () => {
   it('says why a friend’s code was refused', async () => {
     row(vi.fn().mockResolvedValue({ ok: false, code: 'REFERRAL_SELF' }));
     type('K7M2PQ9X');
-    fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(await screen.findByText('This is your own code')).toBeTruthy();
     expect(track).toHaveBeenCalledWith('promo_code_rejected', {
       action_identifier: 'referral-self'
@@ -109,9 +111,10 @@ describe('PromoCodeRow with a friend’s code (093 W6)', () => {
     localStorage.setItem('soty.acquisition.ref', 'K7M2PQ9X');
     const redeem = vi.fn();
     row(redeem);
-    expect((screen.getByRole('textbox', { name: 'I have a code' }) as HTMLInputElement).value).toBe(
-      'K7M2PQ9X'
-    );
+    expect(
+      (screen.getByRole('textbox', { name: 'Friend’s code or promo code' }) as HTMLInputElement)
+        .value
+    ).toBe('K7M2PQ9X');
     expect(redeem).not.toHaveBeenCalled();
   });
 });
@@ -125,7 +128,7 @@ describe('PromoCodeRow folded', () => {
     );
     expect(screen.queryByRole('textbox')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'I have a code' }));
-    const field = screen.getByRole('textbox', { name: 'I have a code' });
+    const field = screen.getByRole('textbox', { name: 'Friend’s code or promo code' });
     expect(document.activeElement).toBe(field);
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(screen.queryByRole('textbox')).toBeNull();

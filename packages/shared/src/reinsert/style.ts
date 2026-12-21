@@ -26,6 +26,7 @@ import {
   captionScale,
   createInkMasker,
   distance,
+  distancePixels,
   LETTER,
   MIN_STYLE_FRAMES,
   PLATE,
@@ -286,7 +287,7 @@ export function createStyleLearner(options: StyleLearnerOptions): StyleLearner {
       lum.fill(0);
       lumN.fill(0);
       for (let i = 0, q = 0; i < n; i++, q += 3) {
-        const d = dist[i];
+        const d = distancePixels(dist[i]);
         if (d === 0 || d >= reach + FAR_TO || mask[i] === PLATE) continue;
         if (boxes.length && isBoxColor(band[q], band[q + 1], band[q + 2])) continue;
         lum[d] += 0.299 * band[q] + 0.587 * band[q + 1] + 0.114 * band[q + 2];
@@ -332,7 +333,7 @@ export function createStyleLearner(options: StyleLearnerOptions): StyleLearner {
       lum.fill(0);
       lumN.fill(0);
       for (let i = 0, q = 0; i < n; i++, q += 3) {
-        const d = dist[i];
+        const d = distancePixels(dist[i]);
         if (d === 0 || d >= reach + FAR_TO || merged[i] === PLATE) continue;
         lum[d] +=
           Math.abs(before[q] - after[q]) +
