@@ -3396,6 +3396,7 @@ export const en = {
   catalogUpdaterBulkIntervalTogether: 'Frequency to save with the selected settings',
   catalogUpdaterBulkOn: 'On',
   catalogUpdaterBulkOff: 'Off',
+  catalogBulkMixed: 'Mixed',
   catalogUpdaterBulkSaved: 'Saved {count} catalogs',
   catalogUpdaterBulkResults: 'Results for {count} catalogs',
   catalogUpdaterBulkResultSaved: 'Saved',

@@ -252,6 +252,25 @@ export function CatalogCard({
           when={ctx.when}
           shortWhen={ctx.shortWhen}
           hideCalm
+          after={
+            <>
+              {ctx.client.listCatalogUpdateAttempts && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  color="neutral"
+                  onClick={() => ctx.open('history', row)}
+                >
+                  {t('catalogUpdaterHistory')}
+                </Button>
+              )}
+              {stopOffered && (
+                <Button size="sm" variant="outline" color="neutral" onClick={() => stopRow(row)}>
+                  {t('catalogStopUpdate')}
+                </Button>
+              )}
+            </>
+          }
         >
           {updatedAt && (
             <span className="text-ink-muted">
@@ -265,21 +284,6 @@ export function CatalogCard({
             >
               {t('catalogCardNextAt', { date: next })}
             </span>
-          )}
-          {ctx.client.listCatalogUpdateAttempts && (
-            <Button
-              size="sm"
-              variant="ghost"
-              color="neutral"
-              onClick={() => ctx.open('history', row)}
-            >
-              {t('catalogUpdaterHistory')}
-            </Button>
-          )}
-          {stopOffered && (
-            <Button size="sm" variant="outline" color="neutral" onClick={() => stopRow(row)}>
-              {t('catalogStopUpdate')}
-            </Button>
           )}
         </CatalogStateLine>
       </section>

@@ -49,6 +49,7 @@ export function CatalogStateLine({
   shortWhen,
   hideCalm = false,
   live = false,
+  after,
   children
 }: {
   row: CatalogRegistryRow;
@@ -62,6 +63,8 @@ export function CatalogStateLine({
   live?: boolean;
   /** More beside the word, on its line. */
   children?: React.ReactNode;
+  /** Quiet actions that stand in one row after the repair (or alone when there is none). */
+  after?: React.ReactNode;
 }) {
   const { t } = useI18n();
   const calm = word.word === 'updated' || word.word === 'new';
@@ -74,9 +77,9 @@ export function CatalogStateLine({
         {reason && !calm && <span className="text-ink-muted">{reason}</span>}
         {children}
       </div>
-      {fix && (
+      {(fix || after) && (
         <div className="catalog-card-line">
-          {fix.kind === 'other_folder' ? (
+          {!fix ? null : fix.kind === 'other_folder' ? (
             row.sheetUrl ? (
               <Link href={row.sheetUrl} target="_blank" rel="noopener noreferrer">
                 {t('catalogIconsOpenSheet')}
@@ -85,6 +88,7 @@ export function CatalogStateLine({
           ) : (
             <CatalogFixButton teamId={teamId} code={fix.code} />
           )}
+          {after}
         </div>
       )}
     </div>

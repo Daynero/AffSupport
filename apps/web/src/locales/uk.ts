@@ -3385,6 +3385,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterBulkIntervalTogether: 'Частота для збереження разом із параметрами',
   catalogUpdaterBulkOn: 'Увімкнено',
   catalogUpdaterBulkOff: 'Вимкнено',
+  catalogBulkMixed: 'Різне',
   catalogUpdaterBulkSaved: 'Збережено каталогів: {count}',
   catalogUpdaterBulkResults: 'Результати для {count} каталогів',
   catalogUpdaterBulkResultSaved: 'Збережено',

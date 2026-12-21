@@ -455,7 +455,7 @@ export function CatalogBulkEditor({
       ? items[0]?.profile[field]
         ? t('catalogUpdaterBulkOn')
         : t('catalogUpdaterBulkOff')
-      : t('catalogUpdaterMixed');
+      : t('catalogBulkMixed');
   // The number is asked while growth is on or left as it is and some chosen catalog grows.
   const growOffered =
     draft.growProducts === true ||
@@ -468,7 +468,7 @@ export function CatalogBulkEditor({
           ? t('catalogIconsSchedule')
           : t(catalogBulkTitleKey(language, items.length), { count: items.length })
       }
-      size="md"
+      size="lg"
       onClose={onClose}
       closeDisabled={pending || undoActivity.pending}
       footer={
@@ -544,10 +544,10 @@ export function CatalogBulkEditor({
           const label = t(savedLabel);
           return (
             <div key={field} className="catalog-bulk-row" data-bulk-field={field}>
+              <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
               <span className="catalog-bulk-name" title={`${label} · ${current(field)}`}>
-                <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                {label}
-                <span className="text-ink-muted text-caption">{current(field)}</span>
+                <span className="catalog-bulk-label">{label}</span>
+                <span className="catalog-bulk-state">{current(field)}</span>
               </span>
               <SegmentedControl
                 size="sm"
@@ -567,7 +567,8 @@ export function CatalogBulkEditor({
                 }}
               />
               {field === 'growProducts' && growOffered && showGrowCount && (
-                <div className="catalog-card-line is-sub">
+                <div className="catalog-bulk-sub">
+                  <span className="catalog-bulk-label">{t('catalogGrowCountLabel')}</span>
                   <SegmentedControl
                     size="sm"
                     label={t('catalogGrowCountLabel')}
