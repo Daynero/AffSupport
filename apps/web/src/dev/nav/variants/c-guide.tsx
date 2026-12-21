@@ -1,29 +1,51 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Play } from 'lucide-react';
-import { Button, Popover } from '../../../components/ui';
+import { Play, X } from 'lucide-react';
+import { knowledgePlace, type KnowledgePlaceId } from '@video-compressor/shared';
+import { Button, Checkbox, IconButton, Popover } from '../../../components/ui';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
+import { useI18n, type TranslationKey } from '../../../i18n';
 import { GuideMark } from '../../../knowledge/GuideMark';
+import { KnowledgeGlyph } from '../../../knowledge/KnowledgeGlyph';
+import '../../../knowledge/knowledge-surface.css';
 import type { PlaceId } from '../model';
 import { useHints } from '../shared/hints';
 
 /**
- * The knowledge guide's pin in variant C (094): the product's own mark, read from
- * `knowledge/`, so the prototype wears whichever mark the guide ships.
+ * The knowledge guide's pin in variant C (094): the product's own mark and the product's own
+ * words, read from `knowledge/` and the atlas' places, so the prototype wears whatever the
+ * guide ships.
  *
- * The rail has no tab row for a section's pin to close, so the pin stands in the
- * top bar right after the name of the place — the last crumb. It is the circle
- * only that is pressed; the caption opens over the empty part of the bar. One
- * switch in «Довідка» turns every pin off.
+ * The rail has no tab row for a section's pin to close, so the pin stands in the top bar
+ * right after the name of the place — the last crumb. It is the circle only that is pressed;
+ * hovering names the hint, a press opens the guide's popover as the product draws it: the
+ * place, its length, what it is in two sentences, the video, «Більше не показувати» for this
+ * pin alone, and «Відкрити в Атласі». The video is a still here: the file plays nothing from
+ * the network. One switch in «Довідка» turns every pin off, and on again brings them all back.
  */
-const HINTS: Partial<Record<PlaceId, { title: string; length: string }>> = {
-  hub: { title: 'Огляд простору за хвилину', length: '1:05' },
-  explorer: { title: 'Файли, теки й вибір кількох', length: '0:45' },
-  launches: { title: 'Запуск від файлу до оголошення', length: '1:20' },
-  tasks: { title: 'Завдання з матеріалами', length: '0:50' },
-  studio: { title: 'Монтаж із вставками', length: '1:40' },
-  catalogs: { title: 'Каталог і його оновлення', length: '1:10' },
-  accounts: { title: 'Акаунти й теги', length: '0:40' },
-  settings: { title: 'Що налаштовує власник простору', length: '0:55' }
+interface Hint {
+  place: KnowledgePlaceId;
+  length: string;
+  /** Only where the product's words describe the shell this prototype replaces. */
+  own?: { title: string; summary: string };
+}
+
+const HINTS: Partial<Record<PlaceId, Hint>> = {
+  hub: {
+    place: 'space',
+    length: '1:05',
+    own: {
+      title: 'Огляд простору',
+      summary:
+        'Огляд — дім простору: стан, проблеми, недавнє й усі інструменти. Шестерня біля назви простору відкриває його налаштування.'
+    }
+  },
+  explorer: { place: 'explorer', length: '0:45' },
+  launches: { place: 'launches', length: '1:20' },
+  tasks: { place: 'tasks', length: '0:50' },
+  studio: { place: 'studio', length: '1:40' },
+  catalogs: { place: 'catalogs', length: '1:10' },
+  accounts: { place: 'accounts', length: '0:40' },
+  settings: { place: 'settings', length: '0:55' }
 };
 
 export function GuidePin({
@@ -35,13 +57,19 @@ export function GuidePin({
   placeLabel: string;
   onAtlas: () => void;
 }) {
-  const { on, isSeen, markSeen } = useHints();
+  const { t } = useI18n();
+  const { on, isSeen, markSeen, isDismissed, setDismissed } = useHints();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const within = useMemo(() => [wrap], []);
   const close = useCallback(() => setOpen(false), []);
   const hint = HINTS[place];
-  if (!on || !hint) return null;
+  // A pin set aside stays for as long as its popover is open: the tick can be taken back.
+  if (!on || !hint || (isDismissed(place) && !open)) return null;
+
+  const labelKey = knowledgePlace(hint.place).labelKey;
+  const title = hint.own?.title ?? t(labelKey as TranslationKey);
+  const summary = hint.own?.summary ?? t(`${labelKey}Summary` as TranslationKey);
 
   return (
     <span className="np-c-guide" ref={wrap}>
@@ -62,29 +90,39 @@ export function GuidePin({
         anchor={wrap}
         within={within}
         placement="bottom-start"
-        label={`Відеопідказка: ${placeLabel}`}
-        className="np-c-guide-card"
+        label={t('knowledgeMarkLabel', { place: title })}
+        className="kg-popover"
       >
-        <div className="np-c-guide-video">
+        <div className="kg-popover-head">
+          <KnowledgeGlyph size={16} state="seen" />
+          <strong className="kg-popover-title">{title}</strong>
+          <span className="kg-popover-length">{hint.length}</span>
+          <IconButton size="sm" variant="ghost" title="" label={t('teamClose')} onClick={close}>
+            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
+        </div>
+        <p className="kg-popover-summary">{summary}</p>
+        <div className="np-c-guide-video" role="img" aria-label={t('knowledgePlay', { title })}>
           <span className="np-c-guide-play">
             <Play size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
           </span>
-          <span className="np-c-guide-length">{hint.length}</span>
         </div>
-        <div className="np-c-guide-title">{hint.title}</div>
-        <div className="np-c-guide-actions">
-          <Button size="sm" color="primary" onClick={close}>
-            Дивитись
-          </Button>
+        <div className="kg-popover-foot">
+          <Checkbox
+            size="sm"
+            label={t('knowledgeDontShow')}
+            checked={isDismissed(place)}
+            onChange={checked => setDismissed(place, checked)}
+          />
           <Button
             size="sm"
-            variant="ghost"
+            variant="link"
             onClick={() => {
               close();
               onAtlas();
             }}
           >
-            Відкрити в Атласі
+            {t('knowledgeOpenInAtlas')}
           </Button>
         </div>
       </Popover>

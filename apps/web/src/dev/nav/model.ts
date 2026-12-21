@@ -393,7 +393,7 @@ export const NOTIFICATIONS: ReadonlyArray<MockNotification> = [
   {
     id: 'n3',
     title: 'Монтаж «Хук 3 сек» готовий',
-    detail: '12 відео у теці «Вставки»',
+    detail: '12 відео в папці «Вставки»',
     when: '1 год',
     place: 'studio'
   },
