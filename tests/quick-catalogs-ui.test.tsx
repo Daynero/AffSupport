@@ -1098,3 +1098,49 @@ it('a video tail goes to the server beside restitchEnabled; a picture sends none
   expect(rows).toContain('"restitchEnabled":true');
   expect(rows).toContain('"restitchTail":"video"');
 });
+
+it('finds a batch by the names it made, and says when its first read answered (096)', async () => {
+  api.list.mockResolvedValue({
+    items: [
+      {
+        id: 'c0790000-0000-4000-8000-0000000000e1',
+        attemptKey: 'c0790000-0000-4000-8000-0000000000e2',
+        createdAt: '2026-12-02T09:00:00Z',
+        total: 1,
+        ready: 1,
+        failed: 0,
+        active: 0,
+        names: ['bc-clip-b_v5_catalog']
+      },
+      {
+        id: 'c0790000-0000-4000-8000-0000000000e3',
+        attemptKey: 'c0790000-0000-4000-8000-0000000000e4',
+        createdAt: '2026-12-02T09:00:00Z',
+        total: 1,
+        ready: 1,
+        failed: 0,
+        active: 0,
+        names: ['TR 84_v1_catalog']
+      }
+    ],
+    next: null
+  });
+  const read = vi.fn();
+  const view = render(
+    <QuickCatalogList
+      teamId={TEAM}
+      actorId={ACTOR}
+      epoch={0}
+      search="BC-CLIP-B_V5"
+      onOpen={vi.fn()}
+      onRead={read}
+    />
+  );
+  expect(await screen.findByText('bc-clip-b_v5_catalog')).toBeTruthy();
+  expect(screen.queryByText('TR 84_v1_catalog')).toBeNull();
+  expect(read).toHaveBeenCalledTimes(1);
+  view.rerender(
+    <QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={0} search="" onOpen={vi.fn()} />
+  );
+  expect(screen.getByText('TR 84_v1_catalog')).toBeTruthy();
+});

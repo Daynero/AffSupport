@@ -30,7 +30,8 @@ export function useUpdaterSummary(
   offsetMs: number
 ): UpdaterSummary | null {
   const { t, language } = useI18n();
-  const remaining = useRemaining(state?.nextRunAt ?? null, offsetMs);
+  // The chip prints minutes: it follows the clock by the minute, not by the quarter second.
+  const remaining = useRemaining(state?.nextRunAt ?? null, offsetMs, 60_000);
   if (!state || (state.state !== 'running' && !state.activeCount && !state.restitchBlockedCode))
     return null;
   const attention = state.failingCount > 0 || Boolean(state.restitchBlockedCode);

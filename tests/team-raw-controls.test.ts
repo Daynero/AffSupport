@@ -175,9 +175,10 @@ const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = 
     reason: 'hundreds of lines of captions'
   },
   // The navigation prototypes under `/design/nav` (development only: `import.meta.env.DEV`,
-  // mock data, never in a production bundle). Each of these is a row or a tile of the shell's
-  // own navigation — the space tile, the person's avatar, the command field, a row of the lower
-  // block, «Ще» among the tabs — and stands in a list of `<a>` rows it has to match in height,
+  // mock data, never in a production bundle). Their icon-only controls are the inventory's
+  // `IconButton`. What is left here is a row with words in the shell's own navigation — the
+  // space with its name, the search and command fields, a row of the lower block, «Ще» among
+  // the tabs, a menu row — and it stands in a list of `<a>` rows it has to match in height,
   // hover and focus; the inventory `Button` brings its own height and wraps its label. They are
   // mock-ups for the owner to choose from: the chosen shell is rebuilt in `team/workspace/` on
   // the inventory, and these entries go with the prototypes.
@@ -190,16 +191,17 @@ const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = 
     reason: 'nav prototype (dev only): a menu row shaped like the link rows beside it'
   },
   'apps/web/src/dev/nav/variants/ShellA.tsx': {
-    count: 6,
-    reason: 'nav prototype (dev only): the sidebar rows that open a panel, among link rows'
+    count: 4,
+    reason:
+      'nav prototype (dev only): the space, search and person rows and a row that opens a panel, among link rows'
   },
   'apps/web/src/dev/nav/variants/ShellB.tsx': {
-    count: 3,
-    reason: 'nav prototype (dev only): the space, the search pill and the avatar in the bar'
+    count: 2,
+    reason: 'nav prototype (dev only): the space and the search field in the bar, each with words'
   },
   'apps/web/src/dev/nav/variants/ShellC.tsx': {
-    count: 3,
-    reason: 'nav prototype (dev only): the space tile, the avatar and the command field'
+    count: 1,
+    reason: 'nav prototype (dev only): the command field in the top bar'
   },
   'apps/web/src/dev/nav/variants/b-tabs.tsx': {
     count: 1,
