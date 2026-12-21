@@ -153,7 +153,12 @@ export function CatalogContentWindow({
       ? snapshot.batch
       : null;
   const nameOf = useMemo(() => new Map(rows.map(row => [row.catalogId, row.name])), [rows]);
-  const links = useCatalogContentLinks(teamId, rows, readLinks);
+  // A queue that ended wrote to the catalogs: «Now» is read again, so it never shows half a batch.
+  const settledStage =
+    snapshot.batch && (snapshot.batch.stage === 'done' || snapshot.batch.stage === 'undone')
+      ? `${snapshot.batch.id}:${snapshot.batch.stage}`
+      : '';
+  const links = useCatalogContentLinks(teamId, rows, readLinks, settledStage);
 
   const swapRows = reinsert ? rows.filter(row => reinsert.swapOffers(row)) : [];
   const tabs: Tab[] = swapRows.length > 0 ? ['link', 'video'] : ['link'];

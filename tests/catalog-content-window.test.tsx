@@ -255,6 +255,17 @@ describe('catalog content window', () => {
     expect(store.undo()).toBe(false);
   });
 
+  it('reads «Now» again when a queue has ended', async () => {
+    const readLinks = vi.fn(async () => new Map<string, string>());
+    const { store } = setup([row(1)], {}, { readLinks });
+    await vi.waitFor(() => expect(readLinks).toHaveBeenCalledTimes(1));
+    store.start({
+      action: { kind: 'link', mode: 'replace', value: 'https://c.example/' },
+      catalogs: [{ catalogId: id(1), name: 'one', revision: 'r1' }]
+    });
+    await vi.waitFor(() => expect(readLinks.mock.calls.length).toBeGreaterThanOrEqual(2));
+  });
+
   it('applies on Enter in the field, as the primary button does', async () => {
     const { client } = setup([row(1)]);
     type('New link', 'https://a.example/');

@@ -32,7 +32,9 @@ export const readCatalogLinks: CatalogContentLinkReader = async (teamId, rows, s
 export function useCatalogContentLinks(
   teamId: string,
   rows: readonly CatalogRegistryRow[],
-  read: CatalogContentLinkReader = readCatalogLinks
+  read: CatalogContentLinkReader = readCatalogLinks,
+  /** Changes when something wrote to the catalogs (a queue ended): the links are read again. */
+  refresh = ''
 ): ReadonlyMap<string, string> {
   const [links, setLinks] = useState<ReadonlyMap<string, string>>(() => new Map());
   const key = rows.map(row => row.catalogId).join(',');
@@ -46,6 +48,6 @@ export function useCatalogContentLinks(
     );
     return () => controller.abort();
     // The rows are named by their ids; a reload that only touches their state asks nothing again.
-  }, [teamId, key, read]);
+  }, [teamId, key, read, refresh]);
   return links;
 }
