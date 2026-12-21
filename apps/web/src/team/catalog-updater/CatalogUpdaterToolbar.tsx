@@ -206,7 +206,7 @@ export function CatalogUpdaterFooter({
   const waitingId = useId();
   // The result of a content change is a row of its own: the selection's actions stay beside it.
   const strip = content ? (
-    <footer className="team-updater-footer catalog-undo-notice" role="group">
+    <footer className="team-updater-footer catalog-undo-notice catalog-content-strip" role="group">
       <span>{content.line}</span>
       {content.onRevert && (
         <Button size="sm" variant="ghost" disabled={content.working} onClick={content.onRevert}>
