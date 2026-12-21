@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { TARIFF_ADDONS, TARIFF_PLANS, YEAR_MONTHS_CHARGED } from '../apps/web/src/lib/tariff-plans';
@@ -7,16 +8,21 @@ vi.mock('../apps/web/src/auth/AuthContext', () => ({ useAuth: () => ({ session: 
 vi.mock('../apps/web/src/components/ThemeToggle', () => ({ ThemeToggle: () => null }));
 vi.mock('../apps/web/src/components/LanguageSwitch', () => ({ LanguageSwitch: () => null }));
 
-const allowedPrices = new Set([
-  ...Object.values(TARIFF_PLANS).flatMap(plan => [
-    plan.priceMonthUsd,
-    plan.extraSeatUsd,
-    plan.priceMonthUsd * YEAR_MONTHS_CHARGED,
-    plan.extraSeatUsd * YEAR_MONTHS_CHARGED,
-    (plan.priceMonthUsd * YEAR_MONTHS_CHARGED) / plan.seatsIncluded
-  ]),
-  ...[...TARIFF_ADDONS.storage, ...TARIFF_ADDONS.cells].map(pack => pack.priceUsd)
-]);
+// Prices are written to two decimals, so the allowed set is too.
+const cents = (n: number) => Math.round(n * 100) / 100;
+const allowedPrices = new Set(
+  [
+    ...Object.values(TARIFF_PLANS).flatMap(plan => [
+      plan.priceMonthUsd,
+      plan.extraSeatUsd,
+      plan.priceMonthUsd * YEAR_MONTHS_CHARGED,
+      plan.extraSeatUsd * YEAR_MONTHS_CHARGED,
+      plan.priceMonthUsd / plan.seatsIncluded,
+      (plan.priceMonthUsd * YEAR_MONTHS_CHARGED) / plan.seatsIncluded
+    ]),
+    ...[...TARIFF_ADDONS.storage, ...TARIFF_ADDONS.cells].map(pack => pack.priceUsd)
+  ].map(cents)
+);
 
 describe('the open pages', () => {
   it('renders the home page with its heading and no plan the public may not see', async () => {
@@ -31,8 +37,11 @@ describe('the open pages', () => {
     const { container } = render(<Pricing />);
     expect(container.querySelectorAll('.public-plan')).toHaveLength(3);
     expect(screen.queryByText(/student|учень/iu)).toBeNull();
-    for (const [, amount] of (container.textContent ?? '').matchAll(/\$(\d+(?:[.,]\d+)?)/gu))
-      expect(allowedPrices.has(Number(amount.replace(',', '.')))).toBe(true);
+    // Tags become spaces: joined text nodes would read "$10." + "30 GB" as "$10.30".
+    for (const [, amount] of container.innerHTML
+      .replace(/<[^>]+>/gu, ' ')
+      .matchAll(/\$(\d+(?:[.,]\d+)?)/gu))
+      expect(allowedPrices.has(cents(Number(amount.replace(',', '.'))))).toBe(true);
   });
 
   it('marks Solo as recommended, and only Solo', async () => {

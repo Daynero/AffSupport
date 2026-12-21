@@ -80,7 +80,8 @@ describe('local app platform choices', () => {
       </AgentContextOverride>
     );
 
-    const macLink = screen.getByRole('link', { name: 'Mac' });
+    // With no Windows installer the Mac one is the single main button, even for a Windows visitor.
+    const macLink = screen.getByRole('link', { name: 'Завантажити для Mac' });
     expect(macLink.getAttribute('href')).toBe(RELEASE_DOWNLOAD_URL);
 
     await userEvent.click(screen.getByRole('button', { name: 'Windows' }));
@@ -164,7 +165,7 @@ describe('a browser that cannot see an Agent it has met before', () => {
       </AgentContextOverride>
     );
 
-    expect(screen.getByRole('heading', { name: 'Підготуємо Soty до роботи' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Встановіть застосунок Soty' })).toBeTruthy();
     expectSecondaryAction(screen.getByRole('link', { name: 'Відкрити Soty' }));
   });
 

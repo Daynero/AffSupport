@@ -234,10 +234,10 @@ describe('the static public pages', () => {
     expect(privacy).toContain('Limited Use');
     expect(privacy).toContain('mailto:support@example.test');
     expect(pages[0]!.html).toContain('<title>Soty — Твій помічник</title>');
-    const pricing = pages[3]!.html;
+    const pricing = pages[4]!.html;
     expect(pricing).toContain('<title>Pricing — Soty</title>');
     expect(pricing).toContain('<a href="/install">Install</a>');
-    expect(pages[4]!.html).toContain('<title>Install — Soty</title>');
+    expect(pages[5]!.html).toContain('<title>Install — Soty</title>');
   });
 
   it('refuses an index without the mount point or a missing support email', () => {

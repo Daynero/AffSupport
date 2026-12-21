@@ -41,13 +41,13 @@ describe('ReferralSection (093 W6)', () => {
     show({
       ...base,
       people: [
-        { n: 1, name: 'Petro', plan: 'student', since: '2027-02-01', pending: 0, confirmed: 1.52 },
+        { n: 1, name: 'Petro', plan: 'student', since: '2027-02-01', pending: 0, confirmed: 1.02 },
         { n: 2, name: null, plan: null, since: '2027-02-02', pending: 0.75, confirmed: 0 }
       ]
     });
     expect(await screen.findByText('Petro')).toBeTruthy();
     expect(screen.getByText('Member 2')).toBeTruthy();
-    expect(screen.getByText('$1.52')).toBeTruthy();
+    expect(screen.getByText('$1.02')).toBeTruthy();
     expect(screen.getByText('$0.75')).toBeTruthy();
     expect(document.body.textContent).not.toContain('@');
   });

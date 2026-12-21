@@ -206,7 +206,7 @@ select is(private.ai_daily_grant('93600000-0000-4000-8000-000000000011'), 47, 'a
 select is(private.space_capacity_bytes('93600000-0000-4000-8000-000000000102'), 30000000000::bigint, 'solo: 30 GB');
 select is(private.space_capacity_bytes('93600000-0000-4000-8000-000000000101'),
   (30::numeric * (select base_seats from public.tariff_plans where code = 'lead') * 1000000000)::bigint, 'team: 30 GB x the plan''s base seats');
-select is(private.space_capacity_bytes('93600000-0000-4000-8000-000000000101'), 90000000000::bigint, 'the team plan''s three base seats: 90 GB');
+select is(private.space_capacity_bytes('93600000-0000-4000-8000-000000000101'), 60000000000::bigint, 'the team plan''s two base seats: 60 GB');
 select is(private.space_capacity_bytes('93600000-0000-4000-8000-000000000103'), 25000000000::bigint, 'no tariff: 25 GB as before');
 
 select * from finish();
