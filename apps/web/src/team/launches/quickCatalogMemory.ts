@@ -1,5 +1,9 @@
 import type { LaunchDraft } from '@video-compressor/shared';
 import type { RestitchDurationValue } from '../../components/ui/index';
+import {
+  parseRememberedUpdate,
+  type RememberedUpdate
+} from '../product-catalog/catalogUpdateRules';
 
 /**
  * What the person set for a batch themselves: a buyer makes the same batch many times a day,
@@ -16,6 +20,8 @@ export interface QuickCatalogSettings {
   tail?: 'image' | 'video';
   variationCount?: number;
   duration?: RestitchDurationValue;
+  /** 091: the update choice, only the answers the person gave (an older note has none). */
+  update?: RememberedUpdate;
 }
 
 const keyOf = (teamId: string, actorId: string) =>
@@ -52,6 +58,9 @@ export function readQuickCatalogSettings(
       ...(positive(stored.variationCount) ? { variationCount: stored.variationCount } : {}),
       ...(typeof stored.duration?.finalDurationMode === 'string'
         ? { duration: stored.duration }
+        : {}),
+      ...(Object.keys(parseRememberedUpdate(stored.update)).length
+        ? { update: parseRememberedUpdate(stored.update) }
         : {})
     };
   } catch {
