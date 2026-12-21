@@ -188,6 +188,26 @@ describe('what the palette reaches (092, FR-007)', () => {
     ]);
   });
 
+  it('names each Studio tool by itself, and says "New project" only as its hint (W3.2)', async () => {
+    const user = userEvent.setup();
+    palette();
+    await user.type(screen.getByRole('combobox'), 'new project');
+    const rows = screen
+      .getAllByRole('option')
+      .map(node => node.querySelector('.workspace-palette-name')?.textContent);
+    // Two rows that read alike are told apart by name, not by a hint on the side.
+    expect(rows).toContain('Auto inserts');
+    expect(rows).toContain('Replace inserts');
+    expect(rows).not.toContain('New project');
+    // The studio word finds them too.
+    await user.clear(screen.getByRole('combobox'));
+    await user.type(screen.getByRole('combobox'), 'studio');
+    const byStudio = screen
+      .getAllByRole('option')
+      .map(node => node.querySelector('.workspace-palette-name')?.textContent);
+    expect(byStudio).toContain('Auto inserts');
+  });
+
   it('offers Uploads, with G U, only where its tab is (087)', () => {
     const space = (uploads: boolean) => ({
       sectionHref: (section: string) => `/team/${TEAM_ID}/${section}`,

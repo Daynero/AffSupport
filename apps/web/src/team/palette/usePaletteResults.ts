@@ -52,6 +52,12 @@ const LAUNCHES_KNOWN = 50;
 /* The server orders by its own measure, not by how a name begins: a page wide enough that the
    file named exactly so is in it, for the ranking here to put first. */
 const REMOTE_PAGE = 40;
+/**
+ * How long the file search is waited for: the same ten seconds after which the space's shared
+ * reads stop joining a request that has not answered (`JOIN_MAX_AGE_MS`, api/space-reads.ts).
+ * Past it the group is answered "none" and the wait ends, rather than spinning for good.
+ */
+const REMOTE_WAIT_MS = 10_000;
 
 /** A section, a surface or an action: what the space can do, said by its button's word. */
 export interface PaletteCommand {
@@ -351,7 +357,13 @@ export function usePaletteResults(
   useEffect(() => {
     if (term.length < 2) return;
     const controller = new AbortController();
+    let waitTimer: number | undefined;
     const timer = window.setTimeout(() => {
+      // Ending by the clock is an answer ("none"), unlike ending because the field moved on.
+      waitTimer = window.setTimeout(() => {
+        setRemote({ term, items: [] });
+        controller.abort();
+      }, REMOTE_WAIT_MS);
       void searchWithLayoutFallback(term, asked =>
         teamApi.searchCatalog(
           at.current.teamId,
@@ -361,6 +373,7 @@ export function usePaletteResults(
         )
       )
         .then(found => {
+          window.clearTimeout(waitTimer);
           // A late answer to a question nobody is asking any more.
           if (controller.signal.aborted) return;
           setRemote({
@@ -407,11 +420,13 @@ export function usePaletteResults(
           });
         })
         .catch(() => {
+          window.clearTimeout(waitTimer);
           if (!controller.signal.aborted) setRemote({ term, items: [] });
         });
     }, PAUSE_MS);
     return () => {
       window.clearTimeout(timer);
+      window.clearTimeout(waitTimer);
       controller.abort();
     };
   }, [term]);

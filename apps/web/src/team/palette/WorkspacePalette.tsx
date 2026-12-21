@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
-import { EmptyState, Input, Spinner } from '../../components/ui/index';
+import { EmptyState, Input, Skeleton, Spinner } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
 import type {
   MaterialCategory,
@@ -363,6 +363,8 @@ export function WorkspacePalette({
   };
 
   const nothing = flat.length === 0 && !loading && query.trim() !== '';
+  // Nothing here yet and the server still asked: the wait is shown, not an empty list.
+  const waiting = flat.length === 0 && loading && query.trim() !== '';
 
   return (
     <Modal
@@ -412,6 +414,7 @@ export function WorkspacePalette({
           ref={listRef}
         >
           {nothing && <EmptyState size="sm" title={t('paletteNothing')} />}
+          {waiting && <Skeleton shape="row" count={3} label={t('loading')} />}
           {groups.map(group => (
             <div key={group.group} className="workspace-palette-group" role="group">
               <p className="workspace-palette-heading">{t(GROUP_HEADING[group.group])}</p>
