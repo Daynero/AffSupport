@@ -14,7 +14,7 @@ import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
 import { useOptionalAgent } from '../../AgentContext';
 import type { TeamCatalogClient } from '../catalog/TeamCatalog';
-import { TrashView } from '../catalog/TrashView';
+import { LazyTrashView } from './lazyTrashView';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 import {
   defaultMaterialActionsClient,
@@ -671,7 +671,7 @@ function ExplorerBody({
           )}
         </ExplorerNotices>
         {trash ? (
-          <TrashView key={`trash:${teamId}`} teamId={teamId} pictures={client} />
+          <LazyTrashView key={`trash:${teamId}`} teamId={teamId} pictures={client} />
         ) : searching ? (
           <ExplorerResults
             key={`search:${teamId}`}
