@@ -26,6 +26,7 @@ import { authStorageKey } from './lib/supabase';
 import { installAutoCrossfade } from './lib/auto-crossfade';
 import { installPointerGlow } from './lib/pointer-glow';
 import { useI18n } from './i18n';
+import { afterSignIn } from './auth/promo-after-sign-in';
 
 const ProtectedSoty = lazy(() => import('./ProtectedSoty'));
 
@@ -124,6 +125,14 @@ function Routes() {
   useEffect(installAutoCrossfade, []);
   const path = new URL(route, location.origin).pathname;
   const auth = useAuth();
+  const signedInUser =
+    auth.status === 'authenticated' && auth.profile?.account_status === 'active'
+      ? (auth.session?.user.id ?? null)
+      : null;
+  // Once for each sign-in: the code the person brought is activated, the source is recorded.
+  useEffect(() => {
+    if (signedInUser) void afterSignIn();
+  }, [signedInUser]);
 
   if (path === '/privacy')
     return (

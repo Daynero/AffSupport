@@ -1,5 +1,5 @@
 import { useI18n } from '../i18n';
-import { PlanCardsFull } from './PlanCards';
+import { PlanCardsFull, PricingExtras } from './PlanCards';
 import { PRICING_FAQ, PublicFaq } from './PublicFaq';
 import { PublicShell } from './PublicShell';
 
@@ -13,6 +13,7 @@ export default function PricingPage() {
         <p className="public-intro-text">{t('publicPricingSubtitle')}</p>
       </section>
       <PlanCardsFull />
+      <PricingExtras />
       <div className="public-small-print">
         <p>{t('publicPricingManual')}</p>
         <p>{t('publicPricingFirstMonth')}</p>

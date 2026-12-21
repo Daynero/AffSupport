@@ -34,14 +34,7 @@ function legalBody(title: string, sections: readonly LegalSection[], supportEmai
   const content = sections
     .map(section => {
       const id = section.id ? ` id="${escapeHtml(section.id)}"` : '';
-      const paragraphs = section.paragraphs
-        .map(block => {
-          if (typeof block === 'string') return `<p>${escapeHtml(block)}</p>`;
-          const lead = block.lead ? `<p>${escapeHtml(block.lead)}</p>` : '';
-          const items = block.items.map(item => `<li>${escapeHtml(item)}</li>`).join('');
-          return `${lead}<ul>${items}</ul>`;
-        })
-        .join('');
+      const paragraphs = section.paragraphs.map(text => `<p>${escapeHtml(text)}</p>`).join('');
       return `<section${id}><h2>${escapeHtml(section.heading)}</h2>${paragraphs}</section>`;
     })
     .join('');
@@ -65,10 +58,10 @@ export function staticPublicPages(indexHtml: string, supportEmail: string): Stat
   const plans = publicTariffPlans()
     .map(plan => {
       const each =
-        plan.extraSeatUsd > 0
+        plan.seatsIncluded > 1
           ? ` for ${plan.seatsIncluded}, then $${plan.extraSeatUsd} per extra person`
           : '';
-      return `<li>${plan.code}: $${plan.priceMonthUsd} per month${each}; ${plan.storageGbPerSeat} GB of storage and ${plan.cellsPerSeat} cells per ${plan.cellsPeriod} per person</li>`;
+      return `<li>${plan.code}: $${plan.priceMonthUsd} per month${each}; ${plan.storageGbPerSeat} GB of storage and ${plan.cellsPerSeat} credits per ${plan.cellsPeriod} per person</li>`;
     })
     .join('');
   const pricing = `<noscript><main><h1>Soty pricing</h1><p>Tools on your computer are available right after you sign in. A plan is for the space: storage, team, Studio and AI actions.</p><p lang="uk">Інструменти на комп’ютері доступні одразу після входу. Тариф потрібен для простору: сховища, команди, Студії та дій зі штучним інтелектом.</p><ul>${plans}</ul>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;

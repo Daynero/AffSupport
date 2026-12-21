@@ -35,6 +35,7 @@ import {
   type SpaceAccessClient
 } from './tariffs/useSpaceAccess';
 import { SpaceShowcase } from './tariffs/SpaceShowcase';
+import { PromoFlashNotice } from './tariffs/PromoFlashNotice';
 import { SpaceBlocked, type SpaceBlockedClient } from './tariffs/SpaceBlocked';
 import { TariffToastNotice } from './tariffs/TariffBanner';
 import { formatTariffDay, planName } from './tariffs/format';
@@ -433,6 +434,7 @@ export function TeamSpace({
         <ToastProvider>
           <MembershipLostNotice />
           <TariffToastNotice />
+          <PromoFlashNotice />
           <Suspense
             fallback={
               <RouteSkeleton

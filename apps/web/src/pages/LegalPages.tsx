@@ -50,22 +50,11 @@ function LegalPage({ kind }: { kind: 'privacy' | 'terms' }) {
         {sections.map(section => (
           <section key={section.heading} id={section.id}>
             <h2>{section.heading}</h2>
-            {section.paragraphs.map(block =>
-              typeof block === 'string' ? (
-                <p key={block} className="prose">
-                  {block}
-                </p>
-              ) : (
-                <div key={block.lead ?? block.items.join('|')}>
-                  {block.lead ? <p className="prose">{block.lead}</p> : null}
-                  <ul className="prose">
-                    {block.items.map(item => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
-              )
-            )}
+            {section.paragraphs.map(paragraph => (
+              <p key={paragraph} className="prose">
+                {paragraph}
+              </p>
+            ))}
           </section>
         ))}
         <section className="legal-contact">

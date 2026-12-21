@@ -448,6 +448,92 @@
   font-weight: var(--weight-label);
 }
 
+.public-plan-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.public-plan-compare {
+  color: var(--color-text-muted);
+}
+
+.public-team-person {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+.public-billing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.public-billing-note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+.public-more-plans {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.public-more-plans h2 {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: var(--weight-heading);
+}
+
+.public-more-scope,
+.public-referral-line {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-body);
+}
+
+.public-addons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+
+.public-addon-group {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-raised);
+}
+
+.public-addon-group h3 {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: var(--weight-heading);
+}
+
+.public-addon-group h3 small {
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  font-weight: var(--weight-body);
+}
+
+.public-addon-group ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-body);
+}
+
 .public-plan-action {
   display: flex;
 }
@@ -557,6 +643,7 @@
   }
 
   .public-plans,
+  .public-addons,
   .public-cards,
   .public-steps {
     grid-template-columns: minmax(0, 1fr);

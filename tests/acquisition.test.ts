@@ -44,9 +44,20 @@ describe('parseAcquisitionMarks', () => {
     expect(parseAcquisitionMarks('?src=%3Cx%3E&ref=ok').mark).toEqual({ kind: 'ref', value: 'ok' });
   });
 
+  it('reads a friend’s code only in the shape the server issues', async () => {
+    const { parseAcquisitionMarks } = await open('');
+    expect(parseAcquisitionMarks('?ref=k7m2pq9x').ref).toBe('K7M2PQ9X');
+    expect(parseAcquisitionMarks('?ref=anna').ref).toBeNull();
+    expect(parseAcquisitionMarks('?ref=anna').mark).toEqual({ kind: 'ref', value: 'anna' });
+  });
+
   it('ignores every other parameter', async () => {
     const { parseAcquisitionMarks } = await open('');
-    expect(parseAcquisitionMarks('?utm_source=x&page=2')).toEqual({ mark: null, code: null });
+    expect(parseAcquisitionMarks('?utm_source=x&page=2')).toEqual({
+      mark: null,
+      code: null,
+      ref: null
+    });
   });
 });
 

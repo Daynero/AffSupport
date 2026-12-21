@@ -28,6 +28,10 @@ export interface TariffPlanSpec {
   cellsPeriod: 'day';
   /** Whether the plan is offered on the showcase. */
   public: boolean;
+  /** Whether storage, cells and seats can be bought on top of the plan. */
+  addonsAllowed: boolean;
+  /** The plan the page recommends (one at most). */
+  recommended: boolean;
 }
 
 export const TARIFF_PLANS: Readonly<Record<TariffPlanCode, TariffPlanSpec>> = {
@@ -40,7 +44,9 @@ export const TARIFF_PLANS: Readonly<Record<TariffPlanCode, TariffPlanSpec>> = {
     storageGbPerSeat: 2,
     cellsPerSeat: 15,
     cellsPeriod: 'day',
-    public: false
+    public: false,
+    addonsAllowed: false,
+    recommended: false
   },
   start: {
     code: 'start',
@@ -51,18 +57,22 @@ export const TARIFF_PLANS: Readonly<Record<TariffPlanCode, TariffPlanSpec>> = {
     storageGbPerSeat: 5,
     cellsPerSeat: 30,
     cellsPeriod: 'day',
-    public: true
+    public: true,
+    addonsAllowed: false,
+    recommended: false
   },
   solo: {
     code: 'solo',
     nameKey: 'tariffPlanNameSolo',
     priceMonthUsd: 20,
     seatsIncluded: 1,
-    extraSeatUsd: 0,
+    extraSeatUsd: 10,
     storageGbPerSeat: 30,
     cellsPerSeat: 60,
     cellsPeriod: 'day',
-    public: true
+    public: true,
+    addonsAllowed: true,
+    recommended: true
   },
   lead: {
     code: 'lead',
@@ -73,7 +83,9 @@ export const TARIFF_PLANS: Readonly<Record<TariffPlanCode, TariffPlanSpec>> = {
     storageGbPerSeat: 30,
     cellsPerSeat: 60,
     cellsPeriod: 'day',
-    public: true
+    public: true,
+    addonsAllowed: true,
+    recommended: false
   }
 };
 
@@ -103,4 +115,69 @@ export function tariffTotals(
     storageGb: seats * plan.storageGbPerSeat,
     cells: seats * plan.cellsPerSeat
   };
+}
+
+/** A year is billed as this many months. */
+export const YEAR_MONTHS_CHARGED = 10;
+
+/** What a plan costs for a year for a monthly price: the monthly price times the months charged. */
+export function yearlyUsd(monthlyUsd: number): number {
+  return monthlyUsd * YEAR_MONTHS_CHARGED;
+}
+
+/** What a plan costs for a year for a number of people (the base and each extra seat are both yearly). */
+export function tariffYearTotals(plan: TariffPlanSpec, people: number) {
+  const totals = tariffTotals(plan, people);
+  return { ...totals, priceYearUsd: yearlyUsd(totals.priceMonthUsd) };
+}
+
+/** The plan shown as recommended, if any. */
+export function recommendedTariffPlan(): TariffPlanSpec | null {
+  return Object.values(TARIFF_PLANS).find(plan => plan.recommended) ?? null;
+}
+
+export interface TariffAddon {
+  /** What one pack adds: GB for storage, cells for cells. */
+  amount: number;
+  priceUsd: number;
+}
+
+/** Packs bought on top of a plan that allows it. The seat price is the plan's `extraSeatUsd`. */
+export const TARIFF_ADDONS = {
+  /** Storage, per month. */
+  storage: [
+    { amount: 10, priceUsd: 1.5 },
+    { amount: 50, priceUsd: 6 },
+    { amount: 200, priceUsd: 20 }
+  ],
+  /** Cells, one time; they do not expire. */
+  cells: [
+    { amount: 100, priceUsd: 1.5 },
+    { amount: 500, priceUsd: 5 },
+    { amount: 2000, priceUsd: 15 }
+  ]
+} as const satisfies Record<string, readonly TariffAddon[]>;
+
+/** The referral bonus for someone who comes with a friend's code. */
+export const REFERRAL = { percent: 15, months: 12, bonusDays: 60, cellsMultiplier: 2 } as const;
+
+/** What a team of this size costs a month. */
+export function teamPriceMonthUsd(people: number): number {
+  return tariffTotals(TARIFF_PLANS.lead, people).priceMonthUsd;
+}
+
+/** What one person of a team of this size costs a month. */
+export function teamPricePerPersonUsd(people: number): number {
+  const totals = tariffTotals(TARIFF_PLANS.lead, people);
+  return totals.priceMonthUsd / totals.seats;
+}
+
+/** How many times Solo's storage is Start's. */
+export function soloStorageRatio(): number {
+  return TARIFF_PLANS.solo.storageGbPerSeat / TARIFF_PLANS.start.storageGbPerSeat;
+}
+
+/** How many times Solo's cells are Start's. */
+export function soloCellsRatio(): number {
+  return TARIFF_PLANS.solo.cellsPerSeat / TARIFF_PLANS.start.cellsPerSeat;
 }

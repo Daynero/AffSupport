@@ -90,13 +90,10 @@ describe('protected routing and safe OAuth returns', () => {
   });
 
   it('keeps the public Soty purpose visible at the root before sign-in', async () => {
-    const [root, publicHomePage, publicShell] = await Promise.all([
+    const [root, publicHome] = await Promise.all([
       readFile('apps/web/src/Root.tsx', 'utf8'),
-      readFile('apps/web/src/PublicHomePage.tsx', 'utf8'),
-      readFile('apps/web/src/public/PublicShell.tsx', 'utf8')
+      readFile('apps/web/src/PublicHomePage.tsx', 'utf8')
     ]);
-    // The footer with the legal links belongs to the frame every open page shares.
-    const publicHome = `${publicHomePage}\n${publicShell}`;
     expect(root).toContain(
       "path === '/' && (decision === 'configuration-error' || decision === 'login')"
     );
@@ -111,7 +108,7 @@ describe('protected routing and safe OAuth returns', () => {
 
   it('publishes the Google Drive data-use disclosures required for OAuth review', async () => {
     const legalPages = await readFile('apps/web/src/pages/legal-content.ts', 'utf8');
-    expect(legalPages).toContain('Older spaces on Google Drive');
+    expect(legalPages).toContain('Spaces on Google Drive');
     expect(legalPages).toContain('drive.file');
     expect(legalPages).toContain('anyone with the link can view');
     expect(legalPages).toContain('artificial intelligence or machine learning models');

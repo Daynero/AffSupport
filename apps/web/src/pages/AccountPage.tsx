@@ -59,7 +59,7 @@
  * the count, to decide whether the card exists. Both read the same promise.
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Languages,
   LogOut,
@@ -103,6 +103,9 @@ import { buildTeamRoute } from '../team/routes';
 import { useOptionalTeam } from '../team/TeamContext';
 import { useCoalescedWrite } from '../team/tasks/useCoalescedWrite';
 import { SettingsSection } from '../team/workspace/SettingsSection';
+
+// Its own chunk: the account page is on the way to everything, the program is read once in a while.
+const ReferralSection = lazy(() => import('../team/referrals/ReferralSection'));
 
 type Translator = ReturnType<typeof useI18n>['t'];
 
@@ -215,6 +218,11 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
       <AppearanceSection />
       <SpacesSection invitationsEmpty={pending === 0 && !linkedInvitationId} />
       <LocalAppSection />
+      <ToastProvider>
+        <Suspense fallback={null}>
+          <ReferralSection />
+        </Suspense>
+      </ToastProvider>
       <SessionSection />
     </>
   );

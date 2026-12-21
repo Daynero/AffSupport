@@ -142,6 +142,8 @@ export const analyticsEventNames = [
   // (never the code), or `action_identifier` = why it was refused (not-found, expired, ...).
   'promo_code_redeemed',
   'promo_code_rejected',
+  // 093 W6 — a friend's code bound on the showcase; carries neither the code nor any person.
+  'referral_code_bound',
   // 059 — creative ranks. Demotion is a two-step act of the space owner: `started` when the
   // reason is chosen, `finished` with the server's answer (`outcome` + `error_code`), both
   // sharing `flow_id`. `feature_identifier` = creative-rank (tokens never carry `_`), `action_identifier` = reason,

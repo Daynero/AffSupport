@@ -31,6 +31,7 @@ import { LanguageSwitch } from '../components/LanguageSwitch';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { EnvironmentBadge } from '../components/EnvironmentBadge';
 import { analytics } from '../analytics/service';
+import { LoginPromoField } from './LoginPromoField';
 
 export function AuthLoadingScreen({ callback = false }: { callback?: boolean }) {
   const { t } = useI18n();
@@ -144,6 +145,7 @@ export function LoginPage() {
             </span>
           )}
         </button>
+        <LoginPromoField />
         {beta && (
           <div className="login-fixtures">
             {(['owner', 'member', 'visitor'] as const).map(fixture => (

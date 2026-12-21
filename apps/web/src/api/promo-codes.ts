@@ -1,70 +1,19 @@
-import { acquisitionToSend, clearPendingPromoCode, markAcquisitionSent } from '../lib/acquisition';
-import { requestSpaceAccessRecheck, untypedTeamRpc } from './team';
+import { untypedTeamRpc } from './team';
+import {
+  parsePromoRedeem,
+  PROMO_ERROR_CODES,
+  recordAcquisitionAfterSignIn,
+  redeemPromoCode
+} from './promo-redeem';
 
-/**
- * Promo codes and the source of a person (093, W5). The server decides everything: the plan, the
- * days and the bonus come from the code's row; the browser only sends the text the person typed.
- */
+export type { PromoErrorCode, PromoRedeemResult } from './promo-redeem';
+export { parsePromoRedeem, PROMO_ERROR_CODES, recordAcquisitionAfterSignIn, redeemPromoCode };
 
-export const PROMO_ERROR_CODES = [
-  'PROMO_NOT_FOUND',
-  'PROMO_EXPIRED',
-  'PROMO_EXHAUSTED',
-  'PROMO_ALREADY_USED',
-  'PROMO_LOWER_PLAN',
-  'PROMO_HAS_PLAN',
-  'PROMO_RATE_LIMITED',
-  'PROMO_SEATS_IN_USE'
-] as const;
-export type PromoErrorCode = (typeof PROMO_ERROR_CODES)[number];
-
-export type PromoRedeemResult =
-  | { ok: true; planCode: string; endsOn: string; outcome: string }
-  | { ok: false; code: PromoErrorCode | 'FAILED' };
+/** The administrator's side of promo codes (093, W5). The person's side is in `promo-redeem`. */
 
 function record(value: unknown): Record<string, unknown> | null {
   const item = Array.isArray(value) ? value[0] : value;
   return item && typeof item === 'object' ? (item as Record<string, unknown>) : null;
-}
-
-export function parsePromoRedeem(value: unknown): PromoRedeemResult {
-  const row = record(value);
-  if (!row) return { ok: false, code: 'FAILED' };
-  if (row.ok === true && typeof row.planCode === 'string') {
-    return {
-      ok: true,
-      planCode: row.planCode,
-      endsOn: typeof row.endsOn === 'string' ? row.endsOn : '',
-      outcome: typeof row.outcome === 'string' ? row.outcome : ''
-    };
-  }
-  const code = PROMO_ERROR_CODES.find(known => known === row.code);
-  return { ok: false, code: code ?? 'FAILED' };
-}
-
-export async function redeemPromoCode(code: string): Promise<PromoRedeemResult> {
-  const result = parsePromoRedeem(await untypedTeamRpc('redeem_promo_code', { p_code: code }));
-  if (result.ok) {
-    clearPendingPromoCode();
-    // The space may now be open: the gate asks the server again.
-    requestSpaceAccessRecheck();
-  }
-  return result;
-}
-
-/**
- * After the first sign-in: tell the server where this account came from, once. A failure leaves
- * the label in place for the next sign-in; the server writes only the first answer anyway.
- */
-export async function recordAcquisitionAfterSignIn(): Promise<void> {
-  const next = acquisitionToSend();
-  if (!next) return;
-  try {
-    await untypedTeamRpc('record_acquisition_source', { p_kind: next.kind, p_value: next.value });
-    markAcquisitionSent();
-  } catch {
-    /* tried again at the next sign-in */
-  }
 }
 
 /* ---------------------------------------------------------------------------------------------

@@ -149,13 +149,6 @@ export default function PublicHomePage() {
             <li key={fact}>{t(fact)}</li>
           ))}
         </ul>
-        <a
-          className="public-more"
-          href="/privacy"
-          onClick={event => internalLink(event, '/privacy')}
-        >
-          {t('publicFilesPrivacyLink')}
-        </a>
       </section>
 
       <section className="public-block" aria-labelledby="public-plans-title">

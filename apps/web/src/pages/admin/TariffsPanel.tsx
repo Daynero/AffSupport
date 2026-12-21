@@ -10,6 +10,7 @@ import type {
 } from '@video-compressor/shared';
 import { adminTariffApi, searchAdminUsers, type AdminTariffClient } from '../../api/team';
 import { promoCodesApi } from '../../api/promo-codes';
+import { adminReferralsApi } from '../../api/referrals';
 import { analytics } from '../../analytics/service';
 import { useToasts } from '../../components/toast';
 import {
@@ -125,11 +126,17 @@ export function TariffsPanel({ client = defaultClient }: { client?: AdminTariffC
   const [aiBusy, setAiBusy] = useState<string | null>(null);
   // 093: how each owner arrived. Unread (an older database), the column shows a dash.
   const [sources, setSources] = useState<Map<string, string>>(new Map());
+  // 093 W6: who brought each owner («Привів»). Unread, nothing is added to the source cell.
+  const [referrers, setReferrers] = useState<Map<string, string>>(new Map());
 
   useEffect(() => {
     void promoCodesApi
       .sources()
       .then(setSources)
+      .catch(() => undefined);
+    void adminReferralsApi
+      .list()
+      .then(list => setReferrers(list.byOwner))
       .catch(() => undefined);
   }, []);
 
@@ -429,6 +436,7 @@ export function TariffsPanel({ client = defaultClient }: { client?: AdminTariffC
                 credits={credits.get(row.ownerEmail.toLowerCase()) ?? null}
                 pilot={row.teamId && aiRead ? (pilot.get(row.teamId) ?? false) : null}
                 source={row.ownerId ? (sources.get(row.ownerId) ?? null) : null}
+                referrer={row.ownerId ? (referrers.get(row.ownerId) ?? null) : null}
                 aiBusy={aiBusy}
                 onBonus={amount => void giveBonus(row, amount)}
                 onPilot={enabled => row.teamId && void switchPilot(row.teamId, enabled)}
@@ -573,6 +581,7 @@ function TariffRow({
   credits,
   pilot,
   source,
+  referrer = null,
   aiBusy,
   onBonus,
   onPilot
@@ -589,6 +598,7 @@ function TariffRow({
   pilot: boolean | null;
   /** How the owner arrived: `code:ABCD`, `ref:x`, `src:x`, `direct`; null when unknown. */
   source: string | null;
+  referrer?: string | null;
   aiBusy: string | null;
   onBonus: (amount: number) => void;
   onPilot: (enabled: boolean) => void;
@@ -652,7 +662,10 @@ function TariffRow({
           />
         )}
       </TableCell>
-      <TableCell>{source === 'direct' ? t('adminSourceDirect') : (source ?? '—')}</TableCell>
+      <TableCell>
+        {source === 'direct' ? t('adminSourceDirect') : (source ?? '—')}
+        {referrer && <> · {t('adminTariffReferredBy', { name: referrer })}</>}
+      </TableCell>
       <TableCell>
         {row.note ? (
           <span className="admin-tariff-note" title={row.note}>

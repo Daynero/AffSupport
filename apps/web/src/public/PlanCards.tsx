@@ -1,10 +1,21 @@
 import { useId, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
-import { InputNumber, uiClasses } from '../components/ui/index';
-import { useI18n, type TranslationKey } from '../i18n';
+import { Badge, InputNumber, SegmentedControl, uiClasses } from '../components/ui/index';
+import { useI18n, type Language, type TranslationKey } from '../i18n';
 import { internalLink } from '../lib/navigation';
 import { loginUrl } from '../lib/redirects';
-import { publicTariffPlans, tariffTotals, type TariffPlanSpec } from '../lib/tariff-plans';
+import {
+  REFERRAL,
+  TARIFF_ADDONS,
+  TARIFF_PLANS,
+  YEAR_MONTHS_CHARGED,
+  publicTariffPlans,
+  soloCellsRatio,
+  soloStorageRatio,
+  tariffTotals,
+  yearlyUsd,
+  type TariffPlanSpec
+} from '../lib/tariff-plans';
 
 /** Where a person who already has a session goes to ask for a plan: the lobby of their spaces. */
 const SPACES_LOBBY = '/team?all=1';
@@ -17,12 +28,19 @@ const PLAN_FOR: Partial<Record<TariffPlanSpec['code'], TranslationKey>> = {
   lead: 'publicPlanLeadFor'
 };
 
-const usd = (amount: number) => `$${amount}`;
-const perSeat = (plan: TariffPlanSpec) => plan.extraSeatUsd > 0;
+type Billing = 'month' | 'year';
+
+/** «$1,5» in Ukrainian, «$1.5» in English: the number is written by the platform, per language. */
+function formatUsd(language: Language, amount: number): string {
+  return `$${new Intl.NumberFormat(language === 'uk' ? 'uk-UA' : 'en-US', { maximumFractionDigits: 2 }).format(amount)}`;
+}
+
+const perSeat = (plan: TariffPlanSpec) => plan.seatsIncluded > 1;
 
 /** Three short cards for the home page: name, price, storage, cells. */
 export function PlanCardsCompact() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const usd = (amount: number) => formatUsd(language, amount);
   return (
     <ul className="public-plans">
       {publicTariffPlans().map(plan => (
@@ -30,7 +48,14 @@ export function PlanCardsCompact() {
           key={plan.code}
           className={`public-plan-compact${plan.code === 'solo' ? ' is-featured' : ''}`}
         >
-          <h3>{t(plan.nameKey)}</h3>
+          <div className="public-plan-head">
+            <h3>{t(plan.nameKey)}</h3>
+            {plan.recommended && (
+              <Badge color="primary" variant="soft">
+                {t('publicPlanRecommended')}
+              </Badge>
+            )}
+          </div>
           <p className="public-plan-price">
             {usd(plan.priceMonthUsd)} <small>{t('publicPricePerMonth')}</small>
           </p>
@@ -54,44 +79,129 @@ export function PlanCardsCompact() {
 export function PlanCardsFull() {
   const { t } = useI18n();
   const { session } = useAuth();
+  const [billing, setBilling] = useState<Billing>('month');
   const plans = publicTariffPlans();
   return (
-    <ul className="public-plans">
-      {plans.map(plan => (
-        <PlanCard key={plan.code} plan={plan} signedIn={Boolean(session)} t={t} />
-      ))}
-    </ul>
+    <>
+      <div className="public-billing">
+        <SegmentedControl<Billing>
+          label={t('publicBillingLabel')}
+          value={billing}
+          onChange={setBilling}
+          options={[
+            { value: 'month', label: t('publicBillingMonth') },
+            { value: 'year', label: t('publicBillingYear') }
+          ]}
+        />
+        <p className="public-billing-note">
+          {t('publicBillingYearNote', { months: YEAR_MONTHS_CHARGED })}
+        </p>
+      </div>
+      <ul className="public-plans">
+        {plans.map(plan => (
+          <PlanCard
+            key={plan.code}
+            plan={plan}
+            billing={billing}
+            signedIn={Boolean(session)}
+            t={t}
+          />
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** The add-on packs and the friend's-code line, under the plan grid. */
+export function PricingExtras() {
+  const { t, language } = useI18n();
+  const usd = (amount: number) => formatUsd(language, amount);
+  const number = (amount: number) =>
+    new Intl.NumberFormat(language === 'uk' ? 'uk-UA' : 'en-US').format(amount);
+  return (
+    <section className="public-more-plans" aria-labelledby="public-more-title">
+      <h2 id="public-more-title">{t('publicMoreTitle')}</h2>
+      <p className="public-more-scope">{t('publicMoreScope')}</p>
+      <div className="public-addons">
+        <div className="public-addon-group">
+          <h3>{t('publicMoreStorage')}</h3>
+          <ul>
+            {TARIFF_ADDONS.storage.map(pack => (
+              <li key={pack.amount}>
+                {t('publicMoreStorageItem', { n: number(pack.amount), price: usd(pack.priceUsd) })}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="public-addon-group">
+          <h3>
+            {t('publicMoreCells')} <small>{t('publicMoreCellsKeep')}</small>
+          </h3>
+          <ul>
+            {TARIFF_ADDONS.cells.map(pack => (
+              <li key={pack.amount}>
+                {t('publicMoreCellsItem', { n: number(pack.amount), price: usd(pack.priceUsd) })}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="public-addon-group">
+          <h3>{t('publicMoreSeat')}</h3>
+          <ul>
+            <li>{t('publicMoreSeatItem', { price: usd(TARIFF_PLANS.lead.extraSeatUsd) })}</li>
+          </ul>
+        </div>
+      </div>
+      <p className="public-referral-line">
+        {t('publicReferralLine', { days: REFERRAL.bonusDays })}
+      </p>
+    </section>
   );
 }
 
 function PlanCard({
   plan,
+  billing,
   signedIn,
   t
 }: {
   plan: TariffPlanSpec;
+  billing: Billing;
   signedIn: boolean;
   t: ReturnType<typeof useI18n>['t'];
 }) {
+  const { language } = useI18n();
+  const year = billing === 'year';
+  const scale = (monthly: number) => (year ? yearlyUsd(monthly) : monthly);
+  const usd = (amount: number) => formatUsd(language, amount);
   const countId = useId();
   const [people, setPeople] = useState(plan.seatsIncluded);
   const team = perSeat(plan);
   const totals = tariffTotals(plan, people);
+  const cellsRatio = soloCellsRatio();
   const target = signedIn ? SPACES_LOBBY : loginUrl('/pricing');
   const forKey = PLAN_FOR[plan.code];
   return (
     <li className={`public-plan${plan.code === 'solo' ? ' is-featured' : ''}`}>
-      <h3>{t(plan.nameKey)}</h3>
+      <div className="public-plan-head">
+        <h3>{t(plan.nameKey)}</h3>
+        {plan.recommended && (
+          <Badge color="primary" variant="soft">
+            {t('publicPlanRecommended')}
+          </Badge>
+        )}
+      </div>
       <p className="public-plan-for">{forKey ? t(forKey) : ''}</p>
       <p className="public-plan-price">
-        {usd(plan.priceMonthUsd)} <small>{t('publicPricePerMonth')}</small>
+        {usd(scale(plan.priceMonthUsd))}{' '}
+        <small>{t(year ? 'publicPricePerYear' : 'publicPricePerMonth')}</small>
       </p>
       <div>
         {team && (
           <p className="public-plan-note">
             {t('publicPriceLeadNote', {
-              price: usd(plan.priceMonthUsd),
-              extra: usd(plan.extraSeatUsd)
+              price: usd(scale(plan.priceMonthUsd)),
+              extra: usd(scale(plan.extraSeatUsd))
             })}
           </p>
         )}
@@ -103,6 +213,15 @@ function PlanCard({
           <li>
             {team ? t('publicPlanSeatsFrom', { n: plan.seatsIncluded }) : t('publicPlanSeat')}
           </li>
+          {plan.recommended && (
+            <li className="public-plan-compare">
+              {t('publicPlanCompareStorage', { n: soloStorageRatio() })}{' '}
+              {cellsRatio === 2
+                ? t('publicPlanCompareCellsTwice', { n: cellsRatio })
+                : t('publicPlanCompareCells', { n: cellsRatio })}
+            </li>
+          )}
+          {plan.addonsAllowed && <li>{t('publicPlanAddonsHint')}</li>}
         </ul>
         {team && (
           <div className="public-team-size">
@@ -120,11 +239,14 @@ function PlanCard({
               aria-labelledby={countId}
             />
             <p className="public-team-summary" aria-live="polite">
-              {t('publicTeamSummary', {
-                price: usd(totals.priceMonthUsd),
+              {t(year ? 'publicTeamSummaryYear' : 'publicTeamSummary', {
+                price: usd(scale(totals.priceMonthUsd)),
                 gb: totals.storageGb,
                 cells: totals.cells
               })}
+            </p>
+            <p className="public-team-person">
+              {t('publicTeamPerPerson', { price: usd(scale(totals.priceMonthUsd) / totals.seats) })}
             </p>
           </div>
         )}
