@@ -10,7 +10,13 @@ import { Button, Empty } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { reportChunkFailure } from './navigation-analytics';
 
-/** Imports a chunk by its address. A test puts its own in place: there is no global `import` to mock. */
+/**
+ * Imports a chunk by its address. A test puts its own in place: there is no global `import` to mock.
+ *
+ * The retry by address is made for the production build, where a chunk that failed never ran. In
+ * `vite dev` the address is a source module (`/src/…?t=…`) and the retry loads a second copy of
+ * it: a chunk that declares a React context would then read «must be used inside Provider».
+ */
 let importChunk = (url: string): Promise<unknown> => import(/* @vite-ignore */ url);
 export const setChunkImporter = (next: typeof importChunk) => {
   importChunk = next;
