@@ -26,6 +26,21 @@ export const SECTION_LETTERS: Readonly<Record<TeamSection, string>> = {
   members: 'm'
 };
 
+/**
+ * The space's two windows that also answer `G` then a key (092): the catalog manager and the
+ * space's settings. By the key's place too — `C`, and the comma, which is the Mac's own «Settings»
+ * key (⌘,).
+ */
+export type SpaceSurfaceKey = 'catalogs' | 'settings';
+export const SURFACE_LETTERS: Readonly<Record<SpaceSurfaceKey, string>> = {
+  catalogs: 'c',
+  settings: ','
+};
+const SURFACE_CODES: Readonly<Record<string, SpaceSurfaceKey>> = {
+  KeyC: 'catalogs',
+  Comma: 'settings'
+};
+
 /** How long the second key of a `G` sequence is waited for. */
 export const SEQUENCE_MS = 1_000;
 
@@ -104,6 +119,17 @@ export function keyIsFree(target: EventTarget | null): boolean {
   return typeof document === 'undefined' || document.querySelector(OVER) === null;
 }
 
+/**
+ * `?` opens the shortcut sheet as well as ⌘/ (090's review: the key every such sheet answers to).
+ * A plain key, so only where a key is free; read by the character and by the key's place (Shift
+ * with the slash key), so a layout that types something else there still has it.
+ */
+export function isSheetQuestion(event: KeyboardEvent): boolean {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return false;
+  if (event.key !== '?' && !(event.code === 'Slash' && event.shiftKey)) return false;
+  return keyIsFree(event.target);
+}
+
 const SECTION_BY_CODE = new Map(
   (Object.entries(SECTION_LETTERS) as Array<[TeamSection, string]>).map(([section, letter]) => [
     `Key${letter.toUpperCase()}`,
@@ -116,12 +142,12 @@ const SECTION_BY_CODE = new Map(
  * is the same two keys in a Ukrainian layout, where they type «п» and «е». Plain keys only, not in
  * a field and not under a dialog or a menu; the second key is waited for `SEQUENCE_MS`.
  *
- * Returns the section the sequence names when the event completes one — the caller then takes
+ * Returns the section (or window) the sequence names when the event completes one — the caller then takes
  * the key from the page — and null for every other key, which it leaves alone.
  */
 export function sectionSequence(now: () => number = Date.now) {
   let armedAt: number | null = null;
-  return (event: KeyboardEvent): TeamSection | null => {
+  return (event: KeyboardEvent): TeamSection | SpaceSurfaceKey | null => {
     const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
     if (!plain || event.repeat || !keyIsFree(event.target)) {
       armedAt = null;
@@ -132,6 +158,8 @@ export function sectionSequence(now: () => number = Date.now) {
     if (armed) {
       const section = SECTION_BY_CODE.get(event.code);
       if (section) return section;
+      const surface = SURFACE_CODES[event.code];
+      if (surface) return surface;
     }
     if (event.code === 'KeyG') armedAt = now();
     return null;

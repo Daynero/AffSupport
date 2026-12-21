@@ -226,7 +226,7 @@ function ExplorerBranch({
         />
         {here && (
           <IconButton
-            label={open ? 'Згорнути теки' : 'Розгорнути теки'}
+            label={open ? 'Згорнути папки' : 'Розгорнути папки'}
             size="sm"
             aria-expanded={open}
             onClick={toggle}

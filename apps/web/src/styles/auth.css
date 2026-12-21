@@ -131,14 +131,6 @@
   box-sizing: border-box;
 }
 
-.login-topbar .topbar-cluster > .theme-toggle {
-  flex-basis: var(--control-height-lg);
-  inline-size: var(--control-height-lg);
-  block-size: var(--control-height-lg);
-  min-inline-size: var(--control-height-lg);
-  min-block-size: var(--control-height-lg);
-}
-
 @media (max-width: 480px) {
   .login-card {
     gap: var(--space-4);

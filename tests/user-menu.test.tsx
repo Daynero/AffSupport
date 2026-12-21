@@ -67,6 +67,19 @@ describe('user menu', () => {
     expect(screen.queryByText('Donate to development')).toBeNull();
   });
 
+  it('offers «Bring a friend» with its share and opens the rules window (093)', async () => {
+    render(<UserMenu />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+    const item = screen.getByRole('menuitem', { name: /Bring a friend/ });
+    expect(item.textContent).toContain('15%');
+    fireEvent.click(item);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.querySelectorAll('.referral-rules li')).toHaveLength(6);
+    expect(dialog.textContent).toContain('15%');
+  });
+
   it('reopens Soty updates from the menu, even after an update was cancelled', () => {
     const opened = vi.fn();
     window.addEventListener(OPEN_NATIVE_APP_UPDATE, opened);
@@ -93,24 +106,20 @@ describe('user menu', () => {
     expect(screen.queryByRole('menuitem', { name: 'Soty updates' })).toBeNull();
   });
 
-  it('holds theme and language as two rows, each saying its value now (092, W4)', () => {
-    document.documentElement.dataset.theme = 'dark';
+  it('has no theme row, only the language one saying its value now (dark only)', () => {
     render(<UserMenu />);
     fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
-    expect(screen.getByRole('menuitem', { name: 'Theme: Dark' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /^Theme/u })).toBeNull();
     expect(screen.getByRole('menuitem', { name: 'Language: English' })).toBeTruthy();
   });
 
-  it('switches the theme and the language from their rows', () => {
-    document.documentElement.dataset.theme = 'dark';
+  it('switches the language from its row and writes no theme', () => {
+    localStorage.setItem('theme', 'light');
     render(<UserMenu />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Theme: Dark' }));
-    expect(localStorage.getItem('theme')).toBe('light');
-
     fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Language: English' }));
     expect(localStorage.getItem('language')).toBe('uk');
+    expect(localStorage.getItem('theme')).toBe('light');
   });
 
   it('offers the holiday switch in a season only, and one event per press (092, W5)', async () => {

@@ -5,7 +5,10 @@
  *
  * Address: `/design/nav` is the chooser; `/design/nav-<variant>/<place>[/<sub>]`
  * is a screen of one variant. `?space=<id>` picks the mock space, `?more=1`
- * adds the five tools of next year.
+ * adds the five tools of next year, `?state=<id>` shows the shell in trouble.
+ *
+ * Opened as a file (the stand-alone build of variant C), the same address lives
+ * after `#`: a page on `file:` cannot change its path.
  */
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { MouseEvent } from 'react';
@@ -134,7 +137,7 @@ export const SPACE_UTILITIES: ReadonlyArray<{ id: PlaceId; label: string; icon: 
 /** Places outside any space. */
 export const GLOBAL_PLACES: ReadonlyArray<{ id: PlaceId; label: string; icon: LucideIcon }> = [
   { id: 'tools', label: 'Інструменти', icon: Wrench },
-  { id: 'almanac', label: 'Альманах', icon: BookOpen },
+  { id: 'almanac', label: 'Атлас', icon: BookOpen },
   { id: 'spaces', label: 'Усі простори', icon: LayoutGrid },
   { id: 'admin', label: 'Адмін-панель', icon: ShieldCheck }
 ];
@@ -232,6 +235,16 @@ export interface MockSpace {
   limitGb: number;
   /** A space that is not open can still need attention. */
   attention?: boolean;
+  /** What needs it, in the space's own overview. */
+  trouble?: ReadonlyArray<{
+    id: string;
+    text: string;
+    action: string;
+    place: PlaceId;
+    sub?: string;
+  }>;
+  /** A space nobody has put anything in yet. */
+  fresh?: boolean;
 }
 
 export const SPACES: ReadonlyArray<MockSpace> = [
@@ -254,7 +267,22 @@ export const SPACES: ReadonlyArray<MockSpace> = [
     members: 4,
     usedGb: 21.8,
     limitGb: 25,
-    attention: true
+    attention: true,
+    trouble: [
+      {
+        id: 'catalog',
+        text: 'Каталог «LATAM 12» не оновився о 09:00',
+        action: 'Відкрити каталог',
+        place: 'catalogs'
+      },
+      {
+        id: 'storage',
+        text: 'Сховище заповнене на 87%',
+        action: 'Звільнити місце',
+        place: 'settings',
+        sub: 'space-storage'
+      }
+    ]
   },
   {
     id: 'solo',
@@ -263,10 +291,26 @@ export const SPACES: ReadonlyArray<MockSpace> = [
     tone: 'info',
     role: 'Власник',
     members: 1,
-    usedGb: 2.1,
-    limitGb: 25
+    usedGb: 0,
+    limitGb: 25,
+    fresh: true
+  },
+  {
+    id: 'guest',
+    name: 'Арбітраж PL',
+    mark: 'АП',
+    tone: 'warning',
+    role: 'Учасник',
+    members: 12,
+    usedGb: 9.4,
+    limitGb: 100
   }
 ];
+
+/** Who may change the space's settings; the rest read them. */
+export function canManage(space: MockSpace): boolean {
+  return space.role !== 'Учасник';
+}
 
 export const INVITATIONS: ReadonlyArray<{ id: string; space: string; from: string }> = [
   { id: 'inv-1', space: 'Гемблінг UA', from: 'Марта Коваль' }
@@ -349,7 +393,7 @@ export const NOTIFICATIONS: ReadonlyArray<MockNotification> = [
   {
     id: 'n3',
     title: 'Монтаж «Хук 3 сек» готовий',
-    detail: '12 відео у теці «Вставки»',
+    detail: '12 відео в папці «Вставки»',
     when: '1 год',
     place: 'studio'
   },
@@ -386,6 +430,17 @@ export const COMPUTER = {
 
 export const CELLS = 53;
 
+/** The shell in trouble, for the prototype's own switch (`?state=`). */
+export type ProtoState = 'ok' | 'loading' | 'offline' | 'agent-off' | 'gone';
+
+export const PROTO_STATES: ReadonlyArray<{ id: ProtoState; label: string }> = [
+  { id: 'ok', label: 'Усе гаразд' },
+  { id: 'loading', label: 'Завантаження' },
+  { id: 'offline', label: 'Немає зв’язку' },
+  { id: 'agent-off', label: 'Програму не підключено' },
+  { id: 'gone', label: 'Простору більше немає' }
+];
+
 /* ── Address ────────────────────────────────────────────────────────────── */
 
 export interface ProtoRoute {
@@ -395,6 +450,7 @@ export interface ProtoRoute {
   sub: string | null;
   spaceId: string;
   more: boolean;
+  state: ProtoState;
 }
 
 const ROUTE_EVENT = 'soty:nav-prototype-route';
@@ -413,32 +469,53 @@ const PLACE_IDS: ReadonlyArray<PlaceId> = [
   'admin'
 ];
 
+/** The stand-alone build: one variant, opened as a file, its address after `#`. */
+export const STANDALONE: VariantId | null =
+  typeof document !== 'undefined'
+    ? (VARIANTS.find(item => item.id === document.documentElement.dataset.navStandalone)?.id ??
+      null)
+    : null;
+
 function readRoute(): string {
+  if (STANDALONE) {
+    const hash = window.location.hash.slice(1);
+    return hash.startsWith('/') ? hash : `/design/nav-${STANDALONE}/hub`;
+  }
   return `${window.location.pathname}${window.location.search}`;
+}
+
+/** What goes into an `href` for a route: the route itself, or the route after `#`. */
+export function routeHref(path: string): string {
+  return STANDALONE ? `#${path}` : path;
 }
 
 function subscribe(listener: () => void): () => void {
   window.addEventListener('popstate', listener);
+  window.addEventListener('hashchange', listener);
   window.addEventListener(ROUTE_EVENT, listener);
   return () => {
     window.removeEventListener('popstate', listener);
+    window.removeEventListener('hashchange', listener);
     window.removeEventListener(ROUTE_EVENT, listener);
   };
 }
 
 export function parseRoute(route: string): ProtoRoute {
-  const url = new URL(route, window.location.origin);
+  // Any base will do: only the path and the query are read, and a file has no origin to give.
+  const url = new URL(route, 'http://soty.invalid');
   const [, , head, placePart, subPart] = url.pathname.split('/');
   const letter = head?.startsWith('nav-') ? head.slice(4) : null;
   const variant = VARIANTS.find(item => item.id === letter)?.id ?? null;
   const place = PLACE_IDS.find(id => id === placePart) ?? 'explorer';
   const spaceParam = url.searchParams.get('space');
+  const stateParam = url.searchParams.get('state');
   return {
     variant,
     place,
     sub: subPart ? decodeURIComponent(subPart) : null,
     spaceId: SPACES.find(space => space.id === spaceParam)?.id ?? SPACES[0]!.id,
-    more: url.searchParams.get('more') === '1'
+    more: url.searchParams.get('more') === '1',
+    state: PROTO_STATES.find(item => item.id === stateParam)?.id ?? 'ok'
   };
 }
 
@@ -447,6 +524,7 @@ export function buildRoute(route: ProtoRoute): string {
   const query = new URLSearchParams();
   if (route.spaceId !== SPACES[0]!.id) query.set('space', route.spaceId);
   if (route.more) query.set('more', '1');
+  if (route.state !== 'ok') query.set('state', route.state);
   const tail = route.sub ? `/${encodeURIComponent(route.sub)}` : '';
   const search = query.toString();
   return `/design/nav-${route.variant}/${route.place}${tail}${search ? `?${search}` : ''}`;
@@ -454,8 +532,14 @@ export function buildRoute(route: ProtoRoute): string {
 
 function commit(path: string, replace: boolean) {
   if (readRoute() === path) return;
-  if (replace) window.history.replaceState(window.history.state, '', path);
-  else window.history.pushState(null, '', path);
+  const target = routeHref(path);
+  try {
+    if (replace) window.history.replaceState(window.history.state, '', target);
+    else window.history.pushState(null, '', target);
+  } catch {
+    // A browser that will not rewrite a file's address still follows its `#`.
+    window.location.hash = path;
+  }
   window.dispatchEvent(new Event(ROUTE_EVENT));
 }
 
@@ -466,9 +550,13 @@ export interface ProtoNav extends ProtoRoute {
   go: (place: PlaceId, sub?: string | null) => void;
   /** Same place, another sub-page, without a new history entry. */
   swap: (sub: string | null) => void;
-  setSpace: (spaceId: string) => void;
+  /** Another space, at the place given or at the Explorer. */
+  setSpace: (spaceId: string, place?: PlaceId) => void;
   setMore: (more: boolean) => void;
+  setState: (state: ProtoState) => void;
   toVariant: (variant: VariantId | null) => void;
+  /** Several parts of the address at once, as one step. */
+  to: (patch: Partial<ProtoRoute>) => void;
   back: () => void;
 }
 
@@ -478,7 +566,7 @@ export function useProtoNav(): ProtoNav {
   const route = useMemo(() => parseRoute(raw), [raw]);
 
   const href = useCallback(
-    (place: PlaceId, sub: string | null = null) => buildRoute({ ...route, place, sub }),
+    (place: PlaceId, sub: string | null = null) => routeHref(buildRoute({ ...route, place, sub })),
     [route]
   );
   const go = useCallback(
@@ -491,12 +579,16 @@ export function useProtoNav(): ProtoNav {
     [route]
   );
   const setSpace = useCallback(
-    (spaceId: string) =>
-      commit(buildRoute({ ...route, spaceId, place: 'explorer', sub: null }), false),
+    (spaceId: string, place: PlaceId = 'explorer') =>
+      commit(buildRoute({ ...route, spaceId, place, sub: null }), false),
     [route]
   );
   const setMore = useCallback(
     (more: boolean) => commit(buildRoute({ ...route, more }), true),
+    [route]
+  );
+  const setState = useCallback(
+    (state: ProtoState) => commit(buildRoute({ ...route, state }), true),
     [route]
   );
   const toVariant = useCallback(
@@ -504,10 +596,26 @@ export function useProtoNav(): ProtoNav {
       commit(buildRoute({ ...route, variant, place: 'explorer', sub: null }), false),
     [route]
   );
+  const to = useCallback(
+    (patch: Partial<ProtoRoute>) => commit(buildRoute({ ...route, sub: null, ...patch }), false),
+    [route]
+  );
   const back = useCallback(() => window.history.back(), []);
 
   const space = SPACES.find(item => item.id === route.spaceId) ?? SPACES[0]!;
-  return { ...route, space, href, go, swap, setSpace, setMore, toVariant, back };
+  return {
+    ...route,
+    space,
+    href,
+    go,
+    swap,
+    setSpace,
+    setMore,
+    setState,
+    toVariant,
+    to,
+    back
+  };
 }
 
 /** A plain click stays in the prototype; a modified one is the browser's. */

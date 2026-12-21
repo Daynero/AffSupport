@@ -1,5 +1,12 @@
 import type { TranslationKey } from '../../i18n';
-import { PALETTE_KEYS, SECTION_LETTERS, SHEET_KEYS, formatShortcut, isApple } from './keys';
+import {
+  PALETTE_KEYS,
+  SECTION_LETTERS,
+  SHEET_KEYS,
+  SURFACE_LETTERS,
+  formatShortcut,
+  isApple
+} from './keys';
 
 export { formatShortcut, isApple, matches } from './keys';
 
@@ -66,6 +73,18 @@ export const WORKSPACE_SHORTCUTS: readonly Shortcut[] = [
     labelKey: SECTION_LABEL[section],
     scope: 'workspace' as const
   })),
+  {
+    id: 'go-catalogs',
+    keys: `g ${SURFACE_LETTERS.catalogs}`,
+    labelKey: 'catalogUpdaterEntry',
+    scope: 'workspace'
+  },
+  {
+    id: 'go-settings',
+    keys: `g ${SURFACE_LETTERS.settings}`,
+    labelKey: 'teamSpaceSettings',
+    scope: 'workspace'
+  },
   // team/explorer/useExplorerKeyboard.ts
   { id: 'search', keys: '/', labelKey: 'shortcutSearch', scope: 'explorer' },
   { id: 'copy', keys: 'mod+c', labelKey: 'shortcutCopy', scope: 'explorer' },

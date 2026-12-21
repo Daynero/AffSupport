@@ -109,5 +109,7 @@ describe('work done in turns with the rest of the program (2026-12-21)', () => {
     expect(hold).toBeLessThan(1000);
     expect(value).toEqual(refineSlots(input));
     expect(value.slots).toHaveLength(5);
-  });
+    // The work is run twice here (in turns, then in one go) and is slow on purpose: under
+    // coverage on a shared runner the default five seconds are not enough for it.
+  }, 60_000);
 });
