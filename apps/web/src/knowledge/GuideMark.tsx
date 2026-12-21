@@ -51,6 +51,7 @@ export function GuideMark({
       <span className={`kg-pin-plate${caption ? '' : ' is-bare'}`} aria-hidden="true">
         {caption && <span className="kg-pin-caption">{caption}</span>}
       </span>
+      <span className="kg-pin-ring" aria-hidden="true" />
       {side === 'above' && <span className="kg-pin-tail" aria-hidden="true" />}
       <IconButton
         ref={ref}
