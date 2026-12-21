@@ -27,7 +27,6 @@ import { authStorageKey } from './lib/supabase';
 import { installAutoCrossfade } from './lib/auto-crossfade';
 import { installPointerGlow } from './lib/pointer-glow';
 import { useI18n } from './i18n';
-import { afterSignIn } from './auth/promo-after-sign-in';
 
 const ProtectedSoty = lazy(() => import('./ProtectedSoty'));
 
@@ -67,6 +66,9 @@ if (typeof window !== 'undefined') {
   if (open === '/pricing') void import('./public/PricingPage');
   else if (open === '/install') void import('./public/InstallPage');
   else if (open === '/' && likelyGuest()) void import('./PublicHomePage');
+  // A link that says where the visitor came from (a code, a friend, a source) is remembered by
+  // lib/acquisition as it loads. Only such an address asks for it: the entry stays without it.
+  if (/[?&](?:code|ref|src)=/u.test(window.location.search)) void import('./lib/acquisition');
 }
 
 /**
@@ -145,7 +147,8 @@ function Routes() {
       : null;
   // Once for each sign-in: the code the person brought is activated, the source is recorded.
   useEffect(() => {
-    if (signedInUser) void afterSignIn();
+    if (signedInUser)
+      void import('./auth/promo-after-sign-in').then(module => module.afterSignIn());
   }, [signedInUser]);
 
   if (path === '/privacy')
