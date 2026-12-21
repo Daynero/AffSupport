@@ -6497,3 +6497,13 @@ Only adds indexes; no data, column, constraint or function changes. To reverse, 
 `<table>_<column>_ix` the migration creates (25, all partial: `where <column> is not null`),
 `drop index if exists <schema>.<table>_<column>_ix;`. The only effect is that deleting a material goes
 back to reading the referencing tables in full.
+
+## 20270128200000 — a tool run nobody finishes is closed
+
+```sql
+select cron.unschedule('soty-abandoned-process-operations');
+drop function private.settle_abandoned_process_operations(integer);
+drop function private.process_operation_abandonment(uuid);
+```
+
+Rows it already closed (state `canceled` with `ABANDONED_BEFORE_AGENT` / `ABANDONED_DURING_UPLOAD`, or, for a catalog re-stitch, `failed` with `LEASE_EXPIRED`) stay closed: they were not running anything.
