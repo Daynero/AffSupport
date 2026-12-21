@@ -188,6 +188,7 @@ describe("choosing from a material's own list", () => {
   it('names the surface by the host everywhere else', () => {
     const surfaces: Array<[ActionHost, string]> = [
       ['explorer-detail', 'detail_pane'],
+      ['preview', 'preview'],
       ['search-result', 'search_result'],
       ['task-attachment', 'task_attachment'],
       ['updater-row', 'updater_row']

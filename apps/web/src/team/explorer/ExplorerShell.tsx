@@ -72,19 +72,18 @@ import { ExplorerResults } from './ExplorerResults';
 import { useExplorerSearch } from './useExplorerSearch';
 import { ExplorerHeader } from './ExplorerHeader';
 import { KIND_LABEL } from './rowKinds';
-import { ExplorerSelection, type SelectedMaterial, type SelectionActs } from './ExplorerSelection';
+import { LazySelection } from './lazySelection';
+import type { SelectedMaterial, SelectionActs } from './ExplorerSelection';
+import { useWarmExplorerChunks } from './useWarmExplorerChunks';
 import { ExplorerDropZone } from './ExplorerDropZone';
 import { useCanTrimUpload } from './uploadVideoChoice';
 import { ExplorerListArrangement, ExplorerListStrip, ExplorerNotices } from './ExplorerNotices';
 import { useExplorerTreePane } from './ExplorerTreePane';
 import { ExplorerProcessStack } from './ExplorerProcessStack';
 import { ExplorerDialogs } from './ExplorerDialogs';
-import {
-  backgroundMenuEntries,
-  ExplorerBackgroundMenu,
-  useExplorerContextRouting,
-  type BackgroundMenuActs
-} from './ExplorerBackgroundMenu';
+import type { BackgroundMenuActs } from './ExplorerBackgroundMenu';
+import { LazyBackgroundMenu } from './lazyBackgroundMenu';
+import { backgroundHasActs, useExplorerContextRouting } from './explorerContextRouting';
 import { folderContentsState } from './folderContentsState';
 import { useExplorerTrashAsk } from './useExplorerTrashAsk';
 
@@ -259,6 +258,7 @@ function ExplorerBody({
   const openSearchBox = useRef<(() => void) | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const explorerSurfaceRef = useRef<HTMLDivElement>(null);
+  useWarmExplorerChunks(explorerSurfaceRef);
   const explorerHeaderRef = useRef<HTMLDivElement>(null);
   const explorerListHeaderRef = useRef<HTMLDivElement>(null);
   useExplorerMeasure(explorerSurfaceRef, explorerHeaderRef, explorerListHeaderRef);
@@ -522,7 +522,7 @@ function ExplorerBody({
     rows: page.rows,
     checked: selectedRowsMap,
     replaceSelection: explorer.replaceSelection,
-    background: () => backgroundMenuEntries(backgroundActs, t).length > 0
+    background: () => backgroundHasActs(backgroundActs)
   });
   /*
    * An empty folder is resolved by putting something in it, so the empty state
@@ -647,7 +647,7 @@ function ExplorerBody({
           {!trash && (
             <ExplorerListStrip hostRef={setStripHost}>
               {searching ? null : selectedRows.length > 0 ? (
-                <ExplorerSelection
+                <LazySelection
                   items={selectedRows}
                   shownIds={shownIds}
                   selectable={sortedRows}
@@ -768,7 +768,7 @@ function ExplorerBody({
         onCancelDelivery={materialId => restitch.cancel(materialId)}
       />
       {trashDialog}
-      <ExplorerBackgroundMenu
+      <LazyBackgroundMenu
         at={contextMenus.backgroundAt}
         onClose={contextMenus.closeBackground}
         acts={backgroundActs}

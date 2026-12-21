@@ -1,4 +1,3 @@
-import { SelectionLaunch } from './SelectionLaunch';
 import { AudioLines, Clock, X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { IconButton } from '../../components/ui/index';
@@ -33,7 +32,7 @@ import { displayedSize } from '../../format';
 import { MaterialCatalogFacts } from '../materials/MaterialCatalogFacts';
 import { MaterialTasks } from '../materials/MaterialTasks';
 import { useTeam } from '../TeamContext';
-import { MaterialRank } from '../ranks/MaterialRank';
+import { PaneRank } from './PaneRank';
 import { carriesRank } from '../ranks/creativeRanks';
 import { rememberPreviewPoster } from '../preview/previewPoster';
 import { useAgentMode } from '../../lib/agent-mode';
@@ -229,27 +228,6 @@ export function PreviewPane({
           modifiedAt: row.modifiedAt
         }}
         companions={companions}
-        tags={
-          <MaterialTags
-            teamId={teamId}
-            material={row}
-            labels={row.labels}
-            canEdit={teams.find(team => team.id === teamId)?.permissions.edit === true}
-            limit={60}
-            className="team-material-detail-tags"
-          />
-        }
-        rank={
-          carriesRank(row) ? (
-            <MaterialRank
-              key={row.id}
-              teamId={teamId}
-              materialId={row.id}
-              isOwner={isOwner}
-              ranksRevision={ranksRevision}
-            />
-          ) : null
-        }
         catalogFacts={
           row.kind === 'folder' ? null : (
             <MaterialCatalogFacts teamId={teamId} material={{ id: row.id, name: row.name }} />
@@ -257,29 +235,9 @@ export function PreviewPane({
         }
         inTasks={
           row.kind === 'folder' ? null : (
-            <>
-              <MaterialTasks
-                teamId={teamId}
-                material={{ id: row.id, name: row.name }}
-                revision={revision}
-              />
-              {(row.kind === 'video' || row.kind === 'image') && (
-                <SelectionLaunch
-                  items={[
-                    { id: row.id, teamId, name: row.name, kind: row.kind, category: row.category }
-                  ]}
-                  permissions={teams.find(team => team.id === teamId)?.permissions ?? null}
-                />
-              )}
-            </>
-          )
-        }
-        note={
-          row.kind === 'folder' ? null : (
-            <MaterialNoteBlock
+            <MaterialTasks
               teamId={teamId}
-              materialId={row.id}
-              canEdit={canEditNote}
+              material={{ id: row.id, name: row.name }}
               revision={revision}
             />
           )
@@ -307,8 +265,62 @@ export function PreviewPane({
             </span>
           )
         }
+        /*
+         * Below the name and its facts, in the order the card is read (090, FR-036): what can be
+         * done with the file, its tags, the note, and its league in one line. These ride in the
+         * card's «notes» slot because that is the one that follows the facts directly.
+         */
         notes={
           <>
+            <PaneActions
+              row={row}
+              teamId={teamId}
+              browseClient={browseClient}
+              onChanged={onChanged}
+              companions={companions}
+              onCompanionsChanged={() => setMadeRevision(value => value + 1)}
+              onOpen={
+                onOpen && PREVIEWABLE_KINDS.has(row.kind)
+                  ? () => onOpen(previewSummary(row))
+                  : undefined
+              }
+              onCreateTask={
+                onCreateTask ? () => onCreateTask({ id: row.id, name: row.name }) : undefined
+              }
+              onDownload={onDownload ? () => onDownload(row) : undefined}
+              onDownloadRestitched={
+                onDownloadRestitched ? () => onDownloadRestitched(row) : undefined
+              }
+              onDelete={onDelete ? () => onDelete(row) : undefined}
+              /* Not `transcribe` here (024, FR-093): the text section below
+                 offers the original text, and a second "make text" icon above it was the same
+                 press twice. */
+            />
+            <MaterialTags
+              teamId={teamId}
+              material={row}
+              labels={row.labels}
+              canEdit={teams.find(team => team.id === teamId)?.permissions.edit === true}
+              limit={60}
+              className="team-material-detail-tags"
+            />
+            {row.kind !== 'folder' && (
+              <MaterialNoteBlock
+                teamId={teamId}
+                materialId={row.id}
+                canEdit={canEditNote}
+                revision={revision}
+              />
+            )}
+            {carriesRank(row) && (
+              <PaneRank
+                key={row.id}
+                teamId={teamId}
+                materialId={row.id}
+                isOwner={isOwner}
+                ranksRevision={ranksRevision}
+              />
+            )}
             {reason && <p className="team-explorer-tile-reason">{t(reason)}</p>}
             {sotyMakesPoster ? (
               <p className="team-explorer-tile-reason">{t('teamExplorerPreviewBySoty')}</p>
@@ -332,34 +344,6 @@ export function PreviewPane({
               </p>
             )}
           </>
-        }
-        actions={
-          /* Every action this file can take, from the one registry: the same
-             list, in the same order, as the row above and the task beside it. */
-          <PaneActions
-            row={row}
-            teamId={teamId}
-            browseClient={browseClient}
-            onChanged={onChanged}
-            companions={companions}
-            onCompanionsChanged={() => setMadeRevision(value => value + 1)}
-            onOpen={
-              onOpen && PREVIEWABLE_KINDS.has(row.kind)
-                ? () => onOpen(previewSummary(row))
-                : undefined
-            }
-            onCreateTask={
-              onCreateTask ? () => onCreateTask({ id: row.id, name: row.name }) : undefined
-            }
-            onDownload={onDownload ? () => onDownload(row) : undefined}
-            onDownloadRestitched={
-              onDownloadRestitched ? () => onDownloadRestitched(row) : undefined
-            }
-            onDelete={onDelete ? () => onDelete(row) : undefined}
-            /* Not `transcribe` here (024, FR-093): the text section below
-               offers the original text, and a second "make text" icon above it was the same
-               press twice. */
-          />
         }
       />
       {/*

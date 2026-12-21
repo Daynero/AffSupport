@@ -231,39 +231,65 @@ export function ContentGrid({
           )
         }
       >
-        <ul className="team-explorer-grid" role="list">
-          {rows.map(row => (
-            <Tile
-              key={row.id}
-              row={row}
-              onR2={onR2}
-              session={session}
-              client={client}
-              render={renders.get(row.id) ?? null}
-              selected={selectedId === row.id}
-              checked={selectedIds.has(row.id)}
-              drag={drag.dragProps(row)}
-              dropTarget={drag.dropTarget === row.id}
-              onOpenFolder={openFolder}
-              onSelect={select}
-              onPress={press}
-              onToggle={toggleSelected}
-              onPreview={onPreview}
-              actions={actions}
-              canTag={canTag}
-              companions={companionRows?.get(row.id) ?? NO_COMPANIONS}
-              rank={
-                ranks?.known && carriesRank(row)
-                  ? (ranks.ranks.get(row.id) ?? emptyRank(row.id))
-                  : null
-              }
-              rankNow={ranks?.now ?? 0}
-              companionSelected={Boolean(
-                companionRows?.get(row.id)?.some(companion => companion.id === selectedId)
+        {(() => {
+          const tiles = (list: readonly TeamMaterialRow[]) =>
+            list.map(row => (
+              <Tile
+                key={row.id}
+                row={row}
+                onR2={onR2}
+                session={session}
+                client={client}
+                render={renders.get(row.id) ?? null}
+                selected={selectedId === row.id}
+                checked={selectedIds.has(row.id)}
+                drag={drag.dragProps(row)}
+                dropTarget={drag.dropTarget === row.id}
+                onOpenFolder={openFolder}
+                onSelect={select}
+                onPress={press}
+                onToggle={toggleSelected}
+                onPreview={onPreview}
+                actions={actions}
+                canTag={canTag}
+                companions={companionRows?.get(row.id) ?? NO_COMPANIONS}
+                rank={
+                  ranks?.known && carriesRank(row)
+                    ? (ranks.ranks.get(row.id) ?? emptyRank(row.id))
+                    : null
+                }
+                rankNow={ranks?.now ?? 0}
+                companionSelected={Boolean(
+                  companionRows?.get(row.id)?.some(companion => companion.id === selectedId)
+                )}
+              />
+            ));
+          // Folders stand in their own strip above the files (090, FR-030) — but only when the
+          // order already puts them first. With "folders first" turned off the arrow keys walk
+          // the rows as sorted, and a strip that reordered them would send Down somewhere else.
+          const folderCount = rows.findIndex(row => row.kind !== 'folder');
+          const lead = folderCount === -1 ? rows.length : folderCount;
+          const separate = lead > 0 && rows.slice(lead).every(row => row.kind !== 'folder');
+          if (!separate) {
+            return (
+              <ul className="team-explorer-grid" role="list">
+                {tiles(rows)}
+              </ul>
+            );
+          }
+          return (
+            <>
+              <ul className="team-explorer-folders" role="list">
+                {tiles(rows.slice(0, lead))}
+              </ul>
+              {lead < rows.length && (
+                <ul className="team-explorer-grid" role="list">
+                  {tiles(rows.slice(lead))}
+                </ul>
               )}
-            />
-          ))}
-        </ul>
+            </>
+          );
+        })()}
       </Reveal>
       <MorePages
         hasMore={page.hasMore}
@@ -325,6 +351,10 @@ function Tile({
   // A sprite made again (recipe 2) has an address of its own: build it again when told.
   useSpriteRecipesVersion();
   const { t, language } = useI18n();
+  const { nodeOf } = useExplorer();
+  /* Everything inside a folder, as the tree counts it; nothing is shown when it is empty. */
+  const folderNode = row.kind === 'folder' ? nodeOf(row.driveFileId) : null;
+  const folderCount = folderNode ? folderNode.childFolderCount + folderNode.childFileCount : 0;
   const pictureKey = `${row.id}:${row.driveVersion}${onR2 ? `:${session?.expiresAt ?? ''}` : ''}`;
   const tileRetried = useRef<string | null>(null);
   const [broken, setBroken] = useState(() => knownBroken(pictureKey));
@@ -511,7 +541,9 @@ function Tile({
         </div>
       )}
       <div className="team-explorer-tile-caption">
-        <span className="team-explorer-tile-name">{row.name}</span>
+        <span className="team-explorer-tile-name" title={row.name}>
+          {row.name}
+        </span>
         {/* One quiet line under the name, as Drive and Frame.io draw it (024):
             the picture already says "image" or "video", so the kind is named
             only where there is no picture; then size and date. Tags, when there
@@ -521,6 +553,7 @@ function Tile({
           {row.kind !== 'folder' && <QueueMark id={row.id} />}
           <span className="team-explorer-tile-facts">
             {[
+              row.kind === 'folder' && folderCount > 0 ? String(folderCount) : null,
               image || row.kind === 'folder' ? null : t(KIND_LABEL[row.kind]),
               row.kind === 'folder' ? null : displayedSize(row.sizeBytes, row.mimeType),
               row.modifiedAt ? formatDate(row.modifiedAt, language) : null

@@ -7760,6 +7760,32 @@ button,
   flex: none;
   color: var(--color-text-muted);
 }
+/* The way between files, the file's own actions and the way out, in one group on the right
+   (090, FR-035). The title shrinks first; this group keeps its size. */
+.team-preview-heading-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+.team-preview-stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.team-preview-position {
+  min-width: 5ch;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.team-preview-actions-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
 .team-preview-content {
   min-height: 220px;
   overflow: auto;
