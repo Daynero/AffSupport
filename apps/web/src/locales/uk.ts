@@ -1334,7 +1334,7 @@ export const uk: Record<keyof typeof en, string> = {
   diagnosticsAgentUnavailable:
     'Локальний застосунок не відповів — у збірці є те, що знає ця сторінка, а застосунок позначено як недоступний.',
   diagnosticsRecords: '{count} записів локального застосунку · нікуди не надсилається',
-  loginSupportPitch: 'Зроблено баєром для баєрів.',
+  loginSupportPitch: 'Зроблено медіабаєром для медіабаєрів.',
   publicHomeEyebrow: 'Зроблено медіабаєром для медіабаєрів',
   publicHomeTitle: 'Креативи готові до запуску за хвилини.',
   publicHomeDescription:

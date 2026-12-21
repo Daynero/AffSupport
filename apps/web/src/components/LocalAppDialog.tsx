@@ -287,8 +287,11 @@ export default function LocalAppDialog({
               <a className="ui-link ui-link--inline" href="/install">
                 {t('installOpenGuide')}
               </a>
-              <p className="platform-install-notice">{t('installOtherSystem')}</p>
-              <div className="inline-actions">{otherActions}</div>
+              {/* One quiet row: the label and the other system's button side by side. */}
+              <div className="inline-actions install-other-system">
+                <span>{t('installOtherSystem')}</span>
+                {otherActions}
+              </div>
             </>
           )}
         </div>
