@@ -90,6 +90,8 @@ import { launchCreativesRefusal } from './launchCreativesRefusal';
 export { preloadLaunchEditor } from './DeferredLaunchEditor';
 // Opened from the board, but loaded with this chunk (see DeferredQuickCatalogs).
 export { QuickCatalogs } from './QuickCatalogs';
+// The same for the naming settings (096): a button's dialog, not the board's first file.
+export { LaunchNameSettings } from './LaunchNameSettings';
 
 /** Reads and rebases before a save gives up on a launch that keeps moving under it. */
 const LAUNCH_REBASE_ATTEMPTS = 3;
