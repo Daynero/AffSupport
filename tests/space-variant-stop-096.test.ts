@@ -55,7 +55,7 @@ function fakes(answer: 'run' | 'background' = 'run') {
             } as never)
           )
         )
-    ),
+    ) as never,
     cancel: vi.fn(async () => undefined),
     stop: vi.fn(async (operationId: string) => held.get(operationId)?.('canceled')),
     remember: vi.fn()
