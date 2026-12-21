@@ -44,7 +44,7 @@ function client(): TrashViewClient & { emptyTrash: ReturnType<typeof vi.fn> } {
 }
 
 describe('the trash of a space on Soty storage', () => {
-  it('says it is Soty that keeps it for 30 days, and empties it after a confirmation', async () => {
+  it('never mentions Drive, writes no explanation, and empties it after a confirmation', async () => {
     rememberSpaceBackend(R2, 'r2');
     const api = client();
     render(
@@ -54,7 +54,7 @@ describe('the trash of a space on Soty storage', () => {
     );
     expect(await screen.findByText('old.mp4')).toBeTruthy();
     expect(screen.queryByText(/Google Drive/)).toBeNull();
-    expect(screen.getByText(translate('en', 'teamTrashRetentionNoteR2'))).toBeTruthy();
+    expect(screen.queryByText(/7 days|30 days/)).toBeNull();
     await userEvent.click(
       screen.getByRole('button', { name: translate('en', 'spaceStorageEmptyTrash') })
     );
@@ -180,7 +180,7 @@ describe('one item out of the trash for good (owner, 2026-12-04)', () => {
 });
 
 describe('the trash of a Drive space', () => {
-  it('keeps the Drive note and offers no emptying', async () => {
+  it('writes no note and offers no emptying', async () => {
     rememberSpaceBackend(DRIVE, 'drive');
     const api = client();
     render(
@@ -189,7 +189,7 @@ describe('the trash of a Drive space', () => {
       </ToastProvider>
     );
     expect(await screen.findByText('old.mp4')).toBeTruthy();
-    expect(screen.getByText(/Google Drive trash/)).toBeTruthy();
+    expect(screen.queryByText(/Google Drive trash/)).toBeNull();
     expect(
       screen.queryByRole('button', { name: translate('en', 'spaceStorageEmptyTrash') })
     ).toBeNull();

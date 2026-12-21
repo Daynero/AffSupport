@@ -7,7 +7,6 @@ import { useToasts } from '../../components/toast';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { teamErrorMessageFor } from '../errors';
 import { prefersReducedMotion } from '../../lib/navigation';
-import { isR2Space } from '../../api/space-storage';
 import { useOptionalTeam } from '../TeamContext';
 import { ContactAdminButton } from '../tariffs/ContactAdminButton';
 import { planName, pluralForm } from '../tariffs/format';
@@ -433,14 +432,6 @@ export function InvitationPanel({
               <p>{t(ROLE_DESCRIPTION[role])}</p>
             </Popover>
           </div>
-          {!directAdd && linkOnly && (
-            <p className="team-member-scope">{t('teamInvitationBetaHint')}</p>
-          )}
-          {/* A storage pilot space opens to pilot users only (057): said before the invitation
-              is made, not first to the invitee as a refusal. */}
-          {!directAdd && isR2Space(teamId) && (
-            <p className="team-member-scope">{t('teamInvitationPilotHint')}</p>
-          )}
           <Button type="submit" variant="primary" loading={submitting} disabled={!email.trim()}>
             {directAdd
               ? t('teamDirectAddSubmit')
@@ -463,7 +454,6 @@ export function InvitationPanel({
       {inviteUrl && (
         <div ref={linkPanel} className="team-invitation-link" role="status">
           <strong>{t('teamInvitationLinkTitle')}</strong>
-          <p>{t('teamInvitationLinkHint')}</p>
           <Input
             type="text"
             readOnly

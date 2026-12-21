@@ -53,7 +53,6 @@ export function SpaceNameSection({ teamId, client }: { teamId: string; client: S
       icon={PencilLine}
       titleId={titleId}
       title={t('teamRenameTitle')}
-      description={t('teamRenameDescription')}
     >
       <form
         className="team-space-name-form"

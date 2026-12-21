@@ -2388,8 +2388,6 @@ export const en = {
   teamWorkspace: 'Spaces',
   teamName: 'Space name',
   teamRenameTitle: 'Name',
-  teamRenameDescription:
-    'What the space is called in the switcher, the list of spaces and invitations.',
   teamRenameSave: 'Save name',
   teamRenameSaved: 'Space renamed',
   teamAuditTeamRenamed: 'Space renamed',
@@ -2440,8 +2438,6 @@ export const en = {
   teamInvitationExpired: 'Expired',
   teamInvitationActionsFor: 'More for {email}',
   teamInvitationLinkTitle: 'Invitation link',
-  teamInvitationLinkHint:
-    'This environment does not send invitation mail. Copy this link and give it to the person yourself.',
   teamInvitationLinkCopy: 'Copy link',
   teamInvitationLinkCopied: 'Link copied',
   teamDriveTitle: 'Google Drive storage',
@@ -2601,10 +2597,6 @@ export const en = {
   teamMemberMetadataHint:
     'Change file details and notes, catalog settings, launch dictionaries and shared space preferences.',
   teamMemberDetails: 'About: {permission}',
-  teamInvitationBetaHint:
-    'No email is sent in beta. After creating the invitation, copy its link and share it with the person.',
-  teamInvitationPilotHint:
-    'This space keeps its files in Soty storage, which is in a closed pilot. Only a pilot user can accept the invitation: ask the Soty administrator to add the person.',
   teamInvitationCreateLink: 'Create invitation',
   teamPermissionView: 'View space content',
   teamPermissionDownload: 'Download to computer',
@@ -4065,6 +4057,7 @@ export const en = {
   palettePlaceholder: 'A section, an action, a file, a task, a launch…',
   paletteStart: 'Type to search the space',
   paletteNothing: 'Nothing found',
+  paletteSearchFailed: 'Search did not respond',
   paletteGroupMaterials: 'Files',
   paletteGroupRecent: 'Recent',
   materialCatalogOfVideo: 'A catalog for “{name}”',
@@ -4242,14 +4235,10 @@ export const en = {
   teamTrashOrigin: 'Was in',
   teamTrashSchedulePaused: 'Schedule paused',
   teamTrashLoadMore: 'Show older',
-  teamTrashRetentionNoteR2:
-    'This space keeps trashed files for 7 days, then deletes them for good. Emptying the trash frees the space at once.',
   teamTrashDeleteForeverBody: 'Its space is freed at once. It cannot be undone.',
   teamTrashDeleteKept: '“{name}” is still used by a task or a catalog — it stays in the trash.',
   teamTrashEmptyBodyR2:
     'Everything in the trash is deleted for good and its space is freed at once. It cannot be undone; anything a task or a catalog still uses stays in the trash.',
-  teamTrashRetentionNote:
-    'These files are in the Google Drive trash. Drive decides how long they stay restorable — usually 30 days.',
   teamTaskCardActions: 'Actions for “{name}”',
   teamTaskBulkActions: 'Do to all',
   teamTaskBulkDone: 'Done for {count}',
@@ -4725,7 +4714,6 @@ export const en = {
   teamAccountsLoading: 'Loading accounts…',
   teamAccountsLoadFailed: 'Could not load the accounts.',
   teamAccountsEmpty: 'No accounts yet',
-  teamAccountsEmptyBody: 'Add a social account — v31, for example — and its advertising accounts.',
   teamAccountsEmptySearch: 'Nothing found for “{query}”.',
   teamAccountsEmptyFree: 'No free ad accounts right now.',
   teamAccountsEmptyBusy: 'No busy ad accounts.',
@@ -4897,9 +4885,7 @@ export const en = {
   teamTaskAccountFilterClear: 'Show every account',
   // Task tags (018): the space's own dictionary, hung on tasks.
   teamTranscriptPreferencesTitle: 'Transcripts',
-  teamTranscriptPreferencesDescription: 'Your personal preference.',
   teamTaskPreferencesTitle: 'Tasks',
-  teamTaskPreferencesDescription: 'For everyone in the space.',
   teamSettingsTabTags: 'Tags',
   teamTaskTagsTitle: 'Task tags',
   teamTaskTagsDescription: 'Labels on cards in the Tasks tab: filter and sort the board by them.',
