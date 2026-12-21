@@ -516,6 +516,11 @@ export const en = {
   catalogVideoR2ErrorDisabled: 'Copying videos to R2 is not available for this space yet.',
   catalogVideoR2ErrorSource:
     'The video on Drive is unavailable or changed; the catalog keeps its Drive link.',
+  catalogVideoR2ErrorSourceR2: 'The video is unavailable or changed. Add it to the folder again.',
+  catalogVideoR2ErrorUnavailableR2:
+    'Storage did not answer in time; the next catalog update retries.',
+  catalogVideoR2ErrorVerificationR2:
+    'The video copy did not pass verification; the next catalog update retries.',
   catalogVideoR2ErrorFormatR2:
     'The catalog needs an MP4 video. Compress this video in Soty to get an MP4, then build the catalog from it.',
   catalogVideoR2ErrorFormat: 'Only MP4 videos can be copied; the catalog keeps its Drive link.',

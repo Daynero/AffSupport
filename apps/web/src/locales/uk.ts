@@ -514,6 +514,11 @@ export const uk: Record<keyof typeof en, string> = {
   catalogVideoR2ErrorDisabled: 'Копіювання відео в R2 поки недоступне для цього простору.',
   catalogVideoR2ErrorSource:
     'Відео на Drive недоступне або змінилося; каталог лишається на посиланні Drive.',
+  catalogVideoR2ErrorSourceR2: 'Відео недоступне або змінилося. Додайте його в папку ще раз.',
+  catalogVideoR2ErrorUnavailableR2:
+    'Сховище не відповіло вчасно; наступне оновлення каталогу повторить спробу.',
+  catalogVideoR2ErrorVerificationR2:
+    'Копія відео не пройшла звірку; наступне оновлення каталогу повторить спробу.',
   catalogVideoR2ErrorFormatR2:
     'Для каталогу потрібне відео MP4. Стисніть це відео в Soty — вийде MP4 — і зберіть каталог із нього.',
   catalogVideoR2ErrorFormat: 'Копіюються лише відео MP4; каталог лишається на посиланні Drive.',
