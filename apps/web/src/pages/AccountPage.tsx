@@ -60,6 +60,7 @@
 
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  CirclePlay,
   Languages,
   LogOut,
   MonitorSmartphone,
@@ -426,20 +427,26 @@ function AppearanceSection() {
       description={t('accountAppearanceDescription')}
       className="account-appearance"
     >
-      <Suspense
-        fallback={
-          <Switch
-            className="account-knowledge-guides"
-            size="sm"
-            checked
-            disabled
-            label={t('knowledgeGuidesSwitch')}
-            onChange={() => undefined}
-          />
-        }
-      >
-        <KnowledgeGuidesSwitch className="account-knowledge-guides" />
-      </Suspense>
+      {/* The same row as the holiday's: the word and its mark on the left, the switch on the right. */}
+      <div className="account-preference">
+        <span className="account-preference-label" id="account-knowledge-guides-label">
+          <CirclePlay size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          {t('knowledgeGuidesSwitch')}
+        </span>
+        <Suspense
+          fallback={
+            <Switch
+              size="sm"
+              aria-labelledby="account-knowledge-guides-label"
+              checked
+              disabled
+              onChange={() => undefined}
+            />
+          }
+        >
+          <KnowledgeGuidesSwitch aria-labelledby="account-knowledge-guides-label" />
+        </Suspense>
+      </div>
       {/* Only in a holiday's season: outside it there is nothing to switch. */}
       {holiday.holiday && (
         <div className="account-preference">

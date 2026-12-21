@@ -11,7 +11,14 @@ import { ensureKnowledgeLoaded, useKnowledgeSnapshot } from './knowledge-store';
  * anywhere; the atlas stays where it is. The page needs the answer now, so it reads the
  * state at once if the idle read has not happened yet — still the one read of the session.
  */
-export function KnowledgeGuidesSwitch({ className }: { className?: string }) {
+export function KnowledgeGuidesSwitch({
+  className,
+  'aria-labelledby': labelledBy
+}: {
+  className?: string;
+  /** A row that says the name itself (the account page): the switch carries no label of its own. */
+  'aria-labelledby'?: string;
+}) {
   const { t } = useI18n();
   const auth = useOptionalAuth();
   const snapshot = useKnowledgeSnapshot();
@@ -29,7 +36,9 @@ export function KnowledgeGuidesSwitch({ className }: { className?: string }) {
         size="sm"
         checked={snapshot.enabled}
         disabled={snapshot.status !== 'ready'}
-        label={t('knowledgeGuidesSwitch')}
+        {...(labelledBy
+          ? { 'aria-labelledby': labelledBy }
+          : { label: t('knowledgeGuidesSwitch') })}
         aria-describedby={failed ? 'knowledge-guides-failed' : undefined}
         onChange={next => {
           setFailed(false);

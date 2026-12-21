@@ -267,25 +267,32 @@ export default function LocalAppDialog({
                 <InstallStepsMac />
               </div>
             )}
-            {downloadingNow && (
-              <Button
-                color="primary"
-                onClick={() => {
-                  clearInstallDownloading();
-                  setDownloading(false);
-                }}
-              >
-                {t('localAppInstalledDone')}
-              </Button>
-            )}
             {chosen && !downloadingNow && (
               <p className="platform-install-notice" role="status">
                 <Spinner /> {t('installWaiting')}
               </p>
             )}
-            <a className="ui-link ui-link--inline" href="/install">
-              {t('installOpenGuide')}
-            </a>
+            {downloadingNow ? (
+              // The step's own row: what to press when the installer is done, the guide beside it.
+              <div className="inline-actions install-done-row">
+                <Button
+                  color="primary"
+                  onClick={() => {
+                    clearInstallDownloading();
+                    setDownloading(false);
+                  }}
+                >
+                  {t('localAppInstalledDone')}
+                </Button>
+                <a className="ui-link ui-link--inline" href="/install">
+                  {t('installOpenGuide')}
+                </a>
+              </div>
+            ) : (
+              <a className="ui-link ui-link--inline" href="/install">
+                {t('installOpenGuide')}
+              </a>
+            )}
             {/* One quiet row: the label and the other system's button side by side. */}
             <div className="inline-actions install-other-system">
               <span>{t('installOtherSystem')}</span>

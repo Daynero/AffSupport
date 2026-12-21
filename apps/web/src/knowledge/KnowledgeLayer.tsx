@@ -86,6 +86,10 @@ const SURFACES = '[aria-modal="true"]';
 const HOSTS = '[role="dialog"],.ui-popover';
 /** A surface with a place (knowledge/useKnowledgePlace.ts) says it came and went. */
 const PLACE_EVENT = 'soty:knowledge-place';
+/** How long a window that has just opened is watched for its title to stand still. */
+const SETTLE_FOR = 2500;
+/** The one more reading after it stood still. */
+const CHECK_AFTER = 300;
 
 type Offset = { x: number; y: number };
 
@@ -212,6 +216,16 @@ export interface PinSpot {
   /** The pin's top-left corner, in viewport coordinates. */
   x: number;
   y: number;
+  /**
+   * A window's pin whose middle is not within the window (above or below it): a reading
+   * taken while the window still moved. Drawn unseen until the next reading puts it back.
+   */
+  outside?: boolean;
+  /**
+   * Where the pins' layer in the window was when the pin was read: the pin is drawn from it,
+   * so a layer that moves while the title does not (on screen) still has to move the pin.
+   */
+  host?: { x: number; y: number };
 }
 
 /**
@@ -222,6 +236,22 @@ export interface PinSpot {
  * the last in the document, since an overlay is portalled after the one it opened from.
  * Exported for the tests, which give it a document of their own.
  */
+/**
+ * Whether a window's pin stands off its window: its middle above or below the window (a pin
+ * over its anchor may stand a pin's height above it), or more than a pin's width beside it.
+ */
+function outsideOf(box: DOMRect, spot: Pick<PinSpot, 'x' | 'y' | 'side'>): boolean {
+  const middleX = spot.x + PIN / 2;
+  const middleY = spot.y + PIN / 2;
+  const above = spot.side === 'above' ? PIN + GAP : 0;
+  return (
+    middleY < box.top - above ||
+    middleY > box.bottom ||
+    middleX < box.left - PIN ||
+    middleX > box.right + PIN
+  );
+}
+
 export function findPinSpots(
   root: ParentNode,
   route: string,
@@ -248,6 +278,15 @@ export function findPinSpots(
     const dialog = anchor.closest<HTMLElement>(HOSTS);
     const side = anchor.getAttribute('data-knowledge-side') === 'above' ? 'above' : 'end';
     const spot: PinSpot = { place, kind: 'surface', anchor, dialog, ...corner(rect, side) };
+    if (dialog) {
+      const box = dialog.getBoundingClientRect();
+      spot.outside = outsideOf(box, spot);
+      // The pins' layer in it is what the pin is drawn from; a window that is not positioned
+      // leaves the layer to an ancestor (an overlay that slides in), which moves on its own.
+      const layer = dialog.querySelector<HTMLElement>(':scope > .kg-layer');
+      const origin = layer?.getBoundingClientRect() ?? box;
+      spot.host = { x: origin.left, y: origin.top };
+    }
     const rank = opened.lastIndexOf(place);
     // `>=`: of two unsaid ones (rank -1), the later in the document is on top.
     if ((rank !== -1 || dialog) && rank >= topRank) {
@@ -302,7 +341,10 @@ function sameSpots(a: PinSpot[], b: PinSpot[]): boolean {
         spot.dialog === other.dialog &&
         spot.side === other.side &&
         Math.abs(spot.x - other.x) < 0.5 &&
-        Math.abs(spot.y - other.y) < 0.5
+        Math.abs(spot.y - other.y) < 0.5 &&
+        !spot.outside === !other.outside &&
+        Math.abs((spot.host?.x ?? 0) - (other.host?.x ?? 0)) < 0.5 &&
+        Math.abs((spot.host?.y ?? 0) - (other.host?.y ?? 0)) < 0.5
       );
     })
   );
@@ -358,7 +400,20 @@ export function KnowledgeLayer() {
     return state === 'new' || state === 'seen';
   };
 
-  const settlingFrames = useRef(0);
+  /*
+   * After a window says it opened, its title is read every frame until it stands still for
+   * three frames running (at most ~2.5 s), and once more ~300 ms later: a window that grows
+   * in, whose backdrop or tabs slide into place, moves its title by transform, which no
+   * observer sees, and an animation may end before anyone listens for it.
+   */
+  const settle = useRef<{ until: number; last: string; still: number }>({
+    until: 0,
+    last: '',
+    still: 0
+  });
+  const check = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The windows of the last reading: one not among them is new to the layer. */
+  const seen = useRef<Set<HTMLElement>>(new Set());
   const measure = useCallback(() => {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
@@ -370,15 +425,41 @@ export function KnowledgeLayer() {
         opened.current
       );
       setSpots(previous => (sameSpots(previous, next) ? previous : next));
-      // A window still settling — it grows in from the centre, its backdrop or its tabs slide
-      // into place — moves its title by transform, which no observer sees: read again on the
-      // next frame until it rests (at most ~2 s of frames).
-      if (next.some(spot => spot.dialog && settling(spot.dialog)) && settlingFrames.current < 120) {
-        settlingFrames.current += 1;
+      const watch = settle.current;
+      const windows = next.filter(spot => spot.dialog);
+      // A window met for the first time (the layer came after it opened), or one still
+      // animating: watch it as if it had just said it opened.
+      const known = seen.current;
+      seen.current = new Set(windows.map(spot => spot.dialog!));
+      if (
+        watch.until === 0 &&
+        windows.some(spot => !known.has(spot.dialog!) || settling(spot.dialog!))
+      )
+        settle.current = { until: performance.now() + SETTLE_FOR, last: '', still: 0 };
+      if (settle.current.until === 0) return;
+      const key = windows
+        .map(spot => `${Math.round(spot.x)},${Math.round(spot.y)},${spot.host?.x},${spot.host?.y}`)
+        .join('|');
+      const moving = windows.some(spot => settling(spot.dialog!));
+      const now = settle.current;
+      now.still = key === now.last && !moving ? now.still + 1 : 0;
+      now.last = key;
+      if (now.still < 3 && performance.now() < now.until) {
         measure();
-      } else settlingFrames.current = 0;
+        return;
+      }
+      now.until = 0;
+      if (check.current !== null) clearTimeout(check.current);
+      check.current = setTimeout(() => {
+        check.current = null;
+        measure();
+      }, CHECK_AFTER);
     });
   }, []);
+  const settleFrom = useCallback(() => {
+    settle.current = { until: performance.now() + SETTLE_FOR, last: '', still: 0 };
+    measure();
+  }, [measure]);
 
   // The address, the snapshot or the open popover changed: read again, once.
   useLayoutEffect(() => {
@@ -395,6 +476,10 @@ export function KnowledgeLayer() {
         const list = opened.current;
         if (!detail.open) opened.current = list.filter(other => other !== place);
         else if (!list.includes(place)) opened.current = [...list, place];
+        if (detail.open) {
+          settleFrom();
+          return;
+        }
       }
       measure();
     };
@@ -405,8 +490,28 @@ export function KnowledgeLayer() {
       window.removeEventListener('resize', measure);
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
+      if (check.current !== null) clearTimeout(check.current);
+      check.current = null;
     };
-  }, [measure]);
+  }, [measure, settleFrom]);
+
+  // While a window's pin is shown: a transition or an animation ending anywhere but in the
+  // pins' own layer may have been the window settling — read again.
+  const inWindow = spots.some(spot => spot.dialog);
+  useEffect(() => {
+    if (!inWindow) return;
+    const onEnd = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.kg-layer')) return;
+      measure();
+    };
+    document.addEventListener('transitionend', onEnd, true);
+    document.addEventListener('animationend', onEnd, true);
+    return () => {
+      document.removeEventListener('transitionend', onEnd, true);
+      document.removeEventListener('animationend', onEnd, true);
+    };
+  }, [inWindow, measure]);
 
   // Scrolling, only while a pin is shown: the page (the chrome is sticky until it settles) or
   // the tab strip; nothing else moves an anchor.
@@ -567,7 +672,7 @@ function PinPortal({
   const y = Math.round(spot.y + offset.y) - origin.top;
   return createPortal(
     <span
-      className="kg-pin"
+      className={spot.outside ? 'kg-pin is-outside' : 'kg-pin'}
       data-knowledge-pin={spot.place}
       style={{ transform: `translate(${x}px, ${y}px)` }}
       onPointerDownCapture={onPointerDown}
