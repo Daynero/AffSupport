@@ -23,6 +23,7 @@ export const LaunchGridCard = memo(function LaunchGridCard({
   value,
   batchItem,
   selected,
+  recent = false,
   actions,
   canEdit,
   canDelete,
@@ -34,6 +35,8 @@ export const LaunchGridCard = memo(function LaunchGridCard({
   value: LaunchCardSummary;
   batchItem: DurableLaunchBatchItem | undefined;
   selected: boolean;
+  /** The card whose window was closed last (096). */
+  recent?: boolean;
   actions: RefObject<LaunchGridActions | null>;
   canEdit: boolean;
   canDelete: boolean;
@@ -57,6 +60,7 @@ export const LaunchGridCard = memo(function LaunchGridCard({
       value={durableCardValue(value, item)}
       onOpen={() => actions.current?.open(value.id)}
       selected={selected}
+      recent={recent}
       onSelectedChange={(next, modifiers) =>
         actions.current?.select(value.id, next, modifiers?.shiftKey)
       }

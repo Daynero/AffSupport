@@ -10,7 +10,7 @@ import { useLaunchListSelection } from './useLaunchListSelection.js';
 import { useOptionalToasts } from '../../components/toast';
 import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { launchBatchLoading, launchMutation } from './analytics';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { readLaunchSeed, type LaunchSeed } from './launchSeed';
 import { launchChipLabel, launchUrl, rememberLaunchChipNames } from '../tasks/taskLaunchLinks';
 import {
@@ -71,6 +71,7 @@ import { useLaunchCardFacts } from './creativePictures';
 import { useLaunchMarqueeSelection } from './useLaunchMarqueeSelection';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { LaunchListFilter } from './LaunchListFilter';
+import { useLaunchFold } from './launchMorph';
 
 import { DeferredLaunchSession, preloadLaunchSession } from './DeferredLaunchSession';
 import { prefetchCatalogVideoR2Availability } from '../product-catalog/useCatalogVideoR2Availability';
@@ -278,6 +279,17 @@ function LaunchSpaceContent({
   const listRequest = useRef(0);
   const open = query.launchId ?? null;
   /*
+   * The card and its window are one surface (096, launchMorph.ts). The card it folded into is
+   * marked until another window closes, the filters change or the section is left.
+   */
+  const grid = useRef<HTMLDivElement>(null);
+  const modalClass = useRef('');
+  const modalBody = useRef<ReactNode>(null);
+  const [recentId, setRecentId] = useState<string | null>(null);
+  const tileFor = (id: string) => grid.current?.querySelector(`[data-launch-id="${id}"]`) ?? null;
+  const fold = useLaunchFold(open, tileFor, setRecentId);
+  const modalShown = open ?? fold.leaving;
+  /*
    * «Створити запуск» from Explorer's selection: the full form opens on `launch=new` with the
    * selection as its creatives; the quick form opens over the list with it in its first row.
    * One file from the preview's «Запустити» arrives the older way, by id and name.
@@ -481,6 +493,7 @@ function LaunchSpaceContent({
     target instanceof Element
       ? (target.closest<HTMLElement>('[data-launch-id]')?.dataset.launchId ?? null)
       : null;
+  useEffect(() => setRecentId(null), [search, accountFilter, offerFilter, dates, shown]);
   const usedSearch = useRef('');
   const readFilterKey = useRef('');
   const shownItems = useRef(items);
@@ -1341,6 +1354,7 @@ function LaunchSpaceContent({
         )}
         <div
           className="team-task-grid launch-grid"
+          ref={grid}
           onPointerDown={event => {
             const id = cardUnder(event.target);
             if (id) warmDetail(id);
@@ -1362,6 +1376,7 @@ function LaunchSpaceContent({
               value={value}
               batchItem={batchItemFor(value.id)}
               selected={selectedIds.has(value.id)}
+              recent={!modalShown && recentId === value.id}
               actions={cardActions}
               canEdit={can('edit')}
               canDelete={can('delete')}
@@ -1475,92 +1490,106 @@ function LaunchSpaceContent({
           }}
         />
       )}
-      {open && (
+      {modalShown && (
         <Modal
+          key={fold.epoch}
           labelledBy="team-launch-dialog-title"
           size="xl"
-          onClose={() => closeRequestRef.current()}
-          className={`team-launch-modal${
-            (query.launchTab ??
-              (visibleDetail?.activeRevision || visibleDetail?.generation
-                ? 'result'
-                : 'settings')) === 'result'
-              ? ' team-launch-modal--result'
-              : ''
-          }`}
+          onClose={() => open && closeRequestRef.current()}
+          // Folding away it shows what it last showed: the same element draws nothing anew.
+          className={
+            open
+              ? (modalClass.current = `team-launch-modal${
+                  (query.launchTab ??
+                    (visibleDetail?.activeRevision || visibleDetail?.generation
+                      ? 'result'
+                      : 'settings')) === 'result'
+                    ? ' team-launch-modal--result'
+                    : ''
+                }`)
+              : modalClass.current
+          }
         >
-          <h2 id="team-launch-dialog-title" className="visually-hidden">
-            {t('launchesTitle')}
-          </h2>
-          {!ready || (open !== 'new' && !visibleDetail) ? (
-            /*
-             * The window answers the press at once (096): it stood unopened until the launch was
-             * read, so a press looked dead for as long as the server took. Until then it holds
-             * the shape the session's own code-loading state has.
-             */
-            <div className="flex flex-col gap-3">
-              {error && !visibleDetail ? (
-                <ErrorState
-                  title={t('launchesTitle')}
-                  message={error}
-                  retryLabel={t('retry')}
-                  onRetry={() => {
-                    setError(null);
-                    setDetailRetry(n => n + 1);
-                  }}
-                />
-              ) : (
-                <LoadingState shape="row" count={6} label={t('launchesBusy')} />
-              )}
-            </div>
-          ) : (
-            <DeferredLaunchSession
-              key={`${teamId}:${actorId ?? 'preview'}:${sessionIdentity.current.key}`}
-              teamId={teamId}
-              detail={open === 'new' ? null : visibleDetail}
-              initialSeed={initialSeed}
-              defaults={defaults}
-              accounts={accounts}
-              offers={offers}
-              buyers={buyers}
-              editable={can('edit')}
-              manage={can('manage_metadata')}
-              deletable={can('delete')}
-              tab={
-                query.launchTab ??
-                (visibleDetail?.activeRevision || visibleDetail?.generation ? 'result' : 'settings')
-              }
-              revisionId={query.revisionId ?? null}
-              onTab={(tab, replace) => route(open, tab, undefined, replace)}
-              refusedCode={
-                open === 'new'
-                  ? null
-                  : batchItemFor(open)?.admission === 'refused'
-                    ? (batchItemFor(open)?.errorCode ?? 'UNKNOWN')
-                    : null
-              }
-              onRevision={id => route(open, 'result', id)}
-              historical={Boolean(query.revisionId)}
-              onChange={changed}
-              onClose={closeLaunch}
-              templateReadError={templateReadError}
-              campaignTemplate={campaignTemplate}
-              catalogTemplate={personalCatalogTemplate ?? catalogTemplate}
-              onNameTemplate={() => setShowNameSettings('campaign')}
-              closeRequestRef={closeRequestRef}
-              onDictionaries={async () => {
-                const d = await launchApi.dictionaries(teamId);
-                if (
-                  !scope.current.mounted ||
-                  scope.current.teamId !== teamId ||
-                  scope.current.actorId !== actorId
-                )
-                  return;
-                setOffers(d.offers);
-                setBuyers(d.buyers);
-              }}
-            />
-          )}
+          {open
+            ? (modalBody.current = (
+                <>
+                  <h2 id="team-launch-dialog-title" className="visually-hidden">
+                    {t('launchesTitle')}
+                  </h2>
+                  {!ready || (open !== 'new' && !visibleDetail) ? (
+                    /*
+                     * The window answers the press at once (096): it stood unopened until the launch was
+                     * read, so a press looked dead for as long as the server took. Until then it holds
+                     * the shape the session's own code-loading state has.
+                     */
+                    <div className="flex flex-col gap-3">
+                      {error && !visibleDetail ? (
+                        <ErrorState
+                          title={t('launchesTitle')}
+                          message={error}
+                          retryLabel={t('retry')}
+                          onRetry={() => {
+                            setError(null);
+                            setDetailRetry(n => n + 1);
+                          }}
+                        />
+                      ) : (
+                        <LoadingState shape="row" count={6} label={t('launchesBusy')} />
+                      )}
+                    </div>
+                  ) : (
+                    <DeferredLaunchSession
+                      key={`${teamId}:${actorId ?? 'preview'}:${sessionIdentity.current.key}`}
+                      teamId={teamId}
+                      detail={open === 'new' ? null : visibleDetail}
+                      initialSeed={initialSeed}
+                      defaults={defaults}
+                      accounts={accounts}
+                      offers={offers}
+                      buyers={buyers}
+                      editable={can('edit')}
+                      manage={can('manage_metadata')}
+                      deletable={can('delete')}
+                      tab={
+                        query.launchTab ??
+                        (visibleDetail?.activeRevision || visibleDetail?.generation
+                          ? 'result'
+                          : 'settings')
+                      }
+                      revisionId={query.revisionId ?? null}
+                      onTab={(tab, replace) => route(open, tab, undefined, replace)}
+                      refusedCode={
+                        open === 'new'
+                          ? null
+                          : batchItemFor(open)?.admission === 'refused'
+                            ? (batchItemFor(open)?.errorCode ?? 'UNKNOWN')
+                            : null
+                      }
+                      onRevision={id => route(open, 'result', id)}
+                      historical={Boolean(query.revisionId)}
+                      onChange={changed}
+                      onClose={closeLaunch}
+                      templateReadError={templateReadError}
+                      campaignTemplate={campaignTemplate}
+                      catalogTemplate={personalCatalogTemplate ?? catalogTemplate}
+                      onNameTemplate={() => setShowNameSettings('campaign')}
+                      closeRequestRef={closeRequestRef}
+                      onDictionaries={async () => {
+                        const d = await launchApi.dictionaries(teamId);
+                        if (
+                          !scope.current.mounted ||
+                          scope.current.teamId !== teamId ||
+                          scope.current.actorId !== actorId
+                        )
+                          return;
+                        setOffers(d.offers);
+                        setBuyers(d.buyers);
+                      }}
+                    />
+                  )}
+                </>
+              ))
+            : modalBody.current}
         </Modal>
       )}
       {showNameSettings && (

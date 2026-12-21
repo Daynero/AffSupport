@@ -94,6 +94,7 @@ export function LaunchCard({
   onCreateTask,
   onDelete,
   selected = false,
+  recent = false,
   onSelectedChange,
   queueState,
   actionsDisabled = false,
@@ -108,6 +109,11 @@ export function LaunchCard({
   onCreateTask?: () => void;
   onDelete?: () => void;
   selected?: boolean;
+  /**
+   * Its window was the last one closed (096): marked, so the eye finds where it came back to —
+   * with motion or without.
+   */
+  recent?: boolean;
   onSelectedChange?: (selected: boolean, modifiers?: { shiftKey: boolean }) => void;
   actionsDisabled?: boolean;
   /** Why "Delete" cannot run now, shown under it while it is dimmed. */
@@ -235,6 +241,7 @@ export function LaunchCard({
       className="launch-card team-task-card"
       data-state={state}
       data-launch-id={value.id}
+      data-recent={recent || undefined}
       onClick={event => {
         const target = event.target;
         // Keep selection and the menu independent, including portal menu events.
