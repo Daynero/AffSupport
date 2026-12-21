@@ -3,6 +3,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TeamApiError } from '../apps/web/src/api/team';
+import { catalogManagerRoute } from '../apps/web/src/team/routes';
 
 /*
  * 079 quick catalogs: a remembered attempt the server never received must not wait for ever,
@@ -17,6 +18,12 @@ const api = vi.hoisted(() => ({
   retryRow: vi.fn(),
   list: vi.fn()
 }));
+const nav = vi.hoisted(() => ({ navigateTo: vi.fn() }));
+vi.mock('../apps/web/src/lib/navigation', async importOriginal => {
+  const real = await importOriginal<typeof import('../apps/web/src/lib/navigation')>();
+  nav.navigateTo.mockImplementation(real.navigateTo);
+  return { ...real, navigateTo: nav.navigateTo };
+});
 vi.mock('../apps/web/src/api/quick-catalogs', () => ({ quickCatalogApi: api }));
 const names = vi.hoisted(() => ({ nameTemplates: vi.fn() }));
 vi.mock('../apps/web/src/api/team', async importOriginal => {
@@ -129,7 +136,7 @@ it('offers to start over when the server has nothing under the remembered key', 
   renderCatalogs();
   fireEvent.click(await screen.findByRole('button', { name: 'Start over' }));
   expect(localStorage.getItem(storageKey)).toBeNull();
-  expect(screen.getByRole('button', { name: 'Generate' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Create' })).toBeTruthy();
 });
 
 it('returns a refused submit to the form instead of a pending that never ends', async () => {
@@ -140,10 +147,10 @@ it('returns a refused submit to the form instead of a pending that never ends', 
     target: { value: 'https://example.invalid/offer' }
   });
   fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   expect(await screen.findByRole('alert')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Generate 1 catalog' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Create 1 catalog' })).toBeTruthy();
   expect(localStorage.getItem(storageKey)).toBeNull();
   expect((screen.getByRole('textbox', { name: 'Tracking link 1' }) as HTMLInputElement).value).toBe(
     'https://example.invalid/offer'
@@ -167,7 +174,7 @@ it('names each row the way the server will, and counts what it will make', async
   fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
   expect(screen.getByText('Catalog 2')).toBeTruthy();
   expect(screen.getByText('A_n2')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Generate 2 catalogs' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Create 2 catalogs' })).toBeTruthy();
 });
 
 it('names the rows by the member’s own template and sends it with the batch (1.8.2)', async () => {
@@ -192,7 +199,7 @@ it('names the rows by the member’s own template and sends it with the batch (1
   fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
   expect(await screen.findByText('MY_A')).toBeTruthy();
   expect(screen.queryByText('SPACE_')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   expect(api.submit.mock.calls[0]![4]).toEqual(own);
 });
@@ -217,7 +224,7 @@ it('says on the row what a started row still lacks, and skips empty rows', async
   fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
     target: { value: 'https://example.invalid/offer' }
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   expect(screen.getByRole('alert').textContent).toBe('Add a creative');
   expect(api.submit).not.toHaveBeenCalled();
   fireEvent.click(screen.getAllByRole('button', { name: 'pick creative' })[0]!);
@@ -253,6 +260,37 @@ it('shows each row in place: ready with its link, the rest still working, and co
   );
 });
 
+it('a ready row copies the address and opens the catalog in the manager (096)', async () => {
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue({
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      {
+        ordinal: 1,
+        catalogId: 'c0790000-0000-4000-8000-0000000000c1',
+        state: 'ready',
+        name: 'A_v1_catalog',
+        url: 'https://catalog.example.invalid/a.xlsx',
+        errorCode: null
+      }
+    ]
+  });
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  renderCatalogs();
+  await screen.findByText('A_v1_catalog');
+  fireEvent.click(screen.getByRole('button', { name: 'Copy address' }));
+  await waitFor(() =>
+    expect(writeText).toHaveBeenCalledWith('https://catalog.example.invalid/a.xlsx')
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open in manager' }));
+  expect(nav.navigateTo).toHaveBeenCalledWith(
+    catalogManagerRoute(TEAM, 'c0790000-0000-4000-8000-0000000000c1')
+  );
+});
+
 const twoRows = (second: 'running' | 'canceled') => ({
   id: KEY,
   attemptKey: KEY,
@@ -278,7 +316,7 @@ it('forgets a finished batch, so the next open is a new form; the list keeps it'
   await waitFor(() => expect(localStorage.getItem(storageKey)).toBeNull());
   cleanup();
   renderCatalogs();
-  expect(screen.getByRole('button', { name: 'Generate' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Create' })).toBeTruthy();
 });
 
 it('removes one row at once, before the server answers (US2.6)', async () => {
@@ -445,7 +483,7 @@ it('a row that waits for its re-stitched videos says how many are ready', async 
     ]
   });
   renderCatalogs();
-  expect(await screen.findByText('Re-stitching videos: 1 of 3')).toBeTruthy();
+  expect(await screen.findByText('Re-stitching 1 of 3')).toBeTruthy();
 });
 
 it('says a row was stopped by a week of silence, not cancelled by the person', async () => {
@@ -526,7 +564,7 @@ it('in an R2 space a row of several videos is re-stitched, a variation each at l
   });
   fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
   fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   const rows = JSON.stringify(api.submit.mock.calls[0]);
   expect(rows).toContain('"restitchEnabled":true');
@@ -564,7 +602,7 @@ it('a selection brought from Explorer opens a new batch with its videos in the f
     />
   );
   expect(screen.getByText('Catalog 1')).toBeTruthy();
-  expect(await screen.findByRole('button', { name: 'Generate 1 catalog' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Create 1 catalog' })).toBeTruthy();
   expect(api.read).not.toHaveBeenCalled();
   expect(localStorage.getItem(storageKey)).toBe(remembered);
 });
@@ -596,7 +634,7 @@ it('splits every row of several creatives into one row per creative, its link ke
   ]);
   // Nothing left to split: the button goes.
   expect(screen.queryByRole('button', { name: 'One per creative' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 4 catalogs' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 4 catalogs' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   const submitted = JSON.stringify(api.submit.mock.calls[0]);
   const rows = (submitted.match(/"sourceLink"/gu) ?? []).length;
@@ -619,7 +657,7 @@ it('sends the product count and the deferred link set once for every row', async
   fireEvent.change(screen.getByRole('textbox', { name: 'Products in catalog' }), {
     target: { value: '40' }
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   const [, , , rows] = api.submit.mock.calls[0] as [
     string,
@@ -648,8 +686,8 @@ it('names a row of a sent batch while it is being made, as the form did (beta 20
   fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
   expect(await screen.findByText('A_vN_catalog')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 2 catalogs' }));
-  expect(await screen.findByText('Creating the catalog')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Create 2 catalogs' }));
+  expect(await screen.findByText('Creating')).toBeTruthy();
   const results = screen.getAllByText('A_vN_catalog').map(name => name.closest('li')!);
   expect(results).toHaveLength(2);
   expect(results.every(row => row.classList.contains('quick-catalog-result'))).toBe(true);
@@ -665,7 +703,7 @@ it('refuses a product count out of range and says so', async () => {
   fireEvent.change(screen.getByRole('textbox', { name: 'Products in catalog' }), {
     target: { value: '0' }
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   expect(api.submit).not.toHaveBeenCalled();
   expect(screen.getByText('Enter a whole number from 1 to 400 products.')).toBeTruthy();
 });
@@ -740,8 +778,8 @@ it('a working row of a sent batch carries its fill on the row itself', async () 
     ]
   });
   renderCatalogs();
-  expect(await screen.findByText('Creating the catalog')).toBeTruthy();
-  const working = screen.getByText('Creating the catalog').closest('li')!;
+  expect(await screen.findByText('Creating')).toBeTruthy();
+  const working = screen.getByText('Creating').closest('li')!;
   expect(working.getAttribute('aria-busy')).toBe('true');
   expect(working.getAttribute('data-work-motion')).toBe('live');
   expect(working.style.getPropertyValue('--catalog-row-progress')).toBe('0.6');
@@ -786,7 +824,7 @@ it('in an R2 space hands the rows still re-stitching to this computer’s Soty',
     ]
   });
   renderCatalogs();
-  await screen.findByText('Re-stitching videos: 1 of 2');
+  await screen.findByText('Re-stitching 1 of 2');
   expect(runner.calls.at(-1)).toEqual({
     active: true,
     sets: [{ setId: 'c0790000-0000-4000-8000-000000000101', count: 2 }]
@@ -795,7 +833,7 @@ it('in an R2 space hands the rows still re-stitching to this computer’s Soty',
 
 it('says a row waits for the computer when this page’s passes find no Soty, not «0 of 1»', async () => {
   // perf-bench, 2026-12-07: the agent was killed while a batch was being made, and every row
-  // went on reading «Re-stitching videos: 0 of 1» as if somebody were re-stitching them.
+  // went on reading «Re-stitching 0 of 1» as if somebody were re-stitching them.
   rememberSpaceBackend(TEAM, 'r2');
   localStorage.setItem(storageKey, KEY);
   api.read.mockResolvedValue({
@@ -831,7 +869,7 @@ it('says a row waits for the computer when this page’s passes find no Soty, no
   );
   const view = render(page());
   // Soty is there: the row counts its videos.
-  await screen.findByText('Re-stitching videos: 0 of 1');
+  await screen.findByText('Re-stitching 0 of 1');
   expect(screen.queryByText(/Waiting for your computer/)).toBeNull();
 
   // A pass ended without an answer from Soty. No word from the server yet, and none needed.
@@ -839,14 +877,14 @@ it('says a row waits for the computer when this page’s passes find no Soty, no
   view.rerender(page());
   const waiting = screen.getByText('Waiting for your computer · video 0 of 1');
   expect(waiting.closest('li')!.getAttribute('data-work-motion')).toBe('waiting');
-  expect(screen.queryByText('Re-stitching videos: 0 of 1')).toBeNull();
+  expect(screen.queryByText('Re-stitching 0 of 1')).toBeNull();
   expect(screen.getByText('Open Soty on your computer — we carry on by ourselves.')).toBeTruthy();
-  expect(screen.getByText('Creating the catalog')).toBeTruthy();
+  expect(screen.getByText('Creating')).toBeTruthy();
 
   // A pass reached Soty again: the row is being made, and says so.
   runner.away = false;
   view.rerender(page());
-  expect(screen.getByText('Re-stitching videos: 0 of 1')).toBeTruthy();
+  expect(screen.getByText('Re-stitching 0 of 1')).toBeTruthy();
   expect(screen.queryByText(/Waiting for your computer/)).toBeNull();
   expect(screen.queryByText('Open Soty on your computer — we carry on by ourselves.')).toBeNull();
   rememberSpaceBackend(TEAM, 'drive');
@@ -925,12 +963,12 @@ it('«New batch» opens a clean form, the settings kept (1.8.2 QA)', async () =>
   fireEvent.change(screen.getByRole('textbox', { name: 'Products in catalog' }), {
     target: { value: '40' }
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   fireEvent.click(await screen.findByRole('button', { name: 'New batch' }));
   expect((screen.getByRole('textbox', { name: 'Tracking link 1' }) as HTMLInputElement).value).toBe(
     ''
   );
-  expect(screen.getByRole('button', { name: 'Generate' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Create' })).toBeTruthy();
   expect(
     (screen.getByRole('textbox', { name: 'Products in catalog' }) as HTMLInputElement).value
   ).toBe('40');
@@ -960,7 +998,7 @@ it('a ready row whose catalog was deleted for good says so, with no name, feed o
   expect(await screen.findByText('Catalog deleted')).toBeTruthy();
   expect(screen.getByText('Catalog 1')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Rename/ })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy address' })).toBeNull();
   rememberSpaceBackend(TEAM, 'drive');
 });
 
@@ -1092,7 +1130,7 @@ it('a video tail goes to the server beside restitchEnabled; a picture sends none
   });
   fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
   fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a video' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   const rows = JSON.stringify(api.submit.mock.calls[0]);
   expect(rows).toContain('"restitchEnabled":true');

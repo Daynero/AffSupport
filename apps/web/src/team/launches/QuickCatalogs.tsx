@@ -1,7 +1,7 @@
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useRestitchExecutor } from './useRestitchExecutor';
 import { RestitchModeControl, useDefaultRestitchMode } from './RestitchModeControl';
-import { Check, Copy, Pencil, RotateCcw, Split, Table2, Trash2 } from 'lucide-react';
+import { Check, Copy, ExternalLink, Pencil, RotateCcw, Split, Table2, Trash2 } from 'lucide-react';
 import { CatalogSheetEditor } from '../catalog-updater/CatalogSheetEditor';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
@@ -51,6 +51,7 @@ import { quickCatalogCountKey, useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessage, teamErrorMessageFor } from '../errors';
 import { LaunchCreativePicker } from './LaunchCreativePicker';
 import { spaceRouteFor } from '../SpaceSettingsLink';
+import { catalogManagerRoute } from '../routes';
 import { navigateTo } from '../../lib/navigation';
 import { withSeedCreatives, type LaunchSeed } from './launchSeed';
 import { creativesPatch } from './launchCreatives';
@@ -975,7 +976,7 @@ export function QuickCatalogs({
 
   return (
     <Modal
-      title={t('quickCatalogs')}
+      title={t('quickLaunchTitle')}
       headerAction={
         marks.size > 0 || (attempt && receipt?.createdAt) ? (
           <span className="flex items-center gap-2">
@@ -1230,7 +1231,7 @@ export function QuickCatalogs({
                             variant="link"
                             color="neutral"
                             size="sm"
-                            title={t('quickCatalogCopyLink')}
+                            title={t('productCatalogCopyLink')}
                             className={`quick-catalog-result-link quick-catalog-copyable${marks.has(`link:${row.ordinal}`) ? ' is-copied' : ''}`}
                             onClick={() => void copyLink(row.ordinal, row.url!)}
                           >
@@ -1276,7 +1277,7 @@ export function QuickCatalogs({
                               size="sm"
                               label={t(
                                 copiedRow?.ordinal !== row.ordinal
-                                  ? 'quickCatalogCopyLink'
+                                  ? 'productCatalogCopyLink'
                                   : copiedRow.outcome === 'copied'
                                     ? 'launchesCopied'
                                     : 'quickCatalogCopyAllFailed'
@@ -1297,6 +1298,19 @@ export function QuickCatalogs({
                                   aria-hidden="true"
                                 />
                               )}
+                            </IconButton>
+                            <IconButton
+                              size="sm"
+                              label={t('quickCatalogOpenInManager')}
+                              onClick={() =>
+                                navigateTo(catalogManagerRoute(teamId, row.catalogId!))
+                              }
+                            >
+                              <ExternalLink
+                                size={ICON_SIZE}
+                                strokeWidth={ICON_STROKE}
+                                aria-hidden="true"
+                              />
                             </IconButton>
                             {/* The feed is a CSV a browser only saves (owner, 2026-12-05: «відкрити
                                 і качає»): the catalog opens in Soty's own table editor. */}
@@ -1542,7 +1556,6 @@ export function QuickCatalogs({
                   {t('quickCatalogSplit')}
                 </Button>
               )}
-              <span className="text-caption text-ink-muted">{t('quickCatalogPasteHint')}</span>
             </div>
             {/* What every row of the batch shares, said once at the foot (owner, 2026-12-05). */}
             <section className="quick-catalog-settings" aria-label={t('quickCatalogSettings')}>
