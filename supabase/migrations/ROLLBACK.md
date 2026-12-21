@@ -6831,3 +6831,16 @@ uuid[])` first, same grants), then in the four functions delete the lines that m
 re-run it), then drop the two columns. Nothing reads the columns but the Studio, which treats a missing
 span as «the whole length», so leaving everything in place is also safe. Old pages and an old edge
 send no span and nothing fails.
+
+## 20270202200000 — referral bonus account: 30-day hold, USDT payout and spend-in-Soty requests (093 W6)
+
+Adds `referral_settings.min_payout_usd` / `payouts_enabled`, sets `hold_days` to 30 (default and row),
+moves the `confirm_after` of existing accruals to payment date + 30, creates `public.referral_requests`
+(kind `usdt` | `soty`, done by hand by an administrator), `private.referral_available`, the functions
+`request_referral_payout`, `request_referral_spend`, `admin_list_referral_requests`,
+`admin_decide_referral_request`, and re-creates `my_referrals` whole. To go back: re-run `my_referrals`
+from 20270201600000, drop the four new public functions and `private.referral_available`, `drop table
+referral_requests`, drop the two settings columns and `referral_settings_min_payout_check`, set
+`hold_days` back to 14 (and its default). Only do this while no request exists: a done request is a
+record of money sent or a plan switched on. The old web ignores the new fields, so leaving everything
+in place is safe.

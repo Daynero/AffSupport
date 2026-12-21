@@ -67,6 +67,19 @@ describe('user menu', () => {
     expect(screen.queryByText('Donate to development')).toBeNull();
   });
 
+  it('offers «Bring a friend» with its share and opens the rules window (093)', async () => {
+    render(<UserMenu />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+    const item = screen.getByRole('menuitem', { name: /Bring a friend/ });
+    expect(item.textContent).toContain('15%');
+    fireEvent.click(item);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.querySelectorAll('.referral-rules li')).toHaveLength(6);
+    expect(dialog.textContent).toContain('15%');
+  });
+
   it('reopens Soty updates from the menu, even after an update was cancelled', () => {
     const opened = vi.fn();
     window.addEventListener(OPEN_NATIVE_APP_UPDATE, opened);
