@@ -9,6 +9,10 @@ import { launchApi } from '../apps/web/src/api/launches';
 import { analytics } from '../apps/web/src/analytics/service';
 import { TeamContextOverride, type TeamContextValue } from '../apps/web/src/team/TeamContext';
 import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
+const preload = vi.hoisted(() => vi.fn());
+vi.mock('../apps/web/src/team/catalog-updater/LazyCatalogUpdaterDialog', () => ({
+  preloadCatalogUpdater: preload
+}));
 import { PaletteHost } from '../apps/web/src/team/palette/PaletteHost';
 import {
   WorkspacePalette,
@@ -184,6 +188,26 @@ describe('what the palette reaches (092, FR-007)', () => {
     ]);
   });
 
+  it('names each Studio tool by itself, and says "New project" only as its hint (W3.2)', async () => {
+    const user = userEvent.setup();
+    palette();
+    await user.type(screen.getByRole('combobox'), 'new project');
+    const rows = screen
+      .getAllByRole('option')
+      .map(node => node.querySelector('.workspace-palette-name')?.textContent);
+    // Two rows that read alike are told apart by name, not by a hint on the side.
+    expect(rows).toContain('Auto inserts');
+    expect(rows).toContain('Replace inserts');
+    expect(rows).not.toContain('New project');
+    // The studio word finds them too.
+    await user.clear(screen.getByRole('combobox'));
+    await user.type(screen.getByRole('combobox'), 'studio');
+    const byStudio = screen
+      .getAllByRole('option')
+      .map(node => node.querySelector('.workspace-palette-name')?.textContent);
+    expect(byStudio).toContain('Auto inserts');
+  });
+
   it('offers Uploads, with G U, only where its tab is (087)', () => {
     const space = (uploads: boolean) => ({
       sectionHref: (section: string) => `/team/${TEAM_ID}/${section}`,
@@ -326,6 +350,22 @@ describe('what the palette reaches (092, FR-007)', () => {
     await waitFor(() =>
       expect(window.location.pathname + window.location.search).toBe(`/team/${TEAM_ID}/members`)
     );
+  });
+
+  it('warms the catalog manager once when its row is highlighted, and still opens it by address', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks?palette=1`);
+    preload.mockClear();
+    palette();
+    await user.type(screen.getByRole('combobox'), 'catalogs');
+    // Two rows are called «Catalogs»: the manager first, then the settings tab with its hint.
+    const rows = await screen.findAllByRole('option', { name: /^Catalogs/ });
+    expect(rows[1]?.textContent).toMatch(/settings/i);
+    await user.hover(rows[0]!);
+    await waitFor(() => expect(preload).toHaveBeenCalledTimes(1));
+    await user.keyboard('{Enter}');
+    expect(window.location.search).toContain('updater=1');
+    expect(preload).toHaveBeenCalledTimes(1);
   });
 
   it('starts a new launch at the address the launches’ button uses', async () => {

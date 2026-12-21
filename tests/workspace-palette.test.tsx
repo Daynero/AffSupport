@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../apps/web/src/components/toast';
@@ -143,6 +143,29 @@ describe('the workspace palette', () => {
     // empties itself while you type is a list that makes you stop typing.
     await user.type(screen.getByRole('combobox'), ' ');
     expect(screen.getByRole('option', { name: /^Creatives/ })).toBeTruthy();
+  });
+
+  it('shows the wait, not an empty list, while the only answer is the server’s — and ends it by the clock (W3.2)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      // The file search never answers.
+      vi.spyOn(teamApi, 'searchCatalog').mockReturnValue(new Promise(() => undefined));
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      palette();
+      await user.type(screen.getByRole('combobox'), 'zzzz');
+      await waitFor(() => expect(document.querySelector('.ui-skeleton')).not.toBeNull());
+      expect(screen.queryByText('Nothing found')).toBeNull();
+
+      // Past the wait the group is answered "none": the skeleton goes, the empty state says so.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_500);
+      });
+      expect(document.querySelector('.ui-skeleton')).toBeNull();
+      expect(document.querySelector('.workspace-palette-wait')).toBeNull();
+      expect(screen.getByText('Nothing found')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('walks the whole list with the arrows, across the group boundaries', async () => {

@@ -202,7 +202,7 @@
   font-weight: var(--weight-label);
 }
 
-:root:has(.np-root) .environment-badge {
+[data-nav-prototype] .environment-badge {
   display: none;
 }
 

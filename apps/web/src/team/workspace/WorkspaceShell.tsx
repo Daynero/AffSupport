@@ -1116,6 +1116,32 @@ export function WorkspaceShell({
       { replace: true, motion: 'none' }
     );
   });
+  // A folder that is gone goes to the space's root; a file that is gone, to the folder it was in.
+  const onExplorerMissing = useStable((kind: 'folder' | 'file') => {
+    if (section !== 'explorer') return;
+    notFound(kind);
+    navigateTo(
+      buildTeamRoute({
+        spaceId: teamId,
+        section: 'explorer',
+        query: {
+          ...(query ?? {}),
+          folderId: kind === 'folder' ? null : (query?.folderId ?? null),
+          itemId: null,
+          open: false
+        }
+      }),
+      { replace: true, motion: 'none' }
+    );
+  });
+  // The widget's code loads lazily and listens only once it is there; an ask to open it that came
+  // sooner is kept here and handed over as the widget's first state.
+  const [assistantAsked, setAssistantAsked] = useState(false);
+  useEffect(() => {
+    const ask = () => setAssistantAsked(true);
+    window.addEventListener('soty:open-assistant', ask);
+    return () => window.removeEventListener('soty:open-assistant', ask);
+  }, []);
   const stableOpenTask = useStable(onOpenTaskChange);
   const stableTaskScope = useStable(onTaskScopeChange);
   const openTaskId = section === 'tasks' ? (taskQuery?.taskId ?? null) : null;
@@ -1647,6 +1673,7 @@ export function WorkspaceShell({
                               query={explorerShownQuery}
                               onQueryChange={stableExplorerQuery}
                               onFolderChange={stableFolderChange}
+                              onNotFound={onExplorerMissing}
                               onSearched={stableSearched}
                               onReset={resetExplorer}
                               trashReturnLabel={trashReturnLabel}
@@ -1795,7 +1822,11 @@ export function WorkspaceShell({
                   ))}
                 {/* 064: the assistant belongs to the whole space, in the corner of every section. */}
                 <Suspense fallback={null}>
-                  <AssistantWidget teamId={teamId} canEdit={can('edit') && Boolean(user)} />
+                  <AssistantWidget
+                    teamId={teamId}
+                    canEdit={can('edit') && Boolean(user)}
+                    openOnMount={assistantAsked}
+                  />
                 </Suspense>
               </section>
             </AgentQueueProvider>
