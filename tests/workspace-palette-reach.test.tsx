@@ -338,6 +338,10 @@ describe('what the palette reaches (092, FR-007)', () => {
     preload.mockClear();
     palette();
     await user.type(screen.getByRole('combobox'), 'catalogs');
+    // Two rows are called «Catalogs»: the manager first, then the settings tab with its hint.
+    const rows = await screen.findAllByRole('option', { name: /^Catalogs/ });
+    expect(rows[1]?.textContent).toMatch(/settings/i);
+    await user.hover(rows[0]!);
     await waitFor(() => expect(preload).toHaveBeenCalledTimes(1));
     await user.keyboard('{Enter}');
     expect(window.location.search).toContain('updater=1');

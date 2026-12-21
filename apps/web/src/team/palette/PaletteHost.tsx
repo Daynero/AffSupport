@@ -238,16 +238,6 @@ export function PaletteHost({
       icon: Settings,
       run: () => go(surfaceHref({ settings: true }))
     });
-    for (const tab of TEAM_SETTINGS_TABS)
-      list.push({
-        id: `settings-${tab}`,
-        kind: 'surface',
-        name: t(SETTINGS_TAB_LABEL[tab]),
-        hint: t('teamSpaceSettings'),
-        keywords: [t('teamSpaceSettings')],
-        icon: Settings,
-        run: () => go(surfaceHref({ settings: true, settingsTab: tab }))
-      });
     list.push({
       id: 'updater',
       kind: 'surface',
@@ -258,6 +248,16 @@ export function PaletteHost({
       onActive: preloadCatalogUpdater,
       run: () => go(surfaceHref({ updater: true }))
     });
+    for (const tab of TEAM_SETTINGS_TABS)
+      list.push({
+        id: `settings-${tab}`,
+        kind: 'surface',
+        name: t(SETTINGS_TAB_LABEL[tab]),
+        hint: t('teamSpaceSettings'),
+        keywords: [t('teamSpaceSettings')],
+        icon: Settings,
+        run: () => go(surfaceHref({ settings: true, settingsTab: tab }))
+      });
     if (manager)
       list.push({
         id: 'history',
