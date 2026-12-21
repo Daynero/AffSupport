@@ -474,7 +474,7 @@ describe('a page of search results', () => {
       // Found in the note: the snippet stands for the note, which is not repeated.
       expect(row(1).getByText('in the note')).toBeTruthy();
       expect(rows[1]!.querySelector('.team-catalog-material-note')).toBeNull();
-      expect(row(1).getByText(/Image · PNG · 5\.0 MB$/)).toBeTruthy();
+      expect(row(1).getByText(/Image · PNG · 5 MB$/)).toBeTruthy();
       expect(row(1).getByText('transcript truncated')).toBeTruthy();
 
       // A tag match says where, but a tag is not a snippet.

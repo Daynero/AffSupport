@@ -85,9 +85,12 @@ export const CatalogGrowSlotContext = createContext(true);
 export function useCatalogToggleSlots(own?: boolean): readonly CatalogToggleSlot[] {
   const fromList = useContext(CatalogGrowSlotContext);
   const growSlot = own ?? fromList;
-  const activeTeamId = useOptionalTeam()?.activeTeamId;
+  const team = useOptionalTeam();
+  const activeTeamId = team?.activeTeamId;
   const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
-  const legacyImages = useLegacyCatalogImageSettings();
+  // While the policy is read (null) the images toggle keeps its place (drawn empty), so it does
+  // not appear late and push its neighbours (091, wave 2b).
+  const legacyImages = useLegacyCatalogImageSettings() || team?.globalImagePolicy === null;
   return useMemo(
     () => [
       ...CATALOG_FIELDS.map(({ field }) => field).filter(
@@ -145,15 +148,21 @@ export function CatalogIconControls({
    */
   labeled?: boolean;
 }) {
-  const activeTeamId = useOptionalTeam()?.activeTeamId;
+  const team = useOptionalTeam();
+  const activeTeamId = team?.activeTeamId;
   const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
   const slots = useCatalogToggleSlots();
   // 062: several videos keep restitch and texts; images keep texts (R2 is separate).
   // In an R2 space several videos also add products, while they re-stitch.
+  // Read off the team itself, not a hook of its own: tests that stand in for the whole context
+  // would each have to name it.
+  const imagesPending = team?.globalImagePolicy === null;
   const fieldsHere = new Set(
-    CATALOG_FIELDS.filter(({ field }) => catalogFieldAllowed(profile, field, { r2: spaceR2 })).map(
-      ({ field }) => field
-    )
+    CATALOG_FIELDS.filter(
+      ({ field }) =>
+        !(imagesPending && field === 'refreshImages') &&
+        catalogFieldAllowed(profile, field, { r2: spaceR2 })
+    ).map(({ field }) => field)
   );
   const hasGrowCount = Boolean(
     onGrowCount && profile.growProducts && profile.growCount !== undefined

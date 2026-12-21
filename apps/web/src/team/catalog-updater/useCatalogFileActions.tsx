@@ -30,6 +30,19 @@ import { useTeam } from '../TeamContext';
  * address: **Open** goes to the sheet in a new tab, not to a preview, and there is no «Details» —
  * the catalog's own card holds what the details card held.
  */
+/**
+ * The feed lives on another origin, where `download` is only a hint: a browser that shows CSV
+ * instead of saving it (Safari) must do so in a tab of its own, not in place of the workspace.
+ */
+function saveFeed(url: string, fileName: string): void {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.target = '_blank';
+  anchor.rel = 'noopener noreferrer';
+  anchor.click();
+}
+
 export function useCatalogFileActions({
   row,
   teamId,
@@ -37,7 +50,8 @@ export function useCatalogFileActions({
   storageKind = null,
   onChanged,
   onReveal,
-  onRename
+  onRename,
+  onTrashStarted
 }: {
   row: CatalogRegistryRow;
   teamId: string;
@@ -47,6 +61,8 @@ export function useCatalogFileActions({
   /** Close the manager and show the sheet where it lives. */
   onReveal?: (row: CatalogRegistryRow) => void;
   onRename?: () => void;
+  /** The delete was confirmed: the card that asked it closes at once, the toast carries the rest. */
+  onTrashStarted?: () => void;
 }): {
   list: MaterialActionList;
   /** The file's actions as menu items, by action id, in the catalog's words where it has them. */
@@ -117,6 +133,7 @@ export function useCatalogFileActions({
     surface: 'catalog_manager',
     replaceMaterialId: row.catalogId,
     onChanged,
+    onTrashStarted,
     spaceCatalog: foreverDelete,
     // «Copy link» on a catalog is the catalog's address, not the file's own link.
     catalogAddress: { url: row.sheetUrl, feed }
@@ -128,6 +145,17 @@ export function useCatalogFileActions({
       ...host.handlers,
       ...(detached ? { trash: () => setConfirmForget(true) } : {}),
       ...(onRename ? { rename: onRename } : {}),
+      /*
+       * A feed is one CSV at its own address, not a file the local app or the files host can
+       * read by the catalog's id: the generic download asked the app for it and got «NOT_FOUND»
+       * («Цього вже немає»), beta 2026-12-21. The address is handed to the browser's download.
+       */
+      ...(feed
+        ? {
+            download: () =>
+              saveFeed(row.sheetUrl, /\.csv$/iu.test(row.name) ? row.name : `${row.name}.csv`)
+          }
+        : {}),
       addToTask: addToTask ? () => addToTask([{ id: row.catalogId, name: row.name }]) : undefined,
       open: () => window.open(row.sheetUrl, '_blank', 'noopener,noreferrer'),
       showInFolder: onReveal ? () => onReveal(row) : undefined

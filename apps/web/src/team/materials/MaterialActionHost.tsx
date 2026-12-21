@@ -64,6 +64,8 @@ export interface MaterialActionHostInput {
   onChanged: () => void;
   /** Raised after a video is trashed, so its transcript companion follows. */
   onTrashed?: () => void;
+  /** The delete was confirmed and is on its way: a surface that is only a card for it can go. */
+  onTrashStarted?: () => void;
   /**
    * This material is a catalog of a space on Soty storage: «trash» deletes it at once and for
    * good (20261227220000), so it is asked first, in those words, and nothing offers an undo.
@@ -109,6 +111,7 @@ export function useMaterialActionHost({
   replaceMaterialId = null,
   onChanged,
   onTrashed,
+  onTrashStarted,
   spaceCatalog = false,
   catalogAddress,
   inlineRename,
@@ -209,10 +212,12 @@ export function useMaterialActionHost({
   // In a space on Soty storage a catalog is deleted for good, whichever way it was found to be one.
   const spaceR2 = isR2Space(teamId);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const trashNow = (forever = false, permanent = false) =>
-    actions.trash({ forever, permanent }).then(code => {
+  const trashNow = (forever = false, permanent = false) => {
+    onTrashStarted?.();
+    return actions.trash({ forever, permanent }).then(code => {
       if (!code) onTrashed?.();
     });
+  };
   /**
    * A catalog with its video in R2 is deleted for good (owner decision 2026-11-11): the
    * copy is removed at once and the catalog cannot be restored. The manager's bulk delete

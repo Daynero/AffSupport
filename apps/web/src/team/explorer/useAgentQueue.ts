@@ -37,6 +37,7 @@ export {
 import {
   attachResultToTask,
   deliberateStop,
+  watchStall,
   localCompressProgress,
   localDownloadProgress,
   queueDoneMessages,
@@ -157,6 +158,8 @@ export function useAgentQueue({
     folder: null,
     revealed: false
   });
+  /** When the app last said anything about the download being run (a clock reading). */
+  const downloadSignal = useRef(0);
   const queueRef = useRef(tQueue);
   queueRef.current = tQueue;
 
@@ -236,16 +239,33 @@ export function useAgentQueue({
             current && current.id === next.id ? { ...current, localOperationId } : current
           );
           const batch = next.deliver.batch;
-          const saved = await downloadTeamFileWithAgent({
-            operationId: localOperationId,
-            transferUrl: grant.transferUrl,
-            transferGrant: grant.grant,
-            fileName: grant.fileName ?? next.name,
-            destination: batch.destination,
-            ...(next.deliver.folders ? { folders: next.deliver.folders } : {}),
-            metadata: next.deliver.metadata,
-            reveal: !batch.destination
-          });
+          // The app answers once, at the end. A request it never answers — a folder picker
+          // nobody sees, a closed app — would keep this file "in progress" for good, so silence
+          // from the app for too long ends the run as a failure and closes its picker.
+          downloadSignal.current = Date.now();
+          const watch = watchStall(downloadSignal);
+          let saved: Awaited<ReturnType<typeof downloadTeamFileWithAgent>>;
+          try {
+            saved = await Promise.race([
+              downloadTeamFileWithAgent({
+                operationId: localOperationId,
+                transferUrl: grant.transferUrl,
+                transferGrant: grant.grant,
+                fileName: grant.fileName ?? next.name,
+                destination: batch.destination,
+                ...(next.deliver.folders ? { folders: next.deliver.folders } : {}),
+                metadata: next.deliver.metadata,
+                reveal: !batch.destination
+              }),
+              watch.stalled
+            ]);
+          } catch (cause) {
+            if (cause instanceof Error && cause.message === 'DOWNLOAD_STALLED')
+              await cancelTeamDownload(localOperationId).catch(() => false);
+            throw cause;
+          } finally {
+            watch.stop();
+          }
           if (saved.destination) batch.destination = saved.destination;
           return;
         }
@@ -453,6 +473,18 @@ export function useAgentQueue({
           }
         } else {
           outcome = 'failure';
+          // Each of the batch's files would wait for the same silent picker.
+          if (next.deliver && cause instanceof Error && cause.message === 'DOWNLOAD_STALLED') {
+            const same = (job: AgentQueueItem) => job.deliver?.batch === next.deliver?.batch;
+            const dropped = queueRef.current.slice(1).filter(same).length;
+            if (dropped > 0) {
+              setTQueue(current => [
+                ...current.slice(0, 1),
+                ...current.slice(1).filter(j => !same(j))
+              ]);
+              setTTotal(current => current - dropped);
+            }
+          }
           trackToolError({
             tool: 'team',
             stage: 'process',
@@ -679,6 +711,7 @@ export function useAgentQueue({
       if (event.type !== 'team:operations' || !localOperationId) return;
       const local = event.operations.find(item => item.operationId === localOperationId);
       if (!local) return;
+      downloadSignal.current = Date.now();
       const next =
         tActive?.tool === 'download'
           ? localDownloadProgress(local.stage, local.progress)

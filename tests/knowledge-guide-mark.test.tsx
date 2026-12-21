@@ -24,6 +24,7 @@ import { Modal as LegacyModal } from '../apps/web/src/components/Modal';
 import { Modal, Popover } from '../apps/web/src/components/ui';
 import { loadLanguage } from '../apps/web/src/i18n';
 import { GuideMark, formatVideoLength } from '../apps/web/src/knowledge/GuideMark';
+import { GLYPH_VARIANT, KnowledgeGlyph } from '../apps/web/src/knowledge/KnowledgeGlyph';
 import {
   KnowledgeLayer,
   findPinSpots,
@@ -108,6 +109,19 @@ describe('GuideMark', () => {
     render(<GuideMark placeLabel="Запуски" state="seen" length="0:45" onPress={() => {}} />);
     expect(document.querySelector('.kg-pin-caption')?.textContent).toBe('0:45');
     expect(document.querySelector('.kg-pin-dot')).toBeNull();
+  });
+});
+
+describe('KnowledgeGlyph', () => {
+  it('draws the question mark by the one switch, the lines only when asked', () => {
+    expect(GLYPH_VARIANT).toBe('question');
+    const { container, rerender } = render(<KnowledgeGlyph size={24} />);
+    expect(container.querySelector('.kg-line--question')).not.toBeNull();
+    expect(container.querySelector('.kg-fold')).not.toBeNull();
+    rerender(<KnowledgeGlyph size={24} variant="lines" />);
+    expect(container.querySelector('.kg-line--question')).toBeNull();
+    expect(container.querySelector('path.kg-line')).not.toBeNull();
+    expect(container.querySelector('.kg-fold')).not.toBeNull();
   });
 });
 
@@ -201,7 +215,7 @@ describe('the section pin: one place in the tab row (1440: tabs 64–611 in a fr
     expect(explorer).toMatchObject({ place: 'explorer', kind: 'section', side: 'row', x: 623 });
     expect(launches).toMatchObject({ place: 'launches', side: 'row', x: 623 });
     expect(launches!.y).toBe(explorer!.y);
-    expect(explorer!.y + 14).toBeCloseTo((153 + 192) / 2);
+    expect(explorer!.y + 17).toBeCloseTo((153 + 192) / 2);
     // The title row stays free.
     expect(explorer!.y).toBeGreaterThan(145);
   });
@@ -211,9 +225,9 @@ describe('the section pin: one place in the tab row (1440: tabs 64–611 in a fr
     expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
     layout('explorer', { more: 'has-before' });
     expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
-    layout('explorer', { frameRight: 611 + 39 });
+    layout('explorer', { frameRight: 611 + 45 });
     expect(findPinSpots(document, '/team/s1', all)).toEqual([]);
-    layout('explorer', { frameRight: 611 + 40 });
+    layout('explorer', { frameRight: 611 + 46 });
     expect(findPinSpots(document, '/team/s1', all)).toHaveLength(1);
   });
 
@@ -557,5 +571,127 @@ describe('an anchor that is not a window (useKnowledgeAnchor)', () => {
       '<div class="ui-popover"><p data-knowledge-place="studio-export">Варіації</p></div>';
     const spots = findPinSpots(document, '/', () => true);
     expect(spots[0]!.dialog?.classList.contains('ui-popover')).toBe(true);
+  });
+});
+
+describe('a window that moves after it opened: the pin follows its title', () => {
+  const rect = (top: number) =>
+    ({
+      x: 300,
+      y: top,
+      left: 300,
+      top,
+      right: 400,
+      bottom: top + 20,
+      width: 100,
+      height: 20,
+      toJSON() {}
+    }) as DOMRect;
+  let titleTop = 362;
+  function Window() {
+    return (
+      <LegacyModal labelledBy="moving" onClose={() => {}} knowledgePlace="catalogs">
+        <h2
+          id="moving"
+          ref={element => {
+            if (element) element.getBoundingClientRect = () => rect(titleTop);
+          }}
+        >
+          Каталоги
+        </h2>
+      </LegacyModal>
+    );
+  }
+  const pinY = () =>
+    Number(
+      /translate\([-\d.]+px, ([-\d.]+)px\)/u.exec(
+        document.querySelector<HTMLElement>('[data-knowledge-pin="catalogs"]')?.style.transform ??
+          ''
+      )?.[1]
+    );
+  const realObserver = globalThis.ResizeObserver;
+  afterEach(() => {
+    globalThis.ResizeObserver = realObserver;
+    titleTop = 362;
+    delete (HTMLElement.prototype as { getAnimations?: unknown }).getAnimations;
+  });
+
+  it('reads again when the window itself resizes (it grows from the centre)', async () => {
+    const observers: Array<{ fire: () => void; watched: Set<Element> }> = [];
+    globalThis.ResizeObserver = class {
+      watched = new Set<Element>();
+      constructor(private readonly callback: ResizeObserverCallback) {
+        observers.push({ fire: () => this.callback([], this as never), watched: this.watched });
+      }
+      observe(target: Element) {
+        this.watched.add(target);
+      }
+      unobserve() {}
+      disconnect() {
+        this.watched.clear();
+      }
+    } as unknown as typeof ResizeObserver;
+    await seed();
+    render(
+      <>
+        <Window />
+        <KnowledgeLayer />
+      </>
+    );
+    await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+    const before = pinY();
+    const dialog = screen.getByRole('dialog');
+    const watching = observers.filter(observer => observer.watched.has(dialog));
+    expect(watching.length).toBeGreaterThan(0);
+
+    titleTop = 158;
+    act(() => watching.forEach(observer => observer.fire()));
+    await waitFor(() => expect(pinY()).toBe(before - (362 - 158)));
+  });
+
+  it('follows the title while something holding the window animates; a spinner alone does not move it', async () => {
+    const running = (endTime: number, target: Element) => ({
+      playState: 'running',
+      effect: { target, getComputedTiming: () => ({ endTime }) }
+    });
+    const doc = document as { getAnimations?: unknown };
+    const own = HTMLElement.prototype as { getAnimations?: unknown };
+    let opening = true;
+    // The overlay's opening, on an ancestor of the window: only the document lists it.
+    doc.getAnimations = () => (opening ? [running(300, document.body)] : []);
+    // Inside the window, a spinner that never ends.
+    own.getAnimations = function (this: HTMLElement) {
+      return [running(Infinity, this)];
+    };
+    try {
+      await seed();
+      render(
+        <>
+          <Window />
+          <KnowledgeLayer />
+        </>
+      );
+      await screen.findByRole('button', { name: 'Відеопідказка: Каталоги' });
+      const before = pinY();
+
+      // While the overlay opens, every frame reads again: the pin follows.
+      titleTop = 158;
+      await waitFor(() => expect(pinY()).toBe(before - (362 - 158)));
+
+      // At rest, with only the spinner, nothing reads again on its own.
+      opening = false;
+      await act(async () => {
+        for (let frame = 0; frame < 3; frame++)
+          await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+      });
+      titleTop = 300;
+      await act(async () => {
+        for (let frame = 0; frame < 3; frame++)
+          await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+      });
+      expect(pinY()).toBe(before - (362 - 158));
+    } finally {
+      delete doc.getAnimations;
+    }
   });
 });

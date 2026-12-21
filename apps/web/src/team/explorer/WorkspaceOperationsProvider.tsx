@@ -722,7 +722,7 @@ export function WorkspaceOperationsProvider({
               driveFolderId: parent.driveFolderId
             });
           }
-          await request.confirmCatalog(expected);
+          if (expected.length > 0) await request.confirmCatalog(expected); // all passed over: none
           group.state = controller.signal.aborted
             ? 'canceled'
             : terminalState(group, request.manifest.issues.length);
