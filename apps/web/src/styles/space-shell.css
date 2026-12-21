@@ -190,6 +190,11 @@
 .team-space-shell-settings {
   flex: none;
 }
+/* The trigger's negative margin shortens its box by one --space-2; in a flex row its
+   max-width of 100% then cut the name's last letter. */
+.team-space-shell-identity .team-space-switcher-trigger {
+  max-width: calc(100% + var(--space-2));
+}
 .team-space-shell-utilities {
   display: flex;
   flex: none;
