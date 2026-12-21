@@ -119,6 +119,17 @@ export function keyIsFree(target: EventTarget | null): boolean {
   return typeof document === 'undefined' || document.querySelector(OVER) === null;
 }
 
+/**
+ * `?` opens the shortcut sheet as well as ⌘/ (090's review: the key every such sheet answers to).
+ * A plain key, so only where a key is free; read by the character and by the key's place (Shift
+ * with the slash key), so a layout that types something else there still has it.
+ */
+export function isSheetQuestion(event: KeyboardEvent): boolean {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return false;
+  if (event.key !== '?' && !(event.code === 'Slash' && event.shiftKey)) return false;
+  return keyIsFree(event.target);
+}
+
 const SECTION_BY_CODE = new Map(
   (Object.entries(SECTION_LETTERS) as Array<[TeamSection, string]>).map(([section, letter]) => [
     `Key${letter.toUpperCase()}`,
