@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { LanguageSwitch } from '../components/LanguageSwitch';
-import { ThemeToggle } from '../components/ThemeToggle';
 import { SotyLogo } from '../components/SotyLogo';
 import { useI18n } from '../i18n';
 import { dataDeletion, privacy, terms } from './legal-content';
@@ -48,7 +47,6 @@ function LegalPage({ kind }: { kind: keyof typeof PAGES }) {
           <SotyLogo name="Soty" />
         </a>
         <div className="topbar-cluster">
-          <ThemeToggle />
           <LanguageSwitch />
         </div>
       </header>

@@ -16,7 +16,6 @@ import { insertsJobPrice, translationPrice } from '../packages/shared/src/team/a
 import { TRANSLATION_UNITS_PER_MINUTE } from '../packages/shared/src/team/transcript-translation';
 
 vi.mock('../apps/web/src/auth/AuthContext', () => ({ useAuth: () => ({ session: null }) }));
-vi.mock('../apps/web/src/components/ThemeToggle', () => ({ ThemeToggle: () => null }));
 vi.mock('../apps/web/src/components/LanguageSwitch', () => ({ LanguageSwitch: () => null }));
 
 // Prices are written to two decimals, so the allowed set is too.

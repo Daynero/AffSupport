@@ -109,7 +109,6 @@ import {
 } from '../apps/web/src/auth/AuthContext';
 import { forgetSessionLiveness } from '../apps/web/src/auth/session-liveness';
 import { PROFILE_ACTIVATION_PAIR_MS } from '../apps/web/src/auth/profile-invalidation';
-import { useTheme } from '../apps/web/src/lib/theme';
 
 const user = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -1027,57 +1026,16 @@ describe('global Supabase auth provider', () => {
   });
 });
 
-describe('the theme snapshot (092)', () => {
-  // On production, setting_changed(theme) came with every sign-in and token refresh: 32 495 in a
-  // fortnight. A snapshot is once per person and browser while the theme stays; a change made by
-  // the person is reported as it happens, and the next load does not repeat it.
-  function ThemeProbe() {
-    const { toggleTheme } = useTheme();
-    return (
-      <button type="button" onClick={() => toggleTheme()}>
-        toggle theme
-      </button>
-    );
-  }
+describe('no theme analytics (dark only)', () => {
+  // setting_changed(theme) used to follow every sign-in; the theme is no longer a setting.
   const themeEvents = (track: ReturnType<typeof vi.spyOn>) =>
     track.mock.calls.filter(
       ([name, props]) =>
         name === 'setting_changed' && (props as { setting_name?: string }).setting_name === 'theme'
     );
-  const establishAgain = async (who: Session) => {
-    const reads = testState.readProfile.mock.calls.length;
-    await act(async () => {
-      testState.onAuthStateChange.mock.calls[0]![0]('SIGNED_IN', who);
-    });
-    await waitFor(() => expect(testState.readProfile.mock.calls.length).toBeGreaterThan(reads));
-    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authenticated'));
-  };
 
-  it('reports the theme once for two identities in a row, and a change once', async () => {
-    document.documentElement.dataset.theme = 'dark';
-    const track = vi.spyOn(analytics, 'track');
-    testState.session = session;
-    testState.profile = profile;
-    render(
-      <AuthProvider>
-        <Probe />
-        <ThemeProbe />
-      </AuthProvider>
-    );
-    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authenticated'));
-    await waitFor(() => expect(themeEvents(track)).toHaveLength(1));
-    await establishAgain(session);
-    expect(themeEvents(track)).toHaveLength(1);
-
-    await userEvent.setup().click(screen.getByRole('button', { name: 'toggle theme' }));
-    expect(themeEvents(track)).toHaveLength(2);
-    expect(themeEvents(track)[1]![1]).toMatchObject({ setting_value: 'light' });
-    await establishAgain(session);
-    expect(themeEvents(track)).toHaveLength(2);
-  });
-
-  it('gives another person in the same browser a snapshot of their own', async () => {
-    document.documentElement.dataset.theme = 'dark';
+  it('sends no theme event on sign-in, whatever an old browser stored', async () => {
+    localStorage.setItem('theme', 'light');
     const track = vi.spyOn(analytics, 'track');
     testState.session = session;
     testState.profile = profile;
@@ -1086,10 +1044,8 @@ describe('the theme snapshot (092)', () => {
         <Probe />
       </AuthProvider>
     );
-    await waitFor(() => expect(themeEvents(track)).toHaveLength(1));
-    const other = { ...user, id: '33333333-3333-4333-8333-333333333333' };
-    testState.profile = { ...profile, id: other.id };
-    await establishAgain({ ...session, user: other });
-    expect(themeEvents(track)).toHaveLength(2);
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authenticated'));
+    expect(themeEvents(track)).toHaveLength(0);
+    expect(localStorage.getItem('theme')).toBe('light');
   });
 });
