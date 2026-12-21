@@ -321,7 +321,7 @@ export function resetKnowledgeLayerForTests() {
  */
 function settling(dialog: HTMLElement): boolean {
   const moving = (animation: Animation) => {
-    if (animation.playState !== 'running' && animation.playState !== 'pending') return false;
+    if (animation.playState !== 'running') return false;
     const effect = animation.effect;
     const end = effect?.getComputedTiming().endTime;
     if (typeof end !== 'number' || !Number.isFinite(end)) return false;
