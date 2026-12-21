@@ -320,7 +320,10 @@ export class SpaceDerivativeBridge {
         width: media.width,
         height: media.height,
         codec: media.codec,
-        fps: media.fps
+        fps: media.fps,
+        // The agent's sprite spreads over the whole length; saying so replaces a browser's
+        // shorter span left from before.
+        spriteSpanMs: made.some(item => item.variant === 'sprite') ? media.durationMs : null
       };
       return await this.#finish(
         request,
