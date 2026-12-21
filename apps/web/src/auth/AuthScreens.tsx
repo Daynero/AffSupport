@@ -182,6 +182,11 @@ export function LoginPage() {
           </a>
           .
         </p>
+        <p className="login-about">
+          <a href="/" onClick={event => internalLink(event, '/')}>
+            {t('publicLoginAbout')}
+          </a>
+        </p>
       </Card>
     </main>
   );
@@ -477,8 +482,14 @@ export function ProfileOnboarding() {
       <SotyMark size={40} />
       <div>
         <h2 id={titleId}>{t('welcomeTitle')}</h2>
-        <p>{t('welcomeBody')}</p>
+        <p>{t('welcomeLine')}</p>
       </div>
+      {/* intro video (094 YouTubePlayer) mounts here when an id exists */}
+      <ol className="onboarding-steps">
+        <li>{t('welcomeStep1')}</li>
+        <li>{t('welcomeStep2')}</li>
+        <li>{t('welcomeStep3')}</li>
+      </ol>
       <fieldset>
         <legend>{t('chooseLanguage')}</legend>
         {/* A choice of two where one is always chosen — the inventory's segmented
@@ -504,7 +515,7 @@ export function ProfileOnboarding() {
         </Alert>
       )}
       <Button variant="primary" loading={saving} onClick={() => void save()}>
-        {saving ? t('saving') : t('continueSoty')}
+        {saving ? t('saving') : t('welcomeStart')}
       </Button>
     </Modal>
   );

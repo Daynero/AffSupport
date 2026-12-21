@@ -194,7 +194,7 @@ describe('profile onboarding, account and blocked state', () => {
     expect(
       checkbox.getAttribute('aria-checked') ?? String((checkbox as HTMLInputElement).checked)
     ).toBe('false');
-    await userEvent.click(screen.getByRole('button', { name: 'Continue to Soty' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Get started' }));
     expect(updateProfile).toHaveBeenCalledWith({
       language: 'en',
       marketing_consent: false,

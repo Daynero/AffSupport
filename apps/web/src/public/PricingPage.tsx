@@ -1,0 +1,23 @@
+import { useI18n } from '../i18n';
+import { PlanCardsFull } from './PlanCards';
+import { PRICING_FAQ, PublicFaq } from './PublicFaq';
+import { PublicShell } from './PublicShell';
+
+/** The open pricing page: the plan grid from `lib/tariff-plans.ts`, nothing from the team space. */
+export default function PricingPage() {
+  const { t } = useI18n();
+  return (
+    <PublicShell page="pricing">
+      <section className="public-intro" aria-labelledby="public-pricing-title">
+        <h1 id="public-pricing-title">{t('publicPricingTitle')}</h1>
+        <p className="public-intro-text">{t('publicPricingSubtitle')}</p>
+      </section>
+      <PlanCardsFull />
+      <div className="public-small-print">
+        <p>{t('publicPricingManual')}</p>
+        <p>{t('publicPricingFirstMonth')}</p>
+      </div>
+      <PublicFaq entries={PRICING_FAQ} />
+    </PublicShell>
+  );
+}

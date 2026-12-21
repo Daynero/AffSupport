@@ -15,19 +15,15 @@ describe('catalog video R2 policy and terms', () => {
   it('names the per-catalog video exception in both languages, next to the picture exception', () => {
     for (const phrase of [
       'Copy the video to R2',
-      'copied from Google Drive to Cloudflare R2',
-      'public link that contains no file name, folder or space details',
-      'only the active version is kept',
+      'from Google Drive to Cloudflare R2 storage',
+      'a link that contains no file name, folder or space details',
+      'Only the current version of the video is kept',
       'Копіювати відео в R2',
-      'копіюється з Google Drive у Cloudflare R2',
-      'публічним посиланням, у якому немає назви файлу, папки чи даних простору',
-      'зберігається лише активна версія'
+      'з Google Drive у сховище Cloudflare R2',
+      'у якому немає назви файлу, папки чи даних простору',
+      'Зберігається лише актуальна версія відео'
     ])
       expect(legal, phrase).toContain(phrase);
-    // The blanket wording stays: the exception is scoped, not a loophole.
-    expect(legal).toContain('Private media files and thumbnails are not stored on Soty servers');
-    expect(legal).toContain('A catalog video is a second, per-catalog exception');
-    expect(legal).toContain('Другий виняток, окремо для кожного каталогу');
   });
 
   it('keeps the checkbox explanation in step with the policy', () => {

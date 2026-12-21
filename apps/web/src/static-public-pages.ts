@@ -1,3 +1,4 @@
+import { publicTariffPlans } from './lib/tariff-plans';
 import { privacy, terms, type LegalSection } from './pages/legal-content';
 
 /**
@@ -23,6 +24,9 @@ function escapeHtml(text: string): string {
     .replaceAll('"', '&quot;');
 }
 
+const PUBLIC_LINKS =
+  '<nav aria-label="Pages"><a href="/pricing">Pricing</a> · <a href="/install">Install</a></nav>';
+
 const LEGAL_LINKS =
   '<nav aria-label="Legal"><a href="/">Soty</a> · <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Use</a></nav>';
 
@@ -30,7 +34,14 @@ function legalBody(title: string, sections: readonly LegalSection[], supportEmai
   const content = sections
     .map(section => {
       const id = section.id ? ` id="${escapeHtml(section.id)}"` : '';
-      const paragraphs = section.paragraphs.map(text => `<p>${escapeHtml(text)}</p>`).join('');
+      const paragraphs = section.paragraphs
+        .map(block => {
+          if (typeof block === 'string') return `<p>${escapeHtml(block)}</p>`;
+          const lead = block.lead ? `<p>${escapeHtml(block.lead)}</p>` : '';
+          const items = block.items.map(item => `<li>${escapeHtml(item)}</li>`).join('');
+          return `${lead}<ul>${items}</ul>`;
+        })
+        .join('');
       return `<section${id}><h2>${escapeHtml(section.heading)}</h2>${paragraphs}</section>`;
     })
     .join('');
@@ -50,7 +61,18 @@ export function staticPublicPages(indexHtml: string, supportEmail: string): Stat
   if (!SUPPORT_EMAIL_PATTERN.test(supportEmail)) {
     throw new Error('static-public-pages: the support email is not configured');
   }
-  const homepage = `<noscript><main><h1>Soty</h1><p>Soty — tools for media buyers. Compress video, swap intros without re-encoding, transcribe and edit on your own computer. Team spaces keep creatives, tasks and people in one place.</p><p lang="uk">Soty — інструменти для медіабаєрів. Стискайте відео, міняйте заставки без перестиснення, транскрибуйте й монтуйте на своєму комп’ютері. Простір команди тримає креативи, завдання й людей в одному місці.</p>${LEGAL_LINKS}</main></noscript>`;
+  const homepage = `<noscript><main><h1>Soty</h1><p>Ad creatives ready to launch in minutes. Compress video, swap intros, transcribe and edit on your own computer. Your team works in one space.</p><p lang="uk">Креативи готові до запуску за хвилини. Стискайте відео, міняйте заставки, розшифровуйте й монтуйте на своєму комп’ютері. Команда працює в одному просторі.</p>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
+  const plans = publicTariffPlans()
+    .map(plan => {
+      const each =
+        plan.extraSeatUsd > 0
+          ? ` for ${plan.seatsIncluded}, then $${plan.extraSeatUsd} per extra person`
+          : '';
+      return `<li>${plan.code}: $${plan.priceMonthUsd} per month${each}; ${plan.storageGbPerSeat} GB of storage and ${plan.cellsPerSeat} cells per ${plan.cellsPeriod} per person</li>`;
+    })
+    .join('');
+  const pricing = `<noscript><main><h1>Soty pricing</h1><p>Tools on your computer are available right after you sign in. A plan is for the space: storage, team, Studio and AI actions.</p><p lang="uk">Інструменти на комп’ютері доступні одразу після входу. Тариф потрібен для простору: сховища, команди, Студії та дій зі штучним інтелектом.</p><ul>${plans}</ul>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
+  const install = `<noscript><main><h1>Installing the Soty app</h1><p>The app processes video on your own computer. You install it once. Soty runs on Mac and on 64-bit Windows 10 and 11.</p><p lang="uk">Застосунок обробляє відео на вашому комп’ютері. Встановити потрібно один раз. Soty працює на Mac і на 64-бітній Windows 10 і 11.</p>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
   return [
     { fileName: 'index.html', html: withBody(indexHtml, homepage) },
     {
@@ -68,6 +90,14 @@ export function staticPublicPages(indexHtml: string, supportEmail: string): Stat
         legalBody('Terms of Use', terms.en, supportEmail),
         'Terms of Use — Soty'
       )
+    },
+    {
+      fileName: 'pricing.html',
+      html: withBody(indexHtml, pricing, 'Pricing — Soty')
+    },
+    {
+      fileName: 'install.html',
+      html: withBody(indexHtml, install, 'Install — Soty')
     }
   ];
 }

@@ -215,7 +215,13 @@ describe('the static public pages', () => {
 
   it('writes the homepage, privacy and terms with readable bodies and the app untouched', () => {
     const pages = staticPublicPages(index, 'support@example.test');
-    expect(pages.map(page => page.fileName)).toEqual(['index.html', 'privacy.html', 'terms.html']);
+    expect(pages.map(page => page.fileName)).toEqual([
+      'index.html',
+      'privacy.html',
+      'terms.html',
+      'pricing.html',
+      'install.html'
+    ]);
     for (const page of pages) {
       expect(page.html).toContain('<div id="root"></div>');
       expect(page.html).toContain('<script type="module" src="/assets/index.js"></script>');
@@ -227,6 +233,10 @@ describe('the static public pages', () => {
     expect(privacy).toContain('Limited Use');
     expect(privacy).toContain('mailto:support@example.test');
     expect(pages[0]!.html).toContain('<title>Soty — Твій помічник</title>');
+    const pricing = pages[3]!.html;
+    expect(pricing).toContain('<title>Pricing — Soty</title>');
+    expect(pricing).toContain('<a href="/install">Install</a>');
+    expect(pages[4]!.html).toContain('<title>Install — Soty</title>');
   });
 
   it('refuses an index without the mount point or a missing support email', () => {

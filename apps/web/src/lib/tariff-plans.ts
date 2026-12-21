@@ -24,6 +24,8 @@ export interface TariffPlanSpec {
   storageGbPerSeat: number;
   /** Cells per seat. */
   cellsPerSeat: number;
+  /** How often the cells come back; the one place the unit lives (an assumption until the owner confirms it). */
+  cellsPeriod: 'day';
   /** Whether the plan is offered on the showcase. */
   public: boolean;
 }
@@ -37,6 +39,7 @@ export const TARIFF_PLANS: Readonly<Record<TariffPlanCode, TariffPlanSpec>> = {
     extraSeatUsd: 0,
     storageGbPerSeat: 2,
     cellsPerSeat: 15,
+    cellsPeriod: 'day',
     public: false
   },
   start: {
@@ -47,6 +50,7 @@ export const TARIFF_PLANS: Readonly<Record<TariffPlanCode, TariffPlanSpec>> = {
     extraSeatUsd: 0,
     storageGbPerSeat: 5,
     cellsPerSeat: 30,
+    cellsPeriod: 'day',
     public: true
   },
   solo: {
@@ -57,6 +61,7 @@ export const TARIFF_PLANS: Readonly<Record<TariffPlanCode, TariffPlanSpec>> = {
     extraSeatUsd: 0,
     storageGbPerSeat: 30,
     cellsPerSeat: 60,
+    cellsPeriod: 'day',
     public: true
   },
   lead: {
@@ -67,6 +72,7 @@ export const TARIFF_PLANS: Readonly<Record<TariffPlanCode, TariffPlanSpec>> = {
     extraSeatUsd: 10,
     storageGbPerSeat: 30,
     cellsPerSeat: 60,
+    cellsPeriod: 'day',
     public: true
   }
 };
@@ -75,4 +81,26 @@ export function tariffPlanSpec(code: string | null | undefined): TariffPlanSpec 
   return code && Object.prototype.hasOwnProperty.call(TARIFF_PLANS, code)
     ? TARIFF_PLANS[code as TariffPlanCode]
     : null;
+}
+
+/** The plans a public page offers, in the order they are shown. */
+export function publicTariffPlans(): TariffPlanSpec[] {
+  return Object.values(TARIFF_PLANS).filter(plan => plan.public);
+}
+
+/**
+ * What a plan costs and holds for a number of people: the included seats cost the plan's price,
+ * every seat beyond them its extra-seat price; storage and cells are per seat.
+ */
+export function tariffTotals(
+  plan: TariffPlanSpec,
+  people: number
+): { priceMonthUsd: number; storageGb: number; cells: number; seats: number } {
+  const seats = Math.max(plan.seatsIncluded, Math.floor(people));
+  return {
+    seats,
+    priceMonthUsd: plan.priceMonthUsd + (seats - plan.seatsIncluded) * plan.extraSeatUsd,
+    storageGb: seats * plan.storageGbPerSeat,
+    cells: seats * plan.cellsPerSeat
+  };
 }

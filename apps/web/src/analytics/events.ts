@@ -138,6 +138,10 @@ export const analyticsEventNames = [
   'space_showcase_viewed',
   'space_contact_clicked',
   'space_tariff_granted',
+  // 093 — a promo code typed on the showcase: `feature_identifier` = the plan it switched on
+  // (never the code), or `action_identifier` = why it was refused (not-found, expired, ...).
+  'promo_code_redeemed',
+  'promo_code_rejected',
   // 059 — creative ranks. Demotion is a two-step act of the space owner: `started` when the
   // reason is chosen, `finished` with the server's answer (`outcome` + `error_code`), both
   // sharing `flow_id`. `feature_identifier` = creative-rank (tokens never carry `_`), `action_identifier` = reason,

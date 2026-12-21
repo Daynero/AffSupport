@@ -13,6 +13,7 @@ import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { supportConfig } from '../../lib/support';
 import { ContactAdminButton } from './ContactAdminButton';
+import { PromoCodeRow } from './PromoCodeRow';
 import { FIRST_PERIOD_BONUS_DAYS } from './offer';
 import { TARIFF_PLANS } from '../../lib/tariff-plans';
 
@@ -213,6 +214,7 @@ export function SpaceShowcase({
             className="tariff-showcase-contact"
           />
           <p className="tariff-showcase-note">{t('tariffShowcaseContactNote')}</p>
+          <PromoCodeRow />
         </div>
       </Card>
     </section>

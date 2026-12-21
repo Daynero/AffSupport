@@ -2976,53 +2976,6 @@ input.is-invalid {
   padding: 32px 0;
 }
 
-.public-ambient-labels {
-  position: absolute;
-  z-index: var(--layer-base);
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.public-ambient-label {
-  position: absolute;
-  top: var(--ambient-y);
-  left: var(--ambient-x);
-  color: var(--color-text-muted);
-  font-size: var(--text-2xl);
-  font-weight: 650;
-  line-height: 1;
-  white-space: nowrap;
-  opacity: 0;
-  transform: translate(-50%, -50%) scale(1);
-  animation: public-ambient-label var(--ambient-duration) linear forwards;
-  will-change: opacity, transform;
-}
-
-/* In a short window the drifting words land on the headline; the hero alone is enough there. */
-@media (max-height: 640px) {
-  .public-ambient-labels {
-    display: none;
-  }
-}
-
-@keyframes public-ambient-label {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(1);
-  }
-  35% {
-    opacity: 0.18;
-  }
-  65% {
-    opacity: 0.18;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(3);
-  }
-}
-
 .public-hero {
   position: relative;
   z-index: var(--layer-raised);

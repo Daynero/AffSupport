@@ -284,6 +284,9 @@ export default function LocalAppDialog({
                   <Spinner /> {t('installWaiting')}
                 </p>
               )}
+              <a className="ui-link ui-link--inline" href="/install">
+                {t('installOpenGuide')}
+              </a>
               <p className="platform-install-notice">{t('installOtherSystem')}</p>
               <div className="inline-actions">{otherActions}</div>
             </>
