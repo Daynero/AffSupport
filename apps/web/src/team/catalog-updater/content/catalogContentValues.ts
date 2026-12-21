@@ -88,25 +88,3 @@ export function textAction(fields: TextFields): ValuesResult {
     ? { action: { kind: 'text', field: fields.field, op: fields.op, text: fields.text }, invalid }
     : { action: null, invalid };
 }
-
-/** The value of an action as one quiet line for the history (never sent to telemetry). */
-export function noteOfValues(action: CatalogContentAction): string {
-  if (action.kind === 'price') {
-    const range = (r: { from: number; to: number }, unit: string) =>
-      r.from === r.to ? `${r.from}${unit}` : `${r.from}–${r.to}${unit}`;
-    const sale =
-      action.discount === 'keep'
-        ? ''
-        : action.discount === 'none'
-          ? ' · 0%'
-          : ` · −${range(action.discount, '%')}`;
-    return `$${range(action.price, '')}${sale}`;
-  }
-  if (action.kind === 'text')
-    return action.op === 'find'
-      ? `${action.find} → ${action.replace}`
-      : action.op === 'prefix'
-        ? `${action.text}…`
-        : `…${action.text}`;
-  return '';
-}

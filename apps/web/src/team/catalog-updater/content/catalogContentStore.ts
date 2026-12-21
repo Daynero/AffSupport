@@ -20,7 +20,6 @@ import { catalogContentApi, type CatalogContentClient } from '../../../api/catal
 import { TeamApiError } from '../../../api/team';
 import { TEAM_ERROR_CODES, type TeamErrorCode } from '@video-compressor/shared';
 import { beginCatalogUiFlow, type CatalogUiFailure } from '../analytics';
-import { noteOfValues } from './catalogContentValues';
 import { privateCacheActor, registerPrivateCache } from '../../private-cache-scope';
 
 /** Calls in the air at once. */
@@ -105,6 +104,28 @@ export interface CatalogContentSettled {
   changed: number;
   skipped: number;
   codes: string[];
+}
+
+/** The value of an action as one quiet line for the history (never sent to telemetry). */
+function noteOfValues(action: CatalogContentAction): string {
+  if (action.kind === 'price') {
+    const range = (r: { from: number; to: number }, unit: string) =>
+      r.from === r.to ? `${r.from}${unit}` : `${r.from}–${r.to}${unit}`;
+    const sale =
+      action.discount === 'keep'
+        ? ''
+        : action.discount === 'none'
+          ? ' · 0%'
+          : ` · −${range(action.discount, '%')}`;
+    return `$${range(action.price, '')}${sale}`;
+  }
+  if (action.kind === 'text')
+    return action.op === 'find'
+      ? `${action.find} → ${action.replace}`
+      : action.op === 'prefix'
+        ? `${action.text}…`
+        : `…${action.text}`;
+  return '';
 }
 
 /** The value of an action as one line: the new link, or «was → became» for find and replace. */
