@@ -10,7 +10,12 @@ vi.mock('../apps/web/src/analytics/service', () => ({
 }));
 
 import { analytics } from '../apps/web/src/analytics/service';
-import { holidayOn, holidayWanted } from '../apps/web/src/lib/holiday-gate';
+import type * as Gate from '../apps/web/src/lib/holiday-gate';
+
+// The suite's setup hides the season from every other test; this file reads the real calendar.
+const { holidayOn, holidayWanted } = await vi.importActual<typeof Gate>(
+  '../apps/web/src/lib/holiday-gate'
+);
 import { useHolidayEnabled } from '../apps/web/src/lib/holiday-switch';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
