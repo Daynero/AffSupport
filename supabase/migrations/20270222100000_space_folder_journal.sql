@@ -126,9 +126,13 @@ create index space_folder_entries_dirty_idx on private.space_folder_entries (tea
   where seq is null;
 create unique index space_folder_entries_alias_idx on private.space_folder_entries (team_id, parent_id, alias_key)
   where state = 'active' and alias_key is not null;
--- Only the rows shown as `name 2`: who may take the plain name when it is free again.
-create index space_folder_entries_numbered_idx on private.space_folder_entries (team_id, parent_id, name_key)
-  where state = 'active' and alias_key is distinct from name_key;
+-- Who may take a plain name when it is free again. All the active rows, not only the few shown as
+-- `name 2`: every renamed row passes through such an index before it gets its alias, so a partial one keeps
+-- the pages of whole folders with three rows in them, looks dear to the planner and is left for the primary
+-- key, which reads the space for every name let go. The name comes first so that no search by folder
+-- can take this index for its own.
+create index space_folder_entries_name_idx on private.space_folder_entries (name_key, parent_id, team_id)
+  where state = 'active';
 create index space_folder_entries_gone_idx on private.space_folder_entries (team_id, changed_at)
   where state = 'gone';
 

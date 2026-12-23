@@ -1,6 +1,6 @@
 // What a writer pays: 5 000 files to the trash and back, and 5 000 renamed, in one transaction. The numbers
 // are of a GitHub runner, so only the ratio between the modes says anything.
-import { connect, db, fact, folder, open, proof, seqOf, space, swap } from './lib.mjs';
+import { connect, db, fact, folder, open, proof, seqOf, space } from './lib.mjs';
 import { perRowStamp } from './races.mjs';
 
 const FILES = 5000;
@@ -71,24 +71,42 @@ async function measure({ s, f }) {
   );
 }
 
+const renameAll = (client, { s, f }) =>
+  client.query(
+    `update public.team_materials set name = 'x' || name where team_id = $1 and parent_folder_id = $2`,
+    [s.team, f]
+  );
+
 /**
- * What a real base looks like to the planner: hundreds of small spaces beside the few large ones. With
- * only large spaces in the table it finds the right index by itself, and the old search looks harmless.
+ * The state of the table in which the planner is easiest to mislead, whatever the groups before have left:
+ * one large space that was renamed as a whole a few times, a hundred small ones, and three rows shown
+ * as `name 2` in all of them.
  */
-const crowd = () =>
-  db.query(
+async function crowdedTable() {
+  await db.query('update private.space_folder_streams set opened_at = null, min_seq = seq');
+  await db.query('truncate private.space_folder_entries');
+  const big = await bigFolder();
+  await open(big.s);
+  await db.query(
     `insert into private.space_folder_entries
        (team_id, material_id, parent_id, kind, name, alias, alias_key, state, born_at, seq)
-     select team, gen_random_uuid(), team, 'file', n || '.txt', n || '.txt', n || '.txt', 'active', now(), n
-     from (select gen_random_uuid() as team from generate_series(1, 400)) teams, generate_series(1, 8) n`
+     select team, gen_random_uuid(), team, 'file', case when twin then '1.txt' else n || '.txt' end,
+            alias, alias, 'active', now(), n
+       from (select gen_random_uuid() as team, place from generate_series(1, 100) place) teams
+      cross join generate_series(1, 8) n
+      cross join lateral (select place <= 3 and n = 2 as twin) which
+      cross join lateral (select case when twin then '1 2.txt' else n || '.txt' end as alias) names`
   );
+  for (let round = 0; round < 3; round += 1) await renameAll(db, big);
+  return big;
+}
 
 /**
  * The commit of 5 000 renames in a connection that has lived long, as those of the web do: Postgres has
  * stopped to plan for this very space and takes it for an average one. With the index that finds the
  * neighbour for a name let go.
  */
-async function longConnection({ s, f }) {
+async function longConnection(big) {
   const client = await connect('supabase_admin', { statementMs: 0 });
   const plans = [];
   client.on('notice', ({ message }) => plans.push(message));
@@ -99,10 +117,7 @@ async function longConnection({ s, f }) {
     await client.query(`load 'auto_explain'`);
     for (let round = 0; round < 3; round += 1) {
       await client.query('begin');
-      await client.query(
-        `update public.team_materials set name = 'x' || name where team_id = $1 and parent_folder_id = $2`,
-        [s.team, f]
-      );
+      await renameAll(client, big);
       await client.query(
         `set auto_explain.log_nested_statements = on; set auto_explain.log_min_duration = 0;
          set client_min_messages = log`
@@ -153,21 +168,18 @@ export async function priceProofs() {
     }
   });
 
-  await crowd();
   await proof('PRICE-PLAN', 'the same commit in a connection that has lived long costs no more', {
     old: {
-      functions: {
-        'private.space_folder_number(uuid,bigint)': swap(
-          'and n.alias_key is distinct from n.name_key\n',
-          'and n.alias_key is distinct from n.name_key and n.alias_key is not null\n'
-        )
-      }
+      up: `drop index private.space_folder_entries_name_idx;
+        create index space_folder_entries_numbered_idx on private.space_folder_entries (team_id, parent_id, name_key)
+          where state = 'active' and alias_key is distinct from name_key`,
+      down: `drop index private.space_folder_entries_numbered_idx;
+        create index space_folder_entries_name_idx on private.space_folder_entries (name_key, parent_id, team_id)
+          where state = 'active'`
     },
     check: async ({ old }) => {
-      const big = await bigFolder();
-      await open(big.s);
-      const { commits, index } = await longConnection(big);
-      fact(`${FILES} renames, a long-lived connection${old ? ', the old search' : ''}, ms`, {
+      const { commits, index } = await longConnection(await crowdedTable());
+      fact(`${FILES} renames, a long-lived connection${old ? ', the old index' : ''}, ms`, {
         commits,
         index
       });
@@ -180,10 +192,7 @@ export async function priceProofs() {
   const { s, f } = await bigFolder();
   await open(s);
   let since = await seqOf(s);
-  await db.query(
-    `update public.team_materials set name = 'x' || name where team_id = $1 and parent_folder_id = $2`,
-    [s.team, f]
-  );
+  await renameAll(db, { s, f });
   const pages = [];
   for (let more = true; more;) {
     const before = performance.now();
