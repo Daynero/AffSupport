@@ -6,13 +6,15 @@ import { billingApi, type BillingClient } from '../api/billing';
 import { ToastProvider } from '../components/toast';
 import { Alert, Button, Skeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
+import { PROMO_SETTLED } from '../lib/acquisition';
 import { navigateTo } from '../lib/navigation';
+import { PromoFlashNotice } from '../team/tariffs/PromoFlashNotice';
 import { useOptionalTeam } from '../team/TeamContext';
 import { InvoiceScreen, leaveToPay } from './InvoiceScreen';
 import { OrderScreen } from './OrderScreen';
 import { PlanChooser } from './PlanChooser';
 import { billingRoute, parseBillingRoute, type BillingRoute } from './route';
-import { SpaceScreen, SpacesScreen } from './SpaceScreen';
+import { SpaceScreen, SpacesScreen, Unsettled } from './SpaceScreen';
 
 /** Another space is made in the lobby. */
 const NEW_SPACE = '/team?all=1';
@@ -67,6 +69,16 @@ export default function BillingPage({
       document.removeEventListener('visibilitychange', look);
     };
   }, [load]);
+  // The sign-in activates the code a person brought while they are here already.
+  const [code, setCode] = useState(0);
+  useEffect(() => {
+    const answered = () => {
+      setCode(n => n + 1);
+      load();
+    };
+    window.addEventListener(PROMO_SETTLED, answered);
+    return () => window.removeEventListener(PROMO_SETTLED, answered);
+  }, [load]);
   useEffect(() => {
     document.title = `${t('billingPlan')} — Soty`;
   }, [t]);
@@ -97,7 +109,13 @@ export default function BillingPage({
 
   return (
     <ToastProvider>
-      <main className="page-container billing-page">{content()}</main>
+      <PromoFlashNotice key={code} />
+      <main className="page-container billing-page">
+        {place.screen !== 'invoice' && overview?.enabled && (
+          <Unsettled invoices={overview.invoices} onGo={go} />
+        )}
+        {content()}
+      </main>
     </ToastProvider>
   );
 
@@ -167,6 +185,7 @@ export default function BillingPage({
                   })
               : undefined
           }
+          code={code}
           client={client}
           onBack={() =>
             go({

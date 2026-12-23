@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { analytics } from '../../analytics/service';
 import { REFERRAL_BOUND, redeemPromoCode, type PromoErrorCode } from '../../api/promo-redeem';
 import { useToasts } from '../../components/toast';
@@ -16,11 +16,20 @@ import { useReferralUi } from '../../lib/referral-flag';
 const FAILURE_COPY = PROMO_FAILURE_COPY;
 const FAILURE_REASON = PROMO_FAILURE_REASON;
 
+/** What became of the code in the field; `none` — there is nothing to send. */
+export type PromoOutcome = 'none' | 'bound' | 'plan' | 'refused';
+
 export function PromoCodeRow({
   redeem = redeemPromoCode,
   defaultOpen = false,
+  apply,
   onPlanGranted
 }: {
+  /**
+   * Sends what is in the field, for a button outside the row. A refusal that is on the screen
+   * already is `none`: the person has read it and goes on without the code.
+   */
+  apply?: Ref<() => Promise<PromoOutcome>>;
   redeem?: typeof redeemPromoCode;
   /** A code turned a plan on: the screen behind the row re-reads the person's access. */
   onPlanGranted?: () => void;
@@ -52,9 +61,14 @@ export function PromoCodeRow({
     }
   }, [open, focusField]);
 
-  const submit = async () => {
+  const running = useRef<Promise<PromoOutcome> | null>(null);
+  const submit = () =>
+    (running.current ??= send().finally(() => {
+      running.current = null;
+    }));
+  const send = async (): Promise<PromoOutcome> => {
     const value = code.trim();
-    if (!value || busy) return;
+    if (!value) return 'none';
     setBusy(true);
     setFailure(null);
     try {
@@ -73,16 +87,23 @@ export function PromoCodeRow({
         }
         setCode('');
         setOpen(false);
-      } else {
-        analytics.track('promo_code_rejected', { action_identifier: FAILURE_REASON[result.code] });
-        setFailure(FAILURE_COPY[result.code]);
+        return result.outcome === REFERRAL_BOUND ? 'bound' : 'plan';
       }
+      analytics.track('promo_code_rejected', { action_identifier: FAILURE_REASON[result.code] });
+      setFailure(FAILURE_COPY[result.code]);
     } catch {
       setFailure(FAILURE_COPY.FAILED);
     } finally {
       setBusy(false);
     }
+    return 'refused';
   };
+  useImperativeHandle(apply, () => async () => {
+    if (!running.current && (!open || (failure && failure !== FAILURE_COPY.FAILED))) return 'none';
+    const outcome = await submit();
+    if (outcome === 'refused') formRef.current?.querySelector('input')?.focus();
+    return outcome;
+  });
 
   if (!open) {
     return (

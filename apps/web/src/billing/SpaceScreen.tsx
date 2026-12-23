@@ -360,10 +360,63 @@ const STATUS: Partial<Record<BillingInvoice['status'], [TranslationKey, UiColor]
   refunded: ['billingStatusRefunded', 'neutral']
 };
 
-/** Money that came, went back or is on its way. Closed invoices nobody paid are not here. */
+const unsettled = (invoice: BillingInvoice) =>
+  invoice.status === 'processing' || invoice.status === 'review';
+
+/**
+ * Money that is on its way or is being looked at, above every screen of paying: the way back to its
+ * invoice, and the reason not to pay for the same thing again.
+ */
+export function Unsettled({ invoices, onGo }: { invoices: BillingInvoice[]; onGo: Go }) {
+  const { t, language } = useI18n();
+  const held = invoices.filter(unsettled);
+  if (held.length === 0) return null;
+  return (
+    <Card as="section">
+      <dl className="billing-rows">
+        {held.map(invoice => {
+          const sum = money(language, invoice.dueCents);
+          const short = invoice.underpaid && invoice.receivedCents < invoice.dueCents;
+          return (
+            <Row
+              key={invoice.id}
+              strong
+              name={
+                <>
+                  {invoiceText(language, invoice)}
+                  <span className="billing-quiet billing-under">
+                    {short
+                      ? t('billingUnderText', { got: money(language, invoice.receivedCents), sum })
+                      : sum}
+                  </span>
+                </>
+              }
+            >
+              <Badge color="warning" variant="soft">
+                {t(short ? 'billingUnder' : STATUS[invoice.status]![0])}
+              </Badge>
+              <Button
+                size="sm"
+                variant="outline"
+                color="neutral"
+                onClick={() => onGo({ screen: 'invoice', invoice: invoice.id, transaction: null })}
+              >
+                {t('billingInvoice')}
+              </Button>
+            </Row>
+          );
+        })}
+      </dl>
+    </Card>
+  );
+}
+
+/** Money that came or went back. What is not settled is above; what nobody paid is not here. */
 function Payments({ invoices, onGo }: { invoices: BillingInvoice[]; onGo: Go }) {
   const { t, language } = useI18n();
-  const shown = invoices.filter(invoice => invoice.status === 'paid' || STATUS[invoice.status]);
+  const shown = invoices.filter(
+    invoice => (invoice.status === 'paid' || STATUS[invoice.status]) && !unsettled(invoice)
+  );
   if (shown.length === 0) return null;
   return (
     <Card as="section">

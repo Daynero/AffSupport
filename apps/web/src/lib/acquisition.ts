@@ -176,6 +176,9 @@ export function claimAutoRedeem(code: string): boolean {
   return true;
 }
 
+/** Said on `/billing` when the automatic activation has ended: the person stays with their order. */
+export const PROMO_SETTLED = 'soty:promo-settled';
+
 /** What the automatic activation found, for the page it sends the person to. */
 export type PromoFlash = 'ok' | 'bound' | { failed: string };
 

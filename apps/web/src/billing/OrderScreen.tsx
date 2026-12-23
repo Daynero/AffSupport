@@ -19,7 +19,7 @@ import {
   Skeleton
 } from '../components/ui/index';
 import { useI18n } from '../i18n';
-import { PromoCodeRow } from '../team/tariffs/PromoCodeRow';
+import { PromoCodeRow, type PromoOutcome } from '../team/tariffs/PromoCodeRow';
 import { formatTariffDay } from '../team/tariffs/format';
 import { addedText, counted, money, planTitle, refusalKey, termsText } from './format';
 import type { BillingOrder } from './route';
@@ -49,6 +49,7 @@ export function OrderScreen({
   space,
   order,
   onSpace,
+  code = 0,
   client,
   onBack,
   onInvoice,
@@ -59,6 +60,8 @@ export function OrderScreen({
   order: BillingOrder;
   /** Given while the space is chosen here; null is a new one. */
   onSpace?: ((space: string | null) => void) | undefined;
+  /** Grows when the code brought through the sign-in has been answered: the price is asked again. */
+  code?: number;
   client: BillingClient;
   onBack: () => void;
   onInvoice: (invoice: BillingInvoice) => void;
@@ -76,10 +79,11 @@ export function OrderScreen({
   const [bonus, setBonus] = useState(false);
   const [busy, setBusy] = useState(false);
   const pressing = useRef(false);
+  const applyCode = useRef<() => Promise<PromoOutcome>>(null);
   /** One id for one order: a press repeated after a lost answer is the same press. */
   const request = useRef<{ key: string; id: string } | null>(null);
   const orderKey = JSON.stringify([space, order]);
-  const turn = JSON.stringify([space, order, asking]);
+  const turn = JSON.stringify([space, order, asking, code]);
   const quote = answer?.quote ?? null;
   /** The numbers on the screen are for this very order: only these are paid. */
   const fresh = answer?.turn === turn;
@@ -201,6 +205,10 @@ export function OrderScreen({
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() };
     let leaving = false;
     try {
+      // A friend's code counts from the first payment only, so the one in the field goes before the
+      // money. A refusal is read first; a plan that came with it changes the price.
+      const applied = await applyCode.current?.();
+      if (applied === 'refused' || applied === 'plan') return;
       const reply = await client.create({
         requestId: request.current.id,
         space,
@@ -309,6 +317,8 @@ export function OrderScreen({
           {/* A friend's code counts from the first payment, so it is asked before it. */}
           {first && (
             <PromoCodeRow
+              key={code}
+              apply={applyCode}
               defaultOpen
               onPlanGranted={() => {
                 // The plan of the code changes what this order is and costs.
