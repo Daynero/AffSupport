@@ -175,12 +175,12 @@ export function createSandboxServer(options) {
     if (!LOOPBACK.has(host.replace(/:\d+$/, ''))) return answer(403);
     if (request.method === 'POST' && request.headers.origin !== `http://${host}`)
       return answer(403);
-    const address = new URL(request.url, `http://${host}`);
+    const address = new URL(request.url ?? '/', `http://${host}`);
     const checkout = address.pathname === '/' ? readCheckout(address.searchParams) : null;
     if (!checkout) return answer(404, 'Відкрийте цю сторінку з рахунку Soty.');
     if (request.method === 'POST') {
-      const action = (await readForm(request)).get('action');
-      if (!Object.hasOwn(ACTIONS, action ?? '')) return answer(400);
+      const action = (await readForm(request)).get('action') ?? '';
+      if (!Object.hasOwn(ACTIONS, action)) return answer(400);
       await sandbox.act(checkout, action);
       response.writeHead(303, { location: LEAVES.has(action) ? checkout.back : request.url });
       return response.end();

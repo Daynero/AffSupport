@@ -50,7 +50,7 @@ describe('billing numbers', () => {
   it('prints money, storage and counts in both languages', () => {
     expect(money('uk', 6950)).toBe('$69,50');
     expect(money('en', 7000)).toBe('$70');
-    expect(storageText('uk', 1500)).toBe('1,5 ТБ');
+    expect(storageText('uk', 1500)).toBe('1,5\u00a0ТБ');
     expect(['1', '3', '5'].map(n => counted('uk', 'helper', Number(n)))).toEqual([
       '1 помічник',
       '3 помічники',
