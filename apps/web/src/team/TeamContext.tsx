@@ -414,14 +414,8 @@ export function TeamProvider({
           if (current && generation === readGeneration) setGlobalPolicy(null);
         });
     };
-    // `focus` and `visibilitychange` come together when a tab is returned to: one read.
-    let lastForegroundAt = -Infinity;
     const foreground = () => {
-      if (document.visibilityState !== 'visible') return;
-      const now = performance.now();
-      if (now - lastForegroundAt < 1_000) return;
-      lastForegroundAt = now;
-      revalidate();
+      if (document.visibilityState === 'visible') revalidate();
     };
     revalidate();
     window.addEventListener('focus', foreground);
