@@ -22,7 +22,7 @@
     gap: 7px;
     padding: 6px 13px;
     border-radius: var(--radius-full);
-    background: rgba(86, 213, 151, 0.16);
+    background: color-mix(in srgb, var(--color-success-text) 16%, transparent);
     color: var(--color-success-text);
     font-weight: var(--weight-emphasis);
     white-space: nowrap;
@@ -80,7 +80,7 @@
     height: 300px;
     display: grid;
     place-items: center;
-    background: #0b090f;
+    background: color-mix(in srgb, var(--color-black) 40%, var(--color-bg));
   }
   .wn-studio .scr {
     position: relative;
@@ -100,9 +100,9 @@
     bottom: 14px;
     margin: 0;
     text-align: center;
-    font:
-      900 30px/1 system-ui,
-      sans-serif;
+    font-size: calc(var(--wn-u) * 30);
+    font-weight: var(--weight-heading);
+    line-height: 1;
     color: var(--color-white);
     -webkit-text-stroke: 7px var(--color-black);
     paint-order: stroke fill;
@@ -153,7 +153,7 @@
     display: flex;
     overflow: hidden;
     border-radius: calc(var(--wn-u) * 8);
-    background: #34507d;
+    background: var(--color-surface-muted);
   }
   .wn-studio .lh .wn-pic {
     width: 44px;
@@ -181,7 +181,7 @@
     background: var(--color-action);
     border-color: var(--color-action);
     color: var(--color-on-action);
-    font-weight: 800;
+    font-weight: var(--weight-heading);
   }
   .wn-studio .lc i.now {
     box-shadow: 0 0 0 2px var(--color-white);
@@ -217,7 +217,6 @@
   .wn-studio .fly {
     display: flex;
     justify-content: center;
-    gap: 1px;
     position: absolute;
     border-radius: var(--radius-md);
     overflow: hidden;

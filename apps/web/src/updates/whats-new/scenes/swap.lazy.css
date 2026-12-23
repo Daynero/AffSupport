@@ -41,7 +41,7 @@
     width: 46px;
     height: 46px;
     border-radius: calc(var(--wn-u) * 12);
-    background: rgba(86, 213, 151, 0.14);
+    background: color-mix(in srgb, var(--color-success-text) 14%, transparent);
     color: var(--color-success-text);
   }
   .wn-swap .ti svg {
@@ -103,7 +103,7 @@
   .wn-swap .veil {
     position: absolute;
     inset: 0;
-    background: #0b0810;
+    background: color-mix(in srgb, var(--color-black) 40%, var(--color-bg));
   }
   .wn-swap .win {
     position: absolute;

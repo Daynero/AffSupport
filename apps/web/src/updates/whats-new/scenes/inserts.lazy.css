@@ -113,8 +113,12 @@
     top: -6px;
     width: 60px;
     bottom: -6px;
-    background: linear-gradient(90deg, transparent, #9b7aee99);
-    border-right: 3px solid #d9ccff;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--color-accent) 60%, transparent)
+    );
+    border-right: 3px solid var(--color-accent-text);
   }
   .wn-inserts .ph {
     position: absolute;

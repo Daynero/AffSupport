@@ -27,7 +27,7 @@
   }
   .wn-link .chips .on {
     background: var(--color-accent-soft);
-    color: #d9ccff;
+    color: var(--color-accent-text);
   }
   .wn-link .fd {
     display: grid;
@@ -105,7 +105,7 @@
     height: 52px;
     padding: 0 11px;
     border-radius: calc(var(--wn-u) * 12);
-    background: rgba(86, 213, 151, 0.16);
+    background: color-mix(in srgb, var(--color-success-text) 16%, transparent);
     color: var(--color-success-text);
     font-size: calc(var(--wn-u) * 14);
     font-weight: var(--weight-label);
@@ -223,7 +223,7 @@
     position: absolute;
     top: 0;
     height: 42px;
-    background: #244638;
+    background: color-mix(in srgb, var(--color-success-text) 24%, var(--color-surface-raised));
     font-size: calc(var(--wn-u) * 15);
   }
   .is-tall .wn-link .goods {

@@ -48,11 +48,11 @@
   }
   .wn-task .seg3 [data-n='s1'].on {
     background: var(--color-primary-soft);
-    color: #ffcf52;
+    color: var(--color-action);
     border-color: var(--color-action);
   }
   .wn-task .seg3 [data-n='s2'].on {
-    background: rgba(86, 213, 151, 0.16);
+    background: color-mix(in srgb, var(--color-success-text) 16%, transparent);
     color: var(--color-success-text);
     border-color: var(--color-success-text);
   }
@@ -209,7 +209,7 @@
   .wn-task .veil {
     position: absolute;
     inset: 0;
-    background: #0b0810;
+    background: color-mix(in srgb, var(--color-black) 40%, var(--color-bg));
   }
   .wn-task .win {
     position: absolute;
@@ -273,7 +273,7 @@
     text-align: center;
     border: 1px solid var(--color-accent-border);
     border-radius: calc(var(--wn-u) * 9);
-    background: #2b1f4a;
+    background: color-mix(in srgb, var(--color-accent) 24%, var(--color-surface));
     font-size: calc(var(--wn-u) * 16);
     font-weight: var(--weight-label);
   }

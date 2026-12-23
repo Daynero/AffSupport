@@ -13,12 +13,12 @@ const uk = {
   done: 'Готово'
 };
 const en: typeof uk = {
-  title: 'End video',
+  title: 'Final video',
   picture: 'Image',
   video: 'Video',
   end: 'Ending',
   yours: 'Your video',
-  file: 'ending',
+  file: 'final',
   press: 'Compress',
   done: 'Done'
 };
