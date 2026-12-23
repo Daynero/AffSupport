@@ -471,8 +471,13 @@ export class LandingProject {
       ...(freshId ? { id: randomBytes(16).toString('hex') } : {})
     };
     // What a model said of a picture is no loss; older apps kept it for pictures that are gone.
-    const pictures = new Map(landing.media.map(({ id }) => [id, id]));
-    next.state = { ...next.state, pictures: renameKeys(next.state.pictures, pictures) };
+    const shown = new Set(landing.media.map(({ id }) => id));
+    next.state = {
+      ...next.state,
+      pictures: Object.fromEntries(
+        Object.entries(next.state.pictures).filter(([id]) => shown.has(id))
+      )
+    };
     if (!fitsLanding(landing, next.state, next.files))
       throw new LandingFailure('LANDING_UNREADABLE');
     if (moved || freshId) {
