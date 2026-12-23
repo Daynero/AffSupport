@@ -19,6 +19,7 @@ import { TaskCard } from './TaskCard';
 import { TaskRow } from './TaskRow';
 import { TaskFilterBar, type TaskBoardView } from './TaskFilterBar';
 import { rememberRecent } from '../palette/recent';
+import { currentRoute, navigateTo } from '../../lib/navigation';
 import { TaskEditor, type TaskEditorClient } from './TaskEditor';
 import { useTasks, type TaskAccountScope, type TasksClient } from './useTasks';
 import { oneOf, persistedViewKey, usePersistedState } from '../persistedView';
@@ -32,7 +33,7 @@ import {
   ErrorState,
   SelectionBar
 } from '../../components/ui/index';
-import { buildTeamRoute } from '../routes';
+import { buildTeamRoute, parseTeamRoute } from '../routes';
 import { ListBesidePanel } from '../workspace/ListBesidePanel';
 import { useTaskActions, type TaskActionHandlers } from './useTaskActions';
 import { useTaskClipboard, type TaskCopyClient } from './useTaskClipboard';
@@ -525,6 +526,15 @@ export function TaskSpace({
     if (isEmptyDraft(left)) dropDraft(left.id);
   };
 
+  /** Pressed long after the editor that offers it is gone, so it asks for the board as it is then. */
+  const reopen = useRef(openFromBoard);
+  reopen.current = task => {
+    openFromBoard(task);
+    // From another section the board cannot move the address itself: this is a trip back to it.
+    const route = buildTeamRoute({ spaceId: teamId, section: 'tasks', query: { taskId: task.id } });
+    if (controlled && parseTeamRoute(currentRoute())?.section !== 'tasks') navigateTo(route);
+  };
+
   /**
    * A selection sent here from Files, Creatives or a landing: the task is made
    * with the asset's name and its materials already attached, then opened.
@@ -786,7 +796,6 @@ export function TaskSpace({
       )}
     </>
   );
-  /** Something was given to this task: a draft that has it is kept. */
   const editor = openTask && (
     <TaskEditor
       key={openTask.id}
@@ -798,6 +807,7 @@ export function TaskSpace({
       labels={labels.labels}
       onClose={() => void closeEditor(openTask)}
       onEdit={() => touched(openTask.id)}
+      onReopen={() => reopen.current(openTask)}
       onChanged={() => {
         touched(openTask.id);
         void tasks.refetch();

@@ -86,8 +86,8 @@ export function useTaskAutosave({
   onSaved: (task: TeamTaskSummary) => void;
   /** Something was changed here, before any of it is on its way to the server. */
   onEdit?: () => void;
-  /** The last words were sent as the task was left, and did not get there. */
-  onLost?: () => void;
+  /** The task was left, and this did not get to the server. */
+  onLost?: (patch: TeamTaskPatch) => void;
 }): TaskAutosave {
   const lostRef = useRef(onLost);
   lostRef.current = onLost;
@@ -120,7 +120,8 @@ export function useTaskAutosave({
     write: async patch => {
       const updated = await writeRef.current(patch).catch((error: unknown) => {
         // Still on its way when the task was left: nobody is there to see the receipt fail.
-        if (!live.current) lostRef.current?.();
+        // `refused` holds everything sent and not taken, with what was typed behind this write.
+        if (!live.current) lostRef.current?.({ ...patch, ...refused.current });
         throw error;
       });
       // A successful earlier edit must not be replayed with a later refused field.
@@ -276,9 +277,10 @@ export function useTaskAutosave({
       // A write that failed gets its last chance here, with whatever was typed after it.
       const last = failed.current ? { ...refused.current, ...held } : held;
       if (!last || !Object.keys(last).length) return;
+      refused.current = { ...refused.current, ...last };
       // Behind a write on its way: sent beside it, it would carry the version that write replaces.
       if (writing.current) queue(last);
-      else void writeRef.current(last).catch(() => lostRef.current?.());
+      else void writeRef.current(last).catch(() => lostRef.current?.(last));
     };
   }, [queue, writing]);
 

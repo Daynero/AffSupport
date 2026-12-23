@@ -55,6 +55,12 @@ import { RestitchDeliveryNotices } from '../restitch/RestitchDeliveryNotices';
 import { TaskProgressScale } from './TaskProgressScale';
 import { useCoalescedWrite } from './useCoalescedWrite';
 import { useTaskAutosave } from './useTaskAutosave';
+import {
+  dropUnsentTaskEdit,
+  keepUnsentTaskEdit,
+  unsentEditIsStale,
+  unsentTaskEdit
+} from './unsentTaskEdits';
 import { TaskStatusControl } from './TaskStatusControl';
 import { TaskAgentTagsEditor, type TaskAgentTagsClient } from './TaskAgentTags';
 import { TaskLabelsEditor, type TaskLabelsEditorClient } from './TaskLabelsEditor';
@@ -241,6 +247,7 @@ export function TaskEditor({
   labels = [],
   onClose,
   onEdit,
+  onReopen,
   onChanged,
   onTagsChange,
   onLabelsChange,
@@ -257,6 +264,8 @@ export function TaskEditor({
   onClose: () => void;
   /** The person changed something: said at once, not when it is saved. */
   onEdit?: () => void;
+  /** Back to this task, from the message that its last words were not saved. */
+  onReopen?: () => void;
   onChanged: (task: TeamTaskSummary) => void;
   /** The tags changed (017) — written at once, unlike the staged form. */
   onTagsChange?: (tags: TeamTaskAgentTag[]) => void;
@@ -374,21 +383,24 @@ export function TaskEditor({
   // flight must not replace an account/tag change made after it started.
   const relationRevision = useRef({ agents: 0, labels: 0 });
   const readRevision = useRef(0);
-  const [title, setTitle] = useState(initialTask.title);
+  // Left before the server took it: it comes back into the fields, and is sent again.
+  const [unsent] = useState(() => (canEdit ? unsentTaskEdit(initialTask.id) : undefined));
+  const [seed] = useState(() => ({ ...initialTask, ...unsent?.patch }));
+  const [title, setTitle] = useState(seed.title);
   const opensInTitle = useRef(initialTask.title === t('teamTaskUntitled'));
-  const [note, setNote] = useState(initialTask.note ?? '');
-  const [status, setStatus] = useState(initialTask.status);
-  const [assigneeId, setAssigneeId] = useState(initialTask.assigneeId ?? '');
+  const [note, setNote] = useState(seed.note ?? '');
+  const [status, setStatus] = useState(seed.status);
+  const [assigneeId, setAssigneeId] = useState(seed.assigneeId ?? '');
   // Who made it (089): named from the space's members, and not shown when they are who has it.
   const editorAuthor =
     initialTask.createdBy && initialTask.createdBy !== assigneeId
       ? (members.find(member => member.userId === initialTask.createdBy)?.displayName ?? null)
       : null;
   /** The day the task is for; null is "the day it was created". */
-  const [dateOn, setDateOn] = useState<string | null>(initialTask.dateOn);
-  const [progressMax, setProgressMax] = useState(initialTask.progressMax);
-  const [progressMaxInput, setProgressMaxInput] = useState(String(initialTask.progressMax));
-  const [progressValue, setProgressValue] = useState(initialTask.progressValue);
+  const [dateOn, setDateOn] = useState<string | null>(seed.dateOn);
+  const [progressMax, setProgressMax] = useState(seed.progressMax);
+  const [progressMaxInput, setProgressMaxInput] = useState(String(seed.progressMax));
+  const [progressValue, setProgressValue] = useState(seed.progressValue);
   const [detachDelivered, setDetachDelivered] = useState<WorkspaceOperationFlow | null>(null);
   useEffect(() => {
     if (document.visibilityState === 'visible') detachDelivered?.visible();
@@ -1160,13 +1172,19 @@ export function TaskEditor({
    */
   const versionRef = useRef(task.updatedAt);
   versionRef.current = task.updatedAt;
+  /* Restored text over a field somebody else has since changed quotes the version it was typed
+     over, so the server refuses it and the two are put side by side. */
+  const restoredOver = useRef(
+    unsent && unsentEditIsStale(unsent, initialTask) ? unsent.base.updatedAt : null
+  );
 
   const autosave = useTaskAutosave({
     write: async patch => {
       const response = await client.updateTask(teamId, task.id, {
         ...patch,
-        expectedUpdatedAt: versionRef.current
+        expectedUpdatedAt: restoredOver.current ?? versionRef.current
       });
+      restoredOver.current = null;
       trackTaskWrite(patch, response);
       // The update RPC returns only the physical row. Keep derived relations
       // from the latest state, including changes made while this write awaited.
@@ -1183,7 +1201,16 @@ export function TaskEditor({
       return value?.task ?? null;
     },
     onEdit,
-    onLost: () => push({ tone: 'error', text: t('teamTaskSaveFailed') }),
+    onLost: patch => {
+      const base = confirmedTask.current;
+      keepUnsentTaskEdit(base, patch);
+      push({
+        tone: 'error',
+        sticky: true,
+        text: t('teamTaskSaveLost', { name: patch.title ?? base.title }),
+        action: onReopen && { label: t('teamTaskOpenCreated'), run: onReopen }
+      });
+    },
     onSaved: updated => {
       versionRef.current = updated.updatedAt;
       if (pendingConflictChoice.current) {
@@ -1198,6 +1225,15 @@ export function TaskEditor({
     }
   });
 
+  const resend = useRef(unsent);
+  useEffect(() => {
+    const edit = resend.current;
+    resend.current = undefined;
+    if (!edit) return;
+    dropUnsentTaskEdit(edit.base.id);
+    autosave.save(edit.patch);
+  }, [autosave]);
+
   useEffect(() => {
     const attempt = pendingConflictChoice.current;
     if (!attempt || (autosave.state !== 'failed' && autosave.state !== 'conflict')) return;
@@ -1211,6 +1247,7 @@ export function TaskEditor({
   const takeServerVersion = () => {
     pendingConflictChoice.current?.finish('cancelled');
     pendingConflictChoice.current = null;
+    restoredOver.current = null;
     const reviewed = autosave.conflict;
     if (!reviewed) {
       // A failed read cannot supply a version to accept. Cancel preserves RAM edits.
@@ -1246,6 +1283,7 @@ export function TaskEditor({
     attempt.accepted();
     pendingConflictChoice.current = attempt;
     // Explicit review selects this version; a further peer change still conflicts.
+    restoredOver.current = null;
     versionRef.current = newer.updatedAt;
     setTask(current => ({ ...current, updatedAt: newer.updatedAt }));
     autosave.overwrite();

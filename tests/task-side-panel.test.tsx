@@ -6,6 +6,7 @@ import { DEFAULT_ROLE_PERMISSIONS, type TeamTaskSummary } from '@video-compresso
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TaskSpace } from '../apps/web/src/team/tasks/TaskSpace';
+import { unsentEditIsStale } from '../apps/web/src/team/tasks/unsentTaskEdits';
 
 /** A task opened beside the board instead of over it (`VITE_SIDE_PANEL`). */
 
@@ -164,6 +165,37 @@ it('says so when the last words did not get there', async () => {
   fireEvent.change(document.querySelector('#team-task-title')!, { target: { value: 'Renamed' } });
   fireEvent.click(card('b'));
   expect(await screen.findByText(/could not|failed|couldn/i)).toBeTruthy();
+});
+
+it('gives back what was typed when a task whose write failed is opened again', async () => {
+  const updateTask = vi.fn().mockRejectedValue(new Error('offline'));
+  const api = client({ updateTask });
+  board(api);
+  await screen.findByText('Task a');
+  fireEvent.click(card('a'));
+  await waitFor(() => expect(title()).toBe('Task a'));
+  fireEvent.change(document.querySelector('#team-task-title')!, { target: { value: 'Renamed' } });
+  fireEvent.click(card('b'));
+  expect(await screen.findByText('Changes to “Renamed” were not saved.')).toBeTruthy();
+  updateTask.mockClear();
+  updateTask.mockImplementation(async (_team, id, patch) => ({ ...task(id), ...patch }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+  await waitFor(() => expect(title()).toBe('Renamed'));
+  await waitFor(() => expect(updateTask).toHaveBeenCalledOnce());
+  expect(updateTask.mock.calls[0]).toMatchObject([TEAM_ID, 'a', { title: 'Renamed' }]);
+  // Taken by the server this time: nothing is held, and the next visit sends nothing.
+  fireEvent.click(card('b'));
+  await waitFor(() => expect(title()).toBe('Task b'));
+  expect(updateTask).toHaveBeenCalledOnce();
+});
+
+it('does not put restored text over what somebody else wrote since', () => {
+  const base = task('a');
+  const edit = { base, patch: { title: 'Mine' } };
+  expect(unsentEditIsStale(edit, base)).toBe(false);
+  expect(unsentEditIsStale(edit, { ...base, status: 'done' })).toBe(false);
+  expect(unsentEditIsStale(edit, { ...base, title: 'Mine' })).toBe(false);
+  expect(unsentEditIsStale(edit, { ...base, title: 'Theirs' })).toBe(true);
 });
 
 it('keeps the order when a task is left with one write on its way and more typed', async () => {

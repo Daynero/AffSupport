@@ -3956,6 +3956,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskProgressScale: 'Шкала виконання',
   teamTaskProgressTitle: 'Виконання',
   teamTaskSaveFailed: 'Не вдалося зберегти останні зміни завдання.',
+  teamTaskSaveLost: 'Зміни в завданні «{name}» не збережено.',
   teamTaskReadFailed: 'Не вдалося оновити завдання. Нічого з набраного не втрачено.',
   teamTaskOpenCard: 'Відкрити завдання: {name}',
   teamTasksLoadingList: 'Завантажуємо завдання…',

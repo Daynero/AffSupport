@@ -3972,6 +3972,7 @@ export const en = {
   teamTaskProgressScale: 'Progress scale',
   teamTaskProgressTitle: 'Progress',
   teamTaskSaveFailed: 'Could not save the latest task changes.',
+  teamTaskSaveLost: 'Changes to “{name}” were not saved.',
   teamTaskReadFailed: 'Could not refresh this task. Nothing you typed was lost.',
   teamTaskOpenCard: 'Open task: {name}',
   teamTasksLoadingList: 'Loading tasks…',
