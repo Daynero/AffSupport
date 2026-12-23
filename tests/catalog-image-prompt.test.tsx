@@ -96,7 +96,7 @@ it('passes the full prompt to the clipboard rather than a link or shortened exce
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   mount();
   fireEvent.click(screen.getByRole('button', { name: 'Image actions' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Prepare images' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Get an AI prompt' }));
   fireEvent.click(screen.getByRole('button', { name: 'Copy prompt' }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(CATALOG_IMAGE_PROMPT));
   expect(await screen.findByText('Prompt copied')).toBeTruthy();
@@ -114,7 +114,7 @@ it('never reports success when clipboard is denied and offers the complete manua
   });
   mount();
   fireEvent.click(screen.getByRole('button', { name: 'Image actions' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Prepare images' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Get an AI prompt' }));
   fireEvent.click(screen.getByRole('button', { name: 'Copy prompt' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Open prompt' }));
   expect(screen.queryByText('Prompt copied')).toBeNull();
