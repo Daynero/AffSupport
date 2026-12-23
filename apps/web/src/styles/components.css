@@ -4203,6 +4203,16 @@
   min-width: 0;
 }
 /* Two panes and the edge between them, for the splitter's row. */
+.ds-side-panel {
+  --side-panel-top: 0px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  width: 100%;
+}
+.ds-side-panel .ui-side-panel {
+  height: calc(var(--control-height-lg) * 6);
+}
 .ds-split {
   display: flex;
   align-items: stretch;

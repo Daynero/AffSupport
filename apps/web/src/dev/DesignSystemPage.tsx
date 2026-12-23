@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Clapperboard, Link2, LockKeyhole } from 'lucide-react';
 import { SyncStatusPanel } from '../team/explorer/SyncStatusPanel';
 import type { FolderSyncStatus } from '../team/syncStatus';
@@ -38,6 +38,7 @@ import {
   Select,
   SelectionBar,
   Separator,
+  SidePanel,
   Skeleton,
   Slider,
   Spinner,
@@ -56,6 +57,8 @@ import {
   Tooltip,
   Tree,
   User,
+  useInnerWidth,
+  useSidePanelWidth,
   UI_COLORS,
   UI_SIZES,
   UI_VARIANTS,
@@ -622,6 +625,9 @@ export default function DesignSystemPage() {
               <div className="ds-split-pane">List</div>
             </div>
           </Row>
+          <Row title="side panel">
+            <SidePanelStory />
+          </Row>
           <Row title="accordion">
             <Accordion
               openIds={openPanels}
@@ -961,6 +967,44 @@ function StorageMeterDemo() {
           free: 'Free'
         }}
       />
+    </div>
+  );
+}
+
+/** A list and the panel its rows open in: the edge moves, Escape puts the panel away. */
+function SidePanelStory() {
+  const [open, setOpen] = useState<string | null>('First row');
+  const host = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const size = useSidePanelWidth({
+    section: 'design',
+    owner: 'design',
+    hostWidth: useInnerWidth(host),
+    reserve: 200
+  });
+  return (
+    <div ref={host} className="ds-side-panel">
+      <div ref={list}>
+        {['First row', 'Second row'].map(name => (
+          <Button key={name} variant="ghost" onClick={() => setOpen(name)}>
+            {name}
+          </Button>
+        ))}
+      </div>
+      {open && (
+        <SidePanel
+          label="Details"
+          title={open}
+          closeLabel="Close"
+          widthLabel="Panel width"
+          size={size}
+          onClose={() => setOpen(null)}
+          returnFocus={() => list.current?.querySelector('button')}
+          footer={<Button size="sm">Action</Button>}
+        >
+          <p>{Math.round(size.width)}px</p>
+        </SidePanel>
+      )}
     </div>
   );
 }

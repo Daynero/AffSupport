@@ -42,7 +42,10 @@ function writeWidth(key: string, width: number | null): void {
 /** The bounds in a host this wide: the list keeps what it needs before the panel grows. */
 export function sidePanelBounds(hostWidth: number, reserve: number): { min: number; max: number } {
   const { min, max } = SIDE_PANEL_WIDTH;
-  return { min, max: hostWidth > 0 ? Math.max(min, Math.min(max, hostWidth - reserve)) : max };
+  return {
+    min,
+    max: hostWidth > 0 ? Math.max(min, Math.min(max, Math.floor(hostWidth - reserve))) : max
+  };
 }
 
 /**
