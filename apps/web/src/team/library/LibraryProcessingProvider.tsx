@@ -30,6 +30,7 @@ import type { Availability } from '../../AgentContext';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { teamErrorMessage } from '../errors';
+import { agentLinkOr } from '../../api/over-link';
 import { linkBeforeNext, runOverLink } from '../processing/agent-run';
 import {
   stableLibraryAgentInstanceId,
@@ -39,6 +40,14 @@ import {
 } from './process-library-contract';
 
 const HEARTBEAT_MS = 25_000;
+/** How long the space keeps a job for this computer after an answered heartbeat. */
+const LEASE_MS = 90_000;
+/** How long the next job is asked for while the space does not answer, and how often. */
+const SERVER_WAIT_MS = 60_000;
+const SERVER_ASK_MS = 5_000;
+
+/** The space was not reached, or was too busy to answer: it has refused nothing. */
+const unanswered = (error: unknown) => error instanceof TeamApiError && error.retryable;
 
 /**
  * Where the batch is, from the space's point of view.
@@ -553,13 +562,33 @@ export function LibraryProcessingProvider({
         /* The scope travels with every claim: the server hands out one job at
            a time from the whole set, so a folder of fifty finishes on the same
            loop that finishes a single file. */
-        job = await client.claimLibraryJob({
-          teamId,
-          agentInstanceId: instanceId,
-          supportedKinds: pendingKinds,
-          interfaceLanguage: language,
-          ...(sources.length > 0 ? { sourceMaterialIds: sources } : {})
-        });
+        const claim = () =>
+          client.claimLibraryJob({
+            teamId,
+            agentInstanceId: instanceId,
+            supportedKinds: pendingKinds,
+            interfaceLanguage: language,
+            ...(sources.length > 0 ? { sourceMaterialIds: sources } : {})
+          });
+        // A claim that landed unheard only holds its file until that lease runs out.
+        const askUntil = Date.now() + SERVER_WAIT_MS;
+        for (;;) {
+          try {
+            job = await claim();
+            break;
+          } catch (error) {
+            if (!unanswered(error) || Date.now() >= askUntil) throw error;
+          }
+          control.current.awaitingLink = true;
+          try {
+            await agentLinkOr(SERVER_ASK_MS, wait.signal);
+          } catch {
+            return;
+          } finally {
+            control.current.awaitingLink = false;
+          }
+          if (control.current.stopped) return;
+        }
       } catch (error) {
         if (safeErrorCode(error) === 'NO_WORK' && claimedSinceQueue > 0) {
           claimedSinceQueue = 0;
@@ -693,6 +722,9 @@ export function LibraryProcessingProvider({
          * Stopping the work here is what keeps that from happening again.
          */
         let leaseLost = false;
+        /* A space that did not answer has not taken the lease away: the work goes on for as
+           long as the last answered heartbeat holds it. */
+        let leaseUntil = Date.now() + LEASE_MS;
         heartbeat = window.setInterval(() => {
           void client
             .heartbeatLibraryJob({
@@ -703,7 +735,11 @@ export function LibraryProcessingProvider({
               progress: 35,
               stage: 'processing'
             })
-            .catch(() => {
+            .then(() => {
+              leaseUntil = Date.now() + LEASE_MS;
+            })
+            .catch((error: unknown) => {
+              if (unanswered(error) && Date.now() + HEARTBEAT_MS < leaseUntil) return;
               leaseLost = true;
               void agent.cancel(job.attemptId).catch(() => undefined);
               wait.abort(new Error('WRONG_STATE'));

@@ -150,6 +150,14 @@ export function useAgentQueue({
   agentRef.current = agentCtx;
   /** Whether this batch has had Soty: a link it lost is waited for, one it never had is not. */
   const hadLink = useRef(false);
+  /** Left with the space: nobody would tell this queue that Soty is back. */
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   /** Which tools this run carried, so its closing toast names what was done. */
   const runTools = useRef(new Set<AgentQueueItem['tool']>());
   /** The app's last stage of each space run, so a failure can say where it happened. */
@@ -215,11 +223,13 @@ export function useAgentQueue({
     };
     /* Taken as the active file even while Soty is away, so there is something to stop; nothing
        is opened for it until the link is back, and the files behind it keep their turn. */
-    const linkBack = () =>
-      linkBeforeNext(
-        () => hadLink.current && agentRef.current?.teamWorkspaceAvailability === 'disconnected',
-        run.wait.signal
-      );
+    const linkBack = async () => {
+      const away = () =>
+        hadLink.current && agentRef.current?.teamWorkspaceAvailability === 'disconnected';
+      if (!away()) return;
+      await linkBeforeNext(() => mounted.current && away(), run.wait.signal);
+      if (!mounted.current) throw new Error('PROCESS_CANCELED');
+    };
     setTActive({ ...next, operationId: null });
     // What a transcript copy needs (012): the copy itself, and the rename this queue already uses.
     const tailClient = {

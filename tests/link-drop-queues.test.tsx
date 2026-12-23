@@ -17,7 +17,7 @@ import {
   runOverLink,
   type AgentLook
 } from '../apps/web/src/team/processing/agent-run';
-import type { TeamOperationSnapshot } from '../apps/web/src/api/team';
+import { TeamApiError, type TeamOperationSnapshot } from '../apps/web/src/api/team';
 
 /**
  * Soty restarts, or one request is lost, while a file is being processed. The job goes on in
@@ -209,6 +209,29 @@ describe('one job followed through a break', () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
+  it('waits out the moment before an update, when Soty takes nothing new', async () => {
+    send.mockRejectedValueOnce(new Error('UPDATE_PENDING')).mockResolvedValueOnce(made('op'));
+    look.mockRejectedValue(broken());
+    const result = follow();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(send).toHaveBeenCalledTimes(1);
+    look.mockResolvedValue({ startedAt: Date.now(), run: null });
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expect(result).resolves.toEqual(made('op'));
+  });
+
+  it('does not call a finished job failed while the space is silent', async () => {
+    send.mockRejectedValueOnce(broken());
+    look.mockResolvedValue(at({ state: 'succeeded', errorCode: null }));
+    mocks.read.mockRejectedValue(new Error('TEAM_TRANSPORT_UNAVAILABLE'));
+    const result = follow();
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    mocks.read.mockResolvedValue(operation('succeeded', 'result'));
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expect(result).resolves.toMatchObject({ materialId: 'result' });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('gives up on a Soty that does not come back', async () => {
     send.mockRejectedValue(broken());
     look.mockRejectedValue(broken());
@@ -347,6 +370,15 @@ describe('the explorer’s queue', () => {
     expect(errors()).toHaveLength(0);
   });
 
+  it('does not outlive the space it was waiting in', async () => {
+    const hook = await loseLinkBetweenFiles();
+    hook.unmount();
+    await advance(5_000);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect(errors()).toHaveLength(0);
+  });
+
   it('refuses at once when Soty was never there', async () => {
     availability('disconnected');
     const hook = setup();
@@ -414,7 +446,8 @@ describe('the library batch', () => {
 
   async function startBatch(client: ReturnType<typeof makeClient>, process: unknown) {
     const batch: { current: LibraryProcessingValue | null } = { current: null };
-    const agent = { process, cancel: vi.fn(async () => true) } as unknown as ProcessLibraryAgent;
+    const cancelRun = vi.fn(async () => true);
+    const agent = { process, cancel: cancelRun } as unknown as ProcessLibraryAgent;
     function Probe() {
       batch.current = useLibraryProcessing();
       return null;
@@ -438,6 +471,7 @@ describe('the library batch', () => {
     await advance(100);
     return {
       batch,
+      cancelRun,
       unmount: view.unmount,
       link: (value: 'ready' | 'disconnected') => view.rerender(ui(value))
     };
@@ -493,6 +527,45 @@ describe('the library batch', () => {
     await advance(60_000);
     expect(client.claimLibraryJob).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  const silent = () => new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
+
+  it('goes on with the file when the space misses one heartbeat', async () => {
+    const client = makeClient(1);
+    let finish!: (value: unknown) => void;
+    const process = vi.fn().mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
+    const { batch, cancelRun } = await startBatch(client, process);
+    client.heartbeatLibraryJob.mockRejectedValueOnce(silent());
+    await advance(55_000);
+    expect(cancelRun).not.toHaveBeenCalled();
+    await act(async () => finish(made('op-1')));
+    await advance(100);
+    expect(batch.current!.outcome).toMatchObject({ kind: 'complete', done: 1, failed: 0 });
+  });
+
+  it('stops the work before the lease runs out, and at once when the space took it', async () => {
+    for (const [error, after] of [
+      [silent(), 80_000],
+      [new TeamApiError('WRONG_STATE', false), 26_000]
+    ] as const) {
+      const client = makeClient(1);
+      const process = vi.fn(() => new Promise(() => undefined));
+      const { cancelRun, unmount } = await startBatch(client, process);
+      client.heartbeatLibraryJob.mockRejectedValue(error);
+      await advance(after);
+      expect(cancelRun).toHaveBeenCalledWith('attempt-1');
+      unmount();
+    }
+  });
+
+  it('asks for the next file again when the space did not answer', async () => {
+    const client = makeClient(1);
+    client.claimLibraryJob.mockRejectedValueOnce(silent());
+    const process = vi.fn().mockResolvedValueOnce(made('op-1'));
+    const { batch } = await startBatch(client, process);
+    await advance(6_000);
+    expect(batch.current!.outcome).toMatchObject({ kind: 'complete', done: 1, failed: 0 });
   });
 
   it('fails a file Soty really refused and goes on, as before', async () => {

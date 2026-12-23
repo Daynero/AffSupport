@@ -15,6 +15,11 @@ import { onAgentLinked } from './agent-link';
 export const OVER_LINK_WAIT_MS = 60_000;
 /** The page reports the link as soon as it is back; this is for the break it never noticed. */
 export const OVER_LINK_LOOK_MS = 2_000;
+/**
+ * How many times work that had begun may be begun again. Hours of work live through a few breaks;
+ * a file that brings Soty down every time must not be handed to it for ever.
+ */
+export const OVER_LINK_BREAKS = 5;
 
 /** Soty was not reached, or restarted and no longer knows this page's token. */
 export function isLinkBreak(error: unknown): boolean {
@@ -54,13 +59,17 @@ function abortError(signal?: AbortSignal): unknown {
   return signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError');
 }
 
-/** Runs `run`, and runs it again after each break in the link, until `waitMs` have passed. */
+/**
+ * Runs `run`, and runs it again after a break in the link, until `waitMs` have passed with no
+ * Soty or `OVER_LINK_BREAKS` breaks were not enough.
+ */
 export async function overLink<T>(
   run: () => Promise<T>,
   options: { signal?: AbortSignal; waitMs?: number } = {}
 ): Promise<T> {
   const waitMs = options.waitMs ?? OVER_LINK_WAIT_MS;
   let brokenAt: number | null = null;
+  let breaks = 0;
   for (;;) {
     const askedAt = Date.now();
     try {
@@ -69,8 +78,11 @@ export async function overLink<T>(
       if (!isLinkBreak(error) || options.signal?.aborted) throw error;
       const now = Date.now();
       // A request that lived this long had Soty at the other end: this is another break.
-      if (brokenAt === null || now - askedAt >= waitMs) brokenAt = now;
-      if (now - brokenAt >= waitMs) throw error;
+      if (brokenAt === null || now - askedAt >= waitMs) {
+        brokenAt = now;
+        breaks += 1;
+      }
+      if (now - brokenAt >= waitMs || breaks > OVER_LINK_BREAKS) throw error;
       await agentLinkOr(OVER_LINK_LOOK_MS, options.signal);
     }
   }

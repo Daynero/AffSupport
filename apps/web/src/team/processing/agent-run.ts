@@ -11,6 +11,7 @@
  *  - Soty has the job — wait for its end, however long it takes;
  *  - Soty never got it — hand it over again under the same id. Soty refuses an id it is already
  *    working on, so there are never two jobs for one file;
+ *  - Soty is about to update and takes nothing new — it is asked again under the same id;
  *  - Soty restarted and lost it — the lost link is reported as the failure it is, and the caller
  *    closes the operation as for any other failure. Soty does not tell the space about a job
  *    that failed on this computer, so nobody else would.
@@ -40,6 +41,11 @@ const LOOK_TIMEOUT_MS = 10_000;
  * a restart after it is a restart that took the job with it.
  */
 const AT_THE_DOOR_MS = 3_000;
+/**
+ * How long the space may stay silent about a job Soty has finished. The file is there; calling
+ * it failed would have the person make it a second time.
+ */
+const FINISHED_WAIT_MS = 10 * 60_000;
 
 interface LocalRun {
   operationId: string;
@@ -97,7 +103,8 @@ async function followRun<T>({
       return await send();
     } catch (error) {
       if (signal?.aborted) throw error;
-      if (isLinkBreak(error)) lost ??= error;
+      const updating = error instanceof Error && error.message === 'UPDATE_PENDING';
+      if (isLinkBreak(error) || updating) lost ??= error;
       else if (lost && error instanceof Error && error.message === 'WRONG_STATE') held = true;
       else throw error;
     }
@@ -140,7 +147,8 @@ async function followRun<T>({
       if (answer.kind === 'over') throw answer.error;
 
       doubtSince ??= Date.now();
-      if (Date.now() - doubtSince >= waitMs) throw lost;
+      const patience = run?.state === 'succeeded' ? Math.max(waitMs, FINISHED_WAIT_MS) : waitMs;
+      if (Date.now() - doubtSince >= patience) throw lost;
       // Only an answer from both sides decides between "never arrived" and "lost".
       if (!agent || answer.kind === 'unknown' || run?.state === 'succeeded') continue;
       if (!restarted && !seen) break;

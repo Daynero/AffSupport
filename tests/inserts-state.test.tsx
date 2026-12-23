@@ -44,6 +44,7 @@ const mocks = vi.hoisted(() => {
     operation: vi.fn(),
     local: vi.fn(),
     asked: vi.fn(),
+    captions: vi.fn(),
     toast: vi.fn(),
     spaceRoot: vi.fn(),
     hooksAndMusic: { hooks: [] as unknown[], music: [] as unknown[] },
@@ -90,7 +91,7 @@ vi.mock('../apps/web/src/api/client', () => ({
 }));
 vi.mock('../apps/web/src/inserts/api', () => ({
   analyzeVoiceover: (...args: unknown[]) => mocks.analyze(...args),
-  uploadCaptions: async () => 'captions-1'
+  uploadCaptions: (...args: unknown[]) => mocks.captions(...args)
 }));
 vi.mock('../apps/web/src/inserts/transcript', () => ({
   voiceTranscript: async () => null,
@@ -111,7 +112,10 @@ vi.mock('../apps/web/src/studio/preview/captionTrack', () => ({
 }));
 vi.mock('../apps/web/src/inserts/job', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/job')>()),
-  exportRunOptions: (input: { placements: unknown[] }) => ({ placements: input.placements })
+  exportRunOptions: (input: { placements: unknown[]; captionsId: string | null }) => ({
+    placements: input.placements,
+    captionsId: input.captionsId
+  })
 }));
 vi.mock('../apps/web/src/studio/export/useMovieProgress', () => ({
   useMovieProgress: (
@@ -150,10 +154,12 @@ beforeEach(() => {
     mocks.operation,
     mocks.local,
     mocks.asked,
+    mocks.captions,
     mocks.toast
   ])
     mock.mockReset();
   mocks.asked.mockResolvedValue({ folder: null });
+  mocks.captions.mockResolvedValue('captions-1');
   mocks.operation.mockResolvedValue({ state: 'running' });
 });
 afterEach(() => {
@@ -979,8 +985,30 @@ describe('useMovieExport', () => {
     expect(mocks.local.mock.calls.map(([asked]) => asked)).toEqual([url, url]);
   });
 
+  it('starts the next one only when Soty has let go of the one stopped while it was away', async () => {
+    let running = true;
+    mocks.asked.mockImplementation(async (url: string) =>
+      url === '/api/inserts/folder' ? { folder: null } : { state: running ? 'running' : 'canceled' }
+    );
+    mocks.local.mockRejectedValueOnce(new Error('CONNECTION_FAILED')).mockResolvedValue({});
+    const { result } = harness();
+    act(() => result.current.exporting.setTarget('local'));
+    act(() => result.current.exporting.start([0, 1]));
+    await waitFor(() => expect(mocks.local).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await act(() => sleep(0));
+    act(() => result.current.exporting.running?.cancel?.());
+    const first = mocks.local.mock.calls[0]![0] as string;
+    await waitFor(() => expect(mocks.local).toHaveBeenCalledWith(first + '/cancel', {}));
+    await act(() => sleep(100));
+    expect(mocks.local).toHaveBeenCalledTimes(2);
+    running = false;
+    await waitFor(() => expect(mocks.local).toHaveBeenCalledTimes(3), { timeout: 3000 });
+    expect(mocks.local.mock.calls[2]![0]).not.toBe(first);
+  });
+
   it('hands a job in the space over again under the same operation, and not one that ended', async () => {
     mocks.agentProcess.mockRejectedValue(new Error('CONNECTION_FAILED'));
+    mocks.captions.mockResolvedValueOnce('captions-1').mockResolvedValue('captions-2');
     const { result } = harness();
     act(() => result.current.exporting.start([0]));
     await waitFor(() => expect(mocks.agentProcess).toHaveBeenCalledTimes(1), { timeout: 3000 });
@@ -990,6 +1018,9 @@ describe('useMovieExport', () => {
       'op-1',
       'op-1'
     ]);
+    // The captions live in the app's memory: a second handing over brings them again.
+    const tracks = mocks.agentProcess.mock.calls.map(([input]) => input.options.captionsId);
+    expect(tracks).toEqual(['captions-1', 'captions-2']);
     // Made meanwhile, as the space says: a third request would make it once more.
     mocks.operation.mockResolvedValue({ state: 'succeeded' });
     await linkBack();

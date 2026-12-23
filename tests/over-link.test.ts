@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reportAgentLinked } from '../apps/web/src/api/agent-link';
-import { overLink, OVER_LINK_WAIT_MS } from '../apps/web/src/api/over-link';
+import { overLink, OVER_LINK_BREAKS, OVER_LINK_WAIT_MS } from '../apps/web/src/api/over-link';
 
 const broken = () => new Error('CONNECTION_FAILED');
 
@@ -30,6 +30,17 @@ describe('work that lives through a break in the link', () => {
     );
     await vi.advanceTimersByTimeAsync(OVER_LINK_WAIT_MS + 5_000);
     await result;
+  });
+
+  it('does not hand over for ever work that takes Soty down every time', async () => {
+    const run = vi.fn(async () => {
+      await new Promise(resolve => setTimeout(resolve, OVER_LINK_WAIT_MS + 1_000));
+      throw broken();
+    });
+    const result = expect(overLink(run)).rejects.toThrow('CONNECTION_FAILED');
+    await vi.advanceTimersByTimeAsync(20 * OVER_LINK_WAIT_MS);
+    await result;
+    expect(run).toHaveBeenCalledTimes(OVER_LINK_BREAKS + 1);
   });
 
   it('stops waiting when the work is cancelled', async () => {

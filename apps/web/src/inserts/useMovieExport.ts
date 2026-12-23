@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BurnedCaptions } from '@video-compressor/shared';
 import { request, requestBody } from '../api/client';
-import { overLink } from '../api/over-link';
+import { isLinkBreak, overLink } from '../api/over-link';
 import { spaceStorageApi } from '../api/space-storage';
 import { teamApi } from '../api/team';
 import { useToasts } from '../components/toast';
@@ -98,6 +98,21 @@ const agentHas = async (url: string) => {
   }
 };
 
+/** How long a stopped job of the app may take to clear up after itself. */
+const LET_GO_MS = 15_000;
+
+/** Stops a job made on this computer once Soty is back, and waits until it has let go of it. */
+async function stopLocal(url: string, signal?: AbortSignal): Promise<void> {
+  await overLink(() => requestBody(url + '/cancel', {}), { signal });
+  const until = Date.now() + LET_GO_MS;
+  while (!signal?.aborted && Date.now() < until) {
+    // Gone, or not there at all: a 404 ends the wait as well as an end does.
+    const { state } = await request<{ state: string }>(url);
+    if (state !== 'running') return;
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
+}
+
 interface Waiting {
   variation: number;
   doc: MontageDoc;
@@ -137,6 +152,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
   const mounted = useRef(true);
   /** Ends with the screen: a job waiting to be handed over again stops waiting. */
   const lifetime = useRef<AbortController | null>(null);
+  /** A job stopped while Soty was away: the app makes one at a time, so the next waits for it. */
+  const letGo = useRef<Promise<unknown>>(Promise.resolve());
   const trace = useRef<ReturnType<typeof studioAttempt> | null>(null);
   /** What a running export will leave in the journal, by job: written when it ends well. */
   const uses = useRef(new Map<string, ReturnType<typeof exportUses>>());
@@ -315,7 +332,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
 
     let handedOver = false;
     try {
-      const { placements, hook, music, run } = await renderRunOf({
+      const { placements, hook, music, run, again } = await renderRunOf({
         teamId: now.teamId,
         doc: item.doc,
         analysis,
@@ -333,6 +350,8 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
       const used = exportUses({ placements, hook, music, now: Date.now() });
 
       if (item.target === 'local') {
+        await letGo.current;
+        controller.signal.throwIfAborted();
         const source = await teamApi.requestDownload(now.teamId, voice.id, 'agent');
         if (source.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
         controller.signal.throwIfAborted();
@@ -344,6 +363,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
               // Sent again under the same id only when the agent does not know it: a restarted
               // agent remembers what it made, but would make it once more if it were told to.
               if (sent && (await agentHas(url))) return;
+              const options = sent ? await again() : run;
               sent = true;
               await requestBody(url, {
                 source: {
@@ -351,7 +371,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
                   grant: source.grant,
                   transferUrl: source.transferUrl
                 },
-                options: run,
+                options,
                 name: outputName
               });
             },
@@ -360,14 +380,11 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         } catch (caught) {
           if (controller.signal.aborted && mounted.current) {
             // Stopped while Soty was away: it may have the job, so it is told when it is back.
-            void overLink(() => requestBody(url + '/cancel', {}), {
-              signal: lifetime.current?.signal
-            }).catch(() => undefined);
+            letGo.current = stopLocal(url, lifetime.current?.signal).catch(() => undefined);
             throw caught;
           }
           // The agent may have it though the answer was lost on the way: the observer finds out.
-          const lost = caught instanceof Error && caught.message === 'CONNECTION_FAILED';
-          if (!lost && !controller.signal.aborted) throw caught;
+          if (!isLinkBreak(caught) && !controller.signal.aborted) throw caught;
         }
         uses.current.set(attempt.id, used);
         handedOver = true;
@@ -400,8 +417,9 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
         // Handed over again after a break, under the same id: a run the agent still has is
         // refused (`WRONG_STATE`), and one that has ended is not made a second time.
         if (sent && (await ended(active))) throw new Error('WRONG_STATE');
+        const options = sent ? await again() : run;
         sent = true;
-        return handOverRender(started, run);
+        return handOverRender(started, options);
       };
       void overLink(handOver, { signal: lifetime.current?.signal }).then(
         outcome =>
