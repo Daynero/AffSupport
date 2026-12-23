@@ -2,7 +2,7 @@
 //
 // Every proof runs twice with one check: with the old rule put back (it must break) and with the rule of
 // the migrations (it must hold). SPACE_FOLDER_SABOTAGE=all keeps the old rule in both runs, so a green
-// result with it would mean that the checks see nothing.
+// result with it would mean that the checks see nothing. SPACE_FOLDER_ONLY=<group> runs one group.
 import { appendFileSync } from 'node:fs';
 import { closeAll, facts, results } from './lib.mjs';
 import { channelProofs } from './channel.mjs';
@@ -18,7 +18,9 @@ const groups = {
   races: raceProofs,
   price: priceProofs
 };
+const only = process.env.SPACE_FOLDER_ONLY;
 for (const [name, group] of Object.entries(groups)) {
+  if (only && only !== name) continue;
   console.log(`\n== ${name}`);
   await group();
 }

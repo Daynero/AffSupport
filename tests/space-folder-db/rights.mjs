@@ -168,6 +168,7 @@ export async function rightsProofs() {
         if ((await channelOf(s)) !== name) return 'a promotion changed the name of the channel';
 
         // The switch: our own rollback.
+        await everybodyAsks();
         await db.query('select public.service_space_folder_enable($1, false)', [s.team]);
         problem = differs(
           'the switch is off',

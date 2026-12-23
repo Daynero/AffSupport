@@ -1,9 +1,12 @@
 // B1, B2, the root that is a file, names, and the edges of a cursor. One connection is enough here.
 import {
+  channelOf,
+  connect,
   db,
   expectation,
   file,
   folder,
+  messagesIn,
   mirrors,
   move,
   open,
@@ -237,6 +240,78 @@ export async function journalProofs() {
       );
       const names = (await aliases(s, first, second)).join();
       return names === 'b.txt,a.txt' ? mirrors(s, reader) : `the folder shows ${names}`;
+    }
+  );
+
+  await proof(
+    'FINISH',
+    'a request of the folder itself learns the numbers its change got, before its commit',
+    {
+      old: {
+        functions: {
+          'private.space_folder_finish(uuid)': swap(
+            "set_config('soty.space_folder_hold', p_team::text, true)",
+            "set_config('soty.space_folder_hold', '', true)"
+          )
+        }
+      },
+      check: async () => {
+        const s = await space();
+        const [first, second] = [await file(s, 'a.txt'), await file(s, 'b.txt')];
+        await open(s);
+        const reader = await new Reader(s).start();
+        const before = await seqOf(s);
+        const client = await connect();
+        try {
+          await client.query('begin');
+          await rename(s, first, 'c.txt', client);
+          await rename(s, second, 'd.txt', client);
+          const [told] = await client.rows('select * from private.space_folder_finish($1)', [
+            s.team
+          ]);
+          await client.query('commit');
+          const after = await seqOf(s);
+          if (Number(told.from_seq) !== before || Number(told.to_seq) !== after || after === before)
+            return `told ${told.from_seq} -> ${told.to_seq}, the stream went ${before} -> ${after}`;
+          const signals = await messagesIn(await channelOf(s));
+          if (signals.length !== 1) return `${signals.length} signals for one commit`;
+        } finally {
+          await client.close();
+        }
+        return mirrors(s, reader);
+      }
+    }
+  );
+
+  await expectation(
+    'IMMEDIATE',
+    'constraints made immediate in the middle, as the copy of a space does: more numbers, no gap',
+    async () => {
+      const s = await space();
+      const [first, second] = [await file(s, 'a.txt'), await file(s, 'b.txt')];
+      await open(s);
+      const reader = await new Reader(s).start();
+      let last = await seqOf(s);
+      const client = await connect();
+      try {
+        await client.query('begin');
+        await rename(s, first, 'c.txt', client);
+        await client.query('set constraints all immediate');
+        await rename(s, second, 'd.txt', client);
+        await rename(s, first, 'e.txt', client);
+        await client.query('commit');
+      } finally {
+        await client.close();
+      }
+      const signals = (await messagesIn(await channelOf(s)))
+        .map(({ payload }) => payload)
+        .sort((x, y) => x.seq - y.seq);
+      for (const { prev, seq } of signals) {
+        if (prev !== last) return `a gap: ${last}, then ${prev} -> ${seq}`;
+        last = seq;
+      }
+      if (last !== (await seqOf(s))) return `the last signal says ${last}`;
+      return mirrors(s, reader);
     }
   );
 

@@ -44,8 +44,8 @@ async function measure({ s, f }) {
     ]
   };
   try {
-    await db.query('vacuum analyze public.team_materials');
-    await db.query('vacuum analyze private.space_folder_entries');
+    // Every table: without statistics the deferred triggers that were here before take 7 s of their own.
+    await db.query('vacuum analyze');
     for (let round = 0; round < 3; round += 1) {
       for (const [step, [text, values]] of Object.entries(steps)) {
         const started = performance.now();
@@ -69,6 +69,30 @@ async function measure({ s, f }) {
       { statement: middle(list, 'statement'), commit: middle(list, 'commit') }
     ])
   );
+}
+
+/** The slow statements inside one commit of 5 000 renames, with their real plans. */
+async function plans({ s, f }) {
+  const client = await connect('supabase_admin', { statementMs: 0 });
+  const seen = [];
+  client.on('notice', notice => seen.push(notice.message));
+  try {
+    await client.query(`load 'auto_explain'`);
+    await client.query(`set auto_explain.log_min_duration = 200`);
+    await client.query(`set auto_explain.log_nested_statements = on`);
+    await client.query(`set auto_explain.log_analyze = on`);
+    await client.query('begin');
+    await client.query(
+      `update public.team_materials set name = 'y' || name where team_id = $1 and parent_folder_id = $2`,
+      [s.team, f]
+    );
+    seen.length = 0;
+    await client.query('set client_min_messages = log');
+    await client.query('commit');
+  } finally {
+    await client.close();
+  }
+  return seen.filter(text => text.includes('plan:'));
 }
 
 const TRIGGERS = ['insert', 'update', 'delete'];
@@ -97,6 +121,9 @@ export async function priceProofs() {
         `${FILES} files, ms, a space with the folder${old ? ', a deferred trigger per row' : ''}`,
         opened
       );
+      if (!old && opened.rename.commit > 1000) {
+        for (const plan of await plans(big)) console.log(plan);
+      }
       const extra = Math.max(
         ...Object.keys(opened).map(step => opened[step].commit - closed[step].commit)
       );

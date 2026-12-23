@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # The database tests that were here before the folder, three times: with its triggers off, with them on,
 # and with every R2 space opened as a folder from its first moment. The same files must fail in all three
-# (some may fail for reasons of their own; the first run says which).
+# (some may fail for reasons of their own; the first run says which). Only the files that know about R2
+# spaces: all 235 of them three times do not fit into the time of the job.
 set -uo pipefail
 out="${RUNNER_TEMP:?}"
 url="$(sed -n 's/^DB_URL="\(.*\)"$/\1/p' "$1")"
 triggers="space_folder_track_insert:team_materials space_folder_track_update:team_materials
   space_folder_track_delete:team_materials space_folder_member_rights:team_members
   space_folder_team_rights:teams space_folder_profile_rights:profiles"
+files="$(grep -lE "'r2'|space_object" supabase/tests/database/*.sql)"
 
 switch() {
   for pair in $triggers; do
@@ -15,10 +17,10 @@ switch() {
   done
 }
 run() {
-  npx supabase test db > "$out/pgtap-$1.log" 2>&1
+  npx supabase test db $files > "$out/pgtap-$1.log" 2>&1
   # One line per file that did not pass, without counts that depend on the clock.
   grep -E '\(Wstat: ' "$out/pgtap-$1.log" | sed -E 's/ +\(Wstat.*//; s#.*/##' | sort -u > "$out/pgtap-$1.failed"
-  echo "$1: $(grep -E '^Files=' "$out/pgtap-$1.log") — $(wc -l < "$out/pgtap-$1.failed") files did not pass"
+  echo "$1: $(grep -E '^Files=' "$out/pgtap-$1.log") — $(wc -l < "$out/pgtap-$1.failed") files did not pass: $(tr '\n' ' ' < "$out/pgtap-$1.failed")"
 }
 
 switch disable
