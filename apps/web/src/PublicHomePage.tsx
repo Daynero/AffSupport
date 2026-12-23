@@ -60,6 +60,15 @@ export default function PublicHomePage() {
       {t('publicHomeSignIn')}
     </a>
   );
+  /** A phone cannot run Soty: there the same place offers the link to open on a computer. */
+  const begin = (
+    <>
+      <div className="home-cta home-wide">{start('solid')}</div>
+      <div className="home-cta home-narrow">
+        <CopyLinkButton />
+      </div>
+    </>
+  );
   const paid = (
     <>
       {words.paidBefore}
@@ -120,6 +129,7 @@ export default function PublicHomePage() {
             </li>
           ))}
         </ol>
+        {begin}
       </section>
 
       <SpaceBlock />
@@ -149,6 +159,7 @@ export default function PublicHomePage() {
           ...sharedFaq(t, ['plan', 'cells', 'get'])
         ]}
       />
+      <div className="home-last">{begin}</div>
     </PublicShell>
   );
 }

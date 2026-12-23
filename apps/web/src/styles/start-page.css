@@ -107,6 +107,11 @@
   display: none;
 }
 
+/* The last word belongs to the questions above it, not to a section of its own. */
+.home-last {
+  margin-top: -64px;
+}
+
 /* ---------- Tabs over a stage ---------- */
 
 .swap-tabs {
@@ -754,6 +759,10 @@
 
   .public-site .home-narrow {
     display: flex;
+  }
+
+  .home-last {
+    margin-top: -36px;
   }
 
   .home-cta,
