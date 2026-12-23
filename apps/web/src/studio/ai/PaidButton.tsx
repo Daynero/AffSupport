@@ -4,6 +4,7 @@
  */
 
 import { Button } from '../../components/ui/index';
+import { useCellsVisible } from '../../credits/useCellsVisible';
 import { creditsCountKey, useI18n, type TranslationKey } from '../../i18n';
 
 export interface PaidButtonProps {
@@ -29,6 +30,11 @@ export function PaidButton({
   onPress
 }: PaidButtonProps) {
   const { t, language } = useI18n();
+  const cells = useCellsVisible();
+  // Without чарунки the label is the action alone: its «· {price}» goes with the price.
+  const words = !cells
+    ? t(label, { price: '' }).replace(/\s*·\s*$/u, '')
+    : t(label, { price: t(creditsCountKey(language, price), { count: price }) });
   return (
     <>
       <Button
@@ -38,12 +44,12 @@ export function PaidButton({
         disabled={missing > 0}
         onClick={onPress}
       >
-        {price === 0 && free
-          ? t(free)
-          : t(label, { price: t(creditsCountKey(language, price), { count: price }) })}
+        {price === 0 && free ? t(free) : words}
       </Button>
       {missing > 0 && (
-        <p className="montage-muted montage-foot-short">{t('studioShort', { count: missing })}</p>
+        <p className="montage-muted montage-foot-short">
+          {cells ? t('studioShort', { count: missing }) : t('aiLimitToday')}
+        </p>
       )}
     </>
   );

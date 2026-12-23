@@ -6882,3 +6882,9 @@ lease, a step within 24 hours or an unfinished video set) and reschedules `soty-
 to every ten seconds, idle but for one run a minute while nothing is accepted. No data changes. To go back: re-run
 that function from 20270125100000 as `create or replace`, and `cron.schedule` both jobs with `* * * * *` and their
 old commands (20270120200000, 20270125100000).
+
+## 20270218100000 — the tariff reply says whether a paid tariff is current
+
+Re-creates `private.team_tariff_json(uuid, uuid)` with one more key, `current`. A web without it
+reads the state instead. To go back: re-run the function body from
+`20261206141000_tariff_time_seam.sql`.

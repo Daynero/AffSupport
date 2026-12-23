@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
 import type { CatalogReinsertVideo, CatalogVideoSwap } from '../apps/web/src/api/space-storage';
 import type { TeamContextSnapshot } from '../apps/web/src/api/team';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 /**
  * «Swap video» (specs/088-reinsert/video-swap.md): the window opened with targets that name a
@@ -170,6 +171,9 @@ const page = (targets: Target[] | null, props: Opening = {}) => (
 const open = (targets: Target[] = [target()], props: Opening = {}) => render(page(targets, props));
 
 const foot = () => document.querySelector<HTMLElement>('.catalog-reinsert-foot')!;
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true, AUTH.user.id));
 
 describe('the window in «Swap video»', () => {
   it('opens on the two videos with two actions, and has nothing to prepare or pay for', async () => {
