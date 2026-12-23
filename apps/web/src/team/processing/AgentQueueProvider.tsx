@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
-import { useI18n } from '../../i18n';
+import { ReconnectAction } from '../../components/ReconnectAction';
+import { useI18n, type TranslationKey } from '../../i18n';
 import { defaultMaterialActionsClient } from '../catalog/material-actions-client';
 import { ProcessPanel } from '../explorer/ProcessPanel';
 import { useAgentQueue, type AgentQueue, type AgentQueueItem } from '../explorer/useAgentQueue';
@@ -13,12 +14,18 @@ interface SpaceAgentQueue {
 const AgentQueueContext = createContext<SpaceAgentQueue | null>(null);
 
 /** Which files the queue holds, for a tool, and whether each runs or waits. */
-type AgentQueueMarks = ReadonlyMap<string, { tool: AgentQueueItem['tool']; running: boolean }>;
+interface AgentQueueMark {
+  tool: AgentQueueItem['tool'];
+  running: boolean;
+  /** Its turn has come, and it waits for Soty. */
+  waiting: boolean;
+}
+type AgentQueueMarks = ReadonlyMap<string, AgentQueueMark>;
 
 /*
  * Apart from the queue itself: the queue's value changes with every progress tick, and every
  * tile in a folder reading it would draw again each time. This changes only when a file joins,
- * starts or leaves.
+ * starts, waits or leaves.
  */
 const AgentQueueMarksContext = createContext<AgentQueueMarks>(new Map());
 
@@ -50,13 +57,16 @@ export function AgentQueueProvider({
   const [stack, setStack] = useState<HTMLElement | null>(null);
   const value = useMemo(() => ({ queue, stack }), [queue, stack]);
   const activeKey = queue.active ? `${queue.active.tool}:${queue.active.id}` : null;
+  const held = queue.wait === 'away' || queue.wait === 'updating';
   const marks = useMemo<AgentQueueMarks>(() => {
-    const map = new Map<string, { tool: AgentQueueItem['tool']; running: boolean }>();
-    for (const item of queue.queued)
-      if (!map.has(item.id))
-        map.set(item.id, { tool: item.tool, running: `${item.tool}:${item.id}` === activeKey });
+    const map = new Map<string, AgentQueueMark>();
+    for (const item of queue.queued) {
+      if (map.has(item.id)) continue;
+      const running = `${item.tool}:${item.id}` === activeKey;
+      map.set(item.id, { tool: item.tool, running, waiting: running && held });
+    }
     return map;
-  }, [queue.queued, activeKey]);
+  }, [queue.queued, activeKey, held]);
 
   return (
     <AgentQueueContext.Provider value={value}>
@@ -75,11 +85,15 @@ export function useOptionalSpaceAgentQueue(): SpaceAgentQueue | null {
 }
 
 /** This file's place in the space's queue, if it has one: a tile's quiet «queued» mark. */
-export function useAgentQueueMark(
-  id: string
-): { tool: AgentQueueItem['tool']; running: boolean } | null {
+export function useAgentQueueMark(id: string): AgentQueueMark | null {
   return useContext(AgentQueueMarksContext).get(id) ?? null;
 }
+
+const WAIT_WORDS = {
+  away: 'catalogVideoCreationWaitingAgent',
+  updating: 'teamQueueWaitUpdating',
+  again: 'teamQueueWaitAgain'
+} as const satisfies Record<string, TranslationKey>;
 
 export function AgentQueuePanel({
   queue,
@@ -88,14 +102,18 @@ export function AgentQueuePanel({
   queue: AgentQueue;
   t: ReturnType<typeof useI18n>['t'];
 }) {
+  const held = queue.wait === 'away' || queue.wait === 'updating';
+  // Between two files nothing is active for a moment; the panel keeps the name of what is next.
+  const tool = (queue.active ?? queue.queued[0])?.tool;
+  const handed = Boolean(queue.active?.operationId ?? queue.active?.localOperationId);
   return (
     <ProcessPanel
       title={t(
-        queue.active?.tool === 'compressor'
+        tool === 'compressor'
           ? 'teamCompressQueueTitle'
-          : queue.active?.tool === 'restitch'
+          : tool === 'restitch'
             ? 'teamTrimQueueTitle'
-            : queue.active?.tool === 'download'
+            : tool === 'download'
               ? 'teamDownloadQueueTitle'
               : 'teamTranscribeQueueTitle'
       )}
@@ -111,17 +129,21 @@ export function AgentQueuePanel({
       phase={
         queue.paused
           ? t(
-              queue.active
+              // A file that waits for Soty is not being finished by anybody.
+              handed && !held
                 ? queue.held
                   ? 'teamQueuePausedHeld'
                   : 'teamQueuePausedRunning'
                 : 'teamQueuePausedIdle',
               { count: queue.queued.length }
             )
-          : null
+          : queue.wait
+            ? t(WAIT_WORDS[queue.wait])
+            : null
       }
       progress={queue.activeProgress}
-      active={!queue.paused}
+      active={!queue.paused && !held}
+      aside={queue.wait === 'away' ? <ReconnectAction surface="team_process_dialog" /> : null}
       actions={[
         {
           label: t(queue.paused ? 'teamQueueResume' : 'teamQueuePause'),
