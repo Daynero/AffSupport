@@ -14,11 +14,15 @@
    update private.billing_settings set enabled = true;
    ```
 
-4. Рахунок: `POST /functions/v1/billing` від імені людини —
+4. Підставна сторінка оплати (лише loopback, порт 5199):
+   `node --env-file=supabase/functions/.env.local scripts/billing-sandbox.mjs`. Кнопка «Оплатити»
+   на `/billing` веде туди; там же — пізній сигнал, половина суми, відмова, повтор і повернення.
+   Без неї — кроки 5–6 руками.
+5. Рахунок: `POST /functions/v1/billing` від імені людини —
    `{requestId, expectedCents, teamId, kind, plan, period, method}`; `method` — `card` або `crypto`.
-5. Подія: `POST /functions/v1/billing-webhook/sandbox` (для крипти — `/sandbox_crypto`) з підписом
+6. Подія: `POST /functions/v1/billing-webhook/sandbox` (для крипти — `/sandbox_crypto`) з підписом
    `signWebhook` із `supabase/functions/_shared/billing-provider.ts`; формат тіла — `readSandboxBody` там само.
-6. Дивитись: `npm run -s analytics:beta -- billing --period 24h --json`, далі
+7. Дивитись: `npm run -s analytics:beta -- billing --period 24h --json`, далі
    `billing <invoice-id> --json`.
 
 Адміністраторові: `admin_list_billing_invoices` (чекають людину), `admin_list_billing_orphans` (гроші
