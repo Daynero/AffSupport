@@ -97,6 +97,12 @@
   min-height: 0;
   flex: 1 1 auto;
   grid-template-columns: minmax(0, 1fr) 320px;
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+
+/* Changed in another tab: nothing here would be written, so nothing here takes a hand. */
+.landing-editor-work[inert] {
+  opacity: var(--catalog-disabled-opacity);
 }
 
 .landing-editor-work[data-pages] {
@@ -175,6 +181,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 var(--space-2) var(--space-1);
+  animation: ui-fade-in var(--motion-fast) var(--ease-fade);
 }
 
 .landing-editor-center {
@@ -421,6 +428,15 @@
   max-width: 100%;
 }
 
+.landing-editor-link form > .landing-editor-plate {
+  width: 100%;
+}
+
+.landing-editor-link form .ui-input {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .landing-editor-address {
   overflow: hidden;
   padding-inline: var(--space-2);
@@ -597,6 +613,9 @@
   }
 
   .landing-editor-pages {
+    /* A scrolling box has no least height, and the row would squeeze it to a line. */
+    overflow: visible;
+    min-width: 0;
     border-right: 0;
     border-bottom: 1px solid var(--color-border);
   }
@@ -611,5 +630,27 @@
     overflow: visible;
     border-top: 1px solid var(--color-border);
     border-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .landing-editor-bar {
+    flex-wrap: nowrap;
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+  }
+
+  .landing-editor-name {
+    display: none;
+  }
+
+  .landing-editor-languages {
+    min-width: 0;
+    max-width: none;
+    flex: 0 1 auto;
+  }
+
+  .landing-editor-pages > ul {
+    grid-auto-columns: 128px;
   }
 }

@@ -115,6 +115,13 @@ export interface LandingMediaChange {
   scale?: number;
 }
 
+/** A form's hidden field: ids, tokens, addresses and sums for a payment. It is never rewritten. */
+export interface LandingHiddenField {
+  page: string;
+  name: string;
+  value: string;
+}
+
 /** Everything Undo goes back over. */
 export interface LandingEditState {
   /** The landing's own language; null until it is known. */

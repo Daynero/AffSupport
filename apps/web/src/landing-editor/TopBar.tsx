@@ -4,10 +4,12 @@ import {
   Download,
   Languages,
   Monitor,
+  MoreHorizontal,
   Plus,
   Redo2,
   RotateCcw,
   Smartphone,
+  Square,
   SquareDashed,
   Tablet,
   Undo2
@@ -32,6 +34,7 @@ import {
 import { isAnalyzed, landingLanguages, useWords } from './language';
 import { fadeAway, type Device } from './Preview';
 import { analyzePrice, translatePrice, type LandingAi } from './useLandingAi';
+import { useNarrow } from './useNarrow';
 import type { ProjectHandle } from './useProject';
 
 const ICON = { size: ICON_SIZE, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
@@ -75,6 +78,9 @@ export function TopBar({
   const { t, languageName, price } = useWords();
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLSpanElement>(null);
+  const [more, setMore] = useState(false);
+  const moreAnchor = useRef<HTMLSpanElement>(null);
+  const narrow = useNarrow();
   const { state, view } = project;
   const { blocks } = view;
   const analyzed = isAnalyzed(state);
@@ -85,6 +91,62 @@ export function TopBar({
     [state, blocks, language, from]
   );
   const { run } = ai;
+  // Another tab owns the landing now: nothing done here would be written, and AI costs cells.
+  const frozen = project.status === 'conflict';
+  const offered = ai.offered && !frozen;
+  const canRedo = project.canRedo && !frozen;
+  const reset = frozen ? null : onResetAll;
+  const rest = offered && !run ? left : null;
+  const short = ai.missing(rest);
+  const restNote = short > 0 ? t('studioShort', { count: short }) : undefined;
+  const devices = [
+    { value: 'desktop', name: t('landingEditorDesktop'), Icon: Monitor },
+    { value: 'tablet', name: t('landingEditorTablet'), Icon: Tablet },
+    { value: 'phone', name: t('landingEditorPhone'), Icon: Smartphone }
+  ] as const;
+  const stoppable =
+    run?.action === 'translate' && (run.stopping === true || run.done + 1 < run.total);
+  const stopLabel = t(run?.stopping ? 'studioStopping' : 'landingEditorStop');
+  const exportLabel =
+    exporting === null ? t('landingEditorExport') : `${t('landingEditorExport')} · ${exporting} %`;
+  /** What a narrow bar has no room for. */
+  const folded = (): MenuEntry[] => [
+    ...(rest === null
+      ? []
+      : ([
+          {
+            id: 'rest',
+            label: t('landingEditorTranslateRest'),
+            trailing: price(rest),
+            disabled: short > 0,
+            ...(restNote ? { note: restNote } : {}),
+            onSelect: () => ai.translate(language)
+          },
+          'separator'
+        ] satisfies MenuEntry[])),
+    {
+      id: 'outline',
+      label: t('landingEditorOutline'),
+      checked: outline,
+      toggle: true,
+      onSelect: onOutline
+    },
+    'separator',
+    ...devices.map(({ value, name }) => ({
+      id: value,
+      label: name,
+      checked: device === value,
+      onSelect: () => onDevice(value)
+    })),
+    'separator',
+    { id: 'redo', label: t('landingEditorRedo'), disabled: !canRedo, onSelect: onRedo },
+    {
+      id: 'reset',
+      label: t('landingEditorResetAll'),
+      disabled: !reset,
+      onSelect: () => reset?.()
+    }
+  ];
 
   const items = (): MenuEntry[] => {
     const entry = (id: string, label: string, cost: number | null, select: () => void) => {
@@ -149,23 +211,35 @@ export function TopBar({
         options={languages.map(code => ({ value: code, label: languageName(code) }))}
         onChange={onLanguage}
       />
-      {ai.offered && (
+      {offered && (
         <>
           <span ref={anchor}>
-            <Button
-              size="sm"
-              variant="outline"
-              color="neutral"
-              aria-haspopup="menu"
-              aria-expanded={open}
-              disabled={run !== null}
-              leading={run?.action === 'translate' ? <Spinner size="sm" /> : <Plus {...ICON} />}
-              onClick={() => setOpen(before => !before)}
-            >
-              {run?.action === 'translate' && run.subject
-                ? `${languageName(run.subject)} · ${run.done}/${run.total}`
-                : t('landingEditorTranslate')}
-            </Button>
+            {narrow ? (
+              <IconButton
+                label={t('landingEditorTranslate')}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                disabled={run !== null}
+                onClick={() => setOpen(before => !before)}
+              >
+                {run?.action === 'translate' ? <Spinner size="sm" /> : <Languages {...ICON} />}
+              </IconButton>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                color="neutral"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                disabled={run !== null}
+                leading={run?.action === 'translate' ? <Spinner size="sm" /> : <Plus {...ICON} />}
+                onClick={() => setOpen(before => !before)}
+              >
+                {run?.action === 'translate' && run.subject
+                  ? `${languageName(run.subject)} · ${run.done}/${run.total}`
+                  : t('landingEditorTranslate')}
+              </Button>
+            )}
           </span>
           <DropdownMenu
             open={open}
@@ -176,75 +250,114 @@ export function TopBar({
             maxHeight={420}
             items={open ? items() : []}
           />
+          {/* The part already asked is paid for and still comes; no further one is. */}
+          {stoppable && (
+            <span className="landing-editor-rest" ref={fadeAway}>
+              {narrow ? (
+                <IconButton label={stopLabel} disabled={run?.stopping} onClick={ai.halt}>
+                  <Square {...ICON} />
+                </IconButton>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  color="neutral"
+                  leading={<Square {...ICON} />}
+                  disabled={run?.stopping}
+                  onClick={ai.halt}
+                >
+                  {stopLabel}
+                </Button>
+              )}
+            </span>
+          )}
         </>
       )}
       {/* After the menu, so its coming and going moves nothing. */}
-      {ai.offered && left !== null && !run && (
+      {rest !== null && !narrow && (
         <span className="landing-editor-rest" ref={fadeAway}>
           <Button
             size="sm"
             variant="soft"
             leading={<Languages {...ICON} />}
-            disabled={ai.missing(left) > 0}
-            title={ai.missing(left) > 0 ? t('studioShort', { count: ai.missing(left) }) : undefined}
+            disabled={short > 0}
+            title={restNote}
             onClick={() => ai.translate(language)}
           >
-            {`${t('landingEditorTranslateRest')} · ${price(left)}`}
+            {`${t('landingEditorTranslateRest')} · ${price(rest)}`}
           </Button>
         </span>
       )}
       <span className="landing-editor-spacer" />
-      <Button
-        size="sm"
-        variant={outline ? 'soft' : 'outline'}
-        color="neutral"
-        aria-pressed={outline}
-        leading={<SquareDashed {...ICON} />}
-        onClick={onOutline}
-      >
-        {t('landingEditorOutline')}
-      </Button>
-      <SegmentedControl
-        size="sm"
-        label={t('landingEditorDevice')}
-        value={device}
-        onChange={onDevice}
-        options={[
-          {
-            value: 'desktop',
-            title: t('landingEditorDesktop'),
-            label: <Monitor {...ICON} aria-label={t('landingEditorDesktop')} aria-hidden={false} />
-          },
-          {
-            value: 'tablet',
-            title: t('landingEditorTablet'),
-            label: <Tablet {...ICON} aria-label={t('landingEditorTablet')} aria-hidden={false} />
-          },
-          {
-            value: 'phone',
-            title: t('landingEditorPhone'),
-            label: <Smartphone {...ICON} aria-label={t('landingEditorPhone')} aria-hidden={false} />
-          }
-        ]}
-      />
-      <IconButton label={t('landingEditorUndo')} disabled={!canUndo} onClick={onUndo}>
+      {!narrow && (
+        <>
+          <Button
+            size="sm"
+            variant={outline ? 'soft' : 'outline'}
+            color="neutral"
+            aria-pressed={outline}
+            leading={<SquareDashed {...ICON} />}
+            onClick={onOutline}
+          >
+            {t('landingEditorOutline')}
+          </Button>
+          <SegmentedControl
+            size="sm"
+            label={t('landingEditorDevice')}
+            value={device}
+            onChange={onDevice}
+            options={devices.map(({ value, name, Icon }) => ({
+              value,
+              title: name,
+              label: <Icon {...ICON} aria-label={name} aria-hidden={false} />
+            }))}
+          />
+        </>
+      )}
+      <IconButton label={t('landingEditorUndo')} disabled={!canUndo || frozen} onClick={onUndo}>
         <Undo2 {...ICON} />
       </IconButton>
-      <IconButton label={t('landingEditorRedo')} disabled={!project.canRedo} onClick={onRedo}>
-        <Redo2 {...ICON} />
-      </IconButton>
-      <IconButton
-        label={t('landingEditorResetAll')}
-        disabled={!onResetAll}
-        onClick={() => onResetAll?.()}
-      >
-        <RotateCcw {...ICON} />
-      </IconButton>
-      <Button size="sm" leading={<Download {...ICON} />} onClick={onExport}>
-        {exporting === null
-          ? t('landingEditorExport')
-          : `${t('landingEditorExport')} · ${exporting} %`}
-      </Button>
+      {narrow ? (
+        <>
+          <span ref={moreAnchor}>
+            <IconButton
+              label={t('landingEditorMore')}
+              aria-haspopup="menu"
+              aria-expanded={more}
+              onClick={() => setMore(before => !before)}
+            >
+              <MoreHorizontal {...ICON} />
+            </IconButton>
+          </span>
+          <DropdownMenu
+            open={more}
+            onClose={() => setMore(false)}
+            anchor={moreAnchor}
+            label={t('landingEditorMore')}
+            minWidth={220}
+            items={more ? folded() : []}
+          />
+          <IconButton label={exportLabel} onClick={onExport}>
+            <Download {...ICON} />
+          </IconButton>
+        </>
+      ) : (
+        <>
+          <IconButton label={t('landingEditorRedo')} disabled={!canRedo} onClick={onRedo}>
+            <Redo2 {...ICON} />
+          </IconButton>
+          <IconButton
+            label={t('landingEditorResetAll')}
+            disabled={!reset}
+            onClick={() => reset?.()}
+          >
+            <RotateCcw {...ICON} />
+          </IconButton>
+          <Button size="sm" leading={<Download {...ICON} />} onClick={onExport}>
+            {exportLabel}
+          </Button>
+        </>
+      )}
     </header>
   );
 }

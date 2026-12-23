@@ -59,6 +59,7 @@ export function Preview({
   device,
   mode,
   busyMedia,
+  covered,
   target,
   control,
   onTarget,
@@ -87,6 +88,8 @@ export function Preview({
   mode: FrameMode;
   /** Pictures whose new file is on its way. */
   busyMedia: ReadonlySet<string>;
+  /** A window lies over the stage. */
+  covered: boolean;
   /** A picture to bring into view. */
   target: string | null;
   control: React.Ref<StageControl>;
@@ -306,6 +309,7 @@ export function Preview({
                     stage={box}
                     hidden={preview.moving.has(item.id)}
                     selected={selected === item.id}
+                    quiet={device === 'phone'}
                     sizable={Boolean(boxes[item.id]?.some(({ w, h }) => w > 0 && h > 0))}
                     busy={busyMedia.has(item.id)}
                     drawnWords={hasDrawnWords(state, item.id)}
@@ -323,23 +327,26 @@ export function Preview({
             </div>
           )}
           {/* While an address is typed the page may move, and the field must stay. */}
-          {link && (linkHeld || (linkRect.visible && !held && !preview.moving.size)) && (
-            <LinkTools
-              key={link.id}
-              site={site}
-              shown={shownLink(link)}
-              rect={{
-                left: linkRect.x * scale,
-                top: linkRect.y * scale,
-                width: linkRect.w * scale,
-                height: linkRect.h * scale
-              }}
-              stage={box}
-              onHeld={setLinkHeld}
-              onOpen={() => onOpenLink(link)}
-              onAddress={href => onAddress(link, href)}
-            />
-          )}
+          {/* A window takes the pointer without a leave, and the buttons would stay for good. */}
+          {link &&
+            !covered &&
+            (linkHeld || (linkRect.visible && !held && !preview.moving.size)) && (
+              <LinkTools
+                key={link.id}
+                site={site}
+                shown={shownLink(link)}
+                rect={{
+                  left: linkRect.x * scale,
+                  top: linkRect.y * scale,
+                  width: linkRect.w * scale,
+                  height: linkRect.h * scale
+                }}
+                stage={box}
+                onHeld={setLinkHeld}
+                onOpen={() => onOpenLink(link)}
+                onAddress={href => onAddress(link, href)}
+              />
+            )}
         </div>
       </div>
       {preview.stuck && (

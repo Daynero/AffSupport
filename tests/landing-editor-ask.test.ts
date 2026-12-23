@@ -115,6 +115,26 @@ describe('the question about names and prices', () => {
     expect(landingAskPrice(ask)).toBe(3);
   });
 
+  it('reaches the middle of a long landing whose sentences all begin with a capital', () => {
+    const letters = 'абвгдежзиклмнопрстуфхцчшщэюя';
+    // 120 different first words, each coming back, none of them a name.
+    const opener = (at: number) =>
+      `Щ${letters[(at % 120) % 28]}${letters[Math.floor((at % 120) / 28)]}но`;
+    const filler = (at: number) =>
+      `${opener(at)} абзац ${at} ${'звичайні слова без імен '.repeat(12)}`;
+    const long = Array.from({ length: 400 }, (_, at) => block(`b${at + 1}`, filler(at)));
+    for (const at of [3, 150, 390]) long[at] = block(`b${at + 1}`, `${filler(at)} пише Коваль`);
+    long[260] = block('b261', `${filler(260)} дякую пану Ковалю`);
+    const ask = landingAnalyzeAsk(long)!;
+    const chosen = ask.blocks.map(one => Number(one.id.slice(1)));
+    expect(chosen).toContain(261);
+    for (let tenth = 0; tenth < 10; tenth += 1)
+      expect(chosen.some(id => id > tenth * 40 && id <= (tenth + 1) * 40)).toBe(true);
+    const size = ask.blocks.reduce((sum, one) => sum + one.text.length, 0);
+    expect(size).toBeLessThanOrEqual(LANDING_ANALYZE_MAX_CHARS);
+    expect(size).toBeGreaterThan(LANDING_ANALYZE_MAX_CHARS * 0.9);
+  });
+
   it('keeps only forms that stand in the text', () => {
     const analysis = readAnalysis(landingAnalyzeAsk(blocks)!, found);
     expect(analysis).toEqual({
@@ -420,8 +440,31 @@ describe('forms of a new name', () => {
       { ...ask, languages: ['uk'] },
       { languages: [one('uk', { n: 'Мария Шевчук', g: 'Марии Шевчук' }, { n: 'Мария' })] }
     );
-    expect(other).toEqual({ uk: { person: { forms: { n: 'Марія Шевчук' }, short: {} } } });
+    // The language counts as answered, without cases of another word.
+    expect(other).toEqual({ uk: {} });
     expect(readFormsAnswer(ask, { languages: languages.slice(0, 1) })).toBeNull();
+  });
+
+  it('keeps the cases of the same name written with other capitals or another apostrophe', () => {
+    const typed = landingFormsAsk(analysed(), { person: "дар'я коваль" })!;
+    const answer = {
+      languages: [
+        {
+          code: 'uk',
+          person: { ...NO_FORMS, n: 'Дар’я Коваль', g: 'Дар’ї Коваль' },
+          short: { ...NO_FORMS, n: 'Дар’я', g: 'Дар’ї' },
+          product: NO_FORMS
+        }
+      ]
+    };
+    expect(readFormsAnswer(typed, answer)).toEqual({
+      uk: {
+        person: {
+          forms: { n: "дар'я коваль", g: "Дар'ї Коваль" },
+          short: { n: "Дар'я", g: "Дар'ї" }
+        }
+      }
+    });
   });
 });
 

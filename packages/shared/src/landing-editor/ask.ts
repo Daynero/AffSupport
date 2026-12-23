@@ -138,12 +138,17 @@ function cutAtSpaces(text: string, max: number): string[] {
 }
 
 const CAPITALIZED = /\p{Lu}[\p{L}\p{M}'’-]+/gu;
+/** Nothing but signs since the piece or a sentence began: there the capital says nothing. */
+const OPENS_SENTENCE = /(?:^|[.!?…])[^\p{L}\p{N}]*$/u;
+/** Room the even sample keeps, however many names and amounts there are. */
+const ANALYZE_SAMPLE_CHARS = LANDING_ANALYZE_MAX_CHARS * 0.2;
 const MONEY =
   /\p{Sc}\s?\d[\d\s.,]*|\d[\d\s.,]*(?:\p{Sc}|(?:грн|руб|лв|тг|сом|zł|zl|kč|kc|lei|ron|eur|euro|usd|huf|ft|tl)(?!\p{L}))/giu;
 
 /**
  * What a long landing is searched by: its beginning and its end, then every new spelling of the
- * words that keep coming back with a capital and every new amount of money, then an even sample.
+ * words that keep coming back with a capital (and not only as a sentence's first word) and every
+ * new amount of money, then an even sample of all the rest.
  */
 function pickPieces(pieces: readonly LandingAskBlock[]): LandingAskBlock[] {
   const total = pieces.reduce((sum, piece) => sum + count(piece.text), 0);
@@ -163,12 +168,20 @@ function pickPieces(pieces: readonly LandingAskBlock[]): LandingAskBlock[] {
     if (!take(index, LANDING_ANALYZE_MAX_CHARS * 0.55)) break;
 
   const stem = (word: string) => word.toLocaleLowerCase().slice(0, 4);
-  const words = pieces.map(piece => piece.text.match(CAPITALIZED) ?? []);
   const often = new Map<string, number>();
-  for (const word of words.flat()) often.set(stem(word), (often.get(stem(word)) ?? 0) + 1);
+  const inside = new Map<string, number>();
+  const words = pieces.map(piece =>
+    [...piece.text.matchAll(CAPITALIZED)].map(found => {
+      const key = stem(found[0]);
+      often.set(key, (often.get(key) ?? 0) + 1);
+      if (!OPENS_SENTENCE.test(piece.text.slice(0, found.index)))
+        inside.set(key, (inside.get(key) ?? 0) + 1);
+      return found[0];
+    })
+  );
   const names = new Set(
-    [...often]
-      .filter(([, times]) => times > 2)
+    [...inside]
+      .filter(([key]) => often.get(key)! > 2)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 40)
       .map(([key]) => key)
@@ -179,11 +192,18 @@ function pickPieces(pieces: readonly LandingAskBlock[]): LandingAskBlock[] {
       ...words[index]!.filter(word => names.has(stem(word))),
       ...(piece.text.match(MONEY) ?? [])
     ];
-    if (telling.some(word => !seen.has(word)) && (chosen.has(index) || take(index)))
+    if (
+      telling.some(word => !seen.has(word)) &&
+      (chosen.has(index) || take(index, ANALYZE_SAMPLE_CHARS))
+    )
       for (const word of telling) seen.add(word);
   });
-  const step = Math.max(1, Math.ceil(total / LANDING_ANALYZE_MAX_CHARS));
-  for (let index = 0; index < pieces.length; index += step) take(index);
+  const rest = pieces.map((_, index) => index).filter(index => !chosen.has(index));
+  const restSize = rest.reduce((sum, index) => sum + count(pieces[index]!.text), 0);
+  const step = Math.max(1, Math.min(rest.length, Math.ceil(restSize / Math.max(1, left))));
+  // Every step-th first, so the sample reaches the whole landing; then what still fits between.
+  for (let from = 0; from < step; from += 1)
+    for (let at = from; at < rest.length; at += step) take(rest[at]!);
   return pieces.filter((_, index) => chosen.has(index));
 }
 

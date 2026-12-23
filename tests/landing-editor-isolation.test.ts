@@ -58,15 +58,30 @@ describe('an archive made to do harm', () => {
     ['aa/evil.txt', '..\\evil.txt'],
     ['aevil.txt', '/evil.txt'],
     ['aa/evil.txt', 'C:/evil.txt'],
-    ['aa/evil.txt', 'aa/ev\0l.txt'],
-    ['aa/evil.txt', 'aa/ev:l.txt'],
-    ['aa/evil.html', 'aa/NUL..html'],
-    ['aa/evil00.js', 'aa/conin$.js'],
-    ['aa/evil00.txt', 'aa/CONOUT$.js']
+    ['aa/evil.txt', 'aa/ev\0l.txt']
   ] as const)
     it(`refuses the name ${JSON.stringify(to)}`, async () => {
       expect(to).toHaveLength(from.length);
       await refuse(await renamed(from, to), 'LANDING_UNSAFE_ARCHIVE');
+    });
+
+  for (const [from, to, written] of [
+    ['aa/evil.txt', 'aa/ev:l.txt', 'ev_l.txt'],
+    ['aa/evil.html', 'aa/NUL..html', '_NUL..html'],
+    ['aa/evil00.js', 'aa/conin$.js', '_conin$.js'],
+    ['aa/evil00.txt', 'aa/CONOUT$.js', '_CONOUT$.js'],
+    ['aaa/evil.txt', 'aa/.. /l.txt', 'l.txt']
+  ] as const)
+    it(`writes ${JSON.stringify(to)} under a name every disk takes`, async () => {
+      expect(to).toHaveLength(from.length);
+      const file = path.join(root, 'hostile.zip');
+      await writeFile(file, await renamed(from, to));
+      const into = path.join(root, 'into', 'source');
+      const told = await unpackLanding(file, into);
+      expect(told.map(one => one.from)).toEqual([to]);
+      expect(told[0]!.to.endsWith(written)).toBe(true);
+      expect(await readdir(path.join(into, path.dirname(told[0]!.to)))).toContain(written);
+      expect((await readdir(root)).sort()).toEqual(['hostile.zip', 'into']);
     });
 
   it('refuses a symbolic link', async () => {

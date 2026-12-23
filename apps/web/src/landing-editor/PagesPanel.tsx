@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, FileText, RotateCcw } from 'lucide-react';
+import { ChevronLeft, FileText, RotateCcw, Undo2 } from 'lucide-react';
 import {
   pageTrail,
   type LandingEditState,
@@ -48,7 +48,9 @@ export function PagesPanel({
   page,
   changed,
   onOpen,
-  onReset
+  onReset,
+  undoable,
+  onUndo
 }: {
   project: string;
   pages: readonly LandingPage[];
@@ -56,6 +58,9 @@ export function PagesPanel({
   changed: ReadonlySet<string>;
   onOpen: (page: string) => void;
   onReset: (page: string) => void;
+  /** The page just reset, while nothing else has been done since. */
+  undoable: string | null;
+  onUndo: () => void;
 }) {
   const { t } = useI18n();
   const thumbnails = useThumbnails(project, pages);
@@ -85,6 +90,19 @@ export function PagesPanel({
                 </span>
               </span>
             </Button>
+            {path === undoable && !changed.has(path) && (
+              <span className="landing-editor-changed">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  color="neutral"
+                  leading={<Undo2 {...ICON} />}
+                  onClick={onUndo}
+                >
+                  {t('landingEditorUndo')}
+                </Button>
+              </span>
+            )}
             {changed.has(path) && (
               <span className="landing-editor-changed">
                 <Badge size="sm" color="primary">

@@ -8,7 +8,7 @@ import { analytics } from '../analytics/service';
 import { agentKnown } from '../api/client';
 import LocalAppDialog from '../components/LocalAppDialog';
 import { ReconnectAction } from '../components/ReconnectAction';
-import { useOptionalToasts } from '../components/toast';
+import { ToastProvider, useOptionalToasts } from '../components/toast';
 import { Button, EmptyState, RouteSkeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { usePageEntrance } from '../lib/navigation';
@@ -21,6 +21,25 @@ import { StartScreen } from './StartScreen';
 
 /** How long the first check of the local app may take before the way to get it is shown. */
 const FIRST_CHECK_MS = 1_200;
+/** The landing open in this tab: a reload of the page comes back to it. */
+const OPEN_KEY = 'soty.landingEditor.open';
+
+/** The tab's storage may be shut: then a reload starts at the start, as before. */
+function openedHere(): string | null {
+  try {
+    return sessionStorage.getItem(OPEN_KEY);
+  } catch {
+    return null;
+  }
+}
+function keepOpened(id: string | null): void {
+  try {
+    if (id === null) sessionStorage.removeItem(OPEN_KEY);
+    else sessionStorage.setItem(OPEN_KEY, id);
+  } catch {
+    // Nothing to come back to, and nothing lost.
+  }
+}
 
 /**
  * The landing editor (097).
@@ -29,6 +48,15 @@ const FIRST_CHECK_MS = 1_200;
  * and for its `landing-editor-v1` by itself.
  */
 export default function LandingEditorPage() {
+  // Every failure of the editor is said in a toast, so the page brings the place for them.
+  return (
+    <ToastProvider>
+      <Editor />
+    </ToastProvider>
+  );
+}
+
+function Editor() {
   const { t } = useI18n();
   const { connection, connectedOnce, capabilities, releaseBlocked } = useAgent();
   const connected = connection === 'connected';
@@ -94,12 +122,42 @@ function Workspace({
   const toasts = useOptionalToasts();
   const [view, setView] = useState<LandingProjectView | null>(null);
   const [opened, setOpened] = useState(0);
-  const show = (next: LandingProjectView | null) =>
+  const [returning, setReturning] = useState(openedHere);
+  const show = (next: LandingProjectView | null) => {
+    keepOpened(next?.id ?? null);
     repaint(() => {
       setView(next);
+      // With the view, not before it: the start must not flash between the two.
+      setReturning(null);
       setOpened(count => count + 1);
     });
+  };
+  useEffect(() => {
+    if (returning === null) return;
+    let live = true;
+    openRecent(returning).then(
+      next => {
+        if (live) show(next);
+      },
+      () => {
+        if (!live) return;
+        // Gone or unreadable: the start has the list of the last ones.
+        keepOpened(null);
+        setReturning(null);
+      }
+    );
+    return () => {
+      live = false;
+    };
+    // Asked once for one landing; `show` is new with every render.
+  }, [returning]);
   if (!view && outdated) return <NoAgent outdated />;
+  if (!view && returning !== null)
+    return (
+      <main className="page-container">
+        <RouteSkeleton variant="tool" />
+      </main>
+    );
   if (!view) return <StartScreen flow={flow} connected={connected} onOpen={show} />;
   return (
     <LandingEditor

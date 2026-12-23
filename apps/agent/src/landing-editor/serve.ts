@@ -293,7 +293,7 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
     const type = mimeOf(file);
     response.setHeader('Content-Type', type);
     if (/^text\/(?:css|javascript|html)/u.test(type)) {
-      const { text } = decodeText(await readFile(file));
+      const { text } = decodeText(await readFile(file), landing.encoding);
       const css = type.startsWith('text/css');
       response.end(
         css

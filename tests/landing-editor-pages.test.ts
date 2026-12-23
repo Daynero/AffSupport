@@ -8,6 +8,7 @@ import {
   changeLink,
   changeMedia,
   emptyLandingState,
+  hiddenWithOldWords,
   LANDING_BRIDGE_VERSION,
   scaleCss,
   type LandingEditState,
@@ -59,6 +60,92 @@ const build = (
   buildLanding(landing, { state, boxes: {}, files: NEW, ...more }, '', compress, () =>
     Buffer.alloc(0)
   );
+
+describe('a new name and price where no block is', () => {
+  const page = (name: string, price: string) =>
+    '<meta charset="utf-8">' +
+    `<meta property="og:title" content="${name} za ${price}">` +
+    `<meta name="twitter:description" content="${name}">` +
+    '<meta property="og:url" content="https://detoxin.example/Detoxin">' +
+    `<p title="${name}" aria-label="${price}">One</p>` +
+    `<noscript><p class="Detoxin">${name} <b>${price}</b></p><img src="Detoxin.png" alt="${name}">` +
+    '</noscript>' +
+    `<template><span>${name}</span> <!-- Detoxin --></template>` +
+    '<p data-x="Detoxin">1 149 zł, 149 złotych, Detoxin2, a@Detoxin.pl</p>' +
+    '<form><input type="hidden" name="price" value="149">' +
+    '<input type="hidden" name="offer" value="Detoxin"><input type="hidden" name="id" value="1149">' +
+    '</form>';
+  const entity = (found: string, value: string) => ({ found, value, forms: {} });
+  const state = (): LandingEditState => {
+    const empty = emptyLandingState();
+    return {
+      ...empty,
+      entities: {
+        ...empty.entities,
+        product: entity('Detoxin', 'Slim & Co'),
+        price: entity('149 zł', '199 zł')
+      }
+    };
+  };
+
+  it('takes the place of the old ones, and of nothing that only looks like them', async () => {
+    const landing = await read({ 'index.html': page('Detoxin', '149 zł') });
+    const made = build(landing, state()).texts.get('index.html')!;
+    // Everything else, comments, classes and addresses included, is as it was.
+    expect(made).toBe(page('Slim &amp; Co', '199 zł'));
+  });
+
+  it('leaves hidden fields, and says which of them still hold the old words', async () => {
+    const landing = await read({ 'index.html': page('Detoxin', '149 zł') });
+    expect(hiddenWithOldWords(state().entities, landing.hidden).map(one => one.name)).toEqual([
+      'price',
+      'offer'
+    ]);
+    expect(hiddenWithOldWords(emptyLandingState().entities, landing.hidden)).toEqual([]);
+  });
+});
+
+describe('a script that says nothing of its encoding', () => {
+  const script = Buffer.from('say("F\xe9licitations")', 'latin1');
+  const page = (words: string) =>
+    Buffer.from(`<meta charset="iso-8859-1"><p>${words}</p><script src="a.js"></script>`, 'latin1');
+
+  it('is read as the pages say, and moves to UTF-8 as it was', async () => {
+    for (const words of ['Caf\xe9', 'Cafe']) {
+      const landing = await read({ 'index.html': page(words), 'a.js': script });
+      expect(landing.encoding).toBe('iso-8859-1');
+      const made = buildLanding(
+        landing,
+        { state: emptyLandingState(), boxes: {}, files: {} },
+        '',
+        true,
+        () => script
+      );
+      expect(made.texts.get('a.js')).toBe('say("Félicitations")');
+    }
+  });
+
+  it('is not read by an old `meta` of a page that is UTF-8', async () => {
+    const landing = await read({ 'index.html': '<meta charset="iso-8859-1"><p>Привіт</p>' });
+    expect(landing.encoding).toBeNull();
+  });
+});
+
+describe('a landing with more in it than a project holds', () => {
+  it('says that not all of it is offered', async () => {
+    const whole = await read({ 'index.html': '<img src="a.png">', 'a.png': 'x' });
+    expect(whole.partial).toBe(false);
+
+    const full = await read({ 'index.html': '<img src="a.png">'.repeat(2_001), 'a.png': 'x' });
+    expect([full.media.length, full.partial]).toEqual([2_000, true]);
+
+    const long = await read({
+      'index.html': '<p>One</p>'.repeat(5_000),
+      'two.html': '<p>Two</p>'
+    });
+    expect([long.blocks.length, long.partial]).toEqual([5_000, true]);
+  });
+});
 
 /** Three levels of folders, a picture and a stylesheet shared by all of them. */
 const SITE: LandingFixture = {

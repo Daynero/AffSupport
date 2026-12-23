@@ -303,7 +303,7 @@ function translateSystem(ask: LandingTranslateAsk): string {
     'Rules:',
     `- Write each line as natural, fluent ${name}, the way a native speaker would. Keep the meaning, the claims, the numbers and the tone; do not add, soften, comment or leave anything out. A short line, such as a button, stays short.`,
     '- <1>…</1> marks a piece of the line with its own look, and <2/> a line break or a small picture. Keep every one with its number, exactly once, around the words that mean the same. Add none.',
-    '- {P} (the full name of the person), {p} (the same person in short), {D} (the product), {price} and {old} (prices) are filled in later. Keep every one, as many times as it stands in the line. Do not write the name or the price in its place.',
+    '- {P} (the full name of the person), {p} (the same person in short), {D} (the product), {price} (what it costs now) and {old} (the higher price before the discount) are filled in later. Keep every one, as many times as it stands in the line, each where its own price or name belongs: never put {price} and {old} in each other’s place. Do not write the name or the price in its place.',
     cases.length > 2
       ? `- After a dot stands the case of the name: {P.g}, {D.a} (${CASE_NAMES}; without a dot the nominative). Use the case the ${name} sentence needs: {P.v} only where the person is called by the name.`
       : cases.includes('v')
@@ -450,10 +450,36 @@ function formsUser(ask: LandingFormsAsk): string {
 const sameScript = (a: string, b: string) =>
   [/\p{Script=Latin}/u, /\p{Script=Cyrillic}/u].some(script => script.test(a) && script.test(b));
 
-/** What the person typed is the nominative wherever it can be read; forms of another word go. */
-function asTyped(forms: LandingForms, typed: string): LandingForms | null {
+const APOSTROPHE = /['’ʼ`]/gu;
+
+/** A name apart from its capitals, the kind of its apostrophe and its spacing. */
+const spelled = (name: string) =>
+  name.normalize('NFC').toLocaleLowerCase().replace(APOSTROPHE, "'").replace(/\s+/gu, ' ').trim();
+
+/**
+ * What the person typed is the nominative wherever it can be read. The model's cases stay when it
+ * wrote the same name, with the apostrophe that was typed. Null: its cases are of another word.
+ */
+function ofTyped(
+  typed: string,
+  forms: LandingForms,
+  short: LandingForms
+): { forms: LandingForms; short: LandingForms } | null {
   const name = named(typed);
-  return forms.n === name || !sameScript(name, forms.n ?? '') ? null : { n: name };
+  const said = forms.n ?? '';
+  if (said === name || !sameScript(name, said)) return { forms, short };
+  if (spelled(said) !== spelled(name))
+    return Object.keys(forms).length > 1 ? null : { forms: { n: name }, short: {} };
+  const mark = name.match(APOSTROPHE)?.[0];
+  const marked = (all: LandingForms): LandingForms => {
+    const next: LandingForms = {};
+    for (const form of LANDING_CASES) {
+      const text = all[form];
+      if (text) next[form] = mark ? text.replace(APOSTROPHE, mark) : text;
+    }
+    return next;
+  };
+  return { forms: { ...marked(forms), n: name }, short: marked(short) };
 }
 
 export function readFormsAnswer(
@@ -468,11 +494,13 @@ export function readFormsAnswer(
     if (!code || !ask.languages.includes(code) || result[code]) continue;
     const { person, product } = entityForms(ask, raw, code);
     if ((ask.person && !person) || (ask.product && !product)) continue;
-    const typedPerson = person && asTyped(person.forms, ask.person!);
-    const typedProduct = product && asTyped(product.forms, ask.product!);
+    const mine = person && ofTyped(ask.person!, person.forms, person.short);
+    const goods = product && ofTyped(ask.product!, product.forms, {});
+    // A language whose cases were thrown away still stands, without them: the name goes in there
+    // as it was typed, and the page says that there are no cases.
     result[code] = {
-      ...(person ? { person: typedPerson ? { forms: typedPerson, short: {} } : person } : {}),
-      ...(product ? { product: { forms: typedProduct ?? product.forms } } : {})
+      ...(mine ? { person: mine } : {}),
+      ...(goods ? { product: { forms: goods.forms } } : {})
     };
   }
   return Object.keys(result).length * 2 < ask.languages.length ? null : result;

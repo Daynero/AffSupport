@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import {
   chmod,
+  copyFile,
+  mkdir,
   readdir,
   readFile,
   rename,
@@ -689,6 +691,160 @@ describe('a project somebody handed over', () => {
       state.media = { m1: { file: 'nobody.png' } };
     });
     await expect(reopen()).rejects.toMatchObject({ code: 'LANDING_UNREADABLE' });
+  });
+});
+
+describe('the archive that comes out', () => {
+  for (const [shape, top] of [
+    ['in the one folder it came in', 'detoxin_pl/'],
+    ['with no folder around it, as it came', '']
+  ] as const)
+    it(`has the files ${shape}`, async () => {
+      const { view, call } = await openUpload({
+        [`${top}index.html`]: '<p>One</p>',
+        [`${top}css/a.css`]: 'p{}'
+      });
+      await finishExport(call, view.id, AS_IS);
+      const files = await readLandingZip(path.join(downloads(), 'Landing.zip'));
+      expect([...files.keys()].sort()).toEqual([`${top}css/a.css`, `${top}index.html`]);
+    });
+});
+
+describe('opening a landing again', () => {
+  const files = { 'index.html': '<p>Once more</p>' };
+
+  it('finds its work after the archive was renamed and moved', async () => {
+    const [here, there] = [path.join(root, 'here'), path.join(root, 'there')];
+    await mkdir(here, { recursive: true });
+    await mkdir(there, { recursive: true });
+    const zip = await writeLandingZip(path.join(here, 'Shop.zip'), files);
+    const first = await opener().open({ name: 'Shop.zip', kind: 'zip', path: zip, beside: here });
+    await first.save({ revision: 0, state: { ...emptyLandingState(), language: 'es' } });
+    await opener().close(first.id);
+
+    const moved = path.join(there, 'Copy.zip');
+    await copyFile(zip, moved);
+    const again = await opener().open({
+      name: 'Copy.zip',
+      kind: 'zip',
+      path: moved,
+      beside: there
+    });
+    expect([again.folder, again.id, again.state.language]).toEqual([first.folder, first.id, 'es']);
+    expect(await readdir(there)).toEqual(['Copy.zip']);
+  });
+
+  it('says that a damaged project is damaged, and leaves it where it is', async () => {
+    const zip = await writeLandingZip(path.join(root, 'Broken.zip'), files);
+    const source = { name: 'Broken.zip', kind: 'zip', path: zip, beside: root } as const;
+    const first = await opener().open(source);
+    expect(first.view().damaged).toBeUndefined();
+    await opener().close(first.id);
+    const written = path.join(first.folder, 'project.json');
+    await writeFile(written, '{"version":1,');
+
+    const again = await opener().open(source);
+    expect(again.folder).toBe(path.join(root, 'Broken 2.soty-landing'));
+    expect(again.view().damaged).toBe('Broken.soty-landing');
+    expect(await readFile(written, 'utf8')).toBe('{"version":1,');
+    await again.save({ revision: 0, state: emptyLandingState() });
+    expect(again.view().damaged).toBeUndefined();
+  });
+});
+
+describe('names that not every disk takes', () => {
+  it('gives such a file a plain name, tells the landing, and tells the person', async () => {
+    const { view, call } = await openUpload({
+      'index.html':
+        '<link href="css/style.css?ver=1.2" rel="stylesheet"><p>One</p>' +
+        '<link href="css/theme.css%3Fver=2" rel="stylesheet"><img src="img/A.png">' +
+        '<img src="img/a.png"><script src="js/aux.js"></script><p>my style.css?ver=1.2x</p>',
+      'css/style.css?ver=1.2': 'p{color:red}',
+      'css/theme.css?ver=2': 'p{color:blue}',
+      'img/a.png': 'small',
+      'img/A.png': 'capital',
+      'js/aux.js': 'var x = 1;',
+      '.git/HEAD': 'ref',
+      'node_modules/lib/demo.html': '<p>Not the landing</p>'
+    });
+    expect(view.pages.map(page => page.path)).toEqual(['index.html']);
+    expect(view.renamed?.map(one => one.from).sort()).toEqual([
+      'css/style.css?ver=1.2',
+      'css/theme.css?ver=2',
+      'img/A.png',
+      'js/aux.js'
+    ]);
+    await finishExport(call, view.id, AS_IS);
+    const files = await readLandingZip(path.join(downloads(), 'Landing.zip'));
+    expect([...files.keys()].filter(name => !name.startsWith('node_modules/')).sort()).toEqual([
+      'css/style.css',
+      'css/theme.css',
+      'img/A-2.png',
+      'img/a.png',
+      'index.html',
+      'js/_aux.js'
+    ]);
+    expect(files.get('index.html')!.toString()).toBe(
+      '<link href="css/style.css" rel="stylesheet"><p>One</p>' +
+        '<link href="css/theme.css" rel="stylesheet"><img src="img/A-2.png">' +
+        '<img src="img/a.png"><script src="js/_aux.js"></script><p>my style.css?ver=1.2x</p>'
+    );
+    expect(files.get('img/A-2.png')!.toString()).toBe('capital');
+  });
+});
+
+describe('work on a piece that a new reading does not find', () => {
+  const page = (second: string, rest: string) => `<p>Same</p><p>${second}</p>${rest}`;
+  const WHOLE = page('Same', '<img src="a.png"><a href="https://one.example/">Go</a>');
+
+  it('waits in the project file and comes back with the piece', async () => {
+    const from = await writeLandingFolder(path.join(root, 'site'), {
+      'index.html': WHOLE,
+      'a.png': 'a picture'
+    });
+    const first = await opener().open({ name: 'site', kind: 'folder', path: from, beside: root });
+    const { id, folder } = first;
+    const [, second] = first.view().blocks.filter(one => one.source === 'Same');
+    const block = second!.id;
+    const media = first.view().media[0]!.id;
+    const link = first.view().links[0]!.id;
+    const state: LandingEditState = {
+      ...emptyLandingState(),
+      templates: { [block]: 'Same {price}' },
+      translations: { uk: { [block]: 'Те саме' } },
+      edits: { [und]: { [block]: 'Mine' } },
+      media: { [media]: { scale: 150 } },
+      pictures: { [media]: true },
+      links: { [link]: 'https://two.example/' }
+    };
+    const boxes = { [media]: [{ v: 400, w: 100, h: 50, x: 0 }] };
+    await first.save({ revision: 0, state, boxes });
+    await opener().close(id);
+
+    // As if a newer app read the page into other pieces.
+    const source = path.join(folder, 'source', 'index.html');
+    await writeFile(source, page('Other', ''));
+    const without = await opener().openRecent(id);
+    expect(without.view().state).toEqual(emptyLandingState());
+    expect(without.view().boxes).toEqual({});
+    // The landing's language is found out while the work waits; saving does not drop it.
+    const spanish = { ...emptyLandingState(), language: 'es', languages: ['es'] };
+    await without.save({ revision: 1, state: spanish });
+    await opener().close(id);
+
+    await writeFile(source, WHOLE);
+    const again = await opener().openRecent(id);
+    expect(again.view().state).toEqual({
+      ...state,
+      language: 'es',
+      languages: ['es'],
+      edits: { es: { [block]: 'Mine' } }
+    });
+    expect(again.view().boxes).toEqual(boxes);
+    const written = JSON.parse(await readFile(path.join(folder, 'project.json'), 'utf8')) as {
+      lost: unknown;
+    };
+    expect(written.lost).toEqual({ blocks: {}, media: {}, links: {} });
   });
 });
 

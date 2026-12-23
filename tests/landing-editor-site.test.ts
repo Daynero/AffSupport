@@ -195,6 +195,18 @@ describe('a landing of several pages (097)', () => {
     expect(back.entities).toEqual(start.entities);
   });
 
+  it('mends a slip in the scheme of a typed address', () => {
+    const slips = {
+      'https//shop.example/go': 'https://shop.example/go',
+      'https:/shop.example': 'https://shop.example',
+      'http:shop.example': 'http://shop.example',
+      'http://shop .example': 'http://shop.example',
+      'https://shop.example/a b': 'https://shop.example/a b'
+    };
+    for (const [typed, href] of Object.entries(slips))
+      expect(landingAddress(site, 'index.html', typed)).toEqual({ href });
+  });
+
   it('refuses an address that runs a script, and reads the state back', () => {
     for (const bad of [
       'javascript:alert(1)',

@@ -6745,7 +6745,19 @@ export const en = {
   landingEditorResetAll: 'Reset everything',
   landingEditorResetAllTitle: 'Reset every change?',
   landingEditorResetAllBody:
-    'Texts, files, sizes and addresses go back to what they were. Translations stay.',
+    'Texts, files, sizes and addresses go back to what they were, edits of translations too. Translations stay.',
+  landingEditorMore: 'More',
+  landingEditorStop: 'Stop',
+  landingEditorRenamed:
+    'Files with unusual names were renamed so that any disk can hold them: {names}',
+  landingEditorHiddenFields:
+    'Hidden form fields still hold the old words, the editor leaves them: {fields}',
+  landingEditorDamaged:
+    'The saved project in “{name}” is damaged and could not be read. A new one is open; the old folder is untouched.',
+  landingEditorPartial:
+    'Not everything was read: some texts, pictures or links are not in the editor. They stay as they were in the finished landing.',
+  landingEditorScriptsOff:
+    'Scripts from other sites are off in the preview. They work in the downloaded landing.',
   landingEditorLink: 'Link',
   landingEditorAddress: 'Link address',
   landingEditorBadAddress: 'This address cannot be used',
@@ -6762,5 +6774,5 @@ export const en = {
   landingEditorAnotherFile: 'Another file already',
   landingEditorSameFiles: 'Replace here too: {count}',
   landingEditorNextMatch: 'Next match',
-  landingEditorAllPages: 'On all pages: {count}'
+  landingEditorAllPages: 'Covers all pages: {count}'
 } as const;

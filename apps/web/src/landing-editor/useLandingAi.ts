@@ -20,6 +20,7 @@ import {
   type LandingPicturesAsk,
   type LandingTextAnswers
 } from '@video-compressor/shared';
+import { useOptionalAuth } from '../auth/AuthContext';
 import { refreshCredits, useCredits } from '../credits/store';
 import { useCellsVisible } from '../credits/useCellsVisible';
 import { useI18n } from '../i18n';
@@ -39,6 +40,8 @@ export interface AiRun {
   subject: string | null;
   done: number;
   total: number;
+  /** «Stop» was pressed: the part already asked is the last. */
+  stopping?: boolean;
 }
 
 /** Another part would fail the same way: no money, no session, no connection. */
@@ -87,10 +90,34 @@ function renewKey(job: string): void {
   }
 }
 
-/** One press. `from`: the landing as it was then. */
+/** One press. `from`: the landing as it was then; `said`: the failures it has told of. */
 interface Work {
   stopped: boolean;
+  /** No further part is asked; the one on its way is paid for, and is still laid down. */
+  halted: boolean;
   from: LandingEditState;
+  said: Set<string>;
+}
+
+/**
+ * The parts of one press, one after another: the same refusal twice in a row would only come
+ * again. A spent key is not counted: each part gets a new one, and the next press goes on.
+ */
+function partFailures(): { worked: () => void; again: (caught: unknown) => boolean } {
+  let last: string | null = null;
+  return {
+    worked: () => {
+      last = null;
+    },
+    again: caught => {
+      const code = teamErrorCodeOf(caught) ?? (caught instanceof Error ? caught.message : '');
+      if (STOPS.has(code)) return true;
+      if (code === 'KEY_REUSED') return false;
+      const twice = code === last;
+      last = code;
+      return twice;
+    }
+  };
 }
 
 /** The price of everything still to be asked; null when there is nothing to ask. */
@@ -124,6 +151,9 @@ export function useLandingAi(
 ) {
   const { t } = useI18n();
   const { status } = useCredits();
+  // Whose job it is: the server keeps one list of keys for everybody, and the same landing opened
+  // by two people would otherwise ask under one.
+  const person = useOptionalAuth()?.user?.id ?? null;
   // Without a bought space there is no AI in the editor, no price and no word of чарунки; the
   // server refuses such an ask on its own. Editing by hand and export stay.
   const offered = useCellsVisible();
@@ -132,8 +162,8 @@ export function useLandingAi(
   const live = useRef(true);
   /** Pictures that no browser can draw. */
   const [unread, setUnread] = useState<ReadonlySet<string>>(() => new Set());
-  const tell = useRef({ t, onLanguage, onFailure });
-  tell.current = { t, onLanguage, onFailure };
+  const tell = useRef({ t, onLanguage, onFailure, person });
+  tell.current = { t, onLanguage, onFailure, person };
   const { current, change, view } = project;
   const { blocks } = view;
 
@@ -151,7 +181,8 @@ export function useLandingAi(
     ) => {
       const price = landingAskPrice(question);
       if (price === null) throw new Error('INVALID_INPUT');
-      const job = { fn: 'landing-text', price, body: { ...question }, about: 'landing-editor' };
+      const about = ['landing-editor', tell.current.person];
+      const job = { fn: 'landing-text', price, body: { ...question }, about };
       const name = await paidJobKey(job);
       try {
         const answer = await askPaid(job, freshKey(name));
@@ -161,8 +192,12 @@ export function useLandingAi(
         const { copy, freshKey: spent } = paidFailure(teamErrorCodeOf(caught), details);
         if (spent) renewKey(name);
         const say = tell.current;
-        if (live.current && !mine.stopped)
-          say.onFailure(copy ? say.t(copy) : teamErrorMessageFor(caught, say.t));
+        const sentence = copy ? say.t(copy) : teamErrorMessageFor(caught, say.t);
+        // Several parts that fail alike are told of once.
+        if (live.current && !mine.stopped && !mine.said.has(sentence)) {
+          mine.said.add(sentence);
+          say.onFailure(sentence);
+        }
         throw caught;
       } finally {
         void refreshCredits();
@@ -175,7 +210,7 @@ export function useLandingAi(
   const start = useCallback(
     (first: AiRun, job: (mine: Work) => Promise<void>) => {
       if (work.current) return;
-      const mine: Work = { stopped: false, from: current() };
+      const mine: Work = { stopped: false, halted: false, from: current(), said: new Set() };
       work.current = mine;
       setRun(first);
       void job(mine).finally(() => {
@@ -200,6 +235,12 @@ export function useLandingAi(
     return mine.from;
   }, []);
   const working = useCallback(() => work.current !== null, []);
+  /** The person's «Stop»: what is done stays, and nothing is charged beyond it. */
+  const halt = useCallback(() => {
+    if (!work.current) return;
+    work.current.halted = true;
+    setRun(before => before && { ...before, stopping: true });
+  }, []);
 
   const analyze = useCallback(() => {
     const question = landingAnalyzeAsk(blocks);
@@ -230,12 +271,19 @@ export function useLandingAi(
         let made = 0;
         let refused = 0;
         let failure: unknown = null;
+        let cut = false;
+        const failures = partFailures();
         for (const [index, question] of asks.entries()) {
           // Nobody is there to see the rest, and it is not paid for.
           if (mine.stopped || !live.current) return attempt.canceled();
+          if (mine.halted) {
+            cut = true;
+            break;
+          }
           try {
             const { translation } = await ask(question, mine);
             if (mine.stopped) return attempt.canceled();
+            failures.worked();
             // A line the server threw away as broken is not translated either.
             refused += question.blocks.filter(({ id }) => !(id in translation.blocks)).length;
             change(state => {
@@ -262,13 +310,20 @@ export function useLandingAi(
             if (made === 1 && live.current) tell.current.onLanguage(to);
           } catch (caught) {
             failure = caught;
-            if (STOPS.has(teamErrorCodeOf(caught) ?? '')) break;
+            if (failures.again(caught)) break;
           }
           if (live.current && !mine.stopped)
-            setRun({ action: 'translate', subject: to, done: index + 1, total });
+            setRun({
+              action: 'translate',
+              subject: to,
+              done: index + 1,
+              total,
+              stopping: mine.halted
+            });
         }
         if (mine.stopped) return attempt.canceled();
         if (failure) attempt.failed(failure);
+        else if (cut) attempt.canceled();
         else attempt.done(total);
         if (!failure && refused && live.current)
           tell.current.onFailure(tell.current.t('landingEditorPartLeft'));
@@ -329,7 +384,11 @@ export function useLandingAi(
           }
           change(state => put(state, cases, short));
           attempt.done();
-          if (live.current) done();
+          if (!live.current) return;
+          done();
+          // Paid for, but a language came back without the cases of this name: said, not hidden.
+          if (question.languages.some(language => !cases[language]))
+            tell.current.onFailure(tell.current.t('landingEditorNoCases'));
         } catch (caught) {
           if (mine.stopped) return attempt.canceled();
           attempt.failed(caught);
@@ -354,6 +413,7 @@ export function useLandingAi(
       const broken: string[] = [];
       let images: LandingPicturesAsk['images'] = [];
       let failure: unknown = null;
+      const failures = partFailures();
       const gone = () => mine.stopped || !live.current;
       for (const [index, ids] of left.entries()) {
         if (gone()) return attempt.canceled();
@@ -375,6 +435,7 @@ export function useLandingAi(
           try {
             const { pictures } = await ask({ action: 'pictures', images }, mine);
             if (mine.stopped) return attempt.canceled();
+            failures.worked();
             const found: Record<string, boolean> = {};
             for (const same of left) {
               const words = pictures[same[0]!];
@@ -383,7 +444,7 @@ export function useLandingAi(
             change(state => applyPictures(state, found), group);
           } catch (caught) {
             failure = caught;
-            if (STOPS.has(teamErrorCodeOf(caught) ?? '')) break;
+            if (failures.again(caught)) break;
           }
           images = [];
         }
@@ -406,6 +467,7 @@ export function useLandingAi(
     run,
     working,
     stop,
+    halt,
     missing,
     analyze,
     translate,

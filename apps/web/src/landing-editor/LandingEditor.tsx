@@ -61,6 +61,7 @@ import { TopBar } from './TopBar';
 import { useExport } from './useExport';
 import { useLandingAi } from './useLandingAi';
 import { useLeaveGuard } from './useLeaveGuard';
+import { useNarrow } from './useNarrow';
 import { usePages } from './usePages';
 import type { StageControl } from './usePreview';
 import { useProject } from './useProject';
@@ -69,6 +70,8 @@ import { useProject } from './useProject';
 const MEASURE_AFTER_MS = 600;
 /** A page that did not answer is measured again, but not for ever. */
 const MEASURE_TRIES = 3;
+/** Kept in the browser once the note about other sites' scripts has been said. */
+const SCRIPTS_NOTED = 'soty.landingEditor.scriptsNoted';
 const ALL: readonly LandingHighlight[] = ['person', 'product', 'price', 'own'];
 
 const isTyping = (target: EventTarget | null) =>
@@ -110,6 +113,36 @@ export function LandingEditor({
 
   /** Where the local app serves the landing now; the stage follows once nothing is typed in it. */
   const [served, setServed] = useState(view.previewUrl);
+  // The preview runs the landing's own scripts only: said once, or the page looks broken.
+  useEffect(() => {
+    if (!push) return;
+    try {
+      if (localStorage.getItem(SCRIPTS_NOTED)) return;
+      localStorage.setItem(SCRIPTS_NOTED, '1');
+    } catch {
+      return;
+    }
+    push({ tone: 'info', text: t('landingEditorScriptsOff'), sticky: true });
+  }, [push, t]);
+  // What the local app could not take in as it is: said once for a project that is opened.
+  const told = useRef<string | null>(null);
+  useEffect(() => {
+    if (!push || told.current === view.id) return;
+    told.current = view.id;
+    if (view.renamed?.length) {
+      const names = view.renamed.slice(0, 5).map(one => `${one.from} → ${one.to}`);
+      const more = view.renamed.length - names.length;
+      const list = `${names.join(', ')}${more > 0 ? ` (+${more})` : ''}`;
+      push({ tone: 'info', text: t('landingEditorRenamed', { names: list }), sticky: true });
+    }
+    if (view.damaged)
+      push({
+        tone: 'error',
+        text: t('landingEditorDamaged', { name: view.damaged }),
+        sticky: true
+      });
+    if (view.partial) push({ tone: 'info', text: t('landingEditorPartial'), sticky: true });
+  }, [push, t, view]);
   const project = useProject(view, code => reportSaveFailure(code, flow), setServed);
   const { state, boxes, files, change, current, addBoxes, addFile, settle, undo, redo, flush } =
     project;
@@ -117,7 +150,13 @@ export function LandingEditor({
   const [chosen, setChosen] = useState(() => sourceLanguage(view.state));
   const languages = landingLanguages(state);
   const language = languages.includes(chosen) ? chosen : languages[0]!;
-  const [device, setDevice] = useState<Device>('desktop');
+  const narrow = useNarrow();
+  const [picked, setDevice] = useState<Device | null>(null);
+  const device = picked ?? (narrow ? 'phone' : 'desktop');
+  /** Another tab saved this landing: it can only be read again. */
+  const frozen = project.status === 'conflict';
+  /** The page reset last, and the landing as that left it. */
+  const [wiped, setWiped] = useState<{ page: string; left: LandingEditState } | null>(null);
   const [outline, setOutline] = useState(true);
   const [shown, setShown] = useState<ReadonlySet<LandingHighlight>>(() => new Set(ALL));
   const [query, setQuery] = useState('');
@@ -182,8 +221,14 @@ export function LandingEditor({
   );
   const { run } = ai;
   useEffect(() => {
-    if (run?.action === 'translate' && run.done === 0) lookedAt.current = looking.current;
+    if (run?.action === 'translate' && run.done === 0 && !run.stopping)
+      lookedAt.current = looking.current;
   }, [run]);
+  // Nothing more can be written after another tab saved, so nothing more is bought.
+  const { stop: stopAi } = ai;
+  useEffect(() => {
+    if (frozen) stopAi();
+  }, [frozen, stopAi]);
 
   /** What is being typed goes to the disk with the rest. */
   const saveAll = useCallback(async () => {
@@ -231,10 +276,10 @@ export function LandingEditor({
     return from.includes(current());
   };
   const takeBack = () => {
-    if (!stopWork()) undo();
+    if (!frozen && !stopWork()) undo();
   };
   const putBack = () => {
-    if (!project.canRedo) return;
+    if (frozen || !project.canRedo) return;
     stopWork();
     redo();
   };
@@ -289,7 +334,8 @@ export function LandingEditor({
   };
 
   const replace = async (mediaId: string, file: File) => {
-    if (uploads.current.has(mediaId)) return;
+    // A file dropped on the window reaches even a stage that is shut.
+    if (frozen || uploads.current.has(mediaId)) return;
     const attempt = editorAttempt('media', flow);
     const mine = { from: current() };
     uploads.current.set(mediaId, mine);
@@ -461,7 +507,11 @@ export function LandingEditor({
           title={t('landingEditorEmptyPage')}
         />
       )}
-      <div className="landing-editor-work" data-pages={view.pages.length > 1 || undefined}>
+      <div
+        className="landing-editor-work"
+        data-pages={view.pages.length > 1 || undefined}
+        inert={frozen}
+      >
         {view.pages.length > 1 && (
           <PagesPanel
             project={view.id}
@@ -469,7 +519,12 @@ export function LandingEditor({
             page={page}
             changed={changed}
             onOpen={path => pages.open(path)}
-            onReset={path => change(before => resetPage(before, view, path))}
+            onReset={path => {
+              change(before => resetPage(before, view, path));
+              setWiped({ page: path, left: current() });
+            }}
+            undoable={wiped?.left === state ? wiped.page : null}
+            onUndo={takeBack}
           />
         )}
         <div className="landing-editor-center">
@@ -501,6 +556,7 @@ export function LandingEditor({
                 device={device}
                 mode={mode}
                 busyMedia={busyMedia}
+                covered={exportOpen || Boolean(review)}
                 target={path === page ? pages.target : null}
                 onTarget={pages.reached}
                 onReady={measure}

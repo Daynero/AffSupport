@@ -35,7 +35,8 @@ export const LANDING_MODEL: ClaudeModel = 'claude-haiku-5-5';
 const CALLS = {
   // `maxInput` bounds the prompt for the month's hold: a character is at worst about a token.
   analyze: { feature: 'landing_analyze', effort: 'medium', maxTokens: 8_000, maxInput: 30_000 },
-  translate: { feature: 'landing_translate', effort: 'high', maxTokens: 16_000, maxInput: 16_000 },
+  // Answers have taken up to four tokens a character, thinking included: 16 000 of a full part.
+  translate: { feature: 'landing_translate', effort: 'high', maxTokens: 20_000, maxInput: 16_000 },
   // Twenty languages with six cases of three names are about 7 000 tokens, and thinking as many.
   forms: { feature: 'landing_analyze', effort: 'medium', maxTokens: 20_000, maxInput: 4_000 },
   // 24 pictures of at most 640 px are about 13 000 tokens; the hold has room for a dearer count.
