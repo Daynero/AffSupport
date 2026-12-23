@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { analytics } from './analytics/service';
 import type { en } from './locales/en';
 import { pluralRules } from './lib/plural-rules';
+import { repaint } from './lib/repaint';
 import { dictionaryFor, isLanguageLoaded, loadLanguage } from './dictionaries';
 
 export type Language = 'en' | 'uk';
