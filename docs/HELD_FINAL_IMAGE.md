@@ -138,6 +138,20 @@ from five to forty-five minutes; the loss happens at the filter join, and a `-c 
 afterwards does not repair it. A segment carries its duration in its own container, and the
 concat demuxer honours it: the shipped path produces tracks that agree to **0.0 ms**.
 
+## A video instead of the picture, and an exact length (stitcher, 2026-12-23)
+
+The local stitcher may end a file with a video (`endKind: 'video'` in its own settings or in a
+request; the compressor's switch is not followed). The video comes from the compressor's library
+and by the compressor's rules (`compressor/end-video-tail.ts`): one of the chosen at random for
+every file, Soty's shared pool when there is none of one's own, and the held picture described
+here when no video could be used; `StitchJob.tail` says which it was. With no picture either,
+the run fails as `STITCH_VIDEO_UNAVAILABLE`. A clip shorter than the final part is repeated, a
+longer one gives its beginning, its sound is never taken. The picture is made by `tail-video.ts`,
+so the rate stays constant and every sync sample is an IDR frame. The length is the preset as
+before, or `finalDurationRangeSeconds`: whole minutes from 1 to 60, `[n, n]` for exactly that long,
+otherwise any second of the range, for a picture as well as for a video. An agent that takes these
+fields advertises `stitcher-end-video-v1`.
+
 ## Things that will bite
 
 - **`-bf 0` on the image.** The screen is assembled from its own repeats by stream copy, which

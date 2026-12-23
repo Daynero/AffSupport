@@ -12,6 +12,7 @@ import {
   RESTITCH_DETECTOR_VERSION,
   type TeamRestitchDefaults
 } from '../packages/shared/src/team/restitch.js';
+import { defaultImageEmbeddingSettings } from '../packages/shared/src/types.js';
 import {
   builtinScreenBytes,
   builtinScreenId,
@@ -21,7 +22,8 @@ import {
 import {
   createRestitchDelegate,
   drawnFinalDurationSeconds,
-  screensFromResolved
+  screensFromResolved,
+  spaceScreens
 } from '../apps/agent/src/team-bridge/restitch.js';
 import { restitchPrepReport } from '../apps/agent/src/team-bridge/transfer.js';
 import type { TeamProcessDelegateInput } from '../apps/agent/src/team-bridge/process.js';
@@ -246,6 +248,33 @@ describe('the space’s own duration range (071)', () => {
     );
     // Not centre ± 5 minutes (1680), the person's own lower edge.
     expect(screens.endDurationSeconds).toBe(900);
+  });
+});
+
+describe('a member’s own compressor settings', () => {
+  it('never reach the space: neither the chosen picture nor the from–to length', () => {
+    const picture = (id: string) => ({
+      id,
+      fileName: `${id}.png`,
+      width: 1080,
+      height: 1080,
+      size: 1024,
+      mimeType: 'image/png' as const,
+      extension: '.png' as const
+    });
+    const screens = spaceScreens(
+      {
+        ...defaultImageEmbeddingSettings(),
+        endImages: [picture('space'), picture('second')],
+        selectedEndImageId: 'second',
+        finalDurationMode: 'random-centered',
+        finalDurationRangeSeconds: [60, 120]
+      },
+      { ...defaults, endImageIds: ['space', 'second'], customFinalDurationSeconds: 1800 },
+      () => 0
+    );
+    expect(screens.endImageId).toBe('space');
+    expect(screens.endDurationSeconds).toBe(1800);
   });
 });
 

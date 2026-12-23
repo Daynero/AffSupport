@@ -1,27 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useToolOpened } from '../tools/tool-active';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIntakeHeight } from '../components/useIntakeHeight';
-import { SettingsPanelHeader } from '../components/SettingsPanelHeader';
+import { useSettingsOpen } from '../components/useSettingsOpen';
+import { SettingsBody, SettingsPanelHeader } from '../components/SettingsPanelHeader';
+import { BatchBar, type BatchAction } from '../components/BatchBar';
+import { FileList } from '../tools/FileList';
+import { batchNext } from '../components/batch-next';
+import { toggleSelection } from '../queue-ui';
+import { Ban, Crown, Files, FolderOpen, Pause, Play, RefreshCw, Sparkles } from 'lucide-react';
 import {
-  AlertTriangle,
-  Ban,
-  Broom,
-  Check,
-  Crown,
-  Files,
-  FolderOpen,
-  Loader,
-  Pause,
-  Play,
-  Sparkles,
-  Trash2
-} from 'lucide-react';
-import {
+  LANDING_ERROR_CODES,
+  knownErrorCode,
   LANDING_JOB_LIFECYCLE,
-  canTransition,
   isSettled,
   type LandingEvent,
   type LandingJob,
-  type LandingJobStatus,
   type LandingSettings,
   isNewerSnapshot,
   defaultLandingSettings,
@@ -31,15 +24,6 @@ import {
   type LandingState
 } from '@video-compressor/shared';
 
-/**
- * Can this landing be stopped right now?
- *
- * Asked of the same table the agent enforces, so the button the interface offers and the
- * request the agent accepts cannot disagree.
- */
-function landingStoppable(status: LandingJobStatus): boolean {
-  return canTransition(LANDING_JOB_LIFECYCLE, status, 'cancelled');
-}
 import {
   toolEventUrl,
   landingFolderBegin,
@@ -56,24 +40,14 @@ import { DropZone } from '../components/DropZone';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { useToolStateRead } from '../lib/use-tool-state-read';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
-import { compactPath } from '../format';
+import { compactPath, formatSize } from '../format';
 import { landingCountKey, useI18n, type Translate } from '../i18n';
 import { usePageEntrance } from '../lib/navigation';
 import { analytics } from '../analytics/service';
 import { analyticsRunId, toolJobActivityEvents } from '../analytics/tools';
 import { landingFailureError, trackToolError, type ToolErrorStage } from '../analytics/errors';
-import { LandingJobCard } from './LandingJobCard';
-import {
-  Alert,
-  Button,
-  Checkbox,
-  HelpTip,
-  IconButton,
-  RadioGroup,
-  Spinner,
-  Switch,
-  useCompactToolbar
-} from '../components/ui/index';
+import { LandingJobCard, landingErrorKey, landingJobProgress } from './LandingJobCard';
+import { Alert, HelpTip, RadioGroup, Spinner, Switch } from '../components/ui/index';
 
 interface ToastMessage {
   id: number;
@@ -127,10 +101,7 @@ export default function LandingOptimizerPage() {
   const connected = connection === 'connected';
   const previousAnalyticsJobs = useRef<LandingJob[] | null>(null);
 
-  useEffect(() => {
-    document.title = t('pageTitleLanding');
-    analytics.track('tool_opened', { tool_identifier: 'landing-optimizer' });
-  }, []);
+  useToolOpened('landing-optimizer', t('pageTitleLanding'));
 
   // Read again after every recovery, and said out loud when it fails (032 W12).
   const { stateError } = useToolStateRead(readLandingState, applyState, {
@@ -168,7 +139,17 @@ export default function LandingOptimizerPage() {
   ) => {
     const message = error instanceof Error ? error.message : '';
     if (['CONNECTION_FAILED', 'TIMEOUT', 'PAIRING_REQUIRED'].includes(message)) reconnect();
-    addToast(message && message.length < 120 ? message : t('landingResultFailedTitle'), 'error');
+    // A code is for the journal; the person gets its sentence.
+    const code = knownErrorCode(LANDING_ERROR_CODES, message);
+    const isCode = /^[A-Z][A-Z_]+$/.test(message);
+    addToast(
+      code
+        ? t(landingErrorKey(code))
+        : message && message.length < 120 && !isCode
+          ? message
+          : t('landingResultFailedTitle'),
+      'error'
+    );
     // 031 FR-052: the code and the stage, never the message the toast just showed.
     const run = analyticsRunId(runId);
     trackToolError({
@@ -179,10 +160,9 @@ export default function LandingOptimizerPage() {
     });
   };
 
-  const { ref: toolbarRow, compactActions, compactChips } = useCompactToolbar();
-  /* The compressor's own selection, for the same reason it has one: a queue of landings is a
-     list of things you want to act on some of, not all of. */
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [lastSelectedIndex, setLastSelectedIndex] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
   const jobs = state?.jobs ?? (state?.job ? [state.job] : []);
   useEffect(() => {
     for (const event of toolJobActivityEvents(
@@ -217,40 +197,26 @@ export default function LandingOptimizerPage() {
     previousAnalyticsJobs.current = jobs;
   }, [jobs]);
   const visibleJobs = useMemo(() => [...jobs].sort((a, b) => b.createdAt - a.createdAt), [jobs]);
-  /* Selecting is only meaningful for landings the buttons can actually act on, and a landing
-     that is running is not one of them — it has its own pause and stop on its card. */
-  const selectableIds = useMemo(
-    () => jobs.filter(job => job.status !== 'processing').map(job => job.id),
-    [jobs]
-  );
-  // A selection cannot outlive the rows it names.
-  useEffect(() => {
-    setSelected(current => {
-      const next = new Set([...current].filter(id => selectableIds.includes(id)));
-      return next.size === current.size ? current : next;
-    });
-  }, [selectableIds]);
-  const selectedReady = useMemo(
-    () => jobs.filter(job => selected.has(job.id) && job.status === 'ready'),
-    [jobs, selected]
-  );
-  const runningJob = useMemo(() => jobs.find(job => job.status === 'processing') ?? null, [jobs]);
-
-  const counts = useMemo(
-    () => ({
-      processing: jobs.filter(job => job.status === 'processing').length,
-      completed: jobs.filter(job => job.status === 'completed').length,
-      failed: jobs.filter(job => job.status === 'failed').length
-    }),
-    [jobs]
-  );
+  // A running landing has its own pause and stop on its row, and is not picked.
+  const selectableIds = visibleJobs.filter(job => job.status !== 'processing').map(job => job.id);
+  // A row that has gone, or has started, is no longer part of the selection.
+  const picked = new Set(selectableIds.filter(id => selected.has(id)));
+  const runningJob = jobs.find(job => job.status === 'processing') ?? null;
+  const active = jobs.filter(job => job.status === 'processing' || job.status === 'queued').length;
+  const completed = jobs.filter(job => job.status === 'completed');
+  const failed = jobs.filter(job => job.status === 'failed');
+  const ready = jobs.filter(job => job.status === 'ready').map(job => job.id);
+  const finished = jobs.filter(job => isSettled(LANDING_JOB_LIFECYCLE, job.status));
+  const empty = jobs.length === 0;
+  const progress = useRunProgress(jobs);
   // Before the first snapshot arrives, the same defaults the agent would have sent.
   const settings = state?.settings ?? defaultLandingSettings();
-  const readyJobs = jobs.filter(job => job.status === 'ready');
-  const finishedJobs = jobs.filter(job => isSettled(LANDING_JOB_LIFECYCLE, job.status));
-  const stoppable = jobs.some(job => landingStoppable(job.status));
-  /** What the primary would start right now: the selection when there is one, else everything. */
-  const runnable = selected.size ? selectedReady : readyJobs;
+
+  /** A started row has had its press: left selected, it would offer itself again once done. */
+  const deselect = (ids: readonly string[]) => {
+    setSelected(current => new Set([...current].filter(id => !ids.includes(id))));
+    setLastSelectedIndex(null);
+  };
 
   const updateSettings = async (patch: Partial<LandingSettings>) => {
     try {
@@ -321,19 +287,71 @@ export default function LandingOptimizerPage() {
     }
   };
 
-  const start = async (jobId: string) => {
-    try {
-      applyState(
-        await request<LandingState>(`/api/landing/jobs/${encodeURIComponent(jobId)}/start`, 'POST')
-      );
-      const runId = analyticsRunId(jobId);
+  // One start per landing, each on the id its terminal will carry (031 FR-050).
+  const trackStarts = (ids: readonly string[]) => {
+    for (const id of ids) {
+      const runId = analyticsRunId(id);
       analytics.track('landing_optimization_started', {
         tool_identifier: 'landing-optimizer',
         file_count: 1,
         ...(runId ? { run_id: runId } : {})
       });
+    }
+  };
+
+  const start = async (jobId: string) => {
+    try {
+      applyState(
+        await request<LandingState>(`/api/landing/jobs/${encodeURIComponent(jobId)}/start`, 'POST')
+      );
+      deselect([jobId]);
+      trackStarts([jobId]);
     } catch (error) {
       handleError(error, 'optimize', jobId);
+    }
+  };
+
+  /*
+   * The toolbar's run: the ready ones as they are, the finished ones prepared again first. The
+   * agent's repeat only prepares a new landing, so its id is read off the snapshot and started
+   * with the rest. One that cannot be prepared stays selected and holds nobody else back.
+   */
+  const run = async (ids: readonly string[]) => {
+    setBusy(true);
+    const fresh = ids.filter(id => ready.includes(id));
+    const known = new Set(jobs.map(job => job.id));
+    const refused = new Set<string>();
+    try {
+      for (const job of jobs.filter(one => ids.includes(one.id) && one.status !== 'ready')) {
+        try {
+          const next = await request<LandingState>(
+            `/api/landing/jobs/${encodeURIComponent(job.id)}/repeat`,
+            'POST'
+          );
+          applyState(next);
+          // The newest of the same name: a landing somebody adds meanwhile is not ours to start.
+          const added = next.jobs
+            .filter(one => !known.has(one.id) && one.status === 'ready' && one.name === job.name)
+            .at(-1);
+          for (const one of next.jobs) known.add(one.id);
+          if (!added) continue;
+          fresh.push(added.id);
+          // Such a row holds no result, and its replacement is now in the list.
+          if (job.status !== 'completed') await remove(job.id);
+        } catch (error) {
+          refused.add(job.id);
+          handleError(error, 'optimize', job.id);
+        }
+      }
+      if (fresh.length) {
+        applyState(await requestBody<LandingState>('/api/landing/start', { ids: fresh }));
+        trackStarts(fresh);
+      }
+      deselect(ids.filter(id => !refused.has(id)));
+    } catch (error) {
+      handleError(error);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -365,34 +383,10 @@ export default function LandingOptimizerPage() {
     }
   };
 
-  /**
-   * Stops every landing this tool shows and says how many. The count comes from
-   * what this window could see before the call, so a click that lands just
-   * after the last one finished reports honestly.
-   */
-  const startSelected = async () => {
-    const ids = (selected.size ? selectedReady : readyJobs).map(job => job.id);
-    if (!ids.length) return;
-    try {
-      applyState(await requestBody<LandingState>('/api/landing/start', { ids }));
-      // One start per landing, each on the id its terminal will carry (031 FR-050).
-      for (const id of ids) {
-        const runId = analyticsRunId(id);
-        analytics.track('landing_optimization_started', {
-          tool_identifier: 'landing-optimizer',
-          file_count: 1,
-          ...(runId ? { run_id: runId } : {})
-        });
-      }
-    } catch (error) {
-      handleError(error);
-    }
-  };
-
   const removeSelected = async () => {
-    if (!selected.size) return;
+    if (!picked.size) return;
     try {
-      applyState(await requestBody<LandingState>('/api/landing/remove', { ids: [...selected] }));
+      applyState(await requestBody<LandingState>('/api/landing/remove', { ids: [...picked] }));
       setSelected(new Set());
     } catch (error) {
       handleError(error);
@@ -409,24 +403,20 @@ export default function LandingOptimizerPage() {
     }
   };
 
-  /* Holding the whole run means holding the one landing that is running: the rest are queued,
-     and a queued landing is already as stopped as it gets. */
-  const pauseAll = async (paused: boolean) => {
-    if (!runningJob) return;
-    try {
-      applyState(
-        await requestBody<LandingState>(
-          `/api/landing/jobs/${encodeURIComponent(runningJob.id)}/pause`,
-          { paused }
-        )
-      );
-    } catch (error) {
-      handleError(error);
-    }
-  };
+  const pause = (jobId: string, paused: boolean) =>
+    void requestBody<LandingState>(`/api/landing/jobs/${encodeURIComponent(jobId)}/pause`, {
+      paused
+    })
+      .then(applyState)
+      .catch(handleError);
+
+  const reveal = (jobId: string, action: 'open' | 'reveal') =>
+    void request(`/api/landing/jobs/${encodeURIComponent(jobId)}/output/${action}`, 'POST').catch(
+      handleError
+    );
 
   const stopAll = async () => {
-    const stopping = jobs.filter(job => landingStoppable(job.status)).length;
+    const stopping = active;
     try {
       applyState(await request<LandingState>('/api/landing/cancel-all', 'POST'));
       if (stopping) addToast(t('stoppedCount', { count: stopping }));
@@ -462,6 +452,62 @@ export default function LandingOptimizerPage() {
       </>
     );
   }
+
+  const icon = { size: 18, strokeWidth: 1.75, 'aria-hidden': true } as const;
+  const next = batchNext({
+    // Rows can join a queue that is already going, so only an explicit choice counts as «next».
+    running: active > 0 && !ready.some(id => picked.has(id)),
+    selected: picked,
+    ready,
+    repeatable: finished.filter(job => job.repeatable).map(job => job.id),
+    failed: jobs
+      .filter(job => job.status === 'failed' || job.status === 'cancelled')
+      .map(job => job.id),
+    done: completed.length
+  });
+  // Results lie beside their originals, so «the folder» is the one of the latest result.
+  const latest = [...completed]
+    .filter(job => job.outputPath)
+    .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))[0];
+  const folder: BatchAction | null = latest
+    ? {
+        label: t('openResultsFolder'),
+        icon: <FolderOpen {...icon} />,
+        disabled: !connected,
+        run: () => reveal(latest.id, 'reveal')
+      }
+    : null;
+  const startAction = (ids: string[]): BatchAction => {
+    const word =
+      next.kind === 'repeat'
+        ? t('retry')
+        : ids.some(id => picked.has(id))
+          ? t('landingOptimizeSelected')
+          : t('landingOptimizeAll');
+    return {
+      label: `${word} (${ids.length})`,
+      icon: next.kind === 'repeat' ? <RefreshCw {...icon} /> : <Play {...icon} />,
+      disabled: !connected || busy,
+      loading: busy,
+      run: () => void run(ids)
+    };
+  };
+  const primary: BatchAction | null =
+    next.kind === 'running'
+      ? {
+          label: t(runningJob?.paused ? 'resumeAll' : 'pauseAll'),
+          icon: runningJob?.paused ? <Play {...icon} /> : <Pause {...icon} />,
+          // Between two landings nobody is at work, and the button waits rather than goes.
+          disabled: !connected || !runningJob,
+          run: () => runningJob && pause(runningJob.id, !runningJob.paused)
+        }
+      : next.kind === 'start' || next.kind === 'repeat'
+        ? startAction(next.ids)
+        : next.kind === 'folder'
+          ? folder
+          : null;
+  const originalTotal = completed.reduce((sum, job) => sum + job.originalMediaSize, 0);
+  const optimizedTotal = completed.reduce((sum, job) => sum + job.optimizedMediaSize, 0);
 
   return (
     <>
@@ -502,13 +548,15 @@ export default function LandingOptimizerPage() {
             folder and no system dialog offers both at once. */}
         <section ref={intakeRef} className="add-files-section" aria-label={t('landingDropTitle')}>
           <DropZone
+            tool="landing"
+            onSkipped={message => addToast(message, 'warning')}
             disabled={!connected || importing || !state?.tools.ffmpeg}
             importing={importing}
+            spacious={empty}
             chooseFiles={() => void pick('/api/landing/select/zip')}
             addDroppedFiles={() => {}}
             onDropData={data => void onDropData(data)}
             title={t('landingDropTitle')}
-            activeLabel={t('landingDropActive')}
             formats={t('landingDropFormats')}
             importingLabel={t('landingImporting')}
             secondaryAction={{
@@ -520,216 +568,135 @@ export default function LandingOptimizerPage() {
           />
         </section>
 
-        <LandingSettingsPanel
-          settings={settings}
-          disabled={!connected || importing}
-          update={updateSettings}
-          chooseOutputFolder={() => void chooseOutputFolder()}
-          t={t}
-        />
-
-        {jobs.length > 0 && (
-          /* The compressor's toolbar, because it is the same toolbar: counters on the left,
-             actions on the right, and when the row runs out of room the actions drop their
-             words and keep their icons — the measurement is the shared one, so the two tools
-             cannot disagree about when a window is too narrow. */
-          <section className="batch-toolbar" aria-label={t('landingQueueTitle')}>
-            <div
-              className={`batch-toolbar-row ${compactActions ? 'is-compact' : ''} ${
-                compactChips ? 'is-compact-chips' : ''
-              }`.trim()}
-              ref={toolbarRow}
-            >
-              {/* Select-all and the way out of a selection, exactly where the compressor
-                  keeps them. */}
-              <div className="selection-actions">
-                <Checkbox
-                  className="select-all-box"
-                  checked={selectableIds.length > 0 && selected.size === selectableIds.length}
-                  disabled={!connected || selectableIds.length === 0}
-                  onChange={all => setSelected(all ? new Set(selectableIds) : new Set())}
-                  label={<strong>{t('selectAll')}</strong>}
-                />
-                <Button
-                  variant="ghost"
-                  disabled={!connected || selected.size === 0}
-                  onClick={() => setSelected(new Set())}
-                >
-                  {selected.size > 0
-                    ? t('clearSelectionCount', { count: selected.size })
-                    : t('clearSelection')}
-                </Button>
-              </div>
-              <div className="batch-chips" aria-hidden="true">
-                <LandingChip
-                  count={jobs.length}
-                  phrase={t(landingCountKey(language, jobs.length), { count: jobs.length })}
-                  icon={<Files size={12} strokeWidth={2} aria-hidden="true" />}
-                />
-                {/* All four stay on screen — a zero is information too. */}
-                <LandingChip
-                  className="is-processing"
-                  count={counts.processing}
-                  phrase={t('chipProcessing', { count: counts.processing })}
-                  icon={<Loader size={12} strokeWidth={2} aria-hidden="true" />}
-                />
-                <LandingChip
-                  className="is-done"
-                  count={counts.completed}
-                  phrase={t('chipCompleted', { count: counts.completed })}
-                  icon={<Check size={12} strokeWidth={2} aria-hidden="true" />}
-                />
-                <LandingChip
-                  className="is-failed"
-                  count={counts.failed}
-                  phrase={t('chipFailed', { count: counts.failed })}
-                  icon={<AlertTriangle size={12} strokeWidth={2} aria-hidden="true" />}
-                />
-              </div>
-              <div className="primary-actions">
-                {/* While something is running the primary becomes the hold for the whole run,
-                    which is what the compressor's does and for the same reason: it is the one
-                    thing anybody wants from this row mid-encode. */}
-                {runningJob ? (
-                  <Button
-                    variant="primary"
-                    disabled={!connected}
-                    title={t(runningJob.paused ? 'resumeAll' : 'pauseAll')}
-                    onClick={() => void pauseAll(!runningJob.paused)}
-                  >
-                    {runningJob.paused ? (
-                      <Play size={18} strokeWidth={1.75} aria-hidden="true" />
-                    ) : (
-                      <Pause size={18} strokeWidth={1.75} aria-hidden="true" />
-                    )}
-                    <span className="action-label">
-                      {t(runningJob.paused ? 'resumeAll' : 'pauseAll')}
-                    </span>
-                  </Button>
-                ) : (
-                  <Button
-                    /* Outlined while there is nothing to run: a dimmed primary reads as broken,
-                       not as "nothing to do"; a ghost read as a stray icon once the bar folded. */
-                    color={runnable.length === 0 ? 'neutral' : 'primary'}
-                    variant={runnable.length === 0 ? 'outline' : 'solid'}
-                    disabled={!connected || runnable.length === 0}
-                    title={selected.size ? t('landingOptimizeSelected') : t('landingOptimizeAll')}
-                    onClick={() => void startSelected()}
-                  >
-                    <Play size={18} strokeWidth={1.75} aria-hidden="true" />
-                    <span className="action-label">
-                      {selected.size
-                        ? `${t('landingOptimizeSelected')} (${runnable.length})`
-                        : t('landingOptimizeAll')}
-                    </span>
-                  </Button>
-                )}
-                {stoppable && (
-                  <Button
-                    variant="danger"
-                    disabled={!connected}
-                    title={t('stopAllHint')}
-                    onClick={() => void stopAll()}
-                  >
-                    <Ban size={18} strokeWidth={1.75} aria-hidden="true" />
-                    <span className="action-label">{t('stopAll')}</span>
-                  </Button>
-                )}
-                {/* Housekeeping as icons beside the run, as in the compressor (070, the tools
-                    pass). */}
-                <IconButton
-                  color="error"
-                  label={t('removeSelected')}
-                  disabled={!connected || selected.size === 0}
-                  onClick={() => void removeSelected()}
-                >
-                  <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
-                </IconButton>
-                {finishedJobs.length > 0 && (
-                  <IconButton
-                    label={t('landingClearFinished')}
-                    disabled={!connected}
-                    onClick={() => void clearFinished()}
-                  >
-                    <Broom size={18} strokeWidth={1.75} aria-hidden="true" />
-                  </IconButton>
-                )}
-              </div>
-            </div>
-          </section>
+        {state && (
+          <LandingSettingsPanel
+            empty={empty}
+            settings={settings}
+            disabled={!connected || importing}
+            update={updateSettings}
+            chooseOutputFolder={() => void chooseOutputFolder()}
+            t={t}
+          />
         )}
 
-        {jobs.length > 0 ? (
-          <section
-            className="landing-jobs-list"
-            // Not a live region — same reason as the compressor queue: a list
-            // that changes on a timer is not an announcement, it is a wall of
-            // speech a screen reader user cannot interrupt.
-          >
-            {visibleJobs.map(job => (
-              <LandingJobCard
-                key={job.id}
-                job={job}
-                connected={connected}
-                running={job.status === 'processing'}
-                language={language}
-                onStart={() => void start(job.id)}
-                onReset={() => void remove(job.id)}
-                onStop={() => void stop(job.id)}
-                onReveal={action =>
-                  void request(
-                    `/api/landing/jobs/${encodeURIComponent(job.id)}/output/${action}`,
-                    'POST'
-                  ).catch(handleError)
-                }
-                onRepeat={job.repeatable ? () => void repeat(job.id) : undefined}
-                selected={selected.has(job.id)}
-                onSelect={
-                  job.status === 'processing'
-                    ? undefined
-                    : next =>
-                        setSelected(current => {
-                          const copy = new Set(current);
-                          if (next) copy.add(job.id);
-                          else copy.delete(job.id);
-                          return copy;
-                        })
-                }
-                onPause={paused =>
-                  void requestBody<LandingState>(
-                    `/api/landing/jobs/${encodeURIComponent(job.id)}/pause`,
-                    { paused }
-                  )
-                    .then(applyState)
-                    .catch(handleError)
-                }
-                t={t}
-              />
-            ))}
-          </section>
-        ) : (
-          <section className="video-list">
-            <div className="soty-empty-state">
-              <strong>{t('landingEmpty')}</strong>
-              <span>{t('landingEmptyBody')}</span>
-            </div>
-          </section>
+        {!empty && (
+          <BatchBar
+            label={t('landingQueueTitle')}
+            connected={connected}
+            ids={selectableIds}
+            selected={picked}
+            onSelected={ids => {
+              setSelected(ids);
+              setLastSelectedIndex(null);
+            }}
+            total={{
+              count: jobs.length,
+              phrase: t(landingCountKey(language, jobs.length), { count: jobs.length })
+            }}
+            counts={{ active, completed: completed.length, failed: failed.length }}
+            primary={primary}
+            secondary={next.kind === 'repeat' ? folder : null}
+            stop={
+              active > 0
+                ? {
+                    label: t('batchStop'),
+                    icon: <Ban {...icon} />,
+                    disabled: !connected,
+                    run: () => void stopAll()
+                  }
+                : null
+            }
+            remove={{ disabled: picked.size === 0, run: () => void removeSelected() }}
+            clear={{
+              label: t('landingClearFinished'),
+              disabled: finished.length === 0,
+              run: () => void clearFinished()
+            }}
+            progress={progress}
+            saved={
+              completed.length && originalTotal > 0
+                ? {
+                    sizes: `${formatSize(originalTotal, language)} → ${formatSize(optimizedTotal, language)}`,
+                    percent: Math.round((1 - optimizedTotal / originalTotal) * 100)
+                  }
+                : null
+            }
+          />
         )}
+
+        {/* Not a live region: a list that changes on a timer is a wall of speech a screen
+            reader user cannot interrupt. */}
+        <FileList label={t('landingQueueTitle')}>
+          {visibleJobs.map((job, index) => (
+            <LandingJobCard
+              key={job.id}
+              job={job}
+              connected={connected}
+              running={job.status === 'processing'}
+              language={language}
+              onStart={() => void start(job.id)}
+              onReset={() => void remove(job.id)}
+              onStop={() => void stop(job.id)}
+              onReveal={action => reveal(job.id, action)}
+              onRepeat={job.repeatable ? () => void repeat(job.id) : undefined}
+              selected={picked.has(job.id)}
+              onSelect={
+                job.status === 'processing'
+                  ? undefined
+                  : (checked, shiftKey) => {
+                      const update = toggleSelection(
+                        picked,
+                        job.id,
+                        checked,
+                        selectableIds,
+                        lastSelectedIndex,
+                        shiftKey
+                      );
+                      setSelected(update.selected);
+                      setLastSelectedIndex(update.lastIndex ?? index);
+                    }
+              }
+              onPause={paused => pause(job.id, paused)}
+              t={t}
+            />
+          ))}
+        </FileList>
       </main>
       <ToastRegion toasts={toasts} />
     </>
   );
 }
 
-const LANDING_SETTINGS_OPEN_KEY = 'wishly.landing.settings-open.v1';
+/**
+ * How much of what is running now is over, or null while nothing runs.
+ *
+ * The agent keeps no batch for this tool, so the page remembers which rows have been at work
+ * since the queue last stood still; earlier results in the list are not part of it.
+ */
+function useRunProgress(jobs: readonly LandingJob[]) {
+  const [run, setRun] = useState<ReadonlySet<string>>(new Set());
+  const active = jobs.filter(job => job.status === 'processing' || job.status === 'queued');
+  if (active.some(job => !run.has(job.id))) setRun(new Set([...run, ...active.map(job => job.id)]));
+  else if (!active.length && run.size) setRun(new Set());
+  if (!active.length) return null;
+  const total =
+    jobs.filter(job => run.has(job.id) && job.status !== 'cancelled').length || active.length;
+  const done = total - active.length;
+  const running = active.find(job => job.status === 'processing');
+  const share = running ? (landingJobProgress(running) ?? 0) / 100 : 0;
+  return { value: ((done + share) / total) * 100, paused: running?.paused === true, done, total };
+}
 
 export function LandingSettingsPanel({
+  empty = true,
   settings,
   disabled,
   update,
   chooseOutputFolder,
   t
 }: {
+  /** Nothing on the page yet: the panel unfolds unless the person chose otherwise. */
+  empty?: boolean;
   settings: LandingSettings;
   disabled: boolean;
   update: (patch: Partial<LandingSettings>) => void;
@@ -737,22 +704,7 @@ export function LandingSettingsPanel({
   chooseOutputFolder: () => void;
   t: Translate;
 }) {
-  // Folds to its title line, and remembers: the compressor's panel does both, and re-opening
-  // this one after every reload is the kind of small chore that makes a tool feel forgetful.
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(LANDING_SETTINGS_OPEN_KEY) !== 'closed';
-    } catch {
-      return true;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(LANDING_SETTINGS_OPEN_KEY, open ? 'open' : 'closed');
-    } catch {
-      // Private windows and blocked site data: the panel simply opens by default.
-    }
-  }, [open]);
+  const [open, toggleOpen] = useSettingsOpen('landing', empty);
 
   const mediaName = (on: boolean, quality: 'optimal' | 'high') =>
     !on ? t('landingMediaOff') : quality === 'high' ? t('highQuality') : t('optimal');
@@ -779,7 +731,7 @@ export function LandingSettingsPanel({
         titleId="landing-settings-title"
         bodyId="landing-settings-body"
         open={open}
-        onToggle={() => setOpen(current => !current)}
+        onToggle={toggleOpen}
         summary={
           <>
             <span>
@@ -802,7 +754,7 @@ export function LandingSettingsPanel({
         }
       />
 
-      <div id="landing-settings-body" className="settings-body" hidden={!open}>
+      <SettingsBody id="landing-settings-body" open={open}>
         <div className="settings-primary-row landing-settings-primary-row">
           {/*
             Off, optimal, high — one row of pictos per kind of media rather than a switch
@@ -922,36 +874,8 @@ export function LandingSettingsPanel({
             />
           </div>
         </div>
-      </div>
+      </SettingsBody>
     </section>
-  );
-}
-
-/**
- * One counter in the toolbar: the figure, then the word.
- *
- * The word comes out of the translated phrase with the number removed, so "3 landings" and
- * "3 лендінгів" both give the same two pieces without a second string to keep in step. It is
- * the word that disappears first when the row runs out of room.
- */
-function LandingChip({
-  count,
-  phrase,
-  icon,
-  className = ''
-}: {
-  count: number;
-  phrase: string;
-  /** What stands in for the word once the bar folds it away (070, the tools pass). */
-  icon: ReactNode;
-  className?: string;
-}) {
-  return (
-    <span className={`batch-chip ${className}`.trim()} title={phrase}>
-      <span className="chip-icon">{icon}</span>
-      <b>{count}</b>
-      <span className="chip-word"> {phrase.replace(String(count), '').trim()}</span>
-    </span>
   );
 }
 

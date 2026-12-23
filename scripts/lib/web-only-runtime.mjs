@@ -158,7 +158,7 @@ export async function verifyCandidateWeb({
     await page.waitForURL(url => !url.pathname.startsWith('/login'), { timeout: 30_000 });
     await page.goto(`${origin}/compressor#agentToken=${token}`, { waitUntil: 'domcontentloaded' });
     const row = page
-      .locator('article.job-row[data-state="completed"]')
+      .locator('article.file-row.is-done')
       .filter({ has: page.getByRole('heading', { name: expectedFileName, exact: true }) });
     await row.waitFor({ timeout: 30_000 });
     if (pageErrors || !fulfilled || !authRequests || !authenticatedResponses)

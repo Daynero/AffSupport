@@ -40,3 +40,20 @@ export const STITCH_ERROR_CODES = [
   'BODY_JOIN_FAILED'
 ] as const;
 export type StitchErrorCode = (typeof STITCH_ERROR_CODES)[number];
+
+/**
+ * What only the local stitcher's choice of a final part can answer with.
+ *
+ * A list of its own because `STITCH_ERROR_CODES` is also the vocabulary of the team's runs: the
+ * database, the background work and the launches each hold a copy of it, and none of them can
+ * ever meet one of these.
+ */
+export const STITCH_FINAL_ERROR_CODES = [
+  /** A chosen id is not a video of the library. */
+  'STITCH_VIDEO_UNKNOWN',
+  /** A range that is not two whole minutes from 1 to 60, in order. */
+  'STITCH_DURATION_INVALID',
+  /** No video could be used, the shared pool included, and there is no final picture instead. */
+  'STITCH_VIDEO_UNAVAILABLE'
+] as const;
+export type StitchFinalErrorCode = (typeof STITCH_FINAL_ERROR_CODES)[number];

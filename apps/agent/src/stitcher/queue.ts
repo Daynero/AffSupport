@@ -16,6 +16,7 @@ import type { ChildProcess } from 'node:child_process';
 import {
   STITCH_LIFECYCLE,
   STITCH_ERROR_CODES,
+  STITCH_FINAL_ERROR_CODES,
   defaultStitchSettings,
   knownErrorCode,
   planStitch,
@@ -23,6 +24,8 @@ import {
   type SourceProfile,
   type StitchDestination,
   type StitchErrorCode,
+  type StitchFinalChoice,
+  type StitchFinalErrorCode,
   type StitchJob,
   type StitchPlan,
   type StitchOperation,
@@ -33,9 +36,11 @@ import {
   type StitchStatus,
   type StitcherState
 } from '@video-compressor/shared';
+import type { EndVideoTailFactory } from '../compressor/end-video-tail.js';
 import { nextOutputPath } from '../files/paths.js';
 import { decideTransition } from '../queue/transitions.js';
 import { PreparedBodyCache } from './body-cache.js';
+import { stitchEndVideo } from './end-video.js';
 import { runStitchPipeline, type StitchPipeline } from './pipeline.js';
 import { probeSource } from './probe.js';
 import { detectStitching } from './plan.js';
@@ -63,6 +68,8 @@ export interface StitchRunRequest {
   operation: StitchOperation;
   destination: StitchDestination;
   outputSuffix: string;
+  /** What `screens` was drawn by, kept on the row so a repeat draws by it again. */
+  final?: StitchFinalChoice;
 }
 
 /** A run's own view of its source, once the inspecting stage has finished with it. */
@@ -75,6 +82,8 @@ interface Inspected {
 export interface StitchQueueDeps {
   /** Resolves a stored screen image to a readable path, or null when it is gone. */
   imagePathFor: (id: string) => Promise<string | null>;
+  /** Makes a final part from a video; absent, a video end falls back to the picture. */
+  tailVideos?: EndVideoTailFactory;
   onChange: () => void;
   settings?: StitchSettings;
   jobs?: StitchJob[];
@@ -227,6 +236,7 @@ export class StitchQueue {
           error: null,
           errorCode: null,
           verification: null,
+          tail: null,
           elapsedMs: null
         })
       )
@@ -235,7 +245,8 @@ export class StitchQueue {
     if (!this.transition(id, 'queued', { plan: null, operation: request.operation })) return false;
     this.patch(id, {
       destination: request.destination,
-      outputSuffix: request.outputSuffix
+      outputSuffix: request.outputSuffix,
+      ...(request.final ? { final: request.final } : {})
     });
     // Serialised on purpose: one heavy child at a time is the guarantee the whole power
     // budget rests on, and a batch of twenty photos must not become twenty encoders.
@@ -408,7 +419,12 @@ export class StitchQueue {
     if (!looked.ok) return looked;
     this.patch(id, { detected: looked.value.detected, plan: looked.value.plan });
 
+    const endVideo =
+      this.deps.tailVideos && request.screens.endKind === 'video' && looked.value.plan.endScreen
+        ? stitchEndVideo(this.deps.tailVideos, request.screens.endVideo ?? null)
+        : null;
     const produced = await this.pipeline({
+      ...(endVideo ? { tailVideo: endVideo.provider } : {}),
       runId: id,
       request: {
         profile: looked.value.profile,
@@ -425,6 +441,8 @@ export class StitchQueue {
       imagePathFor: this.deps.imagePathFor,
       bodies: this.bodies
     });
+    const tail = endVideo?.summary();
+    if (tail) this.patch(id, { tail });
     if (!produced.ok) return produced;
 
     const installed = await this.install(produced.stagedPath, request);
@@ -545,9 +563,12 @@ async function moveInto(from: string, to: string): Promise<void> {
  * The pipeline's failures are codes already; the planner's refusals arrive spelled with its own
  * hyphens (`STITCH_PLAN_VIDEO-CODEC`), which no machine-code reader accepts.
  */
-export function stitchErrorCode(error: string | null | undefined): StitchErrorCode | null {
+export function stitchErrorCode(
+  error: string | null | undefined
+): StitchErrorCode | StitchFinalErrorCode | null {
   if (!error) return null;
-  return knownErrorCode(STITCH_ERROR_CODES, error.replace(/-/g, '_'));
+  const code = error.replace(/-/g, '_');
+  return knownErrorCode(STITCH_ERROR_CODES, code) ?? knownErrorCode(STITCH_FINAL_ERROR_CODES, code);
 }
 
 /** The real reads, used unless a caller injects its own. */

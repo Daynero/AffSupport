@@ -7,7 +7,7 @@ import {
 import { launchAction, launchMutation, launchObservedGeneration, launchVisible } from './analytics';
 import { launchPublicationTimePassed } from './launchPublicationTiming';
 import { launchDeleteLocked } from './launchPresentation.js';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Copy, History as HistoryIcon, Trash2, X } from 'lucide-react';
 import {
   launchInputsLocked,
@@ -35,6 +35,7 @@ import {
   Switch,
   Tabs
 } from '../../components/ui/index';
+import { useInsideSidePanel } from '../../components/ui/SidePanel';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useOptionalToasts } from '../../components/toast';
 import { previewCatalogName as previewCatalogNameFor } from './catalogNamePreview';
@@ -346,10 +347,24 @@ export function LaunchSession({
   const autosaveError = useRef<string | null>(null);
   const ownSavedId = useRef<string | null>(detail?.id ?? null);
   const [pendingExit, setPendingExit] = useState<(() => void) | null>(null);
+  /** Where the last navigation held back for a save leads. */
+  const exitTo = useRef<{ path: string; replace?: boolean; animate?: boolean } | null>(null);
+  /** Leaves the way that was pressed last: to another address, or by closing. */
+  const followExit = useRef(() => {});
+  followExit.current = () => {
+    const to = exitTo.current;
+    exitTo.current = null;
+    if (to) navigateTo(to.path, to.replace, to.animate);
+    else onClose();
+  };
   const exitAction = useRef<(leave: () => void) => void>(() => {});
   const exitInFlight = useRef(false);
   /** The last save on the way out failed: the next close leaves anyway. */
   const exitFailed = useRef(false);
+  /** The same, on screen: what is unsaved is named, with the two ways on from it. */
+  const [exitHeld, setExitHeld] = useState(false);
+  /** Leaving without the unsaved edits was chosen, so nothing stands in the way of it. */
+  const leavingUnsaved = useRef(false);
   const workingRef = useRef(false);
   const [uploading, setUploading] = useState(false);
   const requestExitRef = useRef<(leave: () => void) => void>(() => {});
@@ -375,6 +390,8 @@ export function LaunchSession({
   // A new edit after a failed save on the way out is saved again before the dialog goes.
   useEffect(() => {
     exitFailed.current = false;
+    leavingUnsaved.current = false;
+    setExitHeld(false);
   }, [draft.config, manual.overrides]);
   const defaultsObservation = useRef<ReturnType<typeof observeLaunchDefaults> | null>(null);
   useEffect(() => () => defaultsObservation.current?.finish('cancelled'), []);
@@ -714,15 +731,17 @@ export function LaunchSession({
         waitForUpload(() => navigateTo(path, replace, animate));
         return;
       }
+      if (leavingSection && leavingUnsaved.current) return;
       if (
         leavingSection &&
         (draft.isDirty() || manual.isDirty() || autosaving || exitInFlight.current)
       ) {
         event.preventDefault();
-        if (!exitInFlight.current) {
-          const { path, replace, animate } = event.detail;
-          setPendingExit(() => () => navigateTo(path, replace, animate));
-        }
+        // Pressed again while the edits are being saved: it is the last press that is followed.
+        // A new launch taking its own address as it is saved is not a press.
+        if (!(exitInFlight.current && !detail && event.detail.replace))
+          exitTo.current = event.detail;
+        if (!exitInFlight.current) setPendingExit(() => () => followExit.current());
         return;
       }
       if ((draft.isDirty() || manual.isDirty()) && !window.confirm(t('launchesUnsaved')))
@@ -1080,6 +1099,7 @@ export function LaunchSession({
       const previousError = autosaveError.current;
       if (previousError) setError(current => (current === previousError ? null : current));
       autosaveError.current = null;
+      setExitHeld(false);
       ownSavedId.current = result.id;
       // A save rebased onto a newer launch sent the merged settings, not the first request's.
       const config = result.config ?? request.config;
@@ -1471,6 +1491,7 @@ export function LaunchSession({
       return;
     }
     exitInFlight.current = true;
+    setExitHeld(false);
     void run(async () => {
       try {
         await saveForExit();
@@ -1478,6 +1499,7 @@ export function LaunchSession({
         // Closing is never held hostage by a save: the error is shown, and the next close
         // goes (1.8.2, owner: «an error will not let me close»).
         exitFailed.current = true;
+        if (inputAuthority.current.mounted) setExitHeld(true);
         throw error;
       }
       exitInFlight.current = false;
@@ -1517,6 +1539,18 @@ export function LaunchSession({
     }
   };
   exitAction.current = saveAndLeave;
+  // The press that was held back came from the list: what holds it is brought into view.
+  // An autosave that goes on failing holds it just the same, and tries again by itself.
+  // A window over the list has no list to press in, and a build without the panel no such notice.
+  const exitNamed =
+    import.meta.env.VITE_SIDE_PANEL &&
+    (exitHeld ||
+      (pendingExit !== null && autosaving && error !== null && error === autosaveError.current));
+  const exitNotice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (import.meta.env.VITE_SIDE_PANEL && exitNamed)
+      exitNotice.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [exitNamed]);
   /**
    * Every way out — the close button, a click beside the dialog, Escape — keeps the
    * launch: unsaved edits are saved before the dialog goes. A creative still uploading
@@ -1528,6 +1562,7 @@ export function LaunchSession({
       return;
     }
     if (exitFailed.current && !exitInFlight.current && !workingRef.current) {
+      leavingUnsaved.current = true;
       leave();
       return;
     }
@@ -1544,7 +1579,10 @@ export function LaunchSession({
     else if (!exitInFlight.current) setPendingExit(() => leave);
   };
   requestExitRef.current = requestExit;
-  const close = () => requestExit(onClose);
+  const close = () => {
+    exitTo.current = null;
+    requestExit(() => followExit.current());
+  };
   closeRequestRef.current = close;
   useEffect(() => {
     if (
@@ -1711,6 +1749,19 @@ export function LaunchSession({
   const resultSeen = resultSeenFor.current === (detail?.id ?? 'new');
   const shownTab = tab === 'result' && !resultAvailable && !resultSeen ? 'settings' : tab;
   const tabCorrected = shownTab !== tab;
+  // In the side panel one scroll holds both: what came out, then what it was made from.
+  const inPanel = useInsideSidePanel();
+  const resultShown = shownTab === 'result' || (inPanel && (resultAvailable || resultSeen));
+  const settingsPart = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!import.meta.env.VITE_SIDE_PANEL || !inPanel) return;
+    // The panel's own scroll and no other: `scrollIntoView` would move the board as well.
+    const body = header.current?.closest('.ui-side-panel-body');
+    const part = shownTab === 'settings' && resultShown ? settingsPart.current : null;
+    const top =
+      part && body ? part.getBoundingClientRect().top - body.getBoundingClientRect().top : 0;
+    body?.scrollTo?.({ top: part ? body.scrollTop + top : 0 });
+  }, [inPanel, shownTab, resultShown]);
   useEffect(() => {
     if (tabCorrected) onTab('settings', true);
   }, [tabCorrected, onTab]);
@@ -1891,14 +1942,16 @@ export function LaunchSession({
     >
       <header ref={header} className="launch-detail-header">
         <div className="launch-detail-toolbar flex flex-wrap items-center gap-2">
-          <Button
-            variant="ghost"
-            className="launch-detail-close"
-            onClick={close}
-            aria-label={t('teamClose')}
-          >
-            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          </Button>
+          {!inPanel && (
+            <Button
+              variant="ghost"
+              className="launch-detail-close"
+              onClick={close}
+              aria-label={t('teamClose')}
+            >
+              <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            </Button>
+          )}
           <Tabs
             label={t('launchesTitle')}
             value={shownTab}
@@ -2009,7 +2062,42 @@ export function LaunchSession({
           {t('retry')}
         </Button>
       )}
-      {error && !showProgress && !detail?.generation?.errorCode && (
+      {import.meta.env.VITE_SIDE_PANEL && exitNamed && (
+        <div ref={exitNotice}>
+          <Alert
+            color="error"
+            live="alert"
+            title={t('launchesExitUnsaved')}
+            action={
+              <>
+                <Button
+                  size="sm"
+                  color="error"
+                  variant="ghost"
+                  onClick={() => {
+                    leavingUnsaved.current = true;
+                    followExit.current();
+                  }}
+                >
+                  {t('launchesExitWithoutSaving')}
+                </Button>
+                {exitHeld && (
+                  <Button
+                    size="sm"
+                    color="neutral"
+                    onClick={() => exitAction.current(() => followExit.current())}
+                  >
+                    {t('retry')}
+                  </Button>
+                )}
+              </>
+            }
+          >
+            {requestErrorDefinitive ? error : null}
+          </Alert>
+        </div>
+      )}
+      {error && !exitNamed && !showProgress && !detail?.generation?.errorCode && (
         // A refusal of the whole launch reads as an alert, not as a line of body text above
         // the form (next QA 2026-11-21); the field it is about is marked in the editor.
         <Alert color="error" live="alert">
@@ -2147,7 +2235,7 @@ export function LaunchSession({
           }}
         />
       )}
-      {shownTab === 'result' && resultPending && displayedRevision && (
+      {resultShown && resultPending && displayedRevision && (
         <>
           <LaunchPendingResult
             config={draft.config}
@@ -2162,12 +2250,12 @@ export function LaunchSession({
           <p className="text-label text-ink-muted">{t('launchesBulkPreviousResult')}</p>
         </>
       )}
-      {shownTab === 'result' && resultStopped ? (
+      {resultShown && resultStopped ? (
         <LaunchStoppedResult
           onSettings={() => onTab('settings')}
           silentComputer={stoppedForSilence(detail?.generation)}
         />
-      ) : shownTab === 'result' && !displayedRevision ? (
+      ) : resultShown && !displayedRevision ? (
         resultPending ? (
           <LaunchPendingResult
             config={draft.config}
@@ -2179,7 +2267,7 @@ export function LaunchSession({
             onCopyOutcome={reportPreviewCopy}
           />
         ) : null
-      ) : shownTab === 'result' && displayedRevision ? (
+      ) : resultShown && displayedRevision ? (
         <LaunchResult
           teamId={teamId}
           launchId={detail?.id}
@@ -2275,8 +2363,12 @@ export function LaunchSession({
             });
           }}
         />
-      ) : (
+      ) : null}
+      {(!resultShown || inPanel) && (
         <>
+          {import.meta.env.VITE_SIDE_PANEL && inPanel && (
+            <div ref={settingsPart} className="launch-settings-part" />
+          )}
           {refusedCode && !detail?.generation && !displayedRevision && (
             <Alert color="error" title={t('launchesRefusedTitle')}>
               {teamErrorMessageFor({ code: refusedCode }, t)}
@@ -2447,8 +2539,8 @@ export function LaunchSession({
                         : void generate()
                     }
                   >
-                    <span className="sm:hidden">{t('launchesGenerateShort')}</span>
-                    <span className="hidden sm:inline">{t('launchesGenerate')}</span>
+                    <span className="launch-generate-short">{t('launchesGenerateShort')}</span>
+                    <span className="launch-generate-full">{t('launchesGenerate')}</span>
                   </Button>
                 </span>
               }

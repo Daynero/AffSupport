@@ -8,7 +8,7 @@ import {
 } from '../apps/web/src/components/ui/useSidePanelWidth';
 import { SidePanel, useInsideSidePanel } from '../apps/web/src/components/ui/SidePanel';
 import { sidePanelBounds, sidePanelKey } from '../apps/web/src/components/ui/useSidePanelWidth';
-import { panelWidthForColumns, tileFit, tilesIn } from '../apps/web/src/team/explorer/tileFit';
+import { panelWidthForColumns, tileFit, tilesIn } from '../apps/web/src/lib/tile-fit';
 
 /**
  * The panel beside a list: its edge, its width that stays with the person, the way out with
@@ -83,15 +83,30 @@ describe('SidePanel', () => {
     expect(document.activeElement).toBe(screen.getByText('Row'));
   });
 
-  it("leaves a field's Escape and a nearer window's Escape alone", () => {
+  it('closes from its own field, unless the field takes the Escape', () => {
     const closed = vi.fn();
-    const { rerender } = render(<Harness onClose={closed} />);
-    fireEvent.keyDown(screen.getByLabelText('Name'), { key: 'Escape' });
-    rerender(
+    render(
       <Harness onClose={closed}>
-        <div role="menu" />
+        <input aria-label="Search" onKeyDown={event => event.preventDefault()} />
       </Harness>
     );
+    fireEvent.keyDown(screen.getByLabelText('Search'), { key: 'Escape' });
+    expect(closed).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByLabelText('Name'), { key: 'Escape' });
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the Escape of a field beside it and a nearer window's Escape alone", () => {
+    const closed = vi.fn();
+    render(
+      <>
+        <input aria-label="Elsewhere" />
+        <Harness onClose={closed}>
+          <div role="menu" />
+        </Harness>
+      </>
+    );
+    fireEvent.keyDown(screen.getByLabelText('Elsewhere'), { key: 'Escape' });
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(closed).not.toHaveBeenCalled();
   });
