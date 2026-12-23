@@ -10,6 +10,7 @@ import type {
   CatalogUpdaterState,
   TeamContextSnapshot
 } from '../apps/web/src/api/team';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 /**
  * 088 «Replace inserts» in the catalog manager: the action on a row and on a selection, where
@@ -202,6 +203,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   rememberSpaceBackend(TEAM, 'drive');
 });
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true, ACTOR));
 
 describe('the action on a row', () => {
   it('is offered on a catalog of videos in an R2 space, and held with its word', async () => {

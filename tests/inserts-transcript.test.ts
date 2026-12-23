@@ -16,6 +16,7 @@ import { usePlan } from '../apps/web/src/inserts/usePlan';
 import { useReading, type ReadingHandle } from '../apps/web/src/inserts/useReading';
 import { useMontage } from '../apps/web/src/studio/montage/useMontage';
 import type { ClipFacts, SpaceMedia } from '../apps/web/src/studio/montage/types';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 /*
  * The voiceover's transcript in the space, both ways (owner, 2026-12-13). A transcript the space
@@ -147,6 +148,9 @@ afterEach(() => {
   mocks.agentRun.mockReset();
   mocks.plan.mockReset();
 });
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
 
 describe('a timed transcript', () => {
   it('gives every word of a cue a share of its time, by length', () => {
