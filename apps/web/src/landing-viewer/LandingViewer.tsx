@@ -37,6 +37,7 @@ import {
 } from '../components/ui/index';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
+import { useToolActive } from '../tools/tool-active';
 import { useI18n } from '../i18n';
 import { navigateTo } from '../lib/navigation';
 import {
@@ -138,6 +139,7 @@ export function LandingViewer({
     [selectAt]
   );
 
+  const onScreen = useToolActive();
   const viewport = useLandingViewport({
     canvasRef,
     viewerRef,
@@ -148,7 +150,7 @@ export function LandingViewer({
     initial: { zoomMode: preferences.zoomMode, customScale: preferences.customScale },
     remeasureKey: `${state.activeCatalogId ?? ''}:${loaded ? 1 : 0}`,
     // The shortcuts belong to the stage; on the welcome page they only stole "-" and "+".
-    keyboardEnabled: loaded && Boolean(state.activeCatalogId)
+    keyboardEnabled: onScreen && loaded && Boolean(state.activeCatalogId)
   });
   resetScrollRef.current = viewport.resetScroll;
   const { scale, zoomMode } = viewport;

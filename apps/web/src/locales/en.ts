@@ -1456,6 +1456,7 @@ export const en = {
   landingOptimizerCaption: 'Compress a landing’s media and fix its links.',
   landingGalleryCaption: 'Full-page previews of every landing in a folder.',
   twoFactorNotebookCaption: 'Your 2FA keys, a code in one press.',
+  toolTabs: 'Tools',
   videoCompressor: 'Video Compressor',
   transcription: 'Transcription',
   videoStitcher: 'Video Stitcher',

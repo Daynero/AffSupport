@@ -1,3 +1,4 @@
+import { useToolOpened } from '../tools/tool-active';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useIntakeHeight } from '../components/useIntakeHeight';
 import { SettingsPanelHeader } from '../components/SettingsPanelHeader';
@@ -127,10 +128,7 @@ export default function LandingOptimizerPage() {
   const connected = connection === 'connected';
   const previousAnalyticsJobs = useRef<LandingJob[] | null>(null);
 
-  useEffect(() => {
-    document.title = t('pageTitleLanding');
-    analytics.track('tool_opened', { tool_identifier: 'landing-optimizer' });
-  }, []);
+  useToolOpened('landing-optimizer', t('pageTitleLanding'));
 
   // Read again after every recovery, and said out loud when it fails (032 W12).
   const { stateError } = useToolStateRead(readLandingState, applyState, {

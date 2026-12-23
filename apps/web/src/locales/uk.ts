@@ -1454,6 +1454,7 @@ export const uk: Record<keyof typeof en, string> = {
   landingOptimizerCaption: 'Стиснути медіа лендінгу й оновити посилання.',
   landingGalleryCaption: 'Прев’ю всіх лендінгів у папці.',
   twoFactorNotebookCaption: 'Ключі 2FA, код одним натиском.',
+  toolTabs: 'Інструменти',
   videoCompressor: 'Відеокомпресор',
   transcription: 'Транскрибація',
   videoStitcher: 'Зашивка відео',

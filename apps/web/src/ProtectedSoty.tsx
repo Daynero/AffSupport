@@ -7,6 +7,9 @@ import HomePage from './HomePage';
 import FeatureLockDialog, { FeatureLockQuestion } from './components/FeatureLockDialog';
 import { useFeatureLock, type FeatureId } from './lib/feature-flags';
 import { toolByPath, type WebTool } from './lib/tool-registry';
+import { toolTabIndex } from './lib/motion-registry';
+import { ToolDeck } from './tools/ToolDeck';
+import { useToolActive } from './tools/tool-active';
 import { useI18n } from './i18n';
 import { navigateTo, registerRoutePreparer } from './lib/navigation';
 import { useInstallHandoff } from './lib/install-handoff';
@@ -134,6 +137,8 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
 function ProtectedApplication({ path, route }: { path: string; route: string }) {
   const studioLocked = useFeatureLock('studio');
   const tool = toolByPath(path);
+  if (tool && toolTabIndex(path) !== -1)
+    return <ToolDeck path={path} render={opened => <ToolRoute tool={opened} />} />;
   if (tool) return <ToolRoute tool={tool} />;
   if (path === '/account') return <AccountPage />;
   if (path === '/admin')
@@ -178,11 +183,21 @@ function ToolRoute({ tool }: { tool: WebTool }) {
   // Web-only access gate — a protected tool must show the lock even on a
   // direct URL visit until this browser has acknowledged the warning.
   const locked = useToolLock(tool.featureFlag);
-  if (locked && tool.featureFlag) return <FeatureLockScreen feature={tool.featureFlag} />;
+  const active = useToolActive();
+  if (locked && tool.featureFlag)
+    return active ? <FeatureLockScreen feature={tool.featureFlag} /> : null;
   // Nothing below this line applies to a tool that runs in the browser: there is
   // no capability to check, no version to be compatible with, and no setup
   // screen that would tell the truth.
   if (tool.runtime === 'browser') return <ToolPage tool={tool} />;
+  const served =
+    !releaseBlocked &&
+    !(tool.capability && connection === 'connected' && !capabilities.includes(tool.capability)) &&
+    ((connection === 'connected' && toolAvailable(tool.id)) ||
+      (connectedOnce && connection !== 'agent_update_required'));
+  // A tool behind another tab keeps its page and nothing else: a lock, a setup dialog or a
+  // trip home belongs to the tool on screen.
+  if (!active && !served) return null;
   // A connected agent without the capability cannot serve this tool at all — a build for
   // another platform, say — and there is nothing to set up: send the user home.
   if (tool.capability && connection === 'connected' && !capabilities.includes(tool.capability))

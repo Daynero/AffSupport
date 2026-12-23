@@ -11,6 +11,7 @@
  * which the compressor cannot) and the line that says what was found and what will come out.
  */
 
+import { useToolOpened } from '../tools/tool-active';
 import { useIntakeHeight } from '../components/useIntakeHeight';
 import { SettingsPanelHeader } from '../components/SettingsPanelHeader';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -149,10 +150,7 @@ export function Stitcher() {
     previousAnalyticsJobs.current = jobs;
   }, [jobs]);
 
-  useEffect(() => {
-    document.title = 'Soty — Video Stitcher';
-    analytics.track('tool_opened', { tool_identifier: 'stitcher' });
-  }, []);
+  useToolOpened('stitcher', 'Soty — Video Stitcher');
 
   useEffect(() => {
     if (!connected) return;

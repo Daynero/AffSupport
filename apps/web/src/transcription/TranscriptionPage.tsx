@@ -41,6 +41,7 @@ import { useAgentEventStream } from '../api/useAgentEventStream';
 import { DropZone } from '../components/DropZone';
 
 import { toggleSelection } from '../queue-ui';
+import { useToolOpened } from '../tools/tool-active';
 import { useI18n } from '../i18n';
 import { describeError } from './errors';
 import { usePageEntrance } from '../lib/navigation';
@@ -187,10 +188,7 @@ export default function TranscriptionPage() {
   const stateReady = state !== null;
   const canUseLocalPaths = capabilities.includes('local-file-paths');
 
-  useEffect(() => {
-    document.title = t('pageTitleTranscription');
-    analytics.track('tool_opened', { tool_identifier: 'transcription' });
-  }, []);
+  useToolOpened('transcription', t('pageTitleTranscription'));
 
   // Read again after every recovery, and said out loud when it fails (032 W12).
   const { stateError } = useToolStateRead(readTranscriptionState, applyState, {

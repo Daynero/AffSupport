@@ -1,3 +1,4 @@
+import { useToolOpened } from './tools/tool-active';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useIntakeHeight } from './components/useIntakeHeight';
 import { openNativeAppUpdate } from './updates/openNativeAppUpdate';
@@ -166,10 +167,7 @@ export default function CompressorPage() {
   const estimateStartedAt = useRef(new Map<string, number>());
   const connected = connection === 'connected';
 
-  useEffect(() => {
-    document.title = t('pageTitleCompressor');
-    analytics.track('tool_opened', { tool_identifier: 'compressor' });
-  }, []);
+  useToolOpened('compressor', t('pageTitleCompressor'));
 
   /*
    * 031 FR-051 — `tool_ready` for the compressor. Its first read is not this page's: the

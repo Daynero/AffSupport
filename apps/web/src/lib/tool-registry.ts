@@ -4,6 +4,7 @@ import type { AnalyticsTool } from '../analytics/events';
 import type { TranslationKey } from '../i18n';
 import { isProtected, type FeatureId } from './feature-flags';
 import { AudioLines, Combine, Eye, KeyRound, Shrink, SlidersHorizontal } from 'lucide-react';
+import { TOOL_TAB_PATHS } from './motion-registry';
 import { recoverableLazy } from './recoverable-lazy';
 
 /**
@@ -295,6 +296,11 @@ export function catalogueByGroup(): ReadonlyArray<{
     tools: catalogueTools.filter(tool => tool.group === group)
   })).filter(row => row.tools.length > 0);
 }
+
+/** The tools behind the strip of tabs, in the strip's order (lib/motion-registry.ts). */
+export const toolTabs: readonly WebTool[] = TOOL_TAB_PATHS.flatMap(
+  path => webTools.find(tool => tool.path === path) ?? []
+);
 
 export function toolByPath(path: string): WebTool | undefined {
   return webTools.find(tool => tool.path === path);
