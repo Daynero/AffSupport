@@ -281,7 +281,10 @@ export function useExitMotionRef<T extends HTMLElement>(
       // hidden tree), and a window that had just opened got its own closing copy laid over it —
       // the flicker of every window on the beta (owner, 2026-12-22).
       const show = takeExitCopy(node);
-      const entrance = motionsOf(node)[0]?.currentTime;
+      // No motion: the entrance is over. A null start: nothing of it has been painted yet.
+      // Not `currentTime`: on a busy main thread it is behind what is already on the screen,
+      // and the window went back to nothing for a frame (filmed 2026-12-23).
+      const began = motionsOf(node)[0]?.startTime;
       if (show)
         queueMicrotask(() => {
           if (node.isConnected) return;
@@ -289,11 +292,11 @@ export function useExitMotionRef<T extends HTMLElement>(
           const title = titleOf(node);
           if (!next?.isConnected || !title || titleOf(next) !== title) return show();
           for (const motion of [next, next.firstElementChild].flatMap(motionsOf)) {
-            if (entrance == null) motion.finish();
-            else motion.currentTime = entrance;
+            if (began === undefined) motion.finish();
+            else if (began !== null) motion.startTime = began;
           }
           // A frame still coming in has shown nothing yet that would have to fade.
-          if (entrance == null) show(next);
+          if (began === undefined) show(next);
         });
       assignRef(live.current, null);
     };

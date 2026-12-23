@@ -105,18 +105,18 @@ describe('leaving overlays (058, FR-019)', () => {
   });
 
   describe('a loading frame giving way to its window', () => {
-    const motions = new Map<Element, { currentTime: number | null; finish: () => void }>();
-    let entrance: number | null = null;
+    const motions = new Map<Element, { startTime: number | null; finish: () => void }>();
+    let began: number | null | undefined;
 
     beforeEach(() => {
       motions.clear();
-      // The frame's own entrance is at `entrance`, or over; the window's has only begun.
+      // The frame's own entrance started at `began`, or is over; the window's is not painted yet.
       Object.defineProperty(Element.prototype, 'getAnimations', {
         configurable: true,
         value(this: Element) {
           if (this.textContent?.includes('Loading'))
-            return entrance === null ? [] : [{ currentTime: entrance }];
-          const motion = motions.get(this) ?? { currentTime: 0, finish: vi.fn() };
+            return began === undefined ? [] : [{ startTime: began }];
+          const motion = motions.get(this) ?? { startTime: null, finish: vi.fn() };
           motions.set(this, motion);
           return [motion];
         }
@@ -145,7 +145,7 @@ describe('leaving overlays (058, FR-019)', () => {
     }
 
     it('stands solid at once, and only the frame fades over it', async () => {
-      entrance = null;
+      began = undefined;
       render(<Lazy />);
       await press('land');
       const dialog = screen.getByRole('dialog');
@@ -155,15 +155,25 @@ describe('leaving overlays (058, FR-019)', () => {
     });
 
     it('goes on from where the frame’s entrance was, with nothing to fade', async () => {
-      entrance = 80;
+      began = 80;
       render(<Lazy />);
       await press('land');
-      expect(motions.get(screen.getByRole('dialog'))!.currentTime).toBe(80);
+      expect(motions.get(screen.getByRole('dialog'))!.startTime).toBe(80);
+      expect(document.body.querySelector('.is-closing')).toBeNull();
+    });
+
+    it('comes in as usual when nothing of the frame was painted', async () => {
+      began = null;
+      render(<Lazy />);
+      await press('land');
+      const motion = motions.get(screen.getByRole('dialog'))!;
+      expect(motion.startTime).toBeNull();
+      expect(motion.finish).not.toHaveBeenCalled();
       expect(document.body.querySelector('.is-closing')).toBeNull();
     });
 
     it('is the same for a chunk that lands, in a window with a surface of its own', async () => {
-      entrance = null;
+      began = undefined;
       const frame = (body: string) => (
         <BareModal bare backdropClassName="own-backdrop" labelledBy="title">
           <h2 id="title">Catalogs</h2>
@@ -188,7 +198,7 @@ describe('leaving overlays (058, FR-019)', () => {
     });
 
     it('is not taken for a window of another name', async () => {
-      entrance = null;
+      began = undefined;
       render(<Lazy title="History" />);
       await press('land');
       expect(motions.size).toBe(0);
