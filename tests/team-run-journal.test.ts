@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -175,6 +175,31 @@ describe('a Soty that was killed', () => {
     expect(journal.recent('done')).toEqual(['run-1']);
     expect(journal.recent('interrupted')).toEqual([]);
     expect(await readdir(destination)).toEqual(['clip.mp4']);
+
+    // The page that never heard it sends the same request again: it is told, nothing is saved.
+    const events = new TeamOperationEvents();
+    const downloadSource = vi.fn();
+    const bridge = new TeamDownloadBridge({
+      transfer: { downloadSource },
+      chooseDestination: async () => destination,
+      reveal: () => undefined,
+      events,
+      journal
+    });
+    await expect(
+      bridge.download({
+        operationId: 'run-1',
+        retryOf: null,
+        transferUrl: 'https://project.supabase.co/functions/v1/drive-transfer/range',
+        transferGrant: grant('download_range'),
+        fileName: 'clip.mp4'
+      })
+    ).rejects.toThrow('WRONG_STATE');
+    expect(events.snapshot().operations).toMatchObject([
+      { operationId: 'run-1', state: 'succeeded' }
+    ]);
+    expect(downloadSource).not.toHaveBeenCalled();
+    expect(await readdir(destination)).toEqual(['clip.mp4']);
   }, 60_000);
 });
 
@@ -228,6 +253,56 @@ describe('the journal of runs', () => {
     await next.removeLeftovers();
     expect(await exists(partial)).toBe(false);
     expect(next.recent('interrupted')).toEqual(['run-1']);
+  });
+
+  it('does not take a drive that is not here for a file that is gone', async () => {
+    const root = await temporaryRoot();
+    const drive = path.join(root, 'drive');
+    await mkdir(drive);
+    const partial = path.join(drive, `.${randomUUID()}.soty-partial.mp4`);
+    await writeFile(partial, 'half');
+    const journal = await RunJournal.open(root);
+    await journal.begin('run-1', null);
+    await journal.note('run-1', {
+      saving: { partial, target: path.join(drive, 'clip.mp4'), identity: null }
+    });
+    await rename(drive, path.join(root, 'unplugged'));
+    const next = await RunJournal.open(root);
+    await next.removeLeftovers();
+    await rename(path.join(root, 'unplugged'), drive);
+    // The same Soty tries again later; it need not be restarted for that.
+    await next.removeLeftovers();
+    expect(await exists(partial)).toBe(false);
+  });
+
+  it('remembers a hidden copy that would not go when its run ended', async () => {
+    const root = await temporaryRoot();
+    const partial = path.join(root, `.${randomUUID()}.soty-partial.mp4`);
+    await writeFile(partial, 'whole');
+    const journal = await RunJournal.open(root);
+    await journal.begin('run-1', null);
+    await journal.note('run-1', {
+      saving: { partial, target: path.join(root, 'clip.mp4'), identity: null }
+    });
+    await journal.end('run-1', 'done');
+    const next = await RunJournal.open(root);
+    expect(next.recent('done')).toEqual(['run-1']);
+    await next.removeLeftovers();
+    expect(await exists(partial)).toBe(false);
+  });
+
+  it('still tells a page of a run that ended the evening before', async () => {
+    const root = await temporaryRoot();
+    const evening = Date.now();
+    const journal = await RunJournal.open(root, () => evening);
+    await journal.begin('run-1', null);
+    await journal.end('run-1', 'interrupted');
+    await journal.begin('run-2', null);
+    await journal.end('run-2', 'done');
+    const morning = await RunJournal.open(root, () => evening + 12 * 60 * 60_000);
+    expect(morning.recent('interrupted')).toEqual(['run-1']);
+    expect(morning.recent('done')).toEqual(['run-2']);
+    expect([morning.finished('run-1'), morning.finished('run-2')]).toEqual([false, true]);
   });
 
   it('starts over from a file it cannot read', async () => {

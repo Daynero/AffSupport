@@ -43,8 +43,10 @@ const FILE_NAME = 'team-runs.json';
 const ID = /^[A-Za-z0-9._:-]{1,160}$/u;
 const KEEP_MS = 7 * 24 * 60 * 60_000;
 const KEEP_RECORDS = 200;
-/** How long after its end a run is still worth telling a page about. */
+/** How long after its end a run is still worth telling a page about, however many there were. */
 const TELL_MS = 10 * 60_000;
+/** The newest are told of whatever their age: a page may have waited all night for this Soty. */
+const TELL_NEWEST = 20;
 const WORKSPACE_PREFIX = 'soty-team-process-';
 const PARTIAL = /^\.[0-9a-f-]{36}\.soty-partial(?:\.[^./\\]{1,16})?$/u;
 
@@ -53,8 +55,8 @@ export class RunJournal {
   readonly #now: () => number;
   #runs = new Map<string, RunRecord>();
   #writes: Promise<void> = Promise.resolve();
-  /** The previous Soty left something that is not written down as settled yet. */
-  #found = false;
+  /** What was found out about the previous Soty's runs is not written down yet. */
+  #unsaved = false;
 
   private constructor(root: string, now: () => number) {
     this.#file = path.join(root, FILE_NAME);
@@ -72,29 +74,45 @@ export class RunJournal {
       if (run.state !== 'open') continue;
       run.state = (await wasPutInPlace(run)) ? 'done' : 'interrupted';
       run.at = now();
-      journal.#found = true;
+      journal.#unsaved = true;
     }
     return journal;
   }
 
-  /** Removes what the runs of the previous Soty left half-made; what will not go is kept listed. */
+  /**
+   * Removes what ended runs left half-made. What will not go — held open by a scanner, or on a
+   * drive that is not here now — stays listed for the next call, for as long as the record is kept.
+   */
   async removeLeftovers(): Promise<void> {
     for (const run of this.#runs.values()) {
       if (run.state === 'open' || (!run.workspace && !run.saving)) continue;
-      this.#found = true;
-      if (run.workspace && (await removedWorkspace(run.workspace))) run.workspace = null;
-      if (run.saving && (await removedPartial(run.saving.partial))) run.saving = null;
+      if (run.workspace && (await removedWorkspace(run.workspace))) {
+        run.workspace = null;
+        this.#unsaved = true;
+      }
+      if (run.saving && (await removedPartial(run.saving.partial))) {
+        run.saving = null;
+        this.#unsaved = true;
+      }
     }
-    if (this.#found) await this.#save().catch(() => undefined);
-    this.#found = false;
+    if (!this.#unsaved) return;
+    this.#unsaved = false;
+    await this.#save().catch(() => undefined);
   }
 
   /** The recent runs a page may still be asking about. */
   recent(state: 'done' | 'interrupted'): string[] {
     const since = this.#now() - TELL_MS;
     return [...this.#runs.values()]
-      .filter(run => run.state === state && run.at >= since)
+      .filter(run => run.state === state)
+      .sort((left, right) => right.at - left.at)
+      .filter((run, index) => index < TELL_NEWEST || run.at >= since)
       .map(run => run.operationId);
+  }
+
+  /** The run made its file already: the same request again would make a second one. */
+  finished(operationId: string): boolean {
+    return this.#runs.get(operationId)?.state === 'done';
   }
 
   /** Where the run that is being repeated was to be saved. */
@@ -152,7 +170,8 @@ export class RunJournal {
     if (run?.state !== 'open') return;
     run.state = state;
     run.workspace = null;
-    run.saving = null;
+    // The hidden copy is normally gone by now. One that would not go is not forgotten.
+    if (run.saving && (await partialGone(run.saving.partial))) run.saving = null;
     if (state !== 'interrupted') run.destination = null;
     run.at = this.#now();
     await this.#save().catch(() => undefined);
@@ -236,10 +255,25 @@ async function removedPartial(partial: string): Promise<boolean> {
   return (await removed(cleaningName(partial))) && (await removed(partial));
 }
 
-function removed(target: string): Promise<boolean> {
-  return rm(target, REMOVE_WITH_RETRIES).then(
-    () => true,
-    () => false
+async function partialGone(partial: string): Promise<boolean> {
+  return (await gone(cleaningName(partial))) && (await gone(partial));
+}
+
+async function removed(target: string): Promise<boolean> {
+  await rm(target, REMOVE_WITH_RETRIES).catch(() => undefined);
+  return gone(target);
+}
+
+/** Its folder is here and it is not in it. A drive that is unplugged says nothing about its files. */
+async function gone(target: string): Promise<boolean> {
+  try {
+    await lstat(path.dirname(target));
+  } catch {
+    return false;
+  }
+  return lstat(target).then(
+    () => false,
+    error => (error as NodeJS.ErrnoException).code === 'ENOENT'
   );
 }
 

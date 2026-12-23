@@ -1509,6 +1509,8 @@ try {
   // Only now: a second copy of the app gets no port, and must not remove what the first one makes.
   void localMovies.clear();
   void teamRunJournal.removeLeftovers();
+  // Again later: a drive comes back, a scanner lets go. Nothing is read when nothing is left.
+  setInterval(() => void teamRunJournal.removeLeftovers(), 60 * 60_000).unref();
 } catch (error) {
   app.log.error(error);
   // The port is the usual reason, and it is a category, not a secret.

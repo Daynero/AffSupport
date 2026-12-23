@@ -181,6 +181,11 @@ export class TeamDownloadBridge {
     // Said before the work is taken: the page waits for the next Soty and hands it over there.
     if (this.#ending()) throw new Error('UPDATE_PENDING');
     if (this.#active.has(request.operationId)) throw new Error('WRONG_STATE');
+    if (this.#journal?.finished(request.operationId)) {
+      // The answer never reached the page. It is told of the end, and no second copy is saved.
+      this.#events?.restoreRuns({ done: [request.operationId], interrupted: [] });
+      throw new Error('WRONG_STATE');
+    }
     const step = normalizeProcess(request);
     // Register before any wait, including the native destination choice: Stop
     // and shutdown must own the operation while the person is still choosing.
