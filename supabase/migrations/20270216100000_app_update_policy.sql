@@ -8,7 +8,7 @@ create table if not exists public.app_update_settings (
   id boolean primary key default true check (id),
   -- Apps older than this are reminded every day; null: nobody by version.
   remind_below text check (remind_below ~ '^(0|[1-9][0-9]{0,4})[.](0|[1-9][0-9]{0,4})[.](0|[1-9][0-9]{0,4})$'),
-  -- An update not taken this many days after its release turns daily; 0: never.
+  -- An app left behind for this many days is reminded daily; 0: never by days.
   remind_after_days integer not null default 14 check (remind_after_days between 0 and 365),
   updated_by uuid references auth.users(id) on delete set null,
   updated_at timestamptz not null default now()

@@ -1,5 +1,5 @@
 import type { UpdateButtonState } from '../../updates/update-button';
-import { OFFERED } from './model';
+import type { Os } from './model';
 
 /** The mock's Ukrainian. It moves to the dictionaries with the components, once approved. */
 export const WHATS_NEW = [
@@ -15,13 +15,14 @@ export function buttonLabel(state: UpdateButtonState): string {
     case 'unverified':
       return `Soty ${state.version}`;
     case 'available':
+      if (state.back) return `Повернути ${state.version ?? 'стабільну'}`;
       return state.how === 'native' ? 'Оновити' : 'Скачати оновлення';
     case 'downloading':
       return state.fraction === null
         ? 'Завантажується'
         : `Завантажується ${Math.round(state.fraction * 100)}%`;
     case 'installing':
-      return 'Оновлюється';
+      return state.waiting ? 'Завершує задачі' : 'Оновлюється';
     case 'ready':
       return state.how === 'native' ? 'Перезапустити' : 'Встановити';
     case 'failed':
@@ -39,6 +40,7 @@ export function buttonHint(state: UpdateButtonState): string {
     case 'unverified':
       return `Soty ${state.version}. Оновлення не перевірено`;
     case 'available':
+      if (state.back) return `Повернутися на Soty ${state.version ?? ''}`.trim();
       return `Є нова версія Soty ${state.version ?? ''}`.trim();
     case 'ready':
       return state.how === 'native'
@@ -50,7 +52,9 @@ export function buttonHint(state: UpdateButtonState): string {
 }
 
 export const FAILURES: Record<string, string> = {
+  APP_UPDATE_DOWNLOAD_FAILED: 'Перевірте інтернет і спробуйте ще раз.',
   APP_UPDATE_DISK_FULL: 'На комп’ютері бракує вільного місця. Звільніть місце і спробуйте ще раз.'
 };
 
-export const INSTALLER = `Soty-v${OFFERED}-Windows-x64.exe`;
+export const installerName = (os: Os, version: string) =>
+  os === 'macos' ? `Soty-v${version}-macOS-arm64.dmg` : `Soty-v${version}-Windows-x64.exe`;

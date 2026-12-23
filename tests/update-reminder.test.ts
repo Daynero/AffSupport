@@ -4,6 +4,7 @@ import { APP_ABILITIES, abilitiesGained } from '../apps/web/src/updates/app-abil
 import {
   DEFAULT_UPDATE_POLICY,
   localDay,
+  outdatedSince,
   parseUpdatePolicy,
   reminderDue,
   updateLevel
@@ -64,7 +65,7 @@ describe('how loudly (098)', () => {
   const base = {
     status: 'update_available' as const,
     installedVersion: '1.8.2',
-    publishedAt: new Date(NOW - 3 * 86_400_000).toISOString(),
+    since: NOW - 3 * 86_400_000,
     missesCore: false,
     policy: DEFAULT_UPDATE_POLICY,
     now: NOW
@@ -84,16 +85,26 @@ describe('how loudly (098)', () => {
       updateLevel({ ...base, policy: { ...DEFAULT_UPDATE_POLICY, remindBelow } });
     expect(below('1.8.5')).toBe('daily');
     expect(below('1.8.2')).toBe('quiet');
-    const publishedAt = new Date(NOW - 14 * 86_400_000).toISOString();
-    expect(updateLevel({ ...base, publishedAt })).toBe('daily');
-    expect(
-      updateLevel({ ...base, publishedAt, policy: { remindBelow: null, remindAfterDays: 0 } })
-    ).toBe('quiet');
+    const since = NOW - 14 * 86_400_000;
+    expect(updateLevel({ ...base, since })).toBe('daily');
+    expect(updateLevel({ ...base, since, policy: { remindBelow: null, remindAfterDays: 0 } })).toBe(
+      'quiet'
+    );
+  });
+
+  it('counts from the first release this app was behind, not from the newest one', () => {
+    const day = (ago: number) => new Date(NOW - ago * 86_400_000).toISOString();
+    const first = outdatedSince(null, '1.7.2', day(10), NOW - 5 * 86_400_000);
+    expect(first).toEqual({ version: '1.7.2', since: NOW - 10 * 86_400_000 });
+    // The next release resets nothing; the installed update does.
+    expect(outdatedSince(first, '1.7.2', day(0), NOW)).toEqual(first);
+    expect(outdatedSince(first, '1.8.2', day(0), NOW).since).toBe(NOW);
   });
 
   it('does not invent an age for a release without a date', () => {
-    expect(updateLevel({ ...base, publishedAt: null })).toBe('quiet');
-    expect(updateLevel({ ...base, publishedAt: 'soon' })).toBe('quiet');
+    expect(updateLevel({ ...base, since: null })).toBe('quiet');
+    expect(outdatedSince(null, '1.8.2', null, NOW).since).toBe(NOW);
+    expect(outdatedSince(null, '1.8.2', 'soon', NOW).since).toBe(NOW);
   });
 
   it('reads a malformed policy as the default, field by field', () => {

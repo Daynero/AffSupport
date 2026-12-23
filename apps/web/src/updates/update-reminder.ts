@@ -15,7 +15,7 @@ export type UpdateLevel = 'none' | 'quiet' | 'daily';
 export interface UpdatePolicy {
   /** Apps older than this version are reminded every day. Null: nobody by version. */
   remindBelow: string | null;
-  /** An update not taken for this many days after its release turns daily. 0: never. */
+  /** An app left behind for this many days is reminded daily. 0: never by days. */
   remindAfterDays: number;
 }
 
@@ -45,7 +45,8 @@ export function parseUpdatePolicy(value: unknown): UpdatePolicy {
 export function updateLevel(input: {
   status: InstalledReleaseStatus;
   installedVersion: string | null;
-  publishedAt: string | null;
+  /** Since when this app has had a newer one waiting, as `outdatedSince` keeps it. */
+  since: number | null;
   /** An everyday ability is missing and the offered version brings it. */
   missesCore: boolean;
   policy: UpdatePolicy;
@@ -61,9 +62,35 @@ export function updateLevel(input: {
     compareProductVersions(input.installedVersion, remindBelow) === -1
   )
     return 'daily';
-  const published = input.publishedAt ? Date.parse(input.publishedAt) : Number.NaN;
-  if (remindAfterDays > 0 && input.now - published >= remindAfterDays * DAY_MS) return 'daily';
+  if (
+    remindAfterDays > 0 &&
+    input.since !== null &&
+    input.now - input.since >= remindAfterDays * DAY_MS
+  )
+    return 'daily';
   return 'quiet';
+}
+
+export interface OutdatedMark {
+  version: string;
+  since: number;
+}
+
+/**
+ * Since when the installed version has been behind. The channel dates only its newest release,
+ * so a release every ten days would keep the count from ever reaching fourteen: the first date
+ * seen for an installed version stays until that version changes.
+ */
+export function outdatedSince(
+  kept: OutdatedMark | null,
+  installedVersion: string,
+  publishedAt: string | null,
+  now: number
+): OutdatedMark {
+  const published = publishedAt ? Date.parse(publishedAt) : Number.NaN;
+  const seen = Number.isNaN(published) ? now : Math.min(published, now);
+  const since = kept?.version === installedVersion ? Math.min(kept.since, seen) : seen;
+  return { version: installedVersion, since };
 }
 
 /** The person's own calendar day: «once a day» means their morning, not 24 hours later. */

@@ -2,13 +2,20 @@ import { describe, expect, it } from 'vitest';
 import type { NativeUpdateSnapshot, NativeUpdateStage } from '@video-compressor/shared';
 import { fetchUpdatePolicy } from '../apps/web/src/lib/update-policy';
 import { updateBrings } from '../apps/web/src/updates/app-abilities';
-import { updateButtonState, type UpdateButtonInput } from '../apps/web/src/updates/update-button';
+import {
+  REPLACING_MS,
+  updateButtonState,
+  type UpdateButtonInput
+} from '../apps/web/src/updates/update-button';
 import { DEFAULT_UPDATE_POLICY } from '../apps/web/src/updates/update-reminder';
 
 const base: UpdateButtonInput = {
   connection: 'connected',
   installedVersion: '1.8.2',
   lastSeen: null,
+  awayMs: 0,
+  checking: false,
+  returnToStable: false,
   status: 'update_available',
   offeredVersion: '1.8.5',
   native: null,
@@ -65,7 +72,8 @@ describe('the update button on any app (098)', () => {
       kind: 'available',
       how: 'installer',
       version: '1.8.5',
-      quitFirst: true
+      quitFirst: true,
+      back: false
     });
     expect(state({ installerDownloaded: true })).toMatchObject({ kind: 'ready', how: 'installer' });
   });
@@ -82,7 +90,11 @@ describe('the update button on any app (098)', () => {
       kind: 'ready',
       how: 'native'
     });
-    expect(mac('draining')).toMatchObject({ kind: 'installing', waiting: true });
+    expect(mac('draining', { availableActions: ['defer'] })).toMatchObject({
+      kind: 'installing',
+      waiting: true,
+      canDefer: true
+    });
     expect(mac('replacement_started')).toMatchObject({ kind: 'installing', waiting: false });
   });
 
@@ -97,6 +109,35 @@ describe('the update button on any app (098)', () => {
     });
   });
 
+  it('offers another try only where the updater would take it', () => {
+    expect(mac('failed', { availableActions: ['prepare'] })).toMatchObject({ canRetry: true });
+    expect(mac('unknown')).toMatchObject({ kind: 'failed', canRetry: false });
+    expect(mac('recovering')).toMatchObject({ kind: 'failed', canRetry: false });
+  });
+
+  it('offers the stable build after a rollback, except to a tester', () => {
+    const newer = { status: 'newer', installedVersion: '1.8.6' } as const;
+    const native = { snapshot: null, recovery: false, offered: true };
+    expect(state({ ...newer, native, returnToStable: true })).toMatchObject({
+      kind: 'available',
+      how: 'installer',
+      version: '1.8.5',
+      back: true
+    });
+    expect(state({ ...newer, native })?.kind).toBe('latest');
+  });
+
+  it('leaves the word to the badge when the page cannot reach a Soty that may run', () => {
+    const lastSeen = { version: '1.8.2' };
+    expect(state({ connection: 'connection_blocked', lastSeen })).toBeNull();
+    expect(state({ connection: 'pairing_required', lastSeen })).toBeNull();
+  });
+
+  it('does not call a channel unread while it is still being read', () => {
+    expect(state({ checking: true, status: 'unknown' })).toBeNull();
+    expect(state({ status: 'unknown' })?.kind).toBe('unverified');
+  });
+
   it('lets the new version speak once it answers', () => {
     expect(
       mac('native_ready', { nativeSuccess: true }, { status: 'latest', installedVersion: '1.8.5' })
@@ -107,6 +148,14 @@ describe('the update button on any app (098)', () => {
     expect(mac('replacement_started', {}, { connection: 'disconnected' })).toMatchObject({
       kind: 'installing'
     });
+    // Gone for longer than a replacement takes: it is not coming back by itself.
+    expect(
+      mac(
+        'replacement_started',
+        {},
+        { connection: 'disconnected', awayMs: REPLACING_MS, lastSeen: { version: '1.8.2' } }
+      )
+    ).toEqual({ kind: 'offline', version: '1.8.2' });
     // Asked, but not yet replaced: an app that vanished now is simply not running.
     expect(
       mac('draining', {}, { connection: 'disconnected', lastSeen: { version: '1.8.2' } })

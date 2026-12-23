@@ -5,14 +5,17 @@ import { Button, IconButton, Modal, Progress } from '../../components/ui/index';
 import type { AppAbility } from '../../updates/app-abilities';
 import type { UpdateButtonState } from '../../updates/update-button';
 import { OFFERED, type Os } from './model';
-import { FAILURES, INSTALLER, WHATS_NEW } from './words';
+import { FAILURES, installerName, WHATS_NEW } from './words';
 
 export interface UpdateActions {
   start: () => void;
+  /** The installer itself, whatever the app's own updater says. */
+  download: () => void;
   install: () => void;
   retry: () => void;
   check: () => void;
   cancel: () => void;
+  defer: () => void;
 }
 
 const LISTED = 3;
@@ -49,18 +52,26 @@ export function UpdateDialog({
     (state.kind === 'ready' && state.how === 'native');
   const rest = missing.filter(ability => ability.id !== asked?.id).slice(0, LISTED);
 
+  const version = ('version' in state && state.version) || OFFERED;
+  const back = state.kind === 'available' && state.back;
+  const byInstaller = state.kind === 'failed' && !state.canRetry;
+
   const title = asked
-    ? `${sentence(asked.uk)} — у Soty ${OFFERED}`
+    ? `${sentence(asked.uk)} — у Soty ${version}`
     : state.kind === 'available'
-      ? `Вийшла Soty ${OFFERED}`
+      ? back
+        ? `Поверніться на Soty ${version}`
+        : `Вийшла Soty ${version}`
       : state.kind === 'ready'
         ? state.how === 'native'
-          ? `Soty ${OFFERED} готова`
-          : `Встановіть Soty ${OFFERED}`
+          ? `Soty ${version} готова`
+          : `Встановіть Soty ${version}`
         : state.kind === 'downloading'
-          ? `Завантажується Soty ${OFFERED}`
+          ? `Завантажується Soty ${version}`
           : state.kind === 'installing'
-            ? `Встановлюється Soty ${OFFERED}`
+            ? state.waiting
+              ? 'Soty завершує задачі'
+              : `Встановлюється Soty ${version}`
             : state.kind === 'failed'
               ? 'Soty не оновилась'
               : state.kind === 'offline'
@@ -72,13 +83,18 @@ export function UpdateDialog({
   const primary = (() => {
     switch (state.kind) {
       case 'available':
-        return { label: state.how === 'native' ? 'Оновити' : 'Скачати оновлення', run: act.start };
+        return {
+          label: state.how === 'native' ? 'Оновити' : back ? 'Скачати' : 'Скачати оновлення',
+          run: act.start
+        };
       case 'ready':
         return state.how === 'native'
           ? { label: 'Перезапустити', run: act.install }
           : { label: 'Готово', run: onClose };
       case 'failed':
-        return { label: 'Спробувати ще раз', run: act.retry };
+        return byInstaller
+          ? { label: 'Скачати Soty', run: act.download }
+          : { label: 'Спробувати ще раз', run: act.retry };
       case 'offline':
       case 'unverified':
         return { label: 'Перевірити ще раз', run: act.check };
@@ -110,8 +126,13 @@ export function UpdateDialog({
               Скасувати
             </Button>
           )}
+          {state.kind === 'installing' && state.canDefer && (
+            <Button color="neutral" variant="ghost" onClick={act.defer}>
+              Відкласти
+            </Button>
+          )}
           {state.kind === 'ready' && state.how === 'installer' && (
-            <Button color="neutral" variant="outline" onClick={act.start}>
+            <Button color="neutral" variant="outline" onClick={act.download}>
               Скачати ще раз
             </Button>
           )}
@@ -132,8 +153,10 @@ export function UpdateDialog({
 
       {state.kind === 'available' && (
         <>
-          <p className="update-dialog-version">У вас {installed}</p>
-          {rest.length > 0 ? (
+          {!back && <p className="update-dialog-version">У вас {installed}</p>}
+          {back ? (
+            <p>Версію {installed} відкликано.</p>
+          ) : rest.length > 0 ? (
             <Lines
               title={asked ? 'Ще не працює на вашій версії' : 'Не працює на вашій версії'}
               lines={rest.map(ability => sentence(ability.uk))}
@@ -154,28 +177,43 @@ export function UpdateDialog({
       {state.kind === 'downloading' && (
         <Progress value={(state.fraction ?? 0) * 100} label={title} size="md" />
       )}
-      {state.kind === 'installing' && <p>Soty відкриється сама.</p>}
+      {state.kind === 'installing' && (
+        <p>{state.waiting ? 'Потім оновиться й відкриється сама.' : 'Soty відкриється сама.'}</p>
+      )}
       {state.kind === 'ready' && state.how === 'native' && (
         <p>Soty завершить поточні задачі, перезапуститься й відкриється сама.</p>
       )}
       {state.kind === 'ready' && state.how === 'installer' && (
         <ol className="update-dialog-steps">
-          {state.quitFirst && <li>У треї біля годинника натисніть значок Soty, потім «Вийти».</li>}
+          {os === 'macos' && (
+            <li>Натисніть значок Soty в рядку меню правою кнопкою, потім «Quit Soty».</li>
+          )}
+          {os === 'windows' && state.quitFirst && (
+            <li>У треї біля годинника натисніть значок Soty, потім «Вийти».</li>
+          )}
           <li>
-            Відкрийте файл <b>{INSTALLER}</b> з «Завантажень».
+            Відкрийте файл <b>{installerName(os, version)}</b> із «Завантажень».
           </li>
-          <li>
-            У синьому вікні натисніть «Докладніше», потім «Виконати в будь-якому разі».
-            <img
-              className="update-dialog-figure"
-              src="/install/windows-smartscreen-uk.svg"
-              alt="Синє вікно Windows із посиланням «Докладніше»"
-            />
-          </li>
+          {os === 'macos' ? (
+            <li>Перетягніть Soty у «Програми» й натисніть «Замінити».</li>
+          ) : (
+            <li>
+              У синьому вікні натисніть «Докладніше», потім «Виконати в будь-якому разі».
+              <img
+                className="update-dialog-figure"
+                src="/install/windows-smartscreen-uk.svg"
+                alt="Синє вікно Windows із посиланням «Докладніше»"
+              />
+            </li>
+          )}
         </ol>
       )}
       {state.kind === 'failed' && (
-        <p>{FAILURES[state.code ?? ''] ?? 'Перевірте інтернет і спробуйте ще раз.'}</p>
+        <p>
+          {byInstaller
+            ? 'Встановіть Soty з файлу.'
+            : (FAILURES[state.code ?? ''] ?? 'Спробуйте ще раз.')}
+        </p>
       )}
       {state.kind === 'offline' && (
         <>

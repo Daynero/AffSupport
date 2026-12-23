@@ -54,9 +54,12 @@ const STATES: ReadonlyArray<{ id: string; label: string; os?: Os; world: Partial
     os: 'macos',
     world: { step: 'downloading', fraction: 0.42 }
   },
-  { id: 'ready', label: 'Готово', world: { step: 'prepared', installerDownloaded: true } },
+  { id: 'ready', label: 'Готово', world: { step: 'prepared', downloadedOn: 0 } },
+  { id: 'waiting', label: 'Завершує задачі', os: 'macos', world: { step: 'waiting' } },
   { id: 'installing', label: 'Оновлюється', os: 'macos', world: { step: 'installing' } },
   { id: 'failed', label: 'Не вийшло', os: 'macos', world: { step: 'failed' } },
+  { id: 'broken', label: 'Не вийшло, повтору немає', os: 'macos', world: { step: 'broken' } },
+  { id: 'rollback', label: 'Реліз відкликано', world: { version: OFFERED, rolledBack: true } },
   { id: 'offline', label: 'Не запущено', world: { running: false } },
   { id: 'unverified', label: 'Без зв’язку', world: { manifestRead: false } }
 ];
@@ -68,7 +71,13 @@ function fromAddress() {
   const version = VERSIONS.find(item => item === query.get('v')) ?? START.version;
   const preset = STATES.find(item => item.id === query.get('state'));
   return {
-    world: { ...START, os, version, ...preset?.world } as World,
+    world: {
+      ...START,
+      os,
+      version,
+      native: query.get('native') !== '0',
+      ...preset?.world
+    } as World,
     view: (query.get('view') === 'before' ? 'before' : 'after') as View,
     width: (query.get('width') === 'phone' ? 'phone' : 'desktop') as Width,
     window: query.get('window') === '1',
@@ -128,7 +137,8 @@ export default function UpdateMockPage() {
     level,
     shownOn,
     busy: open || typing,
-    underway: world.step !== 'rest' || world.installerDownloaded,
+    // A file downloaded yesterday and never opened is reminded about today.
+    underway: world.step !== 'rest' || world.downloadedOn === world.day,
     now: now(world)
   });
   useEffect(() => {
@@ -145,14 +155,17 @@ export default function UpdateMockPage() {
     setOpen(false);
     setAsked(null);
   };
-  const start = () => {
+  const download = () => {
     close();
-    if (world.os === 'macos') change({ step: 'downloading', fraction: 0 });
-    else {
-      change({ installerDownloaded: true });
-      // The file is on its way: the window turns to how it is opened.
-      window.setTimeout(() => setOpen(true), 300);
-    }
+    // From here the file speaks, not an updater that has given up.
+    change({ downloadedOn: world.day, native: false, step: 'rest' });
+    // The file is on its way: the window turns to how it is opened.
+    window.setTimeout(() => setOpen(true), 300);
+  };
+  const start = () => {
+    if (state?.kind === 'available' && state.how === 'installer') return download();
+    close();
+    change({ step: 'downloading', fraction: 0 });
   };
   const press = (id: string, label: string) => {
     setSaid(null);
@@ -178,9 +191,10 @@ export default function UpdateMockPage() {
       ...START,
       os: current.os,
       version: current.version === OFFERED ? START.version : current.version,
-      released: current.released,
+      behind: current.behind,
       day: current.day,
-      ...next
+      ...next,
+      downloadedOn: next.downloadedOn === undefined ? null : current.day
     }));
   };
 
@@ -202,7 +216,7 @@ export default function UpdateMockPage() {
           value={world.os}
           onChange={os => {
             close();
-            change({ os, step: 'rest', installerDownloaded: false });
+            change({ os, step: 'rest', downloadedOn: null, native: true });
           }}
           options={[
             { value: 'macos', label: 'Mac' },
@@ -242,12 +256,12 @@ export default function UpdateMockPage() {
                 {item.label}
               </Button>
             ))}
-            {world.os === 'windows' && world.installerDownloaded && (
+            {world.downloadedOn !== null && !(world.os === 'macos' && world.native) && (
               <Button
                 size="sm"
                 color="primary"
                 variant="soft"
-                onClick={() => preset({ version: OFFERED })}
+                onClick={() => preset({ version: world.rolledBack ? '1.8.5' : OFFERED })}
               >
                 Людина встановила
               </Button>
@@ -280,9 +294,9 @@ export default function UpdateMockPage() {
           </div>
           <Switch
             size="sm"
-            label="Реліз вийшов 14 днів тому"
-            checked={world.released >= 14}
-            onChange={old => change({ released: old ? 14 : START.released })}
+            label="Не оновлювалась 14 днів"
+            checked={world.behind >= 14}
+            onChange={old => change({ behind: old ? 14 : START.behind })}
           />
         </section>
         <PolicyCard policy={policy} onSave={setPolicy} />
@@ -382,9 +396,14 @@ export default function UpdateMockPage() {
           os={world.os}
           installed={world.version}
           missing={lacks}
-          asked={state.kind === 'available' ? asked : null}
+          asked={state.kind === 'available' || state.kind === 'ready' ? asked : null}
           act={{
             start,
+            download,
+            defer: () => {
+              close();
+              change({ step: 'prepared' });
+            },
             install: () => {
               close();
               change({ step: 'installing' });
@@ -431,7 +450,7 @@ function PolicyCard({
           onChange={event => setBelow(event.target.value)}
         />
       </FormField>
-      <FormField label="Через скільки днів після релізу">
+      <FormField label="Через скільки днів без оновлення">
         <InputNumber value={days} min={0} max={365} onChange={setDays} />
       </FormField>
       <Button color="primary" disabled={invalid || same} onClick={() => onSave(next)}>

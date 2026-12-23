@@ -1,4 +1,8 @@
-import type { NativeUpdateSnapshot, NativeUpdateStage } from '@video-compressor/shared';
+import type {
+  NativeUpdateAction,
+  NativeUpdateSnapshot,
+  NativeUpdateStage
+} from '@video-compressor/shared';
 import { compareProductVersions } from '@video-compressor/shared';
 import { APP_ABILITIES, abilitiesGained, type AppAbility } from '../../updates/app-abilities';
 import { updateButtonState, type UpdateButtonState } from '../../updates/update-button';
@@ -15,7 +19,8 @@ const TODAY = new Date(2026, 11, 23, 11).getTime();
 
 export type Os = 'macos' | 'windows';
 export type Version = '1.7.2' | '1.8.2' | '1.8.5' | '1.8.6';
-export type Step = 'rest' | 'downloading' | 'prepared' | 'installing' | 'failed';
+export type Step =
+  'rest' | 'downloading' | 'prepared' | 'waiting' | 'installing' | 'failed' | 'broken';
 
 export interface World {
   os: Os;
@@ -26,9 +31,14 @@ export interface World {
   manifestRead: boolean;
   step: Step;
   fraction: number;
-  installerDownloaded: boolean;
-  /** Days since the release came out. */
-  released: number;
+  /** The day of the calendar below the installer was downloaded on. */
+  downloadedOn: number | null;
+  /** The Mac app has its own updater. */
+  native: boolean;
+  /** Production went back to the build before this one. */
+  rolledBack: boolean;
+  /** Days this app has been behind. */
+  behind: number;
   /** Days the person has moved through in the mock. */
   day: number;
 }
@@ -41,8 +51,10 @@ export const START: World = {
   manifestRead: true,
   step: 'rest',
   fraction: 0,
-  installerDownloaded: false,
-  released: 2,
+  downloadedOn: null,
+  native: true,
+  rolledBack: false,
+  behind: 2,
   day: 0
 };
 
@@ -92,8 +104,21 @@ const STAGES: Record<Step, NativeUpdateStage> = {
   rest: 'offered',
   downloading: 'preparing',
   prepared: 'prepared',
+  waiting: 'draining',
   installing: 'replacement_started',
-  failed: 'failed'
+  failed: 'failed',
+  broken: 'unknown'
+};
+
+/** What the Mac app answers at each step (`Coordinator.swift`). */
+const ACTIONS: Record<Step, NativeUpdateAction[]> = {
+  rest: ['prepare'],
+  downloading: ['cancel'],
+  prepared: ['accept', 'defer'],
+  waiting: ['defer'],
+  installing: [],
+  failed: ['prepare'],
+  broken: []
 };
 
 function snapshot(world: World): NativeUpdateSnapshot | null {
@@ -114,8 +139,7 @@ function snapshot(world: World): NativeUpdateSnapshot | null {
     totalBytes: 100,
     nativeSuccess: false,
     uiSuccess: false,
-    availableActions:
-      world.step === 'rest' ? ['prepare'] : world.step === 'prepared' ? ['accept'] : [],
+    availableActions: ACTIONS[world.step],
     automaticDownload: false
   };
 }
@@ -127,6 +151,7 @@ export const quitFirst = (world: World) =>
 
 function status(world: World) {
   if (!world.manifestRead) return 'unknown' as const;
+  if (world.rolledBack) return 'newer' as const;
   return world.version === OFFERED ? ('latest' as const) : ('update_available' as const);
 }
 
@@ -135,13 +160,16 @@ export function buttonOf(world: World): UpdateButtonState | null {
     connection: installed(world) ? 'connected' : 'not_installed_or_not_running',
     installedVersion: installed(world) ? world.version : null,
     lastSeen: world.never ? null : { version: world.version },
+    awayMs: 0,
+    checking: false,
+    returnToStable: world.rolledBack,
     status: status(world),
-    offeredVersion: world.manifestRead ? OFFERED : null,
+    offeredVersion: !world.manifestRead ? null : world.rolledBack ? '1.8.5' : OFFERED,
     native:
-      world.os === 'macos' && world.manifestRead
+      world.os === 'macos' && world.native && world.manifestRead
         ? { snapshot: snapshot(world), recovery: false, offered: true }
         : null,
-    installerDownloaded: world.installerDownloaded,
+    installerDownloaded: world.downloadedOn !== null,
     legacyInstalling: world.os === 'windows' && world.step === 'installing',
     quitFirst: quitFirst(world)
   });
@@ -152,7 +180,7 @@ export function levelOf(world: World, policy: UpdatePolicy): UpdateLevel {
   return updateLevel({
     status: status(world),
     installedVersion: world.version,
-    publishedAt: new Date(TODAY - world.released * DAY_MS).toISOString(),
+    since: TODAY - world.behind * DAY_MS,
     missesCore: missing(world).some(ability => ability.core),
     policy,
     now: now(world)
