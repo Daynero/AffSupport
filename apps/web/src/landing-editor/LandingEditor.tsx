@@ -29,7 +29,8 @@ import {
   resetMedia,
   resetPage,
   sameMedia,
-  sourceLanguage
+  sourceLanguage,
+  pagesNow
 } from '@video-compressor/shared';
 import { useOptionalToasts } from '../components/toast';
 import { ReconnectAction } from '../components/ReconnectAction';
@@ -129,6 +130,10 @@ export function LandingEditor({
   const finishTyping = useCallback(async () => stage.current?.finish(), []);
   const pages = usePages(view.pages[0]?.path ?? '', finishTyping);
   const { page } = pages;
+  const sitePages = useMemo(
+    () => pagesNow(state, view.pages, view.blocks, language),
+    [state, view.pages, view.blocks, language]
+  );
   /** Looked over one after another: a file may arrive while another list is open. */
   const [reviews, setReviews] = useState<readonly (Review & { id: string })[]>([]);
   const lookOver = useCallback(
@@ -457,7 +462,7 @@ export function LandingEditor({
         {view.pages.length > 1 && (
           <PagesPanel
             project={view.id}
-            pages={view.pages}
+            pages={sitePages}
             page={page}
             changed={changed}
             onOpen={path => pages.open(path)}
@@ -467,7 +472,7 @@ export function LandingEditor({
         <div className="landing-editor-center">
           {view.pages.length > 1 && (
             <PagePath
-              site={view}
+              site={{ ...view, pages: sitePages }}
               state={state}
               page={page}
               onOpen={path => pages.open(path)}
@@ -481,7 +486,7 @@ export function LandingEditor({
                 active={path === page}
                 control={path === page ? stage : null}
                 content={content}
-                site={view}
+                site={{ ...view, pages: sitePages }}
                 media={media}
                 page={path}
                 device={device}
@@ -571,7 +576,7 @@ export function LandingEditor({
         <ReviewDialog
           key={review.id}
           review={review}
-          pages={view.pages}
+          pages={sitePages}
           onClose={() => setReviews(all => all.filter(one => one !== review))}
         />
       )}

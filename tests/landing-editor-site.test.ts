@@ -16,6 +16,7 @@ import {
   linkHref,
   linkTarget,
   onPage,
+  pagesNow,
   pageTrail,
   readFrameMessage,
   readLandingState,
@@ -411,5 +412,29 @@ describe('addresses of a landing in folders', () => {
       'form/index.html',
       'form/thanks.html'
     ]);
+  });
+});
+
+describe('the names of the pages', () => {
+  const titled = {
+    pages: [
+      { path: 'a.html', title: 'Відгуки & поради' },
+      { path: 'b.html', title: 'b.html' }
+    ],
+    blocks: [
+      { id: 't', page: 'a.html', source: 'Відгуки & поради', marks: [] },
+      { id: 'p', page: 'a.html', source: 'Інший рядок', marks: [] }
+    ]
+  };
+
+  it('follow their <title> and fall back to what the landing came with', () => {
+    const state = editBlock(emptyLandingState('uk'), titled.blocks[0]!, 'uk', 'Питання');
+    expect(pagesNow(state, titled.pages, titled.blocks, 'uk').map(one => one.title)).toEqual([
+      'Питання',
+      'b.html'
+    ]);
+    expect(
+      pagesNow(emptyLandingState('uk'), titled.pages, titled.blocks, 'uk').map(one => one.title)
+    ).toEqual(['Відгуки & поради', 'b.html']);
   });
 });

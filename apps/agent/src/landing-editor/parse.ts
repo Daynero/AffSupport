@@ -15,7 +15,8 @@ import {
   type LandingLink,
   type LandingMark,
   type LandingMedia,
-  type LandingEditState
+  type LandingEditState,
+  LANDING_MAX_TITLE_CHARS
 } from '@video-compressor/shared';
 
 /**
@@ -159,7 +160,6 @@ const LINKS = new Map<string, readonly [attribute: string, via: LandingLink['via
   ['form', ['action', 'form']],
   ['iframe', ['src', 'frame']]
 ]);
-const MAX_TITLE_CHARS = 200;
 const LOOKS = ['class', 'id', 'style', 'width', 'height'];
 /** What a landing's own engine fills in: `{{name}}`, `{% if %}`, `{offer_name}`, `${price}`. */
 const MACROS = /\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}|\$?\{[A-Za-z_][\w.:-]*\}/gu;
@@ -684,7 +684,7 @@ export function parsePage(
     html,
     base,
     foreign,
-    title: (title ?? '').slice(0, MAX_TITLE_CHARS),
+    title: (title ?? '').slice(0, LANDING_MAX_TITLE_CHARS),
     blocks,
     media,
     links,
