@@ -446,7 +446,8 @@ export function screensFromEmbedding(
         : randomFinalImageDurationSeconds(
             embedding.finalDurationMode,
             random,
-            embedding.customFinalDurationSeconds
+            embedding.customFinalDurationSeconds,
+            embedding.finalDurationRangeSeconds
           ));
 
   return {
