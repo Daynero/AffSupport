@@ -16,8 +16,8 @@ export function isFakeMode(value: string | undefined): value is FakeMode {
   return value === 'fake' || value === 'fake-refuse' || value === 'fake-down';
 }
 
-type Forms = Record<'n' | 'g' | 'd' | 'a' | 'i', string>;
-const NONE: Forms = { n: '', g: '', d: '', a: '', i: '' };
+type Forms = Record<'n' | 'g' | 'd' | 'a' | 'i' | 'v', string>;
+const NONE: Forms = { n: '', g: '', d: '', a: '', i: '', v: '' };
 
 function lines(user: string): string[] {
   const text = /<page_text>\n([\s\S]*)\n<\/page_text>/u.exec(user)?.[1] ?? '';
@@ -31,7 +31,10 @@ function mostOften(all: readonly string[]): string {
   return [...times].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
 }
 
-/** The word's other spellings on the page, given to the cases in the order they stand. */
+/** A first name somebody is called by: "Олено", "Іване", "Маріє". */
+const CALLED = /^\p{Script=Cyrillic}+[оеє](?!\p{L})/u;
+
+/** The word's other spellings on the page: the vocative by its ending, the rest as they stand. */
 function formsIn(text: string, name: string): Forms {
   if (!name) return NONE;
   const pattern = name
@@ -43,8 +46,10 @@ function formsIn(text: string, name: string): Forms {
       .map(found => found[0])
       .filter(found => found !== name)
   );
+  const v = [...others].find(found => CALLED.test(found)) ?? '';
+  others.delete(v);
   const [g = '', d = '', a = '', i = ''] = others;
-  return { n: name, g, d, a, i };
+  return { n: name, g, d, a, i, v };
 }
 
 const LANGUAGE_LETTERS: readonly [RegExp, string][] = [
@@ -116,12 +121,12 @@ function declined(name: string, language: string): Forms {
   const cyrillic = /\p{Script=Cyrillic}/u.test(n);
   const [soft, hard] = cyrillic
     ? [
-        ['и', 'і', 'у', 'ою'],
-        ['а', 'у', 'а', 'ом']
+        ['и', 'і', 'у', 'ою', 'о'],
+        ['а', 'у', 'а', 'ом', 'е']
       ]
     : [
-        ['y', 'ie', 'ę', 'ą'],
-        ['a', 'owi', 'a', 'em']
+        ['y', 'ie', 'ę', 'ą', 'o'],
+        ['a', 'owi', 'a', 'em', 'ie']
       ];
   const form = (at: number) =>
     n
@@ -134,7 +139,7 @@ function declined(name: string, language: string): Forms {
             : word
       )
       .join(' ');
-  return { n, g: form(0), d: form(1), a: form(2), i: form(3) };
+  return { n, g: form(0), d: form(1), a: form(2), i: form(3), v: form(4) };
 }
 
 function namesOf(user: string, language: string) {

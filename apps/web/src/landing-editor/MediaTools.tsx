@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Download, Play, RefreshCw, Undo2 } from 'lucide-react';
 import type { LandingMedia, LandingMediaChange } from '@video-compressor/shared';
 import { ICON_STROKE } from '../components/icons';
@@ -37,6 +38,7 @@ export function MediaTools({
   stage,
   hidden,
   selected,
+  quiet,
   sizable,
   busy,
   drawnWords,
@@ -54,6 +56,8 @@ export function MediaTools({
   /** The page moves under the buttons. */
   hidden: boolean;
   selected: boolean;
+  /** The stage is small: the buttons wait until the picture is chosen. */
+  quiet: boolean;
   /** Its original size is known, so it can be changed. */
   sizable: boolean;
   busy: boolean;
@@ -67,6 +71,8 @@ export function MediaTools({
 }) {
   const { t } = useI18n();
   const duration = useVideoDuration(videoUrl);
+  /** A slider in use must not go from under the keys when its picture gets small. */
+  const [focused, setFocused] = useState(false);
   const place = held ?? rect;
   const roomy = isRoomy(place);
   const video = media.kind === 'video' || (media.kind === 'embed' && Boolean(change?.file));
@@ -79,7 +85,7 @@ export function MediaTools({
       style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
     />
   );
-  if (hidden && !held) return over ? frame : null;
+  if (hidden && !held && !focused) return over ? frame : null;
 
   if (media.sprite)
     return roomy ? (
@@ -92,7 +98,9 @@ export function MediaTools({
       </span>
     ) : null;
 
-  if (!roomy && !selected && !held && !busy) return frame || null;
+  // A press on a player does not choose it, so its buttons cannot wait for that.
+  const player = media.kind === 'embed' && !change?.file;
+  if ((!roomy || quiet) && !selected && !held && !busy && !focused && !player) return frame || null;
 
   // Text usually stands on a background: its buttons take as little of it as they can.
   const words =
@@ -157,6 +165,10 @@ export function MediaTools({
                 : 'top'
         }
         data-tight={(roomy && place.width < BESIDE_WIDTH) || undefined}
+        onFocus={() => setFocused(true)}
+        onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+        }}
         style={
           roomy
             ? { left: place.left, top: place.top, width: place.width, height: place.height }

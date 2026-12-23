@@ -53,6 +53,20 @@ describe('parseTeamRoute', () => {
     expect(parseTeamRoute('/teamwork')).toBeNull();
   });
 
+  it('remembers, at the entry, that a space is to open on the landing editor (097)', () => {
+    expect(parseTeamRoute('/team?to=landing-editor')).toMatchObject({
+      kind: 'resolver',
+      section: 'landing-editor'
+    });
+    expect(parseTeamRoute('/team?to=members')).not.toHaveProperty('section');
+    expect(parseTeamRoute('/team/abc/landing-editor')).toMatchObject({
+      kind: 'space',
+      section: 'landing-editor'
+    });
+    // The older address of the explorer's landings keeps its own meaning.
+    expect(parseTeamRoute('/team/abc/landings')).toMatchObject({ section: 'explorer' });
+  });
+
   it('reads the bare resolver address and its Drive return', () => {
     expect(parseTeamRoute('/team')).toEqual({
       kind: 'resolver',

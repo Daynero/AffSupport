@@ -4,7 +4,6 @@ import {
   ChevronDown,
   CircleUserRound,
   Gift,
-  KeyRound,
   Languages,
   LayoutGrid,
   LifeBuoy,
@@ -14,7 +13,7 @@ import {
   Snowflake,
   type LucideIcon
 } from 'lucide-react';
-import { Button, DropdownMenu, type MenuEntry } from './ui/index';
+import { DropdownMenu, StatusPill, type MenuEntry } from './ui/index';
 import { ICON_SIZE, ICON_STROKE } from './icons';
 import { useAuth } from '../auth/AuthContext';
 import { useOptionalAgentStatus } from '../AgentContext';
@@ -29,7 +28,6 @@ import { LazyReferralInfoDialog } from './LazyReferralInfoDialog';
 import { REFERRAL_UI_ENABLED } from '../lib/referral-flag';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
-import { useHasSavedKeys } from '../two-factor/saved-keys';
 import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
 
 /**
@@ -60,9 +58,8 @@ import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
  *   said.
  * - Sign out is last, on its own, in the error colour — the destructive item
  *   is quieter than its neighbours and never next to them.
- * - The trigger is the inventory `Button`: avatar, name and a chevron in
- *   a pill at the small control height, so it stands on the same baseline as
- *   the chips beside it. Under 720px only the avatar remains.
+ * - The trigger is the bar's `StatusPill`: avatar, name and a chevron. On a
+ *   narrow bar only the avatar remains.
  */
 export function UserMenu() {
   const cells = useCellsKnown();
@@ -82,7 +79,6 @@ export function UserMenu() {
   const [technicalSupportOpen, setTechnicalSupportOpen] = useState(false);
   const [referralOpen, setReferralOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const savedKeys = useHasSavedKeys(user?.id, open);
   const email = profile?.email || user?.email || '';
   const fullName = profile?.display_name || '';
   // The whole name, cut by the stylesheet when it is long: a first name alone
@@ -136,18 +132,6 @@ export function UserMenu() {
       trailing: here('/account') ? hereMark : undefined,
       onSelect: () => navigateTo('/account')
     },
-    // The page of keys saved in Soty has no tile any more; whoever has some finds it here.
-    ...(savedKeys
-      ? [
-          {
-            id: 'saved-keys',
-            label: t('twoFactorNotebook'),
-            icon: icon(KeyRound),
-            trailing: here('/2fa') ? hereMark : undefined,
-            onSelect: () => navigateTo('/2fa')
-          } satisfies MenuEntry
-        ]
-      : []),
     ...(REFERRAL_UI_ENABLED
       ? [
           {
@@ -245,28 +229,30 @@ export function UserMenu() {
 
   return (
     <div className="user-menu">
-      <Button
+      <StatusPill
         ref={trigger}
-        variant="ghost"
-        size="sm"
         className="user-menu-trigger"
-        aria-label={t('userMenu')}
+        label={t('userMenu')}
         aria-haspopup="menu"
         aria-expanded={open}
-        leading={
-          <UserAvatar
-            url={profile?.avatar_url}
-            name={fullName}
-            email={email}
-            alt={t('avatarAlt')}
-            size="small"
-          />
-        }
+        folds="lg"
+        mark={{
+          id: 'avatar',
+          node: (
+            <UserAvatar
+              url={profile?.avatar_url}
+              name={fullName}
+              email={email}
+              alt={t('avatarAlt')}
+              size="small"
+            />
+          )
+        }}
         trailing={<ChevronDown size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />}
         onClick={() => setOpen(true)}
       >
         {shortName}
-      </Button>
+      </StatusPill>
       <DropdownMenu
         open={open}
         onClose={() => setOpen(false)}
