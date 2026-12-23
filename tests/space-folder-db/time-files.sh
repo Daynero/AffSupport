@@ -15,7 +15,6 @@ round() {
 }
 psql "$url" -qc 'create extension if not exists pgtap with schema extensions'
 round closed
-round closed
 psql "$url" -q <<'SQL' || exit 1
 create function private.space_folder_test_open() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -28,10 +27,29 @@ create trigger space_folder_test_open after insert on public.teams
 SQL
 round opened
 join "$out/time-closed" "$out/time-opened" | awk '{print $3-$2, $2, $3, $1}' | sort -rn | head -12 | sed 's/^/extra, closed, opened: /'
+psql "$url" -c "select team_id, count(*), count(*) filter (where seq is null) as dirty from private.space_folder_entries group by 1 order by 2 desc limit 8" \
+  -c "select relname, n_live_tup, n_dead_tup, last_autoanalyze, last_autovacuum from pg_stat_user_tables where relname like 'space_folder%' or relname = 'team_materials'"
 worst="$(join "$out/time-closed" "$out/time-opened" | awk '{print $3-$2, $1}' | sort -rn | head -3 | cut -d' ' -f2)"
 for name in $worst; do
-  echo "slowest statements of $name:"
-  psql "$url" -qXAte -c '\timing on' -f "supabase/tests/database/$name" 2>&1 |
-    awk '/^Time: /{print $2, substr(text, 1, 260); text=""; next} {text = text " " $0}' | sort -rn | head -4
+  psql "$url" -qXAt -c "load 'auto_explain'" -c "set auto_explain.log_nested_statements = on" \
+    -c "set auto_explain.log_analyze = on" -c "set auto_explain.log_min_duration = 2" \
+    -c "set client_min_messages = log" -f "supabase/tests/database/$name" > "$out/plans-$name.log" 2>&1
+  echo "journal statements over 2 ms in $name:"
+  node -e '
+    const text = require("fs").readFileSync(process.argv[1], "utf8");
+    const seen = new Map();
+    for (const part of text.split(/LOG: +duration: /).slice(1)) {
+      const ms = Number.parseFloat(part);
+      const query = (/Query Text: ([\s\S]*?)\n[^\n]*\(cost=/.exec(part)?.[1] ?? "").replace(/\s+/g, " ").trim();
+      const plan = part.slice(part.indexOf("(cost=") - 60).split("\n").slice(0, 14).join("\n");
+      const one = seen.get(query) ?? { times: 0, total: 0, most: 0 };
+      one.times += 1; one.total += ms;
+      if (ms > one.most) { one.most = ms; one.plan = plan; }
+      seen.set(query, one);
+    }
+    const top = [...seen].filter(([query]) => /space_folder/.test(query)).sort((a, b) => b[1].total - a[1].total);
+    for (const [query, one] of top.slice(0, 6))
+      console.log(`${one.times} times, ${Math.round(one.total)} ms in all, ${one.most} at most: ${query.slice(0, 220)}\n${one.plan}`);
+  ' "$out/plans-$name.log"
 done
 psql "$url" -qc 'drop trigger space_folder_test_open on public.teams; drop function private.space_folder_test_open()'
