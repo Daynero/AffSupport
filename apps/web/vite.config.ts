@@ -348,10 +348,24 @@ export default defineConfig(({ mode }) => ({
               includeDependenciesRecursively: false,
               priority: 1
             },
-            /* Two leaves the first screen always loads, which import nothing: no circle to make. */
+            /*
+             * Leaves the entry always loads, which import nothing: no circle to make. A dozen other
+             * chunks want two or three of them, and each paid an import and a preload for every one.
+             */
             {
               name: 'first-leaves',
-              test: /(?:[\\/]src[\\/]lib[\\/]motion-registry|shared[\\/]dist[\\/]stitcher)\.(?:ts|js)$/u,
+              test: /(?:[\\/]src[\\/](?:api[\\/]recovery-installation|lib[\\/](?:browser|fetch-activity|motion-registry))|shared[\\/]dist[\\/](?:release|stitcher|team[\\/]contract))\.(?:ts|js)$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
+             * What nearly every part of a space reads first, and a visitor never does: whose cache
+             * this is, what the person may do, and a launch's defaults. They import only libraries
+             * and the leaves above, so nothing they import can come back to them.
+             */
+            {
+              name: 'space-leaves',
+              test: /(?:[\\/]src[\\/](?:credits[\\/]access|team[\\/]private-cache-scope)|shared[\\/]dist[\\/]team[\\/](?:launches[\\/]defaults|recovery))\.(?:ts|js)$/u,
               includeDependenciesRecursively: false,
               priority: 1
             },
